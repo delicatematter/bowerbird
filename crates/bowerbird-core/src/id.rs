@@ -225,6 +225,16 @@ macro_rules! config_id {
     )+};
 }
 
+/// 1 to `max` lowercase letters, digits, `.`, `_`, `-`, starting with a letter or digit:
+/// safe as a file name on any filesystem, case-insensitive ones included.
+pub fn is_file_stem(raw: &str, max: usize) -> bool {
+    let allowed = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit();
+    let mut chars = raw.chars();
+    chars.next().is_some_and(allowed)
+        && chars.all(|c| allowed(c) || matches!(c, '.' | '_' | '-'))
+        && raw.len() <= max
+}
+
 /// A Config item's id, whatever its kind: the file name without `.yaml`. Lowercase letters,
 /// digits, `.`, `_`, `-`, starting with a letter or digit.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, JsonSchema)]
@@ -237,11 +247,7 @@ impl ConfigItemId {
     /// Uppercase is refused so ids cannot collide on a case-insensitive filesystem.
     pub fn try_new(raw: impl Into<String>) -> Result<Self, String> {
         let raw = raw.into();
-        let allowed = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit();
-        let mut chars = raw.chars();
-        let first_ok = chars.next().is_some_and(allowed);
-        let rest_ok = chars.all(|c| allowed(c) || matches!(c, '.' | '_' | '-'));
-        if first_ok && rest_ok && raw.len() <= Self::MAX_LENGTH {
+        if is_file_stem(&raw, Self::MAX_LENGTH) {
             Ok(Self(raw))
         } else {
             Err(format!(

@@ -11,7 +11,7 @@ bowerbird_core::text_enum! {
         Switch = "switch",
         /// One of `choices`.
         Choice = "choice",
-        /// A reference, `{env: NAME}` or `{file: PATH}`; never the value.
+        /// A Secret's name; never its value.
         Secret = "secret",
         /// Items shaped as `item`.
         List = "list",
@@ -159,7 +159,7 @@ impl Walker<'_> {
             }
         }
         let (schema, name) = self.resolve(schema);
-        if name == Some("SecretRef") {
+        if name == Some("SecretName") {
             field.shape = Shape::Secret;
             return field;
         }
@@ -274,16 +274,16 @@ mod tests {
                 "ratio": {"type": ["number", "null"]},
                 "on": {"type": "boolean"},
                 "mode": {"oneOf": [{"const": "a"}, {"enum": ["b", "c"]}]},
-                "key": {"anyOf": [{"$ref": "#/$defs/SecretRef"}, {"type": "null"}]},
+                "key": {"anyOf": [{"$ref": "#/$defs/SecretName"}, {"type": "null"}]},
                 "hosts": {"type": "array", "items": {"type": "string"}},
-                "access": {"type": "object", "additionalProperties": {"$ref": "#/$defs/SecretRef"}},
+                "access": {"type": "object", "additionalProperties": {"$ref": "#/$defs/SecretName"}},
                 "limit": {"$ref": "#/$defs/Limit", "default": {"burst": 5}},
                 "when": {"oneOf": [{"type": "object", "properties": {"every": {}}}]}
             },
             "required": ["name"]
         });
         let definitions = json!({
-            "SecretRef": {"oneOf": [{"type": "object"}]},
+            "SecretName": {"type": "string"},
             "Limit": {"type": "object", "properties": {"burst": {"type": "integer"}}}
         });
         let definitions = definitions.as_object().unwrap();

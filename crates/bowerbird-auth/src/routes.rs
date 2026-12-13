@@ -518,8 +518,10 @@ mod tests {
     use tower::ServiceExt as _;
 
     use super::*;
+    use bowerbird_secrets::{Plaintext, SecretName, Secrets};
+
     use crate::auth_settings::{AuthSettings, OidcSettings};
-    use crate::session::{SessionClaims, SigningKey};
+    use crate::session::{SessionClaims, SigningKey, session_key};
     use crate::value::base64url;
 
     async fn whoami(Extension(caller): Extension<Caller>) -> String {
@@ -530,8 +532,17 @@ mod tests {
         Store::new(dir.path().join("test.db"), &[crate::MIGRATIONS])
     }
 
+    /// The Secrets in `dir`: a restart opens the same folders and key.
+    fn secrets(dir: &tempfile::TempDir) -> Secrets {
+        let key = dir.path().join("key");
+        let folder = dir.path().join("secrets");
+        std::fs::create_dir_all(&key).unwrap();
+        std::fs::create_dir_all(&folder).unwrap();
+        Secrets::open(&key, &folder).unwrap()
+    }
+
     async fn started(settings: AuthSettings, dir: &tempfile::TempDir) -> Auth {
-        let auth = Auth::new(settings, store(dir)).unwrap();
+        let auth = Auth::new(settings, store(dir), secrets(dir)).unwrap();
         auth.load_key().await.unwrap();
         auth
     }
@@ -701,12 +712,12 @@ mod tests {
     async fn a_restart_keeps_sessions_and_another_key_refuses_them() {
         let dir = tempfile::tempdir().unwrap();
         let (auth, _, session) = ada(&dir).await;
-        let key = auth.key_path();
         drop(auth);
         let restarted = started(AuthSettings::default(), &dir).await;
         assert_eq!(status(&app(&restarted), &session).await, StatusCode::OK);
 
-        std::fs::write(&key, [7; 32]).unwrap();
+        let other = Plaintext::new(base64url(&[7; 32]));
+        secrets(&dir).set(session_key(), other).await.unwrap();
         let rekeyed = started(AuthSettings::default(), &dir).await;
         assert_eq!(
             status(&app(&rekeyed), &session).await,
@@ -718,8 +729,8 @@ mod tests {
     async fn two_starts_at_once_make_one_key() {
         for _ in 0..20 {
             let dir = tempfile::tempdir().unwrap();
-            let first = Auth::new(AuthSettings::default(), store(&dir)).unwrap();
-            let second = Auth::new(AuthSettings::default(), store(&dir)).unwrap();
+            let first = Auth::new(AuthSettings::default(), store(&dir), secrets(&dir)).unwrap();
+            let second = Auth::new(AuthSettings::default(), store(&dir), secrets(&dir)).unwrap();
             let (a, b) = tokio::join!(first.load_key(), second.load_key());
             a.unwrap();
             b.unwrap();
@@ -730,41 +741,35 @@ mod tests {
             assert_eq!(status(&app(&second), &session).await, StatusCode::OK);
             let other = sign_in(&app(&second)).await;
             assert_eq!(status(&app(&first), &other).await, StatusCode::OK);
-            let files: Vec<_> = std::fs::read_dir(dir.path())
+            let files: Vec<_> = std::fs::read_dir(dir.path().join("secrets"))
                 .unwrap()
                 .map(|entry| entry.unwrap().file_name())
-                .filter(|name| name.to_string_lossy().contains("session.key"))
                 .collect();
-            assert_eq!(files.len(), 1, "{files:?}");
+            assert_eq!(files, ["session-signing-key.age"]);
         }
     }
 
     #[tokio::test]
-    async fn a_key_file_of_the_wrong_size_stops_the_start() {
+    async fn a_key_of_the_wrong_size_stops_the_start() {
         let dir = tempfile::tempdir().unwrap();
-        let auth = Auth::new(AuthSettings::default(), store(&dir)).unwrap();
-        std::fs::write(auth.key_path(), b"short").unwrap();
+        let secrets = secrets(&dir);
+        let short = Plaintext::new(base64url(b"short"));
+        secrets.set(session_key(), short).await.unwrap();
+        let auth = Auth::new(AuthSettings::default(), store(&dir), secrets).unwrap();
         let error = auth.load_key().await.unwrap_err().to_string();
-        assert!(
-            error.contains("test.db-session.key"),
-            "names the path: {error}"
-        );
+        assert!(error.contains("session-signing-key"), "names it: {error}");
     }
 
-    #[tokio::test]
-    async fn a_made_key_file_is_the_owners_alone() {
-        use std::os::unix::fs::PermissionsExt as _;
-        let dir = tempfile::tempdir().unwrap();
-        let (auth, _, _) = ada(&dir).await;
-        let mode = std::fs::metadata(auth.key_path()).unwrap().permissions();
-        assert_eq!(mode.mode() & 0o777, 0o600);
+    #[test]
+    fn session_key_is_a_secret_name() {
+        assert_eq!(session_key().as_str(), crate::session::SESSION_KEY);
     }
 
     #[tokio::test]
     async fn forged_expired_and_revoked_sessions_get_the_same_answer() {
         let dir = tempfile::tempdir().unwrap();
         let (auth, app, session) = ada(&dir).await;
-        let key = SigningKey::load_or_create(&auth.key_path()).unwrap();
+        let key = SigningKey::load_or_create(&secrets(&dir)).unwrap();
         let user_id = match auth
             .verify(&TokenValue::new(session.clone()))
             .await
@@ -974,13 +979,15 @@ mod tests {
             oidc: Some(OidcSettings {
                 issuer: issuer.to_owned(),
                 client_id: "bowerbird".into(),
-                // Secret has no constructor outside settings loading; PATH is always set.
-                client_secret: serde_json::from_str(r#"{"env":"PATH"}"#).unwrap(),
+                client_secret: SecretName::try_new("auth.oidc.client_secret").unwrap(),
                 provider_name: "Example".into(),
                 allowed_domains: vec!["example.com".into()],
             }),
             ..AuthSettings::default()
         };
+        let name = SecretName::try_new("auth.oidc.client_secret").unwrap();
+        let value = Plaintext::new("client secret".to_owned());
+        secrets(dir).set(name, value).await.unwrap();
         started(settings, dir).await
     }
 
@@ -1102,6 +1109,7 @@ mod tests {
         let auth = Auth::with_clock(
             settings,
             store(dir),
+            secrets(dir),
             Arc::new(move || ticks.load(Ordering::Relaxed)),
         )
         .unwrap();

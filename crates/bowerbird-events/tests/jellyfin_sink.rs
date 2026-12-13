@@ -55,15 +55,16 @@ struct Harness {
     bus: EventBus,
     registry: Registry,
     _dir: tempfile::TempDir,
+    _secrets: tempfile::TempDir,
     _sinks: watch::Sender<Arc<BTreeMap<JellyfinSinkId, JellyfinSink>>>,
 }
 
 async fn start(sink: Value) -> Harness {
     let dir = tempfile::tempdir().unwrap();
-    let key = dir.path().join("key");
-    std::fs::write(&key, "any-key").unwrap();
+    let (secrets_dir, secrets) =
+        bowerbird_secrets::testing::secrets_with(&[("jellyfin.home", "any-key")]);
     let mut sink = sink;
-    sink["api_key"] = json!({ "file": key });
+    sink["api_key"] = json!("jellyfin.home");
     let sinks: BTreeMap<JellyfinSinkId, JellyfinSink> =
         serde_json::from_value(json!({ "home": sink })).unwrap();
     let (sinks_sender, sinks) = watch::channel(Arc::new(sinks));
@@ -88,6 +89,7 @@ async fn start(sink: Value) -> Harness {
         store.clone(),
         bus.clone(),
         http,
+        secrets,
     );
     events.start_sinks().await.unwrap();
     Harness {
@@ -95,6 +97,7 @@ async fn start(sink: Value) -> Harness {
         bus,
         registry,
         _dir: dir,
+        _secrets: secrets_dir,
         _sinks: sinks_sender,
     }
 }

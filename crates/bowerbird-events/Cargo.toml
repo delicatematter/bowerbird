@@ -12,7 +12,7 @@ bowerbird-config.workspace = true
 bowerbird-core = { workspace = true, features = ["sqlite"] }
 bowerbird-http.workspace = true
 bowerbird-rest.workspace = true
-bowerbird-settings.workspace = true
+bowerbird-secrets.workspace = true
 bowerbird-store.workspace = true
 futures.workspace = true
 hmac.workspace = true
@@ -29,6 +29,7 @@ tracing.workspace = true
 
 [dev-dependencies]
 bowerbird-rules.workspace = true
+bowerbird-secrets = { workspace = true, features = ["testing"] }
 bowerbird-store = { workspace = true, features = ["testing"] }
 tempfile.workspace = true
 tower.workspace = true

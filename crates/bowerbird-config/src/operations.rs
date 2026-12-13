@@ -3,12 +3,14 @@ use std::sync::Arc;
 
 use bowerbird_core::id::ConfigItemId;
 use bowerbird_core::{CallContext, ErrorKind, Operation, OperationError, Registry, RegistryError};
+use bowerbird_secrets::{Plaintext, SecretName};
 use bowerbird_settings::{Field, SavedSettings, fields_of};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use crate::config::{Applied, Change, Config, ConfigError, Item, KindItems, Plan, PlannedChange};
+use crate::secret_operations::{SecretList, SecretRemove, SecretSet, Uses};
 
 /// Register after every kind is claimed: each operation holds a copy of `config`.
 pub fn register(registry: &mut Registry, config: &Config) -> Result<(), RegistryError> {
@@ -21,20 +23,32 @@ pub fn register(registry: &mut Registry, config: &Config) -> Result<(), Registry
     Ok(())
 }
 
-/// After [`register`] and once the settings are finished: one save covers both.
+/// After [`register`] and once the settings are finished: one save covers both, and a
+/// Secret's uses span both. `own` are the Secrets Bowerbird keeps for itself, each with
+/// what uses it.
 pub fn register_save(
     registry: &mut Registry,
     config: &Config,
     settings: &Arc<SavedSettings>,
+    own: Vec<(SecretName, &'static str)>,
 ) -> Result<(), RegistryError> {
-    registry.register(SettingsSave {
+    let uses = Uses {
         config: config.clone(),
         settings: Arc::clone(settings),
-    })?;
+        own,
+    };
+    registry
+        .register(SettingsSave {
+            config: config.clone(),
+            settings: Arc::clone(settings),
+        })?
+        .register(SecretSet(config.clone()))?
+        .register(SecretList(uses.clone()))?
+        .register(SecretRemove(uses))?;
     Ok(())
 }
 
-async fn blocking<T: Send + 'static>(
+pub(crate) async fn blocking<T: Send + 'static>(
     f: impl FnOnce() -> Result<T, ConfigError> + Send + 'static,
 ) -> Result<T, OperationError> {
     tokio::task::spawn_blocking(f)
@@ -175,7 +189,7 @@ pub struct ConfigPlan(Config);
 
 impl Operation for ConfigPlan {
     const NAME: &'static str = "config_plan";
-    const DESCRIPTION: &'static str = "Preview of config_apply: each item's field diff and file diff, whether a rewrite drops the file's comments, every validation error by field, and the base to apply it with. Writes nothing. A secret is a reference, {env: NAME} or {file: PATH}, never its value.";
+    const DESCRIPTION: &'static str = "Preview of config_apply: each item's field diff and file diff, whether a rewrite drops the file's comments, every validation error by field, and the base to apply it with. Writes nothing. A secret field names a Secret, never its value.";
     const READ_ONLY: bool = true;
     type Input = ConfigPlanInput;
     type Output = Plan;
@@ -209,8 +223,8 @@ impl Operation for ConfigApply {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SettingsSaveInput {
-    /// Dotted key to its new value, e.g. `{"http.timeout_seconds": 60}`. A secret is a
-    /// reference, {env: NAME} or {file: PATH}, never its value.
+    /// Dotted key to its new value, e.g. `{"http.timeout_seconds": 60}`. A Secret's field
+    /// takes its name; its value goes in `secrets`.
     #[serde(default)]
     pub values: BTreeMap<String, Value>,
     /// Dotted keys set back to their default.
@@ -219,6 +233,10 @@ pub struct SettingsSaveInput {
     /// Config items to create, replace or delete, as config_plan takes them.
     #[serde(default)]
     pub config: Vec<Change>,
+    /// Secrets to set, by name, as secret_set does, once everything else is checked.
+    #[serde(default)]
+    #[schemars(extend("writeOnly" = true))]
+    pub secrets: BTreeMap<SecretName, Plaintext>,
 }
 
 /// Why one value was refused: a setting, or a Config item's field.
@@ -251,7 +269,7 @@ pub struct SettingsSave {
 
 impl Operation for SettingsSave {
     const NAME: &'static str = "settings_save";
-    const DESCRIPTION: &'static str = "Save settings and Config items in one go: all or nothing, every refused value by its key. Saved settings go to settings.saved.yaml under paths.data_dir, over settings.yaml and under the environment and flags; a running `serve` restarts itself to apply them (`restarting`). Config items apply at once, without a restart. settings_get and config_schema describe every key.";
+    const DESCRIPTION: &'static str = "Save settings and Config items in one go: all or nothing, every refused value by its key. Saved settings go to settings.saved.yaml in the state folder, over settings.yaml and under the environment and flags; a running `serve` restarts itself to apply them (`restarting`). Config items and Secrets apply at once, without a restart. settings_get and config_schema describe every key.";
     type Input = SettingsSaveInput;
     type Output = SettingsSaveOutput;
 
@@ -293,6 +311,14 @@ impl Operation for SettingsSave {
                 message: error.message,
             }));
         }
+        if let Some((name, _)) = input.secrets.iter().find(|(_, value)| value.is_empty()) {
+            errors.push(SaveFieldError {
+                kind: None,
+                id: None,
+                field: name.to_string(),
+                message: "a Secret's value is empty".to_owned(),
+            });
+        }
         if !errors.is_empty() {
             return Ok(SettingsSaveOutput {
                 errors,
@@ -300,6 +326,11 @@ impl Operation for SettingsSave {
                 restarting: false,
                 config: Vec::new(),
             });
+        }
+        // First, so the Config naming them loads with them.
+        let has_secrets = !input.secrets.is_empty();
+        for (name, value) in input.secrets {
+            self.config.secrets().set(name, value).await?;
         }
         let saved = self
             .config
@@ -310,6 +341,10 @@ impl Operation for SettingsSave {
                 &context.caller,
             )
             .await?;
+        if has_secrets {
+            let config = self.config.clone();
+            blocking(move || config.refresh()).await?;
+        }
         Ok(SettingsSaveOutput {
             errors,
             settings: saved.settings,

@@ -2,18 +2,16 @@
 //! only what ends a Session early.
 
 use std::fmt;
-use std::io::{ErrorKind, Write as _};
-use std::os::unix::fs::OpenOptionsExt as _;
-use std::path::{Path, PathBuf};
 
-use bowerbird_core::confined;
 use bowerbird_core::id::{SessionId, UserId};
+use bowerbird_secrets::{Plaintext, SecretName, Secrets, SecretsError};
 use bowerbird_store::StoreError;
 use hmac::{Hmac, KeyInit as _, Mac as _};
 use rusqlite::Connection;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use sha2::Sha256;
+use zeroize::Zeroizing;
 
 use crate::value::{base64url, from_base64url, random};
 
@@ -23,7 +21,7 @@ const HEADER: &str = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9";
 const KEY_BYTES: usize = 32;
 
 /// Signs and checks Sessions and Tokens. Never logged.
-pub struct SigningKey([u8; KEY_BYTES]);
+pub struct SigningKey(Zeroizing<[u8; KEY_BYTES]>);
 
 impl fmt::Debug for SigningKey {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -33,60 +31,44 @@ impl fmt::Debug for SigningKey {
 
 #[derive(Debug, thiserror::Error)]
 pub enum KeyError {
-    #[error("{0}: {1}")]
-    Io(String, std::io::Error),
-    #[error("{0}: expected {KEY_BYTES} bytes, found {1}")]
-    Size(String, usize),
+    #[error("Secret {SESSION_KEY} is not base64url")]
+    Encoding,
+    #[error("Secret {SESSION_KEY}: expected {KEY_BYTES} bytes, found {0}")]
+    Size(usize),
     #[error("generating it: {0}")]
     Random(#[from] getrandom::Error),
+    #[error(transparent)]
+    Secrets(#[from] SecretsError),
+}
+
+/// The Secret Sessions are signed under.
+pub const SESSION_KEY: &str = "session-signing-key";
+
+#[allow(
+    clippy::expect_used,
+    reason = "a constant, and session_key_is_a_secret_name checks it"
+)]
+pub fn session_key() -> SecretName {
+    SecretName::try_new(SESSION_KEY).expect("a valid Secret name")
 }
 
 impl SigningKey {
-    /// Reads the key at `path`, or makes it there, mode 600. Written whole under a
-    /// temporary name and linked into place only if `path` is free: a crash leaves no short
-    /// file, and of two processes starting at once both read the one key that won.
-    pub fn load_or_create(path: &Path) -> Result<Self, KeyError> {
-        let named = |error| KeyError::Io(path.display().to_string(), error);
-        match Self::from_file(path) {
-            Err(KeyError::Io(_, error)) if error.kind() == ErrorKind::NotFound => {}
-            read => return read,
-        }
-        let folder = match path.parent() {
-            Some(folder) if !folder.as_os_str().is_empty() => folder,
-            _ => Path::new("."),
-        };
-        let mut temporary = path.as_os_str().to_owned();
-        temporary.push(format!(".{}.tmp", random(8)?));
-        let temporary = PathBuf::from(temporary);
-        let mut file = std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .open(&temporary)
-            .map_err(named)?;
-        let mut key = [0; KEY_BYTES];
-        getrandom::fill(&mut key)?;
-        let written = file
-            .write_all(&key)
-            .and_then(|()| file.sync_all())
-            .and_then(|()| confined::link_new(folder, &temporary, path));
-        // A failed remove leaves a file nothing reads.
-        let _ = confined::remove_file(folder, &temporary);
-        match written {
-            Ok(()) => Ok(Self(key)),
-            Err(error) if error.kind() == ErrorKind::AlreadyExists => Self::from_file(path),
-            Err(error) => Err(named(error)),
-        }
+    /// Reads the key from its Secret, or makes it there at the first start. Blocks on
+    /// file I/O.
+    pub fn load_or_create(secrets: &Secrets) -> Result<Self, KeyError> {
+        let name = session_key();
+        let made = Plaintext::new(random(KEY_BYTES)?);
+        let value = secrets.get_or_create(&name, || made)?;
+        Self::from_secret(&value)
     }
 
-    fn from_file(path: &Path) -> Result<Self, KeyError> {
-        let bytes =
-            std::fs::read(path).map_err(|error| KeyError::Io(path.display().to_string(), error))?;
-        let found = bytes.len();
-        let key = bytes
+    fn from_secret(value: &Plaintext) -> Result<Self, KeyError> {
+        let bytes = Zeroizing::new(from_base64url(value.expose()).map_err(|_| KeyError::Encoding)?);
+        let key: [u8; KEY_BYTES] = bytes
+            .as_slice()
             .try_into()
-            .map_err(|_| KeyError::Size(path.display().to_string(), found))?;
-        Ok(Self(key))
+            .map_err(|_| KeyError::Size(bytes.len()))?;
+        Ok(Self(Zeroizing::new(key)))
     }
 
     #[allow(
@@ -94,7 +76,7 @@ impl SigningKey {
         reason = "HMAC takes a key of any length; only fixed-key MACs reject one"
     )]
     fn mac(&self, signed: &str) -> Hmac<Sha256> {
-        Hmac::<Sha256>::new_from_slice(&self.0)
+        Hmac::<Sha256>::new_from_slice(self.0.as_slice())
             .expect("HMAC accepts any key length")
             .chain_update(signed.as_bytes())
     }

@@ -23,8 +23,9 @@ fetch() { # fetch <url> <sha256> <file>
 
 # gcc + libc6-dev: host build scripts and proc-macros link with `cc`.
 # musl-tools: musl-gcc, which cc-rs uses for the musl target's C code.
+# age: tests/start.rs opens a Secret with the real CLI.
 apt-get update -qq
-apt-get install -y -qq --no-install-recommends gcc libc6-dev musl-tools file
+apt-get install -y -qq --no-install-recommends gcc libc6-dev musl-tools file age
 apt-get clean
 rm -rf /var/lib/apt/lists/*
 

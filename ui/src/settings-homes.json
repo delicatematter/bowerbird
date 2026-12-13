@@ -38,8 +38,6 @@
   "warnings": { "settings": ["wants.ask_after_days"], "config": [] },
   "advanced": {
     "settings": [
-      "paths",
-      "config",
       "cache",
       "observability",
       "events",

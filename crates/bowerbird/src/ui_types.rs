@@ -11,7 +11,6 @@ use std::fs;
 use std::path::Path;
 
 use bowerbird_core::Registry;
-use bowerbird_settings::Settings;
 use serde_json::{Map, Value};
 
 const HEADER: &str =
@@ -176,6 +175,12 @@ fn shape(object: &Map<String, Value>, renames: &Renames, depth: usize) -> String
     let properties = match object.get("properties") {
         Some(Value::Object(properties)) if !properties.is_empty() => properties,
         _ => {
+            // A map whose keys have a pattern, e.g. Secret names.
+            if let Some(Value::Object(patterns)) = object.get("patternProperties")
+                && let [value] = patterns.values().collect::<Vec<_>>()[..]
+            {
+                return format!("Record<string, {}>", ts(value, renames, depth));
+            }
             return match object.get("additionalProperties") {
                 Some(Value::Bool(false)) => "Record<string, never>".to_owned(),
                 Some(value @ Value::Object(_)) => {
@@ -222,7 +227,7 @@ fn pascal(snake: &str) -> String {
 
 #[test]
 fn ui_types_are_current() {
-    let app = crate::app(Settings::defaults().expect("defaults load")).expect("app builds");
+    let (_dir, app) = crate::test_app();
     let rendered = render(&app.registry);
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../ui/src/types.ts");
     if fs::read_to_string(&path).ok().as_deref() != Some(rendered.as_str()) {

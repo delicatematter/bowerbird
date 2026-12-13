@@ -5,6 +5,7 @@ use bowerbird_core::plugin::{FeedPage, FetchedLink, IndexerProtocol, PageToken, 
 use bowerbird_core::title::imdb_id;
 use bowerbird_core::{Access, Kind, OperationError, Release};
 use bowerbird_http::{HttpClient, HttpError, RateLimitKey};
+use bowerbird_secrets::Plaintext;
 use futures::FutureExt as _;
 use futures::future::BoxFuture;
 use reqwest::Method;
@@ -32,29 +33,33 @@ pub struct Torznab {
     rate_limit_key: RateLimitKey,
     /// Its `api_key`, which an Indexer can echo into every download link.
     access: Access,
+    api_key: Option<Plaintext>,
     capabilities: OnceCell<Capabilities>,
 }
 
 impl Torznab {
     /// Its rate limit is set by `Indexers`, from Config; built by hand, it runs under
     /// `http.indexer_rate_limit`.
+    /// `api_key` is the value of the Secret `indexer.api_key` names.
     pub fn new(
         indexer_id: IndexerId,
         indexer: Indexer,
         http: HttpClient,
+        api_key: Option<Plaintext>,
     ) -> Result<Self, TorznabError> {
         let mut base = Url::parse(&indexer.url)?;
         // Without the slash, `join` would replace the last segment instead of adding one.
         if !base.path().ends_with('/') {
             base.set_path(&format!("{}/", base.path()));
         }
-        let access = match &indexer.api_key {
+        let access = match &api_key {
             Some(key) => Access::default().with(API_KEY, key.expose()),
             None => Access::default(),
         };
         Ok(Self {
             api_url: base.join("api")?,
             access,
+            api_key,
             rate_limit_key: RateLimitKey::Indexer(indexer_id.clone()),
             indexer_id,
             indexer,
@@ -140,7 +145,7 @@ impl Torznab {
         {
             let mut query = url.query_pairs_mut();
             query.extend_pairs(params);
-            if let Some(key) = &self.indexer.api_key {
+            if let Some(key) = &self.api_key {
                 query.append_pair("apikey", key.expose());
             }
         }
@@ -578,7 +583,7 @@ mod tests {
                 feed_interval_minutes: None,
                 priority: None,
             };
-            let torznab = Torznab::new(IndexerId::new("x"), indexer, http.clone()).unwrap();
+            let torznab = Torznab::new(IndexerId::new("x"), indexer, http.clone(), None).unwrap();
             assert_eq!(torznab.api_url.as_str(), expected, "{url}");
         }
     }
@@ -613,7 +618,7 @@ mod tests {
             feed_interval_minutes: None,
             priority: None,
         };
-        let torznab = Torznab::new(IndexerId::new("prowlarr"), indexer, http).unwrap();
+        let torznab = Torznab::new(IndexerId::new("prowlarr"), indexer, http, None).unwrap();
         let error = torznab.capabilities().await.unwrap_err();
         assert!(
             matches!(&error, TorznabError::Refused { code: 100, description } if description == "Invalid API Key"),
@@ -665,7 +670,7 @@ mod tests {
             feed_interval_minutes: None,
             priority: None,
         };
-        let torznab = Torznab::new(IndexerId::new("prowlarr"), indexer, http).unwrap();
+        let torznab = Torznab::new(IndexerId::new("prowlarr"), indexer, http, None).unwrap();
         let query = query(Kind::Film, "The Matrix", Some(1999), matrix_ids());
         let releases = torznab.search(&query).await.unwrap();
 

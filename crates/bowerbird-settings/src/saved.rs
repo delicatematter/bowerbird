@@ -44,8 +44,7 @@ pub struct Prepared {
 pub struct SettingsView {
     /// One `group` per section.
     pub fields: Vec<Field>,
-    /// Every section as the next start reads it, before paths resolve. Secrets show as
-    /// their reference.
+    /// Every section as the next start reads it, before paths resolve.
     pub values: Map<String, Value>,
     /// Where each value that is not a default came from, by dotted key.
     pub origins: BTreeMap<String, String>,
@@ -307,7 +306,7 @@ mod tests {
     use serde_json::json;
 
     use super::*;
-    use crate::{Secret, Settings, SettingsSection};
+    use crate::{Settings, SettingsSection};
 
     #[derive(Debug, Serialize, Deserialize, JsonSchema)]
     #[serde(default, deny_unknown_fields)]
@@ -315,7 +314,6 @@ mod tests {
         url: String,
         workers: u32,
         path: String,
-        api_key: Option<Secret>,
         limit: Limit,
     }
 
@@ -332,7 +330,6 @@ mod tests {
                 url: "http://default".to_owned(),
                 workers: 1,
                 path: "radarr.db".to_owned(),
-                api_key: None,
                 limit: Limit {
                     per_minute: 60,
                     burst: 5,
@@ -357,15 +354,10 @@ mod tests {
 
     /// As a start reads them: the file, `BOWERBIRD_RADARR__LIMIT__BURST`, then the saved file.
     fn start(dir: &Path) -> SavedSettings {
-        let environment = [
-            (
-                "BOWERBIRD_PATHS__DATA_DIR".to_owned(),
-                dir.display().to_string(),
-            ),
-            ("BOWERBIRD_RADARR__LIMIT__BURST".to_owned(), "7".to_owned()),
-        ];
+        let environment = [("BOWERBIRD_RADARR__LIMIT__BURST".to_owned(), "7".to_owned())];
         let mut settings =
-            Settings::from_sources(Some((Path::new("s.yaml"), FILE)), environment, &[]).unwrap();
+            Settings::from_sources(dir, Some((Path::new("s.yaml"), FILE)), environment, &[])
+                .unwrap();
         settings.section::<Radarr>().unwrap();
         SavedSettings::new(settings.finish().unwrap())
     }
@@ -461,13 +453,13 @@ mod tests {
         let saved = start(dir.path());
         let errors = save(
             &saved,
-            json!({"radarr.path": "elsewhere.db", "radarr.limit.burst": 9, "paths.data_dir": "/"}),
+            json!({"radarr.path": "elsewhere.db", "radarr.limit.burst": 9}),
             &[],
         )
         .unwrap_err();
         assert_eq!(
             fields_with_errors(errors),
-            ["paths.data_dir", "radarr.limit.burst", "radarr.path"]
+            ["radarr.limit.burst", "radarr.path"]
         );
         let view = saved.view().unwrap();
         let radarr = view.fields.iter().find(|f| f.key == "radarr").unwrap();
@@ -492,31 +484,5 @@ mod tests {
             !dir.path().join(crate::SAVED_FILE).exists(),
             "nothing written"
         );
-    }
-
-    #[test]
-    fn a_secret_is_saved_as_its_reference_and_a_value_is_never_kept() {
-        let dir = tempfile::tempdir().unwrap();
-        let saved = start(dir.path());
-        let errors = save(&saved, json!({"radarr.api_key": "hunter2"}), &[]).unwrap_err();
-        assert_eq!(errors[0].field, "radarr.api_key");
-        assert!(
-            !errors[0].message.contains("hunter2"),
-            "{}",
-            errors[0].message
-        );
-        assert!(
-            !dir.path().join(crate::SAVED_FILE).exists(),
-            "nothing written"
-        );
-
-        // PATH is set wherever tests run, so the reference resolves.
-        save(&saved, json!({"radarr.api_key": {"env": "PATH"}}), &[]).unwrap();
-        let path = std::env::var("PATH").unwrap();
-        let view = serde_json::to_string(&saved.view().unwrap()).unwrap();
-        assert!(view.contains(r#""api_key":{"env":"PATH"}"#), "{view}");
-        assert!(!view.contains(&path), "the value never shows");
-        let text = fs::read_to_string(dir.path().join(crate::SAVED_FILE)).unwrap();
-        assert!(!text.contains(&path), "{text}");
     }
 }

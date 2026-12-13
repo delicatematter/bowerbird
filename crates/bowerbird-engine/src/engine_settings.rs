@@ -16,7 +16,7 @@ pub struct EngineSettings {
     pub poll_interval_seconds: u64,
     /// Where a Job makes its Workspace, a copy of the Download that unpacking and other Processors
     /// change while the original keeps seeding; one folder per Job. A relative path starts at
-    /// `paths.data_dir`. On the Download's filesystem the copy shares blocks instead of taking
+    /// the state folder. On the Download's filesystem the copy shares blocks instead of taking
     /// space.
     pub workspace_dir: PathBuf,
     /// How files are copied into a Workspace. Never by hardlink: a Processor would change the
@@ -125,8 +125,8 @@ impl SettingsSection for EngineSettings {
         self.invalid()
     }
 
-    fn resolve_paths(&mut self, data_dir: &Path) {
-        self.workspace_dir = data_dir.join(&self.workspace_dir);
+    fn resolve_paths(&mut self, state: &Path) {
+        self.workspace_dir = state.join(&self.workspace_dir);
     }
 }
 

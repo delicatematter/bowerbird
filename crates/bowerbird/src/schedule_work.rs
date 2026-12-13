@@ -144,7 +144,6 @@ fn count(n: usize, what: &str) -> String {
 #[cfg(test)]
 mod tests {
     use bowerbird_core::{CallContext, Caller, OperationError, Registry};
-    use bowerbird_settings::Settings;
     use serde_json::{Value, json};
 
     async fn try_call(
@@ -169,9 +168,7 @@ mod tests {
     #[tokio::test]
     async fn run_now_does_the_work_each_schedule_names() {
         let dir = tempfile::tempdir().unwrap();
-        let data_dir = format!("paths.data_dir={}", dir.path().display());
-        let settings = Settings::from_sources(None, [], &[data_dir]).unwrap();
-        let registry = crate::app(settings).unwrap().registry;
+        let registry = crate::app_in(dir.path(), &[]).registry;
         let media = dir.path().join("media");
         let film = media.join("The Godfather (1972)");
         std::fs::create_dir_all(&film).unwrap();

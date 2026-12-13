@@ -5,15 +5,16 @@
 //! [`ConfigKind`]: bowerbird_core::ConfigKind
 
 mod config;
-mod config_settings;
 mod diff;
 mod operations;
+mod secret_fields;
+mod secret_operations;
 mod text_diff;
 
 pub use config::{
-    Applied, Change, Config, ConfigError, Item, ItemError, KindItems, KindReceiver, Plan,
-    PlannedChange, Saved,
+    Applied, Change, Config, ConfigError, Item, ItemError, ItemSecret, KindItems, KindReceiver,
+    Plan, PlannedChange, Saved,
 };
-pub use config_settings::ConfigSettings;
 pub use diff::FieldDiff;
 pub use operations::{register, register_save};
+pub use secret_operations::{SecretEntry, SecretListOutput, SecretUse};

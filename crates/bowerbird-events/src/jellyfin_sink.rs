@@ -11,7 +11,7 @@ use bowerbird_core::id::{EventId, JellyfinSinkId};
 use bowerbird_core::path_mapping;
 use bowerbird_core::{ConfigKind, Event, EventBus, LoggedEvent, ValidationError};
 use bowerbird_http::HttpClient;
-use bowerbird_settings::Secret;
+use bowerbird_secrets::{SecretName, Secrets};
 use bowerbird_store::{Store, event_log};
 use reqwest::header::AUTHORIZATION;
 use reqwest::{Method, StatusCode};
@@ -19,7 +19,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use tokio::time::Instant;
 
-use crate::sink::{SinkError, SinkName};
+use crate::sink::{SinkError, SinkName, secret};
 use crate::sink_runner::{self, BATCH, POLL, Sent};
 
 /// Tells a Jellyfin server what changed in the Library, defined in
@@ -31,8 +31,8 @@ pub struct JellyfinSink {
     /// Jellyfin's address, e.g. `http://jellyfin:8096`. Bowerbird tells it which folders changed
     /// when it places, replaces or deletes files, so it rescans only those.
     pub url: String,
-    /// A key from Jellyfin's Dashboard > API Keys.
-    pub api_key: Secret,
+    /// The Secret holding a key from Jellyfin's Dashboard > API Keys.
+    pub api_key: SecretName,
     /// Where Jellyfin sees Bowerbird's files when it mounts them at another path; the first match
     /// wins. A path under none is sent as Bowerbird sees it.
     #[serde(default)]
@@ -204,6 +204,7 @@ impl Batch {
 pub(crate) struct Jellyfin {
     sink: JellyfinSink,
     http: HttpClient,
+    secrets: Secrets,
 }
 
 #[derive(Serialize)]
@@ -220,8 +221,12 @@ struct MediaUpdate {
 }
 
 impl Jellyfin {
-    pub(crate) fn new(sink: JellyfinSink, http: HttpClient) -> Self {
-        Self { sink, http }
+    pub(crate) fn new(sink: JellyfinSink, http: HttpClient, secrets: Secrets) -> Self {
+        Self {
+            sink,
+            http,
+            secrets,
+        }
     }
 
     /// `POST /Library/Media/Updated` with the folders, so Jellyfin rescans those alone.
@@ -261,9 +266,10 @@ impl Jellyfin {
 
     async fn post(&self, path: &str, body: Option<Vec<u8>>) -> Result<(), SinkError> {
         let url = format!("{}{path}", self.sink.url.trim_end_matches('/'));
+        let api_key = secret(&self.secrets, &self.sink.api_key)?;
         let mut request = self.http.request(Method::POST, &url).header(
             AUTHORIZATION,
-            format!("MediaBrowser Token=\"{}\"", self.sink.api_key.expose()),
+            format!("MediaBrowser Token=\"{}\"", api_key.expose()),
         );
         if let Some(body) = body {
             request = request

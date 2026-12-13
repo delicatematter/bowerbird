@@ -11,7 +11,7 @@ use bowerbird_core::id::WebhookId;
 use bowerbird_core::operation::JsonObject;
 use bowerbird_core::{CallContext, Caller, ConfigKind, ErrorKind, OperationError, Registry};
 use bowerbird_rest::ApiError;
-use bowerbird_settings::Secret;
+use bowerbird_secrets::{SecretName, Secrets};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -27,9 +27,9 @@ pub const WEBHOOKS_PATH: &str = "/api/v1/webhooks";
 pub struct Webhook {
     /// The Operation a request to `/api/v1/webhooks/<id>` calls, e.g. `want_add`.
     pub operation: String,
-    /// What a request proves it knows, with `Authorization: Bearer <secret>` or an
+    /// The Secret a request proves it knows, with `Authorization: Bearer <value>` or an
     /// `X-Bowerbird-Signature` over its body; any other request is refused.
-    pub secret: Secret,
+    pub secret: SecretName,
     /// Fixed arguments to the Operation, merged over the JSON object the request sends; these win.
     #[serde(default)]
     pub arguments: JsonObject,
@@ -44,14 +44,23 @@ impl ConfigKind for Webhook {
 struct Inbound {
     registry: Arc<Registry>,
     webhooks: KindReceiver<Webhook>,
+    secrets: Secrets,
 }
 
 /// Authenticates by the Webhook's own secret, so mount it outside the server's auth layer.
 /// Reads `webhooks` on every request, so an apply takes effect at once.
-pub(crate) fn router(registry: Arc<Registry>, webhooks: KindReceiver<Webhook>) -> Router {
+pub(crate) fn router(
+    registry: Arc<Registry>,
+    webhooks: KindReceiver<Webhook>,
+    secrets: Secrets,
+) -> Router {
     Router::new()
         .route(&format!("{WEBHOOKS_PATH}/{{id}}"), post(receive))
-        .with_state(Arc::new(Inbound { registry, webhooks }))
+        .with_state(Arc::new(Inbound {
+            registry,
+            webhooks,
+            secrets,
+        }))
 }
 
 async fn receive(
@@ -64,7 +73,12 @@ async fn receive(
     // One answer for an unknown id and a wrong secret, so ids cannot be probed.
     let webhook = webhooks
         .get(&WebhookId::new(id.as_str()))
-        .filter(|webhook| authenticated(webhook.secret.expose(), &headers, &body))
+        .filter(|webhook| {
+            state
+                .secrets
+                .get(&webhook.secret)
+                .is_some_and(|secret| authenticated(secret.expose(), &headers, &body))
+        })
         .ok_or_else(|| {
             OperationError::new(
                 ErrorKind::Unauthenticated,

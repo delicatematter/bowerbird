@@ -1,7 +1,6 @@
 //! What an agent reads before calling: every operation says what it needs and answers,
 //! and every input field says what it is.
 
-use bowerbird_settings::Settings;
 use serde_json::Value;
 
 /// Whether `schema`, the `$defs` it names, or a branch an `Option` wraps it in has a
@@ -40,7 +39,7 @@ fn undescribed(schema: &Value) -> Vec<String> {
 
 #[test]
 fn every_operation_and_input_field_is_described() {
-    let app = crate::app(Settings::defaults().expect("defaults load")).expect("app builds");
+    let (_dir, app) = crate::test_app();
     let mut missing = Vec::new();
     for spec in app.registry.iter() {
         if spec.description.trim().is_empty() {
@@ -80,8 +79,14 @@ async fn every_key_the_settings_form_shows_is_described() {
     use bowerbird_core::{CallContext, Caller};
     use serde_json::json;
 
-    let settings = Settings::defaults().expect("defaults load");
-    let app = crate::Loaded::new(settings).expect("app builds").app;
+    let dir = tempfile::tempdir().expect("temp dir");
+    let folders = crate::Folders::under(dir.path());
+    let secrets =
+        bowerbird_secrets::Secrets::open(&folders.key, &folders.secrets).expect("Secrets open");
+    let settings = bowerbird_settings::Settings::defaults().expect("defaults load");
+    let app = crate::Loaded::new(settings, &folders, secrets)
+        .expect("app builds")
+        .app;
     let call = |name: &'static str| {
         let context = CallContext {
             caller: Caller::Local,

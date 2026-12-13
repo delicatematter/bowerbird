@@ -12,7 +12,8 @@ use bowerbird_core::{
     Caller, ConfigAction, ConfigChange, ConfigKind, ErrorKind, Event, OperationError,
     ValidationError,
 };
-use bowerbird_settings::{Prepared, SaveError, SavedSettings, SecretRef};
+use bowerbird_secrets::{SecretName, Secrets};
+use bowerbird_settings::{Prepared, SaveError, SavedSettings};
 use bowerbird_store::{Store, StoreError, event_log};
 use rusqlite::Connection;
 use schemars::JsonSchema;
@@ -22,14 +23,11 @@ use serde_json::Value;
 use sha2::{Digest as _, Sha256};
 use tokio::sync::watch;
 
-use crate::config_settings::ConfigSettings;
 use crate::diff::{FieldDiff, diff};
+use crate::secret_fields::secret_fields;
 use crate::text_diff::text_diff;
 
 const EXTENSION: &str = "yaml";
-
-/// Stands in for a value that was a secret given where its reference belongs.
-const WITHHELD: &str = "(withheld: a secret's value)";
 
 pub use bowerbird_core::KindReceiver;
 
@@ -75,7 +73,7 @@ impl From<ConfigError> for OperationError {
             ConfigError::Conflict => Self::new(ErrorKind::Conflict, error.to_string())
                 .with_hint("run config_plan again, review it, and apply with its new base"),
             ConfigError::Io { .. } => Self::new(ErrorKind::Unavailable, error.to_string())
-                .with_hint("check that the config directory in settings exists and is writable"),
+                .with_hint("check that the state folder exists and is writable"),
             ConfigError::Store(error) => error.into(),
             ConfigError::Settings(error) => error.into(),
             ConfigError::Duplicate(_) | ConfigError::Serialize(_) => {
@@ -137,7 +135,7 @@ pub struct PlannedChange {
     pub action: ConfigAction,
     pub fields: Vec<FieldDiff>,
     /// The file as a line diff: `-` removed, `+` added, a space for context, `@@` for
-    /// unchanged lines left out. Empty when a secret's value would show in it.
+    /// unchanged lines left out.
     pub diff: String,
     /// The file's comments below its top are lost: a rewrite keeps only the comment block
     /// the file starts with.
@@ -171,8 +169,8 @@ pub struct Item {
     pub id: ConfigItemId,
     /// Absent when the file is not valid YAML.
     pub item: Option<Value>,
-    /// The file as written. Absent when it holds a secret's value instead of a reference.
-    pub text: Option<String>,
+    /// The file as written.
+    pub text: String,
     /// Non-empty when the running process ignores this file.
     pub errors: Vec<ValidationError>,
 }
@@ -193,17 +191,63 @@ pub struct Config {
     dir: PathBuf,
     store: Store,
     bus: EventBus,
+    secrets: Secrets,
     kinds: BTreeMap<&'static str, Arc<dyn AnyKind>>,
 }
 
+/// Where a Config item names a Secret.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct ItemSecret {
+    pub kind: &'static str,
+    pub id: ConfigItemId,
+    pub field: String,
+    pub name: SecretName,
+}
+
 impl Config {
-    pub fn new(settings: ConfigSettings, store: Store, bus: EventBus) -> Self {
+    /// `dir` is `config/` in the state folder.
+    pub fn new(dir: PathBuf, store: Store, bus: EventBus, secrets: Secrets) -> Self {
         Self {
-            dir: settings.dir,
+            dir,
             store,
             bus,
+            secrets,
             kinds: BTreeMap::new(),
         }
+    }
+
+    pub fn secrets(&self) -> &Secrets {
+        &self.secrets
+    }
+
+    /// Hands every kind's items to its receivers again, so a Secret set or deleted is in
+    /// force at once. Blocks on file I/O.
+    pub fn refresh(&self) -> Result<(), ConfigError> {
+        for any in self.kinds.values() {
+            any.publish(&read_folder(&self.dir.join(any.folder()))?);
+        }
+        Ok(())
+    }
+
+    /// Every Secret named in any item on disk, valid or not. Blocks on file I/O.
+    pub fn item_secrets(&self) -> Result<Vec<ItemSecret>, ConfigError> {
+        let mut found = Vec::new();
+        for (kind, any) in &self.kinds {
+            for (id, file) in read_folder(&self.dir.join(any.folder()))? {
+                let Ok(content) = file.content else {
+                    continue;
+                };
+                for (field, name) in any.secret_fields(&content) {
+                    found.push(ItemSecret {
+                        kind,
+                        id: id.clone(),
+                        field,
+                        name,
+                    });
+                }
+            }
+        }
+        Ok(found)
     }
 
     /// Claims kind `K` and loads its items. Files that fail validation are logged and
@@ -226,7 +270,8 @@ impl Config {
         let kind: Arc<dyn AnyKind> = Arc::new(TypedKind::<K> {
             sender,
             validate: Box::new(validate),
-            secret_keys: secret_keys(&schema_for::<K>()),
+            schema: schema_for::<K>(),
+            secrets: self.secrets.clone(),
         });
         kind.publish(&read_folder(&self.dir.join(K::FOLDER))?);
         self.kinds.insert(K::KEY, kind);
@@ -288,7 +333,7 @@ impl Config {
         };
         let mut base = Sha256::new();
         let mut seen = BTreeSet::new();
-        for mut change in changes {
+        for change in changes {
             let error = |field: &str, message: String| ItemError {
                 kind: change.kind.clone(),
                 id: change.id.clone(),
@@ -311,30 +356,21 @@ impl Config {
                 base.update(before.text.as_bytes());
             }
             base.update([0xff]);
-            let mut withheld = false;
-            if let Some(item) = &mut change.item {
+            if let Some(item) = &change.item {
                 for invalid in any.check(&change.id, item) {
                     plan.errors.push(error(&invalid.field, invalid.message));
                 }
-                withheld = withhold_secrets(any.secret_keys(), item);
             }
-            // A hand-written file can hold a secret's value too.
             let (before_text, before_item) = match before {
                 Some(File {
                     text,
-                    content: Ok(mut content),
-                }) => {
-                    withheld |= withhold_secrets(any.secret_keys(), &mut content);
-                    (Some(text), Some(content))
-                }
+                    content: Ok(content),
+                }) => (Some(text), Some(content)),
                 // An unparseable file is still there to replace or delete.
                 Some(File {
                     text,
                     content: Err(_),
-                }) => {
-                    withheld |= names_secret(any.secret_keys(), &text);
-                    (Some(text), Some(Value::Null))
-                }
+                }) => (Some(text), Some(Value::Null)),
                 None => (None, None),
             };
             let action = match (&before_item, &change.item) {
@@ -364,11 +400,7 @@ impl Config {
                 id: change.id,
                 action,
                 fields,
-                diff: if withheld {
-                    String::new()
-                } else {
-                    text_diff(&before_text, text.as_deref().unwrap_or_default())
-                },
+                diff: text_diff(&before_text, text.as_deref().unwrap_or_default()),
                 comments_lost,
                 item: change.item,
                 text,
@@ -559,7 +591,10 @@ trait AnyKind: Send + Sync {
     fn folder(&self) -> &'static str;
     fn schema(&self) -> Value;
     fn check(&self, id: &ConfigItemId, item: &Value) -> Vec<ValidationError>;
-    fn secret_keys(&self) -> &SecretKeys;
+    /// [`Self::check`], and each Secret the item names that is not set: what keeps a
+    /// file out of the receivers.
+    fn check_loaded(&self, id: &ConfigItemId, item: &Value) -> Vec<ValidationError>;
+    fn secret_fields(&self, item: &Value) -> BTreeSet<(String, SecretName)>;
     fn publish(&self, files: &[(ConfigItemId, File)]);
 }
 
@@ -568,7 +603,8 @@ type Validate<K> = Box<dyn Fn(&K) -> Vec<ValidationError> + Send + Sync>;
 struct TypedKind<K: ConfigKind> {
     sender: watch::Sender<Arc<BTreeMap<K::Id, K>>>,
     validate: Validate<K>,
-    secret_keys: SecretKeys,
+    schema: Value,
+    secrets: Secrets,
 }
 
 fn schema_for<K: JsonSchema>() -> Value {
@@ -609,22 +645,38 @@ impl<K: ConfigKind> AnyKind for TypedKind<K> {
     }
 
     fn schema(&self) -> Value {
-        schema_for::<K>()
+        self.schema.clone()
     }
 
     fn check(&self, id: &ConfigItemId, item: &Value) -> Vec<ValidationError> {
         self.parse(id, item).err().unwrap_or_default()
     }
 
-    fn secret_keys(&self) -> &SecretKeys {
-        &self.secret_keys
+    fn check_loaded(&self, id: &ConfigItemId, item: &Value) -> Vec<ValidationError> {
+        let mut errors = self.check(id, item);
+        for (field, name) in self.secret_fields(item) {
+            if !self.secrets.is_set(&name) {
+                errors.push(ValidationError::new(
+                    field,
+                    format!("Secret {name} is not set"),
+                ));
+            }
+        }
+        errors
+    }
+
+    fn secret_fields(&self, item: &Value) -> BTreeSet<(String, SecretName)> {
+        secret_fields(item, &self.schema)
     }
 
     fn publish(&self, files: &[(ConfigItemId, File)]) {
         let mut items = BTreeMap::new();
         for (id, file) in files {
             let parsed = match &file.content {
-                Ok(content) => self.parse(id, content),
+                Ok(content) => match self.check_loaded(id, content) {
+                    errors if errors.is_empty() => self.parse(id, content),
+                    errors => Err(errors),
+                },
                 Err(error) => Err(vec![error.clone()]),
             };
             match parsed {
@@ -650,152 +702,19 @@ impl<K: ConfigKind> AnyKind for TypedKind<K> {
 
 fn item(any: &dyn AnyKind, id: ConfigItemId, file: File) -> Item {
     match file.content {
-        Ok(mut content) => {
-            let errors = any.check(&id, &content);
-            let withheld = withhold_secrets(any.secret_keys(), &mut content);
-            Item {
-                id,
-                item: Some(content),
-                text: (!withheld).then_some(file.text),
-                errors,
-            }
-        }
-        Err(mut error) => {
-            let withheld = names_secret(any.secret_keys(), &file.text);
-            if withheld {
-                // The parser quotes the lines around the error; its first line keeps the
-                // position and the reason.
-                error
-                    .message
-                    .truncate(error.message.find('\n').unwrap_or(error.message.len()));
-            }
-            Item {
-                id,
-                item: None,
-                text: (!withheld).then_some(file.text),
-                errors: vec![error],
-            }
-        }
+        Ok(content) => Item {
+            errors: any.check_loaded(&id, &content),
+            id,
+            item: Some(content),
+            text: file.text,
+        },
+        Err(error) => Item {
+            id,
+            item: None,
+            text: file.text,
+            errors: vec![error],
+        },
     }
-}
-
-/// Property names, lowercase, whose values are Secrets.
-#[derive(Debug, Default)]
-struct SecretKeys {
-    /// The value is a Secret.
-    values: BTreeSet<String>,
-    /// The value maps any name to a Secret, as a webhook sink's `headers`.
-    maps: BTreeSet<String>,
-}
-
-impl SecretKeys {
-    fn contains(&self, key: &str) -> bool {
-        self.values.contains(key) || self.maps.contains(key)
-    }
-}
-
-/// Every property name, at any depth, whose schema is a Secret's or a map of them. Taken
-/// from the schema because parsing stops at its first error, which can hide a Secret's
-/// refusal.
-fn secret_keys(schema: &Value) -> SecretKeys {
-    let mut keys = SecretKeys::default();
-    collect_secret_keys(schema, &mut keys);
-    keys
-}
-
-fn collect_secret_keys(schema: &Value, keys: &mut SecretKeys) {
-    match schema {
-        Value::Object(object) => {
-            if let Some(Value::Object(properties)) = object.get("properties") {
-                for (key, property) in properties {
-                    if is_secret_schema(property) {
-                        keys.values.insert(key.to_lowercase());
-                    } else if property
-                        .get("additionalProperties")
-                        .is_some_and(is_secret_schema)
-                    {
-                        keys.maps.insert(key.to_lowercase());
-                    }
-                }
-            }
-            object
-                .values()
-                .for_each(|value| collect_secret_keys(value, keys));
-        }
-        Value::Array(values) => values
-            .iter()
-            .for_each(|value| collect_secret_keys(value, keys)),
-        _ => {}
-    }
-}
-
-/// A `$ref` to `SecretRef`, also inside the `anyOf` an `Option` makes.
-fn is_secret_schema(schema: &Value) -> bool {
-    let secret_ref = format!("/{}", SecretRef::schema_name());
-    let is_ref = |schema: &Value| {
-        schema
-            .get("$ref")
-            .and_then(Value::as_str)
-            .is_some_and(|target| target.ends_with(&secret_ref))
-    };
-    is_ref(schema)
-        || ["anyOf", "oneOf", "allOf"].iter().any(|combinator| {
-            schema
-                .get(combinator)
-                .and_then(Value::as_array)
-                .is_some_and(|schemas| schemas.iter().any(is_ref))
-        })
-}
-
-/// Replaces each value under a secret key that is not a reference and says whether there
-/// was one, so the caller holds back the text too. Case-blind, to catch a mistyped `API_KEY`.
-fn withhold_secrets(keys: &SecretKeys, value: &mut Value) -> bool {
-    let mut withheld = false;
-    match value {
-        Value::Object(object) => {
-            for (key, value) in object.iter_mut() {
-                let key = key.to_lowercase();
-                if keys.maps.contains(&key)
-                    && let Value::Object(map) = value
-                {
-                    for value in map.values_mut() {
-                        if !is_reference(value) {
-                            *value = Value::String(WITHHELD.to_owned());
-                            withheld = true;
-                        }
-                    }
-                } else if keys.contains(&key) && !is_reference(value) {
-                    *value = Value::String(WITHHELD.to_owned());
-                    withheld = true;
-                } else {
-                    withheld |= withhold_secrets(keys, value);
-                }
-            }
-        }
-        Value::Array(values) => {
-            for value in values {
-                withheld |= withhold_secrets(keys, value);
-            }
-        }
-        _ => {}
-    }
-    withheld
-}
-
-/// A reference, or null for a secret left out.
-fn is_reference(value: &Value) -> bool {
-    value.is_null() || SecretRef::is_reference(value)
-}
-
-/// Whether text that does not parse has a line keyed by a secret key; its value cannot be
-/// told from a reference then, so the text is held back.
-fn names_secret(keys: &SecretKeys, text: &str) -> bool {
-    text.lines().any(|line| {
-        let line = line.trim_start().trim_start_matches(['-', ' ', '"', '\'']);
-        line.split_once(':').is_some_and(|(key, _)| {
-            keys.contains(&key.trim_end_matches(['"', '\'', ' ']).to_lowercase())
-        })
-    })
 }
 
 /// The new file: the old file's leading comment block, then the item. Keys come out in
@@ -917,7 +836,6 @@ fn write_atomically(path: &Path, text: &str) -> Result<(), ConfigError> {
 #[cfg(test)]
 mod tests {
     use bowerbird_core::id::LibraryId;
-    use bowerbird_settings::Secret;
     use schemars::JsonSchema;
     use serde::{Deserialize, Serialize};
     use serde_json::json;
@@ -931,9 +849,7 @@ mod tests {
     struct Library {
         path: PathBuf,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        key: Option<Secret>,
-        #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-        headers: BTreeMap<String, Secret>,
+        key: Option<SecretName>,
     }
 
     impl ConfigKind for Library {
@@ -954,11 +870,23 @@ mod tests {
         Store::new(dir.path().join("bowerbird.db"), &[])
     }
 
+    /// A key made in the folder on first use, as a fresh start makes one.
+    fn new_config(dir: &TempDir) -> Config {
+        let key = dir.path().join("key");
+        let secrets = dir.path().join("secrets");
+        fs::create_dir_all(&key).unwrap();
+        fs::create_dir_all(&secrets).unwrap();
+        let secrets = Secrets::open(&key, &secrets).unwrap();
+        Config::new(
+            dir.path().join("config"),
+            store(dir),
+            EventBus::default(),
+            secrets,
+        )
+    }
+
     fn config(dir: &TempDir) -> (Config, KindReceiver<Library>) {
-        let settings = ConfigSettings {
-            dir: dir.path().join("config"),
-        };
-        let mut config = Config::new(settings, store(dir), EventBus::default());
+        let mut config = new_config(dir);
         let libraries = config.kind::<Library>().unwrap();
         (config, libraries)
     }
@@ -1045,7 +973,7 @@ mod tests {
             PathBuf::from("/media/films")
         );
         let got = config.get("library", "films").unwrap();
-        assert_eq!(got.text.as_deref(), Some("path: /media/films\n"));
+        assert_eq!(got.text, "path: /media/films\n");
         assert_eq!(got.item, Some(json!({"path": "/media/films"})));
 
         let plan = config
@@ -1138,107 +1066,36 @@ mod tests {
         assert_eq!(changes[0].id.as_str(), "films");
     }
 
-    #[test]
-    fn a_secret_value_is_refused_and_never_shown() {
-        let dir = TempDir::new().unwrap();
-        let (config, _) = config(&dir);
-        write(&dir, "old", "path: /old\nkey: hunter1\n");
-        let plan = config
-            .plan(vec![
-                change("films", Some(json!({"path": "/f", "key": "hunter2"}))),
-                change("old", Some(json!({"path": "/old", "key": "hunter3"}))),
-            ])
-            .unwrap();
-        assert_eq!(plan.errors.len(), 2, "{:?}", plan.errors);
-        assert_eq!(plan.errors[0].field, "key");
-        assert!(
-            plan.errors[0].message.contains("{env: NAME}"),
-            "the refusal must say how to give a reference: {}",
-            plan.errors[0].message
-        );
-        let shown = serde_json::to_string(&plan).unwrap();
-        for value in ["hunter1", "hunter2", "hunter3"] {
-            assert!(!shown.contains(value), "{value} in the plan: {shown}");
-        }
-        let listed = serde_json::to_string(&config.list(None).unwrap()).unwrap();
-        assert!(!listed.contains("hunter1"), "{listed}");
-        let old = config.get("library", "old").unwrap();
-        assert!(old.text.is_none(), "text with a secret's value shown");
-    }
-
-    #[test]
-    fn a_secret_value_is_withheld_behind_another_error() {
-        let dir = TempDir::new().unwrap();
-        let (config, _) = config(&dir);
-        // `PATH` sorts before `key` and fails first, so `key` is never parsed.
-        write(&dir, "typo", "PATH: /t\nkey: hunter1\n");
-        write(&dir, "broken", "key: hunter2\npath: [\n");
-        write(&dir, "shouted", "path: /s\nKEY: hunter3\n");
-        let plan = config
-            .plan(vec![
-                change("typo", Some(json!({"PATH": "/t", "key": "hunter4"}))),
-                change("broken", None),
-            ])
-            .unwrap();
-        let shown = serde_json::to_string(&plan).unwrap();
-        let listed = serde_json::to_string(&config.list(None).unwrap()).unwrap();
-        let got = serde_json::to_string(&config.get("library", "broken").unwrap()).unwrap();
-        for shown in [shown, listed, got] {
-            for value in ["hunter1", "hunter2", "hunter3", "hunter4"] {
-                assert!(!shown.contains(value), "{value} shown: {shown}");
-            }
-        }
-    }
-
-    #[test]
-    fn a_secret_value_in_a_map_of_secrets_is_withheld() {
-        let dir = TempDir::new().unwrap();
-        let (config, _) = config(&dir);
-        write(&dir, "old", "path: /old\nheaders:\n  X-Key: hunter1\n");
-        let plan = config
-            .plan(vec![change(
-                "films",
-                Some(json!({"path": "/f", "headers": {
-                    "Authorization": "Bearer hunter2",
-                    "X-Ref": {"env": "SOME_KEY"},
-                }})),
-            )])
-            .unwrap();
-        let shown = serde_json::to_string(&plan).unwrap();
-        assert!(!shown.contains("hunter2"), "{shown}");
-        assert!(shown.contains("SOME_KEY"), "a reference is shown: {shown}");
-        let got = serde_json::to_string(&config.get("library", "old").unwrap()).unwrap();
-        assert!(!got.contains("hunter1"), "{got}");
-    }
-
-    #[test]
-    fn a_reference_is_shown() {
-        let dir = TempDir::new().unwrap();
-        let (config, _) = config(&dir);
-        write(&dir, "films", "path: /f\nkey:\n  env: FILMS_KEY\n");
-        let got = config.get("library", "films").unwrap();
-        assert_eq!(
-            got.item,
-            Some(json!({"path": "/f", "key": {"env": "FILMS_KEY"}}))
-        );
-        assert!(got.text.is_some(), "a reference's text held back");
-    }
-
     #[tokio::test]
-    async fn a_secret_reference_is_written_as_the_reference() {
+    async fn an_item_naming_an_unset_secret_waits_for_it() {
         let dir = TempDir::new().unwrap();
+        write(&dir, "films", "path: /f\nkey: library.films.key\n");
         let (config, libraries) = config(&dir);
-        let secret = dir.path().join("key");
-        fs::write(&secret, "hunter2\n").unwrap();
-        let item = json!({"path": "/f", "key": {"file": secret}});
-        apply(&config, vec![change("films", Some(item))])
+        assert!(libraries.borrow().is_empty(), "loaded without its Secret");
+        let listed = config.get("library", "films").unwrap();
+        assert_eq!(listed.errors[0].field, "key");
+        assert!(
+            listed.errors[0]
+                .message
+                .contains("library.films.key is not set"),
+            "{:?}",
+            listed.errors
+        );
+        let name = SecretName::try_new("library.films.key").unwrap();
+        config
+            .secrets()
+            .set(
+                name.clone(),
+                bowerbird_secrets::Plaintext::new("hunter2".to_owned()),
+            )
             .await
             .unwrap();
-        let text = fs::read_to_string(file(&dir, "films")).unwrap();
-        assert!(!text.contains("hunter2"), "{text}");
-        assert!(text.contains("file:"), "{text}");
+        config.refresh().unwrap();
         let loaded = &libraries.borrow()[&LibraryId::new("films")];
-        assert_eq!(loaded.key.as_ref().map(Secret::expose), Some("hunter2"));
+        assert_eq!(loaded.key.as_ref(), Some(&name));
+        let found = config.item_secrets().unwrap();
+        assert_eq!(found.len(), 1);
+        assert_eq!((found[0].kind, found[0].field.as_str()), ("library", "key"));
     }
 
     #[tokio::test]
@@ -1295,10 +1152,7 @@ mod tests {
         let dir = TempDir::new().unwrap();
         write(&dir, "ok", "path: /ok\n");
         write(&dir, "pool", "path: /pool\n");
-        let settings = ConfigSettings {
-            dir: dir.path().join("config"),
-        };
-        let mut config = Config::new(settings, store(&dir), EventBus::default());
+        let mut config = new_config(&dir);
         let libraries = config
             .kind_validated(|library: &Library| {
                 if library.path.starts_with("/pool") {
@@ -1327,10 +1181,7 @@ mod tests {
             fs::create_dir_all(path.parent().unwrap()).unwrap();
             fs::write(path, library).unwrap();
         }
-        let settings = ConfigSettings {
-            dir: dir.path().join("config"),
-        };
-        let mut config = Config::new(settings, store(&dir), EventBus::default());
+        let mut config = new_config(&dir);
         let libraries = config.kind::<bowerbird_core::Library>().unwrap();
         let loaded: Vec<String> = libraries.borrow().keys().map(ToString::to_string).collect();
         assert_eq!(loaded, ["library"]);
@@ -1369,7 +1220,7 @@ mod tests {
         let items = &kinds[0].items;
         assert_eq!(items.len(), 2, "{items:?}");
         assert_eq!(items[0].id.as_str(), "bad");
-        assert_eq!(items[0].text.as_deref(), Some("path: [\n"));
+        assert_eq!(items[0].text, "path: [\n");
         assert!(
             !items[0].errors.is_empty(),
             "bad YAML listed without errors"

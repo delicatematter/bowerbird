@@ -1,0 +1,29 @@
+[package]
+name = "bowerbird-secrets"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+age.workspace = true
+bowerbird-core.workspace = true
+rustix.workspace = true
+schemars.workspace = true
+serde.workspace = true
+tempfile = { workspace = true, optional = true }
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+zeroize.workspace = true
+
+[features]
+# `testing::secrets`, for other crates' tests.
+testing = ["dep:tempfile"]
+
+[dev-dependencies]
+serde_json.workspace = true
+tempfile.workspace = true
+
+[lints]
+workspace = true

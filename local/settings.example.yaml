@@ -1,6 +1,5 @@
-# Copy to ~/.config/bowerbird-local/settings.yaml (or $BOWERBIRD_LOCAL_SETTINGS).
-# Indexers are Config items in the config folder; a key is a {file: ...} outside the repo
-# (local/indexers/).
+# Copy to ~/.config/bowerbird-local/state/settings.yaml. Indexers are Config items in
+# state/config/; their keys are Secrets, named here only (local/README.md).
 metadata:
   films: radarr_metadata
   shows: skyhook

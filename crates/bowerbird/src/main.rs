@@ -1,5 +1,6 @@
 #[cfg(test)]
 mod described;
+mod folders;
 #[cfg(test)]
 mod lists;
 #[cfg(test)]
@@ -19,6 +20,7 @@ mod writes;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use anyhow::Context as _;
 use bowerbird_auth::Auth;
 use bowerbird_core::plugin::{DownloadClient, MetadataSource, MetadataSourceName};
 use bowerbird_core::{EventBus, Registry};
@@ -29,11 +31,14 @@ use bowerbird_observability::{Observability, ObservabilitySettings};
 use bowerbird_rules::Profiles;
 use bowerbird_schedules::Schedules;
 use bowerbird_script::ScriptHost;
-use bowerbird_settings::{DEFAULT_FILE, Settings};
+use bowerbird_secrets::Secrets;
+use bowerbird_settings::Settings;
 use bowerbird_store::{Migrations, Retention, Store};
 use clap::{Arg, ArgAction, Command, value_parser};
 
 use crate::serve::ServeSettings;
+
+pub(crate) use crate::folders::Folders;
 
 /// A crate with tables adds its `Migrations` here.
 const AREAS: &[Migrations] = &[
@@ -59,25 +64,33 @@ struct App {
 
 /// Every crate with operations exposes `register`; add one line here per crate, passing
 /// `settings.section()?` when it has a settings section.
-fn app(mut settings: Settings) -> anyhow::Result<App> {
+fn app(mut settings: Settings, folders: &Folders, secrets: Secrets) -> anyhow::Result<App> {
     let mut registry = Registry::default();
     bowerbird_parser::register(&mut registry)?;
     let mut script_host = ScriptHost::new(bowerbird_script::ScriptLimits::default());
     bowerbird_indexers::register_host_functions(script_host.engine_mut());
     let scripts = Arc::new(script_host);
     bowerbird_script::register(&mut registry, &scripts)?;
-    let cache_settings: bowerbird_cache::CacheSettings = settings.section()?;
-    let database = settings.data_dir().join("bowerbird.db");
-    let own_folders = bowerbird_library::OwnFolders::data_dir(settings.data_dir())
-        .with("cache", cache_settings.dir.clone())
-        .with("database", database.clone());
+    let mut cache_settings: bowerbird_cache::CacheSettings = settings.section()?;
+    cache_settings.dir.clone_from(&folders.cache);
+    let database = folders.state.join("bowerbird.db");
+    let config_dir = folders.state.join("config");
+    let own_folders = bowerbird_library::OwnFolders::state(&folders.state)
+        .with("the cache folder", folders.cache.clone())
+        .with("the secrets folder", folders.secrets.clone())
+        .with("the key folder", folders.key.clone())
+        .with("the database", database.clone());
     let caches = bowerbird_cache::Caches::new(cache_settings);
     bowerbird_cache::register(&mut registry, &caches)?;
     // Built once: clones share the connection pool and the per-host interval. Plugin
     // crates take a clone at registration.
     let http = HttpClient::new(&settings.section()?)?;
-    let qbittorrent =
-        bowerbird_qbittorrent::Qbittorrent::new(settings.section()?, http.clone())?.map(Arc::new);
+    let qbittorrent = bowerbird_qbittorrent::Qbittorrent::new(
+        settings.section()?,
+        http.clone(),
+        secrets.clone(),
+    )?
+    .map(Arc::new);
     let download_client = qbittorrent
         .clone()
         .map(|client| client as Arc<dyn DownloadClient>);
@@ -89,11 +102,9 @@ fn app(mut settings: Settings) -> anyhow::Result<App> {
     )));
     bowerbird_events::register(&mut registry, &store)?;
     let (metadata_source, metadata_keys) =
-        metadata_source(&mut settings, &http, &caches, &store, &bus)?;
-    let auth = Auth::new(settings.section()?, store.clone())?;
+        metadata_source(&mut settings, &http, &caches, &store, &bus, &secrets)?;
+    let auth = Auth::new(settings.section()?, store.clone(), secrets.clone())?;
     bowerbird_auth::register(&mut registry, &auth)?;
-    // A crate with a Config kind claims it here and hands the receiver to whatever uses it.
-    let config_settings: bowerbird_config::ConfigSettings = settings.section()?;
     let retention = Retention::new(
         store.clone(),
         bus.clone(),
@@ -102,12 +113,14 @@ fn app(mut settings: Settings) -> anyhow::Result<App> {
     );
     let mut engine_settings: bowerbird_engine::EngineSettings = settings.section()?;
     let own_folders = own_folders
-        .with("config.dir", config_settings.dir.clone())
+        .with("the Config folder", config_dir.clone())
         .with(
             "engine.workspace_dir",
             engine_settings.workspace_dir.clone(),
         );
-    let mut config = bowerbird_config::Config::new(config_settings, store.clone(), bus.clone());
+    // A crate with a Config kind claims it here and hands the receiver to whatever uses it.
+    let mut config =
+        bowerbird_config::Config::new(config_dir, store.clone(), bus.clone(), secrets.clone());
     let libraries = config.kind_validated(bowerbird_library::validate_library(&own_folders))?;
     let placement =
         bowerbird_library::RootChooser::new(libraries.clone()).with_own_folders(own_folders);
@@ -154,6 +167,7 @@ fn app(mut settings: Settings) -> anyhow::Result<App> {
         indexer_scripts,
         Arc::clone(&scripts),
         http.clone(),
+        secrets.clone(),
     ));
     bowerbird_indexers::register(&mut registry, &built)?;
     let indexers: Arc<Indexers> = Arc::new(move || built.indexers());
@@ -194,12 +208,14 @@ fn app(mut settings: Settings) -> anyhow::Result<App> {
         store.clone(),
         bus,
         http,
+        secrets,
     );
     system::register(&mut registry)?;
     // Last: it rejects any section no crate claimed above.
     let saved = Arc::new(bowerbird_settings::SavedSettings::new(settings.finish()?));
     bowerbird_settings::register(&mut registry, &saved)?;
-    bowerbird_config::register_save(&mut registry, &config, &saved)?;
+    let own_secrets = vec![(bowerbird_auth::session_key(), "session")];
+    bowerbird_config::register_save(&mut registry, &config, &saved, own_secrets)?;
     Ok(App {
         registry,
         auth,
@@ -221,14 +237,19 @@ fn metadata_source(
     caches: &bowerbird_cache::Caches,
     store: &Store,
     bus: &EventBus,
+    secrets: &Secrets,
 ) -> anyhow::Result<(Arc<dyn MetadataSource>, Vec<RateLimitKey>)> {
     use bowerbird_metadata::{FilmSource, MetadataSettings, ShowSource, Sources, Watched};
     let chosen: MetadataSettings = settings.section()?;
     let tmdb: bowerbird_tmdb::TmdbSettings = settings.section()?;
     let skyhook: bowerbird_skyhook::SkyhookSettings = settings.section()?;
     let radarr: bowerbird_radarr_metadata::RadarrMetadataSettings = settings.section()?;
-    let tmdb: Arc<dyn MetadataSource> =
-        Arc::new(bowerbird_tmdb::Tmdb::new(tmdb, http.clone(), caches)?);
+    let tmdb: Arc<dyn MetadataSource> = Arc::new(bowerbird_tmdb::Tmdb::new(
+        tmdb,
+        http.clone(),
+        caches,
+        secrets.clone(),
+    )?);
     let watched = |name, source: Arc<dyn MetadataSource>| -> Arc<dyn MetadataSource> {
         Arc::new(Watched::new(name, source, store.clone(), bus.clone()))
     };
@@ -280,30 +301,33 @@ fn plugins(
     }
 }
 
-const SETTINGS: &str = "settings";
 const SET: &str = "set";
 
 fn command() -> Command {
-    Command::new("bowerbird")
-        .version(format!("{} ({})", env!("CARGO_PKG_VERSION"), system::COMMIT))
-        .about("Finds, fetches and files media: serves REST, MCP and the UI over HTTP.")
-        .arg(
-            Arg::new(SETTINGS)
-                .long(SETTINGS)
-                .env("BOWERBIRD_SETTINGS")
-                .value_name("FILE")
+    let mut command = Command::new("bowerbird")
+        .version(format!(
+            "{} ({})",
+            env!("CARGO_PKG_VERSION"),
+            system::COMMIT
+        ))
+        .about("Finds, fetches and files media: serves REST, MCP and the UI over HTTP.");
+    for (flag, default, help) in folders::FLAGS {
+        command = command.arg(
+            Arg::new(flag)
+                .long(flag)
+                .value_name("FOLDER")
                 .value_parser(value_parser!(PathBuf))
-                .help(format!(
-                    "Settings file [default: {DEFAULT_FILE} if present]"
-                )),
-        )
-        .arg(
-            Arg::new(SET)
-                .long(SET)
-                .action(ArgAction::Append)
-                .value_name("KEY=VALUE")
-                .help("Override one setting, e.g. serve.listen=0.0.0.0:7979; wins over the file and BOWERBIRD_<SECTION>__<KEY>"),
-        )
+                .default_value(default)
+                .help(help),
+        );
+    }
+    command.arg(
+        Arg::new(SET)
+            .long(SET)
+            .action(ArgAction::Append)
+            .value_name("KEY=VALUE")
+            .help("Override one setting, e.g. serve.listen=0.0.0.0:7979; wins over settings.yaml and BOWERBIRD_<SECTION>__<KEY>"),
+    )
 }
 
 pub(crate) struct Loaded {
@@ -313,20 +337,38 @@ pub(crate) struct Loaded {
 }
 
 impl Loaded {
-    pub(crate) fn new(mut settings: Settings) -> anyhow::Result<Self> {
+    pub(crate) fn new(
+        mut settings: Settings,
+        folders: &Folders,
+        secrets: Secrets,
+    ) -> anyhow::Result<Self> {
         Ok(Self {
             observability: settings.section()?,
             serve: settings.section()?,
-            app: app(settings)?,
+            app: app(settings, folders, secrets)?,
         })
     }
 }
 
 async fn run() -> anyhow::Result<Exit> {
+    // Help and version exit here, before any folder is touched.
     let args = command().get_matches();
-    let file = args.get_one::<PathBuf>(SETTINGS).cloned();
+    let [state, secrets, cache, key] = folders::FLAGS
+        .map(|(flag, _, _)| args.get_one::<PathBuf>(flag).cloned().unwrap_or_default());
+    let folders = Folders {
+        state,
+        secrets,
+        cache,
+        key,
+    };
     let flags: Vec<String> = args.get_many(SET).into_iter().flatten().cloned().collect();
-    // Claiming a section resolves its secrets, which reads files: all of it is blocking.
+    // Before any Secret is in memory.
+    bowerbird_secrets::forbid_core_dumps().context("turning core dumps off")?;
+    let opening = folders.clone();
+    let secrets =
+        tokio::task::spawn_blocking(move || Secrets::open(&opening.key, &opening.secrets))
+            .await??;
+    let with = secrets.clone();
     let Loaded {
         observability,
         serve,
@@ -340,10 +382,13 @@ async fn run() -> anyhow::Result<Exit> {
                 store,
                 saved,
             },
-    } = tokio::task::spawn_blocking(move || Loaded::new(Settings::load(file.as_deref(), &flags)?))
-        .await??;
+    } = tokio::task::spawn_blocking(move || {
+        Loaded::new(Settings::load(&folders.state, &flags)?, &folders, with)
+    })
+    .await??;
     // Lives until `run` returns: dropping it flushes pending error reports.
-    let observability = Observability::init(&observability)?;
+    let observability = Observability::init(&observability, &secrets)?;
+    secrets.log_opened();
     serve::serve(
         Arc::new(registry),
         auth,
@@ -355,6 +400,23 @@ async fn run() -> anyhow::Result<Exit> {
         &observability,
     )
     .await
+}
+
+/// The app over fresh folders in a temporary directory, at default settings.
+#[cfg(test)]
+pub(crate) fn test_app() -> (tempfile::TempDir, App) {
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let app = app_in(dir.path(), &[]);
+    (dir, app)
+}
+
+/// The app over the folders under `dir`, opened as a start would; `flags` as `--set`.
+#[cfg(test)]
+pub(crate) fn app_in(dir: &std::path::Path, flags: &[String]) -> App {
+    let folders = Folders::under(dir);
+    let secrets = Secrets::open(&folders.key, &folders.secrets).expect("Secrets open");
+    let settings = Settings::load(&folders.state, flags).expect("settings load");
+    app(settings, &folders, secrets).expect("app builds")
 }
 
 /// How the process ends: `serve` restarts to apply saved settings.
@@ -464,7 +526,8 @@ mod tests {
 
     #[test]
     fn no_operation_carries_an_integer_id() {
-        let registry = app(Settings::defaults().unwrap()).unwrap().registry;
+        let (_dir, app) = test_app();
+        let registry = app.registry;
         let mut found = Vec::new();
         for spec in registry.iter() {
             let sides = [

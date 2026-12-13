@@ -2903,3 +2903,14 @@ button.help-mark:focus-visible {
     transition: none;
   }
 }
+
+.recipient {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.recipient code {
+  overflow-wrap: anywhere;
+}

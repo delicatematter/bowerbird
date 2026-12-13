@@ -32,7 +32,7 @@ jobs:
     # Same CI image as ci.yml, pinned to the same tag@digest. No Docker daemon, so
     # crane assembles and pushes the image.
     container:
-      image: ghcr.io/delicatematter/bowerbird-ci:c8246aee031a0b74@sha256:c51ec2603224b59e578b0a9aca54f960768450cb5e041d66cef16eec1e371f28
+      image: ghcr.io/delicatematter/bowerbird-ci:0bfe1ff2dc2ae65e@sha256:17f3811599407a4a9ef6cdae32cc0ee07826a111d65f8d4972943b24f0921044
       credentials:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}
@@ -97,6 +97,10 @@ jobs:
             mkdir -p "$root"
             install -m 0755 "target/$CARGO_BUILD_TARGET/release/$bin" "$root/$bin"
             tar --owner=0 --group=0 --numeric-owner -cf "$RUNNER_TEMP/$bin-layer.tar" -C "$root" "$bin"
+            # The four folders the binary defaults to, empty and the runtime user's alone.
+            mkdir -p "$root/state" "$root/secrets" "$root/cache" "$root/key"
+            tar --owner=65534 --group=65534 --numeric-owner --mode=0700 -rf "$RUNNER_TEMP/$bin-layer.tar" \
+              -C "$root" state secrets cache key
             # An empty base is FROM scratch. TLS roots are compiled in, so no CA file.
             crane append --oci-empty-base -f "$RUNNER_TEMP/$bin-layer.tar" -t "$build:layer" >&2
             crane mutate "$build:layer" -t "$build:final" \
@@ -118,7 +122,6 @@ jobs:
             echo "$digest"
           }
           digest=$(push bowerbird "$IMAGE" \
-            --env BOWERBIRD_SERVE__LISTEN=0.0.0.0:7979 \
-            --env BOWERBIRD_PATHS__DATA_DIR=/data)
+            --env BOWERBIRD_SERVE__LISTEN=0.0.0.0:7979)
           [ -n "$digest" ] || exit 1
           echo "digest=$digest" >> "$GITHUB_OUTPUT"

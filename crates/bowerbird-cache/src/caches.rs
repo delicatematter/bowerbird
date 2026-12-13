@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::hash::Hash;
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 
@@ -16,7 +16,8 @@ use crate::memory_cache::MemoryCache;
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct CacheSettings {
-    /// Each File cache is a directory under this one: `cache/` under paths.data_dir.
+    /// Each File cache is a directory under this one: the cache folder, which is not a
+    /// setting.
     #[serde(skip)]
     pub dir: PathBuf,
     /// The most disk each metadata source's cache of answers may take. A sweep deletes the oldest
@@ -39,10 +40,6 @@ impl Default for CacheSettings {
 
 impl bowerbird_settings::SettingsSection for CacheSettings {
     const KEY: &'static str = "cache";
-
-    fn resolve_paths(&mut self, data_dir: &Path) {
-        self.dir = data_dir.join("cache");
-    }
 }
 
 bowerbird_core::text_enum! {

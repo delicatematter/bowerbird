@@ -39,7 +39,7 @@ use bowerbird_core::plugin::{MetadataSource, TitleQuery};
 use bowerbird_core::{ExternalIds, Kind};
 use bowerbird_http::{HttpClient, HttpSettings};
 use bowerbird_tmdb::{Tmdb, TmdbSettings};
-use serde_json::{Value, json};
+use serde_json::Value;
 
 const TMDB: &str = "https://api.themoviedb.org";
 
@@ -101,6 +101,8 @@ fn fixtures() -> PathBuf {
 async fn record() {
     let token = std::env::var("TMDB_TOKEN").expect("TMDB_TOKEN: the v4 read access token");
     assert!(!token.is_empty(), "TMDB_TOKEN is empty");
+    let (_secrets_dir, secrets) =
+        bowerbird_secrets::testing::secrets_with(&[("tmdb.api_key", &token)]);
     let scratch = tempfile::tempdir().unwrap();
     let written = scratch.path().join("written");
     std::fs::create_dir_all(&written).unwrap();
@@ -115,7 +117,7 @@ async fn record() {
     tokio::spawn(async move { axum::serve(listener, app).await });
 
     let settings = TmdbSettings {
-        api_key: Some(serde_json::from_value(json!({"env": "TMDB_TOKEN"})).unwrap()),
+        api_key: Some(bowerbird_secrets::SecretName::try_new("tmdb.api_key").unwrap()),
         url,
         ..TmdbSettings::default()
     };
@@ -124,7 +126,7 @@ async fn record() {
         ..CacheSettings::default()
     });
     let http = HttpClient::new(&HttpSettings::default()).unwrap();
-    let tmdb = Tmdb::new(settings, http, &caches).unwrap();
+    let tmdb = Tmdb::new(settings, http, &caches, secrets.clone()).unwrap();
     let mut failed = 0;
     for call in CALLS {
         let asked = match call {

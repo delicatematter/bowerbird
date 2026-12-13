@@ -11,6 +11,7 @@ import { OnDisk, useOnDiskWaiting } from "./OnDisk";
 import { Profiles } from "./Profiles";
 import { ConfigItems, Roots, SettingValues, type SettingsPage } from "./SettingsBlocks";
 import { Schedules } from "./Schedules";
+import { Secrets } from "./Secrets";
 import { IMPORT_STEP_PATH, ONBOARDING_PATH } from "./Onboarding";
 import { Warnings, warningsChanged } from "./Warnings";
 
@@ -173,6 +174,10 @@ function Blocks({ page, user, onChanged }: { page: SettingsPage; user: User; onC
         </>
       );
     case "advanced":
-      return <Subpage page={page} title="Advanced" />;
+      return (
+        <Subpage page={page} title="Advanced">
+          <Secrets />
+        </Subpage>
+      );
   }
 }

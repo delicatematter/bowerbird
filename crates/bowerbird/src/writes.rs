@@ -1,8 +1,6 @@
 //! Every operation that changes state, so a new one fails here until someone has asked how
 //! other windows and Sinks hear of it: an Event, a Nudge, or neither.
 
-use bowerbird_settings::Settings;
-
 const WRITES: &[&str] = &[
     "want_add",
     "want_rescope",
@@ -33,11 +31,13 @@ const WRITES: &[&str] = &[
     "user_set",
     "user_remove",
     "token_remove",
+    "secret_set",
+    "secret_remove",
 ];
 
 #[test]
 fn every_write_is_heard() {
-    let app = crate::app(Settings::defaults().expect("defaults load")).expect("app builds");
+    let (_dir, app) = crate::test_app();
     let writes: Vec<&str> = app
         .registry
         .iter()

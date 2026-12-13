@@ -22,16 +22,16 @@ pub struct OwnFolders {
 struct OwnFolder {
     name: &'static str,
     path: PathBuf,
-    /// The Data dir only holds the others: a Root inside it, beside them, is fine.
+    /// The state folder only holds the others: a Root inside it, beside them, is fine.
     may_hold_roots: bool,
 }
 
 impl OwnFolders {
-    /// `paths.data_dir`: no Root may hold it.
-    pub fn data_dir(path: impl Into<PathBuf>) -> Self {
+    /// The state folder: no Root may hold it.
+    pub fn state(path: impl Into<PathBuf>) -> Self {
         Self {
             folders: vec![OwnFolder {
-                name: "paths.data_dir",
+                name: "the state folder",
                 path: path.into(),
                 may_hold_roots: true,
             }],
@@ -220,15 +220,15 @@ mod tests {
     }
 
     fn own(data: &Path) -> OwnFolders {
-        OwnFolders::data_dir(data)
-            .with("config.dir", data.join("config"))
+        OwnFolders::state(data)
+            .with("the Config folder", data.join("config"))
             .with("engine.workspace_dir", data.join("workspaces"))
             .with("cache", data.join("cache"))
             .with("database", data.join("bowerbird.db"))
     }
 
     /// Each pair, with every own folder there or not yet: refused, naming both paths
-    /// resolved; a Root beside them, inside the Data dir, is fine.
+    /// resolved; a Root beside them, inside the state folder, is fine.
     #[test]
     fn a_root_overlapping_an_own_folder_or_another_root_is_refused() {
         let temp = tempfile::tempdir().unwrap();
@@ -251,10 +251,10 @@ mod tests {
                 "is the same folder as engine.workspace_dir",
             ),
             (data.join("workspaces/x"), "is inside engine.workspace_dir"),
-            (data.join("config/films"), "is inside config.dir"),
+            (data.join("config/films"), "is inside the Config folder"),
             (data.join("cache/a"), "is inside cache"),
-            (data.clone(), "holds paths.data_dir"),
-            (base.clone(), "holds paths.data_dir"),
+            (data.clone(), "holds the state folder"),
+            (base.clone(), "holds the state folder"),
         ];
         for (path, why) in cases {
             let found = refused(&[("films", path.clone())]);

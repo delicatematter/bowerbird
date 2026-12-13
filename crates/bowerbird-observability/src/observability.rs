@@ -20,7 +20,7 @@ use tracing_subscriber::filter::{self, LevelFilter};
 use tracing_subscriber::layer::{Layer as _, SubscriberExt as _};
 use tracing_subscriber::util::{SubscriberInitExt as _, TryInitError};
 
-use bowerbird_settings::Secret;
+use bowerbird_secrets::{Plaintext, Secrets};
 
 use crate::observability_settings::{LogFormat, ObservabilitySettings};
 
@@ -62,7 +62,10 @@ pub struct Observability {
 impl Observability {
     /// Installs the process-wide log subscriber, metrics recorder and, with a DSN, error
     /// reporting. Call once, as soon as settings load.
-    pub fn init(settings: &ObservabilitySettings) -> Result<Self, ObservabilityError> {
+    pub fn init(
+        settings: &ObservabilitySettings,
+        secrets: &Secrets,
+    ) -> Result<Self, ObservabilityError> {
         let filter = EnvFilter::try_new(&settings.log_level)?;
         let json = match settings.log_format {
             LogFormat::Auto => !io::stderr().is_terminal(),
@@ -75,7 +78,15 @@ impl Observability {
                 .json()
                 .with_writer(io::stderr)
         });
-        let sentry = settings.sentry_dsn.as_ref().map(sentry_init).transpose()?;
+        let dsn = settings
+            .sentry_dsn
+            .as_ref()
+            .map(|name| (name, secrets.get(name)));
+        let sentry = dsn
+            .as_ref()
+            .and_then(|(_, value)| value.as_ref())
+            .map(sentry_init)
+            .transpose()?;
         // Error events become reports; info and warn ride along as breadcrumbs.
         let breadcrumb_layer = sentry.is_some().then(|| {
             BreadcrumbLayer::new().with_filter(filter::filter_fn(|metadata| {
@@ -92,6 +103,9 @@ impl Observability {
             .with(breadcrumb_layer)
             .with(error_layer)
             .try_init()?;
+        if let Some((name, None)) = dsn {
+            tracing::warn!("error reporting is off: Secret {name} is not set");
+        }
         let metrics = PrometheusBuilder::new().install_recorder()?;
         Ok(Self {
             metrics,
@@ -168,7 +182,7 @@ pub async fn track_requests(request: Request, next: Next) -> Response {
     response
 }
 
-fn sentry_init(dsn: &Secret) -> Result<ClientInitGuard, ObservabilityError> {
+fn sentry_init(dsn: &Plaintext) -> Result<ClientInitGuard, ObservabilityError> {
     let dsn: sentry::types::Dsn = dsn
         .expose()
         .parse()

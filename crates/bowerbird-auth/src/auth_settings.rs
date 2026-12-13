@@ -1,4 +1,5 @@
-use bowerbird_settings::{Secret, SettingsSection};
+use bowerbird_secrets::SecretName;
+use bowerbird_settings::SettingsSection;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -49,8 +50,8 @@ pub struct OidcSettings {
     pub issuer: String,
     /// The client id the provider gave Bowerbird.
     pub client_id: String,
-    /// The client secret the provider gave Bowerbird.
-    pub client_secret: Secret,
+    /// The Secret holding the client secret the provider gave Bowerbird.
+    pub client_secret: SecretName,
     /// The name on the sign-in button.
     #[serde(default = "default_provider_name")]
     pub provider_name: String,

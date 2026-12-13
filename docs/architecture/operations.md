@@ -19,7 +19,7 @@
 **Revisit if:** a surface crate ends up holding nothing but a re-export.
 
 ### The binary only serves
-**Chose:** `bowerbird` starts the server and takes only `--settings`, `--set`, `--help` and `--version`. Agents call REST or MCP with a Token.
+**Chose:** `bowerbird` starts the server and takes only the four folder flags, `--set`, `--help` and `--version`. Agents call REST or MCP with a Token.
 **Over:** a CLI generated from the operation list, run in-process or against a server, and MCP over stdio.
 **Because:** the project (#520): agents call the API themselves. A second process opening the store is what needed cross-process locks and checks (#530). The cost: no reset of a forgotten password from the host; with one account and no other way in, the store is wiped.
 **Revisit if:** an agent needs host-side recovery, such as a forgotten only password.

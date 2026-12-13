@@ -61,7 +61,7 @@
 **Because:** a receiver down for a day must not flood the log and every other Sink, yet the person needs to see it without reading logs.
 
 ### Webhook sink headers are Secrets only
-**Chose:** every `headers` value is a reference (`{env}` or `{file}`); Config withholds any value under `headers` that is not.
+**Chose:** every `headers` value names a Secret, read at each send; an unset Secret fails that send naming the Secret; a value that is not a valid header value fails it naming the header.
 **Over:** plain values, with Secrets allowed.
 **Because:** headers are where keys go, and a plain `Authorization` value cannot be told from a harmless one, so it would be shown back in plans and lists.
 

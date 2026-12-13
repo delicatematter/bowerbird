@@ -3,7 +3,7 @@
 import { useState, type ReactNode } from "react";
 import { call } from "../api";
 import { Ago, Empty, ErrorBox, Loading, useLoad } from "../common";
-import { FieldEditor, at, defaults, useDraft, withAt, type Access } from "../fields";
+import { FieldEditor, SecretNamesUnder, at, defaults, useDraft, withAt, type Access } from "../fields";
 import type { LiveMessage } from "../live";
 import HOMES from "../settings-homes.json";
 import { ScanState, useScanning } from "./OnDisk";
@@ -300,7 +300,13 @@ function ItemPanel(props: {
             {error.field && <code>{error.field}</code>} {error.message}
           </p>
         ))}
-      {!removed && (file?.item !== null || drafted) && fields.map((field) => <FieldEditor key={field.key} field={field} access={access} />)}
+      {!removed && (file?.item !== null || drafted) && (
+        <SecretNamesUnder value={`${kind}.${id}.`}>
+          {fields.map((field) => (
+            <FieldEditor key={field.key} field={field} access={access} />
+          ))}
+        </SecretNamesUnder>
+      )}
       {!removed && file && file.item === null && !drafted && <p className="trouble">not valid YAML</p>}
       {props.extra}
     </Fold>

@@ -211,7 +211,6 @@ async fn shutdown_signal() {
 mod tests {
     use axum::body::Body;
     use axum::http::{Request, header};
-    use bowerbird_settings::Settings;
     use serde_json::json;
     use tower::ServiceExt as _;
 
@@ -321,15 +320,13 @@ mod tests {
 
     /// A router as `serve` builds it, with MCP login at `http://bowerbird.test`.
     async fn router(dir: &tempfile::TempDir) -> (Router, Arc<Registry>) {
-        let data_dir = format!("paths.data_dir={}", dir.path().display());
         let public_url = "auth.public_url=http://bowerbird.test".to_owned();
-        let settings = Settings::from_sources(None, [], &[data_dir, public_url]).unwrap();
         let crate::App {
             registry,
             auth,
             events,
             ..
-        } = crate::app(settings).unwrap();
+        } = crate::app_in(dir.path(), &[public_url]);
         auth.load_key().await.unwrap();
         let registry = Arc::new(registry);
         (

@@ -7,7 +7,7 @@
 **Revisit if:** areas need to migrate each other's tables.
 
 ### A newer build keeps the stored state
-**Chose:** `crates/bowerbird/tests/kept_state.rs` is the guard: it starts the current binary on a Data dir captured from an older one ([fixture](../../crates/bowerbird/tests/fixtures/kept_state/README.md)) and checks it through REST. Until #569's step 7, a PR that changes a stored shape or where the store lives edits the area's SQL in place, adds no numbered migration, and re-captures the fixture with its README's command. At step 7 the fixture is captured once more and frozen; re-capturing it after that is a wipe and is agreed first. A removed or renamed key in a stored Config item or `settings.saved.yaml` must not stop a start (#568).
+**Chose:** `crates/bowerbird/tests/kept_state.rs` is the guard: it starts the current binary on the folders captured from an older one ([fixture](../../crates/bowerbird/tests/fixtures/kept_state/README.md)) and checks it through REST. Until #569's step 7, a PR that changes a stored shape or where the store lives edits the area's SQL in place, adds no numbered migration, and re-captures the fixture with its README's command. At step 7 the fixture is captured once more and frozen; re-capturing it after that is a wipe and is agreed first. A removed or renamed key in a stored Config item or `settings.saved.yaml` must not stop a start (#568).
 **Over:** numbered migrations, or no upgrade test.
 **Because:** a product decision. Every store, the operator's included, is wiped once at step 7, so a migration before it keeps nothing.
 
@@ -40,7 +40,7 @@
 **Because:** a long prune never holds up Jobs.
 
 ### No Backups of its own
-**Chose:** Bowerbird makes no backups; whatever backs up the machine backs up `paths.data_dir`. The state is `bowerbird.db` with its `bowerbird.db-wal` and `bowerbird.db-shm` and the Config directory (`config.dir`, default `config/`); `cache/` and `workspaces/` can be lost. Copy them with Bowerbird stopped, or from a filesystem snapshot (ZFS, btrfs, LVM) that takes all three database files at one instant. `settings.yaml` and the secrets it references live with the deployment.
+**Chose:** Bowerbird makes no backups; whatever backs up the machine backs up the state and secrets folders, and the key apart from them. The state is `bowerbird.db` with its `bowerbird.db-wal` and `bowerbird.db-shm`, `config/` and the settings files; the cache folder and `workspaces/` can be lost. Copy them with Bowerbird stopped, or from a filesystem snapshot (ZFS, btrfs, LVM) that takes all three database files at one instant.
 **Over:** a `backup` Schedule and operations (#390 removed them).
 **Because:** not core, and the machine's own backup covers it. A copy of the live database, or of its three files at different moments, can be torn.
 **Revisit if:** an operator runs Bowerbird where nothing backs up the disk.

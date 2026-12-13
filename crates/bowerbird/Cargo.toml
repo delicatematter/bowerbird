@@ -28,6 +28,7 @@ bowerbird-radarr-metadata.workspace = true
 bowerbird-rest.workspace = true
 bowerbird-rules.workspace = true
 bowerbird-schedules.workspace = true
+bowerbird-secrets.workspace = true
 bowerbird-script.workspace = true
 bowerbird-settings.workspace = true
 bowerbird-skyhook.workspace = true

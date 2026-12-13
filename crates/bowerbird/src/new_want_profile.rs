@@ -5,16 +5,10 @@ use std::path::Path;
 
 use bowerbird_core::id::UserId;
 use bowerbird_core::{CallContext, Caller};
-use bowerbird_settings::Settings;
 use serde_json::{Value, json};
 
-fn start(data_dir: &Path) -> crate::App {
-    let environment = [(
-        "BOWERBIRD_PATHS__DATA_DIR".to_owned(),
-        data_dir.display().to_string(),
-    )];
-    let settings = Settings::from_sources(None, environment, &[]).expect("settings load");
-    crate::app(settings).expect("app builds")
+fn start(dir: &Path) -> crate::App {
+    crate::app_in(dir, &[])
 }
 
 async fn call(app: &crate::App, caller: &Caller, name: &str, input: Value) -> Value {

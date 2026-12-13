@@ -29,8 +29,7 @@ async fn listen(router: Router) -> std::io::Result<String> {
 #[tokio::test]
 async fn a_new_want_reaches_the_sink_and_the_event_list() {
     let dir = tempfile::tempdir().unwrap();
-    let secret_file = dir.path().join("secret");
-    std::fs::write(&secret_file, SECRET).unwrap();
+    let (_secrets_dir, secrets) = bowerbird_secrets::testing::secrets_with(&[("hook", SECRET)]);
 
     let (received, mut deliveries) = mpsc::unbounded_channel();
     let receiver = Router::new().route(
@@ -46,7 +45,7 @@ async fn a_new_want_reaches_the_sink_and_the_event_list() {
     let receiver_url = listen(receiver).await.unwrap();
 
     let sinks: BTreeMap<WebhookSinkId, WebhookSink> = serde_json::from_value(json!({
-        "test": { "url": format!("{receiver_url}/hook"), "secret": { "file": secret_file } }
+        "test": { "url": format!("{receiver_url}/hook"), "secret": "hook" }
     }))
     .unwrap();
     let (_sinks, sinks) = watch::channel(Arc::new(sinks));
@@ -75,12 +74,20 @@ async fn a_new_want_reaches_the_sink_and_the_event_list() {
     bowerbird_events::register(&mut registry, &store).unwrap();
     let registry = Arc::new(registry);
     let (_jellyfin, jellyfin) = watch::channel(Arc::new(BTreeMap::new()));
-    let events = Events::new(webhooks_receiver, sinks, jellyfin, store, bus, http);
+    let events = Events::new(
+        webhooks_receiver,
+        sinks,
+        jellyfin,
+        store,
+        bus,
+        http,
+        secrets,
+    );
     events.start_sinks().await.unwrap();
     let webhooks_url = listen(events.router(Arc::clone(&registry))).await.unwrap();
     let webhook: Webhook = serde_json::from_value(json!({
         "operation": "want_add",
-        "secret": { "file": secret_file },
+        "secret": "hook",
         "arguments": { "profile_id": "1080p" }
     }))
     .unwrap();

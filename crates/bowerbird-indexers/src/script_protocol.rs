@@ -1,7 +1,7 @@
 //! The script protocol: Bowerbird owns the loop, the network, the Secrets and the Rate
 //! limit; the script only describes a request and reads a response.
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
 
 use bowerbird_core::id::IndexerId;
@@ -11,6 +11,7 @@ use bowerbird_core::plugin::{
 use bowerbird_core::{Access, ErrorKind, FilledLink, Kind, OperationError, Release};
 use bowerbird_http::{HttpClient, HttpError, RateLimitKey, link_refused, read_torrent};
 use bowerbird_script::{Script, ScriptError, ScriptHost};
+use bowerbird_secrets::Plaintext;
 use bowerbird_torznab::Indexer;
 use futures::FutureExt as _;
 use futures::future::BoxFuture;
@@ -38,6 +39,8 @@ pub struct ScriptIndexer {
     http: HttpClient,
     rate_limit_key: RateLimitKey,
     access: Access,
+    /// A pasted cookie, sent as it is.
+    cookie: Option<Plaintext>,
     hosts: Hosts,
     responses: RecentResponses,
     sessions: SiteSessions,
@@ -48,10 +51,21 @@ pub struct ScriptIndexer {
 /// The cookies a Site request carries, and the Sign-in they came from.
 type Signed = Option<(SignIn, Jar)>;
 
+/// An Indexer with the values of the Secrets its `access` names.
+pub struct WithAccess {
+    pub id: IndexerId,
+    pub indexer: Indexer,
+    /// By Access name.
+    pub values: BTreeMap<String, Plaintext>,
+}
+
 impl ScriptIndexer {
     pub fn new(
-        indexer_id: IndexerId,
-        indexer: Indexer,
+        WithAccess {
+            id: indexer_id,
+            indexer,
+            values,
+        }: WithAccess,
         script: IndexerScript,
         host: Arc<ScriptHost>,
         http: HttpClient,
@@ -71,14 +85,14 @@ impl ScriptIndexer {
                 .chain(url.host_str().map(str::to_owned)),
         );
         let mut access = Access::default();
-        for (name, secret) in &indexer.access {
-            access = access.with(name, secret.expose());
+        for (name, value) in &values {
+            access = access.with(name, value.expose());
         }
-        let sign_ins = script.usable_sign_ins(|name| indexer.access.contains_key(name));
+        let sign_ins = script.usable_sign_ins(|name| values.contains_key(name));
         // Each value of a pasted cookie is marked too, should the site echo one alone;
         // filling one of those markers gives the whole cookie, which nothing asks for.
         if sign_ins.contains(&SignIn::Cookie)
-            && let Some(cookie) = indexer.access.get(indexer_script::COOKIE)
+            && let Some(cookie) = values.get(indexer_script::COOKIE)
         {
             for (_, value) in Jar::pasted(cookie.expose()).cookies() {
                 access = access.with(indexer_script::COOKIE, value);
@@ -94,6 +108,7 @@ impl ScriptIndexer {
             host,
             http,
             access,
+            cookie: values.get(indexer_script::COOKIE).cloned(),
             hosts,
             responses,
             sessions,
@@ -507,7 +522,7 @@ impl ScriptIndexer {
         for &kind in &self.sign_ins {
             match kind {
                 SignIn::Cookie => {
-                    if let Some(cookie) = self.indexer.access.get(indexer_script::COOKIE) {
+                    if let Some(cookie) = &self.cookie {
                         return Ok(Some((kind, Jar::pasted(cookie.expose()))));
                     }
                 }

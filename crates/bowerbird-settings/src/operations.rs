@@ -28,7 +28,7 @@ impl From<SaveError> for OperationError {
             SaveError::Conflict => Self::new(ErrorKind::Conflict, error.to_string())
                 .with_hint("read settings_get again and save once more"),
             SaveError::Io { .. } => Self::new(ErrorKind::Unavailable, error.to_string())
-                .with_hint("check that paths.data_dir exists and is writable"),
+                .with_hint("check that the state folder exists and is writable"),
             SaveError::Serialize(_) | SaveError::Poisoned => {
                 Self::new(ErrorKind::Internal, error.to_string())
             }
@@ -66,7 +66,7 @@ impl Operation for SettingsSchema {
 
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct SettingsEffectiveOutput {
-    /// Every section with defaults filled in. Secrets show as their reference.
+    /// Every section with defaults filled in.
     pub settings: Map<String, Value>,
     /// Where each non-default value came from, by dotted key.
     #[schemars(with = "BTreeMap<String, String>")]
@@ -87,54 +87,5 @@ impl Operation for SettingsEffective {
             settings: self.0.settings.clone(),
             origins: self.0.origins.clone(),
         })
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use std::path::{Path, PathBuf};
-
-    use bowerbird_core::Caller;
-    use serde::Deserialize;
-
-    use super::*;
-    use crate::{Secret, Settings, SettingsSection};
-
-    #[derive(Debug, Default, Serialize, Deserialize, JsonSchema)]
-    #[serde(default, deny_unknown_fields)]
-    struct Radarr {
-        url: String,
-        api_key: Option<Secret>,
-        token: Option<Secret>,
-    }
-
-    impl SettingsSection for Radarr {
-        const KEY: &'static str = "radarr";
-    }
-
-    #[tokio::test]
-    async fn a_secret_s_origin_is_where_its_reference_was_set() {
-        // PATH is set wherever tests run, so the references resolve.
-        let file = "radarr:\n  url: http://radarr\n  api_key:\n    env: PATH\n";
-        let environment = [("BOWERBIRD_RADARR__TOKEN__ENV".to_owned(), "PATH".to_owned())];
-        let mut settings =
-            Settings::from_sources(Some((Path::new("s.yaml"), file)), environment, &[]).unwrap();
-        settings.section::<Radarr>().unwrap();
-        let operation = SettingsEffective(Arc::new(settings.finish().unwrap()));
-        let context = CallContext {
-            caller: Caller::Local,
-        };
-        let output = operation.call(context, NoInput {}).await.unwrap();
-        let origins = output.origins;
-        let file = Origin::File(PathBuf::from("s.yaml"));
-        assert_eq!(origins.get("radarr.api_key"), Some(&file), "{origins:?}");
-        let environment = Origin::Environment("BOWERBIRD_RADARR__TOKEN__ENV".to_owned());
-        assert_eq!(
-            origins.get("radarr.token"),
-            Some(&environment),
-            "{origins:?}"
-        );
-        assert!(!origins.contains_key("radarr.api_key.env"), "{origins:?}");
-        assert_eq!(output.settings["radarr"]["api_key"]["env"], "PATH");
     }
 }

@@ -38,10 +38,10 @@
 **Because:** no maintained pure-Rust YAML library edits a document in place. Sorted keys make every rewrite the same, so a git diff shows only what changed. A header is where people put comments, and keeping it costs a few lines.
 **Revisit if:** operators keep comments beside fields and lose them often.
 
-### A refused secret's value is withheld everywhere
-**Chose:** Config finds a kind's secret keys from its schema (properties whose schema is `SecretRef`) and, at any depth and case-blind, replaces each value under one that is not a reference, in `item` and the field diff, and leaves out the file's `text` and line diff. A file that does not parse loses its `text` and the quoted lines of its error when any line is keyed by a secret key.
-**Over:** withholding at the fields where `Secret` refused with `SECRET_VALUE_REFUSED`.
-**Because:** parsing stops at the first error, so an unknown key that sorts first hid the refusal and the value was shown. A key name shared with a non-secret field is withheld too; that only hides a value that was safe to show.
+### An item names its Secrets
+**Chose:** a secret field holds a Secret's name; Config finds them from the kind's schema (`$ref` to `SecretName`). An item naming a Secret that is not set loads as `ignored`, `Secret <name> is not set`; plan does not refuse it. A set or delete republishes every kind.
+**Over:** the value in the item, withheld from answers.
+**Because:** no file, plan or diff can then hold a value, and an Indexer added before its key waits for it rather than failing the save ([secrets.md](secrets.md)).
 
 ### Disk is the truth; receivers refresh on apply
 **Chose:** plan, list and get read the files every time; receivers get new items only after an apply or a restart.

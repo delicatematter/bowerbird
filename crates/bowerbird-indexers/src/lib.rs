@@ -61,9 +61,7 @@ pub fn validate_indexer(
             .map(|name| {
                 ValidationError::new(
                     format!("access.{name}"),
-                    format!(
-                        "the script {script_id} needs it, e.g. {{file: /secrets/{script_id}.{name}}}"
-                    ),
+                    format!("the script {script_id} needs it: name a Secret"),
                 )
             })
             .collect()

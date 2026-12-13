@@ -1,8 +1,8 @@
-use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
 
 use bowerbird_core::id::{TokenId, UserId};
 use bowerbird_core::{Caller, ErrorKind, OperationError};
+use bowerbird_secrets::Secrets;
 use bowerbird_store::{Store, StoreError};
 use tokio::sync::Semaphore;
 use url::Url;
@@ -33,7 +33,7 @@ pub enum AuthError {
     Refused(String),
     #[error("auth task: {0}")]
     Task(#[from] tokio::task::JoinError),
-    #[error("signing key {0}")]
+    #[error("the Session signing key: {0}")]
     Key(#[from] KeyError),
     #[error("the signing key is not loaded")]
     NoKey,
@@ -69,6 +69,7 @@ impl std::fmt::Debug for Auth {
 
 struct Inner {
     store: Store,
+    secrets: Secrets,
     session_days: u32,
     token_days: u32,
     /// Loaded by `serve` alone: no other command mints or checks a JWT.
@@ -93,13 +94,19 @@ const CONCURRENT_HASHES: usize = 2;
 const DAY: i64 = 86_400;
 
 impl Auth {
-    pub fn new(settings: AuthSettings, store: Store) -> Result<Self, AuthError> {
-        Self::with_clock(settings, store, Arc::new(bowerbird_core::date::now_seconds))
+    pub fn new(settings: AuthSettings, store: Store, secrets: Secrets) -> Result<Self, AuthError> {
+        Self::with_clock(
+            settings,
+            store,
+            secrets,
+            Arc::new(bowerbird_core::date::now_seconds),
+        )
     }
 
     pub(crate) fn with_clock(
         settings: AuthSettings,
         store: Store,
+        secrets: Secrets,
         clock: Clock,
     ) -> Result<Self, AuthError> {
         if settings.session_days == 0 || settings.token_days == 0 {
@@ -120,7 +127,7 @@ impl Auth {
             .map_err(|error| AuthError::Settings(format!("public_url: {error}")))?;
         let oidc = match (settings.oidc, &public_url) {
             (None, _) => None,
-            (Some(oidc), Some(public_url)) => Some(Oidc::new(oidc, public_url)?),
+            (Some(oidc), Some(public_url)) => Some(Oidc::new(oidc, public_url, secrets.clone())?),
             (Some(_), None) => {
                 return Err(AuthError::Settings(
                     "oidc needs public_url, to build its redirect URL".into(),
@@ -131,6 +138,7 @@ impl Auth {
         Ok(Self {
             inner: Arc::new(Inner {
                 store,
+                secrets,
                 session_days: settings.session_days,
                 token_days: settings.token_days,
                 key: OnceLock::new(),
@@ -164,17 +172,11 @@ impl Auth {
         self.inner.password
     }
 
-    /// The signing key, beside the database as the Schedules' lock files are.
-    pub fn key_path(&self) -> PathBuf {
-        let mut path = self.store().path().to_owned().into_os_string();
-        path.push("-session.key");
-        path.into()
-    }
-
     /// Reads the signing key, or makes it. `serve` calls this before it binds.
     pub async fn load_key(&self) -> Result<(), AuthError> {
-        let path = self.key_path();
-        let key = tokio::task::spawn_blocking(move || SigningKey::load_or_create(&path)).await??;
+        let secrets = self.inner.secrets.clone();
+        let key =
+            tokio::task::spawn_blocking(move || SigningKey::load_or_create(&secrets)).await??;
         // A second load reads the same file: keeping the first loses nothing.
         let _ = self.inner.key.set(key);
         Ok(())
@@ -425,7 +427,8 @@ mod tests {
 
     async fn fresh(dir: &tempfile::TempDir) -> Auth {
         let store = Store::new(dir.path().join("test.db"), &[MIGRATIONS]);
-        let auth = Auth::new(AuthSettings::default(), store).unwrap();
+        let (_secrets, secrets) = bowerbird_secrets::testing::secrets();
+        let auth = Auth::new(AuthSettings::default(), store, secrets).unwrap();
         auth.load_key().await.unwrap();
         auth
     }

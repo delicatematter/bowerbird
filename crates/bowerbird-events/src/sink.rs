@@ -1,3 +1,4 @@
+use bowerbird_secrets::{Plaintext, SecretName, Secrets};
 use std::fmt;
 
 use bowerbird_core::id::ConfigItemId;
@@ -43,6 +44,17 @@ pub enum SinkError {
     Status(StatusCode),
     #[error("encoding the Event: {0}")]
     Encode(#[from] serde_json::Error),
+    #[error("Secret {0} is not set")]
+    Unset(SecretName),
+    #[error("the Secret for header {0} is not a valid header value")]
+    NotAHeader(String),
+}
+
+/// A Sink's Secret, or why it cannot send.
+pub(crate) fn secret(secrets: &Secrets, name: &SecretName) -> Result<Plaintext, SinkError> {
+    secrets
+        .get(name)
+        .ok_or_else(|| SinkError::Unset(name.clone()))
 }
 
 impl SinkError {
@@ -54,8 +66,8 @@ impl SinkError {
                     && *status != StatusCode::REQUEST_TIMEOUT
                     && *status != StatusCode::TOO_MANY_REQUESTS
             }
-            Self::Encode(_) => true,
-            Self::Http(_) => false,
+            Self::Encode(_) | Self::NotAHeader(_) => true,
+            Self::Http(_) | Self::Unset(_) => false,
         }
     }
 }

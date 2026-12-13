@@ -21,7 +21,7 @@
 ### Setup sets up no sign-in method
 **Chose:** the setup page offers the methods `auth` already turns on: email and password, and the OIDC button when `auth.oidc` is set. OIDC stays in the settings file.
 **Over:** typing a provider's settings into the setup page.
-**Because:** settings are read at start and hold secrets only as `{env}` or `{file}` references; no operation writes them.
+**Because:** these settings are locked: a wrong one could lock everyone out.
 **Revisit if:** settings become writable through an operation.
 
 ### Onboarding comes after Setup
@@ -89,10 +89,10 @@
 **Because:** only Bowerbird mints and verifies, so a shared key is enough, and both crates are already vetted. A crate brings algorithm choice, which is the classic JWT hole, and more for `cargo deny` to vet.
 **Revisit if:** something other than Bowerbird must verify a Session or a Token.
 
-### The signing key is a file beside the database
-**Chose:** `<database>-session.key`, 32 random bytes, made at the first `serve` start and read at every start. It is written whole, mode 600, under a temporary name and hard-linked into place, which fails if the key exists: a crash leaves no short file, and of two starts at once one key wins. A wrong size or an unreadable file stops the start. No setting names it; only `serve` loads it.
-**Over:** a key in settings, or one made at every start; a no-replace rename, which some filesystems lack.
-**Because:** a restart must keep everyone signed in, and the file goes wherever the database goes. Deleting it signs everyone out. A link works wherever the Placer places (it falls back to one); a data folder without hard links, such as SMB or exFAT, fails the first start, and SQLite is unsafe there anyway.
+### The signing key is a Secret
+**Chose:** the Secret `session-signing-key`, 32 random bytes as base64url, made at the first `serve` start and read at every start. It is linked into place, which fails if it exists, so of two starts at once one key wins. A wrong size stops the start; only `serve` loads it.
+**Over:** a file of its own beside the database; a key in settings, or one made at every start.
+**Because:** a restart must keep everyone signed in, and the key is then encrypted at rest like every other ([secrets.md](secrets.md)). Deleting it signs everyone out.
 **Revisit if:** two instances must accept each other's Sessions.
 
 ### Revocation is a query on every request

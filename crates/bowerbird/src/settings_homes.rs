@@ -16,21 +16,10 @@ struct Home {
     config: Vec<String>,
 }
 
-/// A secret arrives as its reference, `{env: NAME}` or `{file: PATH}`: one value.
-fn secret(value: &Value) -> bool {
-    value.as_object().is_some_and(|map| {
-        map.len() == 1
-            && map
-                .iter()
-                .all(|(kind, name)| (kind == "env" || kind == "file") && name.is_string())
-    })
-}
-
 /// Every value under `key` by dotted key, as the UI lists them; lists stay one value.
 fn leaves(key: &str, value: &Value, out: &mut Vec<String>) {
     if let Value::Object(map) = value
         && !map.is_empty()
-        && !secret(value)
     {
         for (name, inner) in map {
             leaves(&format!("{key}.{name}"), inner, out);
@@ -59,8 +48,14 @@ async fn every_setting_and_config_kind_has_one_settings_subpage() {
     let text = fs::read_to_string(&path).expect("settings-homes.json is readable");
     let homes: BTreeMap<String, Home> = serde_json::from_str(&text).expect("it parses");
     // As `main` loads them: `serve` and `observability` are claimed outside `app`.
+    let dir = tempfile::tempdir().expect("temp dir");
+    let folders = crate::Folders::under(dir.path());
+    let secrets =
+        bowerbird_secrets::Secrets::open(&folders.key, &folders.secrets).expect("Secrets open");
     let settings = Settings::defaults().expect("defaults load");
-    let app = crate::Loaded::new(settings).expect("app builds").app;
+    let app = crate::Loaded::new(settings, &folders, secrets)
+        .expect("app builds")
+        .app;
     let context = || CallContext {
         caller: Caller::Local,
     };

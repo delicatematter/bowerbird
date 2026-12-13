@@ -1,13 +1,15 @@
 use bowerbird_http::RateLimit;
-use bowerbird_settings::{Secret, SettingsSection};
+use bowerbird_secrets::SecretName;
+use bowerbird_settings::SettingsSection;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct TmdbSettings {
-    /// A TMDB API key (v3) or read access token (v4). Without one, TMDB is unavailable.
-    pub api_key: Option<Secret>,
+    /// The Secret holding a TMDB API key (v3) or read access token (v4). Without one, TMDB is
+    /// unavailable.
+    pub api_key: Option<SecretName>,
     /// The address of TMDB's API, which Bowerbird asks about films and shows when `metadata` names
     /// `tmdb`.
     pub url: String,

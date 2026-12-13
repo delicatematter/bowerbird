@@ -24,6 +24,7 @@ pub use operations::register;
 pub use routes::{
     ANONYMOUS_PATHS, AUTH_PATH, SETUP_PATH, authenticate, authenticate_agent, router,
 };
+pub use session::session_key;
 pub use token::Token;
 pub use user::{Email, User};
 pub use value::TokenValue;

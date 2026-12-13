@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use bowerbird_core::id::{IndexerId, IndexerScriptId};
 use bowerbird_core::{ConfigKind, ValidationError};
 use bowerbird_http::RateLimit;
-use bowerbird_settings::Secret;
+use bowerbird_secrets::SecretName;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use url::Url;
@@ -38,11 +38,11 @@ pub struct Indexer {
     /// The Secrets the script asks for, by Access name, e.g. `api_key`. The script sees only
     /// Secret markers, never the values.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub access: BTreeMap<String, Secret>,
-    /// The server's API key; Prowlarr's is under Settings > General. Unset for an Indexer that
-    /// needs none.
+    pub access: BTreeMap<String, SecretName>,
+    /// The Secret holding the server's API key; Prowlarr's is under Settings > General. Unset
+    /// for an Indexer that needs none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub api_key: Option<Secret>,
+    pub api_key: Option<SecretName>,
     /// This Indexer's own category numbers mapped to standard Newznab ones, e.g. `100001: 2040`,
     /// for every Release it returns.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]

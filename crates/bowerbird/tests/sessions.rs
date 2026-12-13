@@ -1,4 +1,5 @@
-//! Sessions and Tokens through the built binary: what a restart keeps, and what ends one.
+//! Sessions, Tokens and Secrets through the built binary: what a restart keeps, what ends
+//! one, and that no value leaks.
 #![allow(
     clippy::disallowed_methods,
     reason = "tests set up and read their own files"
@@ -16,10 +17,10 @@ mod common;
 use common::{serve, write_settings};
 
 const EMAIL: &str = "test@example.com";
-/// The Session signing key, beside the database.
-const KEY_FILE: &str = "bowerbird.db-session.key";
 /// MCP login's issuer; the test reaches the server at its real address.
 const PUBLIC_URL: &str = "http://bowerbird.test";
+/// A dummy, set through `secret_set`.
+const SECRET: &str = "dummy-secret-c0ffee";
 
 struct Bowerbird {
     child: Child,
@@ -127,7 +128,7 @@ impl Bowerbird {
         }
         check(&|| "/metrics".to_owned(), &metrics);
         let db = rusqlite::Connection::open_with_flags(
-            self.dir.join("bowerbird.db"),
+            self.dir.join("state/bowerbird.db"),
             rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
         )
         .unwrap();
@@ -161,12 +162,10 @@ impl Bowerbird {
                 let path = entry.unwrap().path();
                 if path.is_dir() {
                     dirs.push(path);
-                } else if !path.ends_with(KEY_FILE) {
+                } else if let Ok(bytes) = std::fs::read(&path) {
                     // A file can go between listing and reading, as the store's journal does.
-                    if let Ok(bytes) = std::fs::read(&path) {
-                        let text = String::from_utf8_lossy(&bytes);
-                        check(&|| path.display().to_string(), &text);
-                    }
+                    let text = String::from_utf8_lossy(&bytes);
+                    check(&|| path.display().to_string(), &text);
                 }
             }
         }
@@ -206,11 +205,27 @@ async fn a_session_outlives_a_restart_and_ends_at_sign_out_or_a_new_password() {
     let three = bowerbird.sign_in("second horse").await;
     assert_eq!(bowerbird.as_session(&three).await, StatusCode::OK);
 
-    let key = std::fs::read(dir.path().join(KEY_FILE)).unwrap();
-    let base64 = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(&key);
+    let set = "/api/v1/operations/secret_set";
+    let input = json!({"name": "tmdb.api_key", "value": SECRET});
+    let (status, body) = bowerbird.post(set, Some(&three), input).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let list = "/api/v1/operations/secret_list";
+    let (status, body) = bowerbird.post(list, Some(&three), json!({})).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(body.contains("tmdb.api_key"), "{body}");
+
+    // The Session key as Bowerbird holds it, read the way it reads it.
+    let secrets =
+        bowerbird_secrets::Secrets::open(&dir.path().join("key"), &dir.path().join("secrets"))
+            .unwrap();
+    let name = bowerbird_secrets::SecretName::try_new("session-signing-key").unwrap();
+    let base64 = secrets.get(&name).unwrap().expose().to_owned();
+    let key = base64::engine::general_purpose::URL_SAFE_NO_PAD
+        .decode(&base64)
+        .unwrap();
     let hex: String = key.iter().map(|byte| format!("{byte:02x}")).collect();
     bowerbird
-        .assert_nowhere(&three, &[&base64, &hex, &three])
+        .assert_nowhere(&three, &[&base64, &hex, &three, SECRET])
         .await;
 }
 

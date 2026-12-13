@@ -23,16 +23,13 @@ services:
       local:
         ipv4_address: 172.31.79.10
     depends_on: [qbittorrent]
-    environment:
-      BOWERBIRD_SETTINGS: /settings.yaml
-      BOWERBIRD_CONFIG__DIR: /config
     ports:
       - "127.0.0.1:${BOWERBIRD_PORT:-7979}:7979"
     volumes:
-      - ${BOWERBIRD_LOCAL_SETTINGS:-${HOME}/.config/bowerbird-local/settings.yaml}:/settings.yaml:ro
-      - ${BOWERBIRD_LOCAL_CONFIG:-${HOME}/.config/bowerbird-local/config}:/config
-      - ${BOWERBIRD_LOCAL_DATA:-${HOME}/.config/bowerbird-local/data}:/data
-      - ${BOWERBIRD_LOCAL_SECRETS:-${HOME}/.config/bowerbird-local/secrets}:/secrets:ro
+      - ${BOWERBIRD_LOCAL:-${HOME}/.config/bowerbird-local}/state:/state
+      - ${BOWERBIRD_LOCAL:-${HOME}/.config/bowerbird-local}/secrets:/secrets
+      - ${BOWERBIRD_LOCAL:-${HOME}/.config/bowerbird-local}/cache:/cache
+      - ${BOWERBIRD_LOCAL:-${HOME}/.config/bowerbird-local}/key:/key
       # Same path in both containers, so placing links what qBittorrent wrote.
       - ${LIBRARY:-${HOME}/Downloads/library}:/library
 

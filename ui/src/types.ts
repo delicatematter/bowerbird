@@ -405,8 +405,8 @@ export type Item = {
   id: ConfigItemId;
   /** Absent when the file is not valid YAML. */
   item: unknown;
-  /** The file as written. Absent when it holds a secret's value instead of a reference. */
-  text: string | null;
+  /** The file as written. */
+  text: string;
 };
 
 /** A validation error with the item it belongs to. */
@@ -1048,7 +1048,7 @@ export type PlannedChange = {
   comments_lost: boolean;
   /**
    * The file as a line diff: `-` removed, `+` added, a space for context, `@@` for
-   * unchanged lines left out. Empty when a secret's value would show in it.
+   * unchanged lines left out.
    */
   diff: string;
   fields: FieldDiff[];
@@ -1555,6 +1555,25 @@ export type SearchQuery = {
   /** The Part of a show searched for; all `None` for a film. */
   season?: number | null;
   year?: number | null;
+};
+
+export type SecretEntry = {
+  name: SecretName;
+  /** Unset: something names it and it has no value. */
+  set: boolean;
+  used_by: SecretUse[];
+};
+
+export type SecretName = string;
+
+/** What names a Secret. */
+export type SecretUse = {
+  /** A Config kind (`indexer`), `settings`, or what Bowerbird keeps itself (`session`). */
+  by: string;
+  /** The item's dotted field, or the setting's key. */
+  field?: string | null;
+  /** The Config item. */
+  id?: ConfigItemId | null;
 };
 
 /**
@@ -2110,8 +2129,8 @@ export type ConfigGetOutput = {
   id: ConfigItemId;
   /** Absent when the file is not valid YAML. */
   item: unknown;
-  /** The file as written. Absent when it holds a secret's value instead of a reference. */
-  text: string | null;
+  /** The file as written. */
+  text: string;
 };
 
 export type ConfigListOutput = {
@@ -2414,10 +2433,20 @@ export type ScriptCheckOutput = {
   valid: boolean;
 };
 
+export type SecretListOutput = {
+  /** The key's public half: `age -r <recipient>` encrypts a Secret offline. */
+  recipient: string;
+  secrets: SecretEntry[];
+};
+
+export type SecretRemoveOutput = null;
+
+export type SecretSetOutput = null;
+
 export type SettingsEffectiveOutput = {
   /** Where each non-default value came from, by dotted key. */
   origins: Record<string, string>;
-  /** Every section with defaults filled in. Secrets show as their reference. */
+  /** Every section with defaults filled in. */
   settings: Record<string, unknown>;
 };
 
@@ -2431,10 +2460,7 @@ export type SettingsGetOutput = {
    * it.
    */
   restarting: boolean;
-  /**
-   * Every section as the next start reads it, before paths resolve. Secrets show as
-   * their reference.
-   */
+  /** Every section as the next start reads it, before paths resolve. */
   values: Record<string, unknown>;
 };
 
@@ -3208,6 +3234,20 @@ export type ScriptCheckInput = {
   source: string;
 };
 
+export type SecretListInput = Record<string, never>;
+
+export type SecretRemoveInput = {
+  /** Refused while anything names it. */
+  name: SecretName;
+};
+
+export type SecretSetInput = {
+  /** Lower case letters, digits, `.`, `_` and `-`, e.g. `indexer.one.access.api_key`. */
+  name: SecretName;
+  /** Trailing line endings are dropped. Never shown again. */
+  value: string;
+};
+
 export type SettingsEffectiveInput = Record<string, never>;
 
 export type SettingsGetInput = Record<string, never>;
@@ -3217,9 +3257,11 @@ export type SettingsSaveInput = {
   config?: Change[];
   /** Dotted keys set back to their default. */
   reset?: string[];
+  /** Secrets to set, by name, as secret_set does, once everything else is checked. */
+  secrets?: Record<string, string>;
   /**
-   * Dotted key to its new value, e.g. `{"http.timeout_seconds": 60}`. A secret is a
-   * reference, {env: NAME} or {file: PATH}, never its value.
+   * Dotted key to its new value, e.g. `{"http.timeout_seconds": 60}`. A Secret's field
+   * takes its name; its value goes in `secrets`.
    */
   values?: Record<string, unknown>;
 };

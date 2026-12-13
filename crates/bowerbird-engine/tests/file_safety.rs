@@ -69,8 +69,8 @@ fn lib_with(
             roots
         }
     });
-    let own_folders = OwnFolders::data_dir(world.dir.path())
-        .with("engine.workspace_dir", world.path("workspaces"));
+    let own_folders =
+        OwnFolders::state(world.dir.path()).with("engine.workspace_dir", world.path("workspaces"));
     world.placement = world.placement.clone().with_own_folders(own_folders);
     let offered = Arc::new(Mutex::new(Vec::<Release>::new()));
     let shared = Arc::clone(&offered);

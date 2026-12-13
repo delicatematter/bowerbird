@@ -5,7 +5,6 @@
 use std::collections::BTreeMap;
 
 use bowerbird_core::Limit;
-use bowerbird_settings::Settings;
 use serde_json::Value;
 
 const UNPAGED: &[(&str, &str)] = &[
@@ -32,6 +31,7 @@ const UNPAGED: &[(&str, &str)] = &[
     ("root_list", "Config, written by a person"),
     ("schedule_list", "one per built-in Schedule"),
     ("script_check", "one script"),
+    ("secret_list", "one per Secret, set by a person"),
     ("settings_effective", "settings, written by a person"),
     ("settings_get", "one Field per setting, a fixed set"),
     ("sink_list", "Config, written by a person"),
@@ -81,7 +81,7 @@ fn paged(input: &Value, output: &Value) -> bool {
 
 #[test]
 fn every_list_is_paged_or_says_why() {
-    let app = crate::app(Settings::defaults().expect("defaults load")).expect("app builds");
+    let (_dir, app) = crate::test_app();
     let listed: BTreeMap<&str, &str> = UNPAGED.iter().copied().collect();
     let mut unpaged = Vec::new();
     let mut stale = Vec::new();

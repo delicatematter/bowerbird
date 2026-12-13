@@ -4,7 +4,7 @@ use bowerbird_cache::{CacheError, Caches};
 use bowerbird_core::plugin::{MetadataSource, MetadataSourceName, TitleMetadata, TitleQuery};
 use bowerbird_core::{ErrorKind, ExternalIds, Kind, OperationError};
 use bowerbird_http::{HttpClient, MetadataClient, SourceKey};
-use bowerbird_settings::Secret;
+use bowerbird_secrets::{SecretName, Secrets};
 use futures::FutureExt as _;
 use futures::future::BoxFuture;
 use serde::de::DeserializeOwned;
@@ -21,7 +21,8 @@ const APPEND_LIMIT: usize = 20;
 pub struct Tmdb {
     client: MetadataClient,
     image_url: String,
-    api_key: Option<Secret>,
+    api_key: Option<SecretName>,
+    secrets: Secrets,
 }
 
 impl Tmdb {
@@ -29,6 +30,7 @@ impl Tmdb {
         settings: TmdbSettings,
         http: HttpClient,
         caches: &Caches,
+        secrets: Secrets,
     ) -> Result<Self, CacheError> {
         Ok(Self {
             client: MetadataClient::new(
@@ -41,6 +43,7 @@ impl Tmdb {
             )?,
             image_url: settings.image_url.trim_end_matches('/').to_owned(),
             api_key: settings.api_key,
+            secrets,
         })
     }
 
@@ -176,11 +179,18 @@ impl Tmdb {
         path: &str,
         params: &[(&str, String)],
     ) -> Result<T, OperationError> {
-        let Some(api_key) = &self.api_key else {
+        let Some(name) = &self.api_key else {
             return Err(
                 OperationError::new(ErrorKind::Unavailable, "no TMDB API key is set")
-                    .with_hint("set tmdb.api_key, e.g. {env: TMDB_API_KEY}"),
+                    .with_hint("set it on Settings > Metadata"),
             );
+        };
+        let Some(api_key) = self.secrets.get(name) else {
+            return Err(OperationError::new(
+                ErrorKind::Unavailable,
+                format!("Secret {name} is not set"),
+            )
+            .with_hint("set it on Settings > Metadata"));
         };
         let key = api_key.expose();
         let credential = if is_read_access_token(key) {

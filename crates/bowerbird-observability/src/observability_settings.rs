@@ -1,4 +1,5 @@
-use bowerbird_settings::{Secret, SettingsSection};
+use bowerbird_secrets::SecretName;
+use bowerbird_settings::SettingsSection;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -11,9 +12,9 @@ pub struct ObservabilitySettings {
     /// How log lines are written: `text`, `json`, or `auto`: text when stderr is a terminal, JSON
     /// otherwise.
     pub log_format: LogFormat,
-    /// Where to send errors in Sentry: the project's DSN, which holds its key. Unset: nothing is
-    /// sent.
-    pub sentry_dsn: Option<Secret>,
+    /// The Secret holding where to send errors in Sentry: the project's DSN, which holds its
+    /// key. Read at start. Unset: nothing is sent.
+    pub sentry_dsn: Option<SecretName>,
 }
 
 impl Default for ObservabilitySettings {

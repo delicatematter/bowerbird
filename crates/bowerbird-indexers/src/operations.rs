@@ -7,7 +7,7 @@ use bowerbird_core::{
     date,
 };
 use bowerbird_http::{RateLimit, RateLimitKey};
-use bowerbird_torznab::{Capabilities, Protocol, Torznab};
+use bowerbird_torznab::{Capabilities, Protocol};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -167,7 +167,7 @@ impl Operation for IndexerTest {
                 listings: searched.listings,
             });
         }
-        let torznab = Torznab::new(indexer_id, indexer, self.indexers.http().clone())?;
+        let torznab = self.indexers.torznab(&indexer_id, &indexer)?;
         let capabilities = torznab
             .capabilities()
             .await

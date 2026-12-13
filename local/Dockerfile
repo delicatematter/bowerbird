@@ -29,9 +29,12 @@ RUN --mount=type=cache,id=bowerbird-cargo-home,target=/cargo \
     --mount=type=cache,id=$TARGET_CACHE,target=/src/target \
     CARGO_HOME=/cargo cargo build --locked --release -p bowerbird \
     && mkdir /out && cp target/release/bowerbird /out/
+RUN mkdir -m 700 -p /folders/state /folders/secrets /folders/cache /folders/key
 
 FROM scratch
 COPY --from=build /out/bowerbird /bowerbird
+COPY --from=build --chown=65534:65534 /folders/ /
 USER 65534:65534
-ENV BOWERBIRD_SERVE__LISTEN=0.0.0.0:7979 BOWERBIRD_PATHS__DATA_DIR=/data
+ENV BOWERBIRD_SERVE__LISTEN=0.0.0.0:7979
+VOLUME ["/state", "/secrets", "/cache", "/key"]
 ENTRYPOINT ["/bowerbird"]

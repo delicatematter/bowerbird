@@ -1,0 +1,14 @@
+//! Secrets: values encrypted at rest with one age key, plaintext only in memory. See
+//! docs/architecture/secrets.md.
+
+mod core_dumps;
+mod plaintext;
+mod secret_name;
+mod secrets;
+#[cfg(any(test, feature = "testing"))]
+pub mod testing;
+
+pub use core_dumps::forbid_core_dumps;
+pub use plaintext::Plaintext;
+pub use secret_name::SecretName;
+pub use secrets::{NoKey, Secrets, SecretsError};

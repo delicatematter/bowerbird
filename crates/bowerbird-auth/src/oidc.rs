@@ -4,7 +4,7 @@
 use std::time::Duration;
 
 use aws_lc_rs::signature::{RSA_PKCS1_2048_8192_SHA256, RsaPublicKeyComponents};
-use bowerbird_settings::Secret;
+use bowerbird_secrets::{SecretName, Secrets};
 use serde::Deserialize;
 use sha2::{Digest as _, Sha256};
 use url::Url;
@@ -24,7 +24,8 @@ pub const SIGN_IN_PAGE: &str = "/sign-in";
 pub struct Oidc {
     issuer: String,
     client_id: String,
-    client_secret: Secret,
+    client_secret: SecretName,
+    secrets: Secrets,
     provider_name: String,
     allowed_domains: Vec<String>,
     redirect_url: Url,
@@ -167,7 +168,11 @@ pub struct Started {
 }
 
 impl Oidc {
-    pub fn new(settings: OidcSettings, public_url: &Url) -> Result<Self, AuthError> {
+    pub fn new(
+        settings: OidcSettings,
+        public_url: &Url,
+        secrets: Secrets,
+    ) -> Result<Self, AuthError> {
         let issuer = Url::parse(&settings.issuer)
             .map_err(|error| AuthError::Settings(format!("oidc.issuer: {error}")))?;
         if issuer.scheme() != "https" && !crate::mcp_login::loopback(&issuer) {
@@ -185,6 +190,7 @@ impl Oidc {
             issuer: settings.issuer,
             client_id: settings.client_id,
             client_secret: settings.client_secret,
+            secrets,
             provider_name: settings.provider_name,
             allowed_domains: settings
                 .allowed_domains
@@ -251,7 +257,11 @@ impl Oidc {
         // client_secret_basic, the spec's default; RFC 6749 wants both halves form-encoded.
         let encode = |value: &str| form_urlencoded::byte_serialize(value.as_bytes()).collect();
         let user: String = encode(&self.client_id);
-        let password: String = encode(self.client_secret.expose());
+        let secret = self
+            .secrets
+            .get(&self.client_secret)
+            .ok_or_else(|| AuthError::Oidc(format!("Secret {} is not set", self.client_secret)))?;
+        let password: String = encode(secret.expose());
         let response: TokenResponse = self
             .client
             .post(discovery.token_endpoint)
@@ -408,8 +418,7 @@ mod tests {
         OidcSettings {
             issuer: issuer.into(),
             client_id: "bowerbird".into(),
-            // Secret has no constructor outside settings loading; PATH is always set.
-            client_secret: serde_json::from_str(r#"{"env":"PATH"}"#).unwrap(),
+            client_secret: SecretName::try_new("auth.oidc.client_secret").unwrap(),
             provider_name: "Example".into(),
             allowed_domains: vec!["Example.com".into()],
         }
@@ -420,7 +429,8 @@ mod tests {
     }
 
     fn oidc() -> Oidc {
-        Oidc::new(settings("https://id.example.com"), &public_url()).unwrap()
+        let (_dir, secrets) = bowerbird_secrets::testing::secrets();
+        Oidc::new(settings("https://id.example.com"), &public_url(), secrets).unwrap()
     }
 
     fn pending() -> Pending {
@@ -570,8 +580,10 @@ mod tests {
 
     #[test]
     fn issuer_must_be_https_off_loopback() {
-        assert!(Oidc::new(settings("http://id.example.com"), &public_url()).is_err());
-        assert!(Oidc::new(settings("http://localhost:8080"), &public_url()).is_ok());
+        let (_dir, secrets) = bowerbird_secrets::testing::secrets();
+        let new = |issuer| Oidc::new(settings(issuer), &public_url(), secrets.clone());
+        assert!(new("http://id.example.com").is_err());
+        assert!(new("http://localhost:8080").is_ok());
     }
 
     #[test]

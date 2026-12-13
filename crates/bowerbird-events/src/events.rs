@@ -7,6 +7,7 @@ use bowerbird_config::KindReceiver;
 use bowerbird_core::id::{ConfigItemId, EventId};
 use bowerbird_core::{ConfigKind, EventBus, Registry};
 use bowerbird_http::HttpClient;
+use bowerbird_secrets::Secrets;
 use bowerbird_store::{Store, StoreError};
 use tokio::task::AbortHandle;
 
@@ -34,13 +35,19 @@ impl Events {
         store: Store,
         bus: EventBus,
         http: HttpClient,
+        secrets: Secrets,
     ) -> Self {
         Self {
             webhooks,
             webhook_sinks,
             jellyfin_sinks,
             live: Live::new(store.clone(), bus.clone()),
-            runner: Runner { store, bus, http },
+            runner: Runner {
+                store,
+                bus,
+                http,
+                secrets,
+            },
         }
     }
 
@@ -53,7 +60,12 @@ impl Events {
                 sink_runner::run(
                     runner.store.clone(),
                     runner.bus.clone(),
-                    Poster::new(name, sink.clone(), runner.http.clone()),
+                    Poster::new(
+                        name,
+                        sink.clone(),
+                        runner.http.clone(),
+                        runner.secrets.clone(),
+                    ),
                     cursor,
                     sink.attempts,
                 )
@@ -66,7 +78,7 @@ impl Events {
                     runner.store.clone(),
                     runner.bus.clone(),
                     name,
-                    Jellyfin::new(sink.clone(), runner.http.clone()),
+                    Jellyfin::new(sink.clone(), runner.http.clone(), runner.secrets.clone()),
                     cursor,
                 )
             })
@@ -74,7 +86,7 @@ impl Events {
     }
 
     pub fn router(&self, registry: Arc<Registry>) -> Router {
-        webhook::router(registry, self.webhooks.clone())
+        webhook::router(registry, self.webhooks.clone(), self.runner.secrets.clone())
     }
 
     /// The Live stream; mount it behind sign-in.
@@ -99,6 +111,7 @@ struct Runner {
     store: Store,
     bus: EventBus,
     http: HttpClient,
+    secrets: Secrets,
 }
 
 impl Runner {
@@ -186,18 +199,10 @@ mod tests {
 
     use super::*;
 
-    fn sinks(
-        file: &std::path::Path,
-        entries: &[(&str, &str)],
-    ) -> BTreeMap<WebhookSinkId, WebhookSink> {
+    fn sinks(entries: &[(&str, &str)]) -> BTreeMap<WebhookSinkId, WebhookSink> {
         let entries: serde_json::Map<_, _> = entries
             .iter()
-            .map(|(id, url)| {
-                (
-                    (*id).to_owned(),
-                    json!({ "url": url, "secret": { "file": file } }),
-                )
-            })
+            .map(|(id, url)| ((*id).to_owned(), json!({ "url": url, "secret": "hook" })))
             .collect();
         serde_json::from_value(entries.into()).unwrap()
     }
@@ -217,28 +222,24 @@ mod tests {
     #[tokio::test]
     async fn an_apply_restarts_changed_sinks_and_forgets_removed_ones() {
         let dir = tempfile::tempdir().unwrap();
-        let secret = dir.path().join("secret");
-        std::fs::write(&secret, "s").unwrap();
         let store = Store::new(dir.path().join("bowerbird.db"), &[crate::MIGRATIONS]);
         let runner = Runner {
             store: store.clone(),
             bus: EventBus::default(),
             http: HttpClient::new(&HttpSettings::default()).unwrap(),
+            secrets: bowerbird_secrets::testing::secrets_with(&[("hook", "s")]).1,
         };
         let mut running = BTreeMap::new();
         let start = |_, _: &WebhookSink, _| std::future::pending::<()>();
 
-        let before = sinks(
-            &secret,
-            &[("a", "http://a.invalid"), ("b", "http://b.invalid")],
-        );
+        let before = sinks(&[("a", "http://a.invalid"), ("b", "http://b.invalid")]);
         runner
             .reconcile(&mut running, &before, &start)
             .await
             .unwrap();
         assert_eq!(cursors(&store).await, ["webhook_sink/a", "webhook_sink/b"]);
 
-        let after = sinks(&secret, &[("b", "http://b2.invalid")]);
+        let after = sinks(&[("b", "http://b2.invalid")]);
         runner
             .reconcile(&mut running, &after, &start)
             .await

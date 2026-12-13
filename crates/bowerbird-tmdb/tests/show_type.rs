@@ -23,10 +23,10 @@ struct Surface {
 async fn surface() -> Surface {
     let url = replay::serve().await;
     let dir = tempfile::tempdir().unwrap();
-    let key = dir.path().join("tmdb_key");
-    std::fs::write(&key, "k3y\n").unwrap();
+    let (_secrets_dir, secrets) =
+        bowerbird_secrets::testing::secrets_with(&[("tmdb.api_key", "k3y")]);
     let settings = TmdbSettings {
-        api_key: Some(serde_json::from_value(json!({"file": key})).unwrap()),
+        api_key: Some(bowerbird_secrets::SecretName::try_new("tmdb.api_key").unwrap()),
         url,
         ..TmdbSettings::default()
     };
@@ -54,7 +54,8 @@ async fn surface() -> Surface {
         )),
     )
     .unwrap();
-    let source: Arc<dyn MetadataSource> = Arc::new(Tmdb::new(settings, http, &caches).unwrap());
+    let source: Arc<dyn MetadataSource> =
+        Arc::new(Tmdb::new(settings, http, &caches, secrets.clone()).unwrap());
     let placement = bowerbird_library::RootChooser::new(libraries);
     bowerbird_metadata::register(&mut registry, &source, &store, &bus, &placement, &caches)
         .unwrap();

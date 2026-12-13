@@ -208,14 +208,11 @@ async fn start_with(
     let url = format!("http://{}", listener.local_addr().unwrap());
     tokio::spawn(async move { axum::serve(listener, app).await });
 
-    let secrets = tempfile::tempdir().unwrap();
-    let username = secrets.path().join("username");
-    let password_file = secrets.path().join("password");
-    std::fs::write(&username, "admin\n").unwrap();
-    std::fs::write(&password_file, format!("{password}\n")).unwrap();
+    let (dir, secrets) =
+        bowerbird_secrets::testing::secrets_with(&[("qbittorrent.password", password)]);
     let settings: QbittorrentSettings = serde_json::from_value(json!({
         "url": format!("{url}/"),
-        "login": {"username": {"file": username}, "password": {"file": password_file}},
+        "login": {"username": "admin", "password": "qbittorrent.password"},
         "path_mappings": [{"client": "/downloads", "local": "/data/torrents"}],
     }))
     .unwrap();
@@ -224,8 +221,8 @@ async fn start_with(
         ..HttpSettings::default()
     })
     .unwrap();
-    let client = Qbittorrent::new(settings, http).unwrap().unwrap();
-    (fake, Arc::new(client), secrets)
+    let client = Qbittorrent::new(settings, http, secrets).unwrap().unwrap();
+    (fake, Arc::new(client), dir)
 }
 
 async fn start(answers: Answers) -> (Shared, Arc<Qbittorrent>, tempfile::TempDir) {

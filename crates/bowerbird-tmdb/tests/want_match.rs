@@ -57,11 +57,11 @@ async fn call(registry: &Registry, name: &str, args: Value) -> Result<Value, Err
 #[tokio::test]
 async fn a_pending_want_becomes_a_title_with_one_part() {
     let dir = tempfile::tempdir().unwrap();
-    let key_file = dir.path().join("tmdb_key");
-    std::fs::write(&key_file, "k3y\n").unwrap();
+    let (_secrets_dir, secrets) =
+        bowerbird_secrets::testing::secrets_with(&[("tmdb.api_key", "k3y")]);
     let hits = Arc::new(AtomicUsize::new(0));
     let settings = TmdbSettings {
-        api_key: Some(serde_json::from_value(json!({"file": key_file})).unwrap()),
+        api_key: Some(bowerbird_secrets::SecretName::try_new("tmdb.api_key").unwrap()),
         url: fake_tmdb(Arc::clone(&hits)).await,
         ..TmdbSettings::default()
     };
@@ -89,7 +89,7 @@ async fn a_pending_want_becomes_a_title_with_one_part() {
         )),
     )
     .unwrap();
-    let tmdb = Tmdb::new(settings, http, &caches).unwrap();
+    let tmdb = Tmdb::new(settings, http, &caches, secrets.clone()).unwrap();
     let source: Arc<dyn MetadataSource> = Arc::new(tmdb);
     bowerbird_metadata::register(
         &mut registry,
@@ -155,7 +155,13 @@ async fn without_a_key_it_says_what_to_set() {
         ..CacheSettings::default()
     });
     let http = HttpClient::new(&HttpSettings::default()).unwrap();
-    let tmdb = Tmdb::new(TmdbSettings::default(), http, &caches).unwrap();
+    let tmdb = Tmdb::new(
+        TmdbSettings::default(),
+        http,
+        &caches,
+        bowerbird_secrets::testing::secrets().1,
+    )
+    .unwrap();
     let store = Store::new(dir.path().join("bowerbird.db"), &[]);
     let mut registry = Registry::default();
     let source: Arc<dyn MetadataSource> = Arc::new(tmdb);

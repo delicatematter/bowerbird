@@ -6,6 +6,7 @@ use bowerbird_core::plugin::{
 };
 use bowerbird_core::{ErrorKind, OperationError, Release};
 use bowerbird_http::{HttpClient, HttpError};
+use bowerbird_secrets::{Plaintext, Secrets};
 use futures::FutureExt;
 use futures::future::BoxFuture;
 use reqwest::header::{COOKIE, SET_COOKIE};
@@ -36,6 +37,7 @@ pub struct Qbittorrent {
     /// No trailing slash; may carry a reverse proxy's path prefix.
     base: String,
     settings: QbittorrentSettings,
+    secrets: Secrets,
     /// Held across a login, so parallel calls log in once.
     session: Mutex<LoginState>,
 }
@@ -44,8 +46,9 @@ pub struct Qbittorrent {
 struct LoginState {
     /// `name=value` as qBittorrent set it: qBittorrent 5 lets the cookie be renamed.
     cookie: Option<String>,
-    /// The last refusal of the username or password, and when.
-    refused: Option<(Instant, OperationError)>,
+    /// The last refusal of the username or password, when, and the password refused: a
+    /// new one is tried at once.
+    refused: Option<(Instant, OperationError, Plaintext)>,
 }
 
 /// `torrents/add`'s JSON answer from qBittorrent 5.2 (Web API 2.14.0) on.
@@ -61,6 +64,7 @@ impl Qbittorrent {
     pub fn new(
         settings: QbittorrentSettings,
         http: HttpClient,
+        secrets: Secrets,
     ) -> Result<Option<Self>, QbittorrentError> {
         let Some(url) = &settings.url else {
             return Ok(None);
@@ -70,6 +74,7 @@ impl Qbittorrent {
             http,
             base: url.trim_end_matches('/').to_owned(),
             settings,
+            secrets,
             session: Mutex::default(),
         }))
     }
@@ -94,10 +99,14 @@ impl Qbittorrent {
 
     /// 5.0 and 5.1 refuse with 200 `Fails.` and no cookie, 5.2 on with 401; a banned
     /// address gets 403 on every version.
-    async fn login(&self, login: &QbittorrentLogin) -> Result<String, LoginRefusal> {
+    async fn login(
+        &self,
+        login: &QbittorrentLogin,
+        password: &Plaintext,
+    ) -> Result<String, LoginRefusal> {
         let form = [
-            ("username", login.username.expose()),
-            ("password", login.password.expose()),
+            ("username", login.username.as_str()),
+            ("password", password.expose()),
         ];
         let response = self
             .http
@@ -134,13 +143,21 @@ impl Qbittorrent {
         {
             return Ok(Some(current.to_owned()));
         }
-        if let Some((at, error)) = &session.refused
+        let password = self.secrets.get(&login.password).ok_or_else(|| {
+            OperationError::new(
+                ErrorKind::Unavailable,
+                format!("Secret {} is not set", login.password),
+            )
+            .with_hint("set qBittorrent's password on Settings")
+        })?;
+        if let Some((at, error, refused)) = &session.refused
             && at.elapsed() < REFUSED_FOR
+            && *refused == password
         {
             return Err(error.clone());
         }
         session.cookie = None;
-        match self.login(login).await {
+        match self.login(login, &password).await {
             Ok(fresh) => {
                 *session = LoginState {
                     cookie: Some(fresh.clone()),
@@ -151,7 +168,7 @@ impl Qbittorrent {
             Err(LoginRefusal::Other(error)) => Err(error),
             Err(refusal) => {
                 let error = refusal.into_error();
-                session.refused = Some((Instant::now(), error.clone()));
+                session.refused = Some((Instant::now(), error.clone(), password));
                 Err(error)
             }
         }

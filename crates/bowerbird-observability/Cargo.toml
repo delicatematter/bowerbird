@@ -9,6 +9,7 @@ publish.workspace = true
 axum.workspace = true
 bowerbird-core.workspace = true
 bowerbird-http.workspace = true
+bowerbird-secrets.workspace = true
 bowerbird-settings.workspace = true
 metrics.workspace = true
 metrics-exporter-prometheus.workspace = true

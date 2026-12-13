@@ -75,7 +75,7 @@ impl From<StoreError> for OperationError {
             StoreError::NotFound(_) => Self::new(ErrorKind::NotFound, error.to_string()),
             StoreError::Conflict(_) => Self::new(ErrorKind::Conflict, error.to_string()),
             StoreError::Open { .. } => Self::new(ErrorKind::Unavailable, error.to_string())
-                .with_hint("check paths.data_dir in settings and that it is writable"),
+                .with_hint("check that the state folder is writable"),
             StoreError::NewerMigrations { .. } => {
                 Self::new(ErrorKind::Unavailable, error.to_string())
                     .with_hint(

@@ -1,7 +1,8 @@
 use std::path::{Path, PathBuf};
 
 use bowerbird_core::path_mapping;
-use bowerbird_settings::{Secret, SettingsSection};
+use bowerbird_secrets::SecretName;
+use bowerbird_settings::SettingsSection;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -37,7 +38,7 @@ impl Default for QbittorrentSettings {
     }
 }
 
-// No `resolve_paths`: these are qBittorrent's paths, not under Bowerbird's data dir.
+// No `resolve_paths`: these are qBittorrent's paths, not under Bowerbird's state folder.
 impl SettingsSection for QbittorrentSettings {
     const KEY: &'static str = "qbittorrent";
 }
@@ -46,9 +47,9 @@ impl SettingsSection for QbittorrentSettings {
 #[serde(deny_unknown_fields)]
 pub struct QbittorrentLogin {
     /// The Web UI user name.
-    pub username: Secret,
-    /// The Web UI password.
-    pub password: Secret,
+    pub username: String,
+    /// The Secret holding the Web UI password.
+    pub password: SecretName,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

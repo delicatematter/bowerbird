@@ -18,7 +18,8 @@ A library may have no backup. Every way Bowerbird deletes, overwrites or renames
 | Placing files a crash left: `Engine::remove_placing_leftovers` | the Job worker's start, before it places anything | paths in table `placing` | `confined` to the file's folder; only a file (not a folder) whose name is the recorded id's placing name; the row is written before the file and dropped once it is gone | `a_restart_removes_what_a_crash_left_while_placing_and_nothing_else` |
 | Caches: `FileCache` `put`, `remove`, `sweep`, `clear` | every cached fetch, and the worker's sweep | files in the cache folder | `confined`; only names the cache gives (64 hex digits, `.tmp-`), so a cache set to any other folder deletes nothing there | `cache/src/file_cache.rs` tests |
 | Config writes: `write_atomically`, item removal | `config_apply` | `<config>/<kind>/<id>.yaml` | `confined`; ids are validated names | `config/src/config.rs` tests |
-| The signing key: `SigningKey::load_or_create` | `serve` at startup, when no key exists | `<database>-session.key.<random>.tmp` beside the database | `confined`; linked into place with `confined::link_new`, which never replaces a file; the random name is this start's own; a crash's leftover is never removed | `two_starts_at_once_make_one_key` |
+| Secrets: `Secrets::set`, `delete`, `get_or_create` | `secret_set`, `secret_remove`, `settings_save`, the signing key's first start | `<secrets>/<name>.age` | names in `[a-z0-9._-]`; a temporary `.<name>.age.<pid>-<n>.tmp`, mode 600, synced, renamed (linked for `get_or_create`, which never replaces); one write at a time | `bowerbird-secrets` tests, `two_starts_at_once_make_one_key` |
+| The key: `Secrets::open` | any start with no key, an empty key folder and no `.age` file | `<key>/key.txt` | `create_new`, mode 600; never while a Secret exists | `tests/start.rs` |
 
 Every row above assumes Roots stay apart from Bowerbird's own folders and from each other (`OwnFolders`): Config refuses an overlap at load and at `config_plan`, and a scan or placement refuses a Root that has come to overlap since, through a symlink. `root_list` gives the reason in `refused`, cause `overlap`.
 
@@ -65,9 +66,9 @@ Bowerbird removes no folder under a Root, and never calls `remove_dir_all` there
 
 | Pair | Decision | Why |
 |---|---|---|
-| A Root and `config.dir`, `engine.workspace_dir`, or the cache or database under `paths.data_dir`, either inside the other | refused | a scan would adopt Workspace files, and clearing a Workspace would delete Library files |
-| A Root that holds `paths.data_dir` | refused | it holds all of the above |
-| A Root inside `paths.data_dir`, beside those folders | allowed | nothing removes anything in the Data dir itself, only in the folders checked above |
+| A Root and the Config, secrets, cache or key folder, `engine.workspace_dir`, or the database, either inside the other | refused | a scan would adopt Workspace files, and clearing a Workspace would delete Library files |
+| A Root that holds the state folder | refused | it holds most of the above |
+| A Root inside the state folder, beside those folders | allowed | nothing removes anything in the state folder itself, only in the folders checked above |
 | A Root inside or equal to another Root | refused | the outer Root's scan adopts the inner's files a second time, under another path |
 | A Download's save path inside a Root | not checked at load; each Download is refused at Process | `qbittorrent.save_path` is in qBittorrent's paths and a category can override it; the files the client names, mapped, are what can be checked |
 

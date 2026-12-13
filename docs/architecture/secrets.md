@@ -1,0 +1,45 @@
+# Secrets
+
+What this protects: a copy of the secrets folder, a backup, a screenshot, a log or an answer never shows a value. What it does not: anyone who has the key, or who can read Bowerbird's memory, reads every value.
+
+The deployer's key options:
+
+- Mount a key folder that holds the key, kept apart from the secrets folder and its backups.
+- Mount an empty, writable key folder: the first start writes the key there, and the deployer backs it up.
+- Mount none: the key lives in the container and goes with it, and the next start refuses the Secrets it cannot open.
+
+### Four folders, each a fixed path and one flag
+**Chose:** `/state` (database, Config, `settings.yaml`, saved settings), `/secrets`, `/cache` and `/key`; `--state-folder`, `--secrets-folder`, `--cache-folder`, `--key-folder` move them. No setting places them.
+**Over:** `paths.data_dir` with paths under it, and a settings file anywhere (`--settings`).
+**Because:** each has a different project: the key and the Secrets must not share a backup, the cache can be lost. A setting cannot place the folder that holds the settings.
+
+### One age X25519 key
+**Chose:** one identity in `<key>/key.txt` in `age-keygen` format; each Secret is `<secrets>/<name>.age`, binary age encrypted to its recipient.
+**Over:** a post-quantum (ML-KEM hybrid) recipient, the age 0.13 default; a key per Secret; rotation.
+**Because:** the files must open with the plain `age` CLI and be writable offline with `age -r`, and an X25519 recipient is 62 characters to copy where a hybrid one is about 2000. Harvest-now-decrypt-later needs the ciphertext, which never leaves the machine. The `age` crate marks X25519 deprecated; the `legacy` feature keeps it.
+**Revisit if:** the files are ever stored off the machine, or age drops X25519.
+
+### The start-up rule
+**Chose:** a key present is loaded. With none, an empty, writable key folder and no `.age` file, the start makes one (mode 600) and logs its recipient. `.age` files with the key missing, unreadable or not opening one refuse the start, naming the key and the first file. A missing or unusable key folder refuses, naming it. A key is never made while any `.age` file exists.
+**Over:** making a key whenever none is found.
+**Because:** a new key over existing Secrets would leave them unreadable and the next set would mix two keys.
+
+### Every Secret in memory from the start
+**Chose:** all are decrypted at start; a set writes the file, then the value in memory. Config republishes every kind after a set or remove, so an Indexer waiting on its Secret loads at once. Trailing line endings are dropped.
+**Over:** decrypting per use.
+**Because:** one start-up check finds a wrong key, and nothing on the request path reads disk.
+
+### A field holds a name
+**Chose:** settings and Config name a Secret (`qbittorrent.password`); a page sends the value in `settings_save`'s `secrets` and the field's name, defaulting to its place (`indexer.<id>.<field>` in Config). Remove clears the name only; the Secret stays, `unused` under Settings > Advanced, where `secret_remove` removes it. Delete is refused while anything names it.
+**Over:** the value in the field.
+**Because:** a Config item or settings file can then be shown, diffed and committed whole.
+
+### Plaintext never reaches disk
+**Chose:** core dumps off for good at start, before any Secret is read: `RLIMIT_CORE` 0, hard limit included; on Linux also `PR_SET_DUMPABLE` 0, which a piped `core_pattern` needs.
+**Over:** `mlock`.
+**Because:** swap is the host's to encrypt; `mlock` is capped low in containers.
+
+### Secret operations live in bowerbird-config
+**Chose:** `secret_set`, `secret_list` and `secret_remove` register from `bowerbird-config`, not `bowerbird-secrets`.
+**Over:** the area's own crate.
+**Because:** they need what names each Secret, which only Config and settings know.

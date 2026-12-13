@@ -2,10 +2,10 @@
 // edits wait in one Draft until its Save sends them all in one settings_save.
 import { createContext, useContext, useEffect, useId, useState, type ReactNode } from "react";
 import { call, type OperationError } from "./api";
-import { ErrorBox, announceChange, toOperationError } from "./common";
+import { ErrorBox, announceChange, toOperationError, useLoad } from "./common";
 import { setLeaveGuard } from "./router";
 import { Tooltip } from "./tooltip";
-import type { Field, SaveFieldError, SettingsGetOutput, SettingsSaveOutput } from "./types";
+import type { Field, SaveFieldError, SecretListOutput, SettingsGetOutput, SettingsSaveOutput } from "./types";
 import { sizeLabel } from "./words";
 
 /** The value under a dotted `key`; `""` is `tree` itself. */
@@ -53,9 +53,13 @@ type Draft = {
   settings: Record<string, unknown>;
   /** Whole Config items by `kind/id`; null deletes. */
   items: Record<string, ItemDraft>;
+  /** Secret values by name, sent once and never read back. */
+  secrets: Record<string, string>;
   errors: SaveFieldError[];
   setSetting: (key: string, value: unknown, original: unknown) => void;
   setItem: (kind: string, id: string, item: unknown, original: unknown) => void;
+  /** `undefined` drops it. */
+  setSecret: (name: string, value: string | undefined) => void;
 };
 
 const DraftContext = createContext<Draft | null>(null);
@@ -82,11 +86,12 @@ async function restarted(): Promise<void> {
 export function DraftProvider({ children }: { children: ReactNode }) {
   const [settings, setSettings] = useState<Record<string, unknown>>({});
   const [items, setItems] = useState<Record<string, ItemDraft>>({});
+  const [secrets, setSecrets] = useState<Record<string, string>>({});
   const [errors, setErrors] = useState<SaveFieldError[]>([]);
   const [saving, setSaving] = useState(false);
   const [failed, setFailed] = useState<OperationError>();
   const [restarting, setRestarting] = useState(false);
-  const changes = Object.keys(settings).length + Object.keys(items).length;
+  const changes = Object.keys(settings).length + Object.keys(items).length + Object.keys(secrets).length;
 
   useEffect(() => {
     if (changes === 0) return;
@@ -122,18 +127,27 @@ export function DraftProvider({ children }: { children: ReactNode }) {
       return next;
     });
 
+  const setSecret = (name: string, value: string | undefined) =>
+    setSecrets((draft) => {
+      const next = { ...draft };
+      if (value === undefined) delete next[name];
+      else next[name] = value;
+      return next;
+    });
+
   const save = () => {
     setSaving(true);
     setFailed(undefined);
     const config = Object.values(items).map(({ kind, id, item }) => ({ kind, id, item }));
     const values = Object.fromEntries(Object.entries(settings).filter(([, value]) => value !== undefined));
     const reset = Object.keys(settings).filter((key) => settings[key] === undefined);
-    call<SettingsSaveOutput>("settings_save", { values, reset, config })
+    call<SettingsSaveOutput>("settings_save", { values, reset, config, secrets })
       .then((saved) => {
         setErrors(saved.errors);
         if (saved.errors.length === 0) {
           setSettings({});
           setItems({});
+          setSecrets({});
           announceChange();
         }
         if (saved.restarting) {
@@ -165,7 +179,7 @@ export function DraftProvider({ children }: { children: ReactNode }) {
     );
 
   return (
-    <DraftContext.Provider value={{ settings, items, errors, setSetting, setItem }}>
+    <DraftContext.Provider value={{ settings, items, secrets, errors, setSetting, setItem, setSecret }}>
       {bar("top")}
       {failed && <ErrorBox error={failed} />}
       {children}
@@ -362,7 +376,7 @@ export function defaults(field: Field): unknown {
     case "choice":
       return field.nullable ? null : (field.choices[0] ?? "");
     case "secret":
-      return field.nullable ? null : { env: "" };
+      return null;
     case "list":
       return [];
     case "map":
@@ -478,6 +492,22 @@ function NumberInput(props: {
   );
 }
 
+/** Where a Secret's field sits, so a new one is named for it: `<kind>.<id>.` in a Config item. */
+const SecretPrefix = createContext("");
+export const SecretNamesUnder = SecretPrefix.Provider;
+
+/** A Secret name from a field's place, in the names' charset. */
+function secretName(prefix: string, label: string): string {
+  return `${prefix}${label}`
+    .toLowerCase()
+    .replace(/[^a-z0-9._-]+/g, "-")
+    .replace(/^[^a-z0-9]+/, "")
+    .slice(0, 128);
+}
+
+export const useSecretList = () => useLoad("secret_list", () => call<SecretListOutput>("secret_list", {}));
+
+/** The field holds the Secret's name; a value typed waits in the Draft and is never shown again. */
 function SecretInput(props: {
   field: Field;
   value: unknown;
@@ -486,31 +516,45 @@ function SecretInput(props: {
   describedBy?: string;
   onChange: (value: unknown) => void;
 }) {
-  const reference = props.value !== null && typeof props.value === "object" ? (props.value as Record<string, unknown>) : {};
-  const kind = "file" in reference ? "file" : "env" in reference ? "env" : "";
-  const name = typeof reference[kind] === "string" ? (reference[kind] as string) : "";
+  const draft = useDraft();
+  const prefix = useContext(SecretPrefix);
+  const list = useSecretList();
+  const [replacing, setReplacing] = useState(false);
+  const named = typeof props.value === "string" && props.value !== "" ? props.value : null;
+  const name = named ?? secretName(prefix, props.label);
+  const pending = draft.secrets[name];
+  const isSet = named !== null && list.status === "ready" && list.value.secrets.some((entry) => entry.name === named && entry.set);
+  const type = (text: string) => {
+    draft.setSecret(name, text === "" ? undefined : text);
+    if (named === null && text !== "") props.onChange(name);
+  };
+  const remove = () => {
+    draft.setSecret(name, undefined);
+    setReplacing(false);
+    props.onChange(null);
+  };
   return (
     <span className="secret">
-      <select
-        aria-label={`${props.label} from`}
-        aria-describedby={props.describedBy}
-        value={kind}
-        disabled={props.disabled}
-        onChange={(e) => props.onChange(e.target.value === "" ? null : { [e.target.value]: name })}
-      >
-        {(props.field.nullable || kind === "") && <option value="">unset</option>}
-        <option value="env">env</option>
-        <option value="file">file</option>
-      </select>
-      {kind !== "" && (
+      <span className={`pill ${isSet ? "pill-done" : "pill-off"}`}>{isSet ? "Set" : "Unset"}</span>
+      {isSet && !replacing && pending === undefined ? (
+        <button type="button" className="link" disabled={props.disabled} onClick={() => setReplacing(true)}>
+          Replace
+        </button>
+      ) : (
         <input
-          type="text"
-          aria-label={`${props.label} ${kind}`}
-          value={name}
-          placeholder={kind === "env" ? "NAME" : "/path"}
+          type="password"
+          autoComplete="new-password"
+          aria-label={props.label}
+          aria-describedby={props.describedBy}
+          value={pending ?? ""}
           disabled={props.disabled}
-          onChange={(e) => props.onChange({ [kind]: e.target.value })}
+          onChange={(e) => type(e.target.value)}
         />
+      )}
+      {(named !== null || pending !== undefined) && props.field.nullable && (
+        <button type="button" className="link" disabled={props.disabled} onClick={remove}>
+          Remove
+        </button>
       )}
     </span>
   );

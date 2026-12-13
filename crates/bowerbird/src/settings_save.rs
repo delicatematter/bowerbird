@@ -3,16 +3,10 @@
 use std::path::Path;
 
 use bowerbird_core::{CallContext, Caller};
-use bowerbird_settings::Settings;
 use serde_json::{Value, json};
 
-fn start(data_dir: &Path) -> crate::App {
-    let environment = [(
-        "BOWERBIRD_PATHS__DATA_DIR".to_owned(),
-        data_dir.display().to_string(),
-    )];
-    let settings = Settings::from_sources(None, environment, &[]).expect("settings load");
-    crate::app(settings).expect("app builds")
+fn start(dir: &Path) -> crate::App {
+    crate::app_in(dir, &[])
 }
 
 async fn call(app: &crate::App, name: &str, input: Value) -> Value {
@@ -137,4 +131,40 @@ async fn a_saved_setting_restarts_serve_and_is_in_force_after() {
         json!({"per_minute": 7, "burst": 2}),
         "{indexers}"
     );
+}
+
+/// An Indexer naming a Secret not yet set is ignored; the Secret set in a later save is in
+/// force at once, and no answer carries its value.
+#[tokio::test]
+async fn a_secret_saved_later_is_in_force_at_once_and_never_echoed() {
+    const VALUE: &str = "dummy-k3y-536";
+    let dir = tempfile::tempdir().expect("temp dir");
+    let app = start(dir.path());
+    let indexer = json!({"kind": "indexer", "id": "one", "item": {
+        "protocol": "script",
+        "script": "tracker_one",
+        "url": "http://127.0.0.1:1/",
+        "access": {"api_key": "indexer.one.access.api_key"},
+    }});
+    let answer = call(&app, "settings_save", json!({"config": [indexer]})).await;
+    assert_eq!(answer["errors"], json!([]), "{answer}");
+    let listed = call(&app, "config_list", json!({"kind": "indexer"})).await;
+    let errors = &listed["kinds"][0]["items"][0]["errors"];
+    assert!(errors.to_string().contains("is not set"), "{listed}");
+
+    let secrets = json!({"indexer.one.access.api_key": VALUE});
+    let answer = call(&app, "settings_save", json!({ "secrets": secrets })).await;
+    assert_eq!(answer["errors"], json!([]), "{answer}");
+    let listed = call(&app, "config_list", json!({"kind": "indexer"})).await;
+    assert_eq!(
+        listed["kinds"][0]["items"][0]["errors"],
+        json!([]),
+        "{listed}"
+    );
+    let secrets = call(&app, "secret_list", json!({})).await;
+    for text in [answer.to_string(), listed.to_string(), secrets.to_string()] {
+        assert!(!text.contains(VALUE), "echoed: {text}");
+    }
+    let used_by = &secrets["secrets"][0]["used_by"][0];
+    assert_eq!(used_by["id"], "one", "{secrets}");
 }

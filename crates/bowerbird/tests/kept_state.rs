@@ -1,4 +1,4 @@
-//! A newer build keeps the stored state: this binary starts on a Data dir an older one wrote
+//! A newer build keeps the stored state: this binary starts on the folders an older one wrote
 //! (`fixtures/kept_state`) and answers with it. Only through REST, so the test holds whatever
 //! the Store's layout.
 #![allow(
@@ -19,8 +19,6 @@ use common::{serve, write_settings};
 
 const EMAIL: &str = "kept-state@example.com";
 const PASSWORD: &str = "kept across builds";
-/// The Indexer's Secret, a reference to this variable in its Config file.
-const SECRET: (&str, &str) = ("BOWERBIRD_KEPT_STATE_API_KEY", "not-a-key");
 
 fn copy(from: &Path, to: &Path) {
     std::fs::create_dir_all(to).unwrap();
@@ -69,11 +67,13 @@ impl Bowerbird {
 #[tokio::test]
 async fn a_newer_build_keeps_the_stored_state() {
     let dir = tempfile::tempdir().unwrap();
-    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/kept_state/data");
-    copy(&fixture, dir.path());
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/kept_state");
+    for folder in ["state", "secrets", "key"] {
+        copy(&fixture.join(folder), &dir.path().join(folder));
+    }
     write_settings(dir.path(), "");
     let _log = Arc::new(Mutex::new(Vec::new()));
-    let (child, url) = serve(dir.path(), &[SECRET], &_log).await;
+    let (child, url) = serve(dir.path(), &[], &_log).await;
     let http = reqwest::Client::new();
     let response = http
         .post(format!("{url}/auth/sign-in"))

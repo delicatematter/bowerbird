@@ -7,11 +7,12 @@ use bowerbird_core::plugin::IndexerProtocol;
 use bowerbird_core::{ErrorKind, OperationError};
 use bowerbird_http::{HttpClient, RateLimitKey};
 use bowerbird_script::ScriptHost;
+use bowerbird_secrets::{Plaintext, SecretName, Secrets};
 use bowerbird_torznab::{Indexer, Protocol, Torznab};
 
 use crate::indexer_script::{IndexerScript, IndexerScripts};
 use crate::recent_responses::RecentResponses;
-use crate::script_protocol::ScriptIndexer;
+use crate::script_protocol::{ScriptIndexer, WithAccess};
 use crate::sign_in::SiteSessions;
 
 type Built = BTreeMap<IndexerId, Arc<dyn IndexerProtocol>>;
@@ -24,6 +25,7 @@ pub struct Indexers {
     scripts: IndexerScripts,
     host: Arc<ScriptHost>,
     http: HttpClient,
+    secrets: Secrets,
     built: Mutex<Option<BuiltFrom>>,
     responses: RecentResponses,
     sessions: SiteSessions,
@@ -43,6 +45,7 @@ impl Indexers {
         scripts: IndexerScripts,
         host: Arc<ScriptHost>,
         http: HttpClient,
+        secrets: Secrets,
     ) -> Self {
         let items = Arc::clone(&config.borrow());
         let applied = apply_rate_limits(&http, &BTreeSet::new(), &items, &scripts);
@@ -60,6 +63,7 @@ impl Indexers {
             scripts,
             host,
             http,
+            secrets,
             built: Mutex::new(None),
             responses: RecentResponses::default(),
             sessions: SiteSessions::default(),
@@ -131,13 +135,32 @@ impl Indexers {
         indexer: &Indexer,
     ) -> Result<Arc<dyn IndexerProtocol>, OperationError> {
         Ok(match indexer.protocol {
-            // Rare: `Indexer::validate` already checks the URL.
-            Protocol::Torznab => Arc::new(Torznab::new(
-                id.clone(),
-                indexer.clone(),
-                self.http.clone(),
-            )?),
+            Protocol::Torznab => Arc::new(self.torznab(id, indexer)?),
             Protocol::Script => Arc::new(self.script_indexer(id, indexer)?),
+        })
+    }
+
+    pub fn torznab(&self, id: &IndexerId, indexer: &Indexer) -> Result<Torznab, OperationError> {
+        let api_key = indexer
+            .api_key
+            .as_ref()
+            .map(|name| self.secret(name))
+            .transpose()?;
+        // Rare: `Indexer::validate` already checks the URL.
+        Ok(Torznab::new(
+            id.clone(),
+            indexer.clone(),
+            self.http.clone(),
+            api_key,
+        )?)
+    }
+
+    /// Config loads an Indexer only once its Secrets are set; one deleted since is
+    /// refused here.
+    fn secret(&self, name: &SecretName) -> Result<Plaintext, OperationError> {
+        self.secrets.get(name).ok_or_else(|| {
+            OperationError::new(ErrorKind::InvalidInput, format!("Secret {name} is not set"))
+                .with_hint("secret_set sets it")
         })
     }
 
@@ -155,9 +178,18 @@ impl Indexers {
                 format!("no Indexer script {script_id}"),
             )
         })?;
+        let values = indexer
+            .access
+            .iter()
+            .map(|(access, name)| Ok((access.clone(), self.secret(name)?)))
+            .collect::<Result<BTreeMap<String, Plaintext>, OperationError>>()?;
+        let with_access = WithAccess {
+            id: id.clone(),
+            indexer: indexer.clone(),
+            values,
+        };
         ScriptIndexer::new(
-            id.clone(),
-            indexer.clone(),
+            with_access,
             script,
             Arc::clone(&self.host),
             self.http.clone(),
@@ -238,6 +270,7 @@ mod tests {
             scripts(),
             host(),
             HttpClient::new(&HttpSettings::default()).unwrap(),
+            bowerbird_secrets::testing::secrets().1,
         );
         assert!(indexers.indexers().is_empty());
 
@@ -268,7 +301,13 @@ mod tests {
         let id = IndexerId::new("one");
         let http = HttpClient::new(&HttpSettings::default()).unwrap();
         let (_config, receiver) = watch::channel(Arc::new(BTreeMap::from([(id.clone(), indexer)])));
-        let _indexers = Indexers::new(receiver, scripts(), host(), http.clone());
+        let _indexers = Indexers::new(
+            receiver,
+            scripts(),
+            host(),
+            http.clone(),
+            bowerbird_secrets::testing::secrets().1,
+        );
         let expected = RateLimit {
             per_minute: 6,
             burst: 1,
@@ -308,7 +347,13 @@ mod tests {
         };
         let http = HttpClient::new(&HttpSettings::default()).unwrap();
         let (sender, receiver) = watch::channel(config(Some(own)));
-        let _indexers = Indexers::new(receiver, scripts(), host(), http.clone());
+        let _indexers = Indexers::new(
+            receiver,
+            scripts(),
+            host(),
+            http.clone(),
+            bowerbird_secrets::testing::secrets().1,
+        );
         assert_eq!(http.rate_limit(&key), own, "at load");
 
         for (step, items, expected) in [
@@ -350,6 +395,7 @@ mod tests {
             scripts(),
             host(),
             HttpClient::new(&HttpSettings::default()).unwrap(),
+            bowerbird_secrets::testing::secrets().1,
         );
 
         let first = indexers.indexers();

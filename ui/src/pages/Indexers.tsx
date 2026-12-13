@@ -78,13 +78,13 @@ export function Indexers() {
   );
 }
 
-/** A named script as a new Indexer: its address, and each Access name as a file to fill in. */
+/** A named script as a new Indexer: its address, and each Access name's Secret to fill in. */
 function newIndexer(script: ListedScript): unknown {
   return {
     protocol: "script",
     script: script.id,
     url: script.url,
-    access: Object.fromEntries(script.access.map((name) => [name, { file: "" }])),
+    access: Object.fromEntries(script.access.map((name) => [name, ""])),
   };
 }
 

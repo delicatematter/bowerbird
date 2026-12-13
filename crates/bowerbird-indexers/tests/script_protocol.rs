@@ -16,6 +16,7 @@ use bowerbird_indexers::{
     Contract, Hosts, IndexerScript, IndexerScripts, Indexers, Listing, SiteText,
 };
 use bowerbird_script::{ScriptHost, ScriptLimits};
+use bowerbird_secrets::{Plaintext, SecretName};
 use bowerbird_torznab::Indexer;
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -204,16 +205,18 @@ struct Run {
 impl Run {
     async fn new(scripts: &[(&str, &str)]) -> Self {
         let (url, asked) = site().await;
-        let dir = TempDir::new().unwrap();
-        for (file, value) in [
+        let (dir, secrets) = bowerbird_secrets::testing::secrets();
+        for (name, value) in [
             ("key", KEY),
             ("username", "ada"),
             ("password", "correct horse"),
             ("cookie", COOKIE),
         ] {
-            std::fs::write(dir.path().join(file), value).unwrap();
+            let name = SecretName::try_new(name).unwrap();
+            let value = Plaintext::new(value.to_owned());
+            secrets.set(name, value).await.unwrap();
         }
-        let file = |name: &str| json!({ "file": dir.path().join(name) });
+        let secret = |name: &str| json!(name);
         let mut host = ScriptHost::new(ScriptLimits::default());
         bowerbird_indexers::register_host_functions(host.engine_mut());
         let configured: BTreeMap<IndexerScriptId, IndexerScript> = [("public-json", PUBLIC_JSON)]
@@ -228,10 +231,10 @@ impl Run {
             .collect();
         let scripts = IndexerScripts::new(watch::channel(Arc::new(configured)).1);
         let mut indexers = BTreeMap::new();
-        let keyed = json!({ "api_key": file("key") });
-        let form = json!({ "username": file("username"), "password": file("password") });
+        let keyed = json!({ "api_key": secret("key") });
+        let form = json!({ "username": secret("username"), "password": secret("password") });
         let both = json!({
-            "username": file("username"), "password": file("password"), "cookie": file("cookie"),
+            "username": secret("username"), "password": secret("password"), "cookie": secret("cookie"),
         });
         for (id, script, access) in [
             ("public", "public-json", &keyed),
@@ -262,6 +265,7 @@ impl Run {
             scripts,
             Arc::new(host),
             http,
+            secrets,
         );
         Self {
             indexers,

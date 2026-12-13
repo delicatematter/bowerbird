@@ -2353,7 +2353,7 @@ mod tests {
         let store = store_in(dir.path());
         let roots = [("films", films), ("linked", link.clone())];
         let scan = scanner(&store, &roots, Tagged(BTreeMap::new()));
-        let own = OwnFolders::data_dir(dir.path()).with("engine.workspace_dir", &workspaces);
+        let own = OwnFolders::state(dir.path()).with("engine.workspace_dir", &workspaces);
         let scan = LibraryScan {
             placement: scan.placement.clone().with_own_folders(own),
             ..scan
