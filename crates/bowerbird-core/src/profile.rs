@@ -27,10 +27,6 @@ pub struct Profile {
     /// replaced within its Level. Unset: 10.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tolerance_percent: Option<f64>,
-    /// A condition over `quality`; a release for which it is true is refused at every Level, e.g.
-    /// `quality.hdr == "dolby_vision"`. Unset: none.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub except: Option<String>,
 }
 
 /// One rung of a Profile. Sizes are GB per hour of running time.
@@ -126,7 +122,6 @@ impl Profile {
     }
 }
 
-/// Core cannot compile `except`; the rules crate checks it when Config is planned.
 impl ConfigKind for Profile {
     const KEY: &'static str = "profile";
     const FOLDER: &'static str = "profiles";
@@ -179,9 +174,6 @@ impl ConfigKind for Profile {
                 ));
             }
         }
-        if self.except.as_deref().is_some_and(|e| e.trim().is_empty()) {
-            errors.push(ValidationError::new("except", "is empty"));
-        }
         errors
     }
 }
@@ -206,8 +198,8 @@ mod tests {
                 { "resolution": "1080p", "min_gb_per_hour": 10, "max_gb_per_hour": 3 },
                 { "resolution": "720p", "max_gb_per_hour": 3, "target_gb_per_hour": 4 },
                 { "resolution": "sd", "target_gb_per_hour": 1 },
-            ], "except": "", "tolerance_percent": 100 })),
-            ["tolerance_percent", "levels.1", "except"]
+            ], "tolerance_percent": 100 })),
+            ["tolerance_percent", "levels.1"]
         );
         assert_eq!(
             fields(

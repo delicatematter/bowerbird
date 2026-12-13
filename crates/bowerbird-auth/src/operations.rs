@@ -1,6 +1,6 @@
 use bowerbird_core::id::{TokenId, UserId};
 use bowerbird_core::{
-    CallContext, Caller, ErrorKind, NoInput, Operation, OperationError, Registry, RegistryError,
+    CallContext, ErrorKind, NoInput, Operation, OperationError, Registry, RegistryError,
 };
 use bowerbird_store::StoreError;
 use schemars::JsonSchema;
@@ -21,17 +21,6 @@ pub fn register(registry: &mut Registry, auth: &Auth) -> Result<(), RegistryErro
     Ok(())
 }
 
-/// Managing credentials needs someone accountable: never a Webhook.
-fn require_signed_in(context: &CallContext) -> Result<(), OperationError> {
-    match context.caller {
-        Caller::User(_) | Caller::Token { .. } => Ok(()),
-        Caller::Webhook { .. } => Err(OperationError::new(
-            ErrorKind::Unauthenticated,
-            "managing users and Tokens needs a signed-in caller",
-        )),
-    }
-}
-
 /// The user an operation is about: the one named, else the caller.
 enum Subject {
     Email(Email),
@@ -39,16 +28,10 @@ enum Subject {
 }
 
 impl Subject {
-    fn of(email: Option<Email>, context: &CallContext) -> Result<Self, OperationError> {
-        match (email, &context.caller) {
-            (Some(email), _) => Ok(Self::Email(email)),
-            (None, Caller::User(user_id) | Caller::Token { user: user_id, .. }) => {
-                Ok(Self::Id(user_id.clone()))
-            }
-            (None, Caller::Webhook { .. }) => {
-                Err(OperationError::new(ErrorKind::InvalidInput, "which user?")
-                    .with_hint("pass email"))
-            }
+    fn of(email: Option<Email>, context: &CallContext) -> Self {
+        match email {
+            Some(email) => Self::Email(email),
+            None => Self::Id(context.caller.user_id().clone()),
         }
     }
 
@@ -122,12 +105,7 @@ impl Operation for UserAdd {
     type Input = UserAddInput;
     type Output = User;
 
-    async fn call(
-        &self,
-        context: CallContext,
-        input: UserAddInput,
-    ) -> Result<User, OperationError> {
-        require_signed_in(&context)?;
+    async fn call(&self, _: CallContext, input: UserAddInput) -> Result<User, OperationError> {
         let display_name = input
             .display_name
             .map(|name| non_empty("display_name", &name))
@@ -175,12 +153,7 @@ impl Operation for UserList {
     type Input = NoInput;
     type Output = UserListOutput;
 
-    async fn call(
-        &self,
-        context: CallContext,
-        _: NoInput,
-    ) -> Result<UserListOutput, OperationError> {
-        require_signed_in(&context)?;
+    async fn call(&self, _: CallContext, _: NoInput) -> Result<UserListOutput, OperationError> {
         let users = self
             .auth
             .store()
@@ -220,8 +193,7 @@ impl Operation for UserSet {
         context: CallContext,
         input: UserSetInput,
     ) -> Result<User, OperationError> {
-        require_signed_in(&context)?;
-        let subject = Subject::of(input.email, &context)?;
+        let subject = Subject::of(input.email, &context);
         let display_name = input
             .display_name
             .map(|name| non_empty("display_name", &name))
@@ -233,7 +205,7 @@ impl Operation for UserSet {
             .await?;
         let password_hash = match input.password {
             // No reset of any kind: a lost password means wiping the store.
-            Some(_) if context.caller.user_id() != Some(&user_id) => {
+            Some(_) if *context.caller.user_id() != user_id => {
                 return Err(OperationError::new(
                     ErrorKind::Forbidden,
                     "only its own user changes a password",
@@ -274,12 +246,7 @@ impl Operation for UserRemove {
     type Input = UserRemoveInput;
     type Output = User;
 
-    async fn call(
-        &self,
-        context: CallContext,
-        input: UserRemoveInput,
-    ) -> Result<User, OperationError> {
-        require_signed_in(&context)?;
+    async fn call(&self, _: CallContext, input: UserRemoveInput) -> Result<User, OperationError> {
         Ok(self
             .auth
             .store()
@@ -305,12 +272,7 @@ impl Operation for TokenList {
     type Input = NoInput;
     type Output = TokenListOutput;
 
-    async fn call(
-        &self,
-        context: CallContext,
-        _: NoInput,
-    ) -> Result<TokenListOutput, OperationError> {
-        require_signed_in(&context)?;
+    async fn call(&self, _: CallContext, _: NoInput) -> Result<TokenListOutput, OperationError> {
         let now = self.auth.now();
         let tokens = self
             .auth
@@ -342,7 +304,6 @@ impl Operation for TokenRemove {
         context: CallContext,
         input: TokenRemoveInput,
     ) -> Result<Token, OperationError> {
-        require_signed_in(&context)?;
         let (token, logged) = self
             .auth
             .store()

@@ -6,7 +6,7 @@ use axum::Router;
 use bowerbird_auth::Auth;
 use bowerbird_config::KindReceiver;
 use bowerbird_core::id::{ConfigItemId, EventId};
-use bowerbird_core::{ConfigKind, EventBus, Registry};
+use bowerbird_core::{ConfigKind, EventBus};
 use bowerbird_http::HttpClient;
 use bowerbird_secrets::Secrets;
 use bowerbird_store::{Store, StoreError};
@@ -16,12 +16,10 @@ use crate::jellyfin_sink::{self, Jellyfin, JellyfinSink};
 use crate::live::Live;
 use crate::sink::SinkName;
 use crate::sink_runner;
-use crate::webhook::{self, Webhook};
 use crate::webhook_sink::{Poster, WebhookSink};
 
-/// What `serve` runs beside the registry: Sinks, inbound Webhooks and the Live stream.
+/// What `serve` runs beside the registry: Sinks and the Live stream.
 pub struct Events {
-    webhooks: KindReceiver<Webhook>,
     webhook_sinks: KindReceiver<WebhookSink>,
     jellyfin_sinks: KindReceiver<JellyfinSink>,
     runner: Runner,
@@ -30,7 +28,6 @@ pub struct Events {
 
 impl Events {
     pub fn new(
-        webhooks: KindReceiver<Webhook>,
         webhook_sinks: KindReceiver<WebhookSink>,
         jellyfin_sinks: KindReceiver<JellyfinSink>,
         store: Store,
@@ -39,7 +36,6 @@ impl Events {
         secrets: Secrets,
     ) -> Self {
         Self {
-            webhooks,
             webhook_sinks,
             jellyfin_sinks,
             live: Live::new(store.clone(), bus.clone()),
@@ -68,7 +64,6 @@ impl Events {
                         runner.secrets.clone(),
                     ),
                     cursor,
-                    sink.attempts,
                 )
             })
             .await?;
@@ -84,10 +79,6 @@ impl Events {
                 )
             })
             .await
-    }
-
-    pub fn router(&self, registry: Arc<Registry>) -> Router {
-        webhook::router(registry, self.webhooks.clone(), self.runner.secrets.clone())
     }
 
     /// The Live stream; mount it behind sign-in. `auth` ends a stream whose Session or Token

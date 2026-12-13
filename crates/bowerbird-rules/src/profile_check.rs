@@ -101,30 +101,24 @@ impl Operation for ProfileCheck {
             None => Running::assumed_for(kind, parts as usize),
         };
         let measured = Measured { bytes, running };
-        let profiles = self.profiles.clone();
-        // Compiling trial-runs `except`, CPU-bound up to its wall-time limit.
-        tokio::task::spawn_blocking(move || {
-            let compiled = match (&input.profile, &input.draft) {
-                (Some(id), None) => profiles.compiled(id)?,
-                (None, Some(draft)) => profiles.compile(&ProfileId::new("draft"), draft)?,
-                _ => return Err(invalid("give exactly one of `profile` and `draft`")),
-            };
-            let fit = compiled.fit(&quality, measured);
-            Ok(ProfileCheckOutput {
-                quality,
-                running,
-                per_hour: measured
-                    .bytes_per_hour()
-                    .map(bowerbird_core::words::per_hour),
-                level: fit.ok().map(|fit| fit.level + 1),
-                on_target: fit.is_ok_and(|fit| fit.on_target),
-                lacked: fit.err().map(|unmet| compiled.unmet_words(unmet, measured)),
-                levels: compiled.explain(&quality, measured),
-                warnings: compiled.unreachable(),
-            })
+        let compiled = match (&input.profile, &input.draft) {
+            (Some(id), None) => self.profiles.compiled(id)?,
+            (None, Some(draft)) => self.profiles.compile(&ProfileId::new("draft"), draft)?,
+            _ => return Err(invalid("give exactly one of `profile` and `draft`")),
+        };
+        let fit = compiled.fit(&quality, measured);
+        Ok(ProfileCheckOutput {
+            quality,
+            running,
+            per_hour: measured
+                .bytes_per_hour()
+                .map(bowerbird_core::words::per_hour),
+            level: fit.ok().map(|fit| fit.level + 1),
+            on_target: fit.is_ok_and(|fit| fit.on_target),
+            lacked: fit.err().map(|unmet| compiled.unmet_words(unmet, measured)),
+            levels: compiled.explain(&quality, measured),
+            warnings: compiled.unreachable(),
         })
-        .await
-        .map_err(|error| OperationError::new(ErrorKind::Internal, error.to_string()))?
     }
 }
 

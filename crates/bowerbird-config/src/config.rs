@@ -1154,10 +1154,11 @@ mod tests {
         let (config, _) = config(&dir);
         let changes = vec![change("films", Some(json!({"path": "/media/films"})))];
         let base = config.plan(changes.clone()).unwrap().base;
-        let by = Caller::Webhook {
-            name: "deploy".to_owned(),
-        };
-        config.apply(changes, base, &by).await.unwrap();
+        let user = bowerbird_core::id::UserId::generate();
+        config
+            .apply(changes, base, &Caller::User(user.clone()))
+            .await
+            .unwrap();
         let events = config
             .store
             .call(|connection| event_log::after(connection, None, 10))
@@ -1166,7 +1167,7 @@ mod tests {
         let Event::ConfigApplied { by, changes } = &events[0].event else {
             panic!("not config_applied: {:?}", events[0].event);
         };
-        assert_eq!(by, "webhook deploy");
+        assert_eq!(by, user.as_str());
         assert_eq!(changes[0].id.as_str(), "films");
     }
 

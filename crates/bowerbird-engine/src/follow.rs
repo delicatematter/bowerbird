@@ -365,11 +365,7 @@ impl Engine {
         target: &Target,
         releases: Vec<Release>,
     ) -> Result<Option<Accepted>, StoreError> {
-        let profiles = self.inner.plugins.profiles.clone();
-        let profile_id = target.profile_id.clone();
-        // Compiling trial-runs `except`, so it stays off the runtime too.
-        let compiled = tokio::task::spawn_blocking(move || profiles.compiled(&profile_id)).await?;
-        let profile = match compiled {
+        let profile = match self.inner.plugins.profiles.compiled(&target.profile_id) {
             Ok(profile) => profile,
             Err(error) => {
                 tracing::warn!(profile_id = %target.profile_id, %error,
@@ -388,7 +384,7 @@ impl Engine {
         let parts = target.parts.clone();
         let wanted = target.wanted.clone();
         let priorities = decide::priorities(self.inner.plugins.indexers.as_ref());
-        // `except` is CPU-bound up to its wall-time limit.
+        // Decide parses and judges every Release: CPU work.
         let decided = tokio::task::spawn_blocking(move || {
             let wanted = Wanted {
                 title: &title,

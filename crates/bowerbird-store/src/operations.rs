@@ -182,7 +182,7 @@ impl Operation for WantAdd {
         };
         let bus = self.bus.clone();
         let by = context.caller.to_string();
-        let user = context.caller.user_id().cloned();
+        let user = context.caller.user_id().clone();
         let read_only_root_of = self.read_only_root_of.clone();
         let new_want_profiles = self.new_want_profiles;
         Ok(self
@@ -197,7 +197,7 @@ impl Operation for WantAdd {
                     &read_only_root_of,
                     &by,
                 )?;
-                if let (Some(user), Some(profile_id)) = (user, picked) {
+                if let Some(profile_id) = picked {
                     // The Want is already added and published; failing here would report it as not.
                     if let Err(error) = (new_want_profiles.set)(connection, &user, &profile_id) {
                         tracing::warn!(%error, "could not set the New Want Profile");

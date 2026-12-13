@@ -1,7 +1,7 @@
 # Events
 
 ### The bus lives in core
-**Chose:** `EventBus` and `LoggedEvent` in `bowerbird-core`; `bowerbird-events` holds Sinks, Webhooks and `event_list`.
+**Chose:** `EventBus` and `LoggedEvent` in `bowerbird-core`; `bowerbird-events` holds Sinks and `event_list`.
 **Over:** the bus in `bowerbird-events`.
 **Because:** publishers (the store's `want_add`, later the engine) would depend on `bowerbird-events`, which depends on the store: a cycle. A broadcast channel is small enough for core.
 
@@ -12,7 +12,7 @@
 **Revisit if:** Event volume makes the per-Event write visible.
 
 ### A failing Event is skipped, not retried forever
-**Chose:** up to `attempts` tries with doubling backoff, at once on a 4xx other than 408/429; then log an error and move on.
+**Chose:** up to 6 tries with doubling backoff, at once on a 4xx other than 408/429; then log an error and move on.
 **Over:** holding the cursor until the receiver accepts.
 **Because:** one bad Event would stall every later one for that Sink. The log keeps it, so `event_list` can still find it.
 
@@ -21,17 +21,10 @@
 **Over:** replaying the whole log.
 **Because:** adding a webhook should not flood it with history. Renaming a Sink therefore skips what the old name had not sent.
 
-### Webhooks and webhook sinks are Config
-**Chose:** Config kinds `webhook`, `webhook_sink` and `jellyfin_sink`, owned by `bowerbird-events`, picked up live by `serve`.
+### Sinks are Config
+**Chose:** Config kinds `webhook_sink` and `jellyfin_sink`, owned by `bowerbird-events`, picked up live by `serve`.
 **Over:** the `events` settings section.
-**Because:** agents add and change them, so they belong with plan and apply and need no restart. A removed Sink's cursor is forgotten, so re-adding the id starts at the newest Event. A Secret resolves as the item loads, so an unset variable is a plan error on `secret`. Validation cannot see the registry, so a Webhook naming an unknown Operation loads and its requests answer `not_found`.
-**Revisit if:** agents keep applying Webhooks with a mistyped `operation`.
-
-### Inbound Webhooks accept a bearer secret or a signature
-**Chose:** `Authorization: Bearer <secret>` or `X-Bowerbird-Signature` (HMAC-SHA256 of the body, the same scheme the webhook sink sends), mounted outside the server's auth layer.
-**Over:** signature only.
-**Because:** qBittorrent's "run on completion" is a `curl` line, where a bearer token is easy and an HMAC is not. Unknown name and wrong secret answer the same 401. Neither carries a timestamp or nonce, so a captured request can be replayed; fine on a home network.
-**Revisit if:** Webhooks face the internet.
+**Because:** agents add and change them, so they belong with plan and apply and need no restart. A removed Sink's cursor is forgotten, so re-adding the id starts at the newest Event. A Secret resolves as the item loads, so an unset variable is a plan error on `secret`.
 
 ### The Live stream reads the log, like a Sink
 **Chose:** `GET /api/v1/live` behind sign-in; each stream reads the event log after its cursor (`after` or `Last-Event-ID`), the bus only wakes it. More than 200 behind, or a cursor the log does not hold, gets `reload` and starts at the newest Event. At most 64 streams, 32 queued messages each. Nudges (progress, a Job moving, a Feed read) ride a second, lossy channel on the bus.
@@ -46,15 +39,10 @@
 **Revisit if:** that window matters, e.g. a User removed must stop seeing Events at once.
 
 ### Jellyfin hears of folders, batched, and is retried until it hears
-**Chose:** a Jellyfin sink has its own runner: it collects the folders of placed and deleted files for `batch_seconds`, sends them in one `POST /Library/Media/Updated`, keeps calls `batch_seconds` apart, and on failure keeps the batch and the cursor and tries again after 5 s, doubling to 10 min.
+**Chose:** a Jellyfin sink has its own runner: it collects the folders of placed and deleted files for 10 s, sends them in one `POST /Library/Media/Updated`, keeps calls 10 s apart, and on failure keeps the batch and the cursor and tries again after 5 s, doubling to 10 min.
 **Over:** the webhook runner, which sends each Event and skips it after its tries.
 **Because:** a season pack is one Event per Job but ten files; one call per folder is what Jellyfin rescans anyway. A refresh is safe to repeat and a skipped one leaves Jellyfin stale until something else touches the folder. More than 100 folders at once (after a long outage) is one full refresh instead.
 **Revisit if:** a replaced file lands in another folder than the one it replaces: only the new folder is announced.
-
-### A full refresh past 100 folders or when the folder call is refused
-**Chose:** a 4xx on `/Library/Media/Updated` that is not about the key or load falls back to `POST /Library/Refresh`, and `sink_list` shows the refused status as `fallback` (`too_many_folders` past 100).
-**Over:** always a full refresh, or failing.
-**Because:** a full refresh rescans every library, slow on a large one, so it is the last resort; but Jellyfin answering at all means it can still be told. A wrong key would be refused by both, so it is a failure.
 
 ### Events carry absolute file paths
 **Chose:** `release_placed` and `title_removed` list the files, absolute, as the engine resolved them from the Root.

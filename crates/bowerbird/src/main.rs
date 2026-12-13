@@ -140,10 +140,7 @@ fn app(mut settings: Settings, folders: &Folders, secrets: Secrets) -> anyhow::R
         &placement,
         &caches,
     )?;
-    let profiles = Profiles::new(
-        config.kind_validated(bowerbird_rules::validate_profile(&scripts))?,
-        &scripts,
-    );
+    let profiles = Profiles::new(config.kind()?);
     let wants: bowerbird_store::WantSettings = settings.section()?;
     bowerbird_rules::register(&mut registry, &profiles)?;
     // Adopted Titles never queue a metadata source's limit past what it allows.
@@ -190,7 +187,6 @@ fn app(mut settings: Settings, folders: &Folders, secrets: Secrets) -> anyhow::R
         &placement,
         Arc::new(bowerbird_process::HeaderReader),
     )?;
-    let webhooks = config.kind::<bowerbird_events::Webhook>()?;
     let webhook_sinks = config.kind::<bowerbird_events::WebhookSink>()?;
     let jellyfin_sinks = config.kind::<bowerbird_events::JellyfinSink>()?;
     bowerbird_onboarding::register(&mut registry, &store, &bus, &config)?;
@@ -214,7 +210,6 @@ fn app(mut settings: Settings, folders: &Folders, secrets: Secrets) -> anyhow::R
     );
     bowerbird_schedules::register(&mut registry, &schedules)?;
     let events = Events::new(
-        webhooks,
         webhook_sinks,
         jellyfin_sinks,
         store.clone(),

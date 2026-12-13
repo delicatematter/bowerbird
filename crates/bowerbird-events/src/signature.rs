@@ -1,5 +1,5 @@
 //! `X-Bowerbird-Signature: sha256=<hex>`, the HMAC-SHA256 of the raw body under a shared
-//! secret. Webhook sinks send it; inbound Webhooks accept it.
+//! secret. Webhook sinks send it; `verify` is the receiver's check.
 
 use std::fmt::Write as _;
 

@@ -108,7 +108,7 @@ async fn each_write_names_its_caller_by_session_and_by_token() {
     let dir = tempfile::tempdir().expect("temp dir");
     let app = start(dir.path());
     let session = signed_in(&app).await;
-    let user = session.user_id().expect("a user").clone();
+    let user = session.user_id().clone();
     let token = Caller::Token {
         user,
         token: TokenId::generate(),

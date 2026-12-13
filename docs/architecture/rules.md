@@ -1,7 +1,7 @@
 # Rules
 
 ### A Profile is Levels, nothing else
-**Chose:** a Profile lists Levels best first, each a resolution with a size range and a target in GB per hour of running time, plus `choose_after_hours`, `tolerance_percent` and an optional `except`; [choosing.md](choosing.md) has the rule and why. Title match, seeders, dubs, hardcoded subs and Refusals are a fixed rule chain outside the Profile; within a Level, on target, distance from it, size, a higher Revision (PROPER, REPACK) and then the tie-breaks in engine.md pick.
+**Chose:** a Profile lists Levels best first, each a resolution with a size range and a target in GB per hour of running time, plus `choose_after_hours` and `tolerance_percent`; [choosing.md](choosing.md) has the rule and why. Title match, seeders, dubs, hardcoded subs and Refusals are a fixed rule chain outside the Profile; within a Level, on target, distance from it, size, a higher Revision (PROPER, REPACK) and then the tie-breaks in engine.md pick.
 **Over:** Tiers of scripted conditions over `quality` with a Cutoff (until #335); before that, the rule chain with score tables, quality bounds, a quality ladder and size rules (#168) in every Profile.
 **Because:** #159 2.2 to 2.6: a person reads a Profile and predicts what it fetches and what replaces what. Scores summed across a chain could not be predicted, and a ladder made every small step an upgrade, so a 23 GB 4K replaced a 22 GB one. A Level reads at a glance where a Tier's expression had to be run.
 **Revisit if:** people need a per-Profile choice that is not about quality, such as a kept language.
@@ -24,28 +24,8 @@
 **Because:** Decide and `release_explain` show every verdict and give the same answer.
 **Revisit if:** Script Rules make deciding a long Release list slow.
 
-### The project's words are the wire words
-**Chose:** `quality.source == "blu_ray"`, the same spelling as the API and the stored Quality.
-**Over:** the operator's `quality.src == "blu-ray"`, or aliases for both.
-**Because:** one vocabulary: an expression reads the same values `profile_check` and `title_get` show. Two spellings would need a mapping that drifts.
-
-### `22GB` is rewritten before compiling
-**Chose:** a number glued to a unit (`22GB`, `1.5 TiB`) becomes `(22 * GB)`; the units are `let`s at the top of every expression. Decimal and binary units both exist.
-**Over:** only `22 * GB`.
-**Because:** Rhai reads `22GB` as a syntax error, so the rewrite changes no valid expression, and it skips string literals. It is how people write sizes.
-
-### `except` is checked against a full Quality at plan time
-**Chose:** compiling `except` also runs it on a Quality with every field set; failing that, or returning anything but a boolean, refuses the Profile under `except`.
-**Over:** compiling only.
-**Because:** Rhai compiles `qualty.size > 1` and fails only when run. With every field set, a failure means the expression is wrong, not that a Release lacked a field.
-
-### A failing `except` refuses nothing
-**Chose:** at runtime an error is no refusal, logged once per Profile and message.
-**Over:** failing the Decide stage; refusing the Release.
-**Because:** `except` is for odd cases, so a Release it cannot judge is better left to the Levels than lost. One log line says why without one per Release. Rhai compares mismatched types as false rather than failing, so `quality.size > 22GB` with no size is a quiet no match.
-
 ### Size is per hour of running time and comes from bytes, never the name
-**Chose:** a Level measures a Release's bytes over the running time of the Parts it holds, and a media file's over the Parts its file holds; `quality.size`, which `except` reads, is bytes per Part.
+**Chose:** a Level measures a Release's bytes over the running time of the Parts it holds, and a media file's over the Parts its file holds.
 **Over:** the whole Release's size; a size per Part.
 **Because:** one range then fits a film, an episode and a season pack, and a three-hour film as well as a 90-minute one.
 
@@ -88,4 +68,3 @@
 **Chose:** `profile_check` warns of a Level that an earlier one takes everything from: the same resolution, or `any`, and a range around it.
 **Over:** refusing such a Profile.
 **Because:** it is legal, only surprising: the later Level is never met.
-**Revisit if:** `except` makes a Level reachable that the warning says is not.

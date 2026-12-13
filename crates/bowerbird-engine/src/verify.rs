@@ -120,12 +120,10 @@ fn runtime(duration: Duration) -> String {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
 
     use bowerbird_core::id::ProfileId;
     use bowerbird_core::plugin::Picture;
     use bowerbird_core::{Resolution, Source};
-    use bowerbird_script::ScriptHost;
 
     use super::*;
 
@@ -157,8 +155,7 @@ mod tests {
             "levels": [{ "resolution": resolution }],
         }))
         .unwrap();
-        let host = Arc::new(ScriptHost::new(Default::default()));
-        CompiledProfile::new(&ProfileId::new("hd"), &profile, &host).unwrap()
+        CompiledProfile::new(&ProfileId::new("hd"), &profile).unwrap()
     }
 
     #[test]

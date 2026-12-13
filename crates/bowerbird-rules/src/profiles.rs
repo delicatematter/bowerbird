@@ -3,10 +3,9 @@ use std::sync::Arc;
 
 use bowerbird_core::id::ProfileId;
 use bowerbird_core::{ErrorKind, KindReceiver, OperationError, Profile, text_enum};
-use bowerbird_script::ScriptHost;
 
 use crate::builtin_profiles::builtin_profiles;
-use crate::compiled_profile::{CompiledProfile, Logged};
+use crate::compiled_profile::CompiledProfile;
 
 text_enum! {
     pub enum ProfileOrigin ("profile origin") {
@@ -21,24 +20,20 @@ text_enum! {
 pub struct Profiles {
     config: KindReceiver<Profile>,
     builtin: Arc<BTreeMap<ProfileId, Profile>>,
-    scripts: Arc<ScriptHost>,
-    logged: Logged,
 }
 
 impl Profiles {
-    pub fn new(config: KindReceiver<Profile>, scripts: &Arc<ScriptHost>) -> Self {
+    pub fn new(config: KindReceiver<Profile>) -> Self {
         Self {
             config,
             builtin: Arc::new(builtin_profiles()),
-            scripts: Arc::clone(scripts),
-            logged: Logged::default(),
         }
     }
 
     /// The built-in Profiles alone, `1080p` among them.
     pub fn builtin() -> Self {
         let (_, config) = tokio::sync::watch::channel(Arc::new(BTreeMap::new()));
-        Self::new(config, &Arc::new(ScriptHost::new(Default::default())))
+        Self::new(config)
     }
 
     /// `not_found` names the known ids in its hint.
@@ -80,7 +75,7 @@ impl Profiles {
             .collect()
     }
 
-    /// The Profile compiled; `invalid_input` when it is invalid or `except` does not compile.
+    /// The Profile compiled; `invalid_input` when it is invalid.
     pub fn compiled(&self, id: &ProfileId) -> Result<CompiledProfile, OperationError> {
         self.compile(id, &self.get(id)?)
     }
@@ -91,7 +86,7 @@ impl Profiles {
         id: &ProfileId,
         profile: &Profile,
     ) -> Result<CompiledProfile, OperationError> {
-        CompiledProfile::with_log(id, profile, &self.scripts, &self.logged).map_err(|errors| {
+        CompiledProfile::new(id, profile).map_err(|errors| {
             let errors: Vec<String> = errors
                 .iter()
                 .map(|e| format!("{}: {}", e.field, e.message))
@@ -115,7 +110,7 @@ mod tests {
         profile.choose_after_hours = Some(6.0);
         let (_, config) =
             tokio::sync::watch::channel(Arc::new(BTreeMap::from([(id.clone(), profile)])));
-        let profiles = Profiles::new(config, &Arc::new(ScriptHost::new(Default::default())));
+        let profiles = Profiles::new(config);
 
         let listed = profiles.list();
         let matching: Vec<_> = listed.iter().filter(|(each, ..)| *each == id).collect();

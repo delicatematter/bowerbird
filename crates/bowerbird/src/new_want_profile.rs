@@ -104,18 +104,6 @@ async fn each_user_starts_on_4k_then_their_own_last_pick() {
     .await;
     assert_eq!(preferred(&app, &ada).await, "1080p");
     assert_eq!(preferred(&app, &bob).await, "any");
-
-    // A caller with no user gets the default and sets nothing.
-    let webhook = Caller::Webhook {
-        name: "jellyfin".to_owned(),
-    };
-    assert_eq!(
-        profile_of(&add(&app, &webhook, "Eraserhead", None).await),
-        "4k-preferred"
-    );
-    add(&app, &webhook, "Fargo", Some("any")).await;
-    assert_eq!(preferred(&app, &webhook).await, "4k-preferred");
-    assert_eq!(preferred(&app, &ada).await, "1080p");
 }
 
 #[tokio::test]

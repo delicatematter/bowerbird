@@ -81,7 +81,6 @@ fn plugins(world: &World, indexers: Arc<Indexers>) -> Plugins {
         indexers,
         profiles: common::profiles(serde_json::json!({"hd": {
             "levels": [{ "resolution": "any" }],
-            "except": r#"quality.source != "web_dl""#,
             "choose_after_hours": 0,
         }})),
         ..world.plugins()

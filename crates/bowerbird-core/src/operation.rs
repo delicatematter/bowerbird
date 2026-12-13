@@ -23,20 +23,17 @@ pub type JsonObject = Map<String, Value>;
 /// Who is calling. A surface's auth layer resolves it; operations only read it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Caller {
-    /// An inbound Webhook, authenticated by its secret.
-    Webhook { name: String },
     /// Signed in through a Session.
     User(UserId),
     /// Signed in through one of the User's Tokens: an agent, named by the Token.
     Token { user: UserId, token: TokenId },
 }
 
-/// How an Event names who caused it: `webhook <name>`, or a user or Token id.
+/// How an Event names who caused it: a user or Token id.
 /// `event_list`'s `callers` gives each id a name.
 impl fmt::Display for Caller {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Webhook { name } => write!(f, "webhook {name}"),
             Self::User(id) => write!(f, "{id}"),
             Self::Token { token, .. } => write!(f, "{token}"),
         }
@@ -45,10 +42,9 @@ impl fmt::Display for Caller {
 
 impl Caller {
     /// The User signed in, by a Session or a Token.
-    pub fn user_id(&self) -> Option<&UserId> {
+    pub fn user_id(&self) -> &UserId {
         match self {
-            Self::User(user) | Self::Token { user, .. } => Some(user),
-            Self::Webhook { .. } => None,
+            Self::User(user) | Self::Token { user, .. } => user,
         }
     }
 }

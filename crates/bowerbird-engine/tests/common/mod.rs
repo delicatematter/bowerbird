@@ -24,7 +24,6 @@ use bowerbird_engine::{
 use bowerbird_library::media_file::{self, LibraryPath, NewMediaFile};
 use bowerbird_library::{RootChooser, root_storage};
 use bowerbird_rules::Profiles;
-use bowerbird_script::ScriptHost;
 use bowerbird_store::want::{self, NewWant};
 use bowerbird_store::{Store, StoreError, WantSettings};
 use futures::FutureExt as _;
@@ -211,14 +210,10 @@ pub fn library(roots: &[(&str, PathBuf)]) -> Arc<BTreeMap<LibraryId, Library>> {
     Arc::new(BTreeMap::from([(LibraryId::new(Library::ID), library)]))
 }
 
-pub fn scripts() -> Arc<ScriptHost> {
-    Arc::new(ScriptHost::new(Default::default()))
-}
-
 /// Profiles by id, as Config holds them.
 pub fn profiles(by_id: serde_json::Value) -> Profiles {
     let profiles: BTreeMap<ProfileId, Profile> = serde_json::from_value(by_id).unwrap();
-    Profiles::new(watch::channel(Arc::new(profiles)).1, &scripts())
+    Profiles::new(watch::channel(Arc::new(profiles)).1)
 }
 
 /// The Indexers, by id.

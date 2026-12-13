@@ -1839,7 +1839,7 @@ impl Engine {
         let missed_job = job.id.clone();
         let all_parts = parts.clone();
         let by_hand = take.is_some();
-        // `except` is CPU-bound up to its wall-time limit.
+        // Decide parses and judges every Release: CPU work.
         let decided = tokio::task::spawn_blocking(move || {
             let wanted = Wanted {
                 title: &decide_title,
@@ -3942,8 +3942,7 @@ fn kinds_and_parts(
 }
 
 /// Every missing Part, and every available Part whose Profile still wants better: what
-/// the comb and the Feed work over. Calls `except`, so it runs only on the store's thread,
-/// never the async runtime; each Profile compiles once.
+/// the comb and the Feed work over. Each Profile compiles once.
 pub(crate) fn missing_or_wanting_better(
     connection: &rusqlite::Connection,
     profiles: &Profiles,
@@ -3959,7 +3958,7 @@ pub(crate) fn missing_or_wanting_better(
 }
 
 /// Whether the Part's Profile still wants better than its file. A Profile that is gone or
-/// broken only stops replacing. Calls `except`: the store's thread only.
+/// broken only stops replacing.
 fn wants_better(
     connection: &rusqlite::Connection,
     profiles: &Profiles,

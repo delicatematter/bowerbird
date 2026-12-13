@@ -1177,6 +1177,38 @@ async fn a_disc_image_is_placed_only_when_the_setting_allows() {
     );
 }
 
+/// MPEG-TS and M2TS are not read: `place_unchecked` alone decides.
+#[tokio::test]
+async fn a_transport_stream_is_placed_only_when_the_setting_allows() {
+    for (path, name) in [("Dune/dune.ts", "dune.ts"), ("Dune/dune.m2ts", "dune.m2ts")] {
+        let file = || vec![(path, vec![0x47; 188])];
+        let (steps, cause, placed) = read_and_place(&file(), false).await;
+        assert_eq!(
+            verify_step(&steps),
+            (
+                StepOutcome::Rejected,
+                format!("{name}: a container Bowerbird does not read").as_str()
+            ),
+            "{steps:#?}"
+        );
+        assert_eq!(cause.as_deref(), Some("unchecked"), "{name}");
+        assert!(placed.is_empty(), "{name}: refused by default");
+
+        let (steps, cause, placed) = read_and_place(&file(), true).await;
+        assert_eq!(
+            verify_step(&steps),
+            (
+                StepOutcome::Ok,
+                format!("{name}: a container Bowerbird does not read: only its size was checked")
+                    .as_str()
+            ),
+            "{steps:#?}"
+        );
+        assert_eq!(cause, None, "{name}");
+        assert_eq!(placed, [Some("container".to_owned())], "{name}");
+    }
+}
+
 /// #269: an upgrade deletes only the Part's own file. A second film beside it stays on disk
 /// and a `videos_beside` Warning names it.
 #[tokio::test]

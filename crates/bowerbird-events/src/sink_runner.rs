@@ -22,14 +22,10 @@ pub(crate) const BATCH: u32 = 100;
 /// Catches Events another process wrote; this one's bus never hears of them.
 pub(crate) const POLL: Duration = Duration::from_secs(10);
 const MAX_BACKOFF: Duration = Duration::from_secs(300);
+/// Tries at one Event, waiting twice as long after each failure, before it is skipped.
+const ATTEMPTS: u32 = 6;
 
-pub(crate) async fn run(
-    store: Store,
-    bus: EventBus,
-    sink: Poster,
-    mut cursor: Option<EventId>,
-    attempts: u32,
-) {
+pub(crate) async fn run(store: Store, bus: EventBus, sink: Poster, mut cursor: Option<EventId>) {
     let name = sink.name.clone();
     let mut wake = bus.subscribe();
     loop {
@@ -57,11 +53,11 @@ pub(crate) async fn run(
             continue;
         }
         for event in batch {
-            let sent = match deliver(&sink, &event, attempts).await {
-                Ok(()) => Some(Sent::default()),
+            let sent = match deliver(&sink, &event).await {
+                Ok(()) => true,
                 Err(reason) => {
                     failing(&store, &bus, &name, reason).await;
-                    None
+                    false
                 }
             };
             cursor = Some(event.id.clone());
@@ -90,7 +86,6 @@ pub(crate) async fn cursor(store: &Store, sink: &SinkName) -> Result<Option<Even
                     failing: None,
                     failed_at: None,
                     sent_at: None,
-                    fallback: None,
                 },
             )?;
             transaction.commit()?;
@@ -149,21 +144,14 @@ pub(crate) fn all(connection: &Connection) -> Result<Vec<SinkStatus>, StoreError
         .collect()
 }
 
-/// A send that worked.
-#[derive(Debug, Default)]
-pub(crate) struct Sent {
-    /// Why it refreshed the whole library instead of what changed.
-    pub fallback: Option<String>,
-}
-
-/// Moves the Sink's cursor; with `sent`, also clears its failure. A failed write is only
+/// Moves the Sink's cursor; when `sent`, also clears its failure. A failed write is only
 /// logged: the next save covers it, and at worst a restart resends.
 pub(crate) async fn save(
     store: &Store,
     bus: &EventBus,
     sink: &SinkName,
     cursor: &EventId,
-    sent: Option<Sent>,
+    sent: bool,
 ) {
     let (name, cursor) = (sink.clone(), cursor.clone());
     let changed = store
@@ -174,17 +162,12 @@ pub(crate) async fn save(
                 return Ok(false);
             };
             status.cursor = Some(cursor);
-            let changed = match sent {
-                Some(sent) => {
-                    let changed = status.failing.is_some() || status.fallback != sent.fallback;
-                    status.failing = None;
-                    status.failed_at = None;
-                    status.fallback = sent.fallback;
-                    status.sent_at = Some(date::timestamp(date::now_seconds()));
-                    changed
-                }
-                None => false,
-            };
+            let changed = sent && status.failing.is_some();
+            if sent {
+                status.failing = None;
+                status.failed_at = None;
+                status.sent_at = Some(date::timestamp(date::now_seconds()));
+            }
             write(&transaction, &status)?;
             transaction.commit()?;
             Ok(changed)
@@ -234,9 +217,9 @@ pub(crate) async fn failing(store: &Store, bus: &EventBus, sink: &SinkName, reas
     }
 }
 
-/// Gives up after `attempts`, or at once on a permanent failure: one bad Event must not
+/// Gives up after `ATTEMPTS`, or at once on a permanent failure: one bad Event must not
 /// hold back every later one. `Err` is why it gave up.
-async fn deliver(sink: &Poster, event: &LoggedEvent, attempts: u32) -> Result<(), String> {
+async fn deliver(sink: &Poster, event: &LoggedEvent) -> Result<(), String> {
     let mut backoff = Duration::from_secs(1);
     let mut attempt = 1;
     loop {
@@ -244,7 +227,7 @@ async fn deliver(sink: &Poster, event: &LoggedEvent, attempts: u32) -> Result<()
             Ok(()) => return Ok(()),
             Err(error) => error,
         };
-        if error.is_permanent() || attempt >= attempts {
+        if error.is_permanent() || attempt >= ATTEMPTS {
             tracing::error!(
                 sink = %sink.name,
                 event_id = %event.id,
@@ -303,10 +286,7 @@ mod tests {
             .await
             .unwrap()
             .unwrap();
-        let sent = Sent {
-            fallback: Some("too_many_folders".into()),
-        };
-        save(&store, &bus, &name, &last, Some(sent)).await;
+        save(&store, &bus, &name, &last, true).await;
         drop(store);
 
         let store = Store::new(path, &[crate::TABLES]);
@@ -318,7 +298,6 @@ mod tests {
         assert_eq!(sink.cursor, Some(last));
         assert_eq!(sink.failing, None);
         assert_eq!(sink.failed_at, None);
-        assert_eq!(sink.fallback.as_deref(), Some("too_many_folders"));
         assert!(sink.sent_at.is_some());
     }
 }

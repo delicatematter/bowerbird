@@ -26,18 +26,10 @@ pub struct WebhookSink {
     /// The names of the Events to send, e.g. `want_added`. Empty: every Event.
     #[serde(default)]
     pub events: Vec<String>,
-    /// How many times Bowerbird tries to send one Event, waiting twice as long after each failure,
-    /// before it skips it.
-    #[serde(default = "default_attempts")]
-    pub attempts: u32,
     /// Headers sent with every request, e.g. `Authorization`, each the value of the Secret
     /// named: a header is where keys go.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub headers: BTreeMap<String, SecretName>,
-}
-
-fn default_attempts() -> u32 {
-    6
 }
 
 impl ConfigKind for WebhookSink {

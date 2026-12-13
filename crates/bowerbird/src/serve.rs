@@ -68,22 +68,13 @@ pub async fn serve(
     if !listen.ip().is_loopback() && auth.setup_needed().await.context("setup_needed")? {
         tracing::warn!(%listen, "no user yet: whoever reaches the UI first can set it up");
     }
-    let router = surfaces(
-        Arc::clone(&registry),
-        auth.clone(),
-        events.live_router(auth),
-    )
-    // Each Webhook checks its own secret.
-    .merge(events.router(registry))
-    // Outside auth: a scraper and the kubelet have no credentials.
-    .merge(observability.router(set_gauges(Gauged {
+    let metrics = observability.router(set_gauges(Gauged {
         store: store.clone(),
         engine: workers.engine.clone(),
         indexers,
         live_streams: Arc::new(events.live_streams()),
-    })))
-    .merge(probes(store))
-    .layer(middleware::from_fn(track_requests));
+    }));
+    let router = router(registry, auth, events, store, metrics);
     let listener = TcpListener::bind(listen)
         .await
         .with_context(|| format!("binding {listen}"))?;
@@ -119,6 +110,21 @@ pub async fn serve(
     } else {
         crate::Exit::Done
     })
+}
+
+/// Every route `serve` answers. Outside sign-in only the probes, `metrics`, the sign-in
+/// routes and the UI's files: a scraper and the kubelet have no credentials.
+fn router(
+    registry: Arc<Registry>,
+    auth: Auth,
+    events: &Events,
+    store: Store,
+    metrics: Router,
+) -> Router {
+    surfaces(registry, auth.clone(), events.live_router(auth))
+        .merge(metrics)
+        .merge(probes(store))
+        .layer(middleware::from_fn(track_requests))
 }
 
 /// REST and the Live stream behind a Session or Token, MCP behind a Token, the sign-in
@@ -344,24 +350,20 @@ mod tests {
         issued["access_token"].as_str().unwrap().to_owned()
     }
 
-    /// A router as `serve` builds it, with MCP login at `http://bowerbird.test`.
+    /// A router as `serve` builds it, with MCP login at `http://bowerbird.test`. `/metrics`
+    /// is left out: the observability crate's one route, which needs the global recorder.
     async fn router(dir: &tempfile::TempDir) -> (Router, Arc<Registry>) {
         let public_url = "auth.public_url=http://bowerbird.test".to_owned();
         let crate::App {
             registry,
             auth,
             events,
+            store,
             ..
         } = crate::app_in(dir.path(), &[public_url]);
         let registry = Arc::new(registry);
-        (
-            surfaces(
-                Arc::clone(&registry),
-                auth.clone(),
-                events.live_router(auth),
-            ),
-            registry,
-        )
+        let router = super::router(Arc::clone(&registry), auth, &events, store, Router::new());
+        (router, registry)
     }
 
     fn setup(email: &str) -> Request<Body> {
@@ -446,6 +448,33 @@ mod tests {
             StatusCode::OK,
             "the UI's files need no sign-in"
         );
+    }
+
+    /// Invariant 3: nobody is anonymous. The probes and the UI answer without signing in;
+    /// `/api` paths, the old webhook path among them, ask for sign-in.
+    #[tokio::test]
+    async fn api_paths_and_the_old_webhook_path_ask_for_sign_in() {
+        let dir = tempfile::tempdir().unwrap();
+        let (router, _) = router(&dir).await;
+        session_of(&router, "ada@example.com").await;
+        for path in ["/livez", "/health", "/"] {
+            let request = Request::get(path).body(Body::empty()).unwrap();
+            let (status, body) = send(&router, request).await;
+            assert_eq!(status, StatusCode::OK, "{path}: {body}");
+        }
+        for path in [
+            "/api/v1/webhooks/hook",
+            "/api/v1/operations/want_add",
+            "/api/v2",
+        ] {
+            let request = Request::post(path)
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from("{}"))
+                .unwrap();
+            let (status, body) = send(&router, request).await;
+            assert_eq!(status, StatusCode::UNAUTHORIZED, "{path}: {body}");
+            assert!(body.contains("sign in first"), "{path}: {body}");
+        }
     }
 
     async fn open_live(router: &Router, bearer: &str) -> axum::body::BodyDataStream {

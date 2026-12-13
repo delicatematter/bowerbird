@@ -17,7 +17,6 @@ pub struct ProfileSummary {
     pub choose_after_hours: f64,
     /// With the default filled in.
     pub tolerance_percent: f64,
-    pub except: Option<String>,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -80,7 +79,6 @@ impl ProfileSummary {
                         })
                         .collect(),
                     description: profile.description,
-                    except: profile.except,
                 }
             })
             .collect()

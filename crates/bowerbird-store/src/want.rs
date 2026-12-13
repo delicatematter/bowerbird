@@ -165,10 +165,7 @@ pub fn new_want_profile(
     profiles: &Profiles,
     caller: &Caller,
 ) -> Result<ProfileId, StoreError> {
-    let stored = match caller.user_id() {
-        Some(user) => (new_want_profiles.get)(connection, user)?,
-        None => None,
-    };
+    let stored = (new_want_profiles.get)(connection, caller.user_id())?;
     Ok(in_force(stored, profiles))
 }
 

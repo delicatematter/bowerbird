@@ -52,7 +52,6 @@ function seed(profile: ProfileSummary): Seed {
     label: "Built in",
     item: {
       description: profile.description,
-      except: profile.except,
       choose_after_hours: profile.choose_after_hours,
       tolerance_percent: profile.tolerance_percent,
       levels: profile.levels.map((level) => ({

@@ -13,14 +13,14 @@ use bowerbird_core::{ConfigKind, Event, EventBus, LoggedEvent, ValidationError};
 use bowerbird_http::HttpClient;
 use bowerbird_secrets::{SecretName, Secrets};
 use bowerbird_store::{Store, event_log};
+use reqwest::Method;
 use reqwest::header::AUTHORIZATION;
-use reqwest::{Method, StatusCode};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use tokio::time::Instant;
 
 use crate::sink::{SinkError, SinkName, secret};
-use crate::sink_runner::{self, BATCH, POLL, Sent};
+use crate::sink_runner::{self, BATCH, POLL};
 
 /// Tells a Jellyfin server what changed in the Library, defined in
 /// `config/jellyfin_sinks/<id>.yaml`. Like a webhook sink, a new id starts at the newest
@@ -37,10 +37,6 @@ pub struct JellyfinSink {
     /// wins. A path under none is sent as Bowerbird sees it.
     #[serde(default)]
     pub path_mappings: Vec<PathMapping>,
-    /// Changes this close together go to Jellyfin in one call, and calls are at least this far
-    /// apart, so a season pack is one rescan.
-    #[serde(default = "default_batch_seconds")]
-    pub batch_seconds: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -50,10 +46,6 @@ pub struct PathMapping {
     pub local: PathBuf,
     /// The same place as Jellyfin sees it.
     pub jellyfin: PathBuf,
-}
-
-fn default_batch_seconds() -> u32 {
-    10
 }
 
 impl ConfigKind for JellyfinSink {
@@ -127,6 +119,10 @@ pub(crate) fn map_path(mappings: &[PathMapping], path: &Path) -> PathBuf {
         .unwrap_or_else(|| path.to_owned())
 }
 
+/// Changes this close together go in one call, and calls are at least this far apart, so a
+/// season pack is one rescan. Also long enough that a TitleRemoved, logged before its files
+/// are deleted, is not rescanned while they are still there.
+const WINDOW: Duration = Duration::from_secs(10);
 const FIRST_RETRY: Duration = Duration::from_secs(5);
 const MAX_RETRY: Duration = Duration::from_secs(600);
 /// More folders than this in one call refresh the whole library instead: after a long
@@ -229,18 +225,14 @@ impl Jellyfin {
         }
     }
 
-    /// `POST /Library/Media/Updated` with the folders, so Jellyfin rescans those alone.
-    /// Past `MAX_FOLDERS`, or when it refuses that call, `POST /Library/Refresh`, and
-    /// `Sent::fallback` says why.
+    /// `POST /Library/Media/Updated` with the folders, so Jellyfin rescans those alone;
+    /// past `MAX_FOLDERS`, `POST /Library/Refresh`.
     pub(crate) async fn announce(
         &self,
         changes: &BTreeMap<PathBuf, Update>,
-    ) -> Result<Sent, SinkError> {
+    ) -> Result<(), SinkError> {
         if changes.len() > MAX_FOLDERS {
-            self.post("/Library/Refresh", None).await?;
-            return Ok(Sent {
-                fallback: Some("too_many_folders".into()),
-            });
+            return self.post("/Library/Refresh", None).await;
         }
         let updates = changes
             .iter()
@@ -252,16 +244,7 @@ impl Jellyfin {
             })
             .collect();
         let body = serde_json::to_vec(&MediaUpdated { updates })?;
-        match self.post("/Library/Media/Updated", Some(body)).await {
-            Ok(()) => Ok(Sent::default()),
-            Err(SinkError::Status(status)) if refused(status) => {
-                self.post("/Library/Refresh", None).await?;
-                Ok(Sent {
-                    fallback: Some(status.as_str().into()),
-                })
-            }
-            Err(error) => Err(error),
-        }
+        self.post("/Library/Media/Updated", Some(body)).await
     }
 
     async fn post(&self, path: &str, body: Option<Vec<u8>>) -> Result<(), SinkError> {
@@ -285,19 +268,6 @@ impl Jellyfin {
     }
 }
 
-/// Jellyfin answered but will not take a folder refresh: an older or newer API. Not a
-/// wrong key, which a full refresh would meet too.
-fn refused(status: StatusCode) -> bool {
-    status.is_client_error()
-        && !matches!(
-            status,
-            StatusCode::UNAUTHORIZED
-                | StatusCode::FORBIDDEN
-                | StatusCode::REQUEST_TIMEOUT
-                | StatusCode::TOO_MANY_REQUESTS
-        )
-}
-
 /// Reads the event log from `cursor`, batches what changed, announces it, and saves the
 /// cursor only once Jellyfin took it. A failure keeps the batch and tries again later.
 pub(crate) async fn run(
@@ -307,10 +277,7 @@ pub(crate) async fn run(
     jellyfin: Jellyfin,
     cursor: Option<EventId>,
 ) {
-    // At least a second: a TitleRemoved is logged before its files are deleted, and an
-    // instant rescan would still find them.
-    let window = Duration::from_secs(u64::from(jellyfin.sink.batch_seconds.max(1)));
-    let mut batch = Batch::new(window);
+    let mut batch = Batch::new(WINDOW);
     let mut read = cursor;
     let mut wake = bus.subscribe();
     loop {
@@ -337,7 +304,7 @@ pub(crate) async fn run(
             read = Some(last.id.clone());
             // Nothing waits to be announced, so the cursor can move past these.
             if batch.is_empty() {
-                sink_runner::save(&store, &bus, &name, &last.id, None).await;
+                sink_runner::save(&store, &bus, &name, &last.id, false).await;
             }
         }
         if events.len() == BATCH as usize {
@@ -356,9 +323,9 @@ pub(crate) async fn run(
             () = announce => {}
         }
         match jellyfin.announce(&batch.changes).await {
-            Ok(sent) => {
+            Ok(()) => {
                 if let Some(through) = &batch.through {
-                    sink_runner::save(&store, &bus, &name, through, Some(sent)).await;
+                    sink_runner::save(&store, &bus, &name, through, true).await;
                 }
                 batch.sent(Instant::now());
             }
@@ -429,8 +396,6 @@ mod tests {
             },
         }
     }
-
-    const WINDOW: Duration = Duration::from_secs(10);
 
     #[test]
     fn a_season_pack_is_one_folder() {

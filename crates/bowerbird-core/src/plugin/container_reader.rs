@@ -13,15 +13,13 @@ text_enum! {
     pub enum Unchecked ("unchecked reason") {
         /// A disc image or a file of a disc folder (ISO, IMG, VOB, `VIDEO_TS`, `BDMV`).
         Disc = "disc",
-        /// A container Bowerbird does not read: WMV, FLV, MPEG-PS, …
+        /// A container Bowerbird does not read: MPEG-TS, M2TS, WMV, FLV, MPEG-PS, …
         Container = "container",
     }
 }
 
-/// Matroska, MP4, AVI and MPEG-TS.
-const READ: &[&str] = &[
-    "mkv", "mk3d", "webm", "mp4", "m4v", "mov", "avi", "divx", "ts", "m2ts", "mts",
-];
+/// Matroska, MP4 and AVI.
+const READ: &[&str] = &["mkv", "mk3d", "webm", "mp4", "m4v", "mov", "avi", "divx"];
 
 const DISC_IMAGES: &[&str] = &["iso", "img", "vob"];
 
@@ -105,7 +103,8 @@ mod tests {
         let cases = [
             ("Dune (2021)/Dune.mkv", None),
             ("dune.AVI", None),
-            ("dune.m2ts", None),
+            ("dune.ts", Some(Unchecked::Container)),
+            ("dune.m2ts", Some(Unchecked::Container)),
             ("Dune/BDMV/STREAM/00001.m2ts", Some(Unchecked::Disc)),
             ("Dune/video_ts/VTS_01_1.VOB", Some(Unchecked::Disc)),
             ("Dune.2021.iso", Some(Unchecked::Disc)),

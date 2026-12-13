@@ -65,7 +65,6 @@ Two levels may share a resolution. Wanting the disc copy but taking the web copy
 | `levels` | Profile | the levels, first is best | |
 | `choose_after_hours` | Profile | how long to collect before choosing; `0` takes the first release that meets a level | 1 |
 | `tolerance_percent` | Profile | how far from `target_gb_per_hour` still counts as on target | 10 |
-| `except` | Profile | a script condition over `quality`; a release it matches is refused at every level, for odd cases (no Dolby Vision, a codec) | nothing refused |
 
 Plain YAML, units in the key as elsewhere in config. A season pack is measured against the running time of the episodes it holds. The UI shows the per-hour numbers and what they come to for the title in hand.
 

@@ -762,13 +762,11 @@ pub(crate) fn label(part: &Part) -> String {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
 
     use bowerbird_core::id::{IndexerId, ProfileId, ReleaseId, TitleId};
     use bowerbird_core::plugin::ReleaseDates;
     use bowerbird_core::{DownloadLink, ExternalIds, Kind, Profile};
     use bowerbird_parser::{FilmParser, ShowParser};
-    use bowerbird_script::ScriptHost;
     use serde_json::{Value, json};
 
     use super::*;
@@ -827,15 +825,13 @@ mod tests {
 
     fn profile(levels: Value) -> CompiledProfile {
         let profile: Profile = serde_json::from_value(json!({ "levels": levels })).unwrap();
-        let scripts = Arc::new(ScriptHost::new(Default::default()));
-        CompiledProfile::new(&ProfileId::new("test"), &profile, &scripts).unwrap()
+        CompiledProfile::new(&ProfileId::new("test"), &profile).unwrap()
     }
 
     fn builtin(id: &str) -> CompiledProfile {
         let id = ProfileId::new(id);
         let builtin = bowerbird_rules::builtin_profiles().remove(&id).unwrap();
-        let scripts = Arc::new(ScriptHost::new(Default::default()));
-        CompiledProfile::new(&id, &builtin, &scripts).unwrap()
+        CompiledProfile::new(&id, &builtin).unwrap()
     }
 
     /// 1080p then 720p, any size.

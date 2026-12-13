@@ -379,8 +379,6 @@ config_id! {
     LibraryId,
     /// A Root's id, as the Library's Config item names it.
     RootId,
-    /// A Webhook's id: its Config item's name.
-    WebhookId,
     /// A Webhook sink's id: its Config item's name.
     WebhookSinkId,
     /// A Jellyfin sink's id: its Config item's name.

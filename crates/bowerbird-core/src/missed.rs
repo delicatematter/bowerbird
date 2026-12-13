@@ -14,8 +14,7 @@ text_enum! {
         Refused = "refused",
         /// A Rule rejected it; `rules` says which.
         Rules = "rules",
-        /// It meets no Level of the Profile, is a cam or the like, or the Profile's `except`
-        /// refuses it.
+        /// It meets no Level of the Profile, or is a cam or the like.
         NoLevel = "no_level",
         /// It would not be better than a file already there.
         NotUpgrade = "not_upgrade",

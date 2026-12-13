@@ -1,5 +1,5 @@
 //! The path from issue #37: adding a Want sends `want_added` to a webhook sink and shows
-//! it in `event_list`; an inbound Webhook added after startup can add the Want.
+//! it in `event_list`.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -9,9 +9,9 @@ use axum::Router;
 use axum::body::Bytes;
 use axum::http::HeaderMap;
 use axum::routing::post;
-use bowerbird_core::id::{WebhookId, WebhookSinkId};
+use bowerbird_core::id::{UserId, WebhookSinkId};
 use bowerbird_core::{CallContext, Caller, EventBus, Registry};
-use bowerbird_events::{Events, Webhook, WebhookSink, signature};
+use bowerbird_events::{Events, WebhookSink, signature};
 use bowerbird_http::{HttpClient, HttpSettings};
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
@@ -49,8 +49,6 @@ async fn a_new_want_reaches_the_sink_and_the_event_list() {
     }))
     .unwrap();
     let (_sinks, sinks) = watch::channel(Arc::new(sinks));
-    // Starts empty: the Webhook arrives as an apply would bring it, after the router is built.
-    let (webhooks, webhooks_receiver) = watch::channel(Arc::new(BTreeMap::new()));
     let store = bowerbird_store::testing::store(&dir);
     let bus = EventBus::default();
     let http = HttpClient::new(&HttpSettings {
@@ -76,49 +74,17 @@ async fn a_new_want_reaches_the_sink_and_the_event_list() {
     bowerbird_events::register(&mut registry, &store).unwrap();
     let registry = Arc::new(registry);
     let (_jellyfin, jellyfin) = watch::channel(Arc::new(BTreeMap::new()));
-    let events = Events::new(
-        webhooks_receiver,
-        sinks,
-        jellyfin,
-        store,
-        bus,
-        http,
-        secrets,
-    );
+    let events = Events::new(sinks, jellyfin, store, bus, http, secrets);
     events.start_sinks().await.unwrap();
-    let webhooks_url = listen(events.router(Arc::clone(&registry))).await.unwrap();
-    let webhook: Webhook = serde_json::from_value(json!({
-        "operation": "want_add",
-        "secret": "hook",
-        "arguments": { "profile_id": "1080p" }
-    }))
-    .unwrap();
-    webhooks.send_replace(Arc::new(BTreeMap::from([(WebhookId::new("add"), webhook)])));
-
-    // In through the inbound Webhook; the body's fields merge with its fixed arguments.
-    let client = bowerbird_http::client_builder().unwrap().build().unwrap();
-    let wrong = client
-        .post(format!(
-            "{webhooks_url}{}/add",
-            bowerbird_events::WEBHOOKS_PATH
-        ))
-        .bearer_auth("wrong")
-        .json(&json!({"kind": "film", "name": "Dune"}))
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(wrong.status(), 401, "a wrong secret is refused");
-    let added: Value = client
-        .post(format!(
-            "{webhooks_url}{}/add",
-            bowerbird_events::WEBHOOKS_PATH
-        ))
-        .bearer_auth(SECRET)
-        .json(&json!({"kind": "film", "name": "Dune"}))
-        .send()
-        .await
-        .unwrap()
-        .json()
+    let context = CallContext {
+        caller: Caller::User(UserId::generate()),
+    };
+    let added = registry
+        .call(
+            context.clone(),
+            "want_add",
+            json!({"kind": "film", "name": "Dune", "profile_id": "1080p"}),
+        )
         .await
         .unwrap();
     assert_eq!(added["title"]["name"], "Dune");
@@ -135,9 +101,6 @@ async fn a_new_want_reaches_the_sink_and_the_event_list() {
     assert_eq!(delivered["name"], "want_added");
     assert_eq!(delivered["want"]["id"], added["id"]);
 
-    let context = CallContext {
-        caller: Caller::User(bowerbird_core::id::UserId::generate()),
-    };
     let listed = registry
         .call(context, "event_list", json!({}))
         .await

@@ -3,8 +3,6 @@
 
 mod avi;
 mod header_reader;
-mod mpeg_ts;
-mod sequence_header;
 mod unpack;
 
 pub use header_reader::HeaderReader;

@@ -94,10 +94,6 @@ pub struct SinkStatus {
     pub failed_at: Option<String>,
     /// RFC 3339, UTC: the last send that worked.
     pub sent_at: Option<String>,
-    /// Why the last announce refreshed Jellyfin's whole library instead of the folders
-    /// that changed: the status code it refused the folder refresh with, or
-    /// `too_many_folders`.
-    pub fallback: Option<String>,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]

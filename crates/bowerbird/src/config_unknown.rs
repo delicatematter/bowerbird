@@ -8,7 +8,7 @@ use bowerbird_core::{CallContext, Caller};
 use serde_json::{Value, json};
 
 /// Each kind's folder, a valid item, and a known key with a value of the wrong type.
-const ITEMS: [(&str, &str, &str, &str); 7] = [
+const ITEMS: [(&str, &str, &str, &str); 6] = [
     (
         "library",
         "library",
@@ -34,22 +34,16 @@ const ITEMS: [(&str, &str, &str, &str); 7] = [
         "max_pages: many\n",
     ),
     (
-        "webhooks",
-        "hook",
-        "operation: want_add\nsecret: a\n",
-        "arguments: []\n",
-    ),
-    (
         "webhook_sinks",
         "sink",
         "url: http://127.0.0.1:1/\nsecret: a\n",
-        "attempts: often\n",
+        "events: often\n",
     ),
     (
         "jellyfin_sinks",
         "jellyfin",
         "url: http://127.0.0.1:1/\napi_key: a\n",
-        "batch_seconds: soon\n",
+        "path_mappings: soon\n",
     ),
 ];
 

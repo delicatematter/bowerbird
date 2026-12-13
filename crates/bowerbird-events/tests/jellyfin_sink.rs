@@ -1,4 +1,4 @@
-//! A Jellyfin sink against a fake Jellyfin: path mapping, the fallback to a full refresh,
+//! A Jellyfin sink against a fake Jellyfin: path mapping, a full refresh past 100 folders,
 //! and a retry after a failure, as `sink_list` and the event log show them.
 #![allow(clippy::unwrap_used, reason = "test helpers; a failure should be loud")]
 
@@ -68,7 +68,6 @@ async fn start(sink: Value) -> Harness {
     let sinks: BTreeMap<JellyfinSinkId, JellyfinSink> =
         serde_json::from_value(json!({ "home": sink })).unwrap();
     let (sinks_sender, sinks) = watch::channel(Arc::new(sinks));
-    let (_, webhooks) = watch::channel(Arc::new(BTreeMap::new()));
     let (_, webhook_sinks) = watch::channel(Arc::new(BTreeMap::new()));
     let store = Store::new(dir.path().join("bowerbird.db"), &[bowerbird_events::TABLES]);
     let bus = EventBus::default();
@@ -80,7 +79,6 @@ async fn start(sink: Value) -> Harness {
     let mut registry = Registry::default();
     bowerbird_events::register(&mut registry, &store).unwrap();
     let events = Events::new(
-        webhooks,
         webhook_sinks,
         sinks,
         store.clone(),
@@ -145,7 +143,7 @@ impl Harness {
 
     /// `jellyfin_sink/home` in `sink_list`, once `ready` holds for it.
     async fn status_when(&self, ready: impl Fn(&Value) -> bool) -> Value {
-        let deadline = tokio::time::Instant::now() + Duration::from_secs(15);
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
         let mut every = tokio::time::interval(Duration::from_millis(50));
         loop {
             every.tick().await;
@@ -161,18 +159,17 @@ impl Harness {
             }
             assert!(
                 tokio::time::Instant::now() < deadline,
-                "waited 15s for the Sink's status; last saw: {status:#}"
+                "waited 30s for the Sink's status; last saw: {status:#}"
             );
         }
     }
 }
 
 #[tokio::test]
-async fn a_refused_folder_refresh_falls_back_to_the_whole_library() {
-    let (url, calls) = fake_jellyfin(vec![StatusCode::NOT_FOUND, StatusCode::NO_CONTENT]).await;
+async fn a_folder_refresh_names_the_folder_as_jellyfin_sees_it() {
+    let (url, calls) = fake_jellyfin(vec![StatusCode::NO_CONTENT]).await;
     let harness = start(json!({
         "url": url,
-        "batch_seconds": 0,
         "path_mappings": [{"local": "/pool/films", "jellyfin": "/media/movies"}],
     }))
     .await;
@@ -183,24 +180,21 @@ async fn a_refused_folder_refresh_falls_back_to_the_whole_library() {
     let status = harness
         .status_when(|status| status["sent_at"].is_string())
         .await;
-    assert_eq!(status["fallback"], "404", "{status:#}");
-    assert_eq!(status["failing"], Value::Null);
+    assert_eq!(status["failing"], Value::Null, "{status:#}");
     let calls = calls.lock().unwrap().clone();
-    assert_eq!(calls.len(), 2, "{calls:?}");
+    assert_eq!(calls.len(), 1, "{calls:?}");
     assert_eq!(calls[0].0, "/Library/Media/Updated");
     let body: Value = serde_json::from_str(&calls[0].1).unwrap();
     assert_eq!(
         body,
         json!({"Updates": [{"Path": "/media/movies/Dune (2021)", "UpdateType": "Created"}]}),
-        "the folder, as Jellyfin sees it"
     );
-    assert_eq!(calls[1].0, "/Library/Refresh");
 }
 
 #[tokio::test]
 async fn more_than_100_folders_is_one_full_refresh() {
     let (url, calls) = fake_jellyfin(vec![StatusCode::NO_CONTENT]).await;
-    let harness = start(json!({ "url": url, "batch_seconds": 0 })).await;
+    let harness = start(json!({ "url": url })).await;
     let files: Vec<String> = (0..101)
         .map(|n| format!("/films/Film {n}/Film {n}.mkv"))
         .collect();
@@ -208,10 +202,9 @@ async fn more_than_100_folders_is_one_full_refresh() {
         .place(&files.iter().map(String::as_str).collect::<Vec<_>>())
         .await;
 
-    let status = harness
+    harness
         .status_when(|status| status["sent_at"].is_string())
         .await;
-    assert_eq!(status["fallback"], "too_many_folders", "{status:#}");
     let calls = calls.lock().unwrap().clone();
     assert_eq!(calls.len(), 1, "{calls:?}");
     assert_eq!(calls[0].0, "/Library/Refresh");
@@ -224,7 +217,7 @@ async fn a_failed_announce_is_retried_and_shows_as_failing_once() {
         StatusCode::NO_CONTENT,
     ])
     .await;
-    let harness = start(json!({ "url": url, "batch_seconds": 0 })).await;
+    let harness = start(json!({ "url": url })).await;
     harness.place(&["/films/Dune (2021)/Dune (2021).mkv"]).await;
 
     let failing = harness
@@ -238,7 +231,6 @@ async fn a_failed_announce_is_retried_and_shows_as_failing_once() {
         .status_when(|status| status["sent_at"].is_string())
         .await;
     assert_eq!(sent["failing"], Value::Null, "{sent:#}");
-    assert_eq!(sent["fallback"], Value::Null);
     let calls = calls.lock().unwrap().clone();
     assert_eq!(calls.len(), 2, "one failure, one retry: {calls:?}");
     assert_eq!(calls[0], calls[1], "the same folders again");

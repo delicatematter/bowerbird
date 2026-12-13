@@ -120,7 +120,7 @@ impl Operation for ReleaseExplain {
         input: ReleaseExplainInput,
     ) -> Result<ReleaseExplainOutput, OperationError> {
         let compiled = self.profiles.compiled(&input.profile)?;
-        // `except` is CPU-bound up to its wall-time limit.
+        // Parses and judges every Release: CPU work.
         tokio::task::spawn_blocking(move || {
             let releases = explain(&compiled, &input)?;
             Ok(ReleaseExplainOutput {
@@ -314,10 +314,6 @@ fn rank(releases: &mut [ExplainedRelease], takes_largest: &dyn Fn(usize) -> bool
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
-
-    use bowerbird_script::ScriptHost;
-
     use super::*;
     use crate::builtin_profiles::builtin_profiles;
 
@@ -326,8 +322,7 @@ mod tests {
     fn compiled(profile: &str) -> (ProfileId, CompiledProfile) {
         let id = ProfileId::new(profile);
         let profile = builtin_profiles().remove(&id).unwrap();
-        let scripts = Arc::new(ScriptHost::new(Default::default()));
-        let compiled = CompiledProfile::new(&id, &profile, &scripts).unwrap();
+        let compiled = CompiledProfile::new(&id, &profile).unwrap();
         (id, compiled)
     }
 

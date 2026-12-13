@@ -1217,11 +1217,6 @@ export type Profile = {
    */
   description?: string | null;
   /**
-   * A condition over `quality`; a release for which it is true is refused at every Level, e.g.
-   * `quality.hdr == "dolby_vision"`. Unset: none.
-   */
-  except?: string | null;
-  /**
    * What this Profile takes, best first. A release meets the first Level whose resolution and
    * size it has; one that meets none is never taken.
    */
@@ -1243,7 +1238,6 @@ export type ProfileSummary = {
   choose_after_hours: number;
   /** In words: what it takes first and when it stops replacing. */
   description: string | null;
-  except: string | null;
   id: ProfileId;
   /** Best first, as written, each with what it comes to for a two-hour film. */
   levels: LevelSummary[];
@@ -1769,12 +1763,6 @@ export type SinkStatus = {
    * on, a Jellyfin sink tries again with growing waits.
    */
   failing: string | null;
-  /**
-   * Why the last announce refreshed Jellyfin's whole library instead of the folders
-   * that changed: the status code it refused the folder refresh with, or
-   * `too_many_folders`.
-   */
-  fallback: string | null;
   id: ConfigItemId;
   /** The Sink's Config kind, e.g. `jellyfin_sink`. */
   kind: string;

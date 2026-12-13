@@ -1,33 +1,21 @@
-use std::collections::HashSet;
-use std::sync::{Arc, Mutex};
-
 use bowerbird_core::id::ProfileId;
 use bowerbird_core::words;
 use bowerbird_core::{
-    Audio, Codec, Hdr, Level, LevelResolution, Modifier, Profile, Quality, Resolution, Source,
-    ValidationError,
+    Level, LevelResolution, Profile, Quality, Resolution, Source, ValidationError,
 };
-use bowerbird_script::{Script, ScriptError, ScriptHost};
 use schemars::JsonSchema;
 use serde::Serialize;
 
-use crate::expression::{self, FUNCTION};
 use crate::running::Measured;
-
-/// Runtime errors already logged, so a broken `except` says so once rather than per Release.
-pub(crate) type Logged = Arc<Mutex<HashSet<String>>>;
 
 const BYTES_PER_GB: f64 = 1e9;
 
-/// A Profile with its numbers resolved and `except` compiled, ready to judge a Quality.
+/// A Profile with its numbers resolved, ready to judge a Quality.
 pub struct CompiledProfile {
     id: ProfileId,
     levels: Vec<Level>,
     tolerance_percent: f64,
     choose_after_hours: f64,
-    except: Option<Script>,
-    host: Arc<ScriptHost>,
-    logged: Logged,
 }
 
 /// The Level a release or file meets, and how it sits against the Level's target.
@@ -46,8 +34,6 @@ pub struct Fit {
 pub enum Unmet {
     /// A cam, telesync, telecine or workprint: always refused.
     PreRelease(Source),
-    /// The Profile's `except` is true for it.
-    Except,
     /// No Level has its resolution.
     NoLevel(Option<Resolution>),
     /// Over the max of the nearest Level of its resolution, best being 0.
@@ -105,32 +91,6 @@ pub struct LevelCheck {
     pub why: String,
 }
 
-/// For `Config::kind_validated`: a Profile whose `except` does not compile, or fails on a
-/// fully known Quality, is refused at plan time.
-pub fn validate_profile(
-    scripts: &Arc<ScriptHost>,
-) -> impl Fn(&Profile) -> Vec<ValidationError> + Send + Sync + 'static {
-    let scripts = Arc::clone(scripts);
-    move |profile| {
-        CompiledProfile::new(&ProfileId::new("checked"), profile, &scripts)
-            .err()
-            .unwrap_or_default()
-    }
-}
-
-/// Every field known, so an expression that fails on it is wrong, not unlucky.
-fn sample() -> Quality {
-    Quality {
-        source: Some(Source::BluRay),
-        resolution: Some(Resolution::P2160),
-        modifier: Some(Modifier::Remux),
-        codec: Some(Codec::H265),
-        hdr: Some(Hdr::DolbyVision),
-        audio: Some(Audio::TrueHd),
-        size: Some(20_000_000_000),
-    }
-}
-
 /// Cams and the like: always refused, and a file of one is below every Level.
 pub fn pre_release(quality: &Quality) -> Option<Source> {
     quality.source.filter(|source| {
@@ -142,33 +102,9 @@ pub fn pre_release(quality: &Quality) -> Option<Source> {
 }
 
 impl CompiledProfile {
-    pub fn new(
-        id: &ProfileId,
-        profile: &Profile,
-        host: &Arc<ScriptHost>,
-    ) -> Result<Self, Vec<ValidationError>> {
-        Self::with_log(id, profile, host, &Logged::default())
-    }
-
-    /// `logged` is shared, so `except` failing the same way across lookups logs once.
-    pub(crate) fn with_log(
-        id: &ProfileId,
-        profile: &Profile,
-        host: &Arc<ScriptHost>,
-        logged: &Logged,
-    ) -> Result<Self, Vec<ValidationError>> {
+    pub fn new(id: &ProfileId, profile: &Profile) -> Result<Self, Vec<ValidationError>> {
         use bowerbird_core::ConfigKind as _;
-        let mut errors = profile.validate();
-        let except = match profile.except.as_deref() {
-            Some(except) if !except.trim().is_empty() => match compile(host, except) {
-                Ok(script) => Some(script),
-                Err(error) => {
-                    errors.push(ValidationError::new("except", error.to_string()));
-                    None
-                }
-            },
-            _ => None,
-        };
+        let errors = profile.validate();
         if !errors.is_empty() {
             return Err(errors);
         }
@@ -177,9 +113,6 @@ impl CompiledProfile {
             levels: profile.levels.clone(),
             tolerance_percent: profile.tolerance_percent(),
             choose_after_hours: profile.choose_after_hours(),
-            except,
-            host: Arc::clone(host),
-            logged: Arc::clone(logged),
         })
     }
 
@@ -218,9 +151,6 @@ impl CompiledProfile {
     pub fn fit(&self, quality: &Quality, measured: Measured) -> Result<Fit, Unmet> {
         if let Some(source) = pre_release(quality) {
             return Err(Unmet::PreRelease(source));
-        }
-        if self.excepted(quality) {
-            return Err(Unmet::Except);
         }
         let bytes_per_hour = measured.bytes_per_hour();
         let mut nearest: Option<(f64, Unmet)> = None;
@@ -355,7 +285,6 @@ impl CompiledProfile {
         };
         match unmet {
             Unmet::PreRelease(source) => format!("a {source}: always refused"),
-            Unmet::Except => "refused by this Profile's except".to_owned(),
             Unmet::NoLevel(Some(resolution)) => format!("no level for {resolution}"),
             Unmet::NoLevel(None) => "of unknown resolution, which no level takes".to_owned(),
             Unmet::Over { max, .. } => {
@@ -378,9 +307,7 @@ impl CompiledProfile {
         let running = measured.running.words();
         let per_hour = measured.gb_per_hour();
         let refused = match fit {
-            Err(unmet @ (Unmet::PreRelease(_) | Unmet::Except)) => {
-                Some(self.unmet_words(unmet, measured))
-            }
+            Err(unmet @ Unmet::PreRelease(_)) => Some(self.unmet_words(unmet, measured)),
             _ => None,
         };
         self.levels
@@ -476,25 +403,6 @@ impl CompiledProfile {
         }
         warnings
     }
-
-    /// An error is no refusal, logged once per Profile and message.
-    fn excepted(&self, quality: &Quality) -> bool {
-        let Some(script) = &self.except else {
-            return false;
-        };
-        match self.host.call::<Quality, bool>(script, FUNCTION, quality) {
-            Ok(refused) => refused,
-            Err(error) => {
-                let key = format!("{}/except: {error}", self.id);
-                let first = self.logged.lock().is_ok_and(|mut seen| seen.insert(key));
-                if first {
-                    tracing::warn!(profile = %self.id, %quality,
-                        "except failed, so it refuses nothing: {error}");
-                }
-                false
-            }
-        }
-    }
 }
 
 /// Room for rounding, so a size exactly on a bound counts as within it.
@@ -509,24 +417,6 @@ fn bytes(gb: f64) -> u64 {
     )]
     let bytes = (gb * BYTES_PER_GB).round() as u64;
     bytes
-}
-
-/// Compiles and checks the expression against a sample Quality, so a typo is caught when
-/// Config is planned rather than at the first Release. Lines are the expression's own.
-fn compile(host: &ScriptHost, matches: &str) -> Result<Script, ScriptError> {
-    let located = |mut error: ScriptError| {
-        error.line = error
-            .line
-            .map(|line| line.saturating_sub(1))
-            .filter(|l| *l > 0);
-        error
-    };
-    let script = host
-        .compile(&expression::source(matches))
-        .map_err(located)?;
-    host.call::<Quality, bool>(&script, FUNCTION, &sample())
-        .map_err(located)?;
-    Ok(script)
 }
 
 #[cfg(test)]
@@ -545,8 +435,7 @@ mod tests {
 
     fn compiled(profile: serde_json::Value) -> CompiledProfile {
         let profile: Profile = serde_json::from_value(profile).unwrap();
-        let host = Arc::new(ScriptHost::new(Default::default()));
-        CompiledProfile::new(&ProfileId::new("test"), &profile, &host).unwrap()
+        CompiledProfile::new(&ProfileId::new("test"), &profile).unwrap()
     }
 
     /// The Profile of choosing.md's examples.
@@ -576,7 +465,6 @@ mod tests {
 
     #[test]
     fn builtin_profiles_compile() {
-        let host = Arc::new(ScriptHost::new(Default::default()));
         let profiles = builtin_profiles();
         assert_eq!(profiles.len(), 4, "4k-preferred, 4k-bluray, 1080p, any");
         for (id, profile) in &profiles {
@@ -585,7 +473,7 @@ mod tests {
                 profile.description.is_some(),
                 "{id} says in words what it takes"
             );
-            let compiled = CompiledProfile::new(id, profile, &host).unwrap();
+            let compiled = CompiledProfile::new(id, profile).unwrap();
             assert_eq!(compiled.unreachable(), Vec::<String>::new(), "{id}");
         }
     }
@@ -724,9 +612,8 @@ mod tests {
     /// Its target is past its max, so a held file is never searched for again but a cam.
     #[test]
     fn the_builtin_any_stops_wanting_better_once_it_holds_a_file() {
-        let host = Arc::new(ScriptHost::new(Default::default()));
         let id = ProfileId::new("any");
-        let any = CompiledProfile::new(&id, &builtin_profiles()[&id], &host).unwrap();
+        let any = CompiledProfile::new(&id, &builtin_profiles()[&id]).unwrap();
         assert!(!any.wants_better(&hd(), film(10)), "1080p web at 5 GB/h");
         let remux = FilmParser.parse("Dune.2021.2160p.BluRay.REMUX-A").quality;
         let largest = any.fit(&remux, film(100)).unwrap();
@@ -738,24 +625,6 @@ mod tests {
             largest.distance < small.distance,
             "the largest is closest (#311)"
         );
-    }
-
-    #[test]
-    fn except_refuses_and_a_failing_except_refuses_nothing() {
-        let profile = compiled(json!({ "levels": [{ "resolution": "any" }],
-            "except": r#"quality.hdr == "dolby_vision""# }));
-        let dv = FilmParser.parse("Dune.2021.2160p.WEB-DL.DV.HEVC-A").quality;
-        assert_eq!(profile.fit(&dv, film(20)), Err(Unmet::Except));
-        assert!(profile.fit(&uhd(), film(20)).is_ok());
-
-        let profile: Profile = serde_json::from_value(json!({ "levels": [{ "resolution": "any" }],
-                "except": "qualty.size > 1" }))
-        .unwrap();
-        let host = Arc::new(ScriptHost::new(Default::default()));
-        let errors = CompiledProfile::new(&ProfileId::new("bad"), &profile, &host)
-            .err()
-            .unwrap();
-        assert_eq!(errors[0].field, "except");
     }
 
     #[test]

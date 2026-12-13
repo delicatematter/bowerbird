@@ -525,7 +525,6 @@ fn engine(world: &World, indexer: &Arc<FakeFeed>, metadata: &TitleMetadata) -> E
         indexers: common::indexers(vec![("tracker", indexer.clone())]),
         profiles: common::profiles(json!({"hd": {
             "levels": [{ "resolution": "1080p" }, { "resolution": "720p" }],
-            "except": r#"quality.source != "web_dl""#,
             "choose_after_hours": 0,
         }})),
         matcher: Arc::new(bowerbird_library::KindMatcher),

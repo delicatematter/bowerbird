@@ -8,9 +8,9 @@ use bowerbird_core::{ErrorKind, OperationError};
 use futures::FutureExt as _;
 use futures::future::BoxFuture;
 
-use crate::{avi, mpeg_ts};
+use crate::avi;
 
-/// Matroska, MP4, AVI and MPEG-TS headers. Proves the container, not that every frame
+/// Matroska, MP4 and AVI headers. Proves the container, not that every frame
 /// decodes: archive checksums and torrent piece hashes cover truncation.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct HeaderReader;
@@ -54,7 +54,6 @@ fn read_headers(path: &Path) -> Result<Option<Container>, OperationError> {
         .to_ascii_lowercase();
     let matroska = matches!(extension.as_str(), "mkv" | "mk3d" | "webm");
     let avi = matches!(extension.as_str(), "avi" | "divx");
-    let mpeg_ts = matches!(extension.as_str(), "ts" | "m2ts" | "mts");
     let unavailable = |error: std::io::Error| {
         OperationError::new(
             ErrorKind::Unavailable,
@@ -73,16 +72,6 @@ fn read_headers(path: &Path) -> Result<Option<Container>, OperationError> {
         return avi::read(&head)
             .map(Some)
             .map_err(|error| invalid("AVI", &error));
-    }
-    if mpeg_ts {
-        let size = file.metadata().map_err(unavailable)?.len();
-        let head = read_at(&mut file, 0, mpeg_ts::HEAD).map_err(unavailable)?;
-        // Empty when the head holds the whole file.
-        let tail_start = size.saturating_sub(mpeg_ts::TAIL).max(mpeg_ts::HEAD);
-        let tail = read_at(&mut file, tail_start, mpeg_ts::TAIL).map_err(unavailable)?;
-        return mpeg_ts::read(&head, &tail)
-            .map(Some)
-            .map_err(|error| invalid("MPEG-TS", &error));
     }
     if matroska {
         let parsed = matroska::Matroska::open(BufReader::new(file))
@@ -291,39 +280,25 @@ mod tests {
         let avi = dir.path().join("film.avi");
         std::fs::write(&avi, b"RIFF").unwrap();
         assert!(HeaderReader.read(&avi).await.is_err(), "a fake AVI");
-        let iso = dir.path().join("film.iso");
-        std::fs::write(&iso, b"CD001").unwrap();
-        assert_eq!(
-            HeaderReader.read(&iso).await.unwrap(),
-            None,
-            "a disc image is not read"
-        );
+        for (name, bytes) in [
+            ("film.iso", &b"CD001"[..]),
+            ("film.ts", &[0x47; 188][..]),
+            ("film.m2ts", &[0; 192][..]),
+        ] {
+            let path = dir.path().join(name);
+            std::fs::write(&path, bytes).unwrap();
+            assert_eq!(
+                HeaderReader.read(&path).await.unwrap(),
+                None,
+                "{name} is not read"
+            );
+        }
     }
 
     #[tokio::test]
-    async fn reads_avi_and_transport_streams_from_disk() {
-        let dir = tempfile::tempdir().unwrap();
+    async fn reads_avi_from_disk() {
         let avi = Path::new(SYNTHETIC).join("film-1h52m-720x304.avi");
         let container = HeaderReader.read(&avi).await.unwrap().unwrap();
         assert_eq!(container.duration, Some(Duration::from_secs(6720)));
-        let m2ts = dir.path().join("film.m2ts");
-        let header = crate::sequence_header::build::h264(1920, 1080);
-        let mut stream = mpeg_ts::build::ts(6720, 0x1B, &header, true);
-        // Past the head, so the last clock comes from the tail.
-        let packets = stream.clone();
-        while stream.len() < (mpeg_ts::HEAD + mpeg_ts::TAIL * 2) as usize {
-            stream.extend_from_slice(&packets[192 * 3..192 * 6]);
-        }
-        stream.extend_from_slice(&packets[192 * 6..]);
-        std::fs::write(&m2ts, &stream).unwrap();
-        let container = HeaderReader.read(&m2ts).await.unwrap().unwrap();
-        assert_eq!(container.duration, Some(Duration::from_secs(6720)));
-        assert_eq!(
-            container.picture,
-            Some(Picture {
-                width: 1920,
-                height: 1080
-            })
-        );
     }
 }

@@ -383,7 +383,6 @@ export const CONFIG_KIND_LABEL: Record<string, string> = {
   profile: "Profiles",
   library: "Library",
   jellyfin_sink: "Jellyfin sinks",
-  webhook: "Webhooks",
   webhook_sink: "Webhook sinks",
 };
 
@@ -393,7 +392,6 @@ const CONFIG_KIND_ONE: Record<string, string> = {
   profile: "Profile",
   library: "Library",
   jellyfin_sink: "Jellyfin server",
-  webhook: "webhook",
   webhook_sink: "outgoing webhook",
 };
 
