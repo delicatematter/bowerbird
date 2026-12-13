@@ -96,6 +96,18 @@ export const specialsLast = <T extends { season: number | null }>(groups: T[]) =
 /** "1 episode", "4 releases": every count says what it counts. */
 export const countOf = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
+/**
+ * A fold of `title_changed`, given each one's Title id and change: "Matched 485 Titles",
+ * "Matched 485 Titles, updated 12", "Updated 3 Titles". A first scan logs a match per Title.
+ */
+export function titleRunLabel(changes: { id: string; change: string }[]): string {
+  const matched = new Set(changes.filter((c) => c.change === "matched").map((c) => c.id));
+  const updated = new Set(changes.filter((c) => !matched.has(c.id)).map((c) => c.id));
+  if (matched.size === 0) return `Updated ${countOf(updated.size, "Title")}`;
+  const label = `Matched ${countOf(matched.size, "Title")}`;
+  return updated.size === 0 ? label : `${label}, updated ${updated.size}`;
+}
+
 /** "1 needs help", "3 need help": Parts in `needs_help`. */
 export const helpLabel = (n: number) => `${n} ${n === 1 ? "needs" : "need"} help`;
 

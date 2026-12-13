@@ -924,7 +924,7 @@ pub struct Refreshed {
     pub redated: Vec<PartId>,
     /// The Want a followed show got for its new episodes.
     pub wanted: Option<WantId>,
-    /// Parts with a file on disk the metadata no longer lists; a `parts_unlisted`
+    /// Parts with a file on disk the metadata does not list; a `parts_unlisted`
     /// Warning names them.
     pub unlisted: Vec<PartId>,
 }
@@ -1391,15 +1391,25 @@ fn warn_unlisted(
         .iter()
         .map(|warning| warning::close(connection, &warning.id))
         .collect::<Result<Vec<_>, _>>()?;
-    let mut names = Vec::new();
+    let mut never = Unlisted::default();
+    let mut dropped = Unlisted::default();
     for id in unlisted {
-        let part = part(connection, id)?;
-        names.push(match (part.season, part.number) {
-            (Some(season), Some(number)) => format!("S{season:02}E{number:02}"),
-            _ => part.name.unwrap_or_else(|| part.id.to_string()),
-        });
+        let record = read_part(connection, id)?;
+        let group = if record.listed {
+            &mut dropped
+        } else {
+            &mut never
+        };
+        group.add(connection, record.part)?;
     }
-    let message = format!("No longer listed: {}", names.join(", "));
+    let message = [
+        never.said("the source does not list"),
+        dropped.said("the source no longer lists"),
+    ]
+    .into_iter()
+    .flatten()
+    .collect::<Vec<_>>()
+    .join(". ");
     logged.push(warning::raise(
         connection,
         &warning::NewWarning {
@@ -1414,6 +1424,51 @@ fn warn_unlisted(
         },
     )?);
     Ok(logged)
+}
+
+/// Unlisted Parts of one wording, and the files holding them.
+#[derive(Default)]
+struct Unlisted {
+    names: Vec<String>,
+    files: BTreeSet<(String, String)>,
+}
+
+impl Unlisted {
+    /// Names shown before the rest are counted: a show can hold hundreds.
+    const SHOWN: usize = 10;
+
+    fn add(&mut self, connection: &Connection, part: Part) -> Result<(), StoreError> {
+        self.names.push(match (part.season, part.number) {
+            (Some(season), Some(number)) => format!("S{season:02}E{number:02}"),
+            _ => part.name.unwrap_or_else(|| part.id.to_string()),
+        });
+        let mut statement = connection.prepare(
+            "SELECT media_path_id, path FROM media_file WHERE part_id = ?1
+                 AND json_extract(body, '$.replaced_by') IS NULL
+                 AND json_extract(body, '$.gone_at') IS NULL",
+        )?;
+        let rows = statement.query_map([&part.id], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        for row in rows {
+            self.files.insert(row?);
+        }
+        Ok(())
+    }
+
+    /// "2 files the source does not list: S00E300, S00E301", or nothing when empty.
+    fn said(&self, verb: &str) -> Option<String> {
+        if self.names.is_empty() {
+            return None;
+        }
+        let files = match self.files.len() {
+            1 => "1 file".to_owned(),
+            n => format!("{n} files"),
+        };
+        let mut names = self.names[..self.names.len().min(Self::SHOWN)].join(", ");
+        if let Some(more) = self.names.len().checked_sub(Self::SHOWN).filter(|n| *n > 0) {
+            names.push_str(&format!(" and {more} more"));
+        }
+        Some(format!("{files} {verb}: {names}"))
+    }
 }
 
 /// Matched shows still in the Library that are followed or have a matched Want, oldest
@@ -3131,10 +3186,10 @@ pub fn download_of(
 }
 
 /// Gives each Part the metadata's name, running time and Absolute number, matched by season
-/// and number. A running time the source stops giving is kept; an Absolute number is not,
-/// since another source's numbers would collide with the count that replaces them. That
-/// holds for a Part the source no longer lists too: one stale number would put the whole
-/// Title in source mode.
+/// and number, and marks it `listed`. A running time the source stops giving is kept; an
+/// Absolute number is not, since another source's numbers would collide with the count that
+/// replaces them. That holds for a Part the source no longer lists too: one stale number
+/// would put the whole Title in source mode.
 fn set_part_details(
     connection: &Connection,
     title_id: &TitleId,
@@ -3146,6 +3201,7 @@ fn set_part_details(
         record.part.absolute = None;
         let at = (record.part.season, record.part.number);
         for part in parts.iter().filter(|part| (part.season, part.number) == at) {
+            record.listed = true;
             record.part.name.clone_from(&part.name);
             record.running_minutes = part.running_minutes.or(record.running_minutes);
             record.part.absolute = part.absolute;
@@ -3327,6 +3383,11 @@ pub(crate) struct PartRecord {
     pub download: Option<DownloadProgress>,
     /// A person answered keep on a `parts_unlisted` naming it: refreshes stop asking.
     pub unlisted_kept: bool,
+    /// The metadata source has listed it at some match or refresh. A `parts_unlisted`
+    /// Warning says "no longer" only of these: a file a scan numbered as an episode the
+    /// source never had was never listed.
+    #[serde(default)]
+    pub listed: bool,
 }
 
 impl PartRecord {
@@ -3337,6 +3398,7 @@ impl PartRecord {
             running_minutes: None,
             download: None,
             unlisted_kept: false,
+            listed: false,
         }
     }
 }
@@ -4270,6 +4332,69 @@ mod tests {
             );
             let numbers = AbsoluteNumbers::from_parts(&parts);
             assert_eq!(numbers.of(Some(2), Some(1)), Some(3), "counted");
+            Ok(())
+        })
+        .await;
+    }
+
+    /// A scan numbers two specials the source never had, in one file each: the first match
+    /// says the source does not list them, not that it stopped. A Part the source drops at
+    /// a later refresh is the one that is no longer listed.
+    #[tokio::test]
+    async fn unlisted_parts_say_whether_the_source_ever_listed_them() {
+        with_store(|connection| {
+            let bus = EventBus::default();
+            let title_id = format!("title_{:017}", 1);
+            write_title(
+                connection,
+                &bare_title(title_id.clone(), Kind::Show, "Lantern Hollow"),
+            )?;
+            for (n, (season, number)) in (1_i64..).zip([(1, 1), (0, 300), (0, 301)]) {
+                let part = bare_part(format!("part_{n:017}"), title_id.clone());
+                write_part(
+                    connection,
+                    &PartRecord::new(Part {
+                        state: PartState::Available,
+                        season: Some(season),
+                        number: Some(number),
+                        ..part
+                    }),
+                )?;
+                connection.execute(
+                    "INSERT INTO media_file (id, part_id, media_path_id, path, body)
+                     VALUES (printf('media_file_%017d', ?1), printf('part_%017d', ?1), 'tv',
+                         printf('Lantern Hollow/%d.mkv', ?1), '{}')",
+                    [n],
+                )?;
+            }
+            let title_id: TitleId = title_id.parse().unwrap();
+            let mut metadata = show_metadata();
+            metadata.name = "Lantern Hollow".into();
+            metadata.parts = vec![episode(1, 1, "2024-03-01"), episode(1, 2, "2024-03-08")];
+            match_adopted(connection, &bus, &title_id, &metadata, TODAY, None)?;
+            let open = |connection: &Connection| {
+                warning::open_about(
+                    connection,
+                    &warning::Subject::Title(title_id.clone()),
+                    WarningKind::PartsUnlisted,
+                )
+            };
+            let first = open(connection)?;
+            assert_eq!(first.len(), 1, "one per Title");
+            assert_eq!(
+                first[0].message,
+                "2 files the source does not list: S00E300, S00E301"
+            );
+
+            metadata.parts.remove(0);
+            refresh_title(connection, &bus, &title_id, &metadata, TODAY)?;
+            let later = open(connection)?;
+            assert_eq!(later.len(), 1, "replaces the first");
+            assert_eq!(
+                later[0].message,
+                "2 files the source does not list: S00E300, S00E301. \
+                 1 file the source no longer lists: S01E01"
+            );
             Ok(())
         })
         .await;

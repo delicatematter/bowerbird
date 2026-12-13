@@ -165,7 +165,7 @@ Neither Skyhook nor Radarr's metadata service publishes terms for other apps. Bo
 **Revisit if:** TMDB 5xx turn out to be one-offs that a minute's pause makes worse than a retry.
 
 ### Switching sources keeps one Title
-**Chose:** a Title is found by any shared id (TVDB, TMDB or IMDb, per Kind group), then by Kind, comparable name and year. A refresh from the new source adds the ids it brings and re-reads episodes by season and number: a held Part keeps its file where the number still exists; a held Part the new source does not list stays, with a `parts_unlisted` Warning naming its episodes; answering `keep` marks those Parts so later refreshes stop asking.
+**Chose:** a Title is found by any shared id (TVDB, TMDB or IMDb, per Kind group), then by Kind, comparable name and year. A refresh from the new source adds the ids it brings and re-reads episodes by season and number: a held Part keeps its file where the number still exists; a held Part the new source does not list stays, with one `parts_unlisted` Warning per Title naming its episodes and counting their files. "No longer lists" is said only of a Part some earlier match or refresh listed; one a scan numbered as the source never did (a special it lacks, another numbering) reads "does not list". Answering `keep` marks those Parts so later refreshes stop asking.
 **Over:** a second Title per source; deleting Parts the new source lacks; matching episodes by name.
 **Because:** Wants, Jobs and files hang off Title and Part ids. Episode names differ in punctuation between sources ("2000" and "2,000" in Attack on Titan), so numbers are the only stable key.
 **Revisit if:** a source renumbers a show whole (e.g. absolute-only anime), where numbers stop being comparable.

@@ -36,6 +36,7 @@ import {
   partNumbers,
   scanWords,
   shortTimeLabel,
+  titleRunLabel,
   warningAnswerLabel,
   whenLabel,
 } from "../words";
@@ -362,6 +363,10 @@ function foldTitle(event: LoggedEvent): Title | undefined {
   }
 }
 
+function titleChange(event: LoggedEvent): { id: string; change: string }[] {
+  return event.name === "title_changed" ? [{ id: event.title.id, change: event.change }] : [];
+}
+
 function runKey(event: LoggedEvent): string | undefined {
   return FOLDS.has(event.name) ?`${event.name} ${byOf(event) ?? ""}` : undefined;
 }
@@ -385,6 +390,8 @@ function EventRun({ run, fresh, who }: { run: LoggedEvent[]; fresh: Set<string>;
               <>
                 {describe(newest, who)} · {countOf(run.length, "time")}
               </>
+            ) : newest.name === "title_changed" ? (
+              lead(byOf(newest), titleRunLabel(run.flatMap(titleChange)), who)
             ) : (
               <>
                 {lead(byOf(newest), NAME_LABEL[newest.name], who)} {countOf(titles.size, "Title")}

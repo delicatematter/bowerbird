@@ -1665,8 +1665,8 @@ export type RefreshedTitle = {
   redated: PartId[];
   title_id: TitleId;
   /**
-   * Parts held on disk the source no longer lists, as after switching sources; their
-   * files stay, and a `parts_unlisted` Warning names them.
+   * Parts held on disk the source does not list; their files stay, and a
+   * `parts_unlisted` Warning names them.
    */
   unlisted: PartId[];
   /** The Want a followed show got for its new episodes. */

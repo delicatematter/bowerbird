@@ -507,8 +507,8 @@ pub struct RefreshedTitle {
     pub redated: Vec<PartId>,
     /// The Want a followed show got for its new episodes.
     pub wanted: Option<WantId>,
-    /// Parts held on disk the source no longer lists, as after switching sources; their
-    /// files stay, and a `parts_unlisted` Warning names them.
+    /// Parts held on disk the source does not list; their files stay, and a
+    /// `parts_unlisted` Warning names them.
     pub unlisted: Vec<PartId>,
 }
 

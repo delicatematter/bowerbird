@@ -88,8 +88,9 @@ text_enum! {
         /// A Metadata source refused Bowerbird or did not answer. It takes no answer: the
         /// next call it answers closes it.
         MetadataUnavailable = "metadata_unavailable",
-        /// A refresh found episodes held on disk that the Metadata source no longer lists,
-        /// as after switching sources: their files stay with them. `keep` stops refreshes
+        /// A match or refresh found episodes held on disk that the Metadata source does not
+        /// list: a scan numbered them as the source never did, or the source dropped them,
+        /// as after switching sources. Their files stay with them. `keep` stops refreshes
         /// asking about them again.
         PartsUnlisted = "parts_unlisted",
         /// An Indexer refused a Feed poll or search, turned down a link, or its script is
