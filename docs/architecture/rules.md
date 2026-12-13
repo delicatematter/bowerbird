@@ -29,6 +29,12 @@
 **Over:** the whole Release's size; a size per Part.
 **Because:** one range then fits a film, an episode and a season pack, and a three-hour film as well as a 90-minute one.
 
+### A placed file is measured as its Release was
+**Chose:** a media file a Job placed is measured by its share of the size its Release was judged at (`judged_bytes`); an adopted file by its own bytes. An unread video is placed only if its own bytes meet a Level: its share would only repeat Decide's check.
+**Over:** the file's own bytes, which left a file whose torrent held a sample below the Level that took it, meeting none and never replaced (#873), or off target and fetched again; the Release judged on the files it will place, which a Listing seldom gives before the fetch.
+**Because:** the Release and its file then meet the same Level, and a Profile change judges both alike.
+**Revisit if:** Releases are judged on their files' sizes before the fetch.
+
 ### A file that meets no Level is never replaced
 **Chose:** a media file that meets no Level of its Profile, by resolution or by size, is kept; only a cam or the like is replaced.
 **Over:** treating it as below every Level.

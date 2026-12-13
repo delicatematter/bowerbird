@@ -3105,7 +3105,7 @@ impl Engine {
                 title,
                 profile.as_ref(),
                 held.clone(),
-                &release.name,
+                release,
                 files,
             )
             .await;
@@ -3141,6 +3141,8 @@ impl Engine {
                         release_id: release.id.clone(),
                         release_name: release.name.clone(),
                         files,
+                        // Filled in by the transaction that replaces them.
+                        replaced: Vec::new(),
                     },
                 );
             }
@@ -3176,7 +3178,7 @@ impl Engine {
         title: &Title,
         profile: Option<&CompiledProfile>,
         held: Vec<Part>,
-        release_name: &str,
+        release: &Release,
         files: Vec<DownloadFile>,
     ) -> Placing {
         let workspace_dir = &self.inner.settings.workspace_dir.join(job_id.to_string());
@@ -3293,6 +3295,8 @@ impl Engine {
             .storage
             .methods_with(probe.as_ref().and_then(|p| p.methods_at(&media_path.path)))
             .to_vec();
+        // Decide measured the Release over every Part it holds.
+        let held_ids: Vec<PartId> = held.iter().map(|part| part.id.clone()).collect();
         // A Part skipped since the grab is not placed.
         let wanted: Vec<Part> = held
             .into_iter()
@@ -3321,6 +3325,7 @@ impl Engine {
             .call(move |c| want::running_minutes(c, &running_id))
             .await
             .unwrap_or_default();
+        let release_running = decide::running_of(title.kind, &running, &held_ids);
         let mut verified = Vec::with_capacity(videos.len());
         for (path, parts) in videos {
             let labels: Vec<String> = parts.iter().map(|part| decide::label(part)).collect();
@@ -3334,21 +3339,27 @@ impl Engine {
                 matched.reason = format!("{}: {}", labels.join(", "), matched.reason);
             }
             steps.push(matched);
-            let mut parsed = parser.parse(release_name);
-            // Per Part, as Decide judged it.
-            let parts_in_file = parts.len().max(1) as u64;
-            let bytes = files
+            let mut parsed = parser.parse(&release.name);
+            let part_ids: Vec<PartId> = parts.iter().map(|part| part.id.clone()).collect();
+            let file_running = decide::running_of(title.kind, &running, &part_ids);
+            let judged_bytes = decide::share(release.bytes, release_running, file_running);
+            let own_bytes = files
                 .iter()
                 .find(|file| file.path == path)
                 .map(|file| file.bytes);
-            let claimed = parsed
-                .quality
-                .with_size(bytes.map(|bytes| bytes / parts_in_file));
-            let part_ids: Vec<PartId> = parts.iter().map(|part| part.id.clone()).collect();
-            let measured = Measured {
-                bytes,
-                running: decide::running_of(title.kind, &running, &part_ids),
+            // Per Part, as Decide judged it.
+            let parts_in_file = parts.len().max(1) as u64;
+            let sized = |bytes: Option<u64>| {
+                let claimed = parsed
+                    .quality
+                    .with_size(bytes.map(|bytes| bytes / parts_in_file));
+                let measured = Measured {
+                    bytes,
+                    running: file_running,
+                };
+                (claimed, measured)
             };
+            let (claimed, measured) = sized(judged_bytes.or(own_bytes));
             let mut unchecked_why = None;
             let mut header = Header::default();
             let checked = match plugins.container_reader.read(&path).await {
@@ -3365,6 +3376,8 @@ impl Engine {
                     let why = unchecked(&path).unwrap_or(Unchecked::Container);
                     unchecked_why = Some(why);
                     if self.inner.settings.place_unchecked {
+                        // The file's own size: the Release's share would re-pass Decide's check.
+                        let (claimed, measured) = sized(own_bytes);
                         verify::size_only(why, claimed, measured, profile)
                             .map_err(|reason| (RefusalCause::Verify, reason))
                     } else {
@@ -3398,11 +3411,11 @@ impl Engine {
                     return refused(Stage::Place, &wanted, (cause, reason), steps);
                 }
             }
-            verified.push((path, parts, parsed, unchecked_why, header));
+            verified.push((path, parts, parsed, unchecked_why, header, judged_bytes));
         }
         let mut media_files = Vec::new();
         let mut events = Vec::new();
-        for (path, parts, parsed, unchecked_why, header) in verified {
+        for (path, parts, parsed, unchecked_why, header, judged_bytes) in verified {
             let existing = {
                 let (part, id) = (parts[0].clone(), media_path_id.clone());
                 self.inner
@@ -3460,6 +3473,7 @@ impl Engine {
                         quality: parsed.quality,
                         revision: parsed.revision,
                         unchecked: unchecked_why,
+                        judged_bytes,
                         header,
                     }));
                     events.extend(parts.iter().map(|part| Event::PartAvailable {
@@ -3516,6 +3530,7 @@ impl Engine {
                     quality: parsed.quality,
                     revision: parsed.revision,
                     unchecked: unchecked_why,
+                    judged_bytes,
                     header,
                 });
                 events.push(Event::PartAvailable {
@@ -4253,10 +4268,11 @@ fn held_file(
         .chain(others.iter().cloned())
         .collect();
     let count = u64::try_from(parts.len()).unwrap_or(u64::MAX);
+    let bytes = file.judged_bytes.unwrap_or(file.bytes);
     Held {
-        quality: file.quality.with_size(Some(file.bytes / count)),
+        quality: file.quality.with_size(Some(bytes / count)),
         measured: Measured {
-            bytes: Some(file.bytes),
+            bytes: Some(bytes),
             running: decide::running_of(kind, running, &parts),
         },
     }

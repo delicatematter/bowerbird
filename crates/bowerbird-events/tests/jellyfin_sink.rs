@@ -122,6 +122,7 @@ impl Harness {
             ),
             release_name: "Dune.2021".into(),
             files: files.iter().map(PathBuf::from).collect(),
+            replaced: Vec::new(),
         };
         let logged = self
             .store

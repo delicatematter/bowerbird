@@ -471,6 +471,7 @@ async fn gone_from(world: &World, name: &str, media_path: &str) -> (TitleId, War
                     quality: Quality::default(),
                     revision: Revision::default(),
                     unchecked: None,
+                    judged_bytes: None,
                     header: Default::default(),
                 },
             )?;

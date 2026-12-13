@@ -391,6 +391,7 @@ async fn every_page_finds_its_rows_through_an_index() {
                 quality: Quality::default(),
                 revision: Revision::default(),
                 unchecked: None,
+                judged_bytes: None,
                 header: media_file::Header::default(),
             };
             let part_id = file.part_id.clone();

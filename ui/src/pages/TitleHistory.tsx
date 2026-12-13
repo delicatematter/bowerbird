@@ -2,7 +2,7 @@ import { MAX_PAGE, call } from "../api";
 import { useLoad } from "../common";
 import { type LiveMessage, named } from "../live";
 import { Tooltip } from "../tooltip";
-import type { JobListOutput, JobSummary, MediaFile, Title } from "../types";
+import type { JobListOutput, JobSummary, ReplacedFile, Title } from "../types";
 import { PLACED_LABEL, countOf, dateLabel, endedReason, episodesLabel, jobWord, qualityLabel, sizeLabel, timeLabel } from "../words";
 
 function refreshes(title: Title) {
@@ -81,12 +81,12 @@ function Row({ job }: { job: JobSummary }) {
 }
 
 /** One file as its Quality and size; several as a count, each on hover. */
-function Replaced({ files }: { files: MediaFile[] }) {
-  const label = (file: MediaFile) => qualityLabel({ ...file.quality, size: file.bytes });
+export function Replaced({ files }: { files: ReplacedFile[] }) {
+  const label = (file: (typeof files)[number]) => qualityLabel({ ...file.quality, size: file.bytes });
   if (files.length === 0) return null;
   if (files.length === 1) return <>{label(files[0])}</>;
   return (
-    <Tooltip text={files.map((file) => <span key={file.id} className="file">{`${file.path} · ${label(file)}`}</span>)} focusable>
+    <Tooltip text={files.map((file) => <span key={file.path} className="file">{`${file.path} · ${label(file)}`}</span>)} focusable>
       {countOf(files.length, "file")}
     </Tooltip>
   );

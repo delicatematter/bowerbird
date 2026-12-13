@@ -10,12 +10,13 @@ mod common;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
 use bowerbird_core::fake::{FakeFeed, PAGE};
 use bowerbird_core::id::{IndexerId, PartId, ProfileId, ReleaseId, TitleId};
 use bowerbird_core::plugin::{
-    ClientDownloadId, DownloadFigures, DownloadFile, DownloadState, FeedPage, FetchedLink,
-    IndexerProtocol, PageToken, SearchQuery,
+    ClientDownloadId, Container, ContainerReader, DownloadFigures, DownloadFile, DownloadState,
+    FeedPage, FetchedLink, IndexerProtocol, PageToken, Picture, ReadFailure, SearchQuery,
 };
 use bowerbird_core::{
     DownloadLink, ExternalIds, OperationError, PartState, Release, Want, WantDetail, date,
@@ -126,6 +127,16 @@ impl Harness {
         self.engine = engine(&self.world, &self.indexers, &self.profiles);
     }
 
+    /// From here every placed video is read as Dune: checked, not only sized.
+    fn read_containers(&mut self) {
+        self.engine = engine_with(
+            &self.world,
+            &self.indexers,
+            &self.profiles,
+            Arc::new(ReadsDune),
+        );
+    }
+
     /// The film's file on disk: `gb` GB of `resolution`.
     async fn hold(&self, resolution: &str, gb: u64) {
         let quality = json!({"source": "blu_ray", "resolution": resolution}).to_string();
@@ -208,6 +219,36 @@ impl Harness {
             })
             .await
             .unwrap()
+    }
+
+    /// Places the last download: a `gb` GB film beside a `sample` GB sample.
+    async fn place_with_sample(&self, now: i64, gb: u64, sample: u64) {
+        self.placer.report(gb * GB);
+        let n = self.client.added().len();
+        self.client.complete(
+            &ClientDownloadId::new(format!("fake-{n}")),
+            vec![
+                DownloadFile {
+                    path: PathBuf::from("/downloads/Dune/dune.mkv"),
+                    bytes: gb * GB,
+                },
+                DownloadFile {
+                    path: PathBuf::from("/downloads/Dune/sample.mkv"),
+                    bytes: sample * GB,
+                },
+            ],
+        );
+        self.tick(now).await;
+    }
+
+    /// The film's file as `title_get` judges it: its `level` and `wants_better`.
+    async fn judged(&self) -> (Value, Value) {
+        let got = self
+            .call("title_get", json!({ "title_id": self.title_id }))
+            .await
+            .unwrap();
+        let file = &got["media_files"][0];
+        (file["level"].clone(), file["wants_better"].clone())
     }
 
     /// When the collecting Job chooses, Unix seconds.
@@ -389,9 +430,19 @@ impl Harness {
 }
 
 fn engine(world: &World, indexers: &Arc<Indexers>, profiles: &Value) -> Engine {
+    engine_with(world, indexers, profiles, world.plugins().container_reader)
+}
+
+fn engine_with(
+    world: &World,
+    indexers: &Arc<Indexers>,
+    profiles: &Value,
+    container_reader: Arc<dyn ContainerReader>,
+) -> Engine {
     let plugins = Plugins {
         indexers: indexers.clone(),
         profiles: common::profiles(profiles.clone()),
+        container_reader,
         ..world.plugins()
     };
     let settings = EngineSettings {
@@ -399,6 +450,26 @@ fn engine(world: &World, indexers: &Arc<Indexers>, profiles: &Value) -> Engine {
         ..world.settings()
     };
     world.engine(settings, plugins)
+}
+
+/// Every container is a two-hour 2160p film.
+struct ReadsDune;
+
+impl ContainerReader for ReadsDune {
+    fn read<'a>(
+        &'a self,
+        _: &'a std::path::Path,
+    ) -> BoxFuture<'a, Result<Option<Container>, ReadFailure>> {
+        let container = Container {
+            duration: Some(Duration::from_secs(2 * HOUR as u64)),
+            picture: Some(Picture {
+                width: 3840,
+                height: 1600,
+            }),
+            ..Container::default()
+        };
+        futures::future::ready(Ok(Some(container))).boxed()
+    }
 }
 
 /// One example: what is held, the Releases by when they appear (seconds from the start),
@@ -1453,4 +1524,95 @@ async fn a_profile_changed_mid_feed_poll_judges_what_the_feed_brought_again() {
         Some(start + 2 * HOUR),
         "q's choose_after_hours holds"
     );
+}
+
+/// #873: a 21 GB Release meets `uhd` (10.5 GB/h); its 19 GB film, a 2 GB sample left out,
+/// is measured as the Release was, so it holds the Level that took it. An on-target Release
+/// still replaces it, and the upgrade's `release_placed` names the file it replaced (#874).
+#[tokio::test]
+async fn a_file_placed_without_its_sample_holds_the_level_that_took_it() {
+    let mut h = Harness::new(Way::Search, profile(json!([uhd()]), 1.0)).await;
+    h.read_containers();
+    let start = now();
+    h.at(start, vec![offer("A", "2160p", 21, start)]).await;
+    h.at(start + HOUR, Vec::new()).await;
+    h.place_with_sample(start + HOUR, 19, 2).await;
+    assert_eq!(h.jobs("succeeded").await, 1, "placed");
+    assert_eq!(h.judged().await, (json!(1), json!(true)), "off target");
+    let got = h
+        .call("title_get", json!({ "title_id": h.title_id }))
+        .await
+        .unwrap();
+    let old = h
+        .dir
+        .path()
+        .join("films")
+        .join(got["media_files"][0]["path"].as_str().unwrap());
+
+    let later = start + WEEK;
+    h.at(later, vec![offer("B", "2160p", 40, later)]).await;
+    h.at(later + HOUR, Vec::new()).await;
+    assert_eq!(
+        h.taken(),
+        [
+            "Dune.2021.2160p.BluRay.x265-A",
+            "Dune.2021.2160p.BluRay.x265-B"
+        ]
+    );
+    h.place_with_sample(later + HOUR, 38, 2).await;
+    assert_eq!(h.jobs("succeeded").await, 2, "the upgrade placed");
+    assert_eq!(h.judged().await, (json!(1), json!(false)), "on target");
+    let replaced: String = h
+        .store
+        .call(|c| {
+            Ok(c.query_row(
+                "SELECT json_extract(payload, '$.replaced') FROM event
+                 WHERE name = 'release_placed' ORDER BY seq DESC LIMIT 1",
+                [],
+                |r| r.get(0),
+            )?)
+        })
+        .await
+        .unwrap();
+    let replaced: Value = serde_json::from_str(&replaced).unwrap();
+    let replaced = &replaced.as_array().unwrap()[0];
+    assert_eq!(replaced["bytes"], json!(19 * GB));
+    assert_eq!(replaced["quality"]["resolution"], "2160p");
+    assert_eq!(replaced["path"], json!(old));
+}
+
+/// An unread video is held to its own size: the same 19 GB film is 9.5 GB/h, under `uhd`.
+#[tokio::test]
+async fn an_unread_file_is_held_to_its_own_size() {
+    let h = Harness::new(Way::Search, profile(json!([uhd()]), 1.0)).await;
+    let start = now();
+    h.at(start, vec![offer("A", "2160p", 21, start)]).await;
+    h.at(start + HOUR, Vec::new()).await;
+    h.place_with_sample(start + HOUR, 19, 2).await;
+    assert_eq!(h.jobs("succeeded").await, 0, "refused");
+}
+
+/// A 37 GB Release is on target (18.5 GB/h); its 35 GB film alone would not be. Measured as
+/// the Release was, the Profile wants nothing better, so the same size is not fetched again.
+#[tokio::test]
+async fn a_file_placed_on_target_is_not_fetched_again() {
+    let h = Harness::new(Way::Search, profile(json!([uhd()]), 1.0)).await;
+    let start = now();
+    h.at(start, vec![offer("A", "2160p", 37, start)]).await;
+    h.at(start + HOUR, Vec::new()).await;
+    h.place_with_sample(start + HOUR, 35, 2).await;
+    assert_eq!(h.judged().await, (json!(1), json!(false)));
+    let later = start + WEEK;
+    h.at(later, vec![offer("B", "2160p", 37, later)]).await;
+    h.at(later + HOUR, Vec::new()).await;
+    assert_eq!(h.taken(), ["Dune.2021.2160p.BluRay.x265-A"]);
+}
+
+/// An adopted file is measured by its own size: 19 GB is under `uhd`, so it meets no Level
+/// and is never replaced.
+#[tokio::test]
+async fn an_adopted_file_outside_every_level_meets_none() {
+    let h = Harness::new(Way::Search, profile(json!([uhd()]), 1.0)).await;
+    h.hold("2160p", 19).await;
+    assert_eq!(h.judged().await, (Value::Null, json!(false)));
 }

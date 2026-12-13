@@ -928,6 +928,8 @@ export type LoggedEvent = {
   parts: Part[];
   release_id: ReleaseId;
   release_name: string;
+  /** The Library files an upgrade's placement replaced. */
+  replaced: ReplacedFile[];
   title: Title;
   /** The Want the Job is for; none for an upgrade. */
   want_id: WantId | null;
@@ -1616,6 +1618,14 @@ export type ReleaseInput = {
    */
   part_count?: number | null;
   seeders?: number | null;
+};
+
+/** A Library file a placement replaced, as it was. */
+export type ReplacedFile = {
+  bytes: number;
+  /** Absolute, as Bowerbird saw it. */
+  path: string;
+  quality: Quality;
 };
 
 /** Standard-definition heights below 576 (360, 480, 540) all count as 480p. */

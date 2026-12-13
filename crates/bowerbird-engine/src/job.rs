@@ -11,7 +11,7 @@ use bowerbird_core::id::{
 use bowerbird_core::plugin::{ClientDownloadId, DownloadProgress, Verdict};
 use bowerbird_core::{
     ErrorKind, Event, Kind, Library, LoggedEvent, Missed, OperationError, PartState, Quality,
-    Release, SeedRule, date, text_enum,
+    Release, ReplacedFile, SeedRule, date, text_enum,
 };
 use bowerbird_library::NewMediaFile;
 use bowerbird_library::guard::{self, Clearance, Cleared};
@@ -649,13 +649,21 @@ pub(crate) fn apply(
     }
     let mut retired = Vec::new();
     let mut refused = Vec::new();
+    let mut replaced: Vec<ReplacedFile> = Vec::new();
     for file in &transition.media_files {
+        // A file placed under the old one's name takes over its row, so read it first.
+        let before = if transition.retire {
+            media_file::live(transaction, &file.part_id)?
+        } else {
+            Vec::new()
+        };
         let id = media_file::record(transaction, file)?;
         if !transition.retire {
             continue;
         }
         let going = media_file::retiring(transaction, &file.part_id, &id)?;
         let ids: Vec<MediaFileId> = going.iter().map(|old| old.id.clone()).collect();
+        let mut gone = vec![id.clone()];
         for old in going {
             let clearance = match library {
                 Some(library) => guard::clear(transaction, library, &old.id, &old.part_id, &ids)?,
@@ -671,7 +679,22 @@ pub(crate) fn apply(
                 }
             }
             media_file::replace(transaction, &old.id, &id)?;
+            gone.push(old.id.clone());
+            // #893: misses an upgrade placed under the old file's name.
             record.replaced.push(old.id);
+        }
+        for old in before.iter().filter(|old| gone.contains(&old.id)) {
+            let path = library
+                .and_then(|library| library.media_path(&old.media_path_id))
+                .map(|media_path| media_path.path.join(old.path.as_str()));
+            // A multi-episode file is one row per Part.
+            if let Some(path) = path.filter(|path| !replaced.iter().any(|r| r.path == *path)) {
+                replaced.push(ReplacedFile {
+                    path,
+                    quality: old.quality,
+                    bytes: old.bytes,
+                });
+            }
         }
     }
     write(transaction, &record)?;
@@ -743,8 +766,14 @@ pub(crate) fn apply(
         None
     };
     let mut events = Vec::new();
-    for event in &transition.events {
-        events.push(event_log::append(transaction, event)?);
+    for mut event in transition.events {
+        if let Event::ReleasePlaced {
+            replaced: files, ..
+        } = &mut event
+        {
+            files.append(&mut replaced);
+        }
+        events.push(event_log::append(transaction, &event)?);
     }
     events.extend(want::fulfil(transaction, &job.title_id)?);
     if ended {

@@ -1758,6 +1758,7 @@ mod tests {
                     quality: Default::default(),
                     revision: Default::default(),
                     unchecked: None,
+                    judged_bytes: None,
                     header: Default::default(),
                 };
                 let id = media_file::record(connection, &file)?;

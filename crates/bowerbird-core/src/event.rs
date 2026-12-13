@@ -8,6 +8,7 @@ use crate::id::{
     ConfigItemId, IndexerId, JobId, MediaPathId, ReleaseId, ScheduleId, ScheduleRunId, TokenId,
     UserId, WantId,
 };
+use crate::parsed_release::Quality;
 use crate::part::Part;
 use crate::plugin::ClientDownloadId;
 use crate::refusal_cause::RefusalCause;
@@ -16,6 +17,15 @@ use crate::tag::Tag;
 use crate::title::Title;
 use crate::want::{PartChange, Want};
 use crate::warning::{Warning, WarningAnswer};
+
+/// A Library file a placement replaced, as it was.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ReplacedFile {
+    /// Absolute, as Bowerbird saw it.
+    pub path: PathBuf,
+    pub quality: Quality,
+    pub bytes: u64,
+}
 
 /// Something that happened. Variants carry a snapshot, so a Sink or a reader of the event
 /// log never has to look the row up again (it may have changed since).
@@ -228,6 +238,8 @@ pub enum Event {
         release_name: String,
         /// The files placed, absolute, as Bowerbird sees them.
         files: Vec<PathBuf>,
+        /// The Library files an upgrade's placement replaced.
+        replaced: Vec<ReplacedFile>,
     },
     /// The Release is refused for these Parts: its Download failed, stalled or vanished,
     /// or held no video for them. Decide skips it for them from now on.

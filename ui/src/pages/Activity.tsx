@@ -17,6 +17,7 @@ import type {
 } from "../types";
 import { JobStory } from "../job-story";
 import { runsOf } from "../runs";
+import { Replaced } from "./TitleHistory";
 import { WarningPill, WarningSubject } from "./Warnings";
 import {
   BOWERBIRD,
@@ -231,9 +232,9 @@ export function Activity() {
           <tbody>
             {runsOf(collapse(events), runKey, RUN_MIN).map((run) =>
               run.length === 1 && run[0] ? (
-                <EventRow key={run[0].event.id} line={run[0]} fresh={fresh} who={who} />
+                <EventRow key={run[0].id} event={run[0]} fresh={fresh} who={who} />
               ) : (
-                <EventRun key={run[run.length - 1]?.event.id} run={run} fresh={fresh} who={who} />
+                <EventRun key={run[run.length - 1]?.id} run={run} fresh={fresh} who={who} />
               ),
             )}
           </tbody>
@@ -329,20 +330,15 @@ function titleIdOf(event: LoggedEvent): string | undefined {
   return undefined;
 }
 
-type Line = { event: LoggedEvent; fulfilled: boolean };
 type Who = (by: string | null | undefined) => ReactNode;
 
-function EventRow({ line, fresh, who }: { line: Line; fresh: Set<string>; who: Who }) {
-  const { event, fulfilled } = line;
+function EventRow({ event, fresh, who }: { event: LoggedEvent; fresh: Set<string>; who: Who }) {
   return (
     <tr className={fresh.has(event.id) ? "arrived" : undefined}>
       <td className="muted when">
         <Ago at={event.happened_at} />
       </td>
-      <td>
-        {describe(event, who)}
-        {fulfilled && ` · ${WANT_STATE_LABEL.available}`}
-      </td>
+      <td>{describe(event, who)}</td>
     </tr>
   );
 }
@@ -367,38 +363,38 @@ function foldTitle(event: LoggedEvent): Title | undefined {
   }
 }
 
-function runKey({ event }: Line): string | undefined {
+function runKey(event: LoggedEvent): string | undefined {
   return FOLDS.has(event.name) ?`${event.name} ${byOf(event) ?? ""}` : undefined;
 }
 
 /** "Updated 17 Titles" at the newest one's time, opening to each; one Title reads as its line and a count. */
-function EventRun({ run, fresh, who }: { run: Line[]; fresh: Set<string>; who: Who }) {
+function EventRun({ run, fresh, who }: { run: LoggedEvent[]; fresh: Set<string>; who: Who }) {
   const [open, setOpen] = useState(false);
   const [newest] = run;
   if (!newest) return null;
-  const titles = new Set(run.map(({ event }) => foldTitle(event)?.id));
+  const titles = new Set(run.map((event) => foldTitle(event)?.id));
   return (
     <>
-      <tr className={run.some(({ event }) => fresh.has(event.id)) ? "arrived" : undefined}>
+      <tr className={run.some((event) => fresh.has(event.id)) ? "arrived" : undefined}>
         <td className="muted when">
-          <Ago at={newest.event.happened_at} />
+          <Ago at={newest.happened_at} />
         </td>
         <td>
           <button type="button" className="link fold" aria-expanded={open} onClick={() => setOpen(!open)}>
             <span className="caret" aria-hidden="true" />
             {titles.size === 1 ? (
               <>
-                {describe(newest.event, who)} · {countOf(run.length, "time")}
+                {describe(newest, who)} · {countOf(run.length, "time")}
               </>
             ) : (
               <>
-                {lead(byOf(newest.event), NAME_LABEL[newest.event.name], who)} {countOf(titles.size, "Title")}
+                {lead(byOf(newest), NAME_LABEL[newest.name], who)} {countOf(titles.size, "Title")}
               </>
             )}
           </button>
         </td>
       </tr>
-      {open && run.map((line) => <EventRow key={line.event.id} line={line} fresh={fresh} who={who} />)}
+      {open && run.map((event) => <EventRow key={event.id} event={event} fresh={fresh} who={who} />)}
     </>
   );
 }
@@ -407,7 +403,7 @@ function EventRun({ run, fresh, who }: { run: Line[]; fresh: Set<string>; who: W
  * One line per completion: Place also writes `part_available` for each Part and, for the last
  * one, `want_fulfilled`. Those fold into their `release_placed` when it is in the list.
  */
-function collapse(events: LoggedEvent[]): Line[] {
+function collapse(events: LoggedEvent[]): LoggedEvent[] {
   const placedParts = new Set<string>();
   const placedWants = new Set<string>();
   for (const event of events) {
@@ -415,16 +411,11 @@ function collapse(events: LoggedEvent[]): Line[] {
     for (const part of event.parts) placedParts.add(part.id);
     if (event.want_id) placedWants.add(event.want_id);
   }
-  const fulfilled = new Set<string>();
-  for (const event of events) {
-    if (event.name === "want_fulfilled" && placedWants.has(event.want.id)) fulfilled.add(event.want.id);
-  }
-  return events.flatMap((event) => {
-    if (event.name === "part_available" && placedParts.has(event.part.id)) return [];
-    if (event.name === "want_fulfilled" && fulfilled.has(event.want.id)) return [];
-    const done = event.name === "release_placed" && !!event.want_id && fulfilled.has(event.want_id);
-    return [{ event, fulfilled: done }];
-  });
+  return events.filter(
+    (event) =>
+      !(event.name === "part_available" && placedParts.has(event.part.id)) &&
+      !(event.name === "want_fulfilled" && placedWants.has(event.want.id)),
+  );
 }
 
 /** "chooses 14:05", "No Indexer", "try 2": what a Job waits on or how it ended. */
@@ -635,7 +626,18 @@ function describe(event: LoggedEvent, who: Who) {
         </>
       );
     case "release_placed":
-      return <>Placed <TitleName title={event.title} />{partsOf(event.parts)}</>;
+      return (
+        <>
+          Placed <TitleName title={event.title} />
+          {partsOf(event.parts)}
+          {event.replaced.length > 0 && (
+            <>
+              {" "}
+              · replaced <Replaced files={event.replaced} />
+            </>
+          )}
+        </>
+      );
     case "release_refused":
       return (
         <>

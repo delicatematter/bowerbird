@@ -174,6 +174,7 @@ pub fn adopt(
                     quality: file.film.parsed.quality,
                     revision: file.film.parsed.revision,
                     unchecked: unchecked_on_disk(&piece.path),
+                    judged_bytes: None,
                     header: Header::default(),
                 },
                 number,
@@ -248,6 +249,7 @@ pub fn adopt(
                         quality: episode.quality,
                         revision: episode.revision,
                         unchecked: unchecked_on_disk(&episode.path),
+                        judged_bytes: None,
                         header: Header::default(),
                     },
                 )?;
@@ -565,6 +567,8 @@ pub struct NewMediaFile {
     /// read this file. A placed one had only its size held to the Profile's Levels; an
     /// adopted one, like every adopted file, was not checked.
     pub unchecked: Option<Unchecked>,
+    /// See [`MediaFile::judged_bytes`]; none for an adopted file.
+    pub judged_bytes: Option<u64>,
     pub header: Header,
 }
 
@@ -622,6 +626,12 @@ pub struct MediaFile {
     pub piece: Option<u32>,
     #[serde(flatten)]
     pub header: Header,
+    /// What a Level measures a file a Job placed by: its share, by running time, of the
+    /// size its Release was judged at, so a sample left out of the Library does not move it
+    /// out of the Level that took it (#873). None: its own `bytes`, as for an adopted file.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(skip)]
+    pub judged_bytes: Option<u64>,
 }
 
 /// An adopted file is never verified; this records only whether its container is one
@@ -666,6 +676,7 @@ fn record_piece(
         gone_at: None,
         piece,
         header: file.header,
+        judged_bytes: file.judged_bytes,
     };
     write(connection, &recorded)?;
     Ok(recorded.id)
@@ -1090,6 +1101,7 @@ mod tests {
                     revision: Revision::default(),
                     unchecked: None,
                     header: Header::default(),
+                    judged_bytes: None,
                 };
                 let title = |kind, name| {
                     want::title_for(c, kind, name, None, &ExternalIds::default())
@@ -1184,6 +1196,7 @@ mod tests {
                         quality: Quality::default(),
                         revision: Revision::default(),
                         unchecked: None,
+                        judged_bytes: None,
                         header: Default::default(),
                     },
                 )?;

@@ -113,6 +113,11 @@ pub(crate) fn running_of(kind: Kind, running: &HashMap<PartId, u32>, parts: &[Pa
     Running::of(kind, parts.iter().map(|part| running.get(part).copied()))
 }
 
+/// A file's running-time share of its Release's bytes.
+pub(crate) fn share(bytes: Option<u64>, release: Running, file: Running) -> Option<u64> {
+    bytes.map(|b| b * u64::from(file.minutes) / u64::from(release.minutes))
+}
+
 /// Read from the Indexers in Config even when a Feed offered the Releases, so a Feed's
 /// pick and a search's agree.
 pub(crate) fn priorities(indexers: &Indexers) -> IndexerPriorities {
@@ -1265,6 +1270,16 @@ mod tests {
         let unsearched = vec![IndexerId::new("x")];
         let miss = missed(&[], &job_id(1), &[part_id(1)], &profile, 1, unsearched);
         assert_eq!(miss.words, "Not searched: x");
+    }
+
+    /// A file stands for its running time's share of the Release, so it measures per hour
+    /// exactly as the Release did.
+    #[test]
+    fn a_file_is_its_share_of_the_release_by_running_time() {
+        let pack = Running::known(90);
+        assert_eq!(share(Some(9 * GB), pack, Running::known(50)), Some(5 * GB));
+        assert_eq!(share(Some(9 * GB), pack, pack), Some(9 * GB));
+        assert_eq!(share(None, pack, pack), None, "unsized: the file's own");
     }
 
     /// choosing.md's held rows: only a higher Level, or on target where the file is not.

@@ -1423,6 +1423,7 @@ mod tests {
                     quality: Quality::default(),
                     revision: Revision::default(),
                     unchecked: None,
+                    judged_bytes: None,
                     header: Default::default(),
                 };
                 media_file::record(connection, &file("old.mkv"))?;
