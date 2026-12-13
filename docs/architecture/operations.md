@@ -96,9 +96,9 @@
 **Revisit if:** Schedules become user-defined, so a name can repeat.
 
 ### A repeat changes nothing and says so
-**Chose:** a write given what is already so writes nothing, logs no Event and answers that (`existed`, `changed`, `applied` false, an empty list). A repeated `want_add` changes only the fields it names that differ, each as its own operation would; a field left out keeps its value.
-**Over:** replaying the call's defaults over what a person set since, and logging every call.
-**Because:** an agent retries a call it is unsure went through (#860 reset a Profile that way), and the log is what changed: a repeat changed nothing (#865).
+**Chose:** a write given what is already so writes nothing, logs no Event and answers `change` null; `change` otherwise says what it did, as `title_set` and `want_set` answered first. `EXEMPT` in `repeats.rs` lists every write without it and why (#899). A repeated `want_add` changes only the fields it names that differ, each as its own operation would; a field left out keeps its value.
+**Over:** replaying the call's defaults over what a person set since, and logging every call; a `changed` flag, which says less than the words and would be a second field beside `title_set`'s.
+**Because:** an agent retries a call it is unsure went through (#860 reset a Profile that way), and the log is what changed: a repeat changed nothing (#865). One field means a retry is read the same way on every write.
 **Revisit if:** a repeat must redo something, such as retrying a match; give that its own operation.
 
 ### Ignores are undone through `library_ignore`

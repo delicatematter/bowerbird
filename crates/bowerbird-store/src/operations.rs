@@ -338,7 +338,7 @@ impl WantAdd {
                     )
                 })
                 .await?;
-            said.push("scope changed".to_owned());
+            said.extend(rescoped.change());
             want = rescoped.want;
         }
         let new_profile = input
@@ -675,9 +675,11 @@ pub struct WantRescopeOutput {
     pub skipped: Vec<PartChange>,
     /// Nothing in the new Scope is missing, so the Want is gone.
     pub fulfilled: bool,
-    /// False for a plan, and for the Scope the Want had when no Part moved: nothing is
-    /// logged.
+    /// False for a plan.
     pub applied: bool,
+    /// The Parts moved, e.g. `3 parts skipped · 1 back`, or `scope changed` when none did; null
+    /// for a plan and for the Scope it had: nothing is logged.
+    pub change: Option<String>,
 }
 
 pub struct WantRescope {
@@ -691,7 +693,7 @@ impl Operation for WantRescope {
         skipped, Parts back inside take their real state; media files, Jobs and history stay. \
         future also sets whether the show is followed. A Scope with nothing missing fulfils \
         the Want. Use plan to see which Parts would move. The Scope it has already, moving \
-        no Part, changes nothing: `applied` false.";
+        no Part, changes nothing: `change` null.";
     type Input = WantRescopeInput;
     type Output = WantRescopeOutput;
 
@@ -722,12 +724,15 @@ impl Operation for WantRescope {
                 )
             })
             .await?;
+        let applied = commit == want::Commit::Apply;
+        let change = rescoped.change().filter(|_| applied);
         Ok(WantRescopeOutput {
             want: rescoped.want,
             unskipped: rescoped.unskipped,
             skipped: rescoped.skipped,
             fulfilled: rescoped.fulfilled,
-            applied: commit == want::Commit::Apply && rescoped.changed,
+            applied,
+            change,
         })
     }
 }
@@ -885,6 +890,14 @@ fn detail(connection: &Connection, warning: Warning) -> Result<WarningDetail, St
     })
 }
 
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct WarningDismissOutput {
+    #[serde(flatten)]
+    pub warning: Warning,
+    /// `dismissed`; null when it was already: nothing is logged.
+    pub change: Option<String>,
+}
+
 pub struct WarningDismiss {
     store: Store,
     bus: EventBus,
@@ -894,21 +907,26 @@ impl Operation for WarningDismiss {
     const NAME: &'static str = "warning_dismiss";
     const DESCRIPTION: &'static str = "Dismiss a Warning: it leaves the top of the Library but \
         stays open and can still be answered. Records who and when. Raising it again (its \
-        condition back, or another of its kind about the same Title or Media path) clears this.";
+        condition back, or another of its kind about the same Title or Media path) clears \
+        this. One dismissed already stays as it was: `change` null.";
     type Input = WarningDismissInput;
-    type Output = Warning;
+    type Output = WarningDismissOutput;
 
     async fn call(
         &self,
         context: CallContext,
         input: WarningDismissInput,
-    ) -> Result<Warning, OperationError> {
+    ) -> Result<WarningDismissOutput, OperationError> {
         let bus = self.bus.clone();
         let by = context.caller.to_string();
-        Ok(self
+        let (warning, changed) = self
             .store
             .call(move |connection| warning::dismiss(connection, &bus, &input.warning_id, &by))
-            .await?)
+            .await?;
+        Ok(WarningDismissOutput {
+            warning,
+            change: changed.then(|| "dismissed".to_owned()),
+        })
     }
 }
 

@@ -326,8 +326,9 @@ pub struct LibraryIgnoreOutput {
     pub path: LibraryPath,
     /// Whether scans pass the path by now, itself or under an ignored folder.
     pub ignored: bool,
-    /// False when it already was as asked: nothing is written or logged.
-    pub changed: bool,
+    /// `ignored` or `ignore taken back`; null when it already was as asked: nothing is
+    /// written or logged.
+    pub change: Option<String>,
 }
 
 pub struct LibraryIgnore {
@@ -343,7 +344,7 @@ impl Operation for LibraryIgnore {
         disk. Refused for a path that is a media file. With undo: true, take a path ignored \
         before back; a path under an ignored folder comes back only with that folder. \
         library_unmatched lists what is ignored. Answers whether the path is ignored now, and \
-        `changed` false when it already was as asked.";
+        `change` null when it already was as asked.";
     type Input = LibraryIgnoreInput;
     type Output = LibraryIgnoreOutput;
 
@@ -385,7 +386,14 @@ impl Operation for LibraryIgnore {
                     ignored: ignored(&transaction, media_path_id)?.covers(&input.path),
                     media_path_id: input.media_path_id.clone(),
                     path: input.path.clone(),
-                    changed,
+                    change: changed.then(|| {
+                        if input.undo {
+                            "ignore taken back"
+                        } else {
+                            "ignored"
+                        }
+                        .into()
+                    }),
                 };
                 if !changed {
                     return Ok(output);

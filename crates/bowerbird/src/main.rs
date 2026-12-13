@@ -11,6 +11,8 @@ mod lists;
 mod new_want_profile;
 #[cfg(test)]
 mod query_plans;
+#[cfg(test)]
+mod repeats;
 mod schedule_work;
 mod serve;
 #[cfg(test)]

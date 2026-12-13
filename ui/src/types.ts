@@ -2699,8 +2699,11 @@ export type LibraryAdoptOutput = {
 };
 
 export type LibraryIgnoreOutput = {
-  /** False when it already was as asked: nothing is written or logged. */
-  changed: boolean;
+  /**
+   * `ignored` or `ignore taken back`; null when it already was as asked: nothing is
+   * written or logged.
+   */
+  change: string | null;
   /** Whether scans pass the path by now, itself or under an ignored folder. */
   ignored: boolean;
   media_path_id: MediaPathId;
@@ -2769,6 +2772,8 @@ export type OnboardingGetOutput = {
 };
 
 export type OnboardingSkipOutput = {
+  /** `skipped`; null when it was already: nothing is logged. */
+  change: string | null;
   /** Media paths the Library has in Config. */
   media_paths: number;
   /** Why no Title can be looked up yet, such as a missing key; none when one can. */
@@ -2818,6 +2823,11 @@ export type ProfileListOutput = {
 };
 
 export type RefusalClearOutput = {
+  /**
+   * What changed, e.g. `2 refusals forgotten · needs help → missing`; null when nothing
+   * did: nothing is logged.
+   */
+  change: string | null;
   cleared: number;
   part: Part;
 };
@@ -2884,8 +2894,11 @@ export type ScheduleRunOutput = {
 };
 
 export type ScheduleSetOutput = {
-  /** False when it already had the `on` and `when` given: nothing is logged. */
-  changed: boolean;
+  /**
+   * What changed, e.g. `on · every 2 hours`; null when it already had the `on` and
+   * `when` given: nothing is logged.
+   */
+  change: string | null;
   description: string;
   id: ScheduleId;
   name: ScheduleName;
@@ -2936,6 +2949,11 @@ export type SettingsGetOutput = {
 };
 
 export type SettingsSaveOutput = {
+  /**
+   * What it saved, e.g. `2 settings · 1 Config item · 1 Secret`; null when it saved
+   * nothing.
+   */
+  change: string | null;
   /** The Config items written: they apply at once. An item saved as it was is left out. */
   config: Written[];
   /** Nothing was written while any are here. */
@@ -2977,6 +2995,11 @@ export type TagAddOutput = {
    * titles. A Release under any of them is the Title's.
    */
   aliases?: string[];
+  /**
+   * `tag stand-up added` or `tag stand-up removed`; null when the Title already showed it
+   * so: nothing is logged.
+   */
+  change: string | null;
   /** A show's newly announced episodes are wanted by themselves. */
   follow: boolean;
   id: TitleId;
@@ -3026,6 +3049,11 @@ export type TagRemoveOutput = {
    * titles. A Release under any of them is the Title's.
    */
   aliases?: string[];
+  /**
+   * `tag stand-up added` or `tag stand-up removed`; null when the Title already showed it
+   * so: nothing is logged.
+   */
+  change: string | null;
   /** A show's newly announced episodes are wanted by themselves. */
   follow: boolean;
   id: TitleId;
@@ -3156,11 +3184,13 @@ export type TitleRefreshOutput = {
 };
 
 export type TitleRemoveOutput = {
-  /**
-   * False for a plan, and for a Title removed already: nothing changed and nothing is
-   * logged.
-   */
+  /** False for a plan. */
   applied: boolean;
+  /**
+   * `removed`, with `n files deleted` when it deleted any; null for a plan and for a
+   * Title removed already: nothing is logged.
+   */
+  change: string | null;
   /**
    * Whether removing deletes those files: only with `engine.delete_removed_files` on.
    * Otherwise they stay on disk.
@@ -3249,6 +3279,11 @@ export type UserRemoveOutput = {
 export type UserSetOutput = {
   /** RFC 3339, UTC. */
   added_at: string;
+  /**
+   * What changed, e.g. `display name Ann → Anna · password`; null when the user already
+   * was as asked: nothing is logged.
+   */
+  change: string | null;
   /** What the UI calls them. Unset until they choose one at their first sign-in. */
   display_name: string | null;
   email: Email;
@@ -3320,11 +3355,13 @@ export type WantMatchOutput = {
 };
 
 export type WantRescopeOutput = {
-  /**
-   * False for a plan, and for the Scope the Want had when no Part moved: nothing is
-   * logged.
-   */
+  /** False for a plan. */
   applied: boolean;
+  /**
+   * The Parts moved, e.g. `3 parts skipped · 1 back`, or `scope changed` when none did; null
+   * for a plan and for the Scope it had: nothing is logged.
+   */
+  change: string | null;
   /** Nothing in the new Scope is missing, so the Want is gone. */
   fulfilled: boolean;
   /** Parts becoming `skipped`, with the state each had. */
@@ -3387,6 +3424,8 @@ export type WarningAnswerOutput = {
 export type WarningDismissOutput = {
   /** What `warning_answer` takes for this kind. */
   answers: WarningAnswer[];
+  /** `dismissed`; null when it was already: nothing is logged. */
+  change: string | null;
   /** Where the download client stands, for a `client_unavailable`. */
   client?: ClientState | null;
   /** Hidden from the top of the Library, still open; raising it again clears this. */

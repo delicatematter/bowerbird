@@ -218,17 +218,17 @@ pub fn get(connection: &Connection, id: &WarningId) -> Result<Warning, StoreErro
 }
 
 /// Hides the Warning from the top of the Library, recording who and when; it stays open.
-/// Dismissing one already dismissed changes nothing and logs nothing.
+/// Dismissing one already dismissed changes nothing, logs nothing and answers false.
 pub fn dismiss(
     connection: &mut Connection,
     bus: &EventBus,
     id: &WarningId,
     by: &str,
-) -> Result<Warning, StoreError> {
+) -> Result<(Warning, bool), StoreError> {
     let transaction = connection.transaction()?;
     let mut record = read(&transaction, id)?;
     if record.dismissed.is_some() {
-        return get(&transaction, id);
+        return Ok((get(&transaction, id)?, false));
     }
     record.dismissed = Some(Dismissal {
         by: by.to_owned(),
@@ -245,7 +245,7 @@ pub fn dismiss(
     )?;
     transaction.commit()?;
     bus.publish(logged);
-    Ok(warning)
+    Ok((warning, true))
 }
 
 /// The condition an open Warning is about came back: a dismissed one shows again, logging

@@ -3686,7 +3686,7 @@ mod tests {
         };
 
         let first = call("Heimvideos", false).await.unwrap();
-        assert!(first.ignored && first.changed);
+        assert!(first.ignored && first.change.as_deref() == Some("ignored"));
         assert_eq!(
             listed().await.ignored.get(&media),
             Some(&vec![LibraryPath::new("Heimvideos")])
@@ -3697,21 +3697,21 @@ mod tests {
             ("Heimvideos/2019", "a path inside"),
         ] {
             let again = call(path, false).await.unwrap();
-            assert!(again.ignored && !again.changed, "{why}");
+            assert!(again.ignored && again.change.is_none(), "{why}");
         }
         let inside = call("Heimvideos/2019", true).await.unwrap();
         assert!(
-            inside.ignored && !inside.changed,
+            inside.ignored && inside.change.is_none(),
             "comes back with its folder"
         );
         assert_eq!(events().await.unwrap(), logged, "no Event");
 
         let undone = call("Heimvideos", true).await.unwrap();
-        assert!(!undone.ignored && undone.changed);
+        assert!(!undone.ignored && undone.change.as_deref() == Some("ignore taken back"));
         assert_eq!(events().await.unwrap(), logged + 1);
         assert_eq!(listed().await.ignored.get(&media), None);
         let undone_again = call("Heimvideos", true).await.unwrap();
-        assert!(!undone_again.ignored && !undone_again.changed);
+        assert!(!undone_again.ignored && undone_again.change.is_none());
         assert_eq!(events().await.unwrap(), logged + 1, "no Event");
         let scanned = scanner.scan(LibraryScanInput::default()).await.unwrap();
         assert_eq!(scanned.media_paths[&media].unmatched, 1, "listed again");

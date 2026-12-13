@@ -208,16 +208,19 @@ pub(crate) fn list(connection: &Connection, parts: &[PartId]) -> Result<Vec<Refu
     Ok(refusals)
 }
 
+/// A logged Event and what it changed, in words.
+pub(crate) type ClearedLog = (LoggedEvent, String);
+
 /// Deletes one of the Part's Refusals, or all of them, and takes the Part out of
-/// `needs_help`; with `keep`, deletes none. Logs `refusal_cleared` unless nothing changed;
-/// publish it after commit.
+/// `needs_help`; with `keep`, deletes none. Logs `refusal_cleared` with what changed in
+/// words unless nothing did; publish it after commit.
 pub(crate) fn clear(
     connection: &mut Connection,
     part_id: &PartId,
     id: Option<&RefusalId>,
     keep: bool,
     by: String,
-) -> Result<(u32, Part, Option<LoggedEvent>), StoreError> {
+) -> Result<(u32, Part, Option<ClearedLog>), StoreError> {
     let transaction = connection.transaction()?;
     let before = want::part(&transaction, part_id)?;
     let deleted = if keep {
@@ -243,13 +246,21 @@ pub(crate) fn clear(
     let cleared = u32::try_from(deleted).unwrap_or(u32::MAX);
     let part = want::part(&transaction, part_id)?;
     let logged = if cleared > 0 || needed_help {
+        let mut change = Vec::new();
+        if cleared > 0 {
+            let s = if cleared == 1 { "" } else { "s" };
+            change.push(format!("{cleared} refusal{s} forgotten"));
+        }
+        if needed_help {
+            change.push("needs help → missing".to_owned());
+        }
         let event = Event::RefusalCleared {
             by,
             title: want::title(&transaction, &part.title_id)?,
             part: part.clone(),
             cleared,
         };
-        Some(event_log::append(&transaction, &event)?)
+        Some((event_log::append(&transaction, &event)?, change.join(" · ")))
     } else {
         None
     };

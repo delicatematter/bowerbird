@@ -356,6 +356,9 @@ pub struct RefusalClearInput {
 pub struct RefusalClearOutput {
     pub cleared: u32,
     pub part: Part,
+    /// What changed, e.g. `2 refusals forgotten · needs help → missing`; null when nothing
+    /// did: nothing is logged.
+    pub change: Option<String>,
 }
 
 pub struct RefusalClear {
@@ -368,7 +371,8 @@ impl Operation for RefusalClear {
     const DESCRIPTION: &'static str = "Forget one or every refused Release of a Part, so \
         Decide may pick it again, and take the Part out of needs_help. With keep, forget none: \
         the next search tries the Releases refusal_list lists as untried. The worker searches \
-        it again on its schedule; want_search does it now.";
+        it again on its schedule; want_search does it now. A Part with nothing to forget, \
+        out of needs_help already, answers `change` null.";
     type Input = RefusalClearInput;
     type Output = RefusalClearOutput;
 
@@ -384,10 +388,15 @@ impl Operation for RefusalClear {
                 refusal::clear(c, &input.part_id, input.refusal_id.as_ref(), input.keep, by)
             })
             .await?;
-        if let Some(logged) = logged {
+        let change = logged.map(|(logged, change)| {
             self.bus.publish(logged);
-        }
-        Ok(RefusalClearOutput { cleared, part })
+            change
+        });
+        Ok(RefusalClearOutput {
+            cleared,
+            part,
+            change,
+        })
     }
 }
 
@@ -1438,9 +1447,11 @@ pub struct TitleRemoveOutput {
     /// Files the Guard would not delete, each with why: shared with another Title, a
     /// symlink, outside its Media path. They stay on disk for a person to clear.
     pub kept: Vec<String>,
-    /// False for a plan, and for a Title removed already: nothing changed and nothing is
-    /// logged.
+    /// False for a plan.
     pub applied: bool,
+    /// `removed`, with `n files deleted` when it deleted any; null for a plan and for a
+    /// Title removed already: nothing is logged.
+    pub change: Option<String>,
 }
 
 pub struct TitleRemove {
@@ -1453,7 +1464,7 @@ impl Operation for TitleRemove {
         from lists, its Want is cancelled, and a scan no longer takes its files in. Its files \
         are deleted only when engine.delete_removed_files is on; otherwise they stay on disk. \
         Call with plan: true first to tell the person which. want_add brings it back. On a \
-        Title removed already it changes nothing: `applied` false, `title.removed` true.";
+        Title removed already it changes nothing: `change` null.";
     type Input = TitleRemoveInput;
     type Output = TitleRemoveOutput;
 
@@ -1477,6 +1488,7 @@ impl Operation for TitleRemove {
             deletes_files: removal.deletes_files,
             kept: removal.kept,
             applied: removal.applied,
+            change: removal.change,
         })
     }
 }

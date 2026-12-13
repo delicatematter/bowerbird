@@ -623,14 +623,14 @@ async fn removing_a_title_again_changes_nothing() {
         .remove_title(title.clone(), Commit::Apply, "local".into())
         .await
         .unwrap();
-    assert!(removed.applied && removed.title.removed);
+    assert!(removed.change.as_deref() == Some("removed") && removed.title.removed);
     let logged = events().await.unwrap();
     let again = lib
         .engine
         .remove_title(title, Commit::Apply, "local".into())
         .await
         .unwrap();
-    assert!(!again.applied && again.title.removed);
+    assert!(again.change.is_none() && again.title.removed);
     assert_eq!(events().await.unwrap(), logged, "no Event");
 }
 

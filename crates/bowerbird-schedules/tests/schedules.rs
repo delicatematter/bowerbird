@@ -212,7 +212,7 @@ async fn setting_what_a_schedule_has_changes_nothing() {
         })
     };
     let logged = changes().await.unwrap();
-    let (again, changed) = h
+    let (again, change) = h
         .schedules
         .set(
             &ScheduleRef::Id(scan.id.clone()),
@@ -222,9 +222,21 @@ async fn setting_what_a_schedule_has_changes_nothing() {
         )
         .await
         .unwrap();
-    assert!(!changed);
+    assert_eq!(change, None);
     assert_eq!(again.next_run_at.as_deref().and_then(date::seconds), next);
     assert_eq!(changes().await.unwrap(), logged, "no Event");
+
+    let (_, change) = h
+        .schedules
+        .set(
+            &ScheduleRef::Id(scan.id.clone()),
+            Some(false),
+            Some(When::new(1, TimeUnit::Days)),
+            "test".into(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(change.as_deref(), Some("off · every day"));
 }
 
 #[tokio::test]

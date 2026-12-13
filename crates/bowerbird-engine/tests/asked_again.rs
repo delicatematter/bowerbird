@@ -111,6 +111,10 @@ async fn asking_again_keeps_a_shows_scope_unless_it_names_another() {
     let logged = events(&world).await;
     let same = json!({"want_id": added["id"], "scope": {"selection": "all", "future": true}});
     let rescoped = call(&registry, "want_rescope", same).await;
-    assert_eq!(rescoped["applied"], false, "the Scope it has: {rescoped}");
+    assert_eq!(
+        rescoped["change"],
+        Value::Null,
+        "the Scope it has: {rescoped}"
+    );
     assert_eq!(events(&world).await, logged, "no Event");
 }

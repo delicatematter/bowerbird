@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use bowerbird_core::id::{ScheduleId, ScheduleRunId};
-use bowerbird_core::schedule::{ScheduleName, When};
+use bowerbird_core::schedule::{ScheduleName, TimeUnit, When};
 use bowerbird_core::{ErrorKind, Event, EventBus, Nudge, OperationError, date};
 use bowerbird_store::{Store, StoreError, event_log, record};
 use rusqlite::{Connection, OptionalExtension, params};
@@ -447,15 +447,15 @@ impl Schedules {
     }
 
     /// Switches a Schedule on or off, or retimes it. Turned on or retimed, it next runs one
-    /// `when` from now. Answers whether anything changed: the `on` and `when` it already has
-    /// change nothing, and log nothing.
+    /// `when` from now. Answers what changed in words, e.g. `on · every 2 hours`: the `on`
+    /// and `when` it already has change nothing, answer `None` and log nothing.
     pub async fn set(
         &self,
         id: &ScheduleRef,
         on: Option<bool>,
         when: Option<When>,
         by: String,
-    ) -> Result<(Schedule, bool), OperationError> {
+    ) -> Result<(Schedule, Option<String>), OperationError> {
         if let Some(when) = when {
             when.check()
                 .map_err(|why| OperationError::new(ErrorKind::InvalidInput, why))?;
@@ -464,7 +464,17 @@ impl Schedules {
         let on = on.filter(|on| *on != schedule.on);
         let when = when.filter(|when| *when != schedule.when);
         if on.is_none() && when.is_none() && (!schedule.on || schedule.next_run_at.is_some()) {
-            return Ok((self.schedule(schedule, default.description).await?, false));
+            return Ok((self.schedule(schedule, default.description).await?, None));
+        }
+        let mut change: Vec<String> = Vec::new();
+        if let Some(on) = on {
+            change.push(if on { "on" } else { "off" }.into());
+        }
+        if let Some(when) = when {
+            change.push(every(when));
+        }
+        if change.is_empty() {
+            change.push("next run set".into());
         }
         let now = date::now_seconds();
         let turned_on = on == Some(true);
@@ -501,7 +511,10 @@ impl Schedules {
             .await?;
         self.inner.bus.publish(logged);
         self.inner.wake.notify_one();
-        Ok((self.schedule(schedule, default.description).await?, true))
+        Ok((
+            self.schedule(schedule, default.description).await?,
+            Some(change.join(" · ")),
+        ))
     }
 
     /// Runs a Schedule now and answers once it ends, whether on or off; it keeps going if
@@ -598,6 +611,20 @@ impl Drop for Claim {
         if let Ok(mut running) = self.schedules.inner.running.lock() {
             running.remove(&self.name);
         }
+    }
+}
+
+/// `every 2 hours`, `every day`.
+fn every(when: When) -> String {
+    if when.every == 1 {
+        let unit = match when.unit {
+            TimeUnit::Minutes => "minute",
+            TimeUnit::Hours => "hour",
+            TimeUnit::Days => "day",
+        };
+        format!("every {unit}")
+    } else {
+        format!("every {} {}", when.every, when.unit.as_str())
     }
 }
 

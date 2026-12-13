@@ -130,7 +130,7 @@ impl SetTag {
         context: CallContext,
         input: TagInput,
         origin: TagOrigin,
-    ) -> Result<Title, OperationError> {
+    ) -> Result<TagOutput, OperationError> {
         let (title, logged) = self
             .store
             .call(move |connection| {
@@ -140,13 +140,17 @@ impl SetTag {
                 let logged = if changed {
                     let by = context.caller.to_string();
                     let (title, tag) = (title.clone(), input.tag);
-                    let event = match origin {
-                        TagOrigin::Removed => Event::TagRemoved { by, title, tag },
+                    let (event, change) = match origin {
+                        TagOrigin::Removed => {
+                            let change = format!("tag {tag} removed");
+                            (Event::TagRemoved { by, title, tag }, change)
+                        }
                         TagOrigin::Added | TagOrigin::Classifier => {
-                            Event::TagAdded { by, title, tag }
+                            let change = format!("tag {tag} added");
+                            (Event::TagAdded { by, title, tag }, change)
                         }
                     };
-                    Some(event_log::append(&transaction, &event)?)
+                    Some((event_log::append(&transaction, &event)?, change))
                 } else {
                     None
                 };
@@ -154,11 +158,21 @@ impl SetTag {
                 Ok((title, logged))
             })
             .await?;
-        if let Some(logged) = logged {
+        let change = logged.map(|(logged, change)| {
             self.bus.publish(logged);
-        }
-        Ok(title)
+            change
+        });
+        Ok(TagOutput { title, change })
     }
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct TagOutput {
+    #[serde(flatten)]
+    pub title: Title,
+    /// `tag stand-up added` or `tag stand-up removed`; null when the Title already showed it
+    /// so: nothing is logged.
+    pub change: Option<String>,
 }
 
 pub struct TagAdd(SetTag);
@@ -167,11 +181,16 @@ impl Operation for TagAdd {
     const NAME: &'static str = "tag_add";
     const DESCRIPTION: &'static str = "Add a Tag to a Title. It stays through every refresh, \
         and a Media path holding it is chosen from the Title's next placement on; files already \
-        placed do not move, and the Title stays in the Media path they are in.";
+        placed do not move, and the Title stays in the Media path they are in. On a Title \
+        that has it already, `change` is null.";
     type Input = TagInput;
-    type Output = Title;
+    type Output = TagOutput;
 
-    async fn call(&self, context: CallContext, input: TagInput) -> Result<Title, OperationError> {
+    async fn call(
+        &self,
+        context: CallContext,
+        input: TagInput,
+    ) -> Result<TagOutput, OperationError> {
         self.0.set(context, input, TagOrigin::Added).await
     }
 }
@@ -181,11 +200,15 @@ pub struct TagRemove(SetTag);
 impl Operation for TagRemove {
     const NAME: &'static str = "tag_remove";
     const DESCRIPTION: &'static str = "Remove a Tag from a Title. The Classifier does not \
-        bring it back on refresh; tag_add undoes it.";
+        bring it back on refresh; tag_add undoes it. On a Title without it, `change` is null.";
     type Input = TagInput;
-    type Output = Title;
+    type Output = TagOutput;
 
-    async fn call(&self, context: CallContext, input: TagInput) -> Result<Title, OperationError> {
+    async fn call(
+        &self,
+        context: CallContext,
+        input: TagInput,
+    ) -> Result<TagOutput, OperationError> {
         self.0.set(context, input, TagOrigin::Removed).await
     }
 }

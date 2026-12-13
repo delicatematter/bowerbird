@@ -70,8 +70,11 @@ pub struct TitleRemoval {
     pub deletes_files: bool,
     /// The files the Guard refused to delete, each with why; they stay on disk.
     pub kept: Vec<String>,
-    /// False for a plan, and for a Title removed already.
+    /// False for a plan.
     pub applied: bool,
+    /// `removed`, with `n files deleted` when it deleted any; null for a plan and for a
+    /// Title removed already.
+    pub change: Option<String>,
 }
 
 /// What [`Engine::set_title`] did, so its caller need not read the Event log.
@@ -3742,7 +3745,7 @@ impl Engine {
         let plan = commit == want::Commit::Plan;
         let delete = self.inner.settings.delete_removed_files;
         let library = self.inner.placement.library();
-        let (title, files, cleared, kept, logged, applied) = self
+        let (title, files, cleared, kept, logged, removed) = self
             .inner
             .store
             .call(move |c| {
@@ -3818,6 +3821,10 @@ impl Engine {
         for event in logged {
             self.inner.bus.publish(event);
         }
+        let change = removed.then(|| match cleared.len() {
+            0 => "removed".to_owned(),
+            n => format!("removed · {n} files deleted"),
+        });
         for file in cleared {
             delete_cleared(file).await;
         }
@@ -3826,7 +3833,8 @@ impl Engine {
             files: u32::try_from(files.len()).unwrap_or(u32::MAX),
             deletes_files: delete,
             kept,
-            applied,
+            applied: !plan,
+            change,
         })
     }
 

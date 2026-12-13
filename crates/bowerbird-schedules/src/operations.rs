@@ -62,8 +62,9 @@ pub struct ScheduleSetInput {
 pub struct ScheduleSetOutput {
     #[serde(flatten)]
     pub schedule: Schedule,
-    /// False when it already had the `on` and `when` given: nothing is logged.
-    pub changed: bool,
+    /// What changed, e.g. `on · every 2 hours`; null when it already had the `on` and
+    /// `when` given: nothing is logged.
+    pub change: Option<String>,
 }
 
 pub struct ScheduleSet(Schedules);
@@ -72,8 +73,8 @@ impl Operation for ScheduleSet {
     const NAME: &'static str = "schedule_set";
     const DESCRIPTION: &'static str = "Switch a Schedule on or off, or retime it: turned on \
         or retimed, it next runs one `when` from now. Takes effect at once, without a restart. \
-        Fields left out stay as they are, and so does a Schedule given what it has: `changed` \
-        false, its next run as it was. schedule_run runs one now. `schedule_id` takes its \
+        Fields left out stay as they are, and so does a Schedule given what it has: `change` \
+        null, its next run as it was. schedule_run runs one now. `schedule_id` takes its \
         name, e.g. `missing_search`, or its id.";
     type Input = ScheduleSetInput;
     type Output = ScheduleSetOutput;
@@ -83,7 +84,7 @@ impl Operation for ScheduleSet {
         context: CallContext,
         input: ScheduleSetInput,
     ) -> Result<ScheduleSetOutput, OperationError> {
-        let (schedule, changed) = self
+        let (schedule, change) = self
             .0
             .set(
                 &input.schedule_id,
@@ -92,7 +93,7 @@ impl Operation for ScheduleSet {
                 context.caller.to_string(),
             )
             .await?;
-        Ok(ScheduleSetOutput { schedule, changed })
+        Ok(ScheduleSetOutput { schedule, change })
     }
 }
 

@@ -1441,6 +1441,30 @@ pub struct Rescoped {
     pub changed: bool,
 }
 
+impl Rescoped {
+    /// `3 parts skipped · 1 back`, or `scope changed` when no Part moved; null when
+    /// nothing changed.
+    pub fn change(&self) -> Option<String> {
+        if !self.changed {
+            return None;
+        }
+        let mut words = Vec::new();
+        if !self.skipped.is_empty() {
+            words.push(format!("{} parts skipped", self.skipped.len()));
+        }
+        if !self.unskipped.is_empty() {
+            words.push(format!("{} back", self.unskipped.len()));
+        }
+        if words.is_empty() {
+            words.push("scope changed".to_owned());
+        }
+        if self.fulfilled {
+            words.push("fulfilled".to_owned());
+        }
+        Some(words.join(" · "))
+    }
+}
+
 /// Sets the Want's Scope and moves its Parts into or out of `skipped`; media files, Jobs
 /// and history stay. Every Part counts as [`Announced::Before`] from now on. A Scope with
 /// nothing missing fulfils the Want.

@@ -177,6 +177,22 @@ pub struct SettingsSaveOutput {
     pub config: Vec<Written>,
     /// The Secrets whose value changed.
     pub secrets: Vec<SecretName>,
+    /// What it saved, e.g. `2 settings · 1 Config item · 1 Secret`; null when it saved
+    /// nothing.
+    pub change: Option<String>,
+}
+
+fn saved_words(settings: usize, config: usize, secrets: usize) -> Option<String> {
+    let words: Vec<String> = [
+        (settings, "setting"),
+        (config, "Config item"),
+        (secrets, "Secret"),
+    ]
+    .into_iter()
+    .filter(|(n, _)| *n > 0)
+    .map(|(n, noun)| format!("{n} {noun}{}", if n == 1 { "" } else { "s" }))
+    .collect();
+    (!words.is_empty()).then(|| words.join(" · "))
 }
 
 /// Else a caller could point `qbittorrent.url` at itself and have another's Secret sent
@@ -208,7 +224,7 @@ fn config_item_words(config: &Config, key: &str, message: String) -> String {
 
 impl Operation for SettingsSave {
     const NAME: &'static str = "settings_save";
-    const DESCRIPTION: &'static str = "The one write for settings, Config items and Secrets, all or nothing, every refused value by its key. `values` and `reset` change settings (settings_get describes each key); they are written to settings.yaml in the state folder, under the environment (a key an environment variable sets is locked), and a running `serve` restarts itself to apply them (`restarting`). `config` creates, replaces or deletes whole Config items (config_schema describes each kind, config_list holds the items to edit); they apply at once; a new or moved Media path's folder must exist and be readable. `secrets` sets Secrets by name, encrypted into the secrets folder and in force at once; a setting or Config field then names the Secret, never its value: a Config item only one under `<kind>.<id>.`, a setting only one under its section (`qbittorrent.`). secret_list lists Secrets, secret_remove removes one; Bowerbird's own Secrets are never set. A key no field names is refused. The answer lists only what changed: a save that changes nothing answers empty lists, logs nothing and starts no restart. A save that refused anything wrote nothing and is an error result over MCP, with every refusal in `errors`.";
+    const DESCRIPTION: &'static str = "The one write for settings, Config items and Secrets, all or nothing, every refused value by its key. `values` and `reset` change settings (settings_get describes each key); they are written to settings.yaml in the state folder, under the environment (a key an environment variable sets is locked), and a running `serve` restarts itself to apply them (`restarting`). `config` creates, replaces or deletes whole Config items (config_schema describes each kind, config_list holds the items to edit); they apply at once; a new or moved Media path's folder must exist and be readable. `secrets` sets Secrets by name, encrypted into the secrets folder and in force at once; a setting or Config field then names the Secret, never its value: a Config item only one under `<kind>.<id>.`, a setting only one under its section (`qbittorrent.`). secret_list lists Secrets, secret_remove removes one; Bowerbird's own Secrets are never set. A key no field names is refused. The answer lists only what changed: a save that changes nothing answers `change` null, logs nothing and starts no restart. A save that refused anything wrote nothing and is an error result over MCP, with every refusal in `errors`.";
     type Input = SettingsSaveInput;
     type Output = SettingsSaveOutput;
 
@@ -310,6 +326,7 @@ impl Operation for SettingsSave {
                 restarting: false,
                 config: Vec::new(),
                 secrets: Vec::new(),
+                change: None,
             });
         }
         let saved = config
@@ -321,6 +338,11 @@ impl Operation for SettingsSave {
             )
             .await?;
         Ok(SettingsSaveOutput {
+            change: saved_words(
+                saved.settings.len(),
+                saved.config.len(),
+                saved.secrets.len(),
+            ),
             errors,
             settings: saved.settings,
             restarting: settings.restarting(),

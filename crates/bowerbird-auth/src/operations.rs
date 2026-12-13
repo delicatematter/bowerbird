@@ -218,6 +218,15 @@ pub struct UserSetInput {
     pub current_password: Option<String>,
 }
 
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct UserSetOutput {
+    #[serde(flatten)]
+    pub user: User,
+    /// What changed, e.g. `display name Ann → Anna · password`; null when the user already
+    /// was as asked: nothing is logged.
+    pub change: Option<String>,
+}
+
 pub struct UserSet {
     auth: Auth,
 }
@@ -226,15 +235,16 @@ impl Operation for UserSet {
     const NAME: &'static str = "user_set";
     const DESCRIPTION: &'static str = "Change a user's display name, or your own password with \
         `current_password`. A new password ends your Sessions and revokes your Tokens; only a \
-        person's Session may set one, never an agent's Token.";
+        person's Session may set one, never an agent's Token. Its current display name \
+        changes nothing: `change` null.";
     type Input = UserSetInput;
-    type Output = User;
+    type Output = UserSetOutput;
 
     async fn call(
         &self,
         context: CallContext,
         input: UserSetInput,
-    ) -> Result<User, OperationError> {
+    ) -> Result<UserSetOutput, OperationError> {
         if input.password.is_some() {
             by_a_person(&context, "change a password")?;
         }
@@ -284,7 +294,7 @@ impl Operation for UserSet {
         let caller = context.caller.clone();
         let by = caller.to_string();
         let now = self.auth.now();
-        let (user, logged) = self
+        let (user, change, logged) = self
             .auth
             .store()
             .call(move |connection| {
@@ -292,6 +302,17 @@ impl Operation for UserSet {
                 let before = user::by_id(&transaction, &user_id)?;
                 let display_name =
                     display_name.filter(|name| before.display_name.as_ref() != Some(name));
+                let mut change = Vec::new();
+                if let Some(name) = &display_name {
+                    change.push(match &before.display_name {
+                        Some(was) => format!("display name {was} → {name}"),
+                        None => format!("display name {name}"),
+                    });
+                }
+                if password_hash.is_some() {
+                    change.push("password".to_owned());
+                }
+                let change = (!change.is_empty()).then(|| change.join(" · "));
                 if let Some(display_name) = &display_name {
                     user::set_display_name(&transaction, &user_id, display_name)?;
                 }
@@ -324,13 +345,13 @@ impl Operation for UserSet {
                     logged.extend(token::revoke_all(&transaction, &user_id, &caller, now)?);
                 }
                 transaction.commit()?;
-                Ok((user, logged))
+                Ok((user, change, logged))
             })
             .await?;
         for logged in logged {
             self.auth.bus().publish(logged);
         }
-        Ok(user)
+        Ok(UserSetOutput { user, change })
     }
 }
 

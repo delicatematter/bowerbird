@@ -120,23 +120,33 @@ impl Operation for OnboardingGet {
     }
 }
 
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct OnboardingSkipOutput {
+    #[serde(flatten)]
+    pub state: OnboardingState,
+    /// `skipped`; null when it was already: nothing is logged.
+    pub change: Option<String>,
+}
+
 pub struct OnboardingSkip(Onboarding);
 
 impl Operation for OnboardingSkip {
     const NAME: &'static str = "onboarding_skip";
     const DESCRIPTION: &'static str = "Skip Onboarding: onboarding_get \
-        stops calling it unfinished. Settings still reaches them.";
+        stops calling it unfinished. Settings still reaches them. Skipped already, `change` \
+        is null.";
     type Input = NoInput;
-    type Output = OnboardingState;
+    type Output = OnboardingSkipOutput;
 
     async fn call(
         &self,
         context: CallContext,
         _: NoInput,
-    ) -> Result<OnboardingState, OperationError> {
+    ) -> Result<OnboardingSkipOutput, OperationError> {
         let by = context.caller.to_string();
         let bus = self.0.bus.clone();
-        self.0
+        let skipped = self
+            .0
             .store
             .call(move |c| {
                 let transaction = c.transaction()?;
@@ -145,14 +155,17 @@ impl Operation for OnboardingSkip {
                     [],
                 )?;
                 if added == 0 {
-                    return Ok(());
+                    return Ok(false);
                 }
                 let logged = event_log::append(&transaction, &Event::OnboardingSkipped { by })?;
                 transaction.commit()?;
                 bus.publish(logged);
-                Ok::<_, StoreError>(())
+                Ok::<_, StoreError>(true)
             })
             .await?;
-        self.0.state().await
+        Ok(OnboardingSkipOutput {
+            state: self.0.state().await?,
+            change: skipped.then(|| "skipped".to_owned()),
+        })
     }
 }
