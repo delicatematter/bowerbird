@@ -70,22 +70,6 @@ fn engine(world: &World, feed: &Arc<FakeFeed>) -> Engine {
     world.engine(world.settings(), plugins)
 }
 
-fn registry(world: &World) -> Registry {
-    let mut registry = Registry::default();
-    bowerbird_store::register(
-        &mut registry,
-        &world.store,
-        &world.bus,
-        &hd(),
-        world.placement.config(),
-        &root_storage::read_only_root_of(world.placement.clone()),
-        &(Arc::new(Default::default) as bowerbird_store::want::IndexerPrioritiesOf),
-        bowerbird_auth::NEW_WANT_PROFILES,
-    )
-    .unwrap();
-    registry
-}
-
 async fn want_add(
     registry: &Registry,
     input: Value,
@@ -100,7 +84,7 @@ async fn want_add(
 async fn a_want_for_a_read_only_root_is_refused_with_its_name() {
     let world =
         World::with_roots(|dir| vec![("films", dir.join("films")), ("more", dir.join("more"))]);
-    let registry = registry(&world);
+    let registry = world.registry(&hd());
     probed(&world, "films", true).await;
 
     let refused = want_add(&registry, json!({"kind": "film", "name": "Dune"}))
@@ -221,7 +205,7 @@ async fn a_want_whose_root_turned_read_only_reads_read_only_until_it_can_write()
     let world = World::new();
     let feed = FakeFeed::new(false);
     let engine = engine(&world, &feed);
-    let mut registry = registry(&world);
+    let mut registry = world.registry(&hd());
     bowerbird_library::register(
         &mut registry,
         &world.store,

@@ -15,14 +15,14 @@ use bowerbird_core::fake::{
 use bowerbird_core::id::{IndexerId, LibraryId, MediaFileId, PartId, ProfileId, RootId};
 use bowerbird_core::plugin::{FeedPage, FetchedLink, IndexerProtocol, PageToken, SearchQuery};
 use bowerbird_core::{
-    ErrorKind, EventBus, ExternalIds, Kind, Library, OperationError, PartState, Profile, Release,
-    Revision, Root, Scope, Storage, Want,
+    ErrorKind, EventBus, ExternalIds, Kind, Library, OperationError, PartState, Profile, Registry,
+    Release, Revision, Root, Scope, Storage, Want,
 };
 use bowerbird_engine::{
     DownloadSettings, Engine, EngineSettings, IndexerSettings, Indexers, Plugins,
 };
-use bowerbird_library::RootChooser;
 use bowerbird_library::media_file::{self, LibraryPath, NewMediaFile};
+use bowerbird_library::{RootChooser, root_storage};
 use bowerbird_rules::Profiles;
 use bowerbird_script::ScriptHost;
 use bowerbird_store::want::{self, NewWant};
@@ -123,6 +123,23 @@ impl World {
             plugins,
             placement,
         )
+    }
+
+    /// The store's operations over this World, under `profiles`.
+    pub fn registry(&self, profiles: &Profiles) -> Registry {
+        let mut registry = Registry::default();
+        bowerbird_store::register(
+            &mut registry,
+            &self.store,
+            &self.bus,
+            profiles,
+            self.placement.config(),
+            &root_storage::read_only_root_of(self.placement.clone()),
+            &(Arc::new(Default::default) as want::IndexerPrioritiesOf),
+            bowerbird_auth::NEW_WANT_PROFILES,
+        )
+        .unwrap();
+        registry
     }
 
     /// A Want for the film under `profile`, matched the way a metadata source leaves it:

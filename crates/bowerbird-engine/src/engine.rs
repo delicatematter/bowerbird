@@ -28,6 +28,7 @@ use bowerbird_rules::{CompiledProfile, Measured, Profiles};
 use bowerbird_store::want::{self, TitleChange, WantedPart};
 use bowerbird_store::warning::{self, NewWarning, Subject};
 use bowerbird_store::{Store, StoreError, WantSettings, event_log};
+use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::{Mutex, Notify};
 
 use crate::decide::{self, Held, Judged, Wanted};
@@ -118,6 +119,19 @@ async fn folder_exists(path: &Path) -> bool {
     tokio::task::spawn_blocking(move || path.is_dir())
         .await
         .unwrap_or(false)
+}
+
+/// An Event whose answer is the worker's next round: a match or a search a person waits
+/// to see (#735). Events that start their Jobs themselves wake it through `started`.
+/// `WantAdded` from the worker's own show refresh also wakes it, to search the new Parts.
+fn wakes_worker(event: &Event) -> bool {
+    matches!(
+        event,
+        Event::WantAdded { .. }
+            | Event::WantMatched { by: Some(_), .. }
+            | Event::WantRescoped { .. }
+            | Event::WarningAnswered { .. }
+    )
 }
 
 /// What one advance did: the worker keeps going while a Job moves.
@@ -272,6 +286,20 @@ impl Engine {
                     tracing::error!(%error, "matching adopted Titles");
                 }
                 tokio::time::sleep(Duration::from_secs(1)).await;
+            }
+        });
+        // Subscribed before returning, so an Event right after `start` is not missed.
+        let mut events = self.inner.bus.subscribe();
+        let woken = self.clone();
+        tokio::spawn(async move {
+            loop {
+                match events.recv().await {
+                    Ok(logged) if wakes_worker(&logged.event) => woken.inner.wake.notify_one(),
+                    Ok(_) => {}
+                    Err(RecvError::Lagged(_)) => woken.inner.wake.notify_one(),
+                    // Never: `woken` keeps the bus sender alive.
+                    Err(RecvError::Closed) => return,
+                }
             }
         });
         let engine = self.clone();
