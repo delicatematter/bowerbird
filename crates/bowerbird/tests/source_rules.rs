@@ -40,17 +40,26 @@ fn sources(parts: &[&str]) -> Vec<(String, String)> {
         .collect()
 }
 
-/// The test code in a file: all of it under `tests/`, else its `mod tests`, which is the
-/// last thing in a file. A test module by another name, or with an attribute between
-/// `#[cfg(test)]` and `mod tests {`, is missed.
+/// Where a file's `mod tests` starts, the last thing in a file. A test module by another
+/// name, or with an attribute between `#[cfg(test)]` and `mod tests {`, is missed.
+fn tests_start(text: &str) -> Option<usize> {
+    let (mut previous, mut at) = ("", 0);
+    for line in text.split_inclusive('\n') {
+        if line.trim() == "mod tests {" && previous.starts_with("#[cfg(test)]") {
+            return Some(at);
+        }
+        previous = line;
+        at += line.len();
+    }
+    None
+}
+
+/// The test code in a file: all of it under `tests/`, else its `mod tests`.
 fn test_code(relative: &str, text: &str) -> Option<String> {
     if relative.contains("/tests/") {
         return Some(text.to_owned());
     }
-    let lines: Vec<&str> = text.lines().collect();
-    let start = (1..lines.len())
-        .find(|&i| lines[i].trim() == "mod tests {" && lines[i - 1].starts_with("#[cfg(test)]"))?;
-    Some(lines[start..].join("\n"))
+    tests_start(text).map(|start| text[start..].to_owned())
 }
 
 /// A test waits for a condition, never for a length of time: a sleep is too short on a
@@ -148,4 +157,87 @@ fn removals_are_allowed_only_in_the_guards_and_tests() {
             assert!(clippy.contains(&entry), "clippy.toml lost {entry}");
         }
     }
+}
+
+/// Lines that can reach an Indexer's host outside its Rate limit. `self.send(` is
+/// `ScriptProtocol::send`, which takes the turn; `Client::new(` is refused unless it is
+/// `HttpClient::new(`.
+fn unlimited_sends(code: &str) -> Vec<String> {
+    let mut found = Vec::new();
+    for line in code.lines() {
+        let receiver = |at: usize| {
+            line[..at]
+                .rsplit(|c: char| !(c.is_alphanumeric() || c == '_' || c == '.'))
+                .next()
+                .unwrap_or("")
+        };
+        let sends = line
+            .match_indices(".send(")
+            .any(|(at, _)| receiver(at) != "self");
+        let client = ["Client::new(", "Client::builder("].iter().any(|refused| {
+            line.match_indices(refused)
+                .any(|(at, _)| !receiver(at).ends_with("Http"))
+        });
+        let other = [
+            ".request(",
+            "reqwest::Client",
+            "reqwest::get(",
+            "client_builder(",
+        ]
+        .iter()
+        .any(|refused| line.contains(refused));
+        if sends || client || other {
+            found.push(line.trim().to_owned());
+        }
+    }
+    found
+}
+
+/// Invariant 4: every request to an Indexer's host waits its turn. `HttpClient::send`
+/// stays public for the download client and Jellyfin, so this keeps it, and
+/// every other unlimited way out, out of `bowerbird-indexers` (#999, #696).
+#[test]
+fn indexer_requests_go_through_the_rate_limit() {
+    let mut stray = Vec::new();
+    for (relative, text) in sources(&["src"]) {
+        if !relative.starts_with("crates/bowerbird-indexers/") {
+            continue;
+        }
+        let product = tests_start(&text).map_or(text.as_str(), |start| &text[..start]);
+        for line in unlimited_sends(product) {
+            stray.push(format!("{relative}: {line}"));
+        }
+    }
+    assert!(
+        stray.is_empty(),
+        "send through send_in_turn, send_limited or fetch_link: {stray:#?}"
+    );
+}
+
+#[test]
+fn unlimited_sends_are_found() {
+    let code = "let a = self.send(&request, kind, jar).await;
+        let b = (self.send(&request)).await;
+        self.http.send_in_turn(turn, &key, builder).await;
+        self.http.request_unfollowed(method, url);
+        self.http.send(builder).await;
+        builder.send().await;
+            .send(request)
+        self.http.request(Method::GET, url);
+        let client = reqwest::Client::new();
+        let http = HttpClient::new().unwrap();
+        let client = Client::builder().build();
+        reqwest::get(url).await;";
+    assert_eq!(
+        unlimited_sends(code),
+        [
+            "self.http.send(builder).await;",
+            "builder.send().await;",
+            ".send(request)",
+            "self.http.request(Method::GET, url);",
+            "let client = reqwest::Client::new();",
+            "let client = Client::builder().build();",
+            "reqwest::get(url).await;",
+        ]
+    );
 }

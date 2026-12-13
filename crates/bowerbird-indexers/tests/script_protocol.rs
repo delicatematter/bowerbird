@@ -2,11 +2,15 @@
 #![allow(clippy::unwrap_used, reason = "test helpers; a failure should be loud")]
 
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use axum::Router;
-use axum::extract::{Query, State};
+use axum::extract::{Query, Request, State};
 use axum::http::{HeaderMap, StatusCode};
+use axum::middleware::{self, Next};
+use axum::response::Response;
 use axum::routing::get;
 use bowerbird_core::id::{IndexerId, IndexerScriptId, ReleaseId};
 use bowerbird_core::plugin::{DropReason, FailingCause, FetchedLink, IndexerProtocol, SearchQuery};
@@ -32,10 +36,15 @@ const PUBLIC_JSON: &str = include_str!("public-json.script.yaml");
 /// What the site was asked: path and query, and the `x-api-key` header.
 type Asked = Arc<Mutex<Vec<(String, BTreeMap<String, String>, Option<String>)>>>;
 
+/// How many requests the site heard, counting those `Asked` leaves out, such as the form
+/// page.
+type Arrived = Arc<AtomicUsize>;
+
 /// Two pages of newest Releases and a search, in the shape `public-json` reads; `/keyed`
 /// wants the key and echoes it everywhere a site might.
-async fn site() -> (String, Asked) {
+async fn site() -> (String, Asked, Arrived) {
     let asked = Asked::default();
+    let arrived = Arrived::default();
     let app = Router::new()
         .route("/torrents", get(torrents))
         .route("/api/latest", get(torrents))
@@ -46,11 +55,17 @@ async fn site() -> (String, Asked) {
         .route("/token", get(token_form).post(token_sign_in))
         .route("/busy", get(busy))
         .route("/down", get(down).post(down))
-        .with_state(Arc::clone(&asked));
+        .with_state(Arc::clone(&asked))
+        .layer(middleware::from_fn_with_state(Arc::clone(&arrived), arrive));
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}/", listener.local_addr().unwrap());
     tokio::spawn(async move { axum::serve(listener, app).await });
-    (url, asked)
+    (url, asked, arrived)
+}
+
+async fn arrive(State(arrived): State<Arrived>, request: Request, next: Next) -> Response {
+    arrived.fetch_add(1, Ordering::SeqCst);
+    next.run(request).await
 }
 
 type Asking = (State<Asked>, HeaderMap, Query<BTreeMap<String, String>>);
@@ -209,12 +224,18 @@ fn row(id: u64, title: &str, uploaded: i64) -> Value {
 struct Run {
     indexers: Arc<Indexers>,
     asked: Asked,
+    arrived: Arrived,
     _dir: TempDir,
 }
 
 impl Run {
     async fn new(scripts: &[(&str, &str)]) -> Self {
-        let (url, asked) = site().await;
+        Self::paced(scripts, json!({"per_minute": 6000, "burst": 100})).await
+    }
+
+    /// Every Indexer under `rate_limit`.
+    async fn paced(scripts: &[(&str, &str)], rate_limit: Value) -> Self {
+        let (url, asked, arrived) = site().await;
         let (dir, secrets) = bowerbird_secrets::testing::secrets();
         for (name, value) in [
             ("key", KEY),
@@ -258,7 +279,7 @@ impl Run {
                 "script": script,
                 "url": url,
                 "max_pages": 2,
-                "rate_limit": {"per_minute": 6000, "burst": 100},
+                "rate_limit": rate_limit.clone(),
                 "access": access,
             }))
             .unwrap();
@@ -276,6 +297,7 @@ impl Run {
         Self {
             indexers,
             asked,
+            arrived,
             _dir: dir,
         }
     }
@@ -827,6 +849,106 @@ async fn a_link_redirect_off_the_hosts_is_not_followed() {
         "only the hop home reached the file: {:?}",
         run.asked()
     );
+}
+
+/// A form sign-in, a search with a next page, a Feed that is always busy, and a link
+/// that redirects once to the torrent file.
+const PACED: &str = r#"
+sign_in: [form]
+search: [show]
+source: |
+  fn login(sign_in) {
+      let response = sign_in.response;
+      if response == () { return #{ url: url(sign_in.url, "token"), state: "form" }; }
+      if response.state == "form" {
+          let fk = response.html().first("input[name=fk]").attr("value");
+          return #{ method: "POST", url: url(sign_in.url, "token"), form: #{ fk: fk }, state: "sent" };
+      }
+      ()
+  }
+  fn feed_request(feed) { #{ url: url(feed.url, "busy") } }
+  fn search_request(query) {
+      let page = if query.next == () { 1 } else { query.next };
+      #{ url: url(query.url, "torrents", #{ query: query.name, page: page }), state: page }
+  }
+  fn parse(response) {
+      let base = response.url.split("torrents")[0];
+      #{ listings: [#{ name: "Severance.S02E05.1080p.WEB-DL-GRP", link: base + "hop/home",
+                       published_at: "2024-12-06T18:43:40Z" }],
+         next: if response.state == 1 { 2 } }
+  }
+"#;
+
+/// A sign-in whose first request the site answers with a 429.
+const SIGN_IN_BUSY: &str = r#"
+sign_in: [form]
+source: |
+  fn login(sign_in) {
+      if sign_in.response == () { return #{ url: url(sign_in.url, "busy") }; }
+      ()
+  }
+  fn feed_request(feed) { #{ url: url(feed.url, "signed") } }
+  fn parse(response) { #{ listings: [] } }
+"#;
+
+/// Invariant 4 on each path a script Indexer calls out by: the sign-in's two requests,
+/// a search and its next page, the `.torrent` link and its redirect. Six requests at one
+/// turn per 200 ms with no burst take at least five turns; one sent outside the limit
+/// saves a turn.
+#[tokio::test]
+async fn every_request_to_an_indexer_waits_its_turn() {
+    let run = Run::paced(&[("token", PACED)], json!({"per_minute": 300, "burst": 1})).await;
+    let tokened = run.indexer("tokened");
+    let started = Instant::now();
+    let found = tokened.search(&severance()).await.unwrap();
+    let fetched = tokened.fetch_link(&found[0]).await.unwrap();
+    let took = started.elapsed();
+    assert!(matches!(fetched, FetchedLink::Torrent(_)));
+    assert_eq!(
+        run.asked(),
+        [
+            r#"token {"fk": "f00dfeed0123456789"}"#,
+            r#"torrents {"page": "1", "query": "Severance"}"#,
+            r#"torrents {"page": "2", "query": "Severance"}"#,
+            "hop home {}",
+            "file {}",
+        ],
+        "and the form's GET, unrecorded"
+    );
+    assert_eq!(run.arrived.load(Ordering::SeqCst), 6);
+    assert!(took >= Duration::from_millis(5 * 200), "{took:?}");
+}
+
+/// #999: once a 429 pauses an Indexer, a search, a `.torrent` fetch and a sign-in each
+/// answer rate limited and the site hears nothing more.
+#[tokio::test]
+async fn a_paused_indexer_sends_nothing_by_any_path() {
+    let run = Run::new(&[("token", PACED), ("other", SIGN_IN_BUSY)]).await;
+    let heard = || run.arrived.load(Ordering::SeqCst);
+    let paused = |error: &bowerbird_core::OperationError| {
+        assert!(
+            error.message.contains("asked Bowerbird to wait"),
+            "{error:?}"
+        );
+    };
+
+    let tokened = run.indexer("tokened");
+    let found = tokened.search(&severance()).await.unwrap();
+    paused(&tokened.feed_page(None).await.unwrap_err());
+    let before = heard();
+    paused(&tokened.search(&severance()).await.unwrap_err());
+    paused(&tokened.fetch_link(&found[0]).await.unwrap_err());
+    assert_eq!(heard(), before, "{:?}", run.asked());
+
+    // The 429 answers a request that sent no Access, so no Sign-in hold is set and the
+    // second sign-in meets the limit, not the hold.
+    let challenged = run.indexer("challenged");
+    let before = heard();
+    paused(&challenged.feed_page(None).await.unwrap_err());
+    assert_eq!(heard(), before + 1, "the first sign-in reached the site");
+    let before = heard();
+    paused(&challenged.feed_page(None).await.unwrap_err());
+    assert_eq!(heard(), before, "the second sign-in stayed home");
 }
 
 #[tokio::test]
