@@ -8,7 +8,7 @@ use bowerbird_core::id::IndexerId;
 use bowerbird_core::plugin::{
     Dropped, FailingCause, FeedPage, FetchedLink, IndexerProtocol, PageToken, SearchQuery,
 };
-use bowerbird_core::{Access, ErrorKind, FilledLink, Kind, OperationError, Release};
+use bowerbird_core::{Access, ErrorKind, FilledLink, Kind, OperationError, Release, SecretMarker};
 use bowerbird_http::{HttpClient, HttpError, RateLimitKey, link_refused, read_torrent};
 use bowerbird_script::{Script, ScriptError, ScriptHost};
 use bowerbird_secrets::Plaintext;
@@ -380,7 +380,7 @@ impl ScriptIndexer {
         request: &SiteRequest,
         signed_in: Option<SignIn>,
         jar: Option<&mut Jar>,
-    ) -> Result<SiteResponse, OperationError> {
+    ) -> Result<SiteResponse, SendFailed> {
         let response = self.send_raw(request, jar.as_deref()).await?;
         let status = response.status().as_u16();
         let url = response.url().to_string();
@@ -396,7 +396,9 @@ impl ScriptIndexer {
             jar.take(response.headers());
             jars.push(jar.clone());
         }
-        let body = read_body(response, self.host.limits().max_string_size).await?;
+        let body = read_body(response, self.host.limits().max_string_size)
+            .await
+            .map_err(SendFailed::sent)?;
         let body = String::from_utf8_lossy(&body);
         let texts = [url.as_str(), &body]
             .into_iter()
@@ -429,7 +431,30 @@ impl ScriptIndexer {
         &self,
         request: &SiteRequest,
         jar: Option<&Jar>,
-    ) -> Result<reqwest::Response, OperationError> {
+    ) -> Result<reqwest::Response, SendFailed> {
+        let builder = self
+            .site_request(request, jar)
+            .map_err(SendFailed::unsent)?;
+        (self.http.turn(&self.rate_limit_key).await)
+            .map_err(|error| SendFailed::unsent(error.into()))?;
+        (self.http.send_in_turn(&self.rate_limit_key, builder).await).map_err(|error| {
+            let left = match &error {
+                HttpError::Build(_) => false,
+                HttpError::Request { error, .. } => !error.is_connect() && !error.is_builder(),
+                _ => true,
+            };
+            SendFailed {
+                error: error.into(),
+                left,
+            }
+        })
+    }
+
+    fn site_request(
+        &self,
+        request: &SiteRequest,
+        jar: Option<&Jar>,
+    ) -> Result<reqwest::RequestBuilder, OperationError> {
         // A request takes its session's values back only to the Hosts, checked below
         // before anything but the URL is filled.
         let access = match jar {
@@ -498,10 +523,7 @@ impl ScriptIndexer {
                 .header(CONTENT_TYPE, "application/x-www-form-urlencoded")
                 .body(encoded.finish());
         }
-        self.http
-            .send_limited(&self.rate_limit_key, builder)
-            .await
-            .map_err(OperationError::from)
+        Ok(builder)
     }
 
     /// The link fetched through the script's `link_request`: one request, its 3xx to a
@@ -592,18 +614,26 @@ impl ScriptIndexer {
             }
             Err(SignInFailed {
                 error,
-                hold,
-                spent,
+                access_sent,
+                refused,
                 challenge,
             }) => {
-                let refused = Refused { error, challenge };
-                if hold {
-                    session.refused = Some(refused.clone());
+                // #675: a release for a hold the operator checked goes here.
+                let error = if access_sent && !refused && error.indexer_failing.is_none() {
+                    error.indexer_failing(FailingCause::Refused).with_hint(
+                        "sign in to the site in a browser to check the account; Bowerbird signs in again once the Indexer's access changes",
+                    )
+                } else {
+                    error
+                };
+                let held = Refused { error, challenge };
+                if refused || access_sent {
+                    session.refused = Some(held.clone());
                 }
-                if !spent {
+                if !access_sent {
                     session.uncount_sign_in();
                 }
-                Err(refused)
+                Err(held)
             }
         }
     }
@@ -613,49 +643,61 @@ impl ScriptIndexer {
     async fn sign_in(&self) -> Result<Jar, SignInFailed> {
         let mut jar = Jar::default();
         let mut response = Value::Null;
+        let mut access_sent = false;
         // One more `login` than requests: it reads the last request's answer.
         for step in 0..=SIGN_IN_STEPS {
             let input = json!({ "url": self.indexer.url, "response": response });
-            let next = match self.call_raw::<Option<SiteRequest>>("login", input).await? {
+            let called = self.call_raw::<Option<SiteRequest>>("login", input).await;
+            let next = match called.map_err(|error| SignInFailed::new(error, access_sent))? {
                 Ok(next) => next,
-                Err(error) => return Err(self.sign_in_failure(error)),
+                Err(error) => return Err(self.sign_in_failure(error, access_sent)),
             };
             if step == SIGN_IN_STEPS && next.is_some() {
                 break;
             }
             let Some(request) = next else {
                 if jar.is_empty() {
-                    return Err(SignInFailed::changed(
+                    return Err(SignInFailed::new(
                         OperationError::new(
                             ErrorKind::Unavailable,
                             "the site changed: the sign-in set no cookie",
                         )
                         .with_hint(REPAIR)
                         .indexer_failing(FailingCause::Changed),
+                        access_sent,
                     ));
                 }
                 return Ok(jar);
             };
-            let sent = self
-                .send(&request, Some(SignIn::Form), Some(&mut jar))
-                .await?;
+            let sent = (self.send(&request, Some(SignIn::Form), Some(&mut jar))).await;
+            let left = !matches!(sent, Err(SendFailed { left: false, .. }));
+            access_sent |= left && self.carries_access(&request);
+            let sent = sent.map_err(|failed| SignInFailed::new(failed.error, access_sent))?;
             self.responses
                 .keep(&self.indexer_id, "login", &request, &sent);
             response = json!(sent);
         }
-        Err(SignInFailed::changed(
+        Err(SignInFailed::new(
             OperationError::new(
                 ErrorKind::Unavailable,
                 format!("the site changed: the sign-in took more than {SIGN_IN_STEPS} requests"),
             )
             .with_hint(REPAIR)
             .indexer_failing(FailingCause::Changed),
+            access_sent,
         ))
+    }
+
+    /// Whether `request` holds a value of the Indexer's Access.
+    fn carries_access(&self, request: &SiteRequest) -> bool {
+        serde_json::to_string(request).map_or(true, |text| {
+            SecretMarker::names_in(&text).any(|name| self.indexer.access.contains_key(&name))
+        })
     }
 
     /// A refused sign-in or a challenge is held: trying again would only count against
     /// the account.
-    fn sign_in_failure(&self, error: ScriptError) -> SignInFailed {
+    fn sign_in_failure(&self, error: ScriptError, access_sent: bool) -> SignInFailed {
         let message = error
             .thrown
             .as_ref()
@@ -669,25 +711,20 @@ impl ScriptIndexer {
                     format!("signed out: sign-in refused: {message}"),
                 )
                 .with_hint("check the user name and password in the Indexer's access"),
-                hold: true,
-                spent: true,
+                access_sent,
+                refused: true,
                 challenge: false,
             },
             Some("challenge") => SignInFailed {
                 error: challenged(&message),
-                hold: true,
-                spent: true,
+                access_sent,
+                refused: true,
                 challenge: true,
             },
-            failure => {
-                let spent = failure != Some("site_said");
-                SignInFailed {
-                    error: self.script_failure("login", error, Some(SignIn::Form)),
-                    hold: false,
-                    spent,
-                    challenge: false,
-                }
-            }
+            _ => SignInFailed::new(
+                self.script_failure("login", error, Some(SignIn::Form)),
+                access_sent,
+            ),
         }
     }
 
@@ -727,11 +764,8 @@ impl ScriptIndexer {
     /// A link needing Link Access no Site response has given since start waits for the
     /// next one, as a site down does: the next Feed poll or search brings it.
     fn link_access_known(&self, link: &str, access: &Access) -> Result<(), OperationError> {
-        let needs = |name: &str| {
-            link.contains(&format!("⟦access:{name}⟧")) || link.contains(&format!("⟦access:{name}:"))
-        };
-        let missing =
-            (self.script.link_access.iter()).find(|name| needs(name) && !access.gives(name));
+        let missing = SecretMarker::names_in(link)
+            .find(|name| self.script.link_access.contains(name) && !access.gives(name));
         match missing {
             Some(name) => Err(OperationError::new(
                 ErrorKind::Unavailable,
@@ -744,34 +778,45 @@ impl ScriptIndexer {
 
 struct SignInFailed {
     error: OperationError,
-    /// Kept until the Access changes.
-    hold: bool,
-    /// Counts against the day's sign-ins. One that never got the site's answer (a
-    /// transport error, the site down) used nothing of the account.
-    spent: bool,
+    /// A request carrying the Indexer's Access left: the site may have counted the
+    /// attempt whatever came back, so it is spent and held.
+    access_sent: bool,
+    /// The site turned it down (`signed_out`, a challenge): held even with the Access
+    /// unsent.
+    refused: bool,
     challenge: bool,
 }
 
 impl SignInFailed {
-    fn changed(error: OperationError) -> Self {
+    fn new(error: OperationError, access_sent: bool) -> Self {
         Self {
             error,
-            hold: false,
-            spent: true,
+            access_sent,
+            refused: false,
             challenge: false,
         }
     }
 }
 
-/// A transport error or a failed script call: not spent.
-impl From<OperationError> for SignInFailed {
-    fn from(error: OperationError) -> Self {
-        Self {
-            error,
-            hold: false,
-            spent: false,
-            challenge: false,
-        }
+/// A Site request that failed, and whether it left Bowerbird first.
+struct SendFailed {
+    error: OperationError,
+    left: bool,
+}
+
+impl SendFailed {
+    fn unsent(error: OperationError) -> Self {
+        Self { error, left: false }
+    }
+
+    fn sent(error: OperationError) -> Self {
+        Self { error, left: true }
+    }
+}
+
+impl From<SendFailed> for OperationError {
+    fn from(failed: SendFailed) -> Self {
+        failed.error
     }
 }
 

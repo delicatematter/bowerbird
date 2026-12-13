@@ -329,9 +329,25 @@ impl HttpClient {
         key: &RateLimitKey,
         request: RequestBuilder,
     ) -> Result<Response, HttpError> {
+        self.turn(key).await?;
+        self.send_in_turn(key, request).await
+    }
+
+    /// Waits for `key`'s turn under its Rate limit. A refusal here sent nothing.
+    pub async fn turn(&self, key: &RateLimitKey) -> Result<(), HttpError> {
         let started = Instant::now();
         self.rate_limiter.wait_turn(key).await?;
-        let limited = started.elapsed();
+        tracing::debug!(?key, rate_limit_ms = started.elapsed().as_millis(), "turn");
+        Ok(())
+    }
+
+    /// [`HttpClient::send_limited`] once [`HttpClient::turn`] gave the turn.
+    pub async fn send_in_turn(
+        &self,
+        key: &RateLimitKey,
+        request: RequestBuilder,
+    ) -> Result<Response, HttpError> {
+        let started = Instant::now();
         let response = if key.own_network() {
             let (client, request) = request.build_split();
             client.execute(request?).await?
@@ -342,8 +358,7 @@ impl HttpClient {
         tracing::debug!(
             ?key,
             %status,
-            rate_limit_ms = limited.as_millis(),
-            send_ms = (started.elapsed() - limited).as_millis(),
+            send_ms = started.elapsed().as_millis(),
             "rate-limited request"
         );
         let wait = response

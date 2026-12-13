@@ -277,6 +277,13 @@ impl SecretMarker {
         }
     }
 
+    /// The name of every marker in `text`, in any form.
+    pub fn names_in(text: &str) -> impl Iterator<Item = String> + '_ {
+        text.match_indices(OPEN)
+            .filter_map(|(at, _)| marker_at(&text[at..]).and_then(Self::parse))
+            .map(|marker| marker.name)
+    }
+
     fn parse(marker: &str) -> Option<Self> {
         let mut inner = marker.strip_prefix(OPEN)?.strip_suffix(CLOSE)?;
         let mut encoding = Encoding::Plain;
@@ -464,6 +471,13 @@ mod tests {
         let error = Access::default().fill(&link).unwrap_err();
         assert_eq!(error.kind, ErrorKind::Forbidden);
         assert!(error.message.contains("passkey"), "{}", error.message);
+    }
+
+    #[test]
+    fn names_in_reads_every_form() {
+        let text = "u=⟦access:username⟧&p=⟦access:password:sha1:pct⟧&k=⟦access:api_key:pct2⟧&x=⟦access:open";
+        let names: Vec<_> = SecretMarker::names_in(text).collect();
+        assert_eq!(names, ["username", "password", "api_key"]);
     }
 
     #[test]
