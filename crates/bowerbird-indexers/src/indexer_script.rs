@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use bowerbird_core::id::IndexerScriptId;
-use bowerbird_core::{ConfigKind, Kind, KindReceiver, ValidationError};
+use bowerbird_core::{ConfigKind, Kind, KindReceiver, ValidationError, url_field};
 use bowerbird_http::RateLimit;
 use bowerbird_script::ScriptHost;
 use schemars::JsonSchema;
@@ -145,6 +145,9 @@ impl ConfigKind for IndexerScript {
 
     fn validate(&self) -> Vec<ValidationError> {
         let mut errors = Vec::new();
+        if let Some(url) = &self.url {
+            errors.extend(url_field::check("url", url, Some("access")));
+        }
         for (index, host) in self.hosts.iter().enumerate() {
             let plain = !host.is_empty()
                 && host

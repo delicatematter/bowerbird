@@ -41,6 +41,12 @@ The deployer's key options:
 **Over:** naming any Secret, or a list of Bowerbird's own that no field may name.
 **Because:** any caller, a Token included, can point an item or setting at an address of its choosing, so naming another's Secret, or the Session signing key, would send it there (#854). `<kind>.<id>.` is the name a page already gives a field, so saved items keep loading.
 
+### A URL field takes no userinfo, query or fragment
+**Chose:** every URL field of Config and settings (`url_field::check`) refuses userinfo, any query and any fragment, at save and at load. A refused Config item is listed without the refused value; a settings file holding one stops the start, naming the key.
+**Over:** refusing only query parameters whose names look secret (`is_secret_param`); dropping a bad setting and starting without it.
+**Because:** a tracker names its key as it likes (#328), and no address Bowerbird is given needs a query. A setting dropped at start would run without a download client or sign-in and say so only in a log.
+**Revisit if:** a service's address needs a query: that field documents why and checks its own.
+
 ### Credentials go only where they were configured
 **Chose:** the shared HTTP client follows a redirect only to the same scheme, host and port, or from http to https on default ports; any other redirect fails, naming where it led. Metadata fetches are held to the same rule.
 **Over:** reqwest's default policy; a second client for requests without a Secret.

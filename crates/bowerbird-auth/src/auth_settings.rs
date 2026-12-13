@@ -1,3 +1,4 @@
+use bowerbird_core::{ValidationError, url_field};
 use bowerbird_secrets::SecretName;
 use bowerbird_settings::SettingsSection;
 use schemars::JsonSchema;
@@ -33,6 +34,19 @@ impl SettingsSection for AuthSettings {
         ("oidc", "could lock everyone out"),
         ("public_url", "could lock everyone out"),
     ];
+
+    fn validate(&self) -> Vec<ValidationError> {
+        let public = (self.public_url.as_deref())
+            .and_then(|url| url_field::check("auth.public_url", url, None));
+        let issuer = self.oidc.as_ref().and_then(|oidc| {
+            url_field::check(
+                "auth.oidc.issuer",
+                &oidc.issuer,
+                Some("auth.oidc.client_secret"),
+            )
+        });
+        public.into_iter().chain(issuer).collect()
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]

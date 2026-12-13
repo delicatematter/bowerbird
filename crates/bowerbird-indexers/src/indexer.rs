@@ -1,12 +1,11 @@
 use std::collections::BTreeMap;
 
 use bowerbird_core::id::{IndexerId, IndexerScriptId};
-use bowerbird_core::{ConfigKind, ValidationError};
+use bowerbird_core::{ConfigKind, ValidationError, url_field};
 use bowerbird_http::RateLimit;
 use bowerbird_secrets::SecretName;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use url::Url;
 
 /// An Indexer, defined in `config/indexers/<id>.yaml`.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -58,13 +57,7 @@ impl ConfigKind for Indexer {
 
     fn validate(&self) -> Vec<ValidationError> {
         let mut errors = Vec::new();
-        match Url::parse(&self.url) {
-            Ok(url) if !matches!(url.scheme(), "http" | "https") => {
-                errors.push(ValidationError::new("url", "must be http or https"));
-            }
-            Ok(_) => {}
-            Err(error) => errors.push(ValidationError::new("url", error.to_string())),
-        }
+        errors.extend(url_field::check("url", &self.url, Some("access")));
         if !(1..=MAX_PAGES).contains(&self.max_pages) {
             errors.push(ValidationError::new(
                 "max_pages",

@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use bowerbird_core::path_mapping;
+use bowerbird_core::{ValidationError, path_mapping, url_field};
 use bowerbird_secrets::SecretName;
 use bowerbird_settings::SettingsSection;
 use schemars::JsonSchema;
@@ -42,6 +42,15 @@ impl Default for QbittorrentSettings {
 // No `resolve_paths`: these are qBittorrent's paths, not under Bowerbird's state folder.
 impl SettingsSection for QbittorrentSettings {
     const KEY: &'static str = "qbittorrent";
+
+    fn validate(&self) -> Vec<ValidationError> {
+        (self.url.as_deref())
+            .and_then(|url| {
+                url_field::check("qbittorrent.url", url, Some("qbittorrent.login.password"))
+            })
+            .into_iter()
+            .collect()
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]

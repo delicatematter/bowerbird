@@ -419,6 +419,7 @@ Bringing over once what a person's Radarr and Sonarr hold. Crate `bowerbird-impo
 | Secrets key | `KEY_FILE` | `/key/key.txt`, `--key-folder` | The age identity that opens every Secret. |
 | Recipient | `Secrets::recipient` | `recipient` | The key's public half, `age1…`, for writing a Secret offline. |
 | Secret input | | `writeOnly` | An Operation input sent, never answered back. |
+| URL field | `url_field::check` | `url`, `qbittorrent.url`, `auth.public_url`, `auth.oidc.issuer` | An address held in Config or settings: http or https, no userinfo, query or fragment. |
 | Effective settings | `Effective` | | The Settings after every section is claimed. |
 | Origin | `Origin` | `origin` | Where a setting's value came from: default, file or environment. |
 | Saved settings | `SavedSettings`, `SETTINGS_FILE`, `Event::SettingsSaved`, `Exit::Restart` | `settings_get`, `settings_save`, `settings.yaml`, `settings_saved`, `restarting` | Settings, Config and Secrets changed through `settings_save`. |

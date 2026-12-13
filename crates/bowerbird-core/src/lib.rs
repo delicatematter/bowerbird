@@ -28,6 +28,7 @@ pub mod storage;
 pub mod tag;
 mod text_enum;
 pub mod title;
+pub mod url_field;
 pub mod want;
 pub mod warning;
 pub mod words;

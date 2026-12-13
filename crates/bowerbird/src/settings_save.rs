@@ -730,3 +730,120 @@ async fn an_added_script_names_its_saver_and_a_removed_replacement_restores_the_
     assert_eq!(tracker_three["name"], "Tracker Three", "{tracker_three}");
     assert!(tracker_three.get("by").is_none(), "{tracker_three}");
 }
+
+/// Invariant 6, #933: no URL field, of a Config kind or of settings, keeps a credential in
+/// its userinfo or query, whether it comes by a save or is found in a file at start, and no
+/// refusal answers any part of it back.
+#[tokio::test]
+async fn a_url_carrying_a_credential_is_refused_unechoed() {
+    const SECRET: &str = "madeUpPasskey42";
+    let carrying = [
+        format!("https://someone:{SECRET}@tracker.example/"),
+        format!("https://tracker.example/rss?passkey={SECRET}"),
+    ];
+    let items = |url: &str| {
+        [
+            (
+                "indexer",
+                "indexers",
+                json!({"script": "tracker_three", "url": url}),
+            ),
+            (
+                "indexer_script",
+                "indexer_scripts",
+                json!({"url": url, "source": ""}),
+            ),
+            (
+                "jellyfin_sink",
+                "jellyfin_sinks",
+                json!({"url": url, "api_key": "jellyfin_sink.j.api_key"}),
+            ),
+        ]
+    };
+    let unechoed = |answer: &Value| assert!(!answer.to_string().contains(SECRET), "{answer}");
+    let fields = |errors: &Value| -> Vec<String> {
+        (errors.as_array().expect("errors").iter())
+            .map(|error| error["field"].as_str().unwrap_or("").to_owned())
+            .collect()
+    };
+
+    let dir = tempfile::tempdir().expect("temp dir");
+    let app = start(dir.path());
+    for url in &carrying {
+        for (kind, _, item) in items(url) {
+            let change = json!({"kind": kind, "id": "j", "item": item});
+            let answer = call(&app, "settings_save", json!({"config": [change]})).await;
+            assert!(
+                fields(&answer["errors"]).contains(&"url".to_owned()),
+                "{kind}: {answer}"
+            );
+            unechoed(&answer);
+        }
+        let answer = call(
+            &app,
+            "settings_save",
+            json!({"values": {"qbittorrent.url": url}}),
+        )
+        .await;
+        assert_eq!(fields(&answer["errors"]), ["qbittorrent.url"], "{answer}");
+        unechoed(&answer);
+    }
+    let clean = json!({"kind": "jellyfin_sink", "id": "j", "item": {"url": "http://127.0.0.1:1/jellyfin", "api_key": "jellyfin_sink.j.api_key"}});
+    let answer = call(
+        &app,
+        "settings_save",
+        json!({"config": [clean], "values": {"qbittorrent.url": "http://127.0.0.1:1/qbt"}, "secrets": {"jellyfin_sink.j.api_key": "x"}}),
+    )
+    .await;
+    assert_eq!(
+        answer["errors"],
+        json!([]),
+        "a clean URL with a path saves: {answer}"
+    );
+    drop(app);
+
+    // At start each file is refused and listed, never answered back.
+    for url in &carrying {
+        let dir = tempfile::tempdir().expect("temp dir");
+        for (_, folder, item) in items(url) {
+            // JSON is YAML.
+            hand_written(dir.path(), folder, "j", &item.to_string());
+        }
+        let app = start(dir.path());
+        for (kind, _, _) in items(url) {
+            let listed = call(&app, "config_list", json!({"kind": kind})).await;
+            let errors = &listed["kinds"][0]["items"][0]["errors"];
+            assert!(
+                fields(errors).contains(&"url".to_owned()),
+                "{kind}: {listed}"
+            );
+            unechoed(&listed);
+        }
+    }
+
+    // A settings file holding one stops the start, naming the key.
+    for url in &carrying {
+        for (key, yaml) in [
+            ("qbittorrent.url", format!("qbittorrent:\n  url: '{url}'\n")),
+            ("auth.public_url", format!("auth:\n  public_url: '{url}'\n")),
+            (
+                "auth.oidc.issuer",
+                format!(
+                    "auth:\n  oidc:\n    issuer: '{url}'\n    client_id: c\n    client_secret: auth.oidc.client_secret\n"
+                ),
+            ),
+        ] {
+            let dir = tempfile::tempdir().expect("temp dir");
+            let state = dir.path().join("state");
+            std::fs::create_dir_all(&state).expect("state folder");
+            std::fs::write(state.join(bowerbird_settings::SETTINGS_FILE), yaml)
+                .expect("settings.yaml");
+            let error = match crate::try_app_in(dir.path(), crate::Keyless::default()) {
+                Ok(_) => panic!("{key} started"),
+                Err(error) => format!("{error:#}"),
+            };
+            assert!(error.contains(key), "{error}");
+            assert!(!error.contains(SECRET), "{error}");
+        }
+    }
+}

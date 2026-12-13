@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use bowerbird_core::id::{EventId, JellyfinSinkId};
 use bowerbird_core::path_mapping;
-use bowerbird_core::{ConfigKind, Event, EventBus, LoggedEvent, ValidationError};
+use bowerbird_core::{ConfigKind, Event, EventBus, LoggedEvent, ValidationError, url_field};
 use bowerbird_http::HttpClient;
 use bowerbird_secrets::{SecretName, Secrets};
 use bowerbird_store::{Store, event_log};
@@ -55,12 +55,7 @@ impl ConfigKind for JellyfinSink {
 
     fn validate(&self) -> Vec<ValidationError> {
         let mut errors = Vec::new();
-        if !(self.url.starts_with("http://") || self.url.starts_with("https://")) {
-            errors.push(ValidationError::new(
-                "url",
-                "must start with http:// or https://",
-            ));
-        }
+        errors.extend(url_field::check("url", &self.url, Some("api_key")));
         for (index, mapping) in self.path_mappings.iter().enumerate() {
             if !mapping.local.is_absolute() {
                 errors.push(ValidationError::new(
