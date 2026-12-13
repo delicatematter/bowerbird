@@ -86,9 +86,9 @@ The project (#369): pages read like a control panel, not a narrator. A page show
 **Revisit if:** the schemas start using keywords it does not handle (`allOf`, `prefixItems`), or two Rust types share a name across crates.
 
 ### The Library is what is held; `title_list` lists it by default
-**Chose:** `title_list` returns only Held Titles (a live media file) unless `held` says otherwise; the Library page reads the default. A Title page with no file and an open Want redirects to the Want's page.
+**Chose:** `title_list` returns only Held Titles (a live media file) unless `held` says otherwise; the Library page reads the default. A Title page opens whether Held or not; a Want's page and its Title's link to each other.
 **Over:** listing every Title with an `available` count beside it, filtering in the browser; a default of both.
-**Because:** the project's call (#340): something asked for with nothing on disk is a Want only. An agent asking for the Library should get the Library without knowing a flag. A live file, not an `available` Part, is the test, so a Part gone `needs_help` in an upgrade whose old file stays is still held, and a gone file is not.
+**Because:** the project's call (#340): something asked for with nothing on disk is not in the Library. An agent asking for the Library should get the Library without knowing a flag. A live file, not an `available` Part, is the test, so a Part gone `needs_help` in an upgrade whose old file stays is still held, and a gone file is not. A Title page that redirected to the Want while nothing was held left the Want with no way to its Title's Tags, Root and ids (#548).
 **Revisit if:** a page needs Held and not Held Titles in one sorted list with paging; then a sort key, not two calls.
 
 ### Four top-level pages; the rest under Settings

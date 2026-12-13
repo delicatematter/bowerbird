@@ -55,12 +55,11 @@ import {
   shortTimeLabel,
   timeLabel,
 } from "../words";
-import { touchesTitle } from "./TitlePage";
+import { RootValue, touchesTitle } from "./TitlePage";
 import { WarningItem } from "./Warnings";
 
 /**
- * A Want: what it is after, how far it got, and what can change. Gone once fulfilled or cancelled. It
- * stands alone while nothing is held, since the Title is not in the Library until a file is.
+ * A Want: what it is after, how far it got, and what can change. Gone once fulfilled or cancelled.
  */
 export function WantPage({ wantId }: { wantId: string }) {
   const [notice, setNotice] = useState<string>();
@@ -102,23 +101,18 @@ export function WantPage({ wantId }: { wantId: string }) {
   const which = (ids: Part["id"][]) =>
     show ? episodesLabel(partNumbers(ids.flatMap((id) => parts.find((part) => part.id === id) ?? []))) : "";
   const missing = parts.filter((part) => part.state === "missing");
-  // A Title is in the Library only once a file is held (#340); before that its page is this one.
-  const titlePath = got.media_files.length > 0 ? `/titles/${title.id}` : undefined;
+  const titlePath = `/titles/${title.id}`;
 
   return (
     <article>
       <header className="title-head">
-        {titlePath ? (
-          <Link to={titlePath} className="gate">
-            <Poster name={title.name} url={title.poster} />
-          </Link>
-        ) : (
-          <div className="gate">
-            <Poster name={title.name} url={title.poster} />
-          </div>
-        )}
+        <Link to={titlePath} className="gate">
+          <Poster name={title.name} url={title.poster} />
+        </Link>
         <div>
-          <h1>{titlePath ? <Link to={titlePath}>{title.name}</Link> : title.name}</h1>
+          <h1>
+            <Link to={titlePath}>{title.name}</Link>
+          </h1>
           <p className="meta">
             <KindTag kind={title.kind} />
             {title.year != null ? <span className="figure">{title.year}</span> : "Year unknown"}
@@ -227,7 +221,7 @@ export function WantPage({ wantId }: { wantId: string }) {
   );
 }
 
-/** State, Profile and times, as a small grid. */
+/** State, Root, Profile and times, as a small grid. */
 function Facts({ want, files, children }: { want: WantDetail; files: number; children: ReactNode }) {
   const now = useNow();
   const choosing = want.collecting[0];
@@ -246,6 +240,10 @@ function Facts({ want, files, children }: { want: WantDetail; files: number; chi
           </dd>
         </>
       )}
+      <dt>Root</dt>
+      <dd>
+        <RootValue title={want.title} />
+      </dd>
       <dt>Profile</dt>
       <dd>
         <ProfileSetting

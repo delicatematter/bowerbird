@@ -17,7 +17,7 @@ import {
   useLoad,
 } from "../common";
 import { type LiveMessage, liveDownload, named, useNow } from "../live";
-import { Link, navigate, redirect } from "../router";
+import { Link, navigate } from "../router";
 import { AddDialog, SearchLink, addWant, type Pick } from "../search";
 import { scopeAdding } from "../scope";
 import type {
@@ -73,7 +73,7 @@ export function touchesTitle(change: LiveMessage, got: TitleGetOutput): boolean 
   return mine && !got.downloads.some((d) => d.client_download_id === download.client_download_id);
 }
 
-/** A film or show in the library: its files, Tags, Profile and where it lives. */
+/** A film or show: its files, Tags, Profile and where it lives. */
 export function TitlePage({ titleId }: { titleId: string }) {
   const loaded = useLoad(
     `title_get:${titleId}`,
@@ -82,17 +82,7 @@ export function TitlePage({ titleId }: { titleId: string }) {
   );
   const [asking, setAsking] = useState<{ scope?: Scope }>();
   const adding = useAction();
-  // Wanted with nothing on disk, it is only a Want (#340): its page is the Want's.
-  // Relies on title_get returning live files only (as IN_LIBRARY counts them), or
-  // this and WantPage would redirect to each other.
-  const wantOnly =
-    loaded.status === "ready" && loaded.value.media_files.length === 0 && !loaded.value.title.removed
-      ? loaded.value.want?.id
-      : undefined;
-  useEffect(() => {
-    if (wantOnly) redirect(`/wants/${wantOnly}`);
-  }, [wantOnly]);
-  if (loaded.status === "loading" || wantOnly) return <Loading />;
+  if (loaded.status === "loading") return <Loading />;
   if (loaded.status === "failed") {
     if (loaded.error.kind === "not_found") {
       return (
@@ -439,7 +429,7 @@ function Facts(props: {
 }
 
 /** The Root its files are in, or the one a Want would place them in. */
-function RootValue({ title }: { title: Title }) {
+export function RootValue({ title }: { title: Title }) {
   const loaded = useLoad(
     `placement_explain:${title.id}:${title.tags.join(",")}`,
     () => call<PlacementExplainOutput>("placement_explain", { title_id: title.id }),
