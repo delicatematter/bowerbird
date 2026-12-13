@@ -551,7 +551,7 @@ impl Engine {
             }
         }
         self.settle_wants().await;
-        if let Err(error) = self.end_seeding().await {
+        if let Err(error) = self.end_seeding(now).await {
             tracing::error!(%error, "removing placed Downloads");
         }
         Ok(())
@@ -560,7 +560,7 @@ impl Engine {
     /// Removes each placed Download that `downloads` says has seeded enough, with its
     /// files. Only Downloads a Job added are tracked, and the client removes only those in
     /// its own category.
-    async fn end_seeding(&self) -> Result<(), StoreError> {
+    async fn end_seeding(&self, now: i64) -> Result<(), StoreError> {
         let settings = &self.inner.downloads;
         let Some(client) = &self.inner.plugins.download_client else {
             return Ok(());
@@ -568,7 +568,7 @@ impl Engine {
         if !settings.removes() {
             return Ok(());
         }
-        let placed = self.inner.store.call(|c| job::seeding(c)).await?;
+        let placed = self.inner.store.call(move |c| job::seeding(c, now)).await?;
         for seeding in placed {
             let job::Seeding {
                 job_id,
@@ -665,11 +665,15 @@ impl Engine {
         if let Err(error) = self.refresh_shows(now).await {
             tracing::error!(%error, "refreshing shows");
         }
-        if let Err(error) = self.search_due(now).await {
-            tracing::error!(%error, "searching due Parts");
-        }
-        if let Err(error) = self.comb(now).await {
-            tracing::error!(%error, "combing");
+        // With no Indexer a search fails at once yet counts as searched, which would put
+        // off every Part's real first search until the comb reaches it (#535).
+        if !(self.inner.plugins.indexers)().is_empty() {
+            if let Err(error) = self.search_due(now).await {
+                tracing::error!(%error, "searching due Parts");
+            }
+            if let Err(error) = self.comb(now).await {
+                tracing::error!(%error, "combing");
+            }
         }
     }
 
@@ -1009,7 +1013,7 @@ impl Engine {
         if catch_up.is_some() {
             comb.hurry(now, spacing);
         }
-        if !comb.ready(now) || (self.inner.plugins.indexers)().is_empty() {
+        if !comb.ready(now) {
             return Ok(());
         }
         let profiles = self.inner.plugins.profiles.clone();
@@ -1325,8 +1329,13 @@ impl Engine {
                     }
                     did.push(rejudged_words(&transition));
                     // A Decide transition places nothing, so retires no file.
-                    let applied =
-                        job::apply_in(&transaction, &running.job, transition, library.as_ref())?;
+                    let applied = job::apply_in(
+                        &transaction,
+                        &running.job,
+                        transition,
+                        library.as_ref(),
+                        now,
+                    )?;
                     events.extend(applied.events);
                     nudges.extend(applied.folded);
                     nudges.push(running.job.id);
@@ -1440,7 +1449,7 @@ impl Engine {
         let applied = self
             .inner
             .store
-            .call(move |c| job::apply(c, &job, transition, library.as_ref()))
+            .call(move |c| job::apply(c, &job, transition, library.as_ref(), now))
             .await?;
         for event in applied.events {
             self.inner.bus.publish(event);

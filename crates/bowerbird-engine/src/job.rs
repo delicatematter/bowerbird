@@ -437,15 +437,16 @@ fn held_elsewhere(
 }
 
 /// A Part with a media file stays `available` whatever its Job does: a failed upgrade
-/// leaves the file it had.
+/// leaves the file it had. The Job and its searched Parts are dated `now`, Unix seconds.
 pub(crate) fn apply(
     connection: &mut Connection,
     job: &Job,
     transition: Transition,
     library: Option<&Library>,
+    now: i64,
 ) -> Result<Applied, StoreError> {
     let transaction = connection.transaction()?;
-    let applied = apply_in(&transaction, job, transition, library)?;
+    let applied = apply_in(&transaction, job, transition, library, now)?;
     transaction.commit()?;
     Ok(applied)
 }
@@ -456,6 +457,7 @@ pub(crate) fn apply_in(
     job: &Job,
     transition: Transition,
     library: Option<&Library>,
+    now: i64,
 ) -> Result<Applied, StoreError> {
     let release = transition
         .release
@@ -481,9 +483,9 @@ pub(crate) fn apply_in(
              offered = CASE WHEN ?4 IS NULL THEN offered END,
              client_download_id = CASE WHEN ?6 AND NOT ?7 THEN NULL
                  ELSE coalesce(?5, client_download_id) END,
-             seeding_since = CASE WHEN ?8 THEN strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+             seeding_since = CASE WHEN ?8 THEN strftime('%Y-%m-%dT%H:%M:%SZ', ?9, 'unixepoch')
                  ELSE seeding_since END,
-             updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+             updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', ?9, 'unixepoch')
          WHERE id = ?1",
         (
             &job.id,
@@ -497,6 +499,7 @@ pub(crate) fn apply_in(
             transition.refused.is_some(),
             ended,
             seeding,
+            now,
         ),
     )?;
     match &transition.collect {
@@ -507,8 +510,8 @@ pub(crate) fn apply_in(
         refusal::record(transaction, &job.id, refused)?;
     }
     let mut parts = job.part_ids.clone();
-    if let Some(now) = &transition.parts {
-        for part_id in now {
+    if let Some(kept) = &transition.parts {
+        for part_id in kept {
             if let Some(other) = held_elsewhere(transaction, Some(&job.id), part_id)? {
                 return Err(StoreError::Conflict(format!(
                     "part {part_id} is held by job {other}"
@@ -517,7 +520,7 @@ pub(crate) fn apply_in(
             hold(transaction, &job.id, part_id)?;
         }
         for part_id in &parts {
-            if now.contains(part_id) {
+            if kept.contains(part_id) {
                 continue;
             }
             transaction.execute(
@@ -526,7 +529,7 @@ pub(crate) fn apply_in(
             )?;
             settle(transaction, part_id, PartState::Missing)?;
         }
-        parts.clone_from(now);
+        parts.clone_from(kept);
     }
     let mut retired = Vec::new();
     let mut refused = Vec::new();
@@ -609,7 +612,7 @@ pub(crate) fn apply_in(
         record_step(transaction, &job.id, &step)?;
     }
     if searched {
-        want::set_searched(transaction, &job.part_ids)?;
+        want::set_searched(transaction, &job.part_ids, now)?;
     }
     let folded = if fruitless {
         fold(transaction, job)?
@@ -715,15 +718,15 @@ pub(crate) struct Seeding {
     pub seeded: Duration,
 }
 
-/// Oldest first.
-pub(crate) fn seeding(connection: &Connection) -> Result<Vec<Seeding>, StoreError> {
+/// Oldest first; `seeded` runs to `now`, Unix seconds.
+pub(crate) fn seeding(connection: &Connection, now: i64) -> Result<Vec<Seeding>, StoreError> {
     let mut statement = connection.prepare(
         "SELECT id, stage, client_download_id,
-             max(0, unixepoch('now') - unixepoch(seeding_since))
+             max(0, ?1 - unixepoch(seeding_since))
          FROM job WHERE seeding_since IS NOT NULL AND client_download_id IS NOT NULL
          ORDER BY id",
     )?;
-    let rows = statement.query_map([], |row| {
+    let rows = statement.query_map([now], |row| {
         let client_download_id: String = row.get(2)?;
         Ok(Seeding {
             job_id: row.get(0)?,

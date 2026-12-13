@@ -373,13 +373,14 @@ pub fn mark_needs_pick(
     Ok(())
 }
 
-/// A Job searched for these Parts, or judged what a Feed offered for them, just now.
-pub fn set_searched(connection: &Connection, ids: &[PartId]) -> Result<(), StoreError> {
+/// A Job searched for these Parts, or judged what a Feed offered for them, at `now`, Unix
+/// seconds.
+pub fn set_searched(connection: &Connection, ids: &[PartId], now: i64) -> Result<(), StoreError> {
     let ids: Vec<&str> = ids.iter().map(PartId::as_str).collect();
     connection.execute(
-        "UPDATE part SET searched_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+        "UPDATE part SET searched_at = strftime('%Y-%m-%dT%H:%M:%SZ', ?2, 'unixepoch')
          WHERE id IN (SELECT value FROM json_each(?1))",
-        [serde_json::to_string(&ids)?],
+        (serde_json::to_string(&ids)?, now),
     )?;
     Ok(())
 }

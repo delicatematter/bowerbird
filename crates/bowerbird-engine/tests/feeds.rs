@@ -12,8 +12,7 @@ use std::sync::{Arc, Mutex};
 use bowerbird_core::id::{IndexerId, ReleaseId, WantId};
 use bowerbird_core::plugin::IndexerProtocol;
 use bowerbird_core::{DownloadLink, Event, ExternalIds, PartState, Release, WantDetail};
-use bowerbird_engine::{Engine, Feed, IndexerSettings, Indexers, Plugins};
-use bowerbird_store::Store;
+use bowerbird_engine::{Engine, EngineSettings, Feed, IndexerSettings, Indexers, Plugins};
 use bowerbird_store::want;
 use common::{FakeFeed, World, now};
 
@@ -73,9 +72,13 @@ fn engine(world: &World, indexer: &Arc<FakeFeed>) -> Engine {
     engine_with(world, common::indexers(vec![("tracker", indexer.clone())]))
 }
 
-/// `hd`: web-dl only, chosen at once.
 fn engine_with(world: &World, indexers: Arc<Indexers>) -> Engine {
-    let plugins = Plugins {
+    world.engine(world.settings(), plugins(world, indexers))
+}
+
+/// `hd`: web-dl only, chosen at once.
+fn plugins(world: &World, indexers: Arc<Indexers>) -> Plugins {
+    Plugins {
         indexers,
         profiles: common::profiles(serde_json::json!({"hd": {
             "levels": [{ "resolution": "any" }],
@@ -83,8 +86,7 @@ fn engine_with(world: &World, indexers: Arc<Indexers>) -> Engine {
             "choose_after_hours": 0,
         }})),
         ..world.plugins()
-    };
-    world.engine(world.settings(), plugins)
+    }
 }
 
 impl Harness {
@@ -102,7 +104,7 @@ impl Harness {
     }
 
     async fn run(&self, now: i64) {
-        run(&self.engine, &self.store, now).await;
+        run(&self.engine, now).await;
     }
 
     async fn feed(&self) -> Feed {
@@ -117,37 +119,10 @@ impl Harness {
     }
 }
 
-/// Schedules and runs every Job as far as it goes at `now`, and dates the Jobs that ended
-/// to `now`, so pacing reads them on the test's clock.
-async fn run(engine: &Engine, store: &Store, now: i64) {
-    let last = || {
-        store.call(|c| {
-            Ok(c.query_row("SELECT max(id) FROM job", [], |r| {
-                r.get::<_, Option<String>>(0)
-            })?)
-        })
-    };
-    let before = last().await.unwrap();
+/// Schedules and runs every Job as far as it goes at `now`.
+async fn run(engine: &Engine, now: i64) {
     engine.pace_at(now).await;
-    engine.tick().await.unwrap();
-    // #500: the product stamps these with the wall clock, not `now`.
-    store
-        .call(move |c| {
-            c.execute(
-                "UPDATE job SET updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', ?1, 'unixepoch')
-                 WHERE id > coalesce(?2, '') AND state != 'running'",
-                (now, &before),
-            )?;
-            c.execute(
-                "UPDATE part SET searched_at = strftime('%Y-%m-%dT%H:%M:%SZ', ?1, 'unixepoch')
-                 WHERE id IN (SELECT part_id FROM job_part JOIN job ON job.id = job_id
-                     WHERE job.id > coalesce(?2, '') AND job.state != 'running')",
-                (now, before),
-            )?;
-            Ok(())
-        })
-        .await
-        .unwrap();
+    engine.tick_at(now).await.unwrap();
 }
 
 /// An Indexer removed from Config leaves the next scrape's gauges (#251): each scrape sets
@@ -344,7 +319,7 @@ async fn a_restart_after_a_long_gap_combs_everything_missing_soon_but_gradually(
     assert!(feed.gap_open, "{feed:?}");
 
     for offset in (0..10 * MINUTE).step_by(30) {
-        run(&restarted, &h.store, back + offset).await;
+        run(&restarted, back + offset).await;
     }
     assert_eq!(
         h.indexer.searches(),
@@ -354,6 +329,55 @@ async fn a_restart_after_a_long_gap_combs_everything_missing_soon_but_gradually(
     let searched = h.indexer.searches.lock().unwrap().clone();
     let times: Vec<&str> = searched[5..].iter().map(|q| q.name.as_str()).collect();
     assert_eq!(times, names, "oldest searched first");
+}
+
+/// #535: with no Indexer the worker starts no Job and marks no Part searched, so the
+/// first Indexer saved searches every waiting Want at the start spacing, not the comb's.
+#[tokio::test]
+async fn wants_wait_for_the_first_indexer_then_are_searched_one_a_minute() {
+    let h = harness(FakeFeed::new(true));
+    let saved = Arc::new(Mutex::new(false));
+    let (is_saved, indexer) = (Arc::clone(&saved), Arc::clone(&h.indexer));
+    let indexers: Arc<Indexers> = Arc::new(move || {
+        let protocol: Arc<dyn IndexerProtocol> = indexer.clone();
+        let saved = *is_saved.lock().unwrap();
+        saved
+            .then(|| (IndexerId::new("tracker"), protocol))
+            .into_iter()
+            .collect()
+    });
+    let settings = EngineSettings {
+        start_spacing_seconds: 60,
+        ..h.settings()
+    };
+    let engine = h.engine(settings, plugins(&h.world, indexers));
+    let mut wants = Vec::new();
+    for (name, year) in [("Alien", 1979), ("Dune", 2021), ("Up", 2009)] {
+        wants.push(h.wanted(name, year).await);
+    }
+    let mut events = h.bus.subscribe();
+    let start = now();
+    for offset in (0..10 * 30).step_by(30) {
+        run(&engine, start + offset).await;
+    }
+    assert_eq!(h.jobs().await, 0, "no Job without an Indexer");
+    for want in &wants {
+        assert_eq!(h.searched_at(want).await, None, "not searched");
+    }
+    let said: Vec<Event> = std::iter::from_fn(|| events.try_recv().ok())
+        .map(|logged| logged.event)
+        .collect();
+    assert!(said.is_empty(), "{said:?}");
+
+    *saved.lock().unwrap() = true;
+    let saved_at = start + HOUR;
+    let mut searches = Vec::new();
+    for offset in (0..3 * MINUTE).step_by(30) {
+        run(&engine, saved_at + offset).await;
+        searches.push(h.indexer.searches());
+    }
+    // The comb takes one never searched beside the first, as it would for new Wants.
+    assert_eq!(searches, [2, 2, 3, 3, 3, 3], "one a minute, and the comb's");
 }
 
 /// A Part nothing finds, one whose every Release is rejected, and both through a week of

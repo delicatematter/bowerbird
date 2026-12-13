@@ -73,9 +73,9 @@
 **Revisit if:** one spacing is wrong for both Indexers and the metadata source.
 
 ### A missing plugin fails its Step, not the start
-**Chose:** the download client is an `Option` in `Plugins`; without one, Fetch fails and says so. No Indexers fails Search the same way.
-**Over:** refusing to start `serve` until both exist.
-**Because:** Indexers come from Config, which can be empty at start, and `serve` must be up for setup to add them.
+**Chose:** the download client is an `Option` in `Plugins`; without one, Fetch fails and says so. With no Indexer the worker starts no search at all; a Job asked for by hand still fails Search the same way.
+**Over:** refusing to start `serve` until both exist; letting the worker start Jobs that fail at once.
+**Because:** Indexers come from Config, which can be empty at start, and `serve` must be up for setup to add them. A failed search counts as searched, so Wants imported before the first Indexer would wait until the comb reached them instead of being searched at the start spacing (#535).
 **Revisit if:** a deployment should refuse to run without a download client.
 
 ### A Workspace never hardlinks
