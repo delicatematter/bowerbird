@@ -2066,9 +2066,9 @@ export type Warning = {
   raised_at: string;
   /** Why, for a `scan_refused`, `metadata_unavailable` or `indexer_failing`. */
   reason: string | null;
-  /** The Root a `scan_refused` is about. */
+  /** The Root a `scan_refused` or `read_only` is about. */
   root_id?: RootId | null;
-  /** The Title it asks about; absent for a `scan_refused`, which is about a Root. */
+  /** The Title it asks about; absent for a Warning about a Root. */
   title?: Title | null;
   /** The Want it asks about, if any; answering may change it. */
   want_id: WantId | null;
@@ -2079,7 +2079,7 @@ export type WarningAnswer = "keep" | "cancel" | "want" | "remove";
 /** A Warning's id, `warning_` and 17 letters or digits. */
 export type WarningId = string;
 
-export type WarningKind = "still_wanted" | "file_gone" | "videos_beside" | "scan_refused" | "metadata_unavailable" | "parts_unlisted" | "indexer_failing";
+export type WarningKind = "still_wanted" | "file_gone" | "videos_beside" | "scan_refused" | "metadata_unavailable" | "parts_unlisted" | "indexer_failing" | "read_only";
 
 /** When a Schedule runs: every this many units, counted from the last run's start. */
 export type When = {
@@ -2815,9 +2815,9 @@ export type WarningAnswerOutput = {
   raised_at: string;
   /** Why, for a `scan_refused`, `metadata_unavailable` or `indexer_failing`. */
   reason: string | null;
-  /** The Root a `scan_refused` is about. */
+  /** The Root a `scan_refused` or `read_only` is about. */
   root_id?: RootId | null;
-  /** The Title it asks about; absent for a `scan_refused`, which is about a Root. */
+  /** The Title it asks about; absent for a Warning about a Root. */
   title?: Title | null;
   /** The Want it asks about, if any; answering may change it. */
   want_id: WantId | null;
@@ -2850,9 +2850,9 @@ export type WarningDismissOutput = {
   raised_at: string;
   /** Why, for a `scan_refused`, `metadata_unavailable` or `indexer_failing`. */
   reason: string | null;
-  /** The Root a `scan_refused` is about. */
+  /** The Root a `scan_refused` or `read_only` is about. */
   root_id?: RootId | null;
-  /** The Title it asks about; absent for a `scan_refused`, which is about a Root. */
+  /** The Title it asks about; absent for a Warning about a Root. */
   title?: Title | null;
   /** The Want it asks about, if any; answering may change it. */
   want_id: WantId | null;
@@ -2885,9 +2885,9 @@ export type WarningGetOutput = {
   raised_at: string;
   /** Why, for a `scan_refused`, `metadata_unavailable` or `indexer_failing`. */
   reason: string | null;
-  /** The Root a `scan_refused` is about. */
+  /** The Root a `scan_refused` or `read_only` is about. */
   root_id?: RootId | null;
-  /** The Title it asks about; absent for a `scan_refused`, which is about a Root. */
+  /** The Title it asks about; absent for a Warning about a Root. */
   title?: Title | null;
   /** The Want it asks about, if any; answering may change it. */
   want_id: WantId | null;

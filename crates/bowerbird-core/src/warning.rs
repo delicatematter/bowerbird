@@ -13,10 +13,10 @@ use crate::title::Title;
 pub struct Warning {
     pub id: WarningId,
     pub kind: WarningKind,
-    /// The Title it asks about; absent for a `scan_refused`, which is about a Root.
+    /// The Title it asks about; absent for a Warning about a Root.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<Title>,
-    /// The Root a `scan_refused` is about.
+    /// The Root a `scan_refused` or `read_only` is about.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub root_id: Option<RootId>,
     /// The Metadata source a `metadata_unavailable` is about.
@@ -80,6 +80,9 @@ text_enum! {
         /// out of step with its site: one per Indexer, since it first failed. It takes no
         /// answer: what clears the cause closes it (indexers.md).
         IndexerFailing = "indexer_failing",
+        /// A Root the probe found read-only keeps Jobs from starting: one per Root. It
+        /// takes no answer: a probe that can write there closes it.
+        ReadOnly = "read_only",
     }
 }
 
@@ -104,7 +107,10 @@ impl WarningKind {
             Self::StillWanted => &[WarningAnswer::Keep, WarningAnswer::Cancel],
             Self::FileGone => &[WarningAnswer::Want, WarningAnswer::Remove],
             Self::VideosBeside | Self::PartsUnlisted => &[WarningAnswer::Keep],
-            Self::ScanRefused | Self::MetadataUnavailable | Self::IndexerFailing => &[],
+            Self::ScanRefused
+            | Self::MetadataUnavailable
+            | Self::IndexerFailing
+            | Self::ReadOnly => &[],
         }
     }
 }

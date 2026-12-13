@@ -5,6 +5,7 @@
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::str::FromStr;
+use std::sync::Arc;
 
 use bowerbird_core::id::{IndexerId, JobId, PartId, ProfileId, RootId, TitleId, UserId, WantId};
 use bowerbird_core::plugin::{
@@ -50,15 +51,21 @@ pub fn add(
     bus: &EventBus,
     input: NewWant,
 ) -> Result<Want, StoreError> {
-    add_picked(connection, bus, input, None)
+    add_picked(connection, bus, input, None, &|_, _| Ok(()))
 }
 
-/// [`add`], with the Root its files go to when a person picked one.
+/// Refuses a Title whose files would go where nothing can be written. The library area
+/// gives it: only it knows the Roots and their probes.
+pub type PlacementCheck = Arc<dyn Fn(&Connection, &Title) -> Result<(), StoreError> + Send + Sync>;
+
+/// [`add`], with the Root its files go to when a person picked one; nothing is added when
+/// `placeable` refuses the Title.
 pub fn add_picked(
     connection: &mut Connection,
     bus: &EventBus,
     input: NewWant,
     root_id: Option<&RootId>,
+    placeable: &dyn Fn(&Connection, &Title) -> Result<(), StoreError>,
 ) -> Result<Want, StoreError> {
     let transaction = connection.transaction()?;
     let (id, logged) = add_in(&transaction, input, None)?;
@@ -69,6 +76,7 @@ pub fn add_picked(
             (&want.title.id, root_id.as_str()),
         )?;
     }
+    placeable(&transaction, &want.title)?;
     transaction.commit()?;
     publish(bus, logged);
     Ok(want)

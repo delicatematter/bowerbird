@@ -334,12 +334,15 @@ export function Roots() {
 function RootPanel({ id, root, scanning }: { id: string; root: RootStatus; scanning: boolean }) {
   const { probe, storage } = root;
   const fromConfig = storage.placement_methods != null || storage.filesystem != null;
+  // The server gives no effective methods only to a Root its probe found read-only.
+  const readOnly = root.effective_methods.length === 0;
   // Without Config or a probe the methods are only a default guess: say nothing about them.
-  const known = fromConfig || probe?.found != null;
+  const known = !readOnly && (fromConfig || probe?.found != null);
   return (
     <div className="panel">
       <div className="panel-head">
         <h2>{id}</h2>
+        {readOnly && <span className="pill pill-trouble">Read-only</span>}
       </div>
       <dl className="fields">
         <dt>Path</dt>
@@ -366,10 +369,8 @@ function RootPanel({ id, root, scanning }: { id: string; root: RootStatus; scann
           <>
             <dt>Method</dt>
             <dd>
-              {root.effective_methods.length === 0
-                ? "Read-only"
-                : root.effective_methods.map((method) => PLACEMENT_METHOD_WORDS[method]).join("; then ")}
-              {fromConfig && root.effective_methods.length > 0 && <span className="muted"> · from Config</span>}
+              {root.effective_methods.map((method) => PLACEMENT_METHOD_WORDS[method]).join("; then ")}
+              {fromConfig && <span className="muted"> · from Config</span>}
             </dd>
           </>
         )}

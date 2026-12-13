@@ -393,8 +393,17 @@ impl Engine {
                 .store
                 .call(move |c| root_storage::record(c, &id, &path, &found))
                 .await;
-            if let Err(error) = recorded {
-                tracing::error!(root = %root_id, %error, "recording a Root's probe");
+            match recorded {
+                Ok(closed) => {
+                    if !closed.is_empty() {
+                        // The Wants headed for it may search now.
+                        self.inner.wake.notify_one();
+                    }
+                    for event in closed {
+                        self.inner.bus.publish(event);
+                    }
+                }
+                Err(error) => tracing::error!(root = %root_id, %error, "recording a Root's probe"),
             }
         }
         if added.is_empty() {
@@ -984,6 +993,13 @@ impl Engine {
                 Ok((missing, job::history(c, &parts)?, titles))
             })
             .await?;
+        // Before pacing, so unplaceable Parts never spend the searches others could use.
+        let unplaceable = self
+            .unplaceable(missing.iter().map(|w| w.part.title_id.clone()).collect())
+            .await?;
+        let missing = missing
+            .into_iter()
+            .filter(|w| !unplaceable.contains_key(&w.part.title_id));
         let searched = |id: &PartId| Searched::of(history.get(id).map_or(&[][..], Vec::as_slice));
         let due = pacing::due(
             now,
@@ -1027,6 +1043,14 @@ impl Engine {
                 Ok((wanted, job::history(c, &parts)?, titles))
             })
             .await?;
+        // Else an unplaceable Title, searched longest ago, would head the queue every time.
+        let unplaceable = self
+            .unplaceable(wanted.iter().map(|w| w.part.title_id.clone()).collect())
+            .await?;
+        let wanted: Vec<WantedPart> = wanted
+            .into_iter()
+            .filter(|w| !unplaceable.contains_key(&w.part.title_id))
+            .collect();
         let searched = |id: &PartId| Searched::of(history.get(id).map_or(&[][..], Vec::as_slice));
         let queue = pacing::comb_queue(
             now,
@@ -1089,12 +1113,52 @@ impl Engine {
             .min())
     }
 
-    /// One Job per entry; returns how many started.
+    /// [`root_storage::unplaceable`]: the Titles no Job may start for, publishing the
+    /// Warnings it raised.
+    async fn unplaceable(
+        &self,
+        title_ids: BTreeSet<TitleId>,
+    ) -> Result<BTreeMap<TitleId, RootChoice>, StoreError> {
+        let Some(library) = self.inner.placement.library() else {
+            return Ok(BTreeMap::new());
+        };
+        let (unplaceable, raised) = self
+            .inner
+            .store
+            .call(move |c| root_storage::unplaceable(c, &library, &title_ids))
+            .await?;
+        for event in raised {
+            self.inner.bus.publish(event);
+        }
+        Ok(unplaceable)
+    }
+
+    /// Refuses a person's search for a Title [`Engine::unplaceable`] names.
+    async fn check_placeable(&self, title_id: &TitleId) -> Result<(), OperationError> {
+        let unplaceable = self.unplaceable(BTreeSet::from([title_id.clone()])).await?;
+        match unplaceable.get(title_id) {
+            Some(choice) => Err(OperationError::new(
+                ErrorKind::Conflict,
+                root_storage::read_only_refusal(choice),
+            )),
+            None => Ok(()),
+        }
+    }
+
+    /// One Job per entry, except for Titles [`Engine::unplaceable`] names; returns how many
+    /// started.
     pub(crate) async fn start_jobs(
         &self,
         starts: Vec<(TitleId, Vec<PartId>)>,
         offered: Vec<Release>,
     ) -> Result<usize, StoreError> {
+        let unplaceable = self
+            .unplaceable(starts.iter().map(|(id, _)| id.clone()).collect())
+            .await?;
+        let starts: Vec<_> = starts
+            .into_iter()
+            .filter(|(id, _)| !unplaceable.contains_key(id))
+            .collect();
         if starts.is_empty() {
             return Ok(0);
         }
@@ -1154,6 +1218,7 @@ impl Engine {
         release_name: String,
     ) -> Result<Vec<Job>, OperationError> {
         let title_id = self.matched_title(want_id).await?;
+        self.check_placeable(&title_id).await?;
         let id = title_id.clone();
         let (title, parts) = self
             .inner
@@ -1192,6 +1257,7 @@ impl Engine {
     /// `available` Part whose Profile still wants better, now. A Title without a Profile gets
     /// no upgrades.
     pub async fn search_title(&self, title_id: TitleId) -> Result<Vec<Job>, OperationError> {
+        self.check_placeable(&title_id).await?;
         let id = title_id.clone();
         let (title, parts) = self
             .inner
@@ -1309,7 +1375,8 @@ impl Engine {
                 .await;
             rejudged.push((running, transition));
         }
-        let search = !(self.inner.plugins.indexers)().is_empty();
+        let unplaceable = self.unplaceable(BTreeSet::from([title.id.clone()])).await?;
+        let search = !(self.inner.plugins.indexers)().is_empty() && unplaceable.is_empty();
         let library = self.inner.placement.library();
         let (kind, title_id) = (title.kind, title.id);
         let changed = self
@@ -1423,7 +1490,14 @@ impl Engine {
                         .await,
                 )
             }
-            (_, Stage::Fetch, Some(release), None) => self.fetch(job, &title, &held, release).await,
+            (_, Stage::Fetch, Some(release), None) => {
+                // Started before its Root turned read-only: it waits rather than download.
+                let title_ids = BTreeSet::from([title.id.clone()]);
+                if !self.unplaceable(title_ids).await?.is_empty() {
+                    return Ok(Advanced::Waiting);
+                }
+                self.fetch(job, &title, &held, release).await
+            }
             (_, Stage::Fetch, Some(release), Some(id)) => {
                 self.watch(job, &title, &held, release, id).await
             }

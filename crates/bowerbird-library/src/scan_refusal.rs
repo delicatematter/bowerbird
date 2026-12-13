@@ -156,8 +156,8 @@ pub(crate) fn forget(root_id: &RootId, path: &Path) {
     }
 }
 
-/// Closes the `scan_refused` Warnings of Roots no longer in the Library: nothing would scan
-/// them again.
+/// Closes the `scan_refused` and `read_only` Warnings of Roots no longer in the Library:
+/// nothing would scan or probe them again.
 pub(crate) fn close_gone_roots(
     connection: &Connection,
     roots: &BTreeSet<RootId>,
@@ -165,7 +165,8 @@ pub(crate) fn close_gone_roots(
     let mut logged = Vec::new();
     for open in warning::list(connection)? {
         let gone = open.root_id.as_ref().is_some_and(|id| !roots.contains(id));
-        if open.kind == WarningKind::ScanRefused && gone {
+        let about_root = matches!(open.kind, WarningKind::ScanRefused | WarningKind::ReadOnly);
+        if about_root && gone {
             logged.push(warning::close(connection, &open.id)?);
         }
     }

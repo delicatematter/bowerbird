@@ -396,6 +396,7 @@ export const WARNING_KIND_LABEL: Record<WarningKind, string> = {
   metadata_unavailable: "Not answering",
   parts_unlisted: "Unlisted",
   indexer_failing: "Failing",
+  read_only: "Read-only",
 };
 
 /** Who an Event Bowerbird caused itself is by (vocabulary.md, Caller). */

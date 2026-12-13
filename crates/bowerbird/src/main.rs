@@ -134,7 +134,14 @@ fn app(mut settings: Settings) -> anyhow::Result<App> {
     engine_settings.adopted_calls_per_minute =
         engine_settings.adopted_calls_per_minute.min(metadata_limit);
     let indexer_settings: bowerbird_engine::IndexerSettings = settings.section()?;
-    bowerbird_store::register(&mut registry, &store, &bus, &profiles, &libraries)?;
+    bowerbird_store::register(
+        &mut registry,
+        &store,
+        &bus,
+        &profiles,
+        &libraries,
+        &bowerbird_library::root_storage::placement_check(placement.clone()),
+    )?;
     bowerbird_import::register(&mut registry, &http, &store, &bus, &profiles, &placement)?;
     let indexer_scripts = bowerbird_indexers::IndexerScripts::new(
         config.kind_validated(bowerbird_indexers::validate_indexer_script(&scripts))?,

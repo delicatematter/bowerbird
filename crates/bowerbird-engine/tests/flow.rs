@@ -1246,6 +1246,7 @@ async fn a_miss_says_how_many_indexers_were_asked() {
             &h.bus,
             &h.plugins.profiles,
             h.placement.config(),
+            &bowerbird_library::root_storage::placement_check(h.placement.clone()),
         )
         .unwrap();
         let context = bowerbird_core::CallContext {

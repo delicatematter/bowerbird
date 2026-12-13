@@ -25,7 +25,7 @@ use crate::want;
 #[derive(Debug, Clone)]
 pub enum Subject {
     Title(TitleId),
-    /// A `scan_refused`'s.
+    /// A `scan_refused`'s or `read_only`'s.
     Root(RootId),
     /// A `metadata_unavailable`'s.
     MetadataSource(MetadataSourceName),

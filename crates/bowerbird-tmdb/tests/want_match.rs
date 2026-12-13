@@ -84,6 +84,9 @@ async fn a_pending_want_becomes_a_title_with_one_part() {
         &bus,
         &profiles,
         &tokio::sync::watch::channel(Arc::new(std::collections::BTreeMap::new())).1,
+        &bowerbird_library::root_storage::placement_check(bowerbird_library::RootChooser::new(
+            tokio::sync::watch::channel(Arc::new(std::collections::BTreeMap::new())).1,
+        )),
     )
     .unwrap();
     let tmdb = Tmdb::new(settings, http, &caches).unwrap();

@@ -1,19 +1,26 @@
 //! What placing a file in each Root can do, as the worker's probe found it, and
 //! `root_list`, which shows it beside what Config says.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
+use std::sync::Arc;
 
-use bowerbird_core::id::RootId;
+use bowerbird_core::id::{RootId, TitleId};
 use bowerbird_core::plugin::{PlacementMethod, StorageProbe};
-use bowerbird_core::{CallContext, ErrorKind, NoInput, Operation, OperationError, Storage, Tag};
+use bowerbird_core::{
+    CallContext, ErrorKind, Library, LoggedEvent, NoInput, Operation, OperationError, Storage, Tag,
+    Title, WarningKind,
+};
+use bowerbird_store::want::{self, PlacementCheck};
+use bowerbird_store::warning::{self, NewWarning, Subject};
 use bowerbird_store::{Store, StoreError};
 use rusqlite::{Connection, OptionalExtension};
 use schemars::JsonSchema;
 use serde::Serialize;
 
 use crate::library_scan::no_library;
-use crate::root_choice::RootChooser;
+use crate::media_file;
+use crate::root_choice::{self, RootChoice, RootChooser};
 use crate::scan_refusal::{self, ScanRefusal};
 
 /// A Root's last probe.
@@ -38,25 +45,139 @@ impl RootProbe {
             .flatten()
             .map(|found| found.methods.as_slice())
     }
+
+    /// Whether it found `path` read-only, when it probed that path.
+    pub fn read_only_at(&self, path: &std::path::Path) -> bool {
+        self.path == path && self.found.as_ref().is_some_and(|found| found.read_only)
+    }
 }
 
+/// Records a probe; one that could write in the Root closes its `read_only` Warning.
 pub fn record(
-    connection: &Connection,
+    connection: &mut Connection,
     root_id: &RootId,
     path: &std::path::Path,
     probed: &Result<StorageProbe, String>,
-) -> Result<(), StoreError> {
+) -> Result<Vec<LoggedEvent>, StoreError> {
     let (found, error) = match probed {
         Ok(found) => (Some(serde_json::to_string(found)?), None),
         Err(error) => (None, Some(error.as_str())),
     };
-    connection.execute(
+    let transaction = connection.transaction()?;
+    transaction.execute(
         "INSERT INTO root_storage (root_id, path, found, error) VALUES (?1, ?2, ?3, ?4)
          ON CONFLICT (root_id) DO UPDATE SET path = excluded.path, found = excluded.found,
              error = excluded.error, probed_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')",
         (root_id.as_str(), path.to_string_lossy(), found, error),
     )?;
-    Ok(())
+    let mut logged = Vec::new();
+    if probed.as_ref().is_ok_and(|found| !found.read_only) {
+        let subject = Subject::Root(root_id.clone());
+        for open in warning::open_about(&transaction, &subject, WarningKind::ReadOnly)? {
+            logged.push(warning::close(&transaction, &open.id)?);
+        }
+    }
+    transaction.commit()?;
+    Ok(logged)
+}
+
+/// The Roots of `library` whose last probe found their path read-only.
+fn read_only_roots(
+    connection: &Connection,
+    library: &Library,
+) -> Result<BTreeSet<RootId>, StoreError> {
+    let mut read_only = BTreeSet::new();
+    for (id, root) in &library.roots {
+        if get(connection, id)?.is_some_and(|probe| probe.read_only_at(&root.path)) {
+            read_only.insert(id.clone());
+        }
+    }
+    Ok(read_only)
+}
+
+/// Where `title`'s files would go, when that Root is read-only.
+fn read_only_choice(
+    connection: &Connection,
+    library: &Library,
+    read_only: &BTreeSet<RootId>,
+    title: &Title,
+) -> Result<Option<RootChoice>, StoreError> {
+    if read_only.is_empty() {
+        return Ok(None);
+    }
+    let placed = media_file::roots_of_title(connection, &title.id)?;
+    let choice = root_choice::choose(library, title, &placed);
+    Ok(read_only.contains(&choice.root_id).then_some(choice))
+}
+
+/// Why nothing is added or started for a Title that would go to `choice`'s read-only Root.
+pub fn read_only_refusal(choice: &RootChoice) -> String {
+    format!(
+        "root {} ({}) is read-only",
+        choice.root_id,
+        choice.path.display()
+    )
+}
+
+/// For `want_add`: refuses a Title whose files would go to a read-only Root.
+pub fn placement_check(placement: RootChooser) -> PlacementCheck {
+    Arc::new(move |connection, title| {
+        let Some(library) = placement.library() else {
+            return Ok(());
+        };
+        let read_only = read_only_roots(connection, &library)?;
+        match read_only_choice(connection, &library, &read_only, title)? {
+            Some(choice) => Err(StoreError::Conflict(read_only_refusal(&choice))),
+            None => Ok(()),
+        }
+    })
+}
+
+/// The Titles among `title_ids` whose files would go to a read-only Root, with where; each
+/// such Root gets one open `read_only` Warning. No Job starts for them.
+// #586: their Wants still read `missing`; the one word for an unplaceable Want goes here.
+pub fn unplaceable(
+    connection: &mut Connection,
+    library: &Library,
+    title_ids: &BTreeSet<TitleId>,
+) -> Result<(BTreeMap<TitleId, RootChoice>, Vec<LoggedEvent>), StoreError> {
+    let read_only = read_only_roots(connection, library)?;
+    let mut unplaceable = BTreeMap::new();
+    if read_only.is_empty() {
+        return Ok((unplaceable, Vec::new()));
+    }
+    let transaction = connection.transaction()?;
+    for title_id in title_ids {
+        let title = want::title(&transaction, title_id)?;
+        if let Some(choice) = read_only_choice(&transaction, library, &read_only, &title)? {
+            unplaceable.insert(title_id.clone(), choice);
+        }
+    }
+    let mut logged = Vec::new();
+    let roots: BTreeMap<&RootId, &RootChoice> = unplaceable
+        .values()
+        .map(|choice| (&choice.root_id, choice))
+        .collect();
+    for (root_id, choice) in roots {
+        let subject = Subject::Root(root_id.clone());
+        if !warning::open_about(&transaction, &subject, WarningKind::ReadOnly)?.is_empty() {
+            continue;
+        }
+        logged.push(warning::raise(
+            &transaction,
+            &NewWarning {
+                kind: WarningKind::ReadOnly,
+                subject,
+                want_id: None,
+                part_ids: Vec::new(),
+                paths: Vec::new(),
+                reason: None,
+                message: read_only_refusal(choice),
+            },
+        )?);
+    }
+    transaction.commit()?;
+    Ok((unplaceable, logged))
 }
 
 pub fn get(connection: &Connection, root_id: &RootId) -> Result<Option<RootProbe>, StoreError> {
@@ -193,9 +314,7 @@ impl Operation for RootList {
                 continue;
             };
             let detected = probe.as_ref().and_then(|p| p.methods_at(&root.path));
-            let read_only = probe.as_ref().is_some_and(|p| {
-                p.path == root.path && p.found.as_ref().is_some_and(|found| found.read_only)
-            });
+            let read_only = probe.as_ref().is_some_and(|p| p.read_only_at(&root.path));
             roots.insert(
                 id,
                 RootStatus {

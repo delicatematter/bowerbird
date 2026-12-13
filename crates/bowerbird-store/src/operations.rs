@@ -17,6 +17,7 @@ pub fn register(
     bus: &EventBus,
     profiles: &Profiles,
     libraries: &KindReceiver<Library>,
+    placeable: &want::PlacementCheck,
 ) -> Result<(), RegistryError> {
     registry
         .register(WantAdd {
@@ -24,6 +25,7 @@ pub fn register(
             bus: bus.clone(),
             profiles: profiles.clone(),
             libraries: libraries.clone(),
+            placeable: placeable.clone(),
         })?
         .register(ProfileList {
             store: store.clone(),
@@ -99,6 +101,7 @@ pub struct WantAdd {
     bus: EventBus,
     profiles: Profiles,
     libraries: KindReceiver<Library>,
+    placeable: want::PlacementCheck,
 }
 
 impl Operation for WantAdd {
@@ -107,8 +110,9 @@ impl Operation for WantAdd {
         asks for is in the Library, then goes; the Title keeps its Profile, and a show with \
         future on is followed. A Title already known (adopted by a scan, removed, or wanted \
         before) is reused; one with an open Want has that Want changed instead. Its files go \
-        to the Root holding its narrowest Tag unless root_id names another. It answers at once: \
-        a Title not matched yet carries only what was given, and gets its year, ids and \
+        to the Root holding its narrowest Tag unless root_id names another; nothing is added \
+        while that Root is read-only (a conflict naming it). It answers at once: a Title not \
+        matched yet carries only what was given, and gets its year, ids and \
         Parts with want_matched seconds later.";
     type Input = WantAddInput;
     type Output = Want;
@@ -158,10 +162,11 @@ impl Operation for WantAdd {
         };
         let bus = self.bus.clone();
         let user = context.caller.user_id().cloned();
+        let placeable = self.placeable.clone();
         Ok(self
             .store
             .call(move |connection| {
-                let want = want::add_picked(connection, &bus, new, root_id.as_ref())?;
+                let want = want::add_picked(connection, &bus, new, root_id.as_ref(), &*placeable)?;
                 if let (Some(user), Some(profile_id)) = (user, picked) {
                     // The Want is already added and published; failing here would report it as not.
                     if let Err(error) = want::set_new_want_profile(connection, &user, &profile_id) {
