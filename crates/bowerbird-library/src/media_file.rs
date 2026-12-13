@@ -633,7 +633,7 @@ pub fn live_of_title(
     read(
         connection,
         "SELECT media_file.id, media_file.body
-         FROM media_file JOIN part ON part.id = media_file.part_id
+         FROM part CROSS JOIN media_file ON media_file.part_id = part.id
          WHERE part.title_id = ?1 AND json_extract(media_file.body, '$.replaced_by') IS NULL
              AND json_extract(media_file.body, '$.gone_at') IS NULL
          ORDER BY json_extract(part.body, '$.season'), json_extract(part.body, '$.number'), part.id,

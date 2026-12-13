@@ -141,7 +141,7 @@ fn surfaces(registry: Arc<Registry>, auth: Auth, live: Router) -> Router {
 }
 
 /// Each area's gauges, read from the store for a scrape.
-fn set_gauges(store: Store, engine: Engine) -> SetGauges {
+pub(crate) fn set_gauges(store: Store, engine: Engine) -> SetGauges {
     Arc::new(move |recorder: ScrapeRecorder| {
         let (store, engine) = (store.clone(), engine.clone());
         Box::pin(async move {

@@ -34,6 +34,7 @@ What has bitten us, one line each, and what to do instead. Lessons, not rules: n
 
 ## Size and process
 
-- A Root filter fine on the sample took 72 s at 5,000 Titles (#649): run `EXPLAIN QUERY PLAN` on a store of full size.
+- A Root filter fine on the sample took 72 s at 5,000 Titles (#649): a page's queries go in [`query_plans.rs`](../../crates/bowerbird/src/query_plans.rs), which fails a plan that walks a growing table.
+- A new index made the Title page's files walk every live file (#704): SQLite picks a new index wherever it fits, so a new index is checked like a new query.
 - Two green pull requests can make main red together: rebase onto current main and run the full gate on the exact tree you push before merging.
 - A check nobody had seen fail reported wrong (#659, #697): show a new check failing on its fault before trusting it.

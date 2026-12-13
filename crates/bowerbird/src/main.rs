@@ -9,6 +9,8 @@ mod folders;
 mod lists;
 #[cfg(test)]
 mod new_want_profile;
+#[cfg(test)]
+mod query_plans;
 mod schedule_work;
 mod serve;
 #[cfg(test)]

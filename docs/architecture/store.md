@@ -15,7 +15,7 @@
 ### A Part's state is read from expression indexes; joins to files start at the Part
 **Chose:** `part_title_state` and `part_state` on `json_extract(body, '$.state')`; `part CROSS JOIN media_file` where a Title's files are looked up.
 **Over:** a `state` column, or no index.
-**Because:** at the same size (#617) the gauges took 58 ms reading every Part's body, 32 with the indexes. Without `CROSS JOIN` SQLite drove from `media_file_live_root` and walked every live file for each Title: the Root filter took 72 s on main, 28 ms now.
+**Because:** at the same size (#617) the gauges took 58 ms reading every Part's body, 32 with the indexes. Without `CROSS JOIN` SQLite drove from `media_file_live_root` and walked every live file for each Title: the Root filter took 72 s on main, 28 ms now. [`query_plans.rs`](../../crates/bowerbird/src/query_plans.rs) checks the plans of each page, a scrape and the comb on a store of one Title: nothing runs ANALYZE, so SQLite plans from default estimates and an empty store plans as a full one.
 **Revisit if:** EXPLAIN QUERY PLAN shows a hot `part` query reading the body.
 
 ### A Root's Titles are counted from a third liveness index
