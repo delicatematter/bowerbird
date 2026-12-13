@@ -27,11 +27,14 @@ qBittorrent needs no password from Bowerbird; from the host it wants the tempora
 
 ## Secrets
 
-Type a Secret on its field in Settings, or send one from a file without showing it, with a Token from Settings > Sign-in and Tokens in `BOWERBIRD_TOKEN`:
+Type a Secret on its field in Settings, or send one from a file without showing it, with a Session from `/auth/sign-in`:
 
 ```sh
+read -rs PASSWORD
+SESSION=$(jq -n --arg password "$PASSWORD" '{email: "<your email>", password: $password}' \
+  | curl -fsS --json @- http://127.0.0.1:7979/auth/sign-in | jq -r .session)
 jq -Rs '{name: "indexer.tracker_one.access.api_key", value: .}' < file \
-  | curl -fsS -H "Authorization: Bearer $BOWERBIRD_TOKEN" --json @- http://127.0.0.1:7979/api/v1/operations/secret_set
+  | curl -fsS -H "Authorization: Bearer $SESSION" --json @- http://127.0.0.1:7979/api/v1/operations/secret_set
 ```
 
 Or offline, with Bowerbird stopped: `age -r <recipient> -o ~/.config/bowerbird-local/secrets/<name>.age < file`, the recipient from Settings > Advanced.
