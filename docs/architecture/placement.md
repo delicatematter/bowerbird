@@ -27,7 +27,7 @@
 ### `block_share` on ZFS, `reflink` on btrfs and XFS
 **Chose:** the `zfs` preset uses `copy_file_range` in record-aligned rounds; `btrfs` and `xfs` use `FICLONE`.
 **Over:** one method for every filesystem.
-**Because:** `FICLONE` fails between ZFS datasets with `EXDEV` (foundations.md), and `copy_file_range` falls back to a copy without saying so. On btrfs and XFS `FICLONE` shares every block or fails, so a fallback is visible in `fell_back`.
+**Because:** `FICLONE` fails between ZFS datasets with `EXDEV`, and `copy_file_range` falls back to a copy without saying so. ZFS shares blocks only when a round starts on a record boundary and covers whole records, so rounds are the whole file or a multiple of 1 GiB: rounds of 2 GiB − 4 KiB, measured on ZFS 2.4.5, silently made full copies (3 GiB: 1968 ms copied against 15 ms shared). On btrfs and XFS `FICLONE` shares every block or fails, so a fallback is visible in `fell_back`.
 **Revisit if:** ZFS clones across datasets with `FICLONE`.
 
 ### Block sharing before hardlink

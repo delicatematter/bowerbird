@@ -14,7 +14,7 @@
 
 ### Nothing over HTTP without a sign-in
 **Chose:** REST and the Live stream refuse every request without a valid Session or Token, and MCP without a Token, before setup ("set up first") and after ("sign in first"). There is no anonymous Caller and no setting for one.
-**Over:** anonymous access on loopback until the first user, or behind an SSO proxy (the removed `auth.allow_anonymous`).
+**Over:** anonymous access on loopback until the first user, or behind an SSO proxy.
 **Because:** the project wants nobody anonymous.
 **Revisit if:** a proxy's identity should become the Caller.
 
@@ -28,7 +28,7 @@
 **Chose:** the setup page offers email and password, and the OIDC button when `auth.oidc` is set. OIDC stays in the settings file.
 **Over:** typing a provider's settings into the setup page.
 **Because:** these settings are locked: a wrong one could lock everyone out.
-**Revisit if:** settings become writable through an operation.
+**Revisit if:** `auth.oidc` is unlocked.
 
 ### Onboarding comes after Setup
 **Chose:** once signed in, a person whose Library has no Media path lands on `/start` (Onboarding): add media paths, import from Radarr and Sonarr, then time the first scan. Unfinished means no Media path and not skipped (`onboarding_get`); `onboarding_skip` stops the redirect for good, and Settings > Library links back, to the start and to the Import step. Onboarding calls signed-in operations only, no new anonymous route; `ANONYMOUS_PATHS` is unchanged. An agent does the same through `settings_save` (the Library item's `media_paths`), `import_run`, then `schedule_set` or `schedule_run` on `library_scan`.
@@ -147,7 +147,7 @@
 **Because:** a missing Caller is a wiring bug, and guessing one opens everything.
 
 ### MCP takes any Host
-**Chose:** rmcp's `Host` check off; `serve.mcp_allowed_hosts` is gone.
+**Chose:** rmcp's `Host` check off.
 **Over:** loopback, `public_url`'s host and a list.
 **Because:** the check stopped DNS rebinding from riding a browser's Session cookie into MCP. A rebound page has no bearer value to send.
 **Revisit if:** a browser ever sends a credential on its own again.

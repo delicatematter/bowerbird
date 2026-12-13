@@ -13,9 +13,9 @@
 **Revisit if:** the Search stage wastes much time on films that are not out yet.
 
 ### A name that fits several Titles waits for a pick
-**Chose:** `want_match` with no `tmdb_id` and the worker share one rule (`bowerbird_metadata::pick`): take the one search result whose name or original name (as `title::comparable` sees them) and year, when the Want has one, agree. Several agreeing mark its Title `needs_pick`; the worker stops trying it until `want_match` gets a `tmdb_id` or `want_add` asks again with ids it lacked.
-**Over:** TMDB's popularity order breaking a tie between same-named films.
-**Because:** a person should choose the film (#228); a wrong one costs a download nobody checked. Retrying an ambiguous name only asks TMDB the same question again. The original name counts because TMDB searches it too: asked for "La casa de papel" it answers Money Heist and a second show of that name, and the name alone took the second without asking (#116).
+**Chose:** `want_match` with no id and the worker share one rule (`bowerbird_metadata::pick`): take the one search result whose name or original name (as `title::comparable` sees them) and year, when the Want has one, agree. Several agreeing mark its Title `needs_pick`; the worker stops trying it until `want_match` gets an id or `want_add` asks again with ids it lacked.
+**Over:** the source's popularity order breaking a tie between same-named films.
+**Because:** a person should choose the film (#228); a wrong one costs a download nobody checked. Retrying an ambiguous name only asks the source the same question again. The original name counts because TMDB searches it too: asked for "La casa de papel" it answers Money Heist and a second show of that name, and the name alone took the second without asking (#116).
 **Revisit if:** many Wants sit in `needs_pick` with one obvious candidate.
 
 ### Show and film tests run on answers recorded from TMDB
@@ -27,7 +27,7 @@
 TMDB's terms (read once at themoviedb.org/api-terms-of-use, 2026-12-12) ask for the TMDB logo and a "not endorsed or certified by TMDB" notice in the application, forbid caching their content for more than six months, and treat handing cached datasets to others as commercial use. Not verified: whether test Fixtures count as caching under the six-month rule (if so, record again by 2027-06). The UI shows the notice in words, without the logo (docs/architecture/ui.md).
 
 ### A Title a scan adopted is matched like a Want, by the worker
-**Chose:** the worker matches each adopted Title with no Want and no metadata through `find` (its ids, else `pick`), oldest first, with the match backoff Wants have. Needs a pick lives on the Title, and match attempts are kept per Title, so one shape serves both; `title_refresh` with a `tmdb_id` picks. `title.metadata_at` marks a Title filled in, since ids alone come from containers and `.nfo` files too.
+**Chose:** the worker matches each adopted Title with no Want and no metadata through `find` (its ids, else `pick`), oldest first, with the match backoff Wants have. Needs a pick lives on the Title, and match attempts are kept per Title, so one shape serves both; `title_refresh` with an id picks. `title.metadata_at` marks a Title filled in, since ids alone come from containers and `.nfo` files too.
 **Over:** a Want per adopted Title (a Want is a pending request, #159 1.6); a second needs-pick flag and attempt table for adopted Titles; looking up during the scan.
 **Because:** a person's films should get Tags, ids and posters without asking (#159 8.6), but hundreds at once must not hammer the source (#159 7.4). Keeping the queue in the store resumes it after a restart. A match that names a Title already held under another row is left with that reason: merging two rows that may both hold files is a person's call.
 **Revisit if:** many adopted Titles need a pick: the list becomes a queue for a person.
@@ -63,9 +63,9 @@ TMDB's terms (read once at themoviedb.org/api-terms-of-use, 2026-12-12) ask for 
 **Revisit if:** TMDB issues a key of a third shape.
 
 ### Shows from TMDB, numbered as TMDB numbers them
-**Chose:** one Part per TMDB episode, keyed by season and number; specials are season 0; seasons are appended to the show request.
-**Over:** TheTVDB, whose numbering indexers and scene groups follow more closely; one request per season.
-**Because:** TMDB is already configured and cached, and its numbering matches TheTVDB's for most scripted shows. Appending keeps a 30-season show to three requests under its Rate limit.
+**Chose:** with `metadata.shows: tmdb`, one Part per TMDB episode, keyed by season and number; specials are season 0; seasons are appended to the show request.
+**Over:** one request per season.
+**Because:** appending keeps a 30-season show to three requests under its Rate limit.
 **Revisit if:** releases for a show stop matching its Parts.
 
 ### An episode is out the day after its air date, in UTC
@@ -81,7 +81,7 @@ TMDB's terms (read once at themoviedb.org/api-terms-of-use, 2026-12-12) ask for 
 **Revisit if:** Indexers for other scripts are added.
 
 ### A refresh adds and redates, never changes a state
-**Chose:** `refresh_title` adds Parts it has not seen through `want::add_part` as `Announced::Later`, so the Want's Scope decides whether they are wanted; it rewrites release dates of known ones and leaves their states and any Part TMDB dropped alone.
+**Chose:** `refresh_title` adds Parts it has not seen through `want::add_part` as `Announced::Later`, so the Want's Scope decides whether they are wanted; it rewrites release dates of known ones and leaves their states and any Part the source dropped alone.
 **Over:** re-deriving states from the new dates, or deleting dropped episodes.
 **Because:** a known Part may be mid-Job or in the Library; `mark_out` already flips `unreleased` once a date passes. A dropped episode may still have a file.
 **Revisit if:** postponed episodes sit in `missing` long enough to waste Searches, or the File cache (24 hours) makes a moved air date or new episode arrive too late.
@@ -99,9 +99,9 @@ TMDB's terms (read once at themoviedb.org/api-terms-of-use, 2026-12-12) ask for 
 **Revisit if:** talk shows matched as `show` keep failing to find releases dated by air date: then the worker could raise a Warning offering the Kind.
 
 ### Local search ranks Title rows and recent search answers, in memory
-**Chose:** `title_search` with `local: true` reads every Title row (held, wanted or neither) and the Searched cache, a Memory cache (`searched_titles`, 24 h, 5,000 entries) of every TMDB search answer, and ranks them in Rust by `title::comparable`: whole name, start of the name, start of a later word, aliases counting. Each title once: a Title row wins over a search answer with its TMDB id, or its Kind, name and year while it has none.
-**Over:** a table of search answers in SQLite; searching TMDB's File cache, which is keyed by URL; SQL `LIKE`, which cannot see `Spider-Man` in `spiderman`.
-**Because:** a ranking by comparable names needs every name in Rust anyway, and 563 Titles rank in about 1.5 ms of server time. SQLite holds state, never cache (`bowerbird-cache`); the answers are TMDB's, gone at a restart and kept no longer than their File cache.
+**Chose:** `title_search` with `local: true` reads every Title row (held, wanted or neither) and the Searched cache, a Memory cache (`searched_titles`, 24 h, 5,000 entries) of every Metadata source search answer, and ranks them in Rust by `title::comparable`: whole name, start of the name, start of a later word, aliases counting. Each title once: a Title row wins over a search answer with its TMDB id, or its Kind, name and year while it has none.
+**Over:** a table of search answers in SQLite; searching the File cache, which is keyed by URL; SQL `LIKE`, which cannot see `Spider-Man` in `spiderman`.
+**Because:** a ranking by comparable names needs every name in Rust anyway, and 563 Titles rank in about 1.5 ms of server time. SQLite holds state, never cache (`bowerbird-cache`); the answers are the source's, gone at a restart and kept no longer than their File cache.
 **Revisit if:** the Library grows past tens of thousands of Titles (precompute the comparable forms).
 
 ## Sources
@@ -126,25 +126,25 @@ Films come from `metadata.films` (`tmdb` or `radarr_metadata`), shows from `meta
 | Film dates | earliest per release type, any country | n/a | the service's `InCinema`, `DigitalRelease`, `PhysicalRelease` |
 | Collection | not read | n/a | not read |
 
-Neither Skyhook nor Radarr's metadata service publishes terms for other apps. Using them is an interim choice (#363) until the approach to metadata is settled; Bowerbird sends an honest user agent, keeps their rate limits and File caches, and credits them where TMDB's notice shows.
+Neither Skyhook nor Radarr's metadata service publishes terms for other apps. Bowerbird sends an honest user agent, keeps their rate limits and File caches, and credits them where TMDB's notice shows.
 
-### Skyhook and Radarr's metadata service as interim sources
+### Skyhook and Radarr's metadata service beside TMDB
 **Chose:** two more `MetadataSource`s behind one dispatcher (`Sources`), chosen per Kind group in settings, mapped onto the same `TitleMetadata`; a field a source lacks stays absent. Each is wrapped in `Watched`, which raises one `metadata_unavailable` Warning when the source refuses or is down and closes it on its next answer.
 **Over:** a TMDB key for every install; one source for both Kinds; filling missing fields from the other source.
 **Because:** shows numbered as TheTVDB numbers them match most release names (Friends: 236 episodes to TMDB's 228), and neither source needs a key. Absent beats guessed: a Tag or a date from the wrong source misleads Decide.
-**Revisit if:** either service asks apps other than Sonarr and Radarr to stop, or the metadata approach is decided.
+**Revisit if:** either service asks apps other than Sonarr and Radarr to stop.
 
 ### The keyless sources are the default
 **Chose:** `radarr_metadata` for films and `skyhook` for shows when settings name none,; `tmdb` stays a choice.
 **Over:** `tmdb` by default, which refused every lookup on a fresh instance with no key (#866); and keyless only when no TMDB key is set, which keeps the source depending on whether a secret happens to exist. An instance with a TMDB key and no `metadata` section moves to the keyless sources too.
 **Because:** a fresh instance should match its first Title without a key nobody has saved yet. The credit follows the sources in use, and TheTVDB's `Anime` genre already becomes the `animation` Tag.
-**Revisit if:** the interim sources above go.
+**Revisit if:** either keyless service asks other apps to stop.
 
-### Interim sources' dates and genres taken as given
+### The keyless sources' dates and genres taken as given
 **Chose:** Radarr's metadata service dates are used as the service gives them, with no special case for a digital date equal to a TV date; Skyhook's TheTVDB genre names become genre Tags unmapped.
 **Over:** correcting dates, or mapping genres onto TMDB's names.
-**Because:** the interim rule is to do what Radarr and Sonarr do; a mapping would be guesswork kept up for sources that may be replaced.
-**Revisit if:** the metadata approach is decided, or the Media path choice must work across sources.
+**Because:** Radarr and Sonarr use them as given, and a mapping would be guesswork to keep up.
+**Revisit if:** the Media path choice must work across sources.
 
 ### One rate-limit key per Metadata source; a 5xx pauses each
 **Chose:** every Metadata source, TMDB included, calls under `RateLimitKey::Metadata(name)` and counts waits in one metric labelled by `source`. A 5xx pauses any of them as a 429 would (Retry-After if sent, else a minute).

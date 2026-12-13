@@ -3,7 +3,7 @@
 ### An Indexer is a script, and nothing else ([#532](https://github.com/delicatematter/bowerbird/issues/532))
 **Chose:** the `indexer` kind lives in `bowerbird-indexers` and names its `script`; there is no protocol choice. A file still carrying `protocol`, `api_key` or `categories` is refused as an unknown field.
 **Over:** keeping Torznab beside scripts for Prowlarr and Jackett; the kind in core.
-**Because:** the built-in scripts cover the trackers in use, and Torznab's only reader went with shadow mode (#541). A second protocol cost a crate, fields hidden per protocol in Settings, and checks that each protocol's fields stay off the other. Core cannot name a `Secret` or a `RateLimit` without depending on settings and the HTTP client.
+**Because:** the built-in scripts cover the trackers in use. A second protocol costs a crate, fields hidden per protocol in Settings, and checks that each protocol's fields stay off the other. Core cannot name a `Secret` or a `RateLimit` without depending on settings and the HTTP client.
 **Revisit if:** a site's answers cannot be described by a script.
 
 ### Indexer scripts convert, Bowerbird fetches ([#327](https://github.com/delicatematter/bowerbird/issues/327))
@@ -13,7 +13,7 @@
 **Revisit if:** a site needs a conversation the request/parse pair cannot describe. A form sign-in is one such conversation, and `login` describes it a request at a time (below).
 
 ### Every Site request: hosts only, no redirect, markers filled on the wire
-**Chose:** the URL's host must be in the header's `hosts` or the Indexer's `url`; the request goes out unfollowed (a 3xx reaches `parse`), under the Indexer's Rate limit; markers are filled as it leaves and every Access value, plain or percent-encoded, is marked again in the status line, headers and body before `parse` sees them. A body over the Script host's 4 MiB string limit (`ScriptLimits::max_string_size`, not #327's 8) fails the request. A Release link is fetched as any Indexer's link, redirects followed by hand (below), each hop on the Hosts or a magnet. A magnet Listing is dropped `bad_link` unless every marker in it sits in a `tr=` tracker on the Hosts: nothing fetches a magnet, but its markers are filled before the Download client announces to whatever it names. Hosts match by exact name, so a script lists a tracker's download subdomain too.
+**Chose:** the URL's host must be in the header's `hosts` or the Indexer's `url`; the request goes out unfollowed (a 3xx reaches `parse`), under the Indexer's Rate limit; markers are filled as it leaves and every Access value, plain or percent-encoded, is marked again in the status line, headers and body before `parse` sees them. A body over the Script host's 4 MiB string limit (`ScriptLimits::max_string_size`) fails the request. A Release link is fetched as any Indexer's link, redirects followed by hand (below), each hop on the Hosts or a magnet. A magnet Listing is dropped `bad_link` unless every marker in it sits in a `tr=` tracker on the Hosts: nothing fetches a magnet, but its markers are filled before the Download client announces to whatever it names. Hosts match by exact name, so a script lists a tracker's download subdomain too.
 **Over:** the shared client's redirect following; trusting the script with values.
 **Because:** a redirect could take the filled request, or a link's filled first hop, to any host. Marking the answer means a passkey the site echoes into its links is stored as a marker. A larger body would fail as script input anyway, with a worse message. A followed link redirect gets markers filled on the first hop only and headers only on its origin.
 **Revisit if:** a site echoes a secret neither plain nor percent-encoded (below).
@@ -62,7 +62,7 @@
 **Revisit if:** a state needs a fact only a call to the site gives.
 
 ### HTML pages read by a selector subset ([#407](https://github.com/delicatematter/bowerbird/issues/407))
-**Chose:** `response.html()` gives a read-only tree; `select`, `first`, `text` and `attr` take tags, `*`, `.class`, `#id`, `[attr]`, `[attr=v]` (and `~=`, `^=`, `$=`, `*=`), joined by a space or `>`, listed by `,`. Parsed by html5ever (MIT or Apache-2.0) into `markup5ever_rcdom` and copied at once into a tree that can cross threads. A page nested deeper than 2000 by its tags is refused before parsing; elements deeper than 256 are left out; a selector is at most 256 characters. This lifts #327's deferral of HTML host functions.
+**Chose:** `response.html()` gives a read-only tree; `select`, `first`, `text` and `attr` take tags, `*`, `.class`, `#id`, `[attr]`, `[attr=v]` (and `~=`, `^=`, `$=`, `*=`), joined by a space or `>`, listed by `,`. Parsed by html5ever (MIT or Apache-2.0) into `markup5ever_rcdom` and copied at once into a tree that can cross threads. A page nested deeper than 2000 by its tags is refused before parsing; elements deeper than 256 are left out; a selector is at most 256 characters.
 **Over:** `scraper` (its `selectors` and `cssparser` are MPL-2.0, which deny.toml allows only per crate); regexes over the page; a full CSS engine.
 **Because:** private trackers that sign in with a form mostly list in HTML pages with no API, so a form sign-in is no use without them. html5ever parses as browsers do, so the sloppy HTML of such sites reads the same as in a browser. Pure Rust, no libc. Its tree builder takes time growing with the square of the nesting, and the 4 MiB body cap does not bound that; the pre-check does.
 **Revisit if:** a script needs a pseudo-class (`:nth-child`) or a sibling combinator; or rcdom, an unsupported test DOM, stops tracking html5ever's releases.
@@ -105,7 +105,7 @@
 **Revisit if:** a script needs another Kind's categories alone.
 
 ### A Release carries no category ([#583](https://github.com/delicatematter/bowerbird/issues/583))
-**Chose:** `Release.categories` is gone, with the Kind numbers the contract made up for it; no `Release.kind` replaces it.
+**Chose:** a Release carries neither the site's categories nor a Kind.
 **Over:** `kind: Option<Kind>` from the header's map.
 **Because:** no rule, decision or page reads one, and a site's category is a poor Kind: `tracker_two` files stand-up films under TV (#628), so the Kind would say show for a film. The Title a Release is for comes from its name and ids. A stored Release still holding `categories` reads as before; the key goes at its next write. A Listing has no `category` or `kind` either (#650).
 **Revisit if:** a reader needs the site's word for what a Release is.
@@ -113,7 +113,7 @@
 ### A Listing carries only what Bowerbird judges by ([#439](https://github.com/delicatematter/bowerbird/issues/439))
 **Chose:** no `download_factor`, `upload_factor` or `flags`; `seed_rule` stays, for seeding to wait on (#699).
 **Over:** carrying a site's freeleech and internal/scene marks in case a rule wants them.
-**Because:** nothing judges them and neither #159 nor #327 plans to; #327 section 10 does plan the hit-and-run rule. A script still filling a removed field is refused, naming it.
+**Because:** nothing judges them. A script still filling a removed field is refused, naming it.
 **Revisit if:** a stated behaviour prefers freeleech or internal releases.
 
 ### A Tracker One season search asks for packs, then episodes ([#550](https://github.com/delicatematter/bowerbird/issues/550))
@@ -171,8 +171,8 @@
 **Revisit if:** a site legitimately mixes good rows with many it cannot describe.
 
 ### Rate limits live in the HTTP client; an Indexer's is written ahead to the Store ([#385](https://github.com/delicatematter/bowerbird/issues/385))
-**Chose:** a token bucket per service in the shared `HttpClient`. For an Indexer, its next due time, pause and daily count go to `indexer_rate_limit` up to 5 calls ahead (at most its `burst`): the row is written, before the call goes, only once a call passes what is stored. Saves keep the later value of each field. A restart reads the row on the Indexer's next call or `indexer_list`. TMDB, Metadata sources and Import sources stay in memory.
-**Over:** in memory alone, as before; a write on every call; a write on shutdown or on a timer.
+**Chose:** a token bucket per service in the shared `HttpClient`. For an Indexer, its next due time, pause and daily count go to `indexer_rate_limit` up to 5 calls ahead (at most its `burst`): the row is written, before the call goes, only once a call passes what is stored. Saves keep the later value of each field. A restart reads the row on the Indexer's next call or `indexer_list`. Metadata sources and Import sources stay in memory.
+**Over:** in memory alone; a write on every call; a write on shutdown or on a timer.
 **Because:** a tracker counts what it was sent, not what Bowerbird remembers. Without the row a restart sends a fresh burst and starts the daily count again. Writing ahead costs one small write per 5 calls. In exchange, a restart can cost up to 5 calls of waiting and of the day's quota, but never grant one. Writing on shutdown or on a timer loses everything in a crash. An Indexer is rebuilt when a save replaces the Indexers or scripts, and `indexer_test` builds its own, so only the shared client sees all of them. The cap stops a far-future Retry-After from silencing an Indexer for days; one call an hour is still polite. Engine searches run inline in the tick, so a queued search delays the tick rather than piling up. A failed save is logged and calls go on under the limit in memory. A row that cannot be read (a store error, or a body missing a field) refuses the Indexer's calls: going on would grant the fresh burst and quota the row exists to prevent (#614). A store error clears when a read works; a body serde cannot read stays until the store is wiped.
 **Revisit if:** several Bowerbird processes share one Indexer account (the row is read once per process), or restarts are frequent enough that 5 calls each matter to a small `per_day`.
 
@@ -180,7 +180,7 @@
 **Chose:** `rate_limit.per_day` counts an Indexer's calls of every kind (Feed, search, sign-in, each link hop) from 00:00 UTC on Bowerbird's clock. Once it is spent, a call fails at once: `Indexer x: daily quota of 100 spent, resets in 5h 3m`, which a Feed shows as its `error`. `indexer_list` shows `used` (calls made), `reserved`, `left` and `resets_at`; Settings > Indexers the same.
 **Over:** a rolling 24 hours; queueing the call until the reset.
 **Because:** a fixed instant needs one count and one day number per Indexer. A rolling window would need a time for every call. A wait of hours would hold a Feed poll or a tick that has other work to do, and the poll and search loops already try again on their own schedule.
-**Revisit if:** a tracker counts a rolling day and Bowerbird runs close to its quota. Until then, set `per_day` below the tracker's number by one burst.
+**Revisit if:** a tracker counts a rolling day and Bowerbird runs close to its quota (set `per_day` one burst below the tracker's number).
 
 ### After a restart, calls charged ahead are served as `reserved`, not `used` ([#826](https://github.com/delicatematter/bowerbird/issues/826))
 **Chose:** the row also keeps `quota_made`, the calls made by that write. After a restart `used` is that count and `reserved` the rest of the charge; both count against `left`. A row without `quota_made` reads every charged call as reserved.

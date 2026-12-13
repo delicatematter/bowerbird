@@ -1,7 +1,7 @@
 # Store
 
 ### No migrations: an entity is a document
-**Chose:** each area's `tables.sql` holds only `CREATE ... IF NOT EXISTS`, run at every open, so a new table or index just appears. An entity is a row of id, the few columns that never change (a parent id, a UNIQUE key) and `body`: its record struct through `record::encode` and `record::decode`. Each kind has its own read and write functions; the write copies the columns from the struct, parent ids included. Every table is a document kind or a kept table. Documents: `schedule`, `schedule_run`, `user`, `sink_cursor`, `indexer_rate_limit`, `indexer_sign_in_hold`, `media_file`, `library_unmatched`, `library_last_scan`, `library_scan_refusal`, `media_path_storage`, `job`, `step_result`, `match_attempt`, `refusal`, `feed`, `collected_release`, `title`, `part`, `want`, `warning`. Kept as tables, a log, set or index whose columns are all it will hold: `event`, `release_seen`, `credential`, `placing`, `job_part`, `library_ignored`, `onboarding_skipped`. Gone: `title_tag` (a Title's Tags are in its body), `last_profile`, `migration_version`.
+**Chose:** each area's `tables.sql` holds only `CREATE ... IF NOT EXISTS`, run at every open, so a new table or index just appears. An entity is a row of id, the few columns that never change (a parent id, a UNIQUE key) and `body`: its record struct through `record::encode` and `record::decode`. Each kind has its own read and write functions; the write copies the columns from the struct, parent ids included. Every table is a document kind or a kept table. Documents: `schedule`, `schedule_run`, `user`, `sink_cursor`, `indexer_rate_limit`, `indexer_sign_in_hold`, `media_file`, `library_unmatched`, `library_last_scan`, `library_scan_refusal`, `media_path_storage`, `job`, `step_result`, `match_attempt`, `refusal`, `feed`, `collected_release`, `title`, `part`, `want`, `warning`. Kept as tables, a log, set or index whose columns are all it will hold: `event`, `release_seen`, `credential`, `placing`, `job_part`, `library_ignored`, `onboarding_skipped`.
 **Over:** numbered migrations, or a column per field.
 **Because:** a product decision. A body cannot disagree with its columns, and a field change costs no SQL. The cost: SQL on a field is `json_extract`, a CHECK is not compared, and no database constraint covers a field inside a body.
 **Revisit if:** a needed change is one no reader rule reads.
@@ -15,7 +15,7 @@
 ### A Part's state is read from expression indexes; joins to files start at the Part
 **Chose:** `part_title_state` and `part_state` on `json_extract(body, '$.state')`; `part CROSS JOIN media_file` where a Title's files are looked up.
 **Over:** a `state` column, or no index.
-**Because:** at the same size (#617) the gauges took 58 ms reading every Part's body, 32 with the indexes. Without `CROSS JOIN` SQLite drove from `media_file_live_media_path` and walked every live file for each Title: the Root filter (dropped in #396) took 72 s, 28 ms with it. [`query_plans.rs`](../../crates/bowerbird/src/query_plans.rs) checks the plans of each page, a scrape and the comb on a store of one Title: nothing runs ANALYZE, so SQLite plans from default estimates and an empty store plans as a full one.
+**Because:** at the same size (#617) the gauges took 58 ms reading every Part's body, 32 with the indexes. Without `CROSS JOIN` SQLite drove from `media_file_live_media_path` and walked every live file for each Title: a filter by Media path took 72 s, 28 ms with it. [`query_plans.rs`](../../crates/bowerbird/src/query_plans.rs) checks the plans of each page, a scrape and the comb on a store of one Title: nothing runs ANALYZE, so SQLite plans from default estimates and an empty store plans as a full one.
 **Revisit if:** EXPLAIN QUERY PLAN shows a hot `part` query reading the body.
 
 ### A Media path's Titles are counted from a third liveness index
@@ -39,7 +39,7 @@
 ### The size sort reads a liveness index
 **Chose:** `media_file_live_bytes`: live files by Part with resolution, Media path, path and bytes, so a Title's `bytes` (distinct Media path and path, as the gauges count a multi-episode file) and its lowest resolution come from the index alone (#772).
 **Over:** reading each file's body.
-**Because:** at 5,000 Titles, 50,000 Parts and 61,000 files (release build, median of 9) the first page by size took 70 ms reading bodies, 43 ms with the index; by name, 1080p or better and below 1080p stayed within noise of 20, 30 and 30 ms. It replaces `media_file_live`, whose columns it leads with. The cost: one more index entry per file written.
+**Because:** at 5,000 Titles, 50,000 Parts and 61,000 files (release build, median of 9) the first page by size took 70 ms reading bodies, 43 ms with the index; by name, 1080p or better and below 1080p stayed within noise of 20, 30 and 30 ms. The cost: one more index entry per file written.
 **Revisit if:** the first page by size passes 50 ms.
 
 ### Titles by Profile are counted from the body
@@ -124,8 +124,8 @@ What goes, daily unless said; a setting of 0 keeps for ever:
 ### Want operations live in the store crate
 **Chose:** `want_add`, `want_list` and `want_get` sit in `bowerbird-store` next to the Want tables.
 **Over:** a `bowerbird-want` crate from the start.
-**Because:** today they are thin reads and writes of the store's own tables; a crate for them would be glue.
-**Revisit if:** Wants gain logic beyond rows (matching, scheduling); then move them to their own area crate.
+**Because:** they read and write the store's own tables, and a crate for them alone would be glue.
+**Revisit if:** #445 moves Wants out.
 
 ### Re-scoping reads the library's `media_file`
 **Chose:** `want::rescope` queries `media_file` to tell a skipped Part with a file (`available`) from one without.

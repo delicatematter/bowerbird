@@ -3,7 +3,7 @@
 ### The bus lives in core
 **Chose:** `EventBus` and `LoggedEvent` in `bowerbird-core`; `bowerbird-events` holds Sinks and `event_list`.
 **Over:** the bus in `bowerbird-events`.
-**Because:** publishers (the store's `want_add`, later the engine) would depend on `bowerbird-events`, which depends on the store: a cycle. A broadcast channel is small enough for core.
+**Because:** publishers (the store's `want_add`, the engine) would depend on `bowerbird-events`, which depends on the store: a cycle. A broadcast channel is small enough for core.
 
 ### Sinks read the event log, the bus only wakes them
 **Chose:** each Sink keeps a cursor in `sink_cursor` and sends Events from the log in order; the bus and a 10 s poll wake it. Delivery is at least once; receivers dedupe on the Event `id`.

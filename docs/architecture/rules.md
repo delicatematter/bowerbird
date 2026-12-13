@@ -22,7 +22,7 @@
 **Chose:** `ChainDecision::of` asks every Rule in `RULE_CHAIN`; one reject rejects.
 **Over:** stopping at the first reject.
 **Because:** Decide and `release_explain` show every verdict and give the same answer.
-**Revisit if:** Script Rules make deciding a long Release list slow.
+**Revisit if:** a Rule costly enough to make deciding a long Release list slow joins the chain.
 
 ### Size is per hour of running time and comes from bytes, never the name
 **Chose:** a Level measures a Release's bytes over the running time of the Parts it holds, and a media file's over the Parts its file holds.
@@ -50,8 +50,8 @@
 ### Dub-only keeps original and English
 **Chose:** `reject_dub_only` keeps `original` and `english`; `original` is the tag, not the Title's language.
 **Over:** matching the Title's original language.
-**Because:** the Title carries no language yet. A FRENCH release of a French film is rejected.
-**Revisit if:** Metadata gives the Title its original language.
+**Because:** the Title keeps its original language only as a Tag, which the Rule does not read. A FRENCH release of a French film is rejected.
+**Revisit if:** the Title stores its original language.
 
 ### Built-in Profiles are embedded; Config wins
 **Chose:** `4k-preferred`, `4k-bluray`, `1080p` and `any` as YAML compiled into the binary, used when Config has no Profile with that id.

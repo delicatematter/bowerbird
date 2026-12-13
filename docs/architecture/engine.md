@@ -21,7 +21,7 @@
 ### Among equals: the Revision, seeders, the Indexer, the Release id
 **Chose:** after Parts held, Level, on target, distance from the target and the larger at equal distance ([choosing.md](choosing.md)), `bowerbird_rules::Rank` takes the higher Revision, then more seeders by order of magnitude, then the Indexer with the lower `priority` (unset last), then the lower Release id. Decide, `release_explain` (which has no Indexer, so skips that rung) and the Feed's pick share it.
 **Over:** the first found (Indexers in id order, each in its listing order); exact seeder counts.
-**Because:** a PROPER fixes a broken release, and a healthy torrent finishes. Magnitudes keep 51 against 50 from deciding anything, so the person's Indexer order still matters. Unknown sits above none because Usenet never reports seeders. The Release id makes the pick independent of which Indexer answered first, so the same inputs always give the same pick.
+**Because:** a PROPER fixes a broken release, and a healthy torrent finishes. Magnitudes keep 51 against 50 from deciding anything, so the person's Indexer order still matters. Unknown sits above none because a site may omit seeders, while none is a dead torrent. The Release id makes the pick independent of which Indexer answered first, so the same inputs always give the same pick.
 **Revisit if:** seeders should outrank closeness to the target.
 
 ### Something better is collected, then chosen
@@ -55,7 +55,7 @@
 **Revisit if:** a source down for days keeps hundreds of attempts rewriting every pause.
 
 ### Follow Feeds; search on add, without a Feed, and in the comb
-**Chose:** a Part is searched once when it becomes missing (a new Want, a Part just out) or its Title takes a Profile that wants better than its file, then only by the comb (`indexers.comb_per_hour`, oldest searched first, a Part at most once a day) and by Feeds. While any Indexer has no usable Feed (none configured, or its last poll failed), every missing Part last searched before a `missing_search` run is searched again ([schedules.md](schedules.md)). Release dates no longer schedule anything. The job table still says when each Part was last searched.
+**Chose:** a Part is searched once when it becomes missing (a new Want, a Part just out) or its Title takes a Profile that wants better than its file, then only by the comb (`indexers.comb_per_hour`, oldest searched first, a Part at most once a day) and by Feeds. While any Indexer has no usable Feed (none configured, or its last poll failed), every missing Part last searched before a `missing_search` run is searched again ([schedules.md](schedules.md)). Release dates schedule nothing.
 **Over:** the back-off by age and the fresh window (#168), and a separate upgrade timer.
 **Because:** #159 3.1: releases are followed, not hunted. A Feed sees every new Release at the cost of one request per poll; searching the catalogue on a timer costs a request per Part and still misses what appears between searches. The comb covers what a Feed cannot: Releases from before the Want, and Feeds that moved on while Bowerbird was down. A fallback search asks every Indexer, not only those without a Feed, since a Job has no notion of which Indexers to ask; the comb's rate bounds the cost.
 **Revisit if:** Indexers with Feeds notice the fallback's daily searches; give a Job the Indexers to ask.
@@ -85,7 +85,7 @@
 **Revisit if:** restarts are frequent enough that their first comb search adds up.
 
 ### Paced starts, not queued requests
-**Chose:** the worker starts at most one search for a Part never searched or for the no-Feed fallback, and one match, per minute, most overdue first. The comb has its own rate. For Indexers and TMDB the Rate limit is the backstop.
+**Chose:** the worker starts at most one search for a Part never searched or for the no-Feed fallback, and one match, per minute, most overdue first. The comb has its own rate. For Indexers and the Metadata source the Rate limit is the backstop.
 **Over:** starting every due Part at once and letting the Rate limit queue them.
 **Because:** a library of hundreds of Wants would otherwise burst at every Indexer after a restart or an import, and queued requests hold Jobs in `searching`.
 **Revisit if:** one spacing is wrong for both Indexers and the metadata source.
@@ -142,12 +142,12 @@
 **Chose:** a season pack is taken only when it fills more than one missing episode of its season (in the Scope, with no file, not downloading under another Job). It takes every missing episode and, of those with a file, only what it upgrades. Episodes another Job holds stay with it: one downloading is not counted, one still searching is counted but not taken. With one missing the pack is ruled out and that episode's own Release is waited for, unless a person takes it by hand.
 **Over:** refusing a pack that holds another Job's episode; cancelling those Jobs; replacing every file of the season with the pack's.
 **Because:** the project's ruling (#325), for simplicity: a full season wins, but a season's download for one episode is not worth it. A Download in flight may be nearly done, and leaving it costs only the overlap in the pack. A file the pack does not better would be a near-identical download.
-**Revisit if:** packs often arrive while singles download; or a pack that betters the season's files with one episode missing should be taken (today it is not).
+**Revisit if:** packs often arrive while singles download; or a pack that betters the season's files with one episode missing should be taken.
 
 ### Show refresh times live in memory
-**Chose:** the worker remembers when it last refreshed each matched show in memory, with the show status that lookup returned, refreshing each once per `title_refresh` run (daily by default), or at most once a week once it has ended, paced with matches through the same spacing. After a restart nothing is due until the next run.
-**Over:** a table of refresh times; storing the status on the Title.
-**Because:** a refresh is idempotent and cheap behind the TMDB cache, and the pacer spreads the post-restart round. The status matters only between two refreshes, and the first refresh after a restart learns it again, so a column would buy pacing nothing.
+**Chose:** the worker remembers in memory when it last refreshed each matched show, refreshing each once per `title_refresh` run (daily by default), or at most once a week once its `status` says ended, paced with matches through the same spacing. After a restart nothing is due until the next run.
+**Over:** a table of refresh times.
+**Because:** a refresh is idempotent and cheap behind the File cache, and the pacer spreads the post-restart round.
 **Revisit if:** restarts are frequent and libraries large enough that the round after one matters.
 
 ### Download progress lives on the Part rows, written when it changed
@@ -189,13 +189,13 @@
 ### One give-up limit for every stalled Download
 **Chose:** `downloads.give_up_after_minutes` (60) for a Download that never got data and for one that stopped making progress.
 **Over:** a shorter second limit for a Download that never got data.
-**Because:** a person reads and sets one number; "no seeders" and "no progress" are the same wait to them. Only tests leaned on the shorter one.
+**Because:** a person reads and sets one number; "no seeders" and "no progress" are the same wait to them.
 **Revisit if:** magnets that never start hold a Part up long enough that people ask for a faster give-up.
 
 ### One request per tick for every running Download
 **Chose:** a tick asks the client once (`DownloadClient::downloads`) for every Download its Jobs watch in Fetch; a Job that adds its Download during the tick asks for that one alone. Files (`DownloadClient::files`) are read only once a Download completes, and in Process.
 **Over:** a status call per Download, with its files, every tick.
-**Because:** each request waits on the per-host gap: two per Download made a tick of 50 Downloads take 50 s. A Download missing from the answer is gone, as a `not_found` was; an error in the answer applies to every Job it covers, as it would have to each call.
+**Because:** each request waits on the per-host gap: two per Download made a tick of 50 Downloads take 50 s. A Download missing from the answer is gone; an error in the answer applies to every Job it covers.
 **Revisit if:** a client cannot read many Downloads in one call.
 
 ### Open pages read running Downloads every 2 s, apart from the tick

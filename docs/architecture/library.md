@@ -44,8 +44,8 @@
 
 ### Episodes adopt before any match, seasonless when the name lacks a season
 **Chose:** a scanned episode becomes a Part by season and number when its name has them; an air date or an anime's Absolute number makes a seasonless Part, holding the air date, or the Absolute number in `number`. The match gives such a Part the metadata's season and number (air date equal, or `AbsoluteNumbers` equal) instead of adding another. A later scan finds a show's Title through the files already adopted from its folder, since the match renames it.
-**Over:** guessing season 1; leaving such files unadopted until a match; a separate `absolute` column.
-**Because:** the file is on disk now and must not be fetched again; only the metadata knows where a daily episode or Absolute number sits. Keeping the Part's id keeps its media file. `number` holds the Absolute number only while `season` is NULL, which avoids a table change for a state that a match ends.
+**Over:** guessing season 1; leaving such files unadopted until a match.
+**Because:** the file is on disk now and must not be fetched again; only the metadata knows where a daily episode or Absolute number sits. Keeping the Part's id keeps its media file. `number` holds the file's Absolute number only while `season` is NULL; `part.absolute` is the source's, set at match.
 **Revisit if:** a seasonless Part outlives its match (the metadata lacks it) and confuses Search or upgrades.
 
 ### Media file paths are relative to their Media path
@@ -85,7 +85,7 @@
 **Revisit if:** people want a Library-wide free figure; it needs the pool, not the path.
 
 ### One Library item holds the Media paths
-**Chose:** one Config item, `config/library/library.yaml`, with a map of Media paths (each with the Tag it holds), `default_media_path`, the Naming scheme and `max_gone_percent`; an item under another id is ignored.
+**Chose:** one Config item, `config/library/library.yaml`, with a map of Media paths (each with the Tag it holds), `default_media_path`, the Naming scheme and `max_gone_percent`; an item under another id is refused.
 **Over:** a Config kind per Media path, with the default elsewhere.
 **Because:** which Media path is the default and that no two hold one Tag are checks across Media paths; inside one item they are plain validation, and one file reads as the whole Library.
 **Revisit if:** Media paths need settings of their own that make the one file unwieldy.
@@ -182,9 +182,9 @@
 
 ### A film in numbered pieces is one film with several files, only when certain
 **Chose:** in a film folder, when the largest video is one of a set named alike but for one `cd`/`disc`/`dvd`/`part`/`pt` number, numbered 1 to n with none missing, the set is one Part with a media file per piece (`piece` 1..n) only when it is certain: a disc word with no two pieces feature length (60 minutes), or `part`/`pt` with every piece's container read at under 45 minutes. Otherwise the largest is the film and the rest are `extra_video`, and each scan splits a Part joined from such a set, keeping the largest. Decide weighs a join's summed size; an upgrade retires every piece. No scan records a join it is not certain of, so no piece is a guess.
-**Over:** joining any such set (#266); using the Title's running time, which Bowerbird does not store.
+**Over:** joining any such set (#266); using the film's running time, which the scan does not have: it comes with the match, after adoption.
 **Because:** `Part 1` and `Part 2` are as often two films of one story as one film cut in two, and an upgrade of a wrong join deletes a film (#159 8.9). A wrong refusal only lists a piece as an extra. Different years or titles differ outside the number, so they never form a set; a length that cannot be read proves nothing.
-**Revisit if:** metadata keeps a running time, so a `part` set adding up to it can join; or split films of 45 to 60 minutes a piece show up unjoined; or sets show up loose at a Media path's top level, which the walk does not join.
+**Revisit if:** a `part` set should join once the match's running time says it adds up to the film; or split films of 45 to 60 minutes a piece show up unjoined; or sets show up loose at a Media path's top level, which the walk does not join.
 
 ### The worker scans a Media path as soon as Config adds it
 **Chose:** the worker's probe loop wakes on every Library change; a Media path it had not seen, or whose path changed, is probed and then scanned alone. A start scans nothing: the `library_scan` Schedule does.

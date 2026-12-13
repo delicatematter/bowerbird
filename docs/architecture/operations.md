@@ -62,7 +62,7 @@
 ### `want_add` answers before the match
 **Chose:** `want_add` stores the Want and answers with the Title as given; the worker's match fills year, ids and Parts in turn, one Want a minute (`want_matched`). `match_at` on `want_add`, `want_get` and `want_list` says when a pending Want's turn is due: the earliest, not a promise, since show refreshes share the match pacer and the worker takes it on its next tick (#883).
 **Over:** looking the Title up inside `want_add` when the caller gives an id.
-**Because:** the store crate does not reach the metadata source, and a call that waits on TMDB fails when TMDB does. The UI already follows `want_add` with `want_match` when it has a `tmdb_id`.
+**Because:** the store crate does not reach the Metadata source, and a call that waits on the source fails when the source does. The UI follows `want_add` with `want_match` when it has an id.
 **Revisit if:** agents keep reading the answer as final.
 
 ### `show`, not `series`, names the Kind

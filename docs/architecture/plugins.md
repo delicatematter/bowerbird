@@ -3,7 +3,7 @@
 ### Boxed futures, not `async-trait`
 **Chose:** async plugin methods return `futures::future::BoxFuture<'_, Result<_, OperationError>>`; implementations write `async move { … }.boxed()`.
 **Over:** the `async-trait` macro, or native `async fn` in traits.
-**Because:** native `async fn` traits cannot be `dyn`, and Config and Scripts pick plugins at runtime. `async-trait` writes the same boxed future behind a proc macro, which hides the signature from readers and tooling; `futures` is already in core.
+**Because:** native `async fn` traits cannot be `dyn`, and Config and settings pick plugins at runtime. `async-trait` writes the same boxed future behind a proc macro, which hides the signature from readers and tooling; `futures` is already in core.
 **Revisit if:** stable Rust makes `async fn` traits `dyn`-compatible.
 
 ### Traits and crossing types in core

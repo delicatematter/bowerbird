@@ -40,11 +40,11 @@
 The client waits for an added torrent to be listed: qBittorrent answers before libtorrent has it, and an early read made the Download look vanished.
 **Over:** branching on `app/version`.
 **Because:** one call fewer, and a 5.1 or a patched build answers in one of the two shapes whatever it calls itself. Remembering a refused password keeps the engine's retries from earning a one-hour ban after five tries.
-**Revisit if:** a qBittorrent release changes an answer shape again. The shapes are from qBittorrent's source, not yet seen from a running one (#457).
+**Revisit if:** a qBittorrent release changes an answer shape again.
 
 ### The Downloads page lists the category in one call, through the engine
-**Chose:** `DownloadClient::list` reads the client's category in one `torrents/info` call; the engine's `download_list` joins it to the running and seeding Jobs by Client download id. It replaces `qbittorrent_list`, and a failed call is the client's `down` state, not an error.
-**Over:** a call per held Download; the page joining `qbittorrent_list` to `job_list`.
+**Chose:** `DownloadClient::list` reads the client's category in one `torrents/info` call; the engine's `download_list` joins it to the running and seeding Jobs by Client download id. A failed call is the client's `down` state, not an error.
+**Over:** a call per held Download; the page joining the client's list to `job_list`.
 **Because:** one call answers whether the client is up even when it holds nothing, and only the engine knows which Job and Title hold a Download and since when it seeds. `ClientDownload` names its fields, so the client's record (tracker URL, paths) never reaches a page.
 **Revisit if:** a category holds enough Downloads that one call per page read is slow.
 

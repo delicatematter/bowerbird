@@ -35,13 +35,13 @@
 **Because:** browsers allow six HTTP/1.1 connections per host, shared by all tabs, and a stream holds one for good. Six tabs' streams leave calls queued until a hidden tab lets go. One stream leaves five for calls whatever the tab count. The SharedWorker lives as long as any tab and dies with the last, so nobody hands over and nothing leaks; a leader tab needs an election, a handover when it closes, and is throttled when hidden. The SharedWorker's URL carries a content hash, so after an upgrade tabs still on the old bundle keep the old SharedWorker and its stream until they reload: two of six connections, harmless.
 **Revisit if:** the server speaks HTTP/2 (no per-host limit), or a browser we care about drops SharedWorker.
 
-### Posters load from TMDB's image host
-**Chose:** store the poster's full URL on the Title, on TMDB's image host (`image.tmdb.org`); the browser fetches it from there.
+### Posters load from the Metadata source's image host
+**Chose:** store the poster's full URL on the Title as the source gives it (TheTVDB's or TMDB's image host); the browser fetches it from there.
 **Over:** proxying or caching images through Bowerbird.
-**Because:** no image storage, no bandwidth through the binary; TMDB serves them from a CDN. The browser falls back to a drawn cover, the name on graphite, when there is none or it fails.
+**Because:** no image storage, no bandwidth through the binary; the image hosts serve them from a CDN. The browser falls back to a drawn cover, the name on graphite, when there is none or it fails.
 **Revisit if:** the UI must work offline, or the browser should not reach a third party.
 
-Skyhook and Radarr's metadata service give whole poster URLs (TheTVDB's and TMDB's image hosts), which the browser loads the same way. `ui/scripts/narrow.mjs` fails when a Library card's poster does not load. The app's Content-Security-Policy lets scripts, styles and fonts come only from Bowerbird, since the Session sits in local storage, but images from any https host, since the image hosts are the metadata sources'; `Referrer-Policy: no-referrer` keeps a poster's request from naming the instance.
+`ui/scripts/narrow.mjs` fails when a Library card's poster does not load. The app's Content-Security-Policy lets scripts, styles and fonts come only from Bowerbird, since the Session sits in local storage, but images from any https host, since the image hosts are the metadata sources'; `Referrer-Policy: no-referrer` keeps a poster's request from naming the instance.
 
 ### Fonts ship in the binary
 **Chose:** Inter Tight, Inter and JetBrains Mono from the fontsource packages, the latin subset of each variable font only, in the binary. All three are under the SIL Open Font License 1.1, which allows bundling with any software.
@@ -67,7 +67,7 @@ The project (#369): pages read like a control panel, not a narrator. A page show
 ### Settings subpages edit through Fields and one Draft
 **Chose:** `ui/src/fields.tsx` draws an input per Field shape, labelled with its YAML key; a nested key sits under its group as YAML nests it, the group and section named in words ("Rate limit", `groupWords`) and so is a choice's value (`choiceWords`: `radarr_metadata` reads "Radarr's metadata service", the stored value unchanged), and a group of text keys (the Naming templates) one key per line so each reads whole. A Media path's empty `filesystem` choice reads Probe, as on the Add Media path form. Every edit on a subpage waits in one Draft, marked in `--changed` with a dot, until Save (top right and bottom, only while something changed) sends one `settings_save`; Enter in a field does the same. Errors show beside their keys and the rest stays as typed. A link away asks once; a reload asks through the browser. Config items and sections fold, open when a kind has one item or a page five sections or fewer. Scripts' source text stays a plain text area.
 **Over:** a form per page; saving each field as it changes.
-**Because:** the project (#389): everything a field, keys as in YAML, one Save; group names in words since #842 and choice values since #872, leaf keys stay as in YAML. Folding keeps a page with many items within a few screens. Built-in Profiles show as items too: saving one makes a Config Profile of its id.
+**Because:** the project (#389): everything a field, keys as in YAML, one Save; group names (#842) and choice values (#872) in words, leaf keys as in YAML. Folding keeps a page with many items within a few screens. Built-in Profiles show as items too: saving one makes a Config Profile of its id.
 **Revisit if:** a key needs an input its shape does not give (a duration typed as `1h`); then a shape, not a page.
 
 ### A key explains itself behind a question mark
@@ -105,7 +105,7 @@ The project (#369): pages read like a control panel, not a narrator. A page show
 ### Four top-level pages; the rest under Settings
 **Chose:** Library, Wants, Activity and Settings in the header; every other page at `/settings/<page>`. `/settings` opens its first subpage (`FIRST_SETTINGS`); every other unknown address shows NotFound.
 **Over:** a sidebar or nested router.
-**Because:** the project's call (#337): the header holds what people use daily. The old addresses' redirects went with #750's leftovers.
+**Because:** the project's call (#337): the header holds what people use daily.
 **Revisit if:** a page under Settings becomes a daily one.
 
 ### Desktop first; a phone only must not scroll sideways
@@ -118,7 +118,7 @@ The project (#369): pages read like a control panel, not a narrator. A page show
 **Chose:** `ui/src/settings-homes.json` lists each subpage's setting-key prefixes and Config kinds; a key lives on the page with its longest matching prefix. A Rust test (`settings_homes`) walks every key `settings_get` gives with default settings and every Config kind, and fails on one with no home or a prefix used twice.
 **Over:** a list of every key in TypeScript; homing keys by section alone; a test in the UI's toolchain.
 **Because:** prefixes put a whole section (`tmdb`) on a page while single `engine` keys go beside what they configure, and a new key under a homed section needs no edit. CI runs `cargo test`, not the UI, so the check lives where it runs; JSON is the one format both read without a parser of our own.
-**Revisit if:** settings become editable in the UI, when a key's page needs more than a place to be listed.
+**Revisit if:** a key's page needs more than its prefix says.
 
 ### TMDB's notice in words, without their logo
 **Chose:** a plain-text notice ("uses the TMDB API but is not endorsed or certified by TMDB") with a link to themoviedb.org, on the Metadata subpage and under the search panel's results. No logo, and nothing fetched at runtime.
@@ -137,9 +137,9 @@ The project (#369): pages read like a control panel, not a narrator. A page show
 **Over:** the line linking to the Warning's page for answers that ask first.
 **Because:** the same answer took one click on some rows and two on others (#611).
 
-### The search bar answers from what Bowerbird knows at every key, and from TMDB after 500 ms
+### The search bar answers from what Bowerbird knows at every key, and from the Metadata source after 500 ms
 **Chose:** `title_search` with `local: true` at every key, never waiting on the network (about 3.5 ms from key to rows against 563 Titles); the metadata source half a second after the last key, a newer key cancelling it. One list: local rows in their order, the metadata answer filling a row it shares in place (same TMDB id, else Kind, name and year) and adding the rest below, so nothing moves under the pointer; the highlighted row is kept by key, not position. The bar never lists the Library: a result Bowerbird has carries `known` (with `held`) and opens its Title, or its Want while nothing is held.
-**Over:** `title_list` by name in an "In Bowerbird" group above TMDB's; a new operation for the local answer; merging in the browser by name alone.
+**Over:** `title_list` by name in an "In Bowerbird" group above the source's; a new operation for the local answer; merging in the browser by name alone.
 **Because:** the project's call (#346): filters belong on the Library, the header finds titles. A mode on `title_search` keeps one operation and one result shape (`Found`) for both answers, so an agent asks the same way. Ranking (whole name, start, start of a word, by `title::comparable`) lives on the server with the names; the browser only matches rows.
 **Revisit if:** the local answer needs more than 8 rows.
 
@@ -159,7 +159,7 @@ The project (#369): pages read like a control panel, not a narrator. A page show
 **Chose:** two kind-specific `title_search` calls, `film` and `show`, at once.
 **Over:** a kind-less search in the metadata crate; a kind toggle beside the field.
 **Because:** one field must find both without a choice first; the source's calls are cached and rate-limited server-side, so two per pause cost little.
-**Revisit if:** TMDB's multi-search is wired into `MetadataSource`; then one call.
+**Revisit if:** a Metadata source searches both Kinds in one call.
 
 ### The add dialog previews the Media path through `title_lookup`
 **Chose:** `title_lookup` runs the Classifier on the fetched metadata and the Media path choice on an unsaved Title, whose fresh id is never stored, and serves the Media paths a person may pick in the order offered, each read-only or not (`media_paths`). The dialog lists them as served, the first writable one picked; `want_add` gets `media_path_id` only when the person changed it.
@@ -193,7 +193,7 @@ The project (#369): pages read like a control panel, not a narrator. A page show
 
 ### A Want's one state word comes from the server
 **Chose:** `WantState` on every Want, `TitleSummary` and `Known`, the first of a fixed list that holds (vocabulary.md, Want states); a show adds its counts by state. Wants sorts by it on the server.
-**Over:** each page deriving a word from `progress`, as before.
+**Over:** each page deriving a word from `progress`.
 **Because:** the Wants list, the Want page, the Title page and search said different words for the same Want; and an agent reading `want_list` gets the word a person sees.
 **Revisit if:** a state needs a word per Part the list cannot give.
 
@@ -240,7 +240,7 @@ The project (#369): pages read like a control panel, not a narrator. A page show
 **Revisit if:** a confirm needs more than a sentence and two buttons, such as a choice of what to keep.
 
 ### Activity's Feeds lists only Indexers with a Feed
-**Chose:** an Indexer saved with `feed: false`, or whose script has no Feed, is left out of Activity's Feeds.
+**Chose:** an Indexer saved with `feed: false` is left out of Activity's Feeds.
 **Over:** listing it with a neutral "No Feed" and its search Schedule.
 **Because:** #829: its row could never change, and `missing_search` searches it instead ([Feed](vocabulary.md)); whether it is failing shows on the Indexers page.
 **Revisit if:** someone looks for an Indexer on Activity and cannot find it.
