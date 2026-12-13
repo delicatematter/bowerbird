@@ -78,10 +78,9 @@ impl From<&Metadata> for Identity {
 }
 
 /// Checks, in the caller's transaction and before it marks the row, that the live row
-/// `file_id` of `part_id` may have its file deleted: a joined piece if a piece, inside
-/// its Root once symlinks and `..` are resolved, a regular file, and not the file of a
-/// live row of another Title under any Root or spelling. `going` are the rows this change
-/// retires with it.
+/// `file_id` of `part_id` may have its file deleted: inside its Root once symlinks and `..`
+/// are resolved, a regular file, and not the file of a live row of another Title under any
+/// Root or spelling. `going` are the rows this change retires with it.
 pub fn clear(
     connection: &Connection,
     library: &Library,
@@ -108,18 +107,11 @@ pub fn clear(
         part_id: owner,
         root_id,
         path,
-        piece,
-        joined,
         ..
     } = record::decode("media_file", file_id.as_str(), &body)?;
     if owner != *part_id {
         return Ok(Clearance::Refused(format!(
             "{path} is not a file of {part_id}"
-        )));
-    }
-    if piece.is_some() && joined.is_none() {
-        return Ok(Clearance::Refused(format!(
-            "{path} is a piece not certainly of this film"
         )));
     }
     let located = match locate(library, &root_id, &path) {

@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, LazyLock, Mutex};
+use std::sync::{Arc, LazyLock};
 use std::time::{Duration, Instant};
 
 use bowerbird_core::id::{PartId, ProfileId, RootId, TitleId};
@@ -25,7 +25,7 @@ use crate::film_matcher::{
 };
 use crate::gauges::{self, Scanned};
 use crate::media_file::{
-    self, Adopted, Adoption, FoundEpisode, FoundFilm, FoundShow, Joined, LibraryPath, Piece, Pieces,
+    self, Adopted, Adoption, FoundEpisode, FoundFilm, FoundShow, LibraryPath, Piece,
 };
 use crate::recognise;
 use crate::root_choice::RootChooser;
@@ -111,8 +111,6 @@ pub struct LibraryScan {
     placement: RootChooser,
     /// Reads what a file says about itself when its name places nothing.
     reader: Arc<dyn ContainerReader>,
-    /// Each Root's refusal as last logged, so the timer does not log it every interval.
-    refusals: Arc<Mutex<HashMap<RootId, String>>>,
 }
 
 impl Operation for LibraryScan {
@@ -174,26 +172,6 @@ impl LibraryScan {
             bus,
             placement,
             reader,
-            refusals: Arc::default(),
-        }
-    }
-
-    /// Logs a Root's refusal once until it changes or the Root scans again.
-    fn log_refusal(&self, root_id: &RootId, refused: Option<&str>) {
-        let Ok(mut refusals) = self.refusals.lock() else {
-            return;
-        };
-        match refused {
-            Some(refused) if refusals.get(root_id).is_none_or(|last| last != refused) => {
-                tracing::warn!(root = %root_id, %refused, "library scan refused a Root");
-                refusals.insert(root_id.clone(), refused.to_owned());
-            }
-            Some(_) => {}
-            None => {
-                if refusals.remove(root_id).is_some() {
-                    tracing::info!(root = %root_id, "library scan no longer refuses a Root");
-                }
-            }
         }
     }
 
@@ -279,12 +257,9 @@ impl LibraryScan {
             drop(scanning);
             match scanned_root {
                 Ok(scan) => {
-                    self.log_refusal(&root_id, None);
                     scanned.insert(root_id, scan);
                 }
                 Err(refusal) => {
-                    let logged = format!("{}; {}", refusal.reason, refusal.hint);
-                    self.log_refusal(&root_id, Some(&logged));
                     first_refusal.get_or_insert(refusal.error(&root_id));
                     let refused = Some(refusal);
                     scanned.insert(
@@ -407,7 +382,6 @@ impl LibraryScan {
         // Off the store's lock: only the adoption below holds it. A Root holds anything,
         // so the walk tells film folders from show folders itself.
         let walk_root = root.clone();
-        let scanned_path = root.clone();
         let (mut walked, missing) = tokio::task::spawn_blocking(move || {
             let walked = walk(&walk_root, Kind::ALL)?;
             Ok::<_, WalkError>((walked, missing_from_disk(&walk_root, recorded)))
@@ -422,11 +396,11 @@ impl LibraryScan {
             .store
             .call(move |connection| {
                 Ok(commit_scan(
-                    connection, &bus, &id, &root, walked, missing, options,
+                    connection, &bus, &id, &root, walked, missing, options, started,
                 ))
             })
             .await?;
-        let (adoption, gone, last) = committed?;
+        let (adoption, gone) = committed?;
         tracing::info!(
             root = %root_id,
             adopted = adoption.adopted.len(),
@@ -437,7 +411,6 @@ impl LibraryScan {
             total_ms = started.elapsed().as_millis(),
             "library scan finished"
         );
-        gauges::scanned(root_id, &scanned_path, last, started.elapsed());
         Ok(RootScan::new(adoption, gone))
     }
 
@@ -692,6 +665,7 @@ fn unmatched_page(
 /// the commit that records the new one and deletes the old file after, so under the lock
 /// a replaced file is either on disk or no longer live: never gone, warned about, or
 /// counted towards refusing the Root.
+#[allow(clippy::too_many_arguments, reason = "one scan's parts, passed once")]
 fn commit_scan(
     connection: &mut Connection,
     bus: &EventBus,
@@ -700,7 +674,8 @@ fn commit_scan(
     walked: Walked,
     missing: Vec<LibraryPath>,
     options: ScanOptions,
-) -> Result<(Adoption, Vec<LibraryPath>, Scanned), Stopped> {
+    started: Instant,
+) -> Result<(Adoption, Vec<LibraryPath>), Stopped> {
     let live: HashSet<LibraryPath> = media_file::live_paths(connection, root_id)?
         .into_iter()
         .collect();
@@ -728,22 +703,26 @@ fn commit_scan(
         }
         return Err(Stopped::Recorded(refusal));
     }
-    let (adoption, scanned) = record_scan(connection, bus, root_id, walked, &gone, &options)?;
-    scan_refusal::forget(root_id, root);
-    Ok((adoption, gone, scanned))
+    let adoption = record_scan(
+        connection, bus, root_id, root, walked, &gone, &options, started,
+    )?;
+    Ok((adoption, gone))
 }
 
 /// Adopts what the walk found, marks `gone` files gone and raises their Warnings, closes
 /// the Warnings of files that are back, replaces the Root's unmatched list and appends
 /// `library_scanned` if any of that changed something, in one transaction.
+#[allow(clippy::too_many_arguments, reason = "one scan's parts, passed once")]
 fn record_scan(
     connection: &mut Connection,
     bus: &EventBus,
     root_id: &RootId,
+    root: &Path,
     mut walked: Walked,
     gone: &[LibraryPath],
     options: &ScanOptions,
-) -> Result<(Adoption, Scanned), StoreError> {
+    started: Instant,
+) -> Result<Adoption, StoreError> {
     let transaction = connection.transaction()?;
     // Before `leave_out_settled`, so the pieces split off are listed as extra videos.
     for set in &walked.unjoined {
@@ -806,6 +785,8 @@ fn record_scan(
         known: adoption.known,
         unmatched: count(adoption.unmatched.len()),
         gone: count(gone.len()),
+        seconds: started.elapsed().as_secs_f64(),
+        path: root.to_path_buf(),
     };
     gauges::store(&transaction, root_id, &scanned)?;
     let event = Event::LibraryScanned {
@@ -833,7 +814,7 @@ fn record_scan(
     for event in logged {
         bus.publish(event);
     }
-    Ok((adoption, scanned))
+    Ok(adoption)
 }
 
 fn listed_unmatched(
@@ -1025,7 +1006,7 @@ struct Unplaced {
     folder: Option<String>,
     file: String,
     bytes: u64,
-    pieces: Option<Pieces>,
+    pieces: Option<Vec<Piece>>,
     reason: Unmatchable,
 }
 
@@ -1035,7 +1016,7 @@ impl Walked {
         self.unmatched.push(Unmatched { path, reason });
     }
 
-    fn film(&mut self, folder: Option<&str>, file: &str, bytes: u64, pieces: Option<Pieces>) {
+    fn film(&mut self, folder: Option<&str>, file: &str, bytes: u64, pieces: Option<Vec<Piece>>) {
         let path = match folder {
             Some(folder) => format!("{folder}/{file}"),
             None => file.to_owned(),
@@ -1082,11 +1063,7 @@ impl Walked {
                         bytes: *bytes,
                     })
                     .collect();
-                let pieces = Pieces {
-                    rest,
-                    joined: set.joined,
-                };
-                self.film(Some(&set.folder), first, *bytes, Some(pieces));
+                self.film(Some(&set.folder), first, *bytes, Some(rest));
                 continue;
             }
             let Some((film, bytes)) = set.files.get(set.largest) else {
@@ -1297,6 +1274,15 @@ fn numbered_set(names: &[&str]) -> Option<(Joined, Vec<usize>)> {
         _ => Joined::Disc,
     };
     Some((joined, set.into_iter().map(|(_, index)| index).collect()))
+}
+
+/// Why numbered files are one film and not several. Anything less is never joined.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Joined {
+    /// Numbered by disc (`cd`, `disc`, `dvd`), with no two of them feature length.
+    Disc,
+    /// Numbered by `part`/`pt`, and every one read as well under a feature's length.
+    Length,
 }
 
 /// A film runs at least this long, so two numbered files this long are two films.
@@ -1549,8 +1535,16 @@ mod tests {
                     auto_import,
                     ..ScanOptions::default()
                 };
-                let (adoption, _) =
-                    record_scan(connection, &bus, &root_id, walked, &gone, &options)?;
+                let adoption = record_scan(
+                    connection,
+                    &bus,
+                    &root_id,
+                    &root,
+                    walked,
+                    &gone,
+                    &options,
+                    Instant::now(),
+                )?;
                 let unmatched = adoption.unmatched.clone();
                 Ok((adoption, unmatched))
             })
@@ -1610,7 +1604,7 @@ mod tests {
             ..ScanOptions::default()
         };
         let commit_bus = bus.clone();
-        let (_, gone, _) = store
+        let (_, gone) = store
             .call(move |connection| {
                 Ok(commit_scan(
                     connection,
@@ -1620,6 +1614,7 @@ mod tests {
                     walked,
                     missing,
                     options,
+                    Instant::now(),
                 ))
             })
             .await
@@ -2426,9 +2421,78 @@ mod tests {
         assert!(listed.roots[&RootId::new("films")].refused.is_none());
     }
 
-    /// `root_list` gives a Root's latest scan, quiet or not, the same after a restart.
+    /// A restart forgets nothing `root_list` and the scan gauges show: each Root's last
+    /// scan with its duration, and a refused Root's refusal.
     #[tokio::test]
-    async fn the_last_scan_is_the_latest_after_a_restart() {
+    async fn a_restart_keeps_the_last_scans_and_refusals() {
+        use bowerbird_core::{CallContext, Caller, NoInput};
+        use metrics_exporter_prometheus::PrometheusBuilder;
+
+        use crate::root_storage::RootList;
+
+        let dir = tempfile::tempdir().unwrap();
+        let films = dir.path().join("films");
+        touch(&films, "Dune (2021)/Dune (2021).mkv", 2000);
+        touch(&films, "holiday.mkv", 2000);
+        let roots = [("films", films), ("unmounted", dir.path().join("nowhere"))];
+        // Fixed, so the age gauge is the same on both sides, and not 0.
+        let now = bowerbird_core::date::now_seconds() + 60;
+        // What a process shows: root_list's answer and the scan gauges' lines.
+        let shown = |store: Store| {
+            let scan = scanner(&store, &roots, Tagged(BTreeMap::new()));
+            async move {
+                let list = RootList {
+                    store: store.clone(),
+                    placement: scan.placement.clone(),
+                };
+                let caller = CallContext {
+                    caller: Caller::Local,
+                };
+                let listed = list.call(caller, NoInput {}).await.unwrap();
+                let library = scan.placement.library();
+                let recorder = PrometheusBuilder::new().build_recorder();
+                let handle = recorder.handle();
+                store
+                    .call(move |c| {
+                        metrics::with_local_recorder(&recorder, || {
+                            crate::gauges::set(c, now, library.as_ref())
+                        })
+                    })
+                    .await
+                    .unwrap();
+                let rendered = handle.render();
+                let gauges: BTreeSet<String> = rendered
+                    .lines()
+                    .filter(|line| line.starts_with("bowerbird_library_scan"))
+                    .map(str::to_owned)
+                    .collect();
+                (serde_json::to_value(&listed.roots).unwrap(), gauges)
+            }
+        };
+
+        let store = store_in(dir.path());
+        let scanned = scanner(&store, &roots, Tagged(BTreeMap::new()))
+            .scan(LibraryScanInput::default())
+            .await
+            .unwrap();
+        assert!(scanned.roots[&RootId::new("unmounted")].refused.is_some());
+        let before = shown(store).await;
+        assert_eq!(before.0["films"]["last_scan"]["adopted"], 1, "{before:?}");
+        assert_eq!(before.0["unmounted"]["refused"]["cause"], "missing");
+        assert!(
+            before
+                .1
+                .iter()
+                .any(|line| line.starts_with("bowerbird_library_scan_duration_seconds")),
+            "{before:?}"
+        );
+
+        assert_eq!(shown(store_in(dir.path())).await, before);
+    }
+
+    /// `root_list` gives a Root's latest scan, quiet or not.
+    #[tokio::test]
+    async fn the_last_scan_is_the_latest() {
         use bowerbird_core::{CallContext, Caller, NoInput, date};
 
         use crate::root_storage::{LastScan, RootList};
@@ -2439,7 +2503,6 @@ mod tests {
         touch(&films, "Heat (1995).mkv", 2000);
         touch(&films, "holiday.mkv", 2000);
         let store = store_in(dir.path());
-        let root_id = RootId::new("restarted");
         let scan = scanner(&store, &[("restarted", films)], Tagged(BTreeMap::new()));
         let list = RootList {
             store: store.clone(),
@@ -2476,9 +2539,6 @@ mod tests {
         scan.scan(LibraryScanInput::default()).await.unwrap();
         let quiet = last().await;
         assert_eq!(quiet.1, [0, 2, 1, 0], "the second scan only knows");
-
-        crate::gauges::forget(&root_id);
-        assert_eq!(last().await, quiet, "after a restart");
     }
 
     #[test]
@@ -3173,7 +3233,7 @@ mod tests {
         assert_eq!(paths, [one], "the largest is the film");
         assert_eq!(extra(&unmatched), [two]);
 
-        // As #266 left it: both pieces of one Part, the join recorded as no more than a guess.
+        // As #266 left it: both pieces of one Part.
         let part_id = adoption.adopted[0].part_id.clone();
         let title_id = adoption.adopted[0].title_id.clone();
         store

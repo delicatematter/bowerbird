@@ -249,13 +249,12 @@ pub struct RootStatus {
     /// What a placement here tries, in order: Config's, else the probe's, else `zfs`'s.
     /// Empty while the probe found the Root read-only: nothing can be placed there.
     pub effective_methods: Vec<PlacementMethod>,
-    /// This process's last scan of the path, else the last stored one. Absent until scanned.
+    /// The last scan of the path. Absent until scanned.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last_scan: Option<LastScan>,
-    /// Why scans refuse the path: the latest scan's refusal, kept by this process only
-    /// while its `scan_refused` Warning outlives a restart; or, as the disk is now, an
-    /// overlap with another Root or one of Bowerbird's own folders, which placements refuse
-    /// too.
+    /// Why scans refuse the path: the latest scan's refusal, kept while its `scan_refused`
+    /// Warning is open; or, as the disk is now, an overlap with another Root or one of
+    /// Bowerbird's own folders, which placements refuse too.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub refused: Option<ScanRefusal>,
 }
@@ -286,7 +285,7 @@ impl Operation for RootList {
         };
         let ids: Vec<RootId> = library.roots.keys().cloned().collect();
         let scanned_library = library.clone();
-        let (probes, mut scans) = self
+        let (probes, mut scans, mut refusals) = self
             .store
             .call(move |connection| {
                 let probes = ids
@@ -294,7 +293,8 @@ impl Operation for RootList {
                     .map(|id| Ok((get(connection, &id)?, id)))
                     .collect::<Result<Vec<_>, StoreError>>()?;
                 let scans = crate::gauges::last_scanned(connection, &scanned_library)?;
-                Ok((probes, scans))
+                let refusals = scan_refusal::kept(connection, &scanned_library)?;
+                Ok((probes, scans, refusals))
             })
             .await?;
         let mut overlaps = {
@@ -303,7 +303,6 @@ impl Operation for RootList {
                 .await
                 .map_err(|e| OperationError::new(ErrorKind::Internal, e.to_string()))?
         };
-        let mut refusals = scan_refusal::kept(&library);
         let mut roots = BTreeMap::new();
         for (probe, id) in probes {
             let last_scan = scans.remove(&id).map(LastScan::from);

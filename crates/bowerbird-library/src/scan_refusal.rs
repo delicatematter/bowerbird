@@ -3,15 +3,14 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
 
 use bowerbird_core::id::RootId;
-use bowerbird_core::{ErrorKind, LoggedEvent, OperationError, WarningKind, text_enum};
-use bowerbird_store::StoreError;
+use bowerbird_core::{ErrorKind, Library, LoggedEvent, OperationError, WarningKind, text_enum};
 use bowerbird_store::warning::{self, NewWarning, Subject};
-use rusqlite::Connection;
+use bowerbird_store::{StoreError, record};
+use rusqlite::{Connection, OptionalExtension};
 use schemars::JsonSchema;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 text_enum! {
     /// Why a scan refused a Root.
@@ -32,7 +31,7 @@ text_enum! {
 }
 
 /// Why a scan refused a Root, changing nothing in it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct ScanRefusal {
     /// RFC 3339, UTC.
     pub at: String,
@@ -86,9 +85,28 @@ impl ScanRefusal {
     }
 }
 
-/// Each Root's refusal by the path scanned, until a scan of it succeeds. In memory, as
-/// `gauges` keeps quiet scans: the Warning is what outlives a restart.
-static REFUSED: Mutex<BTreeMap<(RootId, PathBuf), ScanRefusal>> = Mutex::new(BTreeMap::new());
+/// A Root's latest refusal as `library_scan_refusal` stores it, with the path refused: a
+/// Root moved elsewhere shows no refusal of the old place.
+#[derive(Debug, Serialize, Deserialize)]
+struct KeptRefusal {
+    path: PathBuf,
+    #[serde(flatten)]
+    refusal: ScanRefusal,
+}
+
+fn kept_refusals(connection: &Connection) -> Result<Vec<(RootId, KeptRefusal)>, StoreError> {
+    let mut statement = connection.prepare("SELECT root_id, body FROM library_scan_refusal")?;
+    let rows = statement.query_map([], |row| {
+        Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+    })?;
+    let mut kept = Vec::new();
+    for row in rows {
+        let (root_id, body) = row?;
+        let refusal = record::decode("library_scan_refusal", &root_id, &body)?;
+        kept.push((RootId::new(root_id), refusal));
+    }
+    Ok(kept)
+}
 
 /// Keeps the refusal and raises a `scan_refused` Warning, unless one with the same cause is
 /// open: a scheduled scan refusing every interval raises it once. Run it under the store's
@@ -99,18 +117,39 @@ pub(crate) fn refused(
     path: &Path,
     refusal: &ScanRefusal,
 ) -> Result<Vec<LoggedEvent>, StoreError> {
-    let key = (root_id.clone(), path.to_path_buf());
-    let before = REFUSED
-        .lock()
-        .ok()
-        .and_then(|mut kept| kept.insert(key, refusal.clone()))
-        .map(|before| before.cause);
     let transaction = connection.transaction()?;
+    let before = transaction
+        .query_row(
+            "SELECT body FROM library_scan_refusal WHERE root_id = ?1",
+            [root_id.as_str()],
+            |row| row.get::<_, String>(0),
+        )
+        .optional()?
+        .map(|body| record::decode::<KeptRefusal>("library_scan_refusal", root_id.as_str(), &body))
+        .transpose()?
+        .filter(|kept| kept.path == path)
+        .map(|kept| kept.refusal);
+    let kept = KeptRefusal {
+        path: path.to_path_buf(),
+        refusal: refusal.clone(),
+    };
+    transaction.execute(
+        "INSERT INTO library_scan_refusal (root_id, body) VALUES (?1, ?2)
+             ON CONFLICT (root_id) DO UPDATE SET body = excluded.body",
+        (root_id.as_str(), record::encode(&kept)?),
+    )?;
+    let says = |refusal: &ScanRefusal| format!("{}; {}", refusal.reason, refusal.hint);
+    if before
+        .as_ref()
+        .is_none_or(|before| says(before) != says(refusal))
+    {
+        tracing::warn!(root = %root_id, refused = says(refusal), "library scan refused a Root");
+    }
     let subject = Subject::Root(root_id.clone());
     let open = warning::open_about(&transaction, &subject, WarningKind::ScanRefused)?;
-    // After a restart nothing is kept: the open Warning stands.
-    let same = before.is_none_or(|cause| cause == refusal.cause);
+    let same = before.is_none_or(|before| before.cause == refusal.cause);
     if !open.is_empty() && same {
+        transaction.commit()?;
         return Ok(Vec::new());
     }
     let mut logged = Vec::new();
@@ -137,11 +176,19 @@ pub(crate) fn refused(
     Ok(logged)
 }
 
-/// A scan of the Root succeeded: closes its `scan_refused` Warning, in the scan's transaction.
+/// A scan of the Root succeeded: closes its `scan_refused` Warning and drops its kept
+/// refusal, in the scan's transaction.
 pub(crate) fn close(
     connection: &Connection,
     root_id: &RootId,
 ) -> Result<Vec<LoggedEvent>, StoreError> {
+    let forgotten = connection.execute(
+        "DELETE FROM library_scan_refusal WHERE root_id = ?1",
+        [root_id.as_str()],
+    )?;
+    if forgotten > 0 {
+        tracing::info!(root = %root_id, "library scan no longer refuses a Root");
+    }
     let subject = Subject::Root(root_id.clone());
     warning::open_about(connection, &subject, WarningKind::ScanRefused)?
         .iter()
@@ -149,19 +196,24 @@ pub(crate) fn close(
         .collect()
 }
 
-/// Forgets the kept refusal once the scan that closed the Warning has committed.
-pub(crate) fn forget(root_id: &RootId, path: &Path) {
-    if let Ok(mut kept) = REFUSED.lock() {
-        kept.remove(&(root_id.clone(), path.to_path_buf()));
-    }
-}
-
-/// Closes the `scan_refused` and `read_only` Warnings of Roots no longer in the Library:
-/// nothing would scan or probe them again.
+/// Closes the `scan_refused` and `read_only` Warnings of Roots no longer in the Library,
+/// and drops their kept refusals: nothing would scan or probe them again.
 pub(crate) fn close_gone_roots(
     connection: &Connection,
     roots: &BTreeSet<RootId>,
 ) -> Result<Vec<LoggedEvent>, StoreError> {
+    let kept: Vec<String> = connection
+        .prepare("SELECT root_id FROM library_scan_refusal")?
+        .query_map([], |row| row.get(0))?
+        .collect::<Result<_, _>>()?;
+    for root_id in kept {
+        if !roots.contains(&RootId::new(&root_id)) {
+            connection.execute(
+                "DELETE FROM library_scan_refusal WHERE root_id = ?1",
+                [&root_id],
+            )?;
+        }
+    }
     let mut logged = Vec::new();
     for open in warning::list(connection)? {
         let gone = open.root_id.as_ref().is_some_and(|id| !roots.contains(id));
@@ -174,12 +226,13 @@ pub(crate) fn close_gone_roots(
 }
 
 /// The kept refusal of each Root at its configured path.
-pub(crate) fn kept(library: &bowerbird_core::Library) -> BTreeMap<RootId, ScanRefusal> {
-    let Ok(kept) = REFUSED.lock() else {
-        return BTreeMap::new();
-    };
-    kept.iter()
-        .filter(|((id, path), _)| library.root(id).is_some_and(|root| &root.path == path))
-        .map(|((id, _), refusal)| (id.clone(), refusal.clone()))
-        .collect()
+pub(crate) fn kept(
+    connection: &Connection,
+    library: &Library,
+) -> Result<BTreeMap<RootId, ScanRefusal>, StoreError> {
+    Ok(kept_refusals(connection)?
+        .into_iter()
+        .filter(|(id, kept)| library.root(id).is_some_and(|root| root.path == kept.path))
+        .map(|(id, kept)| (id, kept.refusal))
+        .collect())
 }

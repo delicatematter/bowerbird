@@ -103,9 +103,9 @@
 **Revisit if:** a reader of Part states alone has to tell an upgrading Part from an idle one.
 
 ### Retire the old file after the commit
-**Chose:** the new file is placed, then recorded with the old rows marked `replaced_by` in one transaction, then the old files are removed. Every other live file of the Part is retired, a second adopted edition included, but a piece joined by a guess only loses its row, its file left on disk (library.md, films in pieces). Placing never replaces a file; a new file taking the old one's name deletes it just before, the Part `processing` meanwhile ([file-safety.md](file-safety.md#placing-never-replaces-the-old-file-under-the-same-name-goes-just-before)). Placing a film raises `videos_beside` naming other videos in its folder that may be films.
+**Chose:** the new file is placed, then recorded with the old rows marked `replaced_by` in one transaction, then the old files are removed. Every other live file of the Part is retired, a second adopted edition and every piece of a joined film included (library.md, films in pieces). Placing never replaces a file; a new file taking the old one's name deletes it just before, the Part `processing` meanwhile ([file-safety.md](file-safety.md#placing-never-replaces-the-old-file-under-the-same-name-goes-just-before)). Placing a film raises `videos_beside` naming other videos in its folder that may be films.
 **Over:** removing the old file before or inside the transaction.
-**Because:** a crash leaves at worst an orphan file, never a Part without one. Decide never replaces a file that meets no Level, since it may be one the scan adopted (rules.md). A guessed piece or a video beside may be another film, so deleting it is a person's call (#159 8.9).
+**Because:** a crash leaves at worst an orphan file, never a Part without one. Decide never replaces a file that meets no Level, since it may be one the scan adopted (rules.md). A video beside may be another film, so deleting it is a person's call (#159 8.9).
 **Revisit if:** orphans from crashes show up; a sweep over replaced rows can remove them.
 
 ### Cancel at a Step boundary, and remove what only the Job used

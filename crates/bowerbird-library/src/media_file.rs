@@ -7,7 +7,7 @@ use std::path::Path;
 use bowerbird_core::FileNumbering;
 use bowerbird_core::id::{MediaFileId, PartId, RootId, TitleId};
 use bowerbird_core::plugin::{Unchecked, unchecked};
-use bowerbird_core::{ExternalIds, Kind, Part, PartState, Quality, Revision, date, text_enum};
+use bowerbird_core::{ExternalIds, Kind, Part, PartState, Quality, Revision, date};
 use bowerbird_store::record::{decode, encode};
 use bowerbird_store::{StoreError, Tables, want};
 use rusqlite::{Connection, OptionalExtension, Params};
@@ -52,8 +52,9 @@ impl fmt::Display for LibraryPath {
 pub struct FoundFilm {
     pub path: LibraryPath,
     pub bytes: u64,
-    /// A film stored in several files (`cd1`, `cd2`): the pieces after `path`.
-    pub pieces: Option<Pieces>,
+    /// A film certainly stored in several files (`cd1`, `cd2`): the pieces after `path`,
+    /// in order.
+    pub pieces: Option<Vec<Piece>>,
     pub film: Identified,
     /// What the file carries inside it, or beside it; an id finds a Title its name would
     /// not, such as one under a translated name.
@@ -65,23 +66,6 @@ pub struct FoundFilm {
 pub struct Piece {
     pub path: LibraryPath,
     pub bytes: u64,
-}
-
-/// The pieces of a film after its first, in order, and what made them certainly one film.
-#[derive(Debug, Clone)]
-pub struct Pieces {
-    pub rest: Vec<Piece>,
-    pub joined: Joined,
-}
-
-text_enum! {
-    /// Why numbered files are one film and not several. Anything less is never joined.
-    pub enum Joined ("join reason") {
-        /// Numbered by disc (`cd`, `disc`, `dvd`), with no two of them feature length.
-        Disc = "disc",
-        /// Numbered by `part`/`pt`, and every one read as well under a feature's length.
-        Length = "length",
-    }
 }
 
 /// A show folder and the episode files found in it.
@@ -173,12 +157,10 @@ pub fn adopt(
             path: file.path,
             bytes: file.bytes,
         };
-        let (rest, joined) = match file.pieces {
-            Some(pieces) => (pieces.rest, Some(pieces.joined)),
-            None => (Vec::new(), None),
-        };
+        let joined = file.pieces.is_some();
+        let rest = file.pieces.unwrap_or_default();
         for (index, piece) in std::iter::once(first).chain(rest).enumerate() {
-            let number = joined.map(|_| u32::try_from(index + 1).unwrap_or(u32::MAX));
+            let number = joined.then(|| u32::try_from(index + 1).unwrap_or(u32::MAX));
             let media_file_id = record_piece(
                 connection,
                 &NewMediaFile {
@@ -191,7 +173,6 @@ pub fn adopt(
                     unchecked: unchecked_on_disk(&piece.path),
                 },
                 number,
-                joined,
             )?;
             adoption.adopted.push(Adopted {
                 path: piece.path,
@@ -489,9 +470,6 @@ pub struct MediaFile {
     pub gone_at: Option<String>,
     /// 1, 2, ... for a film stored in several files (cd1, cd2): together they are its file.
     pub piece: Option<u32>,
-    /// What made the pieces certainly one film. An upgrade retires a piece only when this
-    /// is set: a guess could be a second film.
-    pub joined: Option<Joined>,
 }
 
 /// An adopted file is never verified; this records only whether its container is one
@@ -503,14 +481,13 @@ pub(crate) fn unchecked_on_disk(path: &LibraryPath) -> Option<Unchecked> {
 /// The Part's row already at the path is taken over: the Placement replaced its file. A
 /// multi-episode file is recorded once for each Part it holds.
 pub fn record(connection: &Connection, file: &NewMediaFile) -> Result<MediaFileId, StoreError> {
-    record_piece(connection, file, None, None)
+    record_piece(connection, file, None)
 }
 
 fn record_piece(
     connection: &Connection,
     file: &NewMediaFile,
     piece: Option<u32>,
-    joined: Option<Joined>,
 ) -> Result<MediaFileId, StoreError> {
     let taken_over: Option<MediaFileId> = connection
         .query_row(
@@ -532,7 +509,6 @@ fn record_piece(
         replaced_by: None,
         gone_at: None,
         piece,
-        joined,
     };
     write(connection, &recorded)?;
     Ok(recorded.id)
@@ -717,25 +693,14 @@ pub fn sharing(connection: &Connection, file: &MediaFile) -> Result<Vec<PartId>,
 }
 
 /// The Part's other live rows, which `by` replaces; the caller asks the Guard about each
-/// file, then marks the row with [`replace`]. A piece joined by a guess may be another
-/// film (#159 8.9): its row goes here instead, so the file stays on disk, no
-/// longer this Part's, and the next scan lists it.
+/// file, then marks the row with [`replace`].
 pub fn retiring(
     connection: &Connection,
     part_id: &PartId,
     by: &MediaFileId,
 ) -> Result<Vec<MediaFile>, StoreError> {
-    let mut going = Vec::new();
-    for file in live(connection, part_id)? {
-        if file.id == *by {
-            continue;
-        }
-        if file.piece.is_some() && file.joined.is_none() {
-            connection.execute("DELETE FROM media_file WHERE id = ?1", [&file.id])?;
-        } else {
-            going.push(file);
-        }
-    }
+    let mut going = live(connection, part_id)?;
+    going.retain(|file| file.id != *by);
     Ok(going)
 }
 
@@ -795,7 +760,6 @@ pub fn split(
                 split.push(path.clone());
             } else {
                 file.piece = None;
-                file.joined = None;
                 write(connection, &file)?;
                 kept.push(file.part_id);
             }

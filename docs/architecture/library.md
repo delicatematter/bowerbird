@@ -55,9 +55,9 @@
 **Revisit if:** a scan on a cold spinning-disk Root takes more than a few seconds, or a Sink needs the adopted paths.
 
 ### Each Root's last scan is stored, one row per Root
-**Chose:** every scan that is not refused overwrites its Root's row in `library_last_scan` in the scan's transaction; `root_list` and the gauges read it after a restart (#641).
-**Over:** the last `library_scanned`, pieced out with the `library_scan` Schedule's runs; an Event for every scan.
-**Because:** a quiet scan logs no Event, so after a restart the Event showed an older scan, and a quiet scan by hand left no trace anywhere. The row holds the scan's own counts. A Root scanned only before this table existed shows no last scan until the startup scan.
+**Chose:** every scan that is not refused overwrites its Root's row in `library_last_scan` in the scan's transaction, with its duration and the path scanned; `root_list` and the gauges read only that row, never process memory (#641, #442).
+**Over:** the last `library_scanned`, pieced out with the `library_scan` Schedule's runs; an Event for every scan; a copy in process memory.
+**Because:** a quiet scan logs no Event, so after a restart the Event showed an older scan, and a quiet scan by hand left no trace anywhere. The row holds the scan's own counts. A copy in memory is a second answer that a restart forgets. The path keeps a Root moved elsewhere from showing the old place's scan.
 **Revisit if:** pages need more than the last scan per Root.
 
 ### One Library item holds the Roots
@@ -103,9 +103,9 @@
 **Revisit if:** union filesystems with many branches lose one branch (under 10%) unnoticed.
 
 ### A refused scan is a Warning about the Root, kept until a scan succeeds
-**Chose:** a refusal raises one `scan_refused` Warning naming the Root, not a Title, and no answer: a scan of the Root that succeeds closes it, and a new cause replaces it. `root_list` gives the latest refusal (`ScanRefusal`) from memory, beside the last good `last_scan`. The refusal is decided and kept under the store's lock, so a scan that succeeds meanwhile cannot be overtaken by it.
-**Over:** a Warning per refused scan; an answer that closes it; a table of refusals; leaving refusals client-side.
-**Because:** the worker refuses an unmounted Root at every interval, unseen until a person opens the On disk page (#282). A closed Warning would come back at the next interval, and only a scan, after a person looked, settles it. After a restart the open Warning stands until the startup scan refuses again.
+**Chose:** a refusal raises one `scan_refused` Warning naming the Root, not a Title, and no answer: a scan of the Root that succeeds closes it, and a new cause replaces it. The latest refusal (`ScanRefusal`) and the path refused are kept in `library_scan_refusal` while the Warning is open, written and removed with it; `root_list` gives it beside the last good `last_scan`. The refusal is decided and kept under the store's lock, so a scan that succeeds meanwhile cannot be overtaken by it.
+**Over:** a Warning per refused scan; an answer that closes it; a table of every refusal; leaving refusals client-side; the refusal in process memory; its counts and cause on the Warning itself.
+**Because:** the worker refuses an unmounted Root at every interval, unseen until a person opens the On disk page (#282). A closed Warning would come back at the next interval, and only a scan, after a person looked, settles it. After a restart the page shows the same refusal, counts included, and a repeat of the same cause raises nothing. The Warning has only a reason and a time, not the cause and counts the On disk page shows, and widening the Warning for one kind would change a type every page reads.
 **Revisit if:** a Warning about something other than a Title or a Root is needed; then the Warning should name what it is about generically.
 
 ### A scan answers with counts and the first 20 of each list
@@ -157,7 +157,7 @@
 **Revisit if:** people want a changed `adopted_profile` to reach Titles an earlier one gave a Profile.
 
 ### A film in numbered pieces is one film with several files, only when certain
-**Chose:** in a film folder, when the largest video is one of a set named alike but for one `cd`/`disc`/`dvd`/`part`/`pt` number, numbered 1 to n with none missing, the set is one Part with a media file per piece (`piece` 1..n, `joined` saying why) only when it is certain: a disc word with no two pieces feature length (60 minutes), or `part`/`pt` with every piece's container read at under 45 minutes. Otherwise the largest is the film and the rest are `extra_video`, and each scan splits a Part joined from such a set, keeping the largest. Decide weighs a join's summed size; an upgrade retires a piece only when `joined` is set, and drops any other piece's row, leaving its file.
+**Chose:** in a film folder, when the largest video is one of a set named alike but for one `cd`/`disc`/`dvd`/`part`/`pt` number, numbered 1 to n with none missing, the set is one Part with a media file per piece (`piece` 1..n) only when it is certain: a disc word with no two pieces feature length (60 minutes), or `part`/`pt` with every piece's container read at under 45 minutes. Otherwise the largest is the film and the rest are `extra_video`, and each scan splits a Part joined from such a set, keeping the largest. Decide weighs a join's summed size; an upgrade retires every piece. No scan records a join it is not certain of, so no piece is a guess.
 **Over:** joining any such set (#266); using the Title's running time, which Bowerbird does not store.
 **Because:** `Part 1` and `Part 2` are as often two films of one story as one film cut in two, and an upgrade of a wrong join deletes a film (#159 8.9). A wrong refusal only lists a piece as an extra. Different years or titles differ outside the number, so they never form a set; a length that cannot be read proves nothing.
 **Revisit if:** metadata keeps a running time, so a `part` set adding up to it can join; or split films of 45 to 60 minutes a piece show up unjoined; or sets show up loose at a Root's top level, which the walk does not join.

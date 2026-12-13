@@ -42,6 +42,13 @@ CREATE TABLE IF NOT EXISTS library_last_scan (
     body TEXT NOT NULL CHECK (json_valid(body))
 ) STRICT;
 
+-- Each Root's latest Scan refusal while its `scan_refused` Warning is open; `body` is its
+-- `KeptRefusal`.
+CREATE TABLE IF NOT EXISTS library_scan_refusal (
+    root_id TEXT PRIMARY KEY,
+    body TEXT NOT NULL CHECK (json_valid(body))
+) STRICT;
+
 -- Paths a person said are not media, and everything under them: no scan lists or adopts
 -- them again.
 CREATE TABLE IF NOT EXISTS library_ignored (

@@ -1,9 +1,7 @@
 //! The Library's bytes and each Root's last scan, for `/metrics` and `root_list`.
 
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
-use std::sync::Mutex;
-use std::time::Duration;
+use std::path::PathBuf;
 
 use bowerbird_core::Library;
 use bowerbird_core::id::RootId;
@@ -14,7 +12,7 @@ use serde::{Deserialize, Serialize};
 /// One Root's last scan, as the gauges show it and `library_last_scan` stores it. Not the
 /// `library_scanned` payload: that lacks `at`, and a scan that changed nothing logs no
 /// Event.
-#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) struct Scanned {
     /// Unix seconds.
     pub at: i64,
@@ -22,64 +20,34 @@ pub(crate) struct Scanned {
     pub known: u32,
     pub unmatched: u32,
     pub gone: u32,
+    /// How long the scan took, up to its commit.
+    pub seconds: f64,
+    /// So a Root moved elsewhere shows no scan of the old place.
+    pub path: PathBuf,
 }
 
-#[derive(Debug, Clone, Copy)]
-struct TimedScan {
-    scanned: Scanned,
-    took: Option<Duration>,
-}
-
-/// Each Root's last scan in this process, by the path scanned, with its duration; after a
-/// restart the stored one stands in. Kept here rather than set at the scan, so a Root
-/// gone from Config drops out with the rest of its series. The path keeps a Root moved
-/// elsewhere from showing the old place's scan, but only within one process: what is
-/// stored is keyed by Root alone.
-static LAST_SCANS: Mutex<BTreeMap<(RootId, PathBuf), TimedScan>> = Mutex::new(BTreeMap::new());
-
-pub(crate) fn scanned(root_id: &RootId, path: &Path, scanned: Scanned, took: Duration) {
-    if let Ok(mut last) = LAST_SCANS.lock() {
-        let took = Some(took);
-        let key = (root_id.clone(), path.to_path_buf());
-        last.insert(key, TimedScan { scanned, took });
-    }
-}
-
-/// What a restart does to [`LAST_SCANS`], for one Root.
-#[cfg(test)]
-pub(crate) fn forget(root_id: &RootId) {
-    if let Ok(mut last) = LAST_SCANS.lock() {
-        last.retain(|(id, _), _| id != root_id);
-    }
-}
-
-/// Each of `library`'s Roots' last scan: this process's, else the stored one.
-fn last_scans(
-    connection: &Connection,
-    library: &Library,
-) -> Result<BTreeMap<RootId, TimedScan>, StoreError> {
-    let mut last = stored_scans(connection)?;
-    last.retain(|root_id, _| library.roots.contains_key(root_id));
-    if let Ok(scans) = LAST_SCANS.lock() {
-        for ((root_id, path), scan) in scans.iter() {
-            if library.root(root_id).is_some_and(|root| &root.path == path) {
-                last.insert(root_id.clone(), *scan);
-            }
-        }
-    }
-    Ok(last)
-}
-
-/// [`last_scans`] without the durations, for `root_list`.
+/// Each of `library`'s Roots' last scan of the path it has now.
 pub(crate) fn last_scanned(
     connection: &Connection,
     library: &Library,
 ) -> Result<BTreeMap<RootId, Scanned>, StoreError> {
-    let last = last_scans(connection, library)?;
-    Ok(last
-        .into_iter()
-        .map(|(id, scan)| (id, scan.scanned))
-        .collect())
+    let mut statement = connection.prepare("SELECT root_id, body FROM library_last_scan")?;
+    let rows = statement.query_map([], |row| {
+        Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+    })?;
+    let mut scans = BTreeMap::new();
+    for row in rows {
+        let (root_id, body) = row?;
+        let scanned: Scanned = record::decode("library_last_scan", &root_id, &body)?;
+        let root_id = RootId::new(root_id);
+        if library
+            .root(&root_id)
+            .is_some_and(|root| root.path == scanned.path)
+        {
+            scans.insert(root_id, scanned);
+        }
+    }
+    Ok(scans)
 }
 
 /// `now` is Unix seconds. Only Roots in `library` get a series.
@@ -98,7 +66,7 @@ pub fn set(connection: &Connection, now: i64, library: Option<&Library>) -> Resu
     let Some(library) = library else {
         return Ok(());
     };
-    for (root_id, TimedScan { scanned, took }) in last_scans(connection, library)? {
+    for (root_id, scanned) in last_scanned(connection, library)? {
         let root = root_id.to_string();
         for (outcome, files) in [
             ("adopted", scanned.adopted),
@@ -109,10 +77,8 @@ pub fn set(connection: &Connection, now: i64, library: Option<&Library>) -> Resu
             metrics::gauge!("bowerbird_library_scan_files", "root" => root.clone(), "outcome" => outcome)
                 .set(f64::from(files));
         }
-        if let Some(took) = took {
-            metrics::gauge!("bowerbird_library_scan_duration_seconds", "root" => root.clone())
-                .set(took.as_secs_f64());
-        }
+        metrics::gauge!("bowerbird_library_scan_duration_seconds", "root" => root.clone())
+            .set(scanned.seconds);
         let age = now.saturating_sub(scanned.at).max(0);
         metrics::gauge!("bowerbird_library_scan_age_seconds", "root" => root).set(age as f64);
     }
@@ -144,20 +110,4 @@ pub(crate) fn store(
         (root_id.as_str(), record::encode(scanned)?),
     )?;
     Ok(())
-}
-
-/// Each Root's stored last scan; its duration is not stored.
-fn stored_scans(connection: &Connection) -> Result<BTreeMap<RootId, TimedScan>, StoreError> {
-    let mut statement = connection.prepare("SELECT root_id, body FROM library_last_scan")?;
-    let rows = statement.query_map([], |row| {
-        Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
-    })?;
-    let mut scans = BTreeMap::new();
-    for row in rows {
-        let (root_id, body) = row?;
-        let scanned = record::decode("library_last_scan", &root_id, &body)?;
-        let took = None;
-        scans.insert(RootId::new(root_id), TimedScan { scanned, took });
-    }
-    Ok(scans)
 }

@@ -535,9 +535,6 @@ export type JobSummary = {
   want_open: boolean;
 };
 
-/** Why numbered files are one film and not several. Anything less is never joined. */
-export type Joined = "disc" | "length";
-
 /**
  * A show numbered by season and episode is `show` (Sonarr's `series` is refused);
  * `daily_show` is numbered by air date, `anime` absolutely.
@@ -983,11 +980,6 @@ export type MediaFile = {
   added_at: string;
   bytes: number;
   id: MediaFileId;
-  /**
-   * What made the pieces certainly one film. An upgrade retires a piece only when this
-   * is set: a guess could be a second film.
-   */
-  joined: Joined | null;
   part_id: PartId;
   path: LibraryPath;
   /** 1, 2, ... for a film stored in several files (cd1, cd2): together they are its file. */
@@ -1455,16 +1447,15 @@ export type RootStatus = {
    */
   effective_methods: PlacementMethod[];
   holds?: Tag | null;
-  /** This process's last scan of the path, else the last stored one. Absent until scanned. */
+  /** The last scan of the path. Absent until scanned. */
   last_scan?: LastScan | null;
   path: string;
   /** Absent until the worker of a running `serve` has probed this path. */
   probe?: RootProbe | null;
   /**
-   * Why scans refuse the path: the latest scan's refusal, kept by this process only
-   * while its `scan_refused` Warning outlives a restart; or, as the disk is now, an
-   * overlap with another Root or one of Bowerbird's own folders, which placements refuse
-   * too.
+   * Why scans refuse the path: the latest scan's refusal, kept while its `scan_refused`
+   * Warning is open; or, as the disk is now, an overlap with another Root or one of
+   * Bowerbird's own folders, which placements refuse too.
    */
   refused?: ScanRefusal | null;
   /** As Config gives it; unset fields mean the probe decides. */

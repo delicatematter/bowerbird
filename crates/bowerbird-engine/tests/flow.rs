@@ -1134,107 +1134,89 @@ async fn a_disc_image_is_placed_only_when_the_setting_allows() {
 }
 
 /// #269: an upgrade deletes only the Part's own file. A second film beside it stays on disk
-/// and a `videos_beside` Warning names it; so do pieces the old rule joined by a guess.
+/// and a `videos_beside` Warning names it.
 #[tokio::test]
 async fn an_upgrade_beside_a_second_film_leaves_it_and_warns() {
-    for guessed in [false, true] {
-        let h = harness(false);
-        let want_id = h.matched_want().await;
-        let title_id = h.title_of(want_id.clone()).await;
-        let library = h.path("films");
-        let one = "Dune (2021)/Dune (2021) Part 1 [WEBDL-720p].mkv";
-        let two = "Dune (2021)/Dune (2021) Part 2 [WEBDL-720p].mkv";
-        std::fs::create_dir_all(library.join("Dune (2021)")).unwrap();
-        std::fs::write(library.join(one), b"720p").unwrap();
-        std::fs::write(library.join(two), b"720p").unwrap();
-        let id = want_id.clone();
-        h.store
-            .call(move |c| {
-                c.execute(
-                    "UPDATE title SET body = json_set(body, '$.profile_id', 'up')
-                     WHERE id = (SELECT title_id FROM want WHERE id = ?1)",
-                    [&id],
-                )?;
-                c.execute(
-                    "UPDATE part SET body = json_set(body, '$.state', 'available')",
-                    [],
-                )?;
-                let quality = r#"{"source":"web_dl","resolution":"720p","modifier":null}"#;
-                let files = if guessed {
-                    vec![(one, Some(1)), (two, Some(2))]
-                } else {
-                    vec![(one, None)]
-                };
-                let part: PartId = c.query_row("SELECT id FROM part", [], |r| r.get(0))?;
-                for (path, piece) in files {
-                    let id = common::hold(c, &part, "films", path, 4, quality)?;
-                    // A join no more than a guess, as #266 left it: no scan records one.
-                    c.execute(
-                        "UPDATE media_file SET body = json_set(body, '$.piece', ?2) WHERE id = ?1",
-                        (&id, piece),
-                    )?;
-                }
-                Ok(())
-            })
-            .await
-            .unwrap();
-        let engine = h.world.engine_in(
-            EngineSettings {
-                place_unchecked: true,
-                ..h.settings.clone()
-            },
-            Plugins {
-                indexers: indexers(vec![sized("Dune.2021.1080p.WEB-DL-GROUP", 6 * GB)]),
-                ..h.plugins.clone()
-            },
-            common::placement(&[("films", library.clone())]),
-        );
+    let h = harness(false);
+    let want_id = h.matched_want().await;
+    let title_id = h.title_of(want_id.clone()).await;
+    let library = h.path("films");
+    let one = "Dune (2021)/Dune (2021) Part 1 [WEBDL-720p].mkv";
+    let two = "Dune (2021)/Dune (2021) Part 2 [WEBDL-720p].mkv";
+    std::fs::create_dir_all(library.join("Dune (2021)")).unwrap();
+    std::fs::write(library.join(one), b"720p").unwrap();
+    std::fs::write(library.join(two), b"720p").unwrap();
+    let id = want_id.clone();
+    h.store
+        .call(move |c| {
+            c.execute(
+                "UPDATE title SET body = json_set(body, '$.profile_id', 'up')
+                 WHERE id = (SELECT title_id FROM want WHERE id = ?1)",
+                [&id],
+            )?;
+            c.execute(
+                "UPDATE part SET body = json_set(body, '$.state', 'available')",
+                [],
+            )?;
+            let quality = r#"{"source":"web_dl","resolution":"720p","modifier":null}"#;
+            let part: PartId = c.query_row("SELECT id FROM part", [], |r| r.get(0))?;
+            common::hold(c, &part, "films", one, 4, quality)?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+    let engine = h.world.engine_in(
+        EngineSettings {
+            place_unchecked: true,
+            ..h.settings.clone()
+        },
+        Plugins {
+            indexers: indexers(vec![sized("Dune.2021.1080p.WEB-DL-GROUP", 6 * GB)]),
+            ..h.plugins.clone()
+        },
+        common::placement(&[("films", library.clone())]),
+    );
 
-        let jobs = engine.search_title(title_id.clone()).await.unwrap();
-        engine.tick().await.unwrap();
-        h.client.complete(&ClientDownloadId::new("fake-1"), movie());
-        engine.tick().await.unwrap();
-        let (job, steps) = h.job(&jobs[0]).await;
-        assert_eq!(job.state, JobState::Succeeded, "{steps:#?}");
+    let jobs = engine.search_title(title_id.clone()).await.unwrap();
+    engine.tick().await.unwrap();
+    h.client.complete(&ClientDownloadId::new("fake-1"), movie());
+    engine.tick().await.unwrap();
+    let (job, steps) = h.job(&jobs[0]).await;
+    assert_eq!(job.state, JobState::Succeeded, "{steps:#?}");
 
-        assert_eq!(
-            library.join(one).exists(),
-            guessed,
-            "the one file of an unjoined Part is retired, a guessed piece never"
-        );
-        assert!(
-            library.join(two).exists(),
-            "guessed {guessed}: a film deleted"
-        );
-        let (live, warnings) = h
-            .store
-            .call(|c| {
-                let mut statement = c.prepare(
-                    "SELECT path FROM media_file WHERE json_extract(body, '$.replaced_by') IS NULL
-                     ORDER BY path",
-                )?;
-                let rows = statement.query_map([], |r| r.get::<_, String>(0))?;
-                let live = rows.collect::<Result<Vec<String>, _>>()?;
-                Ok((live, bowerbird_store::warning::list(c)?))
-            })
-            .await
-            .unwrap();
-        assert_eq!(
-            live,
-            ["Dune (2021)/Dune (2021) [WEBDL-1080p].mkv"],
-            "guessed pieces are no longer the Part's"
-        );
-        assert_eq!(warnings.len(), 1, "{warnings:#?}");
-        assert_eq!(warnings[0].kind, bowerbird_core::WarningKind::VideosBeside);
-        assert!(
-            warnings[0]
-                .message
-                .contains("Dune (2021) Part 2 [WEBDL-720p].mkv"),
-            "{}",
-            warnings[0].message
-        );
-        assert_eq!(warnings[0].answers, [bowerbird_core::WarningAnswer::Keep]);
-    }
+    assert!(
+        !library.join(one).exists(),
+        "the one file of an unjoined Part is retired"
+    );
+    assert!(library.join(two).exists(), "a film deleted");
+    let (live, warnings) = h
+        .store
+        .call(|c| {
+            let mut statement = c.prepare(
+                "SELECT path FROM media_file WHERE json_extract(body, '$.replaced_by') IS NULL
+                 ORDER BY path",
+            )?;
+            let rows = statement.query_map([], |r| r.get::<_, String>(0))?;
+            let live = rows.collect::<Result<Vec<String>, _>>()?;
+            Ok((live, bowerbird_store::warning::list(c)?))
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        live,
+        ["Dune (2021)/Dune (2021) [WEBDL-1080p].mkv"],
+        "the old file is no longer the Part's"
+    );
+    assert_eq!(warnings.len(), 1, "{warnings:#?}");
+    assert_eq!(warnings[0].kind, bowerbird_core::WarningKind::VideosBeside);
+    assert!(
+        warnings[0]
+            .message
+            .contains("Dune (2021) Part 2 [WEBDL-720p].mkv"),
+        "{}",
+        warnings[0].message
+    );
+    assert_eq!(warnings[0].answers, [bowerbird_core::WarningAnswer::Keep]);
 }
 
 /// #476: a search that asked no Indexer says so, not that nothing was on offer.

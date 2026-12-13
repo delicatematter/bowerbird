@@ -684,6 +684,7 @@ dependencies = [
  "bowerbird-parser",
  "bowerbird-store",
  "metrics",
+ "metrics-exporter-prometheus",
  "regex",
  "rusqlite",
  "schemars",
