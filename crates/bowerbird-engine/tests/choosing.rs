@@ -9,15 +9,24 @@ mod common;
 
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use bowerbird_core::id::{IndexerId, PartId, ProfileId, ReleaseId, TitleId};
-use bowerbird_core::plugin::{ClientDownloadId, DownloadFile, DownloadState, DownloadStatus};
-use bowerbird_core::{DownloadLink, ExternalIds, PartState, Release, Want, WantDetail, date};
+use bowerbird_core::plugin::{
+    ClientDownloadId, DownloadFile, DownloadState, DownloadStatus, FeedPage, FetchedLink,
+    IndexerProtocol, PageToken, SearchQuery,
+};
+use bowerbird_core::{
+    DownloadLink, ExternalIds, OperationError, PartState, Release, Want, WantDetail, date,
+};
 use bowerbird_engine::{Engine, EngineSettings, Plugins};
 use bowerbird_library::media_file;
 use bowerbird_store::want;
 use common::{FakeFeed, PAGE, World, now};
+use futures::FutureExt as _;
+use futures::future::BoxFuture;
 use serde_json::{Value, json};
+use tokio::sync::Notify;
 
 const MINUTE: i64 = 60;
 const HOUR: i64 = 3600;
@@ -1012,4 +1021,95 @@ async fn want_search_for_a_title_searches_a_held_film_its_profile_wants_better_t
     assert_eq!(h.jobs("running").await, 1);
     let again = h.call("want_search", plan).await.unwrap();
     assert_eq!(again["part_ids"], json!([]), "a running Job holds it");
+}
+
+/// The tracker, but its first search waits for `open`: the worker has read the Job and its
+/// Title and not yet written what it judged.
+struct Paused {
+    tracker: Arc<FakeFeed>,
+    armed: AtomicBool,
+    entered: Notify,
+    open: Notify,
+}
+
+impl IndexerProtocol for Paused {
+    fn search<'a>(
+        &'a self,
+        query: &'a SearchQuery,
+    ) -> BoxFuture<'a, Result<Vec<Release>, OperationError>> {
+        async move {
+            if self.armed.swap(false, Ordering::SeqCst) {
+                self.entered.notify_one();
+                self.open.notified().await;
+            }
+            self.tracker.search(query).await
+        }
+        .boxed()
+    }
+
+    fn has_feed(&self) -> bool {
+        false
+    }
+
+    fn feed_interval_minutes(&self) -> Option<f64> {
+        None
+    }
+
+    fn priority(&self) -> Option<u32> {
+        None
+    }
+
+    fn fetch_link<'a>(
+        &'a self,
+        release: &'a Release,
+    ) -> BoxFuture<'a, Result<FetchedLink, OperationError>> {
+        self.tracker.fetch_link(release)
+    }
+
+    fn feed_page<'a>(
+        &'a self,
+        next: Option<&'a PageToken>,
+    ) -> BoxFuture<'a, Result<FeedPage, OperationError>> {
+        self.tracker.feed_page(next)
+    }
+}
+
+/// A Profile change that commits while the worker searches under the old one: its choice
+/// is judged again under the new Profile, not sent to the download client (#397).
+#[tokio::test]
+async fn a_profile_changed_mid_search_is_judged_again_before_anything_is_taken() {
+    let hd = json!([{"resolution": "1080p"}]);
+    let profiles = json!({ "p": profile(hd, 0.0), "q": profile(json!([uhd()]), 0.0) });
+    let mut h = Harness::with_profiles(Way::Search, profiles).await;
+    let paused = Arc::new(Paused {
+        tracker: h.tracker.clone(),
+        armed: AtomicBool::new(true),
+        entered: Notify::new(),
+        open: Notify::new(),
+    });
+    h.engine = h.world.engine(
+        EngineSettings {
+            start_spacing_seconds: 0,
+            ..h.world.settings()
+        },
+        Plugins {
+            indexers: common::indexers(vec![("tracker", paused.clone())]),
+            profiles: common::profiles(h.profiles.clone()),
+            ..h.world.plugins()
+        },
+    );
+    let start = now();
+    h.tracker.find(vec![offer("A", "1080p", 10, start - WEEK)]);
+    h.engine.search_title(h.title_id.clone()).await.unwrap();
+
+    let engine = h.engine.clone();
+    let worker = tokio::spawn(async move { engine.tick_at(start).await });
+    paused.entered.notified().await;
+    h.set_title_profile("q").await;
+    paused.open.notify_one();
+    worker.await.unwrap().unwrap();
+
+    assert_eq!(h.taken(), Vec::<String>::new(), "q refuses the 1080p");
+    assert_eq!(h.jobs("failed").await, 1, "judged again under q");
+    assert_eq!(h.tracker.searches(), 2, "searched again");
 }

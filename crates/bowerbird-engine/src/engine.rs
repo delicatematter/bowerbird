@@ -1405,7 +1405,7 @@ impl Engine {
                     }
                     did.push(rejudged_words(&transition));
                     // A Decide transition places nothing, so retires no file.
-                    let applied = job::apply_in(
+                    let applied = job::apply(
                         &transaction,
                         &running.job,
                         transition,
@@ -1528,6 +1528,7 @@ impl Engine {
         } else {
             stop_reason(&held)
         };
+        let mut profile_judged = None;
         let transition = match (stop, job.stage, &running.release, &job.client_download_id) {
             (Some(reason), ..) => self.cancel(job, reason).await,
             (_, Stage::Search | Stage::Decide, _, _) => {
@@ -1537,6 +1538,7 @@ impl Engine {
                     Some(_) => Judging::Choose,
                     None => Judging::Search,
                 };
+                profile_judged = Some(title.profile_id.clone());
                 Some(
                     self.search_and_decide(running, &title, &held, parts, now, judging)
                         .await,
@@ -1572,11 +1574,26 @@ impl Engine {
         let job = job.clone();
         let job_id = job.id.clone();
         let library = self.inner.placement.library();
+        // The Profile or `choose_at` may have moved while this judged outside the store (#397).
         let applied = self
             .inner
             .store
-            .call(move |c| job::apply(c, &job, transition, library.as_ref(), now))
+            .call(move |c| {
+                let transaction = c.transaction()?;
+                if let Some(profile_id) = &profile_judged
+                    && job::judged_stale(&transaction, &job, profile_id.as_ref())?
+                {
+                    return Ok(None);
+                }
+                let applied = job::apply(&transaction, &job, transition, library.as_ref(), now)?;
+                transaction.commit()?;
+                Ok(Some(applied))
+            })
             .await?;
+        let Some(applied) = applied else {
+            tracing::info!(%job_id, "the Job or its Title changed while judging; judging again");
+            return Ok(Advanced::Moved);
+        };
         for event in applied.events {
             self.inner.bus.publish(event);
         }

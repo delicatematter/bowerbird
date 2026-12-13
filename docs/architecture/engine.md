@@ -66,6 +66,12 @@
 **Because:** #159 2.8: changing the Profile is asking. The Jobs search through the Indexers like any other, so the Rate limit holds. `want_add` lives in the store, below the Engine that starts Jobs, and its Want would end fulfilled at once: carrying it up would be a second way to do what `title_set` does.
 **Revisit if:** people expect `want_add` to be the one way to ask for a Title, whatever it holds.
 
+### A choice judged under an old Profile is dropped at the write
+**Chose:** the worker's Search or Decide write re-reads the Title's Profile and the Job's `choose_at` in its transaction; if either moved since it read them, nothing is written and the Job is advanced again from the top, searching again when it was searching (#397).
+**Over:** holding the store across the search; passing what was found into the second judging.
+**Because:** a search awaits Indexers and their Rate limits outside the store, and the store has one connection. A Profile change mid-search is rare, so a second search costs little, and every Indexer call still goes through its Rate limit.
+**Revisit if:** Profile changes become frequent enough that the repeated searches show in an Indexer's budget.
+
 ### A Feed match is a Job that judges what the Feed offered
 **Chose:** a poll judges each new Release against every Title it names (by `title::comparable`, over name and aliases); where Decide accepts one, a Job starts with the accepted Releases stored on it (`job.offered`). Its Search step judges those instead of asking the Indexers. The column is cleared once a Release is chosen, so a Refusal searches for real.
 **Over:** grabbing at the poll, outside a Job; a search per match.

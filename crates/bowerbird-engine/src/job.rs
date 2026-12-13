@@ -6,7 +6,7 @@ use std::time::Duration;
 
 pub(crate) use bowerbird_core::RuledOut;
 use bowerbird_core::id::{
-    IndexerId, JobId, MediaFileId, PartId, ReleaseId, StepResultId, TitleId, WantId,
+    IndexerId, JobId, MediaFileId, PartId, ProfileId, ReleaseId, StepResultId, TitleId, WantId,
 };
 use bowerbird_core::plugin::{ClientDownloadId, DownloadProgress};
 use bowerbird_core::{
@@ -549,20 +549,6 @@ pub(crate) fn held_elsewhere(
 /// A Part with a media file stays `available` whatever its Job does: a failed upgrade
 /// leaves the file it had. The Job and its searched Parts are dated `now`, Unix seconds.
 pub(crate) fn apply(
-    connection: &mut Connection,
-    job: &Job,
-    transition: Transition,
-    library: Option<&Library>,
-    now: i64,
-) -> Result<Applied, StoreError> {
-    let transaction = connection.transaction()?;
-    let applied = apply_in(&transaction, job, transition, library, now)?;
-    transaction.commit()?;
-    Ok(applied)
-}
-
-/// [`apply`] in the caller's transaction.
-pub(crate) fn apply_in(
     transaction: &Connection,
     job: &Job,
     transition: Transition,
@@ -734,6 +720,19 @@ pub(crate) fn apply_in(
         upgraded,
         folded,
     })
+}
+
+/// Whether a Decide judged on `job` under `profile_id` no longer holds: the Title's Profile
+/// id or the Job's `choose_at` changed since (#397). Read in the writing transaction. An
+/// edit to the same Profile's contents is not seen.
+pub(crate) fn judged_stale(
+    transaction: &Connection,
+    job: &Job,
+    profile_id: Option<&ProfileId>,
+) -> Result<bool, StoreError> {
+    let title = want::title(transaction, &job.title_id)?;
+    Ok(title.profile_id.as_ref() != profile_id
+        || read(transaction, &job.id)?.choose_at != job.choose_at)
 }
 
 /// Folds the Job, just ended failed with nothing chosen, into the previous Job for any of

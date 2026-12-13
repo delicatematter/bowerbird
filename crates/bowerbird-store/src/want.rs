@@ -2468,7 +2468,7 @@ pub fn set_part_state(
 
 /// Keeps the progress on each of its Parts still `downloading`, or `available` while an
 /// upgrade downloads; the next state set clears it. A held Part relies on its Job ending
-/// through `job::apply_in`, which settles it: any other way out leaves the progress showing.
+/// through `job::apply`, which settles it: any other way out leaves the progress showing.
 pub fn set_download(
     connection: &Connection,
     progress: &DownloadProgress,
