@@ -491,7 +491,8 @@ pub struct TitleSet {
 impl Operation for TitleSet {
     const NAME: &'static str = "title_set";
     const DESCRIPTION: &'static str = "Change the Profile or the follow choice of a Title in \
-        the Library, or set it to never upgrade. A better Profile starts upgrades; a \
+        the Library, or set it to never upgrade. Under a better Profile the comb and Feeds \
+        find upgrades; nothing is searched at once (#640). A \
         followed show gets a Want for each newly announced episode. Leave out what stays.";
     type Input = TitleSetInput;
     type Output = Title;

@@ -69,10 +69,16 @@
 | Script | Sign-in | Rate limit | Proven |
 |---|---|---|---|
 | `tracker_one` | none: `api_key` in the JSON-RPC params; `authkey`, `torrent_pass` are Link Access | 1 per 10 s, 100 a day (hourly cap: #468) | recorded searches (#477), episode and season searches (#550) |
-| `tracker_two` | `[form, cookie]` | the settings' | recorded sign-in (to `/t`'s sign-out link), Feed and a show search (#469); a film search by name and by IMDb id found nothing (#628); fetching a Release: #527 |
+| `tracker_two` | `[form, cookie]` | the settings' | recorded sign-in (to `/t`'s sign-out link), Feed and a show search (#469); film searches by IMDb id across film, TV and Documentary, and searches of every category (#628); a Want to a placed file (#527) |
 | `tracker_three` | `[form]`; `key` is Link Access | the settings' | recorded sign-in, Feed and searches (#470); a Want to a placed file (#527) |
 
 **Revisit if:** a source changes under a script (the cited commit is where to diff from).
+
+### Tracker Two's film search also names its TV and Documentary categories ([#628](https://github.com/delicatematter/bowerbird/issues/628))
+**Chose:** a `tracker_two` film search by IMDb id sends the header's film categories, every TV category and Documentary (30). `indexer_test`'s `every_category` hands a script no categories; `tracker_two` then sends all 48 categories.
+**Over:** the twelve film categories alone; sending no category for "every".
+**Because:** recorded: the site files stand-up films under TV/x264 and documentary films under Documentary, so the film categories found neither a stand-up film nor a documentary by IMDb id. Only a search by IMDb id widens, so the TV categories bring in no same-named show; a film searched by name keeps the film categories. A film found under TV still maps to Kind show in `Release.categories`, which nothing reads for a film. Prowlarr and Jackett both send their full list when no category is asked, so the site's answer to no category was never recorded.
+**Revisit if:** a film turns up under another category.
 
 ### A Tracker One season search asks for packs, then episodes ([#550](https://github.com/delicatematter/bowerbird/issues/550))
 **Chose:** category `Season` with `Season 2%`, and once its pages run out, category `Episode` with `S02E%`, as Sonarr@5c6c271 does.

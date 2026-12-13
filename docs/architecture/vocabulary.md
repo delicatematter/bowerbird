@@ -301,7 +301,7 @@ The data the plugin-point traits take and return. `Release`, `ParsedRelease`, `P
 | Comb | | `indexers.comb_per_hour` | The worker's slow, steady search over everything missing or wanting better, oldest searched first, faster for a while after a Gap. |
 | Seen | | `release_seen` | A Release id a Feed showed: never judged again. |
 | Daily quota | `RateLimit::per_day`, `Quota`, `QuotaToday` | `per_day`, `quota`, `indexer_list` | Calls of every kind an Indexer may take from 00:00 UTC to the next. Once spent, its calls fail at once until the reset. `indexer_list` shows `used`, `left` and `resets_at`. |
-| Category | | `categories` | An Indexer script's `categories` and a Listing's `category` are the site's own words, mapped to a Kind. `Release.categories` holds the Kind's standard number (2000 films, 5000 shows, 5070 anime; #583). |
+| Category | | `categories`, `every_category` | An Indexer script's `categories` and a Listing's `category` are the site's own words, mapped to a Kind. A search hands `search_request` its Kind's as `query.categories`; `indexer_test`'s `every_category` hands none; `tracker_two` then sends every category, `tracker_three` ignores it (#634). `Release.categories` holds the Kind's standard number (2000 films, 5000 shows, 5070 anime; #583). |
 
 ## Parsing
 

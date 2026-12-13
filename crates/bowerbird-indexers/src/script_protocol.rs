@@ -116,24 +116,37 @@ impl ScriptIndexer {
     }
 
     /// Pages until the script gives no `next` or the Indexer's `max_pages` is reached. A
-    /// Kind the header does not list is not searched.
-    pub async fn search_releases(&self, query: &SearchQuery) -> Result<Checked, OperationError> {
-        self.search_pages(query).await.map_err(|e| self.redacted(e))
+    /// Kind the header does not list is not searched. With `every_category` the script is
+    /// handed no categories in `query.categories`.
+    pub async fn search_releases(
+        &self,
+        query: &SearchQuery,
+        every_category: bool,
+    ) -> Result<Checked, OperationError> {
+        self.search_pages(query, every_category)
+            .await
+            .map_err(|e| self.redacted(e))
     }
 
-    async fn search_pages(&self, query: &SearchQuery) -> Result<Checked, OperationError> {
+    async fn search_pages(
+        &self,
+        query: &SearchQuery,
+        every_category: bool,
+    ) -> Result<Checked, OperationError> {
         let mut searched = Checked::default();
         if !self.script.search.contains(&query.kind) {
             return Ok(searched);
         }
         let mut input = serde_json::to_value(query)
             .map_err(|error| OperationError::new(ErrorKind::Internal, error.to_string()))?;
+        let categories = if every_category {
+            Vec::new()
+        } else {
+            self.site_categories(query.kind)
+        };
         if let Value::Object(fields) = &mut input {
             fields.insert("url".to_owned(), self.indexer.url.clone().into());
-            fields.insert(
-                "categories".to_owned(),
-                json!(self.site_categories(query.kind)),
-            );
+            fields.insert("categories".to_owned(), json!(categories));
         }
         let mut seen = HashSet::new();
         let mut next = Value::Null;
@@ -855,7 +868,7 @@ impl IndexerProtocol for ScriptIndexer {
         query: &'a SearchQuery,
     ) -> BoxFuture<'a, Result<Vec<Release>, OperationError>> {
         async move {
-            self.search_releases(query)
+            self.search_releases(query, false)
                 .await
                 .map(|searched| searched.releases)
         }

@@ -118,6 +118,10 @@ pub struct IndexerTestInput {
     /// An Indexer from Config, searched live.
     pub indexer_id: IndexerId,
     pub query: SearchQuery,
+    /// Hands the script no categories in `query.categories`, not those it maps to the
+    /// query's Kind: to find where a site files a Title its Kind's search misses.
+    #[serde(default)]
+    pub every_category: bool,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -146,13 +150,17 @@ impl Operation for IndexerTest {
         _: CallContext,
         input: IndexerTestInput,
     ) -> Result<IndexerTestOutput, OperationError> {
-        let IndexerTestInput { indexer_id, query } = input;
+        let IndexerTestInput {
+            indexer_id,
+            query,
+            every_category,
+        } = input;
         let indexer = self.indexers.get(&indexer_id).ok_or_else(|| {
             OperationError::new(ErrorKind::NotFound, format!("no Indexer {indexer_id}"))
                 .with_hint("config_list with kind indexer shows them")
         })?;
         let script = self.indexers.script_indexer(&indexer_id, &indexer)?;
-        let searched = script.search_releases(&query).await?;
+        let searched = script.search_releases(&query, every_category).await?;
         Ok(IndexerTestOutput {
             releases: searched.releases,
             dropped: searched.dropped,

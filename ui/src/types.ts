@@ -3009,6 +3009,11 @@ export type IndexerResponseInput = {
 };
 
 export type IndexerTestInput = {
+  /**
+   * Hands the script no categories in `query.categories`, not those it maps to the
+   * query's Kind: to find where a site files a Title its Kind's search misses.
+   */
+  every_category?: boolean;
   /** An Indexer from Config, searched live. */
   indexer_id: IndexerId;
   query: SearchQuery;
