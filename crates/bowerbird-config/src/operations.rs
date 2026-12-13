@@ -166,12 +166,15 @@ pub struct SaveFieldError {
 pub struct SettingsSaveOutput {
     /// Nothing was written while any are here.
     pub errors: Vec<SaveFieldError>,
-    /// The settings keys saved.
+    /// The settings keys whose value in settings.yaml changed: one it already held, or a
+    /// reset of one it lacks, is left out.
     pub settings: Vec<String>,
     /// `serve` is restarting to apply the save; settings_get says when done.
     pub restarting: bool,
-    /// The Config items written: they apply at once.
+    /// The Config items written: they apply at once. An item saved as it was is left out.
     pub config: Vec<Written>,
+    /// The Secrets whose value changed.
+    pub secrets: Vec<SecretName>,
 }
 
 /// Else a caller could point `qbittorrent.url` at itself and have another's Secret sent
@@ -193,7 +196,7 @@ pub struct SettingsSave(Uses);
 
 impl Operation for SettingsSave {
     const NAME: &'static str = "settings_save";
-    const DESCRIPTION: &'static str = "The one write for settings, Config items and Secrets, all or nothing, every refused value by its key. `values` and `reset` change settings (settings_get describes each key); they are written to settings.yaml in the state folder, under the environment (a key an environment variable sets is locked), and a running `serve` restarts itself to apply them (`restarting`). `config` creates, replaces or deletes whole Config items (config_schema describes each kind, config_list holds the items to edit); they apply at once; a new or moved Media path's folder must exist and be readable. `secrets` sets Secrets by name, encrypted into the secrets folder and in force at once; a setting or Config field then names the Secret, never its value: a Config item only one under `<kind>.<id>.`, a setting only one under its section (`qbittorrent.`). secret_list lists Secrets, secret_remove removes one. A key no field names is refused.";
+    const DESCRIPTION: &'static str = "The one write for settings, Config items and Secrets, all or nothing, every refused value by its key. `values` and `reset` change settings (settings_get describes each key); they are written to settings.yaml in the state folder, under the environment (a key an environment variable sets is locked), and a running `serve` restarts itself to apply them (`restarting`). `config` creates, replaces or deletes whole Config items (config_schema describes each kind, config_list holds the items to edit); they apply at once; a new or moved Media path's folder must exist and be readable. `secrets` sets Secrets by name, encrypted into the secrets folder and in force at once; a setting or Config field then names the Secret, never its value: a Config item only one under `<kind>.<id>.`, a setting only one under its section (`qbittorrent.`). secret_list lists Secrets, secret_remove removes one. A key no field names is refused. The answer lists only what changed: a save that changes nothing answers empty lists, logs nothing and starts no restart.";
     type Input = SettingsSaveInput;
     type Output = SettingsSaveOutput;
 
@@ -278,6 +281,7 @@ impl Operation for SettingsSave {
                 settings: Vec::new(),
                 restarting: false,
                 config: Vec::new(),
+                secrets: Vec::new(),
             });
         }
         let saved = config
@@ -293,6 +297,7 @@ impl Operation for SettingsSave {
             settings: saved.settings,
             restarting: settings.restarting(),
             config: saved.config,
+            secrets: saved.secrets,
         })
     }
 }

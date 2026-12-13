@@ -1324,7 +1324,8 @@ pub struct TitleRemoveOutput {
     /// Files the Guard would not delete, each with why: shared with another Title, a
     /// symlink, outside its Media path. They stay on disk for a person to clear.
     pub kept: Vec<String>,
-    /// False for a plan.
+    /// False for a plan, and for a Title removed already: nothing changed and nothing is
+    /// logged.
     pub applied: bool,
 }
 
@@ -1337,7 +1338,8 @@ impl Operation for TitleRemove {
     const DESCRIPTION: &'static str = "Take a film or show out of the Library: it is hidden \
         from lists, its Want is cancelled, and a scan no longer takes its files in. Its files \
         are deleted only when engine.delete_removed_files is on; otherwise they stay on disk. \
-        Call with plan: true first to tell the person which. want_add brings it back.";
+        Call with plan: true first to tell the person which. want_add brings it back. On a \
+        Title removed already it changes nothing: `applied` false, `title.removed` true.";
     type Input = TitleRemoveInput;
     type Output = TitleRemoveOutput;
 
@@ -1360,7 +1362,7 @@ impl Operation for TitleRemove {
             files: removal.files,
             deletes_files: removal.deletes_files,
             kept: removal.kept,
-            applied: commit == want::Commit::Apply,
+            applied: removal.applied,
         })
     }
 }

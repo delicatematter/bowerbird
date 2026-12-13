@@ -1463,6 +1463,7 @@ async fn a_miss_says_how_many_indexers_were_asked() {
             &bowerbird_library::media_path_storage::keep_read_only(),
             &(Arc::new(Default::default) as bowerbird_store::want::IndexerPrioritiesOf),
             bowerbird_auth::NEW_WANT_PROFILES,
+            &bowerbird_store::testing::no_profile_change(),
         )
         .unwrap();
         let context = bowerbird_core::CallContext {

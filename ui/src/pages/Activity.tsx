@@ -287,6 +287,7 @@ const NAME_LABEL: Record<EventName, string> = {
   library_scanned: "Scanned",
   library_adopted: "Adopted",
   library_ignored: "Ignored",
+  library_unignored: "Unignored",
   feed_gap: "Feed gap",
   sign_in_hold_cleared: "Sign-in hold cleared",
   sink_failing: "Sink failing",
@@ -678,6 +679,12 @@ function describe(event: LoggedEvent, who: Who) {
       return (
         <>
           {who(event.by)} ignored <code>{event.path}</code> in <b>{event.media_path_id}</b>
+        </>
+      );
+    case "library_unignored":
+      return (
+        <>
+          {who(event.by)} unignored <code>{event.path}</code> in <b>{event.media_path_id}</b>
         </>
       );
     case "config_applied":

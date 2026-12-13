@@ -126,6 +126,21 @@ impl World {
 
     /// The store's operations over this World, under `profiles`.
     pub fn registry(&self, profiles: &Profiles) -> Registry {
+        self.registry_changing(profiles, &bowerbird_store::testing::no_profile_change())
+    }
+
+    /// [`World::registry`] with `engine`'s operations, as the binary has them.
+    pub fn registry_with(&self, profiles: &Profiles, engine: &Engine) -> Registry {
+        let mut registry = self.registry_changing(profiles, &engine.set_profile_of());
+        bowerbird_engine::register(&mut registry, engine, &self.store).unwrap();
+        registry
+    }
+
+    fn registry_changing(
+        &self,
+        profiles: &Profiles,
+        set_profile_of: &want::SetProfileOf,
+    ) -> Registry {
         let mut registry = Registry::default();
         bowerbird_store::register(
             &mut registry,
@@ -137,6 +152,7 @@ impl World {
             &media_path_storage::keep_read_only(),
             &(Arc::new(Default::default) as want::IndexerPrioritiesOf),
             bowerbird_auth::NEW_WANT_PROFILES,
+            set_profile_of,
         )
         .unwrap();
         registry

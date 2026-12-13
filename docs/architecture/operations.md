@@ -94,3 +94,15 @@
 **Over:** the name as the id, which re-keys stored Schedules, their runs and Events.
 **Because:** the five names are fixed and unique, and are what a person says; the stored id costs nothing to keep accepting.
 **Revisit if:** Schedules become user-defined, so a name can repeat.
+
+### A repeat changes nothing and says so
+**Chose:** a write given what is already so writes nothing, logs no Event and answers that (`existed`, `changed`, `applied` false, an empty list). A repeated `want_add` changes only the fields it names that differ, each as its own operation would; a field left out keeps its value.
+**Over:** replaying the call's defaults over what a person set since, and logging every call.
+**Because:** an agent retries a call it is unsure went through (#860 reset a Profile that way), and the log is what changed: a repeat changed nothing (#865).
+**Revisit if:** a repeat must redo something, such as retrying a match; give that its own operation.
+
+### Ignores are undone through `library_ignore`
+**Chose:** `library_ignore` takes `undo`, and `library_unmatched` answers `ignored` by Media path.
+**Over:** a `library_unignore` operation and a separate read.
+**Because:** the smallest change: one more field on the write and on the read an agent already uses when settling what a scan left. The On disk page lists only what a scan could not match, so it has no place for ignores and shows none.
+**Revisit if:** people need to undo ignores from a page.

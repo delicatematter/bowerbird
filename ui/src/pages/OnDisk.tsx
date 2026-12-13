@@ -38,7 +38,7 @@ const IDENTIFIABLE: Unmatchable[] = [
 const PICKS_PAGE = 20;
 
 export const unmatchedChanged = (change: LiveMessage) =>
-  change.kind === "event" && ["library_scanned", "library_adopted", "library_ignored"].includes(change.event.name);
+  change.kind === "event" && ["library_scanned", "library_adopted", "library_ignored", "library_unignored"].includes(change.event.name);
 
 const FILES_PAGE = 50;
 

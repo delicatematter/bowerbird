@@ -991,6 +991,12 @@ export type LoggedEvent = {
   name: "library_ignored";
   path: string;
 } | {
+  /** The Caller, as `Caller` displays. */
+  by: string;
+  media_path_id: MediaPathId;
+  name: "library_unignored";
+  path: string;
+} | {
   indexer_id: IndexerId;
   name: "feed_gap";
   /** Pages read without reaching the Cursor. */
@@ -2657,13 +2663,22 @@ export type LibraryAdoptOutput = {
   title: Title;
 };
 
-export type LibraryIgnoreOutput = Record<string, unknown>;
+export type LibraryIgnoreOutput = {
+  /** False when it already was as asked: nothing is written or logged. */
+  changed: boolean;
+  /** Whether scans pass the path by now, itself or under an ignored folder. */
+  ignored: boolean;
+  media_path_id: MediaPathId;
+  path: LibraryPath;
+};
 
 export type LibraryScanOutput = {
   media_paths: Record<string, MediaPathScan>;
 };
 
 export type LibraryUnmatchedOutput = {
+  /** What library_ignore set aside, by Media path; only `media_path_id`'s when given. */
+  ignored: Record<string, LibraryPath[]>;
   items: MediaPathUnmatched[];
   /** Every Media path's count whatever the filters; one with none is absent. */
   media_paths: Record<string, number>;
@@ -2829,6 +2844,8 @@ export type ScheduleRunOutput = {
 };
 
 export type ScheduleSetOutput = {
+  /** False when it already had the `on` and `when` given: nothing is logged. */
+  changed: boolean;
   description: string;
   id: ScheduleId;
   name: ScheduleName;
@@ -2879,13 +2896,18 @@ export type SettingsGetOutput = {
 };
 
 export type SettingsSaveOutput = {
-  /** The Config items written: they apply at once. */
+  /** The Config items written: they apply at once. An item saved as it was is left out. */
   config: Written[];
   /** Nothing was written while any are here. */
   errors: SaveFieldError[];
   /** `serve` is restarting to apply the save; settings_get says when done. */
   restarting: boolean;
-  /** The settings keys saved. */
+  /** The Secrets whose value changed. */
+  secrets: SecretName[];
+  /**
+   * The settings keys whose value in settings.yaml changed: one it already held, or a
+   * reset of one it lacks, is left out.
+   */
   settings: string[];
 };
 
@@ -3094,7 +3116,10 @@ export type TitleRefreshOutput = {
 };
 
 export type TitleRemoveOutput = {
-  /** False for a plan. */
+  /**
+   * False for a plan, and for a Title removed already: nothing changed and nothing is
+   * logged.
+   */
   applied: boolean;
   /**
    * Whether removing deletes those files: only with `engine.delete_removed_files` on.
@@ -3195,6 +3220,16 @@ export type UserSetOutput = {
 export type WantAddOutput = {
   /** RFC 3339, UTC. */
   added_at: string;
+  /**
+   * For an open Want, what changed as its Events say it, e.g. `profile hd → 4k-preferred
+   * · searching`; null when nothing did.
+   */
+  change: string | null;
+  /**
+   * The Title had this Want open already: the call changed only what it named that
+   * differed.
+   */
+  existed: boolean;
   id: WantId;
   /** False until a metadata source matches the Title; the Parts come with the match. */
   matched: boolean;
@@ -3241,7 +3276,10 @@ export type WantMatchOutput = {
 };
 
 export type WantRescopeOutput = {
-  /** False for a plan. */
+  /**
+   * False for a plan, and for the Scope the Want had when no Part moved: nothing is
+   * logged.
+   */
   applied: boolean;
   /** Nothing in the new Scope is missing, so the Want is gone. */
   fulfilled: boolean;
@@ -3546,6 +3584,11 @@ export type LibraryIgnoreInput = {
   media_path_id: MediaPathId;
   /** A file or folder relative to the Media path; a folder covers everything in it. */
   path: LibraryPath;
+  /**
+   * Take back a path ignored before, as library_unmatched's `ignored` lists it: the next
+   * library_scan lists it again.
+   */
+  undo?: boolean;
 };
 
 export type LibraryScanInput = {
@@ -3921,15 +3964,15 @@ export type WantAddInput = {
   /** The Title's name as you would search for it, e.g. "Dune". */
   name: string;
   /**
-   * Default: the caller's New Want Profile, which profile_list names. Naming one makes
-   * it the New Want Profile of the caller's user, if any.
+   * Default: the caller's New Want Profile, which profile_list names; an open Want keeps
+   * its own. Naming one makes it the New Want Profile of the caller's user, if any.
    */
   profile_id?: ProfileId | null;
   /**
-   * Which Parts to get. Default: all, and Parts announced later too. A film takes
-   * only "all".
+   * Which Parts to get. Default: all, and Parts announced later too; an open Want keeps
+   * its own. A film takes only "all".
    */
-  scope?: ScopeInput;
+  scope?: ScopeInput | null;
   /** Release year; tells remakes apart. */
   year?: number | null;
 };

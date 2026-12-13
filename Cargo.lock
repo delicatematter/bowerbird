@@ -935,6 +935,7 @@ dependencies = [
  "bowerbird-core",
  "bowerbird-rules",
  "bowerbird-settings",
+ "futures",
  "metrics",
  "metrics-exporter-prometheus",
  "rusqlite",

@@ -41,7 +41,15 @@ pub struct Prepared {
     /// The file as read when the save was checked.
     base: Map<String, Value>,
     next: Effective,
+    /// Only those whose value in the file changes.
     keys: Vec<String>,
+}
+
+impl Prepared {
+    /// Then nothing is written, logged or restarted.
+    pub fn changes_nothing(&self) -> bool {
+        self.keys.is_empty()
+    }
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -171,6 +179,11 @@ impl SavedSettings {
             }
             next.with_file(file).map_err(by_key)?
         };
+        // A value the file already holds, or a reset of a key it lacks, changes nothing.
+        let keys = keys
+            .into_iter()
+            .filter(|key| path_of(&base, key) != path_of(built.file(), key))
+            .collect();
         Ok(Prepared {
             base,
             next: built,
@@ -277,6 +290,16 @@ fn find<'a>(fields: &'a [Field], key: &str) -> Option<&'a Field> {
             None
         }
     })
+}
+
+fn path_of<'a>(tree: &'a Map<String, Value>, key: &str) -> Option<&'a Value> {
+    match key.split_once('.') {
+        None => tree.get(key),
+        Some((head, rest)) => match tree.get(head) {
+            Some(Value::Object(map)) => path_of(map, rest),
+            _ => None,
+        },
+    }
 }
 
 fn set_path(tree: &mut Map<String, Value>, key: &str, value: Value) {

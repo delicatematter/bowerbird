@@ -67,6 +67,7 @@ async fn a_new_want_reaches_the_sink_and_the_event_list() {
             as bowerbird_store::warning::KeepReadOnly),
         &(Arc::new(Default::default) as bowerbird_store::want::IndexerPrioritiesOf),
         bowerbird_auth::NEW_WANT_PROFILES,
+        &bowerbird_store::testing::no_profile_change(),
     )
     .unwrap();
     bowerbird_events::register(&mut registry, &store).unwrap();

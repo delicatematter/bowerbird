@@ -274,6 +274,7 @@ impl Harness {
             &bowerbird_library::media_path_storage::keep_read_only(),
             &bowerbird_engine::indexer_priorities_of(self.indexers.clone()),
             bowerbird_auth::NEW_WANT_PROFILES,
+            &bowerbird_store::testing::no_profile_change(),
         )
         .unwrap();
         let context = bowerbird_core::CallContext {

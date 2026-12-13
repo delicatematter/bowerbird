@@ -70,6 +70,8 @@ pub struct TitleRemoval {
     pub deletes_files: bool,
     /// The files the Guard refused to delete, each with why; they stay on disk.
     pub kept: Vec<String>,
+    /// False for a plan, and for a Title removed already.
+    pub applied: bool,
 }
 
 /// What [`Engine::set_title`] did, so its caller need not read the Event log.
@@ -1754,6 +1756,18 @@ impl Engine {
             .call(move |c| want::get(c, &want_id))
             .await?;
         Ok((want, changed))
+    }
+
+    /// [`Engine::set_profile`] for a repeated want_add, which the store area registers.
+    pub fn set_profile_of(&self) -> want::SetProfileOf {
+        let engine = self.clone();
+        Arc::new(move |want_id, profile_id, by| {
+            let engine = engine.clone();
+            Box::pin(async move {
+                let (want, changed) = engine.set_profile(want_id, profile_id, by).await?;
+                Ok((want, changed.change))
+            })
+        })
     }
 
     async fn advance(
@@ -3685,7 +3699,7 @@ impl Engine {
         let plan = commit == want::Commit::Plan;
         let delete = self.inner.settings.delete_removed_files;
         let library = self.inner.placement.library();
-        let (title, files, cleared, kept, logged) = self
+        let (title, files, cleared, kept, logged, applied) = self
             .inner
             .store
             .call(move |c| {
@@ -3726,9 +3740,10 @@ impl Engine {
                         }
                     }
                 }
-                if plan {
-                    let title = want::title(&transaction, &title_id)?;
-                    return Ok((title, files, Vec::new(), kept, Vec::new()));
+                let title = want::title(&transaction, &title_id)?;
+                // Removed already: a repeat changes nothing and logs nothing.
+                if plan || title.removed {
+                    return Ok((title, files, Vec::new(), kept, Vec::new(), false));
                 }
                 let (_, mut logged) = want::remove_title(&transaction, &title_id, &by)?;
                 if delete {
@@ -3754,7 +3769,7 @@ impl Engine {
                 };
                 logged.push(bowerbird_store::event_log::append(&transaction, &event)?);
                 transaction.commit()?;
-                Ok((title, files, cleared, kept, logged))
+                Ok((title, files, cleared, kept, logged, true))
             })
             .await?;
         for event in logged {
@@ -3768,6 +3783,7 @@ impl Engine {
             files: u32::try_from(files.len()).unwrap_or(u32::MAX),
             deletes_files: delete,
             kept,
+            applied,
         })
     }
 

@@ -9,6 +9,7 @@ publish.workspace = true
 bowerbird-core = { workspace = true, features = ["sqlite"] }
 bowerbird-rules.workspace = true
 bowerbird-settings.workspace = true
+futures.workspace = true
 metrics.workspace = true
 rusqlite.workspace = true
 schemars.workspace = true

@@ -332,6 +332,113 @@ pub fn ask_in(
     }
 }
 
+/// The open Want of the Title named, if any: one a repeated want_add changes.
+pub fn open_want_of(
+    connection: &Connection,
+    kind: Kind,
+    name: &str,
+    year: Option<u16>,
+    ids: &ExternalIds,
+) -> Result<Option<WantId>, StoreError> {
+    let named = Named {
+        kind,
+        name,
+        year,
+        ids,
+    };
+    match find_title(connection, &named, None)? {
+        Some(title_id) => held_by(connection, &title_id, None),
+        None => Ok(None),
+    }
+}
+
+/// What a repeated want_add names besides the Title's Profile and Scope.
+#[derive(Debug, Clone)]
+pub struct AskAgain {
+    pub kind: Kind,
+    pub ids: ExternalIds,
+    pub media_path_id: Option<MediaPathId>,
+}
+
+/// Gives the open Want's Title what `again` names that differs, and logs it as one
+/// `want_changed`: ids it lacked (an unmatched Want then tries a match again), a Kind, a
+/// Media path. Answers the Want and the change, none when nothing differed: then nothing is
+/// written or logged. A new Media path is refused while it is read-only.
+pub fn ask_again(
+    connection: &mut Connection,
+    bus: &EventBus,
+    id: &WantId,
+    again: &AskAgain,
+    read_only_media_path_of: &ReadOnlyMediaPathOf,
+    by: &str,
+) -> Result<(Want, Option<String>), StoreError> {
+    let transaction = connection.transaction()?;
+    let want = read_want(&transaction, id)?;
+    let mut title = read_title(&transaction, &want.title_id)?;
+    let mut said = Vec::new();
+    if title.kind != again.kind {
+        said.push(format!("kind {} → {}", title.kind, again.kind));
+        title.kind = again.kind;
+    }
+    let ids = title.ids.clone();
+    set_missing_ids(&mut title, &again.ids);
+    if title.ids != ids {
+        said.push("ids added".to_owned());
+        if want.matched_at.is_none() && title.needs_pick {
+            title.needs_pick = false;
+            said.push("matching again".to_owned());
+        }
+    }
+    let new_media_path = again
+        .media_path_id
+        .as_ref()
+        .filter(|to| title.picked_media_path_id.as_ref() != Some(*to));
+    if let Some(to) = new_media_path {
+        let from = title
+            .picked_media_path_id
+            .as_ref()
+            .map_or("none", MediaPathId::as_str);
+        said.push(format!("media path {from} → {to}"));
+        title.picked_media_path_id = Some(to.clone());
+    }
+    if said.is_empty() {
+        return Ok((get(&transaction, id)?, None));
+    }
+    write_title(&transaction, &title)?;
+    let changed = get(&transaction, id)?;
+    if new_media_path.is_some() {
+        refuse_read_only_media_path(&transaction, read_only_media_path_of, &changed.title)?;
+    }
+    let change = said.join(" · ");
+    let logged = event_log::append(
+        &transaction,
+        &Event::WantChanged {
+            by: Some(by.to_owned()),
+            want: changed.clone(),
+            change: change.clone(),
+            choose_at: None,
+        },
+    )?;
+    transaction.commit()?;
+    bus.publish(logged);
+    Ok((changed, Some(change)))
+}
+
+/// Gives an open Want another Profile as `want_set` does: Jobs collecting for it are judged
+/// again and its missing Parts searched. Answers the Want and its `want_changed` change. The
+/// engine area gives it: only it judges and searches.
+pub type SetProfileOf = Arc<
+    dyn Fn(
+            WantId,
+            ProfileId,
+            String,
+        ) -> futures::future::BoxFuture<
+            'static,
+            Result<(Want, Option<String>), bowerbird_core::OperationError>,
+        > + Send
+        + Sync,
+>;
+
 /// A show with `future` on follows: its newly announced episodes are wanted by themselves.
 fn follows(kind: Kind, scope: &Scope) -> bool {
     kind.is_show() && scope.future
@@ -1286,6 +1393,8 @@ pub struct Rescoped {
     pub skipped: Vec<PartChange>,
     /// Nothing in the new Scope is missing, so the Want went.
     pub fulfilled: bool,
+    /// False when the Want had this Scope and no Part moved: nothing is written or logged.
+    pub changed: bool,
 }
 
 /// Sets the Want's Scope and moves its Parts into or out of `skipped`; media files, Jobs
@@ -1301,13 +1410,27 @@ pub fn rescope(
     by: &str,
 ) -> Result<Rescoped, StoreError> {
     let transaction = connection.transaction()?;
-    let want = get(&transaction, id)?;
-    check_scope(want.title.kind, &scope)?;
+    let before = get(&transaction, id)?;
+    check_scope(before.title.kind, &scope)?;
     let (unskipped, skipped) = set_scope(&transaction, id, &scope, today)?;
-    let mut title = read_title(&transaction, &want.title.id)?;
-    title.follow = follows(want.title.kind, &scope);
+    let mut title = read_title(&transaction, &before.title.id)?;
+    title.follow = follows(before.title.kind, &scope);
     write_title(&transaction, &title)?;
     let want = get(&transaction, id)?;
+    if before.scope == scope
+        && before.title.follow == title.follow
+        && unskipped.is_empty()
+        && skipped.is_empty()
+    {
+        // Dropping the transaction rolls it back.
+        return Ok(Rescoped {
+            want: before,
+            unskipped,
+            skipped,
+            fulfilled: false,
+            changed: false,
+        });
+    }
     let mut logged = vec![event_log::append(
         &transaction,
         &Event::WantRescoped {
@@ -1323,6 +1446,7 @@ pub fn rescope(
         unskipped,
         skipped,
         fulfilled: count_fulfilled(&fulfilled) > 0,
+        changed: true,
     };
     if commit == Commit::Plan {
         // Dropping the transaction rolls it back.

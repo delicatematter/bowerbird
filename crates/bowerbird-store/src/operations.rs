@@ -30,6 +30,7 @@ pub fn register(
     keep_read_only: &warning::KeepReadOnly,
     priorities_of: &want::IndexerPrioritiesOf,
     new_want_profiles: want::NewWantProfiles,
+    set_profile_of: &want::SetProfileOf,
 ) -> Result<(), RegistryError> {
     registry
         .register(WantAdd {
@@ -39,6 +40,7 @@ pub fn register(
             libraries: libraries.clone(),
             read_only_media_path_of: read_only_media_path_of.clone(),
             new_want_profiles,
+            set_profile_of: set_profile_of.clone(),
         })?
         .register(ProfileList {
             store: store.clone(),
@@ -96,12 +98,12 @@ pub struct WantAddInput {
     /// whatever its name.
     #[serde(default)]
     pub ids: ExternalIds,
-    /// Which Parts to get. Default: all, and Parts announced later too. A film takes
-    /// only "all".
+    /// Which Parts to get. Default: all, and Parts announced later too; an open Want keeps
+    /// its own. A film takes only "all".
     #[serde(default)]
-    pub scope: Scope,
-    /// Default: the caller's New Want Profile, which profile_list names. Naming one makes
-    /// it the New Want Profile of the caller's user, if any.
+    pub scope: Option<Scope>,
+    /// Default: the caller's New Want Profile, which profile_list names; an open Want keeps
+    /// its own. Naming one makes it the New Want Profile of the caller's user, if any.
     #[serde(default)]
     pub profile_id: Option<ProfileId>,
     /// The Media path its files go to: any Media path, usually one of title_lookup's `media_paths`. Default: the one
@@ -111,6 +113,18 @@ pub struct WantAddInput {
     pub media_path_id: Option<MediaPathId>,
 }
 
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct WantAddOutput {
+    #[serde(flatten)]
+    pub want: Want,
+    /// The Title had this Want open already: the call changed only what it named that
+    /// differed.
+    pub existed: bool,
+    /// For an open Want, what changed as its Events say it, e.g. `profile hd → 4k-preferred
+    /// · searching`; null when nothing did.
+    pub change: Option<String>,
+}
+
 pub struct WantAdd {
     store: Store,
     bus: EventBus,
@@ -118,6 +132,7 @@ pub struct WantAdd {
     libraries: KindReceiver<Library>,
     read_only_media_path_of: want::ReadOnlyMediaPathOf,
     new_want_profiles: want::NewWantProfiles,
+    set_profile_of: want::SetProfileOf,
 }
 
 impl Operation for WantAdd {
@@ -125,43 +140,32 @@ impl Operation for WantAdd {
     const DESCRIPTION: &'static str = "Ask for a Title. The Want lasts until everything it \
         asks for is in the Library, then goes; the Title keeps its Profile, and a show with \
         future on is followed. A Title already known (adopted by a scan, removed, or wanted \
-        before) is reused; one with an open Want has that Want changed instead. Its files go \
-        to the Media path holding its narrowest Tag unless media_path_id names another; nothing is added \
-        while that Media path is read-only (a conflict naming it and the next step). A Title \
-        holding everything asked for, under another Profile, is a conflict: title_set \
-        changes its Profile. It answers at once: a Title not matched yet carries only what \
-        was given, and gets its year, ids and Parts with want_matched seconds later.";
+        before) is reused. One with an open Want answers that Want with `existed` true, and \
+        changes only what the call names that differs, logged as its own operation would \
+        (`profile_id` as want_set, `scope` as want_rescope); `change` says what, null when \
+        nothing did, and then nothing is logged. Its files go to the Media path holding its \
+        narrowest Tag unless media_path_id names another; nothing is added while that Media \
+        path is read-only (a conflict naming it and the next step). A Title holding \
+        everything asked for, under another Profile, is a conflict: title_set changes its \
+        Profile. It answers at once: a Title not matched yet carries only what was given, and \
+        gets its year, ids and Parts with want_matched seconds later.";
     type Input = WantAddInput;
-    type Output = Want;
+    type Output = WantAddOutput;
 
     async fn call(
         &self,
         context: CallContext,
         input: WantAddInput,
-    ) -> Result<Want, OperationError> {
+    ) -> Result<WantAddOutput, OperationError> {
         if input.name.trim().is_empty() {
             return Err(OperationError::new(
                 ErrorKind::InvalidInput,
                 "name is empty",
             ));
         }
-        let picked = input.profile_id;
-        let profile_id = match &picked {
-            Some(profile_id) => profile_id.clone(),
-            None => {
-                let (new_want_profiles, profiles, caller) = (
-                    self.new_want_profiles,
-                    self.profiles.clone(),
-                    context.caller.clone(),
-                );
-                self.store
-                    .call(move |connection| {
-                        want::new_want_profile(connection, new_want_profiles, &profiles, &caller)
-                    })
-                    .await?
-            }
-        };
-        check_profile(&self.profiles, &profile_id)?;
+        if let Some(profile_id) = &input.profile_id {
+            check_profile(&self.profiles, profile_id)?;
+        }
         if let Some(media_path_id) = &input.media_path_id {
             let media_paths: Vec<MediaPathId> = Library::of(&self.libraries.borrow())
                 .map(|library| library.media_paths.keys().cloned().collect())
@@ -177,41 +181,157 @@ impl Operation for WantAdd {
                 ));
             }
         }
+        let (kind, name, year, ids) = (
+            input.kind,
+            input.name.clone(),
+            input.year,
+            input.ids.clone(),
+        );
+        let open = self
+            .store
+            .call(move |connection| want::open_want_of(connection, kind, &name, year, &ids))
+            .await?;
+        let picked = input.profile_id.clone();
+        let output = match open {
+            Some(want_id) => self.again(&context, want_id, input).await?,
+            None => self.add(&context, input).await?,
+        };
+        if let Some(profile_id) = picked {
+            let (new_want_profiles, user) =
+                (self.new_want_profiles, context.caller.user_id().clone());
+            // The Want is already written and published; failing here would report it as not.
+            let set = self
+                .store
+                .call(move |connection| (new_want_profiles.set)(connection, &user, &profile_id))
+                .await;
+            if let Err(error) = set {
+                tracing::warn!(%error, "could not set the New Want Profile");
+            }
+        }
+        Ok(output)
+    }
+}
+
+impl WantAdd {
+    async fn add(
+        &self,
+        context: &CallContext,
+        input: WantAddInput,
+    ) -> Result<WantAddOutput, OperationError> {
+        let profile_id = match input.profile_id {
+            Some(profile_id) => profile_id,
+            None => {
+                let (new_want_profiles, profiles, caller) = (
+                    self.new_want_profiles,
+                    self.profiles.clone(),
+                    context.caller.clone(),
+                );
+                self.store
+                    .call(move |connection| {
+                        want::new_want_profile(connection, new_want_profiles, &profiles, &caller)
+                    })
+                    .await?
+            }
+        };
         let media_path_id = input.media_path_id;
         let new = want::NewWant {
             kind: input.kind,
             name: input.name,
             year: input.year,
             ids: input.ids,
-            scope: input.scope,
+            scope: input.scope.unwrap_or_default(),
             profile_id,
         };
         let bus = self.bus.clone();
         let by = context.caller.to_string();
-        let user = context.caller.user_id().clone();
         let read_only_media_path_of = self.read_only_media_path_of.clone();
-        let new_want_profiles = self.new_want_profiles;
-        Ok(self
+        let want = self
             .store
             .call(move |connection| {
                 want::refuse_held_in_full(connection, &new)?;
-                let want = want::add_picked(
+                want::add_picked(
                     connection,
                     &bus,
                     new,
                     media_path_id.as_ref(),
                     &read_only_media_path_of,
                     &by,
-                )?;
-                if let Some(profile_id) = picked {
-                    // The Want is already added and published; failing here would report it as not.
-                    if let Err(error) = (new_want_profiles.set)(connection, &user, &profile_id) {
-                        tracing::warn!(%error, "could not set the New Want Profile");
-                    }
-                }
-                Ok(want)
+                )
             })
-            .await?)
+            .await?;
+        Ok(WantAddOutput {
+            want,
+            existed: false,
+            change: None,
+        })
+    }
+
+    /// The Title's open Want, changed only where the call names something else.
+    async fn again(
+        &self,
+        context: &CallContext,
+        want_id: WantId,
+        input: WantAddInput,
+    ) -> Result<WantAddOutput, OperationError> {
+        let by = context.caller.to_string();
+        let again = want::AskAgain {
+            kind: input.kind,
+            ids: input.ids,
+            media_path_id: input.media_path_id,
+        };
+        let (bus, read_only_media_path_of, id, asker) = (
+            self.bus.clone(),
+            self.read_only_media_path_of.clone(),
+            want_id.clone(),
+            by.clone(),
+        );
+        let (mut want, change) = self
+            .store
+            .call(move |connection| {
+                want::ask_again(
+                    connection,
+                    &bus,
+                    &id,
+                    &again,
+                    &read_only_media_path_of,
+                    &asker,
+                )
+            })
+            .await?;
+        let mut said: Vec<String> = change.into_iter().collect();
+        if let Some(scope) = input.scope.filter(|scope| *scope != want.scope) {
+            let (bus, id, asker) = (self.bus.clone(), want_id.clone(), by.clone());
+            let rescoped = self
+                .store
+                .call(move |connection| {
+                    want::rescope(
+                        connection,
+                        &bus,
+                        &id,
+                        scope,
+                        &date::today(),
+                        want::Commit::Apply,
+                        &asker,
+                    )
+                })
+                .await?;
+            said.push("scope changed".to_owned());
+            want = rescoped.want;
+        }
+        let new_profile = input
+            .profile_id
+            .filter(|to| want.title.profile_id.as_ref() != Some(to));
+        // A Scope with nothing missing fulfils the Want: its Title takes the Profile all the same.
+        if let Some(profile_id) = new_profile {
+            let (set, change) = (self.set_profile_of)(want.id.clone(), profile_id, by).await?;
+            said.extend(change);
+            want = set;
+        }
+        Ok(WantAddOutput {
+            want,
+            existed: true,
+            change: (!said.is_empty()).then(|| said.join(" · ")),
+        })
     }
 }
 
@@ -500,7 +620,8 @@ pub struct WantRescopeOutput {
     pub skipped: Vec<PartChange>,
     /// Nothing in the new Scope is missing, so the Want is gone.
     pub fulfilled: bool,
-    /// False for a plan.
+    /// False for a plan, and for the Scope the Want had when no Part moved: nothing is
+    /// logged.
     pub applied: bool,
 }
 
@@ -514,7 +635,8 @@ impl Operation for WantRescope {
     const DESCRIPTION: &'static str = "Change which Parts a Want covers. Parts outside become \
         skipped, Parts back inside take their real state; media files, Jobs and history stay. \
         future also sets whether the show is followed. A Scope with nothing missing fulfils \
-        the Want. Use plan to see which Parts would move.";
+        the Want. Use plan to see which Parts would move. The Scope it has already, moving \
+        no Part, changes nothing: `applied` false.";
     type Input = WantRescopeInput;
     type Output = WantRescopeOutput;
 
@@ -550,7 +672,7 @@ impl Operation for WantRescope {
             unskipped: rescoped.unskipped,
             skipped: rescoped.skipped,
             fulfilled: rescoped.fulfilled,
-            applied: commit == want::Commit::Apply,
+            applied: commit == want::Commit::Apply && rescoped.changed,
         })
     }
 }

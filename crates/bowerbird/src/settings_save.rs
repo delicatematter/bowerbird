@@ -457,6 +457,45 @@ async fn settings_save_is_the_one_write_for_settings_config_and_secrets() {
     assert_eq!(refused, ["wants.typo", "levels.0.old_size"], "{answer}");
 }
 
+async fn event_count(app: &crate::App) -> usize {
+    let events = call(app, "event_list", json!({})).await;
+    events["items"].as_array().map_or(0, Vec::len)
+}
+
+/// #865: a save that changes nothing, as an agent unsure the first went through repeats it,
+/// answers empty lists and logs nothing.
+#[tokio::test]
+async fn a_repeated_save_changes_nothing_and_logs_nothing() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let app = start(dir.path());
+    let save = json!({
+        "values": {"engine.max_failures": 5},
+        "config": [{"kind": "profile", "id": "mine", "item": {"levels": [{"resolution": "1080p"}]}}],
+        "secrets": {"spare": "x"},
+    });
+    let first = call(&app, "settings_save", save.clone()).await;
+    assert_eq!(first["settings"], json!(["engine.max_failures"]), "{first}");
+    assert_eq!(first["secrets"], json!(["spare"]), "{first}");
+    assert_eq!(first["config"][0]["action"], "create", "{first}");
+    let logged = event_count(&app).await;
+
+    let again = call(&app, "settings_save", save).await;
+    assert_eq!(again["errors"], json!([]), "{again}");
+    assert_eq!(again["settings"], json!([]), "{again}");
+    assert_eq!(again["secrets"], json!([]), "{again}");
+    assert_eq!(again["config"], json!([]), "{again}");
+    assert_eq!(event_count(&app).await, logged, "no Event");
+
+    let unset = json!({"reset": ["wants.ask_after_days"]});
+    let reset = call(&app, "settings_save", unset).await;
+    assert_eq!(
+        reset["settings"],
+        json!([]),
+        "a key at its default: {reset}"
+    );
+    assert_eq!(event_count(&app).await, logged, "no Event");
+}
+
 /// #818: a save refuses a Media path whose folder is missing or unreadable, by its `path`;
 /// a read-only one saves. One already saved that went missing does not block an edit.
 #[tokio::test]

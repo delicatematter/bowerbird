@@ -63,7 +63,7 @@
 ### A new Profile searches at once; `want_add` does not change a held Title
 **Chose:** a new Profile, by `title_set` or `want_set`, judges collecting Jobs again and searches missing Parts and held files it wants better than at once; `want_add` for a Title holding every Part it asks for, under another Profile, is refused, naming `title_set`.
 **Over:** leaving held files to the comb (up to a day later); `want_add` setting the Profile and searching too.
-**Because:** #159 2.8: changing the Profile is asking. The Jobs search through the Indexers like any other, so the Rate limit holds. `want_add` lives in the store, below the Engine that starts Jobs, and its Want would end fulfilled at once: carrying it up would be a second way to do what `title_set` does.
+**Because:** #159 2.8: changing the Profile is asking. The Jobs search through the Indexers like any other, so the Rate limit holds. A held Title's Want would end fulfilled at once: that is `title_set`'s. A repeated `want_add` naming another Profile for an open Want is `want_set`, and reaches it through `want::SetProfileOf`, which the Engine gives the store area at startup (#860); one path judges and searches.
 **Revisit if:** people expect `want_add` to be the one way to ask for a Title, whatever it holds.
 
 ### A choice judged under an old Profile is dropped at the write

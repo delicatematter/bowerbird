@@ -173,6 +173,25 @@ fn app(mut settings: Settings, folders: &Folders, secrets: Secrets) -> anyhow::R
     bowerbird_indexers::register(&mut registry, &built, &bus)?;
     let gauged = Arc::clone(&built);
     let indexers: Arc<Indexers> = Arc::new(move || built.indexers());
+    let download_settings: bowerbird_engine::DownloadSettings = settings.section()?;
+    let statting = bowerbird_library::gauges::Statting::default();
+    // Before the store area's operations: a repeated want_add changes a Profile through it.
+    let engine = Engine::new(
+        engine_settings,
+        download_settings,
+        wants,
+        indexer_settings,
+        store.clone(),
+        bus.clone(),
+        plugins(
+            Arc::clone(&metadata_source),
+            Arc::clone(&indexers),
+            profiles.clone(),
+            download_client,
+        ),
+        placement.clone(),
+        statting.clone(),
+    );
     bowerbird_store::register(
         &mut registry,
         &store,
@@ -181,10 +200,10 @@ fn app(mut settings: Settings, folders: &Folders, secrets: Secrets) -> anyhow::R
         &libraries,
         &bowerbird_library::media_path_storage::read_only_media_path_of(placement.clone()),
         &bowerbird_library::media_path_storage::keep_read_only(),
-        &bowerbird_engine::indexer_priorities_of(Arc::clone(&indexers)),
+        &bowerbird_engine::indexer_priorities_of(indexers),
         bowerbird_auth::NEW_WANT_PROFILES,
+        &engine.set_profile_of(),
     )?;
-    let statting = bowerbird_library::gauges::Statting::default();
     bowerbird_library::register(
         &mut registry,
         &store,
@@ -197,18 +216,6 @@ fn app(mut settings: Settings, folders: &Folders, secrets: Secrets) -> anyhow::R
     let jellyfin_sinks = config.kind::<bowerbird_events::JellyfinSink>()?;
     bowerbird_onboarding::register(&mut registry, &store, &bus, &config, &metadata_source)?;
     bowerbird_config::register(&mut registry, &config)?;
-    let download_settings: bowerbird_engine::DownloadSettings = settings.section()?;
-    let engine = Engine::new(
-        engine_settings,
-        download_settings,
-        wants,
-        indexer_settings,
-        store.clone(),
-        bus.clone(),
-        plugins(metadata_source, indexers, profiles, download_client),
-        placement,
-        statting,
-    );
     bowerbird_engine::register(&mut registry, &engine, &store)?;
     let schedules = Schedules::new(
         store.clone(),

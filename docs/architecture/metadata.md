@@ -13,7 +13,7 @@
 **Revisit if:** the Search stage wastes much time on films that are not out yet.
 
 ### A name that fits several Titles waits for a pick
-**Chose:** `want_match` with no `tmdb_id` and the worker share one rule (`bowerbird_metadata::pick`): take the one search result whose name or original name (as `title::comparable` sees them) and year, when the Want has one, agree. Several agreeing mark its Title `needs_pick`; the worker stops trying it until `want_match` gets a `tmdb_id` or `want_add` asks again.
+**Chose:** `want_match` with no `tmdb_id` and the worker share one rule (`bowerbird_metadata::pick`): take the one search result whose name or original name (as `title::comparable` sees them) and year, when the Want has one, agree. Several agreeing mark its Title `needs_pick`; the worker stops trying it until `want_match` gets a `tmdb_id` or `want_add` asks again with ids it lacked.
 **Over:** TMDB's popularity order breaking a tie between same-named films.
 **Because:** a person should choose the film (#228); a wrong one costs a download nobody checked. Retrying an ambiguous name only asks TMDB the same question again. The original name counts because TMDB searches it too: asked for "La casa de papel" it answers Money Heist and a second show of that name, and the name alone took the second without asking (#116).
 **Revisit if:** many Wants sit in `needs_pick` with one obvious candidate.

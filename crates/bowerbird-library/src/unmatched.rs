@@ -312,10 +312,21 @@ pub struct LibraryIgnoreInput {
     pub media_path_id: MediaPathId,
     /// A file or folder relative to the Media path; a folder covers everything in it.
     pub path: LibraryPath,
+    /// Take back a path ignored before, as library_unmatched's `ignored` lists it: the next
+    /// library_scan lists it again.
+    #[serde(default)]
+    pub undo: bool,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
-pub struct LibraryIgnoreOutput {}
+pub struct LibraryIgnoreOutput {
+    pub media_path_id: MediaPathId,
+    pub path: LibraryPath,
+    /// Whether scans pass the path by now, itself or under an ignored folder.
+    pub ignored: bool,
+    /// False when it already was as asked: nothing is written or logged.
+    pub changed: bool,
+}
 
 pub struct LibraryIgnore {
     pub(crate) store: Store,
@@ -327,7 +338,10 @@ impl Operation for LibraryIgnore {
     const NAME: &'static str = "library_ignore";
     const DESCRIPTION: &'static str = "Say a file or folder in a Media path is not media: no \
         library_scan lists or adopts it, or anything under it, again. Changes nothing on \
-        disk. Refused for a path that is a media file.";
+        disk. Refused for a path that is a media file. With undo: true, take a path ignored \
+        before back; a path under an ignored folder comes back only with that folder. \
+        library_unmatched lists what is ignored. Answers whether the path is ignored now, and \
+        `changed` false when it already was as asked.";
     type Input = LibraryIgnoreInput;
     type Output = LibraryIgnoreOutput;
 
@@ -344,28 +358,54 @@ impl Operation for LibraryIgnore {
             .call(move |connection| {
                 let transaction = connection.transaction()?;
                 let media_path_id = &input.media_path_id;
-                if !media_file::live_at(&transaction, media_path_id, &input.path)?.is_empty() {
-                    return Err(StoreError::Conflict(format!(
-                        "{} is a media file; title_remove takes it out of the Library",
-                        input.path
-                    )));
+                let changed = if input.undo {
+                    transaction.execute(
+                        "DELETE FROM library_ignored WHERE media_path_id = ?1 AND path = ?2",
+                        (media_path_id.as_str(), input.path.as_str()),
+                    )? > 0
+                } else if ignored(&transaction, media_path_id)?.covers(&input.path) {
+                    false
+                } else {
+                    if !media_file::live_at(&transaction, media_path_id, &input.path)?.is_empty() {
+                        return Err(StoreError::Conflict(format!(
+                            "{} is a media file; title_remove takes it out of the Library",
+                            input.path
+                        )));
+                    }
+                    transaction.execute(
+                        "INSERT INTO library_ignored (media_path_id, path) VALUES (?1, ?2)",
+                        (media_path_id.as_str(), input.path.as_str()),
+                    )?;
+                    settle(&transaction, media_path_id, &input.path)?;
+                    true
+                };
+                let output = LibraryIgnoreOutput {
+                    ignored: ignored(&transaction, media_path_id)?.covers(&input.path),
+                    media_path_id: input.media_path_id.clone(),
+                    path: input.path.clone(),
+                    changed,
+                };
+                if !changed {
+                    return Ok(output);
                 }
-                transaction.execute(
-                    "INSERT OR IGNORE INTO library_ignored (media_path_id, path) VALUES (?1, ?2)",
-                    (media_path_id.as_str(), input.path.as_str()),
-                )?;
-                settle(&transaction, media_path_id, &input.path)?;
-                let logged = event_log::append(
-                    &transaction,
-                    &Event::LibraryIgnored {
+                let (media_path_id, path) = (media_path_id.clone(), input.path.to_string());
+                let event = if input.undo {
+                    Event::LibraryUnignored {
                         by,
-                        media_path_id: media_path_id.clone(),
-                        path: input.path.to_string(),
-                    },
-                )?;
+                        media_path_id,
+                        path,
+                    }
+                } else {
+                    Event::LibraryIgnored {
+                        by,
+                        media_path_id,
+                        path,
+                    }
+                };
+                let logged = event_log::append(&transaction, &event)?;
                 transaction.commit()?;
                 bus.publish(logged);
-                Ok(LibraryIgnoreOutput {})
+                Ok(output)
             })
             .await
             .map_err(OperationError::from)

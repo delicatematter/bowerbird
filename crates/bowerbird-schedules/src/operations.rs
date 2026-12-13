@@ -58,29 +58,40 @@ pub struct ScheduleSetInput {
     pub when: Option<When>,
 }
 
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct ScheduleSetOutput {
+    #[serde(flatten)]
+    pub schedule: Schedule,
+    /// False when it already had the `on` and `when` given: nothing is logged.
+    pub changed: bool,
+}
+
 pub struct ScheduleSet(Schedules);
 
 impl Operation for ScheduleSet {
     const NAME: &'static str = "schedule_set";
     const DESCRIPTION: &'static str = "Switch a Schedule on or off, or retime it: turned on \
         or retimed, it next runs one `when` from now. Takes effect at once, without a restart. \
-        Fields left out stay as they are; schedule_run runs one now.";
+        Fields left out stay as they are, and so does a Schedule given what it has: `changed` \
+        false, its next run as it was. schedule_run runs one now.";
     type Input = ScheduleSetInput;
-    type Output = Schedule;
+    type Output = ScheduleSetOutput;
 
     async fn call(
         &self,
         context: CallContext,
         input: ScheduleSetInput,
-    ) -> Result<Schedule, OperationError> {
-        self.0
+    ) -> Result<ScheduleSetOutput, OperationError> {
+        let (schedule, changed) = self
+            .0
             .set(
                 &input.schedule_id,
                 input.on,
                 input.when,
                 context.caller.to_string(),
             )
-            .await
+            .await?;
+        Ok(ScheduleSetOutput { schedule, changed })
     }
 }
 

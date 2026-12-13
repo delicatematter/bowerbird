@@ -86,6 +86,7 @@ impl Harness {
             .set(&ScheduleRef::Id(id.clone()), on, when, "test".into())
             .await
             .unwrap()
+            .0
     }
 
     async fn schedule_rans(&self) -> i64 {
@@ -191,6 +192,39 @@ async fn retiming_moves_the_next_run_and_it_runs_at_its_new_time() {
     assert_eq!(retimed.when, two_days);
     let next = h.next_run(ScheduleName::LibraryScan).await.unwrap();
     assert!((before + 2 * 86_400..=after + 2 * 86_400).contains(&next));
+}
+
+/// #865: the time it has already, set again, keeps the next run and logs nothing.
+#[tokio::test]
+async fn setting_what_a_schedule_has_changes_nothing() {
+    let h = harness();
+    let scan = h.schedule(ScheduleName::LibraryScan).await;
+    let half_hour = When::new(30, TimeUnit::Minutes);
+    h.set(&scan.id, Some(true), Some(half_hour)).await;
+    let next = h.next_run(ScheduleName::LibraryScan).await;
+    let changes = || {
+        h.store.call(|c| {
+            Ok(c.query_row(
+                "SELECT count(*) FROM event WHERE name = 'schedule_changed'",
+                [],
+                |r| r.get::<_, i64>(0),
+            )?)
+        })
+    };
+    let logged = changes().await.unwrap();
+    let (again, changed) = h
+        .schedules
+        .set(
+            &ScheduleRef::Id(scan.id.clone()),
+            Some(true),
+            Some(half_hour),
+            "test".into(),
+        )
+        .await
+        .unwrap();
+    assert!(!changed);
+    assert_eq!(again.next_run_at.as_deref().and_then(date::seconds), next);
+    assert_eq!(changes().await.unwrap(), logged, "no Event");
 }
 
 #[tokio::test]

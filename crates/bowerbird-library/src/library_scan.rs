@@ -708,6 +708,8 @@ pub struct LibraryUnmatchedOutput {
     pub reasons: BTreeMap<Unmatchable, u32>,
     /// Across Media paths, those not `removed`: what waits on a person.
     pub waiting: u32,
+    /// What library_ignore set aside, by Media path; only `media_path_id`'s when given.
+    pub ignored: BTreeMap<MediaPathId, Vec<LibraryPath>>,
 }
 
 pub struct LibraryUnmatched {
@@ -717,7 +719,8 @@ pub struct LibraryUnmatched {
 impl Operation for LibraryUnmatched {
     const NAME: &'static str = "library_unmatched";
     const DESCRIPTION: &'static str = "List what each Media path's last library_scan could not \
-        match and why, by Media path then path, with counts by Media path and by reason.";
+        match and why, by Media path then path, with counts by Media path and by reason, and \
+        the paths library_ignore set aside (`ignored`).";
     const READ_ONLY: bool = true;
     type Input = LibraryUnmatchedInput;
     type Output = LibraryUnmatchedOutput;
@@ -804,11 +807,27 @@ fn unmatched_page(
             input.offset.get(),
         ),
     )?;
+    let mut ignored: BTreeMap<MediaPathId, Vec<LibraryPath>> = BTreeMap::new();
+    let mut statement = connection.prepare(
+        "SELECT media_path_id, path FROM library_ignored
+         WHERE ?1 IS NULL OR media_path_id = ?1 ORDER BY media_path_id, path",
+    )?;
+    let rows = statement.query_map([media_path_id], |row| {
+        Ok((
+            MediaPathId::new(row.get::<_, String>(0)?),
+            LibraryPath::new(row.get::<_, String>(1)?),
+        ))
+    })?;
+    for row in rows {
+        let (media_path_id, path) = row?;
+        ignored.entry(media_path_id).or_default().push(path);
+    }
     Ok(LibraryUnmatchedOutput {
         page: Page::new(items, total, input.offset),
         media_paths,
         reasons,
         waiting,
+        ignored,
     })
 }
 
@@ -3579,6 +3598,7 @@ mod tests {
                 LibraryIgnoreInput {
                     media_path_id: media.clone(),
                     path: LibraryPath::new("Heimvideos"),
+                    undo: false,
                 },
             )
             .await
@@ -3595,6 +3615,87 @@ mod tests {
         let again = &again.media_paths[&media];
         assert_eq!(again.unmatched, 0, "{again:?}");
         assert_eq!(again.known, 1, "the adopted file");
+    }
+
+    /// #865: ignoring again changes and logs nothing; what is ignored is listed and taken
+    /// back, and the next scan lists it again.
+    #[tokio::test]
+    async fn an_ignore_is_listed_repeated_without_a_change_and_taken_back() {
+        use crate::unmatched::{LibraryIgnore, LibraryIgnoreInput};
+        use bowerbird_core::{CallContext, Caller};
+
+        let dir = tempfile::tempdir().unwrap();
+        let media_path = dir.path().join("media");
+        touch(&media_path, "Heimvideos/2019/strand.mkv", 2000);
+        let store = store_in(dir.path());
+        let scanner = scanner(&store, &[("media", media_path)], Tagged(BTreeMap::new()));
+        let media = MediaPathId::new("media");
+        scanner.scan(LibraryScanInput::default()).await.unwrap();
+        let ignore = LibraryIgnore {
+            store: store.clone(),
+            bus: EventBus::default(),
+            placement: scanner.placement.clone(),
+        };
+        let call = |path: &str, undo: bool| {
+            let input = LibraryIgnoreInput {
+                media_path_id: media.clone(),
+                path: LibraryPath::new(path),
+                undo,
+            };
+            let context = CallContext {
+                caller: Caller::User(bowerbird_core::id::UserId::generate()),
+            };
+            ignore.call(context, input)
+        };
+        let events = || {
+            store.call(|c| {
+                Ok(c.query_row("SELECT COUNT(*) FROM event", [], |row| row.get::<_, i64>(0))?)
+            })
+        };
+        let listed = || async {
+            LibraryUnmatched {
+                store: store.clone(),
+            }
+            .call(
+                CallContext {
+                    caller: Caller::User(bowerbird_core::id::UserId::generate()),
+                },
+                LibraryUnmatchedInput::default(),
+            )
+            .await
+            .unwrap()
+        };
+
+        let first = call("Heimvideos", false).await.unwrap();
+        assert!(first.ignored && first.changed);
+        assert_eq!(
+            listed().await.ignored.get(&media),
+            Some(&vec![LibraryPath::new("Heimvideos")])
+        );
+        let logged = events().await.unwrap();
+        for (path, why) in [
+            ("Heimvideos", "the same path"),
+            ("Heimvideos/2019", "a path inside"),
+        ] {
+            let again = call(path, false).await.unwrap();
+            assert!(again.ignored && !again.changed, "{why}");
+        }
+        let inside = call("Heimvideos/2019", true).await.unwrap();
+        assert!(
+            inside.ignored && !inside.changed,
+            "comes back with its folder"
+        );
+        assert_eq!(events().await.unwrap(), logged, "no Event");
+
+        let undone = call("Heimvideos", true).await.unwrap();
+        assert!(!undone.ignored && undone.changed);
+        assert_eq!(events().await.unwrap(), logged + 1);
+        assert_eq!(listed().await.ignored.get(&media), None);
+        let undone_again = call("Heimvideos", true).await.unwrap();
+        assert!(!undone_again.ignored && !undone_again.changed);
+        assert_eq!(events().await.unwrap(), logged + 1, "no Event");
+        let scanned = scanner.scan(LibraryScanInput::default()).await.unwrap();
+        assert_eq!(scanned.media_paths[&media].unmatched, 1, "listed again");
     }
 
     #[test]

@@ -447,23 +447,31 @@ impl Schedules {
     }
 
     /// Switches a Schedule on or off, or retimes it. Turned on or retimed, it next runs one
-    /// `when` from now.
+    /// `when` from now. Answers whether anything changed: the `on` and `when` it already has
+    /// change nothing, and log nothing.
     pub async fn set(
         &self,
         id: &ScheduleRef,
         on: Option<bool>,
         when: Option<When>,
         by: String,
-    ) -> Result<Schedule, OperationError> {
+    ) -> Result<(Schedule, bool), OperationError> {
+        if let Some(when) = when {
+            when.check()
+                .map_err(|why| OperationError::new(ErrorKind::InvalidInput, why))?;
+        }
         let (mut schedule, (default, _)) = self.record(id).await?;
+        let on = on.filter(|on| *on != schedule.on);
+        let when = when.filter(|when| *when != schedule.when);
+        if on.is_none() && when.is_none() && (!schedule.on || schedule.next_run_at.is_some()) {
+            return Ok((self.schedule(schedule, default.description).await?, false));
+        }
         let now = date::now_seconds();
-        let turned_on = on == Some(true) && !schedule.on;
+        let turned_on = on == Some(true);
         if let Some(on) = on {
             schedule.on = on;
         }
         if let Some(when) = when {
-            when.check()
-                .map_err(|why| OperationError::new(ErrorKind::InvalidInput, why))?;
             schedule.when = when;
         }
         if !schedule.on {
@@ -493,7 +501,7 @@ impl Schedules {
             .await?;
         self.inner.bus.publish(logged);
         self.inner.wake.notify_one();
-        Ok(self.schedule(schedule, default.description).await?)
+        Ok((self.schedule(schedule, default.description).await?, true))
     }
 
     /// Runs a Schedule now and answers once it ends, whether on or off; it keeps going if

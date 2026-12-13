@@ -605,6 +605,35 @@ async fn removing_a_title_keeps_its_files_unless_settings_permit() {
     assert_eq!(read(&lib.path(format!("films/{OLD_PATH}"))), OLD);
 }
 
+/// #865: removing a removed Title changes nothing, says so, and logs nothing.
+#[tokio::test]
+async fn removing_a_title_again_changes_nothing() {
+    let lib = lib(|_| Vec::new(), false);
+    let (title, part) = lib.film("Dune", 2021).await;
+    lib.write(&format!("films/{OLD_PATH}"), OLD);
+    lib.row("films", OLD_PATH, &part).await;
+    let events = || {
+        lib.store.call(|c| {
+            Ok(c.query_row("SELECT COUNT(*) FROM event", [], |row| row.get::<_, i64>(0))?)
+        })
+    };
+
+    let removed = lib
+        .engine
+        .remove_title(title.clone(), Commit::Apply, "local".into())
+        .await
+        .unwrap();
+    assert!(removed.applied && removed.title.removed);
+    let logged = events().await.unwrap();
+    let again = lib
+        .engine
+        .remove_title(title, Commit::Apply, "local".into())
+        .await
+        .unwrap();
+    assert!(!again.applied && again.title.removed);
+    assert_eq!(events().await.unwrap(), logged, "no Event");
+}
+
 /// The download client saving into a Media path: nothing is placed from it, and when its Job
 /// is cancelled the client is told to keep the files.
 #[tokio::test]

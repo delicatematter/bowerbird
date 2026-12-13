@@ -298,6 +298,13 @@ pub enum Event {
         media_path_id: MediaPathId,
         path: String,
     },
+    /// A person took an ignore back: the next scan lists the path again.
+    LibraryUnignored {
+        /// The Caller, as `Caller` displays.
+        by: String,
+        media_path_id: MediaPathId,
+        path: String,
+    },
     /// An Indexer's Feed moved past what one poll reads: Releases since `since` may have
     /// been missed, so the comb runs faster for a while.
     FeedGap {
@@ -403,6 +410,7 @@ impl Event {
             Self::LibraryScanned { .. } => "library_scanned",
             Self::LibraryAdopted { .. } => "library_adopted",
             Self::LibraryIgnored { .. } => "library_ignored",
+            Self::LibraryUnignored { .. } => "library_unignored",
             Self::FeedGap { .. } => "feed_gap",
             Self::SignInHoldCleared { .. } => "sign_in_hold_cleared",
             Self::SinkFailing { .. } => "sink_failing",
@@ -441,6 +449,7 @@ impl Event {
             | Self::SignInHoldCleared { by, .. }
             | Self::LibraryAdopted { by, .. }
             | Self::LibraryIgnored { by, .. }
+            | Self::LibraryUnignored { by, .. }
             | Self::ScheduleChanged { by, .. }
             | Self::OnboardingSkipped { by }
             | Self::ImportFinished { by, .. }

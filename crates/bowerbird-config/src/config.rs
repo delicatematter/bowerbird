@@ -131,8 +131,10 @@ pub struct Written {
 pub struct Saved {
     /// Changes that left an item as it was are left out.
     pub config: Vec<Written>,
-    /// The settings keys saved.
+    /// The settings keys whose value in settings.yaml changed.
     pub settings: Vec<String>,
+    /// The Secrets whose value changed.
+    pub secrets: Vec<SecretName>,
 }
 
 /// One file as it is on disk.
@@ -456,8 +458,13 @@ impl Config {
         if !errors.is_empty() {
             return Err(ConfigError::Invalid(errors));
         }
+        let secrets: Vec<(SecretName, Plaintext)> = secrets
+            .into_iter()
+            .filter(|(name, value)| self.secrets.get(name).as_ref() != Some(value))
+            .collect();
         // Before the Config naming them, so it loads with them.
         let refresh = !secrets.is_empty();
+        let mut saved_secrets = Vec::with_capacity(secrets.len());
         for (name, value) in secrets {
             self.secrets.set_blocking(&name, &value)?;
             let event = Event::SecretSaved {
@@ -466,15 +473,17 @@ impl Config {
             };
             let logged = event_log::append(connection, &event)?;
             self.bus.publish(logged);
+            saved_secrets.push(name);
         }
         self.write(connection, &writes, by.clone())?;
         if refresh {
             self.refresh()?;
         }
-        let Some((settings, prepared)) = settings else {
+        let Some((settings, prepared)) = settings.filter(|(_, p)| !p.changes_nothing()) else {
             return Ok(Saved {
                 config: writes,
                 settings: Vec::new(),
+                secrets: saved_secrets,
             });
         };
         let keys = settings.commit(prepared)?;
@@ -489,6 +498,7 @@ impl Config {
         Ok(Saved {
             config: writes,
             settings: keys,
+            secrets: saved_secrets,
         })
     }
 
