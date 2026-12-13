@@ -30,7 +30,7 @@ import {
 } from "../words";
 import { Tooltip } from "../tooltip";
 
-export const warningsChanged = (change: LiveMessage) =>
+const warningsChanged = (change: LiveMessage) =>
   change.kind === "event" && change.event.name.startsWith("warning_");
 
 /** Also what moves a linked `title_want`'s state, while one is shown. */
@@ -176,7 +176,7 @@ export function WarningItem({ warning, compact }: { warning: WarningDetail; comp
  * A Warning's answers, the same wherever it shows. One sent shows at once; the list drops
  * the Warning when the server agrees.
  */
-export function WarningAnswers({ warning }: { warning: WarningDetail }) {
+function WarningAnswers({ warning }: { warning: WarningDetail }) {
   const action = useAction();
   const [sent, setSent] = useState<WarningAnswer>();
   // Wanting again a Title only a scan adopted needs a Profile to look for.

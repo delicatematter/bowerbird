@@ -91,7 +91,7 @@ export function touchesTitle(change: LiveMessage, got: TitleGetOutput): boolean 
 }
 
 /** The header tab a Title's page lights. */
-export type TitleTab = "library" | "wants";
+type TitleTab = "library" | "wants";
 
 export type LitTab = { titleId: string; tab: TitleTab };
 

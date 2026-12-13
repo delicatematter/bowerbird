@@ -892,10 +892,9 @@ function AddButton(props: { label: string; disabled: boolean; onAdd: () => void 
 }
 
 function RemoveButton(props: { label: string; disabled: boolean; onRemove: () => void }) {
-  const id = useId();
   return (
     <Tooltip text="Remove" clear={CLEAR}>
-      <button type="button" id={id} className="remove" aria-label={`Remove ${props.label}`} disabled={props.disabled} onClick={props.onRemove}>
+      <button type="button" className="remove" aria-label={`Remove ${props.label}`} disabled={props.disabled} onClick={props.onRemove}>
         ×
       </button>
     </Tooltip>

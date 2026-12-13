@@ -1,7 +1,7 @@
 // Type-only imports, so `node --test` runs its test without a bundler.
 import type { MediaPathChoice, MediaPathOffer } from "./types";
 
-export type MediaPathPick = {
+type MediaPathPick = {
   offers: MediaPathOffer[];
   /** The first writable offer; absent when none is. */
   preselected?: string;

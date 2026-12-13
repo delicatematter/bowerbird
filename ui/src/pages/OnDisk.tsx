@@ -37,7 +37,7 @@ const IDENTIFIABLE: Unmatchable[] = [
 
 const PICKS_PAGE = 20;
 
-export const unmatchedChanged = (change: LiveMessage) =>
+const unmatchedChanged = (change: LiveMessage) =>
   change.kind === "event" && ["library_scanned", "library_adopted", "library_ignored", "library_unignored"].includes(change.event.name);
 
 const FILES_PAGE = 50;
@@ -52,7 +52,7 @@ export const picksChanged = (change: LiveMessage) =>
   change.kind === "event" &&
   ["title_changed", "title_removed", "want_added", "library_scanned", "library_adopted"].includes(change.event.name);
 
-export function loadPicks(page: number, limit = PICKS_PAGE) {
+function loadPicks(page: number, limit = PICKS_PAGE) {
   return call<MatchAttemptListOutput>("match_attempt_list", { needs_pick: true, offset: page * limit, limit });
 }
 
@@ -60,7 +60,7 @@ export function loadPicks(page: number, limit = PICKS_PAGE) {
  * Films and shows taken in from disk the metadata source found nothing for. Not those whose
  * lookup failed: the worker asks again about those soon, and a person cannot help.
  */
-export function loadNotFound(page: number, limit = PICKS_PAGE) {
+function loadNotFound(page: number, limit = PICKS_PAGE) {
   return call<MatchAttemptListOutput>("match_attempt_list", { not_found: true, offset: page * limit, limit });
 }
 
@@ -350,7 +350,6 @@ export function AttemptPick({ attempt, head }: { attempt: MatchAttempt; head: Re
         <TitleSearch
           kinds={[attempt.kind]}
           first={{ kind: attempt.kind, name: attempt.name, year: attempt.year?.toString() ?? "" }}
-          prompt="Pick one"
           onPick={choose}
           onBack={() => setSearching(false)}
         />
@@ -675,10 +674,9 @@ export function guess(path: string): { name: string; year: string; kind: Kind } 
 }
 
 /** Search the catalogue as on the add page, searching at once for the first guess, and pick. */
-export function TitleSearch(props: {
+function TitleSearch(props: {
   kinds: Kind[];
   first: { kind: Kind; name: string; year: string };
-  prompt: string;
   onPick: (title: TitleMetadata) => void;
   onBack: () => void;
   /** Hides the results while a pick is being taken. */
@@ -686,7 +684,7 @@ export function TitleSearch(props: {
   /** Kept on screen between the search and its results, given the Kind searched for. */
   extra?: (kind: Kind) => ReactNode;
 }) {
-  const { kinds, first, prompt, onPick, onBack, busy, extra } = props;
+  const { kinds, first, onPick, onBack, busy, extra } = props;
   const [kind, setKind] = useState<Kind>(first.kind);
   const [name, setName] = useState(first.name);
   const [year, setYear] = useState(first.year);
@@ -748,7 +746,7 @@ export function TitleSearch(props: {
       {results && results.length === 0 && <p className="muted">Nothing found</p>}
       {results && results.length > 0 && !busy && (
         <>
-          <p className="muted">{prompt}</p>
+          <p className="muted">Pick one</p>
           <Candidates found={results} onPick={onPick} />
         </>
       )}
@@ -795,7 +793,6 @@ function Identify({ mediaPathId, file, onBack }: { mediaPathId: string; file: Un
       <TitleSearch
         kinds={KINDS}
         first={guess(file.path)}
-        prompt="Pick one"
         onPick={adopt}
         onBack={onBack}
         busy={adopting}

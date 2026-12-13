@@ -160,7 +160,7 @@ function everyError(every: number): string | undefined {
 }
 
 /** Edited in place: a unit saves at once, a number on Enter or when the field is left. */
-export function WhenEditor(props: { when: When; pending: boolean; onSave: (when: When) => void; children?: ReactNode }) {
+function WhenEditor(props: { when: When; pending: boolean; onSave: (when: When) => void; children?: ReactNode }) {
   const { every, unit } = props.when;
   const [typed, setTyped] = useState(String(every));
   const [error, setError] = useState<string>();

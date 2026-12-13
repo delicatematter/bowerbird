@@ -61,8 +61,8 @@ export function remembered<T>(key: string): T | undefined {
 }
 
 /** How soon a page re-reads after a change, and how often at most while changes keep coming. */
-export const REREAD_AFTER_MS = 150;
-export const REREAD_EVERY_MS = 1000;
+const REREAD_AFTER_MS = 150;
+const REREAD_EVERY_MS = 1000;
 
 /**
  * Re-reads for a stream of changes: `delay` after the first, then at most once every

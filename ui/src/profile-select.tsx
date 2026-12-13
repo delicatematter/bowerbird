@@ -5,7 +5,7 @@ import { Link } from "./router";
 import { profileWords } from "./words";
 
 /** Stands for "never upgrade" among the Profile ids, which are config ids and cannot hold a space. */
-export const NEVER = "never upgrade";
+const NEVER = "never upgrade";
 
 export function ProfileSelect(props: {
   value: string;

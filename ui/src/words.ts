@@ -79,7 +79,7 @@ export const PLACED_LABEL: Record<Placed, { word: string; tone: string } | undef
 };
 
 /** A held Title a running Job is upgrading. */
-export const UPGRADING = "Upgrading";
+const UPGRADING = "Upgrading";
 
 /** Seasons newest first, Specials (season 0) last; an unnumbered group sorts as 0, before Specials. */
 export const newestFirst = <T extends { season: number | null }>(groups: T[]) =>
@@ -610,7 +610,7 @@ export function profileWords(profile: ProfileSummary, minutes?: number | null): 
 }
 
 /** "10 to 30 GB", "from 10 GB", "up to 30 GB", or "any size". */
-export function gbRange(min: number | null, max: number | null, unit: string): string {
+function gbRange(min: number | null, max: number | null, unit: string): string {
   if (min != null && max != null && min > 0) return `${gb(min)} to ${gb(max)}${unit}`;
   if (min != null && min > 0) return `from ${gb(min)}${unit}`;
   if (max != null) return `up to ${gb(max)}${unit}`;
@@ -618,7 +618,7 @@ export function gbRange(min: number | null, max: number | null, unit: string): s
 }
 
 /** "30 minutes", "1 hour", "6 hours". */
-export function hoursWords(hours: number): string {
+function hoursWords(hours: number): string {
   if (hours < 1) return `${Math.round(hours * 60)} minutes`;
   return `${hours} ${hours === 1 ? "hour" : "hours"}`;
 }
@@ -723,7 +723,7 @@ export function warningAnswerLabel(kind: WarningKind, answer: WarningAnswer): st
 }
 
 /** How a Job ended (vocabulary.md, Job outcome words). */
-export const JOB_STATE_LABEL: Record<Exclude<JobState, "running">, string> = {
+const JOB_STATE_LABEL: Record<Exclude<JobState, "running">, string> = {
   succeeded: WANT_STATE_LABEL.available,
   failed: "Failed",
   cancelled: "Cancelled",
@@ -747,7 +747,7 @@ export function jobWord(
 }
 
 /** A running Job's word: its Stage in the Want's words. Placing is processing to a person. */
-export const STAGE_LABEL: Record<Stage, string> = {
+const STAGE_LABEL: Record<Stage, string> = {
   search: "Searching",
   decide: "Choosing",
   fetch: "Downloading",
@@ -755,7 +755,7 @@ export const STAGE_LABEL: Record<Stage, string> = {
   place: "Processing",
 };
 
-export const DOWNLOAD_STATE_LABEL: Record<DownloadState, string> = {
+const DOWNLOAD_STATE_LABEL: Record<DownloadState, string> = {
   queued: "Queued",
   downloading: "Downloading",
   paused: "Paused in the download client",
@@ -810,7 +810,7 @@ export const CLIENT_STATE_WORDS: Record<ClientState, string> = {
 };
 
 /** "45 s", "3 min", "1 h 05 min". */
-export function durationLabel(seconds: number): string {
+function durationLabel(seconds: number): string {
   if (seconds < 60) return `${Math.max(1, Math.round(seconds))} s`;
   const minutes = Math.round(seconds / 60);
   if (minutes < 60) return `${minutes} min`;
