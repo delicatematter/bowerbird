@@ -1153,6 +1153,12 @@ main {
   border-radius: 4px;
 }
 
+/* Padding is in gate units (cqi); with no gate it resolves against the window. The span's cqi
+   font would too, so it stays hidden below. */
+.poster-small.drawn {
+  padding: 0;
+}
+
 .poster-small.drawn span {
   display: none;
 }

@@ -123,7 +123,10 @@ class Tab {
   }
 }
 
-/** Selects narrower than their chosen option's text plus room for the arrow: a name cut short. */
+/**
+ * Selects narrower than their chosen option's text and padding: a name cut short. The arrow is
+ * drawn inside the right padding (style.css `select`), so it needs no room of its own.
+ */
 const CUT_SELECTS = `(() => {
   const ruler = document.createElement('span');
   ruler.style.cssText = 'position:absolute;visibility:hidden;white-space:pre';
@@ -132,8 +135,10 @@ const CUT_SELECTS = `(() => {
     const style = getComputedStyle(select);
     ruler.style.font = style.font;
     ruler.textContent = select.selectedOptions[0]?.textContent ?? '';
-    const room = parseFloat(style.paddingLeft) + parseFloat(style.paddingRight) + 16;
-    return select.clientWidth > 0 && ruler.getBoundingClientRect().width + room > select.clientWidth;
+    const room = parseFloat(style.paddingLeft) + parseFloat(style.paddingRight);
+    // clientWidth rounds to whole pixels; the 0.5 absorbs sub-pixel rounding, not arrow room.
+    const inner = select.getBoundingClientRect().width - parseFloat(style.borderLeftWidth) - parseFloat(style.borderRightWidth);
+    return inner > 0 && ruler.getBoundingClientRect().width + room > inner + 0.5;
   }).map((select) => select.selectedOptions[0]?.textContent);
   ruler.remove();
   return cut;
