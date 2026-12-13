@@ -538,6 +538,19 @@ export const WARNING_KIND_LABEL: Record<WarningKind, string> = {
   client_unavailable: "Not answering",
 };
 
+/** A closed Warning's end, after its subject; plain "closed" where no truer word fits every way its kind closes. */
+export const WARNING_CLOSED_LABEL: Record<WarningKind, string> = {
+  still_wanted: "no longer waiting",
+  file_gone: "back on disk",
+  videos_beside: "closed",
+  scan_refused: "no longer refused",
+  metadata_unavailable: "answering again",
+  parts_unlisted: "closed",
+  indexer_failing: "no longer failing",
+  read_only: "no longer read-only",
+  client_unavailable: "answering again",
+};
+
 /** Who an Event Bowerbird caused itself is by (vocabulary.md, Caller). */
 export const BOWERBIRD = "Bowerbird";
 

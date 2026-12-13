@@ -22,7 +22,10 @@ services:
     networks:
       local:
         ipv4_address: 172.31.79.10
-    depends_on: [qbittorrent]
+    # Started before the Web UI listens, Bowerbird raised client_unavailable on every fresh start (#830).
+    depends_on:
+      qbittorrent:
+        condition: service_healthy
     ports:
       - "127.0.0.1:${BOWERBIRD_PORT:-7979}:7979"
     volumes:
@@ -42,6 +45,13 @@ services:
       BOWERBIRD_ADDRESS: 172.31.79.10
     ports:
       - "127.0.0.1:${QBITTORRENT_PORT:-8080}:8080"
+    # Any HTTP answer, the sign-in refusal included, means the Web UI listens.
+    healthcheck:
+      test: ["CMD", "curl", "-s", "-o", "/dev/null", "http://localhost:8080/"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+      start_period: 60s
     volumes:
       - ./qbittorrent-init.sh:/custom-cont-init.d/bowerbird-sign-in.sh:ro
       - ${QBITTORRENT_LOCAL_CONFIG:-${HOME}/.config/bowerbird-local/qbittorrent}:/config

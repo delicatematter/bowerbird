@@ -17,7 +17,16 @@ import {
   shortTimeLabel,
   titleState,
   upgradeWord,
+  WARNING_CLOSED_LABEL,
+  WARNING_KIND_LABEL,
 } from "../src/words.ts";
+
+test("a closed Warning reads as its end, never as the failure it was", () => {
+  for (const [kind, label] of Object.entries(WARNING_KIND_LABEL)) {
+    const closed = WARNING_CLOSED_LABEL[kind as keyof typeof WARNING_CLOSED_LABEL];
+    assert.notEqual(closed.toLowerCase(), label.toLowerCase(), kind);
+  }
+});
 
 test("a held film shows Upgrading while a Job upgrades it, a Download's percent once it downloads", () => {
   const film = {

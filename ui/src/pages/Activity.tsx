@@ -3,7 +3,6 @@ import { MAX_PAGE, type OperationError, call } from "../api";
 import { Ago, DownloadBar, Empty, ErrorBox, Loading, toOperationError, useLoad } from "../common";
 import { liveDownload, named, onChange, useNow } from "../live";
 import { Link, redirect, useLocation } from "../router";
-import { loadSchedules, schedulesChanged } from "./Schedules";
 import type {
   EventListOutput,
   FeedListOutput,
@@ -23,6 +22,7 @@ import {
   BOWERBIRD,
   CONFIG_ACTION_LABEL,
   WANT_STATE_LABEL,
+  WARNING_CLOSED_LABEL,
   configItemWords,
   countOf,
   dateLabel,
@@ -614,7 +614,7 @@ function describe(event: LoggedEvent, who: Who) {
       );
     }
     case "warning_closed":
-      return <><WarningSubject warning={event.warning} /> <WarningPill kind={event.warning.kind} /> closed</>;
+      return <><WarningSubject warning={event.warning} /> {WARNING_CLOSED_LABEL[event.warning.kind]}</>;
     case "warning_dismissed":
       return <>{who(event.by)} dismissed <WarningSubject warning={event.warning} /> <WarningPill kind={event.warning.kind} /></>;
     case "release_chosen":
@@ -782,7 +782,7 @@ function describe(event: LoggedEvent, who: Who) {
   }
 }
 
-/** Each Indexer's Feed: whether it is followed, its last poll, and a gap being caught up. */
+/** Each followed Feed: its last poll and a gap being caught up. */
 function Feeds() {
   const loaded = useLoad(
     "feed_list",
@@ -791,35 +791,20 @@ function Feeds() {
       (change.kind === "nudge" && change.nudge.name === "feed") ||
       (change.kind === "event" && ["feed_gap", "config_applied"].includes(change.event.name)),
   );
-  const schedules = useLoad("schedule_list", loadSchedules, schedulesChanged);
-  if (loaded.status !== "ready" || loaded.value.feeds.length === 0) return null;
-  const missingSearch =
-    schedules.status === "ready" ? schedules.value.schedules.find((s) => s.name === "missing_search") : undefined;
+  const feeds = loaded.status === "ready" ? loaded.value.feeds.filter((feed) => feed.has_feed) : [];
+  if (feeds.length === 0) return null;
   return (
     <>
       <h2 className="section-title">Feeds</h2>
       <table className="list feeds stack">
         <tbody>
-          {loaded.value.feeds.map((feed) => (
+          {feeds.map((feed) => (
             <tr key={feed.indexer_id}>
               <td>
                 <b>{feed.indexer_id}</b>
               </td>
               <td>
-                {feed.error ? (
-                  <span className="pill pill-trouble">Failing</span>
-                ) : feed.has_feed ? (
-                  <span className="pill pill-done">Feed</span>
-                ) : (
-                  <>
-                    <span className="pill pill-wait">No Feed</span>
-                    {missingSearch && (
-                      <span className="cell-note">
-                        missing_search {missingSearch.on ? whenLabel(missingSearch.when) : "off"}
-                      </span>
-                    )}
-                  </>
-                )}
+                {feed.error && <span className="pill pill-trouble">Failing</span>}
                 {feed.gap_open && <span className="cell-note">Gap: catching up</span>}
                 {feed.error && <span className="cell-note">{feed.error}</span>}
                 {feed.failing && feed.failing !== feed.error && <span className="cell-note">{feed.failing}</span>}
