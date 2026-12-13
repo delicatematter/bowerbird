@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { MAX_PAGE, call, type OperationError } from "../api";
 import { ChoosingTable } from "../choosing";
 import { WantActions } from "../actions";
@@ -24,6 +24,7 @@ import { ScopePicker, ScopePreview, type Episode } from "../scope";
 import type {
   Collecting,
   EventListOutput,
+  IndexerListOutput,
   Part,
   Refusal,
   RefusalClearOutput,
@@ -67,23 +68,27 @@ export function WantPage({ wantId }: { wantId: string }) {
     `want:${wantId}`,
     async () => {
       const { want } = await call<WantGetOutput>("want_get", { want_id: wantId });
-      const [title, { items: warnings }] = await Promise.all([
+      const [title, { items: warnings }, { indexers }] = await Promise.all([
         call<TitleGetOutput>("title_get", { title_id: want.title.id }),
         call<WarningListOutput>("warning_list", { want_id: wantId }),
+        call<IndexerListOutput>("indexer_list"),
       ]);
-      return { want, title, warnings };
+      return { want, title, warnings, hasIndexers: indexers.length > 0 };
     },
     (change, { title }) =>
       touchesTitle(change, title) ||
       (change.kind === "event" &&
-        (named(change.event).wants.includes(wantId) || change.event.name.startsWith("warning_"))),
+        (named(change.event).wants.includes(wantId) ||
+          change.event.name.startsWith("warning_") ||
+          change.event.name === "config_applied")),
   );
+  const [scoping, setScoping] = useState(false);
   if (loaded.status === "loading") return <Loading />;
   if (loaded.status === "failed") {
     if (loaded.error.kind === "not_found") return <WantEnded wantId={wantId} />;
     return <ErrorBox error={loaded.error} />;
   }
-  const { want, title: got, warnings } = loaded.value;
+  const { want, title: got, warnings, hasIndexers } = loaded.value;
   const { title } = want;
   const parts = got.seasons.flatMap((group) => group.parts);
   const episodes: Episode[] = parts.flatMap((part) =>
@@ -96,29 +101,82 @@ export function WantPage({ wantId }: { wantId: string }) {
   };
   const which = (ids: Part["id"][]) =>
     show ? episodesLabel(partNumbers(ids.flatMap((id) => parts.find((part) => part.id === id) ?? []))) : "";
+  const missing = parts.filter((part) => part.state === "missing");
+  // A Title is in the Library only once a file is held (#340); before that its page is this one.
+  const titlePath = got.media_files.length > 0 ? `/titles/${title.id}` : undefined;
 
   return (
     <article>
       <header className="title-head">
-        <div className="gate">
-          <Poster name={title.name} url={title.poster} />
-        </div>
+        {titlePath ? (
+          <Link to={titlePath} className="gate">
+            <Poster name={title.name} url={title.poster} />
+          </Link>
+        ) : (
+          <div className="gate">
+            <Poster name={title.name} url={title.poster} />
+          </div>
+        )}
         <div>
-          <h1>{title.name}</h1>
+          <h1>{titlePath ? <Link to={titlePath}>{title.name}</Link> : title.name}</h1>
           <p className="meta">
             <KindTag kind={title.kind} />
             {title.year != null ? <span className="figure">{title.year}</span> : "Year unknown"}
           </p>
           {notice && <p className="notice">{notice}</p>}
           <div className="actions">
-            {want.matched && parts.some((part) => part.state === "missing") && (
-              <SearchNow want={want} onChanged={refresh} />
-            )}
+            {want.matched && missing.length > 0 && <SearchNow want={want} disabled={!hasIndexers} onChanged={refresh} />}
             <WantActions want={want} onChanged={() => navigate("/wants")} />
           </div>
           {title.tags.length > 0 && <Tags tags={title.tags} />}
         </div>
-        <Facts want={want} files={got.media_files.length} />
+        <Facts want={want} files={got.media_files.length}>
+          {show && want.matched && (
+            <>
+              <dt>Episodes</dt>
+              <dd className="lines">
+                <span>
+                  {scopeLabel(want.scope, title.kind)}
+                  {episodes.length > 0 && !scoping && (
+                    <button type="button" className="link" onClick={() => setScoping(true)}>
+                      Change episodes
+                    </button>
+                  )}
+                </span>
+                <span>{countsWords(want.progress)}</span>
+              </dd>
+            </>
+          )}
+          {want.matched && !hasIndexers && missing.length > 0 && (
+            <>
+              <dt>Missing</dt>
+              <dd>
+                {which(missing.map((part) => part.id)) && `${which(missing.map((part) => part.id))} · `}
+                <Link to="/settings/indexers">No Indexer</Link>
+              </dd>
+            </>
+          )}
+          {/* With no Indexer, the row above says why; older misses would only confuse. */}
+          {hasIndexers && want.missed.length > 0 && (
+            <>
+              <dt>Missing</dt>
+              <dd className="lines">
+                {want.missed.map((missed) => (
+                  <span key={missed.job_id}>
+                    {which(missed.part_ids) && `${which(missed.part_ids)} · `}
+                    {missedWords(missed)}
+                    {missed.best && (
+                      <>
+                        {" · "}
+                        <code className="release">{missed.best.release_name}</code>
+                      </>
+                    )}
+                  </span>
+                ))}
+              </dd>
+            </>
+          )}
+        </Facts>
       </header>
 
       {warnings.length > 0 && (
@@ -130,34 +188,6 @@ export function WantPage({ wantId }: { wantId: string }) {
       )}
 
       {!want.matched && <MatchPicker want={want} onMatched={() => refresh()} />}
-
-      {want.missed.length > 0 && (
-        <section className="panel">
-          <h2>Missing</h2>
-          <dl className="facts">
-            {want.missed.map((missed) => (
-              <div key={missed.job_id} className="fact-group">
-                {which(missed.part_ids) && (
-                  <>
-                    <dt>Episodes</dt>
-                    <dd>{which(missed.part_ids)}</dd>
-                  </>
-                )}
-                <dt>Reason</dt>
-                <dd>{missedWords(missed)}</dd>
-                {missed.best && (
-                  <>
-                    <dt>Closest</dt>
-                    <dd>
-                      <code className="release">{missed.best.release_name}</code>
-                    </dd>
-                  </>
-                )}
-              </div>
-            ))}
-          </dl>
-        </section>
-      )}
 
       {want.collecting.map((collecting) => (
         <Choosing key={collecting.job_id} collecting={collecting} profileId={want.title.profile_id} />
@@ -179,11 +209,18 @@ export function WantPage({ wantId }: { wantId: string }) {
 
       <NeedsHelp titleId={title.id} parts={parts.filter((part) => part.state === "needs_help")} want={want} onChanged={refresh} />
 
-      {show && (
+      {scoping && (
         <section className="panel">
           <h2>Episodes</h2>
-          <p>{scopeLabel(want.scope, title.kind)}</p>
-          {episodes.length > 0 && <ScopeEditor want={want} episodes={episodes} onDone={refresh} />}
+          <ScopeEditor
+            want={want}
+            episodes={episodes}
+            onDone={() => {
+              setScoping(false);
+              refresh();
+            }}
+            onClose={() => setScoping(false)}
+          />
         </section>
       )}
     </article>
@@ -191,7 +228,7 @@ export function WantPage({ wantId }: { wantId: string }) {
 }
 
 /** State, Profile and times, as a small grid. */
-function Facts({ want, files }: { want: WantDetail; files: number }) {
+function Facts({ want, files, children }: { want: WantDetail; files: number; children: ReactNode }) {
   const now = useNow();
   const choosing = want.collecting[0];
   return (
@@ -200,12 +237,7 @@ function Facts({ want, files }: { want: WantDetail; files: number }) {
       <dd>
         <WantPill state={want.state} />
       </dd>
-      {isShow(want.title.kind) && want.matched && (
-        <>
-          <dt>Episodes</dt>
-          <dd>{countsWords(want.progress)}</dd>
-        </>
-      )}
+      {children}
       {files > 0 && (
         <>
           <dt>Files</dt>
@@ -328,16 +360,14 @@ function MatchPicker({ want, onMatched }: { want: Want; onMatched: () => void })
 }
 
 /** The Scope picker on an existing Want, previewed by `want_rescope`'s plan before saving. */
-function ScopeEditor(props: { want: Want; episodes: Episode[]; onDone: () => void }) {
-  const { want, episodes, onDone } = props;
-  const [open, setOpen] = useState(false);
+function ScopeEditor(props: { want: Want; episodes: Episode[]; onDone: () => void; onClose: () => void }) {
+  const { want, episodes, onDone, onClose } = props;
   const [scope, setScope] = useState<Scope>(want.scope);
   const [plan, setPlan] = useState<WantRescopeOutput>();
   const [error, setError] = useState<OperationError>();
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
-    if (!open) return;
     let current = true;
     setPlan(undefined);
     const timer = setTimeout(() => {
@@ -354,15 +384,7 @@ function ScopeEditor(props: { want: Want; episodes: Episode[]; onDone: () => voi
       current = false;
       clearTimeout(timer);
     };
-  }, [open, want.id, scope]);
-
-  if (!open) {
-    return (
-      <button type="button" onClick={() => setOpen(true)}>
-        Change episodes
-      </button>
-    );
-  }
+  }, [want.id, scope]);
 
   const save = () => {
     setSaving(true);
@@ -383,7 +405,7 @@ function ScopeEditor(props: { want: Want; episodes: Episode[]; onDone: () => voi
         <button type="button" className="primary" disabled={saving || !plan} onClick={save}>
           Save
         </button>
-        <button type="button" onClick={() => setOpen(false)}>
+        <button type="button" onClick={onClose}>
           Close
         </button>
       </div>
@@ -392,7 +414,8 @@ function ScopeEditor(props: { want: Want; episodes: Episode[]; onDone: () => voi
 }
 
 /** Starts a search for every missing film or episode of the Want. */
-function SearchNow({ want, onChanged }: { want: Want; onChanged: (notice?: string) => void }) {
+function SearchNow(props: { want: Want; disabled: boolean; onChanged: (notice?: string) => void }) {
+  const { want, disabled, onChanged } = props;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<OperationError>();
   const search = () => {
@@ -405,7 +428,7 @@ function SearchNow({ want, onChanged }: { want: Want; onChanged: (notice?: strin
   };
   return (
     <>
-      <button type="button" disabled={busy} onClick={search}>
+      <button type="button" disabled={busy || disabled} onClick={search}>
         Search now
       </button>
       {error && <ErrorBox error={error} />}

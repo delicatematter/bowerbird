@@ -1770,10 +1770,15 @@ tr.arrived {
   display: contents;
 }
 
-.facts dd.paths {
+.facts dd.paths,
+.facts dd.lines {
   display: flex;
   flex-direction: column;
   gap: 2px;
+}
+
+.facts dd button.link {
+  margin-left: 12px;
 }
 
 .setting-origin {
