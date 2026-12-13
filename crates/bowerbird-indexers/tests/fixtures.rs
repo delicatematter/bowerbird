@@ -83,7 +83,6 @@ fn yields(host: &ScriptHost, id: &str, script: &IndexerScript, fixture: &Value) 
         indexer_id: &indexer_id,
         access: &access,
         hosts: &hosts,
-        categories: &script.categories,
         feed: fixture["function"] == "feed_request",
     };
     let checked = contract.check(page.listings.clone());
@@ -181,13 +180,45 @@ fn tracker_three_asks_for_the_next_page_by_number() {
     let host = host();
     let script = &built_in()[&IndexerScriptId::new("tracker_three")];
     let compiled = host.compile(&script.source).unwrap();
-    let feed = json!({ "url": "https://tracker-three.example/", "next": 2 });
+    let feed = json!({ "url": "https://tracker-three.example/", "next": 2, "categories": ["hd"] });
     let request: Value = host.call(&compiled, "feed_request", &feed).unwrap();
     let url = Url::parse(request["url"].as_str().unwrap()).unwrap();
     assert!(
         url.query_pairs().any(|(k, v)| k == "page_no" && v == "2"),
         "{url}"
     );
+}
+
+/// `category[]` and `scope` of tracker_three's search for Oppenheimer handed
+/// `categories`.
+fn tracker_three_search(categories: &[&str]) -> (Vec<String>, String) {
+    let host = host();
+    let script = &built_in()[&IndexerScriptId::new("tracker_three")];
+    let compiled = host.compile(&script.source).unwrap();
+    let query = json!({
+        "kind": "film", "name": "Oppenheimer", "ids": { "imdb_id": "tt15398776" },
+        "url": "https://tracker-three.example/", "next": null,
+        "categories": categories,
+    });
+    let request: Value = host.call(&compiled, "search_request", &query).unwrap();
+    let url = Url::parse(request["url"].as_str().unwrap()).unwrap();
+    let pairs: Vec<(String, String)> = url.query_pairs().into_owned().collect();
+    let ticked = pairs.iter().filter(|(k, _)| k == "category[]");
+    let scope = pairs.iter().find(|(k, _)| k == "scope").unwrap();
+    (ticked.map(|(_, v)| v.clone()).collect(), scope.1.clone())
+}
+
+#[test]
+fn tracker_three_searches_the_categories_handed_or_every_one() {
+    assert_eq!(
+        tracker_three_search(&["hd", "hd_dub"]),
+        (
+            vec!["hd".to_owned(), "hd_dub".to_owned()],
+            "selected".to_owned()
+        )
+    );
+    // `every_category`: the site's `every` when no category is ticked.
+    assert_eq!(tracker_three_search(&[]), (vec![], "every".to_owned()));
 }
 
 /// The filter tracker_one's `search_request` sends for Ludwig, and the request's state.

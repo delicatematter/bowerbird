@@ -77,8 +77,20 @@
 ### Tracker Two's film search also names its TV and Documentary categories ([#628](https://github.com/delicatematter/bowerbird/issues/628))
 **Chose:** a `tracker_two` film search by IMDb id sends the header's film categories, every TV category and Documentary (30). `indexer_test`'s `every_category` hands a script no categories; `tracker_two` then sends all 48 categories.
 **Over:** the twelve film categories alone; sending no category for "every".
-**Because:** recorded: the site files stand-up films under TV/x264 and documentary films under Documentary, so the film categories found neither a stand-up film nor a documentary by IMDb id. Only a search by IMDb id widens, so the TV categories bring in no same-named show; a film searched by name keeps the film categories. A film found under TV still maps to Kind show in `Release.categories`, which nothing reads for a film. Prowlarr and Jackett both send their full list when no category is asked, so the site's answer to no category was never recorded.
+**Because:** recorded: the site files stand-up films under TV/x264 and documentary films under Documentary, so the film categories found neither a stand-up film nor a documentary by IMDb id. Only a search by IMDb id widens, so the TV categories bring in no same-named show; a film searched by name keeps the film categories. Prowlarr and Jackett both send their full list when no category is asked, so the site's answer to no category was never recorded.
 **Revisit if:** a film turns up under another category.
+
+### A script's categories are its header's, handed in ([#647](https://github.com/delicatematter/bowerbird/issues/647), [#634](https://github.com/delicatematter/bowerbird/issues/634))
+**Chose:** `feed_request` gets `feed.categories`, every header category; `search_request` gets its Kind's as `query.categories` (none with `every_category`) and the Feed's list as `query.site_categories`. `tracker_three` handed none sends `scope=every`, as the site does.
+**Over:** the whole header map in every input; script functions listing the header again.
+**Because:** a copy in the source drifts from the header, and the Feed would fetch categories nothing maps. `tracker_two` needs more than its Kind's: a film by IMDb id names the TV categories too, and every category is the header's plus those Prowlarr lists beyond it. A list is all either script reads.
+**Revisit if:** a script needs another Kind's categories alone.
+
+### A Release carries no category ([#583](https://github.com/delicatematter/bowerbird/issues/583))
+**Chose:** `Release.categories` is gone, with the Kind numbers the contract made up for it; no `Release.kind` replaces it.
+**Over:** `kind: Option<Kind>` from the header's map.
+**Because:** no rule, decision or page reads one, and a site's category is a poor Kind: `tracker_two` files stand-up films under TV (#628), so the Kind would say show for a film. The Title a Release is for comes from its name and ids. A stored Release still holding `categories` reads as before; the key goes at its next write. A Listing's `category` and `kind` are left for #650.
+**Revisit if:** a reader needs the site's word for what a Release is.
 
 ### A Tracker One season search asks for packs, then episodes ([#550](https://github.com/delicatematter/bowerbird/issues/550))
 **Chose:** category `Season` with `Season 2%`, and once its pages run out, category `Episode` with `S02E%`, as Sonarr@5c6c271 does.

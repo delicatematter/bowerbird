@@ -1,7 +1,5 @@
 //! The contract: what a site's answer must become before Bowerbird judges it.
 
-use std::collections::BTreeMap;
-
 use bowerbird_core::id::{IndexerId, ReleaseId};
 use bowerbird_core::plugin::{DropReason, Dropped};
 use bowerbird_core::title::imdb_id;
@@ -34,10 +32,10 @@ pub struct Listing {
     /// RFC 3339. Required on a Feed page: the Cursor stops on it.
     #[serde(default)]
     pub published_at: Option<String>,
-    /// The site's own category; the script's category map turns it into a Kind.
+    /// #650: nothing reads it.
     #[serde(default)]
     pub category: Option<SiteText>,
-    /// When the site says it directly; beats `category`.
+    /// #650: nothing reads it.
     #[serde(default)]
     pub kind: Option<Kind>,
     #[serde(default)]
@@ -141,8 +139,6 @@ pub struct Contract<'a> {
     pub indexer_id: &'a IndexerId,
     pub access: &'a Access,
     pub hosts: &'a Hosts,
-    /// Site category to Kind, from the script's header.
-    pub categories: &'a BTreeMap<String, Kind>,
     /// A Feed page, whose Listings must carry `published_at`.
     pub feed: bool,
 }
@@ -373,10 +369,6 @@ impl Contract<'_> {
                 ));
             }
         }
-        let kind = listing.kind.or_else(|| {
-            let category = listing.category?.into_text();
-            self.categories.get(&category).copied()
-        });
         let listed = listing.ids.unwrap_or_default();
         let positive = |id: Option<i64>| {
             id.and_then(|id| u64::try_from(id).ok())
@@ -392,7 +384,6 @@ impl Contract<'_> {
             seeders,
             peers: seeders.zip(leechers).map(|(s, l)| s.saturating_add(l)),
             published_at,
-            categories: kind.map(category_number).into_iter().collect(),
             ids: ExternalIds {
                 tmdb_id: positive(listed.tmdb_id),
                 imdb_id: listed
@@ -410,13 +401,4 @@ impl Contract<'_> {
 
 fn is_http(url: &str) -> bool {
     Url::parse(url).is_ok_and(|url| matches!(url.scheme(), "http" | "https"))
-}
-
-/// The standard category number for a Kind (#583).
-fn category_number(kind: Kind) -> u32 {
-    match kind {
-        Kind::Film => 2000,
-        Kind::Show | Kind::DailyShow => 5000,
-        Kind::Anime => 5070,
-    }
 }

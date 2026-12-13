@@ -142,11 +142,12 @@ impl ScriptIndexer {
         let categories = if every_category {
             Vec::new()
         } else {
-            self.site_categories(query.kind)
+            self.kind_categories(query.kind)
         };
         if let Value::Object(fields) = &mut input {
             fields.insert("url".to_owned(), self.indexer.url.clone().into());
             fields.insert("categories".to_owned(), json!(categories));
+            fields.insert("site_categories".to_owned(), json!(self.site_categories()));
         }
         let mut seen = HashSet::new();
         let mut next = Value::Null;
@@ -169,8 +170,13 @@ impl ScriptIndexer {
         Ok(searched)
     }
 
-    /// The site categories the header maps to `kind`.
-    fn site_categories(&self, kind: Kind) -> Vec<&str> {
+    /// Every category in the header: what the Feed names.
+    fn site_categories(&self) -> Vec<&str> {
+        self.script.categories.keys().map(String::as_str).collect()
+    }
+
+    /// The categories the header maps to `kind`.
+    fn kind_categories(&self, kind: Kind) -> Vec<&str> {
         self.script
             .categories
             .iter()
@@ -229,7 +235,6 @@ impl ScriptIndexer {
             indexer_id: &self.indexer_id,
             access: &access,
             hosts: &self.hosts,
-            categories: &self.script.categories,
             feed,
         };
         let checked = contract.check(page.listings);
@@ -897,7 +902,11 @@ impl IndexerProtocol for ScriptIndexer {
     ) -> BoxFuture<'a, Result<FeedPage, OperationError>> {
         async move {
             let script_next = next.map_or(Value::Null, |token| token.0.clone());
-            let input = json!({ "url": self.indexer.url, "next": script_next });
+            let input = json!({
+                "url": self.indexer.url,
+                "next": script_next,
+                "categories": self.site_categories(),
+            });
             let (checked, next) = self
                 .page("feed_request", input, true)
                 .await

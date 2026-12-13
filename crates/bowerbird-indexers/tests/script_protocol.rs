@@ -325,7 +325,6 @@ async fn the_public_example_polls_a_feed_and_searches_with_stable_ids() {
     assert_eq!(top.bytes, Some(1_503_238_554));
     assert_eq!((top.seeders, top.peers), (Some(12), Some(15)));
     assert_eq!(top.published_at.as_deref(), Some("2024-12-06T18:43:40Z"));
-    assert_eq!(top.categories, [5000], "TV is a show");
 
     let next = first.next.clone().expect("more pages");
     let second = public.feed_page(Some(&next)).await.unwrap();
@@ -719,7 +718,6 @@ fn a_renamed_torrent_and_a_re_upload_get_new_ids() {
         indexer_id: &indexer,
         access: &Access::default(),
         hosts: &Hosts::default(),
-        categories: &BTreeMap::new(),
         feed: false,
     };
     let ids: Vec<ReleaseId> = contract
@@ -750,7 +748,6 @@ fn a_link_off_the_hosts_is_dropped() {
         indexer_id: &indexer,
         access: &Access::default(),
         hosts: &hosts,
-        categories: &BTreeMap::new(),
         feed: false,
     };
     let checked = contract.check(vec![

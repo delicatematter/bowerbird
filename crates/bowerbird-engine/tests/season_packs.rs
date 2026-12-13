@@ -386,7 +386,6 @@ fn release(short: &str) -> Release {
         seeders: Some(5),
         peers: None,
         published_at: None,
-        categories: vec![5000],
         ids: ExternalIds::default(),
         info_url: None,
         info_hash: None,

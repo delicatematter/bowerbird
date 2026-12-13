@@ -291,7 +291,6 @@ mod tests {
             seeders: None,
             peers: None,
             published_at: Some(published_at.into()),
-            categories: Vec::new(),
             ids: ExternalIds::default(),
             info_url: None,
             info_hash: None,

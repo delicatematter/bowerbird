@@ -50,7 +50,6 @@ fn offer(group: &str, resolution: &str, gb: u64, at: i64) -> Release {
         seeders: Some(5),
         peers: None,
         published_at: Some(date::timestamp(at)),
-        categories: vec![2000],
         ids: ExternalIds::default(),
         info_url: None,
         info_hash: None,

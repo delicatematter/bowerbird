@@ -1242,7 +1242,6 @@ mod tests {
             seeders: Some(12),
             peers: Some(15),
             published_at: Some("2026-12-11T10:00:00Z".into()),
-            categories: vec![2000],
             ids: ExternalIds::default(),
             info_url: None,
             info_hash: Some("0123456789abcdef0123456789abcdef01234567".parse().unwrap()),

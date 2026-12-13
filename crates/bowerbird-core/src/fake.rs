@@ -443,7 +443,6 @@ mod tests {
             seeders: Some(1),
             peers: None,
             published_at: None,
-            categories: vec![2000],
             ids: ExternalIds::default(),
             info_url: None,
             info_hash: None,

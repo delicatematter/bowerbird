@@ -73,7 +73,6 @@ mod tests {
             seeders: None,
             peers: None,
             published_at: None,
-            categories: Vec::new(),
             ids: ExternalIds::default(),
             info_url: None,
             info_hash: None,

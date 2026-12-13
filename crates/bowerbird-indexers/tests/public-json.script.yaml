@@ -10,9 +10,6 @@ hosts: []
 access: []
 search: [film, show, daily_show, anime]
 feed: newest_first
-categories:
-  movie: film
-  tv: show
 source: |
   fn feed_request(feed) {
       let page = page_of(feed.next);

@@ -249,7 +249,6 @@ fn release(link: String) -> Release {
         seeders: Some(4),
         peers: Some(7),
         published_at: None,
-        categories: vec![2040],
         ids: ExternalIds::default(),
         info_url: None,
         info_hash: None,

@@ -1238,8 +1238,6 @@ export type RefusalId = string;
 /** One offering as an Indexer found it. */
 export type Release = {
   bytes: number | null;
-  /** The Kind's standard category number; #583: nothing reads it. */
-  categories: number[];
   /** The same for every sighting: a hash of the Indexer and the name. */
   id: ReleaseId;
   /** What the Indexer says the Release is; often empty. */

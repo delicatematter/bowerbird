@@ -24,8 +24,6 @@ pub struct Release {
     pub peers: Option<u32>,
     /// RFC 3339, UTC.
     pub published_at: Option<String>,
-    /// The Kind's standard category number; #583: nothing reads it.
-    pub categories: Vec<u32>,
     /// What the Indexer says the Release is; often empty.
     pub ids: ExternalIds,
     /// The Indexer's page for it, for a person to look at.
