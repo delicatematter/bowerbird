@@ -15,13 +15,14 @@ What has bitten us, one line each, and what to do instead. Lessons, not rules: n
 - An unreadable stored Rate limit gave a fresh burst (#624): a read that fails refuses.
 - A Live stream outlived its Session (#683): a long-lived connection checks its credential again every tick.
 - A worker wrote a choice judged under the old Profile (#679, #674): a write resting on a read made before an await reads it again in its transaction and starts over if it moved.
+- A row keyed by its list index showed the next item's key as removed once an earlier item went (#709): follow a list item by identity, never by its index.
 - A Root's last scan lived in statics, so a restart showed an older one (#682): what a page shows after a restart lives in the store.
 - Splitting `send_limited` left a public half that skipped the limit (#696): let the type carry the proof.
 - A wall-clock read where the caller passed `now` turned main red (#510): use the `now` you were handed, in every helper too.
 
 ## One place
 
-- The same rule written twice drifted apart (#676, #648, #643, #700): one function; the server serves the result a page needs.
+- The same rule written twice drifted apart (#676, #648, #643, #700, #707): one function; the server serves the result a page needs.
 - Merged changes left the old word or behaviour in docs and operation descriptions (#458, #605): the pull request fixes every text it makes false.
 - A #159 statement was rewritten to match faulty code (#651): where code and #159 disagree, file the fault.
 
