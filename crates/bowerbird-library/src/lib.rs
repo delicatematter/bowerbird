@@ -1,4 +1,4 @@
-//! The Library: the Matcher, the naming scheme for placed files, media files, the
+//! The Library: the Matcher, where placed files go (`naming`), media files, the
 //! Media path choice, `library_scan`, which adopts what is already in the Media paths, and the
 //! Title and Tag operations.
 

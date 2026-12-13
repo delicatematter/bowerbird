@@ -419,7 +419,7 @@ export type Field = {
   item: Field | null;
   /**
    * The YAML key, dotted from the section (`tmdb.rate_limit.burst`) or the
-   * item (`naming.file`). Empty for a List's or Map's `item`.
+   * item (`rate_limit.burst`). Empty for a List's or Map's `item`.
    */
   key: string;
   /** Why no operation changes it; absent when one can. */

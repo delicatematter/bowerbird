@@ -2349,7 +2349,6 @@ mod tests {
                     placement: Vec::new(),
                 })
                 .collect(),
-            naming: Default::default(),
             max_gone_percent: 10,
             auto_adopt: true,
             adopted_profile: None,

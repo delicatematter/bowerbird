@@ -35,7 +35,7 @@ bowerbird_core::text_enum! {
 #[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
 pub struct Field {
     /// The YAML key, dotted from the section (`tmdb.rate_limit.burst`) or the
-    /// item (`naming.file`). Empty for a List's or Map's `item`.
+    /// item (`rate_limit.burst`). Empty for a List's or Map's `item`.
     pub key: String,
     /// What Bowerbird does with the value, from the field's doc comment; the form's tooltip.
     pub description: Option<String>,

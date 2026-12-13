@@ -1,14 +1,12 @@
-//! Where a placed file goes inside its Library, from the Library's naming scheme.
+//! Where a placed file goes inside its Library: what Jellyfin, Plex and Radarr's films on
+//! disk expect.
 
-use bowerbird_core::library::Segment;
-use bowerbird_core::{
-    Modifier, NamingScheme, NamingToken, ParsedRelease, Part, Quality, Resolution, Source, Title,
-};
+use bowerbird_core::{Modifier, ParsedRelease, Part, Quality, Resolution, Source, Title};
 
 use crate::media_file::LibraryPath;
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-#[error("invalid naming template: {0}")]
+#[error("{0}")]
 pub struct NamingError(String);
 
 /// A folder in the Media path that already holds the Title's files. What exists is never
@@ -22,24 +20,34 @@ pub enum ExistingFolder {
     Show(LibraryPath),
 }
 
-/// `<folder>/<file>.<extension>`, or `<folder>/<season_folder>/<episode_file>.<extension>`
-/// for a Part with a season; relative to its Media path. `parsed` is the placed file's
-/// Release, for quality and edition. Inside `existing` when the Title has a folder already;
-/// a folder made anew needs the Title's year.
+/// `Title (Year)/Title (Year) [Quality].<extension>`, or for a Part with a season
+/// `Title (Year)/Season 01/Title - S01E05 [Quality].<extension>`; relative to its Media
+/// path. `parsed` is the placed file's Release, for its quality. Inside `existing` when the
+/// Title has a folder already; a folder made anew needs the Title's year. A missing value
+/// drops its brackets.
 pub fn placed_path(
-    scheme: &NamingScheme,
     title: &Title,
     part: &Part,
     parsed: &ParsedRelease,
     extension: &str,
     existing: Option<&ExistingFolder>,
 ) -> Result<LibraryPath, NamingError> {
-    let render = |template: &str| render(template, title, part, parsed);
-    let file = match part.season {
-        Some(_) => render(&scheme.episode_file)?,
-        None => render(&scheme.file)?,
+    let name = clip(&safe(&title.name), TITLE_BYTES).to_owned();
+    let year = title.year.map(|year| year.to_string()).unwrap_or_default();
+    let quality = quality_name(parsed.quality).unwrap_or_default();
+    let padded = |n: Option<u32>| n.map(|n| format!("{n:02}")).unwrap_or_default();
+    let tidy = |text: &str| {
+        tidy(text).ok_or_else(|| NamingError(format!("{} gives an empty name", title.name)))
     };
-    let file = format!("{file}.{extension}");
+    let file = match part.season {
+        Some(_) => format!(
+            "{name} - S{}E{} [{quality}]",
+            padded(part.season),
+            padded(part.number)
+        ),
+        None => format!("{name} ({year}) [{quality}]"),
+    };
+    let file = format!("{}.{extension}", tidy(&file)?);
     let folder = match existing {
         Some(ExistingFolder::Folder(folder)) if folder.as_str().is_empty() => {
             return Ok(LibraryPath::new(file));
@@ -54,62 +62,14 @@ pub fn placed_path(
                 title.name
             )));
         }
-        None => render(&scheme.folder)?,
+        None => tidy(&format!("{name} ({year})"))?,
     };
-    if part.season.is_some() {
-        let season = render(&scheme.season_folder)?;
-        return Ok(LibraryPath::new(format!("{folder}/{season}/{file}")));
+    if let Some(season) = part.season {
+        return Ok(LibraryPath::new(format!(
+            "{folder}/Season {season:02}/{file}"
+        )));
     }
     Ok(LibraryPath::new(format!("{folder}/{file}")))
-}
-
-fn render(
-    template: &str,
-    title: &Title,
-    part: &Part,
-    parsed: &ParsedRelease,
-) -> Result<String, NamingError> {
-    let segments = NamingScheme::segments(template).map_err(NamingError)?;
-    let mut text = String::new();
-    for segment in segments {
-        match segment {
-            Segment::Text(literal) => text.push_str(literal),
-            Segment::Token(NamingToken::Title) => {
-                text.push_str(clip(&safe(&title.name), TITLE_BYTES));
-            }
-            Segment::Token(NamingToken::Year) => {
-                if let Some(year) = title.year {
-                    text.push_str(&year.to_string());
-                }
-            }
-            Segment::Token(NamingToken::Quality) => {
-                if let Some(name) = quality_name(parsed.quality) {
-                    text.push_str(&name);
-                }
-            }
-            Segment::Token(NamingToken::Edition) => {
-                if let Some(edition) = &parsed.edition {
-                    text.push_str(clip(&safe(edition), EDITION_BYTES));
-                }
-            }
-            Segment::Token(NamingToken::Season) => {
-                if let Some(season) = part.season {
-                    text.push_str(&format!("{season:02}"));
-                }
-            }
-            Segment::Token(NamingToken::Number) => {
-                if let Some(number) = part.number {
-                    text.push_str(&format!("{number:02}"));
-                }
-            }
-        }
-    }
-    let text = tidy(&text);
-    // An empty folder would make the path absolute, outside the Library.
-    if text.is_empty() {
-        return Err(NamingError(format!("{template} renders empty")));
-    }
-    Ok(text)
 }
 
 /// Radarr's quality names: what the films on disk carry and what the Parser reads back.
@@ -152,10 +112,9 @@ fn safe(name: &str) -> String {
 }
 
 /// A file name holds 255 bytes, and the placing name adds about 33 to the placed one
-/// (`DestinationPath::placing_path`). Capping the free text leaves room for the year,
-/// quality, episode and extension of any default-shaped template.
+/// (`DestinationPath::placing_path`). Capping the title leaves room for the year, quality,
+/// episode and extension.
 const TITLE_BYTES: usize = 140;
-const EDITION_BYTES: usize = 30;
 
 /// `text` cut to at most `max` bytes, on a character boundary.
 fn clip(text: &str, max: usize) -> &str {
@@ -167,14 +126,16 @@ fn clip(text: &str, max: usize) -> &str {
 }
 
 /// Drops brackets a missing value left empty, then doubled spaces and edge spaces and
-/// dots: `Film () []` becomes `Film`.
-fn tidy(text: &str) -> String {
+/// dots: `Film () []` becomes `Film`. An empty name would make the path absolute, outside
+/// the Library.
+fn tidy(text: &str) -> Option<String> {
     let mut text = text.to_owned();
     for empty in ["()", "[]", "( )", "[ ]"] {
         text = text.replace(empty, "");
     }
     let words: Vec<&str> = text.split_whitespace().collect();
-    words.join(" ").trim_matches(['.', ' ']).to_owned()
+    let text = words.join(" ").trim_matches(['.', ' ']).to_owned();
+    (!text.is_empty()).then_some(text)
 }
 
 #[cfg(test)]
@@ -226,23 +187,20 @@ mod tests {
             kind: Kind::Show,
             ..title("Severance", Some(2022))
         };
-        let path = placed_path(
-            &NamingScheme::default(),
-            &severance,
-            &part(Some(2), Some(5)),
-            &parsed,
-            "mkv",
-            None,
-        );
+        let path = placed_path(&severance, &part(Some(2), Some(5)), &parsed, "mkv", None);
         assert_eq!(
             path.unwrap().as_str(),
             "Severance (2022)/Season 02/Severance - S02E05 [WEBDL-1080p].mkv"
         );
+        let special = placed_path(&severance, &part(Some(0), Some(3)), &parsed, "mkv", None);
+        assert_eq!(
+            special.unwrap().as_str(),
+            "Severance (2022)/Season 00/Severance - S00E03 [WEBDL-1080p].mkv"
+        );
     }
 
     #[test]
-    fn default_scheme_writes_what_radarr_writes() {
-        let scheme = NamingScheme::default();
+    fn films_are_named_as_radarr_names_them() {
         let cases = [
             (
                 "Dune",
@@ -265,11 +223,17 @@ mod tests {
                 "mp4",
                 "AC-DC - Let There Be Rock (1980)/AC-DC - Let There Be Rock (1980) [WEBDL-720p].mp4",
             ),
+            (
+                "Some Film",
+                Some(2001),
+                "Some.Film.mkv",
+                "mkv",
+                "Some Film (2001)/Some Film (2001).mkv",
+            ),
         ];
         for (name, year, release, extension, expected) in cases {
             let parsed = FilmParser.parse(release);
             let path = placed_path(
-                &scheme,
                 &title(name, year),
                 &part(None, None),
                 &parsed,
@@ -288,7 +252,6 @@ mod tests {
         let job = bowerbird_core::id::JobId::generate();
         for name in ["N".repeat(300), "Ü".repeat(150), "日本".repeat(60)] {
             let path = placed_path(
-                &NamingScheme::default(),
                 &title(&name, Some(2021)),
                 &part(None, None),
                 &parsed,
@@ -312,41 +275,14 @@ mod tests {
     #[test]
     fn a_name_that_renders_empty_is_refused() {
         let parsed = FilmParser.parse("x.mkv");
-        let scheme = NamingScheme {
-            file: "{title}".into(),
-            ..NamingScheme::default()
-        };
         let path = placed_path(
-            &scheme,
-            &title("..", Some(2000)),
+            &title("..", None),
             &part(None, None),
             &parsed,
             "mkv",
-            None,
+            Some(&ExistingFolder::Folder(LibraryPath::new("x"))),
         );
         assert!(path.is_err(), "{path:?}");
-    }
-
-    #[test]
-    fn edition_token() {
-        let scheme = NamingScheme {
-            folder: "{title} ({year})".into(),
-            file: "{title} ({year}) {edition} [{quality}]".into(),
-            ..NamingScheme::default()
-        };
-        let parsed = FilmParser.parse("Blade.Runner.1982.Final.Cut.1080p.BluRay.x264-GROUP");
-        let path = placed_path(
-            &scheme,
-            &title("Blade Runner", Some(1982)),
-            &part(None, None),
-            &parsed,
-            "mkv",
-            None,
-        );
-        assert_eq!(
-            path.unwrap().as_str(),
-            "Blade Runner (1982)/Blade Runner (1982) Final Cut [Bluray-1080p].mkv"
-        );
     }
 
     /// What it checks, the Title, Part and Release, the folder there is, the path or an error.
@@ -374,7 +310,7 @@ mod tests {
             kind: Kind::Show,
             ..title("Severance", None)
         };
-        let cases: [Case; 8] = [
+        let cases: [Case; 9] = [
             (
                 "an upgrade joins the person's folder, named by our pattern",
                 &title("Die Hard", Some(1988)),
@@ -382,6 +318,14 @@ mod tests {
                 &film,
                 folder("Stirb langsam [1988]"),
                 Ok("Stirb langsam [1988]/Die Hard (1988) [Remux-2160p].mkv"),
+            ),
+            (
+                "a film with no year joins its folder, its name without one",
+                &title("Die Hard", None),
+                part(None, None),
+                &film,
+                folder("Die Hard"),
+                Ok("Die Hard/Die Hard [Remux-2160p].mkv"),
             ),
             (
                 "a film loose in the Media path stays loose",
@@ -441,14 +385,7 @@ mod tests {
             ),
         ];
         for (case, title, part, parsed, existing, expected) in cases {
-            let path = placed_path(
-                &NamingScheme::default(),
-                title,
-                &part,
-                parsed,
-                "mkv",
-                existing.as_ref(),
-            );
+            let path = placed_path(title, &part, parsed, "mkv", existing.as_ref());
             let path = path.as_ref().map(LibraryPath::as_str).map_err(|_| ());
             assert_eq!(path, expected, "{case}");
         }

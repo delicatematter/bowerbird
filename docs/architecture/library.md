@@ -54,14 +54,20 @@
 **Because:** moving a Media path, or mounting it elsewhere, is then a Config change and not a rewrite of every row.
 **Revisit if:** a media file must live outside any Media path.
 
-### Naming tokens write Radarr's quality names
-**Chose:** `{quality}` renders `Bluray-1080p`, `WEBDL-2160p`, `Remux-2160p`, as Radarr does.
+### Naming is fixed
+**Chose:** folder and file names fixed in code (`naming::placed_path`).
+**Over:** four editable templates with tokens and validation.
+**Because:** the names are what Jellyfin, Plex and the films already on disk expect.
+**Revisit if:** a media server needs another layout.
+
+### Naming writes Radarr's quality names
+**Chose:** the quality in a name is `Bluray-1080p`, `WEBDL-2160p`, `Remux-2160p`, as Radarr does.
 **Over:** our own snake_case words (`blu_ray`).
 **Because:** files Bowerbird places sit beside files Radarr placed, and the Parser reads both back to the same Quality on a rescan.
 **Revisit if:** the Parser stops reading these names.
 
 ### A long title is cut, not the name around it
-**Chose:** `{title}` renders at most 140 bytes and `{edition}` 30, each cut on a character boundary; year, quality, episode and extension stay whole.
+**Chose:** the title in a name is at most 140 bytes, cut on a character boundary; year, quality, episode and extension stay whole.
 **Over:** cutting the whole name to fit, or refusing to place.
 **Because:** a file name holds 255 bytes and the placing name adds about 33, so a long or non-Latin title made Place fail; the quality tag is what the Parser reads back on a rescan.
 **Revisit if:** placing names stop adding a suffix, or a filesystem with a shorter limit is supported.
@@ -85,7 +91,7 @@
 **Revisit if:** people want a Library-wide free figure; it needs the pool, not the path.
 
 ### One Library item holds the Media paths
-**Chose:** one Config item, `config/library/library.yaml`, with the list of Media paths in order (each with its id and placement rules), the Naming scheme and `max_gone_percent`; an item under another id is refused.
+**Chose:** one Config item, `config/library/library.yaml`, with the list of Media paths in order (each with its id and placement rules) and `max_gone_percent`; an item under another id is refused.
 **Over:** a Config kind per Media path, with the order elsewhere.
 **Because:** the order and unique ids are checks across Media paths; inside one item they are plain validation, and one file reads as the whole Library.
 **Revisit if:** Media paths need settings of their own that make the one file unwieldy.
@@ -157,10 +163,10 @@
 **Revisit if:** a scan of a cold spinning-disk Media path takes long enough to matter every few hours.
 
 ### What exists keeps its folder; what Bowerbird makes has the year
-**Chose:** a placed file joins the folder the Title's live files already have in that Media path (its Part's, else its season's, else the show's, with our season folder); only a folder Bowerbird makes follows `naming.folder`, which must hold `{year}`, and a Title without a year gets none. Files are named by our pattern either way.
-**Over:** placing every file at the scheme's path.
+**Chose:** a placed file joins the folder the Title's live files already have in that Media path (its Part's, else its season's, else the show's, with our season folder); only a folder Bowerbird makes is `Title (Year)`, and a Title without a year gets none. Files are named by our pattern either way.
+**Over:** placing every file at the fixed path.
 **Because:** never renaming or moving what exists includes not splitting a Title across a person's folder and ours on an upgrade (#159 8.11). `Title (Year)` keeps remakes apart.
-**Revisit if:** people want a rename-to-scheme operation.
+**Revisit if:** people want a rename-to-fixed-names operation.
 
 ### A person settles an unmatched file by picking, not by renaming
 **Chose:** `library_adopt` records one video file as the picked Title's media file (found by the pick's ids, else name and year, else created) and `library_ignore` keeps a path and everything under it out of every scan. A scan drops from its unmatched list any path already recorded or ignored. Metadata comes after: the worker matches the Title in its turn, and the UI calls `title_refresh` at once so the person sees the result.

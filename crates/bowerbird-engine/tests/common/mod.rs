@@ -230,7 +230,6 @@ pub fn library(media_paths: &[(&str, PathBuf)]) -> Arc<BTreeMap<LibraryId, Libra
                 },
             })
             .collect(),
-        naming: Default::default(),
         max_gone_percent: 10,
         auto_adopt: true,
         adopted_profile: None,

@@ -392,10 +392,8 @@ function Group(props: { field: Field; access: Access; name: string; value: unkno
       </div>
     );
   }
-  // Templates read whole: a group of text keys takes one line per key.
-  const rows = field.fields.every((child) => child.shape === "text");
   return (
-    <fieldset className={`field-group${rows ? " rows" : ""}`} data-key={field.key}>
+    <fieldset className="field-group" data-key={field.key}>
       <legend>
         <span>
           <span className="group-name">{groupWords(name)}</span>

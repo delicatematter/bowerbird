@@ -3476,15 +3476,10 @@ impl Engine {
             };
             let placed_path = match path.extension().and_then(|e| e.to_str()) {
                 // A multi-episode file is named for its first episode.
-                Some(extension) => naming::placed_path(
-                    &library.naming,
-                    title,
-                    parts[0],
-                    &parsed,
-                    extension,
-                    existing.as_ref(),
-                )
-                .map_err(|error| error.to_string()),
+                Some(extension) => {
+                    naming::placed_path(title, parts[0], &parsed, extension, existing.as_ref())
+                        .map_err(|error| error.to_string())
+                }
                 None => Err(format!("{} has no extension", path.display())),
             };
             let placed_path = match placed_path {

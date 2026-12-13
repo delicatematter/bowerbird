@@ -8,22 +8,16 @@ use crate::config::{ConfigKind, ValidationError};
 use crate::id::{ConfigItemId, LibraryId, MediaPathId, ProfileId};
 use crate::storage::Storage;
 use crate::tag::Tag;
-use crate::text_enum;
 use crate::title::{Kind, Title};
 
-/// The one Library: the Media paths it spans, which Titles each takes, and how placed files are named. Its file is `config/library/library.yaml`; an item
-/// under any other id is refused.
+/// The one Library: the Media paths it spans and which Titles each takes. Its file is
+/// `config/library/library.yaml`; an item under any other id is refused.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Library {
     /// The places on disk the Library spans, top first. A new Title goes to the first one with
     /// a placement rule it matches.
     pub media_paths: Vec<MediaPath>,
-    /// How Bowerbird names the folders and files it places, with the tokens `{title}`, `{year}`,
-    /// `{quality}`, `{edition}`, `{season}` and `{number}`. A Title that already has a folder gets
-    /// its next files there.
-    #[serde(default)]
-    pub naming: NamingScheme,
     /// If one library scan finds more than this percent of a Media path's files missing, it stops
     /// and asks you to confirm before removing them from the library. This guards against a disk
     /// that is not mounted.
@@ -175,120 +169,7 @@ impl ConfigKind for Library {
                 "following fetches new episodes, which needs adopted_profile",
             ));
         }
-        let naming = &self.naming;
-        // An episode file without its number would overwrite the season's other episodes.
-        // A folder Bowerbird creates is `Title (Year)`, always with the year (#159 8.11).
-        if !naming.folder.contains("{year}") {
-            errors.push(ValidationError::new("naming.folder", "must contain {year}"));
-        }
-        let templates = [
-            ("naming.folder", &naming.folder, "{title}"),
-            ("naming.file", &naming.file, "{title}"),
-            ("naming.season_folder", &naming.season_folder, ""),
-            ("naming.episode_file", &naming.episode_file, "{number}"),
-        ];
-        for (field, template, required) in templates {
-            if let Err(message) = NamingScheme::segments(template) {
-                errors.push(ValidationError::new(field, message));
-            } else if template.contains(['/', '\\']) {
-                errors.push(ValidationError::new(
-                    field,
-                    "must not contain a path separator",
-                ));
-            } else if !template.contains(required) {
-                errors.push(ValidationError::new(
-                    field,
-                    format!("must contain {required}"),
-                ));
-            }
-        }
-        // Without a season, S01E01 and S02E01 would land on one path.
-        if !naming.season_folder.contains("{season}") && !naming.episode_file.contains("{season}") {
-            errors.push(ValidationError::new(
-                "naming.episode_file",
-                "must contain {season}, or naming.season_folder must",
-            ));
-        }
         errors
-    }
-}
-
-/// Where a placed file goes inside its Media path: `<folder>/<file>.<extension>`. Each
-/// template is text with `{token}`s; a bracket pair left empty (no year) is dropped.
-/// The default is what Radarr writes, so the films already on disk follow it. An episode
-/// goes to `<folder>/<season_folder>/<episode_file>.<extension>`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(default, deny_unknown_fields)]
-pub struct NamingScheme {
-    /// A film's or show's folder in its Media path. Must hold `{title}` and `{year}`.
-    pub folder: String,
-    /// A film's file name, before its extension. Must hold `{title}`.
-    pub file: String,
-    /// A season's folder inside its show's folder.
-    pub season_folder: String,
-    /// An episode's file name, before its extension. Must hold `{number}`, and `{season}` unless
-    /// the season folder does.
-    pub episode_file: String,
-}
-
-impl Default for NamingScheme {
-    fn default() -> Self {
-        Self {
-            folder: "{title} ({year})".into(),
-            file: "{title} ({year}) [{quality}]".into(),
-            season_folder: "Season {season}".into(),
-            episode_file: "{title} - S{season}E{number} [{quality}]".into(),
-        }
-    }
-}
-
-text_enum! {
-    pub enum NamingToken ("naming token") {
-        Title = "title",
-        Year = "year",
-        /// Radarr's spelling, e.g. `Bluray-1080p`, so the Parser reads it back.
-        Quality = "quality",
-        Edition = "edition",
-        /// The Part's season and number, two digits at least: `S{season}E{number}` is
-        /// `S01E05`. Empty for a film.
-        Season = "season",
-        Number = "number",
-    }
-}
-
-/// A piece of a naming template.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Segment<'a> {
-    Text(&'a str),
-    Token(NamingToken),
-}
-
-impl NamingScheme {
-    /// Splits a template into text and tokens; the error names the bad token or brace.
-    pub fn segments(template: &str) -> Result<Vec<Segment<'_>>, String> {
-        let mut segments = Vec::new();
-        let mut rest = template;
-        while let Some(open) = rest.find(['{', '}']) {
-            if rest[open..].starts_with('}') {
-                return Err("a '}' without its '{'".into());
-            }
-            if open > 0 {
-                segments.push(Segment::Text(&rest[..open]));
-            }
-            let after = &rest[open + 1..];
-            let close = after.find('}').ok_or("a '{' without its '}'")?;
-            let name = &after[..close];
-            let token: NamingToken = name.parse().map_err(|_| {
-                let known: Vec<&str> = NamingToken::ALL.iter().map(|t| t.as_str()).collect();
-                format!("unknown token {{{name}}}; known: {}", known.join(", "))
-            })?;
-            segments.push(Segment::Token(token));
-            rest = &after[close + 1..];
-        }
-        if !rest.is_empty() {
-            segments.push(Segment::Text(rest));
-        }
-        Ok(segments)
     }
 }
 
@@ -296,14 +177,9 @@ impl NamingScheme {
 mod tests {
     use super::*;
 
-    fn library(folder: &str, file: &str) -> Library {
+    fn library() -> Library {
         Library {
             media_paths: vec![media_path("films", "/films", Kind::Film)],
-            naming: NamingScheme {
-                folder: folder.into(),
-                file: file.into(),
-                ..NamingScheme::default()
-            },
             max_gone_percent: 10,
             auto_adopt: true,
             adopted_profile: None,
@@ -313,7 +189,7 @@ mod tests {
 
     #[test]
     fn media_paths_are_checked() {
-        let mut bad = library("{title} ({year})", "{title}");
+        let mut bad = library();
         bad.media_paths
             .push(media_path("Standup", "standup", Kind::Film));
         bad.media_paths
@@ -373,49 +249,5 @@ mod tests {
         assert!(rule.matches(&title(Kind::Anime, &["anime"])), "any show");
         assert!(!rule.matches(&title(Kind::Film, &["anime"])));
         assert!(!rule.matches(&title(Kind::Show, &["show"])));
-    }
-
-    #[test]
-    fn the_default_is_valid_and_parses() {
-        let default = NamingScheme::default();
-        assert_eq!(
-            library(&default.folder, &default.file).validate(),
-            Vec::new()
-        );
-        let mut numberless = library(&default.folder, &default.file);
-        numberless.naming.episode_file = "{title} - S{season}".into();
-        let fields: Vec<String> = numberless.validate().into_iter().map(|e| e.field).collect();
-        assert_eq!(fields, ["naming.episode_file"]);
-        let mut seasonless = library(&default.folder, &default.file);
-        seasonless.naming.season_folder = "Episodes".into();
-        seasonless.naming.episode_file = "{title} E{number}".into();
-        let fields: Vec<String> = seasonless.validate().into_iter().map(|e| e.field).collect();
-        assert_eq!(fields, ["naming.episode_file"]);
-        let segments = NamingScheme::segments("{title} ({year})").unwrap();
-        assert_eq!(
-            segments,
-            vec![
-                Segment::Token(NamingToken::Title),
-                Segment::Text(" ("),
-                Segment::Token(NamingToken::Year),
-                Segment::Text(")"),
-            ]
-        );
-    }
-
-    #[test]
-    fn bad_templates_are_refused() {
-        for (folder, file, field) in [
-            ("{title} ({year}) {resolution}", "{title}", "naming.folder"),
-            ("{title ({year})", "{title}", "naming.folder"),
-            ("{title}", "{title}", "naming.folder"),
-            ("{title} ({year})", "title}", "naming.file"),
-            ("{title} ({year})", "{year}/{title}", "naming.file"),
-            ("{title} ({year})", "{year}", "naming.file"),
-        ] {
-            let errors = library(folder, file).validate();
-            assert_eq!(errors.len(), 1, "{folder:?} {file:?}: {errors:?}");
-            assert_eq!(errors[0].field, field, "{folder:?} {file:?}");
-        }
     }
 }

@@ -207,7 +207,7 @@ Rust `Stage`, column `stage`. Fixed, in this order.
 
 | Term | Rust | snake_case | Meaning |
 |---|---|---|---|
-| Naming scheme | `NamingScheme`, `NamingToken` | `naming` | The Library's templates for where a placed file goes under its Media path. |
+| Naming | `naming::placed_path` | `naming` (module) | Where a placed file goes under its Media path: `Title (Year)/Title (Year) [Quality]`, an episode `Title (Year)/Season 01/Title - S01E05 [Quality]`. |
 | Library path | `LibraryPath` | `path` | A path in the Library, relative to its Media path. |
 | Live, replaced (retire) | `media_file::live`, `media_file::retiring`, `media_file::replace`, `ReplacedFile` | `replaced_by`, `replaced`, `replaced_files` | A media file is live until an upgrade replaces it or a scan marks it gone; the row stays. The upgrading Job keeps each replaced file as it was. |
 | Gone | `media_file::mark_gone` | `gone`, `gone_at`, `confirm_gone`, `max_gone_percent`, `refused` | A media file a scan found missing from disk. |
