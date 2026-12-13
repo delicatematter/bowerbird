@@ -6,9 +6,10 @@ use std::sync::Arc;
 
 use bowerbird_core::{CallContext, Caller, ErrorKind, OperationError, OperationSpec, Registry};
 use rmcp::model::{
-    CallToolRequestParams, CallToolResponse, CallToolResult, ErrorCode, Implementation,
-    ListToolsResult, PaginatedRequestParams, ProtocolVersion, ServerCapabilities, ServerConfig,
-    Tool, ToolAnnotations,
+    CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, ErrorCode,
+    Implementation, InitializeRequestParams, InitializeResult, ListToolsResult,
+    PaginatedRequestParams, ProtocolVersion, ServerCapabilities, ServerConfig, Tool,
+    ToolAnnotations,
 };
 use rmcp::service::RequestContext;
 use rmcp::transport::streamable_http_server::session::local::LocalSessionManager;
@@ -48,17 +49,54 @@ impl McpServer {
     }
 }
 
+/// No output schema: it was four fifths of `tools/list` (#859), and the answer's JSON
+/// names its own fields. `GET /api/v1/operations/<name>` serves it.
 fn tool(spec: &OperationSpec) -> Tool {
     Tool::new(spec.name, spec.description, Arc::clone(&spec.input_schema))
-        .with_raw_output_schema(Arc::clone(&spec.output_schema))
         .with_annotations(ToolAnnotations::new().read_only(spec.read_only))
 }
+
+/// The answer once, as JSON text: what clients hand the model. `structuredContent` would
+/// repeat it, and without an output schema MCP does not ask for it.
+fn answer(value: &Value, is_error: bool) -> CallToolResult {
+    let content = vec![ContentBlock::text(value.to_string())];
+    if is_error {
+        CallToolResult::error(content)
+    } else {
+        CallToolResult::success(content)
+    }
+}
+
+const INSTRUCTIONS: &str = "Every tool answers JSON text. GET /api/v1/operations/<tool name> \
+     with the same Token describes an answer's fields.";
 
 impl ServerHandler for McpServer {
     fn get_info(&self) -> ServerConfig {
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
             .with_server_info(Implementation::new("bowerbird", env!("CARGO_PKG_VERSION")))
             .with_protocol_version(SERVED)
+            .with_instructions(INSTRUCTIONS)
+    }
+
+    /// rmcp's refusal reads "unsupported protocol version" even for [`SERVED`] itself.
+    async fn initialize(
+        &self,
+        request: InitializeRequestParams,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<InitializeResult, ErrorData> {
+        Err(ErrorData::new(
+            ErrorCode::UNSUPPORTED_PROTOCOL_VERSION,
+            format!(
+                "MCP {SERVED} has no initialize: send every request with an \
+                 MCP-Protocol-Version: {SERVED} header and \
+                 io.modelcontextprotocol/protocolVersion in params._meta; \
+                 server/discover describes this server"
+            ),
+            Some(json!({
+                "requested": request.protocol_version,
+                "supported": [SERVED],
+            })),
+        ))
     }
 
     fn supported_protocol_versions(&self) -> Cow<'static, [ProtocolVersion]> {
@@ -102,7 +140,7 @@ impl ServerHandler for McpServer {
                 ErrorKind::Unauthenticated,
                 "no caller resolved for this request",
             );
-            return Ok(CallToolResult::structured_error(json!(error)).into());
+            return Ok(answer(&json!(error), true).into());
         };
         let args = request.arguments.map_or(Value::Null, Value::Object);
         let result = match self
@@ -110,12 +148,12 @@ impl ServerHandler for McpServer {
             .call(CallContext { caller }, &request.name, args)
             .await
         {
-            Ok(output) => CallToolResult::structured(output),
+            Ok(output) => answer(&output, false),
             Err(error) if error.kind == ErrorKind::Internal => {
                 return Err(ErrorData::internal_error(error.message, None));
             }
             // isError results, so the model can read the failure and react.
-            Err(error) => CallToolResult::structured_error(json!(error)),
+            Err(error) => answer(&json!(error), true),
         };
         Ok(result.into())
     }

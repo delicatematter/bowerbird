@@ -1,4 +1,5 @@
 //! REST surface over the operation registry: `GET /api/v1/operations` lists them,
+//! `GET /api/v1/operations/{name}` describes one with its output schema, and
 //! `POST /api/v1/operations/{name}` calls one with a JSON object body.
 
 use std::sync::Arc;
@@ -9,7 +10,7 @@ use axum::http::{HeaderMap, StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{any, get, post};
 use axum::{Extension, Json, Router};
-use bowerbird_core::{CallContext, Caller, ErrorKind, OperationError, Registry};
+use bowerbird_core::{CallContext, Caller, ErrorKind, OperationError, OperationSpec, Registry};
 use serde_json::{Value, json};
 
 pub const OPERATIONS_PATH: &str = "/api/v1/operations";
@@ -18,7 +19,10 @@ pub const OPERATIONS_PATH: &str = "/api/v1/operations";
 pub fn router(registry: Arc<Registry>) -> Router {
     Router::new()
         .route(OPERATIONS_PATH, get(list))
-        .route(&format!("{OPERATIONS_PATH}/{{name}}"), post(call))
+        .route(
+            &format!("{OPERATIONS_PATH}/{{name}}"),
+            post(call).get(describe),
+        )
         // Otherwise the UI fallback answers 200 with its HTML shell, and a client or probe
         // with a wrong path never notices.
         .route("/api", any(not_found))
@@ -30,20 +34,30 @@ async fn not_found(uri: Uri) -> ApiError {
     OperationError::new(ErrorKind::NotFound, format!("no API route {}", uri.path())).into()
 }
 
+/// Without output schemas, as MCP's `tools/list`: they were most of its bytes (#859).
 async fn list(State(registry): State<Arc<Registry>>) -> Json<Value> {
-    let operations: Vec<Value> = registry
-        .iter()
-        .map(|spec| {
-            json!({
-                "name": spec.name,
-                "description": spec.description,
-                "read_only": spec.read_only,
-                "input_schema": *spec.input_schema,
-                "output_schema": *spec.output_schema,
-            })
-        })
-        .collect();
-    Json(Value::Array(operations))
+    Json(registry.iter().map(listed).collect())
+}
+
+fn listed(spec: &OperationSpec) -> Value {
+    json!({
+        "name": spec.name,
+        "description": spec.description,
+        "read_only": spec.read_only,
+        "input_schema": *spec.input_schema,
+    })
+}
+
+async fn describe(
+    State(registry): State<Arc<Registry>>,
+    Path(name): Path<String>,
+) -> Result<Json<Value>, ApiError> {
+    let spec = registry.get(&name).ok_or_else(|| {
+        OperationError::new(ErrorKind::NotFound, format!("no operation named {name}"))
+    })?;
+    let mut described = listed(spec);
+    described["output_schema"] = Value::Object((*spec.output_schema).clone());
+    Ok(Json(described))
 }
 
 // The body is parsed here rather than by axum's `Json` extractor so that a malformed body

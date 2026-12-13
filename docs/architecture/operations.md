@@ -25,7 +25,7 @@
 **Revisit if:** an agent needs host-side recovery, such as a forgotten only password.
 
 ### MCP: one protocol revision
-**Chose:** MCP `2026-07-28` (`bowerbird_mcp::SERVED`), the specification's current revision, over stateless Streamable HTTP. Any other revision is refused with `-32022` and `supported: ["2026-07-28"]`, `initialize` too, since this revision has none.
+**Chose:** MCP `2026-07-28` (`bowerbird_mcp::SERVED`), the specification's current revision, over stateless Streamable HTTP. Any other revision is refused with `-32022` and `supported: ["2026-07-28"]`. `initialize` is refused the same way whatever revision it names, with a message saying this revision has none, since rmcp's own refusal named the served revision as unsupported.
 **Over:** rmcp's default, every revision it knows, with `initialize` negotiation and sessions for the older ones.
 **Because:** a product decision. The cost: a client that only knows `2025-11-25` or older cannot connect.
 **Revisit if:** the specification names a newer current revision: move `SERVED` to it.
@@ -37,10 +37,16 @@
 **Revisit if:** rmcp's helpers start doing something our schemas need.
 
 ### MCP: unknown tool is a protocol error, failures are tool results
-**Chose:** an unknown tool returns JSON-RPC `-32602`; an `internal` failure returns a JSON-RPC internal error; every other `OperationError` returns `isError: true` with the error as structured content.
+**Chose:** an unknown tool returns JSON-RPC `-32602`; an `internal` failure returns a JSON-RPC internal error; every other `OperationError` returns `isError: true` with the error as its JSON text.
 **Over:** everything as `isError` results.
 **Because:** the model reads tool results and can react to bad input or a missing Want; it cannot fix our bugs.
 **Revisit if:** a client needs to tell bad input apart from a failed call without parsing results.
+
+### MCP: a lean tool list, each answer once as text
+**Chose:** `tools/list` and `GET /api/v1/operations` carry no output schemas; `GET /api/v1/operations/<name>` serves one with its output schema, and the MCP server's instructions name it. Every schema drops `$schema`, numeric `format` widths and `"default": null`. A tool answers its JSON once, as `content[0].text`, with no `structuredContent`.
+**Over:** output schemas in the list (425 of 514 KB, #859); the answer twice, as text and as `structuredContent`, which the specification suggests when a tool declares an output schema.
+**Because:** an agent pays for `tools/list` in every session (the budget is 100 KB) and for each answer in its context. Clients hand the model the text content; `structuredContent` serves code that validates against an output schema, and no tool declares one now. An answer's JSON names its own fields.
+**Revisit if:** a client we care about reads only `structuredContent`, or agents keep fetching output schemas: then serve them over MCP.
 
 ### Secret inputs are `writeOnly` in the schema
 **Chose:** a secret Operation input carries `#[schemars(extend("writeOnly" = true))]`.

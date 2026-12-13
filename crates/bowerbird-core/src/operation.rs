@@ -273,6 +273,7 @@ fn input_schema<T: JsonSchema>() -> Result<Arc<JsonObject>, String> {
     }
     schema.remove("title");
     schema.remove("description");
+    compact_schema(&mut schema);
     Ok(Arc::new(schema))
 }
 
@@ -282,7 +283,67 @@ fn output_schema<T: JsonSchema>() -> Arc<JsonObject> {
     let mut schema = root_schema::<T>(SchemaSettings::draft2020_12().for_serialize());
     schema.remove("title");
     schema.remove("description");
+    compact_schema(&mut schema);
     Arc::new(schema)
+}
+
+/// Drops what an agent pays for in every `tools/list` and never reads (#859): `$schema`
+/// (2020-12 is MCP's default), a number's Rust width, and `"default": null`, which leaving a field out of `required` already says. Every
+/// schema of a type gets it, or two schemas of one type stop comparing equal.
+pub fn compact_schema(schema: &mut JsonObject) {
+    schema.remove("$schema");
+    trim(schema);
+}
+
+fn trim(schema: &mut JsonObject) {
+    if schema
+        .get("format")
+        .and_then(Value::as_str)
+        .is_some_and(numeric_width)
+    {
+        schema.remove("format");
+    }
+    if schema.get("default") == Some(&Value::Null) {
+        schema.remove("default");
+    }
+    for (key, value) in schema.iter_mut() {
+        match (key.as_str(), value) {
+            ("properties" | "$defs", Value::Object(map)) => {
+                for child in map.values_mut() {
+                    if let Value::Object(child) = child {
+                        trim(child);
+                    }
+                }
+            }
+            ("items" | "additionalProperties" | "not", Value::Object(child)) => trim(child),
+            ("anyOf" | "oneOf" | "allOf" | "prefixItems", Value::Array(all)) => {
+                for child in all {
+                    if let Value::Object(child) = child {
+                        trim(child);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Whether `format` is a Rust number width. A u8/u16 `maximum` stays: serde enforces it
+/// and, with `format` gone, nothing else says so.
+fn numeric_width(format: &str) -> bool {
+    matches!(
+        format,
+        "double"
+            | "float"
+            | "int"
+            | "uint"
+            | "int32"
+            | "int64"
+            | "uint8"
+            | "uint16"
+            | "uint32"
+            | "uint64"
+    )
 }
 
 fn root_schema<T: JsonSchema>(settings: SchemaSettings) -> JsonObject {
@@ -403,5 +464,51 @@ mod tests {
         let schema = input_schema::<EchoInput>().unwrap();
         assert_eq!(schema.get("type"), Some(&json!("object")));
         assert!(!schema.contains_key("title"));
+    }
+
+    #[test]
+    fn schemas_leave_out_what_an_agent_never_reads() {
+        #[derive(Deserialize, JsonSchema)]
+        #[allow(dead_code, reason = "only its schema is read")]
+        struct Nested {
+            /// A year.
+            year: Option<u16>,
+            #[schemars(extend("format" = "date-time"))]
+            at: String,
+        }
+        #[derive(Deserialize, JsonSchema)]
+        #[allow(dead_code, reason = "only its schema is read")]
+        struct Input {
+            #[serde(default)]
+            nested: Option<Nested>,
+            ratio: f64,
+            items: Vec<u64>,
+        }
+        let schema = Value::Object((*input_schema::<Input>().unwrap()).clone());
+        assert_eq!(
+            schema,
+            json!({
+                "$defs": {"Nested": {
+                    "properties": {
+                        "at": {"format": "date-time", "type": "string"},
+                        "year": {
+                            "description": "A year.",
+                            "maximum": 65535,
+                            "minimum": 0,
+                            "type": ["integer", "null"],
+                        },
+                    },
+                    "required": ["at"],
+                    "type": "object",
+                }},
+                "properties": {
+                    "items": {"items": {"minimum": 0, "type": "integer"}, "type": "array"},
+                    "nested": {"anyOf": [{"$ref": "#/$defs/Nested"}, {"type": "null"}]},
+                    "ratio": {"type": "number"},
+                },
+                "required": ["ratio", "items"],
+                "type": "object",
+            })
+        );
     }
 }

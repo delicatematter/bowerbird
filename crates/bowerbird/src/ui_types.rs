@@ -39,11 +39,15 @@ fn served() -> Vec<Value> {
 
 /// As the registry makes an output schema, keeping the title: it names the type.
 fn served_schema<T: JsonSchema>() -> Value {
-    SchemaSettings::draft2020_12()
+    let mut schema = SchemaSettings::draft2020_12()
         .for_serialize()
         .into_generator()
         .into_root_schema_for::<T>()
-        .to_value()
+        .to_value();
+    if let Value::Object(object) = &mut schema {
+        bowerbird_core::operation::compact_schema(object);
+    }
+    schema
 }
 
 /// Every operation's input and output and each served type, plus each `$defs` entry once.

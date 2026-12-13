@@ -278,6 +278,19 @@ mod tests {
         request.body(Body::from(call.to_string())).unwrap()
     }
 
+    /// A POST to `/mcp` with `token`, plus `headers`.
+    fn mcp(token: &str, body: serde_json::Value, headers: &[(&str, &str)]) -> Request<Body> {
+        let mut request = Request::post("/mcp")
+            .header(header::HOST, "localhost")
+            .header(header::AUTHORIZATION, format!("Bearer {token}"))
+            .header(header::CONTENT_TYPE, "application/json")
+            .header(header::ACCEPT, "application/json, text/event-stream");
+        for (name, value) in headers {
+            request = request.header(*name, *value);
+        }
+        request.body(Body::from(body.to_string())).unwrap()
+    }
+
     /// Sets up `email` and returns their Session.
     async fn session_of(router: &Router, email: &str) -> String {
         let (status, body) = send(router, setup(email)).await;
@@ -577,17 +590,6 @@ mod tests {
         let session = session_of(&router, "ada@example.com").await;
         let token = token_of(&router, &session).await;
         let served = bowerbird_mcp::SERVED.to_string();
-        let mcp = |body: serde_json::Value, headers: &[(&str, &str)]| {
-            let mut request = Request::post("/mcp")
-                .header(header::HOST, "localhost")
-                .header(header::AUTHORIZATION, format!("Bearer {token}"))
-                .header(header::CONTENT_TYPE, "application/json")
-                .header(header::ACCEPT, "application/json, text/event-stream");
-            for (name, value) in headers {
-                request = request.header(*name, *value);
-            }
-            request.body(Body::from(body.to_string())).unwrap()
-        };
 
         let call = json!({
             "jsonrpc": "2.0", "id": 1, "method": "tools/call",
@@ -601,10 +603,10 @@ mod tests {
             ("mcp-method", "tools/call"),
             ("mcp-name", "system_info"),
         ];
-        let (status, body) = send(&router, mcp(call.clone(), &headers)).await;
+        let (status, body) = send(&router, mcp(&token, call.clone(), &headers)).await;
         assert_eq!(status, StatusCode::OK, "{body}");
         assert!(body.contains(r#""isError":false"#), "{body}");
-        let (_, body) = send(&router, mcp(call, &headers[1..])).await;
+        let (_, body) = send(&router, mcp(&token, call, &headers[1..])).await;
         assert!(
             body.contains("-32020"),
             "no revision header is refused: {body}"
@@ -617,7 +619,7 @@ mod tests {
                 "clientInfo": {"name": "old", "version": "1"},
             },
         });
-        let (_, body) = send(&router, mcp(initialize, &[])).await;
+        let (_, body) = send(&router, mcp(&token, initialize.clone(), &[])).await;
         let body: serde_json::Value = serde_json::from_str(&body).unwrap();
         assert_eq!(body["error"]["code"], -32022, "{body}");
         assert_eq!(
@@ -625,5 +627,107 @@ mod tests {
             json!([served]),
             "{body}"
         );
+
+        // The served revision has no `initialize`: the refusal says so rather than calling
+        // the version unsupported (#859).
+        let mut initialize = initialize;
+        initialize["params"]["protocolVersion"] = json!(served);
+        let (_, body) = send(&router, mcp(&token, initialize, &[])).await;
+        let body: serde_json::Value = serde_json::from_str(&body).unwrap();
+        let message = body["error"]["message"].as_str().unwrap_or_default();
+        assert!(
+            message.contains("no initialize") && message.contains("server/discover"),
+            "{body}"
+        );
+        let (_, discover) = mcp_answer(&router, &token, "server/discover", None, json!({})).await;
+        assert!(discover["result"]["instructions"].is_string(), "{discover}");
+    }
+
+    /// A well-formed MCP request in the served revision, its JSON-RPC answer parsed.
+    async fn mcp_answer(
+        router: &Router,
+        token: &str,
+        method: &str,
+        name: Option<&str>,
+        mut params: serde_json::Value,
+    ) -> (usize, serde_json::Value) {
+        let served = bowerbird_mcp::SERVED.to_string();
+        params["_meta"] = json!({
+            "io.modelcontextprotocol/protocolVersion": served,
+            "io.modelcontextprotocol/clientCapabilities": {},
+        });
+        let body = json!({"jsonrpc": "2.0", "id": 1, "method": method, "params": params});
+        let mut headers = vec![
+            ("mcp-protocol-version", served.as_str()),
+            ("mcp-method", method),
+        ];
+        headers.extend(name.map(|name| ("mcp-name", name)));
+        let (status, body) = send(router, mcp(token, body, &headers)).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        (body.len(), serde_json::from_str(&body).unwrap())
+    }
+
+    /// An agent loads `tools/list` before anything else, so it stays small: names,
+    /// descriptions and input schemas, no output schemas (#859). An answer is its JSON
+    /// once, as text, not again as `structuredContent`.
+    #[tokio::test]
+    async fn mcp_lists_tools_within_a_budget_and_answers_once() {
+        const BUDGET: usize = 100_000;
+        let dir = tempfile::tempdir().unwrap();
+        let (router, _) = router(&dir).await;
+        let session = session_of(&router, "ada@example.com").await;
+        let token = token_of(&router, &session).await;
+
+        let (bytes, list) = mcp_answer(&router, &token, "tools/list", None, json!({})).await;
+        let tools = list["result"]["tools"].as_array().unwrap();
+        assert!(tools.len() > 20, "{list}");
+        assert!(
+            tools.iter().all(|tool| tool.get("outputSchema").is_none()),
+            "output schemas are left out"
+        );
+        assert!(bytes < BUDGET, "tools/list is {bytes} bytes, over {BUDGET}");
+
+        let arguments = json!({"name": "settings_get", "arguments": {}});
+        let (_, call) = mcp_answer(
+            &router,
+            &token,
+            "tools/call",
+            Some("settings_get"),
+            arguments,
+        )
+        .await;
+        let result = &call["result"];
+        assert!(result.get("structuredContent").is_none(), "{call}");
+        assert_eq!(
+            result["content"].as_array().map(Vec::len),
+            Some(1),
+            "{call}"
+        );
+        let (status, rest) = send(&router, operation("settings_get", Some(&token))).await;
+        assert_eq!(status, StatusCode::OK, "{rest}");
+        let text: serde_json::Value =
+            serde_json::from_str(result["content"][0]["text"].as_str().unwrap()).unwrap();
+        assert_eq!(
+            text,
+            serde_json::from_str::<serde_json::Value>(&rest).unwrap()
+        );
+
+        let get = |bearer: Option<&str>| {
+            let path = format!("{}/settings_get", bowerbird_rest::OPERATIONS_PATH);
+            let mut request = Request::get(path);
+            if let Some(bearer) = bearer {
+                request = request.header(header::AUTHORIZATION, format!("Bearer {bearer}"));
+            }
+            request.body(Body::empty()).unwrap()
+        };
+        let (status, body) = send(&router, get(Some(&token))).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let described: serde_json::Value = serde_json::from_str(&body).unwrap();
+        assert!(
+            described["output_schema"]["properties"].is_object(),
+            "{body}"
+        );
+        let (status, body) = send(&router, get(None)).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED, "{body}");
     }
 }
