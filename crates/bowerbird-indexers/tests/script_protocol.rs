@@ -42,6 +42,7 @@ async fn site() -> (String, Asked) {
         .route("/hop/{to}", get(hop))
         .route("/file", get(file))
         .route("/signed", get(signed))
+        .route("/token", get(token_form).post(token_sign_in))
         .with_state(Arc::clone(&asked));
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}/", listener.local_addr().unwrap());
@@ -127,6 +128,35 @@ async fn signed(State(asked): State<Asked>, headers: HeaderMap) -> &'static str 
     "[]"
 }
 
+/// A form token the site also sets as a cookie, as Tracker Two's `fk` is.
+const TOKEN: &str = "f00dfeed0123456789";
+
+async fn token_form() -> ([(&'static str, String); 1], String) {
+    (
+        [("set-cookie", format!("fk={TOKEN}; Path=/"))],
+        format!(r#"<form action="token"><input name="fk" value="{TOKEN}"></form>"#),
+    )
+}
+
+async fn token_sign_in(
+    State(asked): State<Asked>,
+    headers: HeaderMap,
+    body: String,
+) -> ([(&'static str, &'static str); 1], &'static str) {
+    let cookie = headers
+        .get("cookie")
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_owned);
+    let form: BTreeMap<String, String> = url::form_urlencoded::parse(body.as_bytes())
+        .into_owned()
+        .collect();
+    asked
+        .lock()
+        .unwrap()
+        .push(("token".to_owned(), form, cookie));
+    ([("set-cookie", "sid=signed-in-session; Path=/")], "")
+}
+
 async fn keyed(
     state: State<Asked>,
     headers: HeaderMap,
@@ -209,6 +239,7 @@ impl Run {
             ("other", "other", &keyed),
             ("challenged", "other", &form),
             ("signed", "other", &both),
+            ("tokened", "token", &form),
         ] {
             let indexer: Indexer = serde_json::from_value(json!({
                 "protocol": "script",
@@ -481,6 +512,41 @@ async fn a_form_sign_in_answered_with_a_challenge_falls_to_the_pasted_cookie() {
     assert!(
         refused.message.contains("the site asks for a CAPTCHA"),
         "{refused:?}"
+    );
+}
+
+/// Posts back the form's hidden token, which the script sees only as a marker.
+const TOKENED: &str = r#"
+sign_in: [form]
+feed: newest_first
+source: |
+  fn login(sign_in) {
+      let response = sign_in.response;
+      if response == () { return #{ url: url(sign_in.url, "token"), state: "form" }; }
+      if response.state == "form" {
+          let fk = response.html().first("input[name=fk]").attr("value");
+          if fk != "⟦access:session.fk⟧" { throw changed("not marked: " + fk); }
+          return #{ method: "POST", url: url(sign_in.url, "token"), form: #{ fk: fk }, state: "sent" };
+      }
+      ()
+  }
+  fn feed_request(feed) { #{ url: url(feed.url, "signed") } }
+  fn parse(response) { #{ listings: [] } }
+"#;
+
+#[tokio::test]
+async fn a_form_token_the_site_set_as_a_cookie_is_posted_back() {
+    let run = Run::new(&[("token", TOKENED)]).await;
+    run.indexer("tokened").feed_page(None).await.unwrap();
+    let asked = run.asked.lock().unwrap().clone();
+    let posted = &asked[0];
+    assert_eq!(posted.0, "token");
+    assert_eq!(posted.1["fk"], TOKEN, "filled on the wire");
+    assert_eq!(posted.2.as_deref(), Some(format!("fk={TOKEN}").as_str()));
+    assert_eq!(
+        asked[1].2.as_deref(),
+        Some(format!("fk={TOKEN}; sid=signed-in-session").as_str()),
+        "the session after it"
     );
 }
 

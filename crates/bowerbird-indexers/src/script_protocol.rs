@@ -80,7 +80,7 @@ impl ScriptIndexer {
         if sign_ins.contains(&SignIn::Cookie)
             && let Some(cookie) = indexer.access.get(indexer_script::COOKIE)
         {
-            for value in Jar::pasted(cookie.expose()).values() {
+            for (_, value) in Jar::pasted(cookie.expose()).cookies() {
                 access = access.with(indexer_script::COOKIE, value);
             }
         }
@@ -349,17 +349,12 @@ impl ScriptIndexer {
                 Some((name.as_str().to_owned(), value.to_str().ok()?.to_owned()))
             })
             .collect();
-        let mut jar_values = Vec::new();
+        // Both the jar as it was and as it is: a value the site just replaced is marked too.
+        let mut jars = Vec::new();
         if let Some(jar) = jar {
-            let before = jar.clone();
+            jars.push(jar.clone());
             jar.take(response.headers());
-            let name = match signed_in {
-                Some(SignIn::Cookie) => indexer_script::COOKIE,
-                _ => SESSION,
-            };
-            for value in jar.values().chain(before.values()) {
-                jar_values.push((name, value.to_owned()));
-            }
+            jars.push(jar.clone());
         }
         let body = read_body(response, self.host.limits().max_string_size).await?;
         let body = String::from_utf8_lossy(&body);
@@ -372,8 +367,12 @@ impl ScriptIndexer {
             &self.script.link_access,
             texts,
         );
-        let marking =
-            (jar_values.iter()).fold(learned, |marking, (name, value)| marking.with(name, value));
+        let marking = (jars.iter()).fold(learned, |marking, jar| match signed_in {
+            Some(SignIn::Cookie) => (jar.cookies()).fold(marking, |marking, (_, value)| {
+                marking.with(indexer_script::COOKIE, value)
+            }),
+            _ => jar.access(marking),
+        });
         Ok(SiteResponse {
             status,
             url: marking.mark(&url),
@@ -391,7 +390,12 @@ impl ScriptIndexer {
         request: &SiteRequest,
         jar: Option<&Jar>,
     ) -> Result<reqwest::Response, OperationError> {
-        let access = self.access_now();
+        // A request takes its session's values back only to the Hosts, checked below
+        // before anything but the URL is filled.
+        let access = match jar {
+            Some(jar) => jar.access(self.access_now()),
+            None => self.access_now(),
+        };
         let fill = |text: &str| access.fill_text(text);
         let mut url = Url::parse(&fill(&request.url)?).map_err(|_| {
             OperationError::new(
@@ -405,7 +409,7 @@ impl ScriptIndexer {
                 ErrorKind::InvalidInput,
                 format!(
                     "the script asked for {}, which is not one of its hosts",
-                    url.host_str().unwrap_or("no host")
+                    access.mark(url.host_str().unwrap_or("no host"))
                 ),
             )
             .with_hint("add the host to the script's hosts, if it belongs to the site"));
@@ -693,10 +697,6 @@ impl ScriptIndexer {
         }
     }
 }
-
-/// The marker name a Site session's values take; no Config gives it, so a request that
-/// carries one cannot be filled.
-const SESSION: &str = "session";
 
 struct SignInFailed {
     error: OperationError,

@@ -146,15 +146,25 @@ impl Jar {
         (!pairs.is_empty()).then(|| pairs.join("; "))
     }
 
-    /// The values worth marking: a short one (a user number) would mark every match in
-    /// a page, sizes and ids included.
-    pub(crate) fn values(&self) -> impl Iterator<Item = &str> {
-        self.0
-            .values()
-            .map(String::as_str)
-            .filter(|value| value.len() >= 8)
+    /// The cookies worth marking, by name: a short value (a user number) would mark every
+    /// match in a page, sizes and ids included.
+    pub(crate) fn cookies(&self) -> impl Iterator<Item = (&str, &str)> {
+        (self.0.iter())
+            .filter(|(_, value)| value.len() >= 8)
+            .map(|(name, value)| (name.as_str(), value.as_str()))
+    }
+
+    /// Each cookie as the Access name its marker carries, `session.<cookie>`, so a script
+    /// can send one back in a form (a token the site also set as a cookie).
+    pub(crate) fn access(&self, access: Access) -> Access {
+        (self.cookies()).fold(access, |access, (name, value)| {
+            access.with(&format!("{SESSION}.{name}"), value)
+        })
     }
 }
+
+/// The marker name a Site session's values take, before `.<cookie>`.
+const SESSION: &str = "session";
 
 #[cfg(test)]
 mod tests {
@@ -176,7 +186,10 @@ mod tests {
         }
         jar.take(&headers);
         assert_eq!(jar.header().unwrap(), "lang=en; sid=0123456789abcdef");
-        assert_eq!(jar.values().collect::<Vec<_>>(), ["0123456789abcdef"]);
+        assert_eq!(
+            jar.cookies().collect::<Vec<_>>(),
+            [("sid", "0123456789abcdef")]
+        );
     }
 
     #[test]
