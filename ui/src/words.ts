@@ -481,6 +481,8 @@ export const CONFIG_ACTION_LABEL: Record<ConfigAction, string> = {
 export const UNCHECKED_LABEL: Record<Unchecked, string> = {
   disc: "Disc image",
   container: "Unreadable format",
+  cannot_open: "Cannot open",
+  unreadable: "Unreadable",
 };
 
 /** "12.5", "28": a GB-per-hour figure without a needless ".0". */

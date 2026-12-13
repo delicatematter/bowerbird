@@ -6,7 +6,7 @@ use std::path::Path;
 use std::sync::LazyLock;
 
 use bowerbird_core::Resolution;
-use bowerbird_core::plugin::{Container, ContainerReader, Picture};
+use bowerbird_core::plugin::{Container, ContainerReader, Picture, ReadFailure};
 use regex::Regex;
 
 use crate::film_matcher::{Clues, regex};
@@ -25,19 +25,17 @@ static TITLE: LazyLock<Regex> =
     LazyLock::new(|| regex(r"(?is)<movie[^>]*>.*?<title>\s*([^<]+?)\s*</title>"));
 static YEAR: LazyLock<Regex> = LazyLock::new(|| regex(r"(?i)<year>\s*(\d{4})\s*</year>"));
 
-/// `None` for a container the reader refuses or does not read.
+/// `Ok(None)` for a container the reader does not read.
 pub(crate) async fn read(
     reader: &dyn ContainerReader,
     media_path: &Path,
     path: &LibraryPath,
-) -> Option<Container> {
-    reader
-        .read(&media_path.join(path.as_str()))
-        .await
-        .unwrap_or_else(|error| {
-            tracing::debug!(path = %path, %error, "reading a container");
-            None
-        })
+) -> Result<Option<Container>, ReadFailure> {
+    let read = reader.read(&media_path.join(path.as_str())).await;
+    if let Err(failure) = &read {
+        tracing::debug!(path = %path, why = %failure.why, error = %failure, "reading a container");
+    }
+    read
 }
 
 /// The name's resolution, else the one the file's picture has; unknown when neither says.

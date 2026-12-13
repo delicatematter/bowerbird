@@ -387,8 +387,8 @@ pub fn known_paths(
 }
 
 /// Live paths of the Media path a scan opens again: for their unknown resolution, or for a
-/// [`Header`] they lack in a container Bowerbird reads. A file whose headers say neither
-/// length nor picture is opened at every scan: #797 marks one that will not parse.
+/// [`Header`] they lack, in a container Bowerbird reads. A file that could not be opened is
+/// tried again; one whose headers do not parse is not.
 #[derive(Debug, Default)]
 pub struct ToReadAgain {
     pub unknown_resolution: HashSet<LibraryPath>,
@@ -409,12 +409,13 @@ pub fn to_read_again(
         "SELECT path, json_extract(body, '$.quality.resolution') IS NULL,
              json_extract(body, '$.running_seconds') IS NULL
                  AND json_extract(body, '$.width') IS NULL
-                 AND json_extract(body, '$.unchecked') IS NULL
          FROM media_file
          WHERE media_path_id = ?1 AND json_extract(body, '$.replaced_by') IS NULL
-             AND json_extract(body, '$.gone_at') IS NULL",
+             AND json_extract(body, '$.gone_at') IS NULL
+             AND coalesce(json_extract(body, '$.unchecked'), ?2) = ?2",
     )?;
-    let rows = statement.query_map([media_path_id.as_str()], |row| {
+    let readable = Unchecked::CannotOpen.as_str();
+    let rows = statement.query_map((media_path_id.as_str(), readable), |row| {
         Ok((
             LibraryPath::new(row.get::<_, String>(0)?),
             row.get::<_, bool>(1)?,
@@ -456,12 +457,14 @@ pub fn fill_resolution(
     Ok(())
 }
 
-/// Gives the live files at `path` that have no [`Header`] `header`.
-pub fn fill_header(
+/// Gives the live files at `path` what reading them found: a [`Header`] to those that have
+/// none, clearing a `cannot_open`; or why they could not be read, to those with no Header
+/// and no other reason.
+pub fn fill_read(
     connection: &Connection,
     media_path_id: &MediaPathId,
     path: &LibraryPath,
-    header: Header,
+    found: Result<Header, Unchecked>,
 ) -> Result<(), StoreError> {
     for mut file in read(
         connection,
@@ -470,8 +473,24 @@ pub fn fill_header(
              AND json_extract(body, '$.gone_at') IS NULL",
         (media_path_id.as_str(), path.as_str()),
     )? {
-        if file.header == Header::default() {
-            file.header = header;
+        let before = file.clone();
+        let retried = file.unchecked == Some(Unchecked::CannotOpen);
+        match found {
+            Ok(header) => {
+                if file.header == Header::default() {
+                    file.header = header;
+                }
+                if retried {
+                    file.unchecked = None;
+                }
+            }
+            Err(why) => {
+                if file.header == Header::default() && (file.unchecked.is_none() || retried) {
+                    file.unchecked = Some(why);
+                }
+            }
+        }
+        if file != before {
             write(connection, &file)?;
         }
     }
@@ -542,8 +561,9 @@ pub struct NewMediaFile {
     pub bytes: u64,
     pub quality: Quality,
     pub revision: Revision,
-    /// The container is one Bowerbird does not read. A placed one had only its size held
-    /// to the Profile's Levels; an adopted one, like every adopted file, was not checked.
+    /// Why Bowerbird did not read its container: one it does not read, or a scan could not
+    /// read this file. A placed one had only its size held to the Profile's Levels; an
+    /// adopted one, like every adopted file, was not checked.
     pub unchecked: Option<Unchecked>,
     pub header: Header,
 }
@@ -583,8 +603,9 @@ pub struct MediaFile {
     pub bytes: u64,
     pub quality: Quality,
     pub revision: Revision,
-    /// The container is one Bowerbird does not read. A placed one had only its size held
-    /// to the Profile's Levels; an adopted one, like every adopted file, was not checked.
+    /// Why Bowerbird did not read its container: one it does not read, or a scan could not
+    /// read this file. A placed one had only its size held to the Profile's Levels; an
+    /// adopted one, like every adopted file, was not checked.
     pub unchecked: Option<Unchecked>,
     /// RFC 3339, UTC: when it was recorded, or last recorded again at its path.
     pub added_at: String,

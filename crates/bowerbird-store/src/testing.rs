@@ -10,7 +10,15 @@ use bowerbird_core::{Event, date};
 #[cfg(test)]
 use rusqlite::Connection;
 
+use std::sync::Arc;
+
+use crate::warning::KeepReadOnly;
 use crate::{Store, Tables};
+
+/// Stores no `keep`: for a test that answers no `read_only` Warning.
+pub fn keep_nowhere() -> KeepReadOnly {
+    Arc::new(|_, _| Ok(()))
+}
 
 /// One area's tables, by crate.
 macro_rules! area {

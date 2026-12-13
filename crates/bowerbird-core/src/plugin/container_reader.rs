@@ -4,17 +4,47 @@ use std::time::Duration;
 use futures::future::BoxFuture;
 
 use crate::ExternalIds;
-use crate::operation::OperationError;
 use crate::parsed_release::Resolution;
 use crate::text_enum;
 
 text_enum! {
-    /// Why a media file's container is one Bowerbird does not read.
+    /// Why Bowerbird did not read a media file's container: one it does not read, or a file
+    /// named as one it reads that it could not (a [`ReadFailure`]).
     pub enum Unchecked ("unchecked reason") {
         /// A disc image or a file of a disc folder (ISO, IMG, VOB, `VIDEO_TS`, `BDMV`).
         Disc = "disc",
         /// A container Bowerbird does not read: MPEG-TS, M2TS, WMV, FLV, MPEG-PS, …
         Container = "container",
+        /// Opening or reading the file failed. A scan tries again.
+        CannotOpen = "cannot_open",
+        /// Its headers do not parse as the container its name claims.
+        Unreadable = "unreadable",
+    }
+}
+
+/// Why a file named as a container Bowerbird reads could not be read; `why` is only ever
+/// `cannot_open` or `unreadable`, as its two constructors give.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("{message}")]
+pub struct ReadFailure {
+    pub why: Unchecked,
+    pub message: String,
+}
+
+impl ReadFailure {
+    pub fn cannot_open(message: impl Into<String>) -> Self {
+        Self::new(Unchecked::CannotOpen, message)
+    }
+
+    pub fn unreadable(message: impl Into<String>) -> Self {
+        Self::new(Unchecked::Unreadable, message)
+    }
+
+    fn new(why: Unchecked, message: impl Into<String>) -> Self {
+        Self {
+            why,
+            message: message.into(),
+        }
     }
 }
 
@@ -46,12 +76,8 @@ pub fn unchecked(path: &Path) -> Option<Unchecked> {
 
 /// Reads a video's container headers without decoding a frame.
 pub trait ContainerReader: Send + Sync {
-    /// `Ok(None)` for a container it does not read ([`unchecked`] says why); an error when
-    /// the file claims a container it reads but is not one.
-    fn read<'a>(
-        &'a self,
-        path: &'a Path,
-    ) -> BoxFuture<'a, Result<Option<Container>, OperationError>>;
+    /// `Ok(None)` for a container it does not read ([`unchecked`] says why).
+    fn read<'a>(&'a self, path: &'a Path) -> BoxFuture<'a, Result<Option<Container>, ReadFailure>>;
 }
 
 /// What a video's headers say.

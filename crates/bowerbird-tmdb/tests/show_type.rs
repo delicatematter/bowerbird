@@ -45,6 +45,7 @@ async fn surface() -> Surface {
         &bowerbird_library::media_path_storage::read_only_media_path_of(
             bowerbird_library::MediaPathChooser::new(libraries.clone()),
         ),
+        &bowerbird_library::media_path_storage::keep_read_only(),
         &(Arc::new(Default::default) as bowerbird_store::want::IndexerPrioritiesOf),
         bowerbird_auth::NEW_WANT_PROFILES,
     )

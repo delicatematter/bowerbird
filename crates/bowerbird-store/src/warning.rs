@@ -8,6 +8,7 @@
 //! dismissal; `scan_refused` instead closes the old Warning and raises a new one.
 
 use std::collections::BTreeSet;
+use std::sync::Arc;
 
 use bowerbird_core::id::{IndexerId, MediaPathId, PartId, ProfileId, TitleId, WantId, WarningId};
 use bowerbird_core::plugin::MetadataSourceName;
@@ -492,8 +493,17 @@ pub fn failing_indexers(connection: &Connection) -> Result<Vec<IndexerId>, Store
     Ok(ids)
 }
 
+/// Stores a `keep` on a Media path's `read_only` Warning. The library area gives it: it owns
+/// the Media path's probe.
+pub type KeepReadOnly =
+    Arc<dyn Fn(&Connection, &MediaPathId) -> Result<(), StoreError> + Send + Sync>;
+
 /// Acts on the answer and closes the Warning, logging `warning_answered`. `profile_id`
 /// is for `want` on a Title that has no Profile yet, as one only a scan adopted.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the handles other areas give it, beside the answer"
+)]
 pub fn answer(
     connection: &mut Connection,
     bus: &EventBus,
@@ -501,6 +511,7 @@ pub fn answer(
     answer: WarningAnswer,
     profile_id: Option<ProfileId>,
     read_only_media_path_of: &want::ReadOnlyMediaPathOf,
+    keep_read_only: &KeepReadOnly,
     by: &str,
 ) -> Result<Answered, StoreError> {
     let transaction = connection.transaction()?;
@@ -538,6 +549,11 @@ pub fn answer(
         (WarningKind::StillWanted, WarningAnswer::Cancel, Some(cancelled)) => {
             let want = want::get(&transaction, cancelled)?;
             logged.extend(want::cancel_in(&transaction, &want, by)?);
+        }
+        (WarningKind::ReadOnly, WarningAnswer::Keep, _) => {
+            if let Some(media_path_id) = &warning.media_path_id {
+                keep_read_only(&transaction, media_path_id)?;
+            }
         }
         (WarningKind::PartsUnlisted, WarningAnswer::Keep, _) => {
             for part in &warning.parts {

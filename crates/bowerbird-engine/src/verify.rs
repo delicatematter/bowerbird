@@ -79,6 +79,8 @@ pub(crate) fn unchecked_reason(why: Unchecked) -> &'static str {
     match why {
         Unchecked::Disc => "a disc image, not read",
         Unchecked::Container => "a container Bowerbird does not read",
+        Unchecked::CannotOpen => "could not be opened",
+        Unchecked::Unreadable => "unreadable",
     }
 }
 

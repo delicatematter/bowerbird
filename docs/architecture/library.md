@@ -22,7 +22,13 @@
 **Chose:** a scanned file whose name gives no resolution takes its video track's picture size, mapped by `Picture::resolution` (the rule Verify uses), read by the same `HeaderReader`. Its Source stays unknown. Every new file is opened, and its length and picture size are stored on its media file (`Header`). A known file is opened again while its resolution is unknown or it has no Header in a container Bowerbird reads, so files adopted before get them at the next scan.
 **Over:** the picture overriding the name, as Verify does at Place; a parser of our own that reads fewer bytes; storing where the resolution came from; opening only files whose name gives no resolution, which kept a first scan from opening every episode.
 **Because:** most hand-named films (`Title (Year).mkv`) read "Quality unknown" though their headers say, and a collector checks a file's own length and picture against the film's. At Place the picture is checked against a Release's claim; an adopted file's name was written by whoever filed it. `HeaderReader` already seeks past `mdat` and Clusters and reads only `moov` or the Matroska head (attachments included); a second parser would be a second answer. Nothing shows or uses the origin. A Source in a container is an encoder's guess at most.
-**Revisit if:** a first scan of a large Media path on a network share takes minutes in the header reads, or later scans slow on files whose headers never give length or picture: each is opened again at every scan until #797.
+**Revisit if:** a first scan of a large Media path on a network share takes minutes in the header reads, or later scans slow on files whose headers never give length or picture: each is opened again at every scan.
+
+### A file the scan could not read says why, in `unchecked`
+**Chose:** a parse failure is `unreadable`, an I/O error `cannot_open`; a scan stores it in the media file's `unchecked`, opens only `cannot_open` files again, and a read that works clears it (#797).
+**Over:** checking a file's first bytes to tell random bytes (`not_media`) from a container the parser trips on (`not_understood`); leaving such a file unmarked, which read as healthy and was opened at every scan.
+**Because:** nothing acts differently on the two, and a byte check is one more way to misjudge a file (a CMAF segment opens with `styp`, not `ftyp`). A file that would not open (permissions, a share down) may open later; one that does not parse rarely does under the same name.
+**Revisit if:** a person needs to tell the two apart to fix a file.
 
 ### Titles match by name and exact year, offline
 **Chose:** reuse a film Title with an id the file carries, else whose year is equal and whose name is equal ignoring case and punctuation; otherwise create one.

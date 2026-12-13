@@ -26,6 +26,7 @@ pub fn register(
     profiles: &Profiles,
     libraries: &KindReceiver<Library>,
     read_only_media_path_of: &want::ReadOnlyMediaPathOf,
+    keep_read_only: &warning::KeepReadOnly,
     priorities_of: &want::IndexerPrioritiesOf,
     new_want_profiles: want::NewWantProfiles,
 ) -> Result<(), RegistryError> {
@@ -76,6 +77,7 @@ pub fn register(
             bus: bus.clone(),
             profiles: profiles.clone(),
             read_only_media_path_of: read_only_media_path_of.clone(),
+            keep_read_only: keep_read_only.clone(),
         })?;
     Ok(())
 }
@@ -734,6 +736,7 @@ pub struct WarningAnswerOp {
     bus: EventBus,
     profiles: Profiles,
     read_only_media_path_of: want::ReadOnlyMediaPathOf,
+    keep_read_only: warning::KeepReadOnly,
 }
 
 impl Operation for WarningAnswerOp {
@@ -758,6 +761,7 @@ impl Operation for WarningAnswerOp {
         let bus = self.bus.clone();
         let by = context.caller.to_string();
         let read_only_media_path_of = self.read_only_media_path_of.clone();
+        let keep_read_only = self.keep_read_only.clone();
         Ok(self
             .store
             .call(move |connection| {
@@ -768,6 +772,7 @@ impl Operation for WarningAnswerOp {
                     input.answer,
                     input.profile_id,
                     &read_only_media_path_of,
+                    &keep_read_only,
                     &by,
                 )
             })

@@ -1388,6 +1388,7 @@ async fn a_miss_says_how_many_indexers_were_asked() {
             &h.plugins.profiles,
             h.placement.config(),
             &bowerbird_library::media_path_storage::read_only_media_path_of(h.placement.clone()),
+            &bowerbird_library::media_path_storage::keep_read_only(),
             &(Arc::new(Default::default) as bowerbird_store::want::IndexerPrioritiesOf),
             bowerbird_auth::NEW_WANT_PROFILES,
         )

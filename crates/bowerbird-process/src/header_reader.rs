@@ -3,8 +3,7 @@ use std::io::{BufReader, Read as _, Seek as _, SeekFrom};
 use std::path::Path;
 use std::time::Instant;
 
-use bowerbird_core::plugin::{Container, ContainerReader, Picture, unchecked};
-use bowerbird_core::{ErrorKind, OperationError};
+use bowerbird_core::plugin::{Container, ContainerReader, Picture, ReadFailure, unchecked};
 use futures::FutureExt as _;
 use futures::future::BoxFuture;
 
@@ -16,10 +15,7 @@ use crate::avi;
 pub struct HeaderReader;
 
 impl ContainerReader for HeaderReader {
-    fn read<'a>(
-        &'a self,
-        path: &'a Path,
-    ) -> BoxFuture<'a, Result<Option<Container>, OperationError>> {
+    fn read<'a>(&'a self, path: &'a Path) -> BoxFuture<'a, Result<Option<Container>, ReadFailure>> {
         let path = path.to_path_buf();
         async move {
             // Both parsers trust the file more than they should (`matroska` asserts on a
@@ -33,17 +29,16 @@ impl ContainerReader for HeaderReader {
             })
             .await
             .unwrap_or_else(|error| {
-                Err(OperationError::new(
-                    ErrorKind::InvalidInput,
-                    format!("the header parser gave up: {error}"),
-                ))
+                Err(ReadFailure::unreadable(format!(
+                    "the header parser gave up: {error}"
+                )))
             })
         }
         .boxed()
     }
 }
 
-fn read_headers(path: &Path) -> Result<Option<Container>, OperationError> {
+fn read_headers(path: &Path) -> Result<Option<Container>, ReadFailure> {
     if unchecked(path).is_some() {
         return Ok(None);
     }
@@ -54,21 +49,15 @@ fn read_headers(path: &Path) -> Result<Option<Container>, OperationError> {
         .to_ascii_lowercase();
     let matroska = matches!(extension.as_str(), "mkv" | "mk3d" | "webm");
     let avi = matches!(extension.as_str(), "avi" | "divx");
-    let unavailable = |error: std::io::Error| {
-        OperationError::new(
-            ErrorKind::Unavailable,
-            format!("reading {}: {error}", path.display()),
-        )
+    let cannot_open = |error: std::io::Error| {
+        ReadFailure::cannot_open(format!("reading {}: {error}", path.display()))
     };
-    let mut file = File::open(path).map_err(unavailable)?;
+    let mut file = File::open(path).map_err(cannot_open)?;
     let invalid = |format: &str, error: &dyn std::fmt::Display| {
-        OperationError::new(
-            ErrorKind::InvalidInput,
-            format!("not a readable {format} file: {error}"),
-        )
+        ReadFailure::unreadable(format!("not a readable {format} file: {error}"))
     };
     if avi {
-        let head = read_at(&mut file, 0, avi::HEAD).map_err(unavailable)?;
+        let head = read_at(&mut file, 0, avi::HEAD).map_err(cannot_open)?;
         return avi::read(&head)
             .map(Some)
             .map_err(|error| invalid("AVI", &error));
@@ -95,7 +84,7 @@ fn read_headers(path: &Path) -> Result<Option<Container>, OperationError> {
         matroska_tags(&parsed.tags, &mut container);
         return Ok(Some(container));
     }
-    let size = file.metadata().map_err(unavailable)?.len();
+    let size = file.metadata().map_err(cannot_open)?.len();
     let parsed =
         re_mp4::Mp4::read(BufReader::new(file), size).map_err(|error| invalid("MP4", &error))?;
     let header = &parsed.moov.mvhd;
@@ -197,6 +186,7 @@ mod tests {
     use std::time::Duration;
 
     use bowerbird_core::Resolution;
+    use bowerbird_core::plugin::Unchecked;
 
     use super::*;
 
@@ -251,9 +241,30 @@ mod tests {
             let bytes = std::fs::read(Path::new(REAL).join(file)).unwrap();
             let cut = dir.path().join(file);
             std::fs::write(&cut, &bytes[..keep]).unwrap();
-            let read = HeaderReader.read(&cut).await;
-            assert!(read.is_err(), "{file}: {read:?}");
+            let why = HeaderReader.read(&cut).await.map(|_| ()).map_err(|f| f.why);
+            assert_eq!(why, Err(Unchecked::Unreadable), "{file}");
         }
+    }
+
+    /// Each fixture under another container's name, and a file that is not there (#797).
+    #[tokio::test]
+    async fn says_why_a_file_was_not_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let avi = std::fs::read(Path::new(SYNTHETIC).join("film-1h52m-720x304.avi")).unwrap();
+        let mkv = std::fs::read(Path::new(REAL).join("film-2160p-head.mkv")).unwrap();
+        let mp4 = std::fs::read(Path::new(REAL).join("sample-head.mp4")).unwrap();
+        for (name, bytes) in [("film.mkv", &mp4), ("film.mp4", &avi), ("film.avi", &mkv)] {
+            let path = dir.path().join(name);
+            std::fs::write(&path, bytes).unwrap();
+            let why = HeaderReader
+                .read(&path)
+                .await
+                .map(|_| ())
+                .map_err(|f| f.why);
+            assert_eq!(why, Err(Unchecked::Unreadable), "{name}");
+        }
+        let gone = HeaderReader.read(&dir.path().join("gone.mkv")).await;
+        assert_eq!(gone.unwrap_err().why, Unchecked::CannotOpen);
     }
 
     #[tokio::test]
@@ -273,7 +284,7 @@ mod tests {
         let fake = dir.path().join("film.mkv");
         std::fs::write(&fake, b"not a video at all").unwrap();
         let error = HeaderReader.read(&fake).await.unwrap_err();
-        assert_eq!(error.kind, ErrorKind::InvalidInput, "{error}");
+        assert_eq!(error.why, Unchecked::Unreadable, "{error}");
         let mp4 = dir.path().join("film.mp4");
         std::fs::write(&mp4, b"not a video at all").unwrap();
         assert!(HeaderReader.read(&mp4).await.is_err(), "a fake MP4");

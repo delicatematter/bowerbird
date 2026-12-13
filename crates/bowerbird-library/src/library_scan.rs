@@ -6,7 +6,7 @@ use std::sync::{Arc, LazyLock};
 use std::time::{Duration, Instant};
 
 use bowerbird_core::id::{MediaPathId, PartId, ProfileId, TitleId};
-use bowerbird_core::plugin::{Container, ContainerReader, Parser};
+use bowerbird_core::plugin::{Container, ContainerReader, Parser, ReadFailure, Unchecked};
 use bowerbird_core::{
     CallContext, ConfigKind, ErrorKind, Event, EventBus, Kind, Library, Limit, LoggedEvent, Nudge,
     Offset, Operation, OperationError, Page, ParsedRelease, PartState, Resolution, WarningKind,
@@ -131,8 +131,10 @@ impl Operation for LibraryScan {
         another Media path or one of Bowerbird's own folders is always refused. The other Media paths \
         are still scanned; media_path_list shows the refusal, and a scan_refused Warning stays \
         open until a scan of that Media path succeeds. Answers with counts and the first 20 of \
-        each list: title_list, library_unmatched and warning_list hold the rest. The \
-        library_scan Schedule runs it too.";
+        each list: title_list, library_unmatched and warning_list hold the rest. Each new \
+        file is opened for its length and picture; one that could not be read says why in \
+        its media file's `unchecked`: `cannot_open` (tried again next scan) or `unreadable`. \
+        The library_scan Schedule runs it too.";
     type Input = LibraryScanInput;
     type Output = LibraryScanOutput;
 
@@ -407,7 +409,7 @@ impl LibraryScan {
         self.recognise(&media_path, &known, &to_read_again, &mut walked)
             .await;
         let resolutions_found = walked.resolutions_found.len();
-        let headers_read = walked.headers.len();
+        let headers_read = walked.reads.iter().filter(|(_, read)| read.is_ok()).count();
         let walk_ms = started.elapsed().as_millis();
         let id = media_path_id.clone();
         let bus = self.bus.clone();
@@ -480,12 +482,12 @@ impl LibraryScan {
                 }
                 continue;
             }
-            let container = recognise::read(reader, media_path, &film.path).await;
+            let read = recognise::read(reader, media_path, &film.path).await;
+            let container = looked.read(&film.path, read);
             film.ids = recognise::clues(container.as_ref(), media_path, &film.path)
                 .await
                 .ids;
             film.film.parsed.quality.resolution = recognise::resolution(named, container.as_ref());
-            looked.header(&film.path, container.as_ref());
             for piece in film.pieces.iter().flatten() {
                 self.look(media_path, &piece.path, None, &mut looked).await;
             }
@@ -503,7 +505,8 @@ impl LibraryScan {
                 }
                 continue;
             }
-            let container = recognise::read(reader, media_path, &unplaced.path).await;
+            let read = recognise::read(reader, media_path, &unplaced.path).await;
+            let container = looked.read(&unplaced.path, read);
             let clues = recognise::clues(container.as_ref(), media_path, &unplaced.path).await;
             let identified = (clues != Default::default())
                 .then(|| film_matcher::identify(unplaced.folder.as_deref(), &unplaced.file, &clues))
@@ -513,7 +516,6 @@ impl LibraryScan {
                     let quality = &mut film.parsed.quality;
                     quality.resolution =
                         recognise::resolution(quality.resolution, container.as_ref());
-                    looked.header(&unplaced.path, container.as_ref());
                     for piece in unplaced.pieces.iter().flatten() {
                         self.look(media_path, &piece.path, None, &mut looked).await;
                     }
@@ -546,7 +548,7 @@ impl LibraryScan {
             }
         }
         walked.resolutions_found = looked.resolutions;
-        walked.headers = looked.headers;
+        walked.reads = looked.reads;
     }
 
     /// Opens a new file once: `named`, else its picture's resolution; its Header goes in
@@ -558,8 +560,8 @@ impl LibraryScan {
         named: Option<Resolution>,
         looked: &mut Looked,
     ) -> Option<Resolution> {
-        let container = recognise::read(self.reader.as_ref(), media_path, path).await;
-        looked.header(path, container.as_ref());
+        let read = recognise::read(self.reader.as_ref(), media_path, path).await;
+        let container = looked.read(path, read);
         recognise::resolution(named, container.as_ref())
     }
 
@@ -587,14 +589,27 @@ impl LibraryScan {
 #[derive(Default)]
 struct Looked {
     resolutions: Vec<FoundResolution>,
-    headers: Vec<(LibraryPath, Header)>,
+    reads: Vec<(LibraryPath, Result<Header, Unchecked>)>,
 }
 
 impl Looked {
-    fn header(&mut self, path: &LibraryPath, container: Option<&Container>) {
-        let header = container.map(Header::from).unwrap_or_default();
-        if header != Header::default() {
-            self.headers.push((path.clone(), header));
+    /// Keeps what reading `path` found; the container, when there is one.
+    fn read(
+        &mut self,
+        path: &LibraryPath,
+        read: Result<Option<Container>, ReadFailure>,
+    ) -> Option<Container> {
+        match read {
+            Ok(Some(container)) => {
+                self.reads
+                    .push((path.clone(), Ok(Header::from(&container))));
+                Some(container)
+            }
+            Ok(None) => None,
+            Err(failure) => {
+                self.reads.push((path.clone(), Err(failure.why)));
+                None
+            }
         }
     }
 }
@@ -880,7 +895,7 @@ fn record_scan(
     for found in &walked.resolutions_found {
         media_file::fill_resolution(&transaction, media_path_id, &found.path, found.resolution)?;
     }
-    let headers = std::mem::take(&mut walked.headers);
+    let reads = std::mem::take(&mut walked.reads);
     let mut adoption = media_file::adopt(
         &transaction,
         media_path_id,
@@ -889,8 +904,8 @@ fn record_scan(
         options.auto_adopt,
     )?;
     // After adopting, so a new file's rows are there to fill.
-    for (path, header) in headers {
-        media_file::fill_header(&transaction, media_path_id, &path, header)?;
+    for (path, read) in reads {
+        media_file::fill_read(&transaction, media_path_id, &path, read)?;
     }
     // Every Media path's Titles, not just this one's: Titles adopted before the setting was.
     let profiled = match &options.adopted_profile {
@@ -1143,8 +1158,9 @@ struct Walked {
     unjoined: Vec<Vec<LibraryPath>>,
     /// Known files recorded with no resolution, and the one found for them now.
     resolutions_found: Vec<FoundResolution>,
-    /// What the headers of the files read say: new files and those `to_read_again` holds.
-    headers: Vec<(LibraryPath, Header)>,
+    /// What reading the files found, new ones and those `to_read_again` holds: their
+    /// Header, or why they could not be read.
+    reads: Vec<(LibraryPath, Result<Header, Unchecked>)>,
 }
 
 #[derive(Debug)]
@@ -2266,7 +2282,7 @@ mod tests {
             &'a self,
             path: &'a Path,
         ) -> std::pin::Pin<
-            Box<dyn Future<Output = Result<Option<Container>, OperationError>> + Send + 'a>,
+            Box<dyn Future<Output = Result<Option<Container>, ReadFailure>> + Send + 'a>,
         > {
             let name = path
                 .file_name()
@@ -2406,10 +2422,12 @@ mod tests {
         );
     }
 
-    /// Pictures by file name, and the name of every file opened.
+    /// Pictures by file name, why others were not read (`cannot_open` when unlisted), and the
+    /// name of every file opened.
     #[derive(Clone, Default)]
     struct Pictures {
         sizes: BTreeMap<&'static str, (u32, u32)>,
+        failures: BTreeMap<&'static str, Unchecked>,
         opened: Arc<Mutex<Vec<String>>>,
     }
 
@@ -2418,7 +2436,7 @@ mod tests {
             &'a self,
             path: &'a Path,
         ) -> std::pin::Pin<
-            Box<dyn Future<Output = Result<Option<Container>, OperationError>> + Send + 'a>,
+            Box<dyn Future<Output = Result<Option<Container>, ReadFailure>> + Send + 'a>,
         > {
             let name = path
                 .file_name()
@@ -2429,10 +2447,16 @@ mod tests {
                 picture: Some(Picture { width, height }),
                 ..Default::default()
             });
+            let why = self
+                .failures
+                .get(name)
+                .copied()
+                .unwrap_or(Unchecked::CannotOpen);
             Box::pin(async move {
-                found
-                    .map(Some)
-                    .ok_or_else(|| OperationError::new(ErrorKind::InvalidInput, "not a video"))
+                found.map(Some).ok_or(ReadFailure {
+                    why,
+                    message: "not read".to_owned(),
+                })
             })
         }
     }
@@ -2529,6 +2553,57 @@ mod tests {
             widths,
             [Some(1920), Some(1920), Some(3840), Some(1920)],
             "every file read records its picture; Anima's on the scan that read it"
+        );
+    }
+
+    /// #797: a file whose header does not parse says so and is not opened again; one that
+    /// could not be opened says so, is tried again, and says nothing once read.
+    #[tokio::test]
+    async fn a_file_not_read_says_why_and_only_one_that_would_not_open_is_tried_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let media_path = dir.path().join("media");
+        for film in ["Anima (2019)", "Dune (2021)"] {
+            touch(&media_path, &format!("{film}/{film}.mkv"), 2000);
+        }
+        let mut pictures = Pictures::default();
+        pictures
+            .failures
+            .insert("Dune (2021).mkv", Unchecked::Unreadable);
+        let store = store_in(dir.path());
+        let unchecked = || {
+            store.call(|connection| {
+                let mut statement = connection.prepare(
+                    "SELECT json_extract(body, '$.unchecked') FROM media_file ORDER BY path",
+                )?;
+                let rows = statement.query_map([], |row| row.get::<_, Option<String>>(0))?;
+                Ok(rows.collect::<Result<Vec<_>, _>>()?)
+            })
+        };
+        let scan = |pictures: &Pictures| {
+            scanner(&store, &[("media", media_path.clone())], pictures.clone())
+        };
+        scan(&pictures)
+            .scan(LibraryScanInput::default())
+            .await
+            .unwrap();
+        assert_eq!(
+            unchecked().await.unwrap(),
+            [
+                Some("cannot_open".to_owned()),
+                Some("unreadable".to_owned())
+            ]
+        );
+
+        pictures.sizes.insert("Anima (2019).mkv", (1920, 1080));
+        pictures.opened.lock().unwrap().clear();
+        scan(&pictures)
+            .scan(LibraryScanInput::default())
+            .await
+            .unwrap();
+        assert_eq!(*pictures.opened.lock().unwrap(), ["Anima (2019).mkv"]);
+        assert_eq!(
+            unchecked().await.unwrap(),
+            [None, Some("unreadable".to_owned())]
         );
     }
 

@@ -13,7 +13,7 @@ use bowerbird_core::{
 };
 use bowerbird_store::record::{decode, encode};
 use bowerbird_store::want::{self, ReadOnlyMediaPath, ReadOnlyMediaPathOf};
-use bowerbird_store::warning::{self, NewWarning, Subject};
+use bowerbird_store::warning::{self, KeepReadOnly, NewWarning, Subject};
 use bowerbird_store::{Store, StoreError};
 use rusqlite::{Connection, OptionalExtension};
 use schemars::JsonSchema;
@@ -36,6 +36,10 @@ pub struct MediaPathProbe {
     pub error: Option<String>,
     /// RFC 3339, UTC.
     pub probed_at: String,
+    /// A person answered `keep` to its `read_only` Warning; a probe that can write there
+    /// clears it. Set by [`keep_read_only`].
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub kept: bool,
 }
 
 impl MediaPathProbe {
@@ -53,9 +57,9 @@ impl MediaPathProbe {
     }
 }
 
-/// Records a probe. One that finds the Media path read-only where the last did not raises its
-/// `read_only` Warning, so one a person kept stays closed across retries and restarts; one
-/// that could write there closes it.
+/// Records a probe. One that finds the Media path read-only raises its `read_only` Warning
+/// unless one is open or a person kept it; one that could write there closes it and forgets
+/// the `keep`. A probe error changes neither, so a mount that comes up late keeps both.
 pub fn record(
     connection: &mut Connection,
     media_path_id: &MediaPathId,
@@ -66,24 +70,25 @@ pub fn record(
         Ok(found) => (Some(found.clone()), None),
         Err(error) => (None, Some(error.clone())),
     };
+    let transaction = connection.transaction()?;
+    let writable = matches!(probed, Ok(found) if !found.read_only);
+    let kept = !writable
+        && get(&transaction, media_path_id)?.is_some_and(|last| last.kept && last.path == path);
     let probe = MediaPathProbe {
         media_path_id: media_path_id.clone(),
         path: path.to_owned(),
         found,
         error,
         probed_at: date::timestamp(date::now_seconds()),
+        kept,
     };
-    let transaction = connection.transaction()?;
-    // #799: a probe error between two read-only probes loses this, re-raising a kept one.
-    let was_read_only =
-        get(&transaction, media_path_id)?.is_some_and(|last| last.read_only_at(path));
     write(&transaction, &probe)?;
     let subject = Subject::MediaPath(media_path_id.clone());
     let open = warning::open_about(&transaction, &subject, WarningKind::ReadOnly)?;
     let mut logged = Vec::new();
     match probed {
         Ok(found) if found.read_only => {
-            if !was_read_only && open.is_empty() {
+            if !kept && open.is_empty() {
                 let media_path = ReadOnlyMediaPath {
                     media_path_id: media_path_id.clone(),
                     path: path.to_owned(),
@@ -215,6 +220,18 @@ pub fn unplaceable(
     Ok(unplaceable)
 }
 
+/// Marks the Media path's last probe `kept`, for `warning_answer` `keep` on its `read_only`
+/// Warning.
+pub fn keep_read_only() -> KeepReadOnly {
+    Arc::new(|connection, media_path_id| {
+        if let Some(mut probe) = get(connection, media_path_id)? {
+            probe.kept = true;
+            write(connection, &probe)?;
+        }
+        Ok(())
+    })
+}
+
 /// The one write of a probe; its column is a copy from `probe`.
 fn write(connection: &Connection, probe: &MediaPathProbe) -> Result<(), StoreError> {
     connection.execute(
@@ -308,8 +325,9 @@ impl Operation for MediaPathList {
         and what placing a file there can do (block_share, reflink, hardlink, copy), as \
         `serve` found by trying each once with a small file in the Media path at startup and after \
         a Config change, and the methods a placement uses: Config's storage when it names \
-        them, else what the probe found. Block sharing on ZFS cannot be told from a copy by \
-        trying it; it is assumed on ZFS only. Each Media path also says when it was last scanned and \
+        them, else what the probe found. `probe.kept` is true once a person answered `keep` to \
+        its `read_only` Warning: no probe raises it again until one can write there. Block \
+        sharing on ZFS cannot be told from a copy by trying it; it is assumed on ZFS only. Each Media path also says when it was last scanned and \
         what that scan found, even a scan that changed nothing, and why scans refuse it: the \
         latest scan's refusal, or an overlap with another Media path or one of Bowerbird's own \
         folders, which no scan or placement touches. `held` counts the Held Titles with a live \

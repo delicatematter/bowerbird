@@ -3333,7 +3333,7 @@ impl Engine {
                 }
                 Err(error) => Err((
                     RefusalCause::Verify,
-                    format!("unreadable: {}", error.message),
+                    format!("{}: {error}", verify::unchecked_reason(error.why)),
                 )),
             };
             let file_name = path.file_name().unwrap_or_default().to_string_lossy();

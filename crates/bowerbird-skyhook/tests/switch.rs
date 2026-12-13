@@ -227,6 +227,7 @@ async fn switching_friends_between_sources_keeps_its_title_and_says_what_it_cann
                 WarningAnswer::Keep,
                 None,
                 &want::all_writable(),
+                &bowerbird_store::testing::keep_nowhere(),
                 "local",
             )
         })

@@ -4097,6 +4097,7 @@ mod tests {
                 WarningAnswer::Want,
                 None,
                 &all_writable(),
+                &testing::keep_nowhere(),
                 "local",
             );
             assert!(
@@ -4112,6 +4113,7 @@ mod tests {
                 WarningAnswer::Want,
                 profile,
                 &all_writable(),
+                &testing::keep_nowhere(),
                 "user_ada",
             )?;
             let ada = Some("user_ada".to_owned());
@@ -4136,6 +4138,7 @@ mod tests {
                 WarningAnswer::Remove,
                 None,
                 &all_writable(),
+                &testing::keep_nowhere(),
                 "user_ada",
             )?;
             assert_eq!(
@@ -4210,6 +4213,7 @@ mod tests {
                 WarningAnswer::Keep,
                 None,
                 &all_writable(),
+                &testing::keep_nowhere(),
                 "local",
             )?;
             assert!(warning::list(connection)?.is_empty());
@@ -4237,6 +4241,7 @@ mod tests {
                 WarningAnswer::Cancel,
                 None,
                 &all_writable(),
+                &testing::keep_nowhere(),
                 "local",
             )?;
             assert!(matches!(

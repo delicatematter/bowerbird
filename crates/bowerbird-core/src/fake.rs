@@ -14,8 +14,8 @@ use crate::plugin::{
     ClientDownload, ClientDownloadId, Container, ContainerReader, DestinationPath, DownloadClient,
     DownloadFigures, DownloadFile, DownloadState, FeedPage, FetchedLink, FileMatch,
     IndexerProtocol, Matcher, MetadataSource, PageToken, Placed, PlacementMethod, Placer,
-    Processed, Processor, RemoveFiles, SearchQuery, SourcePath, TitleMetadata, TitleQuery,
-    Workspace,
+    Processed, Processor, ReadFailure, RemoveFiles, SearchQuery, SourcePath, TitleMetadata,
+    TitleQuery, Workspace,
 };
 use crate::release::Release;
 use crate::title::{ExternalIds, Kind, Title};
@@ -394,7 +394,7 @@ impl ContainerReader for FakeContainerReader {
     fn read<'a>(
         &'a self,
         _: &'a std::path::Path,
-    ) -> BoxFuture<'a, Result<Option<Container>, OperationError>> {
+    ) -> BoxFuture<'a, Result<Option<Container>, ReadFailure>> {
         future::ready(Ok(None)).boxed()
     }
 }

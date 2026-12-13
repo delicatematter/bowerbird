@@ -214,6 +214,7 @@ async fn each_read_only_media_path_has_its_warning_from_the_probe_and_a_read_rai
                 WarningAnswer::Keep,
                 None,
                 &want::all_writable(),
+                &media_path_storage::keep_read_only(),
                 "someone",
             )
         })
@@ -255,6 +256,7 @@ async fn a_kept_read_only_warning_stays_closed_until_the_root_turns_read_only_ag
                 WarningAnswer::Keep,
                 None,
                 &want::all_writable(),
+                &media_path_storage::keep_read_only(),
                 "someone",
             )
         })
@@ -269,6 +271,62 @@ async fn a_kept_read_only_warning_stays_closed_until_the_root_turns_read_only_ag
     probed(&world, "films", false).await;
     probed(&world, "films", true).await;
     assert_eq!(read_only_warnings(&world).await.len(), 1);
+}
+
+async fn keep(world: &World) {
+    let open = read_only_warnings(world).await;
+    let (bus, id) = (world.bus.clone(), open[0].id.clone());
+    world
+        .store
+        .call(move |c| {
+            warning::answer(
+                c,
+                &bus,
+                &id,
+                WarningAnswer::Keep,
+                None,
+                &want::all_writable(),
+                &media_path_storage::keep_read_only(),
+                "someone",
+            )
+        })
+        .await
+        .unwrap();
+}
+
+/// A mount that comes up late at boot fails the first probe; the `keep` outlives it (#799).
+#[tokio::test]
+async fn a_kept_read_only_warning_stays_closed_across_a_probe_error() {
+    let world = World::new();
+    probed(&world, "films", true).await;
+    keep(&world).await;
+    let (id, path) = (MediaPathId::new("films"), world.path("films"));
+    let failed = world
+        .store
+        .call(move |c| media_path_storage::record(c, &id, &path, &Err("not mounted".into())))
+        .await
+        .unwrap();
+    assert!(failed.is_empty(), "{failed:?}");
+    assert!(probed(&world, "films", true).await.is_empty());
+    assert!(read_only_warnings(&world).await.is_empty());
+}
+
+/// A store from before #793 holds a read-only probe and no Warning; so does a Media path
+/// removed (its Warning closed) and added again. The next read-only probe raises one (#799).
+#[tokio::test]
+async fn a_read_only_media_path_with_no_warning_and_no_keep_gets_one() {
+    let world = World::new();
+    probed(&world, "films", true).await;
+    world
+        .store
+        .call(|c| Ok(c.execute("DELETE FROM warning", [])?))
+        .await
+        .unwrap();
+    let raised = probed(&world, "films", true).await;
+    assert!(
+        matches!(&raised[..], [Event::WarningRaised { .. }]),
+        "{raised:?}"
+    );
 }
 
 /// `(state, read_only_media_path)` as `want_list`, `want_get`, `title_get` and `title_list` give

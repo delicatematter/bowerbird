@@ -898,7 +898,9 @@ impl Operation for TitleGet {
         asked: `seasons` reads only those seasons, each with its Parts; `held_or_wanted` \
         serves the Parts of every season with one not `skipped`. A film's one Part is always \
         served. Each media file has what its headers say \
-        (`running_seconds`, `width`, `height`, absent until read) and how the Title's Profile \
+        (`running_seconds`, `width`, `height`, absent until read), why it was not read \
+        (`unchecked`: `disc`, `container`, `cannot_open`, `unreadable`) \
+        and how the Title's Profile \
         judges it: the `level` it meets and `wants_better`, true when an upgrade is searched \
         for; `upgrading` as in title_list.";
     const READ_ONLY: bool = true;

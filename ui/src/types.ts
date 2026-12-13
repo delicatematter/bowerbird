@@ -1069,8 +1069,9 @@ export type MediaFile = {
   revision: Revision;
   running_seconds?: number | null;
   /**
-   * The container is one Bowerbird does not read. A placed one had only its size held
-   * to the Profile's Levels; an adopted one, like every adopted file, was not checked.
+   * Why Bowerbird did not read its container: one it does not read, or a scan could not
+   * read this file. A placed one had only its size held to the Profile's Levels; an
+   * adopted one, like every adopted file, was not checked.
    */
   unchecked: Unchecked | null;
   /** The first video track's picture size. */
@@ -1117,6 +1118,11 @@ export type MediaPathProbe = {
   /** Why the probe could not write in the Media path. */
   error?: string | null;
   found?: StorageProbe | null;
+  /**
+   * A person answered `keep` to its `read_only` Warning; a probe that can write there
+   * clears it. Set by [`keep_read_only`].
+   */
+  kept?: boolean;
   media_path_id: MediaPathId;
   /** The path probed; a probe of another path says nothing about this one. */
   path: string;
@@ -2070,8 +2076,9 @@ export type TitleFile = {
   revision: Revision;
   running_seconds?: number | null;
   /**
-   * The container is one Bowerbird does not read. A placed one had only its size held
-   * to the Profile's Levels; an adopted one, like every adopted file, was not checked.
+   * Why Bowerbird did not read its container: one it does not read, or a scan could not
+   * read this file. A placed one had only its size held to the Profile's Levels; an
+   * adopted one, like every adopted file, was not checked.
    */
   unchecked: Unchecked | null;
   /** The Profile still looks for better than it: the comb searches for an upgrade. */
@@ -2220,8 +2227,11 @@ export type TwoHours = {
   target_gb: number | null;
 };
 
-/** Why a media file's container is one Bowerbird does not read. */
-export type Unchecked = "disc" | "container";
+/**
+ * Why Bowerbird did not read a media file's container: one it does not read, or a file
+ * named as one it reads that it could not (a [`ReadFailure`]).
+ */
+export type Unchecked = "disc" | "container" | "cannot_open" | "unreadable";
 
 export type Unmatchable = "no_title" | "no_year" | "no_video" | "disc_folder" | "extra_video" | "no_episode" | "no_show_folder" | "not_utf8" | "unreadable" | "auto_adopt_off" | "removed";
 
