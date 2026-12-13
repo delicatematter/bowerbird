@@ -36,9 +36,9 @@
 **Revisit if:** the server speaks HTTP/2 (no per-host limit), or a browser we care about drops SharedWorker.
 
 ### Posters load from TMDB's image host
-**Chose:** store the poster's full URL on the Title, on the host `tmdb.image_url` names (default `image.tmdb.org`); the browser fetches it from there.
+**Chose:** store the poster's full URL on the Title, on TMDB's image host (`image.tmdb.org`); the browser fetches it from there.
 **Over:** proxying or caching images through Bowerbird.
-**Because:** no image storage, no bandwidth through the binary; TMDB serves them from a CDN. The browser falls back to a drawn cover, the name on graphite, when there is none or it fails. The URL is stored whole, so changing the setting reaches a Title at its next refresh.
+**Because:** no image storage, no bandwidth through the binary; TMDB serves them from a CDN. The browser falls back to a drawn cover, the name on graphite, when there is none or it fails.
 **Revisit if:** the UI must work offline, or the browser should not reach a third party.
 
 Skyhook and Radarr's metadata service give whole poster URLs (TheTVDB's and TMDB's image hosts), which the browser loads the same way. `ui/scripts/narrow.mjs` fails when a Library card's poster does not load.
@@ -115,7 +115,7 @@ The project (#369): pages read like a control panel, not a narrator. A page show
 **Revisit if:** the operator starts using Bowerbird mostly from a phone.
 
 ### Settings subpages home each key by prefix, in a JSON file both sides read
-**Chose:** `ui/src/settings-homes.json` lists each subpage's setting-key prefixes and Config kinds; a key lives on the page with its longest matching prefix. A Rust test (`settings_homes`) walks every key `settings_effective` gives with default settings and every Config kind, and fails on one with no home or a prefix used twice.
+**Chose:** `ui/src/settings-homes.json` lists each subpage's setting-key prefixes and Config kinds; a key lives on the page with its longest matching prefix. A Rust test (`settings_homes`) walks every key `settings_get` gives with default settings and every Config kind, and fails on one with no home or a prefix used twice.
 **Over:** a list of every key in TypeScript; homing keys by section alone; a test in the UI's toolchain.
 **Because:** prefixes put a whole section (`tmdb`) on a page while single `engine` keys go beside what they configure, and a new key under a homed section needs no edit. CI runs `cargo test`, not the UI, so the check lives where it runs; JSON is the one format both read without a parser of our own.
 **Revisit if:** settings become editable in the UI, when a key's page needs more than a place to be listed.
@@ -175,7 +175,7 @@ The project (#369): pages read like a control panel, not a narrator. A page show
 
 ### Removing states its consequence from a plan
 **Chose:** `title_remove` with `plan: true` returns the file count and whether removing deletes them; the page asks with those words.
-**Over:** the UI reading `engine.delete_removed_files` through `settings_effective`.
+**Over:** the UI reading `engine.delete_removed_files` through `settings_get`.
 **Because:** the operation that acts says what it will do, so an agent gets the same answer and the UI does not mirror what a setting means.
 **Revisit if:** removing gains choices per call (delete or keep), when the plan becomes a question.
 

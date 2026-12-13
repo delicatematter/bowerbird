@@ -350,14 +350,20 @@ mod tests {
     /// A router as `serve` builds it, with MCP login at `http://bowerbird.test`. `/metrics`
     /// is left out: the observability crate's one route, which needs the global recorder.
     async fn router(dir: &tempfile::TempDir) -> (Router, Arc<Registry>) {
-        let public_url = "auth.public_url=http://bowerbird.test".to_owned();
+        let state = dir.path().join("state");
+        std::fs::create_dir_all(&state).unwrap();
+        std::fs::write(
+            state.join(bowerbird_settings::SETTINGS_FILE),
+            "auth: {public_url: 'http://bowerbird.test'}\n",
+        )
+        .unwrap();
         let crate::App {
             registry,
             auth,
             events,
             store,
             ..
-        } = crate::app_in(dir.path(), &[public_url]);
+        } = crate::app_in(dir.path());
         let registry = Arc::new(registry);
         let router = super::router(Arc::clone(&registry), auth, &events, store, Router::new());
         (router, registry)

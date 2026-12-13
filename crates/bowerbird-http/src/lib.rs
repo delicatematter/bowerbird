@@ -7,7 +7,7 @@ mod redact;
 
 use std::sync::{Mutex, MutexGuard};
 
-pub use http_client::{HttpClient, HttpError, HttpSettings, Turn, USER_AGENT, client_builder};
+pub use http_client::{HttpClient, HttpError, Turn, USER_AGENT, client_builder};
 pub use metadata_client::{MetadataClient, SourceKey};
 pub use rate_limiter::{
     Quota, RateLimit, RateLimitError, RateLimitKey, RateLimitState, RateLimitStore,

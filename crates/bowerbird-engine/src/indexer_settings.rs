@@ -7,20 +7,23 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct IndexerSettings {
-    /// The most pages of an Indexer's Feed one poll reads while looking for the newest Release it
-    /// saw last time. Not finding it opens a gap: Releases may have been missed, so the comb
-    /// catches up.
+    /// Constant: the most pages of an Indexer's Feed one poll reads while looking for the
+    /// newest Release it saw last time. Not finding it opens a gap.
+    #[serde(skip)]
     pub feed_max_pages: u32,
     /// Searches an hour the comb starts over every Part missing or wanting better, oldest searched
     /// first, so nothing depends on catching a Release in a Feed. 0 stops the comb.
     pub comb_per_hour: f64,
-    /// Searches an hour the comb starts while it catches up after a gap in a Feed.
+    /// Constant: searches an hour while the comb catches up after a gap in a Feed.
+    #[serde(skip)]
     pub comb_catch_up_per_hour: f64,
-    /// How long the comb catches up after a gap in a Feed opens, searching faster and taking Parts
-    /// searched before the gap too.
+    /// Constant: how long the comb catches up after a gap opens, taking Parts searched before
+    /// the gap too.
+    #[serde(skip)]
     pub comb_catch_up_hours: f64,
-    /// How long the comb leaves a Part alone after its last search, unless a gap in a Feed opened
-    /// since.
+    /// Constant: how long the comb leaves a Part alone after its last search, unless a gap
+    /// opened since.
+    #[serde(skip)]
     pub comb_min_interval_hours: f64,
 }
 
@@ -58,30 +61,6 @@ impl IndexerSettings {
     pub fn comb_min_interval(&self) -> i64 {
         minutes(self.comb_min_interval_hours * 60.0)
     }
-
-    fn invalid(&self) -> Vec<ValidationError> {
-        let mut errors = Vec::new();
-        for (key, value) in [
-            ("comb_per_hour", self.comb_per_hour),
-            ("comb_catch_up_per_hour", self.comb_catch_up_per_hour),
-            ("comb_catch_up_hours", self.comb_catch_up_hours),
-            ("comb_min_interval_hours", self.comb_min_interval_hours),
-        ] {
-            if !(value.is_finite() && value >= 0.0) {
-                errors.push(ValidationError::new(
-                    format!("indexers.{key}"),
-                    "must be a number 0 or more",
-                ));
-            }
-        }
-        if self.feed_max_pages == 0 {
-            errors.push(ValidationError::new(
-                "indexers.feed_max_pages",
-                "must be 1 or more",
-            ));
-        }
-        errors
-    }
 }
 
 fn minutes(minutes: f64) -> i64 {
@@ -100,6 +79,12 @@ impl SettingsSection for IndexerSettings {
     const KEY: &'static str = "indexers";
 
     fn validate(&self) -> Vec<ValidationError> {
-        self.invalid()
+        if self.comb_per_hour.is_finite() && self.comb_per_hour >= 0.0 {
+            return Vec::new();
+        }
+        vec![ValidationError::new(
+            "indexers.comb_per_hour",
+            "must be a number 0 or more",
+        )]
     }
 }

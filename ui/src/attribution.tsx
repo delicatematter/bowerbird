@@ -4,7 +4,7 @@
 // docs/architecture/ui.md says why.
 import { call } from "./api";
 import { useLoad } from "./common";
-import type { MetadataSettings, SettingsEffectiveOutput } from "./types";
+import type { MetadataSettings, SettingsGetOutput } from "./types";
 
 const TMDB = "https://www.themoviedb.org/";
 const TVDB = "https://thetvdb.com/";
@@ -14,8 +14,8 @@ const NOTICE = "This product uses the TMDB API but is not endorsed or certified 
 
 /** `metadata.films` and `metadata.shows`; TMDB for both until the settings are read. */
 export function useSources(): MetadataSettings {
-  const loaded = useLoad("settings_effective", () => call<SettingsEffectiveOutput>("settings_effective", {}), false);
-  const metadata = loaded.status === "ready" ? (loaded.value.settings.metadata as Partial<MetadataSettings> | undefined) : undefined;
+  const loaded = useLoad("settings_get", () => call<SettingsGetOutput>("settings_get", {}), false);
+  const metadata = loaded.status === "ready" ? (loaded.value.values.metadata as Partial<MetadataSettings> | undefined) : undefined;
   return { films: metadata?.films ?? "tmdb", shows: metadata?.shows ?? "tmdb" };
 }
 

@@ -33,7 +33,7 @@ TMDB's terms (read once at themoviedb.org/api-terms-of-use, 2026-12-12) ask for 
 **Revisit if:** many adopted Titles need a pick: the list becomes a queue for a person.
 
 ### Adopted Titles have their own budget, counted in requests
-**Chose:** a token bucket of `engine.adopted_calls_per_minute` (100, capped at the lowest `rate_limit.per_minute` of the chosen Metadata sources; burst 10), spent by the requests each match sent past the File cache (`MetadataSource::requests_sent`, counted by each source's own client), run by its own worker loop every second. Wants and show refreshes keep the one-a-minute match pacer and go first in `Engine::pace_at`.
+**Chose:** a token bucket of 100 calls a minute (capped at the lowest `rate_limit.per_minute` of the chosen Metadata sources; burst 10), spent by the requests each match sent past the File cache (`MetadataSource::requests_sent`, counted by each source's own client), run by its own worker loop every second. Wants and show refreshes keep the one-a-minute match pacer and go first in `Engine::pace_at`.
 **Over:** the shared match pacer (a thousand Titles would take most of a day); one budget per Title; the HTTP rate limiter alone; an estimate of TMDB's request shape, which charged Skyhook and Radarr's metadata service for calls they never make.
 **Because:** a TMDB show costs one request plus one per 20 seasons, so a budget per Title would overrun the source on long shows; a cached answer costs nothing. Requests other callers send during a match count too, which errs on the safe side. Leaving a sixth of TMDB's limit unspent means a Want's lookup never queues behind a library. Run alone, the limiter would let a first import hold the worker's tick for minutes.
 **Revisit if:** Wants' matches during a first import starve the adopted budget.
@@ -84,7 +84,7 @@ TMDB's terms (read once at themoviedb.org/api-terms-of-use, 2026-12-12) ask for 
 **Chose:** `refresh_title` adds Parts it has not seen through `want::add_part` as `Announced::Later`, so the Want's Scope decides whether they are wanted; it rewrites release dates of known ones and leaves their states and any Part TMDB dropped alone.
 **Over:** re-deriving states from the new dates, or deleting dropped episodes.
 **Because:** a known Part may be mid-Job or in the Library; `mark_out` already flips `unreleased` once a date passes. A dropped episode may still have a file.
-**Revisit if:** postponed episodes sit in `missing` long enough to waste Searches, or the File cache (`cache_hours`, 24 by default) makes a moved air date or new episode arrive too late.
+**Revisit if:** postponed episodes sit in `missing` long enough to waste Searches, or the File cache (24 hours) makes a moved air date or new episode arrive too late.
 
 ### The metadata crate writes `match_attempt`
 **Chose:** `bowerbird_metadata::record_attempt` writes the engine's `match_attempt` table, and its Record, `MatchAttemptRecord`, lives beside it; clearing, reading and the table stay in the engine.

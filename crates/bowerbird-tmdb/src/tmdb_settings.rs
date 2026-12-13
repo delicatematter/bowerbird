@@ -10,13 +10,14 @@ pub struct TmdbSettings {
     /// The Secret holding a TMDB API key (v3) or read access token (v4). Without one, TMDB is
     /// unavailable.
     pub api_key: Option<SecretName>,
-    /// The address of TMDB's API, which Bowerbird asks about films and shows when `metadata` names
-    /// `tmdb`.
+    /// Constant: TMDB's API.
+    #[serde(skip)]
     pub url: String,
-    /// Where the browser loads posters from: TMDB's image host and size. The default, 342 px wide,
-    /// is sharp on a library card.
+    /// Constant: TMDB's image host and size; 342 px wide is sharp on a library card.
+    #[serde(skip)]
     pub image_url: String,
-    /// How long Bowerbird reuses an answer from TMDB before asking again.
+    /// Constant: how long an answer from TMDB is reused.
+    #[serde(skip)]
     pub cache_hours: u64,
     /// How often Bowerbird may call TMDB, far below TMDB's own limit; cached answers do not count.
     pub rate_limit: RateLimit,

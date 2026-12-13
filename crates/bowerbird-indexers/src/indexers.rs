@@ -247,7 +247,7 @@ fn apply_rate_limits(
 mod tests {
     use std::time::Duration;
 
-    use bowerbird_http::{HttpSettings, RateLimit};
+    use bowerbird_http::RateLimit;
     use bowerbird_script::ScriptLimits;
     use tokio::sync::watch;
 
@@ -275,7 +275,7 @@ mod tests {
             receiver,
             scripts(),
             host(),
-            HttpClient::new(&HttpSettings::default()).unwrap(),
+            HttpClient::new().unwrap(),
             bowerbird_secrets::testing::secrets().1,
             store,
         );
@@ -302,7 +302,7 @@ mod tests {
         }))
         .unwrap();
         let id = IndexerId::new("one");
-        let http = HttpClient::new(&HttpSettings::default()).unwrap();
+        let http = HttpClient::new().unwrap();
         let (_config, receiver) = watch::channel(Arc::new(BTreeMap::from([(id.clone(), indexer)])));
         let (_db, store) = store();
         let _indexers = Indexers::new(
@@ -346,7 +346,7 @@ mod tests {
             };
             Arc::new(BTreeMap::from([(id.clone(), indexer)]))
         };
-        let http = HttpClient::new(&HttpSettings::default()).unwrap();
+        let http = HttpClient::new().unwrap();
         let (sender, receiver) = watch::channel(config(Some(own)));
         let scripts = scripts();
         let (_db, store) = store();
@@ -399,7 +399,7 @@ mod tests {
             receiver,
             scripts(),
             host(),
-            HttpClient::new(&HttpSettings::default()).unwrap(),
+            HttpClient::new().unwrap(),
             bowerbird_secrets::testing::secrets().1,
             store,
         );

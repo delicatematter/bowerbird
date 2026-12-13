@@ -9,7 +9,7 @@ The deployer's key options:
 - Mount none: the key lives in the container and goes with it, and the next start refuses the Secrets it cannot open.
 
 ### Four folders, each a fixed path and one flag
-**Chose:** `/state` (database, Config, `settings.yaml`, saved settings), `/secrets`, `/cache` and `/key`; `--state-folder`, `--secrets-folder`, `--cache-folder`, `--key-folder` move them. No setting places them.
+**Chose:** `/state` (database, Config, `settings.yaml`), `/secrets`, `/cache` and `/key`; `--state-folder`, `--secrets-folder`, `--cache-folder`, `--key-folder` move them. No setting places them.
 **Over:** `paths.data_dir` with paths under it, and a settings file anywhere (`--settings`).
 **Because:** each has a different project: the key and the Secrets must not share a backup, the cache can be lost. A setting cannot place the folder that holds the settings.
 

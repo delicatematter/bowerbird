@@ -1,17 +1,11 @@
 use bowerbird_http::RateLimit;
-use bowerbird_settings::SettingsSection;
-use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
-#[serde(default, deny_unknown_fields)]
+/// Constants, not settings: [`Default`] holds them, and a test sets them here.
+#[derive(Debug, Clone)]
 pub struct SkyhookSettings {
-    /// The address of Sonarr's Skyhook, which Bowerbird asks about shows when `metadata.shows` is
-    /// `skyhook`.
     pub url: String,
-    /// How long Bowerbird reuses an answer from Skyhook before asking again.
     pub cache_hours: u64,
-    /// How often Bowerbird may call Skyhook. It publishes no limit; cached answers do not count.
+    /// Skyhook publishes no limit; cached answers do not count.
     pub rate_limit: RateLimit,
 }
 
@@ -27,8 +21,4 @@ impl Default for SkyhookSettings {
             },
         }
     }
-}
-
-impl SettingsSection for SkyhookSettings {
-    const KEY: &'static str = "skyhook";
 }

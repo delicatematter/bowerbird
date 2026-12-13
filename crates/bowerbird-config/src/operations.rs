@@ -133,11 +133,11 @@ impl Operation for ConfigList {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SettingsSaveInput {
-    /// Dotted key to its new value, e.g. `{"http.timeout_seconds": 60}`. A Secret's field
+    /// Dotted key to its new value, e.g. `{"engine.max_failures": 5}`. A Secret's field
     /// takes its name; its value goes in `secrets`.
     #[serde(default)]
     pub values: BTreeMap<String, Value>,
-    /// Dotted keys set back to their default.
+    /// Dotted keys removed from settings.yaml, so they take their default.
     #[serde(default)]
     pub reset: Vec<String>,
     /// Config items to create or replace, whole, or delete with a null `item`.
@@ -177,7 +177,7 @@ pub struct SettingsSave(Uses);
 
 impl Operation for SettingsSave {
     const NAME: &'static str = "settings_save";
-    const DESCRIPTION: &'static str = "The one write for settings, Config items and Secrets, all or nothing, every refused value by its key. `values` and `reset` change settings (settings_get describes each key); a saved one goes to settings.saved.yaml in the state folder, over settings.yaml and under the environment and flags, and a running `serve` restarts itself to apply it (`restarting`). `config` creates, replaces or deletes whole Config items (config_schema describes each kind, config_list holds the items to edit); they apply at once. `secrets` sets Secrets by name, encrypted into the secrets folder and in force at once; a setting or Config field then names the Secret, never its value. secret_list lists Secrets, secret_remove removes one. A key no field names is refused.";
+    const DESCRIPTION: &'static str = "The one write for settings, Config items and Secrets, all or nothing, every refused value by its key. `values` and `reset` change settings (settings_get describes each key); they are written to settings.yaml in the state folder, under the environment (a key an environment variable sets is locked), and a running `serve` restarts itself to apply them (`restarting`). `config` creates, replaces or deletes whole Config items (config_schema describes each kind, config_list holds the items to edit); they apply at once. `secrets` sets Secrets by name, encrypted into the secrets folder and in force at once; a setting or Config field then names the Secret, never its value. secret_list lists Secrets, secret_remove removes one. A key no field names is refused.";
     type Input = SettingsSaveInput;
     type Output = SettingsSaveOutput;
 

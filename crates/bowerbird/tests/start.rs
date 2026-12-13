@@ -62,7 +62,7 @@ impl Folders {
     fn start(&self) -> Started {
         let mut child = self
             .command()
-            .args(["--set", "serve.listen=127.0.0.1:0"])
+            .env("BOWERBIRD_SERVE__LISTEN", "127.0.0.1:0")
             .stdout(Stdio::null())
             .stderr(Stdio::piped())
             .spawn()

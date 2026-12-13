@@ -7,40 +7,16 @@ use std::time::Duration;
 
 use futures::future::BoxFuture;
 use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 
 use crate::file_cache::FileCache;
 use crate::lock;
 use crate::memory_cache::MemoryCache;
 
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
-#[serde(default, deny_unknown_fields)]
-pub struct CacheSettings {
-    /// Each File cache is a directory under this one: the cache folder, which is not a
-    /// setting.
-    #[serde(skip)]
-    pub dir: PathBuf,
-    /// The most disk each metadata source's cache of answers may take. A sweep deletes the oldest
-    /// answers until it fits, so it can grow past this between sweeps.
-    pub file_cache_max_bytes: u64,
-    /// How often Bowerbird deletes expired cached answers and trims each cache to its size. 0:
-    /// never.
-    pub sweep_interval_seconds: u64,
-}
-
-impl Default for CacheSettings {
-    fn default() -> Self {
-        Self {
-            dir: PathBuf::from("cache"),
-            file_cache_max_bytes: 1 << 30,
-            sweep_interval_seconds: 600,
-        }
-    }
-}
-
-impl bowerbird_settings::SettingsSection for CacheSettings {
-    const KEY: &'static str = "cache";
-}
+/// The most disk each File cache may take. A sweep deletes the oldest answers until it fits,
+/// so it can grow past this between sweeps.
+const FILE_CACHE_MAX_BYTES: u64 = 1 << 30;
+const SWEEP_INTERVAL: Duration = Duration::from_secs(600);
 
 bowerbird_core::text_enum! {
     pub enum CacheKind ("cache kind") {
@@ -85,25 +61,23 @@ pub struct Caches {
 }
 
 struct Inner {
-    settings: CacheSettings,
+    /// Each File cache is a directory under this one: the cache folder.
+    dir: PathBuf,
     caches: Mutex<BTreeMap<&'static str, Arc<dyn AnyCache>>>,
 }
 
 impl Caches {
     /// Inside a tokio runtime this also starts the periodic sweep, which ends when the
     /// last clone is dropped.
-    pub fn new(settings: CacheSettings) -> Self {
-        let interval = Duration::from_secs(settings.sweep_interval_seconds);
+    pub fn new(dir: PathBuf) -> Self {
         let caches = Self {
             inner: Arc::new(Inner {
-                settings,
+                dir,
                 caches: Mutex::default(),
             }),
         };
-        if !interval.is_zero()
-            && let Ok(runtime) = tokio::runtime::Handle::try_current()
-        {
-            runtime.spawn(sweep_loop(Arc::downgrade(&caches.inner), interval));
+        if let Ok(runtime) = tokio::runtime::Handle::try_current() {
+            runtime.spawn(sweep_loop(Arc::downgrade(&caches.inner), SWEEP_INTERVAL));
         }
         caches
     }
@@ -124,13 +98,7 @@ impl Caches {
     }
 
     pub fn file_cache(&self, name: &'static str, ttl: Duration) -> Result<FileCache, CacheError> {
-        let settings = &self.inner.settings;
-        let cache = FileCache::new(
-            name,
-            settings.dir.join(name),
-            ttl,
-            settings.file_cache_max_bytes,
-        );
+        let cache = FileCache::new(name, self.inner.dir.join(name), ttl, FILE_CACHE_MAX_BYTES);
         self.add(name, cache.erased())?;
         Ok(cache)
     }

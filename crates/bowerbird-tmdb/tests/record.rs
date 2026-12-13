@@ -34,10 +34,10 @@ use axum::Router;
 use axum::extract::{Query, State};
 use axum::http::{HeaderMap, StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
-use bowerbird_cache::{CacheSettings, Caches};
+use bowerbird_cache::Caches;
 use bowerbird_core::plugin::{MetadataSource, TitleQuery};
 use bowerbird_core::{ExternalIds, Kind};
-use bowerbird_http::{HttpClient, HttpSettings};
+use bowerbird_http::HttpClient;
 use bowerbird_tmdb::{Tmdb, TmdbSettings};
 use serde_json::Value;
 
@@ -121,11 +121,8 @@ async fn record() {
         url,
         ..TmdbSettings::default()
     };
-    let caches = Caches::new(CacheSettings {
-        dir: scratch.path().join("cache"),
-        ..CacheSettings::default()
-    });
-    let http = HttpClient::new(&HttpSettings::default()).unwrap();
+    let caches = Caches::new(scratch.path().join("cache"));
+    let http = HttpClient::new().unwrap();
     let tmdb = Tmdb::new(settings, http, &caches, secrets.clone()).unwrap();
     let mut failed = 0;
     for call in CALLS {

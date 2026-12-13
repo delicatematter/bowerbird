@@ -12,7 +12,7 @@ use bowerbird_core::plugin::{
     TorrentFile,
 };
 use bowerbird_core::{Access, DownloadLink, ErrorKind, ExternalIds, Release};
-use bowerbird_http::{HttpClient, HttpSettings};
+use bowerbird_http::HttpClient;
 use bowerbird_qbittorrent::{Qbittorrent, QbittorrentSettings};
 use serde_json::json;
 use sha1::{Digest, Sha1};
@@ -54,7 +54,7 @@ impl Live {
             "path_mappings": [{"client": self.save_path, "local": self.here}],
         }))
         .unwrap();
-        let http = HttpClient::new(&HttpSettings::default()).unwrap();
+        let http = HttpClient::new().unwrap();
         (
             Qbittorrent::new(settings, http, secrets).unwrap().unwrap(),
             dir,

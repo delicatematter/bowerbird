@@ -12,7 +12,7 @@ use axum::routing::post;
 use bowerbird_core::id::{UserId, WebhookSinkId};
 use bowerbird_core::{CallContext, Caller, EventBus, Registry};
 use bowerbird_events::{Events, WebhookSink, signature};
-use bowerbird_http::{HttpClient, HttpSettings};
+use bowerbird_http::HttpClient;
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
 use tokio::sync::{mpsc, watch};
@@ -51,7 +51,7 @@ async fn a_new_want_reaches_the_sink_and_the_event_list() {
     let (_sinks, sinks) = watch::channel(Arc::new(sinks));
     let store = bowerbird_store::testing::store(&dir);
     let bus = EventBus::default();
-    let http = HttpClient::new(&HttpSettings::default()).unwrap();
+    let http = HttpClient::new().unwrap();
     let mut registry = Registry::default();
     let profiles = bowerbird_rules::Profiles::builtin();
     bowerbird_store::register(

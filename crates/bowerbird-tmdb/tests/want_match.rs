@@ -9,10 +9,10 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use axum::Router;
 use axum::extract::RawQuery;
 use axum::routing::get;
-use bowerbird_cache::{CacheSettings, Caches};
+use bowerbird_cache::Caches;
 use bowerbird_core::plugin::MetadataSource;
 use bowerbird_core::{CallContext, Caller, ErrorKind, EventBus, Registry};
-use bowerbird_http::{HttpClient, HttpSettings};
+use bowerbird_http::HttpClient;
 use bowerbird_store::Store;
 use bowerbird_tmdb::{Tmdb, TmdbSettings};
 use serde_json::{Value, json};
@@ -65,11 +65,8 @@ async fn a_pending_want_becomes_a_title_with_one_part() {
         url: fake_tmdb(Arc::clone(&hits)).await,
         ..TmdbSettings::default()
     };
-    let http = HttpClient::new(&HttpSettings::default()).unwrap();
-    let caches = Caches::new(CacheSettings {
-        dir: dir.path().join("cache"),
-        ..CacheSettings::default()
-    });
+    let http = HttpClient::new().unwrap();
+    let caches = Caches::new(dir.path().join("cache"));
     let store = bowerbird_store::testing::store(&dir);
     let bus = EventBus::default();
     let mut registry = Registry::default();
@@ -150,11 +147,8 @@ async fn a_pending_want_becomes_a_title_with_one_part() {
 #[tokio::test]
 async fn without_a_key_it_says_what_to_set() {
     let dir = tempfile::tempdir().unwrap();
-    let caches = Caches::new(CacheSettings {
-        dir: dir.path().to_owned(),
-        ..CacheSettings::default()
-    });
-    let http = HttpClient::new(&HttpSettings::default()).unwrap();
+    let caches = Caches::new(dir.path().to_owned());
+    let http = HttpClient::new().unwrap();
     let tmdb = Tmdb::new(
         TmdbSettings::default(),
         http,

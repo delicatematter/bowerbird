@@ -13,8 +13,8 @@ use serde_json::{Map, Value, json};
 
 use crate::field::{drop_unknown, fields_of};
 
-/// In the state folder; read when it exists.
-pub const DEFAULT_FILE: &str = "settings.yaml";
+/// In the state folder: the one settings file, read at start and rewritten by `settings_save`.
+pub const SETTINGS_FILE: &str = "settings.yaml";
 const ENV_PREFIX: &str = "BOWERBIRD_";
 const ENV_SEPARATOR: &str = "__";
 
@@ -22,13 +22,14 @@ const ENV_SEPARATOR: &str = "__";
 ///
 /// Derive `Deserialize` with `#[serde(default, deny_unknown_fields)]` so a partial section
 /// fills in defaults and a typo is an error. Hold a secret as its
-/// `bowerbird_secrets::SecretName`.
+/// `bowerbird_secrets::SecretName`. A field no operator would change is `#[serde(skip)]`: its
+/// default is the constant.
 pub trait SettingsSection: Serialize + DeserializeOwned + JsonSchema + Default {
     /// snake_case; the environment form is its upper case, e.g. `BOWERBIRD_SERVE__LISTEN`.
     const KEY: &'static str;
 
-    /// Keys under this section that no operation may change, each with why: the file,
-    /// environment and flags still set them.
+    /// Keys under this section that no operation may change, each with why: the file and
+    /// the environment still set them.
     const LOCKED: &'static [(&'static str, &'static str)] = &[];
 
     /// Checks serde cannot express. Each error's `field` is the full dotted key.
@@ -40,18 +41,12 @@ pub trait SettingsSection: Serialize + DeserializeOwned + JsonSchema + Default {
     fn resolve_paths(&mut self, _state: &Path) {}
 }
 
-/// Saved settings live here, in the state folder.
-pub const SAVED_FILE: &str = "settings.saved.yaml";
-
 /// Where a value came from, so an error points at what to fix.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Origin {
     Default,
     File(PathBuf),
-    /// Saved through `settings_save`.
-    Saved(PathBuf),
     Environment(String),
-    Flag(String),
 }
 
 impl fmt::Display for Origin {
@@ -59,9 +54,7 @@ impl fmt::Display for Origin {
         match self {
             Self::Default => f.write_str("default"),
             Self::File(path) => write!(f, "file {}", path.display()),
-            Self::Saved(path) => write!(f, "saved {}", path.display()),
             Self::Environment(name) => write!(f, "environment {name}"),
-            Self::Flag(key) => write!(f, "flag --set {key}"),
         }
     }
 }
@@ -86,12 +79,12 @@ pub enum SettingsError {
     },
 }
 
-/// An environment variable or flag, kept raw until its section's schema gives it a type.
+/// An environment variable, kept raw until its section's schema gives it a type.
 #[derive(Debug, Clone)]
 struct Override {
     path: Vec<String>,
     raw: String,
-    origin: Origin,
+    name: String,
 }
 
 /// The merged sources, before and while sections are claimed; [`Effective`] is the result.
@@ -107,11 +100,7 @@ pub struct Settings {
 #[derive(Debug, Clone, Default)]
 struct Sources {
     file: Map<String, Value>,
-    file_origin: Option<Origin>,
-    /// Over the file, under the environment and flags.
-    saved: Map<String, Value>,
-    /// The state folder: [`DEFAULT_FILE`] and [`SAVED_FILE`] are in it, and relative
-    /// paths start there.
+    /// The state folder: [`SETTINGS_FILE`] is in it, and relative paths start there.
     state: PathBuf,
     overrides: Vec<Override>,
     /// Each section claimed, in claim order.
@@ -119,8 +108,8 @@ struct Sources {
 }
 
 impl Sources {
-    fn saved_path(&self) -> PathBuf {
-        self.state.join(SAVED_FILE)
+    fn path(&self) -> PathBuf {
+        self.state.join(SETTINGS_FILE)
     }
 }
 
@@ -132,8 +121,6 @@ fn claim<S: SettingsSection>(settings: &mut Settings) -> Result<(), Vec<Settings
 
 #[derive(Debug)]
 struct Claimed {
-    /// With paths resolved: what the process runs with.
-    effective: Value,
     /// As set, before paths resolve: what a page edits.
     configured: Value,
     default: Value,
@@ -141,39 +128,46 @@ struct Claimed {
     locked: &'static [(&'static str, &'static str)],
 }
 
+/// [`SETTINGS_FILE`] in `state` as a map of sections; none when it does not exist. Blocks.
+pub(crate) fn read_file(state: &Path) -> Result<Map<String, Value>, SettingsError> {
+    let path = state.join(SETTINGS_FILE);
+    match fs::read_to_string(&path) {
+        Ok(text) => parse_map(&path, &text),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Map::new()),
+        Err(error) => Err(SettingsError::Read { path, error }),
+    }
+}
+
 impl Settings {
-    /// Reads [`DEFAULT_FILE`] and [`SAVED_FILE`] in `state` if present, the process
-    /// environment and `--set` flags. Blocks on file I/O.
-    pub fn load(state: &Path, flags: &[String]) -> Result<Self, SettingsError> {
-        let path = state.join(DEFAULT_FILE);
-        let text = match fs::read_to_string(&path) {
-            Ok(text) => Some(text),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => None,
-            Err(error) => return Err(SettingsError::Read { path, error }),
-        };
-        let file = text.as_deref().map(|text| (path.as_path(), text));
+    /// Reads [`SETTINGS_FILE`] in `state` if present, and the process environment. Blocks
+    /// on file I/O.
+    pub fn load(state: &Path) -> Result<Self, SettingsError> {
         // Non-UTF-8 variables are skipped: `vars()` would panic on them, and none can name a setting.
         let environment = std::env::vars_os().filter_map(|(name, value)| {
             Some((name.into_string().ok()?, value.into_string().ok()?))
         });
-        Self::from_sources(state, file, environment, flags)
+        Ok(Self::new(state, read_file(state)?, environment))
     }
 
-    /// [`Self::load`] from given sources. Blocks on reading the saved settings.
-    pub fn from_sources(
+    /// [`Self::load`] from given sources: `file` is the text of [`SETTINGS_FILE`].
+    #[cfg(test)]
+    pub(crate) fn from_sources(
         state: &Path,
-        file: Option<(&Path, &str)>,
+        file: Option<&str>,
         environment: impl IntoIterator<Item = (String, String)>,
-        flags: &[String],
     ) -> Result<Self, SettingsError> {
-        let mut sources = Sources {
-            state: state.to_owned(),
-            ..Sources::default()
+        let file = match file {
+            Some(text) => parse_map(&state.join(SETTINGS_FILE), text)?,
+            None => Map::new(),
         };
-        if let Some((path, text)) = file {
-            sources.file = parse_map(path, text)?;
-            sources.file_origin = Some(Origin::File(path.to_owned()));
-        }
+        Ok(Self::new(state, file, environment))
+    }
+
+    fn new(
+        state: &Path,
+        file: Map<String, Value>,
+        environment: impl IntoIterator<Item = (String, String)>,
+    ) -> Self {
         let mut environment: Vec<(String, String)> = environment
             .into_iter()
             .filter(|(name, _)| {
@@ -182,62 +176,32 @@ impl Settings {
             })
             .collect();
         environment.sort();
-        for (name, raw) in environment {
-            let path: Vec<String> = name[ENV_PREFIX.len()..]
-                .split(ENV_SEPARATOR)
-                .map(str::to_lowercase)
-                .collect();
-            sources.overrides.push(Override {
-                path,
+        let overrides = environment
+            .into_iter()
+            .map(|(name, raw)| Override {
+                path: name[ENV_PREFIX.len()..]
+                    .split(ENV_SEPARATOR)
+                    .map(str::to_lowercase)
+                    .collect(),
                 raw,
-                origin: Origin::Environment(name),
-            });
-        }
-        for flag in flags {
-            let Some((key, raw)) = flag.split_once('=') else {
-                return Err(SettingsError::Invalid {
-                    key: flag.clone(),
-                    origin: Origin::Flag(flag.clone()),
-                    message: "expected section.key=value".to_owned(),
-                });
-            };
-            sources.overrides.push(Override {
-                path: key.split('.').map(str::to_owned).collect(),
-                raw: raw.to_owned(),
-                origin: Origin::Flag(key.to_owned()),
-            });
-        }
-        let mut settings = Self::new(sources);
-        settings.read_saved()?;
-        Ok(settings)
+                name,
+            })
+            .collect();
+        Self::of(Sources {
+            file,
+            state: state.to_owned(),
+            overrides,
+            claims: Vec::new(),
+        })
     }
 
-    fn new(sources: Sources) -> Self {
+    fn of(sources: Sources) -> Self {
         Self {
             sources,
             generator: SchemaGenerator::default(),
             claimed: BTreeMap::new(),
             unknown: BTreeMap::new(),
         }
-    }
-
-    fn read_saved(&mut self) -> Result<(), SettingsError> {
-        let path = self.sources.saved_path();
-        match fs::read_to_string(&path) {
-            Ok(text) => self.sources.saved = parse_map(&path, &text)?,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-            Err(error) => return Err(SettingsError::Read { path, error }),
-        }
-        Ok(())
-    }
-
-    /// No file, environment, flags or saved settings: every section at its defaults, in
-    /// state folder `.`. For the schema only; nothing here reflects the deployment.
-    pub fn defaults() -> Result<Self, SettingsError> {
-        Ok(Self::new(Sources {
-            state: PathBuf::from("."),
-            ..Sources::default()
-        }))
     }
 
     /// The state folder, which relative paths in every section resolve against.
@@ -270,30 +234,13 @@ impl Settings {
             .get(S::KEY)
             .cloned()
             .unwrap_or_else(|| json!({}));
-        if let Some(origin) = &self.sources.file_origin {
-            for key in drop_unknown(&fields, S::KEY, &mut tree) {
-                self.unknown.insert(key, origin.clone());
-            }
+        let file = Origin::File(self.sources.path());
+        for key in drop_unknown(&fields, S::KEY, &mut tree) {
+            self.unknown.insert(key, file.clone());
         }
         // A key set inside a section the file leaves out starts from the default around it,
         // so `limit.burst` alone does not lose `limit.per_minute`.
         let default = serde_json::to_value(S::default()).unwrap_or(Value::Null);
-        if let Some(mut saved) = self.sources.saved.remove(S::KEY) {
-            let origin = Origin::Saved(self.sources.saved_path());
-            for key in drop_unknown(&fields, S::KEY, &mut saved) {
-                self.unknown.insert(key, origin.clone());
-            }
-            // Dropped from the saved layer too, so the next save writes the file without it.
-            if saved.as_object().is_none_or(|map| !map.is_empty()) {
-                self.sources.saved.insert(S::KEY.to_owned(), saved.clone());
-            }
-            let mut paths = Vec::new();
-            leaf_paths(&saved, &mut Vec::new(), &mut paths);
-            for path in &paths {
-                fill_parents(&mut tree, &default, path);
-            }
-            merge(&mut tree, saved);
-        }
         let overrides = self
             .sources
             .overrides
@@ -347,11 +294,9 @@ impl Settings {
         let configured = value(&section)?;
         let default = value(&S::default())?;
         section.resolve_paths(&self.sources.state);
-        let effective = value(&section)?;
         self.claimed.insert(
             S::KEY,
             Claimed {
-                effective,
                 configured,
                 default,
                 schema,
@@ -361,8 +306,8 @@ impl Settings {
         Ok(section)
     }
 
-    /// Fails on any section no crate claimed that the environment or a flag sets, then
-    /// fixes the effective settings. One the files set is unknown instead.
+    /// Fails on any section no crate claimed that the environment sets, then fixes the
+    /// settings. One the file sets is unknown instead.
     pub fn finish(mut self) -> Result<Effective, SettingsError> {
         for key in self.sources.overrides.iter().map(|o| &o.path[0]) {
             if !self.claimed.contains_key(key.as_str()) {
@@ -374,34 +319,22 @@ impl Settings {
                 });
             }
         }
-        let file = self.sources.file_origin.iter().flat_map(|origin| {
-            self.sources
-                .file
-                .keys()
-                .map(move |key| (key.clone(), origin.clone()))
-        });
-        let saved = self
+        let file = Origin::File(self.sources.path());
+        let unclaimed: Vec<(String, Origin)> = self
             .sources
-            .saved
+            .file
             .keys()
-            .map(|key| (key.clone(), Origin::Saved(self.sources.saved_path())));
-        let unclaimed: Vec<(String, Origin)> = file
-            .chain(saved)
-            .filter(|(key, _)| !self.claimed.contains_key(key.as_str()))
+            .filter(|key| !self.claimed.contains_key(key.as_str()))
+            .map(|key| (key.clone(), file.clone()))
             .collect();
-        for (key, _) in &unclaimed {
-            self.sources.saved.remove(key);
-        }
         self.unknown.extend(unclaimed);
         let mut origins = self.origins();
         origins.retain(|key, _| !under_any(key, &self.unknown));
-        let mut settings = Map::new();
         let mut configured = Map::new();
         let mut defaults = Map::new();
         let mut properties = Map::new();
         let mut locked = BTreeMap::new();
         for (key, claimed) in std::mem::take(&mut self.claimed) {
-            settings.insert(key.to_owned(), claimed.effective);
             configured.insert(key.to_owned(), claimed.configured);
             defaults.insert(key.to_owned(), claimed.default);
             properties.insert(key.to_owned(), claimed.schema);
@@ -410,7 +343,7 @@ impl Settings {
             }
         }
         for (key, origin) in &origins {
-            if matches!(origin, Origin::Environment(_) | Origin::Flag(_)) {
+            if matches!(origin, Origin::Environment(_)) {
                 locked.insert(key.clone(), format!("set by {origin}"));
             }
         }
@@ -427,7 +360,6 @@ impl Settings {
             schema.insert("$defs".to_owned(), Value::Object(definitions));
         }
         Ok(Effective {
-            settings,
             origins,
             schema,
             configured,
@@ -441,25 +373,16 @@ impl Settings {
     /// Dotted key to where its value came from; keys not listed are defaults.
     fn origins(&self) -> BTreeMap<String, Origin> {
         let mut origins = BTreeMap::new();
-        if let Some(origin) = &self.sources.file_origin {
-            for (key, value) in &self.sources.file {
-                leaves(key, value, &mut |key| {
-                    origins.insert(key, origin.clone());
-                });
-            }
-        }
-        let origin = Origin::Saved(self.sources.saved_path());
-        for (key, value) in &self.sources.saved {
+        let file = Origin::File(self.sources.path());
+        for (key, value) in &self.sources.file {
             leaves(key, value, &mut |key| {
-                let inside = format!("{key}.");
-                origins.retain(|k: &String, _| !k.starts_with(&inside));
-                origins.insert(key, origin.clone());
+                origins.insert(key, file.clone());
             });
         }
         for item in &self.sources.overrides {
             let key = item.path.join(".");
             origins.retain(|k: &String, _| !k.starts_with(&format!("{key}.")));
-            origins.insert(key, item.origin.clone());
+            origins.insert(key, Origin::Environment(item.name.clone()));
         }
         origins
     }
@@ -506,19 +429,6 @@ fn parse_map(path: &Path, text: &str) -> Result<Map<String, Value>, SettingsErro
     }
 }
 
-fn leaf_paths(value: &Value, at: &mut Vec<String>, out: &mut Vec<Vec<String>>) {
-    match value {
-        Value::Object(map) if !map.is_empty() => {
-            for (key, inner) in map {
-                at.push(key.clone());
-                leaf_paths(inner, at, out);
-                at.pop();
-            }
-        }
-        _ => out.push(at.clone()),
-    }
-}
-
 /// Each mapping above `path` that `tree` lacks, copied from `default`.
 fn fill_parents(tree: &mut Value, default: &Value, path: &[String]) {
     for end in 1..path.len() {
@@ -535,27 +445,9 @@ fn get<'a>(tree: &'a Value, path: &[String]) -> Option<&'a Value> {
         .try_fold(tree, |value, segment| value.get(segment))
 }
 
-/// `over` into `tree`, key by key; anything but two mappings is replaced whole.
-fn merge(tree: &mut Value, over: Value) {
-    match (tree, over) {
-        (Value::Object(tree), Value::Object(over)) => {
-            for (key, value) in over {
-                match tree.get_mut(&key) {
-                    Some(inner) => merge(inner, value),
-                    None => {
-                        tree.insert(key, value);
-                    }
-                }
-            }
-        }
-        (tree, over) => *tree = over,
-    }
-}
-
-/// Settings once every section is claimed: what the settings operations serve.
+/// Settings once every section is claimed: what `settings_get` serves and a save builds on.
 #[derive(Debug, Clone)]
 pub struct Effective {
-    pub settings: Map<String, Value>,
     pub origins: BTreeMap<String, Origin>,
     pub schema: Map<String, Value>,
     /// As set, before paths resolve against the state folder.
@@ -563,30 +455,35 @@ pub struct Effective {
     pub defaults: Map<String, Value>,
     /// Dotted key to why no operation may change it or anything under it.
     pub locked: BTreeMap<String, String>,
-    /// Keys `settings.yaml` or the saved settings set that no Field names, and where each
-    /// is: logged at start and left out; the next save writes the saved settings without
-    /// them.
+    /// Keys the file sets that no Field names, as after an upgrade removed or renamed one:
+    /// logged at start and left out; the next save writes the file without them.
     pub unknown: BTreeMap<String, Origin>,
     sources: Sources,
 }
 
 impl Effective {
-    pub fn saved(&self) -> &Map<String, Value> {
-        &self.sources.saved
+    /// The file these were built from.
+    pub fn file(&self) -> &Map<String, Value> {
+        &self.sources.file
     }
 
-    pub fn saved_path(&self) -> PathBuf {
-        self.sources.saved_path()
+    pub fn path(&self) -> PathBuf {
+        self.sources.path()
     }
 
-    /// Every section built again from the same file, environment and flags over `saved`:
-    /// what the next start would run with, or every error it would stop on. Blocks on
-    /// reading secret files.
-    pub fn with_saved(&self, saved: Map<String, Value>) -> Result<Self, Vec<SettingsError>> {
+    /// [`SETTINGS_FILE`] as it is on disk now. Blocks on file I/O.
+    pub fn read_file(&self) -> Result<Map<String, Value>, SettingsError> {
+        read_file(&self.sources.state)
+    }
+
+    /// Every section built again from `file` under the same environment: what the next
+    /// start would run with, or every error it would stop on. Blocks on reading secret
+    /// files.
+    pub fn with_file(&self, file: Map<String, Value>) -> Result<Self, Vec<SettingsError>> {
         let mut sources = self.sources.clone();
-        sources.saved = saved;
+        sources.file = file;
         let claims = std::mem::take(&mut sources.claims);
-        let mut settings = Settings::new(sources);
+        let mut settings = Settings::of(sources);
         let mut errors = Vec::new();
         for claim in claims {
             if let Err(mut more) = claim(&mut settings) {
@@ -708,20 +605,15 @@ mod tests {
         const KEY: &'static str = "serve";
     }
 
-    fn settings(file: &str, env: &[(&str, &str)], flags: &[&str]) -> Settings {
+    const FILE: &str = "/state/settings.yaml";
+
+    fn settings(file: &str, env: &[(&str, &str)]) -> Settings {
         let env = env.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned()));
-        let flags: Vec<String> = flags.iter().map(|f| (*f).to_owned()).collect();
-        Settings::from_sources(
-            Path::new("/state"),
-            Some((Path::new("s.yaml"), file)),
-            env,
-            &flags,
-        )
-        .unwrap()
+        Settings::from_sources(Path::new("/state"), Some(file), env).unwrap()
     }
 
     #[test]
-    fn later_sources_win() {
+    fn the_environment_wins_over_the_file_and_locks_its_key() {
         let mut s = settings(
             "serve:\n  listen: 0.0.0.0:1\n  name: file\n  workers: 2\n",
             &[
@@ -729,63 +621,54 @@ mod tests {
                 ("BOWERBIRD_SERVE__WORKERS", "3"),
                 ("BOWERBIRD_SETTINGS", "not a setting"),
             ],
-            &["serve.workers=4"],
         );
         let serve: ServeSettings = s.section().unwrap();
         assert_eq!(serve.listen, SocketAddr::from(([0, 0, 0, 0], 1)));
         assert_eq!(serve.name, "123", "string fields stay strings");
-        assert_eq!(serve.workers, 4);
+        assert_eq!(serve.workers, 3);
         let effective = s.finish().unwrap();
         assert_eq!(
             effective.origins["serve.name"],
             Origin::Environment("BOWERBIRD_SERVE__NAME".to_owned())
         );
+        assert_eq!(effective.origins["serve.listen"], Origin::File(FILE.into()));
         assert_eq!(
-            effective.origins["serve.listen"],
-            Origin::File(PathBuf::from("s.yaml"))
+            effective.locked["serve.workers"],
+            "set by environment BOWERBIRD_SERVE__WORKERS"
         );
-        assert_eq!(
-            effective.origins["serve.workers"],
-            Origin::Flag("serve.workers".to_owned())
-        );
-        assert_eq!(effective.settings["serve"]["workers"], json!(4));
+        assert!(!effective.locked.contains_key("serve.listen"));
+        assert_eq!(effective.configured["serve"]["workers"], json!(3));
         assert!(effective.schema["properties"]["serve"].is_object());
     }
 
     #[test]
     fn errors_name_key_and_origin() {
-        let error = |file: &str, env: &[(&str, &str)], flags: &[&str]| {
-            settings(file, env, flags)
+        let error = |file: &str, env: &[(&str, &str)]| {
+            settings(file, env)
                 .section::<ServeSettings>()
                 .unwrap_err()
                 .to_string()
         };
+        let message = error("serve:\n  workers: x\n", &[]);
         assert!(
-            error("serve:\n  workers: x\n", &[], &[])
-                .starts_with("serve.workers (from file s.yaml)"),
-            "{}",
-            error("serve:\n  workers: x\n", &[], &[])
+            message.starts_with(&format!("serve.workers (from file {FILE})")),
+            "{message}"
         );
-        let message = error("", &[("BOWERBIRD_SERVE__LISTEN", "nope")], &[]);
+        let message = error("", &[("BOWERBIRD_SERVE__LISTEN", "nope")]);
         assert!(
             message.starts_with("serve.listen (from environment BOWERBIRD_SERVE__LISTEN)"),
             "{message}"
         );
-        let message = error("", &[], &["serve.typo=1"]);
-        assert!(message.contains("flag --set serve.typo"), "{message}");
     }
 
     #[test]
     fn an_unclaimed_section_is_unknown_in_the_file_and_fails_from_the_environment() {
-        let mut s = settings("serve: {}\nstore: {}\n", &[], &[]);
+        let mut s = settings("serve: {}\nstore: {}\n", &[]);
         s.section::<ServeSettings>().unwrap();
         let effective = s.finish().unwrap();
-        assert_eq!(
-            effective.unknown["store"],
-            Origin::File(PathBuf::from("s.yaml"))
-        );
+        assert_eq!(effective.unknown["store"], Origin::File(FILE.into()));
 
-        let mut s = settings("", &[("BOWERBIRD_STORE__PATH", "x")], &[]);
+        let mut s = settings("", &[("BOWERBIRD_STORE__PATH", "x")]);
         s.section::<ServeSettings>().unwrap();
         let message = s.finish().unwrap_err().to_string();
         assert!(
@@ -809,21 +692,17 @@ mod tests {
                 self.absolute = state.join(&self.absolute);
             }
         }
-        let mut s = settings(
-            "example:\n  path: s.db\n  absolute: /elsewhere/s.db\n",
-            &[],
-            &[],
-        );
+        let mut s = settings("example:\n  path: s.db\n  absolute: /elsewhere/s.db\n", &[]);
         let example: ExampleSettings = s.section().unwrap();
         assert_eq!(example.path, PathBuf::from("/state/s.db"));
         assert_eq!(example.absolute, PathBuf::from("/elsewhere/s.db"));
         let effective = s.finish().unwrap();
-        assert_eq!(effective.settings["example"]["path"], json!("/state/s.db"));
+        assert_eq!(effective.configured["example"]["path"], json!("s.db"));
     }
 
     #[test]
     fn absent_section_is_default() {
-        let mut s = settings("", &[], &[]);
+        let mut s = settings("", &[]);
         assert_eq!(
             s.section::<ServeSettings>().unwrap(),
             ServeSettings::default()

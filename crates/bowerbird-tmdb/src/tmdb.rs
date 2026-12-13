@@ -167,7 +167,7 @@ impl Tmdb {
         })
     }
 
-    /// TMDB's poster path, on the host `tmdb.image_url` names.
+    /// TMDB's poster path, on TMDB's image host.
     fn full_poster_url(&self, title: &mut TitleMetadata) {
         if let Some(path) = title.poster.take() {
             title.poster = Some(format!("{}{path}", self.image_url));

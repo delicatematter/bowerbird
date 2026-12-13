@@ -9,7 +9,6 @@ publish.workspace = true
 bowerbird-cache.workspace = true
 bowerbird-core.workspace = true
 bowerbird-http.workspace = true
-bowerbird-settings.workspace = true
 futures.workspace = true
 schemars.workspace = true
 serde.workspace = true

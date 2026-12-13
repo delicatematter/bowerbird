@@ -1,19 +1,12 @@
 use bowerbird_http::RateLimit;
-use bowerbird_settings::SettingsSection;
-use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
 
-/// Radarr's public metadata service, not a person's own Radarr.
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
-#[serde(default, deny_unknown_fields)]
+/// Radarr's public metadata service, not a person's own Radarr. Constants, not settings:
+/// [`Default`] holds them, and a test sets them here.
+#[derive(Debug, Clone)]
 pub struct RadarrMetadataSettings {
-    /// The address of Radarr's metadata service, which Bowerbird asks about films when
-    /// `metadata.films` is `radarr_metadata`.
     pub url: String,
-    /// How long Bowerbird reuses an answer from the service before asking again.
     pub cache_hours: u64,
-    /// How often Bowerbird may call the service. It publishes no limit; cached answers do not
-    /// count.
+    /// The service publishes no limit; cached answers do not count.
     pub rate_limit: RateLimit,
 }
 
@@ -29,8 +22,4 @@ impl Default for RadarrMetadataSettings {
             },
         }
     }
-}
-
-impl SettingsSection for RadarrMetadataSettings {
-    const KEY: &'static str = "radarr_metadata";
 }

@@ -9,7 +9,7 @@
 ### Indexer scripts convert, Bowerbird fetches ([#327](https://github.com/delicatematter/bowerbird/issues/327))
 **Chose:** a script is pure functions: `feed_request(feed)` and `search_request(query)` describe a Site request, `parse(response)` returns a Listing page. Its header is data (`hosts`, `access`, `search`, `categories`), checked when the Config item is written.
 **Over:** a script that fetches through a host function; a declarative Cardigann-like format.
-**Because:** a script that never sends cannot break the Rate limit, loop over a site or see a Secret, and it tests exactly from recordings. A blocking fetch inside a script would also escape the wall-time check (script.md). Pages per poll are `indexers.feed_max_pages`, per search the Indexer's `max_pages`: the script only says whether there is a `next`.
+**Because:** a script that never sends cannot break the Rate limit, loop over a site or see a Secret, and it tests exactly from recordings. A blocking fetch inside a script would also escape the wall-time check (script.md). Pages per poll are at most 10, per search the Indexer's `max_pages`: the script only says whether there is a `next`.
 **Revisit if:** a site needs a conversation the request/parse pair cannot describe. A form sign-in is one such conversation, and `login` describes it a request at a time (below).
 
 ### Every Site request: hosts only, no redirect, markers filled on the wire
@@ -179,7 +179,7 @@
 **Revisit if:** a tracker counts a rolling day and Bowerbird runs close to its quota. Until then, set `per_day` below the tracker's number by one burst.
 
 ### A Feed is paged back to a Cursor
-**Chose:** the script's `feed_request`, newest first, one page per request. A poll stops at the Cursor or at a Release published before it, at an empty page, or after `indexers.feed_max_pages`; a first poll reads one page. Not reaching the Cursor opens a Gap.
+**Chose:** the script's `feed_request`, newest first, one page per request. A poll stops at the Cursor or at a Release published before it, at an empty page, or after 10 pages; a first poll reads one page. Not reaching the Cursor opens a Gap.
 **Over:** reading a fixed number of pages each poll.
 **Because:** stopping at the Cursor makes a quiet poll one request. The publish date also stops a poll whose Cursor the Indexer has since deleted, which would otherwise read every page and open a false Gap. Polls run in a loop of their own, so one waiting on the Rate limit never holds up Jobs.
 **Revisit if:** a site's newest list skips Releases its search has.

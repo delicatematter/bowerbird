@@ -11,8 +11,8 @@ use crate::pacing::{Backoff, CallBudget, Pacer};
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct EngineSettings {
-    /// How often Bowerbird looks at unfinished Jobs: Downloads in progress, and Jobs another
-    /// process started.
+    /// Constant: how often the worker looks at unfinished Jobs when nothing wakes it.
+    #[serde(skip)]
     pub poll_interval_seconds: u64,
     /// Where a Job makes its Workspace, a copy of the Download that unpacking and other Processors
     /// change while the original keeps seeding; one folder per Job. A relative path starts at
@@ -22,18 +22,20 @@ pub struct EngineSettings {
     /// How files are copied into a Workspace. Never by hardlink: a Processor would change the
     /// seeding file.
     pub workspace_storage: Storage,
-    /// How long Bowerbird waits after a Want or an adopted Title failed to match at the metadata
-    /// source before it tries again; the wait doubles with every failed try.
+    /// Constant: the first wait before a Want or adopted Title that failed to match is tried
+    /// again; it doubles with every failed try.
+    #[serde(skip)]
     pub match_interval_minutes: u64,
-    /// The longest the wait between two tries to match grows to.
+    /// Constant: the longest that wait grows to.
+    #[serde(skip)]
     pub match_max_interval_minutes: u64,
-    /// The least time between two searches Bowerbird starts for missing Parts, and between two
-    /// matches of new Wants, so many Wants never burst at the Indexers or the metadata source. The
-    /// comb has its own pace.
+    /// Constant: the least time between two searches for missing Parts, and between two
+    /// matches of new Wants, so many Wants never burst at the Indexers or the metadata source.
+    #[serde(skip)]
     pub start_spacing_seconds: u64,
-    /// Metadata source calls a minute Bowerbird spends matching Titles a Library scan adopted,
-    /// apart from Wants, so a large library fills in without holding them up. Never more than the
-    /// source's Rate limit.
+    /// Constant: metadata source calls a minute spent matching adopted Titles, apart from
+    /// Wants; capped at start to the source's Rate limit.
+    #[serde(skip)]
     pub adopted_calls_per_minute: u32,
     /// After this many Releases in a row are refused for a Part, Bowerbird stops searching for it
     /// and marks it needs help until its Refusals are cleared.

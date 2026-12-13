@@ -9,10 +9,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use axum::Router;
 use axum::extract::RawQuery;
 use axum::routing::get;
-use bowerbird_cache::{CacheSettings, Caches};
+use bowerbird_cache::Caches;
 use bowerbird_core::plugin::MetadataSource;
 use bowerbird_core::{CallContext, Caller, EventBus, Registry};
-use bowerbird_http::{HttpClient, HttpSettings};
+use bowerbird_http::HttpClient;
 use bowerbird_tmdb::{Tmdb, TmdbSettings};
 use serde_json::{Value, json};
 
@@ -90,11 +90,8 @@ async fn a_show_becomes_a_part_per_episode_and_refresh_adds_new_ones() {
         cache_hours: 0,
         ..TmdbSettings::default()
     };
-    let http = HttpClient::new(&HttpSettings::default()).unwrap();
-    let caches = Caches::new(CacheSettings {
-        dir: dir.path().join("cache"),
-        ..CacheSettings::default()
-    });
+    let http = HttpClient::new().unwrap();
+    let caches = Caches::new(dir.path().join("cache"));
     let store = bowerbird_store::testing::store(&dir);
     let bus = EventBus::default();
     let mut registry = Registry::default();

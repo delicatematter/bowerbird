@@ -20,7 +20,7 @@ use bowerbird_core::plugin::{
     ClientDownloadId, DownloadClient, DownloadState, FetchedLink, RemoveFiles, TorrentFile,
 };
 use bowerbird_core::{DownloadLink, ErrorKind, ExternalIds, FilledLink, Release};
-use bowerbird_http::{HttpClient, HttpSettings};
+use bowerbird_http::HttpClient;
 use bowerbird_qbittorrent::{Qbittorrent, QbittorrentSettings};
 use serde_json::json;
 
@@ -232,7 +232,7 @@ async fn start_with(
         ],
     }))
     .unwrap();
-    let http = HttpClient::new(&HttpSettings::default()).unwrap();
+    let http = HttpClient::new().unwrap();
     let client = Qbittorrent::new(settings, http, secrets).unwrap().unwrap();
     (fake, Arc::new(client), dir)
 }

@@ -8,7 +8,7 @@ use std::sync::Arc;
 use axum::Router;
 use axum::response::Response;
 use bowerbird_core::id::{IndexerId, IndexerScriptId};
-use bowerbird_http::{HttpClient, HttpSettings};
+use bowerbird_http::HttpClient;
 use bowerbird_indexers::{Indexer, IndexerScript, IndexerScripts, Indexers, TABLES};
 use bowerbird_script::{ScriptHost, ScriptLimits};
 use bowerbird_secrets::Secrets;
@@ -55,7 +55,7 @@ pub fn open(script: &str, id: &IndexerId, url: &str, dir: &Path) -> (Indexers, S
     let mut host = ScriptHost::new(ScriptLimits::default());
     bowerbird_indexers::register_host_functions(host.engine_mut());
     let none: BTreeMap<IndexerScriptId, IndexerScript> = BTreeMap::new();
-    let http = HttpClient::new(&HttpSettings::default()).unwrap();
+    let http = HttpClient::new().unwrap();
     let indexers = Indexers::new(
         watch::channel(Arc::new(BTreeMap::from([(id.clone(), indexer)]))).1,
         IndexerScripts::new(watch::channel(Arc::new(none)).1),

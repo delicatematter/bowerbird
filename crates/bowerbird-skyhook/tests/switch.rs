@@ -5,14 +5,14 @@
 
 mod replay;
 
-use bowerbird_cache::{CacheSettings, Caches};
+use bowerbird_cache::Caches;
 use bowerbird_core::fake::FakeMetadataSource;
 use bowerbird_core::id::{MediaFileId, PartId, ProfileId, TitleId};
 use bowerbird_core::plugin::{MetadataSource, TitleMetadata};
 use bowerbird_core::{
     EventBus, ExternalIds, Kind, Part, Scope, Selection, WarningAnswer, WarningKind,
 };
-use bowerbird_http::{HttpClient, HttpSettings};
+use bowerbird_http::HttpClient;
 use bowerbird_skyhook::{Skyhook, SkyhookSettings};
 use bowerbird_store::want::{self, NewWant};
 use bowerbird_store::{Store, warning};
@@ -26,11 +26,8 @@ struct World {
 
 async fn world() -> World {
     let dir = tempfile::tempdir().unwrap();
-    let caches = Caches::new(CacheSettings {
-        dir: dir.path().join("cache"),
-        ..CacheSettings::default()
-    });
-    let http = HttpClient::new(&HttpSettings::default()).unwrap();
+    let caches = Caches::new(dir.path().join("cache"));
+    let http = HttpClient::new().unwrap();
     let settings = SkyhookSettings {
         url: replay::serve().await,
         ..SkyhookSettings::default()

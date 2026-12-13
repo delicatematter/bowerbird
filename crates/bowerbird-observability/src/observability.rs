@@ -22,7 +22,7 @@ use tracing_subscriber::util::{SubscriberInitExt as _, TryInitError};
 
 use bowerbird_secrets::{Plaintext, Secrets};
 
-use crate::observability_settings::{LogFormat, ObservabilitySettings};
+use crate::observability_settings::ObservabilitySettings;
 
 #[derive(Debug, thiserror::Error)]
 pub enum ObservabilityError {
@@ -102,11 +102,7 @@ impl Observability {
         secrets: &Secrets,
     ) -> Result<Self, ObservabilityError> {
         let filter = EnvFilter::try_new(&settings.log_level)?;
-        let json = match settings.log_format {
-            LogFormat::Auto => !io::stderr().is_terminal(),
-            LogFormat::Text => false,
-            LogFormat::Json => true,
-        };
+        let json = !io::stderr().is_terminal();
         let text_layer = (!json).then(|| tracing_subscriber::fmt::layer().with_writer(io::stderr));
         let json_layer = json.then(|| {
             tracing_subscriber::fmt::layer()

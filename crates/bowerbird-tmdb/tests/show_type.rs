@@ -7,10 +7,10 @@ mod replay;
 
 use std::sync::Arc;
 
-use bowerbird_cache::{CacheSettings, Caches};
+use bowerbird_cache::Caches;
 use bowerbird_core::plugin::{MetadataSource, Parser as _};
 use bowerbird_core::{CallContext, Caller, EventBus, Part, Registry, Title};
-use bowerbird_http::{HttpClient, HttpSettings};
+use bowerbird_http::HttpClient;
 use bowerbird_library::naming::placed_path;
 use bowerbird_tmdb::{Tmdb, TmdbSettings};
 use serde_json::{Value, json};
@@ -30,11 +30,8 @@ async fn surface() -> Surface {
         url,
         ..TmdbSettings::default()
     };
-    let caches = Caches::new(CacheSettings {
-        dir: dir.path().join("cache"),
-        ..CacheSettings::default()
-    });
-    let http = HttpClient::new(&HttpSettings::default()).unwrap();
+    let caches = Caches::new(dir.path().join("cache"));
+    let http = HttpClient::new().unwrap();
     let store = bowerbird_store::testing::store(&dir);
     let bus = EventBus::default();
     let mut registry = Registry::default();

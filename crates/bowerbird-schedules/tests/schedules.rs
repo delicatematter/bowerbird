@@ -75,7 +75,7 @@ impl Harness {
 
     async fn set(&self, id: &ScheduleId, on: Option<bool>, when: Option<When>) -> Schedule {
         self.schedules
-            .set(id, on, when, None, "test".into())
+            .set(id, on, when, "test".into())
             .await
             .unwrap()
     }
@@ -185,19 +185,15 @@ async fn retiming_moves_the_next_run_and_it_runs_at_its_new_time() {
 async fn a_schedule_due_while_down_runs_once_not_once_per_missed_slot() {
     let h = harness();
     let scan = h.schedule(ScheduleName::LibraryScan).await;
-    let now = date::now_seconds();
-    let hourly = When::new(1, TimeUnit::Hours);
-    let week_ago = now - 7 * 86_400;
-    h.schedules
-        .set(&scan.id, None, Some(hourly), Some(week_ago), "test".into())
-        .await
-        .unwrap();
-    h.schedules.run_due_at(now).await.unwrap();
-    h.schedules.run_due_at(now).await.unwrap();
+    h.set(&scan.id, None, Some(When::new(1, TimeUnit::Hours)))
+        .await;
+    let week_later = date::now_seconds() + 7 * 86_400;
+    h.schedules.run_due_at(week_later).await.unwrap();
+    h.schedules.run_due_at(week_later).await.unwrap();
     assert_eq!(h.runs_of(ScheduleName::LibraryScan), 1);
     assert_eq!(
         h.next_run(ScheduleName::LibraryScan).await,
-        Some(now + 3600)
+        Some(week_later + 3600)
     );
 }
 
@@ -316,19 +312,13 @@ async fn a_run_that_did_nothing_updates_its_last_run_and_logs_no_event() {
 }
 
 #[tokio::test]
-async fn a_bad_time_or_an_off_next_run_is_refused() {
+async fn a_bad_time_is_refused() {
     let h = harness();
     let scan = h.schedule(ScheduleName::LibraryScan).await;
     let zero = When::new(0, TimeUnit::Minutes);
     let refused = h
         .schedules
-        .set(&scan.id, None, Some(zero), None, "test".into())
-        .await
-        .unwrap_err();
-    assert_eq!(refused.kind, ErrorKind::InvalidInput);
-    let refused = h
-        .schedules
-        .set(&scan.id, Some(false), None, Some(0), "test".into())
+        .set(&scan.id, None, Some(zero), "test".into())
         .await
         .unwrap_err();
     assert_eq!(refused.kind, ErrorKind::InvalidInput);

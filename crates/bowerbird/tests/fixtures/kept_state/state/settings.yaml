@@ -1,0 +1,4 @@
+# Bowerbird rewrites this file on every settings save and keeps no comments.
+# BOWERBIRD_<SECTION>__<KEY> environment variables win over it.
+downloads:
+  give_up_after_minutes: 90

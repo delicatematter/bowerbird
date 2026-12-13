@@ -1,8 +1,6 @@
 use bowerbird_core::id::ScheduleId;
 use bowerbird_core::schedule::When;
-use bowerbird_core::{
-    CallContext, ErrorKind, NoInput, Operation, OperationError, Registry, RegistryError, date,
-};
+use bowerbird_core::{CallContext, NoInput, Operation, OperationError, Registry, RegistryError};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -58,18 +56,15 @@ pub struct ScheduleSetInput {
     /// `{"every": 6, "unit": "hours"}`; unit is minutes, hours or days.
     #[serde(default)]
     pub when: Option<When>,
-    /// RFC 3339: its next run, e.g. a first Library scan a minute from now. Without it, a
-    /// Schedule turned on or retimed next runs one `when` from now.
-    #[serde(default)]
-    pub next_run_at: Option<String>,
 }
 
 pub struct ScheduleSet(Schedules);
 
 impl Operation for ScheduleSet {
     const NAME: &'static str = "schedule_set";
-    const DESCRIPTION: &'static str = "Switch a Schedule on or off, retime it, or set its next \
-        run. Takes effect at once, without a restart. Fields left out stay as they are.";
+    const DESCRIPTION: &'static str = "Switch a Schedule on or off, or retime it: turned on \
+        or retimed, it next runs one `when` from now. Takes effect at once, without a restart. \
+        Fields left out stay as they are; schedule_run runs one now.";
     type Input = ScheduleSetInput;
     type Output = Schedule;
 
@@ -78,24 +73,11 @@ impl Operation for ScheduleSet {
         context: CallContext,
         input: ScheduleSetInput,
     ) -> Result<Schedule, OperationError> {
-        let next_run_at = input
-            .next_run_at
-            .as_deref()
-            .map(|at| {
-                date::seconds(at).ok_or_else(|| {
-                    OperationError::new(
-                        ErrorKind::InvalidInput,
-                        format!("next_run_at: {at:?} is not RFC 3339 in UTC, YYYY-MM-DDTHH:MM:SSZ"),
-                    )
-                })
-            })
-            .transpose()?;
         self.0
             .set(
                 &input.schedule_id,
                 input.on,
                 input.when,
-                next_run_at,
                 context.caller.to_string(),
             )
             .await

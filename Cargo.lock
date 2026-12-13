@@ -491,7 +491,6 @@ name = "bowerbird-cache"
 version = "0.1.0"
 dependencies = [
  "bowerbird-core",
- "bowerbird-settings",
  "futures",
  "schemars",
  "serde",
@@ -603,7 +602,6 @@ dependencies = [
  "axum",
  "bowerbird-cache",
  "bowerbird-core",
- "bowerbird-settings",
  "futures",
  "jiff",
  "metrics",
@@ -829,7 +827,6 @@ dependencies = [
  "bowerbird-core",
  "bowerbird-http",
  "bowerbird-metadata",
- "bowerbird-settings",
  "futures",
  "schemars",
  "serde",
@@ -865,6 +862,7 @@ name = "bowerbird-schedules"
 version = "0.1.0"
 dependencies = [
  "bowerbird-core",
+ "bowerbird-schedules",
  "bowerbird-store",
  "metrics",
  "rusqlite",
@@ -932,7 +930,6 @@ dependencies = [
  "bowerbird-core",
  "bowerbird-http",
  "bowerbird-metadata",
- "bowerbird-settings",
  "bowerbird-store",
  "futures",
  "schemars",

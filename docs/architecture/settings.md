@@ -1,33 +1,39 @@
 # Settings
 
 ### Each crate claims its own section
-**Chose:** a crate defines `<Area>Settings: SettingsSection` and the binary passes `settings.section()?` to its `register`; `Settings::finish` composes the schema, and rejects a top-level key nobody claimed that the environment or a flag sets.
+**Chose:** a crate defines `<Area>Settings: SettingsSection` and the binary passes `settings.section()?` to its `register`; `Settings::finish` composes the schema, and rejects a top-level key nobody claimed that the environment sets.
 **Over:** one `Settings` struct with a field per crate.
-**Because:** the same reasons as [explicit registration](operations.md#explicit-registration-one-line-per-crate). The cost: the schema exists only after the registry is built. A file that fails to load is repaired from its error alone: `settings_schema` answers only once Bowerbird runs.
+**Because:** the same reasons as [explicit registration](operations.md#explicit-registration-one-line-per-crate). The cost: the fields exist only after the registry is built. A file that fails to load is repaired from its error alone: `settings_get` answers only once Bowerbird runs.
+
+### Internal limits are constants, not settings
+**Chose:** a limit no operator would change (timeouts, cache sizes and ages, the metadata sources' addresses and Rate limits other than TMDB's, worker and comb pacing, the log format) is a `#[serde(skip)]` field whose `Default` is the constant, or a struct that is no section at all; a test sets it on the struct.
+**Over:** a key, a form field, a tooltip and an environment variable for each.
+**Because:** every key is a name a release must keep and a field a person reads past (#747). The cost: changing one is a build. A section left with no key is not claimed, so it is not on a page.
+**Revisit if:** an project asks to change one; then it becomes a key again.
 
 ### Relative paths start in the state folder
-**Chose:** `settings.yaml` is read from the state folder ([secrets.md](secrets.md#four-folders-each-a-fixed-path-and-one-flag)); `SettingsSection::resolve_paths` joins each relative path onto that folder, so effective settings show the real paths.
+**Chose:** `settings.yaml` is read from the state folder ([secrets.md](secrets.md#four-folders-each-a-fixed-path-and-one-flag)); `SettingsSection::resolve_paths` joins each relative path onto that folder, so a section holds the real paths.
 **Over:** each crate resolving paths itself at startup.
 **Because:** the working directory in the image is `/`.
 
 ### Environment keys nest with `__`
-**Chose:** `BOWERBIRD_<SECTION>__<KEY>`; variables without `__` are not settings. Env and `--set` values are typed by the section's schema, so a string field keeps `"5"`.
+**Chose:** `BOWERBIRD_<SECTION>__<KEY>`; variables without `__` are not settings. Their values are typed by the section's schema, so a string field keeps `"5"`.
 **Over:** a single `_` separator.
 **Because:** keys contain `_` themselves.
 
-### Saved settings are a file in the state folder, over settings.yaml
-**Chose:** `settings_save` writes `settings.saved.yaml` in the state folder; a start reads it after `settings.yaml` and before the environment and flags. A saved key wins over the file; a reset saves the default when the file sets the key; the Origin shows which.
-**Over:** rewriting `settings.yaml`; a table in the store.
-**Because:** `settings.yaml` is the deployment's, often mounted read-only (a ConfigMap, a compose bind mount) and full of comments a rewrite would drop. The state folder is always writable. The cost: an operator editing `settings.yaml` does not see a saved value override it unless they read the Origin.
-**Revisit if:** operators keep editing `settings.yaml` under a saved value; then the save could fold its keys back into the file it came from.
+### One settings file, which Bowerbird rewrites
+**Chose:** `settings.yaml` in the state folder is the only file; `settings_save` rewrites it whole, and a reset removes the key so it takes its default. The environment wins over it and locks its keys. A save first compares the file on disk with the one it was checked against, and refuses (`conflict`) if a hand edit or another save came between.
+**Over:** a second file of saved values over `settings.yaml`; a `--set` flag; a table in the store.
+**Because:** with two files a reset had to save the default over the file's value, and a reset on Downloads once wrote null over `qbittorrent.url` and turned the client off (#747); one file has one answer to "where is this set". The cost: comments in `settings.yaml` are lost at the first save, and a read-only `settings.yaml` (a ConfigMap) makes every save fail; such a deployment sets keys by environment instead.
+**Revisit if:** a deployment needs `settings.yaml` read-only and saves through the page.
 
 ### A key no Field names is dropped with a warning
-**Chose:** a key in `settings.yaml` or the saved settings that no Field names (the walk `settings_get` serves) is named in one WARN line (file and key) at start and left out of its section; the next save writes the saved settings without it. `settings_save` refuses one by name, and the environment and flags stay strict. A known key of the wrong type still stops the start.
+**Chose:** a key in `settings.yaml` that no Field names (the walk `settings_get` serves) is named in one WARN line (file and key) at start and left out of its section; the next save writes the file without it. `settings_save` refuses one by name, and the environment stays strict. A known key of the wrong type still stops the start.
 **Over:** `deny_unknown_fields` refusing the start; keeping it, listing it on the Settings pages and removing it by a reset (#561), which nobody asked for (#746); a Warning; a migration per rename.
-**Because:** an upgrade that removes or renames a key must not cost a start of an instance whose state is kept. A Warning is about a stored thing; this is a file key. `settings.yaml` is never rewritten, so one there is logged at every start.
+**Because:** an upgrade that removes or renames a key must not cost a start of an instance whose state is kept. A Warning is about a stored thing; this is a file key.
 
 ### A save checks by building every section again
-**Chose:** a claim records its section's type, so a save rebuilds every section from the same sources plus the new saved layer: the same deserialize and `SettingsSection::validate` as a start, every error by key. Nothing is written while any fails.
+**Chose:** a claim records its section's type, so a save rebuilds every section from the changed file under the same environment: the same deserialize and `SettingsSection::validate` as a start, every error by key. Nothing is written while any fails.
 **Over:** validating the changed keys against the JSON Schema.
 **Because:** a start that refuses the file is the failure to prevent, and only the start's own code knows every rule.
 
@@ -38,12 +44,12 @@
 **Revisit if:** a restart costs more than a few seconds, or saves come often enough (agents) that each restart's fresh Rate limit allowance adds up to bursts.
 
 ### Locked keys are the section's to name
-**Chose:** `SettingsSection::LOCKED` lists keys no operation may change, each with a reason; a key the environment or a flag sets is locked too, since a saved value would not apply. Locked: `serve.listen`, `auth.oidc`, `auth.public_url`. They show as disabled fields.
+**Chose:** `SettingsSection::LOCKED` lists keys no operation may change, each with a reason; a key the environment sets is locked too, since a saved value would not apply. Locked: `serve.listen`, `auth.oidc`, `auth.public_url`. They show as disabled fields.
 **Over:** one list in the settings crate.
 **Because:** the crate knows which of its keys could lock a person out or point the store elsewhere.
 
 ### One write for settings, Config and Secrets
-**Chose:** `settings_save` in `bowerbird-config` takes setting keys, resets, Config changes and Secrets, checks all of them, then sets the Secrets and, inside the store's call, writes the Config changes and the saved settings. It is the only write for all three; `secret_remove` removes a Secret.
+**Chose:** `settings_save` in `bowerbird-config` takes setting keys, resets, Config changes and Secrets, checks all of them, then sets the Secrets and, inside the store's call, writes the Config changes and `settings.yaml`. It is the only write for all three; `secret_remove` removes a Secret.
 **Over:** `config_plan`/`config_apply` and `secret_set` beside it.
 **Because:** a subpage holds both (Indexers: the kind and the `indexers` settings) and its Save is one action; an agent learns one way to change anything (#746). A failure writing the settings file after Config was written leaves Config written; both are checked first, so that is an I/O failure only.
 
@@ -55,7 +61,7 @@
 ### Secrets by name
 **Chose:** a secret field holds a Secret's name ([secrets.md](secrets.md#a-field-holds-a-name)); its value is read when used, so one set later is in force at once, except `observability.sentry_dsn`, read at start.
 **Over:** `{env: NAME}` and `{file: PATH}` references resolved at load.
-**Because:** a page can then set a key without a restart or a file on the host, and effective settings are shown whole.
+**Because:** a page can then set a key without a restart or a file on the host, and settings are shown whole.
 
 ### YAML through serde-saphyr
 **Chose:** `serde-saphyr`.

@@ -193,7 +193,6 @@ impl Runner {
 #[cfg(test)]
 mod tests {
     use bowerbird_core::id::WebhookSinkId;
-    use bowerbird_http::HttpSettings;
     use serde_json::json;
 
     use super::*;
@@ -225,7 +224,7 @@ mod tests {
         let runner = Runner {
             store: store.clone(),
             bus: EventBus::default(),
-            http: HttpClient::new(&HttpSettings::default()).unwrap(),
+            http: HttpClient::new().unwrap(),
             secrets: bowerbird_secrets::testing::secrets_with(&[("hook", "s")]).1,
         };
         let mut running = BTreeMap::new();

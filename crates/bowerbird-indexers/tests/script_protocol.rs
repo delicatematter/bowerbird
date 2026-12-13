@@ -11,7 +11,7 @@ use axum::routing::get;
 use bowerbird_core::id::{IndexerId, IndexerScriptId, ReleaseId};
 use bowerbird_core::plugin::{DropReason, FetchedLink, IndexerProtocol, SearchQuery};
 use bowerbird_core::{Access, ErrorKind, ExternalIds, Kind};
-use bowerbird_http::{HttpClient, HttpSettings};
+use bowerbird_http::HttpClient;
 use bowerbird_indexers::{
     Contract, Hosts, Indexer, IndexerScript, IndexerScripts, Indexers, Listing, SiteText, TABLES,
 };
@@ -259,7 +259,7 @@ impl Run {
             .unwrap();
             indexers.insert(IndexerId::new(id), indexer);
         }
-        let http = HttpClient::new(&HttpSettings::default()).unwrap();
+        let http = HttpClient::new().unwrap();
         let indexers = Arc::new(Indexers::new(
             watch::channel(Arc::new(indexers)).1,
             scripts,

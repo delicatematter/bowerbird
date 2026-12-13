@@ -2569,7 +2569,7 @@ export type MatchAttemptListOutput = {
   adopted_needs_pick: number;
   /**
    * Titles a scan adopted that have no metadata yet; the worker matches them oldest
-   * first, at `engine.adopted_calls_per_minute`.
+   * first, at most 100 metadata source calls a minute.
    */
   adopted_waiting: number;
   items: MatchAttempt[];
@@ -2739,17 +2739,16 @@ export type SecretListOutput = {
 
 export type SecretRemoveOutput = null;
 
-export type SettingsEffectiveOutput = {
-  /** Where each non-default value came from, by dotted key. */
-  origins: Record<string, string>;
-  /** Every section with defaults filled in. */
-  settings: Record<string, unknown>;
-};
-
 export type SettingsGetOutput = {
-  /** One `group` per section. */
+  /**
+   * One `group` per section: each key's shape, default, choices or range, description,
+   * and `locked` with why when no save may change it.
+   */
   fields: Field[];
-  /** Where each value that is not a default came from, by dotted key. */
+  /**
+   * Where each value that is not a default came from, by dotted key: `file
+   * <path>` (settings.yaml, which settings_save writes) or `environment <NAME>` (locked).
+   */
   origins: Record<string, string>;
   /**
    * A save changed a value this process runs with, and `serve` is restarting to apply
@@ -2770,8 +2769,6 @@ export type SettingsSaveOutput = {
   /** The settings keys saved. */
   settings: string[];
 };
-
-export type SettingsSchemaOutput = Record<string, unknown>;
 
 export type SignInHoldClearOutput = {
   /** The error each Feed poll and search fails with meanwhile. */
@@ -3595,11 +3592,6 @@ export type ScheduleRunInput = {
 };
 
 export type ScheduleSetInput = {
-  /**
-   * RFC 3339: its next run, e.g. a first Library scan a minute from now. Without it, a
-   * Schedule turned on or retimed next runs one `when` from now.
-   */
-  next_run_at?: string | null;
   /** Off, it never runs by itself; schedule_run still runs it. */
   on?: boolean | null;
   schedule_id: ScheduleId;
@@ -3621,14 +3613,12 @@ export type SecretRemoveInput = {
   name: SecretName;
 };
 
-export type SettingsEffectiveInput = Record<string, never>;
-
 export type SettingsGetInput = Record<string, never>;
 
 export type SettingsSaveInput = {
   /** Config items to create or replace, whole, or delete with a null `item`. */
   config?: Change[];
-  /** Dotted keys set back to their default. */
+  /** Dotted keys removed from settings.yaml, so they take their default. */
   reset?: string[];
   /**
    * Secrets to set, by name: lower case letters, digits, `.`, `_` and `-`, e.g.
@@ -3636,13 +3626,11 @@ export type SettingsSaveInput = {
    */
   secrets?: Record<string, string>;
   /**
-   * Dotted key to its new value, e.g. `{"http.timeout_seconds": 60}`. A Secret's field
+   * Dotted key to its new value, e.g. `{"engine.max_failures": 5}`. A Secret's field
    * takes its name; its value goes in `secrets`.
    */
   values?: Record<string, unknown>;
 };
-
-export type SettingsSchemaInput = Record<string, never>;
 
 export type SignInHoldClearInput = {
   indexer_id: IndexerId;

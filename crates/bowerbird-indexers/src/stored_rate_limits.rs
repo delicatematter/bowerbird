@@ -98,9 +98,7 @@ mod tests {
     use std::sync::Arc;
 
     use bowerbird_core::date;
-    use bowerbird_http::{
-        HttpClient, HttpError, HttpSettings, RateLimit, RateLimitError, RateLimitKey,
-    };
+    use bowerbird_http::{HttpClient, HttpError, RateLimit, RateLimitError, RateLimitKey};
     use reqwest::Method;
 
     use super::*;
@@ -110,7 +108,7 @@ mod tests {
     }
 
     fn client(store: Store, key: &RateLimitKey) -> HttpClient {
-        let http = HttpClient::new(&HttpSettings::default()).unwrap();
+        let http = HttpClient::new().unwrap();
         http.set_rate_limit(
             key,
             Some(RateLimit {

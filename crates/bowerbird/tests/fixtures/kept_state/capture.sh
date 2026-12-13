@@ -13,9 +13,8 @@ mkdir -p "$base/state" "$base/secrets" "$base/cache" "$base/key" "$base/library/
 : > "$base/library/movies/Arrival (2016)/Arrival.2016.2160p.WEB-DL.DDP5.1.HDR.H.265-GRP.mkv"
 : > "$base/library/series/Severance/Season 01/Severance.S01E01.1080p.WEB-DL.DDP5.1.H.264-GRP.mkv"
 : > "$base/library/series/Severance/Season 01/Severance.S01E02.1080p.WEB-DL.DDP5.1.H.264-GRP.mkv"
-printf "serve: {listen: '%s'}\n" "${url#http://}" > "$base/state/settings.yaml"
 
-"$bin" --state-folder "$base/state" --secrets-folder "$base/secrets" --cache-folder "$base/cache" \
+BOWERBIRD_SERVE__LISTEN="${url#http://}" "$bin" --state-folder "$base/state" --secrets-folder "$base/secrets" --cache-folder "$base/cache" \
   --key-folder "$base/key" 2> "$base/serve.log" &
 pid=$!
 until curl -s -o /dev/null "$url/metrics"; do sleep 0.2; done
@@ -45,6 +44,6 @@ rm -rf "$here/state" "$here/secrets" "$here/key"
 mkdir -p "$here/state" "$here/secrets" "$here/key"
 # Text, not the database file: a re-capture's diff is readable and small.
 sqlite3 "$base/state/bowerbird.db" .dump > "$here/store.sql"
-cp -R "$base/state/settings.saved.yaml" "$base/state/config" "$here/state/"
+cp -R "$base/state/settings.yaml" "$base/state/config" "$here/state/"
 cp "$base/secrets/indexer.one.access.api_key.age" "$here/secrets/"
 cp "$base/key/key.txt" "$here/key/"

@@ -6,7 +6,6 @@ use std::fs;
 use std::path::Path;
 
 use bowerbird_core::{CallContext, Caller};
-use bowerbird_settings::Settings;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -47,29 +46,17 @@ async fn every_setting_and_config_kind_has_one_settings_subpage() {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../ui/src/settings-homes.json");
     let text = fs::read_to_string(&path).expect("settings-homes.json is readable");
     let homes: BTreeMap<String, Home> = serde_json::from_str(&text).expect("it parses");
-    // As `main` loads them: `serve` and `observability` are claimed outside `app`.
-    let dir = tempfile::tempdir().expect("temp dir");
-    let folders = crate::Folders::under(dir.path());
-    let secrets =
-        bowerbird_secrets::Secrets::open(&folders.key, &folders.secrets).expect("Secrets open");
-    let settings = Settings::defaults().expect("defaults load");
-    let settings = crate::Loaded::new(settings)
-        .expect("sections claimed")
-        .settings;
-    let app = crate::app(settings, &folders, secrets).expect("app builds");
+    let (_dir, app) = crate::test_app();
     let context = || CallContext {
         caller: Caller::User(bowerbird_core::id::UserId::generate()),
     };
-    let effective = app
+    let settings = app
         .registry
-        .call(context(), "settings_effective", json!({}))
+        .call(context(), "settings_get", json!({}))
         .await
-        .expect("settings_effective answers");
+        .expect("settings_get answers");
     let mut keys = Vec::new();
-    for (section, value) in effective["settings"]
-        .as_object()
-        .expect("settings is an object")
-    {
+    for (section, value) in settings["values"].as_object().expect("values is an object") {
         leaves(section, value, &mut keys);
     }
 

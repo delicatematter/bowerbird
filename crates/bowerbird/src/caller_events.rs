@@ -8,7 +8,7 @@ use bowerbird_core::{CallContext, Caller};
 use serde_json::{Value, json};
 
 fn start(dir: &Path) -> crate::App {
-    crate::app_in(dir, &[])
+    crate::app_in(dir)
 }
 
 async fn call(app: &crate::App, caller: &Caller, name: &str, input: Value) -> Value {

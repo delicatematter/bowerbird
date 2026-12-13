@@ -6,7 +6,7 @@ use bowerbird_core::{CallContext, Caller};
 use serde_json::{Value, json};
 
 fn start(dir: &Path) -> crate::App {
-    crate::app_in(dir, &[])
+    crate::app_in(dir)
 }
 
 /// An Indexer on the built-in `tracker_three` script, and the Secrets it names, to save with it.
@@ -36,7 +36,7 @@ async fn one_refused_value_saves_nothing_and_a_good_save_outlasts_a_restart() {
     let answer = call(
         &app,
         "settings_save",
-        json!({"values": {"http.timeout_seconds": 61, "wants.ask_after_days": "soon"}, "config": [bad_indexer]}),
+        json!({"values": {"engine.max_failures": 5, "wants.ask_after_days": "soon"}, "config": [bad_indexer]}),
     )
     .await;
     let refused: Vec<(&str, &str)> = answer["errors"]
@@ -59,20 +59,17 @@ async fn one_refused_value_saves_nothing_and_a_good_save_outlasts_a_restart() {
         "{refused:?}"
     );
     let view = call(&app, "settings_get", json!({})).await;
-    assert_eq!(
-        view["values"]["http"]["timeout_seconds"], 30,
-        "nothing saved"
-    );
+    assert_eq!(view["values"]["engine"]["max_failures"], 3, "nothing saved");
 
     let (good_indexer, secrets) = tracker_three();
     let answer = call(
         &app,
         "settings_save",
-        json!({"values": {"http.timeout_seconds": 61}, "config": [good_indexer], "secrets": secrets}),
+        json!({"values": {"engine.max_failures": 5}, "config": [good_indexer], "secrets": secrets}),
     )
     .await;
     assert_eq!(answer["errors"], json!([]), "{answer}");
-    assert_eq!(answer["settings"], json!(["http.timeout_seconds"]));
+    assert_eq!(answer["settings"], json!(["engine.max_failures"]));
     assert_eq!(answer["restarting"], false, "no serve in this process");
     let events = call(&app, "event_list", json!({})).await;
     let names: Vec<&str> = events["items"]
@@ -86,21 +83,89 @@ async fn one_refused_value_saves_nothing_and_a_good_save_outlasts_a_restart() {
     drop(app);
     let restarted = start(dir.path());
     let view = call(&restarted, "settings_get", json!({})).await;
-    assert_eq!(view["values"]["http"]["timeout_seconds"], 61);
+    assert_eq!(view["values"]["engine"]["max_failures"], 5);
     assert_eq!(view["restarting"], false);
 
     let answer = call(
         &restarted,
         "settings_save",
-        json!({"reset": ["http.timeout_seconds"]}),
+        json!({"reset": ["engine.max_failures"]}),
     )
     .await;
     assert_eq!(answer["errors"], json!([]), "{answer}");
     let view = call(&restarted, "settings_get", json!({})).await;
     assert_eq!(
-        view["values"]["http"]["timeout_seconds"], 30,
+        view["values"]["engine"]["max_failures"], 3,
         "back to its default"
     );
+}
+
+/// Reset on a key settings.yaml set once wrote null over it from a second file and turned
+/// the download client off (#747): with one file a reset removes the key and leaves the rest.
+#[tokio::test]
+async fn a_reset_removes_its_key_from_settings_yaml_and_keeps_the_others() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let file = dir
+        .path()
+        .join("state")
+        .join(bowerbird_settings::SETTINGS_FILE);
+    std::fs::create_dir_all(dir.path().join("state")).expect("state folder");
+    std::fs::write(
+        &file,
+        "qbittorrent:\n  url: http://127.0.0.1:1\n  save_path: /downloads\n",
+    )
+    .expect("settings.yaml written");
+    let app = start(dir.path());
+    let answer = call(
+        &app,
+        "settings_save",
+        json!({"reset": ["qbittorrent.save_path"]}),
+    )
+    .await;
+    assert_eq!(answer["errors"], json!([]), "{answer}");
+    let text = std::fs::read_to_string(&file).expect("settings.yaml");
+    assert!(text.contains("url: http://127.0.0.1:1"), "{text}");
+    assert!(
+        !text.contains("save_path") && !text.contains("null"),
+        "{text}"
+    );
+    let names: Vec<_> = std::fs::read_dir(dir.path().join("state"))
+        .expect("state folder")
+        .filter_map(|entry| entry.ok()?.file_name().into_string().ok())
+        .filter(|name| name.ends_with(".yaml"))
+        .collect();
+    assert_eq!(
+        names,
+        [bowerbird_settings::SETTINGS_FILE],
+        "one settings file"
+    );
+
+    drop(app);
+    let restarted = start(dir.path());
+    let view = call(&restarted, "settings_get", json!({})).await;
+    assert_eq!(view["values"]["qbittorrent"]["url"], "http://127.0.0.1:1");
+    assert_eq!(view["values"]["qbittorrent"]["save_path"], Value::Null);
+    assert!(
+        view["origins"]["qbittorrent.url"]
+            .as_str()
+            .is_some_and(|origin| origin.starts_with("file ")),
+        "{view}"
+    );
+}
+
+/// An agent reading the registry finds one read and one write for settings, and the read says
+/// what it serves and how to change a value.
+#[test]
+fn settings_have_one_read_and_one_write() {
+    let (_dir, app) = crate::test_app();
+    let mut names: Vec<&str> = app
+        .registry
+        .iter()
+        .map(|spec| spec.name)
+        .filter(|name| name.starts_with("settings_"))
+        .collect();
+    names.sort_unstable();
+    assert_eq!(names, ["settings_get", "settings_save"]);
 }
 
 /// #491: a refused value names its key and what the Field takes, never a Rust type.
@@ -116,7 +181,7 @@ async fn a_refused_value_says_what_its_field_takes() {
     let answer = call(
         &app,
         "settings_save",
-        json!({"values": {"wants.ask_after_days": -5, "http.timeout_seconds": "abc", "engine.place_unchecked": "yes"}, "config": [library]}),
+        json!({"values": {"wants.ask_after_days": -5, "engine.max_failures": "abc", "engine.place_unchecked": "yes"}, "config": [library]}),
     )
     .await;
     let refused: Vec<(&str, &str)> = answer["errors"]
@@ -133,8 +198,8 @@ async fn a_refused_value_says_what_its_field_takes() {
     assert_eq!(
         refused,
         [
+            ("engine.max_failures", "a whole number, at least 0"),
             ("engine.place_unchecked", "on or off"),
-            ("http.timeout_seconds", "a whole number, at least 0"),
             ("wants.ask_after_days", "a whole number, at least 0"),
             ("max_gone_percent", "a whole number from 0 to 255"),
             (
@@ -195,11 +260,8 @@ async fn a_saved_setting_restarts_serve_and_is_in_force_after() {
 
     drop((serve, app));
     let restarted = start(dir.path());
-    let running = call(&restarted, "settings_effective", json!({})).await;
-    assert_eq!(
-        running["settings"]["downloads"]["give_up_after_minutes"],
-        90.0
-    );
+    let view = call(&restarted, "settings_get", json!({})).await;
+    assert_eq!(view["values"]["downloads"]["give_up_after_minutes"], 90.0);
 }
 
 /// An Indexer naming a Secret not yet set is ignored; the Secret set in a later save is in

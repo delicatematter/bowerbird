@@ -8,7 +8,6 @@ publish.workspace = true
 [dependencies]
 bowerbird-cache.workspace = true
 bowerbird-core.workspace = true
-bowerbird-settings.workspace = true
 futures.workspace = true
 jiff.workspace = true
 metrics.workspace = true

@@ -79,15 +79,7 @@ async fn every_key_the_settings_form_shows_is_described() {
     use bowerbird_core::{CallContext, Caller};
     use serde_json::json;
 
-    let dir = tempfile::tempdir().expect("temp dir");
-    let folders = crate::Folders::under(dir.path());
-    let secrets =
-        bowerbird_secrets::Secrets::open(&folders.key, &folders.secrets).expect("Secrets open");
-    let settings = bowerbird_settings::Settings::defaults().expect("defaults load");
-    let settings = crate::Loaded::new(settings)
-        .expect("sections claimed")
-        .settings;
-    let app = crate::app(settings, &folders, secrets).expect("app builds");
+    let (_dir, app) = crate::test_app();
     let call = |name: &'static str| {
         let context = CallContext {
             caller: Caller::User(bowerbird_core::id::UserId::generate()),

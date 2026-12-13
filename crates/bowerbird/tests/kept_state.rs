@@ -14,8 +14,12 @@ use std::sync::{Arc, Mutex};
 use reqwest::StatusCode;
 use serde_json::{Value, json};
 
+#[allow(
+    dead_code,
+    reason = "write_settings: this test starts on the fixture's own settings.yaml"
+)]
 mod common;
-use common::{serve, write_settings};
+use common::serve;
 
 const EMAIL: &str = "kept-state@example.com";
 const PASSWORD: &str = "kept across builds";
@@ -76,9 +80,11 @@ async fn a_newer_build_keeps_the_stored_state() {
         .unwrap()
         .execute_batch(&dump)
         .unwrap();
-    write_settings(dir.path(), "");
+    std::fs::create_dir_all(dir.path().join("cache")).unwrap();
     let _log = Arc::new(Mutex::new(Vec::new()));
-    let (child, url) = serve(dir.path(), &[], &_log).await;
+    // Port 0: the fixture's settings.yaml sets no listen address.
+    let listen = [("BOWERBIRD_SERVE__LISTEN", "127.0.0.1:0")];
+    let (child, url) = serve(dir.path(), &listen, &_log).await;
     let http = reqwest::Client::new();
     let response = http
         .post(format!("{url}/auth/sign-in"))

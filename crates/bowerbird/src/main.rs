@@ -38,7 +38,7 @@ use bowerbird_script::ScriptHost;
 use bowerbird_secrets::Secrets;
 use bowerbird_settings::Settings;
 use bowerbird_store::{Retention, Store, Tables};
-use clap::{Arg, ArgAction, Command, value_parser};
+use clap::{Arg, Command, value_parser};
 
 use crate::serve::ServeSettings;
 
@@ -76,8 +76,6 @@ fn app(mut settings: Settings, folders: &Folders, secrets: Secrets) -> anyhow::R
     bowerbird_indexers::register_host_functions(script_host.engine_mut());
     let scripts = Arc::new(script_host);
     bowerbird_script::register(&mut registry, &scripts)?;
-    let mut cache_settings: bowerbird_cache::CacheSettings = settings.section()?;
-    cache_settings.dir.clone_from(&folders.cache);
     let database = folders.state.join("bowerbird.db");
     let config_dir = folders.state.join("config");
     let own_folders = bowerbird_library::OwnFolders::state(&folders.state)
@@ -85,11 +83,11 @@ fn app(mut settings: Settings, folders: &Folders, secrets: Secrets) -> anyhow::R
         .with("the secrets folder", folders.secrets.clone())
         .with("the key folder", folders.key.clone())
         .with("the database", database.clone());
-    let caches = bowerbird_cache::Caches::new(cache_settings);
+    let caches = bowerbird_cache::Caches::new(folders.cache.clone());
     bowerbird_cache::register(&mut registry, &caches)?;
     // Built once: clones share the connection pool and the Rate limits. Plugin
     // crates take a clone at registration.
-    let http = HttpClient::new(&settings.section()?)?;
+    let http = HttpClient::new()?;
     let download_client = bowerbird_qbittorrent::Qbittorrent::new(
         settings.section()?,
         http.clone(),
@@ -229,8 +227,8 @@ fn app(mut settings: Settings, folders: &Folders, secrets: Secrets) -> anyhow::R
 }
 
 /// The Metadata sources `metadata` names for films and for shows, and the Rate limit keys
-/// they call under. Every source's section is claimed, used or not, so a switch back
-/// keeps its settings valid. A source with no key of its own raises a
+/// they call under. TMDB's section is claimed, used or not, so a switch back keeps its
+/// settings valid. A source with no key of its own raises a
 /// `metadata_unavailable` Warning while it refuses or is down.
 fn metadata_source(
     settings: &mut Settings,
@@ -243,8 +241,8 @@ fn metadata_source(
     use bowerbird_metadata::{FilmSource, MetadataSettings, ShowSource, Sources, Watched};
     let chosen: MetadataSettings = settings.section()?;
     let tmdb: bowerbird_tmdb::TmdbSettings = settings.section()?;
-    let skyhook: bowerbird_skyhook::SkyhookSettings = settings.section()?;
-    let radarr: bowerbird_radarr_metadata::RadarrMetadataSettings = settings.section()?;
+    let skyhook = bowerbird_skyhook::SkyhookSettings::default();
+    let radarr = bowerbird_radarr_metadata::RadarrMetadataSettings::default();
     let tmdb: Arc<dyn MetadataSource> = Arc::new(bowerbird_tmdb::Tmdb::new(
         tmdb,
         http.clone(),
@@ -302,8 +300,6 @@ fn plugins(
     }
 }
 
-const SET: &str = "set";
-
 fn command() -> Command {
     let mut command = Command::new("bowerbird")
         .version(format!(
@@ -322,13 +318,7 @@ fn command() -> Command {
                 .help(help),
         );
     }
-    command.arg(
-        Arg::new(SET)
-            .long(SET)
-            .action(ArgAction::Append)
-            .value_name("KEY=VALUE")
-            .help("Override one setting, e.g. serve.listen=0.0.0.0:7979; wins over settings.yaml and BOWERBIRD_<SECTION>__<KEY>"),
-    )
+    command
 }
 
 /// Claims the start's own sections; `settings` keeps the rest for `app`.
@@ -359,7 +349,6 @@ async fn run() -> anyhow::Result<Exit> {
         cache,
         key,
     };
-    let flags: Vec<String> = args.get_many(SET).into_iter().flatten().cloned().collect();
     // Before any Secret is in memory.
     bowerbird_secrets::forbid_core_dumps().context("turning core dumps off")?;
     let opening = folders.clone();
@@ -371,7 +360,7 @@ async fn run() -> anyhow::Result<Exit> {
         observability,
         serve,
         settings,
-    } = tokio::task::spawn_blocking(move || Loaded::new(Settings::load(&state, &flags)?)).await??;
+    } = tokio::task::spawn_blocking(move || Loaded::new(Settings::load(&state)?)).await??;
     // Lives until `run` returns: dropping it flushes pending error reports.
     let observability = Observability::init(&observability, &secrets)?;
     secrets.log_opened();
@@ -408,16 +397,18 @@ async fn run() -> anyhow::Result<Exit> {
 #[cfg(test)]
 pub(crate) fn test_app() -> (tempfile::TempDir, App) {
     let dir = tempfile::tempdir().expect("a temporary directory");
-    let app = app_in(dir.path(), &[]);
+    let app = app_in(dir.path());
     (dir, app)
 }
 
-/// The app over the folders under `dir`, opened as a start would; `flags` as `--set`.
+/// The app over the folders under `dir`, opened as a start would, with the start's own
+/// sections claimed too.
 #[cfg(test)]
-pub(crate) fn app_in(dir: &std::path::Path, flags: &[String]) -> App {
+pub(crate) fn app_in(dir: &std::path::Path) -> App {
     let folders = Folders::under(dir);
     let secrets = Secrets::open(&folders.key, &folders.secrets).expect("Secrets open");
-    let settings = Settings::load(&folders.state, flags).expect("settings load");
+    let settings = Settings::load(&folders.state).expect("settings load");
+    let settings = Loaded::new(settings).expect("sections claimed").settings;
     app(settings, &folders, secrets).expect("app builds")
 }
 

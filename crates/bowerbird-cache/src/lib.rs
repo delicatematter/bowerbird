@@ -6,7 +6,7 @@ mod lock;
 mod memory_cache;
 mod operations;
 
-pub use caches::{CacheError, CacheKind, CacheSettings, CacheUsage, Caches};
+pub use caches::{CacheError, CacheKind, CacheUsage, Caches};
 pub use file_cache::FileCache;
 pub use memory_cache::MemoryCache;
 pub use operations::{

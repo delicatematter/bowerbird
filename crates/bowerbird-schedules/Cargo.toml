@@ -16,7 +16,12 @@ serde_json.workspace = true
 tokio.workspace = true
 tracing.workspace = true
 
+[features]
+# `Schedules::run_due_at`, for tests on the test clock.
+testing = []
+
 [dev-dependencies]
+bowerbird-schedules = { path = ".", features = ["testing"] }
 bowerbird-store = { workspace = true, features = ["testing"] }
 tempfile.workspace = true
 

@@ -75,7 +75,7 @@ function Values({ page }: { page: SettingsPage }) {
     read,
     // A key with no origin holds its default, so a reset of it is no change.
     write: (key, value) => draft.setSetting(key, value, value === undefined && !origins[key] ? undefined : at(values, key)),
-    pinned: (key) => !!origins[key]?.startsWith("saved ") && !(key in draft.settings),
+    pinned: (key) => !!origins[key]?.startsWith("file ") && !(key in draft.settings),
     errorOf: (key) => draft.errors.find((error) => error.kind == null && error.field === key)?.message,
     shows: (field) => homedOn(field, page),
     note: (field) => <Origin origin={origins[field.key]} />,

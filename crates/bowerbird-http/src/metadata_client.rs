@@ -177,10 +177,8 @@ mod tests {
 
     use axum::Router;
     use axum::routing::get;
-    use bowerbird_cache::CacheSettings;
 
     use super::*;
-    use crate::HttpSettings;
 
     #[tokio::test]
     async fn a_get_hits_the_network_once_across_calls_and_restarts() {
@@ -199,13 +197,9 @@ mod tests {
 
         let dir = std::env::temp_dir().join(format!("bowerbird-http-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        let settings = CacheSettings {
-            dir: dir.clone(),
-            ..CacheSettings::default()
-        };
         let client = || {
-            let http = HttpClient::new(&HttpSettings::default()).unwrap();
-            let caches = Caches::new(settings.clone());
+            let http = HttpClient::new().unwrap();
+            let caches = Caches::new(dir.clone());
             MetadataClient::new(
                 MetadataSourceName::Tmdb,
                 http,
@@ -249,11 +243,8 @@ mod tests {
         let url = format!("http://{}", listener.local_addr().unwrap());
         tokio::spawn(async move { axum::serve(listener, app).await });
         let dir = std::env::temp_dir().join(format!("bowerbird-http-busy-{}", std::process::id()));
-        let caches = Caches::new(CacheSettings {
-            dir: dir.clone(),
-            ..CacheSettings::default()
-        });
-        let http = HttpClient::new(&HttpSettings::default()).unwrap();
+        let caches = Caches::new(dir.clone());
+        let http = HttpClient::new().unwrap();
         let client = MetadataClient::new(
             MetadataSourceName::Skyhook,
             http,

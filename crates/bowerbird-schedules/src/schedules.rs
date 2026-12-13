@@ -165,6 +165,7 @@ impl Schedules {
 
     /// Starts every Schedule that is on and due at `now` and waits for those runs: for
     /// tests on the test clock.
+    #[cfg(feature = "testing")]
     pub async fn run_due_at(&self, now: i64) -> Result<Vec<ScheduleRun>, StoreError> {
         let (started, _) = self.start_runs(now).await?;
         let mut runs = Vec::new();
@@ -402,14 +403,13 @@ impl Schedules {
         Ok(schedules)
     }
 
-    /// Switches a Schedule on or off, retimes it, or moves its next run. Turned on or
-    /// retimed without `next_run_at`, it next runs one `when` from now.
+    /// Switches a Schedule on or off, or retimes it. Turned on or retimed, it next runs one
+    /// `when` from now.
     pub async fn set(
         &self,
         id: &ScheduleId,
         on: Option<bool>,
         when: Option<When>,
-        next_run_at: Option<i64>,
         by: String,
     ) -> Result<Schedule, OperationError> {
         let (mut schedule, (default, _)) = self.record(id).await?;
@@ -423,21 +423,11 @@ impl Schedules {
                 .map_err(|why| OperationError::new(ErrorKind::InvalidInput, why))?;
             schedule.when = when;
         }
-        schedule.next_run_at = match (schedule.on, next_run_at) {
-            (false, Some(_)) => {
-                return Err(OperationError::new(
-                    ErrorKind::InvalidInput,
-                    "next_run_at: an off Schedule has no next run",
-                )
-                .with_hint("pass on: true with it"));
-            }
-            (false, None) => None,
-            (true, Some(at)) => Some(at),
-            (true, None) if turned_on || when.is_some() || schedule.next_run_at.is_none() => {
-                Some(schedule.when.next_after(now))
-            }
-            (true, None) => schedule.next_run_at,
-        };
+        if !schedule.on {
+            schedule.next_run_at = None;
+        } else if turned_on || when.is_some() || schedule.next_run_at.is_none() {
+            schedule.next_run_at = Some(schedule.when.next_after(now));
+        }
         let event = Event::ScheduleChanged {
             schedule_id: schedule.id.clone(),
             schedule: schedule.name,

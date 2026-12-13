@@ -13,7 +13,8 @@ use tokio::sync::watch;
 use crate::field::{Field, Shape, fields_of};
 use crate::settings::{Effective, SettingsError};
 
-/// The running settings and the saved layer over the file: what the next start reads.
+/// The settings this process runs with, and those the file holds since its last save: what
+/// the next start reads.
 pub struct SavedSettings {
     running: Effective,
     next: Mutex<Effective>,
@@ -23,11 +24,13 @@ pub struct SavedSettings {
 
 #[derive(Debug, thiserror::Error)]
 pub enum SaveError {
-    #[error("the saved settings changed since this save was checked")]
+    #[error("settings.yaml changed since this save was checked")]
     Conflict,
+    #[error(transparent)]
+    File(#[from] SettingsError),
     #[error("{}: {source}", path.display())]
     Io { path: PathBuf, source: io::Error },
-    #[error("cannot write the saved settings as YAML: {0}")]
+    #[error("cannot write the settings as YAML: {0}")]
     Serialize(String),
     #[error("an earlier save panicked")]
     Poisoned,
@@ -35,6 +38,7 @@ pub enum SaveError {
 
 /// A save checked against every section and ready to write.
 pub struct Prepared {
+    /// The file as read when the save was checked.
     base: Map<String, Value>,
     next: Effective,
     keys: Vec<String>,
@@ -42,16 +46,20 @@ pub struct Prepared {
 
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct SettingsView {
-    /// One `group` per section.
+    /// One `group` per section: each key's shape, default, choices or range, description,
+    /// and `locked` with why when no save may change it.
     pub fields: Vec<Field>,
     /// Every section as the next start reads it, before paths resolve.
     pub values: Map<String, Value>,
-    /// Where each value that is not a default came from, by dotted key.
+    /// Where each value that is not a default came from, by dotted key: `file
+    /// <path>` (settings.yaml, which settings_save writes) or `environment <NAME>` (locked).
     pub origins: BTreeMap<String, String>,
     /// A save changed a value this process runs with, and `serve` is restarting to apply
     /// it.
     pub restarting: bool,
 }
+
+const HEADER: &str = "# Bowerbird rewrites this file on every settings save and keeps no comments.\n# BOWERBIRD_<SECTION>__<KEY> environment variables win over it.\n";
 
 impl SavedSettings {
     pub fn new(running: Effective) -> Self {
@@ -91,18 +99,19 @@ impl SavedSettings {
         })
     }
 
-    /// Checks `set` (dotted key to value) and `reset` (dotted keys, back to their
-    /// default) over the saved layer, as the next start would; writes nothing. Blocks on
-    /// reading secret files.
+    /// Checks `set` (dotted key to value) and `reset` (dotted keys, removed from the file so
+    /// they take their default) over the file as it is on disk, as the next start would;
+    /// writes nothing. Blocks on file I/O.
     pub fn prepare(
         &self,
         set: BTreeMap<String, Value>,
         reset: Vec<String>,
     ) -> Result<Prepared, Vec<ValidationError>> {
+        let refused = |error: SaveError| vec![ValidationError::new("", error.to_string())];
         let next = self
             .next
             .lock()
-            .map_err(|_| vec![ValidationError::new("", SaveError::Poisoned.to_string())])?
+            .map_err(|_| refused(SaveError::Poisoned))?
             .clone();
         let all = fields(&next);
         let keys: Vec<String> = set.keys().chain(&reset).cloned().collect();
@@ -130,27 +139,24 @@ impl SavedSettings {
         if !errors.is_empty() {
             return Err(errors);
         }
-        let base = next.saved().clone();
-        let mut saved = base.clone();
+        let base = next.read_file().map_err(|error| refused(error.into()))?;
+        let mut file = base.clone();
         for (key, value) in set {
-            set_path(&mut saved, &key, value);
+            set_path(&mut file, &key, value);
         }
         for key in &reset {
-            remove_path(&mut saved, key);
+            remove_path(&mut file, key);
         }
-        let mut built = next.with_saved(saved.clone()).map_err(by_key)?;
-        // The file may set it too: then the default has to be saved over it.
-        let mut again = false;
-        for key in &reset {
-            let default = value_at(&built.defaults, key).cloned();
-            if value_at(&built.configured, key) != default.as_ref() {
-                set_path(&mut saved, key, default.unwrap_or(Value::Null));
-                again = true;
+        // A key no Field names is written out of the file, as a start already leaves it out.
+        let built = next.with_file(file.clone()).map_err(by_key)?;
+        let built = if built.unknown.is_empty() {
+            built
+        } else {
+            for key in built.unknown.keys() {
+                remove_path(&mut file, key);
             }
-        }
-        if again {
-            built = next.with_saved(saved).map_err(by_key)?;
-        }
+            next.with_file(file).map_err(by_key)?
+        };
         Ok(Prepared {
             base,
             next: built,
@@ -158,25 +164,25 @@ impl SavedSettings {
         })
     }
 
-    /// What [`Self::commit`] refuses before it writes: another save came between. A
-    /// caller writing something else first checks this before it.
+    /// What [`Self::commit`] refuses before it writes: the file changed since the save was
+    /// checked. A caller writing something else first checks this before it. Blocks on
+    /// file I/O.
     pub fn can_commit(&self, prepared: &Prepared) -> Result<(), SaveError> {
         let next = self.next.lock().map_err(|_| SaveError::Poisoned)?;
         unchanged(&next, prepared)
     }
 
-    /// Writes the saved layer `prepared` checked, unless another save came between.
-    /// Blocks on file I/O.
+    /// Writes the file `prepared` checked, unless it changed since. Blocks on file I/O.
     pub fn commit(&self, prepared: Prepared) -> Result<Vec<String>, SaveError> {
         let mut next = self.next.lock().map_err(|_| SaveError::Poisoned)?;
         unchanged(&next, &prepared)?;
-        let path = next.saved_path().to_owned();
-        let body = serde_saphyr::to_string(prepared.next.saved())
-            .map_err(|error| SaveError::Serialize(error.to_string()))?;
-        let text = format!(
-            "# Written by settings_save: over settings.yaml, under the environment and flags.\n{body}"
-        );
-        write_atomically(&path, &text)?;
+        let body = if prepared.next.file().is_empty() {
+            String::new()
+        } else {
+            serde_saphyr::to_string(prepared.next.file())
+                .map_err(|error| SaveError::Serialize(error.to_string()))?
+        };
+        write_atomically(&next.path(), &format!("{HEADER}{body}"))?;
         *next = prepared.next;
         // Latched: once `serve` is going down, a save back to the running values still
         // answers `restarting`.
@@ -186,8 +192,9 @@ impl SavedSettings {
     }
 }
 
+/// Another save, or a hand edit, since `prepared` read the file: writing would lose it.
 fn unchanged(next: &Effective, prepared: &Prepared) -> Result<(), SaveError> {
-    if next.saved() != &prepared.base {
+    if next.read_file()? != prepared.base {
         return Err(SaveError::Conflict);
     }
     Ok(())
@@ -251,12 +258,6 @@ fn find<'a>(fields: &'a [Field], key: &str) -> Option<&'a Field> {
     })
 }
 
-fn value_at<'a>(tree: &'a Map<String, Value>, key: &str) -> Option<&'a Value> {
-    let mut segments = key.split('.');
-    let first = tree.get(segments.next()?)?;
-    segments.try_fold(first, |value, segment| value.get(segment))
-}
-
 fn set_path(tree: &mut Map<String, Value>, key: &str, value: Value) {
     let Some((head, rest)) = key.split_once('.') else {
         tree.insert(key.to_owned(), value);
@@ -311,12 +312,14 @@ mod tests {
     use serde_json::json;
 
     use super::*;
-    use crate::{Settings, SettingsSection};
+    use crate::{SETTINGS_FILE, Settings, SettingsSection};
 
     #[derive(Debug, Serialize, Deserialize, JsonSchema)]
     #[serde(default, deny_unknown_fields)]
     struct Radarr {
         url: String,
+        /// Unset by default, as `qbittorrent.url` is.
+        client: Option<String>,
         workers: u32,
         path: String,
         limit: Limit,
@@ -333,6 +336,7 @@ mod tests {
         fn default() -> Self {
             Self {
                 url: "http://default".to_owned(),
+                client: None,
                 workers: 1,
                 path: "radarr.db".to_owned(),
                 limit: Limit {
@@ -355,23 +359,30 @@ mod tests {
         }
     }
 
-    const FILE: &str = "radarr:\n  url: http://file\n";
+    const FILE: &str = "radarr:\n  url: http://file\n  client: http://client\n";
 
-    /// As a start reads them: the file, `BOWERBIRD_RADARR__LIMIT__BURST`, then the saved file.
-    fn start(dir: &Path) -> SavedSettings {
-        start_with(dir, FILE).unwrap()
+    fn write(dir: &Path, text: &str) {
+        fs::write(dir.join(SETTINGS_FILE), text).unwrap();
     }
 
-    fn start_with(dir: &Path, file: &str) -> Result<SavedSettings, SettingsError> {
+    fn text(dir: &Path) -> String {
+        fs::read_to_string(dir.join(SETTINGS_FILE)).unwrap()
+    }
+
+    /// As a start reads them: the file and `BOWERBIRD_RADARR__LIMIT__BURST`.
+    fn start(dir: &Path) -> Result<SavedSettings, SettingsError> {
         let environment = [("BOWERBIRD_RADARR__LIMIT__BURST".to_owned(), "7".to_owned())];
-        let mut settings =
-            Settings::from_sources(dir, Some((Path::new("s.yaml"), file)), environment, &[])?;
+        let file = fs::read_to_string(dir.join(SETTINGS_FILE)).ok();
+        let mut settings = Settings::from_sources(dir, file.as_deref(), environment)?;
         settings.section::<Radarr>()?;
         Ok(SavedSettings::new(settings.finish()?))
     }
 
-    fn saved_text(dir: &Path) -> String {
-        fs::read_to_string(dir.join(crate::SAVED_FILE)).unwrap()
+    fn started(text: &str) -> (tempfile::TempDir, SavedSettings) {
+        let dir = tempfile::tempdir().unwrap();
+        write(dir.path(), text);
+        let saved = start(dir.path()).unwrap();
+        (dir, saved)
     }
 
     fn save(saved: &SavedSettings, set: Value, reset: &[&str]) -> Result<(), Vec<ValidationError>> {
@@ -388,8 +399,7 @@ mod tests {
 
     #[test]
     fn a_saved_value_outlasts_a_restart_and_makes_serve_restart() {
-        let dir = tempfile::tempdir().unwrap();
-        let saved = start(dir.path());
+        let (dir, saved) = started(FILE);
         let restart = saved.restart();
         save(&saved, json!({"radarr.workers": 1}), &[]).unwrap();
         assert!(
@@ -407,39 +417,54 @@ mod tests {
         assert_eq!(view.values["radarr"]["workers"], 5);
         assert!(view.restarting);
         assert!(
-            view.origins["radarr.url"].starts_with("saved "),
+            view.origins["radarr.url"].starts_with("file "),
             "{:?}",
             view.origins
         );
         drop(restart);
         assert!(!saved.view().unwrap().restarting, "no serve holds it");
+        let names: Vec<String> = fs::read_dir(dir.path())
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(names, [SETTINGS_FILE], "one settings file");
 
-        let restarted = start(dir.path());
+        let restarted = start(dir.path()).unwrap();
         let _serve = restarted.restart();
         let view = restarted.view().unwrap();
-        assert_eq!(
-            view.values["radarr"]["url"], "http://saved",
-            "saved wins over the file"
-        );
+        assert_eq!(view.values["radarr"]["url"], "http://saved");
         assert_eq!(view.values["radarr"]["workers"], 5);
+        assert_eq!(view.values["radarr"]["client"], "http://client");
         assert!(!view.restarting);
     }
 
+    /// Reset on a key the file set wrote null over it once, and turned the download client off
+    /// (#747): a reset removes the key, and only it.
     #[test]
-    fn a_reset_returns_the_default_even_over_the_file() {
-        let dir = tempfile::tempdir().unwrap();
-        let saved = start(dir.path());
-        save(&saved, json!({"radarr.workers": 5}), &[]).unwrap();
-        save(&saved, json!({}), &["radarr.url", "radarr.workers"]).unwrap();
-        let view = start(dir.path()).view().unwrap();
+    fn a_reset_removes_the_key_from_the_file() {
+        let (dir, saved) = started(FILE);
+        save(&saved, json!({}), &["radarr.url"]).unwrap();
+        let written = text(dir.path());
+        assert!(!written.contains("url: http://file"), "{written}");
+        assert!(!written.contains("null"), "{written}");
+        assert!(written.contains("client: http://client"), "{written}");
+        let view = start(dir.path()).unwrap().view().unwrap();
         assert_eq!(view.values["radarr"]["url"], "http://default");
-        assert_eq!(view.values["radarr"]["workers"], 1);
+        assert_eq!(view.values["radarr"]["client"], "http://client");
+        assert!(!view.origins.contains_key("radarr.url"));
+
+        save(&saved, json!({}), &["radarr.client"]).unwrap();
+        let view = start(dir.path()).unwrap().view().unwrap();
+        assert_eq!(view.values["radarr"]["client"], Value::Null);
+        assert!(
+            !text(dir.path()).contains("radarr"),
+            "the emptied section goes"
+        );
     }
 
     #[test]
     fn errors_name_their_key_and_nothing_is_saved() {
-        let dir = tempfile::tempdir().unwrap();
-        let saved = start(dir.path());
+        let (dir, saved) = started(FILE);
         let errors = save(
             &saved,
             json!({"radarr.url": "http://half", "radarr.workers": 11}),
@@ -451,18 +476,13 @@ mod tests {
         assert_eq!(fields_with_errors(errors), ["radarr.workers"]);
         let errors = save(&saved, json!({"radarr.nope": 1}), &[]).unwrap_err();
         assert_eq!(fields_with_errors(errors), ["radarr.nope"]);
-        let view = saved.view().unwrap();
-        assert_eq!(view.values["radarr"]["url"], "http://file");
-        assert!(
-            !dir.path().join(crate::SAVED_FILE).exists(),
-            "nothing written"
-        );
+        assert_eq!(saved.view().unwrap().values["radarr"]["url"], "http://file");
+        assert_eq!(text(dir.path()), FILE, "nothing written");
     }
 
     #[test]
-    fn locked_and_pinned_keys_are_refused() {
-        let dir = tempfile::tempdir().unwrap();
-        let saved = start(dir.path());
+    fn locked_keys_are_refused() {
+        let (_dir, saved) = started(FILE);
         let errors = save(
             &saved,
             json!({"radarr.path": "elsewhere.db", "radarr.limit.burst": 9}),
@@ -475,81 +495,90 @@ mod tests {
         );
         let view = saved.view().unwrap();
         let radarr = view.fields.iter().find(|f| f.key == "radarr").unwrap();
-        let path = radarr
-            .fields
-            .iter()
-            .find(|f| f.key == "radarr.path")
-            .unwrap();
-        assert_eq!(path.locked.as_deref(), Some("moves the store"));
-        assert_eq!(path.default, Some(json!("radarr.db")));
+        let field = |key: &str| radarr.fields.iter().find(|f| f.key == key).unwrap();
+        assert_eq!(
+            field("radarr.path").locked.as_deref(),
+            Some("moves the store")
+        );
+        assert_eq!(field("radarr.path").default, Some(json!("radarr.db")));
+        let limit = field("radarr.limit");
+        let burst = limit.fields.iter().find(|f| f.key == "radarr.limit.burst");
+        assert_eq!(
+            burst.unwrap().locked.as_deref(),
+            Some("set by environment BOWERBIRD_RADARR__LIMIT__BURST")
+        );
     }
 
     #[test]
     fn a_parent_of_a_locked_key_is_refused() {
-        let dir = tempfile::tempdir().unwrap();
-        let saved = start(dir.path());
+        let (dir, saved) = started(FILE);
         let errors = save(&saved, json!({"radarr": {"path": "x"}}), &[]).unwrap_err();
         assert_eq!(fields_with_errors(errors), ["radarr"]);
         let errors = save(&saved, json!({}), &["radarr"]).unwrap_err();
         assert_eq!(fields_with_errors(errors), ["radarr"]);
-        assert!(
-            !dir.path().join(crate::SAVED_FILE).exists(),
-            "nothing written"
-        );
+        assert_eq!(text(dir.path()), FILE, "nothing written");
+    }
+
+    #[test]
+    fn a_hand_edit_since_the_start_is_not_written_over() {
+        let (dir, saved) = started(FILE);
+        let prepared = saved
+            .prepare(
+                BTreeMap::from([("radarr.workers".to_owned(), json!(2))]),
+                Vec::new(),
+            )
+            .unwrap();
+        let edited = "radarr:\n  url: http://edited\n";
+        write(dir.path(), edited);
+        assert!(matches!(saved.commit(prepared), Err(SaveError::Conflict)));
+        assert_eq!(text(dir.path()), edited);
+
+        save(&saved, json!({"radarr.workers": 2}), &[]).unwrap();
+        let view = start(dir.path()).unwrap().view().unwrap();
+        assert_eq!(view.values["radarr"]["url"], "http://edited", "kept");
+        assert_eq!(view.values["radarr"]["workers"], 2);
     }
 
     /// What an upgrade that removed or renamed a key leaves behind.
-    const UNKNOWN: &str =
-        "gone_section:\n  key: 1\nradarr:\n  renamed_key: 2\n  limit:\n    old: 3\n";
+    const UNKNOWN: &str = "gone_section:\n  key: 1\nradarr:\n  renamed_key: 2\n  url: http://file\n  limit:\n    old: 3\n";
 
     #[test]
     fn an_unknown_key_is_left_out_and_a_save_drops_it() {
-        let dir = tempfile::tempdir().unwrap();
-        fs::write(dir.path().join(crate::SAVED_FILE), UNKNOWN).unwrap();
-        let saved = start_with(dir.path(), "radarr:\n  url: http://file\n  typo: 4\n").unwrap();
+        let (dir, saved) = started(UNKNOWN);
         let keys: Vec<&str> = saved.running().unknown.keys().map(String::as_str).collect();
         assert_eq!(
             keys,
-            [
-                "gone_section",
-                "radarr.limit.old",
-                "radarr.renamed_key",
-                "radarr.typo"
-            ]
+            ["gone_section", "radarr.limit.old", "radarr.renamed_key"]
         );
         let view = saved.view().unwrap();
-        assert!(view.origins.keys().all(|key| !key.contains("renamed_key")));
+        assert!(!view.origins.contains_key("radarr.renamed_key"));
         assert_eq!(view.values["radarr"]["url"], "http://file");
         assert_eq!(view.values["radarr"]["limit"]["per_minute"], 60);
         assert!(view.values.get("gone_section").is_none());
-        assert_eq!(saved_text(dir.path()), UNKNOWN, "a start writes nothing");
+        assert_eq!(text(dir.path()), UNKNOWN, "a start writes nothing");
 
         let errors = save(&saved, json!({"gone_section": 1}), &[]).unwrap_err();
         assert_eq!(fields_with_errors(errors), ["gone_section"]);
-        let restart = saved.restart();
         save(&saved, json!({"radarr.workers": 5}), &[]).unwrap();
-        let text = saved_text(dir.path());
-        assert!(text.contains("workers: 5"), "{text}");
-        for gone in ["gone_section", "renamed_key", "old:"] {
-            assert!(!text.contains(gone), "{gone} in {text}");
+        let written = text(dir.path());
+        for kept in ["workers: 5", "url: http://file"] {
+            assert!(written.contains(kept), "{kept} in {written}");
         }
-        drop(restart);
+        for gone in ["gone_section", "renamed_key", "old:"] {
+            assert!(!written.contains(gone), "{gone} in {written}");
+        }
     }
 
     #[test]
     fn a_known_key_of_the_wrong_type_still_refuses_to_start() {
         let dir = tempfile::tempdir().unwrap();
-        fs::write(
-            dir.path().join(crate::SAVED_FILE),
-            "gone_section: 1\nradarr:\n  workers: many\n",
-        )
-        .unwrap();
-        let Err(error) = start_with(dir.path(), FILE) else {
+        write(dir.path(), "gone_section: 1\nradarr:\n  workers: many\n");
+        let Err(error) = start(dir.path()) else {
             panic!("started");
         };
         let message = error.to_string();
         assert!(
-            message.starts_with("radarr.workers (from saved "),
+            message.starts_with("radarr.workers (from file "),
             "{message}"
         );
     }

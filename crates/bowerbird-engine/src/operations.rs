@@ -354,7 +354,7 @@ pub struct MatchAttemptListOutput {
     #[serde(flatten)]
     pub page: Page<MatchAttempt>,
     /// Titles a scan adopted that have no metadata yet; the worker matches them oldest
-    /// first, at `engine.adopted_calls_per_minute`.
+    /// first, at most 100 metadata source calls a minute.
     pub adopted_waiting: u32,
     /// Of `adopted_waiting`, the ones whose name fits several Titles.
     pub adopted_needs_pick: u32,

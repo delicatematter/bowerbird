@@ -5,8 +5,6 @@ use bowerbird_core::plugin::{FetchedLink, TorrentFile};
 use bowerbird_core::{Access, DownloadLink, ErrorKind, FilledLink, OperationError};
 use reqwest::header::{HeaderMap, LOCATION, RETRY_AFTER};
 use reqwest::{Certificate, Method, RequestBuilder, Response, StatusCode, redirect};
-use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
 
 use crate::rate_limiter::{
     Quota, RateLimit, RateLimitError, RateLimitKey, RateLimitStore, RateLimiter, retry_after,
@@ -18,29 +16,12 @@ pub const USER_AGENT: &str = concat!(
     " (+https://github.com/delicatematter/bowerbird)"
 );
 
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
-#[serde(default, deny_unknown_fields)]
-pub struct HttpSettings {
-    /// How long Bowerbird waits to connect to an outside service, such as an Indexer, the download
-    /// client or a metadata source, before the request fails.
-    pub connect_timeout_seconds: u64,
-    /// How long one request to an outside service may take in all, answer included, before it
-    /// fails.
-    pub timeout_seconds: u64,
-    /// The longest a request waits for its turn under a Rate limit; one that would wait longer
-    /// fails instead.
-    pub rate_limit_max_wait_seconds: u64,
-}
-
-impl Default for HttpSettings {
-    fn default() -> Self {
-        Self {
-            connect_timeout_seconds: 10,
-            timeout_seconds: 30,
-            rate_limit_max_wait_seconds: 5 * 60,
-        }
-    }
-}
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+/// For one whole request, answer included.
+const TIMEOUT: Duration = Duration::from_secs(30);
+/// The longest a request waits for its turn under a Rate limit; one that would wait longer
+/// fails instead.
+const RATE_LIMIT_MAX_WAIT: Duration = Duration::from_secs(5 * 60);
 
 /// Messages never carry the URL: Indexer URLs hold API keys.
 #[derive(Debug, thiserror::Error)]
@@ -142,10 +123,6 @@ fn request_hint(host: &str, error: &reqwest::Error) -> Option<String> {
     Some(hint)
 }
 
-impl bowerbird_settings::SettingsSection for HttpSettings {
-    const KEY: &'static str = "http";
-}
-
 /// A far side that is down or refuses is `unavailable`, whatever the status.
 impl From<HttpError> for OperationError {
     fn from(error: HttpError) -> Self {
@@ -225,11 +202,11 @@ const MAX_REDIRECTS: usize = 10;
 const MAX_TORRENT_BYTES: usize = 16 * 1024 * 1024;
 
 impl HttpClient {
-    pub fn new(settings: &HttpSettings) -> Result<Self, HttpError> {
+    pub fn new() -> Result<Self, HttpError> {
         let builder = || -> Result<reqwest::ClientBuilder, HttpError> {
             Ok(client_builder()?
-                .connect_timeout(Duration::from_secs(settings.connect_timeout_seconds))
-                .timeout(Duration::from_secs(settings.timeout_seconds))
+                .connect_timeout(CONNECT_TIMEOUT)
+                .timeout(TIMEOUT)
                 // A Referer repeats the previous address, query and all: an Indexer's key
                 // would reach whatever host it redirects to.
                 .referer(false))
@@ -252,10 +229,7 @@ impl HttpClient {
         Ok(Self {
             client,
             link_client,
-            rate_limiter: Arc::new(RateLimiter::new(
-                RateLimit::INDEXER,
-                Duration::from_secs(settings.rate_limit_max_wait_seconds),
-            )),
+            rate_limiter: Arc::new(RateLimiter::new(RateLimit::INDEXER, RATE_LIMIT_MAX_WAIT)),
         })
     }
 
@@ -522,7 +496,7 @@ mod tests {
 
     #[test]
     fn the_compiled_in_roots_load() {
-        HttpClient::new(&HttpSettings::default()).unwrap();
+        HttpClient::new().unwrap();
     }
 
     /// The live `indexer_test` once said only "error sending request" (#92).
@@ -531,7 +505,7 @@ mod tests {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let address = listener.local_addr().unwrap();
         drop(listener);
-        let client = HttpClient::new(&HttpSettings::default()).unwrap();
+        let client = HttpClient::new().unwrap();
         let url = format!("http://{address}/api?t=search&apikey=s3cr3t");
         let error = client
             .send(client.request(Method::GET, &url))
@@ -554,7 +528,7 @@ mod tests {
     }
 
     fn link_client() -> HttpClient {
-        let client = HttpClient::new(&HttpSettings::default()).unwrap();
+        let client = HttpClient::new().unwrap();
         let fast = RateLimit {
             per_minute: 6000,
             burst: 100,

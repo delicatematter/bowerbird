@@ -14,22 +14,13 @@
       "qbittorrent",
       "downloads",
       "engine.max_failures",
-      "engine.start_spacing_seconds",
       "engine.workspace_dir",
       "engine.workspace_storage"
     ],
     "config": []
   },
   "metadata": {
-    "settings": [
-      "metadata",
-      "tmdb",
-      "skyhook",
-      "radarr_metadata",
-      "engine.match_interval_minutes",
-      "engine.match_max_interval_minutes",
-      "engine.adopted_calls_per_minute"
-    ],
+    "settings": ["metadata", "tmdb"],
     "config": []
   },
   "schedules": { "settings": [], "config": [] },
@@ -37,14 +28,7 @@
   "connections": { "settings": [], "config": ["jellyfin_sink", "webhook_sink"] },
   "warnings": { "settings": ["wants.ask_after_days"], "config": [] },
   "advanced": {
-    "settings": [
-      "cache",
-      "observability",
-      "retention",
-      "http",
-      "serve",
-      "engine"
-    ],
+    "settings": ["observability", "retention", "serve"],
     "config": []
   }
 }

@@ -1,24 +1,15 @@
-use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use bowerbird_core::{
     CallContext, ErrorKind, NoInput, Operation, OperationError, Registry, RegistryError,
 };
-use schemars::JsonSchema;
-use serde::Serialize;
-use serde_json::{Map, Value};
 
 use crate::saved::{SaveError, SavedSettings, SettingsView};
-use crate::{Effective, Origin};
 
 /// Register last: `saved` holds what [`crate::Settings::finish`] gave, after every crate
 /// claimed its section. `settings_save` is `bowerbird-config`'s: one save covers both.
 pub fn register(registry: &mut Registry, saved: &Arc<SavedSettings>) -> Result<(), RegistryError> {
-    let effective = Arc::new(saved.running().clone());
-    registry
-        .register(SettingsSchema(Arc::clone(&effective)))?
-        .register(SettingsEffective(effective))?
-        .register(SettingsGet(Arc::clone(saved)))?;
+    registry.register(SettingsGet(Arc::clone(saved)))?;
     Ok(())
 }
 
@@ -27,6 +18,8 @@ impl From<SaveError> for OperationError {
         match error {
             SaveError::Conflict => Self::new(ErrorKind::Conflict, error.to_string())
                 .with_hint("read settings_get again and save once more"),
+            SaveError::File(_) => Self::new(ErrorKind::Unavailable, error.to_string())
+                .with_hint("fix settings.yaml in the state folder"),
             SaveError::Io { .. } => Self::new(ErrorKind::Unavailable, error.to_string())
                 .with_hint("check that the state folder exists and is writable"),
             SaveError::Serialize(_) | SaveError::Poisoned => {
@@ -40,52 +33,12 @@ pub struct SettingsGet(pub Arc<SavedSettings>);
 
 impl Operation for SettingsGet {
     const NAME: &'static str = "settings_get";
-    const DESCRIPTION: &'static str = "Every setting as a Field (its YAML key, shape, default, choices or range, and whether it is locked), with the saved values, where each came from, and whether `serve` is restarting to apply a save. Change them with settings_save.";
+    const DESCRIPTION: &'static str = "Every setting: `fields` (each key's YAML path, shape, default, choices or range, description, and `locked` with why when no save may change it, as for a key an environment variable sets), `values` as the next start reads them, `origins` (where each value that is not a default came from: settings.yaml or an environment variable), and whether `serve` is restarting to apply a save. Change one with settings_save `values`, or return it to its default with `reset`.";
     const READ_ONLY: bool = true;
     type Input = NoInput;
     type Output = SettingsView;
 
     async fn call(&self, _: CallContext, _: NoInput) -> Result<SettingsView, OperationError> {
         Ok(self.0.view()?)
-    }
-}
-
-pub struct SettingsSchema(Arc<Effective>);
-
-impl Operation for SettingsSchema {
-    const NAME: &'static str = "settings_schema";
-    const DESCRIPTION: &'static str = "JSON Schema (draft 2020-12) of settings.yaml. Every key can also be set as BOWERBIRD_<SECTION>__<KEY> or --set section.key=value.";
-    const READ_ONLY: bool = true;
-    type Input = NoInput;
-    type Output = Map<String, Value>;
-
-    async fn call(&self, _: CallContext, _: NoInput) -> Result<Self::Output, OperationError> {
-        Ok(self.0.schema.clone())
-    }
-}
-
-#[derive(Debug, Serialize, JsonSchema)]
-pub struct SettingsEffectiveOutput {
-    /// Every section with defaults filled in.
-    pub settings: Map<String, Value>,
-    /// Where each non-default value came from, by dotted key.
-    #[schemars(with = "BTreeMap<String, String>")]
-    pub origins: BTreeMap<String, Origin>,
-}
-
-pub struct SettingsEffective(Arc<Effective>);
-
-impl Operation for SettingsEffective {
-    const NAME: &'static str = "settings_effective";
-    const DESCRIPTION: &'static str = "The settings this process runs with, after file, saved settings, environment and flags, and where each value came from. settings_get shows what was saved.";
-    const READ_ONLY: bool = true;
-    type Input = NoInput;
-    type Output = SettingsEffectiveOutput;
-
-    async fn call(&self, _: CallContext, _: NoInput) -> Result<Self::Output, OperationError> {
-        Ok(SettingsEffectiveOutput {
-            settings: self.0.settings.clone(),
-            origins: self.0.origins.clone(),
-        })
     }
 }

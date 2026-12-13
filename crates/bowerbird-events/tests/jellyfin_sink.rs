@@ -14,7 +14,7 @@ use bowerbird_core::id::{JellyfinSinkId, JobId, TitleId};
 use bowerbird_core::title::{Kind, Title};
 use bowerbird_core::{CallContext, Caller, Event, EventBus, Registry};
 use bowerbird_events::{Events, JellyfinSink};
-use bowerbird_http::{HttpClient, HttpSettings};
+use bowerbird_http::HttpClient;
 use bowerbird_store::{Store, event_log};
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
@@ -71,7 +71,7 @@ async fn start(sink: Value) -> Harness {
     let (_, webhook_sinks) = watch::channel(Arc::new(BTreeMap::new()));
     let store = Store::open(dir.path().join("bowerbird.db"), &[bowerbird_events::TABLES]).unwrap();
     let bus = EventBus::default();
-    let http = HttpClient::new(&HttpSettings::default()).unwrap();
+    let http = HttpClient::new().unwrap();
     let mut registry = Registry::default();
     bowerbird_events::register(&mut registry, &store).unwrap();
     let events = Events::new(

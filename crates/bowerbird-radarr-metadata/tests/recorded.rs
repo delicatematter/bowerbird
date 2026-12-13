@@ -4,11 +4,11 @@
 
 mod replay;
 
-use bowerbird_cache::{CacheSettings, Caches};
+use bowerbird_cache::Caches;
 use bowerbird_core::id::TitleId;
 use bowerbird_core::plugin::{MetadataSource, TitleQuery};
 use bowerbird_core::{ErrorKind, ExternalIds, Kind, Title};
-use bowerbird_http::{HttpClient, HttpSettings};
+use bowerbird_http::HttpClient;
 use bowerbird_radarr_metadata::{RadarrMetadata, RadarrMetadataSettings};
 
 struct Running {
@@ -19,11 +19,8 @@ struct Running {
 async fn radarr() -> Running {
     let url = replay::serve().await;
     let dir = tempfile::tempdir().unwrap();
-    let caches = Caches::new(CacheSettings {
-        dir: dir.path().join("cache"),
-        ..CacheSettings::default()
-    });
-    let http = HttpClient::new(&HttpSettings::default()).unwrap();
+    let caches = Caches::new(dir.path().join("cache"));
+    let http = HttpClient::new().unwrap();
     let settings = RadarrMetadataSettings {
         url,
         ..RadarrMetadataSettings::default()

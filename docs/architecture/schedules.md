@@ -25,7 +25,7 @@
 ### Every N minutes, hours or days
 **Chose:** a Schedule's `when` is `{every: N, unit: minutes|hours|days}`, N a whole number from 1, and its next run is the last run's start plus that. No time of day, no weekday, no UTC offset.
 **Over:** keeping `daily` and `weekly` beside `every`; a duration string such as `6h`, which no other setting uses (they put the unit in the key, `*_hours`).
-**Because:** the project asked for one way to read every row. The cost: a daily job has no fixed hour. Running, it slips by at most a second a run (a run starts up to a second after due and the next counts from there), about six minutes a year for a daily one; a restart before it is due moves nothing. Down past it, it runs once at start and its hour moves to then. Run now runs one off-schedule without moving it; `schedule_set` with `next_run_at` moves it.
+**Because:** the project asked for one way to read every row. The cost: a daily job has no fixed hour. Running, it slips by at most a second a run (a run starts up to a second after due and the next counts from there), about six minutes a year for a daily one; a restart before it is due moves nothing. Down past it, it runs once at start and its hour moves to then. Run now runs one off-schedule without moving it; turning it on or retiming it counts from then.
 **Revisit if:** something needs a fixed hour of the day.
 
 ### No overlap, one catch-up, run now regardless
