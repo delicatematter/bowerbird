@@ -460,7 +460,6 @@ dependencies = [
 name = "bowerbird-auth"
 version = "0.1.0"
 dependencies = [
- "argon2",
  "aws-lc-rs",
  "axum",
  "base64",
@@ -902,6 +901,7 @@ name = "bowerbird-secrets"
 version = "0.1.0"
 dependencies = [
  "age",
+ "argon2",
  "bowerbird-core",
  "rustix",
  "schemars",

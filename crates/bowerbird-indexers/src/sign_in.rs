@@ -1,13 +1,16 @@
-//! Site sessions: the cookies a form sign-in got, kept per Indexer in memory alone.
+//! Site sessions: the cookies a form sign-in got, kept per Indexer in memory alone, and
+//! its Sign-in hold, stored too.
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex};
 
 use bowerbird_core::id::IndexerId;
-use bowerbird_core::{Access, OperationError};
+use bowerbird_core::{Access, Caller, ErrorKind, Event, LoggedEvent, OperationError};
+use bowerbird_store::{Store, event_log};
 use reqwest::header::{HeaderMap, SET_COOKIE};
 
 use crate::link_access::LinkAccess;
+use crate::sign_in_hold::{self, Hold, SignInHold, SignInHoldRecord};
 
 /// Form sign-ins an Indexer may make in a UTC day, its first included. Each is a few
 /// Site requests counted against the daily quota, and sites lock accounts that sign in
@@ -20,42 +23,140 @@ pub(crate) const SIGN_IN_STEPS: usize = 4;
 
 /// Each Indexer's Site session and Link Access, shared by every build of it so a Config
 /// apply keeps them.
-#[derive(Clone, Default)]
+#[derive(Clone)]
 pub struct SiteSessions {
     sessions: Arc<Mutex<HashMap<IndexerId, Arc<tokio::sync::Mutex<SiteSession>>>>>,
     /// Apart from the sessions: a sign-in holds its session's lock across Site requests,
     /// each of which learns Link Access.
     links: LinkAccess,
+    store: Store,
 }
 
 impl SiteSessions {
+    pub(crate) fn new(store: Store) -> Self {
+        Self {
+            sessions: Arc::default(),
+            links: LinkAccess::default(),
+            store,
+        }
+    }
+
     pub(crate) fn links(&self) -> &LinkAccess {
         &self.links
     }
 
-    /// The Indexer's Site session as made with `access`. One made with another Access is
-    /// replaced on the next call, so it is none; so is one a sign-in under way holds.
-    pub(crate) fn standing(&self, indexer_id: &IndexerId, access: &Access) -> Standing {
-        let session = match self.sessions.lock() {
-            Ok(sessions) => sessions.get(indexer_id).cloned(),
-            Err(_) => None,
-        };
-        let Some(session) = session else {
+    /// The Indexer's Site session as made with `access`. One a sign-in under way holds is
+    /// none.
+    pub(crate) async fn standing(&self, indexer_id: &IndexerId, access: &Access) -> Standing {
+        let session = self.of(indexer_id);
+        let Ok(mut session) = session.try_lock() else {
             return Standing::NoSession;
         };
-        let Ok(session) = session.try_lock() else {
-            return Standing::NoSession;
-        };
-        if session.access.as_ref() != Some(access) {
+        if let Err(error) = self.settle(indexer_id, &mut session, access).await {
+            tracing::warn!(indexer_id = %indexer_id, %error, "reading a Sign-in hold failed");
             return Standing::NoSession;
         }
         if !session.cookies.is_empty() {
             return Standing::SignedIn;
         }
-        match &session.refused {
-            Some(refused) => Standing::Refused(refused.clone()),
+        match &session.held {
+            Some(hold) => Standing::Held(hold.clone()),
             None => Standing::NoSession,
         }
+    }
+
+    /// Makes `session` the one for `access`. On its first use since start, or once the
+    /// Access changed, it starts afresh: with the stored hold when that was made with
+    /// this Access, else with none, and a hold made with another is deleted.
+    pub(crate) async fn settle(
+        &self,
+        indexer_id: &IndexerId,
+        session: &mut SiteSession,
+        access: &Access,
+    ) -> Result<(), OperationError> {
+        if session.access.as_ref() == Some(access) {
+            return Ok(());
+        }
+        let id = indexer_id.clone();
+        let stored = self.store.call(move |c| sign_in_hold::read(c, &id)).await?;
+        let held = match stored {
+            Some(stored) if stored.made_with(access).await? => Some(stored.hold()),
+            Some(_) => {
+                let id = indexer_id.clone();
+                (self.store)
+                    .call(move |c| sign_in_hold::delete(c, &id))
+                    .await?;
+                None
+            }
+            None => None,
+        };
+        *session = SiteSession {
+            access: Some(access.clone()),
+            held,
+            ..SiteSession::default()
+        };
+        Ok(())
+    }
+
+    /// Holds the session's form sign-in, in the Store too so a restart keeps it.
+    pub(crate) async fn hold(
+        &self,
+        indexer_id: &IndexerId,
+        session: &mut SiteSession,
+        hold: Hold,
+        access: &Access,
+    ) {
+        let stored = SignInHoldRecord::new(indexer_id, &hold, access).await;
+        session.held = Some(hold);
+        let written = match stored {
+            Ok(stored) => (self
+                .store
+                .call(move |c| sign_in_hold::write(c, &stored))
+                .await)
+                .map_err(OperationError::from),
+            Err(error) => Err(error),
+        };
+        if let Err(error) = written {
+            tracing::warn!(indexer_id = %indexer_id, %error, "storing a Sign-in hold failed: a restart releases it");
+        }
+    }
+
+    /// Clears the Indexer's Sign-in hold and logs `sign_in_hold_cleared`. Waits for a
+    /// sign-in under way.
+    pub(crate) async fn clear(
+        &self,
+        indexer_id: &IndexerId,
+        by: &Caller,
+    ) -> Result<(SignInHold, LoggedEvent), OperationError> {
+        let session = self.of(indexer_id);
+        let mut session = session.lock().await;
+        let id = indexer_id.clone();
+        let event = Event::SignInHoldCleared {
+            by: by.to_string(),
+            indexer_id: indexer_id.clone(),
+        };
+        // One no call has read since start is in the Store alone.
+        let in_memory = session.held.clone();
+        let cleared = (self.store)
+            .call(move |c| {
+                let tx = c.transaction()?;
+                let stored = sign_in_hold::read(&tx, &id)?;
+                sign_in_hold::delete(&tx, &id)?;
+                let Some(hold) = in_memory.or_else(|| stored.map(|stored| stored.hold())) else {
+                    return Ok(None);
+                };
+                let logged = event_log::append(&tx, &event)?;
+                tx.commit()?;
+                Ok(Some((hold.served(), logged)))
+            })
+            .await?;
+        session.held = None;
+        cleared.ok_or_else(|| {
+            OperationError::new(
+                ErrorKind::NotFound,
+                format!("no Sign-in hold on Indexer {indexer_id}"),
+            )
+        })
     }
 
     /// Held across a sign-in, so a poll and a search racing sign in once.
@@ -74,12 +175,12 @@ impl SiteSessions {
     }
 }
 
-/// An Indexer's Site session as `indexer_list` reports it, read without calling the site.
+/// An Indexer's Site session as `indexer_list` reports it.
 pub(crate) enum Standing {
     NoSession,
     /// A form sign-in's cookies are held.
     SignedIn,
-    Refused(Refused),
+    Held(Hold),
 }
 
 #[derive(Default)]
@@ -89,11 +190,11 @@ pub(crate) struct SiteSession {
     pub(crate) cookies: Jar,
     day: i64,
     sign_ins: u32,
-    /// A sign-in the site turned down (a wrong password, a second factor): held until
-    /// the Access changes, as trying again would only count against the account.
-    pub(crate) refused: Option<Refused>,
+    /// Trying again would only count against the account.
+    pub(crate) held: Option<Hold>,
 }
 
+/// Why no form sign-in was made: a Sign-in hold, or the day's sign-ins spent.
 #[derive(Clone)]
 pub(crate) struct Refused {
     pub(crate) error: OperationError,
@@ -101,17 +202,16 @@ pub(crate) struct Refused {
     pub(crate) challenge: bool,
 }
 
-impl SiteSession {
-    /// Starts afresh when the Access changed since this session was made.
-    pub(crate) fn for_access(&mut self, access: &Access) {
-        if self.access.as_ref() != Some(access) {
-            *self = Self {
-                access: Some(access.clone()),
-                ..Self::default()
-            };
+impl From<&Hold> for Refused {
+    fn from(hold: &Hold) -> Self {
+        Self {
+            error: hold.error.clone(),
+            challenge: hold.challenge,
         }
     }
+}
 
+impl SiteSession {
     /// Counts a sign-in against `day` (days since the epoch, UTC), or `false` when the
     /// day's are spent.
     pub(crate) fn count_sign_in(&mut self, day: i64) -> bool {
@@ -227,19 +327,31 @@ mod tests {
     }
 
     #[test]
-    fn sign_ins_are_counted_per_day_and_a_new_access_starts_afresh() {
+    fn sign_ins_are_counted_per_day() {
         let mut session = SiteSession::default();
-        let access = Access::default().with("password", "one");
-        session.for_access(&access);
         for _ in 0..SIGN_INS_PER_DAY {
             assert!(session.count_sign_in(10));
         }
         assert!(!session.count_sign_in(10), "spent");
         assert!(session.count_sign_in(11), "a new day");
+    }
+
+    #[tokio::test]
+    async fn a_new_access_starts_afresh() {
+        let dir = tempfile::tempdir().unwrap();
+        let sessions = SiteSessions::new(Store::new(
+            dir.path().join("bowerbird.db"),
+            &[crate::TABLES],
+        ));
+        let id = IndexerId::new("two");
+        let access = Access::default().with("password", "one");
+        let mut session = SiteSession::default();
+        sessions.settle(&id, &mut session, &access).await.unwrap();
         session.cookies = Jar::pasted("sid=x");
-        session.for_access(&access);
+        sessions.settle(&id, &mut session, &access).await.unwrap();
         assert!(!session.cookies.is_empty(), "the same access keeps it");
-        session.for_access(&Access::default().with("password", "two"));
+        let two = Access::default().with("password", "two");
+        sessions.settle(&id, &mut session, &two).await.unwrap();
         assert!(session.cookies.is_empty());
     }
 

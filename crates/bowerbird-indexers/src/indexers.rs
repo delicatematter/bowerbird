@@ -8,6 +8,7 @@ use bowerbird_core::{ErrorKind, OperationError};
 use bowerbird_http::{HttpClient, RateLimitKey};
 use bowerbird_script::ScriptHost;
 use bowerbird_secrets::{Plaintext, SecretName, Secrets};
+use bowerbird_store::Store;
 
 use crate::indexer::Indexer;
 use crate::indexer_script::{IndexerScript, IndexerScripts, SignIn};
@@ -45,6 +46,7 @@ impl Indexers {
         host: Arc<ScriptHost>,
         http: HttpClient,
         secrets: Secrets,
+        store: Store,
     ) -> Self {
         let items = Arc::clone(&config.borrow());
         let applied = apply_rate_limits(&http, &BTreeSet::new(), &items, &scripts);
@@ -65,7 +67,7 @@ impl Indexers {
             secrets,
             built: Mutex::new(None),
             responses: RecentResponses::default(),
-            sessions: SiteSessions::default(),
+            sessions: SiteSessions::new(store),
         }
     }
 
@@ -136,9 +138,10 @@ impl Indexers {
         })
     }
 
-    /// Its Site session, read without calling the site. A refused form sign-in is held
-    /// unless a pasted cookie, the next Sign-in, takes over from a challenge.
-    pub(crate) fn standing(&self, id: &IndexerId, indexer: &Indexer) -> Standing {
+    /// Its Site session, without calling the site. Settles it as a poll would, which may
+    /// delete a stored hold made with another Access. A refused form sign-in is held unless
+    /// a pasted cookie, the next Sign-in, takes over from a challenge.
+    pub(crate) async fn standing(&self, id: &IndexerId, indexer: &Indexer) -> Standing {
         let Some(script) = self.scripts.get(&indexer.script) else {
             return Standing::NoSession;
         };
@@ -148,9 +151,10 @@ impl Indexers {
         else {
             return Standing::NoSession;
         };
-        match self.sessions.standing(id, &config_access(&script, &values)) {
-            Standing::Refused(refused)
-                if refused.challenge
+        let access = config_access(&script, &values);
+        match self.sessions.standing(id, &access).await {
+            Standing::Held(hold)
+                if hold.challenge
                     && (script.usable_sign_ins(|name| values.contains_key(name)))
                         .contains(&SignIn::Cookie) =>
             {
@@ -158,6 +162,10 @@ impl Indexers {
             }
             standing => standing,
         }
+    }
+
+    pub(crate) fn sessions(&self) -> &SiteSessions {
+        &self.sessions
     }
 
     pub fn script_indexer(
@@ -245,6 +253,12 @@ mod tests {
 
     use super::*;
 
+    fn store() -> (tempfile::TempDir, Store) {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::new(dir.path().join("bowerbird.db"), &[crate::TABLES]);
+        (dir, store)
+    }
+
     fn scripts() -> IndexerScripts {
         IndexerScripts::new(watch::channel(Arc::new(BTreeMap::new())).1)
     }
@@ -256,12 +270,14 @@ mod tests {
     #[test]
     fn an_apply_reaches_the_next_search() {
         let (config, receiver) = watch::channel(Arc::new(BTreeMap::new()));
+        let (_db, store) = store();
         let indexers = Indexers::new(
             receiver,
             scripts(),
             host(),
             HttpClient::new(&HttpSettings::default()).unwrap(),
             bowerbird_secrets::testing::secrets().1,
+            store,
         );
         assert!(indexers.indexers().is_empty());
 
@@ -289,12 +305,14 @@ mod tests {
         let id = IndexerId::new("one");
         let http = HttpClient::new(&HttpSettings::default()).unwrap();
         let (_config, receiver) = watch::channel(Arc::new(BTreeMap::from([(id.clone(), indexer)])));
+        let (_db, store) = store();
         let _indexers = Indexers::new(
             receiver,
             scripts(),
             host(),
             http.clone(),
             bowerbird_secrets::testing::secrets().1,
+            store,
         );
         let expected = RateLimit {
             per_minute: 6,
@@ -333,12 +351,14 @@ mod tests {
         let http = HttpClient::new(&HttpSettings::default()).unwrap();
         let (sender, receiver) = watch::channel(config(Some(own)));
         let scripts = scripts();
+        let (_db, store) = store();
         let _indexers = Indexers::new(
             receiver,
             scripts.clone(),
             host(),
             http.clone(),
             bowerbird_secrets::testing::secrets().1,
+            store,
         );
         assert_eq!(http.rate_limit(&key), own, "at load");
 
@@ -377,12 +397,14 @@ mod tests {
         let id = IndexerId::new("one");
         let items = || Arc::new(BTreeMap::from([(id.clone(), indexer.clone())]));
         let (config, receiver) = watch::channel(items());
+        let (_db, store) = store();
         let indexers = Indexers::new(
             receiver,
             scripts(),
             host(),
             HttpClient::new(&HttpSettings::default()).unwrap(),
             bowerbird_secrets::testing::secrets().1,
+            store,
         );
 
         let first = indexers.indexers();

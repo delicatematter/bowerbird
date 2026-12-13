@@ -169,8 +169,9 @@ fn app(mut settings: Settings, folders: &Folders, secrets: Secrets) -> anyhow::R
         Arc::clone(&scripts),
         http.clone(),
         secrets.clone(),
+        store.clone(),
     ));
-    bowerbird_indexers::register(&mut registry, &built)?;
+    bowerbird_indexers::register(&mut registry, &built, &bus)?;
     let indexers: Arc<Indexers> = Arc::new(move || built.indexers());
     bowerbird_library::register(
         &mut registry,

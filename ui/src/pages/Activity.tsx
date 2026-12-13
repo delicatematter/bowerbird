@@ -503,6 +503,12 @@ function describe(event: LoggedEvent, who: Who) {
           Feed gap on <b>{event.indexer_id}</b>: catching up
         </>
       );
+    case "sign_in_hold_cleared":
+      return (
+        <>
+          {who(event.by)} cleared the sign-in hold on <b>{event.indexer_id}</b>
+        </>
+      );
     case "sink_failing":
       return (
         <>

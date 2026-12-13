@@ -3,8 +3,8 @@ use std::sync::Arc;
 use bowerbird_core::id::{IndexerId, IndexerScriptId};
 use bowerbird_core::plugin::{Dropped, SearchQuery};
 use bowerbird_core::{
-    CallContext, ErrorKind, NoInput, Operation, OperationError, Registry, RegistryError, Release,
-    date,
+    CallContext, ErrorKind, EventBus, NoInput, Operation, OperationError, Registry, RegistryError,
+    Release, date,
 };
 use bowerbird_http::{RateLimit, RateLimitKey};
 use schemars::JsonSchema;
@@ -15,8 +15,13 @@ use crate::indexers::Indexers;
 use crate::listing::ListingReport;
 use crate::recent_responses::RecentResponse;
 use crate::sign_in::Standing;
+use crate::sign_in_hold::SignInHold;
 
-pub fn register(registry: &mut Registry, indexers: &Arc<Indexers>) -> Result<(), RegistryError> {
+pub fn register(
+    registry: &mut Registry,
+    indexers: &Arc<Indexers>,
+    bus: &EventBus,
+) -> Result<(), RegistryError> {
     registry.register(IndexerTest {
         indexers: Arc::clone(indexers),
     })?;
@@ -25,6 +30,10 @@ pub fn register(registry: &mut Registry, indexers: &Arc<Indexers>) -> Result<(),
     })?;
     registry.register(IndexerList {
         indexers: Arc::clone(indexers),
+    })?;
+    registry.register(SignInHoldClear {
+        indexers: Arc::clone(indexers),
+        bus: bus.clone(),
     })?;
     Ok(())
 }
@@ -59,10 +68,9 @@ pub struct ListedIndexer {
     pub quota: Option<QuotaToday>,
     /// A form sign-in's Site session is held, made with its Access as it is now.
     pub signed_in: bool,
-    /// The site's refusal of its last form sign-in: no sign-in is tried again until its
-    /// Access changes.
+    /// No form sign-in is tried until `sign_in_hold_clear` or its Access changes.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub sign_in_refused: Option<String>,
+    pub sign_in_hold: Option<SignInHold>,
     /// Its Rate limit refuses every call until then: a pause after a 429 or a 503's
     /// Retry-After, or the day's quota spent.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -85,7 +93,7 @@ pub struct IndexerList {
 
 impl Operation for IndexerList {
     const NAME: &'static str = "indexer_list";
-    const DESCRIPTION: &'static str = "Every Indexer in Config with its Rate limit and, with a `per_day`, its daily quota: calls used and left today and when it resets (00:00 UTC). A restart keeps both. Each also says, from what Bowerbird holds without calling the site, whether a form sign-in's session is held, the site's refusal of its last form sign-in, and until when its Rate limit refuses calls. Also every Indexer script, built in or from Config, with its site's name and address, its Sign-ins, its Rate limit and the Access names a new Indexer gives.";
+    const DESCRIPTION: &'static str = "Every Indexer in Config with its Rate limit and, with a `per_day`, its daily quota: calls used and left today and when it resets (00:00 UTC). A restart keeps both. Each also says, from what Bowerbird holds without calling the site, whether a form sign-in's session is held, its Sign-in hold (since when, why, and the error calls fail with), and until when its Rate limit refuses calls. Also every Indexer script, built in or from Config, with its site's name and address, its Sign-ins, its Rate limit and the Access names a new Indexer gives.";
     const READ_ONLY: bool = true;
     type Input = NoInput;
     type Output = IndexerListOutput;
@@ -101,10 +109,10 @@ impl Operation for IndexerList {
                 left: quota.left(),
                 resets_at: date::timestamp(quota.resets_at),
             });
-            let (signed_in, sign_in_refused) = match self.indexers.standing(id, item) {
+            let (signed_in, sign_in_hold) = match self.indexers.standing(id, item).await {
                 Standing::NoSession => (false, None),
                 Standing::SignedIn => (true, None),
-                Standing::Refused(refused) => (false, Some(refused.error.message)),
+                Standing::Held(hold) => (false, Some(hold.served())),
             };
             indexers.push(ListedIndexer {
                 id: id.clone(),
@@ -112,7 +120,7 @@ impl Operation for IndexerList {
                 refused_until: http.refused_until(&key).await.map(date::timestamp),
                 quota,
                 signed_in,
-                sign_in_refused,
+                sign_in_hold,
             });
         }
         let scripts = (self.indexers.scripts().all().into_iter())
@@ -226,5 +234,43 @@ impl Operation for IndexerResponse {
         Ok(IndexerResponseOutput {
             responses: self.indexers.responses().of(&input.indexer_id),
         })
+    }
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SignInHoldClearInput {
+    pub indexer_id: IndexerId,
+}
+
+pub struct SignInHoldClear {
+    indexers: Arc<Indexers>,
+    bus: EventBus,
+}
+
+impl Operation for SignInHoldClear {
+    const NAME: &'static str = "sign_in_hold_clear";
+    const DESCRIPTION: &'static str = "Clear an Indexer's Sign-in hold, after checking the account in a browser: its next Feed poll or search signs in once, under its Rate limit. Signs in nothing itself. Answers the hold it cleared; logs `sign_in_hold_cleared` naming the Caller.";
+    type Input = SignInHoldClearInput;
+    type Output = SignInHold;
+
+    async fn call(
+        &self,
+        context: CallContext,
+        input: SignInHoldClearInput,
+    ) -> Result<SignInHold, OperationError> {
+        let indexer_id = input.indexer_id;
+        if self.indexers.get(&indexer_id).is_none() {
+            return Err(OperationError::new(
+                ErrorKind::NotFound,
+                format!("no Indexer {indexer_id}"),
+            )
+            .with_hint("config_list with kind indexer shows them"));
+        }
+        let (cleared, logged) = (self.indexers.sessions())
+            .clear(&indexer_id, &context.caller)
+            .await?;
+        self.bus.publish(logged);
+        Ok(cleared)
     }
 }

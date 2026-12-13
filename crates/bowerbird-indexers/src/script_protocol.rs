@@ -25,6 +25,7 @@ use crate::indexer_script::{self, IndexerScript, SignIn};
 use crate::listing::{Checked, Contract, Hosts, Listing, ListingIds, ListingPage, SeedRule};
 use crate::recent_responses::RecentResponses;
 use crate::sign_in::{Jar, Refused, SIGN_IN_STEPS, SIGN_INS_PER_DAY, SiteSessions};
+use crate::sign_in_hold::{Hold, HoldWhy};
 use crate::site_request::{SiteMethod, SiteRequest, SiteResponse};
 
 const REPAIR: &str = "the Indexer script is out of step with its site: check it with indexer_test";
@@ -593,12 +594,14 @@ impl ScriptIndexer {
     async fn session(&self) -> Result<Jar, Refused> {
         let session = self.sessions.of(&self.indexer_id);
         let mut session = session.lock().await;
-        session.for_access(&self.access);
+        (self.sessions)
+            .settle(&self.indexer_id, &mut session, &self.access)
+            .await?;
         if !session.cookies.is_empty() {
             return Ok(session.cookies.clone());
         }
-        if let Some(refused) = &session.refused {
-            return Err(refused.clone());
+        if let Some(hold) = &session.held {
+            return Err(hold.into());
         }
         let day = bowerbird_core::date::now_seconds().div_euclid(86_400);
         if !session.count_sign_in(day) {
@@ -622,22 +625,32 @@ impl ScriptIndexer {
                 refused,
                 challenge,
             }) => {
-                // #675: a release for a hold the operator checked goes here.
                 let error = if access_sent && !refused && error.indexer_failing.is_none() {
                     error.indexer_failing(FailingCause::Refused).with_hint(
-                        "sign in to the site in a browser to check the account; Bowerbird signs in again once the Indexer's access changes",
+                        "sign in to the site in a browser to check the account, then sign_in_hold_clear",
                     )
                 } else {
                     error
                 };
-                let held = Refused { error, challenge };
-                if refused || access_sent {
-                    session.refused = Some(held.clone());
-                }
                 if !access_sent {
                     session.uncount_sign_in();
                 }
-                Err(held)
+                if refused || access_sent {
+                    let hold = Hold {
+                        error: error.clone(),
+                        challenge,
+                        since: bowerbird_core::date::now_seconds(),
+                        why: if refused {
+                            HoldWhy::Refused
+                        } else {
+                            HoldWhy::Unanswered
+                        },
+                    };
+                    (self.sessions)
+                        .hold(&self.indexer_id, &mut session, hold, &self.access)
+                        .await;
+                }
+                Err(Refused { error, challenge })
             }
         }
     }

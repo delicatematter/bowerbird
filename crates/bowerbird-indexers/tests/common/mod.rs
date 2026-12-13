@@ -2,14 +2,17 @@
 #![allow(dead_code, reason = "each test file uses part of it")]
 
 use std::collections::BTreeMap;
+use std::path::Path;
 use std::sync::Arc;
 
 use axum::Router;
 use axum::response::Response;
 use bowerbird_core::id::{IndexerId, IndexerScriptId};
 use bowerbird_http::{HttpClient, HttpSettings};
-use bowerbird_indexers::{Indexer, IndexerScript, IndexerScripts, Indexers};
+use bowerbird_indexers::{Indexer, IndexerScript, IndexerScripts, Indexers, TABLES};
 use bowerbird_script::{ScriptHost, ScriptLimits};
+use bowerbird_secrets::Secrets;
+use bowerbird_store::Store;
 use serde_json::json;
 use tempfile::TempDir;
 use tokio::sync::watch;
@@ -33,8 +36,16 @@ pub async fn serve(app: Router) -> String {
 
 /// Indexer `id` running built-in `script` at `url`, with [`USERNAME`] and [`PASSWORD`].
 pub fn indexers(script: &str, id: &IndexerId, url: &str) -> (Indexers, TempDir) {
-    let (dir, secrets) =
+    let (dir, _) =
         bowerbird_secrets::testing::secrets_with(&[("username", USERNAME), ("password", PASSWORD)]);
+    let (indexers, _) = open(script, id, url, dir.path());
+    (indexers, dir)
+}
+
+/// [`indexers`] over the Secrets and Store `dir` already holds, as a start would open them,
+/// with its Secrets.
+pub fn open(script: &str, id: &IndexerId, url: &str, dir: &Path) -> (Indexers, Secrets) {
+    let secrets = Secrets::open(&dir.join("key"), &dir.join("secrets")).unwrap();
     let indexer: Indexer = serde_json::from_value(json!({
         "script": script, "url": url, "max_pages": 1,
         "rate_limit": {"per_minute": 6000, "burst": 100},
@@ -54,7 +65,8 @@ pub fn indexers(script: &str, id: &IndexerId, url: &str) -> (Indexers, TempDir) 
         IndexerScripts::new(watch::channel(Arc::new(none)).1),
         Arc::new(host),
         http,
-        secrets,
+        secrets.clone(),
+        Store::new(dir.join("bowerbird.db"), &[TABLES]),
     );
-    (indexers, dir)
+    (indexers, secrets)
 }

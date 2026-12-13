@@ -13,10 +13,11 @@ use bowerbird_core::plugin::{DropReason, FetchedLink, IndexerProtocol, SearchQue
 use bowerbird_core::{Access, ErrorKind, ExternalIds, Kind};
 use bowerbird_http::{HttpClient, HttpSettings};
 use bowerbird_indexers::{
-    Contract, Hosts, Indexer, IndexerScript, IndexerScripts, Indexers, Listing, SiteText,
+    Contract, Hosts, Indexer, IndexerScript, IndexerScripts, Indexers, Listing, SiteText, TABLES,
 };
 use bowerbird_script::{ScriptHost, ScriptLimits};
 use bowerbird_secrets::{Plaintext, SecretName};
+use bowerbird_store::Store;
 use serde_json::{Value, json};
 use tempfile::TempDir;
 use tokio::sync::watch;
@@ -269,6 +270,7 @@ impl Run {
             Arc::new(host),
             http,
             secrets,
+            Store::new(dir.path().join("bowerbird.db"), &[TABLES]),
         ));
         Self {
             indexers,
@@ -530,7 +532,12 @@ source: |
 async fn indexer_list_says_signed_in_refused_and_paused() {
     let run = Run::new(&[("other", CHALLENGED), ("token", TOKENED), ("keyed", BUSY)]).await;
     let mut registry = bowerbird_core::Registry::default();
-    bowerbird_indexers::register(&mut registry, &run.indexers).unwrap();
+    bowerbird_indexers::register(
+        &mut registry,
+        &run.indexers,
+        &bowerbird_core::EventBus::default(),
+    )
+    .unwrap();
     let list = async || {
         let context = bowerbird_core::CallContext {
             caller: bowerbird_core::Caller::Local,
@@ -547,10 +554,7 @@ async fn indexer_list_says_signed_in_refused_and_paused() {
     let before = list().await;
     for id in ["public", "challenged", "signed", "tokened", "keyed"] {
         assert_eq!(before[id]["signed_in"], false, "{id}: {before:?}");
-        assert!(
-            before[id].get("sign_in_refused").is_none(),
-            "{id}: {before:?}"
-        );
+        assert!(before[id].get("sign_in_hold").is_none(), "{id}: {before:?}");
         assert!(
             before[id].get("refused_until").is_none(),
             "{id}: {before:?}"
@@ -563,11 +567,14 @@ async fn indexer_list_says_signed_in_refused_and_paused() {
     let after = list().await;
     assert_eq!(after["tokened"]["signed_in"], true, "{after:?}");
     assert!(
-        (after["challenged"]["sign_in_refused"].as_str().unwrap()).contains("a CAPTCHA"),
+        (after["challenged"]["sign_in_hold"]["message"]
+            .as_str()
+            .unwrap())
+        .contains("a CAPTCHA"),
         "{after:?}"
     );
     assert!(
-        after["signed"].get("sign_in_refused").is_none(),
+        after["signed"].get("sign_in_hold").is_none(),
         "the pasted cookie took over"
     );
     let paused = after["keyed"]["refused_until"].as_str().unwrap();

@@ -1,16 +1,9 @@
-//! Argon2id with the crate's default (OWASP) parameters. Both calls cost tens of
+//! A User's password, hashed by `bowerbird_secrets::hashed`. Both calls cost tens of
 //! milliseconds of CPU: run them on the blocking pool.
 
 use std::sync::OnceLock;
 
-use argon2::password_hash::{PasswordHasher as _, PasswordVerifier as _};
-use argon2::{Argon2, PasswordHash};
-
-pub fn hash(password: &str) -> Result<String, argon2::password_hash::Error> {
-    Ok(Argon2::default()
-        .hash_password(password.as_bytes())?
-        .to_string())
-}
+pub use bowerbird_secrets::hashed::hash;
 
 /// `None` is an unknown user or one without a password. It still costs one hash, so a
 /// wrong name takes as long as a wrong password and names cannot be probed by timing.
@@ -25,11 +18,7 @@ pub fn verify(password: &str, stored: Option<&str>) -> bool {
             false,
         ),
     };
-    let matches = PasswordHash::new(stored).is_ok_and(|parsed| {
-        Argon2::default()
-            .verify_password(password.as_bytes(), &parsed)
-            .is_ok()
-    });
+    let matches = bowerbird_secrets::hashed::verify(password, stored);
     known && matches
 }
 

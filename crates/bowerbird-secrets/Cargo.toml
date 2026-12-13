@@ -7,6 +7,7 @@ publish.workspace = true
 
 [dependencies]
 age.workspace = true
+argon2.workspace = true
 bowerbird-core.workspace = true
 rustix.workspace = true
 schemars.workspace = true

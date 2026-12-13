@@ -14,6 +14,7 @@ const WRITES: &[&str] = &[
     "tag_add",
     "tag_remove",
     "refusal_clear",
+    "sign_in_hold_clear",
     "warning_answer",
     "warning_dismiss",
     "library_scan",

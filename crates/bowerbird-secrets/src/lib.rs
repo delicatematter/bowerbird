@@ -2,6 +2,7 @@
 //! docs/architecture/secrets.md.
 
 mod core_dumps;
+pub mod hashed;
 mod plaintext;
 mod secret_name;
 mod secrets;

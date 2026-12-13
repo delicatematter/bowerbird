@@ -1,5 +1,6 @@
 import { call } from "../api";
-import { ErrorBox, Loading, useLoad } from "../common";
+import { ErrorBox, Loading, useAction, useLoad } from "../common";
+import { Confirm, useConfirm } from "../confirm";
 import { at, useDraft } from "../fields";
 import type { LiveMessage } from "../live";
 import type {
@@ -11,16 +12,19 @@ import type {
   ListedIndexer,
   ListedScript,
   RateLimit,
+  SignInHold,
 } from "../types";
-import { INDEXER_STATE_WORDS, indexerOn, indexerState, shortTimeLabel, type IndexerState } from "../words";
+import { HOLD_WHY_WORDS, INDEXER_STATE_WORDS, indexerOn, indexerState, shortTimeLabel, type IndexerState } from "../words";
 import { ConfigKind, SettingValues } from "./SettingsBlocks";
 import { Tooltip } from "../tooltip";
 
 const configApplied = (change: LiveMessage) => change.kind === "event" && change.event.name === "config_applied";
+const indexerChanged = (change: LiveMessage) =>
+  change.kind === "event" && ["config_applied", "sign_in_hold_cleared"].includes(change.event.name);
 
 /** Each Indexer in Config with its state, then the named scripts no Indexer uses yet, then the scripts and settings. */
 export function Indexers() {
-  const listed = useLoad("indexer_list", () => call<IndexerListOutput>("indexer_list"), configApplied);
+  const listed = useLoad("indexer_list", () => call<IndexerListOutput>("indexer_list"), indexerChanged);
   const configured = useLoad(
     "config_list:indexer",
     () => call<ConfigListOutput>("config_list", { kind: "indexer" }),
@@ -106,7 +110,7 @@ function rateLimitWords(limit: RateLimit): string {
 
 const PILL: Record<IndexerState, string> = {
   off: "pill-off",
-  sign_in_refused: "pill-trouble",
+  sign_in_held: "pill-trouble",
   paused: "pill-wait",
   failing: "pill-trouble",
   down: "pill-wait",
@@ -114,10 +118,10 @@ const PILL: Record<IndexerState, string> = {
   ready: "pill-done",
 };
 
-/** The state word, until when a pause lasts, and what is left of today's quota. */
+/** The state word, why and since when a sign-in is held, until when a pause lasts, and what is left of today's quota. */
 function StateWords({ listed, feed }: { listed: ListedIndexer | undefined; feed: Feed | undefined }) {
   const state = indexerState(listed, feed);
-  const why = state === "sign_in_refused" ? listed?.sign_in_refused : state === "failing" ? feed?.failing : state === "down" ? feed?.error : null;
+  const why = state === "sign_in_held" ? listed?.sign_in_hold?.message : state === "failing" ? feed?.failing : state === "down" ? feed?.error : null;
   const pill = <span className={`pill ${PILL[state]}`}>{INDEXER_STATE_WORDS[state]}</span>;
   return (
     <>
@@ -128,12 +132,44 @@ function StateWords({ listed, feed }: { listed: ListedIndexer | undefined; feed:
       ) : (
         pill
       )}
+      {state === "sign_in_held" && listed?.sign_in_hold && <Held id={listed.id} hold={listed.sign_in_hold} />}
       {state === "paused" && listed?.refused_until && <span>until {shortTimeLabel(listed.refused_until, Date.now())}</span>}
       {listed?.quota && (
         <span>
           {listed.quota.left} of {listed.quota.per_day} left today
         </span>
       )}
+    </>
+  );
+}
+
+/** Clearing a Sign-in hold: the next poll or search signs in once. */
+function Held({ id, hold }: { id: string; hold: SignInHold }) {
+  const confirm = useConfirm();
+  const action = useAction();
+  return (
+    <>
+      <span>
+        {HOLD_WHY_WORDS[hold.why]} since {shortTimeLabel(hold.since, Date.now())}
+      </span>
+      {confirm.asking ? (
+        <Confirm as="span" back="Keep held" busy={action.pending} onBack={confirm.back}>
+          Clear hold?{" "}
+          <button
+            type="button"
+            className="danger"
+            disabled={action.pending}
+            onClick={() => action.run(() => call("sign_in_hold_clear", { indexer_id: id }), confirm.done)}
+          >
+            Clear hold
+          </button>
+        </Confirm>
+      ) : (
+        <button ref={confirm.opener} type="button" aria-label={`Clear ${id}'s hold`} onClick={() => confirm.ask(true)}>
+          Clear hold…
+        </button>
+      )}
+      {action.error && <ErrorBox error={action.error} />}
     </>
   );
 }

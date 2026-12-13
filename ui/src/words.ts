@@ -7,6 +7,7 @@ import type {
   DownloadProgress,
   DownloadState,
   Feed,
+  HoldWhy,
   JobState,
   JobSummary,
   Kind,
@@ -420,11 +421,11 @@ export const WARNING_KIND_LABEL: Record<WarningKind, string> = {
 /** Who an Event Bowerbird caused itself is by (vocabulary.md, Caller). */
 export const BOWERBIRD = "Bowerbird";
 
-export type IndexerState = "off" | "sign_in_refused" | "paused" | "failing" | "down" | "signed_in" | "ready";
+export type IndexerState = "off" | "sign_in_held" | "paused" | "failing" | "down" | "signed_in" | "ready";
 
 export const INDEXER_STATE_WORDS: Record<IndexerState, string> = {
   off: "Off",
-  sign_in_refused: "Sign-in refused",
+  sign_in_held: "Sign-in held",
   paused: "Paused",
   failing: "Failing",
   down: "Down",
@@ -433,20 +434,25 @@ export const INDEXER_STATE_WORDS: Record<IndexerState, string> = {
 };
 
 /**
- * Off when `indexer_list` lacks it (not saved, or Config ignores it); else the first that holds: a refused sign-in,
+ * Off when `indexer_list` lacks it (not saved, or Config ignores it); else the first that holds: a Sign-in hold,
  * the Rate limit refusing calls, the Feed's failing cause or failed last poll, a Site session.
  */
 export function indexerState(listed: ListedIndexer | undefined, feed: Feed | undefined): IndexerState {
   if (!listed) return "off";
-  if (listed.sign_in_refused) return "sign_in_refused";
+  if (listed.sign_in_hold) return "sign_in_held";
   if (listed.refused_until) return "paused";
   if (feed?.failing) return "failing";
   if (feed?.polled_at && feed.error) return "down";
   return listed.signed_in ? "signed_in" : "ready";
 }
 
-/** Bowerbird calls it: off, sign_in_refused and paused it does not. */
-export const indexerOn = (state: IndexerState) => !["off", "sign_in_refused", "paused"].includes(state);
+/** Bowerbird calls it: off, sign_in_held and paused it does not. */
+export const indexerOn = (state: IndexerState) => !["off", "sign_in_held", "paused"].includes(state);
+
+export const HOLD_WHY_WORDS: Record<HoldWhy, string> = {
+  refused: "Refused",
+  unanswered: "No answer",
+};
 
 export const METADATA_SOURCE_LABEL: Record<MetadataSourceName, string> = {
   tmdb: "TMDB",

@@ -393,6 +393,9 @@ export type HardcodedSubs = "generic" | {
 
 export type Hdr = "hdr10" | "hdr10_plus" | "dolby_vision" | "hlg";
 
+/** Why a form sign-in is held. */
+export type HoldWhy = "refused" | "unanswered";
+
 /** What a run did, or has done so far. */
 export type ImportCounts = {
   /** Films and shows brought in so far. */
@@ -655,11 +658,8 @@ export type ListedIndexer = {
    * Retry-After, or the day's quota spent.
    */
   refused_until?: string | null;
-  /**
-   * The site's refusal of its last form sign-in: no sign-in is tried again until its
-   * Access changes.
-   */
-  sign_in_refused?: string | null;
+  /** No form sign-in is tried until `sign_in_hold_clear` or its Access changes. */
+  sign_in_hold?: SignInHold | null;
   /** A form sign-in's Site session is held, made with its Access as it is now. */
   signed_in: boolean;
 };
@@ -898,6 +898,11 @@ export type LoggedEvent = {
   pages: number;
   /** RFC 3339, UTC: the last poll that read the Feed up to its Cursor. */
   since: string | null;
+} | {
+  /** The Caller, as `Caller` displays. */
+  by: string;
+  indexer_id: IndexerId;
+  name: "sign_in_hold_cleared";
 } | {
   id: ConfigItemId;
   /** The Sink's Config kind, e.g. `jellyfin_sink`. */
@@ -1706,6 +1711,14 @@ export type ShowType = "scripted" | "miniseries" | "talk_show" | "news" | "reali
  * marker.
  */
 export type SignIn = "cookie" | "form";
+
+/** A Sign-in hold: why no form sign-in is tried, and since when. */
+export type SignInHold = {
+  /** The error each Feed poll and search fails with meanwhile. */
+  message: string;
+  since: string;
+  why: HoldWhy;
+};
 
 /** A Sink `serve` runs, and how its sending goes. */
 export type SinkStatus = {
@@ -2651,6 +2664,13 @@ export type SettingsSaveOutput = {
 
 export type SettingsSchemaOutput = Record<string, unknown>;
 
+export type SignInHoldClearOutput = {
+  /** The error each Feed poll and search fails with meanwhile. */
+  message: string;
+  since: string;
+  why: HoldWhy;
+};
+
 export type SinkListOutput = {
   sinks: SinkStatus[];
 };
@@ -3498,6 +3518,10 @@ export type SettingsSaveInput = {
 };
 
 export type SettingsSchemaInput = Record<string, never>;
+
+export type SignInHoldClearInput = {
+  indexer_id: IndexerId;
+};
 
 export type SinkListInput = Record<string, never>;
 

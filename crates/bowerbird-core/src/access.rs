@@ -35,6 +35,15 @@ impl Access {
         self.values.iter().any(|(known, _)| known == name)
     }
 
+    /// Every name and value, each prefixed with its length so no two Accesses read the
+    /// same: what a stored hash of the Access is taken over.
+    pub fn hash_input(&self) -> String {
+        (self.values.iter()).fold(String::new(), |mut out, (name, value)| {
+            let _ = write!(out, "{}:{name}{}:{value}", name.len(), value.len());
+            out
+        })
+    }
+
     /// `text` with every value replaced by its Secret marker: plain, base64, hex or as its
     /// SHA-1 or SHA-256, each plain or percent-encoded once or twice. A marker already in
     /// `text` is left alone, so marking twice is marking once.
