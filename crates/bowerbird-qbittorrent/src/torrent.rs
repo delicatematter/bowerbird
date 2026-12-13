@@ -17,8 +17,8 @@ pub(crate) struct TorrentInfo {
     pub amount_left: Option<u64>,
     #[serde(default)]
     pub dlspeed: Option<u64>,
-    /// Seconds; [`NO_ETA`] when qBittorrent cannot tell, negative once a share-ratio
-    /// limit is passed.
+    /// Seconds; [`NO_ETA`] when qBittorrent cannot tell. A seeding torrent past its share
+    /// limit, not yet stopped, answered 0; its source lets one still uploading go negative.
     #[serde(default)]
     pub eta: Option<i64>,
     /// -1 at or above [`MAX_RATIO`]; read through [`TorrentInfo::ratio`].
@@ -113,19 +113,18 @@ pub(crate) fn download_state(state: &str) -> (DownloadState, Option<String>) {
 mod tests {
     use super::*;
 
-    /// Hand-written in qBittorrent 5.0.0's shape: tests/fixtures/README.md.
+    /// Recorded from qBittorrent 5.3.1: tests/fixtures/README.md.
     fn fixture(name: &str) -> Vec<TorrentInfo> {
         let path = format!(
-            "{}/tests/fixtures/written-5.0/{name}",
+            "{}/tests/fixtures/recorded-5.3.1/{name}",
             env!("CARGO_MANIFEST_DIR")
         );
         serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
     }
 
     #[test]
-    fn every_state_qbittorrent_5_emits_maps() {
+    fn every_state_seen_from_qbittorrent_5_3_maps() {
         let expected = [
-            ("downloading", DownloadState::Downloading, false),
             ("forcedDL", DownloadState::Downloading, false),
             ("metaDL", DownloadState::Downloading, false),
             ("forcedMetaDL", DownloadState::Downloading, false),
@@ -135,7 +134,6 @@ mod tests {
             ("checkingDL", DownloadState::Queued, false),
             ("checkingResumeData", DownloadState::Queued, false),
             ("stoppedDL", DownloadState::Paused, false),
-            ("uploading", DownloadState::Completed, false),
             ("stalledUP", DownloadState::Completed, false),
             ("queuedUP", DownloadState::Completed, false),
             ("forcedUP", DownloadState::Completed, false),
@@ -143,7 +141,6 @@ mod tests {
             ("checkingUP", DownloadState::Queued, false),
             ("error", DownloadState::Failed, true),
             ("missingFiles", DownloadState::Failed, true),
-            ("unknown", DownloadState::Queued, true),
         ];
         let torrents = fixture("torrents_info_states.json");
         assert_eq!(
@@ -156,12 +153,18 @@ mod tests {
             let (got, message) = download_state(&torrent.state);
             assert_eq!(got, mapped, "{state}");
             assert_eq!(message.is_some(), has_message, "{state}: {message:?}");
+            assert_eq!(torrent.eta, Some(NO_ETA), "{state}: no peer, no estimate");
+            assert_eq!(torrent.ratio(), Some(0.0), "{state}: nothing uploaded");
         }
     }
 
+    /// Unseen: `downloading` and `uploading` need a peer; `allocating` and `paused*` are
+    /// from before qBittorrent 5.
     #[test]
-    fn states_before_qbittorrent_5_and_after_map() {
+    fn states_not_seen_map() {
         let expected = [
+            ("downloading", DownloadState::Downloading, false),
+            ("uploading", DownloadState::Completed, false),
             ("allocating", DownloadState::Queued, false),
             ("pausedDL", DownloadState::Paused, false),
             ("pausedUP", DownloadState::Completed, false),
@@ -177,22 +180,47 @@ mod tests {
     #[test]
     fn unfinished_files_live_in_the_incomplete_folder() {
         let torrents = fixture("torrents_info_states.json");
-        let downloading = &torrents[0];
-        assert_eq!(downloading.files_root(), Path::new("/incomplete"));
-        let finished = &torrents[10];
-        assert_eq!(finished.files_root(), Path::new("/downloads/bowerbird"));
+        let stalled = &torrents[4];
+        assert!((stalled.progress - 0.5).abs() < f32::EPSILON, "half there");
+        assert_eq!(stalled.files_root(), Path::new("/downloads/incomplete"));
+        let finished = &torrents[9];
+        assert_eq!(finished.download_path, Path::new("/downloads/incomplete"));
+        assert_eq!(finished.files_root(), Path::new("/downloads"));
     }
 
     #[test]
-    fn a_magnet_without_metadata_and_a_passed_ratio_limit_read() {
-        let torrents = fixture("torrents_info_states.json");
-        let fetching = &torrents[2];
+    fn a_magnet_without_metadata_reads() {
+        let fetching = &fixture("torrents_info_states.json")[1];
+        assert_eq!(fetching.state, "metaDL", "fixture order");
         assert_eq!(fetching.size, 0, "no metadata yet");
-        let seeding = &torrents[10];
-        assert_eq!(seeding.eta, Some(-1200), "negative past the ratio limit");
-        assert_eq!(seeding.ratio(), Some(1.5));
-        let mut unbounded = seeding.clone();
-        unbounded.raw_ratio = Some(-1.0);
-        assert_eq!(unbounded.ratio(), Some(MAX_RATIO));
+    }
+
+    #[test]
+    fn file_names_carry_the_torrent_folder() {
+        let read = |name: &str| -> Vec<(String, u64)> {
+            let path = format!(
+                "{}/tests/fixtures/recorded-5.3.1/{name}",
+                env!("CARGO_MANIFEST_DIR")
+            );
+            let files: Vec<TorrentContentEntry> =
+                serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+            files.into_iter().map(|f| (f.name, f.size)).collect()
+        };
+        let folder = read("torrents_files_folder.json");
+        let expected = [
+            ("beta/one.bin".to_owned(), 30_000),
+            ("beta/two.bin".to_owned(), 20_000),
+        ];
+        assert_eq!(folder, expected);
+        let partial = read("torrents_files_partial.json");
+        assert_eq!(partial, [("kappa.bin".to_owned(), 65_536)], "half there");
+    }
+
+    /// Unseen from 5.3.1: -1 needs a peer to upload to.
+    #[test]
+    fn an_unbounded_ratio_reads_as_the_maximum() {
+        let mut torrent = fixture("torrents_info_states.json").remove(9);
+        torrent.raw_ratio = Some(-1.0);
+        assert_eq!(torrent.ratio(), Some(MAX_RATIO));
     }
 }

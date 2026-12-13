@@ -63,7 +63,7 @@ struct Fake {
 
 type Shared = Arc<Mutex<Fake>>;
 
-/// `path` under `tests/fixtures`, e.g. `written-5.0/torrents_info_downloading.json`.
+/// `path` under `tests/fixtures`, e.g. `recorded-5.3.1/torrents_files.json`.
 fn fixture(path: &str) -> String {
     std::fs::read_to_string(format!(
         "{}/tests/fixtures/{path}",
@@ -158,19 +158,25 @@ async fn info(
         return "[]".into_response();
     }
     if let Some(category) = fake.held_in {
-        return fixture("written-5.0/torrents_info_downloading.json")
-            .replace(
-                r#""category": "bowerbird""#,
-                &format!(r#""category": "{category}""#),
-            )
-            .into_response();
+        return downloading(category).into_response();
     }
     match fake.completed {
         true => fixture("recorded-5.3.1/torrents_info_seeding.json")
             .replace("<info hash>", HASH),
-        false => fixture("written-5.0/torrents_info_downloading.json"),
+        false => downloading("bowerbird"),
     }
     .into_response()
+}
+
+/// The recorded torrent half there and stalled, as [`HASH`] in `category`.
+fn downloading(category: &str) -> String {
+    let states: Vec<serde_json::Value> =
+        serde_json::from_str(&fixture("recorded-5.3.1/torrents_info_states.json")).unwrap();
+    let mut torrent = states[4].clone();
+    assert_eq!(torrent["state"], "stalledDL", "fixture order");
+    torrent["hash"] = json!(HASH);
+    torrent["category"] = json!(category);
+    json!([torrent]).to_string()
 }
 
 async fn files(State(fake): State<Shared>, headers: HeaderMap) -> Response {
@@ -275,7 +281,7 @@ async fn a_magnet_is_added_and_followed_to_completion(answers: Answers) {
     let status = download_client.status(&id).await.unwrap();
     assert_eq!(status.state, DownloadState::Downloading, "{answers:?}");
     assert!(
-        (status.progress - 0.42).abs() < f32::EPSILON,
+        (status.progress - 0.5).abs() < f32::EPSILON,
         "{}",
         status.progress
     );
@@ -500,7 +506,7 @@ async fn the_list_reads_the_category() {
     assert_eq!(downloads.len(), 1);
     let download = &downloads[0];
     assert_eq!(download.client_download_id.as_str(), HASH);
-    assert_eq!(download.name, "Big.Buck.Bunny.2008.1080p.BluRay.x264-GRP");
+    assert_eq!(download.name, "kappa.bin");
     assert_eq!(download.state, DownloadState::Downloading);
-    assert_eq!(download.bytes, Some(1_500_000_000));
+    assert_eq!(download.bytes, Some(65_536));
 }

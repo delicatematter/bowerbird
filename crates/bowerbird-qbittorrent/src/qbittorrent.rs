@@ -18,7 +18,7 @@ use serde::de::DeserializeOwned;
 use tokio::sync::Mutex;
 use tokio::time::Instant;
 
-use crate::info_hash;
+use crate::client_download_id;
 use crate::qbittorrent_settings::{QbittorrentLogin, QbittorrentSettings, map_path};
 use crate::torrent::{NO_ETA, TorrentContentEntry, TorrentInfo, download_state};
 
@@ -114,7 +114,8 @@ impl Qbittorrent {
     }
 
     /// 5.0 and 5.1 refuse with 200 `Fails.` and no cookie, 5.2 on with 401; a banned
-    /// address gets 403 on every version.
+    /// address gets 403 on every version. Sent without the old cookie: 5.3.1 answers a
+    /// login from a live session 204 with no new one.
     async fn login(
         &self,
         login: &QbittorrentLogin,
@@ -261,25 +262,17 @@ impl Qbittorrent {
         Ok(torrents.into_iter().next())
     }
 
-    /// The hash comes from the file or the magnet: qBittorrent's add call does not answer
-    /// with it.
     async fn add_fetched(&self, upload: FetchedLink) -> Result<ClientDownloadId, OperationError> {
-        let hash = match &upload {
-            FetchedLink::Magnet(magnet) => {
-                info_hash::from_magnet(magnet.expose()).ok_or_else(|| {
-                    OperationError::new(ErrorKind::InvalidInput, "the magnet has no v1 info hash")
-                })?
-            }
-            FetchedLink::Torrent(torrent) => {
-                info_hash::from_torrent(&torrent.0).ok_or_else(|| {
-                    OperationError::new(
-                        ErrorKind::InvalidInput,
-                        "the link is not a v1 torrent file",
-                    )
-                })?
-            }
+        let id = match &upload {
+            FetchedLink::Magnet(magnet) => client_download_id::from_magnet(magnet.expose())
+                .ok_or_else(|| {
+                    OperationError::new(ErrorKind::InvalidInput, "the magnet has no info hash")
+                })?,
+            FetchedLink::Torrent(torrent) => client_download_id::from_torrent(&torrent.0)
+                .ok_or_else(|| {
+                    OperationError::new(ErrorKind::InvalidInput, "the link is not a torrent file")
+                })?,
         };
-        let id = ClientDownloadId::from(hash);
         let response = self
             .send_unchecked(|c| {
                 c.request(Method::POST, "torrents/add")
@@ -449,7 +442,10 @@ impl LoginRefusal {
                 ErrorKind::Unavailable,
                 "qBittorrent refused the username or password",
             )
-            .with_hint("check qbittorrent.login"),
+            // qBittorrent answers a Host header naming another port with the same 401.
+            .with_hint(
+                "check qbittorrent.login, and that qbittorrent.url has the Web UI's own port",
+            ),
             Self::Banned(said) => OperationError::new(
                 ErrorKind::Unavailable,
                 format!("qBittorrent banned the login: {said}"),
@@ -524,11 +520,11 @@ mod tests {
     fn every_add_answer_shape_is_read() {
         assert!(added_by("Ok.").unwrap(), "5.0");
         assert!(!added_by("Fails.").unwrap(), "5.0");
-        let added = r#"{"success_count":1,"failure_count":0,"pending_count":0,
-            "added_torrent_ids":["ad1f0f6fb3c1cd2a7c0e9a52d9b0d7bbf2f5e1a0"]}"#;
+        // As 5.3.1 sent them: tests/fixtures/README.md.
+        let added = r#"{"added_torrent_ids":["651f1a1a6ef909df11d8e58a8daa0cd964a2fe5b"],"failure_count":0,"pending_count":0,"success_count":1}"#;
         assert!(added_by(added).unwrap(), "5.2 on, 200");
-        let pending = r#"{"success_count":0,"failure_count":0,"pending_count":1,
-            "added_torrent_ids":[]}"#;
+        let pending =
+            r#"{"added_torrent_ids":[],"failure_count":0,"pending_count":1,"success_count":0}"#;
         assert!(added_by(pending).unwrap(), "5.2 on, 202");
         let error = added_by("<html>proxy error</html>").unwrap_err();
         assert_eq!(error.kind, ErrorKind::Unavailable, "{error:?}");

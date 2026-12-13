@@ -1,6 +1,6 @@
 //! The Download client for qBittorrent.
 
-mod info_hash;
+mod client_download_id;
 mod qbittorrent;
 mod qbittorrent_settings;
 mod torrent;

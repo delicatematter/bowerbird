@@ -1,0 +1,278 @@
+//! The client against a real qBittorrent of your own, off by default: how to run it is in
+//! `tests/fixtures/README.md`. It makes trackerless torrents, so it talks to nobody else
+//! as long as that qBittorrent has DHT, PeX and LSD off.
+#![allow(clippy::unwrap_used, reason = "test setup outside #[test] functions")]
+
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant, SystemTime};
+
+use bowerbird_core::id::{IndexerId, ReleaseId};
+use bowerbird_core::plugin::{
+    ClientDownloadId, DownloadClient, DownloadState, DownloadStatus, FetchedLink, RemoveFiles,
+    TorrentFile,
+};
+use bowerbird_core::{Access, DownloadLink, ErrorKind, ExternalIds, Release};
+use bowerbird_http::{HttpClient, HttpSettings};
+use bowerbird_qbittorrent::{Qbittorrent, QbittorrentSettings};
+use serde_json::json;
+use sha1::{Digest, Sha1};
+use sha2::Sha256;
+
+const PIECE: usize = 16_384;
+const DEADLINE: Duration = Duration::from_secs(20);
+
+struct Live {
+    url: String,
+    password: String,
+    /// qBittorrent's save path, as it sees it.
+    save_path: PathBuf,
+    /// The same folder as this test sees it.
+    here: PathBuf,
+}
+
+impl Live {
+    fn from_env() -> Self {
+        let var = |name: &str| {
+            std::env::var(name).unwrap_or_else(|_| panic!("{name} is unset: see the README"))
+        };
+        Self {
+            url: var("BOWERBIRD_LIVE_QBITTORRENT_URL"),
+            password: var("BOWERBIRD_LIVE_QBITTORRENT_PASSWORD"),
+            save_path: var("BOWERBIRD_LIVE_QBITTORRENT_SAVE_PATH").into(),
+            here: var("BOWERBIRD_LIVE_QBITTORRENT_SAVE_PATH_HERE").into(),
+        }
+    }
+
+    fn client(&self, category: &str, password: &str) -> (Qbittorrent, tempfile::TempDir) {
+        let (dir, secrets) =
+            bowerbird_secrets::testing::secrets_with(&[("qbittorrent.password", password)]);
+        let settings: QbittorrentSettings = serde_json::from_value(json!({
+            "url": self.url,
+            "login": {"username": "admin", "password": "qbittorrent.password"},
+            "category": category,
+            "save_path": self.save_path,
+            "path_mappings": [{"client": self.save_path, "local": self.here}],
+        }))
+        .unwrap();
+        let http = HttpClient::new(&HttpSettings {
+            per_host_interval_ms: 0,
+            ..HttpSettings::default()
+        })
+        .unwrap();
+        (
+            Qbittorrent::new(settings, http, secrets).unwrap().unwrap(),
+            dir,
+        )
+    }
+}
+
+fn bytes(seed: &str, len: usize) -> Vec<u8> {
+    let mut out = Vec::with_capacity(len + 20);
+    let mut block = Sha1::digest(seed.as_bytes());
+    while out.len() < len {
+        out.extend_from_slice(&block);
+        block = Sha1::digest(block);
+    }
+    out.truncate(len);
+    out
+}
+
+fn string(text: &[u8]) -> Vec<u8> {
+    let mut out = format!("{}:", text.len()).into_bytes();
+    out.extend_from_slice(text);
+    out
+}
+
+/// A trackerless single-file torrent, its `info` keys in bencode's order. Hybrid needs
+/// `data` within one 16 KiB block, whose SHA-256 is then the v2 pieces root.
+fn torrent(name: &str, data: &[u8], hybrid: bool) -> Vec<u8> {
+    let length = format!("i{}e", data.len()).into_bytes();
+    let pieces: Vec<u8> = data.chunks(PIECE).flat_map(Sha1::digest).collect();
+    let mut info = b"d".to_vec();
+    if hybrid {
+        assert!(data.len() <= PIECE, "one block");
+        let mut leaf = b"d0:d6:length".to_vec();
+        leaf.extend_from_slice(&length);
+        leaf.extend_from_slice(b"11:pieces root");
+        leaf.extend_from_slice(&string(&Sha256::digest(data)));
+        leaf.extend_from_slice(b"ee");
+        info.extend_from_slice(b"9:file treed");
+        info.extend_from_slice(&string(name.as_bytes()));
+        info.extend_from_slice(&leaf);
+        info.push(b'e');
+    }
+    info.extend_from_slice(b"6:length");
+    info.extend_from_slice(&length);
+    if hybrid {
+        info.extend_from_slice(b"12:meta versioni2e");
+    }
+    info.extend_from_slice(b"4:name");
+    info.extend_from_slice(&string(name.as_bytes()));
+    info.extend_from_slice(format!("12:piece lengthi{PIECE}e6:pieces").as_bytes());
+    info.extend_from_slice(&string(&pieces));
+    info.push(b'e');
+    let mut torrent = b"d4:info".to_vec();
+    torrent.extend_from_slice(&info);
+    torrent.push(b'e');
+    torrent
+}
+
+fn release() -> Release {
+    Release {
+        id: ReleaseId::of(&IndexerId::new("live"), "live"),
+        indexer_id: IndexerId::new("live"),
+        name: "live".into(),
+        link: DownloadLink::marked("http://indexer/live.torrent", &Access::default()),
+        bytes: None,
+        seeders: None,
+        peers: None,
+        published_at: None,
+        ids: ExternalIds::default(),
+        info_url: None,
+        info_hash: None,
+    }
+}
+
+async fn add(client: &Qbittorrent, torrent: &[u8]) -> Result<ClientDownloadId, String> {
+    let started = Instant::now();
+    let added = client
+        .add(
+            &release(),
+            FetchedLink::Torrent(TorrentFile(torrent.to_vec())),
+        )
+        .await;
+    eprintln!("add answered and listed in {:?}", started.elapsed());
+    added.map_err(|error| format!("{:?}: {}", error.kind, error.message))
+}
+
+/// The status once it is out of `Queued` (qBittorrent checks the files first).
+async fn settled(client: &Qbittorrent, id: &ClientDownloadId) -> DownloadStatus {
+    let started = Instant::now();
+    let mut tick = tokio::time::interval(Duration::from_millis(100));
+    loop {
+        tick.tick().await;
+        let status = client.status(id).await.unwrap();
+        if status.state != DownloadState::Queued || started.elapsed() > DEADLINE {
+            return status;
+        }
+    }
+}
+
+/// Whether both the torrent and its file are gone.
+async fn removed(client: &Qbittorrent, id: &ClientDownloadId, file: &Path) -> bool {
+    let started = Instant::now();
+    let mut tick = tokio::time::interval(Duration::from_millis(100));
+    while started.elapsed() < DEADLINE {
+        tick.tick().await;
+        let status = client.status(id).await;
+        if matches!(status, Err(e) if e.kind == ErrorKind::NotFound) && !file.exists() {
+            return true;
+        }
+    }
+    false
+}
+
+#[tokio::test]
+#[ignore = "needs a qBittorrent of your own: tests/fixtures/README.md"]
+async fn the_client_reads_a_real_qbittorrent() {
+    let live = Live::from_env();
+    let run = SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let (client, _a) = live.client("bowerbird-live", &live.password);
+    let (other, _b) = live.client("bowerbird-live-other", &live.password);
+
+    // Data in place: qBittorrent checks it and seeds to nobody.
+    let name = format!("live-{run}-present.bin");
+    let data = bytes(&name, 40_000);
+    std::fs::write(live.here.join(&name), &data).unwrap();
+    let present = torrent(&name, &data, false);
+    let id = add(&client, &present).await.unwrap();
+    let status = settled(&client, &id).await;
+    assert_eq!(status.state, DownloadState::Completed, "{status:?}");
+    assert!((status.progress - 1.0).abs() < f32::EPSILON, "{status:?}");
+    assert_eq!(status.seconds_left, None, "{status:?}");
+    assert_eq!(status.ratio, Some(0.0), "{status:?}");
+    assert_eq!(status.bytes_done, Some(40_000), "{status:?}");
+    let paths: Vec<&Path> = status.files.iter().map(|f| f.path.as_path()).collect();
+    assert_eq!(paths, [live.here.join(&name)], "mapped to this side");
+
+    assert_eq!(
+        add(&client, &present).await,
+        Ok(id.clone()),
+        "ours: claimed"
+    );
+    let conflict = add(&other, &present).await.unwrap_err();
+    assert!(conflict.starts_with("Conflict"), "{conflict}");
+    let error = other.remove(&id, RemoveFiles::Delete).await.unwrap_err();
+    assert_eq!(error.kind, ErrorKind::Conflict, "{error:?}");
+
+    // No data and no peer: it stalls.
+    let absent_name = format!("live-{run}-absent.bin");
+    let absent = torrent(&absent_name, &bytes(&absent_name, 40_000), false);
+    let absent_id = add(&client, &absent).await.unwrap();
+    let status = settled(&client, &absent_id).await;
+    assert_eq!(status.state, DownloadState::Downloading, "{status:?}");
+    assert!(status.progress.abs() < f32::EPSILON, "{status:?}");
+    assert_eq!(status.seconds_left, None, "{status:?}");
+
+    let hybrid_name = format!("live-{run}-hybrid.bin");
+    let hybrid_data = bytes(&hybrid_name, 12_000);
+    std::fs::write(live.here.join(&hybrid_name), &hybrid_data).unwrap();
+    let hybrid = torrent(&hybrid_name, &hybrid_data, true);
+    let hybrid_id = add(&client, &hybrid).await.unwrap();
+    let status = settled(&client, &hybrid_id).await;
+    assert_eq!(status.state, DownloadState::Completed, "{status:?}");
+    assert_eq!(
+        add(&client, &hybrid).await,
+        Ok(hybrid_id.clone()),
+        "claimed"
+    );
+
+    let unreadable = add(&client, b"d4:infod6:pieces0:ee").await.unwrap_err();
+    assert!(unreadable.starts_with("InvalidInput"), "{unreadable}");
+
+    let listed: Vec<ClientDownloadId> = client
+        .list()
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|d| d.client_download_id)
+        .collect();
+    for wanted in [&id, &absent_id, &hybrid_id] {
+        assert!(listed.contains(wanted), "{wanted} in {listed:?}");
+    }
+
+    client.remove(&id, RemoveFiles::Keep).await.unwrap();
+    client
+        .remove(&absent_id, RemoveFiles::Delete)
+        .await
+        .unwrap();
+    client
+        .remove(&hybrid_id, RemoveFiles::Delete)
+        .await
+        .unwrap();
+    let hybrid_file = live.here.join(&hybrid_name);
+    assert!(removed(&client, &hybrid_id, &hybrid_file).await, "deleted");
+    let gone = client.status(&id).await.unwrap_err();
+    assert_eq!(gone.kind, ErrorKind::NotFound, "{gone:?}");
+    assert!(live.here.join(&name).exists(), "kept its file");
+    // Added again to its kept file, then removed with it.
+    let id = add(&client, &present).await.unwrap();
+    client.remove(&id, RemoveFiles::Delete).await.unwrap();
+    assert!(
+        removed(&client, &id, &live.here.join(&name)).await,
+        "deleted"
+    );
+
+    // One failure counts towards qBittorrent's ban; the client tries no second.
+    let (refused, _c) = live.client("bowerbird-live", "wrong");
+    for _ in 0..2 {
+        let error = refused.status(&id).await.unwrap_err();
+        assert_eq!(
+            error.message, "qBittorrent refused the username or password",
+            "{error:?}"
+        );
+    }
+}
