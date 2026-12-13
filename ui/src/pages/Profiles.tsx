@@ -17,14 +17,12 @@ export function Profiles() {
   );
   return (
     <section>
-      <div className="page-head">
-        <h1>Profiles</h1>
-      </div>
       {loaded.status === "loading" && <Loading />}
       {loaded.status === "failed" && <ErrorBox error={loaded.error} />}
       {loaded.status === "ready" && (
         <ConfigKind
           kind="profile"
+          page
           seeds={loaded.value.profiles.filter((profile) => profile.origin === "builtin").map(seed)}
           summary={(id) => {
             const profile = loaded.value.profiles.find((p) => p.id === id);

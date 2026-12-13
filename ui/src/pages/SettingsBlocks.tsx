@@ -189,15 +189,21 @@ export function ConfigItems({ page }: { page: SettingsPage }) {
 /** The one Library's kind and id (invariant 1), as Rust `Library::ID` and `refuse_id` hold it. */
 const LIBRARY = "library";
 
+const mapping = (value: unknown) =>
+  value !== null && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined;
+
 /** A built-in item a Config item of the same id would replace, such as a built-in Profile. */
 export type Seed = { id: string; item: unknown; label: string };
 
 /**
  * Every item of `kind`, editable, with a way to add one; `summary` goes beside each saved item's name, `extra` under
  * it, `state` beside each one on disk, and then no `ignored` pill. `inForce` is what an unset field holds.
+ * `page`: the kind is its page, so its label is the page heading, with `count` and Add beside it, not a second heading.
  */
 export function ConfigKind(props: {
   kind: string;
+  page?: boolean;
+  count?: ReactNode;
   seeds?: Seed[];
   summary?: (id: string) => ReactNode;
   extra?: (id: string) => ReactNode;
@@ -208,9 +214,20 @@ export function ConfigKind(props: {
   const list = useLoad(`config_list:${kind}`, () => call<ConfigListOutput>("config_list", { kind }), configApplied);
   const schema = useLoad("config_schema", () => call<ConfigSchemaOutput>("config_schema", {}), false);
   const draft = useDraft();
-  if (list.status === "loading" || schema.status === "loading") return <Loading />;
-  if (list.status === "failed") return <ErrorBox error={list.error} />;
-  if (schema.status === "failed") return <ErrorBox error={schema.error} />;
+  if (list.status !== "ready" || schema.status !== "ready") {
+    const body =
+      list.status === "failed" ? <ErrorBox error={list.error} /> : schema.status === "failed" ? <ErrorBox error={schema.error} /> : <Loading />;
+    return props.page ? (
+      <>
+        <div className="page-head">
+          <h1>{CONFIG_KIND_LABEL[kind]}</h1>
+        </div>
+        {body}
+      </>
+    ) : (
+      body
+    );
+  }
   const fields = schema.value.fields[kind] ?? [];
   const one = configKindOne(kind);
   const found = list.value.kinds[0];
@@ -229,11 +246,31 @@ export function ConfigKind(props: {
     }
     return out;
   };
+  const add =
+    kind !== LIBRARY ? (
+      <AddBox what={one} label={`New ${one} id`} placeholder="id" taken={ids} onAdd={(id) => draft.setItem(kind, id, blank(), undefined)} />
+    ) : (
+      ids.length === 0 && (
+        <div className="toolbar add-item">
+          <button type="button" onClick={() => draft.setItem(kind, LIBRARY, blank(), undefined)}>
+            Add {one}
+          </button>
+        </div>
+      )
+    );
   return (
     <>
-      <h2 className="section-title">
-        {CONFIG_KIND_LABEL[kind]} <span className="muted">· config/{folder}/</span>
-      </h2>
+      {props.page ? (
+        <div className="page-head">
+          <h1>{CONFIG_KIND_LABEL[kind]}</h1>
+          {props.count}
+          {add}
+        </div>
+      ) : (
+        <h2 className="section-title">
+          {CONFIG_KIND_LABEL[kind]} <span className="muted">· config/{folder}/</span>
+        </h2>
+      )}
       {ids.length === 0 && <Empty title="None set up" />}
       {ids.map((id) => (
         <ItemPanel
@@ -251,17 +288,7 @@ export function ConfigKind(props: {
           inForce={props.inForce}
         />
       ))}
-      {kind !== LIBRARY ? (
-        <AddBox what={one} label={`New ${one} id`} placeholder="id" taken={ids} onAdd={(id) => draft.setItem(kind, id, blank(), undefined)} />
-      ) : (
-        ids.length === 0 && (
-          <div className="toolbar add-item">
-            <button type="button" onClick={() => draft.setItem(kind, LIBRARY, blank(), undefined)}>
-              Add {one}
-            </button>
-          </div>
-        )
-      )}
+      {!props.page && add}
     </>
   );
 }
@@ -321,6 +348,7 @@ function ItemPanel(props: {
     // Each Root is edited in its own panel (`Roots`).
     shows: (field) => !(kind === LIBRARY && field.key === "roots"),
     inForce: inForce && ((field) => inForce(id, item, field)),
+    roots: kind === LIBRARY ? Object.keys(mapping(at(item, "roots")) ?? {}) : undefined,
   };
   const remove = () => {
     // A new item is only dropped: null against null leaves no draft.
@@ -438,8 +466,6 @@ export function Roots() {
     const original = file?.item ?? undefined;
     const drafted = draft.items[`${LIBRARY}/${LIBRARY}`];
     const item = drafted ? drafted.item : original;
-    const mapping = (value: unknown) =>
-      value !== null && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined;
     const roots = mapping(at(item, "roots"));
     const was = mapping(at(original, "roots")) ?? {};
     const rootField = schema.value.fields.library?.find((field) => field.key === "roots")?.item ?? undefined;

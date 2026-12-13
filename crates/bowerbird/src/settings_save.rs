@@ -146,6 +146,26 @@ async fn a_refused_value_says_what_its_field_takes() {
     );
 }
 
+/// The UI does not check `default_root`; this refusal, by its key, is the only check.
+#[tokio::test]
+async fn a_default_root_naming_no_root_is_refused_by_its_key() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let app = start(dir.path());
+    let library = json!({"kind": "library", "id": "library", "item": {
+        "roots": {"movies": {"path": "/m"}},
+        "default_root": "gone",
+    }});
+    let answer = call(&app, "settings_save", json!({ "config": [library] })).await;
+    let refused = &answer["errors"];
+    assert_eq!(
+        refused,
+        &json!([{"kind": "library", "id": "library", "field": "default_root", "message": "no Root named gone"}]),
+        "{answer}"
+    );
+    let listed = call(&app, "config_list", json!({"kind": "library"})).await;
+    assert_eq!(listed["kinds"][0]["items"], json!([]), "{listed}");
+}
+
 /// A setting is read once at start, so `serve` restarts on a save that changes one; the
 /// start that follows runs with every saved value.
 #[tokio::test]

@@ -249,6 +249,8 @@ export type Access = {
   /** What an unset group holds instead, such as a Rate limit from elsewhere. */
   inForce?: (field: Field) => ReactNode;
   disabled?: boolean;
+  /** The ids a `root` Field picks from: the Library item's Roots, as edited. */
+  roots?: string[];
 };
 
 /** A Field and everything under it, labelled with its YAML key. */
@@ -281,6 +283,7 @@ export function FieldEditor({ field, access, label }: { field: Field; access: Ac
           label={field.key}
           describedBy={described}
           errorOf={access.errorOf}
+          roots={access.roots}
           onChange={(v) => access.write(field.key, v)}
         />
         {simple(field) && (!field.required || field.default != null) && (
@@ -330,7 +333,7 @@ function withCode(text: string): ReactNode {
   return text.split("`").map((part, index) => (index % 2 === 1 ? <code key={index}>{part}</code> : part));
 }
 
-const simple = (field: Field) => ["text", "integer", "number", "choice", "switch", "profile"].includes(field.shape);
+const simple = (field: Field) => ["text", "integer", "number", "choice", "switch", "profile", "root"].includes(field.shape);
 
 /** A value as its input shows it, with the unit beside the input: "10 per minute", "on", "unset". */
 function shownValue(field: Field, value: unknown): string {
@@ -464,6 +467,7 @@ function Input(props: {
   /** The id of the field's description, for a screen reader. */
   describedBy?: string;
   errorOf?: Access["errorOf"];
+  roots?: string[];
   onChange: (value: unknown) => void;
 }) {
   const { field, value, disabled, label, describedBy, errorOf, onChange } = props;
@@ -501,6 +505,20 @@ function Input(props: {
       );
     case "profile":
       return <ProfileSelect label={label} describedBy={describedBy} value={typeof value === "string" ? value : ""} disabled={disabled} onChange={onChange} />;
+    case "root": {
+      const roots = props.roots ?? [];
+      const id = typeof value === "string" ? value : "";
+      return (
+        <select aria-label={label} aria-describedby={describedBy} value={id} disabled={disabled} onChange={(e) => onChange(e.target.value)}>
+          {!roots.includes(id) && <option value={id}>{id === "" ? "No Root" : id}</option>}
+          {roots.map((root) => (
+            <option key={root} value={root}>
+              {root}
+            </option>
+          ))}
+        </select>
+      );
+    }
     case "secret":
       return <SecretInput field={field} value={value} disabled={disabled} label={label} describedBy={describedBy} onChange={onChange} />;
     case "list":
@@ -627,7 +645,7 @@ function SecretInput(props: {
   );
 }
 
-const scalar = (field: Field) => ["text", "integer", "number", "choice", "switch", "secret", "profile"].includes(field.shape);
+const scalar = (field: Field) => ["text", "integer", "number", "choice", "switch", "secret", "profile", "root"].includes(field.shape);
 
 function ListInput(props: {
   field: Field;

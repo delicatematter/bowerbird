@@ -16,6 +16,8 @@ bowerbird_core::text_enum! {
         Secret = "secret",
         /// A Profile's id, one of profile_list's.
         Profile = "profile",
+        /// A Root's id, one of the Library's `roots`.
+        Root = "root",
         /// Items shaped as `item`.
         List = "list",
         /// Keys of the person's choosing, each value shaped as `item`.
@@ -79,6 +81,7 @@ impl Field {
             Shape::Choice => format!("one of {}", self.choices.join(", ")),
             Shape::Secret => "a Secret's name".to_owned(),
             Shape::Profile => "a Profile's id".to_owned(),
+            Shape::Root => "a Root's id".to_owned(),
             Shape::List => "a list".to_owned(),
             Shape::Map | Shape::Group => "keys and values".to_owned(),
             Shape::Any => "a value".to_owned(),
@@ -103,7 +106,7 @@ impl Field {
             self.minimum.is_none_or(|min| n >= min) && self.maximum.is_none_or(|max| n <= max)
         };
         let fits = match self.shape {
-            Shape::Text | Shape::Secret | Shape::Profile => value.is_string(),
+            Shape::Text | Shape::Secret | Shape::Profile | Shape::Root => value.is_string(),
             Shape::Integer => {
                 (value.is_i64() || value.is_u64()) && value.as_f64().is_some_and(within)
             }
@@ -304,6 +307,10 @@ impl Walker<'_> {
             field.shape = Shape::Profile;
             return field;
         }
+        if name == Some("RootId") {
+            field.shape = Shape::Root;
+            return field;
+        }
         let mut types: Vec<&str> = match schema.get("type") {
             Some(Value::String(t)) => vec![t.as_str()],
             Some(Value::Array(t)) => t.iter().filter_map(Value::as_str).collect(),
@@ -417,6 +424,7 @@ mod tests {
                 "mode": {"oneOf": [{"const": "a"}, {"enum": ["b", "c"]}]},
                 "key": {"anyOf": [{"$ref": "#/$defs/SecretName"}, {"type": "null"}]},
                 "profile": {"anyOf": [{"$ref": "#/$defs/ProfileId"}, {"type": "null"}]},
+                "root": {"$ref": "#/$defs/RootId"},
                 "hosts": {"type": "array", "items": {"type": "string"}},
                 "access": {"type": "object", "additionalProperties": {"$ref": "#/$defs/SecretName"}},
                 "limit": {"$ref": "#/$defs/Limit", "default": {"burst": 5}},
@@ -427,6 +435,7 @@ mod tests {
         let definitions = json!({
             "SecretName": {"type": "string"},
             "ProfileId": {"type": "string"},
+            "RootId": {"type": "string"},
             "Limit": {"type": "object", "properties": {"burst": {"type": "integer"}}}
         });
         let definitions = definitions.as_object().unwrap();
@@ -448,6 +457,7 @@ mod tests {
         assert!(by_key("s.key").nullable, "Option<Secret>");
         assert_eq!(by_key("s.profile").shape, Shape::Profile);
         assert!(by_key("s.profile").nullable, "Option<ProfileId>");
+        assert_eq!(by_key("s.root").shape, Shape::Root);
         assert_eq!(by_key("s.hosts").item.as_ref().unwrap().shape, Shape::Text);
         assert_eq!(by_key("s.access").shape, Shape::Map);
         let limit = by_key("s.limit");

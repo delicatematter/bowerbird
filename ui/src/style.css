@@ -559,6 +559,19 @@ main {
   font-size: 15px;
 }
 
+.page-head:has(.add-item) {
+  flex-wrap: wrap;
+}
+
+.page-head .toolbar.add-item {
+  flex-wrap: nowrap;
+  margin: 0 0 0 auto;
+}
+
+.page-head .toolbar.add-item input {
+  min-width: 0;
+}
+
 .section-title,
 .section-head {
   display: flex;

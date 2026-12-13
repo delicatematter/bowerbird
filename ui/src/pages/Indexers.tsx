@@ -59,16 +59,16 @@ export function Indexers() {
   };
   return (
     <section>
-      <div className="page-head">
-        <h1>Indexers</h1>
-        {saved.length > 0 && (
-          <span className="count">
-            {on} of {saved.length} on
-          </span>
-        )}
-      </div>
       <ConfigKind
         kind="indexer"
+        page
+        count={
+          saved.length > 0 && (
+            <span className="count">
+              {on} of {saved.length} on
+            </span>
+          )
+        }
         state={(id) => <StateWords listed={listedOf(id)} feed={feedOf(id)} />}
         inForce={inForce}
       />
