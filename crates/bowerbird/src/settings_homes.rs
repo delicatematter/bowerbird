@@ -53,9 +53,10 @@ async fn every_setting_and_config_kind_has_one_settings_subpage() {
     let secrets =
         bowerbird_secrets::Secrets::open(&folders.key, &folders.secrets).expect("Secrets open");
     let settings = Settings::defaults().expect("defaults load");
-    let app = crate::Loaded::new(settings, &folders, secrets)
-        .expect("app builds")
-        .app;
+    let settings = crate::Loaded::new(settings)
+        .expect("sections claimed")
+        .settings;
+    let app = crate::app(settings, &folders, secrets).expect("app builds");
     let context = || CallContext {
         caller: Caller::Local,
     };

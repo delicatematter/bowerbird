@@ -331,22 +331,19 @@ fn command() -> Command {
     )
 }
 
+/// Claims the start's own sections; `settings` keeps the rest for `app`.
 pub(crate) struct Loaded {
     observability: ObservabilitySettings,
     serve: ServeSettings,
-    pub(crate) app: App,
+    pub(crate) settings: Settings,
 }
 
 impl Loaded {
-    pub(crate) fn new(
-        mut settings: Settings,
-        folders: &Folders,
-        secrets: Secrets,
-    ) -> anyhow::Result<Self> {
+    pub(crate) fn new(mut settings: Settings) -> anyhow::Result<Self> {
         Ok(Self {
             observability: settings.section()?,
             serve: settings.section()?,
-            app: app(settings, folders, secrets)?,
+            settings,
         })
     }
 }
@@ -369,27 +366,26 @@ async fn run() -> anyhow::Result<Exit> {
     let secrets =
         tokio::task::spawn_blocking(move || Secrets::open(&opening.key, &opening.secrets))
             .await??;
-    let with = secrets.clone();
+    let state = folders.state.clone();
     let Loaded {
         observability,
         serve,
-        app:
-            App {
-                registry,
-                auth,
-                events,
-                engine,
-                schedules,
-                store,
-                saved,
-            },
-    } = tokio::task::spawn_blocking(move || {
-        Loaded::new(Settings::load(&folders.state, &flags)?, &folders, with)
-    })
-    .await??;
+        settings,
+    } = tokio::task::spawn_blocking(move || Loaded::new(Settings::load(&state, &flags)?)).await??;
     // Lives until `run` returns: dropping it flushes pending error reports.
     let observability = Observability::init(&observability, &secrets)?;
     secrets.log_opened();
+    let with = secrets.clone();
+    // After logging is up: the Config load warns of each item it leaves out.
+    let App {
+        registry,
+        auth,
+        events,
+        engine,
+        schedules,
+        store,
+        saved,
+    } = tokio::task::spawn_blocking(move || app(settings, &folders, with)).await??;
     for (key, origin) in &saved.running().unknown {
         tracing::warn!(key, %origin, "not a setting; left out");
     }

@@ -760,7 +760,6 @@ impl<K: ConfigKind> AnyKind for TypedKind<K> {
             };
             match parsed {
                 Ok(item) => {
-                    // #686: at start this runs before logging does, so these are lost.
                     if let Ok(content) = &file.content {
                         for key in self.unknown(content) {
                             tracing::warn!(
