@@ -177,12 +177,17 @@ impl Operation for SecretRemove {
         let uses = self.0.clone();
         let all = blocking(move || uses.all()).await?;
         if let Some(users) = all.get(&input.name).filter(|users| !users.is_empty()) {
+            // Bowerbird's own use has no field to rename, so no hint.
+            let named_in_field = users.iter().any(|user| user.field.is_some());
             let users: Vec<String> = users.iter().map(ToString::to_string).collect();
-            return Err(OperationError::new(
+            let mut error = OperationError::new(
                 ErrorKind::Conflict,
                 format!("Secret {} is used by {}", input.name, users.join(", ")),
-            )
-            .with_hint("name another Secret there, or remove the field, first"));
+            );
+            if named_in_field {
+                error = error.with_hint("name another Secret there, or remove the field, first");
+            }
+            return Err(error);
         }
         self.0.config.secrets().delete(input.name).await?;
         let config = self.0.config.clone();

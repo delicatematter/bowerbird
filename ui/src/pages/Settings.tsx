@@ -1,10 +1,10 @@
 import type { ReactNode } from "react";
 import { call } from "../api";
 import { MetadataNotice } from "../attribution";
-import { useLoad } from "../common";
+import { ErrorBox, Loading, useLoad } from "../common";
 import { DraftProvider } from "../fields";
 import { Link } from "../router";
-import type { User, WarningListOutput } from "../types";
+import type { SystemInfoOutput, User, WarningListOutput } from "../types";
 import { Account } from "./Account";
 import { Indexers } from "./Indexers";
 import { OnDisk, useOnDiskWaiting } from "./OnDisk";
@@ -98,6 +98,22 @@ export function SettingsLayout({ path, children }: { path: string; children: Rea
   );
 }
 
+/** Which Bowerbird is running. */
+function Build() {
+  const info = useLoad("system_info", () => call<SystemInfoOutput>("system_info", {}), false);
+  if (info.status === "loading") return <Loading />;
+  if (info.status === "failed") return <ErrorBox error={info.error} />;
+  const { version, commit } = info.value;
+  return (
+    <dl className="fields">
+      <dt>Version</dt>
+      <dd>{version}</dd>
+      <dt>Commit</dt>
+      <dd>{commit === "unknown" ? <span className="muted">unknown</span> : <code title={commit}>{commit.slice(0, 8)}</code>}</dd>
+    </dl>
+  );
+}
+
 function Subpage(props: { page: SettingsPage; title: string; children?: ReactNode }) {
   return (
     <section>
@@ -176,6 +192,7 @@ function Blocks({ page, user, onChanged }: { page: SettingsPage; user: User; onC
     case "advanced":
       return (
         <Subpage page={page} title="Advanced">
+          <Build />
           <Secrets />
         </Subpage>
       );

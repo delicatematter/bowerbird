@@ -37,6 +37,11 @@ export function homeOf(key: string): SettingsPage | undefined {
   return best?.page;
 }
 
+/** The page a Config kind's items are edited on. */
+export function kindHome(kind: string): SettingsPage | undefined {
+  return (Object.entries(HOMES) as [SettingsPage, { config: string[] }][]).find(([, home]) => home.config.includes(kind))?.[0];
+}
+
 /** Whether `field`, or any key under it, is homed on `page`. */
 function homedOn(field: Field, page: SettingsPage): boolean {
   if (field.shape === "group" && field.fields.length > 0) return field.fields.some((child) => homedOn(child, page));

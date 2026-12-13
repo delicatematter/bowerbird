@@ -180,3 +180,63 @@ async fn a_secret_saved_later_is_in_force_at_once_and_never_echoed() {
     let used_by = &secrets["secrets"][0]["used_by"][0];
     assert_eq!(used_by["id"], "one", "{secrets}");
 }
+
+/// #604: `secret_remove` refuses a Secret anything names, naming what; Bowerbird's own
+/// without a hint. One nothing names is removed.
+#[tokio::test]
+async fn a_secret_in_use_is_refused_and_an_unused_one_removed() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let app = start(dir.path());
+    app.auth.load_key().await.expect("key loads");
+    let (indexer, secrets) = tracker_three();
+    let spare = json!({"spare": "x"});
+    for input in [
+        json!({"config": [indexer], "secrets": secrets}),
+        json!({"secrets": spare}),
+    ] {
+        let answer = call(&app, "settings_save", input).await;
+        assert_eq!(answer["errors"], json!([]), "{answer}");
+    }
+    let refused = async |name: &str| {
+        let context = CallContext {
+            caller: Caller::Local,
+        };
+        let input = json!({ "name": name });
+        match app.registry.call(context, "secret_remove", input).await {
+            Ok(answer) => panic!("{name} removed: {answer}"),
+            Err(error) => (error.kind, error.message, error.hint),
+        }
+    };
+
+    let (kind, message, hint) = refused("session-signing-key").await;
+    assert_eq!(kind, bowerbird_core::ErrorKind::Conflict);
+    assert_eq!(message, "Secret session-signing-key is used by session");
+    assert_eq!(hint, None);
+    let (kind, message, hint) = refused("indexer.ok.access.password").await;
+    assert_eq!(kind, bowerbird_core::ErrorKind::Conflict);
+    assert_eq!(
+        message,
+        "Secret indexer.ok.access.password is used by indexer ok access.password"
+    );
+    assert_eq!(
+        hint.as_deref(),
+        Some("name another Secret there, or remove the field, first")
+    );
+
+    call(&app, "secret_remove", json!({"name": "spare"})).await;
+    let listed = call(&app, "secret_list", json!({})).await;
+    let names: Vec<&str> = listed["secrets"]
+        .as_array()
+        .expect("secrets")
+        .iter()
+        .filter_map(|secret| secret["name"].as_str())
+        .collect();
+    assert_eq!(
+        names,
+        [
+            "indexer.ok.access.password",
+            "indexer.ok.access.username",
+            "session-signing-key"
+        ]
+    );
+}

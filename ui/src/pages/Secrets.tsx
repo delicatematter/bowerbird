@@ -1,22 +1,45 @@
 // Settings > Advanced: the key's recipient, and every Secret with what names it.
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { call } from "../api";
 import { Empty, ErrorBox, Loading, useAction } from "../common";
 import { useSecretList } from "../fields";
+import { Link } from "../router";
 import type { SecretUse } from "../types";
+import { configItemWords } from "../words";
+import { homeOf, kindHome, type SettingsPage } from "./SettingsBlocks";
 
-const whereUsed = (use: SecretUse) => [use.by, use.id, use.field].filter((part) => part != null).join(" ");
+/** What a Secret's use reads as, and the page that edits it. */
+function whereUsed(use: SecretUse): { words: string; page?: SettingsPage } {
+  if (use.by === "session") return { words: "Sessions", page: "account" };
+  if (use.by === "settings" && use.field) return { words: use.field, page: homeOf(use.field) };
+  if (use.id) return { words: configItemWords(use.by, use.id), page: kindHome(use.by) };
+  return { words: use.by };
+}
+
+function UsedBy({ uses }: { uses: SecretUse[] }) {
+  return uses.map((use, index) => {
+    const { words, page } = whereUsed(use);
+    return (
+      <Fragment key={index}>
+        {index > 0 && ", "}
+        {page ? <Link to={`/settings/${page}`}>{words}</Link> : words}
+      </Fragment>
+    );
+  });
+}
 
 export function Secrets() {
   const list = useSecretList();
   const action = useAction();
   const [copied, setCopied] = useState(false);
+  const [confirming, setConfirming] = useState<string>();
   if (list.status === "loading") return <Loading />;
   if (list.status === "failed") return <ErrorBox error={list.error} />;
   const { recipient, secrets } = list.value;
   const copy = () => {
     void navigator.clipboard.writeText(recipient).then(() => setCopied(true));
   };
+  const remove = (name: string) => action.run(() => call("secret_remove", { name }), () => setConfirming(undefined));
   return (
     <>
       <h2 className="section-title">Secrets</h2>
@@ -53,19 +76,24 @@ export function Secrets() {
                     <td>
                       <span className={`pill ${secret.set ? "pill-done" : "pill-off"}`}>{secret.set ? "Set" : "Unset"}</span>
                     </td>
-                    <td>{secret.used_by.length === 0 ? <span className="muted">unused</span> : secret.used_by.map(whereUsed).join(", ")}</td>
+                    <td>{secret.used_by.length === 0 ? <span className="muted">unused</span> : <UsedBy uses={secret.used_by} />}</td>
                     <td>
-                      {secret.set && (
-                        <button
-                          type="button"
-                          className="danger"
-                          aria-label={`Delete ${secret.name}`}
-                          disabled={action.pending || secret.used_by.length > 0}
-                          onClick={() => action.run(() => call("secret_remove", { name: secret.name }))}
-                        >
-                          Delete
-                        </button>
-                      )}
+                      {secret.set &&
+                        secret.used_by.length === 0 &&
+                        (confirming === secret.name ? (
+                          <span className="confirm">
+                            <button type="button" className="danger" disabled={action.pending} onClick={() => remove(secret.name)}>
+                              Delete
+                            </button>
+                            <button type="button" disabled={action.pending} onClick={() => setConfirming(undefined)}>
+                              Back
+                            </button>
+                          </span>
+                        ) : (
+                          <button type="button" aria-label={`Delete ${secret.name}`} onClick={() => setConfirming(secret.name)}>
+                            Delete…
+                          </button>
+                        ))}
                     </td>
                   </tr>
                 ))}
