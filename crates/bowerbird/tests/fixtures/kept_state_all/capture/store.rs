@@ -10,7 +10,8 @@ use bowerbird_core::id::{
     ScheduleRunId,
 };
 use bowerbird_core::plugin::{
-    ClientDownloadId, DownloadProgress, DownloadState, MetadataSourceName, ReleaseDates, ShowType,
+    ClientDownloadId, DownloadFigures, DownloadProgress, DownloadState, MetadataSourceName,
+    ReleaseDates, ShowType,
 };
 use bowerbird_core::schedule::{ScheduleName, TimeUnit, When};
 use bowerbird_core::{
@@ -74,11 +75,14 @@ fn progress(part_ids: Vec<PartId>, every: bool) -> DownloadProgress {
             DownloadState::Queued
         },
         progress: if every { 0.5 } else { 0.0 },
-        bytes: every.then_some(2_000_000_000),
-        bytes_done: every.then_some(1_000_000_000),
-        bytes_per_second: every.then_some(5_000_000),
-        seconds_left: every.then_some(200),
         message: every.then(|| "stalled at 50%".into()),
+        figures: DownloadFigures {
+            bytes: every.then_some(2_000_000_000),
+            bytes_done: every.then_some(1_000_000_000),
+            bytes_per_second: every.then_some(5_000_000),
+            seconds_left: every.then_some(200),
+            ..DownloadFigures::default()
+        },
         reported_at: AT.into(),
     }
 }

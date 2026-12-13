@@ -1426,10 +1426,7 @@ mod tests {
                     .into_iter()
                     .next()
                     .unwrap();
-                let scripts =
-                    std::sync::Arc::new(bowerbird_script::ScriptHost::new(Default::default()));
-                let profile =
-                    bowerbird_rules::CompiledProfile::new(&profile_id, &profile, &scripts).unwrap();
+                let profile = bowerbird_rules::CompiledProfile::new(&profile_id, &profile).unwrap();
                 let judged = |name: &str, outcome| {
                     let judged = crate::decide::Judged {
                         release: release(name),

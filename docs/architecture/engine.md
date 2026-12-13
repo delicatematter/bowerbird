@@ -144,10 +144,10 @@
 **Because:** a refresh is idempotent and cheap behind the TMDB cache, and the pacer spreads the post-restart round. The status matters only between two refreshes, and the first refresh after a restart learns it again, so a column would buy pacing nothing.
 **Revisit if:** restarts are frequent and libraries large enough that the round after one matters.
 
-### Download progress lives on the Part rows, written each poll
-**Chose:** while a Job waits in Fetch, every poll writes the client's Download progress to each of its Parts `downloading`, or `available` under an upgrade (`part.download`, cleared by any other state set, which every Job step makes); `Job::download` reads it back. The client's `queued` stays in that progress, not in a new Part state.
+### Download progress lives on the Part rows, written when it changed
+**Chose:** while a Job waits in Fetch, a poll whose figures differ from the stored ones writes the client's Download progress to each of its Parts `downloading`, or `available` under an upgrade (`part.download`, cleared by any other state set, which every Job step makes); `Job::download` reads it back. The client's `queued` stays in that progress, not in a new Part state. `reported_at` is when the client first gave the figures stored.
 **Over:** keeping it in the engine's memory; a `job` column; a `queued` Part state.
-**Because:** `title_list` lives below the engine and cannot read its memory or tables (`title_get` is in the engine because it lists the `job` table). A held film's Library card reads "Downloading 42%" while its upgrade downloads. The cost is one UPDATE per poll per running Download. A `queued` Part state would need every reader of Part states (Want state, Scope, the scheduler) to treat it as `downloading`.
+**Because:** `title_list` lives below the engine and cannot read its memory or tables (`title_get` is in the engine because it lists the `job` table). A held film's Library card reads "Downloading 42%" while its upgrade downloads. The cost is one UPDATE per poll per running Download whose figures moved; a queued, paused or stalled one writes nothing. A `queued` Part state would need every reader of Part states (Want state, Scope, the scheduler) to treat it as `downloading`.
 **Revisit if:** many Downloads at a short poll interval make the writes visible.
 
 ### A refused Release sends the Job back to Search
@@ -180,11 +180,17 @@
 **Because:** a person reads and sets one number; "no seeders" and "no progress" are the same wait to them. Only tests leaned on the shorter one.
 **Revisit if:** magnets that never start hold a Part up long enough that people ask for a faster give-up.
 
+### One request per tick for every running Download
+**Chose:** a tick asks the client once (`DownloadClient::downloads`) for every Download its Jobs watch in Fetch; a Job that adds its Download during the tick asks for that one alone. Files (`DownloadClient::files`) are read only once a Download completes, and in Process.
+**Over:** a status call per Download, with its files, every tick.
+**Because:** each request waits on the per-host gap: two per Download made a tick of 50 Downloads take 50 s. A Download missing from the answer is gone, as a `not_found` was; an error in the answer applies to every Job it covers, as it would have to each call.
+**Revisit if:** a client cannot read many Downloads in one call.
+
 ### Keep a placed Download by default
-**Chose:** a placed Download stays in the client to seed (`downloads.after_placing: keep`); `remove`, `remove_at_ratio` or `remove_after_days` take it and its files out, checked at every poll.
+**Chose:** a placed Download stays in the client to seed (`downloads.after_placing: keep`); `remove`, `remove_at_ratio` or `remove_after_days` take it and its files out, checked at every poll. Ratios are read with one `list` call of the client's category every 10 minutes; one missing from it is no longer Bowerbird's and stops seeding.
 **Over:** removing at once, or a ratio limit by default.
 **Because:** placement shares blocks or hardlinks where the Root allows, so seeding costs nothing there; on a Root that copies, keeping doubles the space until removal, which the setting's note says. Days count from placing, not from the client's seeding time, so any client works, and a Download refused after placing some Parts can still be removed.
-**Revisit if:** many seeding Downloads make the per-poll status calls (only made with `remove_at_ratio`) a load on the client.
+**Revisit if:** a ratio limit must act within less than 10 minutes.
 
 ### Refuse only what the Release is to blame for
 **Chose:** a Release the download client would not add (or already holds outside the category), a Download that failed, stalled or vanished, came out under a quarter of the Release's size, held no video the Matcher took for a Part, or that a Processor or Verify refused, refuses the Release. Naming, Placer and Processor errors still send the Part `needs_help`. A Download is removed only when nothing was placed from it; a Release placed for some Parts ends the Job, and the comb searches the rest.

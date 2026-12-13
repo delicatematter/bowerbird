@@ -37,13 +37,19 @@
 | `torrents/info` `eta` | 8640000 or negative past a ratio limit | same | no estimate |
 | `torrents/info` `ratio` | -1 at or above 9999 | same | 9999 |
 
-The client waits for an added torrent to be listed: qBittorrent answers before libtorrent has it, and an early status call made the Download look vanished.
+The client waits for an added torrent to be listed: qBittorrent answers before libtorrent has it, and an early read made the Download look vanished.
 **Over:** branching on `app/version`.
 **Because:** one call fewer, and a 5.1 or a patched build answers in one of the two shapes whatever it calls itself. Remembering a refused password keeps the engine's retries from earning a one-hour ban after five tries.
 **Revisit if:** a qBittorrent release changes an answer shape again. The shapes are from qBittorrent's source, not yet seen from a running one (#457).
 
 ### The Downloads page lists the category in one call, through the engine
 **Chose:** `DownloadClient::list` reads the client's category in one `torrents/info` call; the engine's `download_list` joins it to the running and seeding Jobs by Client download id. It replaces `qbittorrent_list`, and a failed call is the client's `down` state, not an error.
-**Over:** a `status` call per held Download; the page joining `qbittorrent_list` to `job_list`.
+**Over:** a call per held Download; the page joining `qbittorrent_list` to `job_list`.
 **Because:** one call answers whether the client is up even when it holds nothing, and only the engine knows which Job and Title hold a Download and since when it seeds. `ClientDownload` names its fields, so the client's record (tracker URL, paths) never reaches a page.
 **Revisit if:** a category holds enough Downloads that one call per page read is slow.
+
+### Many Downloads in one `torrents/info`
+**Chose:** `DownloadClient::downloads` asks `torrents/info?hashes=a|b|c`, 100 hashes a request, and maps every entry; no hashes, no request, since qBittorrent reads an empty `hashes` as every torrent. `torrents/files` is read only by `files`, with one `torrents/info` for where the files sit.
+**Over:** `filter=downloading`; every hash in one request; reading files with every status.
+**Because:** seen against qBittorrent 5.3.1: `filter=downloading` holds `downloading`, `stalledDL` and `stoppedDL` but not `error`, so a failed Download would read as gone. qBittorrent itself read 2,001 hashes (82 KB of URL) in one request, but a reverse proxy in front of it may refuse a request line past 8 KB, nginx's default. It refreshes these figures about every 1.5 s, so a read is never staler than that.
+**Revisit if:** a proxy refuses 4 KB of URL.

@@ -2,8 +2,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use bowerbird_core::plugin::{
-    ClientDownload, ClientDownloadId, DownloadClient, DownloadFile, DownloadStatus, FetchedLink,
-    RemoveFiles,
+    ClientDownload, ClientDownloadId, DownloadClient, DownloadFile, FetchedLink, RemoveFiles,
 };
 use bowerbird_core::{ErrorKind, OperationError, Release};
 use bowerbird_http::{HttpClient, HttpError};
@@ -20,7 +19,7 @@ use tokio::time::Instant;
 
 use crate::client_download_id;
 use crate::qbittorrent_settings::{QbittorrentLogin, QbittorrentSettings, map_path};
-use crate::torrent::{NO_ETA, TorrentContentEntry, TorrentInfo, download_state};
+use crate::torrent::{TorrentContentEntry, TorrentInfo};
 
 #[derive(Debug, thiserror::Error)]
 pub enum QbittorrentError {
@@ -31,6 +30,10 @@ pub enum QbittorrentError {
 /// How long a refused username or password is believed before Bowerbird tries again:
 /// qBittorrent bans the address for an hour after five failures in a row.
 const REFUSED_FOR: Duration = Duration::from_secs(15 * 60);
+
+/// About 4 KB of URL: a reverse proxy in front of qBittorrent may refuse a request line
+/// past 8 KB (nginx's default), though qBittorrent itself read 2,001 hashes in one.
+const HASHES_PER_REQUEST: usize = 100;
 
 /// The Download client for qBittorrent's Web API v2 (qBittorrent 4.1 and later).
 pub struct Qbittorrent {
@@ -90,17 +93,7 @@ impl Qbittorrent {
             .await?;
         Ok(torrents
             .into_iter()
-            .map(|torrent| {
-                let (state, message) = download_state(&torrent.state);
-                ClientDownload {
-                    client_download_id: ClientDownloadId::new(torrent.hash),
-                    name: torrent.name,
-                    state,
-                    progress: torrent.progress,
-                    message,
-                    bytes: Some(torrent.size),
-                }
-            })
+            .map(TorrentInfo::client_download)
             .collect())
     }
 
@@ -253,13 +246,32 @@ impl Qbittorrent {
     }
 
     async fn info(&self, id: &ClientDownloadId) -> Result<Option<TorrentInfo>, OperationError> {
-        let torrents: Vec<TorrentInfo> = self
-            .json(|c| {
-                c.request(Method::GET, "torrents/info")
-                    .query(&[("hashes", id.as_str())])
-            })
-            .await?;
-        Ok(torrents.into_iter().next())
+        Ok(self
+            .infos(std::slice::from_ref(id))
+            .await?
+            .into_iter()
+            .next())
+    }
+
+    /// One request per [`HASHES_PER_REQUEST`] of `ids`, `|`-separated; none for none,
+    /// since qBittorrent reads an empty `hashes` as every torrent.
+    async fn infos(&self, ids: &[ClientDownloadId]) -> Result<Vec<TorrentInfo>, OperationError> {
+        let mut infos = Vec::new();
+        for chunk in ids.chunks(HASHES_PER_REQUEST) {
+            let hashes = chunk
+                .iter()
+                .map(ClientDownloadId::as_str)
+                .collect::<Vec<_>>()
+                .join("|");
+            let read: Vec<TorrentInfo> = self
+                .json(|c| {
+                    c.request(Method::GET, "torrents/info")
+                        .query(&[("hashes", hashes.as_str())])
+                })
+                .await?;
+            infos.extend(read);
+        }
+        Ok(infos)
     }
 
     async fn add_fetched(&self, upload: FetchedLink) -> Result<ClientDownloadId, OperationError> {
@@ -346,10 +358,10 @@ impl Qbittorrent {
         form
     }
 
-    async fn download_status(
+    async fn download_files(
         &self,
         id: &ClientDownloadId,
-    ) -> Result<DownloadStatus, OperationError> {
+    ) -> Result<Vec<DownloadFile>, OperationError> {
         let not_found = || {
             OperationError::new(
                 ErrorKind::NotFound,
@@ -369,28 +381,13 @@ impl Qbittorrent {
         }
         let files: Vec<TorrentContentEntry> = parse(self.check(response)?).await?;
         let root = self.map_path(info.files_root());
-        let files = files
+        Ok(files
             .into_iter()
             .map(|file| DownloadFile {
                 path: root.join(&file.name),
                 bytes: file.size,
             })
-            .collect();
-        let (state, message) = download_state(&info.state);
-        Ok(DownloadStatus {
-            state,
-            progress: info.progress,
-            message,
-            files,
-            bytes: Some(info.size),
-            bytes_done: info.amount_left.map(|left| info.size.saturating_sub(left)),
-            bytes_per_second: info.dlspeed,
-            seconds_left: info
-                .eta
-                .filter(|eta| (0..NO_ETA).contains(eta))
-                .and_then(|eta| u64::try_from(eta).ok()),
-            ratio: info.ratio(),
-        })
+            .collect())
     }
 
     async fn delete(
@@ -492,11 +489,25 @@ impl DownloadClient for Qbittorrent {
         self.add_fetched(fetched).boxed()
     }
 
-    fn status<'a>(
+    fn downloads<'a>(
+        &'a self,
+        ids: &'a [ClientDownloadId],
+    ) -> BoxFuture<'a, Result<Vec<ClientDownload>, OperationError>> {
+        async move {
+            let torrents = self.infos(ids).await?;
+            Ok(torrents
+                .into_iter()
+                .map(TorrentInfo::client_download)
+                .collect())
+        }
+        .boxed()
+    }
+
+    fn files<'a>(
         &'a self,
         id: &'a ClientDownloadId,
-    ) -> BoxFuture<'a, Result<DownloadStatus, OperationError>> {
-        self.download_status(id).boxed()
+    ) -> BoxFuture<'a, Result<Vec<DownloadFile>, OperationError>> {
+        self.download_files(id).boxed()
     }
 
     fn remove<'a>(

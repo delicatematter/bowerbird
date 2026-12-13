@@ -12,9 +12,10 @@ use crate::operation::{ErrorKind, OperationError};
 use crate::part::Part;
 use crate::plugin::{
     ClientDownload, ClientDownloadId, Container, ContainerReader, DestinationPath, DownloadClient,
-    DownloadFile, DownloadState, DownloadStatus, FeedPage, FetchedLink, FileMatch, IndexerProtocol,
-    Matcher, MetadataSource, PageToken, Placed, PlacementMethod, Placer, Processed, Processor,
-    RemoveFiles, SearchQuery, SourcePath, TitleMetadata, TitleQuery, Workspace,
+    DownloadFigures, DownloadFile, DownloadState, FeedPage, FetchedLink, FileMatch,
+    IndexerProtocol, Matcher, MetadataSource, PageToken, Placed, PlacementMethod, Placer,
+    Processed, Processor, RemoveFiles, SearchQuery, SourcePath, TitleMetadata, TitleQuery,
+    Workspace,
 };
 use crate::release::Release;
 use crate::title::{ExternalIds, Kind, Title};
@@ -153,12 +154,23 @@ pub struct FakeDownloadClient {
 #[derive(Debug, Default)]
 struct FakeDownloads {
     added: Vec<Release>,
-    statuses: HashMap<ClientDownloadId, DownloadStatus>,
+    statuses: HashMap<ClientDownloadId, FakeDownload>,
     removed: Vec<ClientDownloadId>,
     /// Those of `removed` whose files the client was told to keep.
     kept_files: Vec<ClientDownloadId>,
     add_error: Option<OperationError>,
     list_error: Option<OperationError>,
+    /// How often `downloads` and `list` were called.
+    downloads_calls: usize,
+    list_calls: usize,
+}
+
+#[derive(Debug, Clone)]
+struct FakeDownload {
+    state: DownloadState,
+    progress: f32,
+    figures: DownloadFigures,
+    files: Vec<DownloadFile>,
 }
 
 impl FakeDownloadClient {
@@ -172,23 +184,46 @@ impl FakeDownloadClient {
         lock(&self.downloads).list_error = error;
     }
 
-    pub fn set_status(&self, id: &ClientDownloadId, status: DownloadStatus) {
-        lock(&self.downloads).statuses.insert(id.clone(), status);
+    /// Keeps its files.
+    pub fn set_status(
+        &self,
+        id: &ClientDownloadId,
+        state: DownloadState,
+        progress: f32,
+        figures: DownloadFigures,
+    ) {
+        let mut downloads = lock(&self.downloads);
+        let files = downloads
+            .statuses
+            .get(id)
+            .map(|known| known.files.clone())
+            .unwrap_or_default();
+        downloads.statuses.insert(
+            id.clone(),
+            FakeDownload {
+                state,
+                progress,
+                figures,
+                files,
+            },
+        );
+    }
+
+    /// The files it answers for a Download it holds.
+    pub fn set_files(&self, id: &ClientDownloadId, files: Vec<DownloadFile>) {
+        if let Some(known) = lock(&self.downloads).statuses.get_mut(id) {
+            known.files = files;
+        }
     }
 
     pub fn complete(&self, id: &ClientDownloadId, files: Vec<DownloadFile>) {
-        self.set_status(
-            id,
-            DownloadStatus {
+        lock(&self.downloads).statuses.insert(
+            id.clone(),
+            FakeDownload {
                 state: DownloadState::Completed,
                 progress: 1.0,
-                message: None,
+                figures: DownloadFigures::default(),
                 files,
-                bytes: None,
-                bytes_done: None,
-                bytes_per_second: None,
-                seconds_left: None,
-                ratio: None,
             },
         );
     }
@@ -205,6 +240,33 @@ impl FakeDownloadClient {
     /// Those removed with `RemoveFiles::Keep`.
     pub fn kept_files(&self) -> Vec<ClientDownloadId> {
         lock(&self.downloads).kept_files.clone()
+    }
+
+    /// How many `downloads` calls were made.
+    pub fn downloads_calls(&self) -> usize {
+        lock(&self.downloads).downloads_calls
+    }
+
+    /// How many `list` calls were made.
+    pub fn list_calls(&self) -> usize {
+        lock(&self.downloads).list_calls
+    }
+}
+
+impl FakeDownloads {
+    /// Named after the Release added, `fake-1` first.
+    fn listed(&self, id: &ClientDownloadId) -> Option<ClientDownload> {
+        let download = self.statuses.get(id)?;
+        let index: usize = id.as_str().strip_prefix("fake-")?.parse().ok()?;
+        let release = self.added.get(index.checked_sub(1)?)?;
+        Some(ClientDownload {
+            client_download_id: id.clone(),
+            name: release.name.clone(),
+            state: download.state,
+            progress: download.progress,
+            message: None,
+            figures: download.figures.clone(),
+        })
     }
 }
 
@@ -223,27 +285,35 @@ impl DownloadClient for FakeDownloadClient {
         let id = ClientDownloadId::new(format!("fake-{}", downloads.added.len()));
         downloads.statuses.insert(
             id.clone(),
-            DownloadStatus {
+            FakeDownload {
                 state: DownloadState::Queued,
                 progress: 0.0,
-                message: None,
+                figures: DownloadFigures::default(),
                 files: Vec::new(),
-                bytes: None,
-                bytes_done: None,
-                bytes_per_second: None,
-                seconds_left: None,
-                ratio: None,
             },
         );
         future::ready(Ok(id)).boxed()
     }
 
-    fn status<'a>(
+    fn downloads<'a>(
+        &'a self,
+        ids: &'a [ClientDownloadId],
+    ) -> BoxFuture<'a, Result<Vec<ClientDownload>, OperationError>> {
+        let mut downloads = lock(&self.downloads);
+        downloads.downloads_calls += 1;
+        let found = ids.iter().filter_map(|id| downloads.listed(id)).collect();
+        future::ready(Ok(found)).boxed()
+    }
+
+    fn files<'a>(
         &'a self,
         id: &'a ClientDownloadId,
-    ) -> BoxFuture<'a, Result<DownloadStatus, OperationError>> {
-        let status = lock(&self.downloads).statuses.get(id).cloned();
-        future::ready(status.ok_or_else(|| not_found(id))).boxed()
+    ) -> BoxFuture<'a, Result<Vec<DownloadFile>, OperationError>> {
+        let files = lock(&self.downloads)
+            .statuses
+            .get(id)
+            .map(|download| download.files.clone());
+        future::ready(files.ok_or_else(|| not_found(id))).boxed()
     }
 
     fn remove<'a>(
@@ -265,28 +335,14 @@ impl DownloadClient for FakeDownloadClient {
         future::ready(result).boxed()
     }
 
-    /// Named after the Release added, `fake-1` first.
     fn list(&self) -> BoxFuture<'_, Result<Vec<ClientDownload>, OperationError>> {
-        let downloads = lock(&self.downloads);
+        let mut downloads = lock(&self.downloads);
+        downloads.list_calls += 1;
         if let Some(error) = &downloads.list_error {
             return future::ready(Err(error.clone())).boxed();
         }
-        let listed = downloads
-            .added
-            .iter()
-            .enumerate()
-            .filter_map(|(index, release)| {
-                let id = ClientDownloadId::new(format!("fake-{}", index + 1));
-                let status = downloads.statuses.get(&id)?;
-                Some(ClientDownload {
-                    client_download_id: id,
-                    name: release.name.clone(),
-                    state: status.state,
-                    progress: status.progress,
-                    message: status.message.clone(),
-                    bytes: status.bytes,
-                })
-            })
+        let listed = (1..=downloads.added.len())
+            .filter_map(|index| downloads.listed(&ClientDownloadId::new(format!("fake-{index}"))))
             .collect();
         future::ready(Ok(listed)).boxed()
     }
@@ -467,8 +523,9 @@ mod tests {
         let found = indexer.search(&query).await.unwrap();
         let fetched = indexer.fetch_link(&found[0]).await.unwrap();
         let id = download_client.add(&found[0], fetched).await.unwrap();
+        let ids = [id.clone()];
         assert_eq!(
-            download_client.status(&id).await.unwrap().state,
+            download_client.downloads(&ids).await.unwrap()[0].state,
             DownloadState::Queued
         );
         let file = |name: &str, bytes| DownloadFile {
@@ -476,7 +533,7 @@ mod tests {
             bytes,
         };
         client.complete(&id, vec![file("sample.mkv", 1), file("dune.mkv", 9)]);
-        let status = download_client.status(&id).await.unwrap();
+        let files = download_client.files(&id).await.unwrap();
 
         let title = Title {
             id: TitleId::generate(),
@@ -504,7 +561,7 @@ mod tests {
             release_dates: ReleaseDates::default(),
             absolute: None,
         };
-        let matches = matcher.match_files(&title, &[part], &status.files);
+        let matches = matcher.match_files(&title, &[part], &files);
         assert_eq!(matches.len(), 1, "{matches:?}");
         assert_eq!(matches[0].path, PathBuf::from("dune.mkv"));
         placer
@@ -521,6 +578,6 @@ mod tests {
             .remove(&id, RemoveFiles::Keep)
             .await
             .unwrap();
-        assert!(download_client.status(&id).await.is_err(), "removed");
+        assert!(download_client.files(&id).await.is_err(), "removed");
     }
 }

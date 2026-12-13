@@ -2,7 +2,7 @@
 
 use std::time::{Duration, Instant};
 
-use bowerbird_core::plugin::{DownloadState, DownloadStatus};
+use bowerbird_core::plugin::{ClientDownload, DownloadState};
 
 /// What the worker remembers of a Download between polls.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -14,8 +14,8 @@ pub(crate) struct Watch {
 
 /// How far the Download is, comparable between polls: bytes when the client says,
 /// otherwise millionths of its progress.
-pub(crate) fn done(status: &DownloadStatus) -> u64 {
-    status.bytes_done.unwrap_or_else(|| {
+pub(crate) fn done(status: &ClientDownload) -> u64 {
+    status.figures.bytes_done.unwrap_or_else(|| {
         let fraction = f64::from(status.progress);
         let fraction = if fraction.is_nan() {
             0.0

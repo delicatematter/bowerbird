@@ -22,7 +22,7 @@ pub struct LoggedEvent {
 #[serde(tag = "name", rename_all = "snake_case")]
 pub enum Nudge {
     /// A running Download's progress, as Fetch just stored it.
-    Download { download: DownloadProgress },
+    Download { download: Box<DownloadProgress> },
     /// A Job started or moved; only some moves write an Event.
     Job { job_id: JobId },
     /// An Indexer's Feed was read, or its link failure cleared.

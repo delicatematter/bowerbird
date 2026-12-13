@@ -11,7 +11,7 @@ use crate::plugin::FetchedLink;
 use crate::release::Release;
 use crate::text_enum;
 
-/// Add, status, remove a Download. One value per configured client; category and save
+/// Add, read, remove a Download. One value per configured client; category and save
 /// path are its own settings.
 pub trait DownloadClient: Send + Sync {
     /// Adds what the Release's Indexer fetched; the client never reaches an Indexer.
@@ -23,11 +23,18 @@ pub trait DownloadClient: Send + Sync {
         fetched: FetchedLink,
     ) -> BoxFuture<'a, Result<ClientDownloadId, OperationError>>;
 
-    /// `not_found` when the client no longer has it.
-    fn status<'a>(
+    /// Those of `ids` the client still has, in one call: one it no longer has is left out.
+    fn downloads<'a>(
+        &'a self,
+        ids: &'a [ClientDownloadId],
+    ) -> BoxFuture<'a, Result<Vec<ClientDownload>, OperationError>>;
+
+    /// The Download's files; empty until the client knows them, e.g. a magnet before its
+    /// metadata arrives. `not_found` when the client no longer has it.
+    fn files<'a>(
         &'a self,
         id: &'a ClientDownloadId,
-    ) -> BoxFuture<'a, Result<DownloadStatus, OperationError>>;
+    ) -> BoxFuture<'a, Result<Vec<DownloadFile>, OperationError>>;
 
     fn remove<'a>(
         &'a self,
@@ -39,18 +46,46 @@ pub trait DownloadClient: Send + Sync {
     fn list(&self) -> BoxFuture<'_, Result<Vec<ClientDownload>, OperationError>>;
 }
 
-/// One Download as the client lists it. Only these fields: the client's own record can
-/// carry a tracker URL with a passkey.
+/// One Download as the client reports it. Only these fields: the client's own record can
+/// carry a tracker URL with a passkey. `None` where the client does not say.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct ClientDownload {
     pub client_download_id: ClientDownloadId,
     /// The client's name for it, mostly the Release's.
     pub name: String,
     pub state: DownloadState,
-    /// 0.0 to 1.0 by contract, unchecked, as in `DownloadStatus`.
+    /// 0.0 to 1.0 by contract, unchecked: clients can send NaN or more than 1, so the
+    /// engine clamps.
     pub progress: f32,
+    /// The client's own words, mostly when `failed`.
     pub message: Option<String>,
+    #[serde(flatten)]
+    pub figures: DownloadFigures,
+}
+
+/// What a client reports of a Download beyond its state and progress. `None` where it
+/// does not say.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct DownloadFigures {
+    /// The client's own word for the Download's state, e.g. qBittorrent's `stalledDL`.
+    pub reported_state: Option<String>,
     pub bytes: Option<u64>,
+    pub bytes_done: Option<u64>,
+    /// Download speed.
+    pub bytes_per_second: Option<u64>,
+    pub upload_bytes_per_second: Option<u64>,
+    /// `None` also when the client cannot tell, e.g. no peers.
+    pub seconds_left: Option<u64>,
+    /// Connected peers that have every piece.
+    pub seeders: Option<u32>,
+    /// Connected peers that lack some piece.
+    pub leechers: Option<u32>,
+    /// Since the client added it, across its restarts.
+    pub bytes_downloaded: Option<u64>,
+    /// Since the client added it, across its restarts.
+    pub bytes_uploaded: Option<u64>,
+    /// Share ratio: bytes uploaded over bytes downloaded.
+    pub ratio: Option<f64>,
 }
 
 /// The client's own id for a Download, e.g. a torrent's info hash.
@@ -74,32 +109,8 @@ impl fmt::Display for ClientDownloadId {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
-pub struct DownloadStatus {
-    pub state: DownloadState,
-    /// 0.0 to 1.0 by contract, unchecked: clients can send NaN or more than 1, so the engine clamps.
-    pub progress: f32,
-    /// The client's own words, mostly when `failed`.
-    pub message: Option<String>,
-    /// Empty until the client knows them, e.g. a magnet before its metadata arrives.
-    pub files: Vec<DownloadFile>,
-    /// `None` where the client does not say.
-    #[serde(default)]
-    pub bytes: Option<u64>,
-    #[serde(default)]
-    pub bytes_done: Option<u64>,
-    #[serde(default)]
-    pub bytes_per_second: Option<u64>,
-    /// `None` also when the client cannot tell, e.g. no peers.
-    #[serde(default)]
-    pub seconds_left: Option<u64>,
-    /// Share ratio: bytes uploaded over bytes downloaded.
-    #[serde(default)]
-    pub ratio: Option<f64>,
-}
-
-/// A running Download's latest Download status, without its files: what a page shows
-/// without asking the client.
+/// A running Download as its client last reported it, without its files, with the Parts
+/// it is for: what a page shows without asking the client.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct DownloadProgress {
     pub client_download_id: ClientDownloadId,
@@ -109,39 +120,40 @@ pub struct DownloadProgress {
     pub state: DownloadState,
     /// 0.0 to 1.0.
     pub progress: f32,
-    pub bytes: Option<u64>,
-    pub bytes_done: Option<u64>,
-    pub bytes_per_second: Option<u64>,
-    pub seconds_left: Option<u64>,
     pub message: Option<String>,
-    /// RFC 3339, UTC: when the client gave these figures. Pages show them as of then.
+    #[serde(flatten)]
+    pub figures: DownloadFigures,
+    /// RFC 3339, UTC: when the client first gave these figures. Pages show them as of
+    /// then.
     pub reported_at: String,
 }
 
 impl DownloadProgress {
-    pub fn new(
-        client_download_id: ClientDownloadId,
-        part_ids: Vec<PartId>,
-        status: &DownloadStatus,
-        reported_at: String,
-    ) -> Self {
-        let progress = if status.progress.is_nan() {
+    pub fn new(part_ids: Vec<PartId>, download: &ClientDownload, reported_at: String) -> Self {
+        let progress = if download.progress.is_nan() {
             0.0
         } else {
-            status.progress.clamp(0.0, 1.0)
+            download.progress.clamp(0.0, 1.0)
         };
         Self {
-            client_download_id,
+            client_download_id: download.client_download_id.clone(),
             part_ids,
-            state: status.state,
+            state: download.state,
             progress,
-            bytes: status.bytes,
-            bytes_done: status.bytes_done,
-            bytes_per_second: status.bytes_per_second,
-            seconds_left: status.seconds_left,
-            message: status.message.clone(),
+            message: download.message.clone(),
+            figures: download.figures.clone(),
             reported_at,
         }
+    }
+
+    /// The same figures for the same Parts, whenever reported.
+    pub fn same_as(&self, other: &Self) -> bool {
+        self.client_download_id == other.client_download_id
+            && self.part_ids == other.part_ids
+            && self.state == other.state
+            && self.progress == other.progress
+            && self.message == other.message
+            && self.figures == other.figures
     }
 }
 
@@ -168,4 +180,21 @@ pub struct DownloadFile {
 pub enum RemoveFiles {
     Keep,
     Delete,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A Part's `download` written before the figures beyond speed and seconds left.
+    #[test]
+    fn a_stored_progress_without_the_newer_figures_reads() {
+        let stored = r#"{"client_download_id":"abc","part_ids":["part_0123456789abcdefg"],"state":"downloading",
+            "progress":0.5,"bytes":100,"bytes_done":50,"bytes_per_second":10,
+            "seconds_left":5,"message":null,"reported_at":"2026-12-13T03:43:47Z"}"#;
+        let progress: DownloadProgress = serde_json::from_str(stored).unwrap();
+        assert_eq!(progress.figures.bytes_done, Some(50));
+        assert_eq!(progress.figures.seeders, None);
+        assert_eq!(progress.figures.reported_state, None);
+    }
 }

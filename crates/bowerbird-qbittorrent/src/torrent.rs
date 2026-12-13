@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
-use bowerbird_core::plugin::DownloadState;
+use bowerbird_core::plugin::{ClientDownload, ClientDownloadId, DownloadFigures, DownloadState};
 use serde::Deserialize;
 
 /// One entry of `/api/v2/torrents/info`; only the fields Bowerbird reads.
@@ -17,6 +17,18 @@ pub(crate) struct TorrentInfo {
     pub amount_left: Option<u64>,
     #[serde(default)]
     pub dlspeed: Option<u64>,
+    #[serde(default)]
+    pub upspeed: Option<u64>,
+    /// Connected seeders and leechers.
+    #[serde(default)]
+    pub num_seeds: Option<u32>,
+    #[serde(default)]
+    pub num_leechs: Option<u32>,
+    /// Since the torrent was added, across restarts; `*_session` count since start.
+    #[serde(default)]
+    pub downloaded: Option<u64>,
+    #[serde(default)]
+    pub uploaded: Option<u64>,
     /// Seconds; [`NO_ETA`] when qBittorrent cannot tell. A seeding torrent past its share
     /// limit, not yet stopped, answered 0; its source lets one still uploading go negative.
     #[serde(default)]
@@ -43,6 +55,34 @@ impl TorrentInfo {
     pub fn ratio(&self) -> Option<f64> {
         self.raw_ratio
             .map(|ratio| if ratio < 0.0 { MAX_RATIO } else { ratio })
+    }
+
+    pub fn client_download(self) -> ClientDownload {
+        let (state, message) = download_state(&self.state);
+        let figures = DownloadFigures {
+            bytes: Some(self.size),
+            bytes_done: self.amount_left.map(|left| self.size.saturating_sub(left)),
+            bytes_per_second: self.dlspeed,
+            upload_bytes_per_second: self.upspeed,
+            seconds_left: self
+                .eta
+                .filter(|eta| (0..NO_ETA).contains(eta))
+                .and_then(|eta| u64::try_from(eta).ok()),
+            seeders: self.num_seeds,
+            leechers: self.num_leechs,
+            bytes_downloaded: self.downloaded,
+            bytes_uploaded: self.uploaded,
+            ratio: self.ratio(),
+            reported_state: Some(self.state),
+        };
+        ClientDownload {
+            client_download_id: ClientDownloadId::new(self.hash),
+            name: self.name,
+            state,
+            progress: self.progress,
+            message,
+            figures,
+        }
     }
 
     /// What `/torrents/files` names are relative to right now.
@@ -186,6 +226,30 @@ mod tests {
         let finished = &torrents[9];
         assert_eq!(finished.download_path, Path::new("/downloads/incomplete"));
         assert_eq!(finished.files_root(), Path::new("/downloads"));
+    }
+
+    /// Recorded from the seeding side while a peer fetched it: tests/fixtures/README.md.
+    #[test]
+    fn an_uploading_torrent_carries_its_upload_figures() {
+        let path = format!(
+            "{}/tests/fixtures/recorded-5.3.1/torrents_info_uploading.json",
+            env!("CARGO_MANIFEST_DIR")
+        );
+        let torrents: Vec<TorrentInfo> =
+            serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        let download = torrents[0].clone().client_download();
+        assert_eq!(download.state, DownloadState::Completed);
+        let figures = download.figures;
+        assert_eq!(figures.reported_state.as_deref(), Some("uploading"));
+        assert_eq!(figures.upload_bytes_per_second, Some(451_925));
+        assert_eq!((figures.seeders, figures.leechers), (Some(0), Some(1)));
+        assert_eq!(figures.bytes_uploaded, Some(27_486_710));
+        assert_eq!(figures.seconds_left, None, "8640000 is no estimate");
+        assert!(
+            figures
+                .ratio
+                .is_some_and(|ratio| (ratio - 0.273).abs() < 0.001)
+        );
     }
 
     #[test]

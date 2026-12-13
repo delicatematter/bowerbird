@@ -10,9 +10,9 @@ use bowerbird_core::id::{
     IndexerId, JobId, MediaFileId, PartId, ProfileId, ReleaseId, RootId, TitleId, WantId,
 };
 use bowerbird_core::plugin::{
-    ClientDownloadId, Container, DestinationPath, DownloadFile, DownloadProgress, DownloadState,
-    DownloadStatus, FailingCause, Placed, PlacementMethod, Processed, RemoveFiles, Retire,
-    SearchQuery, SourcePath, TitleMetadata, Unchecked, Workspace, unchecked,
+    ClientDownload, ClientDownloadId, Container, DestinationPath, DownloadClient, DownloadFile,
+    DownloadProgress, DownloadState, FailingCause, Placed, PlacementMethod, Processed, RemoveFiles,
+    Retire, SearchQuery, SourcePath, TitleMetadata, Unchecked, Workspace, unchecked,
 };
 use bowerbird_core::{
     ErrorKind, Event, EventBus, Kind, Library, Nudge, OperationError, Part, PartState,
@@ -92,6 +92,19 @@ pub(crate) struct Inner {
     watches: Mutex<HashMap<JobId, Watch>>,
     /// The media paths whose free space a scrape is reading now.
     pub(crate) statting: Arc<std::sync::Mutex<HashSet<PathBuf>>>,
+    /// When the seeding sweep last read ratios from the client, Unix seconds.
+    ratios_read_at: Mutex<Option<i64>>,
+}
+
+/// How often the seeding sweep reads ratios: one list call each time.
+const READ_RATIOS_EVERY: i64 = 10 * 60;
+
+/// What the client said, in one call at the start of a tick, of the Downloads its Jobs
+/// watch.
+#[derive(Default)]
+struct Polled {
+    asked: HashSet<ClientDownloadId>,
+    answer: Option<Result<HashMap<ClientDownloadId, ClientDownload>, OperationError>>,
 }
 
 /// The worker's last probe of each Root, and the Library Config it probed under.
@@ -149,7 +162,7 @@ struct Stop {
     step: NewStepResult,
 }
 
-/// Why `status` has no Download status.
+/// Why the client gave no answer about a Download.
 enum Lost {
     Stop(Stop),
     /// The client no longer has the Download.
@@ -247,6 +260,7 @@ impl Engine {
                 refresh_since: Mutex::default(),
                 watches: Mutex::default(),
                 statting: Arc::default(),
+                ratios_read_at: Mutex::default(),
                 settings,
                 downloads,
                 wants,
@@ -573,10 +587,11 @@ impl Engine {
             .lock()
             .await
             .retain(|id, _| running.iter().any(|row| row.job.id == *id));
+        let polled = self.poll(&running).await;
         for mut job in running {
             loop {
                 let id = job.job.id.clone();
-                match self.advance(&job, now).await {
+                match self.advance(&job, &polled, now).await {
                     Ok(Advanced::Waiting) => break,
                     Ok(Advanced::Moved) => {}
                     Err(error) => {
@@ -598,6 +613,26 @@ impl Engine {
         Ok(())
     }
 
+    /// Every Download the running Jobs watch in Fetch, in one call to the client.
+    async fn poll(&self, running: &[JobRow]) -> Polled {
+        let Some(client) = &self.inner.plugins.download_client else {
+            return Polled::default();
+        };
+        let ids: Vec<ClientDownloadId> = running
+            .iter()
+            .filter(|row| row.job.stage == Stage::Fetch)
+            .filter_map(|row| row.job.client_download_id.clone())
+            .collect();
+        if ids.is_empty() {
+            return Polled::default();
+        }
+        let answer = client.downloads(&ids).await.map(by_id);
+        Polled {
+            asked: ids.into_iter().collect(),
+            answer: Some(answer),
+        }
+    }
+
     /// Removes each placed Download that `downloads` says has seeded enough, with its
     /// files. Only Downloads a Job added are tracked, and the client removes only those in
     /// its own category.
@@ -610,6 +645,28 @@ impl Engine {
             return Ok(());
         }
         let placed = self.inner.store.call(move |c| job::seeding(c, now)).await?;
+        if placed.is_empty() {
+            return Ok(());
+        }
+        let ratios = if settings.remove_at_ratio.is_some() && self.ratios_due(now).await {
+            match client.list().await {
+                Ok(listed) => {
+                    *self.inner.ratios_read_at.lock().await = Some(now);
+                    Some(
+                        listed
+                            .into_iter()
+                            .map(|download| (download.client_download_id, download.figures.ratio))
+                            .collect::<HashMap<_, _>>(),
+                    )
+                }
+                Err(error) => {
+                    tracing::warn!(%error, "reading seeding ratios; retrying");
+                    None
+                }
+            }
+        } else {
+            None
+        };
         for seeding in placed {
             let job::Seeding {
                 job_id,
@@ -617,25 +674,16 @@ impl Engine {
                 client_download_id: id,
                 seeded,
             } = seeding;
-            let ratio = if settings.remove_at_ratio.is_some() {
-                match client.status(&id).await {
-                    Ok(status) => status.ratio,
-                    Err(error) if error.kind == ErrorKind::NotFound => {
+            let ratio = match &ratios {
+                Some(ratios) => match ratios.get(&id) {
+                    Some(ratio) => *ratio,
+                    // Gone from the client's category: no longer Bowerbird's to remove.
+                    None => {
                         self.stop_seeding(&job_id, None).await;
                         continue;
                     }
-                    Err(error) if error.kind == ErrorKind::Unavailable => {
-                        tracing::warn!(%error, "download client unavailable; retrying");
-                        return Ok(());
-                    }
-                    // One Download failing must not starve the rest of the sweep.
-                    Err(error) => {
-                        tracing::warn!(%job_id, %error, "reading a seeding Download");
-                        continue;
-                    }
-                }
-            } else {
-                None
+                },
+                None => None,
             };
             let Some(reason) = seeding::removal(settings, ratio, seeded) else {
                 continue;
@@ -657,6 +705,16 @@ impl Engine {
             self.stop_seeding(&job_id, step).await;
         }
         Ok(())
+    }
+
+    /// Whether [`READ_RATIOS_EVERY`] passed since the last successful read.
+    async fn ratios_due(&self, now: i64) -> bool {
+        !self
+            .inner
+            .ratios_read_at
+            .lock()
+            .await
+            .is_some_and(|at| now - at < READ_RATIOS_EVERY)
     }
 
     async fn stop_seeding(&self, job_id: &JobId, step: Option<NewStepResult>) {
@@ -1594,7 +1652,12 @@ impl Engine {
             .await?)
     }
 
-    async fn advance(&self, running: &JobRow, now: i64) -> Result<Advanced, StoreError> {
+    async fn advance(
+        &self,
+        running: &JobRow,
+        polled: &Polled,
+        now: i64,
+    ) -> Result<Advanced, StoreError> {
         let job = &running.job;
         let title_id = job.title_id.clone();
         let (title, parts) = self
@@ -1638,7 +1701,8 @@ impl Engine {
                 self.fetch(job, &title, &held, release).await
             }
             (_, Stage::Fetch, Some(release), Some(id)) => {
-                self.watch(job, &title, &held, release, id).await
+                self.watch(job, &title, &held, release, id, polled, now)
+                    .await
             }
             (_, Stage::Process | Stage::Place, Some(release), Some(id)) => {
                 self.process_and_place(job, &title, held, release, id).await
@@ -2314,9 +2378,13 @@ impl Engine {
         }
     }
 
-    /// Keeps the Download's progress on its Parts while it runs: a store write per poll.
+    /// Keeps the Download's progress on its Parts while it runs, written when it changed.
     /// A Download that failed, stalled, vanished or came out far smaller than its Release
     /// said gets the Release refused.
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "the Job's parts as `advance` holds them, the tick's poll and clock"
+    )]
     async fn watch(
         &self,
         job: &Job,
@@ -2324,23 +2392,14 @@ impl Engine {
         held: &[Part],
         release: &Release,
         id: &ClientDownloadId,
+        polled: &Polled,
+        now: i64,
     ) -> Option<Transition> {
-        let status = match self.status(Stage::Fetch, id).await {
+        let status = match self.download(id, polled).await {
             Ok(status) => status?,
-            Err(Lost::Stop(stop)) => {
-                self.inner.watches.lock().await.remove(&job.id);
-                return Some(stopped(stop));
-            }
-            Err(Lost::Gone(reason)) => {
+            Err(lost) => {
                 return self
-                    .refuse_all(
-                        job,
-                        title,
-                        held,
-                        release,
-                        Stage::Fetch,
-                        (RefusalCause::Vanished, reason),
-                    )
+                    .lost(job, title, held, release, Stage::Fetch, lost)
                     .await;
             }
         };
@@ -2348,12 +2407,8 @@ impl Engine {
             status.state,
             DownloadState::Queued | DownloadState::Downloading | DownloadState::Paused
         ) {
-            let progress = DownloadProgress::new(
-                id.clone(),
-                job.part_ids.clone(),
-                &status,
-                date::timestamp(date::now_seconds()),
-            );
+            let progress =
+                DownloadProgress::new(job.part_ids.clone(), &status, date::timestamp(now));
             let download = progress.clone();
             let written = self
                 .inner
@@ -2361,36 +2416,49 @@ impl Engine {
                 .call(move |c| want::set_download(c, &progress))
                 .await;
             match written {
-                Ok(()) => self.inner.bus.nudge(Nudge::Download { download }),
+                Ok(true) => self.inner.bus.nudge(Nudge::Download {
+                    download: Box::new(download),
+                }),
+                Ok(false) => {}
                 Err(error) => {
                     tracing::warn!(job_id = %job.id, %error, "keeping Download progress");
                 }
             }
         }
         let reason = match status.state {
-            DownloadState::Completed => match short_of(release, &status.files) {
-                Some(reason) => (RefusalCause::Short, reason),
-                None => {
-                    self.inner.watches.lock().await.remove(&job.id);
-                    return Some(Transition {
-                        steps: vec![NewStepResult::new(
-                            Stage::Fetch,
-                            "download client",
-                            StepOutcome::Ok,
-                            match status.files.len() {
-                                1 => "completed, 1 file".to_owned(),
-                                n => format!("completed, {n} files"),
-                            },
-                        )],
-                        ..ended(
-                            Stage::Process,
-                            JobState::Running,
-                            PartState::Processing,
-                            Vec::new(),
-                        )
-                    });
+            DownloadState::Completed => {
+                let files = match self.files(Stage::Fetch, id).await {
+                    Ok(files) => files?,
+                    Err(lost) => {
+                        return self
+                            .lost(job, title, held, release, Stage::Fetch, lost)
+                            .await;
+                    }
+                };
+                match short_of(release, &files) {
+                    Some(reason) => (RefusalCause::Short, reason),
+                    None => {
+                        self.inner.watches.lock().await.remove(&job.id);
+                        return Some(Transition {
+                            steps: vec![NewStepResult::new(
+                                Stage::Fetch,
+                                "download client",
+                                StepOutcome::Ok,
+                                match files.len() {
+                                    1 => "completed, 1 file".to_owned(),
+                                    n => format!("completed, {n} files"),
+                                },
+                            )],
+                            ..ended(
+                                Stage::Process,
+                                JobState::Running,
+                                PartState::Processing,
+                                Vec::new(),
+                            )
+                        });
+                    }
                 }
-            },
+            }
             DownloadState::Failed => (
                 RefusalCause::Failed,
                 status
@@ -2691,8 +2759,8 @@ impl Engine {
         let Some(client) = &self.inner.plugins.download_client else {
             return Ok(None);
         };
-        let files = match client.status(id).await {
-            Ok(status) => status.files,
+        let files = match client.files(id).await {
+            Ok(files) => files,
             Err(error) if error.kind == ErrorKind::Unavailable => return Err(error),
             Err(error) if error.kind == ErrorKind::NotFound => return Ok(None),
             Err(error) => {
@@ -2714,14 +2782,51 @@ impl Engine {
         .unwrap_or_else(|error| Some(error.to_string()))
     }
 
-    /// `Ok(None)` while the client is unreachable: try again next tick.
-    async fn status(
+    /// What the client says of the Download: from the tick's poll when it asked, else
+    /// asked now. `Ok(None)` while the client is unreachable: try again next tick.
+    async fn download(
+        &self,
+        id: &ClientDownloadId,
+        polled: &Polled,
+    ) -> Result<Option<ClientDownload>, Lost> {
+        let client = self.client(Stage::Fetch)?;
+        let asked_now;
+        let answer = match polled.answer.as_ref().filter(|_| polled.asked.contains(id)) {
+            Some(answer @ Ok(_)) => answer,
+            Some(answer @ Err(error)) if error.kind == ErrorKind::Unavailable => answer,
+            // Added this tick, after the poll; or the poll failed, maybe for another
+            // Download's sake, which must not stop this Job.
+            _ => {
+                asked_now = client.downloads(std::slice::from_ref(id)).await.map(by_id);
+                &asked_now
+            }
+        };
+        match answer {
+            Ok(read) => match read.get(id) {
+                Some(download) => Ok(Some(download.clone())),
+                None => Err(Lost::Gone(
+                    "the Download is gone from the client".to_owned(),
+                )),
+            },
+            Err(error) => lost_to(Stage::Fetch, error.clone()),
+        }
+    }
+
+    /// The Download's files. `Ok(None)` while the client is unreachable.
+    async fn files(
         &self,
         stage: Stage,
         id: &ClientDownloadId,
-    ) -> Result<Option<DownloadStatus>, Lost> {
-        let Some(client) = &self.inner.plugins.download_client else {
-            return Err(Lost::Stop(Stop {
+    ) -> Result<Option<Vec<DownloadFile>>, Lost> {
+        match self.client(stage)?.files(id).await {
+            Ok(files) => Ok(Some(files)),
+            Err(error) => lost_to(stage, error),
+        }
+    }
+
+    fn client(&self, stage: Stage) -> Result<&Arc<dyn DownloadClient>, Lost> {
+        self.inner.plugins.download_client.as_ref().ok_or_else(|| {
+            Lost::Stop(Stop {
                 part_state: PartState::NeedsHelp,
                 step: NewStepResult::new(
                     stage,
@@ -2729,22 +2834,36 @@ impl Engine {
                     StepOutcome::Failed,
                     "no download client configured",
                 ),
-            }));
-        };
-        match client.status(id).await {
-            Ok(status) => Ok(Some(status)),
-            Err(error) if error.kind == ErrorKind::Unavailable => {
-                tracing::warn!(%error, "download client unavailable; retrying");
-                Ok(None)
+            })
+        })
+    }
+
+    /// A Download the client lost stops the Job, or refuses its Release when it is gone.
+    async fn lost(
+        &self,
+        job: &Job,
+        title: &Title,
+        held: &[Part],
+        release: &Release,
+        stage: Stage,
+        lost: Lost,
+    ) -> Option<Transition> {
+        match lost {
+            Lost::Stop(stop) => {
+                self.inner.watches.lock().await.remove(&job.id);
+                Some(stopped(stop))
             }
-            Err(error) if error.kind == ErrorKind::NotFound => Err(Lost::Gone(format!(
-                "the Download is gone from the client: {}",
-                error.message
-            ))),
-            Err(error) => Err(Lost::Stop(Stop {
-                part_state: PartState::Missing,
-                step: NewStepResult::failed(stage, "download client", error),
-            })),
+            Lost::Gone(reason) => {
+                self.refuse_all(
+                    job,
+                    title,
+                    held,
+                    release,
+                    stage,
+                    (RefusalCause::Vanished, reason),
+                )
+                .await
+            }
         }
     }
 
@@ -2758,25 +2877,17 @@ impl Engine {
         release: &Release,
         id: &ClientDownloadId,
     ) -> Option<Transition> {
-        let status = match self.status(Stage::Process, id).await {
-            Ok(status) => status?,
-            Err(Lost::Stop(stop)) => return Some(stopped(stop)),
-            Err(Lost::Gone(reason)) => {
+        let files = match self.files(Stage::Process, id).await {
+            Ok(files) => files?,
+            Err(lost) => {
                 return self
-                    .refuse_all(
-                        job,
-                        title,
-                        &held,
-                        release,
-                        Stage::Process,
-                        (RefusalCause::Vanished, reason),
-                    )
+                    .lost(job, title, &held, release, Stage::Process, lost)
                     .await;
             }
         };
         // A scan would adopt files saved inside a Root, and removing the Download would
         // then delete Library files.
-        if let Some(reason) = self.inside_library(status.files.clone()).await {
+        if let Some(reason) = self.inside_library(files.clone()).await {
             return Some(ended(
                 Stage::Process,
                 JobState::Failed,
@@ -2803,7 +2914,7 @@ impl Engine {
                 profile.as_ref(),
                 held.clone(),
                 &release.name,
-                status.files,
+                files,
             )
             .await;
         remove_workspace(self.inner.settings.workspace_dir.clone(), workspace_dir).await;
@@ -3776,6 +3887,30 @@ impl Engine {
             self.inner.bus.publish(logged);
         }
         Ok(())
+    }
+}
+
+/// `Ok(None)` while the client is unreachable: try again next tick.
+fn by_id(read: Vec<ClientDownload>) -> HashMap<ClientDownloadId, ClientDownload> {
+    read.into_iter()
+        .map(|download| (download.client_download_id.clone(), download))
+        .collect()
+}
+
+fn lost_to<T>(stage: Stage, error: OperationError) -> Result<Option<T>, Lost> {
+    match error.kind {
+        ErrorKind::Unavailable => {
+            tracing::warn!(%error, "download client unavailable; retrying");
+            Ok(None)
+        }
+        ErrorKind::NotFound => Err(Lost::Gone(format!(
+            "the Download is gone from the client: {}",
+            error.message
+        ))),
+        _ => Err(Lost::Stop(Stop {
+            part_state: PartState::Missing,
+            step: NewStepResult::failed(stage, "download client", error),
+        })),
     }
 }
 

@@ -13,7 +13,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use bowerbird_core::id::{IndexerId, PartId, ProfileId, ReleaseId, TitleId};
 use bowerbird_core::plugin::{
-    ClientDownloadId, DownloadFile, DownloadState, DownloadStatus, FeedPage, FetchedLink,
+    ClientDownloadId, DownloadFigures, DownloadFile, DownloadState, FeedPage, FetchedLink,
     IndexerProtocol, PageToken, SearchQuery,
 };
 use bowerbird_core::{
@@ -975,19 +975,16 @@ async fn title_get_serves_a_held_films_running_upgrade() {
     );
 
     h.tick(start + HOUR).await;
-    let downloading = |progress: f32| DownloadStatus {
-        state: DownloadState::Downloading,
-        progress,
-        message: None,
-        files: Vec::new(),
+    let figures = DownloadFigures {
         bytes: Some(8 * GB),
-        bytes_done: None,
-        bytes_per_second: None,
-        seconds_left: None,
-        ratio: None,
+        ..DownloadFigures::default()
     };
-    h.client
-        .set_status(&ClientDownloadId::new("fake-1"), downloading(0.5));
+    h.client.set_status(
+        &ClientDownloadId::new("fake-1"),
+        DownloadState::Downloading,
+        0.5,
+        figures,
+    );
     h.tick(start + HOUR).await;
     let fetching = get().await;
     let job = &fetching["jobs"][0];

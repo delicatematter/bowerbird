@@ -635,21 +635,19 @@ async fn a_download_saved_inside_the_library_is_neither_placed_nor_deleted() {
     lib.engine.tick().await.unwrap();
     let id = ClientDownloadId::new(format!("fake-{}", lib.client.added().len()));
     let partial = lib.write("films/incoming/Arrival/arrival.mkv", b"half");
-    let status = bowerbird_core::plugin::DownloadStatus {
-        state: bowerbird_core::plugin::DownloadState::Downloading,
-        progress: 0.5,
-        message: None,
-        files: vec![DownloadFile {
+    lib.client.set_status(
+        &id,
+        bowerbird_core::plugin::DownloadState::Downloading,
+        0.5,
+        Default::default(),
+    );
+    lib.client.set_files(
+        &id,
+        vec![DownloadFile {
             path: partial.clone(),
             bytes: 4,
         }],
-        bytes: None,
-        bytes_done: None,
-        bytes_per_second: None,
-        seconds_left: None,
-        ratio: None,
-    };
-    lib.client.set_status(&id, status);
+    );
     lib.engine
         .remove_title(arrival, Commit::Apply, "local".into())
         .await

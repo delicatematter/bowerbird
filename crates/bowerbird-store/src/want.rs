@@ -2478,23 +2478,31 @@ pub fn set_part_state(
 /// Keeps the progress on each of its Parts still `downloading`, or `available` while an
 /// upgrade downloads; the next state set clears it. A held Part relies on its Job ending
 /// through `job::apply`, which settles it: any other way out leaves the progress showing.
+/// Writes only a Part whose figures changed, and says whether any did.
 pub fn set_download(
     connection: &Connection,
     progress: &DownloadProgress,
-) -> Result<(), StoreError> {
+) -> Result<bool, StoreError> {
+    let mut changed = false;
     for id in &progress.part_ids {
         let Some(mut part) = read_part_if_any(connection, id)? else {
             continue;
         };
-        if matches!(
+        let held = matches!(
             part.part.state,
             PartState::Downloading | PartState::Available
-        ) {
+        );
+        let same = part
+            .download
+            .as_ref()
+            .is_some_and(|known| known.same_as(progress));
+        if held && !same {
             part.download = Some(progress.clone());
             write_part(connection, &part)?;
+            changed = true;
         }
     }
-    Ok(())
+    Ok(changed)
 }
 
 /// The Download progress of each Title's Parts, one per Download.

@@ -195,24 +195,42 @@ export type Dismissal = {
 export type DownloadLink = string;
 
 /**
- * A running Download's latest Download status, without its files: what a page shows
- * without asking the client.
+ * A running Download as its client last reported it, without its files, with the Parts
+ * it is for: what a page shows without asking the client.
  */
 export type DownloadProgress = {
   bytes: number | null;
   bytes_done: number | null;
+  /** Since the client added it, across its restarts. */
+  bytes_downloaded: number | null;
+  /** Download speed. */
   bytes_per_second: number | null;
+  /** Since the client added it, across its restarts. */
+  bytes_uploaded: number | null;
   client_download_id: ClientDownloadId;
+  /** Connected peers that lack some piece. */
+  leechers: number | null;
   message: string | null;
   /** Every Part the Download is for. */
   part_ids: PartId[];
   /** 0.0 to 1.0. */
   progress: number;
-  /** RFC 3339, UTC: when the client gave these figures. Pages show them as of then. */
+  /** Share ratio: bytes uploaded over bytes downloaded. */
+  ratio: number | null;
+  /**
+   * RFC 3339, UTC: when the client first gave these figures. Pages show them as of
+   * then.
+   */
   reported_at: string;
+  /** The client's own word for the Download's state, e.g. qBittorrent's `stalledDL`. */
+  reported_state: string | null;
+  /** `None` also when the client cannot tell, e.g. no peers. */
   seconds_left: number | null;
+  /** Connected peers that have every piece. */
+  seeders: number | null;
   /** `queued` waits in the client's queue; the Parts are `downloading` either way. */
   state: DownloadState;
+  upload_bytes_per_second: number | null;
 };
 
 export type DownloadState = "queued" | "downloading" | "paused" | "failed" | "completed";
@@ -220,18 +238,40 @@ export type DownloadState = "queued" | "downloading" | "paused" | "failed" | "co
 /** A Download in the client, with the Job that holds it. */
 export type DownloadSummary = {
   bytes: number | null;
+  bytes_done: number | null;
+  /** Since the client added it, across its restarts. */
+  bytes_downloaded: number | null;
+  /** Download speed. */
+  bytes_per_second: number | null;
+  /** Since the client added it, across its restarts. */
+  bytes_uploaded: number | null;
   client_download_id: ClientDownloadId;
   /** The running or seeding Job that added it; none when no Job holds it any more. */
   job_id: JobId | null;
+  /** Connected peers that lack some piece. */
+  leechers: number | null;
+  /** The client's own words, mostly when `failed`. */
   message: string | null;
   /** The client's name for it, mostly the Release's. */
   name: string;
-  /** 0.0 to 1.0 by contract, unchecked, as in `DownloadStatus`. */
+  /**
+   * 0.0 to 1.0 by contract, unchecked: clients can send NaN or more than 1, so the
+   * engine clamps.
+   */
   progress: number;
+  /** Share ratio: bytes uploaded over bytes downloaded. */
+  ratio: number | null;
+  /** The client's own word for the Download's state, e.g. qBittorrent's `stalledDL`. */
+  reported_state: string | null;
+  /** `None` also when the client cannot tell, e.g. no peers. */
+  seconds_left: number | null;
+  /** Connected peers that have every piece. */
+  seeders: number | null;
   /** RFC 3339, UTC: when its Job placed it. */
   seeding_since: string | null;
   state: DownloadState;
   title: Title | null;
+  upload_bytes_per_second: number | null;
 };
 
 /** Why the contract check dropped a Listing. */

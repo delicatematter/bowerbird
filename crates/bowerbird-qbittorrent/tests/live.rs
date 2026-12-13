@@ -8,7 +8,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use bowerbird_core::id::{IndexerId, ReleaseId};
 use bowerbird_core::plugin::{
-    ClientDownloadId, DownloadClient, DownloadState, DownloadStatus, FetchedLink, RemoveFiles,
+    ClientDownload, ClientDownloadId, DownloadClient, DownloadState, FetchedLink, RemoveFiles,
     TorrentFile,
 };
 use bowerbird_core::{Access, DownloadLink, ErrorKind, ExternalIds, Release};
@@ -141,13 +141,17 @@ async fn add(client: &Qbittorrent, torrent: &[u8]) -> Result<ClientDownloadId, S
     added.map_err(|error| format!("{:?}: {}", error.kind, error.message))
 }
 
-/// The status once it is out of `Queued` (qBittorrent checks the files first).
-async fn settled(client: &Qbittorrent, id: &ClientDownloadId) -> DownloadStatus {
+/// The Download once it is out of `Queued` (qBittorrent checks the files first).
+async fn settled(client: &Qbittorrent, id: &ClientDownloadId) -> ClientDownload {
     let started = Instant::now();
     let mut tick = tokio::time::interval(Duration::from_millis(100));
     loop {
         tick.tick().await;
-        let status = client.status(id).await.unwrap();
+        let status = client
+            .downloads(std::slice::from_ref(id))
+            .await
+            .unwrap()
+            .remove(0);
         if status.state != DownloadState::Queued || started.elapsed() > DEADLINE {
             return status;
         }
@@ -160,8 +164,8 @@ async fn removed(client: &Qbittorrent, id: &ClientDownloadId, file: &Path) -> bo
     let mut tick = tokio::time::interval(Duration::from_millis(100));
     while started.elapsed() < DEADLINE {
         tick.tick().await;
-        let status = client.status(id).await;
-        if matches!(status, Err(e) if e.kind == ErrorKind::NotFound) && !file.exists() {
+        let files = client.files(id).await;
+        if matches!(files, Err(e) if e.kind == ErrorKind::NotFound) && !file.exists() {
             return true;
         }
     }
@@ -188,10 +192,11 @@ async fn the_client_reads_a_real_qbittorrent() {
     let status = settled(&client, &id).await;
     assert_eq!(status.state, DownloadState::Completed, "{status:?}");
     assert!((status.progress - 1.0).abs() < f32::EPSILON, "{status:?}");
-    assert_eq!(status.seconds_left, None, "{status:?}");
-    assert_eq!(status.ratio, Some(0.0), "{status:?}");
-    assert_eq!(status.bytes_done, Some(40_000), "{status:?}");
-    let paths: Vec<&Path> = status.files.iter().map(|f| f.path.as_path()).collect();
+    assert_eq!(status.figures.seconds_left, None, "{status:?}");
+    assert_eq!(status.figures.ratio, Some(0.0), "{status:?}");
+    assert_eq!(status.figures.bytes_done, Some(40_000), "{status:?}");
+    let files = client.files(&id).await.unwrap();
+    let paths: Vec<&Path> = files.iter().map(|f| f.path.as_path()).collect();
     assert_eq!(paths, [live.here.join(&name)], "mapped to this side");
 
     assert_eq!(
@@ -211,7 +216,7 @@ async fn the_client_reads_a_real_qbittorrent() {
     let status = settled(&client, &absent_id).await;
     assert_eq!(status.state, DownloadState::Downloading, "{status:?}");
     assert!(status.progress.abs() < f32::EPSILON, "{status:?}");
-    assert_eq!(status.seconds_left, None, "{status:?}");
+    assert_eq!(status.figures.seconds_left, None, "{status:?}");
 
     let hybrid_name = format!("live-{run}-hybrid.bin");
     let hybrid_data = bytes(&hybrid_name, 12_000);
@@ -251,8 +256,8 @@ async fn the_client_reads_a_real_qbittorrent() {
         .unwrap();
     let hybrid_file = live.here.join(&hybrid_name);
     assert!(removed(&client, &hybrid_id, &hybrid_file).await, "deleted");
-    let gone = client.status(&id).await.unwrap_err();
-    assert_eq!(gone.kind, ErrorKind::NotFound, "{gone:?}");
+    let gone = client.downloads(std::slice::from_ref(&id)).await.unwrap();
+    assert_eq!(gone, [], "left out once gone");
     assert!(live.here.join(&name).exists(), "kept its file");
     // Added again to its kept file, then removed with it.
     let id = add(&client, &present).await.unwrap();
@@ -265,7 +270,10 @@ async fn the_client_reads_a_real_qbittorrent() {
     // One failure counts towards qBittorrent's ban; the client tries no second.
     let (refused, _c) = live.client("bowerbird-live", "wrong");
     for _ in 0..2 {
-        let error = refused.status(&id).await.unwrap_err();
+        let error = refused
+            .downloads(std::slice::from_ref(&id))
+            .await
+            .unwrap_err();
         assert_eq!(
             error.message, "qBittorrent refused the username or password",
             "{error:?}"
