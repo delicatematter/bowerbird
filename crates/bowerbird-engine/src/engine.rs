@@ -71,6 +71,40 @@ pub struct TitleRemoval {
     pub kept: Vec<String>,
 }
 
+/// What [`Engine::set_title`] did, so its caller need not read the Event log.
+#[derive(Debug, Default, serde::Serialize, schemars::JsonSchema)]
+pub struct Changed {
+    /// What its `want_changed` or `title_changed` Event says, e.g. `profile none → hd ·
+    /// not searched: no Indexer`; null when the call changed nothing.
+    pub change: Option<String>,
+    /// The Jobs a new Profile started for missing Parts and held files it wants better than.
+    pub jobs: Vec<Job>,
+    /// Why a new Profile searched nothing; null when it searched or the Profile stayed.
+    pub not_searched: Option<NotSearched>,
+    /// RFC 3339: when the earliest Job judged again under the new Profile chooses, while it
+    /// collects.
+    pub choose_at: Option<String>,
+}
+
+bowerbird_core::text_enum! {
+    /// Why a new Profile started no search.
+    pub enum NotSearched ("not searched") {
+        NoIndexer = "no_indexer",
+        /// The Title's Media path is read-only.
+        NotPlaceable = "not_placeable",
+    }
+}
+
+impl NotSearched {
+    /// As `change` says it.
+    const fn words(self) -> &'static str {
+        match self {
+            Self::NoIndexer => "no Indexer",
+            Self::NotPlaceable => "not placeable",
+        }
+    }
+}
+
 pub(crate) struct Inner {
     pub(crate) settings: EngineSettings,
     downloads: DownloadSettings,
@@ -1434,7 +1468,7 @@ impl Engine {
         title_id: TitleId,
         change: TitleChange,
         by: String,
-    ) -> Result<Title, OperationError> {
+    ) -> Result<(Title, Changed), OperationError> {
         if let Some(profile_id) = &change.profile_id {
             bowerbird_store::check_profile(&self.inner.plugins.profiles, profile_id)?;
         }
@@ -1456,8 +1490,8 @@ impl Engine {
         }
         loop {
             let set = self.try_set_title(title_id.clone(), change.clone(), by.clone());
-            if let Some(title) = set.await? {
-                return Ok(title);
+            if let Some(set) = set.await? {
+                return Ok(set);
             }
             tracing::info!(%title_id, "the Job or its Title changed while judging; judging again");
         }
@@ -1470,7 +1504,7 @@ impl Engine {
         title_id: TitleId,
         change: TitleChange,
         by: String,
-    ) -> Result<Option<Title>, OperationError> {
+    ) -> Result<Option<(Title, Changed)>, OperationError> {
         let now = date::now_seconds();
         let id = title_id.clone();
         let (before, parts, collecting) = self
@@ -1517,13 +1551,13 @@ impl Engine {
         let unsearched = if new_profile.is_none() {
             None
         } else if (self.inner.plugins.indexers)().is_empty() {
-            Some("no Indexer")
+            Some(NotSearched::NoIndexer)
         } else if !self
             .unplaceable(BTreeSet::from([title_id.clone()]))
             .await?
             .is_empty()
         {
-            Some("not placeable")
+            Some(NotSearched::NotPlaceable)
         } else {
             None
         };
@@ -1561,6 +1595,7 @@ impl Engine {
                     0
                 };
                 let mut did = Vec::new();
+                let mut jobs = Vec::new();
                 let mut choose_at: Option<i64> = None;
                 let mut events = Vec::new();
                 let mut nudges = Vec::new();
@@ -1593,9 +1628,10 @@ impl Engine {
                     let groups = search_now(&transaction, &profiles, &title)?;
                     let started = job::start_in(&transaction, &title_id, &groups, &[], None)?;
                     did.extend(searching_words(&parts, &started));
-                    nudges.extend(started.into_iter().map(|job| job.id));
+                    nudges.extend(started.iter().map(|job| job.id.clone()));
+                    jobs = started;
                 }
-                did.extend(unsearched.map(|why| format!("not searched: {why}")));
+                did.extend(unsearched.map(|why| format!("not searched: {}", why.words())));
                 let settings = settings_words(&before, &title);
                 let said = new_profile.map(|to| {
                     did.extend(settings.clone());
@@ -1615,6 +1651,12 @@ impl Engine {
                 let choose_at = choose_at.map(date::timestamp);
                 let want = want::of_title(&transaction, &title_id)?;
                 let by = Some(by);
+                let changed = Changed {
+                    change: said.clone().or_else(|| settings.clone()),
+                    jobs,
+                    not_searched: unsearched,
+                    choose_at: choose_at.clone(),
+                };
                 let event = match (said, settings) {
                     (Some(change), _) => Some(match want {
                         Some(want) => Event::WantChanged {
@@ -1642,17 +1684,17 @@ impl Engine {
                     events.push(event_log::append(&transaction, &event)?);
                 }
                 transaction.commit()?;
-                Ok(Some((title, events, nudges)))
+                Ok(Some((title, changed, events, nudges)))
             })
             .await?;
-        let Some((title, events, nudges)) = set else {
+        let Some((title, changed, events, nudges)) = set else {
             return Ok(None);
         };
         for event in events {
             self.inner.bus.publish(event);
         }
         self.started(&nudges);
-        Ok(Some(title))
+        Ok(Some((title, changed)))
     }
 
     /// [`Engine::set_title`] for the Want's Title. A fulfilled Want's page may still be open:
@@ -1662,7 +1704,7 @@ impl Engine {
         want_id: WantId,
         profile_id: ProfileId,
         by: String,
-    ) -> Result<Want, OperationError> {
+    ) -> Result<(Want, Changed), OperationError> {
         let id = want_id.clone();
         let open = self
             .inner
@@ -1683,18 +1725,20 @@ impl Engine {
                 .store
                 .call(move |c| want::fulfilled(c, &want_id))
                 .await?;
-            want.title = self.set_title(want.title.id.clone(), change, by).await?;
-            return Ok(want);
+            let (title, changed) = self.set_title(want.title.id.clone(), change, by).await?;
+            want.title = title;
+            return Ok((want, changed));
         };
         if want.title.profile_id.as_ref() == Some(&profile_id) {
-            return Ok(want);
+            return Ok((want, Changed::default()));
         }
-        self.set_title(want.title.id, change, by).await?;
-        Ok(self
+        let (_, changed) = self.set_title(want.title.id, change, by).await?;
+        let want = self
             .inner
             .store
             .call(move |c| want::get(c, &want_id))
-            .await?)
+            .await?;
+        Ok((want, changed))
     }
 
     async fn advance(
@@ -4191,13 +4235,24 @@ fn kinds_and_parts(
 }
 
 /// Every missing Part, and every available Part whose Profile still wants better: what
-/// the comb and the Feed work over. Each Profile compiles once.
+/// the comb and the Feed work over.
 pub(crate) fn missing_or_wanting_better(
     connection: &rusqlite::Connection,
     profiles: &Profiles,
 ) -> Result<Vec<WantedPart>, StoreError> {
-    let mut compiled = HashMap::new();
     let mut wanted = want::missing(connection)?;
+    wanted.extend(wanting_better(connection, profiles)?);
+    Ok(wanted)
+}
+
+/// Every available Part whose Profile still wants better than its file: the comb's upgrades,
+/// and `title_list`'s `wants_better`. Each Profile compiles once.
+pub(crate) fn wanting_better(
+    connection: &rusqlite::Connection,
+    profiles: &Profiles,
+) -> Result<Vec<WantedPart>, StoreError> {
+    let mut compiled = HashMap::new();
+    let mut wanted = Vec::new();
     for part in want::available(connection)? {
         if wants_better(connection, profiles, &mut compiled, &part)? {
             wanted.push(part);

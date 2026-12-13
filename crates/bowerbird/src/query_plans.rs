@@ -7,8 +7,8 @@
 
 use std::sync::{Arc, Mutex};
 
-use bowerbird_core::id::{JobId, PartId, ProfileId, TitleId};
-use bowerbird_core::{CallContext, Caller, EventBus, ExternalIds, Kind, Scope};
+use bowerbird_core::id::{JobId, MediaPathId, ProfileId, TitleId};
+use bowerbird_core::{CallContext, Caller, EventBus, ExternalIds, Kind, Quality, Revision, Scope};
 use bowerbird_library::media_file;
 use bowerbird_store::StoreError;
 use bowerbird_store::want::{self, NewWant};
@@ -24,7 +24,7 @@ enum Run {
     /// A `/metrics` scrape, through serve.rs's own gauges.
     Scrape,
     /// The comb's reads: `want::missing` and `available`, then each wanted Title's.
-    // #733: `job::history` and `media_file::sharing` are not reached from here.
+    // #733: `job::history` is not reached from here.
     Comb,
 }
 
@@ -44,7 +44,7 @@ fn screens(title_id: &str, event_id: &str) -> Vec<Screen> {
             "title_list",
             json!({"kinds": ["film"], "name": "a", "held": null, "tags": ["x"], "holds": "film",
                 "min_resolution": "1080p", "below_resolution": "1080p",
-                "resolution_unknown": true, "sort": sort}),
+                "resolution_unknown": true, "wants_better": true, "sort": sort}),
         ),
         // Every filter reads the body.
         walks: &["title"],
@@ -169,7 +169,9 @@ fn comb(connection: &Connection, title_id: &TitleId) -> Result<(), StoreError> {
     want::title(connection, title_id)?;
     want::parts(connection, title_id)?;
     want::running_minutes(connection, title_id)?;
-    media_file::on_disk(connection, &PartId::generate())?;
+    let part_id = want::film_part(connection, title_id)?;
+    let file = media_file::on_disk(connection, &part_id)?.expect("Dune's file");
+    media_file::sharing(connection, &file)?;
     Ok(())
 }
 
@@ -291,6 +293,17 @@ async fn every_page_finds_its_rows_through_an_index() {
             let title_id = want::add(connection, &EventBus::default(), dune, "local")?
                 .title
                 .id;
+            let file = media_file::NewMediaFile {
+                part_id: want::film_part(connection, &title_id)?,
+                media_path_id: MediaPathId::new("media"),
+                path: media_file::LibraryPath::new("Dune (2021)/Dune.mkv"),
+                bytes: 1,
+                quality: Quality::default(),
+                revision: Revision::default(),
+                unchecked: None,
+                header: media_file::Header::default(),
+            };
+            media_file::record(connection, &file)?;
             // The engine's `JobRecord`, which this crate cannot write.
             connection.execute(
                 "INSERT INTO job (id, title_id, body) VALUES (?2, ?1, json_object(

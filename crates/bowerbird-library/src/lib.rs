@@ -28,8 +28,7 @@ pub use media_path_choice::{
     MediaPathChoice, MediaPathChooser, MediaPathReason, TitleMediaPaths, validate_library,
 };
 pub use operations::{
-    PlacementExplainInput, PlacementExplainOutput, TagInput, TagListInput, TagListOutput,
-    TitleListInput, TitleListOutput, register,
+    PlacementExplainInput, PlacementExplainOutput, TagInput, TagListInput, TagListOutput, register,
 };
 pub use own_folders::OwnFolders;
 pub use scan_refusal::{ScanRefusal, ScanRefusalCause};

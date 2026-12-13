@@ -40,6 +40,7 @@ import type {
   TitleSeason,
   TitleSummary,
   TitleRemoveOutput,
+  TitleSetOutput,
   IndexerListOutput,
   Job,
   WantSearchOutput,
@@ -508,8 +509,8 @@ function Facts(props: {
       <dd>
         <ProfileSetting
           current={title.never_upgrade ? null : (title.profile_id ?? "")}
-          onChoose={(profile_id) => call<Title>("title_set", { title_id: title.id, profile_id })}
-          onNever={() => call<Title>("title_set", { title_id: title.id, never_upgrade: true })}
+          onChoose={(profile_id) => call<TitleSetOutput>("title_set", { title_id: title.id, profile_id })}
+          onNever={() => call<TitleSetOutput>("title_set", { title_id: title.id, never_upgrade: true })}
           minutes={part?.running_minutes}
           beside={held && <UpgradePill file={held} profiled={!title.never_upgrade && title.profile_id != null} />}
         />
@@ -555,7 +556,7 @@ function Follow({ title }: { title: Title }) {
   useEffect(() => setWanted(undefined), [title.follow, action.error]);
   const toggle = (follow: boolean) => {
     setWanted(follow);
-    action.run(() => call<Title>("title_set", { title_id: title.id, follow }));
+    action.run(() => call<TitleSetOutput>("title_set", { title_id: title.id, follow }));
   };
   return (
     <>

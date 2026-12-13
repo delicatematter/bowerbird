@@ -153,7 +153,7 @@
 ### Download progress lives on the Part rows, written when it changed
 **Chose:** while a Job waits in Fetch, a poll whose figures differ from the stored ones writes the client's Download progress to each of its Parts `downloading`, or `available` under an upgrade (`part.download`, cleared by any other state set, which every Job step makes); `Job::download` reads it back. The client's `queued` stays in that progress, not in a new Part state. `reported_at` is when the client first gave the figures stored.
 **Over:** keeping it in the engine's memory; a `job` column; a `queued` Part state.
-**Because:** `title_list` lives below the engine and cannot read its memory or tables (`title_get` is in the engine because it lists the `job` table). A held film's Library card reads "Downloading 42%" while its upgrade downloads. The cost is one UPDATE per poll per running Download whose figures moved; a queued, paused or stalled one writes nothing. A `queued` Part state would need every reader of Part states (Want state, Scope, the scheduler) to treat it as `downloading`.
+**Because:** the Library card's read is the store's `want::titles`, which cannot reach the engine's memory or the `job` table; `title_list` and `title_get` sit in the engine only for its judgements (`wanting_better`, the `job` table). A held film's Library card reads "Downloading 42%" while its upgrade downloads. The cost is one UPDATE per poll per running Download whose figures moved; a queued, paused or stalled one writes nothing. A `queued` Part state would need every reader of Part states (Want state, Scope, the scheduler) to treat it as `downloading`.
 **Revisit if:** many Downloads at a short poll interval make the writes visible.
 
 ### A refused Release sends the Job back to Search

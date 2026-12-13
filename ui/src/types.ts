@@ -9,6 +9,8 @@ export type Adopted = {
   /** No Title matched the name and year, so the scan created one. */
   title_created: boolean;
   title_id: TitleId;
+  /** The Title's name, which may differ from the file's when its ids matched a Title. */
+  title_name: string;
 };
 
 export type AllWord = "all";
@@ -1214,6 +1216,9 @@ export type Missed = {
 
 export type Modifier = "screener" | "regional" | "remux" | "disc" | "raw";
 
+/** Why a new Profile started no search. */
+export type NotSearched = "no_indexer" | "not_placeable";
+
 /** What the Parser reads from a Release name. */
 export type ParsedRelease = {
   /** A Part's place counting across all seasons, as anime names it. */
@@ -1518,6 +1523,7 @@ export type ReleaseId = string;
 /** What an Indexer would report; size and seeders are optional so a bare name can be tried. */
 export type ReleaseInput = {
   bytes?: number | null;
+  /** The Release's name. */
   name: string;
   /**
    * How many episodes it holds, whose running time its size is measured against. Absent:
@@ -1619,6 +1625,9 @@ export type ScheduleId = string;
 
 /** One of the five built-in Schedules. */
 export type ScheduleName = "feed_poll" | "missing_search" | "library_scan" | "title_refresh" | "retention";
+
+/** A Schedule as a caller names it: by its name, as a person would, or by its id. */
+export type ScheduleRef = ScheduleName | ScheduleId;
 
 export type ScheduleRun = {
   /** The Caller of `schedule_run`; absent when it ran on time. */
@@ -2659,7 +2668,7 @@ export type RefusalListOutput = {
 };
 
 export type ReleaseExplainOutput = {
-  profile: ProfileId;
+  profile_id: ProfileId;
   /**
    * Best first: the takeable as Decide ranks them, less the Indexer rung (no Indexer here),
    * then the rest.
@@ -2997,43 +3006,20 @@ export type TitleSearchOutput = {
 
 export type TitleSetOutput = {
   /**
-   * Other names the metadata source knows it by: the original title and alternative
-   * titles. A Release under any of them is the Title's.
+   * What its `want_changed` or `title_changed` Event says, e.g. `profile none → hd ·
+   * not searched: no Indexer`; null when the call changed nothing.
    */
-  aliases?: string[];
-  /** A show's newly announced episodes are wanted by themselves. */
-  follow: boolean;
-  id: TitleId;
-  /** Empty until a metadata source matches the Title. */
-  ids: ExternalIds;
-  kind: Kind;
-  name: string;
+  change: string | null;
   /**
-   * Its name fits several of the metadata source's Titles and no year or id narrows
-   * them: nothing matches it on its own until someone picks one.
+   * RFC 3339: when the earliest Job judged again under the new Profile chooses, while it
+   * collects.
    */
-  needs_pick: boolean;
-  /**
-   * No Profile on purpose, set by a person or an Import: the Library's
-   * `adopted_profile` passes it by.
-   */
-  never_upgrade: boolean;
-  /** An image URL from the metadata source. */
-  poster?: string | null;
-  /**
-   * What it is looked for and upgraded with. A Want sets it and it stays after the Want
-   * is gone; `None` for a Title only adopted from disk, which is never upgraded.
-   */
-  profile_id: ProfileId | null;
-  /** Taken out of the Library: hidden from lists, and a scan does not take its files in. */
-  removed: boolean;
-  /** See ShowType; as of the last match or refresh. */
-  show_type?: ShowType | null;
-  /** A show's, as of the last match or refresh; absent when the source does not say. */
-  status?: ShowStatus | null;
-  /** The Classifier's, with what people added and without what they removed. */
-  tags: Tag[];
-  year: number | null;
+  choose_at: string | null;
+  /** The Jobs a new Profile started for missing Parts and held files it wants better than. */
+  jobs: Job[];
+  /** Why a new Profile searched nothing; null when it searched or the Profile stayed. */
+  not_searched: NotSearched | null;
+  title: Title;
 };
 
 export type TokenListOutput = {
@@ -3157,57 +3143,37 @@ export type WantSearchOutput = {
 };
 
 export type WantSetOutput = {
-  /** RFC 3339, UTC. */
-  added_at: string;
-  id: WantId;
-  /** False until a metadata source matches the Title; the Parts come with the match. */
-  matched: boolean;
-  progress: WantProgress;
-  scope: Scope;
-  /** One word for where it stands, the same in every answer and on every page. */
-  state: WantState;
-  title: Title;
+  /**
+   * What its `want_changed` or `title_changed` Event says, e.g. `profile none → hd ·
+   * not searched: no Indexer`; null when the call changed nothing.
+   */
+  change: string | null;
+  /**
+   * RFC 3339: when the earliest Job judged again under the new Profile chooses, while it
+   * collects.
+   */
+  choose_at: string | null;
+  /** The Jobs a new Profile started for missing Parts and held files it wants better than. */
+  jobs: Job[];
+  /** Why a new Profile searched nothing; null when it searched or the Profile stayed. */
+  not_searched: NotSearched | null;
+  /** As it is now; a fulfilled one as it ended. */
+  want: Want;
 };
 
 export type WarningAnswerOutput = {
-  /** What `warning_answer` takes for this kind. */
-  answers: WarningAnswer[];
-  /** Hidden from the top of the Library, still open; raising it again clears this. */
-  dismissed?: Dismissal | null;
-  id: WarningId;
-  /** The Indexer an `indexer_failing` is about. */
-  indexer_id?: IndexerId | null;
-  kind: WarningKind;
-  /** The Media path a `scan_refused` or `read_only` is about. */
-  media_path_id?: MediaPathId | null;
   /**
-   * The whole Warning in one phrase of values, for agents and logs; pages show the
-   * fields. Never an instruction.
+   * `remove` on a `file_gone` took the Title out of the Library; false when other files of
+   * it on disk kept it there.
    */
-  message: string;
-  /** The Metadata source a `metadata_unavailable` is about. */
-  metadata_source?: MetadataSourceName | null;
-  /** The Parts it is about; empty for the whole Title. */
-  parts: Part[];
+  title_removed: boolean;
   /**
-   * The files it is about, relative to their Media path: a `file_gone`'s gone ones, a
-   * `videos_beside`'s other videos.
+   * The Want the answer left its Parts under: `want` on a `file_gone` (a new Want, or the
+   * Title's open one), `keep` on a `still_wanted`. Null otherwise.
    */
-  paths: string[];
-  /** RFC 3339, UTC. */
-  raised_at: string;
-  /**
-   * Why, for a `scan_refused`, `metadata_unavailable`, `indexer_failing` or
-   * `client_unavailable`.
-   */
-  reason: string | null;
-  /**
-   * The Title it asks about; absent for a Warning about a Media path, a Metadata source, an
-   * Indexer or the download client.
-   */
-  title?: Title | null;
-  /** The Want it asks about, if any; answering may change it. */
   want_id: WantId | null;
+  /** As it was before the answer closed it. */
+  warning: Warning;
 };
 
 export type WarningDismissOutput = {
@@ -3515,16 +3481,16 @@ export type ProfileCheckInput = {
   bytes?: number | null;
   /** A Profile written out, to try before saving it. */
   draft?: Profile | null;
-  /** How to read `name`; `film` when absent. */
+  /** How to read `release_name`; `film` when absent. */
   kind?: Kind | null;
-  /** A release or file name to read the quality from. Give this or `quality`. */
-  name?: string | null;
   /** How many films or episodes the release holds; 1 when absent. */
-  parts?: number | null;
+  part_count?: number | null;
   /** A Profile in Config or a built-in one. Give this or `draft`. */
-  profile?: ProfileId | null;
-  /** The quality to judge, as is; `name` is then ignored. Its `size` is per Part. */
+  profile_id?: ProfileId | null;
+  /** The quality to judge, as is; `release_name` is then ignored. Its `size` is per Part. */
   quality?: QualityInput | null;
+  /** A release or file name to read the quality from. Give this or `quality`. */
+  release_name?: string | null;
   /** The running time of all it holds. Absent: 120 minutes a film, 45 an episode. */
   running_minutes?: number | null;
 };
@@ -3552,6 +3518,8 @@ export type RefusalListInput = {
 export type ReleaseExplainInput = {
   /** How to read the names; `film` when absent. */
   kind?: Kind | null;
+  /** The name of the film or show the releases are wanted for. */
+  name: string;
   /** The size of the file on disk, which places it in a Level. */
   on_disk_bytes?: number | null;
   /**
@@ -3560,7 +3528,7 @@ export type ReleaseExplainInput = {
    */
   on_disk_name?: string | null;
   /** A Profile in Config, or a built-in one: `4k-preferred`, `4k-bluray`, `1080p`, `any`. */
-  profile: ProfileId;
+  profile_id: ProfileId;
   /** The Releases to judge and rank. */
   releases: ReleaseInput[];
   /**
@@ -3568,33 +3536,32 @@ export type ReleaseExplainInput = {
    * episode.
    */
   running_minutes?: number | null;
-  /** The film or show the releases are wanted for. */
-  title: string;
   /** The film's year, which a Release name must match. */
   year?: number | null;
 };
 
 export type ReleaseParseInput = {
   /**
-   * How to read the name; `film` when absent. Any show Kind reads seasons, numbers,
+   * How to read `release_name`; `film` when absent. Any show Kind reads seasons, numbers,
    * absolute numbers and air dates.
    */
   kind?: Kind | null;
   /** A release or file name, not a Unix path (names use `/` themselves), e.g. `Some.Film.2019.2160p.UHD.BluRay.x265-GROUP`. */
-  name: string;
+  release_name: string;
 };
 
 export type ScheduleListInput = Record<string, never>;
 
 export type ScheduleRunInput = {
-  /** As schedule_list gives it. */
-  schedule_id: ScheduleId;
+  /** Its name, e.g. `missing_search`, or its id. */
+  schedule_id: ScheduleRef;
 };
 
 export type ScheduleSetInput = {
   /** Off, it never runs by itself; schedule_run still runs it. */
   on?: boolean | null;
-  schedule_id: ScheduleId;
+  /** Its name, e.g. `missing_search`, or its id. */
+  schedule_id: ScheduleRef;
   /** `{"every": 6, "unit": "hours"}`; unit is minutes, hours or days. */
   when?: When | null;
 };
@@ -3705,6 +3672,11 @@ export type TitleListInput = {
   sort?: TitleSort;
   /** Only Titles with every one of these Tags. */
   tags?: Tag[];
+  /**
+   * true: only Titles with a file on disk their Profile wants better than, what the comb
+   * searches an upgrade for; `title_get` says which file.
+   */
+  wants_better?: boolean;
 };
 
 export type TitleLookupInput = {

@@ -40,6 +40,7 @@ import type {
   WantMatchOutput,
   WantRescopeOutput,
   WantSearchOutput,
+  WantSetOutput,
   WarningListOutput,
 } from "../types";
 import {
@@ -251,7 +252,7 @@ function Facts(props: { want: WantDetail; files: number; minutes?: number | null
         <ProfileSetting
           current={want.title.profile_id}
           minutes={minutes}
-          onChoose={(profile_id) => call<Want>("want_set", { want_id: want.id, profile_id })}
+          onChoose={(profile_id) => call<WantSetOutput>("want_set", { want_id: want.id, profile_id })}
         />
       </dd>
       <dt>Added</dt>

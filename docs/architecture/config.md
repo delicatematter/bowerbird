@@ -28,7 +28,7 @@
 
 ### One write: settings_save
 **Chose:** `settings_save` is the only write for Config: it checks every change and writes nothing while any is refused, then writes each file by rename and appends `config_applied` in one store transaction while holding the store's connection.
-**Over:** `config_plan` and `config_apply` beside it, with a hash of the files read (`base`), a field diff and a line diff; a staging directory swapped in whole.
+**Over:** separate plan and apply operations beside it, with a hash of the files read (`base`), a field diff and a line diff; a staging directory swapped in whole.
 **Because:** no page called plan or apply, and `settings_save` already answers every error by key (#746). Saves run one at a time, so the check cannot go stale before the write. A failure partway leaves earlier files written and no Event; receivers still get what was written. The cost: a hand edit between an agent's `config_list` and its save is overwritten.
 **Revisit if:** saves across many files fail partway in practice.
 

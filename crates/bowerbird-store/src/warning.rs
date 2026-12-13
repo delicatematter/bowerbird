@@ -16,6 +16,7 @@ use bowerbird_core::{
     WarningAnswer, WarningKind, date,
 };
 use rusqlite::{Connection, OptionalExtension, params};
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::event_log;
@@ -501,7 +502,7 @@ pub fn answer(
     profile_id: Option<ProfileId>,
     read_only_media_path_of: &want::ReadOnlyMediaPathOf,
     by: &str,
-) -> Result<Warning, StoreError> {
+) -> Result<Answered, StoreError> {
     let transaction = connection.transaction()?;
     let warning = get(&transaction, id)?;
     if warning.answers.is_empty() {
@@ -527,12 +528,15 @@ pub fn answer(
             answer,
         },
     )?];
+    let mut want_id = None;
+    let mut title_removed = false;
     match (warning.kind, answer, &warning.want_id) {
-        (WarningKind::StillWanted, WarningAnswer::Keep, Some(want_id)) => {
-            want::keep(&transaction, want_id)?;
+        (WarningKind::StillWanted, WarningAnswer::Keep, Some(kept)) => {
+            want::keep(&transaction, kept)?;
+            want_id = Some(kept.clone());
         }
-        (WarningKind::StillWanted, WarningAnswer::Cancel, Some(want_id)) => {
-            let want = want::get(&transaction, want_id)?;
+        (WarningKind::StillWanted, WarningAnswer::Cancel, Some(cancelled)) => {
+            let want = want::get(&transaction, cancelled)?;
             logged.extend(want::cancel_in(&transaction, &want, by)?);
         }
         (WarningKind::PartsUnlisted, WarningAnswer::Keep, _) => {
@@ -541,13 +545,15 @@ pub fn answer(
             }
         }
         (WarningKind::FileGone, WarningAnswer::Want, _) => {
-            logged.extend(want_again(
+            let (wanted, events) = want_again(
                 &transaction,
                 &warning,
                 profile_id,
                 read_only_media_path_of,
                 by,
-            )?);
+            )?;
+            want_id = Some(wanted);
+            logged.extend(events);
         }
         (WarningKind::FileGone, WarningAnswer::Remove, _) => {
             // A show with other files on disk keeps them; its gone Parts stay unwanted.
@@ -568,6 +574,7 @@ pub fn answer(
                         kept: Vec::new(),
                     },
                 )?);
+                title_removed = true;
             }
         }
         _ => {}
@@ -576,7 +583,24 @@ pub fn answer(
     for event in logged {
         bus.publish(event);
     }
-    Ok(warning)
+    Ok(Answered {
+        warning,
+        want_id,
+        title_removed,
+    })
+}
+
+/// What [`answer`] did, so its caller need not read the Event log.
+#[derive(Debug, Clone, Serialize, JsonSchema)]
+pub struct Answered {
+    /// As it was before the answer closed it.
+    pub warning: Warning,
+    /// The Want the answer left its Parts under: `want` on a `file_gone` (a new Want, or the
+    /// Title's open one), `keep` on a `still_wanted`. Null otherwise.
+    pub want_id: Option<WantId>,
+    /// `remove` on a `file_gone` took the Title out of the Library; false when other files of
+    /// it on disk kept it there.
+    pub title_removed: bool,
 }
 
 /// The gone Parts are wanted again, into the Media path their files were in: `missing`, under
@@ -588,7 +612,7 @@ fn want_again(
     profile_id: Option<ProfileId>,
     read_only_media_path_of: &want::ReadOnlyMediaPathOf,
     by: &str,
-) -> Result<Vec<LoggedEvent>, StoreError> {
+) -> Result<(WantId, Vec<LoggedEvent>), StoreError> {
     let title = titled(warning)?;
     let part_ids: Vec<&PartId> = warning.parts.iter().map(|part| &part.id).collect();
     if let Some(media_path_id) = gone_media_path(connection, &part_ids)? {
@@ -604,8 +628,8 @@ fn want_again(
             want::set_part_state(connection, &part.id, PartState::Missing)?;
         }
     }
-    if want::of_title(connection, &title.id)?.is_some() {
-        return Ok(Vec::new());
+    if let Some(want) = want::of_title(connection, &title.id)? {
+        return Ok((want.id, Vec::new()));
     }
     let Some(profile_id) = profile_id.or_else(|| title.profile_id.clone()) else {
         return Err(StoreError::Conflict(format!(
@@ -644,8 +668,8 @@ fn want_again(
         },
         profile_id,
     };
-    let (_, logged) = want::add_in(connection, input, Some(title.id.clone()), by)?;
-    Ok(logged)
+    let (want_id, logged) = want::add_in(connection, input, Some(title.id.clone()), by)?;
+    Ok((want_id, logged))
 }
 
 /// A `file_gone` always names its Title.

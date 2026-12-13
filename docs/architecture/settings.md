@@ -50,7 +50,7 @@
 
 ### One write for settings, Config and Secrets
 **Chose:** `settings_save` in `bowerbird-config` takes setting keys, resets, Config changes and Secrets, checks all of them, then sets the Secrets and, inside the store's call, writes the Config changes and `settings.yaml`. It is the only write for all three; `secret_remove` removes a Secret.
-**Over:** `config_plan`/`config_apply` and `secret_set` beside it.
+**Over:** separate operations to plan and apply Config and to set a Secret beside it.
 **Because:** a subpage holds both (Indexers: the kind and the `indexers` settings) and its Save is one action; an agent learns one way to change anything (#746). A failure writing the settings file after Config was written leaves Config written; both are checked first, so that is an I/O failure only.
 
 ### Fields come from the JSON Schema, on the server

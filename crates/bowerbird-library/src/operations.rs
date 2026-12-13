@@ -1,24 +1,23 @@
-//! Registers the library operations; `title_list`, the Tag operations and
-//! `placement_explain` live here.
+//! Registers the library operations; the Tag operations and `placement_explain` live here.
 
 use std::sync::Arc;
 
 use bowerbird_core::id::TitleId;
 use bowerbird_core::plugin::ContainerReader;
 use bowerbird_core::{
-    CallContext, Event, EventBus, Kind, Limit, Offset, Operation, OperationError, Page, Registry,
-    RegistryError, Resolution, Tag, TagOrigin, Title,
+    CallContext, Event, EventBus, Operation, OperationError, Registry, RegistryError, Tag,
+    TagOrigin, Title,
 };
 use bowerbird_store::tag::{self, TitleTag};
-use bowerbird_store::want::{self, ReadOnlyMediaPathOf, TitleFilter, TitleSort, TitleSummary};
+use bowerbird_store::want;
 use bowerbird_store::{Store, event_log};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::library_scan::{LibraryScan, LibraryUnmatched, no_library};
 use crate::media_file;
-use crate::media_path_choice::{MediaPathChoice, MediaPathChooser, holds_order};
-use crate::media_path_storage::{MediaPathList, read_only_media_path_of};
+use crate::media_path_choice::{MediaPathChoice, MediaPathChooser};
+use crate::media_path_storage::MediaPathList;
 use crate::unmatched::{LibraryAdopt, LibraryIgnore};
 
 pub fn register(
@@ -52,11 +51,6 @@ pub fn register(
             bus: bus.clone(),
             placement: placement.clone(),
         })?
-        .register(TitleList {
-            store: store.clone(),
-            placement: placement.clone(),
-            read_only_media_path_of: read_only_media_path_of(placement.clone()),
-        })?
         .register(TagList {
             store: store.clone(),
         })?
@@ -73,134 +67,6 @@ pub fn register(
             placement: placement.clone(),
         })?;
     Ok(())
-}
-
-#[derive(Debug, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct TitleListInput {
-    /// Only Titles of these Kinds. Default: every Kind.
-    #[serde(default)]
-    pub kinds: Vec<Kind>,
-    /// Only Titles whose name contains this, case aside.
-    #[serde(default)]
-    pub name: Option<String>,
-    /// true: only the Library, Titles with a file on disk; false: only those with none, as
-    /// a Want nothing has arrived for yet; null: both. Default true.
-    #[serde(default = "held_default")]
-    pub held: Option<bool>,
-    /// Only Titles with every one of these Tags.
-    #[serde(default)]
-    pub tags: Vec<Tag>,
-    /// Only Titles whose first Tag, in the Media path choice's order, is this one: one of
-    /// the output's `holds`.
-    #[serde(default)]
-    pub holds: Option<Tag>,
-    /// Only Titles whose every file on disk is at least this resolution; a file whose
-    /// resolution is unknown is below every one.
-    #[serde(default)]
-    pub min_resolution: Option<Resolution>,
-    /// Only Titles with a file on disk below this resolution, one whose resolution is
-    /// unknown included: the held Titles `min_resolution` leaves out.
-    #[serde(default)]
-    pub below_resolution: Option<Resolution>,
-    /// true: only Titles with a file on disk whose resolution is unknown.
-    #[serde(default)]
-    pub resolution_unknown: bool,
-    /// `name` (default), `year` (newest first), `added` (latest first file first) or
-    /// `size` (most bytes on disk first).
-    #[serde(default)]
-    pub sort: TitleSort,
-    #[serde(default)]
-    pub offset: Offset,
-    #[serde(default)]
-    pub limit: Limit,
-}
-
-fn held_default() -> Option<bool> {
-    Some(true)
-}
-
-#[derive(Debug, Serialize, JsonSchema)]
-pub struct TitleListOutput {
-    #[serde(flatten)]
-    pub page: Page<TitleSummary>,
-    /// The Tags some listed Title is first under, in the Media path choice's order; what
-    /// the input `holds` takes. `film` and `show` first.
-    pub holds: Vec<Tag>,
-}
-
-pub struct TitleList {
-    pub(crate) store: Store,
-    pub(crate) placement: MediaPathChooser,
-    pub(crate) read_only_media_path_of: ReadOnlyMediaPathOf,
-}
-
-impl Operation for TitleList {
-    const NAME: &'static str = "title_list";
-    const DESCRIPTION: &'static str = "List the Library's Titles, those with a file on disk, in `sort` order (by name by \
-        default, a leading \"The\", \"A\" or \"An\" aside), or only those whose name contains `name`; `held: false` lists the Titles with \
-        nothing on disk instead (Wants nothing has arrived for), `held: null` both. `kinds`, \
-        `tags`, `holds`, `min_resolution`, `below_resolution` and `resolution_unknown` narrow it further, \
-        all together. Each comes with how many of their Parts are out, how many of those are \
-        available, how many are not out yet, the progress of their running Downloads, the \
-        `bytes` of their files on disk, the lowest `resolution` among them and whether a running \
-        Job is `upgrading` one of their files. Titles adopted by \
-        library_scan are here without a Want. `holds` lists the Tags Titles are first under in the \
-        Media path choice's order; the input `holds` lists the Titles under one.";
-    const READ_ONLY: bool = true;
-    type Input = TitleListInput;
-    type Output = TitleListOutput;
-
-    async fn call(
-        &self,
-        _: CallContext,
-        input: TitleListInput,
-    ) -> Result<TitleListOutput, OperationError> {
-        let filter = TitleFilter {
-            kinds: input.kinds,
-            name: input.name.filter(|name| !name.trim().is_empty()),
-            held: input.held,
-            tags: input.tags,
-            holds_order: self
-                .placement
-                .library()
-                .map_or_else(|| Tag::broad().to_vec(), |library| holds_order(&library)),
-            holds: input.holds,
-            min_resolution: input.min_resolution,
-            below_resolution: input.below_resolution,
-            resolution_unknown: input.resolution_unknown,
-            sort: input.sort,
-            offset: input.offset.get(),
-            limit: input.limit.get(),
-        };
-        let read_only_media_path_of = self.read_only_media_path_of.clone();
-        let (page, mut holds) = self
-            .store
-            .call(move |connection| {
-                let holds = want::holds_claimed(connection, filter.held, &filter.holds_order)?;
-                let mut page = want::titles(connection, &filter)?;
-                for summary in &mut page.titles {
-                    if let Some(state) = summary.want_state
-                        && want::read_only_media_path(
-                            connection,
-                            &read_only_media_path_of,
-                            &summary.title,
-                            state,
-                        )?
-                        .is_some()
-                    {
-                        summary.want_state = Some(state.on_read_only_media_path());
-                    }
-                }
-                Ok((page, holds))
-            })
-            .await?;
-        holds.sort_by_key(|tag| !tag.is_broad());
-        Ok(TitleListOutput {
-            page: Page::new(page.titles, page.total, input.offset),
-            holds,
-        })
-    }
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]

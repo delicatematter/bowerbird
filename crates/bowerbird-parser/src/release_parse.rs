@@ -13,8 +13,8 @@ pub fn register(registry: &mut Registry) -> Result<(), RegistryError> {
 #[serde(deny_unknown_fields)]
 pub struct ReleaseParseInput {
     /// A release or file name, not a Unix path (names use `/` themselves), e.g. `Some.Film.2019.2160p.UHD.BluRay.x265-GROUP`.
-    pub name: String,
-    /// How to read the name; `film` when absent. Any show Kind reads seasons, numbers,
+    pub release_name: String,
+    /// How to read `release_name`; `film` when absent. Any show Kind reads seasons, numbers,
     /// absolute numbers and air dates.
     pub kind: Option<Kind>,
 }
@@ -33,6 +33,6 @@ impl Operation for ReleaseParse {
         _: CallContext,
         input: ReleaseParseInput,
     ) -> Result<ParsedRelease, OperationError> {
-        Ok(crate::for_kind(input.kind.unwrap_or(Kind::Film)).parse(&input.name))
+        Ok(crate::for_kind(input.kind.unwrap_or(Kind::Film)).parse(&input.release_name))
     }
 }

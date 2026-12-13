@@ -251,7 +251,7 @@ impl Harness {
         };
         let input = json!({ "want_id": want_id, "profile_id": profile_id });
         let output = registry.call(context, "want_set", input).await.unwrap();
-        serde_json::from_value(output).unwrap()
+        serde_json::from_value(output["want"].clone()).unwrap()
     }
 
     /// An operation, as a page calls it.
@@ -279,10 +279,10 @@ impl Harness {
         registry.call(context, name, input).await
     }
 
-    /// `title_set` to `profile_id`, as the Title page does.
-    async fn set_title_profile(&self, profile_id: &str) {
+    /// `title_set` to `profile_id`, as the Title page does; its answer.
+    async fn set_title_profile(&self, profile_id: &str) -> Value {
         let input = json!({ "title_id": self.title_id, "profile_id": profile_id });
-        self.call("title_set", input).await.unwrap();
+        self.call("title_set", input).await.unwrap()
     }
 
     /// How many `name` Events are logged.
@@ -941,8 +941,9 @@ async fn a_new_profile_wanting_better_searches_a_held_film_at_once() {
     assert_eq!(h.taken(), ["Dune.2021.1080p.BluRay.x265-A"]);
 }
 
-/// `title_get` judges a held file as the comb does (#771): at its Profile's top it wants
-/// nothing better; under a Profile with a higher Level it does; without one, never.
+/// `title_get` judges a held file as the comb does (#771), and `title_list`'s `wants_better`
+/// lists the Titles it says so of (#795): at its Profile's top it wants nothing better; under
+/// a Profile with a higher Level it does; without one, never.
 #[tokio::test]
 async fn title_get_says_whether_the_profile_wants_better_than_the_held_file() {
     let h = Harness::with_profiles(Way::Search, held_profiles()).await;
@@ -953,6 +954,15 @@ async fn title_get_says_whether_the_profile_wants_better_than_the_held_file() {
             .await
             .unwrap();
         let file = &got["media_files"][0];
+        let listed = h
+            .call("title_list", json!({ "wants_better": true }))
+            .await
+            .unwrap();
+        assert_eq!(
+            listed["total"] == 1,
+            file["wants_better"] == true,
+            "{listed}"
+        );
         (file["level"].clone(), file["wants_better"].clone())
     };
     assert_eq!(
@@ -1119,9 +1129,12 @@ async fn title_set_on_a_wanted_title_is_want_set() {
         .await;
     assert_eq!(h.jobs("failed").await, 1);
 
-    h.set_title_profile("q").await;
+    let answer = h.set_title_profile("q").await;
     assert_eq!(h.jobs("running").await, 1, "searching now");
     assert_eq!(h.last_change().await, "profile p → q · searching 1 missing");
+    assert_eq!(answer["change"], "profile p → q · searching 1 missing");
+    assert_eq!(answer["jobs"].as_array().map(Vec::len), Some(1));
+    assert_eq!(answer["not_searched"], Value::Null);
     h.tick(start).await;
     assert_eq!(h.taken(), ["Dune.2021.1080p.BluRay.x265-A"]);
 }
@@ -1133,11 +1146,14 @@ async fn without_an_indexer_nothing_is_searched_for_better() {
     h.held_720p(4).await;
     h.indexers = h.world.plugins().indexers;
     h.restart();
-    h.set_title_profile("q").await;
+    let answer = h.set_title_profile("q").await;
     assert_eq!(
         h.last_title_change().await.as_deref(),
         Some("profile p → q · not searched: no Indexer")
     );
+    assert_eq!(answer["change"], "profile p → q · not searched: no Indexer");
+    assert_eq!(answer["not_searched"], "no_indexer");
+    assert_eq!(answer["jobs"], json!([]));
     let refused = h
         .call("want_search", json!({ "title_id": h.title_id }))
         .await

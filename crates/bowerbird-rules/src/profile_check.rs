@@ -12,14 +12,14 @@ use crate::running::{Measured, Running};
 pub struct ProfileCheckInput {
     /// A Profile in Config or a built-in one. Give this or `draft`.
     #[serde(default)]
-    pub profile: Option<ProfileId>,
+    pub profile_id: Option<ProfileId>,
     /// A Profile written out, to try before saving it.
     #[serde(default)]
     pub draft: Option<Profile>,
     /// A release or file name to read the quality from. Give this or `quality`.
     #[serde(default)]
-    pub name: Option<String>,
-    /// The quality to judge, as is; `name` is then ignored. Its `size` is per Part.
+    pub release_name: Option<String>,
+    /// The quality to judge, as is; `release_name` is then ignored. Its `size` is per Part.
     #[serde(default)]
     pub quality: Option<Quality>,
     /// The release's whole size.
@@ -27,11 +27,11 @@ pub struct ProfileCheckInput {
     pub bytes: Option<u64>,
     /// How many films or episodes the release holds; 1 when absent.
     #[serde(default)]
-    pub parts: Option<u32>,
+    pub part_count: Option<u32>,
     /// The running time of all it holds. Absent: 120 minutes a film, 45 an episode.
     #[serde(default)]
     pub running_minutes: Option<u32>,
-    /// How to read `name`; `film` when absent.
+    /// How to read `release_name`; `film` when absent.
     #[serde(default)]
     pub kind: Option<Kind>,
 }
@@ -80,8 +80,8 @@ impl Operation for ProfileCheck {
         input: ProfileCheckInput,
     ) -> Result<ProfileCheckOutput, OperationError> {
         let kind = input.kind.unwrap_or(Kind::Film);
-        let parts = input.parts.unwrap_or(1).max(1);
-        let (quality, bytes) = match (input.quality, &input.name) {
+        let parts = input.part_count.unwrap_or(1).max(1);
+        let (quality, bytes) = match (input.quality, &input.release_name) {
             (Some(quality), _) => {
                 let bytes = input
                     .bytes
@@ -93,7 +93,7 @@ impl Operation for ProfileCheck {
                 let quality = parser.parse(name).quality;
                 (quality, input.bytes)
             }
-            (None, None) => return Err(invalid("give `name` or `quality`")),
+            (None, None) => return Err(invalid("give `release_name` or `quality`")),
         };
         let quality = quality.with_size(bytes.map(|bytes| bytes / u64::from(parts)));
         let running = match input.running_minutes {
@@ -101,10 +101,10 @@ impl Operation for ProfileCheck {
             None => Running::assumed_for(kind, parts as usize),
         };
         let measured = Measured { bytes, running };
-        let compiled = match (&input.profile, &input.draft) {
+        let compiled = match (&input.profile_id, &input.draft) {
             (Some(id), None) => self.profiles.compiled(id)?,
             (None, Some(draft)) => self.profiles.compile(&ProfileId::new("draft"), draft)?,
-            _ => return Err(invalid("give exactly one of `profile` and `draft`")),
+            _ => return Err(invalid("give exactly one of `profile_id` and `draft`")),
         };
         let fit = compiled.fit(&quality, measured);
         Ok(ProfileCheckOutput {

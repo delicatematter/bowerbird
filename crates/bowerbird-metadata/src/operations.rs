@@ -647,7 +647,7 @@ pub async fn refresh(
             if title.ids.is_empty() {
                 return Err(OperationError::new(
                     ErrorKind::Conflict,
-                    format!("title {id} is not matched"),
+                    format!("{} is not matched", title.name),
                 )
                 .with_hint("want_match its Want first"));
             }

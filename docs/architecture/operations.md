@@ -70,3 +70,15 @@
 **Over:** each crate's own `limit` check and default and its own list field; offset alone for the log.
 **Because:** an agent pages one list and knows them all. Offset on the log broke once a year of Events was kept: "since I last looked" shifts as Events arrive, and paging back to the oldest walks every skipped row. A `before`/`after` Event id is read as the log's `seq`, so nothing shifts it and the read starts at an index. Retention can delete that Event, which answers not_found rather than an empty page. `job_list` keeps offset alone: Jobs are 90 days and change state, so an id is no position.
 **Revisit if:** Activity's Jobs need paging past one page.
+
+### A write answers what it did
+**Chose:** `title_set`, `want_set` and `warning_answer` answer the record beside what followed: the Event's `change` words, the Jobs started, a reason word when nothing was searched (`not_searched`), the Want a `file_gone` answer made.
+**Over:** the bare record, with the outcome only in the Event log.
+**Because:** an agent branched on what its own call did by reading `event_list` (#783). Reusing the Event's words keeps one text for the page and the agent.
+**Revisit if:** a write's outcome grows past what its Event says.
+
+### A Schedule is named by its name or its id
+**Chose:** `schedule_id` on `schedule_set` and `schedule_run` takes `missing_search` as readily as the id (`ScheduleRef`).
+**Over:** the name as the id, which re-keys stored Schedules, their runs and Events.
+**Because:** the five names are fixed and unique, and are what a person says; the stored id costs nothing to keep accepting.
+**Revisit if:** Schedules become user-defined, so a name can repeat.

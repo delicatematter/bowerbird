@@ -10,7 +10,7 @@ use bowerbird_store::Tables;
 
 pub use built_in::{BUILT_IN, BuiltIn};
 pub use operations::{ScheduleIdInput, ScheduleListOutput, ScheduleSetInput, register};
-pub use schedules::{Outcome, Run, Schedule, ScheduleRun, Schedules, Work, work};
+pub use schedules::{Outcome, Run, Schedule, ScheduleRef, ScheduleRun, Schedules, Work, work};
 
 pub const TABLES: Tables = Tables {
     area: "schedules",

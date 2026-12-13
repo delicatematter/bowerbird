@@ -202,7 +202,7 @@ mod tests {
         let listed = call(&registry, "schedule_list", json!({})).await;
         let mut outcomes = Vec::new();
         for schedule in listed["schedules"].as_array().unwrap() {
-            let input = json!({"schedule_id": schedule["id"]});
+            let input = json!({"schedule_id": schedule["name"]});
             let run = call(&registry, "schedule_run", input).await;
             assert_eq!(run["failed"], false, "{run}");
             let name = schedule["name"].as_str().unwrap().to_owned();

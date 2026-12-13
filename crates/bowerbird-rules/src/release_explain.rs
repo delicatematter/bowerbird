@@ -17,9 +17,9 @@ use crate::running::{Measured, Running};
 #[serde(deny_unknown_fields)]
 pub struct ReleaseExplainInput {
     /// A Profile in Config, or a built-in one: `4k-preferred`, `4k-bluray`, `1080p`, `any`.
-    pub profile: ProfileId,
-    /// The film or show the releases are wanted for.
-    pub title: String,
+    pub profile_id: ProfileId,
+    /// The name of the film or show the releases are wanted for.
+    pub name: String,
     /// The film's year, which a Release name must match.
     #[serde(default)]
     pub year: Option<u16>,
@@ -45,6 +45,7 @@ pub struct ReleaseExplainInput {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ReleaseInput {
+    /// The Release's name.
     pub name: String,
     #[serde(default)]
     pub bytes: Option<u64>,
@@ -58,7 +59,7 @@ pub struct ReleaseInput {
 
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct ReleaseExplainOutput {
-    pub profile: ProfileId,
+    pub profile_id: ProfileId,
     /// Best first: the takeable as Decide ranks them, less the Indexer rung (no Indexer here),
     /// then the rest.
     pub releases: Vec<ExplainedRelease>,
@@ -119,12 +120,12 @@ impl Operation for ReleaseExplain {
         _: CallContext,
         input: ReleaseExplainInput,
     ) -> Result<ReleaseExplainOutput, OperationError> {
-        let compiled = self.profiles.compiled(&input.profile)?;
+        let compiled = self.profiles.compiled(&input.profile_id)?;
         // Parses and judges every Release: CPU work.
         tokio::task::spawn_blocking(move || {
             let releases = explain(&compiled, &input)?;
             Ok(ReleaseExplainOutput {
-                profile: input.profile,
+                profile_id: input.profile_id,
                 releases,
             })
         })
@@ -149,7 +150,7 @@ fn explain(
     let title = Title {
         id: TitleId::generate(),
         kind,
-        name: input.title.clone(),
+        name: input.name.clone(),
         year: input.year,
         ids: ExternalIds::default(),
         poster: None,
@@ -334,8 +335,8 @@ mod tests {
     ) -> Vec<ExplainedRelease> {
         let (id, compiled) = compiled(profile);
         let input = ReleaseExplainInput {
-            profile: id,
-            title: "Alien".to_owned(),
+            profile_id: id,
+            name: "Alien".to_owned(),
             year: Some(1979),
             kind: None,
             running_minutes: Some(120),

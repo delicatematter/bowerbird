@@ -1,25 +1,27 @@
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use bowerbird_core::id::{
     IndexerId, JobId, MediaPathId, PartId, ProfileId, RefusalId, TitleId, WantId,
 };
 use bowerbird_core::plugin::{ClientDownload, ClientDownloadId};
 use bowerbird_core::{
-    CallContext, ErrorKind, EventBus, Limit, NoInput, Offset, Operation, OperationError, Page,
-    Part, PartNumber, PartState, Quality, Registry, RegistryError, Title, Want, WantState, Warning,
-    WarningKind, date, text_enum,
+    CallContext, ErrorKind, EventBus, Kind, Limit, NoInput, Offset, Operation, OperationError,
+    Page, Part, PartNumber, PartState, Quality, Registry, RegistryError, Resolution, Tag, Title,
+    Want, WantState, Warning, WarningKind, date, text_enum,
 };
 use bowerbird_library::media_file::{self, MediaFile};
+use bowerbird_library::media_path_choice::{MediaPathChooser, holds_order};
 use bowerbird_library::media_path_storage::read_only_media_path_of;
 use bowerbird_rules::Profiles;
-use bowerbird_store::want::PartCounts;
-use bowerbird_store::want::{ReadOnlyMediaPathOf, WantedPart};
+use bowerbird_store::want::{
+    PartCounts, ReadOnlyMediaPathOf, TitleFilter, TitleSort, TitleSummary, WantedPart,
+};
 use bowerbird_store::{DatedPart, PartGroup, Store, StoreError, by_season, want, warning};
 use rusqlite::Connection;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::engine::{Engine, judge_held};
+use crate::engine::{Changed, Engine, judge_held, wanting_better};
 use crate::feed::Feed;
 use crate::job::{self, Job, JobRow, JobState, StepResult};
 use crate::match_attempt::{self, MatchAttempt};
@@ -39,6 +41,12 @@ pub fn register(
         })?
         .register(TitleSet {
             engine: engine.clone(),
+        })?
+        .register(TitleList {
+            store: store.clone(),
+            placement: engine.inner.placement.clone(),
+            read_only_media_path_of: read_only_media_path_of(engine.inner.placement.clone()),
+            profiles: engine.inner.plugins.profiles.clone(),
         })?
         .register(TitleGet {
             store: store.clone(),
@@ -440,6 +448,14 @@ pub struct WantSetInput {
     pub profile_id: ProfileId,
 }
 
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct WantSetOutput {
+    /// As it is now; a fulfilled one as it ended.
+    pub want: Want,
+    #[serde(flatten)]
+    pub changed: Changed,
+}
+
 pub struct WantSet {
     engine: Engine,
 }
@@ -449,18 +465,22 @@ impl Operation for WantSet {
     const DESCRIPTION: &'static str = "Change a Want's Profile, and with it its Title's, in \
         effect at once: a choice being collected for is judged again under the new Profile, \
         and missing Parts are searched. A running download keeps going. For a Want already \
-        fulfilled, its Title takes the Profile. want_changed says what it did.";
+        fulfilled, its Title takes the Profile. Answers the Want with what it did as \
+        want_changed says it (`change`, null when the Profile was already that), the Jobs it \
+        started, and `not_searched` (`no_indexer`, `not_placeable`) when it searched nothing.";
     type Input = WantSetInput;
-    type Output = Want;
+    type Output = WantSetOutput;
 
     async fn call(
         &self,
         context: CallContext,
         input: WantSetInput,
-    ) -> Result<Want, OperationError> {
-        self.engine
+    ) -> Result<WantSetOutput, OperationError> {
+        let (want, changed) = self
+            .engine
             .set_profile(input.want_id, input.profile_id, context.caller.to_string())
-            .await
+            .await?;
+        Ok(WantSetOutput { want, changed })
     }
 }
 
@@ -566,6 +586,13 @@ pub struct TitleSetInput {
     pub never_upgrade: Option<bool>,
 }
 
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct TitleSetOutput {
+    pub title: Title,
+    #[serde(flatten)]
+    pub changed: Changed,
+}
+
 pub struct TitleSet {
     engine: Engine,
 }
@@ -575,18 +602,20 @@ impl Operation for TitleSet {
     const DESCRIPTION: &'static str = "Change the Profile or the follow choice of a Title in \
         the Library, or set it to never upgrade. A new Profile is in effect at once, as with \
         want_set: a choice being collected for is judged again under it, and missing Parts and \
-        each held file it wants better than are searched for now; want_changed (with a Want) \
-        or title_changed says what it did. A followed show gets a Want for each newly \
-        announced episode; follow true is refused (a conflict, as want_add's) while its \
-        Media path is read-only. Leave out what stays.";
+        each held file it wants better than are searched for now. A followed show gets a Want \
+        for each newly announced episode; follow true is refused (a conflict, as want_add's) \
+        while its Media path is read-only. Leave out what stays. Answers the Title with what \
+        it did as want_changed (with a Want) or title_changed says it (`change`, null when \
+        nothing changed), the Jobs it started, and `not_searched` (`no_indexer`, \
+        `not_placeable`) when a new Profile searched nothing.";
     type Input = TitleSetInput;
-    type Output = Title;
+    type Output = TitleSetOutput;
 
     async fn call(
         &self,
         context: CallContext,
         input: TitleSetInput,
-    ) -> Result<Title, OperationError> {
+    ) -> Result<TitleSetOutput, OperationError> {
         if input.profile_id.is_some() && input.never_upgrade == Some(true) {
             return Err(OperationError::new(
                 ErrorKind::InvalidInput,
@@ -598,9 +627,156 @@ impl Operation for TitleSet {
             follow: input.follow,
             never_upgrade: input.never_upgrade,
         };
-        self.engine
+        let (title, changed) = self
+            .engine
             .set_title(input.title_id, change, context.caller.to_string())
-            .await
+            .await?;
+        Ok(TitleSetOutput { title, changed })
+    }
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct TitleListInput {
+    /// Only Titles of these Kinds. Default: every Kind.
+    #[serde(default)]
+    pub kinds: Vec<Kind>,
+    /// Only Titles whose name contains this, case aside.
+    #[serde(default)]
+    pub name: Option<String>,
+    /// true: only the Library, Titles with a file on disk; false: only those with none, as
+    /// a Want nothing has arrived for yet; null: both. Default true.
+    #[serde(default = "held_default")]
+    pub held: Option<bool>,
+    /// Only Titles with every one of these Tags.
+    #[serde(default)]
+    pub tags: Vec<Tag>,
+    /// Only Titles whose first Tag, in the Media path choice's order, is this one: one of
+    /// the output's `holds`.
+    #[serde(default)]
+    pub holds: Option<Tag>,
+    /// Only Titles whose every file on disk is at least this resolution; a file whose
+    /// resolution is unknown is below every one.
+    #[serde(default)]
+    pub min_resolution: Option<Resolution>,
+    /// Only Titles with a file on disk below this resolution, one whose resolution is
+    /// unknown included: the held Titles `min_resolution` leaves out.
+    #[serde(default)]
+    pub below_resolution: Option<Resolution>,
+    /// true: only Titles with a file on disk whose resolution is unknown.
+    #[serde(default)]
+    pub resolution_unknown: bool,
+    /// true: only Titles with a file on disk their Profile wants better than, what the comb
+    /// searches an upgrade for; `title_get` says which file.
+    #[serde(default)]
+    pub wants_better: bool,
+    /// `name` (default), `year` (newest first), `added` (latest first file first) or
+    /// `size` (most bytes on disk first).
+    #[serde(default)]
+    pub sort: TitleSort,
+    #[serde(default)]
+    pub offset: Offset,
+    #[serde(default)]
+    pub limit: Limit,
+}
+
+fn held_default() -> Option<bool> {
+    Some(true)
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct TitleListOutput {
+    #[serde(flatten)]
+    pub page: Page<TitleSummary>,
+    /// The Tags some listed Title is first under, in the Media path choice's order; what
+    /// the input `holds` takes. `film` and `show` first.
+    pub holds: Vec<Tag>,
+}
+
+pub struct TitleList {
+    store: Store,
+    placement: MediaPathChooser,
+    read_only_media_path_of: ReadOnlyMediaPathOf,
+    profiles: Profiles,
+}
+
+impl Operation for TitleList {
+    const NAME: &'static str = "title_list";
+    const DESCRIPTION: &'static str = "List the Library's Titles, those with a file on disk, \
+        in `sort` order (by name by default, a leading \"The\", \"A\" or \"An\" aside), or only \
+        those whose name contains `name`; `held: false` lists the Titles with nothing on disk \
+        instead (Wants nothing has arrived for), `held: null` both. `kinds`, `tags`, `holds`, \
+        `min_resolution`, `below_resolution`, `resolution_unknown` and `wants_better` (what the \
+        comb would search an upgrade for) narrow it further, all together. Each comes with how \
+        many of their Parts are out, how many of those are available, how many are not out \
+        yet, the progress of their running Downloads, the `bytes` of their files on disk, the \
+        lowest `resolution` among them and whether a running Job is `upgrading` one of their \
+        files. Titles adopted by library_scan are here without a Want. `holds` lists the Tags \
+        Titles are first under in the Media path choice's order; the input `holds` lists the \
+        Titles under one.";
+    const READ_ONLY: bool = true;
+    type Input = TitleListInput;
+    type Output = TitleListOutput;
+
+    async fn call(
+        &self,
+        _: CallContext,
+        input: TitleListInput,
+    ) -> Result<TitleListOutput, OperationError> {
+        let offset = input.offset;
+        let mut filter = TitleFilter {
+            kinds: input.kinds,
+            name: input.name.filter(|name| !name.trim().is_empty()),
+            held: input.held,
+            tags: input.tags,
+            holds_order: self
+                .placement
+                .library()
+                .map_or_else(|| Tag::broad().to_vec(), |library| holds_order(&library)),
+            holds: input.holds,
+            min_resolution: input.min_resolution,
+            below_resolution: input.below_resolution,
+            resolution_unknown: input.resolution_unknown,
+            title_ids: None,
+            sort: input.sort,
+            offset: input.offset.get(),
+            limit: input.limit.get(),
+        };
+        let read_only_media_path_of = self.read_only_media_path_of.clone();
+        let profiles = self.profiles.clone();
+        let (page, mut holds) = self
+            .store
+            .call(move |connection| {
+                let holds = want::holds_claimed(connection, filter.held, &filter.holds_order)?;
+                if input.wants_better {
+                    let title_ids: BTreeSet<TitleId> = wanting_better(connection, &profiles)?
+                        .into_iter()
+                        .map(|wanted| wanted.part.title_id)
+                        .collect();
+                    filter.title_ids = Some(title_ids.into_iter().collect());
+                }
+                let mut page = want::titles(connection, &filter)?;
+                for summary in &mut page.titles {
+                    if let Some(state) = summary.want_state
+                        && want::read_only_media_path(
+                            connection,
+                            &read_only_media_path_of,
+                            &summary.title,
+                            state,
+                        )?
+                        .is_some()
+                    {
+                        summary.want_state = Some(state.on_read_only_media_path());
+                    }
+                }
+                Ok((page, holds))
+            })
+            .await?;
+        holds.sort_by_key(|tag| !tag.is_broad());
+        Ok(TitleListOutput {
+            page: Page::new(page.titles, page.total, offset),
+            holds,
+        })
     }
 }
 

@@ -210,6 +210,7 @@ impl Operation for LibraryAdopt {
                 } else {
                     vec![want::film_part(&transaction, &title_id)?]
                 };
+                let title = want::title(&transaction, &title_id)?;
                 let mut adopted = Vec::new();
                 for part_id in part_ids {
                     want::set_part_state(&transaction, &part_id, PartState::Available)?;
@@ -230,12 +231,12 @@ impl Operation for LibraryAdopt {
                         path: input.path.clone(),
                         media_file_id,
                         title_id: title_id.clone(),
+                        title_name: title.name.clone(),
                         part_id,
                         title_created,
                     });
                 }
                 settle(&transaction, media_path_id, &input.path)?;
-                let title = want::title(&transaction, &title_id)?;
                 let logged = event_log::append(
                     &transaction,
                     &Event::LibraryAdopted {

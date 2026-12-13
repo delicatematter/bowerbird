@@ -1559,7 +1559,8 @@ pub fn set_title_in(
     let title = title(transaction, id)?;
     if title.removed {
         return Err(StoreError::Conflict(format!(
-            "title {id} is removed; want_add brings it back"
+            "{} is removed; want_add brings it back",
+            title.name
         )));
     }
     if change.follow == Some(true) && !title.kind.is_show() {
@@ -1575,7 +1576,8 @@ pub fn set_title_in(
     let profile_id = if never_upgrade {
         if held_by(transaction, id, None)?.is_some() {
             return Err(StoreError::Conflict(format!(
-                "title {id} has a Want, which looks with its Profile; want_cancel it first"
+                "{} has a Want, which looks with its Profile; want_cancel it first",
+                title.name
             )));
         }
         None
@@ -1586,7 +1588,8 @@ pub fn set_title_in(
     let follow = change.follow.unwrap_or(title.follow) && profile_id.is_some();
     if profile_id.is_none() && (change.never_upgrade.is_none() || change.follow == Some(true)) {
         return Err(StoreError::Conflict(format!(
-            "title {id} has no Profile; give profile_id"
+            "{} has no Profile; give profile_id",
+            title.name
         )));
     }
     let mut record = read_title(transaction, id)?;
@@ -1956,6 +1959,9 @@ pub struct TitleFilter {
     pub below_resolution: Option<Resolution>,
     /// Titles with a live file whose resolution is unknown.
     pub resolution_unknown: bool,
+    /// Only these Titles: the store cannot judge a file against a Profile, so the caller
+    /// does.
+    pub title_ids: Option<Vec<TitleId>>,
     pub sort: TitleSort,
     pub offset: u32,
     pub limit: u32,
@@ -2153,11 +2159,17 @@ pub fn titles(connection: &Connection, filter: &TitleFilter) -> Result<TitleList
              WHERE part.title_id = title.id
              AND json_extract(media_file.body, '$.replaced_by') IS NULL
              AND json_extract(media_file.body, '$.gone_at') IS NULL
-             AND json_extract(media_file.body, '$.quality.resolution') IS NULL))"
+             AND json_extract(media_file.body, '$.quality.resolution') IS NULL))
+         AND (:title_ids IS NULL OR title.id IN (SELECT value FROM json_each(:title_ids)))"
     );
     let holds_order = serde_json::to_string(&filter.holds_order)?;
     let holds = filter.holds.as_ref().map(Tag::as_str);
-    let filtered: [(&str, &dyn ToSql); 9] = [
+    let title_ids = filter
+        .title_ids
+        .as_ref()
+        .map(serde_json::to_string)
+        .transpose()?;
+    let filtered: [(&str, &dyn ToSql); 10] = [
         (":kinds", &kinds),
         (":name", &name),
         (":held", &filter.held),
@@ -2167,6 +2179,7 @@ pub fn titles(connection: &Connection, filter: &TitleFilter) -> Result<TitleList
         (":resolutions", &resolutions),
         (":below", &below),
         (":unknown", &filter.resolution_unknown),
+        (":title_ids", &title_ids),
     ];
     let total: u32 = connection.query_row(
         &format!("SELECT count(*) FROM title WHERE {condition}"),
@@ -4095,7 +4108,7 @@ mod tests {
             );
             let profile = Some(ProfileId::new("hd"));
             let before = event_names(connection).len();
-            warning::answer(
+            let answered = warning::answer(
                 connection,
                 &bus,
                 &asked,
@@ -4115,10 +4128,11 @@ mod tests {
             assert_eq!(super::part(connection, &part)?.state, PartState::Missing);
             let want = of_title(connection, &dune)?.unwrap();
             assert_eq!(want.title.profile_id, Some(ProfileId::new("hd")));
+            assert_eq!(answered.want_id, Some(want.id), "the answer names its Want");
 
             let (heat, _, removed) = gone(connection, "Heat")?;
             let before = event_names(connection).len();
-            warning::answer(
+            let answered = warning::answer(
                 connection,
                 &bus,
                 &removed,
@@ -4135,6 +4149,7 @@ mod tests {
                 ]
             );
             assert!(title(connection, &heat)?.removed);
+            assert!(answered.title_removed);
             assert!(warning::list(connection)?.is_empty());
             Ok(())
         })

@@ -739,15 +739,17 @@ impl Operation for WarningAnswerOp {
     const DESCRIPTION: &'static str = "Answer a Warning with one of its `answers`, which closes \
         it. `want` on a Title with no Profile yet needs profile_id. `want` on a `file_gone` \
         wants the Parts again in the Media path their files were in, and is refused (a conflict, as \
-        want_add's) while that Media path is read-only.";
+        want_add's) while that Media path is read-only. Answers the Warning as it was, the \
+        `want_id` its Parts are now under, and `title_removed` for a `remove` that took the \
+        Title out of the Library.";
     type Input = WarningAnswerInput;
-    type Output = Warning;
+    type Output = warning::Answered;
 
     async fn call(
         &self,
         context: CallContext,
         input: WarningAnswerInput,
-    ) -> Result<Warning, OperationError> {
+    ) -> Result<warning::Answered, OperationError> {
         if let Some(profile_id) = &input.profile_id {
             check_profile(&self.profiles, profile_id)?;
         }

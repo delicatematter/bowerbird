@@ -523,7 +523,7 @@ async fn following_a_show_on_a_read_only_media_path_is_refused() {
 
     probed(&world, "films", false).await;
     let followed = call(&registry, "title_set", follow.clone()).await.unwrap();
-    assert_eq!(followed["follow"], true);
+    assert_eq!(followed["title"]["follow"], true);
 
     // Following again makes nothing new, so a read-only Media path does not refuse it.
     probed(&world, "films", true).await;

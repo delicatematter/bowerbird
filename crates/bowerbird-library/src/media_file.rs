@@ -98,6 +98,8 @@ pub struct Adopted {
     pub path: LibraryPath,
     pub media_file_id: MediaFileId,
     pub title_id: TitleId,
+    /// The Title's name, which may differ from the file's when its ids matched a Title.
+    pub title_name: String,
     pub part_id: PartId,
     /// No Title matched the name and year, so the scan created one.
     pub title_created: bool,
@@ -153,6 +155,7 @@ pub fn adopt(
         };
         let part_id = want::film_part(connection, &title_id)?;
         want::set_part_state(connection, &part_id, PartState::Available)?;
+        let title_name = want::title(connection, &title_id)?.name;
         let first = Piece {
             path: file.path,
             bytes: file.bytes,
@@ -179,6 +182,7 @@ pub fn adopt(
                 path: piece.path,
                 media_file_id,
                 title_id: title_id.clone(),
+                title_name: title_name.clone(),
                 part_id: part_id.clone(),
                 title_created,
             });
@@ -186,7 +190,7 @@ pub fn adopt(
     }
     for show in shows {
         // Looked up at the first new episode: a rescan finds every file known.
-        let mut title: Option<(TitleId, bool)> = None;
+        let mut title: Option<(TitleId, String, bool)> = None;
         let mut removed = false;
         for episode in show.episodes {
             if removed {
@@ -208,7 +212,7 @@ pub fn adopt(
                 adoption.leave(episode.path, Unmatchable::AutoAdoptOff);
                 continue;
             }
-            let (title_id, title_created) = match &title {
+            let (title_id, title_name, title_created) = match &title {
                 Some(known) => known.clone(),
                 None => {
                     let found = match folder_title(connection, media_path_id, &show.folder)? {
@@ -221,11 +225,12 @@ pub fn adopt(
                             &ExternalIds::default(),
                         )?,
                     };
-                    let Some(found) = found else {
+                    let Some((id, created)) = found else {
                         adoption.leave(episode.path, Unmatchable::Removed);
                         removed = true;
                         continue;
                     };
+                    let found = (id.clone(), want::title(connection, &id)?.name, created);
                     title = Some(found.clone());
                     found
                 }
@@ -250,6 +255,7 @@ pub fn adopt(
                     path: episode.path.clone(),
                     media_file_id,
                     title_id: title_id.clone(),
+                    title_name: title_name.clone(),
                     part_id,
                     title_created,
                 });
@@ -294,7 +300,8 @@ impl Adoption {
         path: &LibraryPath,
     ) -> Result<bool, StoreError> {
         let mut statement = connection.prepare(
-            "SELECT media_file.id, media_file.body, part.title_id
+            "SELECT media_file.id, media_file.body, part.title_id,
+                 json_extract(title.body, '$.name')
              FROM media_file JOIN part ON part.id = media_file.part_id
                  JOIN title ON title.id = part.title_id
              WHERE media_file.media_path_id = ?1 AND media_file.path = ?2
@@ -307,10 +314,11 @@ impl Adoption {
                 row.get::<_, String>(0)?,
                 row.get::<_, String>(1)?,
                 row.get::<_, TitleId>(2)?,
+                row.get::<_, String>(3)?,
             ))
         })?;
         let revived = rows.collect::<Result<Vec<_>, _>>()?;
-        for (id, body, title_id) in &revived {
+        for (id, body, title_id, title_name) in &revived {
             let mut file: MediaFile = decode("media_file", id, body)?;
             file.gone_at = None;
             write(connection, &file)?;
@@ -324,6 +332,7 @@ impl Adoption {
                 path: path.clone(),
                 media_file_id: file.id,
                 title_id: title_id.clone(),
+                title_name: title_name.clone(),
                 part_id: file.part_id,
                 title_created: false,
             });
@@ -863,11 +872,14 @@ pub fn existing_folder(
 
 /// The other Parts whose live file is this one: the episodes a multi-episode file also holds.
 pub fn sharing(connection: &Connection, file: &MediaFile) -> Result<Vec<PartId>, StoreError> {
+    // Liveness is selected, not filtered on: in the WHERE clause SQLite seeks a liveness
+    // index by Media path alone and reads every live file in it; the UNIQUE key finds the
+    // path's few rows.
     let mut statement = connection.prepare(
-        "SELECT part_id FROM media_file
+        "SELECT part_id, json_extract(body, '$.replaced_by') IS NULL
+                 AND json_extract(body, '$.gone_at') IS NULL
+         FROM media_file
          WHERE media_path_id = ?1 AND path = ?2 AND part_id != ?3
-             AND json_extract(body, '$.replaced_by') IS NULL
-             AND json_extract(body, '$.gone_at') IS NULL
          ORDER BY part_id",
     )?;
     let rows = statement.query_map(
@@ -876,9 +888,11 @@ pub fn sharing(connection: &Connection, file: &MediaFile) -> Result<Vec<PartId>,
             file.path.as_str(),
             &file.part_id,
         ),
-        |row| row.get(0),
+        |row| Ok((row.get::<_, PartId>(0)?, row.get::<_, bool>(1)?)),
     )?;
-    Ok(rows.collect::<Result<_, _>>()?)
+    Ok(rows
+        .filter_map(|row| row.map(|(id, live)| live.then_some(id)).transpose())
+        .collect::<Result<_, _>>()?)
 }
 
 /// The Part's other live rows, which `by` replaces; the caller asks the Guard about each

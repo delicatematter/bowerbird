@@ -75,6 +75,49 @@ pub struct Schedule {
     pub runs: Vec<ScheduleRun>,
 }
 
+/// A Schedule as a caller names it: by its name, as a person would, or by its id.
+#[derive(Debug, Clone, PartialEq, Eq, JsonSchema)]
+#[schemars(untagged)]
+pub enum ScheduleRef {
+    Name(ScheduleName),
+    Id(ScheduleId),
+}
+
+impl ScheduleRef {
+    fn names(&self, schedule: &ScheduleRecord) -> bool {
+        match self {
+            Self::Name(name) => schedule.name == *name,
+            Self::Id(id) => schedule.id == *id,
+        }
+    }
+}
+
+impl std::fmt::Display for ScheduleRef {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Name(name) => name.fmt(f),
+            Self::Id(id) => id.fmt(f),
+        }
+    }
+}
+
+// By hand: serde's untagged error names neither the names nor the id's shape.
+impl<'de> Deserialize<'de> for ScheduleRef {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let text = String::deserialize(deserializer)?;
+        if let Ok(name) = text.parse() {
+            return Ok(Self::Name(name));
+        }
+        text.parse().map(Self::Id).map_err(|_| {
+            let names: Vec<&str> = ScheduleName::ALL.iter().map(|n| n.as_str()).collect();
+            serde::de::Error::custom(format!(
+                "{text:?} is no Schedule: give its name ({}) or its id",
+                names.join(", ")
+            ))
+        })
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct ScheduleRun {
     pub id: ScheduleRunId,
@@ -407,7 +450,7 @@ impl Schedules {
     /// `when` from now.
     pub async fn set(
         &self,
-        id: &ScheduleId,
+        id: &ScheduleRef,
         on: Option<bool>,
         when: Option<When>,
         by: String,
@@ -455,7 +498,7 @@ impl Schedules {
 
     /// Runs a Schedule now and answers once it ends, whether on or off; it keeps going if
     /// the caller hangs up. Refused while it runs: two runs never overlap.
-    pub async fn run(&self, id: &ScheduleId, by: String) -> Result<ScheduleRun, OperationError> {
+    pub async fn run(&self, id: &ScheduleRef, by: String) -> Result<ScheduleRun, OperationError> {
         let (schedule, (_, work)) = self.record(id).await?;
         let handle = self
             .begin(&schedule, work, date::now_seconds(), Some(by))
@@ -496,11 +539,11 @@ impl Schedules {
 
     async fn record(
         &self,
-        id: &ScheduleId,
+        id: &ScheduleRef,
     ) -> Result<(ScheduleRecord, &(BuiltIn, Work)), StoreError> {
         let rows = self.records(date::now_seconds()).await?;
         rows.into_iter()
-            .find(|(schedule, _)| schedule.id == *id)
+            .find(|(schedule, _)| id.names(schedule))
             .ok_or_else(|| StoreError::NotFound(format!("Schedule {id}")))
     }
 

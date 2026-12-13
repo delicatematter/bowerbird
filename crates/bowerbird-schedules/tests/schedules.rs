@@ -10,7 +10,9 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use bowerbird_core::id::ScheduleId;
 use bowerbird_core::schedule::{ScheduleName, TimeUnit, When};
 use bowerbird_core::{ErrorKind, EventBus, date};
-use bowerbird_schedules::{BUILT_IN, Outcome, Run, Schedule, ScheduleRun, Schedules, work};
+use bowerbird_schedules::{
+    BUILT_IN, Outcome, Run, Schedule, ScheduleRef, ScheduleRun, Schedules, work,
+};
 use bowerbird_store::Store;
 use tempfile::TempDir;
 use tokio::sync::Semaphore;
@@ -75,7 +77,7 @@ impl Harness {
 
     async fn set(&self, id: &ScheduleId, on: Option<bool>, when: Option<When>) -> Schedule {
         self.schedules
-            .set(id, on, when, "test".into())
+            .set(&ScheduleRef::Id(id.clone()), on, when, "test".into())
             .await
             .unwrap()
     }
@@ -131,7 +133,11 @@ async fn an_off_schedule_never_runs_but_run_now_still_does() {
         h.schedules.run_due_at(now + day * 86_400).await.unwrap();
     }
     assert_eq!(h.runs_of(ScheduleName::LibraryScan), 0);
-    let run = h.schedules.run(&scan.id, "test".into()).await.unwrap();
+    let run = h
+        .schedules
+        .run(&ScheduleRef::Id(scan.id.clone()), "test".into())
+        .await
+        .unwrap();
     assert_eq!(
         (run.outcome.as_deref(), run.by.as_deref()),
         (Some("done"), Some("test"))
@@ -204,7 +210,7 @@ async fn two_runs_of_one_schedule_never_overlap() {
     let held = h.gate.acquire_many(1000).await.unwrap();
     let first = {
         let (schedules, id) = (h.schedules.clone(), scan.id.clone());
-        tokio::spawn(async move { schedules.run(&id, "test".into()).await })
+        tokio::spawn(async move { schedules.run(&ScheduleRef::Id(id), "test".into()).await })
     };
     let running = loop {
         let scan = h.schedule(ScheduleName::LibraryScan).await;
@@ -217,7 +223,11 @@ async fn two_runs_of_one_schedule_never_overlap() {
         running.runs[0].finished_at.is_none(),
         "listed while it runs"
     );
-    let refused = h.schedules.run(&scan.id, "test".into()).await.unwrap_err();
+    let refused = h
+        .schedules
+        .run(&ScheduleRef::Id(scan.id.clone()), "test".into())
+        .await
+        .unwrap_err();
     assert_eq!(refused.kind, ErrorKind::Conflict, "{refused:?}");
     let due = h
         .schedules
@@ -292,7 +302,11 @@ async fn a_run_unfinished_at_start_ends_interrupted() {
 async fn a_run_that_did_nothing_updates_its_last_run_and_logs_no_event() {
     let h = harness();
     let retention = h.schedule(ScheduleName::Retention).await;
-    let run = h.schedules.run(&retention.id, "test".into()).await.unwrap();
+    let run = h
+        .schedules
+        .run(&ScheduleRef::Id(retention.id.clone()), "test".into())
+        .await
+        .unwrap();
     assert_eq!(run.outcome.as_deref(), Some("0 pruned"));
     let retention = h.schedule(ScheduleName::Retention).await;
     assert_eq!(
@@ -303,7 +317,10 @@ async fn a_run_that_did_nothing_updates_its_last_run_and_logs_no_event() {
     assert_eq!(h.schedule_rans().await, 0);
 
     let scan = h.schedule(ScheduleName::LibraryScan).await;
-    h.schedules.run(&scan.id, "test".into()).await.unwrap();
+    h.schedules
+        .run(&ScheduleRef::Id(scan.id.clone()), "test".into())
+        .await
+        .unwrap();
     assert_eq!(
         h.schedule_rans().await,
         1,
@@ -318,7 +335,12 @@ async fn a_bad_time_is_refused() {
     let zero = When::new(0, TimeUnit::Minutes);
     let refused = h
         .schedules
-        .set(&scan.id, None, Some(zero), "test".into())
+        .set(
+            &ScheduleRef::Id(scan.id.clone()),
+            None,
+            Some(zero),
+            "test".into(),
+        )
         .await
         .unwrap_err();
     assert_eq!(refused.kind, ErrorKind::InvalidInput);

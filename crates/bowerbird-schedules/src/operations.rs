@@ -1,10 +1,9 @@
-use bowerbird_core::id::ScheduleId;
 use bowerbird_core::schedule::When;
 use bowerbird_core::{CallContext, NoInput, Operation, OperationError, Registry, RegistryError};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::schedules::{Schedule, ScheduleRun, Schedules};
+use crate::schedules::{Schedule, ScheduleRef, ScheduleRun, Schedules};
 
 pub fn register(registry: &mut Registry, schedules: &Schedules) -> Result<(), RegistryError> {
     registry
@@ -42,14 +41,15 @@ impl Operation for ScheduleList {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ScheduleIdInput {
-    /// As schedule_list gives it.
-    pub schedule_id: ScheduleId,
+    /// Its name, e.g. `missing_search`, or its id.
+    pub schedule_id: ScheduleRef,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ScheduleSetInput {
-    pub schedule_id: ScheduleId,
+    /// Its name, e.g. `missing_search`, or its id.
+    pub schedule_id: ScheduleRef,
     /// Off, it never runs by itself; schedule_run still runs it.
     #[serde(default)]
     pub on: Option<bool>,
