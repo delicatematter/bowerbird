@@ -13,10 +13,16 @@
 **Revisit if:** the scan can ask a Metadata source to pick the year.
 
 ### What the name cannot place is looked at inside
-**Chose:** for a new film whose names give no title or year, read the container's headers (Matroska segment title and tags, MP4 `©nam`/`©day`, `IMDB`/`TMDB` tags), then `<stem>.nfo` or `movie.nfo`; a written title and year win as a pair. A written title with no space (a release name) goes through the Parser; one with spaces is read as written. A written year counts only beside a written title or id. Every new film's ids are read too, so a translated name joins the Title that has them. Known files are never read again.
+**Chose:** for a new film whose names give no title or year, read the container's headers (Matroska segment title and tags, MP4 `©nam`/`©day`, `IMDB`/`TMDB` tags), then `<stem>.nfo` or `movie.nfo`; a written title and year win as a pair. A written title with no space (a release name) goes through the Parser; one with spaces is read as written. A written year counts only beside a written title or id. Every new film's ids are read too, so a translated name joins the Title that has them. Known files are not read again for clues.
 **Over:** listing it unrecognised; asking TMDB by the file's name; reading every file each scan; parsing every written title.
 **Because:** a person's library has files named by hand (`stirb.langsam.mkv`) that a tagger or Kodi labelled; headers and a small text file cost milliseconds, a metadata search per file costs the rate limit. Show episodes are not looked at: their folder already names the show. Segment titles are often release names, but the Parser cuts `Death Race 2000` at its "year" and drops the dot of `Mr. Smith`. A phone stamps `©day` on every home video, so a year alone would adopt them as films.
 **Revisit if:** files with neither tags nor `.nfo` stay a large share of `no_year`.
+
+### An adopted file's resolution: the name's, else the picture's
+**Chose:** a scanned file whose name gives no resolution takes its video track's picture size, mapped by `Picture::resolution` (the rule Verify uses), read by the same `HeaderReader`. Its Source stays unknown. A known file is opened again only while its recorded resolution is unknown, so files adopted before get one at the next scan.
+**Over:** the picture overriding the name, as Verify does at Place; a parser of our own that reads fewer bytes; storing where the resolution came from.
+**Because:** most hand-named films (`Title (Year).mkv`) read "Quality unknown" though their headers say. At Place the picture is checked against a Release's claim; an adopted file's name was written by whoever filed it. `HeaderReader` already seeks past `mdat` and Clusters and reads only `moov` or the Matroska head (attachments included); a second parser would be a second answer. Nothing shows or uses the origin. A Source in a container is an encoder's guess at most.
+**Revisit if:** a scan of a large Root slows on files that never give a picture: each is reopened every scan.
 
 ### Titles match by name and exact year, offline
 **Chose:** reuse a film Title with an id the file carries, else whose year is equal and whose name is equal ignoring case and punctuation; otherwise create one.

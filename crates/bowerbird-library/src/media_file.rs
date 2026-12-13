@@ -7,7 +7,7 @@ use std::path::Path;
 use bowerbird_core::FileNumbering;
 use bowerbird_core::id::{MediaFileId, PartId, RootId, TitleId};
 use bowerbird_core::plugin::{Unchecked, unchecked};
-use bowerbird_core::{ExternalIds, Kind, Part, PartState, Quality, Revision, date};
+use bowerbird_core::{ExternalIds, Kind, Part, PartState, Quality, Resolution, Revision, date};
 use bowerbird_store::record::{decode, encode};
 use bowerbird_store::{StoreError, Tables, want};
 use rusqlite::{Connection, OptionalExtension, Params};
@@ -373,6 +373,45 @@ pub fn known_paths(
         row.get::<_, String>(0).map(LibraryPath::new)
     })?;
     Ok(rows.collect::<Result<_, _>>()?)
+}
+
+/// Live paths of the Root whose recorded resolution is unknown: a scan opens them again for it.
+pub fn unknown_resolution(
+    connection: &Connection,
+    root_id: &RootId,
+) -> Result<HashSet<LibraryPath>, StoreError> {
+    let mut statement = connection.prepare(
+        "SELECT DISTINCT path FROM media_file
+         WHERE root_id = ?1 AND json_extract(body, '$.replaced_by') IS NULL
+             AND json_extract(body, '$.gone_at') IS NULL
+             AND json_extract(body, '$.quality.resolution') IS NULL",
+    )?;
+    let rows = statement.query_map([root_id.as_str()], |row| {
+        row.get::<_, String>(0).map(LibraryPath::new)
+    })?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
+/// Gives the live files at `path` whose resolution is unknown `resolution`; any other is
+/// left as recorded.
+pub fn fill_resolution(
+    connection: &Connection,
+    root_id: &RootId,
+    path: &LibraryPath,
+    resolution: Resolution,
+) -> Result<(), StoreError> {
+    for mut file in read(
+        connection,
+        "SELECT id, body FROM media_file
+         WHERE root_id = ?1 AND path = ?2 AND json_extract(body, '$.replaced_by') IS NULL
+             AND json_extract(body, '$.gone_at') IS NULL
+             AND json_extract(body, '$.quality.resolution') IS NULL",
+        (root_id.as_str(), path.as_str()),
+    )? {
+        file.quality.resolution = Some(resolution);
+        write(connection, &file)?;
+    }
+    Ok(())
 }
 
 /// Marks the files at `paths` gone and returns each Part they held, with its path. Part

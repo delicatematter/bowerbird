@@ -1,11 +1,12 @@
-//! What a film file says about itself when its name places nothing: its container's tags,
-//! then an `.nfo` beside it. Both are cheap: headers only, and a small text file.
+//! What a video file says about itself when its name does not: its container's tags and
+//! picture, then an `.nfo` beside it. Both are cheap: headers only, and a small text file.
 
 use std::io::Read as _;
 use std::path::Path;
 use std::sync::LazyLock;
 
-use bowerbird_core::plugin::ContainerReader;
+use bowerbird_core::Resolution;
+use bowerbird_core::plugin::{Container, ContainerReader, Picture};
 use regex::Regex;
 
 use crate::film_matcher::{Clues, regex};
@@ -24,22 +25,40 @@ static TITLE: LazyLock<Regex> =
     LazyLock::new(|| regex(r"(?is)<movie[^>]*>.*?<title>\s*([^<]+?)\s*</title>"));
 static YEAR: LazyLock<Regex> = LazyLock::new(|| regex(r"(?i)<year>\s*(\d{4})\s*</year>"));
 
-/// The container's word first: an `.nfo` only fills what it lacks. A container the reader
-/// refuses or does not read gives nothing, and the `.nfo` may still.
-pub(crate) async fn clues(reader: &dyn ContainerReader, root: &Path, path: &LibraryPath) -> Clues {
+/// `None` for a container the reader refuses or does not read.
+pub(crate) async fn read(
+    reader: &dyn ContainerReader,
+    root: &Path,
+    path: &LibraryPath,
+) -> Option<Container> {
+    reader
+        .read(&root.join(path.as_str()))
+        .await
+        .unwrap_or_else(|error| {
+            tracing::debug!(path = %path, %error, "reading a container");
+            None
+        })
+}
+
+/// The name's resolution, else the one the file's picture has; unknown when neither says.
+pub(crate) fn resolution(
+    named: Option<Resolution>,
+    container: Option<&Container>,
+) -> Option<Resolution> {
+    named.or_else(|| container?.picture.map(Picture::resolution))
+}
+
+/// The container's word first: an `.nfo` only fills what it lacks. Without a container the
+/// `.nfo` may still give clues.
+pub(crate) async fn clues(container: Option<&Container>, root: &Path, path: &LibraryPath) -> Clues {
     let video = root.join(path.as_str());
-    let mut clues = match reader.read(&video).await {
-        Ok(Some(container)) => Clues {
-            title: container.title,
+    let mut clues = container
+        .map(|container| Clues {
+            title: container.title.clone(),
             year: container.year,
-            ids: container.ids,
-        },
-        Ok(None) => Clues::default(),
-        Err(error) => {
-            tracing::debug!(path = %path, %error, "reading a container for its tags");
-            Clues::default()
-        }
-    };
+            ids: container.ids.clone(),
+        })
+        .unwrap_or_default();
     let in_folder = path.as_str().contains('/');
     let nfo = tokio::task::spawn_blocking(move || nfo_beside(&video, in_folder))
         .await

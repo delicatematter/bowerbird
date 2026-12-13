@@ -212,6 +212,8 @@ fn mp4_tags(ilst: &re_mp4::IlstBox, container: &mut Container) {
 mod tests {
     use std::time::Duration;
 
+    use bowerbird_core::Resolution;
+
     use super::*;
 
     const SYNTHETIC: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/synthetic");
@@ -231,6 +233,43 @@ mod tests {
                 ..Container::default()
             }
         );
+    }
+
+    const REAL: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/real");
+
+    /// The video track's picture size, from recorded header bytes.
+    #[tokio::test]
+    async fn reads_the_picture_of_real_headers() {
+        let cases = [
+            ("film-2160p-head.mkv", 3840, 1608, Resolution::P2160),
+            ("sample-head.mp4", 1920, 1080, Resolution::P1080),
+        ];
+        for (file, width, height, resolution) in cases {
+            let container = HeaderReader
+                .read(&Path::new(REAL).join(file))
+                .await
+                .unwrap()
+                .unwrap();
+            let picture = container.picture.unwrap();
+            assert_eq!(picture, Picture { width, height }, "{file}");
+            assert_eq!(picture.resolution(), resolution, "{file}");
+        }
+    }
+
+    /// Cut short before the video track ends: an error, never a guessed picture.
+    #[tokio::test]
+    async fn refuses_a_truncated_header() {
+        let dir = tempfile::tempdir().unwrap();
+        for (file, keep) in [
+            ("film-2160p-head.mkv", 460),
+            ("sample-head.mp4", 400),
+        ] {
+            let bytes = std::fs::read(Path::new(REAL).join(file)).unwrap();
+            let cut = dir.path().join(file);
+            std::fs::write(&cut, &bytes[..keep]).unwrap();
+            let read = HeaderReader.read(&cut).await;
+            assert!(read.is_err(), "{file}: {read:?}");
+        }
     }
 
     #[tokio::test]

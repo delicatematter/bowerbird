@@ -9,7 +9,7 @@ use bowerbird_core::id::{PartId, ProfileId, RootId, TitleId};
 use bowerbird_core::plugin::{Container, ContainerReader, Parser};
 use bowerbird_core::{
     CallContext, ConfigKind, ErrorKind, Event, EventBus, Kind, Library, Limit, LoggedEvent, Nudge,
-    Offset, Operation, OperationError, Page, ParsedRelease, PartState, WarningKind,
+    Offset, Operation, OperationError, Page, ParsedRelease, PartState, Resolution, WarningKind,
 };
 use bowerbird_parser::ShowParser;
 use bowerbird_store::warning::{self, NewWarning, Subject};
@@ -370,12 +370,13 @@ impl LibraryScan {
     ) -> Result<RootScan, Stopped> {
         let started = Instant::now();
         let id = root_id.clone();
-        let (recorded, known) = self
+        let (recorded, known, unknown_resolution) = self
             .store
             .call(move |connection| {
                 Ok((
                     media_file::live_paths(connection, &id)?,
                     media_file::known_paths(connection, &id)?,
+                    media_file::unknown_resolution(connection, &id)?,
                 ))
             })
             .await?;
@@ -388,7 +389,9 @@ impl LibraryScan {
         })
         .await
         .map_err(|e| OperationError::new(ErrorKind::Internal, e.to_string()))??;
-        self.recognise(&root, &known, &mut walked).await;
+        self.recognise(&root, &known, &unknown_resolution, &mut walked)
+            .await;
+        let resolutions_found = walked.resolutions_found.len();
         let walk_ms = started.elapsed().as_millis();
         let id = root_id.clone();
         let bus = self.bus.clone();
@@ -407,6 +410,7 @@ impl LibraryScan {
             known = adoption.known,
             unmatched = adoption.unmatched.len(),
             gone = gone.len(),
+            resolutions_found,
             walk_ms,
             total_ms = started.elapsed().as_millis(),
             "library scan finished"
@@ -415,10 +419,18 @@ impl LibraryScan {
     }
 
     /// Looks inside each new film: its ids join it to a Title the name alone would not,
-    /// and a film whose name places nothing may be placed by what it carries. Files
-    /// already recorded are not read again, except a numbered set's: its lengths decide,
-    /// at every scan, whether it is one film.
-    async fn recognise(&self, root: &Path, known: &HashSet<LibraryPath>, walked: &mut Walked) {
+    /// and a film whose name places nothing may be placed by what it carries. A new file
+    /// whose name gives no resolution takes its picture's. Files already recorded are read
+    /// again only when their resolution is unknown, or they are in a numbered set: its
+    /// lengths decide, at every scan, whether it is one film.
+    async fn recognise(
+        &self,
+        root: &Path,
+        known: &HashSet<LibraryPath>,
+        unknown_resolution: &HashSet<LibraryPath>,
+        walked: &mut Walked,
+    ) {
+        let reader = self.reader.as_ref();
         let mut lengths = HashMap::new();
         for path in walked.sets.iter().flat_map(NumberedSet::paths) {
             let read = self.reader.read(&root.join(path.as_str())).await;
@@ -431,41 +443,100 @@ impl LibraryScan {
             }
         }
         walked.settle_sets(&lengths);
+        let mut found = Vec::new();
         for film in &mut walked.films {
+            let named = film.film.parsed.quality.resolution;
             if known.contains(&film.path) {
+                let mut paths = film_paths(&film.path, film.pieces.as_deref());
+                if paths.any(|path| unknown_resolution.contains(&path))
+                    && let Some(resolution) = self.resolution(root, &film.path, named).await
+                {
+                    let paths = film_paths(&film.path, film.pieces.as_deref());
+                    found.extend(paths.map(|path| FoundResolution { path, resolution }));
+                }
                 continue;
             }
-            let clues = recognise::clues(self.reader.as_ref(), root, &film.path).await;
-            film.ids = clues.ids;
+            let container = recognise::read(reader, root, &film.path).await;
+            film.ids = recognise::clues(container.as_ref(), root, &film.path)
+                .await
+                .ids;
+            film.film.parsed.quality.resolution = recognise::resolution(named, container.as_ref());
         }
         for unplaced in std::mem::take(&mut walked.unplaced) {
             // A file adopted on its tags or .nfo stays known even if those can no longer
             // be read.
             if known.contains(&unplaced.path) {
                 walked.known_unplaced += 1;
+                let mut paths = film_paths(&unplaced.path, unplaced.pieces.as_deref());
+                if paths.any(|path| unknown_resolution.contains(&path))
+                    && let Some(resolution) = self.resolution(root, &unplaced.path, None).await
+                {
+                    let paths = film_paths(&unplaced.path, unplaced.pieces.as_deref());
+                    found.extend(paths.map(|path| FoundResolution { path, resolution }));
+                }
                 continue;
             }
-            let clues = recognise::clues(self.reader.as_ref(), root, &unplaced.path).await;
+            let container = recognise::read(reader, root, &unplaced.path).await;
+            let clues = recognise::clues(container.as_ref(), root, &unplaced.path).await;
             let identified = (clues != Default::default())
                 .then(|| {
                     FilmMatcher.identify_with(unplaced.folder.as_deref(), &unplaced.file, &clues)
                 })
                 .and_then(Result::ok);
             match identified {
-                Some(film) => walked.films.push(FoundFilm {
-                    path: unplaced.path,
-                    bytes: unplaced.bytes,
-                    pieces: unplaced.pieces,
-                    film,
-                    ids: clues.ids,
-                }),
+                Some(mut film) => {
+                    let quality = &mut film.parsed.quality;
+                    quality.resolution =
+                        recognise::resolution(quality.resolution, container.as_ref());
+                    walked.films.push(FoundFilm {
+                        path: unplaced.path,
+                        bytes: unplaced.bytes,
+                        pieces: unplaced.pieces,
+                        film,
+                        ids: clues.ids,
+                    });
+                }
                 None => walked.unmatched.push(Unmatched {
                     path: unplaced.path,
                     reason: unplaced.reason,
                 }),
             }
         }
+        for show in &mut walked.shows {
+            for episode in &mut show.episodes {
+                let named = episode.quality.resolution;
+                if !known.contains(&episode.path) {
+                    episode.quality.resolution = self.resolution(root, &episode.path, named).await;
+                } else if unknown_resolution.contains(&episode.path)
+                    && let Some(resolution) = self.resolution(root, &episode.path, named).await
+                {
+                    let path = episode.path.clone();
+                    found.push(FoundResolution { path, resolution });
+                }
+            }
+        }
+        walked.resolutions_found = found;
     }
+
+    /// `named`, else the file's picture's: the file is opened only when its name says none.
+    async fn resolution(
+        &self,
+        root: &Path,
+        path: &LibraryPath,
+        named: Option<Resolution>,
+    ) -> Option<Resolution> {
+        if named.is_some() {
+            return named;
+        }
+        let container = recognise::read(self.reader.as_ref(), root, path).await;
+        recognise::resolution(None, container.as_ref())
+    }
+}
+
+/// A film's path, then its pieces'.
+fn film_paths(first: &LibraryPath, pieces: Option<&[Piece]>) -> impl Iterator<Item = LibraryPath> {
+    let rest = pieces.into_iter().flatten();
+    std::iter::once(first.clone()).chain(rest.map(|piece| piece.path.clone()))
 }
 
 /// Only `NotFound` counts: a file the process may not read is still there.
@@ -733,6 +804,9 @@ fn record_scan(
         }
     }
     leave_out_settled(&transaction, root_id, &mut walked)?;
+    for found in &walked.resolutions_found {
+        media_file::fill_resolution(&transaction, root_id, &found.path, found.resolution)?;
+    }
     let mut adoption = media_file::adopt(
         &transaction,
         root_id,
@@ -997,6 +1071,14 @@ struct Walked {
     sets: Vec<NumberedSet>,
     /// Sets found not to be one film, largest first: any earlier join of them is split.
     unjoined: Vec<Vec<LibraryPath>>,
+    /// Known files recorded with no resolution, and the one found for them now.
+    resolutions_found: Vec<FoundResolution>,
+}
+
+#[derive(Debug)]
+struct FoundResolution {
+    path: LibraryPath,
+    resolution: Resolution,
 }
 
 /// A film video the names could not place.
@@ -1482,10 +1564,12 @@ fn entries(dir: &Path) -> io::Result<Vec<Entry>> {
 )]
 mod tests {
     use bowerbird_core::id::{ProfileId, TitleId};
-    use bowerbird_core::plugin::{Container, PartMetadata, ReleaseDates, TitleMetadata};
+    use bowerbird_core::plugin::{Container, PartMetadata, Picture, ReleaseDates, TitleMetadata};
     use bowerbird_core::{EventBus, Kind, PartNumber, PartState, Scope};
     use bowerbird_core::{ExternalIds, FileNumbering};
     use bowerbird_store::want::{self, NewWant};
+
+    use std::sync::Mutex;
 
     use super::*;
 
@@ -2124,7 +2208,11 @@ mod tests {
         }
     }
 
-    fn scanner(store: &Store, roots: &[(&str, PathBuf)], reader: Tagged) -> LibraryScan {
+    fn scanner(
+        store: &Store,
+        roots: &[(&str, PathBuf)],
+        reader: impl ContainerReader + 'static,
+    ) -> LibraryScan {
         let library = Library {
             roots: roots
                 .iter()
@@ -2243,6 +2331,109 @@ mod tests {
                 ("Die Hard", Some(1988), Some("tt0095016"), None),
             ]
         );
+    }
+
+    /// Pictures by file name, and the name of every file opened.
+    #[derive(Clone, Default)]
+    struct Pictures {
+        sizes: BTreeMap<&'static str, (u32, u32)>,
+        opened: Arc<Mutex<Vec<String>>>,
+    }
+
+    impl ContainerReader for Pictures {
+        fn read<'a>(
+            &'a self,
+            path: &'a Path,
+        ) -> std::pin::Pin<
+            Box<dyn Future<Output = Result<Option<Container>, OperationError>> + Send + 'a>,
+        > {
+            let name = path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or_default();
+            self.opened.lock().unwrap().push(name.to_owned());
+            let found = self.sizes.get(name).map(|&(width, height)| Container {
+                picture: Some(Picture { width, height }),
+                ..Default::default()
+            });
+            Box::pin(async move {
+                found
+                    .map(Some)
+                    .ok_or_else(|| OperationError::new(ErrorKind::InvalidInput, "not a video"))
+            })
+        }
+    }
+
+    async fn resolutions(store: &Store) -> Vec<(String, Option<String>)> {
+        store
+            .call(|connection| {
+                let mut statement = connection.prepare(
+                    "SELECT path, json_extract(body, '$.quality.resolution') FROM media_file
+                     ORDER BY path",
+                )?;
+                let rows = statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
+                Ok(rows.collect::<Result<Vec<_>, _>>()?)
+            })
+            .await
+            .unwrap()
+    }
+
+    /// A name with no resolution takes the file's picture's; a name that says one keeps it;
+    /// a file that cannot be read stays unknown. A known file is opened again only while its
+    /// resolution is unknown.
+    #[tokio::test]
+    async fn a_name_without_a_resolution_takes_the_pictures() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("media");
+        touch(
+            &root,
+            "National Treasure (2004)/National Treasure (2004).mkv",
+            2000,
+        );
+        touch(&root, "Dune (2021)/Dune (2021) [Bluray-720p].mkv", 2000);
+        touch(&root, "Anima (2019)/Anima (2019).mkv", 2000);
+        touch(&root, "Severance/Season 1/Severance - S01E01.mkv", 2000);
+        let mut pictures = Pictures::default();
+        pictures.sizes.extend([
+            ("National Treasure (2004).mkv", (3840, 1608)),
+            ("Dune (2021) [Bluray-720p].mkv", (1920, 800)),
+            ("Severance - S01E01.mkv", (1920, 1080)),
+        ]);
+        let store = store_in(dir.path());
+        scanner(&store, &[("media", root.clone())], pictures.clone())
+            .scan(LibraryScanInput::default())
+            .await
+            .unwrap();
+        let p2160 = Some("2160p".to_owned());
+        let p1080 = Some("1080p".to_owned());
+        let p720 = Some("720p".to_owned());
+        let expected = |anima: Option<String>| {
+            vec![
+                ("Anima (2019)/Anima (2019).mkv".to_owned(), anima),
+                (
+                    "Dune (2021)/Dune (2021) [Bluray-720p].mkv".to_owned(),
+                    p720.clone(),
+                ),
+                (
+                    "National Treasure (2004)/National Treasure (2004).mkv".to_owned(),
+                    p2160.clone(),
+                ),
+                (
+                    "Severance/Season 1/Severance - S01E01.mkv".to_owned(),
+                    p1080.clone(),
+                ),
+            ]
+        };
+        assert_eq!(resolutions(&store).await, expected(None));
+
+        let mut rescan = Pictures::default();
+        rescan.sizes.insert("Anima (2019).mkv", (1920, 1080));
+        scanner(&store, &[("media", root)], rescan.clone())
+            .scan(LibraryScanInput::default())
+            .await
+            .unwrap();
+        assert_eq!(resolutions(&store).await, expected(p1080.clone()));
+        assert_eq!(*rescan.opened.lock().unwrap(), ["Anima (2019).mkv"]);
     }
 
     /// Name, year, IMDb id, TMDB id.
