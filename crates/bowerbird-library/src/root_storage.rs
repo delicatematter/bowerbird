@@ -20,7 +20,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::media_file::{self, RootHeld};
-use crate::root_choice::{self, RootChoice, RootChooser};
+use crate::root_choice::{self, RootChoice, RootChooser, RootReason};
 use crate::scan_refusal::{self, ScanRefusal};
 
 /// A Root's last probe.
@@ -117,6 +117,7 @@ fn read_only_root(choice: &RootChoice) -> ReadOnlyRoot {
     ReadOnlyRoot {
         root_id: choice.root_id.clone(),
         path: choice.path.clone(),
+        holds_files: choice.reason == RootReason::AlreadyThere,
     }
 }
 
@@ -176,7 +177,7 @@ pub fn unplaceable(
                 part_ids: Vec::new(),
                 paths: Vec::new(),
                 reason: None,
-                message: read_only_refusal(choice),
+                message: read_only_root(choice).fact(),
             },
         )?);
     }
@@ -209,6 +210,9 @@ pub fn get(connection: &Connection, root_id: &RootId) -> Result<Option<RootProbe
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct RootListOutput {
     pub roots: BTreeMap<RootId, RootStatus>,
+    /// Config's `default_root`. Absent with no Library.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub default_root: Option<RootId>,
 }
 
 /// A Root's last scan, whether or not it changed anything.
@@ -276,7 +280,8 @@ impl Operation for RootList {
         what that scan found, even a scan that changed nothing, and why scans refuse it: the \
         latest scan's refusal, or an overlap with another Root or one of Bowerbird's own \
         folders, which no scan or placement touches. `held` counts the Held Titles with a live \
-        file in the Root and its live files. With no Library yet, there is no Root.";
+        file in the Root and its live files. `default_root` is the Root a Title goes to when \
+        none holds its Tags. With no Library yet, there is no Root.";
     const READ_ONLY: bool = true;
     type Input = NoInput;
     type Output = RootListOutput;
@@ -285,6 +290,7 @@ impl Operation for RootList {
         let Some(library) = self.placement.library() else {
             return Ok(RootListOutput {
                 roots: BTreeMap::new(),
+                default_root: None,
             });
         };
         let ids: Vec<RootId> = library.roots.keys().cloned().collect();
@@ -339,6 +345,9 @@ impl Operation for RootList {
                 },
             );
         }
-        Ok(RootListOutput { roots })
+        Ok(RootListOutput {
+            roots,
+            default_root: Some(library.default_root),
+        })
     }
 }

@@ -2638,6 +2638,8 @@ export type RootAddOutput = {
 };
 
 export type RootListOutput = {
+  /** Config's `default_root`. Absent with no Library. */
+  default_root?: RootId | null;
   roots: Record<string, RootStatus>;
 };
 

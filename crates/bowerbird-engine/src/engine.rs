@@ -1409,6 +1409,21 @@ impl Engine {
         if let Some(profile_id) = &change.profile_id {
             bowerbird_store::check_profile(&self.inner.plugins.profiles, profile_id)?;
         }
+        if change.follow == Some(true) {
+            // Only starting to follow makes Wants, which want_add refuses on a read-only Root.
+            let read_only_root_of = root_storage::read_only_root_of(self.inner.placement.clone());
+            let id = title_id.clone();
+            self.inner
+                .store
+                .call(move |c| {
+                    let title = want::title(c, &id)?;
+                    if title.follow {
+                        return Ok(());
+                    }
+                    want::refuse_read_only_root(c, &read_only_root_of, &title)
+                })
+                .await?;
+        }
         loop {
             let set = self.try_set_title(title_id.clone(), change.clone(), by.clone());
             if let Some(title) = set.await? {

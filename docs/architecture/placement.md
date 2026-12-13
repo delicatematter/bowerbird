@@ -19,7 +19,7 @@
 **Revisit if:** a filesystem exposes per-file sharing cheaply, or Workspaces on plain filesystems become common.
 
 ### Refuse placement into a read-only Root before fetching
-**Chose:** the Probe's `read_only` decides: `want_add` refuses, and the worker starts no Job for, a Title whose Root choice is read-only; one `read_only` Warning per Root, closed by the next Probe that writes there (#523).
+**Chose:** the Probe's `read_only` decides: `want_add`, `title_set` `follow` and a `file_gone`'s `want` refuse, and the worker starts no Job for, a Title whose Root choice is read-only (#773); one `read_only` Warning per Root, closed by the next Probe that writes there (#523).
 **Over:** refusing at placement, after the Download; a Warning per Want; raising it at the Probe for every read-only Root.
 **Because:** a Download that cannot be placed only costs ratio and disk. Filtering after pacing would let an unplaceable Title head the comb's queue and spend every search. A Library kept read-only on purpose (adopt and scan only) raises nothing until something is wanted there.
 **Revisit if:** a narrower Tag the Classifier adds at match sends an accepted Title to a read-only Root often enough to matter; the worker leaves it out, but `want_add` said yes.

@@ -53,8 +53,12 @@ pub fn add(
     input: NewWant,
     by: &str,
 ) -> Result<Want, StoreError> {
-    let nowhere: ReadOnlyRootOf = Arc::new(|_, _| Ok(None));
-    add_picked(connection, bus, input, None, &nowhere, by)
+    add_picked(connection, bus, input, None, &all_writable(), by)
+}
+
+/// Finds no read-only Root: for a caller that does not place files.
+pub fn all_writable() -> ReadOnlyRootOf {
+    Arc::new(|_, _| Ok(None))
 }
 
 /// The Root a Title's files would go to, when its last Probe found it read-only.
@@ -62,16 +66,27 @@ pub fn add(
 pub struct ReadOnlyRoot {
     pub root_id: RootId,
     pub path: PathBuf,
+    /// The Title's live files are there, so picking another Root changes nothing.
+    pub holds_files: bool,
 }
 
 impl ReadOnlyRoot {
-    /// Why nothing is added or started for a Title placed here.
-    pub fn refusal(&self) -> String {
+    /// The bare fact, as the `read_only` Warning says it.
+    pub fn fact(&self) -> String {
         format!(
             "root {} ({}) is read-only",
             self.root_id,
             self.path.display()
         )
+    }
+
+    /// Why nothing is added, followed or started for a Title placed here, and what to do.
+    pub fn refusal(&self) -> String {
+        if self.holds_files {
+            format!("{} and holds its files: make it writable", self.fact())
+        } else {
+            format!("{}: give want_add a writable root_id", self.fact())
+        }
     }
 }
 
@@ -97,16 +112,36 @@ pub fn add_picked(
     let (id, logged) = add_in(&transaction, input, None, by)?;
     let want = snapshot(&transaction, &id, &logged)?;
     if let Some(root_id) = root_id {
-        let mut title = read_title(&transaction, &want.title.id)?;
-        title.picked_root_id = Some(root_id.clone());
-        write_title(&transaction, &title)?;
+        pick_root(&transaction, &want.title.id, root_id)?;
     }
-    if let Some(root) = read_only_root_of(&transaction, &want.title)? {
-        return Err(StoreError::Conflict(root.refusal()));
-    }
+    refuse_read_only_root(&transaction, read_only_root_of, &want.title)?;
     transaction.commit()?;
     publish(bus, logged);
     Ok(want)
+}
+
+/// The Root `title_id`'s files go to unless its live files are elsewhere.
+pub(crate) fn pick_root(
+    connection: &Connection,
+    title_id: &TitleId,
+    root_id: &RootId,
+) -> Result<(), StoreError> {
+    let mut title = read_title(connection, title_id)?;
+    title.picked_root_id = Some(root_id.clone());
+    write_title(connection, &title)
+}
+
+/// The one refusal of every operation that makes, re-aims or follows a Want: a conflict
+/// when `title`'s files would go to a read-only Root.
+pub fn refuse_read_only_root(
+    connection: &Connection,
+    read_only_root_of: &ReadOnlyRootOf,
+    title: &Title,
+) -> Result<(), StoreError> {
+    match read_only_root_of(connection, title)? {
+        Some(root) => Err(StoreError::Conflict(root.refusal())),
+        None => Ok(()),
+    }
 }
 
 /// Refuses a Want for a Title that holds every Part it asks for, under a Profile other
@@ -3742,8 +3777,15 @@ mod tests {
                 Ok::<_, StoreError>((title_id, part_id, id))
             };
             let (dune, part, asked) = gone(connection, "Dune")?;
-            let refused =
-                warning::answer(connection, &bus, &asked, WarningAnswer::Want, None, "local");
+            let refused = warning::answer(
+                connection,
+                &bus,
+                &asked,
+                WarningAnswer::Want,
+                None,
+                &all_writable(),
+                "local",
+            );
             assert!(
                 matches!(refused, Err(StoreError::Conflict(_))),
                 "no Profile: {refused:?}"
@@ -3756,6 +3798,7 @@ mod tests {
                 &asked,
                 WarningAnswer::Want,
                 profile,
+                &all_writable(),
                 "user_ada",
             )?;
             let ada = Some("user_ada".to_owned());
@@ -3778,6 +3821,7 @@ mod tests {
                 &removed,
                 WarningAnswer::Remove,
                 None,
+                &all_writable(),
                 "user_ada",
             )?;
             assert_eq!(
@@ -3850,6 +3894,7 @@ mod tests {
                 &open[0].id,
                 WarningAnswer::Keep,
                 None,
+                &all_writable(),
                 "local",
             )?;
             assert!(warning::list(connection)?.is_empty());
@@ -3876,6 +3921,7 @@ mod tests {
                 &open[0].id,
                 WarningAnswer::Cancel,
                 None,
+                &all_writable(),
                 "local",
             )?;
             assert!(matches!(

@@ -222,7 +222,17 @@ async fn switching_friends_between_sources_keeps_its_title_and_says_what_it_cann
     let (bus, id) = (world.bus.clone(), open[0].id.clone());
     world
         .store
-        .call(move |c| warning::answer(c, &bus, &id, WarningAnswer::Keep, None, "local"))
+        .call(move |c| {
+            warning::answer(
+                c,
+                &bus,
+                &id,
+                WarningAnswer::Keep,
+                None,
+                &want::all_writable(),
+                "local",
+            )
+        })
         .await
         .unwrap();
     let again = bowerbird_metadata::refresh(&tmdb, &world.store, &world.bus, Some(title_id))

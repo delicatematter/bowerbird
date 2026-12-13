@@ -462,6 +462,7 @@ pub fn answer(
     id: &WarningId,
     answer: WarningAnswer,
     profile_id: Option<ProfileId>,
+    read_only_root_of: &want::ReadOnlyRootOf,
     by: &str,
 ) -> Result<Warning, StoreError> {
     let transaction = connection.transaction()?;
@@ -503,7 +504,13 @@ pub fn answer(
             }
         }
         (WarningKind::FileGone, WarningAnswer::Want, _) => {
-            logged.extend(want_again(&transaction, &warning, profile_id, by)?);
+            logged.extend(want_again(
+                &transaction,
+                &warning,
+                profile_id,
+                read_only_root_of,
+                by,
+            )?);
         }
         (WarningKind::FileGone, WarningAnswer::Remove, _) => {
             // A show with other files on disk keeps them; its gone Parts stay unwanted.
@@ -535,15 +542,26 @@ pub fn answer(
     Ok(warning)
 }
 
-/// The gone Parts are wanted again: `missing`, under the Title's Want, or a new Want for
-/// just them with the Title's Profile (or `profile_id`).
+/// The gone Parts are wanted again, into the Root their files were in: `missing`, under
+/// the Title's Want, or a new Want for just them with the Title's Profile (or
+/// `profile_id`). Refused when that Root is read-only.
 fn want_again(
     connection: &Connection,
     warning: &Warning,
     profile_id: Option<ProfileId>,
+    read_only_root_of: &want::ReadOnlyRootOf,
     by: &str,
 ) -> Result<Vec<LoggedEvent>, StoreError> {
     let title = titled(warning)?;
+    let part_ids: Vec<&PartId> = warning.parts.iter().map(|part| &part.id).collect();
+    if let Some(root_id) = gone_root(connection, &part_ids)? {
+        want::pick_root(connection, &title.id, &root_id)?;
+    }
+    want::refuse_read_only_root(
+        connection,
+        read_only_root_of,
+        &want::title(connection, &title.id)?,
+    )?;
     for part in &warning.parts {
         if want::part(connection, &part.id)?.state == PartState::Skipped {
             want::set_part_state(connection, &part.id, PartState::Missing)?;
@@ -610,6 +628,23 @@ fn has_live_file(connection: &Connection, title_id: &TitleId) -> Result<bool, St
         [title_id],
         |row| row.get(0),
     )?)
+}
+
+/// The Root the newest gone file of `part_ids` was in. Reads the library area's
+/// `media_file` table, as [`has_live_file`] does.
+fn gone_root(connection: &Connection, part_ids: &[&PartId]) -> Result<Option<RootId>, StoreError> {
+    let part_ids = serde_json::to_string(part_ids)?;
+    Ok(connection
+        .query_row(
+            "SELECT root_id FROM media_file
+             WHERE part_id IN (SELECT value FROM json_each(?1))
+                 AND json_extract(body, '$.gone_at') IS NOT NULL
+             ORDER BY json_extract(body, '$.gone_at') DESC, id DESC LIMIT 1",
+            [part_ids],
+            |row| row.get::<_, String>(0),
+        )
+        .optional()?
+        .map(RootId::new))
 }
 
 /// Raises a `still_wanted` Warning for each matched Want with a Part out at least

@@ -8,15 +8,16 @@ mod common;
 use std::sync::Arc;
 
 use bowerbird_core::fake::FakeContainerReader;
-use bowerbird_core::id::{IndexerId, ReleaseId, RootId};
+use bowerbird_core::id::{IndexerId, ProfileId, ReleaseId, RootId, TitleId, WarningId};
 use bowerbird_core::plugin::{IndexerProtocol, PlacementMethod, StorageProbe};
 use bowerbird_core::{
-    CallContext, Caller, DownloadLink, ErrorKind, Event, ExternalIds, PartState, Registry, Release,
-    Want, Warning, WarningKind,
+    CallContext, Caller, DownloadLink, ErrorKind, Event, ExternalIds, Kind, OperationError,
+    PartState, Quality, Registry, Release, Revision, Want, Warning, WarningKind,
 };
 use bowerbird_engine::{Engine, Plugins};
+use bowerbird_library::media_file::{self, LibraryPath, NewMediaFile};
 use bowerbird_library::root_storage;
-use bowerbird_store::warning;
+use bowerbird_store::{want, warning};
 use common::{FakeFeed, World};
 use serde_json::{Value, json};
 
@@ -275,4 +276,154 @@ async fn a_job_started_before_its_root_turned_read_only_downloads_nothing() {
     probed(&world, "films", false).await;
     engine.tick().await.unwrap();
     assert_eq!(world.client.added().len(), 1);
+}
+
+/// A Title with no Want whose film file went from `root`, with its open `file_gone`
+/// Warning.
+async fn gone_from(world: &World, name: &str, root: &str) -> (TitleId, WarningId) {
+    let (name, root) = (name.to_owned(), RootId::new(root));
+    world
+        .store
+        .call(move |c| {
+            let (title_id, _) =
+                want::title_for(c, Kind::Film, &name, Some(1988), &ExternalIds::default())?
+                    .unwrap();
+            let change = want::TitleChange {
+                profile_id: Some(ProfileId::new("hd")),
+                ..want::TitleChange::default()
+            };
+            want::set_title_in(c, &title_id, &change)?;
+            let part_id = want::film_part(c, &title_id)?;
+            let path = LibraryPath::new(format!("{name} (1988)/{name}.mkv"));
+            media_file::record(
+                c,
+                &NewMediaFile {
+                    part_id: part_id.clone(),
+                    root_id: root.clone(),
+                    path: path.clone(),
+                    bytes: 1,
+                    quality: Quality::default(),
+                    revision: Revision::default(),
+                    unchecked: None,
+                },
+            )?;
+            media_file::mark_gone(c, &root, &[path])?;
+            want::set_part_state(c, &part_id, PartState::Skipped)?;
+            let raised = warning::raise(
+                c,
+                &warning::NewWarning {
+                    kind: WarningKind::FileGone,
+                    subject: warning::Subject::Title(title_id.clone()),
+                    want_id: None,
+                    part_ids: vec![part_id],
+                    paths: Vec::new(),
+                    reason: None,
+                    message: "gone".into(),
+                },
+            )?;
+            let Event::WarningRaised { warning } = raised.event else {
+                unreachable!("raise logs warning_raised")
+            };
+            Ok((title_id, warning.id))
+        })
+        .await
+        .unwrap()
+}
+
+async fn call(registry: &Registry, name: &str, input: Value) -> Result<Value, OperationError> {
+    let context = CallContext {
+        caller: Caller::User(bowerbird_core::id::UserId::generate()),
+    };
+    registry.call(context, name, input).await
+}
+
+/// #773: Die Hard's file was in writable `extra`; wanting it again must not send it to
+/// the read-only default Root.
+#[tokio::test]
+async fn a_gone_file_is_wanted_again_in_its_own_root_and_never_a_read_only_one() {
+    let world =
+        World::with_roots(|dir| vec![("films", dir.join("films")), ("extra", dir.join("extra"))]);
+    let registry = world.registry(&hd());
+    probed(&world, "films", true).await;
+
+    let (die_hard, asked) = gone_from(&world, "Die Hard", "extra").await;
+    call(
+        &registry,
+        "warning_answer",
+        json!({"warning_id": asked, "answer": "want"}),
+    )
+    .await
+    .unwrap();
+    let wants = call(&registry, "want_list", json!({})).await.unwrap();
+    assert_eq!(wants["items"][0]["title"]["id"], json!(die_hard));
+    assert_ne!(wants["items"][0]["state"], "read_only", "{wants:#}");
+    let picked = world
+        .store
+        .call(move |c| want::picked_root(c, &die_hard))
+        .await
+        .unwrap();
+    assert_eq!(picked, Some(RootId::new("extra")));
+
+    let (heat, asked) = gone_from(&world, "Heat", "films").await;
+    let refused = call(
+        &registry,
+        "warning_answer",
+        json!({"warning_id": asked, "answer": "want"}),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(refused.kind, ErrorKind::Conflict);
+    assert!(
+        refused.message.contains("root films") && refused.message.contains("root_id"),
+        "{refused:?}"
+    );
+    let heat_want = world
+        .store
+        .call(move |c| want::of_title(c, &heat))
+        .await
+        .unwrap();
+    assert!(heat_want.is_none(), "no Want");
+    let open = world.store.call(|c| warning::list(c)).await.unwrap();
+    assert!(open.iter().any(|w| w.id == asked), "still open");
+}
+
+/// #773: following makes Wants, so it is refused where want_add is.
+#[tokio::test]
+async fn following_a_show_on_a_read_only_root_is_refused() {
+    let world = World::new();
+    let feed = FakeFeed::new(false);
+    let engine = engine(&world, &feed);
+    let mut registry = world.registry(&hd());
+    bowerbird_engine::register(&mut registry, &engine, &world.store).unwrap();
+    let show = world
+        .store
+        .call(|c| {
+            let (id, _) = want::title_for(
+                c,
+                Kind::Show,
+                "Severance",
+                Some(2022),
+                &ExternalIds::default(),
+            )?
+            .unwrap();
+            Ok(id)
+        })
+        .await
+        .unwrap();
+    probed(&world, "films", true).await;
+
+    let follow = json!({"title_id": show, "follow": true, "profile_id": "hd"});
+    let refused = call(&registry, "title_set", follow.clone())
+        .await
+        .unwrap_err();
+    assert_eq!(refused.kind, ErrorKind::Conflict);
+    assert!(refused.message.contains("root films"), "{refused:?}");
+
+    probed(&world, "films", false).await;
+    let followed = call(&registry, "title_set", follow.clone()).await.unwrap();
+    assert_eq!(followed["follow"], true);
+
+    // Following again makes nothing new, so a read-only Root does not refuse it.
+    probed(&world, "films", true).await;
+    call(&registry, "title_set", follow).await.unwrap();
 }

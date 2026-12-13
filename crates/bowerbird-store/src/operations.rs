@@ -75,6 +75,7 @@ pub fn register(
             store: store.clone(),
             bus: bus.clone(),
             profiles: profiles.clone(),
+            read_only_root_of: read_only_root_of.clone(),
         })?;
     Ok(())
 }
@@ -123,11 +124,10 @@ impl Operation for WantAdd {
         future on is followed. A Title already known (adopted by a scan, removed, or wanted \
         before) is reused; one with an open Want has that Want changed instead. Its files go \
         to the Root holding its narrowest Tag unless root_id names another; nothing is added \
-        while that Root is read-only (a conflict naming it). A Title holding everything \
-        asked for, under another Profile, is a conflict: title_set changes its Profile. \
-        It answers at once: a Title not \
-        matched yet carries only what was given, and gets its year, ids and \
-        Parts with want_matched seconds later.";
+        while that Root is read-only (a conflict naming it and the next step). A Title \
+        holding everything asked for, under another Profile, is a conflict: title_set \
+        changes its Profile. It answers at once: a Title not matched yet carries only what \
+        was given, and gets its year, ids and Parts with want_matched seconds later.";
     type Input = WantAddInput;
     type Output = Want;
 
@@ -710,12 +710,15 @@ pub struct WarningAnswerOp {
     store: Store,
     bus: EventBus,
     profiles: Profiles,
+    read_only_root_of: want::ReadOnlyRootOf,
 }
 
 impl Operation for WarningAnswerOp {
     const NAME: &'static str = "warning_answer";
     const DESCRIPTION: &'static str = "Answer a Warning with one of its `answers`, which closes \
-        it. `want` on a Title with no Profile yet needs profile_id.";
+        it. `want` on a Title with no Profile yet needs profile_id. `want` on a `file_gone` \
+        wants the Parts again in the Root their files were in, and is refused (a conflict, as \
+        want_add's) while that Root is read-only.";
     type Input = WarningAnswerInput;
     type Output = Warning;
 
@@ -729,6 +732,7 @@ impl Operation for WarningAnswerOp {
         }
         let bus = self.bus.clone();
         let by = context.caller.to_string();
+        let read_only_root_of = self.read_only_root_of.clone();
         Ok(self
             .store
             .call(move |connection| {
@@ -738,6 +742,7 @@ impl Operation for WarningAnswerOp {
                     &input.warning_id,
                     input.answer,
                     input.profile_id,
+                    &read_only_root_of,
                     &by,
                 )
             })

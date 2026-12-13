@@ -15,12 +15,12 @@ import {
   WantPill,
   announceChange,
   forget,
-  rootReadOnly,
   toOperationError,
   useChoices,
   useLoad,
   useRoots,
 } from "./common";
+import { rootPick } from "./root-pick";
 import { ProfileSelect } from "./profile-select";
 import { navigate, useLocation } from "./router";
 import { ScopePicker, ScopePreview, type Episode } from "./scope";
@@ -469,7 +469,7 @@ function FoundFailed(props: { error: OperationError; name: string; year?: number
 /**
  * Adding a Want: the Profile this person used last (else the Library's default), for a show its
  * episodes (`scope` when opened from a season or episode), and the Root when there is more
- * than one, picked from those holding one of its Tags. Enter adds, Escape cancels; closing
+ * than one or it is read-only ([`rootPick`]). Enter adds, Escape cancels; closing
  * returns focus to what opened it.
  */
 export function AddDialog(props: {
@@ -504,7 +504,6 @@ export function AddDialog(props: {
   const roots = useRoots();
   const [profile, setProfile] = useState<string | undefined>(props.profileId);
   const [scope, setScope] = useState<Scope>(props.scope ?? { selection: "all", future: true });
-  // Sent only when changed: left alone, the Root follows the Title's Tags.
   const [root, setRoot] = useState<string>();
   const looked = lookup.status === "ready" ? lookup.value : undefined;
   const held = props.held ?? [];
@@ -515,11 +514,13 @@ export function AddDialog(props: {
   );
   const { wanted, skipped } = scopeCounts(scope, episodes);
   const chosen = profile ?? (choices.status === "ready" ? choices.value.new_want_profile_id : undefined);
-  const manyRoots = roots.status === "ready" && Object.keys(roots.value.roots).length > 1;
-  const rootId = root ?? looked?.root_choice?.root_id;
-  const rootStatus = roots.status === "ready" && rootId !== undefined ? roots.value.roots[rootId] : undefined;
-  const readOnly = !!rootStatus && rootReadOnly(rootStatus);
-  const ready = !!chosen && lookup.status !== "loading" && !adding;
+  const choice = looked?.root_choice;
+  const offered = choice && roots.status === "ready" ? rootPick(choice, roots.value, show) : undefined;
+  // Sent only when it differs from title_lookup's choice: left alone, the Root follows the Title's Tags.
+  const picked = root ?? offered?.preselected;
+  const rootId = picked !== choice?.root_id ? picked : undefined;
+  const unwritable = !!offered && offered.preselected === undefined;
+  const ready = !!chosen && lookup.status !== "loading" && !adding && !unwritable;
   const form = useRef<HTMLFormElement>(null);
   // The dialog holds the keys from the start, so Enter adds without a click. The page behind
   // stays put while it is open.
@@ -559,7 +560,7 @@ export function AddDialog(props: {
         }}
         onSubmit={(e) => {
           e.preventDefault();
-          if (ready && chosen) onAdd(pick, chosen, show ? scope : undefined, root);
+          if (ready && chosen) onAdd(pick, chosen, show ? scope : undefined, rootId);
         }}
       >
         <div className="dialog-head">
@@ -577,29 +578,29 @@ export function AddDialog(props: {
             <label htmlFor="add-profile">Profile</label>
           </dt>
           <dd>{chosen !== undefined && <ProfileSelect id="add-profile" value={chosen} onChange={setProfile} />}</dd>
-          {(manyRoots || readOnly) && looked?.root_choice && (
+          {offered && (offered.options.length > 1 || offered.preselected !== choice?.root_id) && (
             <>
               <dt>
                 <label htmlFor="add-root">Root</label>
               </dt>
               <dd>
-                {looked.root_choice.reason !== "already_there" && looked.root_choice.holders.length > 1 ? (
-                  <select id="add-root" value={root ?? looked.root_choice.root_id} onChange={(e) => setRoot(e.target.value)}>
-                    {looked.root_choice.holders.map((id) => {
-                      // want_add refuses a read-only Root (#620).
-                      const status = roots.status === "ready" ? roots.value.roots[id] : undefined;
-                      const locked = !!status && rootReadOnly(status);
-                      return (
-                        <option key={id} value={id} disabled={locked}>
-                          {locked ? `${id} · Read-only` : id}
-                        </option>
-                      );
-                    })}
+                {!offered.fixed && offered.options.length > 1 ? (
+                  <select
+                    id="add-root"
+                    value={picked ?? choice?.root_id}
+                    disabled={unwritable}
+                    onChange={(e) => setRoot(e.target.value)}
+                  >
+                    {offered.options.map(({ id, readOnly }) => (
+                      <option key={id} value={id} disabled={readOnly}>
+                        {readOnly ? `${id} · Read-only` : id}
+                      </option>
+                    ))}
                   </select>
                 ) : (
                   <>
-                    {looked.root_choice.root_id}
-                    {readOnly && (
+                    {choice?.root_id}
+                    {offered.options[0]?.readOnly && (
                       <>
                         {" "}
                         <span className="pill pill-trouble">Read-only</span>
@@ -630,10 +631,16 @@ export function AddDialog(props: {
           <button type="button" onClick={onClose}>
             Cancel
           </button>
-          {error && !adding && (
-            <span className="field-error" role="alert">
-              {error.message}
-            </span>
+          {/* Files already in a read-only Root: its pill is the reason, though others may be writable. */}
+          {unwritable ? (
+            !offered?.fixed && <span className="field-error">No writable root</span>
+          ) : (
+            error &&
+            !adding && (
+              <span className="field-error" role="alert">
+                {error.message}
+              </span>
+            )
           )}
         </div>
       </form>

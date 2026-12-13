@@ -11,7 +11,6 @@ import type {
   ProfileListOutput,
   RootId,
   RootListOutput,
-  RootStatus,
   WantState,
 } from "./types";
 import {
@@ -263,9 +262,6 @@ export function useChoices(): Loaded<ProfileListOutput> {
     (change) => change.kind === "event" && PROFILE_CHANGES.includes(change.event.name),
   );
 }
-
-/** The server gives no effective methods only to a Root its probe found read-only. */
-export const rootReadOnly = (root: RootStatus) => root.effective_methods.length === 0;
 
 export function useRoots() {
   return useLoad(

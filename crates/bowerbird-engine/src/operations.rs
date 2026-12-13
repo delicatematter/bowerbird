@@ -572,7 +572,8 @@ impl Operation for TitleSet {
         want_set: a choice being collected for is judged again under it, and missing Parts and \
         each held file it wants better than are searched for now; want_changed (with a Want) \
         or title_changed says what it did. A followed show gets a Want for each newly \
-        announced episode. Leave out what stays.";
+        announced episode; follow true is refused (a conflict, as want_add's) while its \
+        Root is read-only. Leave out what stays.";
     type Input = TitleSetInput;
     type Output = Title;
 

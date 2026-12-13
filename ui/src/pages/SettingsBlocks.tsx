@@ -3,7 +3,8 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { call } from "../api";
 import { Confirm, useConfirm } from "../confirm";
-import { Ago, Empty, ErrorBox, Loading, rootReadOnly, useLoad, useRoots } from "../common";
+import { Ago, Empty, ErrorBox, Loading, useLoad, useRoots } from "../common";
+import { rootReadOnly } from "../root-pick";
 import { useLocation } from "../router";
 import { AddBox, CLEAR, FieldEditor, SecretNamesUnder, defaults, useDraft, type Access } from "../fields";
 import { at, followed, withAt } from "../tree";
