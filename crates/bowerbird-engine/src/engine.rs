@@ -2947,14 +2947,13 @@ impl Engine {
     }
 
     /// At start: with no download client configured, nothing is ever downloaded, so it is
-    /// a `client_unavailable`. With one configured, any open one closes: the next call
-    /// raises it again if the client is still unavailable.
+    /// a `client_unavailable`. With one configured, an open one stays as it is: a
+    /// restart is no change of state, and the first round's `read_category` closes or
+    /// rewords it.
     pub async fn check_client_configured(&self) {
-        let reason = match self.inner.plugins.download_client {
-            None => Some(NO_CLIENT.to_owned()),
-            Some(_) => None,
-        };
-        self.client_warning(reason).await;
+        if self.inner.plugins.download_client.is_none() {
+            self.client_warning(Some(NO_CLIENT.to_owned())).await;
+        }
     }
 
     /// What the client says of the Download: from the tick's poll when it asked, else

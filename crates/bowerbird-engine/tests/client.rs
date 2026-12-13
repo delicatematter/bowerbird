@@ -7,13 +7,14 @@ mod common;
 use std::sync::Arc;
 
 use bowerbird_core::fake::FakeFeed;
-use bowerbird_core::id::{IndexerId, ReleaseId};
+use bowerbird_core::id::{EventId, IndexerId, ReleaseId};
 use bowerbird_core::plugin::IndexerProtocol;
 use bowerbird_core::{
-    DownloadLink, ErrorKind, ExternalIds, OperationError, PartState, Release, Warning, WarningKind,
+    DownloadLink, ErrorKind, Event, ExternalIds, OperationError, PartState, Release, Warning,
+    WarningKind,
 };
 use bowerbird_engine::{Engine, Plugins};
-use bowerbird_store::warning;
+use bowerbird_store::{event_log, warning};
 use common::World;
 use serde_json::json;
 
@@ -115,6 +116,79 @@ async fn no_client_configured_is_a_warning_at_start_until_one_is() {
     assert_eq!(open.len(), 1, "one across restarts");
     assert!(open[0].answers.is_empty());
 
-    engine(&world, &feed, true).check_client_configured().await;
+    // Configured but down: the first round's call rewords the same Warning.
+    let engine = engine(&world, &feed, true);
+    engine.check_client_configured().await;
+    assert_eq!(
+        client_warnings(&world).await,
+        open,
+        "start alone decides nothing"
+    );
+    world.client.fail_lists(Some(OperationError::new(
+        ErrorKind::Unavailable,
+        "connection refused",
+    )));
+    engine.tick().await.unwrap();
+    let down = client_warnings(&world).await;
+    assert_eq!(down.len(), 1);
+    assert_eq!(down[0].id, open[0].id);
+    assert_eq!(down[0].reason.as_deref(), Some("connection refused"));
+
+    world.client.fail_lists(None);
+    engine.tick().await.unwrap();
     assert!(client_warnings(&world).await.is_empty());
+}
+
+/// The Warning Events logged after `from`, by name.
+async fn warning_events(world: &World, from: Option<EventId>) -> Vec<&'static str> {
+    let logged = world
+        .store
+        .call(move |c| event_log::after(c, from.as_ref(), 1000))
+        .await
+        .unwrap();
+    logged
+        .into_iter()
+        .filter_map(|logged| match logged.event {
+            Event::WarningRaised { .. } => Some("warning_raised"),
+            Event::WarningClosed { .. } => Some("warning_closed"),
+            _ => None,
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn a_restart_keeps_the_open_warning_until_the_client_answers() {
+    let world = World::new();
+    let feed = FakeFeed::new(false);
+    let refused = OperationError::new(ErrorKind::Unavailable, "connection refused");
+    world.client.fail_lists(Some(refused));
+    let first = engine(&world, &feed, true);
+    first.check_client_configured().await;
+    first.tick().await.unwrap();
+    let raised = client_warnings(&world).await;
+    assert_eq!(raised.len(), 1);
+    let id = raised[0].id.clone();
+    let dismissed_id = id.clone();
+    let bus = world.bus.clone();
+    world
+        .store
+        .call(move |c| warning::dismiss(c, &bus, &dismissed_id, "root@root.local"))
+        .await
+        .unwrap();
+    let before = world.store.call(|c| event_log::last_id(c)).await.unwrap();
+
+    let restarted = engine(&world, &feed, true);
+    restarted.check_client_configured().await;
+    restarted.tick().await.unwrap();
+    let open = client_warnings(&world).await;
+    assert_eq!(open.len(), 1);
+    assert_eq!(open[0].id, id, "the same Warning");
+    assert!(open[0].dismissed.is_some(), "still dismissed");
+    assert!(warning_events(&world, before.clone()).await.is_empty());
+
+    world.client.fail_lists(None);
+    restarted.tick().await.unwrap();
+    restarted.tick().await.unwrap();
+    assert!(client_warnings(&world).await.is_empty());
+    assert_eq!(warning_events(&world, before).await, ["warning_closed"]);
 }

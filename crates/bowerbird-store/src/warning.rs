@@ -4,8 +4,9 @@
 //! open (more files of a Title gone), or a raiser that finds its own Warning still open
 //! and the condition back (`again`). Either clears a dismissal. A raiser that keeps the
 //! open one as it is (`still_wanted`, `scan_refused` with the same cause) does not.
-//! An open `indexer_failing` whose cause changed is reworded in place, clearing a
-//! dismissal; `scan_refused` instead closes the old Warning and raises a new one.
+//! An open `indexer_failing` or `client_unavailable` whose cause changed is reworded in
+//! place, clearing a dismissal; `scan_refused` instead closes the old Warning and raises
+//! a new one.
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -407,8 +408,26 @@ pub fn indexer_failing(
     reason: &str,
 ) -> Result<Option<LoggedEvent>, StoreError> {
     let subject = Subject::Indexer(indexer_id.clone());
-    let kind = WarningKind::IndexerFailing;
-    let Some(open) = open_about(connection, &subject, kind)?.pop() else {
+    let message = format!("{indexer_id}: {reason}");
+    raise_or_reword(
+        connection,
+        subject,
+        WarningKind::IndexerFailing,
+        reason,
+        message,
+    )
+}
+
+/// Raises a Warning of `kind` about `subject`, or rewords the open one under the same id
+/// when `reason` changed, clearing its dismissal. `None` when the open one already says so.
+fn raise_or_reword(
+    connection: &Connection,
+    subject: Subject,
+    kind: WarningKind,
+    reason: &str,
+    message: String,
+) -> Result<Option<LoggedEvent>, StoreError> {
+    let Some(open) = open_ids(connection, &subject, kind)?.pop() else {
         let new = NewWarning {
             kind,
             subject,
@@ -416,19 +435,19 @@ pub fn indexer_failing(
             part_ids: Vec::new(),
             paths: Vec::new(),
             reason: Some(reason.to_owned()),
-            message: format!("{indexer_id}: {reason}"),
+            message,
         };
         return raise(connection, &new).map(Some);
     };
-    let mut record = read(connection, &open.id)?;
+    let mut record = read(connection, &open)?;
     if record.reason.as_deref() == Some(reason) {
         return Ok(None);
     }
-    record.message = format!("{indexer_id}: {reason}");
+    record.message = message;
     record.reason = Some(reason.to_owned());
     record.dismissed = None;
     write(connection, &record)?;
-    let warning = get(connection, &open.id)?;
+    let warning = get(connection, &open)?;
     event_log::append(connection, &Event::WarningRaised { warning }).map(Some)
 }
 
@@ -445,26 +464,16 @@ pub fn indexer_working(
         .collect()
 }
 
-/// Raises the download client's `client_unavailable`, unless one is open: the first
-/// failure says why. Logs `warning_raised` in the caller's transaction.
+/// Raises the download client's `client_unavailable`, or rewords the open one when
+/// `reason` changed, as from no client configured to one not answering. Logs
+/// `warning_raised` in the caller's transaction; `None` when the open one already says so.
 pub fn client_unavailable(
     connection: &Connection,
     reason: &str,
 ) -> Result<Option<LoggedEvent>, StoreError> {
-    let (subject, kind) = (Subject::DownloadClient, WarningKind::ClientUnavailable);
-    if !open_ids(connection, &subject, kind)?.is_empty() {
-        return Ok(None);
-    }
-    let new = NewWarning {
-        kind,
-        subject,
-        want_id: None,
-        part_ids: Vec::new(),
-        paths: Vec::new(),
-        reason: Some(reason.to_owned()),
-        message: format!("download client: {reason}"),
-    };
-    raise(connection, &new).map(Some)
+    let message = format!("download client: {reason}");
+    let kind = WarningKind::ClientUnavailable;
+    raise_or_reword(connection, Subject::DownloadClient, kind, reason, message)
 }
 
 /// The download client answered: closes its `client_unavailable`, if open, logging
