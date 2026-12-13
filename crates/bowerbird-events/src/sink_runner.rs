@@ -1,6 +1,6 @@
 //! Feeds one Sink from the event log, in order, from a cursor kept in the store. The bus
-//! only wakes the runner; the log is the source, so Events written while `serve` was
-//! down, or by a CLI process, still go out.
+//! only wakes the runner; the log is the source, so Events written just before a restart
+//! still go out.
 
 use std::time::Duration;
 

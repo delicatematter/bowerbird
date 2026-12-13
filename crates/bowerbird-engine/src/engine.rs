@@ -242,8 +242,7 @@ impl Engine {
         }
     }
 
-    /// The worker, for the life of the process. Only `serve` starts it; a Job started by a
-    /// CLI process waits for the next poll.
+    /// The worker, for the life of the process. Only `serve` starts it.
     pub fn start(&self) {
         let poll = Duration::from_secs(self.inner.settings.poll_interval_seconds.max(1));
         // Apart from Jobs: probing a slow disk never holds them up.
@@ -3219,7 +3218,7 @@ impl Engine {
             && let Err(error) = self
                 .inner
                 .store
-                .call(move |c| bowerbird_store::placing::forget(c, &temp))
+                .call(move |c| placing::forget(c, &temp))
                 .await
         {
             tracing::warn!(%error, "forgetting a placement's placing file");
@@ -3229,12 +3228,7 @@ impl Engine {
     /// Removes the placing files placements recorded and a crash left in the Library.
     /// Only at startup, before the worker places anything: none is in use.
     pub async fn remove_placing_leftovers(&self) {
-        let recorded = match self
-            .inner
-            .store
-            .call(|c| bowerbird_store::placing::all(c))
-            .await
-        {
+        let recorded = match self.inner.store.call(|c| placing::all(c)).await {
             Ok(recorded) => recorded,
             Err(error) => {
                 tracing::error!(%error, "reading placements' placing files");
@@ -3252,7 +3246,7 @@ impl Engine {
                     if let Err(error) = self
                         .inner
                         .store
-                        .call(move |c| bowerbird_store::placing::forget(c, &forgetting))
+                        .call(move |c| placing::forget(c, &forgetting))
                         .await
                     {
                         tracing::warn!(%error, "forgetting a placement's placing file");
@@ -3315,7 +3309,7 @@ impl Engine {
             let job_id = job_id.clone();
             self.inner
                 .store
-                .call(move |c| bowerbird_store::placing::record(c, &job_id, &temp))
+                .call(move |c| placing::record(c, &job_id, &temp))
                 .await
                 .map_err(|error| {
                     failed_step(format!(

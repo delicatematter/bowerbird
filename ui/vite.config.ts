@@ -1,7 +1,7 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 
-// `pnpm dev` talks to a `bowerbird serve` on its default address.
+// `pnpm dev` talks to a `bowerbird` on its default address.
 export default defineConfig({
   plugins: [react()],
   build: {

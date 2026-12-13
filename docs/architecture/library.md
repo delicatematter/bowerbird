@@ -75,7 +75,7 @@
 ### What a scan could not match is a table
 **Chose:** a `library_unmatched` table each scan replaces for its Root, in the transaction that appends `library_scanned`; the Event keeps only the count.
 **Over:** carrying the paths and reasons in the Event, or keeping the list in the memory of the process that scanned.
-**Because:** a CLI or stdio MCP scan runs in its own process, so an in-memory list never reached `serve`'s UI. The Event would need `Unmatched` and `Unmatchable` moved into core and a field the log keeps forever, for a list the next scan replaces.
+**Because:** the list outlives a restart, and the Event would need `Unmatched` and `Unmatchable` moved into core and a field the log keeps forever, for a list the next scan replaces.
 **Revisit if:** a Sink needs the skipped paths.
 
 ### A file gone from disk is a Warning, not a download

@@ -34,7 +34,7 @@ pub struct Warning {
     pub paths: Vec<String>,
     /// Why, for a `scan_refused`, `metadata_unavailable` or `indexer_failing`.
     pub reason: Option<String>,
-    /// The whole Warning in one phrase of values, for the CLI and logs; pages show the
+    /// The whole Warning in one phrase of values, for agents and logs; pages show the
     /// fields. Never an instruction.
     pub message: String,
     /// What `warning_answer` takes for this kind.

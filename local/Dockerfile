@@ -35,4 +35,3 @@ COPY --from=build /out/bowerbird /bowerbird
 USER 65534:65534
 ENV BOWERBIRD_SERVE__LISTEN=0.0.0.0:7979 BOWERBIRD_PATHS__DATA_DIR=/data
 ENTRYPOINT ["/bowerbird"]
-CMD ["serve"]

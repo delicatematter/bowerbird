@@ -1,15 +1,15 @@
 # Auth
 
 ### Every signed-in caller may call every operation
-**Chose:** no roles or scopes; a User caller and the Local caller can do anything, including adding users and resetting another's password.
+**Chose:** no roles or scopes; a User or Token caller can do anything, including adding users and resetting another's password.
 **Over:** per-operation permissions.
 **Because:** #159 9.3, and a homelab is small: one operator and their agents.
 **Revisit if:** a less trusted person or agent needs access.
 
-### Nothing over HTTP without a sign-in; the Local caller stays
-**Chose:** REST and MCP refuse every request without a valid Session or Token, before setup ("set up first") and after ("sign in first"). There is no anonymous Caller and no setting for one. The CLI and MCP over stdio run as `Local`; the CLI's `--server` sends `BOWERBIRD_TOKEN`.
+### Nothing over HTTP without a sign-in
+**Chose:** REST and MCP refuse every request without a valid Session or Token, before setup ("set up first") and after ("sign in first"). There is no anonymous Caller and no setting for one. No request is ever `Local`; only tests build it (#530).
 **Over:** anonymous access on loopback until the first user, or behind an SSO proxy (the removed `auth.allow_anonymous`).
-**Because:** the project wants nobody anonymous. `Local` gives nothing new: whoever runs the binary on the host already reads the store and the settings file.
+**Because:** the project wants nobody anonymous.
 **Revisit if:** a proxy's identity should become the Caller.
 
 ### First run is the one anonymous write
@@ -31,7 +31,7 @@
 **Revisit if:** people mistype paths often; an operation listing folders under an allowed prefix would do.
 
 ### No lockouts, recovery or email
-**Chose:** any password but an empty one, and nothing else. A forgotten password is reset on the host: `bowerbird user-set --email <email> --password-stdin`, which also ends that user's Sessions.
+**Chose:** any password but an empty one, and nothing else. A signed-in user changes a password with `user_set`, which ends that user's Sessions. A forgotten password of the only account cannot be reset: the store is wiped.
 **Over:** lockouts, password rules, reset mails.
 **Because:** the project's call, as above. Argon2id and the hashing limit below already make guessing slow.
 **Revisit if:** sign-in is reachable from the internet.
@@ -97,7 +97,7 @@
 ### Revocation is a query on every request
 **Chose:** `revoked_session` holds a signed-out Session's id until its expiry; `user.sessions_ended_through` holds a Session id at a password reset, and every Session whose id sorts at or before it is refused. A removed user's Sessions name a user that no longer exists. Sign-in drops the expired rows.
 **Over:** a copy in memory; a not-before time.
-**Because:** the CLI's `user-set` runs in another process, and the store is the one place both see at once. Ids sort by creation to the millisecond, so a sign-in right after a reset survives it, where `iat` is whole seconds.
+**Because:** a revocation must outlive a restart, so it is in the store anyway. Ids sort by creation to the millisecond, so a sign-in right after a reset survives it, where `iat` is whole seconds.
 **Revisit if:** the query shows in request latency.
 
 ### OIDC finishes in the page that started it

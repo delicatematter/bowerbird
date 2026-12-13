@@ -12,11 +12,23 @@
 **Because:** core cannot name types from crates that depend on it, and a shared struct is a file every parallel PR would edit.
 **Revisit if:** many operations need the same long list of handles.
 
-### Surfaces in their own crates, CLI in the binary
-**Chose:** `bowerbird-rest` and `bowerbird-mcp` as crates; the CLI is part of the binary.
+### Surfaces in their own crates
+**Chose:** `bowerbird-rest` and `bowerbird-mcp` as crates.
 **Over:** all surfaces in the binary, or all in core.
-**Because:** core stays free of axum and rmcp, so domain crates compile without them, and the auth and MCP work can change a surface without touching the binary. The CLI is the binary's own argument parsing.
+**Because:** core stays free of axum and rmcp, so domain crates compile without them, and the auth and MCP work can change a surface without touching the binary.
 **Revisit if:** a surface crate ends up holding nothing but a re-export.
+
+### The binary only serves
+**Chose:** `bowerbird` starts the server and takes only `--settings`, `--set`, `--help` and `--version`. Agents call REST or MCP with a Token.
+**Over:** a CLI generated from the operation list, run in-process or against a server, and MCP over stdio.
+**Because:** the project (#520): agents call the API themselves. A second process opening the store is what needed cross-process locks and checks (#530). The cost: no reset of a forgotten password from the host; with one account and no other way in, the store is wiped.
+**Revisit if:** an agent needs host-side recovery, such as a forgotten only password.
+
+### MCP: one protocol revision
+**Chose:** MCP `2026-07-28` (`bowerbird_mcp::SERVED`), the specification's current revision, over stateless Streamable HTTP. Any other revision is refused with `-32022` and `supported: ["2026-07-28"]`, `initialize` too, since this revision has none.
+**Over:** rmcp's default, every revision it knows, with `initialize` negotiation and sessions for the older ones.
+**Because:** a product decision. The cost: a client that only knows `2025-11-25` or older cannot connect.
+**Revisit if:** the specification names a newer current revision: move `SERVED` to it.
 
 ### Schemas from schemars, not rmcp's helpers
 **Chose:** core generates draft 2020-12 schemas with schemars directly: input in deserialize mode and rooted at an object, output in serialize mode.
@@ -31,9 +43,9 @@
 **Revisit if:** a client needs to tell bad input apart from a failed call without parsing results.
 
 ### Secret inputs are `writeOnly` in the schema
-**Chose:** a secret Operation input carries `#[schemars(extend("writeOnly" = true))]`; the CLI turns it into `--<input>-stdin` or `BOWERBIRD_<INPUT>` and refuses it in `--json`.
-**Over:** a core newtype for secret strings, or a list of names in the CLI.
-**Because:** `writeOnly` is standard JSON Schema, so agents reading REST and MCP schemas see the same mark the CLI acts on, with no new type. A flag would put the value in `ps` and shell history.
+**Chose:** a secret Operation input carries `#[schemars(extend("writeOnly" = true))]`.
+**Over:** a core newtype for secret strings.
+**Because:** `writeOnly` is standard JSON Schema, so agents reading REST and MCP schemas see the mark with no new type.
 
 ### Search text is `name`, and only `name`
 **Chose:** `title_search` and `title_list` take the text to look for as `name`, the word `want_add` uses for the same thing; `query` is refused as an unknown field.

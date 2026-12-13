@@ -237,6 +237,26 @@ pub enum PlacementError {
     Panicked,
 }
 
+impl From<PlacementError> for OperationError {
+    fn from(error: PlacementError) -> Self {
+        let kind = match &error {
+            PlacementError::NoMethods
+            | PlacementError::NotAFile(_)
+            | PlacementError::NoFileName(_) => ErrorKind::InvalidInput,
+            PlacementError::Io { source, .. } if source.kind() == io::ErrorKind::NotFound => {
+                ErrorKind::NotFound
+            }
+            PlacementError::Unsupported(_) => ErrorKind::Unavailable,
+            PlacementError::Taken(_) => ErrorKind::Conflict,
+            PlacementError::Io { .. }
+            | PlacementError::Method { .. }
+            | PlacementError::Retire { .. }
+            | PlacementError::Panicked => ErrorKind::Internal,
+        };
+        OperationError::new(kind, error.to_string())
+    }
+}
+
 fn describe(fell_back: &[Fallback]) -> String {
     let parts: Vec<String> = fell_back
         .iter()

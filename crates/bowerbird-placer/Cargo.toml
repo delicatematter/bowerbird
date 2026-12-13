@@ -7,11 +7,8 @@ publish.workspace = true
 
 [dependencies]
 bowerbird-core.workspace = true
-bowerbird-store.workspace = true
 futures.workspace = true
 rustix.workspace = true
-schemars.workspace = true
-serde.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
 

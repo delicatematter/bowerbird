@@ -183,7 +183,7 @@ impl Bowerbird {
 /// taken before Bowerbird binds it.
 async fn serve(dir: &Path, log: &Arc<Mutex<Vec<String>>>) -> (Child, String) {
     let mut child = Command::new(env!("CARGO_BIN_EXE_bowerbird"))
-        .args(["serve", "--settings"])
+        .arg("--settings")
         .arg(dir.join("settings.yaml"))
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
@@ -244,14 +244,10 @@ async fn a_session_outlives_a_restart_and_ends_at_sign_out_or_a_new_password() {
         "the other"
     );
 
-    // The host's reset, in a process of its own while the server runs.
-    let reset = Command::new(env!("CARGO_BIN_EXE_bowerbird"))
-        .args(["user-set", "--email", EMAIL, "--settings"])
-        .arg(dir.path().join("settings.yaml"))
-        .env("BOWERBIRD_PASSWORD", "second horse")
-        .output()
-        .unwrap();
-    assert!(reset.status.success(), "{reset:?}");
+    let path = "/api/v1/operations/user_set";
+    let new_password = json!({"password": "second horse"});
+    let (status, body) = bowerbird.post(path, Some(&two), new_password).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(bowerbird.as_session(&two).await, StatusCode::UNAUTHORIZED);
     let three = bowerbird.sign_in("second horse").await;
     assert_eq!(bowerbird.as_session(&three).await, StatusCode::OK);

@@ -3,28 +3,22 @@
 ### Each crate claims its own section
 **Chose:** a crate defines `<Area>Settings: SettingsSection` and the binary passes `settings.section()?` to its `register`; `Settings::finish` rejects top-level keys nobody claimed and composes the schema.
 **Over:** one `Settings` struct with a field per crate.
-**Because:** the same reasons as [explicit registration](operations.md#explicit-registration-one-line-per-crate). The cost: the schema exists only after the registry is built. When the file fails to load, the CLI builds the registry from defaults for `settings-schema` alone, since the schema depends only on types and an agent needs it to repair the file.
+**Because:** the same reasons as [explicit registration](operations.md#explicit-registration-one-line-per-crate). The cost: the schema exists only after the registry is built. A file that fails to load is repaired from its error alone: `settings_schema` answers only once Bowerbird runs.
 
 ### One data dir, applied while a section is claimed
 **Chose:** `paths.data_dir`, claimed first; `SettingsSection::resolve_paths` joins each relative path onto it, so effective settings show the real paths.
 **Over:** each crate resolving paths itself at startup, or one setting per path with no shared root.
 **Because:** a deployment mounts one volume (`/data` in the image) and sets one value; the working directory there is `/`. Secret files are the exception: they are read while the file deserializes, before `data_dir` is known, so a relative one starts from the working directory.
 
-### Settings load before the CLI is built
-**Chose:** read `--settings` and `--set` by hand from argv, load settings, build the registry, then let clap parse everything.
-**Over:** a fixed CLI, or operations constructed lazily on first call.
-**Because:** operations carry their handles (store, clients) built from settings, and the CLI is generated from the registry.
-**Revisit if:** the hand scan and clap disagree about an argument, or a broken settings file blocking `--help` and remote `--server` calls starts to hurt: everything loads before clap runs.
-
 ### Environment keys nest with `__`
 **Chose:** `BOWERBIRD_<SECTION>__<KEY>`; variables without `__` are not settings. Env and `--set` values are typed by the section's schema, so a string field keeps `"5"`.
 **Over:** a single `_` separator.
-**Because:** keys contain `_` themselves, and `BOWERBIRD_SERVER` / `BOWERBIRD_SETTINGS` stay free for the CLI.
+**Because:** keys contain `_` themselves, and `BOWERBIRD_SETTINGS`, the file's path, stays free.
 
 ### Saved settings are a file in the data dir, over settings.yaml
 **Chose:** `settings_save` writes `settings.saved.yaml` under `paths.data_dir`; a start reads it after `settings.yaml` and before the environment and flags. A saved key wins over the file; a reset saves the default when the file sets the key; the Origin shows which.
 **Over:** rewriting `settings.yaml`; a table in the store.
-**Because:** `settings.yaml` is the deployment's, often mounted read-only (a ConfigMap, a compose bind mount) and full of comments a rewrite would drop. The store opens only after settings load and its path is a setting, and `--help` and `--server` never open it. The data dir is the one volume that is always writable. The cost: an operator editing `settings.yaml` does not see a saved value override it unless they read the Origin.
+**Because:** `settings.yaml` is the deployment's, often mounted read-only (a ConfigMap, a compose bind mount) and full of comments a rewrite would drop. The store opens only after settings load and its path is a setting. The data dir is the one volume that is always writable. The cost: an operator editing `settings.yaml` does not see a saved value override it unless they read the Origin.
 **Revisit if:** operators keep editing `settings.yaml` under a saved value; then the save could fold its keys back into the file it came from.
 
 ### A save checks by building every section again

@@ -190,7 +190,7 @@ fn authority(url: &reqwest::Url) -> String {
 
 /// A reqwest builder that trusts only the compiled-in Mozilla roots: the image is
 /// `FROM scratch`, with no CA store to read. For clients outside [`HttpClient`], such
-/// as the CLI talking to its own server.
+/// as OIDC's.
 pub fn client_builder() -> Result<reqwest::ClientBuilder, HttpError> {
     let mut roots = Vec::with_capacity(webpki_root_certs::TLS_SERVER_ROOT_CERTS.len());
     for root in webpki_root_certs::TLS_SERVER_ROOT_CERTS {

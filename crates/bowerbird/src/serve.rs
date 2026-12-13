@@ -48,10 +48,7 @@ pub struct Workers {
     pub schedules: Schedules,
 }
 
-#[allow(
-    clippy::too_many_arguments,
-    reason = "what `cli::run` built, passed once"
-)]
+#[allow(clippy::too_many_arguments, reason = "what `run` built, passed once")]
 pub async fn serve(
     registry: Arc<Registry>,
     auth: Auth,
@@ -205,7 +202,6 @@ async fn shutdown_signal() {
 mod tests {
     use axum::body::Body;
     use axum::http::{Request, header};
-    use bowerbird_core::{CallContext, Caller};
     use bowerbird_settings::Settings;
     use serde_json::json;
     use tower::ServiceExt as _;
@@ -243,10 +239,21 @@ mod tests {
             .unwrap()
     }
 
-    fn local() -> CallContext {
-        CallContext {
-            caller: Caller::Local,
-        }
+    /// Sets up `email` and returns a Token of theirs, added over REST.
+    async fn token_of(router: &Router, email: &str) -> String {
+        let (status, body) = send(router, setup(email)).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let session: serde_json::Value = serde_json::from_str(&body).unwrap();
+        let session = session["session"].as_str().unwrap();
+        let request = Request::post(format!("{}/token_add", bowerbird_rest::OPERATIONS_PATH))
+            .header(header::CONTENT_TYPE, "application/json")
+            .header(header::AUTHORIZATION, format!("Bearer {session}"))
+            .body(Body::from(json!({"name": "agent"}).to_string()))
+            .unwrap();
+        let (status, body) = send(router, request).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let added: serde_json::Value = serde_json::from_str(&body).unwrap();
+        added["value"].as_str().unwrap().to_owned()
     }
 
     fn setup(email: &str) -> Request<Body> {
@@ -292,6 +299,7 @@ mod tests {
         let router = surfaces(Arc::clone(&registry), auth, events.live_router());
         let names: Vec<&str> = registry.iter().map(|spec| spec.name).collect();
         assert!(names.len() > 20, "the registry is empty: {names:?}");
+        let mut token = String::new();
 
         for (stage, expected) in [("before setup", "set up first"), ("after", "sign in first")] {
             let refused = |what: &str, (status, body): (StatusCode, String)| {
@@ -311,23 +319,85 @@ mod tests {
                 refused(name, send(&router, mcp_call(name)).await);
             }
             if stage == "before setup" {
-                let (status, body) = send(&router, setup("ada@example.com")).await;
-                assert_eq!(status, StatusCode::OK, "{body}");
+                token = token_of(&router, "ada@example.com").await;
             }
         }
         let (status, body) = send(&router, setup("eve@example.com")).await;
         assert_eq!(status, StatusCode::CONFLICT, "setup works once: {body}");
 
-        let input = json!({"name": "agent", "user": "ada@example.com"});
-        let added = registry.call(local(), "token_add", input).await.unwrap();
-        let value = added["value"].as_str().unwrap();
-        let (status, body) = send(&router, operation("system_info", Some(value))).await;
+        let (status, body) = send(&router, operation("system_info", Some(&token))).await;
         assert_eq!(status, StatusCode::OK, "a Token signs in: {body}");
         let page = Request::get("/").body(Body::empty()).unwrap();
         assert_eq!(
             send(&router, page).await.0,
             StatusCode::OK,
             "the UI's files need no sign-in"
+        );
+    }
+
+    #[tokio::test]
+    async fn mcp_serves_one_revision_and_names_it_to_others() {
+        let dir = tempfile::tempdir().unwrap();
+        let data_dir = format!("paths.data_dir={}", dir.path().display());
+        let settings = Settings::from_sources(None, [], &[data_dir]).unwrap();
+        let crate::App {
+            registry,
+            auth,
+            events,
+            ..
+        } = crate::app(settings).unwrap();
+        auth.load_key().await.unwrap();
+        let registry = Arc::new(registry);
+        let router = surfaces(Arc::clone(&registry), auth, events.live_router());
+        let token = token_of(&router, "ada@example.com").await;
+        let served = bowerbird_mcp::SERVED.to_string();
+        let mcp = |body: serde_json::Value, headers: &[(&str, &str)]| {
+            let mut request = Request::post("/mcp")
+                .header(header::HOST, "localhost")
+                .header(header::AUTHORIZATION, format!("Bearer {token}"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .header(header::ACCEPT, "application/json, text/event-stream");
+            for (name, value) in headers {
+                request = request.header(*name, *value);
+            }
+            request.body(Body::from(body.to_string())).unwrap()
+        };
+
+        let call = json!({
+            "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+            "params": {"name": "system_info", "arguments": {}, "_meta": {
+                "io.modelcontextprotocol/protocolVersion": served,
+                "io.modelcontextprotocol/clientCapabilities": {},
+            }},
+        });
+        let headers = [
+            ("mcp-protocol-version", served.as_str()),
+            ("mcp-method", "tools/call"),
+            ("mcp-name", "system_info"),
+        ];
+        let (status, body) = send(&router, mcp(call.clone(), &headers)).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert!(body.contains(r#""isError":false"#), "{body}");
+        let (_, body) = send(&router, mcp(call, &headers[1..])).await;
+        assert!(
+            body.contains("-32020"),
+            "no revision header is refused: {body}"
+        );
+
+        let initialize = json!({
+            "jsonrpc": "2.0", "id": 2, "method": "initialize",
+            "params": {
+                "protocolVersion": "2025-11-25", "capabilities": {},
+                "clientInfo": {"name": "old", "version": "1"},
+            },
+        });
+        let (_, body) = send(&router, mcp(initialize, &[])).await;
+        let body: serde_json::Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(body["error"]["code"], -32022, "{body}");
+        assert_eq!(
+            body["error"]["data"]["supported"],
+            json!([served]),
+            "{body}"
         );
     }
 }

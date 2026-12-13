@@ -36,6 +36,6 @@ Decisions taken before any code, 2026-12-11.
 **Because:** agents manage it; they need diffs, validation and history, and humans only need to read it.
 
 ### One operation registry
-**Chose:** define each capability once and expose it as REST, MCP and CLI.
-**Over:** three hand-written surfaces.
+**Chose:** define each capability once and expose it as REST and MCP.
+**Over:** hand-written surfaces.
 **Because:** agents are the main users, so the MCP surface must never lag the others.

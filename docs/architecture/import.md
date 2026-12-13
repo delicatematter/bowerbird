@@ -1,7 +1,7 @@
 # Import
 
 ### Radarr and Sonarr are read once, at setup, not followed
-**Chose:** an Import (`import_check`, `import_run`, and the setup step after media paths) reads them once. Address and API key come in the call's input and live in memory for that call or run; no setting, table, Event or answer holds them. The keys are secret inputs, so the CLI takes them from stdin or the environment.
+**Chose:** an Import (`import_check`, `import_run`, and the setup step after media paths) reads them once. Address and API key come in the call's input and live in memory for that call or run; no setting, table, Event or answer holds them. The keys are secret inputs (`writeOnly`).
 **Over:** Takeover's `takeover.radarr`/`takeover.sonarr` settings with a key Secret, run any number of times as a plan and an apply.
 **Because:** a product decision. Bowerbird replaces them, so the link matters once; a stored key is a secret kept for nothing.
 **Revisit if:** people keep Radarr or Sonarr running beside Bowerbird for long and want their changes followed.

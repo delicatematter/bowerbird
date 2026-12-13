@@ -73,7 +73,7 @@ jobs:
           if readelf -lW "$bin" | grep -q INTERP || readelf -dW "$bin" | grep -q '(NEEDED)'; then
             echo "::error::$bin links a shared library"; exit 1
           fi
-          "$bin" system-info | tee /dev/stderr | grep -q "\"commit\": \"$GITHUB_SHA\""
+          "$bin" --version | tee /dev/stderr | grep -q "($GITHUB_SHA)"
 
       - name: push images
         id: push
@@ -118,7 +118,6 @@ jobs:
             echo "$digest"
           }
           digest=$(push bowerbird "$IMAGE" \
-            --cmd serve \
             --env BOWERBIRD_SERVE__LISTEN=0.0.0.0:7979 \
             --env BOWERBIRD_PATHS__DATA_DIR=/data)
           [ -n "$digest" ] || exit 1

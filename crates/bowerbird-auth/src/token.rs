@@ -1,4 +1,4 @@
-//! Token rows: bearer credentials for agents and the CLI, found by the hash of the value.
+//! Token rows: bearer credentials for agents, found by the hash of the value.
 
 use bowerbird_core::id::{TokenId, UserId};
 use bowerbird_store::StoreError;
@@ -46,12 +46,11 @@ pub fn add(
     Ok(connection.query_row(&format!("{SELECT} WHERE token.id = ?1"), [id], read)?)
 }
 
-/// Every user's Tokens when `user_id` is `None`.
-pub fn list(connection: &Connection, user_id: Option<&UserId>) -> Result<Vec<Token>, StoreError> {
+pub fn list(connection: &Connection, user_id: &UserId) -> Result<Vec<Token>, StoreError> {
     let mut statement = connection.prepare(&format!(
-        "{SELECT} WHERE ?1 IS NULL OR token.user_id = ?1 ORDER BY token.id"
+        "{SELECT} WHERE token.user_id = ?1 ORDER BY token.id"
     ))?;
-    let tokens = statement.query_map([user_id.map(UserId::as_str)], read)?;
+    let tokens = statement.query_map([user_id.as_str()], read)?;
     Ok(tokens.collect::<rusqlite::Result<Vec<Token>>>()?)
 }
 

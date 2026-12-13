@@ -81,8 +81,7 @@ fn credential(headers: &HeaderMap) -> Option<Credential> {
 }
 
 const SIGN_IN_HINT: &str = "send Authorization: Bearer <Token>; token_add creates one";
-const SETUP_HINT: &str = "open the setup page, /setup in a browser, to create the first user; \
-                          an install with a shell can run bowerbird user-add instead";
+const SETUP_HINT: &str = "open the setup page, /setup in a browser, to create the first user";
 
 fn refuse(message: &str, hint: &str) -> Response {
     let error = OperationError::new(ErrorKind::Unauthenticated, message).with_hint(hint);

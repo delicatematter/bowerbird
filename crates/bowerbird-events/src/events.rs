@@ -44,9 +44,8 @@ impl Events {
         }
     }
 
-    /// One task per Sink, restarted when an apply changes it. Only `serve` starts them: a
-    /// CLI command exits before a delivery could finish, and `serve` sends its Events from
-    /// the log. Returns once every Sink has its cursor, so no later Event is missed.
+    /// One task per Sink, restarted when an apply changes it. Returns once every Sink has
+    /// its cursor, so no later Event is missed.
     pub async fn start_sinks(&self) -> Result<(), StoreError> {
         let runner = self.runner.clone();
         self.runner

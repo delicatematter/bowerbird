@@ -85,9 +85,8 @@ impl From<StoreError> for OperationError {
     }
 }
 
-/// The SQLite file holding state. Cheap to clone. Opens and migrates on first use, so
-/// commands that never touch it (`--help`, `--server`) create no file; `serve` opens it
-/// up front with [`Store::check`].
+/// The SQLite file holding state. Cheap to clone. Opens and migrates on first use;
+/// `serve` opens it up front with [`Store::check`]. #530: open it eagerly instead.
 #[derive(Debug, Clone)]
 pub struct Store {
     inner: Arc<Inner>,
@@ -209,8 +208,8 @@ fn open(path: &Path, migrations: &[Migrations]) -> Result<Connection, StoreError
         fs::create_dir_all(dir).map_err(|e| wrap(e.into()))?;
     }
     let mut connection = Connection::open(path).map_err(|e| wrap(e.into()))?;
-    // WAL lets the CLI read while `serve` writes; the timeout covers the brief overlap
-    // of two writers in two processes.
+    // WAL lets readers run while one writes; the timeout covers the brief overlap of
+    // two writers. #530: whether one process still needs the timeout.
     connection.busy_timeout(Duration::from_secs(5))?;
     let journal_mode: String =
         connection.pragma_update_and_check(None, "journal_mode", "WAL", |row| row.get(0))?;
@@ -218,7 +217,7 @@ fn open(path: &Path, migrations: &[Migrations]) -> Result<Connection, StoreError
         tracing::warn!(
             path = %path.display(),
             journal_mode,
-            "SQLite refused WAL; CLI reads will block while serve writes"
+            "SQLite refused WAL; reads will block while a write runs"
         );
     }
     connection.pragma_update(None, "synchronous", "NORMAL")?;

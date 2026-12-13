@@ -1,4 +1,3 @@
-mod cli;
 #[cfg(test)]
 mod described;
 #[cfg(test)]
@@ -15,6 +14,7 @@ mod ui_types;
 #[cfg(test)]
 mod writes;
 
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use bowerbird_auth::Auth;
@@ -24,11 +24,15 @@ use bowerbird_core::{EventBus, Registry, ValidationError};
 use bowerbird_engine::{Engine, Indexers, Plugins};
 use bowerbird_events::Events;
 use bowerbird_http::{HttpClient, RateLimitKey};
+use bowerbird_observability::{Observability, ObservabilitySettings};
 use bowerbird_rules::Profiles;
 use bowerbird_schedules::Schedules;
 use bowerbird_script::ScriptHost;
-use bowerbird_settings::Settings;
+use bowerbird_settings::{DEFAULT_FILE, Settings};
 use bowerbird_store::{Migrations, Retention, Store};
+use clap::{Arg, ArgAction, Command, value_parser};
+
+use crate::serve::ServeSettings;
 
 /// A crate with tables adds its `Migrations` here.
 const AREAS: &[Migrations] = &[
@@ -83,7 +87,6 @@ fn app(mut settings: Settings) -> anyhow::Result<App> {
         store.clone(),
     )));
     bowerbird_events::register(&mut registry, &store)?;
-    bowerbird_placer::register(&mut registry, &store)?;
     let (metadata_source, metadata_keys) =
         metadata_source(&mut settings, &http, &caches, &store, &bus)?;
     let auth = Auth::new(settings.section()?, store.clone())?;
@@ -309,6 +312,83 @@ fn plugins(
     }
 }
 
+const SETTINGS: &str = "settings";
+const SET: &str = "set";
+
+fn command() -> Command {
+    Command::new("bowerbird")
+        .version(format!("{} ({})", env!("CARGO_PKG_VERSION"), system::COMMIT))
+        .about("Finds, fetches and files media: serves REST, MCP and the UI over HTTP.")
+        .arg(
+            Arg::new(SETTINGS)
+                .long(SETTINGS)
+                .env("BOWERBIRD_SETTINGS")
+                .value_name("FILE")
+                .value_parser(value_parser!(PathBuf))
+                .help(format!(
+                    "Settings file [default: {DEFAULT_FILE} if present]"
+                )),
+        )
+        .arg(
+            Arg::new(SET)
+                .long(SET)
+                .action(ArgAction::Append)
+                .value_name("KEY=VALUE")
+                .help("Override one setting, e.g. serve.listen=0.0.0.0:7979; wins over the file and BOWERBIRD_<SECTION>__<KEY>"),
+        )
+}
+
+pub(crate) struct Loaded {
+    observability: ObservabilitySettings,
+    serve: ServeSettings,
+    pub(crate) app: App,
+}
+
+impl Loaded {
+    pub(crate) fn new(mut settings: Settings) -> anyhow::Result<Self> {
+        Ok(Self {
+            observability: settings.section()?,
+            serve: settings.section()?,
+            app: app(settings)?,
+        })
+    }
+}
+
+async fn run() -> anyhow::Result<Exit> {
+    let args = command().get_matches();
+    let file = args.get_one::<PathBuf>(SETTINGS).cloned();
+    let flags: Vec<String> = args.get_many(SET).into_iter().flatten().cloned().collect();
+    // Claiming a section resolves its secrets, which reads files: all of it is blocking.
+    let Loaded {
+        observability,
+        serve,
+        app:
+            App {
+                registry,
+                auth,
+                events,
+                engine,
+                schedules,
+                store,
+                saved,
+            },
+    } = tokio::task::spawn_blocking(move || Loaded::new(Settings::load(file.as_deref(), &flags)?))
+        .await??;
+    // Lives until `run` returns: dropping it flushes pending error reports.
+    let observability = Observability::init(&observability)?;
+    serve::serve(
+        Arc::new(registry),
+        auth,
+        store,
+        &events,
+        &serve::Workers { engine, schedules },
+        serve,
+        &saved,
+        &observability,
+    )
+    .await
+}
+
 /// How the process ends: `serve` restarts to apply saved settings.
 enum Exit {
     Done,
@@ -317,7 +397,7 @@ enum Exit {
 
 fn main() -> anyhow::Result<()> {
     let runtime = tokio::runtime::Runtime::new()?;
-    let exit = runtime.block_on(cli::run());
+    let exit = runtime.block_on(run());
     // A blocking task (a scan's walk) gets a moment, not a hang.
     runtime.shutdown_timeout(std::time::Duration::from_secs(5));
     match exit? {

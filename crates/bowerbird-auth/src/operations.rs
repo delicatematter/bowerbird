@@ -26,8 +26,8 @@ pub fn register(registry: &mut Registry, auth: &Auth) -> Result<(), RegistryErro
 /// Managing credentials needs someone accountable: never a Webhook.
 fn require_signed_in(context: &CallContext) -> Result<(), OperationError> {
     match context.caller {
-        Caller::Local | Caller::User(_) | Caller::Token { .. } => Ok(()),
-        Caller::Webhook { .. } => Err(OperationError::new(
+        Caller::User(_) | Caller::Token { .. } => Ok(()),
+        Caller::Local | Caller::Webhook { .. } => Err(OperationError::new(
             ErrorKind::Unauthenticated,
             "managing users and Tokens needs a signed-in caller",
         )),
@@ -195,7 +195,7 @@ impl Operation for UserList {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct UserSetInput {
-    /// The user to change. Defaults to the caller; required from the CLI.
+    /// The user to change. Defaults to the caller.
     #[serde(default)]
     pub email: Option<Email>,
     /// The name the web UI shows for the user.
@@ -213,8 +213,7 @@ pub struct UserSet {
 
 impl Operation for UserSet {
     const NAME: &'static str = "user_set";
-    const DESCRIPTION: &'static str = "Change a user's display name or password. On the host, \
-        `bowerbird user-set --email <email> --password-stdin` resets a forgotten password.";
+    const DESCRIPTION: &'static str = "Change a user's display name or password.";
     type Input = UserSetInput;
     type Output = User;
 
@@ -285,7 +284,7 @@ impl Operation for UserRemove {
 pub struct TokenAddInput {
     /// What the Token is for, e.g. the agent's name. Unique per user.
     pub name: String,
-    /// The user it signs in as. Defaults to the caller; required from the CLI.
+    /// The user it signs in as. Defaults to the caller.
     #[serde(default)]
     pub user: Option<Email>,
 }
@@ -293,8 +292,8 @@ pub struct TokenAddInput {
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct TokenAddOutput {
     pub token: Token,
-    /// Send as `Authorization: Bearer <value>`, or as `BOWERBIRD_TOKEN` to the CLI's
-    /// `--server`. Shown only this once; it cannot be recovered, only revoked and replaced.
+    /// Send as `Authorization: Bearer <value>`. Shown only this once; it cannot be
+    /// recovered, only revoked and replaced.
     pub value: String,
 }
 
@@ -304,8 +303,8 @@ pub struct TokenAdd {
 
 impl Operation for TokenAdd {
     const NAME: &'static str = "token_add";
-    const DESCRIPTION: &'static str = "Create a Token, for agents and the CLI to call REST and \
-        MCP as a user. Its value is in the output once and never again.";
+    const DESCRIPTION: &'static str = "Create a Token, for an agent to call REST and MCP \
+        as a user. Its value is in the output once and never again.";
     type Input = TokenAddInput;
     type Output = TokenAddOutput;
 
@@ -340,7 +339,7 @@ impl Operation for TokenAdd {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TokenListInput {
-    /// Whose Tokens. Defaults to the caller's own; from the CLI, everyone's.
+    /// Whose Tokens. Defaults to the caller's own.
     #[serde(default)]
     pub user: Option<Email>,
 }
@@ -367,18 +366,13 @@ impl Operation for TokenList {
         input: TokenListInput,
     ) -> Result<TokenListOutput, OperationError> {
         require_signed_in(&context)?;
-        let subject = match (input.user, &context.caller) {
-            (None, Caller::Local) => None,
-            (user, _) => Some(Subject::of(user, &context)?),
-        };
+        let subject = Subject::of(input.user, &context)?;
         let tokens = self
             .auth
             .store()
             .call(move |connection| {
-                let user_id = subject
-                    .map(|subject| subject.user_id(connection))
-                    .transpose()?;
-                token::list(connection, user_id.as_ref())
+                let user_id = subject.user_id(connection)?;
+                token::list(connection, &user_id)
             })
             .await?;
         Ok(TokenListOutput { tokens })

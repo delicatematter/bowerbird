@@ -58,9 +58,9 @@ async fn every_setting_and_config_kind_has_one_settings_subpage() {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../ui/src/settings-homes.json");
     let text = fs::read_to_string(&path).expect("settings-homes.json is readable");
     let homes: BTreeMap<String, Home> = serde_json::from_str(&text).expect("it parses");
-    // As the CLI loads them: `serve` and `observability` are claimed outside `app`.
+    // As `main` loads them: `serve` and `observability` are claimed outside `app`.
     let settings = Settings::defaults().expect("defaults load");
-    let app = crate::cli::Loaded::new(settings).expect("app builds").app;
+    let app = crate::Loaded::new(settings).expect("app builds").app;
     let context = || CallContext {
         caller: Caller::Local,
     };

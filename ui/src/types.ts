@@ -158,9 +158,6 @@ export type ConfigItemId = string;
 /** The first rung of the ranking on which the chosen Release beat the next best. */
 export type DecidedBy = "only" | "parts" | "level" | "on_target" | "distance" | "size" | "revision" | "seeders" | "indexer" | "tie";
 
-/** Where a Placement puts the file. Never replaced: a file there makes the Placement fail. */
-export type DestinationPath = string;
-
 /** Who hid a Warning from the top of the Library, and when. Not an answer. */
 export type Dismissal = {
   /** RFC 3339, UTC. */
@@ -1644,9 +1641,6 @@ export type SourceFound = {
   wanted: number;
 };
 
-/** The file a Placement reads. Never written. */
-export type SourcePath = string;
-
 export type Stage = "search" | "decide" | "fetch" | "process" | "place";
 
 /**
@@ -2045,7 +2039,7 @@ export type Warning = {
   indexer_id?: IndexerId | null;
   kind: WarningKind;
   /**
-   * The whole Warning in one phrase of values, for the CLI and logs; pages show the
+   * The whole Warning in one phrase of values, for agents and logs; pages show the
    * fields. Never an instruction.
    */
   message: string;
@@ -2275,19 +2269,6 @@ export type OnboardingSkipOutput = {
   skipped: boolean;
   /** No Root and not skipped: the onboarding page asks for media paths next. */
   unfinished: boolean;
-};
-
-export type PlaceFileOutput = {
-  bytes: number;
-  destination_filesystem: string;
-  /** On ZFS, milliseconds for gigabytes means the blocks were shared, seconds means a copy. */
-  elapsed_ms: number;
-  fell_back: Fallback[];
-  method: PlacementMethod;
-  /** The order tried; those after `method` did not run. */
-  placement_methods: PlacementMethod[];
-  /** Found under each path, e.g. `zfs` or `ext4`; `unknown` off Linux. */
-  source_filesystem: string;
 };
 
 export type PlacementExplainOutput = {
@@ -2665,8 +2646,8 @@ export type TitleSetOutput = {
 export type TokenAddOutput = {
   token: Token;
   /**
-   * Send as `Authorization: Bearer <value>`, or as `BOWERBIRD_TOKEN` to the CLI's
-   * `--server`. Shown only this once; it cannot be recovered, only revoked and replaced.
+   * Send as `Authorization: Bearer <value>`. Shown only this once; it cannot be
+   * recovered, only revoked and replaced.
    */
   value: string;
 };
@@ -2809,7 +2790,7 @@ export type WarningAnswerOutput = {
   indexer_id?: IndexerId | null;
   kind: WarningKind;
   /**
-   * The whole Warning in one phrase of values, for the CLI and logs; pages show the
+   * The whole Warning in one phrase of values, for agents and logs; pages show the
    * fields. Never an instruction.
    */
   message: string;
@@ -2844,7 +2825,7 @@ export type WarningDismissOutput = {
   indexer_id?: IndexerId | null;
   kind: WarningKind;
   /**
-   * The whole Warning in one phrase of values, for the CLI and logs; pages show the
+   * The whole Warning in one phrase of values, for agents and logs; pages show the
    * fields. Never an instruction.
    */
   message: string;
@@ -2879,7 +2860,7 @@ export type WarningGetOutput = {
   indexer_id?: IndexerId | null;
   kind: WarningKind;
   /**
-   * The whole Warning in one phrase of values, for the CLI and logs; pages show the
+   * The whole Warning in one phrase of values, for agents and logs; pages show the
    * fields. Never an instruction.
    */
   message: string;
@@ -3090,16 +3071,6 @@ export type MatchAttemptListInput = {
 export type OnboardingGetInput = Record<string, never>;
 
 export type OnboardingSkipInput = Record<string, never>;
-
-export type PlaceFileInput = {
-  /** Must not exist: placing never replaces a file. */
-  destination: DestinationPath;
-  /** The preset to try, as a Library would. Default: zfs. */
-  filesystem?: FilesystemPreset;
-  /** Wins over `filesystem`. */
-  placement_methods?: PlacementMethod[] | null;
-  source: SourcePath;
-};
 
 export type PlacementExplainInput = {
   title_id: TitleId;
@@ -3362,12 +3333,12 @@ export type TitleSetInput = {
 export type TokenAddInput = {
   /** What the Token is for, e.g. the agent's name. Unique per user. */
   name: string;
-  /** The user it signs in as. Defaults to the caller; required from the CLI. */
+  /** The user it signs in as. Defaults to the caller. */
   user?: Email | null;
 };
 
 export type TokenListInput = {
-  /** Whose Tokens. Defaults to the caller's own; from the CLI, everyone's. */
+  /** Whose Tokens. Defaults to the caller's own. */
   user?: Email | null;
 };
 
@@ -3392,7 +3363,7 @@ export type UserRemoveInput = {
 export type UserSetInput = {
   /** The name the web UI shows for the user. */
   display_name?: string | null;
-  /** The user to change. Defaults to the caller; required from the CLI. */
+  /** The user to change. Defaults to the caller. */
   email?: Email | null;
   /** A new password, any but empty. Signs the user out everywhere. */
   password?: string | null;

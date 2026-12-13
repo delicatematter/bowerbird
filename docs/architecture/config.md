@@ -46,5 +46,5 @@
 ### Disk is the truth; receivers refresh on apply
 **Chose:** plan, list and get read the files every time; receivers get new items only after an apply or a restart.
 **Over:** watching the directory.
-**Because:** apply is the supported path; a hand edit or `git pull` still shows in plan and list. Claiming a kind reads its folder, so `--help` and `--server` read it too; unlike opening the store, that is read-only and cheap.
+**Because:** apply is the supported path; a hand edit or `git pull` still shows in plan and list.
 **Revisit if:** Config is managed by GitOps (issue #1, unknown 7): then a reload operation or a watcher.

@@ -8,7 +8,7 @@ Below are only the rules that change how code is written here. Clippy enforces w
 
 ## Layout
 
-- `crates/bowerbird`: the binary. Wiring, the CLI and `serve`; no domain logic.
+- `crates/bowerbird`: the binary. Wiring, its arguments and `serve`; no domain logic.
 - `crates/bowerbird-core`: ids, the model types and `Event`, `Operation`, `Registry`, `OperationError`. Small; a type goes here only when several crates need it.
 - `crates/bowerbird-rest`, `crates/bowerbird-mcp`: surfaces over the registry. They never name an operation.
 - `crates/bowerbird-ui`: embeds the built `ui/` app and serves it as the HTTP fallback. Not a surface, no operations.

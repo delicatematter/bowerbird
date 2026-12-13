@@ -35,8 +35,8 @@
 
 ### A lock file per Schedule keeps runs apart across processes
 **Chose:** a run holds an OS lock on `<database>-<schedule>.lock`, taken without waiting (`File::try_lock`). Taken elsewhere, `schedule_run` answers Conflict and an on-time run waits; a run still going in another process shows in `running_since`. An unfinished run whose lock is free belonged to a process that died: it is ended `interrupted: Bowerbird stopped` when `serve` starts or the Schedule next runs.
-**Over:** routing the CLI's `schedule_run` to `serve`, refusing it while `serve` is up, or a lease row in the database with a heartbeat.
-**Because:** the store already leans on SQLite's file locks for one writer at a time, and an OS lock is released however its holder exits, so no heartbeat or expiry to tune. The CLI keeps working without `serve`, and beside it for every other Schedule.
+**Over:** a lease row in the database with a heartbeat.
+**Because:** the store already leans on SQLite's file locks for one writer at a time, and an OS lock is released however its holder exits, so no heartbeat or expiry to tune. #530: one process now, so an in-memory lock may do.
 **Revisit if:** the database moves to a filesystem without working locks; SQLite breaks there too.
 
 ### An Event only for a run that did something

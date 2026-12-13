@@ -21,8 +21,8 @@
 ### Opened on first use
 **Chose:** the file is opened and migrated by the first call, not at start.
 **Over:** opening in `main`.
-**Because:** the registry is built for every command, so `--help` or a `--server` call would otherwise create a database in the working directory.
-**Revisit if:** `serve` should fail at start on a bad path; open eagerly there.
+**Because:** a command that never touched the store created no file. Holds only until #530, since only `serve` is left (#520).
+**Revisit if:** #530 lands; then the store opens in `main`.
 
 ### Append-only enforced by triggers
 **Chose:** `BEFORE UPDATE` and `BEFORE DELETE` triggers on `event` that abort; the delete one only for Events less than a day old.
@@ -34,12 +34,6 @@
 **Over:** each area pruning its own tables.
 **Because:** what may go depends on Wants, Warnings, Refusals and Sinks together; one place keeps the rules side by side. Each Part's latest Job stays, since the worker's search schedule reads it. Tests migrate the other areas' SQL by path.
 **Revisit if:** an area's tables change shape often; then each area exports its own prune, as the engine already does for `release_seen` (feed.rs).
-
-### `placing` is the engine's table, its SQL is the store's
-**Chose:** `bowerbird_store::placing` holds the SQL; the table stays in the engine's migrations.
-**Over:** keeping the SQL in the engine, or moving the table to a store migration.
-**Because:** `place_file` in bowerbird-placer records placing files too, and the placer cannot depend on the engine. Moving the table would mean a cross-area migration for no gain.
-**Revisit if:** another area writes `placing`; then the table moves to the store.
 
 ### Retention runs apart from the Engine
 **Chose:** `Retention::prune`, run by the `retention` Schedule ([schedules.md](schedules.md)) in its own task.

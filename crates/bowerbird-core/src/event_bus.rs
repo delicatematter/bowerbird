@@ -71,7 +71,7 @@ impl Default for EventBus {
 impl EventBus {
     pub fn publish(&self, event: LoggedEvent) {
         count(&event.event);
-        // No subscribers is normal (any CLI command); the log has the Event anyway.
+        // No subscribers is normal (no Sink, no open page); the log has the Event anyway.
         let _ = self.sender.send(event);
     }
 

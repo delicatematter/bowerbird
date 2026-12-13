@@ -4,7 +4,6 @@
 pub mod event_log;
 pub mod gauges;
 mod operations;
-pub mod placing;
 pub mod retention;
 mod retention_settings;
 mod store;

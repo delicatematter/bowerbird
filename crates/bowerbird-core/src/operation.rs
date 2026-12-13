@@ -1,4 +1,4 @@
-//! Each capability is defined once as an [`Operation`] and every surface (REST, MCP, CLI)
+//! Each capability is defined once as an [`Operation`] and every surface (REST, MCP)
 //! dispatches through [`Registry::call`].
 
 use std::collections::BTreeMap;
@@ -23,7 +23,7 @@ pub type JsonObject = Map<String, Value>;
 /// Who is calling. A surface's auth layer resolves it; operations only read it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Caller {
-    /// In-process CLI or MCP over stdio: whoever runs the binary.
+    /// Only tests build it (#530).
     Local,
     /// An inbound Webhook, authenticated by its secret.
     Webhook { name: String },
@@ -112,8 +112,7 @@ impl OperationError {
 
 /// One capability. Implement this and register it; never write per-surface code.
 pub trait Operation: Send + Sync + 'static {
-    /// snake_case. The MCP tool name and REST path segment; the CLI subcommand is its
-    /// kebab-case form.
+    /// snake_case. The MCP tool name and REST path segment.
     const NAME: &'static str;
     const DESCRIPTION: &'static str;
     /// Sets the MCP `readOnlyHint`.

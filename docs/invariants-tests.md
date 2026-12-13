@@ -52,7 +52,7 @@ A change that moves one of these behaviours updates its row.
 | 5.3 | `live::run` (`bowerbird-events/src/live.rs`) | `a_fresh_stream_says_reload_at_the_newest_event_then_follows_the_log`; `a_reconnect_resumes_after_the_last_event_seen_in_order` | Events no longer wake the stream |
 | 5.4 | `verify::verify` (`bowerbird-engine/src/verify.rs`), `Unpack` | `verify_table`; `an_avi_sample_is_refused_like_a_matroska_one`; `a_disc_image_is_placed_only_when_the_setting_allows` | sample length check removed |
 | 5.5 | | `default_scheme_writes_what_radarr_writes`; `an_episode_goes_in_its_season_folder` | also 8.11 |
-| 5.6 | | `a_probe_leaves_nothing_and_always_copies`; `a_root_it_may_not_write_is_read_only_and_untouched`; `zfs_is_the_default` | Partly: block sharing on real ZFS is checked by hand with `place_file` |
+| 5.6 | | `a_probe_leaves_nothing_and_always_copies`; `a_root_it_may_not_write_is_read_only_and_untouched`; `zfs_is_the_default` | Partly: block sharing on real ZFS cannot be told from a copy by trying it; `root_list` assumes it on ZFS |
 | 5.7 | `tag::classify` (`bowerbird-core/src/tag.rs`), run at match and refresh (`bowerbird-store/src/tag.rs`); `root_choice::choose` (`bowerbird-library`) | `the_classifier_reads_everything_the_metadata_says`; `one_fit_by_name_and_year_gets_its_ids_poster_and_tags`; `a_title_goes_to_the_root_that_holds_its_narrowest_tag` | genres dropped; a Root holding a Tag ignored; the Root a Title is already in ignored |
 | 5.8 | | `kept_by_default_however_long_it_seeds`; the rest: local run (#456) | |
 | 5.9 | | `a_failure_keeps_the_changes_and_waits_longer_each_time`; the rest: local run (#456) | |

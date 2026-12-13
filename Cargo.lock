@@ -665,11 +665,8 @@ name = "bowerbird-placer"
 version = "0.1.0"
 dependencies = [
  "bowerbird-core",
- "bowerbird-store",
  "futures",
  "rustix",
- "schemars",
- "serde",
  "tempfile",
  "thiserror",
  "tokio",

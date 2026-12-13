@@ -1,19 +1,24 @@
 //! MCP surface over the operation registry: every operation is a tool. Served over
-//! Streamable HTTP (stateless, JSON responses) and stdio.
+//! Streamable HTTP, stateless, in protocol revision [`SERVED`] only.
 
+use std::borrow::Cow;
 use std::sync::Arc;
 
 use bowerbird_core::{CallContext, Caller, ErrorKind, OperationError, OperationSpec, Registry};
 use rmcp::model::{
     CallToolRequestParams, CallToolResponse, CallToolResult, ErrorCode, Implementation,
-    ListToolsResult, PaginatedRequestParams, ServerCapabilities, ServerConfig, Tool,
-    ToolAnnotations,
+    ListToolsResult, PaginatedRequestParams, ProtocolVersion, ServerCapabilities, ServerConfig,
+    Tool, ToolAnnotations,
 };
 use rmcp::service::RequestContext;
 use rmcp::transport::streamable_http_server::session::local::LocalSessionManager;
 use rmcp::transport::streamable_http_server::{StreamableHttpServerConfig, StreamableHttpService};
-use rmcp::{ErrorData, RoleServer, ServerHandler, ServiceExt};
+use rmcp::{ErrorData, RoleServer, ServerHandler};
 use serde_json::{Value, json};
+
+/// The specification's current revision. Any other is refused with an error naming this
+/// one, `initialize` too: this revision has no handshake.
+pub const SERVED: ProtocolVersion = ProtocolVersion::V_2026_07_28;
 
 #[derive(Debug, Clone)]
 pub struct McpServer {
@@ -29,24 +34,17 @@ impl McpServer {
     /// Any `Host`: a rebound page has no bearer credential to send, so the check would
     /// guard nothing.
     pub fn http_service(self) -> StreamableHttpService<Self, LocalSessionManager> {
+        let mut config = StreamableHttpServerConfig::default()
+            .disable_allowed_hosts()
+            .with_legacy_session_mode(false)
+            .with_json_response(true);
+        // Otherwise a request without `MCP-Protocol-Version` is taken as 2025-03-26.
+        config.stateless_protocol_metadata_required = true;
         StreamableHttpService::new(
             move || Ok(self.clone()),
             Arc::new(LocalSessionManager::default()),
-            // 2026-07-28 has no sessions; stateless serves legacy clients one-shot too.
-            StreamableHttpServerConfig::default()
-                .disable_allowed_hosts()
-                .with_legacy_session_mode(false)
-                .with_json_response(true),
+            config,
         )
-    }
-
-    pub async fn serve_stdio(self) -> Result<(), std::io::Error> {
-        let running = self
-            .serve(rmcp::transport::stdio())
-            .await
-            .map_err(std::io::Error::other)?;
-        running.waiting().await.map_err(std::io::Error::other)?;
-        Ok(())
     }
 }
 
@@ -60,6 +58,11 @@ impl ServerHandler for McpServer {
     fn get_info(&self) -> ServerConfig {
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
             .with_server_info(Implementation::new("bowerbird", env!("CARGO_PKG_VERSION")))
+            .with_protocol_version(SERVED)
+    }
+
+    fn supported_protocol_versions(&self) -> Cow<'static, [ProtocolVersion]> {
+        Cow::Borrowed(&[SERVED])
     }
 
     async fn list_tools(
@@ -89,20 +92,17 @@ impl ServerHandler for McpServer {
                 None,
             ));
         }
-        // rmcp hands over the HTTP request parts; none means stdio.
-        let caller = match context.extensions.get::<http::request::Parts>() {
-            Some(parts) => match parts.extensions.get::<Caller>() {
-                Some(caller) => caller.clone(),
-                // No auth layer ran: a wiring bug, so fail closed as REST does.
-                None => {
-                    let error = OperationError::new(
-                        ErrorKind::Unauthenticated,
-                        "no caller resolved for this request",
-                    );
-                    return Ok(CallToolResult::structured_error(json!(error)).into());
-                }
-            },
-            None => Caller::Local,
+        let caller = context
+            .extensions
+            .get::<http::request::Parts>()
+            .and_then(|parts| parts.extensions.get::<Caller>());
+        // No auth layer ran: a wiring bug, so fail closed as REST does.
+        let Some(caller) = caller.cloned() else {
+            let error = OperationError::new(
+                ErrorKind::Unauthenticated,
+                "no caller resolved for this request",
+            );
+            return Ok(CallToolResult::structured_error(json!(error)).into());
         };
         let args = request.arguments.map_or(Value::Null, Value::Object);
         let result = match self

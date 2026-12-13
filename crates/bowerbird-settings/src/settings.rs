@@ -724,7 +724,7 @@ mod tests {
             &[
                 ("BOWERBIRD_SERVE__NAME", "123"),
                 ("BOWERBIRD_SERVE__WORKERS", "3"),
-                ("BOWERBIRD_SERVER", "not a setting"),
+                ("BOWERBIRD_SETTINGS", "not a setting"),
             ],
             &["serve.workers=4"],
         );
