@@ -2,7 +2,6 @@ use std::collections::hash_map::Entry;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use bowerbird_core::confined;
@@ -3546,9 +3545,7 @@ impl Engine {
                     job_id,
                     &path,
                     destination,
-                    &media_path_id,
                     &placed_path,
-                    &parts,
                     retiring,
                     if made { &moving } else { &methods },
                 )
@@ -3933,22 +3930,14 @@ impl Engine {
             .unwrap_or_else(|error| Overwrite::Refused(format!("checking {placed_path}: {error}")))
     }
 
-    /// Records the placing file, then places `source`. Retiring the Parts' own file under
-    /// the same name marks the Parts `processing` first, so none shows `available` while
-    /// its file is gone; the Placer deletes it once the new file is written. If the new
-    /// one is then not placed, the old rows are marked gone.
-    #[allow(
-        clippy::too_many_arguments,
-        reason = "one placement's facts, each used once"
-    )]
+    /// Records the placing file, then places `source`. The Parts' own file under the same
+    /// name is replaced by one rename once the new file is written, so a failure keeps it.
     async fn place_at(
         &self,
         job_id: &JobId,
         source: &Path,
         destination: DestinationPath,
-        media_path_id: &MediaPathId,
         placed_path: &LibraryPath,
-        parts: &[&Part],
         retiring: Option<Cleared>,
         methods: &[PlacementMethod],
     ) -> Result<Placed, NewStepResult> {
@@ -3968,32 +3957,9 @@ impl Engine {
                     ))
                 })?;
         }
-        let retired = Arc::new(AtomicBool::new(false));
-        let retire = match retiring {
-            Some(cleared) => {
-                let ids: Vec<PartId> = parts.iter().map(|part| part.id.clone()).collect();
-                self.inner
-                    .store
-                    .call(move |c| {
-                        for id in &ids {
-                            want::set_part_state(c, id, PartState::Processing)?;
-                        }
-                        Ok(())
-                    })
-                    .await
-                    .map_err(|error| {
-                        failed_step(format!("before retiring {placed_path}: {error}"))
-                    })?;
-                let retired = Arc::clone(&retired);
-                let retire: Retire = Box::new(move || {
-                    guard::delete(&cleared)?;
-                    retired.store(true, Ordering::SeqCst);
-                    Ok(())
-                });
-                Some(retire)
-            }
-            None => None,
-        };
+        let retire = retiring.map(|cleared| -> Retire {
+            Box::new(move |placing: &Path| guard::replace(&cleared, placing))
+        });
         let placed = self
             .inner
             .plugins
@@ -4013,17 +3979,6 @@ impl Engine {
             Ok(placed) => return Ok(placed),
             Err(error) => error,
         };
-        if retired.load(Ordering::SeqCst) {
-            let (id, at) = (media_path_id.clone(), placed_path.clone());
-            let marked = self
-                .inner
-                .store
-                .call(move |c| media_file::mark_gone(c, &id, std::slice::from_ref(&at)))
-                .await;
-            if let Err(error) = marked {
-                tracing::error!(%error, path = %placed_path, "marking a retired file gone");
-            }
-        }
         // A file came to the destination after the Guard's check: the Guard's to explain,
         // and a person's to settle.
         let step = if error.kind == ErrorKind::Conflict {

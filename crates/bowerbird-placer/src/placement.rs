@@ -203,8 +203,8 @@ fn is_unsupported_errno(_: &io::Error) -> bool {
     false
 }
 
-/// One file to put at a destination, by the first of `methods` that works, never replacing
-/// a file there: readers see no file or the whole new one.
+/// One file to put at a destination, by the first of `methods` that works, replacing only a
+/// file a `retire` names: readers see the old file or the whole new one.
 #[derive(Debug, Clone)]
 pub struct Placement {
     pub source: SourcePath,
@@ -250,6 +250,11 @@ impl From<PlacementError> for OperationError {
             }
             PlacementError::Unsupported(_) => ErrorKind::Unavailable,
             PlacementError::Taken(_) => ErrorKind::Conflict,
+            PlacementError::Retire { source, .. }
+                if source.kind() == io::ErrorKind::AlreadyExists =>
+            {
+                ErrorKind::Conflict
+            }
             PlacementError::Io { .. }
             | PlacementError::Method { .. }
             | PlacementError::Retire { .. }
@@ -273,7 +278,7 @@ impl Placement {
         self.place_retiring(None).await
     }
 
-    /// [`Self::place`], running `retire` between writing the placing file and naming it.
+    /// [`Self::place`], with `retire` naming the placing file once it is written.
     pub async fn place_retiring(self, retire: Option<Retire>) -> Result<Placed, PlacementError> {
         tokio::task::spawn_blocking(move || self.place_with(write_temp, rename_noreplace, retire))
             .await
@@ -321,14 +326,20 @@ impl Placement {
             confined::remove_file(directory, &temp).map_err(io_error(&temp))?;
             match attempt(method, &source, &temp) {
                 Ok(()) => {
-                    if let Some(retire) = retire.take()
-                        && let Err(source) = retire()
-                    {
-                        let _ = confined::remove_file(directory, &temp);
-                        let path = destination.to_path_buf();
-                        return Err(PlacementError::Retire { path, source });
-                    }
-                    let published = publish(&temp, destination, &rename, link);
+                    let replaced = match retire.take().map(|retire| retire(&temp)) {
+                        Some(Ok(replaced)) => replaced,
+                        None => false,
+                        Some(Err(source)) => {
+                            let _ = confined::remove_file(directory, &temp);
+                            let path = destination.to_path_buf();
+                            return Err(PlacementError::Retire { path, source });
+                        }
+                    };
+                    let published = if replaced {
+                        Ok(())
+                    } else {
+                        publish(&temp, destination, &rename, link)
+                    };
                     // Gone after a rename; after a hard link, or the same file already
                     // there, the placing name is left.
                     let _ = confined::remove_file(directory, &temp);
@@ -853,37 +864,98 @@ mod tests {
         assert_eq!(dir.library(), [".film.mkv.x"]);
     }
 
-    /// The file at the destination goes only once the placing file is whole, and the
-    /// placement fails, keeping it, if retiring it does.
-    #[test]
-    fn a_retired_file_goes_after_the_placing_file_is_written() {
-        let dir = Dir::new();
+    /// A held file at the destination, for an upgrade under the same name.
+    fn holding(dir: &Dir) -> PathBuf {
         fs::create_dir(dir.path("library")).unwrap();
         fs::write(dir.path("library/film.mkv"), b"old").unwrap();
-        let placement = dir.placement(&[PlacementMethod::Copy]);
-        let temp = placement.destination.placing_path(&placement.job).unwrap();
-        let refused: Retire = Box::new(|| Err(io::Error::other("changed since it was checked")));
-        let result = placement.place_with(write_temp, rename_noreplace, Some(refused));
+        dir.path("library/film.mkv")
+    }
+
+    /// #991: a failed copy or a failed rename over the held file keeps the held file as
+    /// it was and leaves no placing file.
+    #[test]
+    fn a_failed_upgrade_under_the_same_name_keeps_the_held_file() {
+        let retire_fails = || -> Retire {
+            Box::new(|temp: &Path| {
+                assert_eq!(fs::read(temp).unwrap(), b"film", "whole first");
+                Err(io::Error::other("rename: input/output error"))
+            })
+        };
+
+        let dir = Dir::new();
+        let held = holding(&dir);
+        let copy_fails = |_: PlacementMethod, _: &Path, temp: &Path| {
+            fs::write(temp, b"fi")?;
+            Err(io::Error::from(io::ErrorKind::StorageFull))
+        };
+        let result = dir.placement(&[PlacementMethod::Copy]).place_with(
+            copy_fails,
+            rename_noreplace,
+            Some(retire_fails()),
+        );
+        assert!(
+            matches!(result, Err(PlacementError::Method { .. })),
+            "{result:?}"
+        );
+        assert_eq!(fs::read(&held).unwrap(), b"old");
+        assert_eq!(dir.library(), ["film.mkv"]);
+
+        let dir = Dir::new();
+        let held = holding(&dir);
+        let result = dir.placement(&[PlacementMethod::Copy]).place_with(
+            write_temp,
+            rename_noreplace,
+            Some(retire_fails()),
+        );
         assert!(
             matches!(result, Err(PlacementError::Retire { .. })),
             "{result:?}"
         );
+        assert_eq!(fs::read(&held).unwrap(), b"old");
         assert_eq!(dir.library(), ["film.mkv"]);
-        assert_eq!(fs::read(dir.path("library/film.mkv")).unwrap(), b"old");
+    }
 
-        let old = dir.path("library/film.mkv");
-        let retire: Retire = Box::new(move || {
-            assert_eq!(
-                fs::read(&temp).unwrap(),
-                b"film",
-                "the placing file is whole"
-            );
-            fs::remove_file(&old)
+    /// The new file takes the held file's name only once it is whole, by `retire`'s rename.
+    #[test]
+    fn an_upgrade_under_the_same_name_replaces_the_held_file() {
+        let dir = Dir::new();
+        let held = holding(&dir);
+        let placement = dir.placement(&[PlacementMethod::Copy]);
+        let at = held.clone();
+        let retire: Retire = Box::new(move |temp: &Path| {
+            assert_eq!(fs::read(temp).unwrap(), b"film", "whole first");
+            assert_eq!(fs::read(&at).unwrap(), b"old", "held until then");
+            fs::rename(temp, &at).map(|()| true)
         });
         placement
             .place_with(write_temp, rename_noreplace, Some(retire))
             .unwrap();
+        assert_eq!(fs::read(&held).unwrap(), b"film");
+        assert_eq!(dir.library(), ["film.mkv"]);
+    }
+
+    /// A held file gone before the rename: placed as any new file. Another file there
+    /// now: kept, and a conflict.
+    #[test]
+    fn a_held_file_gone_or_changed_before_the_rename() {
+        let dir = Dir::new();
+        let placement = dir.placement(&[PlacementMethod::Copy]);
+        let gone: Retire = Box::new(|_: &Path| Ok(false));
+        placement
+            .place_with(write_temp, rename_noreplace, Some(gone))
+            .unwrap();
         assert_eq!(fs::read(dir.path("library/film.mkv")).unwrap(), b"film");
+
+        let dir = Dir::new();
+        let held = holding(&dir);
+        let changed: Retire =
+            Box::new(|_: &Path| Err(io::Error::from(io::ErrorKind::AlreadyExists)));
+        let error = dir
+            .placement(&[PlacementMethod::Copy])
+            .place_with(write_temp, rename_noreplace, Some(changed))
+            .unwrap_err();
+        assert_eq!(OperationError::from(error).kind, ErrorKind::Conflict);
+        assert_eq!(fs::read(&held).unwrap(), b"old");
         assert_eq!(dir.library(), ["film.mkv"]);
     }
 

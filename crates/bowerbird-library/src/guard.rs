@@ -45,8 +45,8 @@ impl Cleared {
     }
 }
 
-/// What is at a Library path a placement means to put a file at. A placement never
-/// replaces a file: it retires the Parts' own first.
+/// What is at a Library path a placement means to put a file at. A placement replaces
+/// only the Parts' own file there.
 #[derive(Debug)]
 pub enum Overwrite {
     /// Nothing there.
@@ -56,8 +56,8 @@ pub enum Overwrite {
     AlreadyPlaced {
         bytes: u64,
     },
-    /// The Parts' own file under the same name: delete it with [`delete`] once the new file
-    /// is written, then place.
+    /// The Parts' own file under the same name: rename the new file over it with
+    /// [`replace`] once the new file is written.
     Retire(Cleared),
     Refused(String),
 }
@@ -151,11 +151,36 @@ pub fn clear(
 /// Deletes a cleared file, if it is still the one cleared and still inside its Media path.
 /// `Ok(false)` when it is already gone.
 pub fn delete(cleared: &Cleared) -> io::Result<bool> {
+    if !still_there(cleared)? {
+        return Ok(false);
+    }
+    fs::remove_file(&cleared.path)?;
+    Ok(true)
+}
+
+/// Renames `with` over a cleared file, if it is still the one cleared and still inside its
+/// Media path: one rename, so the path holds the old file or the new one, never neither.
+/// `Ok(false)`, renaming nothing, when the cleared file is already gone.
+pub fn replace(cleared: &Cleared, with: &Path) -> io::Result<bool> {
+    if !still_there(cleared)? {
+        return Ok(false);
+    }
+    fs::rename(with, &cleared.path)?;
+    Ok(true)
+}
+
+/// Whether the cleared file is still there, unchanged. Anything else at its path, or its
+/// folder resolving elsewhere, is an `AlreadyExists` error: that file is kept. The placer
+/// maps that kind to `Conflict`.
+fn still_there(cleared: &Cleared) -> io::Result<bool> {
     let changed = || {
-        io::Error::other(format!(
-            "{} changed since it was checked; left in place",
-            cleared.path.display()
-        ))
+        io::Error::new(
+            io::ErrorKind::AlreadyExists,
+            format!(
+                "{} changed since it was checked, and was kept",
+                cleared.path.display()
+            ),
+        )
     };
     let parent = cleared.path.parent().ok_or_else(changed)?;
     match fs::canonicalize(parent) {
@@ -172,7 +197,6 @@ pub fn delete(cleared: &Cleared) -> io::Result<bool> {
     if !metadata.is_file() || Identity::from(&metadata) != cleared.identity {
         return Err(changed());
     }
-    fs::remove_file(&cleared.path)?;
     Ok(true)
 }
 

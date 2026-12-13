@@ -14,9 +14,9 @@ use crate::text_enum;
 pub trait Placer: Send + Sync {
     /// Tries `methods` in order, from the `Storage` of the path written, into `job`'s
     /// [`DestinationPath::placing_path`] (a file `job` left there is replaced first), then
-    /// gives it the destination's name without ever replacing a file there. `retire`
-    /// removes the file at the destination once the placing file is written. A file at
-    /// the destination fails it with `Conflict`.
+    /// gives it the destination's name without ever replacing a file there, except through
+    /// `retire`, given the placing file once it is written. A file at the destination
+    /// fails it with `Conflict`.
     fn place(
         &self,
         source: SourcePath,
@@ -31,9 +31,10 @@ pub trait Placer: Send + Sync {
     fn probe(&self, dir: PathBuf) -> BoxFuture<'_, Result<StorageProbe, OperationError>>;
 }
 
-/// Removes the file at a destination that the Guard cleared, so that a placement under the
-/// same name never replaces it.
-pub type Retire = Box<dyn FnOnce() -> std::io::Result<()> + Send>;
+/// Renames the given placing file over the file the Guard cleared at the destination, in
+/// one rename: a failure keeps the old file. `Ok(false)` when that file is already gone and
+/// nothing was renamed. An `AlreadyExists` error: another file is there now, and kept.
+pub type Retire = Box<dyn FnOnce(&std::path::Path) -> std::io::Result<bool> + Send>;
 
 /// What a probe of a directory found.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

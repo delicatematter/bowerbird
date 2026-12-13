@@ -484,7 +484,7 @@ impl ContainerReader for FakeContainerReader {
     }
 }
 
-/// Places nothing on disk (a `retire` still runs); remembers the destinations and reports a
+/// Places nothing on disk and replaces nothing; remembers the destinations and reports a
 /// `copy` of the bytes [`FakePlacer::report`] set, 0 until then.
 #[derive(Debug, Default)]
 pub struct FakePlacer {
@@ -510,12 +510,8 @@ impl Placer for FakePlacer {
         destination: DestinationPath,
         _: &crate::id::JobId,
         _: &[PlacementMethod],
-        retire: Option<crate::plugin::Retire>,
+        _: Option<crate::plugin::Retire>,
     ) -> BoxFuture<'_, Result<Placed, OperationError>> {
-        if let Some(Err(error)) = retire.map(|retire| retire()) {
-            let error = OperationError::new(crate::ErrorKind::Internal, error.to_string());
-            return future::ready(Err(error)).boxed();
-        }
         lock(&self.destinations).push(destination);
         future::ready(Ok(Placed {
             method: PlacementMethod::Copy,

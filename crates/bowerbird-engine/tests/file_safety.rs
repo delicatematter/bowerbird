@@ -885,21 +885,24 @@ async fn nothing_is_placed_in_a_media_path_that_now_overlaps_an_own_folder() {
 }
 
 /// The real Placer, with a person's file put at the destination after the Guard checked
-/// it: before placing, or, when a file is retired, just after. Notes the Parts' states
+/// it: before placing, or, when a file is retired, just before the rename over it. With
+/// `rename_fails`, the rename over the retired file fails instead. Notes the Parts' states
 /// whenever it is asked to retire.
 struct Intruding {
     db: PathBuf,
     stranger: bool,
+    rename_fails: bool,
     states_when_retiring: Mutex<Vec<String>>,
 }
 
 const STRANGER: &[u8] = b"a person's file, put there a moment ago";
 
 impl Intruding {
-    fn new(dir: &Path, stranger: bool) -> Arc<Self> {
+    fn new(dir: &Path, stranger: bool, rename_fails: bool) -> Arc<Self> {
         Arc::new(Self {
             db: dir.join("bowerbird.db"),
             stranger,
+            rename_fails,
             states_when_retiring: Mutex::new(Vec::new()),
         })
     }
@@ -927,11 +930,20 @@ impl Placer for Intruding {
         }
         let at = destination.as_path().to_path_buf();
         let retire = match retire {
+            // A new file in place of the old one, as a person's editor saves.
             Some(retire) if self.stranger => {
-                let retire: Retire = Box::new(move || {
-                    retire()?;
-                    std::fs::write(&at, STRANGER)
+                let retire: Retire = Box::new(move |placing: &Path| {
+                    let saved = at.with_extension("saving");
+                    std::fs::write(&saved, STRANGER)?;
+                    std::fs::rename(&saved, &at)?;
+                    retire(placing)
                 });
+                Some(retire)
+            }
+            // The Guard's own rename fails: there is nothing at the name it renames from.
+            Some(retire) if self.rename_fails => {
+                let retire: Retire =
+                    Box::new(move |placing: &Path| retire(&placing.with_extension("missing")));
                 Some(retire)
             }
             None if self.stranger => {
@@ -948,16 +960,16 @@ impl Placer for Intruding {
     }
 }
 
-/// An upgrade whose new file takes the old one's name: the Part is not `available` while
-/// the old file goes, and the new one replaces nothing.
+/// An upgrade whose new file takes the old one's name: the old file is replaced by one
+/// rename, so the Part stays `available` throughout.
 #[tokio::test]
-async fn an_upgrade_under_the_same_name_retires_the_old_file_first() {
+async fn an_upgrade_under_the_same_name_replaces_the_old_file() {
     let placer = Mutex::new(None);
     let lib = lib_with(
         |_| Vec::new(),
         false,
         |dir| {
-            let intruding = Intruding::new(dir, false);
+            let intruding = Intruding::new(dir, false, false);
             *placer.lock().unwrap() = Some(Arc::clone(&intruding));
             intruding
         },
@@ -975,26 +987,57 @@ async fn an_upgrade_under_the_same_name_retires_the_old_file_first() {
     assert_eq!(lib.live().await, [format!("films:{NEW_PATH}")]);
     assert_eq!(lib.state(&part).await, PartState::Available);
     let placer = placer.lock().unwrap().clone().unwrap();
-    assert_eq!(
-        *placer.states_when_retiring.lock().unwrap(),
-        ["processing"],
-        "available while its file goes"
-    );
+    assert_eq!(*placer.states_when_retiring.lock().unwrap(), ["available"]);
     assert!(recorded(&lib).await.is_empty());
 }
 
-/// A crash at each point of an upgrade under the same name, then a restart. The Part went
-/// `processing` first; then the old file went; then the new one took its name. Each
-/// restart finishes the upgrade.
+/// #991: the rename over the old file fails. The Job fails; the old file is kept as it
+/// was, under its row, so the Part stays `available`; no placing file is left.
+#[tokio::test]
+async fn an_upgrade_under_the_same_name_whose_rename_fails_keeps_the_old_file() {
+    let lib = lib_with(
+        |_| Vec::new(),
+        false,
+        |dir| Intruding::new(dir, false, true),
+    );
+    let (title, part) = lib.film("Dune", 2021).await;
+    lib.write(&format!("films/{NEW_PATH}"), OLD);
+    lib.row("films", NEW_PATH, &part).await;
+    lib.write("downloads/dune.mkv", NEW);
+
+    let (job, steps) = lib
+        .upgrade(&title, "Dune.2021", &["downloads/dune.mkv"])
+        .await;
+    assert_eq!(job.state, JobState::Failed, "{steps:#?}");
+    assert!(
+        steps
+            .iter()
+            .any(|s| s.step == "placer" && s.outcome == StepOutcome::Failed),
+        "{steps:#?}"
+    );
+    assert_eq!(read(&lib.path(format!("films/{NEW_PATH}"))), OLD);
+    assert_eq!(lib.live().await, [format!("films:{NEW_PATH}")]);
+    assert_eq!(lib.state(&part).await, PartState::Available);
+    assert!(recorded(&lib).await.is_empty());
+    let left: Vec<_> = std::fs::read_dir(lib.path("films/Dune (2021)"))
+        .unwrap()
+        .map(|e| e.unwrap().file_name())
+        .collect();
+    assert_eq!(left.len(), 1, "no placing file left: {left:?}");
+}
+
+/// A crash at each point of an upgrade under the same name, then a restart: mid-copy,
+/// with the copy whole, and after the rename over the old file. The old file or the new
+/// one is always there, and each restart finishes the upgrade.
 #[tokio::test]
 async fn an_upgrade_under_the_same_name_finishes_after_a_crash_at_each_point() {
     #[derive(Debug, Clone, Copy, PartialEq)]
     enum Crash {
-        OldFileThere,
-        OldFileGone,
+        MidCopy,
+        CopyWhole,
         Renamed,
     }
-    for crash in [Crash::OldFileThere, Crash::OldFileGone, Crash::Renamed] {
+    for crash in [Crash::MidCopy, Crash::CopyWhole, Crash::Renamed] {
         let lib = lib(|_| Vec::new(), false);
         let (title, part) = lib.film("Dune", 2021).await;
         lib.write(&format!("films/{NEW_PATH}"), OLD);
@@ -1002,20 +1045,12 @@ async fn an_upgrade_under_the_same_name_finishes_after_a_crash_at_each_point() {
         lib.write("downloads/dune.mkv", NEW);
         let job = lib.start_upgrade(&title, "Dune.2021").await;
 
-        let held = part.clone();
-        lib.store
-            .call(move |c| want::set_part_state(c, &held, PartState::Processing))
-            .await
-            .unwrap();
         let temp = placing(&lib, &job, NEW_PATH);
         record(&lib, &job, &temp).await;
         let destination = lib.path(format!("films/{NEW_PATH}"));
         match crash {
-            Crash::OldFileThere => std::fs::write(&temp, &NEW[..4]).unwrap(),
-            Crash::OldFileGone => {
-                std::fs::write(&temp, NEW).unwrap();
-                std::fs::remove_file(&destination).unwrap();
-            }
+            Crash::MidCopy => std::fs::write(&temp, &NEW[..4]).unwrap(),
+            Crash::CopyWhole => std::fs::write(&temp, NEW).unwrap(),
             Crash::Renamed => std::fs::write(&destination, NEW).unwrap(),
         }
 
@@ -1036,11 +1071,15 @@ async fn an_upgrade_under_the_same_name_finishes_after_a_crash_at_each_point() {
 }
 
 /// A person's file put at the destination after the Guard checked it, under a new name
-/// and under the old file's name: kept, and the Part needs help.
+/// and in place of the old file: kept, and the Part needs help.
 #[tokio::test]
 async fn a_file_put_at_the_destination_after_the_check_is_kept() {
     for same_name in [false, true] {
-        let lib = lib_with(|_| Vec::new(), false, |dir| Intruding::new(dir, true));
+        let lib = lib_with(
+            |_| Vec::new(),
+            false,
+            |dir| Intruding::new(dir, true, false),
+        );
         let (title, part) = lib.film("Dune", 2021).await;
         let old = if same_name { NEW_PATH } else { OLD_PATH };
         lib.write(&format!("films/{old}"), OLD);
@@ -1059,13 +1098,10 @@ async fn a_file_put_at_the_destination_after_the_check_is_kept() {
         );
         assert_eq!(read(&lib.path(format!("films/{NEW_PATH}"))), STRANGER);
         assert_eq!(lib.state(&part).await, PartState::NeedsHelp);
-        if same_name {
-            // The old file went before the person's came: no row may claim theirs.
-            assert!(lib.live().await.is_empty(), "{:?}", lib.live().await);
-        } else {
+        if !same_name {
             assert_eq!(read(&lib.path(format!("films/{OLD_PATH}"))), OLD);
-            assert_eq!(lib.live().await, [format!("films:{OLD_PATH}")]);
         }
+        assert_eq!(lib.live().await, [format!("films:{old}")]);
         assert!(recorded(&lib).await.is_empty());
         let left: Vec<_> = std::fs::read_dir(lib.path("films/Dune (2021)"))
             .unwrap()

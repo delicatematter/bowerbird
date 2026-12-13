@@ -71,7 +71,7 @@ A change that moves one of these behaviours updates its row.
 | 6.3 | | none: local run (#456) | |
 | 6.4 | | `a_followed_show_gets_a_want_for_a_new_episode`; `a_show_becomes_a_part_per_episode_and_refresh_adds_new_ones` | |
 | 7.1 | `refusal::untried`, `refusal_clear { keep }` | `a_part_needs_help_after_max_failures_in_a_row` | needs help at once |
-| 7.2 | | `an_upgrade_under_the_same_name_finishes_after_a_crash_at_each_point`; `upgrades_climb_the_levels_to_the_target_and_retire_the_old_file`; `a_restart_while_collecting_chooses_on_time` | |
+| 7.2 | | `an_upgrade_under_the_same_name_finishes_after_a_crash_at_each_point`; `an_upgrade_under_the_same_name_whose_rename_fails_keeps_the_old_file`; `placer` `a_failed_upgrade_under_the_same_name_keeps_the_held_file`; `upgrades_climb_the_levels_to_the_target_and_retire_the_old_file`; `a_restart_while_collecting_chooses_on_time` | |
 | 7.3 | | `nothing_acceptable_sends_the_part_back_to_missing` | |
 | 7.4 | | rate limiter tests; `a_restart_resumes_a_download`; the rest: local run (#456) | also invariant 4 |
 | 7.5 | `warning::ask_still_wanted` (`bowerbird-store/src/warning.rs`); Decide sends the Part back to missing | `a_want_long_out_with_nothing_found_asks_if_still_wanted` (case added); `a_still_wanted_warning_closes_when_it_no_longer_applies`; `nothing_acceptable_sends_the_part_back_to_missing`; `a_month_of_finding_nothing_keeps_one_job_per_part` | out-date compared to today, not the cutoff (survived before the added case) |
