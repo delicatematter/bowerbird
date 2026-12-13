@@ -32,6 +32,7 @@ use bowerbird_store::warning::{self, NewWarning, Subject};
 use bowerbird_store::{Store, StoreError, WantSettings, event_log};
 use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::{Mutex, Notify, watch};
+use tokio::time::Instant as TokioInstant;
 
 use crate::decide::{self, Held, Judged, Wanted};
 use crate::download_settings::DownloadSettings;
@@ -2551,6 +2552,7 @@ impl Engine {
     ) -> Option<Transition> {
         let status = match self.download(id, polled).await {
             Ok(status) => status?,
+            Err(Lost::Gone(_)) if self.still_unlisted(&job.id).await => return None,
             Err(lost) => {
                 return self
                     .lost(job, title, held, release, Stage::Fetch, lost)
@@ -2628,7 +2630,7 @@ impl Engine {
                     .unwrap_or_else(|| "failed in the download client".into()),
             ),
             DownloadState::Queued | DownloadState::Downloading | DownloadState::Paused => {
-                let now = Instant::now();
+                let now = TokioInstant::now();
                 let mut watches = self.inner.watches.lock().await;
                 let watch = stall::observe(
                     watches.get(&job.id).copied(),
@@ -2643,6 +2645,17 @@ impl Engine {
         };
         self.refuse_all(job, title, held, release, Stage::Fetch, reason)
             .await
+    }
+
+    /// Whether the Job's Download, missing from the client, is still within its first-listing
+    /// grace; remembers when it was first missed.
+    async fn still_unlisted(&self, job: &JobId) -> bool {
+        let mut watches = self.inner.watches.lock().await;
+        let Some(waiting) = stall::unlisted(watches.get(job).copied(), TokioInstant::now()) else {
+            return false;
+        };
+        watches.insert(job.clone(), waiting);
+        true
     }
 
     /// Refuses the Release for every Part the Job holds that is still wanted.

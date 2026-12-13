@@ -40,7 +40,7 @@ Not built. Today the person running Bowerbird brings their own torrent client, q
 | `torrents/info` `eta` | 8640000 or negative past a ratio limit | same | no estimate |
 | `torrents/info` `ratio` | -1 at or above 9999 | same | 9999 |
 
-The client waits for an added torrent to be listed: qBittorrent answers before libtorrent has it, and an early read made the Download look vanished.
+The client waits up to 2.5 s for an added torrent to be listed: qBittorrent answers before libtorrent has it, and an early read made the Download look vanished. Past that, the engine counts a Download it has never seen listed as vanished only after a minute (#997); one listed before in the same run is vanished at once.
 **Over:** branching on `app/version`.
 **Because:** one call fewer, and a 5.1 or a patched build answers in one of the two shapes whatever it calls itself. Remembering a refused password keeps the engine's retries from earning a one-hour ban after five tries.
 **Revisit if:** a qBittorrent release changes an answer shape again.

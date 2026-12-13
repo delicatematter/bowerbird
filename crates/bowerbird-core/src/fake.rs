@@ -206,6 +206,10 @@ struct FakeDownloads {
     /// Those of `removed` whose files the client was told to keep.
     kept_files: Vec<ClientDownloadId>,
     add_error: Option<OperationError>,
+    /// Add errors for the Release of that name only.
+    add_errors_of: HashMap<String, OperationError>,
+    /// Adds are not listed until `set_status`.
+    adds_unlisted: bool,
     list_error: Option<OperationError>,
     /// How often `downloads` and `list` were called.
     downloads_calls: usize,
@@ -224,6 +228,24 @@ impl FakeDownloadClient {
     /// Every `add` from now on fails with `error`, or works again with `None`.
     pub fn fail_adds(&self, error: Option<OperationError>) {
         lock(&self.downloads).add_error = error;
+    }
+
+    /// Every `add` of the Release named `name` fails with `error`; `fail_adds` wins over it.
+    pub fn fail_adds_of(&self, name: &str, error: OperationError) {
+        lock(&self.downloads)
+            .add_errors_of
+            .insert(name.to_owned(), error);
+    }
+
+    /// Downloads added from now on are not listed until `set_status`, as qBittorrent lists
+    /// a torrent only once libtorrent has it.
+    pub fn add_unlisted(&self, unlisted: bool) {
+        lock(&self.downloads).adds_unlisted = unlisted;
+    }
+
+    /// The client no longer has the Download, as when someone removed it there.
+    pub fn forget(&self, id: &ClientDownloadId) {
+        lock(&self.downloads).statuses.remove(id);
     }
 
     /// Every `list` from now on fails with `error`, or works again with `None`.
@@ -326,10 +348,17 @@ impl DownloadClient for FakeDownloadClient {
     ) -> BoxFuture<'a, Result<ClientDownloadId, OperationError>> {
         let mut downloads = lock(&self.downloads);
         downloads.added.push(release.clone());
-        if let Some(error) = &downloads.add_error {
+        let error = downloads
+            .add_error
+            .as_ref()
+            .or_else(|| downloads.add_errors_of.get(&release.name));
+        if let Some(error) = error {
             return future::ready(Err(error.clone())).boxed();
         }
         let id = ClientDownloadId::new(format!("fake-{}", downloads.added.len()));
+        if downloads.adds_unlisted {
+            return future::ready(Ok(id)).boxed();
+        }
         downloads.statuses.insert(
             id.clone(),
             FakeDownload {

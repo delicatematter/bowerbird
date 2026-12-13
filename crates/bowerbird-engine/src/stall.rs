@@ -1,15 +1,26 @@
-//! When a Download counts as stalled. Pure: the clock is passed in.
+//! When a Download counts as stalled, or vanished from the client. Pure: the clock is passed
+//! in, tokio's so a test on the paused clock moves it.
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use bowerbird_core::plugin::{ClientDownload, DownloadState};
+use tokio::time::Instant;
+
+/// How long a Download the client has never listed may stay unlisted before it counts as
+/// vanished. qBittorrent lists a torrent only once libtorrent has it, which can be seconds
+/// after it answered the add.
+pub(crate) const UNLISTED_GRACE: Duration = Duration::from_secs(60);
 
 /// What the worker remembers of a Download between polls.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct Watch {
-    done: u64,
-    got_data: bool,
-    progressed_at: Instant,
+pub(crate) enum Watch {
+    /// Never listed by the client yet.
+    Unlisted { since: Instant },
+    Listed {
+        done: u64,
+        got_data: bool,
+        progressed_at: Instant,
+    },
 }
 
 /// How far the Download is, comparable between polls: bytes when the client says,
@@ -35,31 +46,51 @@ pub(crate) fn done(status: &ClientDownload) -> u64 {
 /// The clock runs only while the client says `downloading`: a Download queued or paused
 /// in the client waits on the client, not on its peers.
 pub(crate) fn observe(last: Option<Watch>, state: DownloadState, done: u64, now: Instant) -> Watch {
-    let got_data = done > 0 || last.is_some_and(|last| last.got_data);
-    let progressed = match last {
-        Some(last) => state != DownloadState::Downloading || done > last.done,
-        None => true,
-    };
-    Watch {
-        done: last.map_or(done, |last| last.done.max(done)),
+    let Some(Watch::Listed {
+        done: last_done,
         got_data,
-        progressed_at: if progressed {
-            now
-        } else {
-            last.map_or(now, |last| last.progressed_at)
-        },
+        progressed_at,
+    }) = last
+    else {
+        return Watch::Listed {
+            done,
+            got_data: done > 0,
+            progressed_at: now,
+        };
+    };
+    let progressed = state != DownloadState::Downloading || done > last_done;
+    Watch::Listed {
+        done: last_done.max(done),
+        got_data: got_data || done > 0,
+        progressed_at: if progressed { now } else { progressed_at },
     }
+}
+
+/// The client does not list the Download: `None` once it counts as vanished, else what to
+/// remember while waiting for the first listing. One listed before in this run is vanished
+/// at once.
+pub(crate) fn unlisted(last: Option<Watch>, now: Instant) -> Option<Watch> {
+    let since = match last {
+        Some(Watch::Listed { .. }) => return None,
+        Some(Watch::Unlisted { since }) => since,
+        None => now,
+    };
+    (now.saturating_duration_since(since) < UNLISTED_GRACE).then_some(Watch::Unlisted { since })
 }
 
 /// Why the Download counts as stalled, if it does. One limit for both: a Download that
 /// never got data (no seeders, or a magnet whose metadata never came) and one that stopped.
 pub(crate) fn stalled(watch: &Watch, limit: Duration, now: Instant) -> Option<String> {
-    let waited = now.saturating_duration_since(watch.progressed_at);
-    let what = if watch.got_data {
-        "no progress"
-    } else {
-        "no data"
+    let Watch::Listed {
+        got_data,
+        progressed_at,
+        ..
+    } = *watch
+    else {
+        return None;
     };
+    let waited = now.saturating_duration_since(progressed_at);
+    let what = if got_data { "no progress" } else { "no data" };
     (waited >= limit).then(|| format!("stalled: {what} for {}", span(waited)))
 }
 
@@ -129,5 +160,15 @@ mod tests {
         assert_eq!(run(&waiting), None);
         waiting.push((Downloading, 0));
         assert!(run(&waiting).is_some());
+    }
+
+    #[test]
+    fn a_download_never_listed_vanishes_after_the_grace_one_listed_at_once() {
+        let start = Instant::now();
+        let waiting = unlisted(None, start);
+        assert!(unlisted(waiting, start + Duration::from_secs(59)).is_some());
+        assert_eq!(unlisted(waiting, start + UNLISTED_GRACE), None);
+        let listed = observe(waiting, Downloading, 0, start);
+        assert_eq!(unlisted(Some(listed), start), None);
     }
 }
