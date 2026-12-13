@@ -4,7 +4,7 @@
 
 The Root paths name `/tmp/bowerbird-kept-state`, which only exists during a capture; the test checks them as stored. Its Schedules fall due a few hours after the capture: `library_scan` then finds the Roots missing and `missing_search` asks `127.0.0.1:9`, which refuses. Neither changes what the test checks.
 
-Only when the operator agrees to drop stored state, re-capture from the repo root (needs `curl` and `jq`):
+A PR that changes a stored shape re-captures, until #569's step 7 freezes the fixture. From the repo root (needs `curl` and `jq`):
 
 ```sh
 cargo build -p bowerbird && sh crates/bowerbird/tests/fixtures/kept_state/capture.sh target/debug/bowerbird

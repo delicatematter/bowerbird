@@ -7,10 +7,9 @@
 **Revisit if:** areas need to migrate each other's tables.
 
 ### A newer build keeps the stored state
-**Chose:** `crates/bowerbird/tests/kept_state.rs` is the guard: it starts the current binary on a Data dir captured from an older one ([fixture](../../crates/bowerbird/tests/fixtures/kept_state/README.md)) and checks it through REST. Until the Store holds documents, a change to a stored shape adds a numbered migration with the existing runner, never an edit to one. A removed or renamed key in a stored Config item or `settings.saved.yaml` must not stop a start (#568). Dropping stored state is agreed first; then the fixture is re-captured.
-**Over:** rewriting schemas in place and wiping local stores.
-**Because:** a product decision.
-**Revisit if:** the store holds JSON documents instead of tables, with indexes kept in memory (#569); then the migration rule goes.
+**Chose:** `crates/bowerbird/tests/kept_state.rs` is the guard: it starts the current binary on a Data dir captured from an older one ([fixture](../../crates/bowerbird/tests/fixtures/kept_state/README.md)) and checks it through REST. Until #569's step 7, a PR that changes a stored shape or where the store lives edits the area's SQL in place, adds no numbered migration, and re-captures the fixture with its README's command. At step 7 the fixture is captured once more and frozen; re-capturing it after that is a wipe and is agreed first. A removed or renamed key in a stored Config item or `settings.saved.yaml` must not stop a start (#568).
+**Over:** numbered migrations, or no upgrade test.
+**Because:** a product decision. Every store, the operator's included, is wiped once at step 7, so a migration before it keeps nothing.
 
 ### One connection behind a mutex, on the blocking pool
 **Chose:** one `rusqlite::Connection` behind a `std::sync::Mutex`, every call through `spawn_blocking`.
