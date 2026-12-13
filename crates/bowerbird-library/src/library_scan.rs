@@ -859,8 +859,8 @@ fn record_scan(
         known: adoption.known,
         unmatched: count(adoption.unmatched.len()),
         gone: count(gone.len()),
-        seconds: started.elapsed().as_secs_f64(),
-        path: root.to_path_buf(),
+        seconds: Some(started.elapsed().as_secs_f64()),
+        path: Some(root.to_path_buf()),
     };
     gauges::store(&transaction, root_id, &scanned)?;
     let event = Event::LibraryScanned {
