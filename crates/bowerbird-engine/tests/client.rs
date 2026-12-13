@@ -6,6 +6,7 @@ mod common;
 
 use std::sync::Arc;
 
+use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::id::{IndexerId, ReleaseId};
 use bowerbird_core::plugin::IndexerProtocol;
 use bowerbird_core::{
@@ -13,7 +14,7 @@ use bowerbird_core::{
 };
 use bowerbird_engine::{Engine, Plugins};
 use bowerbird_store::warning;
-use common::{FakeFeed, World};
+use common::World;
 use serde_json::json;
 
 fn engine(world: &World, feed: &Arc<FakeFeed>, client: bool) -> Engine {

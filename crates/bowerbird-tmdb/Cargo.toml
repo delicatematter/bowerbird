@@ -18,6 +18,7 @@ serde_json.workspace = true
 tokio.workspace = true
 
 [dev-dependencies]
+bowerbird-http = { workspace = true, features = ["testing"] }
 bowerbird-auth.workspace = true
 bowerbird-secrets = { workspace = true, features = ["testing"] }
 bowerbird-library.workspace = true

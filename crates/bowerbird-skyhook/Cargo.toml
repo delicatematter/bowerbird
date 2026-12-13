@@ -16,6 +16,7 @@ serde_json.workspace = true
 
 [dev-dependencies]
 bowerbird-core = { workspace = true, features = ["fake"] }
+bowerbird-http = { workspace = true, features = ["testing"] }
 bowerbird-metadata.workspace = true
 bowerbird-store = { workspace = true, features = ["testing"] }
 axum.workspace = true

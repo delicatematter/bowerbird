@@ -3,7 +3,7 @@
 //! `[dev-dependencies]`. They touch no disk and no network.
 
 use std::collections::HashMap;
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use futures::FutureExt as _;
 use futures::future::{self, BoxFuture};
@@ -74,23 +74,60 @@ impl MetadataSource for FakeMetadataSource {
     }
 }
 
-/// Returns every Release it holds, whatever the query, and remembers the queries.
+/// Releases a page holds in [`FakeFeed`].
+pub const PAGE: usize = 10;
+
+/// An Indexer as the engine sees it: a Feed newest first in pages of [`PAGE`], and
+/// searches that find `found` whatever the query, or fail while `down`. Records both.
 #[derive(Debug, Default)]
-pub struct FakeIndexerProtocol {
-    pub releases: Vec<Release>,
-    queries: Mutex<Vec<SearchQuery>>,
+pub struct FakeFeed {
+    pub has_feed: bool,
+    pub feed: Mutex<Vec<Release>>,
+    pub pages: Mutex<Vec<u32>>,
+    pub searches: Mutex<Vec<SearchQuery>>,
+    pub found: Mutex<Vec<Release>>,
+    pub down: Mutex<bool>,
+    pub priority: Option<u32>,
 }
 
-impl FakeIndexerProtocol {
-    pub fn new(releases: Vec<Release>) -> Self {
-        Self {
-            releases,
-            queries: Mutex::default(),
+impl FakeFeed {
+    pub fn new(has_feed: bool) -> Arc<Self> {
+        Arc::new(Self {
+            has_feed,
+            ..Self::default()
+        })
+    }
+
+    /// No Feed; every search finds `releases`.
+    pub fn finding(releases: Vec<Release>) -> Arc<Self> {
+        Arc::new(Self {
+            found: Mutex::new(releases),
+            ..Self::default()
+        })
+    }
+
+    /// Newest last in `releases`, as they appear.
+    pub fn publish(&self, releases: impl IntoIterator<Item = Release>) {
+        let mut feed = lock(&self.feed);
+        for release in releases {
+            feed.insert(0, release);
         }
     }
 
+    pub fn find(&self, releases: Vec<Release>) {
+        *lock(&self.found) = releases;
+    }
+
+    pub fn searches(&self) -> usize {
+        lock(&self.searches).len()
+    }
+
     pub fn queries(&self) -> Vec<SearchQuery> {
-        lock(&self.queries).clone()
+        lock(&self.searches).clone()
+    }
+
+    pub fn pages_read(&self) -> Vec<u32> {
+        std::mem::take(&mut *lock(&self.pages))
     }
 }
 
@@ -110,29 +147,41 @@ pub fn magnet_link(release: &Release) -> BoxFuture<'_, Result<FetchedLink, Opera
     future::ready(fetched).boxed()
 }
 
-/// Has no Feed, no interval and no priority.
-impl IndexerProtocol for FakeIndexerProtocol {
+impl IndexerProtocol for FakeFeed {
     fn search<'a>(
         &'a self,
         query: &'a SearchQuery,
     ) -> BoxFuture<'a, Result<Vec<Release>, OperationError>> {
-        lock(&self.queries).push(query.clone());
-        future::ready(Ok(self.releases.clone())).boxed()
+        lock(&self.searches).push(query.clone());
+        let answer = if *lock(&self.down) {
+            Err(OperationError::new(
+                ErrorKind::Unavailable,
+                "tracker is down",
+            ))
+        } else {
+            Ok(lock(&self.found).clone())
+        };
+        future::ready(answer).boxed()
     }
 
     fn has_feed(&self) -> bool {
-        false
+        self.has_feed
     }
 
     fn priority(&self) -> Option<u32> {
-        None
+        self.priority
     }
 
     fn feed_page<'a>(
         &'a self,
-        _: Option<&'a PageToken>,
+        next: Option<&'a PageToken>,
     ) -> BoxFuture<'a, Result<FeedPage, OperationError>> {
-        future::ready(Ok(FeedPage::default())).boxed()
+        let page = next.map_or(0, PageToken::as_number);
+        lock(&self.pages).push(page);
+        let feed = lock(&self.feed);
+        let start = page as usize * PAGE;
+        let found = feed.iter().skip(start).take(PAGE).cloned().collect();
+        future::ready(Ok(FeedPage::numbered(page, found))).boxed()
     }
 
     fn fetch_link<'a>(
@@ -481,7 +530,7 @@ mod tests {
     // Through `Arc<dyn _>`, as the engine holds them, which also proves the traits object-safe.
     #[tokio::test]
     async fn a_release_goes_from_indexer_to_placer() {
-        let indexer: Arc<dyn IndexerProtocol> = Arc::new(FakeIndexerProtocol::new(vec![release()]));
+        let indexer: Arc<dyn IndexerProtocol> = FakeFeed::finding(vec![release()]);
         let client = Arc::new(FakeDownloadClient::default());
         let download_client: Arc<dyn DownloadClient> = client.clone();
         let placer: Arc<dyn Placer> = Arc::new(FakePlacer::default());

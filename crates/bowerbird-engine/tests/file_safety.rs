@@ -17,7 +17,7 @@ use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use bowerbird_core::fake::FakeIndexerProtocol;
+use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::id::{IndexerId, JobId, MediaFileId, PartId, ReleaseId, TitleId};
 use bowerbird_core::plugin::{
     ClientDownloadId, DestinationPath, DownloadFile, IndexerProtocol, Placed, PlacementMethod,
@@ -79,7 +79,7 @@ fn lib_with(
     let shared = Arc::clone(&offered);
     let indexers: Arc<Indexers> = Arc::new(move || {
         let releases = shared.lock().unwrap().clone();
-        let indexer: Arc<dyn IndexerProtocol> = Arc::new(FakeIndexerProtocol::new(releases));
+        let indexer: Arc<dyn IndexerProtocol> = FakeFeed::finding(releases);
         BTreeMap::from([(IndexerId::new("fake"), indexer)])
     });
     let plugins = Plugins {

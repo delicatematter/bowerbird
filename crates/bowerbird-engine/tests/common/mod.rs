@@ -7,16 +7,16 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use bowerbird_core::fake::{
     FakeContainerReader, FakeDownloadClient, FakeMetadataSource, FakePlacer,
 };
 use bowerbird_core::id::{IndexerId, LibraryId, MediaFileId, MediaPathId, PartId, ProfileId};
-use bowerbird_core::plugin::{FeedPage, FetchedLink, IndexerProtocol, PageToken, SearchQuery};
+use bowerbird_core::plugin::IndexerProtocol;
 use bowerbird_core::{
-    ErrorKind, EventBus, ExternalIds, Kind, Library, MediaPath, OperationError, PartState, Profile,
-    Registry, Release, Revision, Scope, Storage, Want,
+    EventBus, ExternalIds, Kind, Library, MediaPath, PartState, Profile, Registry, Revision, Scope,
+    Storage, Want,
 };
 use bowerbird_engine::{
     DownloadSettings, Engine, EngineSettings, IndexerSettings, Indexers, Plugins,
@@ -26,8 +26,6 @@ use bowerbird_library::{MediaPathChooser, media_path_storage};
 use bowerbird_rules::Profiles;
 use bowerbird_store::want::{self, NewWant};
 use bowerbird_store::{Store, StoreError, WantSettings};
-use futures::FutureExt as _;
-use futures::future::BoxFuture;
 use tempfile::TempDir;
 use tokio::sync::watch;
 
@@ -255,94 +253,4 @@ pub fn hold(
 /// Real now: the store stamps Jobs with its own clock, so a test clock starts here.
 pub fn now() -> i64 {
     bowerbird_core::date::now_seconds()
-}
-
-/// Releases a page holds in [`FakeFeed`].
-pub const PAGE: usize = 10;
-
-/// An Indexer as the engine sees it: a Feed newest first in pages of [`PAGE`], and
-/// searches that find `found` whatever the query, or fail while `down`. Counts both.
-#[derive(Default)]
-pub struct FakeFeed {
-    pub has_feed: bool,
-    pub feed: Mutex<Vec<Release>>,
-    pub pages: Mutex<Vec<u32>>,
-    pub searches: Mutex<Vec<SearchQuery>>,
-    pub found: Mutex<Vec<Release>>,
-    pub down: Mutex<bool>,
-    pub priority: Option<u32>,
-}
-
-impl FakeFeed {
-    pub fn new(has_feed: bool) -> Arc<Self> {
-        Arc::new(Self {
-            has_feed,
-            ..Self::default()
-        })
-    }
-
-    /// Newest last in `releases`, as they appear.
-    pub fn publish(&self, releases: impl IntoIterator<Item = Release>) {
-        let mut feed = self.feed.lock().unwrap();
-        for release in releases {
-            feed.insert(0, release);
-        }
-    }
-
-    pub fn find(&self, releases: Vec<Release>) {
-        *self.found.lock().unwrap() = releases;
-    }
-
-    pub fn searches(&self) -> usize {
-        self.searches.lock().unwrap().len()
-    }
-
-    pub fn pages_read(&self) -> Vec<u32> {
-        std::mem::take(&mut *self.pages.lock().unwrap())
-    }
-}
-
-impl IndexerProtocol for FakeFeed {
-    fn search<'a>(
-        &'a self,
-        query: &'a SearchQuery,
-    ) -> BoxFuture<'a, Result<Vec<Release>, OperationError>> {
-        self.searches.lock().unwrap().push(query.clone());
-        let answer = if *self.down.lock().unwrap() {
-            Err(OperationError::new(
-                ErrorKind::Unavailable,
-                "tracker is down",
-            ))
-        } else {
-            Ok(self.found.lock().unwrap().clone())
-        };
-        futures::future::ready(answer).boxed()
-    }
-
-    fn has_feed(&self) -> bool {
-        self.has_feed
-    }
-
-    fn priority(&self) -> Option<u32> {
-        self.priority
-    }
-
-    fn fetch_link<'a>(
-        &'a self,
-        release: &'a Release,
-    ) -> BoxFuture<'a, Result<FetchedLink, OperationError>> {
-        bowerbird_core::fake::magnet_link(release)
-    }
-
-    fn feed_page<'a>(
-        &'a self,
-        next: Option<&'a PageToken>,
-    ) -> BoxFuture<'a, Result<FeedPage, OperationError>> {
-        let page = next.map_or(0, PageToken::as_number);
-        self.pages.lock().unwrap().push(page);
-        let feed = self.feed.lock().unwrap();
-        let start = page as usize * PAGE;
-        let found = feed.iter().skip(start).take(PAGE).cloned().collect();
-        futures::future::ready(Ok(FeedPage::numbered(page, found))).boxed()
-    }
 }

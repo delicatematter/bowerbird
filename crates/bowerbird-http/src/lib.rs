@@ -4,6 +4,8 @@ mod http_client;
 mod metadata_client;
 mod rate_limiter;
 mod redact;
+#[cfg(any(test, feature = "testing"))]
+pub mod testing;
 
 use std::sync::{Mutex, MutexGuard};
 

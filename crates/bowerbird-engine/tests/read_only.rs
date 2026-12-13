@@ -8,6 +8,7 @@ mod common;
 use std::sync::Arc;
 
 use bowerbird_core::fake::FakeContainerReader;
+use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::id::{IndexerId, MediaPathId, ProfileId, ReleaseId, TitleId, WarningId};
 use bowerbird_core::plugin::{IndexerProtocol, PlacementMethod, StorageProbe};
 use bowerbird_core::{
@@ -18,7 +19,7 @@ use bowerbird_engine::{Engine, Plugins};
 use bowerbird_library::media_file::{self, LibraryPath, NewMediaFile};
 use bowerbird_library::media_path_storage;
 use bowerbird_store::{want, warning};
-use common::{FakeFeed, World};
+use common::World;
 use serde_json::{Value, json};
 
 fn probe(read_only: bool) -> StorageProbe {

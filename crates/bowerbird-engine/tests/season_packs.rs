@@ -11,6 +11,7 @@ mod common;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::fake::FakeMetadataSource;
 use bowerbird_core::id::{IndexerId, ProfileId, ReleaseId, WantId};
 use bowerbird_core::plugin::{
@@ -19,7 +20,7 @@ use bowerbird_core::plugin::{
 use bowerbird_core::{DownloadLink, ExternalIds, Kind, PartState, Release, Scope, WantDetail};
 use bowerbird_engine::{Engine, Plugins};
 use bowerbird_store::want::{self, NewWant};
-use common::{FakeFeed, World};
+use common::World;
 use serde_json::{Value, json};
 
 const MINUTE: i64 = 60;

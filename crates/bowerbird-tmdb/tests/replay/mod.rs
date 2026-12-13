@@ -5,10 +5,9 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-use axum::Router;
-use axum::extract::{Query, State};
-use axum::http::{HeaderMap, StatusCode, Uri, header};
+use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
+use bowerbird_http::testing::{Answer, Call, replay};
 use serde_json::json;
 
 pub fn recorded() -> PathBuf {
@@ -17,37 +16,34 @@ pub fn recorded() -> PathBuf {
 
 /// A TMDB at `http://<addr>/3` answering from [`recorded`].
 pub async fn serve() -> String {
-    let app = Router::new().fallback(replay).with_state(recorded());
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let url = format!("http://{}/3", listener.local_addr().unwrap());
-    tokio::spawn(async move { axum::serve(listener, app).await });
-    url
+    let url = replay(recorded(), answer).await.unwrap();
+    format!("{url}/3")
 }
 
-async fn replay(
-    State(dir): State<PathBuf>,
-    uri: Uri,
-    headers: HeaderMap,
-    Query(params): Query<HashMap<String, String>>,
-) -> Response {
-    let bearer = headers
+fn answer(call: &Call) -> Answer {
+    let bearer = call
+        .headers
         .get(header::AUTHORIZATION)
         .and_then(|value| value.to_str().ok())
         .is_some_and(|value| value.len() > "Bearer ".len() && value.starts_with("Bearer "));
-    if !bearer && params.get("api_key").is_none_or(String::is_empty) {
-        return tmdb_error(StatusCode::UNAUTHORIZED, 7, "Invalid API key");
+    if !bearer && call.query.get("api_key").is_none_or(String::is_empty) {
+        return Answer::Made(tmdb_error(StatusCode::UNAUTHORIZED, 7, "Invalid API key"));
     }
-    let Some(name) = fixture_name(uri.path(), &params) else {
-        return (StatusCode::NOT_FOUND, format!("not recorded: {uri}")).into_response();
+    let Some(name) = fixture_name(&call.path, &call.query) else {
+        let refusal = (
+            StatusCode::NOT_FOUND,
+            format!("not recorded: {}", call.path),
+        );
+        return Answer::Made(refusal.into_response());
     };
-    match tokio::fs::read(dir.join(&name)).await {
-        Ok(body) => ([(header::CONTENT_TYPE, "application/json")], body).into_response(),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => tmdb_error(
+    if call.is_recorded(&name) {
+        Answer::Recorded(name, StatusCode::OK)
+    } else {
+        Answer::Made(tmdb_error(
             StatusCode::NOT_FOUND,
             34,
             "The resource you requested could not be found.",
-        ),
-        Err(error) => (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()).into_response(),
+        ))
     }
 }
 

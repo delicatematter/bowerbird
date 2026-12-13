@@ -6,8 +6,6 @@ mod import_item;
 mod import_source;
 mod monitored;
 mod operations;
-#[cfg(test)]
-mod replay;
 mod root_folder;
 
 pub use arr::ApiKey;

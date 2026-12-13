@@ -12,7 +12,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use bowerbird_core::fake::FakeIndexerProtocol;
+use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::id::{IndexerId, ReleaseId, TitleId};
 use bowerbird_core::plugin::{
     ClientDownloadId, DownloadFigures, DownloadFile, DownloadProgress, DownloadState,
@@ -54,7 +54,7 @@ async fn downloading(count: usize, downloads: DownloadSettings) -> (World, Engin
     let world = World::new();
     let releases = (0..count).map(release).collect();
     let plugins = Plugins {
-        indexers: common::indexers(vec![("fake", Arc::new(FakeIndexerProtocol::new(releases)))]),
+        indexers: common::indexers(vec![("fake", FakeFeed::finding(releases))]),
         profiles: common::profiles(serde_json::json!({"up": {
             "levels": [{ "resolution": "1080p" }],
             "choose_after_hours": 0,

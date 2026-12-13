@@ -10,9 +10,7 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use bowerbird_core::fake::{
-    FakeContainerReader, FakeIndexerProtocol, FakeMetadataSource, FakeProcessor,
-};
+use bowerbird_core::fake::{FakeContainerReader, FakeFeed, FakeMetadataSource, FakeProcessor};
 use bowerbird_core::id::{IndexerId, PartId, ProfileId, ReleaseId, TitleId, WantId};
 use bowerbird_core::plugin::{
     ClientDownloadId, ContainerReader, DownloadFile, IndexerProtocol, MetadataSource, PartMetadata,
@@ -50,7 +48,7 @@ fn profiles() -> Profiles {
 }
 
 fn indexers(releases: Vec<Release>) -> Arc<Indexers> {
-    common::indexers(vec![("fake", Arc::new(FakeIndexerProtocol::new(releases)))])
+    common::indexers(vec![("fake", FakeFeed::finding(releases))])
 }
 
 /// Two films named Dune, so a Want without a year is ambiguous.
@@ -756,7 +754,7 @@ async fn upgrades_climb_the_levels_to_the_target_and_retire_the_old_file() {
     let shared = Arc::clone(&offered);
     let indexers: Arc<Indexers> = Arc::new(move || {
         let releases = shared.lock().unwrap().clone();
-        let indexer: Arc<dyn IndexerProtocol> = Arc::new(FakeIndexerProtocol::new(releases));
+        let indexer: Arc<dyn IndexerProtocol> = FakeFeed::finding(releases);
         BTreeMap::from([(IndexerId::new("fake"), indexer)])
     });
     let engine = h.world.engine_in(
@@ -1002,13 +1000,13 @@ fn severance(episodes: u32) -> Arc<dyn MetadataSource> {
 #[tokio::test]
 async fn a_show_episode_goes_from_want_to_its_season_folder() {
     let h = harness(false);
-    let indexer = Arc::new(FakeIndexerProtocol::new(vec![
+    let indexer = FakeFeed::finding(vec![
         release("Severance.S01E02.1080p.WEB-DL-GROUP"),
         release("Severance.S01E01.1080p.WEB-DL-GROUP"),
         // Holds no more than the single for a one-episode season, so it loses the tie.
         release("Severance.S01.1080p.WEB-DL-GROUP"),
         release("Severance.S01E01.CAM-X"),
-    ]));
+    ]);
     let protocol: Arc<dyn IndexerProtocol> = indexer.clone();
     let all = BTreeMap::from([(IndexerId::new("fake"), protocol)]);
     let shows = |metadata_source| {
@@ -1102,11 +1100,11 @@ async fn a_show_episode_goes_from_want_to_its_season_folder() {
 #[tokio::test]
 async fn a_season_pack_goes_from_want_to_three_placed_files() {
     let h = harness(false);
-    let indexer = Arc::new(FakeIndexerProtocol::new(vec![
+    let indexer = FakeFeed::finding(vec![
         release("Severance.S01E01.1080p.WEB-DL-GROUP"),
         release("Severance.S01.720p.WEB-DL-GROUP"),
         release("Severance.S01E02.1080p.WEB-DL-GROUP"),
-    ]));
+    ]);
     let protocol: Arc<dyn IndexerProtocol> = indexer.clone();
     let all = BTreeMap::from([(IndexerId::new("fake"), protocol)]);
     let engine = h.world.engine_in(
