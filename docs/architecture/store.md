@@ -6,11 +6,11 @@
 **Because:** parallel crates never touch the same migration file or fight over the next number. The cost: foreign keys across areas only point at tables of areas listed earlier.
 **Revisit if:** areas need to migrate each other's tables.
 
-### Schemas are rewritten in place
-**Chose:** a schema change edits the area's migrations, folded into one step (the engine's six fold in #437); a local store is wiped. No upgrade steps, backfills, table-exists checks or readers for old rows.
-**Over:** stacking a migration per change.
-**Because:** there are no users and no data to keep; every fallback is code that guards nothing.
-**Revisit if:** a store holds data someone needs kept.
+### A newer build keeps the stored state
+**Chose:** `crates/bowerbird/tests/kept_state.rs` is the guard: it starts the current binary on a Data dir captured from an older one ([fixture](../../crates/bowerbird/tests/fixtures/kept_state/README.md)) and checks it through REST. Until the Store holds documents, a change to a stored shape adds a numbered migration with the existing runner, never an edit to one. A removed or renamed key in a stored Config item or `settings.saved.yaml` must not stop a start (#568). Dropping stored state is agreed first; then the fixture is re-captured.
+**Over:** rewriting schemas in place and wiping local stores.
+**Because:** a product decision.
+**Revisit if:** the store holds JSON documents instead of tables, with indexes kept in memory (#569); then the migration rule goes.
 
 ### One connection behind a mutex, on the blocking pool
 **Chose:** one `rusqlite::Connection` behind a `std::sync::Mutex`, every call through `spawn_blocking`.

@@ -1,0 +1,11 @@
+default_root: movies
+roots:
+  movies:
+    holds: film
+    path: /tmp/bowerbird-kept-state/library/movies
+  series:
+    holds: show
+    path: /tmp/bowerbird-kept-state/library/series
+  standup:
+    holds: standup
+    path: /tmp/bowerbird-kept-state/library/standup
