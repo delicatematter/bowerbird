@@ -167,22 +167,31 @@ pub struct RateLimitState {
     pub paused_until: Option<i64>,
     #[serde(with = "date::stored_day")]
     pub quota_day: i64,
+    /// Calls charged to `quota_day`, written ahead of those made.
     pub quota_used: u32,
+    /// Calls made on `quota_day` and known by this write. Missing reads as 0: every charged call
+    /// then reads as reserved, which grants nothing.
+    #[serde(default)]
+    pub quota_made: u32,
 }
 
 impl RateLimitState {
     /// Each field's later value: a newer day's count replaces an older one.
     pub fn later(self, other: Self) -> Self {
-        let quota_used = match self.quota_day.cmp(&other.quota_day) {
-            std::cmp::Ordering::Less => other.quota_used,
-            std::cmp::Ordering::Equal => self.quota_used.max(other.quota_used),
-            std::cmp::Ordering::Greater => self.quota_used,
+        let (quota_used, quota_made) = match self.quota_day.cmp(&other.quota_day) {
+            std::cmp::Ordering::Less => (other.quota_used, other.quota_made),
+            std::cmp::Ordering::Equal => (
+                self.quota_used.max(other.quota_used),
+                self.quota_made.max(other.quota_made),
+            ),
+            std::cmp::Ordering::Greater => (self.quota_used, self.quota_made),
         };
         Self {
             due_at: self.due_at.max(other.due_at),
             paused_until: self.paused_until.max(other.paused_until),
             quota_day: self.quota_day.max(other.quota_day),
             quota_used,
+            quota_made,
         }
     }
 }
@@ -206,14 +215,18 @@ pub trait RateLimitStore: Send + Sync {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Quota {
     pub per_day: u32,
+    /// Calls made today.
     pub used: u32,
+    /// Calls charged ahead at the last write before a restart and not known to be made:
+    /// one made in a burst after that write is among them. They stay charged until the reset.
+    pub reserved: u32,
     /// Unix seconds: the next 00:00 UTC.
     pub resets_at: i64,
 }
 
 impl Quota {
     pub fn left(&self) -> u32 {
-        self.per_day.saturating_sub(self.used)
+        self.per_day.saturating_sub(self.used + self.reserved)
     }
 }
 
@@ -242,7 +255,9 @@ struct Service {
     due: Instant,
     paused_until: Option<Instant>,
     quota_day: i64,
-    quota_used: u32,
+    /// Calls charged today: those made, and after a restart those the store held ahead.
+    quota_charged: u32,
+    quota_made: u32,
     /// Read from the store, or none to read.
     restored: bool,
     /// What the store holds: at or ahead of the state above.
@@ -253,7 +268,7 @@ struct Kept {
     due: Instant,
     paused_until: Option<Instant>,
     quota_day: i64,
-    quota_used: u32,
+    quota_charged: u32,
 }
 
 impl RateLimiter {
@@ -300,13 +315,18 @@ impl RateLimiter {
         let services = self.services();
         let limit = services.get(key).map_or(self.default, |s| s.limit);
         let per_day = limit.per_day?.max(1);
-        let used = services
+        let (charged, made) = services
             .get(key)
             .filter(|service| service.quota_day == today)
-            .map_or(0, |service| service.quota_used);
+            .map_or((0, 0), |service| {
+                (service.quota_charged, service.quota_made)
+            });
+        let charged = charged.min(per_day);
+        let used = made.min(charged);
         Some(Quota {
             per_day,
-            used: used.min(per_day),
+            used,
+            reserved: charged - used,
             resets_at: (today + 1) * DAY,
         })
     }
@@ -387,7 +407,8 @@ impl RateLimiter {
                     max_wait: self.max_wait,
                 });
             }
-            service.quota_used += 1;
+            service.quota_charged += 1;
+            service.quota_made += 1;
             // Taken now: a caller dropped while it sleeps gives up its turn, never hands
             // it on, so the error is always toward fewer calls.
             service.due = due + service.limit.interval();
@@ -493,7 +514,8 @@ impl Service {
             due: now,
             paused_until: None,
             quota_day: 0,
-            quota_used: 0,
+            quota_charged: 0,
+            quota_made: 0,
             restored: false,
             kept: None,
         }
@@ -514,10 +536,11 @@ impl Service {
         let today = now_seconds.div_euclid(DAY);
         if self.quota_day != today {
             self.quota_day = today;
-            self.quota_used = 0;
+            self.quota_charged = 0;
+            self.quota_made = 0;
         }
         if let Some(per_day) = self.limit.per_day.map(|n| n.max(1))
-            && self.quota_used >= per_day
+            && self.quota_charged >= per_day
         {
             return Err(RateLimitError::QuotaSpent {
                 key: key.clone(),
@@ -537,7 +560,7 @@ impl Service {
             self.due > kept.due
                 || self.paused_until > kept.paused_until
                 || self.quota_day != kept.quota_day
-                || self.quota_used > kept.quota_used
+                || self.quota_charged > kept.quota_charged
         });
         if !passed {
             return None;
@@ -548,9 +571,11 @@ impl Service {
             paused_until: self.paused_until,
             quota_day: self.quota_day,
             // Never past the quota: a restart would read the day as spent.
-            quota_used: match self.limit.per_day {
-                Some(per_day) => (self.quota_used + ahead).min(per_day.max(1).max(self.quota_used)),
-                None => self.quota_used + ahead,
+            quota_charged: match self.limit.per_day {
+                Some(per_day) => {
+                    (self.quota_charged + ahead).min(per_day.max(1).max(self.quota_charged))
+                }
+                None => self.quota_charged + ahead,
             },
         };
         let seconds_at = |at: Instant| {
@@ -561,7 +586,8 @@ impl Service {
             due_at: seconds_at(kept.due),
             paused_until: kept.paused_until.map(seconds_at),
             quota_day: kept.quota_day,
-            quota_used: kept.quota_used,
+            quota_used: kept.quota_charged,
+            quota_made: self.quota_made,
         };
         self.kept = Some(kept);
         Some(state)
@@ -583,15 +609,17 @@ impl Service {
         if state.quota_day == today {
             if self.quota_day != today {
                 self.quota_day = today;
-                self.quota_used = 0;
+                self.quota_charged = 0;
+                self.quota_made = 0;
             }
-            self.quota_used = self.quota_used.max(state.quota_used);
+            self.quota_charged = self.quota_charged.max(state.quota_used);
+            self.quota_made = self.quota_made.max(state.quota_made);
         }
         self.kept = Some(Kept {
             due,
             paused_until,
             quota_day: state.quota_day,
-            quota_used: state.quota_used,
+            quota_charged: state.quota_used,
         });
     }
 }
@@ -836,6 +864,8 @@ mod tests {
 
         // The restart charges the burst the first may have used: one call is left, not two.
         let restarted = kept(limit, &store, BEFORE_MIDNIGHT);
+        let quota = restarted.quota(&a).await.unwrap();
+        assert_eq!((quota.used, quota.reserved, quota.left()), (1, 1, 1));
         restarted.wait_turn(&a).await.unwrap();
         let spent = restarted.wait_turn(&a).await.unwrap_err();
         assert!(
@@ -852,6 +882,54 @@ mod tests {
             (quota.used, quota.resets_at),
             (1, BEFORE_MIDNIGHT + 60 + DAY)
         );
+    }
+
+    /// #826: four calls read as seven after a restart that sent nothing.
+    #[tokio::test(start_paused = true)]
+    async fn a_restart_serves_the_calls_made_apart_from_those_reserved() {
+        let limit = RateLimit {
+            per_minute: 10,
+            burst: 3,
+            per_day: Some(100),
+        };
+        let store = Arc::new(MemoryStore::default());
+        let a = key("a");
+        let first = kept(limit, &store, BEFORE_MIDNIGHT - 3600);
+        for _ in 0..4 {
+            first.wait_turn(&a).await.unwrap();
+            tokio::time::advance(Duration::from_secs(60)).await;
+        }
+        let quota = first.quota(&a).await.unwrap();
+        assert_eq!((quota.used, quota.reserved, quota.left()), (4, 0, 96));
+        drop(first);
+
+        let restarted = kept(limit, &store, BEFORE_MIDNIGHT - 3000);
+        let quota = restarted.quota(&a).await.unwrap();
+        assert_eq!(
+            (quota.used, quota.reserved, quota.left()),
+            (4, 3, 93),
+            "the burst written ahead is reserved, not used"
+        );
+        restarted.wait_turn(&a).await.unwrap();
+        let quota = restarted.quota(&a).await.unwrap();
+        assert_eq!((quota.used, quota.reserved, quota.left()), (5, 3, 92));
+    }
+
+    /// A call made in a burst after the last write is reserved after a restart, never lost.
+    #[tokio::test(start_paused = true)]
+    async fn a_burst_after_the_last_write_reads_back_as_reserved() {
+        let limit = RateLimit {
+            per_minute: 10,
+            burst: 5,
+            per_day: Some(100),
+        };
+        let store = Arc::new(MemoryStore::default());
+        let first = kept(limit, &store, BEFORE_MIDNIGHT - 3600);
+        starts(&first, &key("a"), 3).await;
+        drop(first);
+        let restarted = kept(limit, &store, BEFORE_MIDNIGHT - 3600);
+        let quota = restarted.quota(&key("a")).await.unwrap();
+        assert_eq!((quota.used, quota.reserved, quota.left()), (1, 5, 94));
     }
 
     #[tokio::test(start_paused = true)]

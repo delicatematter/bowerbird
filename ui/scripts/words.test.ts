@@ -156,3 +156,11 @@ test("a time reads its clock today, its day this year, its year when far off (#7
   assert.equal(shortTimeLabel(at(2026, 3, 10, 0, 1), now), "10 Apr 00:01");
   assert.equal(shortTimeLabel(at(2038, 3, 10, 0, 1), now), "10 Apr 2038, 00:01");
 });
+
+test("a Level's GB/h read as saved, never rounded (#828)", () => {
+  const level = {
+    resolution: "1080p",
+    two_hours: { largest: false, min_gb: 2.22 * 2, max_gb: 2.31 * 2, target_gb: 2.255 * 2 },
+  } as unknown as LevelSummary;
+  assert.equal(levelWords(level), "1080p 2.22 to 2.31 GB/h, target 2.255");
+});

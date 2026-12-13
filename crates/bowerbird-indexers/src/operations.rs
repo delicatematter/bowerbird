@@ -81,7 +81,12 @@ pub struct ListedIndexer {
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct QuotaToday {
     pub per_day: u32,
+    /// Calls made today.
     pub used: u32,
+    /// Calls charged ahead at the last write before a restart and not known to be made;
+    /// they count against today's quota.
+    pub reserved: u32,
+    /// `per_day` less `used` and `reserved`.
     pub left: u32,
     /// The next 00:00 UTC.
     pub resets_at: String,
@@ -93,7 +98,7 @@ pub struct IndexerList {
 
 impl Operation for IndexerList {
     const NAME: &'static str = "indexer_list";
-    const DESCRIPTION: &'static str = "Every Indexer in Config with its Rate limit and, with a `per_day`, its daily quota: calls used and left today and when it resets (00:00 UTC). A restart keeps both. Each also says, from what Bowerbird holds without calling the site, whether a form sign-in's session is held, its Sign-in hold (since when, why, and the error calls fail with), and until when its Rate limit refuses calls. Also every Indexer script, built in or from Config, with its site's name and address, its Sign-ins, its Rate limit and the Access names a new Indexer gives.";
+    const DESCRIPTION: &'static str = "Every Indexer in Config with its Rate limit and, with a `per_day`, its daily quota: calls made today (`used`), calls `reserved` (charged ahead of a restart without knowing they were made: at most one burst per restart, and they count until the reset), calls `left` and when it resets (00:00 UTC). A restart never grants a call. Each also says, from what Bowerbird holds without calling the site, whether a form sign-in's session is held, its Sign-in hold (since when, why, and the error calls fail with), and until when its Rate limit refuses calls. Also every Indexer script, built in or from Config, with its site's name and address, its Sign-ins, its Rate limit and the Access names a new Indexer gives.";
     const READ_ONLY: bool = true;
     type Input = NoInput;
     type Output = IndexerListOutput;
@@ -106,6 +111,7 @@ impl Operation for IndexerList {
             let quota = http.quota(&key).await.map(|quota| QuotaToday {
                 per_day: quota.per_day,
                 used: quota.used,
+                reserved: quota.reserved,
                 left: quota.left(),
                 resets_at: date::timestamp(quota.resets_at),
             });

@@ -173,10 +173,16 @@
 **Revisit if:** several Bowerbird processes share one Indexer account (the row is read once per process), or restarts are frequent enough that 5 calls each matter to a small `per_day`.
 
 ### A daily quota resets at 00:00 UTC and refuses at once
-**Chose:** `rate_limit.per_day` counts an Indexer's calls of every kind (Feed, search, sign-in, each link hop) from 00:00 UTC on Bowerbird's clock. Once it is spent, a call fails at once: `Indexer x: daily quota of 100 spent, resets in 5h 3m`, which a Feed shows as its `error`. `indexer_list` shows `used`, `left` and `resets_at`.
+**Chose:** `rate_limit.per_day` counts an Indexer's calls of every kind (Feed, search, sign-in, each link hop) from 00:00 UTC on Bowerbird's clock. Once it is spent, a call fails at once: `Indexer x: daily quota of 100 spent, resets in 5h 3m`, which a Feed shows as its `error`. `indexer_list` shows `used` (calls made), `reserved`, `left` and `resets_at`; Settings > Indexers the same.
 **Over:** a rolling 24 hours; queueing the call until the reset.
 **Because:** a fixed instant needs one count and one day number per Indexer. A rolling window would need a time for every call. A wait of hours would hold a Feed poll or a tick that has other work to do, and the poll and search loops already try again on their own schedule.
 **Revisit if:** a tracker counts a rolling day and Bowerbird runs close to its quota. Until then, set `per_day` below the tracker's number by one burst.
+
+### After a restart, calls charged ahead are served as `reserved`, not `used` ([#826](https://github.com/delicatematter/bowerbird/issues/826))
+**Chose:** the row also keeps `quota_made`, the calls made by that write. After a restart `used` is that count and `reserved` the rest of the charge; both count against `left`. A row without `quota_made` reads every charged call as reserved.
+**Over:** serving the charge as `used`, which read 4 calls as 7 after a restart; a write on every call.
+**Because:** the charge must stay (a restart never grants a call), but a reader counting calls must not be told calls happened that did not. A call made in a burst after the last write is not in the row, so it reads as reserved: `used` plus `reserved` never misses one.
+**Revisit if:** someone needs the exact count across a crash mid-burst.
 
 ### A Feed is paged back to a Cursor
 **Chose:** the script's `feed_request`, newest first, one page per request. A poll stops at the Cursor or at a Release published before it, at an empty page, or after 10 pages; a first poll reads one page. Not reaching the Cursor opens a Gap.

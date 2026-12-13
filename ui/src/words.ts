@@ -485,8 +485,8 @@ export const UNCHECKED_LABEL: Record<Unchecked, string> = {
   unreadable: "Unreadable",
 };
 
-/** "12.5", "28": a GB-per-hour figure without a needless ".0". */
-const gb = (n: number) => String(Number(n.toFixed(1)));
+/** A Level's size as saved, trailing zeros dropped: "2.22", "28". Rounding could show a file inside a range it is outside (#828). */
+const gb = (n: number) => String(Number(n.toPrecision(12)));
 
 /**
  * "2160p 11 to 28 GB/h, target 16"; for a running time, sizes: "2160p 10 to 113 GB, target
@@ -498,8 +498,12 @@ export function levelWords(level: LevelSummary, minutes?: number | null): string
   if (largest) return `${resolution}largest on offer`;
   // The server's two hours' worth, defaults filled in, scaled.
   const scale = minutes ? minutes / 120 : 1 / 2;
-  // A file's size reads whole from 10 GB.
-  const at = (n: number) => (minutes && n * scale >= 10 ? Math.round(n * scale) : n * scale);
+  // A film's sizes are worked out, not saved: whole from 10 GB, else one decimal.
+  const at = (n: number) => {
+    if (!minutes) return n * scale;
+    const film = n * scale;
+    return film >= 10 ? Math.round(film) : Math.round(film * 10) / 10;
+  };
   const unit = minutes ? " GB" : "";
   const range = gbRange(min_gb == null ? null : at(min_gb), max_gb == null ? null : at(max_gb), unit || " GB/h");
   const target = target_gb == null ? "" : `, target ${gb(at(target_gb))}${unit}`;

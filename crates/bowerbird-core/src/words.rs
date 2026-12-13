@@ -45,9 +45,15 @@ pub fn size(bytes: u64) -> String {
     in_unit(bytes, unit(bytes))
 }
 
-/// A size per hour of running time: `17.5 GB/h`, `525.0 MB/h`.
+/// Measured bytes per hour of running time: `17.5 GB/h`, `525.0 MB/h`.
 pub fn per_hour(bytes_per_hour: u64) -> String {
     format!("{}/h", size(bytes_per_hour))
+}
+
+/// A Profile Level's size as saved: `2.22 GB/h`, `28 GB/h`. Rounded, a file could read as
+/// inside a range it is outside (#828).
+pub fn gb_per_hour(gb: f64) -> String {
+    format!("{gb} GB/h")
 }
 
 /// Two sizes in the unit of the larger, so they compare at a glance: `0.7 GB` and
@@ -143,6 +149,12 @@ fn audio(audio: Audio) -> &'static str {
 mod tests {
     use super::*;
     use crate::parsed_release::Resolution;
+
+    #[test]
+    fn a_level_size_reads_as_saved() {
+        assert_eq!(gb_per_hour(2.22), "2.22 GB/h");
+        assert_eq!(gb_per_hour(28.0), "28 GB/h");
+    }
 
     #[test]
     fn a_quality_reads_as_people_write_it() {

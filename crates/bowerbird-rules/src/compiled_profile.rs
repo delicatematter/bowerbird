@@ -271,7 +271,7 @@ impl CompiledProfile {
         }
     }
 
-    /// Read after the Quality, short as a page shows it: `32.9 GB/h, max 30.0 GB/h`. The
+    /// Read after the Quality, short as a page shows it: `32.9 GB/h, max 30 GB/h`. The
     /// Level is the one for its resolution, which the Quality already says.
     pub fn unmet_words(&self, unmet: Unmet, measured: Measured) -> String {
         let size = measured
@@ -288,10 +288,10 @@ impl CompiledProfile {
             Unmet::NoLevel(Some(resolution)) => format!("no level for {resolution}"),
             Unmet::NoLevel(None) => "of unknown resolution, which no level takes".to_owned(),
             Unmet::Over { max, .. } => {
-                format!("{size}max {}{assumed}", words::per_hour(bytes(max)))
+                format!("{size}max {}{assumed}", words::gb_per_hour(max))
             }
             Unmet::Under { min, .. } => {
-                format!("{size}min {}{assumed}", words::per_hour(bytes(min)))
+                format!("{size}min {}{assumed}", words::gb_per_hour(min))
             }
             Unmet::Unsized { level } => format!(
                 "of unknown size, and {} has a size range",
@@ -326,12 +326,12 @@ impl CompiledProfile {
                         (None, _) => "meets it; it has no target".to_owned(),
                         (Some(target), true) => format!(
                             "meets it, on target ({}, {} for {running})",
-                            words::per_hour(bytes(target)),
+                            words::gb_per_hour(target),
                             words::size(bytes(target * hours))
                         ),
                         (Some(target), false) => format!(
                             "meets it, off target ({}, {} for {running})",
-                            words::per_hour(bytes(target)),
+                            words::gb_per_hour(target),
                             words::size(bytes(target * hours))
                         ),
                     }
@@ -349,7 +349,7 @@ impl CompiledProfile {
                 {
                     format!(
                         "over its max of {} ({} for {running})",
-                        words::per_hour(bytes(max)),
+                        words::gb_per_hour(max),
                         words::size(bytes(max * hours))
                     )
                 } else if let (Some(size), Some(min)) = (per_hour, min)
@@ -357,7 +357,7 @@ impl CompiledProfile {
                 {
                     format!(
                         "under its min of {} ({} for {running})",
-                        words::per_hour(bytes(min)),
+                        words::gb_per_hour(min),
                         words::size(bytes(min * hours))
                     )
                 } else {
@@ -634,7 +634,7 @@ mod tests {
         let unmet = profile.fit(&uhd(), measured).unwrap_err();
         assert_eq!(
             profile.unmet_words(unmet, measured),
-            "33.0 GB/h, max 30.0 GB/h"
+            "33.0 GB/h, max 30 GB/h"
         );
         let assumed = Measured {
             bytes: Some(GB),

@@ -49,7 +49,7 @@ pub struct Missed {
     #[serde(default, skip_deserializing)]
     pub lead: String,
     /// `lead`, then the closest Release and the Indexers not searched: `No release fits
-    /// 4k-bluray · closest Blu-ray 2160p remux 32.9 GB/h, max 28.0 GB/h`.
+    /// 4k-bluray · closest Blu-ray 2160p remux 32.9 GB/h, max 28 GB/h`.
     // Rewritten on every read, like `lead`.
     #[serde(default, skip_deserializing)]
     pub words: String,
@@ -145,7 +145,7 @@ pub struct BestMissed {
     /// In words, as its `rule chain` step says it.
     pub reason: String,
     /// When it met no Level, why, read after its Quality, with the numbers for the Title in
-    /// hand: `32.9 GB/h, max 28.0 GB/h`.
+    /// hand: `32.9 GB/h, max 28 GB/h`.
     #[serde(default)]
     pub lacked: Option<String>,
 }

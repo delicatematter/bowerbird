@@ -119,7 +119,7 @@ const PILL: Record<IndexerState, string> = {
   ready: "pill-done",
 };
 
-/** The state word, why and since when a sign-in is held, until when a pause lasts, and what is left of today's quota. */
+/** The state word, why and since when a sign-in is held, until when a pause lasts, and today's quota. */
 function StateWords({ listed, feed }: { listed: ListedIndexer | undefined; feed: Feed | undefined }) {
   const state = indexerState(listed, feed);
   const why = state === "sign_in_held" ? listed?.sign_in_hold?.message : state === "failing" ? feed?.failing : state === "down" ? feed?.error : null;
@@ -137,7 +137,7 @@ function StateWords({ listed, feed }: { listed: ListedIndexer | undefined; feed:
       {state === "paused" && listed?.refused_until && <span>until {shortTimeLabel(listed.refused_until, Date.now())}</span>}
       {listed?.quota && (
         <span>
-          {listed.quota.left} of {listed.quota.per_day} left today
+          {listed.quota.used} used{listed.quota.reserved > 0 && `, ${listed.quota.reserved} reserved`}, {listed.quota.left} of {listed.quota.per_day} left today
         </span>
       )}
     </>

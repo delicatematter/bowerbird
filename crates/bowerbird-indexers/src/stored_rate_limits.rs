@@ -131,6 +131,7 @@ mod tests {
             paused_until: None,
             quota_day: now.div_euclid(24 * 60 * 60),
             quota_used: 3,
+            quota_made: 1,
         };
         StoredRateLimits::new(store(&dir))
             .save(&indexer, state)
@@ -139,7 +140,7 @@ mod tests {
 
         let key = RateLimitKey::Indexer(indexer);
         let quota = client(store(&dir), &key).quota(&key).await.unwrap();
-        assert_eq!(quota.used, 3);
+        assert_eq!((quota.used, quota.reserved, quota.left()), (1, 2, 7));
     }
 
     #[tokio::test]
@@ -152,6 +153,7 @@ mod tests {
             paused_until: Some(now + 600),
             quota_day: now.div_euclid(24 * 60 * 60),
             quota_used: 3,
+            quota_made: 1,
         };
         let stored = StoredRateLimits::new(store(&dir));
         stored.save(&indexer, state).await.unwrap();
@@ -159,7 +161,7 @@ mod tests {
 
         let key = RateLimitKey::Indexer(indexer);
         let http = client(store(&dir), &key);
-        assert_eq!(http.quota(&key).await.unwrap().used, 3);
+        assert_eq!(http.quota(&key).await.unwrap().used, 1);
         let request = http.request(Method::GET, "http://127.0.0.1:9/");
         let error = http.send_limited(&key, request).await.unwrap_err();
         assert!(
@@ -170,6 +172,32 @@ mod tests {
             ),
             "{error}"
         );
+    }
+
+    /// A row written before `quota_made`: every charged call reads as reserved.
+    #[tokio::test]
+    async fn a_body_without_calls_made_reads_them_as_reserved() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = store(&dir);
+        let now = date::timestamp(date::now_seconds());
+        let today = &now[..10];
+        let body = format!(
+            r#"{{"indexer_id":"indexer_a","state":{{"due_at":"1970-01-01T00:00:00Z","paused_until":null,"quota_day":"{today}","quota_used":3}}}}"#
+        );
+        store
+            .call(move |c| {
+                c.execute(
+                    "INSERT INTO indexer_rate_limit (indexer_id, body) VALUES ('indexer_a', ?1)",
+                    [body],
+                )?;
+                Ok(())
+            })
+            .await
+            .unwrap();
+
+        let key = RateLimitKey::Indexer(IndexerId::new("indexer_a"));
+        let quota = client(store, &key).quota(&key).await.unwrap();
+        assert_eq!((quota.used, quota.reserved, quota.left()), (0, 3, 7));
     }
 
     #[tokio::test]

@@ -1241,7 +1241,7 @@ mod tests {
         let miss = missed(&judged, &job_id(1), &[part_id(1)], &profile, 1, Vec::new());
         let words = miss.words;
         assert!(
-            words.ends_with("closest Blu-ray 2160p remux 33.0 GB/h, max 28.0 GB/h"),
+            words.ends_with("closest Blu-ray 2160p remux 33.0 GB/h, max 28 GB/h"),
             "{words}"
         );
         let (judged, _) = run_film(

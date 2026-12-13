@@ -36,7 +36,7 @@ export type Audio = "aac" | "ac3" | "eac3" | "dts" | "dts_hd" | "dts_x" | "trueh
 export type BestMissed = {
   /**
    * When it met no Level, why, read after its Quality, with the numbers for the Title in
-   * hand: `32.9 GB/h, max 28.0 GB/h`.
+   * hand: `32.9 GB/h, max 28 GB/h`.
    */
   lacked: string | null;
   /** Size per Part. */
@@ -1232,7 +1232,7 @@ export type Missed = {
   unsearched: IndexerId[];
   /**
    * `lead`, then the closest Release and the Indexers not searched: `No release fits
-   * 4k-bluray · closest Blu-ray 2160p remux 32.9 GB/h, max 28.0 GB/h`.
+   * 4k-bluray · closest Blu-ray 2160p remux 32.9 GB/h, max 28 GB/h`.
    */
   words: string;
 };
@@ -1430,10 +1430,17 @@ export type QualityInput = {
 
 /** A daily quota as it stands today. */
 export type QuotaToday = {
+  /** `per_day` less `used` and `reserved`. */
   left: number;
   per_day: number;
+  /**
+   * Calls charged ahead at the last write before a restart and not known to be made;
+   * they count against today's quota.
+   */
+  reserved: number;
   /** The next 00:00 UTC. */
   resets_at: string;
+  /** Calls made today. */
   used: number;
 };
 
