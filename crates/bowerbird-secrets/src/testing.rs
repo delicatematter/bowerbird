@@ -20,7 +20,7 @@ pub fn secrets_with(values: &[(&str, &str)]) -> (tempfile::TempDir, Secrets) {
     for (name, value) in values {
         let name = SecretName::try_new(*name).expect("a valid name");
         secrets
-            .get_or_create(&name, || Plaintext::new((*value).to_owned()))
+            .set_blocking(&name, &Plaintext::new((*value).to_owned()))
             .expect("written");
     }
     (dir, secrets)

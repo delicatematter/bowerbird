@@ -23,8 +23,6 @@ pub type JsonObject = Map<String, Value>;
 /// Who is calling. A surface's auth layer resolves it; operations only read it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Caller {
-    /// Only tests build it (#530).
-    Local,
     /// An inbound Webhook, authenticated by its secret.
     Webhook { name: String },
     /// Signed in through a Session.
@@ -33,12 +31,11 @@ pub enum Caller {
     Token { user: UserId, token: TokenId },
 }
 
-/// How an Event names who caused it: `local`, `webhook <name>`, or a user or Token id.
+/// How an Event names who caused it: `webhook <name>`, or a user or Token id.
 /// `event_list`'s `callers` gives each id a name.
 impl fmt::Display for Caller {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Local => f.write_str("local"),
             Self::Webhook { name } => write!(f, "webhook {name}"),
             Self::User(id) => write!(f, "{id}"),
             Self::Token { token, .. } => write!(f, "{token}"),
@@ -51,7 +48,7 @@ impl Caller {
     pub fn user_id(&self) -> Option<&UserId> {
         match self {
             Self::User(user) | Self::Token { user, .. } => Some(user),
-            Self::Local | Self::Webhook { .. } => None,
+            Self::Webhook { .. } => None,
         }
     }
 }
@@ -345,16 +342,16 @@ mod tests {
         registry
     }
 
-    fn local() -> CallContext {
+    fn signed_in() -> CallContext {
         CallContext {
-            caller: Caller::Local,
+            caller: Caller::User(UserId::generate()),
         }
     }
 
     #[tokio::test]
     async fn dispatches_by_name() {
         let out = registry()
-            .call(local(), "echo", json!({"word": "hi"}))
+            .call(signed_in(), "echo", json!({"word": "hi"}))
             .await
             .unwrap();
         assert_eq!(out, json!({"word": "hi"}));
@@ -365,17 +362,17 @@ mod tests {
         let registry = registry();
         let kind = |r: Result<Value, OperationError>| r.unwrap_err().kind;
         assert_eq!(
-            kind(registry.call(local(), "nope", Value::Null).await),
+            kind(registry.call(signed_in(), "nope", Value::Null).await),
             ErrorKind::NotFound
         );
         assert_eq!(
-            kind(registry.call(local(), "echo", Value::Null).await),
+            kind(registry.call(signed_in(), "echo", Value::Null).await),
             ErrorKind::InvalidInput
         );
         assert_eq!(
             kind(
                 registry
-                    .call(local(), "echo", json!({"word": "a", "x": 1}))
+                    .call(signed_in(), "echo", json!({"word": "a", "x": 1}))
                     .await
             ),
             ErrorKind::InvalidInput

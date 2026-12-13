@@ -240,7 +240,7 @@ impl Harness {
         let mut registry = bowerbird_core::Registry::default();
         bowerbird_engine::register(&mut registry, &self.engine, &self.store).unwrap();
         let context = bowerbird_core::CallContext {
-            caller: bowerbird_core::Caller::Local,
+            caller: bowerbird_core::Caller::User(bowerbird_core::id::UserId::generate()),
         };
         let output = registry
             .call(context, "job_get", serde_json::json!({ "job_id": job.id }))
@@ -580,7 +580,7 @@ async fn a_job_whose_placing_failed_reads_needs_help() {
     let mut registry = bowerbird_core::Registry::default();
     bowerbird_engine::register(&mut registry, &engine, &h.store).unwrap();
     let context = bowerbird_core::CallContext {
-        caller: bowerbird_core::Caller::Local,
+        caller: bowerbird_core::Caller::User(bowerbird_core::id::UserId::generate()),
     };
     let listed = registry
         .call(context, "job_list", serde_json::json!({}))
@@ -692,7 +692,7 @@ async fn the_worker_matches_and_searches_on_its_own() {
     let mut registry = bowerbird_core::Registry::default();
     bowerbird_engine::register(&mut registry, &h.engine, &h.store).unwrap();
     let context = || bowerbird_core::CallContext {
-        caller: bowerbird_core::Caller::Local,
+        caller: bowerbird_core::Caller::User(bowerbird_core::id::UserId::generate()),
     };
     let jobs = registry
         .call(context(), "job_list", serde_json::json!({}))
@@ -1295,7 +1295,7 @@ async fn a_miss_says_how_many_indexers_were_asked() {
         )
         .unwrap();
         let context = bowerbird_core::CallContext {
-            caller: bowerbird_core::Caller::Local,
+            caller: bowerbird_core::Caller::User(bowerbird_core::id::UserId::generate()),
         };
         let answer = registry
             .call(
@@ -1333,7 +1333,7 @@ async fn job_list_says_why_a_job_failed_and_whether_its_want_is_open() {
     bowerbird_engine::register(&mut registry, &engine, &h.store).unwrap();
     let list = || async {
         let context = bowerbird_core::CallContext {
-            caller: bowerbird_core::Caller::Local,
+            caller: bowerbird_core::Caller::User(bowerbird_core::id::UserId::generate()),
         };
         let listed = registry
             .call(context, "job_list", serde_json::json!({}))
@@ -1365,7 +1365,7 @@ async fn download_list_names_each_download_s_title_and_seeding() {
     bowerbird_engine::register(&mut registry, &h.engine, &h.store).unwrap();
     let list = || async {
         let context = bowerbird_core::CallContext {
-            caller: bowerbird_core::Caller::Local,
+            caller: bowerbird_core::Caller::User(bowerbird_core::id::UserId::generate()),
         };
         registry
             .call(context, "download_list", serde_json::json!({}))
@@ -1423,7 +1423,7 @@ async fn download_list_is_off_without_a_download_client() {
     let mut registry = bowerbird_core::Registry::default();
     bowerbird_engine::register(&mut registry, &engine, &h.store).unwrap();
     let context = bowerbird_core::CallContext {
-        caller: bowerbird_core::Caller::Local,
+        caller: bowerbird_core::Caller::User(bowerbird_core::id::UserId::generate()),
     };
     let listed = registry
         .call(context, "download_list", serde_json::json!({}))

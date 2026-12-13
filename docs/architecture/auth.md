@@ -7,7 +7,7 @@
 **Revisit if:** a less trusted person or agent needs access.
 
 ### Nothing over HTTP without a sign-in
-**Chose:** REST and the Live stream refuse every request without a valid Session or Token, and MCP without a Token, before setup ("set up first") and after ("sign in first"). There is no anonymous Caller and no setting for one. No request is ever `Local`; only tests build it (#530).
+**Chose:** REST and the Live stream refuse every request without a valid Session or Token, and MCP without a Token, before setup ("set up first") and after ("sign in first"). There is no anonymous Caller and no setting for one.
 **Over:** anonymous access on loopback until the first user, or behind an SSO proxy (the removed `auth.allow_anonymous`).
 **Because:** the project wants nobody anonymous.
 **Revisit if:** a proxy's identity should become the Caller.
@@ -90,7 +90,7 @@
 **Revisit if:** something other than Bowerbird must verify a Session or a Token.
 
 ### The signing key is a Secret
-**Chose:** the Secret `session-signing-key`, 32 random bytes as base64url, made at the first `serve` start and read at every start. It is linked into place, which fails if it exists, so of two starts at once one key wins. A wrong size stops the start; only `serve` loads it.
+**Chose:** the Secret `session-signing-key`, 32 random bytes as base64url, made at the first start and read at every start. `secret_set` and `secret_remove` refuse it. A wrong size stops the start.
 **Over:** a file of its own beside the database; a key in settings, or one made at every start.
 **Because:** a restart must keep everyone signed in, and the key is then encrypted at rest like every other ([secrets.md](secrets.md)). Deleting it signs everyone out.
 **Revisit if:** two instances must accept each other's Sessions.

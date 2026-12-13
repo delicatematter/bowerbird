@@ -1001,7 +1001,13 @@ mod tests {
     /// Plans, then applies with the plan's base, as an agent does.
     async fn apply(config: &Config, changes: Vec<Change>) -> Result<Applied, ConfigError> {
         let base = config.plan(changes.clone())?.base;
-        config.apply(changes, base, &Caller::Local).await
+        config
+            .apply(
+                changes,
+                base,
+                &Caller::User(bowerbird_core::id::UserId::generate()),
+            )
+            .await
     }
 
     fn file(dir: &TempDir, id: &str) -> PathBuf {
@@ -1114,7 +1120,11 @@ mod tests {
         // Someone else changes the file between plan and apply.
         write(&dir, "films", "path: /elsewhere\n");
         let refused = config
-            .apply(changes.clone(), plan.base, &Caller::Local)
+            .apply(
+                changes.clone(),
+                plan.base,
+                &Caller::User(bowerbird_core::id::UserId::generate()),
+            )
             .await
             .unwrap_err();
         assert!(matches!(refused, ConfigError::Conflict), "{refused}");
@@ -1131,7 +1141,7 @@ mod tests {
             .apply(
                 vec![change("shows", Some(json!({"path": "/s"})))],
                 plan.base,
-                &Caller::Local,
+                &Caller::User(bowerbird_core::id::UserId::generate()),
             )
             .await
             .unwrap_err();

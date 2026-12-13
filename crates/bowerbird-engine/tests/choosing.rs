@@ -247,7 +247,7 @@ impl Harness {
         let mut registry = bowerbird_core::Registry::default();
         bowerbird_engine::register(&mut registry, &self.engine, &self.store).unwrap();
         let context = bowerbird_core::CallContext {
-            caller: bowerbird_core::Caller::Local,
+            caller: bowerbird_core::Caller::User(bowerbird_core::id::UserId::generate()),
         };
         let input = json!({ "want_id": want_id, "profile_id": profile_id });
         let output = registry.call(context, "want_set", input).await.unwrap();
@@ -274,7 +274,7 @@ impl Harness {
         )
         .unwrap();
         let context = bowerbird_core::CallContext {
-            caller: bowerbird_core::Caller::Local,
+            caller: bowerbird_core::Caller::User(bowerbird_core::id::UserId::generate()),
         };
         registry.call(context, name, input).await
     }

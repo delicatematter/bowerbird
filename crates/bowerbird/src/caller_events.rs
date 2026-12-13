@@ -22,7 +22,6 @@ async fn call(app: &crate::App, caller: &Caller, name: &str, input: Value) -> Va
 }
 
 async fn signed_in(app: &crate::App) -> Caller {
-    app.auth.load_key().await.expect("key loads");
     let email = "ada@example.com".parse().expect("email");
     let session = app
         .auth

@@ -320,7 +320,6 @@ mod tests {
             secrets,
         )
         .unwrap();
-        auth.load_key().await.unwrap();
         let session = auth
             .setup("ada@example.com".parse().unwrap(), None, "root".into())
             .await

@@ -63,7 +63,7 @@ async fn fake_tmdb(later: Arc<AtomicBool>) -> String {
 
 async fn call(registry: &Registry, name: &str, args: Value) -> Value {
     let context = CallContext {
-        caller: Caller::Local,
+        caller: Caller::User(bowerbird_core::id::UserId::generate()),
     };
     registry.call(context, name, args).await.unwrap()
 }

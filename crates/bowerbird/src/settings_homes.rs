@@ -58,7 +58,7 @@ async fn every_setting_and_config_kind_has_one_settings_subpage() {
         .settings;
     let app = crate::app(settings, &folders, secrets).expect("app builds");
     let context = || CallContext {
-        caller: Caller::Local,
+        caller: Caller::User(bowerbird_core::id::UserId::generate()),
     };
     let effective = app
         .registry

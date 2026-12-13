@@ -540,7 +540,7 @@ async fn indexer_list_says_signed_in_refused_and_paused() {
     .unwrap();
     let list = async || {
         let context = bowerbird_core::CallContext {
-            caller: bowerbird_core::Caller::Local,
+            caller: bowerbird_core::Caller::User(bowerbird_core::id::UserId::generate()),
         };
         let answer = registry
             .call(context, "indexer_list", json!({}))

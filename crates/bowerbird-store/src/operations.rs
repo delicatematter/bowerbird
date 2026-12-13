@@ -768,7 +768,7 @@ mod tests {
 
     fn context() -> CallContext {
         CallContext {
-            caller: Caller::Local,
+            caller: Caller::User(bowerbird_core::id::UserId::generate()),
         }
     }
 

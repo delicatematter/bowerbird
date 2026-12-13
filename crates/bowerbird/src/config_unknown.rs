@@ -55,7 +55,7 @@ const ITEMS: [(&str, &str, &str, &str); 7] = [
 
 async fn call(app: &crate::App, name: &str, input: Value) -> Value {
     let context = CallContext {
-        caller: Caller::Local,
+        caller: Caller::User(bowerbird_core::id::UserId::generate()),
     };
     app.registry
         .call(context, name, input)

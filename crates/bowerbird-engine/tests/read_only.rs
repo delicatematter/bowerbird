@@ -91,7 +91,7 @@ async fn want_add(
     input: Value,
 ) -> Result<Value, bowerbird_core::OperationError> {
     let context = CallContext {
-        caller: Caller::Local,
+        caller: Caller::User(bowerbird_core::id::UserId::generate()),
     };
     registry.call(context, "want_add", input).await
 }
@@ -191,7 +191,7 @@ async fn a_read_only_root_holds_back_jobs_until_a_probe_can_write() {
 async fn want_words(registry: &Registry, want: &Want) -> Vec<(Value, Value)> {
     let call = |name: &'static str, input: Value| async move {
         let context = CallContext {
-            caller: Caller::Local,
+            caller: Caller::User(bowerbird_core::id::UserId::generate()),
         };
         registry.call(context, name, input).await.unwrap()
     };

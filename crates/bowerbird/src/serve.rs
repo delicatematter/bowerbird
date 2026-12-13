@@ -63,7 +63,6 @@ pub async fn serve(
     // Before binding, so a bad path or an outdated store fails the process, not a request
     // after the pod is Ready.
     store.check().await.context("store not ready")?;
-    auth.load_key().await.context("auth")?;
     if !listen.ip().is_loopback() && auth.setup_needed().await.context("setup_needed")? {
         tracing::warn!(%listen, "no user yet: whoever reaches the UI first can set it up");
     }
@@ -333,7 +332,6 @@ mod tests {
             events,
             ..
         } = crate::app_in(dir.path(), &[public_url]);
-        auth.load_key().await.unwrap();
         let registry = Arc::new(registry);
         (
             surfaces(

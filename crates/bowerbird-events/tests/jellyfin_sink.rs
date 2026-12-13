@@ -138,7 +138,7 @@ impl Harness {
 
     async fn call(&self, name: &str) -> Value {
         let context = CallContext {
-            caller: Caller::Local,
+            caller: Caller::User(bowerbird_core::id::UserId::generate()),
         };
         self.registry.call(context, name, json!({})).await.unwrap()
     }

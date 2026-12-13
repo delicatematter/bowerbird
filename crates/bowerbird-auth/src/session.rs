@@ -58,9 +58,12 @@ impl SigningKey {
     /// file I/O.
     pub fn load_or_create(secrets: &Secrets) -> Result<Self, KeyError> {
         let name = session_key();
+        if let Some(value) = secrets.get(&name) {
+            return Self::from_secret(&value);
+        }
         let made = Plaintext::new(random(KEY_BYTES)?);
-        let value = secrets.get_or_create(&name, || made)?;
-        Self::from_secret(&value)
+        secrets.set_blocking(&name, &made)?;
+        Self::from_secret(&made)
     }
 
     fn from_secret(value: &Plaintext) -> Result<Self, KeyError> {

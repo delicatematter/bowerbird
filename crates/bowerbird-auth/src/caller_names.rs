@@ -35,8 +35,8 @@ impl CallerName {
 
 /// Each of `bys` that is a User or Token id, with its name: a User's display name, else
 /// their email; a Token's name, which one whose record is gone keeps from its
-/// `token_added` and `token_revoked` Events. Other Callers (`local`, `webhook <name>`)
-/// already read as names. Unlisted: a removed User (#725), and a Token revoked before #714
+/// `token_added` and `token_revoked` Events. A Webhook Caller (`webhook <name>`) already
+/// reads as a name. Unlisted: a removed User (#725), and a Token revoked before #714
 /// logged those Events. One read per distinct id, not per Event.
 pub fn names<'a>(
     connection: &Connection,
@@ -112,8 +112,8 @@ mod tests {
                     blank.as_str(),
                     agent_id.as_str(),
                     "user_00000000000000000",
-                    "local",
                     "webhook radarr",
+                    "webhook sonarr",
                 ];
                 let names = names(connection, bys).unwrap();
                 assert_eq!(

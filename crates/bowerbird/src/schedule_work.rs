@@ -152,7 +152,7 @@ mod tests {
         input: Value,
     ) -> Result<Value, OperationError> {
         let context = CallContext {
-            caller: Caller::Local,
+            caller: Caller::User(bowerbird_core::id::UserId::generate()),
         };
         registry.call(context, name, input).await
     }

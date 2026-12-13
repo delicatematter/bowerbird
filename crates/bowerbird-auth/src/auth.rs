@@ -1,4 +1,4 @@
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 
 use bowerbird_core::id::{TokenId, UserId};
 use bowerbird_core::{Caller, ErrorKind, EventBus, OperationError};
@@ -35,8 +35,6 @@ pub enum AuthError {
     Task(#[from] tokio::task::JoinError),
     #[error("the Session signing key: {0}")]
     Key(#[from] KeyError),
-    #[error("the signing key is not loaded")]
-    NoKey,
     #[error("minting a JWT: {0}")]
     Mint(#[from] serde_json::Error),
 }
@@ -70,11 +68,9 @@ impl std::fmt::Debug for Auth {
 struct Inner {
     store: Store,
     bus: EventBus,
-    secrets: Secrets,
     session_days: u32,
     token_days: u32,
-    /// Loaded by `serve` alone: no other command mints or checks a JWT.
-    key: OnceLock<SigningKey>,
+    key: SigningKey,
     password: bool,
     oidc: Option<Oidc>,
     /// Set exactly when `public_url` is: the metadata names absolute addresses.
@@ -95,6 +91,7 @@ const CONCURRENT_HASHES: usize = 2;
 const DAY: i64 = 86_400;
 
 impl Auth {
+    /// Reads the signing key, or makes it at the first start. Blocks on file I/O.
     pub fn new(
         settings: AuthSettings,
         store: Store,
@@ -143,14 +140,14 @@ impl Auth {
             }
         };
         let mcp_login = public_url.as_ref().map(McpLogin::new).transpose()?;
+        let key = SigningKey::load_or_create(&secrets)?;
         Ok(Self {
             inner: Arc::new(Inner {
                 store,
                 bus,
-                secrets,
                 session_days: settings.session_days,
                 token_days: settings.token_days,
-                key: OnceLock::new(),
+                key,
                 password: settings.password,
                 oidc,
                 mcp_login,
@@ -185,18 +182,8 @@ impl Auth {
         self.inner.password
     }
 
-    /// Reads the signing key, or makes it. `serve` calls this before it binds.
-    pub async fn load_key(&self) -> Result<(), AuthError> {
-        let secrets = self.inner.secrets.clone();
-        let key =
-            tokio::task::spawn_blocking(move || SigningKey::load_or_create(&secrets)).await??;
-        // A second load reads the same file: keeping the first loses nothing.
-        let _ = self.inner.key.set(key);
-        Ok(())
-    }
-
-    fn key(&self) -> Result<&SigningKey, AuthError> {
-        self.inner.key.get().ok_or(AuthError::NoKey)
+    fn key(&self) -> &SigningKey {
+        &self.inner.key
     }
 
     /// Exactly while no user exists.
@@ -225,10 +212,7 @@ impl Auth {
         &self,
         value: &TokenValue,
     ) -> Result<Option<SessionClaims>, AuthError> {
-        let Some(claims) = self
-            .key()?
-            .read::<SessionClaims>(value.expose(), self.now())
-        else {
+        let Some(claims) = self.key().read::<SessionClaims>(value.expose(), self.now()) else {
             return Ok(None);
         };
         let live = self
@@ -245,7 +229,7 @@ impl Auth {
             return Ok(None);
         };
         let Some(claims) = self
-            .key()?
+            .key()
             .read::<TokenClaims>(value.expose(), self.now())
             .filter(|claims| claims.iss == login.issuer() && claims.aud == login.resource())
         else {
@@ -383,7 +367,7 @@ impl Auth {
     pub async fn start_session(&self, user_id: UserId) -> Result<TokenValue, AuthError> {
         let now = self.now();
         let jwt = self
-            .key()?
+            .key()
             .mint(&SessionClaims::new(user_id, now, self.inner.session_days))?;
         self.store()
             .call(move |connection| session::forget_expired(connection, now))
@@ -410,7 +394,7 @@ impl Auth {
             iat: now,
             exp: now + lifetime,
         };
-        let jwt = self.key()?.mint(&claims)?;
+        let jwt = self.key().mint(&claims)?;
         let logged = self
             .store()
             .call(move |connection| token::add(connection, &claims, &name))
@@ -443,9 +427,7 @@ mod tests {
     async fn fresh(dir: &tempfile::TempDir) -> Auth {
         let store = Store::new(dir.path().join("test.db"), &[TABLES]);
         let (_secrets, secrets) = bowerbird_secrets::testing::secrets();
-        let auth = Auth::new(AuthSettings::default(), store, EventBus::default(), secrets).unwrap();
-        auth.load_key().await.unwrap();
-        auth
+        Auth::new(AuthSettings::default(), store, EventBus::default(), secrets).unwrap()
     }
 
     async fn auth(dir: &tempfile::TempDir) -> (Auth, UserId) {

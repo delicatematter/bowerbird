@@ -157,7 +157,7 @@ impl Harness {
 
 async fn call(registry: &Registry, name: &str, input: Value) -> Result<Value, String> {
     let context = CallContext {
-        caller: Caller::Local,
+        caller: Caller::User(bowerbird_core::id::UserId::generate()),
     };
     registry
         .call(context, name, input)

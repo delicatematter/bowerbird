@@ -90,7 +90,7 @@ async fn every_key_the_settings_form_shows_is_described() {
     let app = crate::app(settings, &folders, secrets).expect("app builds");
     let call = |name: &'static str| {
         let context = CallContext {
-            caller: Caller::Local,
+            caller: Caller::User(bowerbird_core::id::UserId::generate()),
         };
         app.registry.call(context, name, json!({}))
     };

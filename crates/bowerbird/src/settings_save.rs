@@ -20,7 +20,7 @@ fn tracker_three() -> (Value, Value) {
 
 async fn call(app: &crate::App, name: &str, input: Value) -> Value {
     let context = CallContext {
-        caller: Caller::Local,
+        caller: Caller::User(bowerbird_core::id::UserId::generate()),
     };
     app.registry
         .call(context, name, input)
@@ -269,12 +269,11 @@ async fn an_indexer_without_its_secret_is_off_and_with_it_ready() {
 }
 
 /// #604: `secret_remove` refuses a Secret anything names, naming what; Bowerbird's own
-/// without a hint. One nothing names is removed.
+/// without a hint, and `secret_set` refuses that one too. One nothing names is removed.
 #[tokio::test]
 async fn a_secret_in_use_is_refused_and_an_unused_one_removed() {
     let dir = tempfile::tempdir().expect("temp dir");
     let app = start(dir.path());
-    app.auth.load_key().await.expect("key loads");
     let (indexer, secrets) = tracker_three();
     let spare = json!({"spare": "x"});
     for input in [
@@ -286,7 +285,7 @@ async fn a_secret_in_use_is_refused_and_an_unused_one_removed() {
     }
     let refused = async |name: &str| {
         let context = CallContext {
-            caller: Caller::Local,
+            caller: Caller::User(bowerbird_core::id::UserId::generate()),
         };
         let input = json!({ "name": name });
         match app.registry.call(context, "secret_remove", input).await {
@@ -299,6 +298,19 @@ async fn a_secret_in_use_is_refused_and_an_unused_one_removed() {
     assert_eq!(kind, bowerbird_core::ErrorKind::Conflict);
     assert_eq!(message, "Secret session-signing-key is used by session");
     assert_eq!(hint, None);
+    let context = CallContext {
+        caller: Caller::User(bowerbird_core::id::UserId::generate()),
+    };
+    let input = json!({"name": "session-signing-key", "value": "x"});
+    let error = match app.registry.call(context, "secret_set", input).await {
+        Ok(answer) => panic!("session-signing-key set: {answer}"),
+        Err(error) => error,
+    };
+    assert_eq!(error.kind, bowerbird_core::ErrorKind::Conflict);
+    assert_eq!(
+        error.message,
+        "Secret session-signing-key is used by session"
+    );
     let (kind, message, hint) = refused("indexer.ok.access.password").await;
     assert_eq!(kind, bowerbird_core::ErrorKind::Conflict);
     assert_eq!(

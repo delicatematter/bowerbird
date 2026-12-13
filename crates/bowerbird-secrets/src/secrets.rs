@@ -9,7 +9,6 @@ use std::fs;
 use std::io::{self, Read as _, Write as _};
 use std::os::unix::fs::OpenOptionsExt as _;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 
 use age::secrecy::ExposeSecret as _;
@@ -22,7 +21,6 @@ use crate::{Plaintext, SecretName};
 /// The age identity's file in the key folder, as `age-keygen -o key.txt` writes it.
 pub const KEY_FILE: &str = "key.txt";
 const EXTENSION: &str = "age";
-static TEMPORARY: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Debug, thiserror::Error)]
 pub enum SecretsError {
@@ -96,7 +94,6 @@ pub struct Secrets(Arc<Inner>);
 struct Inner {
     folder: PathBuf,
     key: PathBuf,
-    identity: Identity,
     recipient: Recipient,
     values: RwLock<BTreeMap<SecretName, Plaintext>>,
     /// One write at a time, so the value in memory is the one on disk.
@@ -113,13 +110,6 @@ impl fmt::Debug for Secrets {
             .field("names", &self.names())
             .finish_non_exhaustive()
     }
-}
-
-/// Whether a write may replace a Secret already there.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Write {
-    Replace,
-    New,
 }
 
 impl Secrets {
@@ -164,7 +154,6 @@ impl Secrets {
         Ok(Self(Arc::new(Inner {
             folder: folder.to_owned(),
             key,
-            identity,
             recipient,
             values: RwLock::new(values),
             writing: Mutex::new(()),
@@ -208,22 +197,42 @@ impl Secrets {
     /// Writes the Secret whole or not at all, then puts it in force.
     pub async fn set(&self, name: SecretName, value: Plaintext) -> Result<(), SecretsError> {
         let secrets = self.clone();
-        tokio::task::spawn_blocking(move || secrets.write(&name, &value, Write::Replace))
-            .await?
-            .map(drop)
+        tokio::task::spawn_blocking(move || secrets.set_blocking(&name, &value)).await?
     }
 
-    /// The Secret `name`, made by `make` when there is none. Of two processes making it at
-    /// once, both end with the one that was written first. Blocks on file I/O.
-    pub fn get_or_create(
-        &self,
-        name: &SecretName,
-        make: impl FnOnce() -> Plaintext,
-    ) -> Result<Plaintext, SecretsError> {
-        if let Some(value) = self.get(name) {
-            return Ok(value);
+    /// [`set`](Self::set) on this thread, for code already off the runtime. Blocks on file
+    /// I/O.
+    pub fn set_blocking(&self, name: &SecretName, value: &Plaintext) -> Result<(), SecretsError> {
+        let _writing = self.lock_writing();
+        let folder = &self.0.folder;
+        let path = self.path(folder, name);
+        let temporary = folder.join(format!(".{name}.{EXTENSION}.tmp"));
+        let io = |path: &Path| {
+            let path = path.to_owned();
+            move |source| SecretsError::Io { path, source }
+        };
+        let encrypted = age::encrypt(&self.0.recipient, value.expose().as_bytes())?;
+        let mut file = fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .mode(0o600)
+            // The temporary name is predictable: never write through a link planted there.
+            .custom_flags(rustix::fs::OFlags::NOFOLLOW.bits() as i32)
+            .open(&temporary)
+            .map_err(io(&temporary))?;
+        file.write_all(&encrypted)
+            .and_then(|()| file.sync_all())
+            .map_err(io(&temporary))?;
+        drop(file);
+        if let Err(source) = confined::rename(folder, &temporary, &path) {
+            // A failed remove leaves a file nothing reads.
+            let _ = confined::remove_file(folder, &temporary);
+            return Err(SecretsError::Io { path, source });
         }
-        self.write(name, &make(), Write::New)
+        sync_folder(folder).map_err(io(folder))?;
+        self.write_values().insert(name.clone(), value.clone());
+        Ok(())
     }
 
     pub async fn delete(&self, name: SecretName) -> Result<(), SecretsError> {
@@ -243,65 +252,6 @@ impl Secrets {
             .map_err(|source| SecretsError::Io { path, source })?;
         self.write_values().remove(name);
         Ok(())
-    }
-
-    /// The value now in force under `name`: `value`, or for [`Write::New`] the one that
-    /// was there first.
-    fn write(
-        &self,
-        name: &SecretName,
-        value: &Plaintext,
-        mode: Write,
-    ) -> Result<Plaintext, SecretsError> {
-        let _writing = self.lock_writing();
-        let folder = &self.0.folder;
-        let path = self.path(folder, name);
-        // Another process may be writing the same name.
-        let unique = TEMPORARY.fetch_add(1, Ordering::Relaxed);
-        let temporary = folder.join(format!(
-            ".{name}.{EXTENSION}.{}-{unique}.tmp",
-            std::process::id()
-        ));
-        let io = |path: &Path| {
-            let path = path.to_owned();
-            move |source| SecretsError::Io { path, source }
-        };
-        let encrypted = age::encrypt(&self.0.recipient, value.expose().as_bytes())?;
-        let mut file = fs::OpenOptions::new()
-            .write(true)
-            .create(true)
-            .truncate(true)
-            .mode(0o600)
-            .open(&temporary)
-            .map_err(io(&temporary))?;
-        file.write_all(&encrypted)
-            .and_then(|()| file.sync_all())
-            .map_err(io(&temporary))?;
-        drop(file);
-        let placed = match mode {
-            Write::Replace => confined::rename(folder, &temporary, &path),
-            Write::New => confined::link_new(folder, &temporary, &path),
-        };
-        // A failed remove leaves a file nothing reads.
-        if mode == Write::New || placed.is_err() {
-            let _ = confined::remove_file(folder, &temporary);
-        }
-        match placed {
-            Ok(()) => {}
-            Err(error) if mode == Write::New && error.kind() == io::ErrorKind::AlreadyExists => {
-                let first =
-                    decrypt(&self.0.identity, &path).map_err(|_| SecretsError::WrongKey {
-                        key: self.0.key.clone(),
-                        file: path.clone(),
-                    })?;
-                self.write_values().insert(name.clone(), first.clone());
-                return Ok(first);
-            }
-            Err(source) => return Err(SecretsError::Io { path, source }),
-        }
-        sync_folder(folder).map_err(io(folder))?;
-        self.write_values().insert(name.clone(), value.clone());
-        Ok(value.clone())
     }
 
     fn path(&self, folder: &Path, name: &SecretName) -> PathBuf {
@@ -406,23 +356,12 @@ fn create_key(folder: &Path, key: &Path) -> Result<Identity, SecretsError> {
         "# Bowerbird's key: it opens every Secret.\n# public key: {recipient}\n{}\n",
         identity.to_string().expose_secret()
     ));
-    let file = fs::OpenOptions::new()
+    let mut file = fs::OpenOptions::new()
         .write(true)
         .create_new(true)
         .mode(0o600)
-        .open(key);
-    let mut file = match file {
-        Ok(file) => file,
-        // Another process made it first: use that one.
-        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
-            let text = fs::read_to_string(key).map_err(|source| SecretsError::Io {
-                path: key.to_owned(),
-                source,
-            })?;
-            return parse_identity(key, &Zeroizing::new(text));
-        }
-        Err(error) => return Err(refused(NoKey::NotWritable(error))),
-    };
+        .open(key)
+        .map_err(|error| refused(NoKey::NotWritable(error)))?;
     file.write_all(text.as_bytes())
         .and_then(|()| file.sync_all())
         .map_err(|source| SecretsError::Io {
@@ -652,20 +591,5 @@ mod tests {
             ),
             "deleted twice"
         );
-    }
-
-    #[test]
-    fn get_or_create_keeps_the_first() {
-        let at = folders();
-        let first = Secrets::open(&at.key, &at.secrets).unwrap();
-        let second = Secrets::open(&at.key, &at.secrets).unwrap();
-        let made = first
-            .get_or_create(&name("k"), || Plaintext::new("one".to_owned()))
-            .unwrap();
-        let kept = second
-            .get_or_create(&name("k"), || Plaintext::new("two".to_owned()))
-            .unwrap();
-        assert_eq!(made.expose(), "one");
-        assert_eq!(kept.expose(), "one");
     }
 }

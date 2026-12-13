@@ -76,23 +76,9 @@ struct Claims {
     nonce: Option<String>,
     azp: Option<String>,
     email: Option<String>,
-    #[serde(default, deserialize_with = "bool_or_string")]
+    #[serde(default)]
     email_verified: bool,
     name: Option<String>,
-}
-
-/// Cognito and some Keycloak mappers send `"true"`.
-fn bool_or_string<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<bool, D::Error> {
-    #[derive(Deserialize)]
-    #[serde(untagged)]
-    enum Flag {
-        Bool(bool),
-        Text(String),
-    }
-    Ok(match Flag::deserialize(deserializer)? {
-        Flag::Bool(flag) => flag,
-        Flag::Text(text) => text.eq_ignore_ascii_case("true"),
-    })
 }
 
 #[derive(Debug, Deserialize)]
@@ -451,17 +437,6 @@ mod tests {
             email: Some("Ada@example.com".into()),
             email_verified: true,
             name: Some(" Ada Lovelace ".into()),
-        }
-    }
-
-    #[test]
-    fn email_verified_may_be_a_string() {
-        for (flag, verified) in [("true", true), ("\"true\"", true), ("\"false\"", false)] {
-            let payload = format!(
-                r#"{{"iss":"i","aud":"a","exp":1,"email":"a@b.c","email_verified":{flag}}}"#
-            );
-            let claims: Claims = serde_json::from_str(&payload).unwrap();
-            assert_eq!(claims.email_verified, verified, "{flag}");
         }
     }
 

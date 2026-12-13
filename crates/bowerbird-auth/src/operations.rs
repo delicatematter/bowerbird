@@ -25,7 +25,7 @@ pub fn register(registry: &mut Registry, auth: &Auth) -> Result<(), RegistryErro
 fn require_signed_in(context: &CallContext) -> Result<(), OperationError> {
     match context.caller {
         Caller::User(_) | Caller::Token { .. } => Ok(()),
-        Caller::Local | Caller::Webhook { .. } => Err(OperationError::new(
+        Caller::Webhook { .. } => Err(OperationError::new(
             ErrorKind::Unauthenticated,
             "managing users and Tokens needs a signed-in caller",
         )),
@@ -45,7 +45,7 @@ impl Subject {
             (None, Caller::User(user_id) | Caller::Token { user: user_id, .. }) => {
                 Ok(Self::Id(user_id.clone()))
             }
-            (None, Caller::Local | Caller::Webhook { .. }) => {
+            (None, Caller::Webhook { .. }) => {
                 Err(OperationError::new(ErrorKind::InvalidInput, "which user?")
                     .with_hint("pass email"))
             }

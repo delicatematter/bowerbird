@@ -23,7 +23,6 @@ async fn call(app: &crate::App, caller: &Caller, name: &str, input: Value) -> Va
 
 /// The first user, signed in through setup: user_add needs a signed-in caller.
 async fn first_user(app: &crate::App) -> Caller {
-    app.auth.load_key().await.expect("key loads");
     let email = "ada@example.com".parse().expect("email");
     let session = app
         .auth
@@ -107,12 +106,15 @@ async fn each_user_starts_on_4k_then_their_own_last_pick() {
     assert_eq!(preferred(&app, &bob).await, "any");
 
     // A caller with no user gets the default and sets nothing.
+    let webhook = Caller::Webhook {
+        name: "jellyfin".to_owned(),
+    };
     assert_eq!(
-        profile_of(&add(&app, &Caller::Local, "Eraserhead", None).await),
+        profile_of(&add(&app, &webhook, "Eraserhead", None).await),
         "4k-preferred"
     );
-    add(&app, &Caller::Local, "Fargo", Some("any")).await;
-    assert_eq!(preferred(&app, &Caller::Local).await, "4k-preferred");
+    add(&app, &webhook, "Fargo", Some("any")).await;
+    assert_eq!(preferred(&app, &webhook).await, "4k-preferred");
     assert_eq!(preferred(&app, &ada).await, "1080p");
 }
 

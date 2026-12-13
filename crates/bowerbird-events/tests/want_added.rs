@@ -136,7 +136,7 @@ async fn a_new_want_reaches_the_sink_and_the_event_list() {
     assert_eq!(delivered["want"]["id"], added["id"]);
 
     let context = CallContext {
-        caller: Caller::Local,
+        caller: Caller::User(bowerbird_core::id::UserId::generate()),
     };
     let listed = registry
         .call(context, "event_list", json!({}))

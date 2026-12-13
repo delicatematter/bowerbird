@@ -542,9 +542,7 @@ mod tests {
     }
 
     async fn started(settings: AuthSettings, dir: &tempfile::TempDir) -> Auth {
-        let auth = Auth::new(settings, store(dir), EventBus::default(), secrets(dir)).unwrap();
-        auth.load_key().await.unwrap();
-        auth
+        Auth::new(settings, store(dir), EventBus::default(), secrets(dir)).unwrap()
     }
 
     /// The sign-in routes beside one protected route, as `serve` mounts them.
@@ -726,55 +724,19 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn two_starts_at_once_make_one_key() {
-        for _ in 0..20 {
-            let dir = tempfile::tempdir().unwrap();
-            let first = Auth::new(
-                AuthSettings::default(),
-                store(&dir),
-                EventBus::default(),
-                secrets(&dir),
-            )
-            .unwrap();
-            let second = Auth::new(
-                AuthSettings::default(),
-                store(&dir),
-                EventBus::default(),
-                secrets(&dir),
-            )
-            .unwrap();
-            let (a, b) = tokio::join!(first.load_key(), second.load_key());
-            a.unwrap();
-            b.unwrap();
-            let input = json!({"email": ADA, "password": "correct horse"});
-            let session = send(&app(&first), "POST", SETUP_PATH, None, Some(input))
-                .await
-                .session();
-            assert_eq!(status(&app(&second), &session).await, StatusCode::OK);
-            let other = sign_in(&app(&second)).await;
-            assert_eq!(status(&app(&first), &other).await, StatusCode::OK);
-            let files: Vec<_> = std::fs::read_dir(dir.path().join("secrets"))
-                .unwrap()
-                .map(|entry| entry.unwrap().file_name())
-                .collect();
-            assert_eq!(files, ["session-signing-key.age"]);
-        }
-    }
-
-    #[tokio::test]
     async fn a_key_of_the_wrong_size_stops_the_start() {
         let dir = tempfile::tempdir().unwrap();
         let secrets = secrets(&dir);
         let short = Plaintext::new(base64url(b"short"));
         secrets.set(session_key(), short).await.unwrap();
-        let auth = Auth::new(
+        let error = Auth::new(
             AuthSettings::default(),
             store(&dir),
             EventBus::default(),
             secrets,
         )
-        .unwrap();
-        let error = auth.load_key().await.unwrap_err().to_string();
+        .unwrap_err()
+        .to_string();
         assert!(error.contains("session-signing-key"), "names it: {error}");
     }
 
@@ -1132,7 +1094,6 @@ mod tests {
             Arc::new(move || ticks.load(Ordering::Relaxed)),
         )
         .unwrap();
-        auth.load_key().await.unwrap();
         let mut registry = Registry::default();
         crate::register(&mut registry, &auth).unwrap();
         // As `serve` mounts them: REST takes a Session or a Token, MCP a Token only.

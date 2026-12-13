@@ -70,7 +70,7 @@ async fn surface() -> Surface {
 impl Surface {
     async fn call(&self, name: &str, args: Value) -> Value {
         let context = CallContext {
-            caller: Caller::Local,
+            caller: Caller::User(bowerbird_core::id::UserId::generate()),
         };
         self.registry
             .call(context, name, args)

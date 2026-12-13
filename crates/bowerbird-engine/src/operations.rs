@@ -988,7 +988,7 @@ mod tests {
             .unwrap();
 
         let context = CallContext {
-            caller: Caller::Local,
+            caller: Caller::User(bowerbird_core::id::UserId::generate()),
         };
         let got = TitleGet {
             store,
@@ -1113,7 +1113,7 @@ mod tests {
             .unwrap();
 
         let context = CallContext {
-            caller: Caller::Local,
+            caller: Caller::User(bowerbird_core::id::UserId::generate()),
         };
         let got = TitleGet {
             store,

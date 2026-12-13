@@ -94,11 +94,11 @@ pub struct SecretSetInput {
     pub value: Plaintext,
 }
 
-pub struct SecretSet(pub(crate) Config);
+pub struct SecretSet(pub(crate) Uses);
 
 impl Operation for SecretSet {
     const NAME: &'static str = "secret_set";
-    const DESCRIPTION: &'static str = "Set a Secret: its value is encrypted to the key into <name>.age in the secrets folder and is in force at once. Nothing reads a value back. Config and settings name a Secret by its name.";
+    const DESCRIPTION: &'static str = "Set a Secret: its value is encrypted to the key into <name>.age in the secrets folder and is in force at once. Nothing reads a value back. Config and settings name a Secret by its name. Refused for a Secret Bowerbird keeps itself.";
     type Input = SecretSetInput;
     type Output = ();
 
@@ -113,10 +113,17 @@ impl Operation for SecretSet {
                     .with_hint("secret_remove removes a Secret"),
             );
         }
+        if let Some((_, by)) = self.0.own.iter().find(|(name, _)| *name == input.name) {
+            return Err(OperationError::new(
+                ErrorKind::Conflict,
+                format!("Secret {} is used by {by}", input.name),
+            ));
+        }
         self.0
+            .config
             .set_secret(input.name, input.value, &context.caller)
             .await?;
-        let config = self.0.clone();
+        let config = self.0.config.clone();
         blocking(move || config.refresh()).await
     }
 }

@@ -2589,7 +2589,7 @@ mod tests {
         }
         .call(
             CallContext {
-                caller: Caller::Local,
+                caller: Caller::User(bowerbird_core::id::UserId::generate()),
             },
             NoInput {},
         )
@@ -2630,7 +2630,7 @@ mod tests {
                     placement: scan.placement.clone(),
                 };
                 let caller = CallContext {
-                    caller: Caller::Local,
+                    caller: Caller::User(bowerbird_core::id::UserId::generate()),
                 };
                 let listed = list.call(caller, NoInput {}).await.unwrap();
                 let library = scan.placement.library();
@@ -2696,7 +2696,7 @@ mod tests {
             let listed = list
                 .call(
                     CallContext {
-                        caller: Caller::Local,
+                        caller: Caller::User(bowerbird_core::id::UserId::generate()),
                     },
                     NoInput {},
                 )
@@ -2778,7 +2778,7 @@ mod tests {
                 let listed = RootList { store, placement }
                     .call(
                         CallContext {
-                            caller: Caller::Local,
+                            caller: Caller::User(bowerbird_core::id::UserId::generate()),
                         },
                         NoInput {},
                     )
@@ -2845,7 +2845,7 @@ mod tests {
         }
         .call(
             CallContext {
-                caller: Caller::Local,
+                caller: Caller::User(bowerbird_core::id::UserId::generate()),
             },
             NoInput {},
         )
@@ -3301,7 +3301,7 @@ mod tests {
         assert_eq!(first.roots[&media].unmatched, 2);
 
         let context = || CallContext {
-            caller: Caller::Local,
+            caller: Caller::User(bowerbird_core::id::UserId::generate()),
         };
         let adopt = LibraryAdopt {
             store: store.clone(),

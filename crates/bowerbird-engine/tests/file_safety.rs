@@ -175,7 +175,7 @@ impl Lib {
         let mut registry = bowerbird_core::Registry::default();
         bowerbird_engine::register(&mut registry, &self.engine, &self.store).unwrap();
         let context = bowerbird_core::CallContext {
-            caller: bowerbird_core::Caller::Local,
+            caller: bowerbird_core::Caller::User(bowerbird_core::id::UserId::generate()),
         };
         let output = registry
             .call(context, "job_get", serde_json::json!({ "job_id": job.id }))

@@ -44,7 +44,7 @@ pub fn register_save(
             config: config.clone(),
             settings: Arc::clone(settings),
         })?
-        .register(SecretSet(config.clone()))?
+        .register(SecretSet(uses.clone()))?
         .register(SecretList(uses.clone()))?
         .register(SecretRemove(uses))?;
     Ok(())
@@ -307,6 +307,7 @@ impl Operation for SettingsSave {
                 message: error.message,
             }));
         }
+        // #751: refuse Bowerbird's own Secret here, as secret_set does.
         if let Some((name, _)) = input.secrets.iter().find(|(_, value)| value.is_empty()) {
             errors.push(SaveFieldError {
                 kind: None,

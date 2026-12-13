@@ -205,7 +205,7 @@ async fn script_check_reports_instead_of_failing() {
     bowerbird_script::register(&mut registry, &std::sync::Arc::new(host())).unwrap();
 
     let context = CallContext {
-        caller: Caller::Local,
+        caller: Caller::User(bowerbird_core::id::UserId::generate()),
     };
     let ok = registry
         .call(

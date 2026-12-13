@@ -42,14 +42,6 @@ pub fn rename(dir: &Path, from: &Path, to: &Path) -> io::Result<()> {
     fs::rename(from, to)
 }
 
-/// Links `from` at `to` as well, both inside `dir`; fails if `to` exists, so it never
-/// replaces a file.
-pub fn link_new(dir: &Path, from: &Path, to: &Path) -> io::Result<()> {
-    let from = inside(dir, from)?;
-    let to = inside(dir, to)?;
-    fs::hard_link(from, to)
-}
-
 /// `path` with its folder resolved, when it lies strictly below `dir` resolved: a symlink
 /// or `..` cannot lead out, and `dir` itself is never the target. The last component is
 /// kept as it is, so a symlink there names the link.
