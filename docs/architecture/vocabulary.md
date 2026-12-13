@@ -68,10 +68,10 @@ Columns: the term as prose uses it, the Rust type, and the `snake_case` form for
 | Term | Rust | snake_case | Meaning |
 |---|---|---|---|
 | Film | `Kind::Film` | `film` | A Title that is one Part. |
-| Daily show | `Kind::DailyShow` | `daily_show` | A show whose Tag `daily` numbers it by air date. |
-| Anime | `Kind::Anime` | `anime` | A show whose Tag `anime` numbers it absolutely. |
+| Daily show | | | A show tagged `daily`: numbered by air date. Not a Kind: no operation or page offers `Kind::DailyShow`; #928 stops writing it and #931 deletes it. |
+| Anime | | | A show tagged `anime`: numbered absolutely too. Not a Kind: no operation or page offers `Kind::Anime`; #928 stops writing it and #931 deletes it. |
 | Numbering | `Numbering`, `Title::numbering` | | How a show's Parts are searched and matched, from its Tags: air date (`daily`), Absolute number (`anime`), else season and number. |
-| Show | `Kind::Show`, `Kind::is_show` | `show` | Any Title but a film; as a Kind, a show with no numbering Tag. Never `series`. |
+| Show | `Kind::Show`, `Kind::is_show` | `show` | Any Title but a film; as a Kind, every show, its Numbering from its Tags. Never `series`. |
 | Episode | | `episode` | Prose for a Part of a show. |
 
 ## Want lifecycle
@@ -273,7 +273,7 @@ The data the plugin-point traits take and return. `Release`, `ParsedRelease`, `P
 | Title query | `TitleQuery` | | What a Metadata source is asked: Kind, name, year. |
 | Title metadata | `TitleMetadata`, `PartMetadata` | | What a Metadata source knows about a Title and each of its Parts. |
 | Show status | `ShowStatus`, `Title::status` | `status` | Whether a show is `continuing` or `ended`. |
-| Show type | `ShowType`, `TitleFacts::show_type`, `Title::show_type` | `show_type`, `suggested_kind` | What sort of show the source says it is (`scripted`, `talk_show`, …); a Tag and a suggested Kind, nothing more. |
+| Show type | `ShowType`, `TitleFacts::show_type`, `Title::show_type` | `show_type`, `suggested_tags` | What sort of show the source says it is (`scripted`, `talk_show`, …); a Tag and a suggested Tag, nothing more. |
 | Release dates | `ReleaseDates` | `release_dates` | When a Part comes out: `cinema`, `digital`, `physical`, or `air`. Not a Release. |
 | Search query | `SearchQuery` | | What the Search stage asks every Indexer. |
 | Download link | `DownloadLink` | `link` | Where a Release is fetched from, secrets as markers. Its Indexer fetches it. |

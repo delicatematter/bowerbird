@@ -14,7 +14,7 @@ pub fn register(registry: &mut Registry) -> Result<(), RegistryError> {
 pub struct ReleaseParseInput {
     /// A release or file name, not a Unix path (names use `/` themselves), e.g. `Some.Film.2019.2160p.UHD.BluRay.x265-GROUP`.
     pub release_name: String,
-    /// How to read `release_name`; `film` when absent. Any show Kind reads seasons, numbers,
+    /// How to read `release_name`; `film` when absent. `show` reads seasons, numbers,
     /// absolute numbers and air dates.
     pub kind: Option<Kind>,
 }

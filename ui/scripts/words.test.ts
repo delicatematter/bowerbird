@@ -239,7 +239,7 @@ test("a choice reads as words, never its stored value (#872)", () => {
   assert.equal(choiceWords("radarr_metadata"), "Radarr's metadata service");
   assert.equal(choiceWords("keep"), "Keep");
   assert.equal(choiceWords("sd"), "SD");
-  assert.equal(choiceWords("daily_show"), "Daily show");
+  assert.equal(choiceWords("show"), "Show");
 });
 
 test("an Indexer not set up or not answering reads as the download client does (#887)", () => {

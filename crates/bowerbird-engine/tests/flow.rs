@@ -18,7 +18,7 @@ use bowerbird_core::plugin::{
 };
 use bowerbird_core::{
     DownloadLink, ErrorKind, Event, ExternalIds, Kind, OperationError, PartState, Release, Scope,
-    Want,
+    TagOrigin, Want,
 };
 use bowerbird_engine::{
     Engine, EngineSettings, Indexers, Job, JobState, Plugins, Stage, StepOutcome, StepResult,
@@ -1352,6 +1352,56 @@ async fn a_season_pack_goes_from_want_to_three_placed_files() {
         .unwrap();
     assert_eq!(media_files, 3);
     assert_eq!(h.want(want.id).await, None, "fulfilled, so gone");
+}
+
+/// #929: `want_add` with the Tag `daily` gives the show that Tag as a person's, and its
+/// first search asks by air date, never for the season.
+#[tokio::test]
+async fn a_show_added_tagged_daily_is_searched_by_air_date() {
+    let h = harness(false);
+    let indexer = FakeFeed::finding(Vec::new());
+    let protocol: Arc<dyn IndexerProtocol> = indexer.clone();
+    let all = BTreeMap::from([(IndexerId::new("fake"), protocol)]);
+    let engine = h.world.engine_in(
+        EngineSettings {
+            start_spacing_seconds: 1,
+            ..h.settings.clone()
+        },
+        Plugins {
+            metadata_source: show("Severance", 2),
+            indexers: Arc::new(move || all.clone()),
+            ..h.plugins.clone()
+        },
+        common::placement(&[("shows", h.path("films"))]),
+    );
+    let registry = h.world.registry_with(&h.plugins.profiles, &engine);
+    let context = bowerbird_core::CallContext {
+        caller: bowerbird_core::Caller::User(bowerbird_core::id::UserId::generate()),
+    };
+    let input = serde_json::json!({
+        "kind": "show", "name": "Severance", "year": 2022, "profile_id": "hd", "tags": ["daily"],
+    });
+    let added = registry.call(context, "want_add", input).await.unwrap();
+    let title_id: TitleId = serde_json::from_value(added["title"]["id"].clone()).unwrap();
+    let tags = h
+        .store
+        .call(move |c| bowerbird_store::tag::list(c, &title_id))
+        .await
+        .unwrap();
+    assert!(
+        tags.iter()
+            .any(|t| t.tag.as_str() == "daily" && t.origin == TagOrigin::Added),
+        "{tags:?}"
+    );
+
+    engine.pace().await;
+    engine.tick().await.unwrap();
+    let queries = indexer.queries();
+    assert!(!queries.is_empty());
+    for query in &queries {
+        assert_eq!(query.air_date.as_deref(), Some("2022-02-18"), "{query:?}");
+        assert_eq!(query.season, None, "{query:?}");
+    }
 }
 
 /// One Download of real files under the Harness's directory, read by `HeaderReader`: the

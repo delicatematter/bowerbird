@@ -68,8 +68,7 @@ pub fn register(
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TitleSearchInput {
-    /// `film`, or a show: `show`, `daily_show`, `anime`. Needed unless `local`, where
-    /// leaving it out finds both.
+    /// `film` or `show`. Needed unless `local`, where leaving it out finds both.
     #[serde(default)]
     pub kind: Option<Kind>,
     /// The Title's name, or part of it.
@@ -267,9 +266,9 @@ pub struct TitleLookupOutput {
     /// or not. Empty without a Library.
     pub media_paths: Vec<MediaPathOffer>,
     pub known: Option<Known>,
-    /// The Kind its show type points to when that is not the `kind` asked: `daily_show`
-    /// for a talk or news show. Only offered; pass it to want_add to take it.
-    pub suggested_kind: Option<Kind>,
+    /// Tags its show type suggests that it does not have: `daily` for a talk or news show.
+    /// Only offered; pass them to want_add's `tags` or tag_add to take them.
+    pub suggested_tags: Vec<Tag>,
 }
 
 pub struct TitleLookup {
@@ -284,8 +283,8 @@ impl Operation for TitleLookup {
     const DESCRIPTION: &'static str = "Fetch one film or show from the metadata source, \
         storing nothing: its episodes and release dates, the Tags the Classifier gives it, \
         the Media path its files would go to and the placement rule that chose it (null when \
-        no Media path takes it), those want_add may be given instead, and a \
-        Kind its show type suggests. The preview before want_add. Takes title_search's ids \
+        no Media path takes it), those want_add may be given instead, and the \
+        Tags its show type suggests. The preview before want_add. Takes title_search's ids \
         flat (`tmdb_id`) or as want_add does (`ids: {tmdb_id}`).";
     const READ_ONLY: bool = true;
     type Input = TitleLookupInput;
@@ -329,7 +328,7 @@ impl Operation for TitleLookup {
         let metadata = title.clone();
         let read_only_media_path_of = self.read_only_media_path_of.clone();
         let placement = self.placement.clone();
-        let (known, media_path_choice, media_paths) = self
+        let (known, media_path_choice, media_paths, has) = self
             .store
             .call(move |connection| {
                 let mut found = [Found {
@@ -348,7 +347,7 @@ impl Operation for TitleLookup {
                 };
                 let (title, placed) = stored.unwrap_or((unsaved, TitleMediaPaths::default()));
                 let Some(library) = placement.library() else {
-                    return Ok((known, None, Vec::new()));
+                    return Ok((known, None, Vec::new(), title.tags));
                 };
                 let choice = media_path_choice::choose(&library, &title, &placed);
                 let offers = media_path_storage::offers_with_state(
@@ -357,21 +356,24 @@ impl Operation for TitleLookup {
                     &title,
                     choice.as_ref(),
                 )?;
-                Ok((known, choice, offers))
+                Ok((known, choice, offers, title.tags))
             })
             .await?;
-        let suggested_kind = title
+        let suggested_tags = title
             .facts
             .show_type
-            .and_then(ShowType::suggested_kind)
-            .filter(|kind| *kind != input.kind);
+            .map(ShowType::suggested_tags)
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|tag| !has.contains(tag))
+            .collect();
         Ok(TitleLookupOutput {
             title,
             tags,
             media_path_choice,
             media_paths,
             known,
-            suggested_kind,
+            suggested_tags,
         })
     }
 }

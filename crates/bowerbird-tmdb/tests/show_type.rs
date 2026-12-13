@@ -94,7 +94,7 @@ fn has_tag(tags: &Value, tag: &str) -> bool {
 }
 
 #[tokio::test]
-async fn a_talk_show_is_tagged_and_suggests_a_daily_show_without_becoming_one() {
+async fn a_talk_show_is_tagged_and_suggests_daily_without_taking_it() {
     let bowerbird = surface().await;
     let preview = bowerbird.lookup(973606).await;
     assert!(
@@ -102,7 +102,7 @@ async fn a_talk_show_is_tagged_and_suggests_a_daily_show_without_becoming_one() 
         "{}",
         preview["tags"]
     );
-    assert_eq!(preview["suggested_kind"], "daily_show");
+    assert_eq!(preview["suggested_tags"], json!(["daily"]));
     assert_eq!(preview["title"]["facts"]["show_type"], "talk_show");
 
     let matched = bowerbird
@@ -112,6 +112,7 @@ async fn a_talk_show_is_tagged_and_suggests_a_daily_show_without_becoming_one() 
     assert_eq!(title["kind"], "show", "the Kind asked for wins");
     assert_eq!(title["show_type"], "talk_show");
     assert!(has_tag(&title["tags"], "talk-show"), "{}", title["tags"]);
+    assert!(!has_tag(&title["tags"], "daily"), "only suggested");
 
     let refreshed = bowerbird
         .call("title_refresh", json!({"title_id": title["id"]}))
@@ -135,7 +136,7 @@ async fn a_miniseries_is_tagged_and_placed_in_a_season_folder() {
         "{}",
         preview["tags"]
     );
-    assert_eq!(preview["suggested_kind"], Value::Null);
+    assert_eq!(preview["suggested_tags"], json!([]));
 
     let matched = bowerbird.matched("Chernobyl", 987108).await;
     let title: Title = serde_json::from_value(matched["want"]["title"].clone()).unwrap();
@@ -169,7 +170,7 @@ async fn a_scripted_show_has_no_type_tag() {
     ] {
         assert!(!has_tag(tags, tag), "{tag} in {tags}");
     }
-    assert_eq!(severance["suggested_kind"], Value::Null);
+    assert_eq!(severance["suggested_tags"], json!([]));
 }
 
 /// #868: `title_lookup` takes title_search's ids as want_add does, as well as flat.

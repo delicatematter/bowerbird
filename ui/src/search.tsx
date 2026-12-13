@@ -37,7 +37,7 @@ import type {
   Want,
   WantMatchOutput,
 } from "./types";
-import { GONE_LABEL, KIND_LABEL, errorWords, isShow } from "./words";
+import { GONE_LABEL, kindWord, errorWords, isShow, offeredKind } from "./words";
 
 const FOCUS = "bowerbird:focus-search";
 /** #346: the local answer at every key, the metadata source after this pause. */
@@ -67,7 +67,7 @@ function parse(text: string): { name: string; year?: number } {
 export type Pick = { kind: Kind; name: string; year?: number; ids?: ExternalIds; poster?: string | null };
 
 const pickOf = (title: TitleMetadata): Pick => ({
-  kind: title.kind,
+  kind: offeredKind(title.kind),
   name: title.name,
   year: title.year ?? undefined,
   ids: title.ids,
@@ -457,7 +457,7 @@ function FoundFailed(props: { error: OperationError; name: string; year?: number
       <div className="actions">
         {(["film", "show"] as Kind[]).map((kind) => (
           <button key={kind} type="button" onClick={() => props.onPick({ kind, name, year })}>
-            Add “{name}”{year ? ` (${year})` : ""} as {KIND_LABEL[kind].toLowerCase()}
+            Add “{name}”{year ? ` (${year})` : ""} as {kindWord(kind).toLowerCase()}
           </button>
         ))}
       </div>
@@ -487,7 +487,7 @@ export function AddDialog(props: {
   error?: OperationError;
 }) {
   const { onAdd, onClose, adding, error } = props;
-  // #465 (Anime), #466 (Daily show): the Kind choice comes back here once they work.
+  // #465 (anime), #466 (daily): each Tag is offered here once it is proved on a real show.
   const { pick } = props;
   const { kind } = pick;
   const show = isShow(kind);

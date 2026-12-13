@@ -4,7 +4,7 @@ use bowerbird_core::id::{MediaPathId, PartId, ProfileId, WantId, WarningId};
 use bowerbird_core::{
     CallContext, ErrorKind, EventBus, ExternalIds, Kind, KindReceiver, Library, Limit, NoInput,
     NotSearched, Offset, Operation, OperationError, Page, Part, PartActivity, PartChange,
-    PartState, Registry, RegistryError, Scope, Want, WantDetail, Warning, WarningDetail,
+    PartState, Registry, RegistryError, Scope, Tag, Want, WantDetail, Warning, WarningDetail,
     WarningKind, date,
 };
 use bowerbird_rules::{ProfileSummary, Profiles};
@@ -88,6 +88,7 @@ pub fn register(
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct WantAddInput {
+    /// `film` or `show`.
     pub kind: Kind,
     /// The Title's name as you would search for it, e.g. "Dune".
     pub name: String,
@@ -111,6 +112,10 @@ pub struct WantAddInput {
     /// there.
     #[serde(default)]
     pub media_path_id: Option<MediaPathId>,
+    /// Tags to add, as tag_add would; none the Title has is removed. A show tagged `daily`
+    /// is searched by air date, one tagged `anime` by its absolute number too.
+    #[serde(default)]
+    pub tags: Vec<Tag>,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -254,7 +259,10 @@ impl WantAdd {
                     .await?
             }
         };
-        let media_path_id = input.media_path_id;
+        let picked = want::Picked {
+            media_path_id: input.media_path_id,
+            tags: input.tags,
+        };
         let new = want::NewWant {
             kind: input.kind,
             name: input.name,
@@ -274,7 +282,7 @@ impl WantAdd {
                     connection,
                     &bus,
                     new,
-                    media_path_id.as_ref(),
+                    &picked,
                     &read_only_media_path_of,
                     &by,
                 )
@@ -301,6 +309,7 @@ impl WantAdd {
             kind: input.kind,
             ids: input.ids,
             media_path_id: input.media_path_id,
+            tags: input.tags,
         };
         let (bus, read_only_media_path_of, id, asker) = (
             self.bus.clone(),

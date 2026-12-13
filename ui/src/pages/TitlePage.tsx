@@ -33,7 +33,6 @@ import type {
   Part,
   PartState,
   PlacementExplainOutput,
-  Kind,
   Scope,
   TagListOutput,
   Title,
@@ -71,6 +70,8 @@ import {
   restOf,
   seasonWords,
   GONE_LABEL,
+  NUMBERING_TAG_HELP,
+  offeredKind,
   SHOW_STATUS_LABEL,
   qualityLabel,
   seasonLabel,
@@ -133,7 +134,7 @@ export function TitlePage(props: { titleId: string; onTab: (lit: LitTab) => void
   const show = isShow(title.kind);
   const gone = goneParts(fileGone);
   const parts = seasons.flatMap((group) => group.parts ?? []);
-  const pick: Pick = { kind: title.kind, name: title.name, year: title.year ?? undefined, ids: title.ids, poster: title.poster };
+  const pick: Pick = { kind: offeredKind(title.kind), name: title.name, year: title.year ?? undefined, ids: title.ids, poster: title.poster };
   // want_add finds the Title by its ids; without them it is the Match panel's to settle.
   const { tmdb_id, tvdb_id, imdb_id } = title.ids;
   const wantable = !title.needs_pick && (tmdb_id != null || tvdb_id != null || imdb_id != null);
@@ -367,15 +368,7 @@ function Identify({ title }: { title: Title }) {
   );
 }
 
-/** The Tags the Classifier gives every Title of a kind. */
-const KIND_TAGS: Record<Kind, string[]> = {
-  film: ["film"],
-  show: ["show"],
-  daily_show: ["daily", "show"],
-  anime: ["anime", "show"],
-};
-
-/** The Classifier's Tags first, then those people added apart; the kind's own cannot be removed. */
+/** The Classifier's Tags first, then those people added apart; `film` or `show` cannot be removed. */
 function TagEditor({ title }: { title: Title }) {
   const [typed, setTyped] = useState("");
   const action = useAction();
@@ -409,7 +402,8 @@ function TagEditor({ title }: { title: Title }) {
   // The kind badge says it already; removed, it would stay gone through every refresh
   // and the Media path holding it would lose the Title.
   const known = origins.status === "ready";
-  const fixed = KIND_TAGS[title.kind].filter((tag) => !known || derived.has(tag));
+  const fixed = [isShow(title.kind) ? "show" : "film"].filter((tag) => !known || derived.has(tag));
+  const help = isShow(title.kind) ? NUMBERING_TAG_HELP : undefined;
   const remove = (tag: string) => {
     setRemoving((before) => [...before, tag]);
     action.run(() => call<Title>("tag_remove", { title_id: title.id, tag }));
@@ -420,12 +414,12 @@ function TagEditor({ title }: { title: Title }) {
   return (
     <div className="tag-editor">
       {(classified.length > 0 || added.length === 0) && (
-        <Tags tags={classified} onRemove={remove} fixed={fixed} pending={removing} />
+        <Tags tags={classified} onRemove={remove} fixed={fixed} pending={removing} help={help} />
       )}
       {added.length > 0 && (
         <div className="tags-added">
           <span className="muted">Added:</span>
-          <Tags tags={added} onRemove={remove} pending={removing} />
+          <Tags tags={added} onRemove={remove} pending={removing} help={help} />
         </div>
       )}
       <form className="toolbar" onSubmit={add}>

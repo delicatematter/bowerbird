@@ -104,11 +104,11 @@ TMDB's terms (read once at themoviedb.org/api-terms-of-use, 2026-12-12) ask for 
 **Because:** `title_refresh` (metadata) records misses too, and the engine depends on metadata, not the reverse. A manual refresh that misses counts as an attempt, so it lengthens the worker's backoff for that Title.
 **Revisit if:** another crate needs to write the table, or the backoff should count only the worker's tries.
 
-### A show's type is Tags and a suggested Kind, nothing more
-**Chose:** TMDB's `type` becomes a Show type on the Title and one Classifier Tag. Talk and news shows suggest Kind `daily_show` in `title_lookup`; nothing applies it. A Title keeps the Kind its Want or Media path gave, through match, adoption and refresh. `title_search` says nothing of it.
-**Over:** setting `daily_show` on match; a miniseries layout without season folders; suggesting the Kind in `title_search`.
-**Because:** the project's ruling on #331: the Tags slice the Library and steer which Media path a Title goes to, a miniseries keeps its season folder for simplicity, and a Kind a person chose is never changed behind them. TMDB's search answers carry no `type` (see the recorded `search_tv_*`), so `title_search` could say it only at one more request per result; `title_lookup` is already the preview before `want_add`.
-**Revisit if:** talk shows matched as `show` keep failing to find releases dated by air date: then the worker could raise a Warning offering the Kind.
+### A show's type is Tags and a suggested Tag, nothing more
+**Chose:** TMDB's `type` becomes a Show type on the Title and one Classifier Tag. Talk and news shows suggest the Tag `daily` in `title_lookup` (`suggested_tags`); nothing applies it. A Title keeps the Tags a person gave, through match, adoption and refresh. `title_search` says nothing of it.
+**Over:** tagging `daily` on match; a miniseries layout without season folders; suggesting the Tag in `title_search`.
+**Because:** the project's ruling on #331: the Tags slice the Library and steer which Media path a Title goes to, a miniseries keeps its season folder for simplicity, and what a person chose is never changed behind them. TMDB's search answers carry no `type` (see the recorded `search_tv_*`), so `title_search` could say it only at one more request per result; `title_lookup` is already the preview before `want_add`.
+**Revisit if:** talk shows without `daily` keep failing to find releases dated by air date: then the worker could raise a Warning offering the Tag.
 
 ### Local search ranks Title rows and recent search answers, in memory
 **Chose:** `title_search` with `local: true` reads every Title row (held, wanted or neither) and the Searched cache, a Memory cache (`searched_titles`, 24 h, 5,000 entries) of every Metadata source search answer, and ranks them in Rust by `title::comparable`: whole name, start of the name, start of a later word, aliases counting. Each title once: a Title row wins over a search answer with its TMDB id, or its Kind, name and year while it has none.

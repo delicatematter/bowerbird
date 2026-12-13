@@ -808,7 +808,7 @@ impl Operation for TitleSet {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TitleListInput {
-    /// Only Titles of these Kinds. Default: every Kind.
+    /// Only Titles of these Kinds, `film` or `show`. Default: both.
     #[serde(default)]
     pub kinds: Vec<Kind>,
     /// Only Titles whose name contains this, case aside.

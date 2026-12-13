@@ -46,11 +46,16 @@ import type {
   WarningKind,
 } from "./types";
 
-export const KIND_LABEL: Record<Kind, string> = {
-  film: "Film",
-  show: "Show",
-  daily_show: "Daily show",
-  anime: "Anime",
+/** "Film" or "Show": a Title stored with an older Kind is a show. */
+export const kindWord = (kind: Kind) => (isShow(kind) ? "Show" : "Film");
+
+/** The Kind to send for a stored one, which may still be `daily_show` or `anime` until #931. */
+export const offeredKind = (kind: Kind): Kind => (isShow(kind) ? "show" : "film");
+
+/** What a numbering Tag does to a show, behind its question mark. */
+export const NUMBERING_TAG_HELP: Record<string, string> = {
+  daily: "Searched by air date, one episode at a time",
+  anime: "Also searched by its number across all seasons",
 };
 
 /** A Library tab's word for a Tag `title_list` serves in `holds`. */
@@ -509,7 +514,6 @@ const CHOICE_NAMES: Record<string, string> = {
   sd: "SD",
   xfs: "XFS",
   zfs: "ZFS",
-  ...KIND_LABEL,
 };
 
 /** A settings group's name or a choice's value in words: `radarr_metadata` reads "Radarr's metadata service". */

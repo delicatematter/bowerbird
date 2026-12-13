@@ -654,10 +654,10 @@ export type JobSummary = {
 };
 
 /**
- * A show numbered by season and episode is `show` (Sonarr's `series` is refused);
- * `daily_show` and `anime` are numbered by the Tag the Classifier gives them: see `Numbering`.
+ * `film` or `show` (Sonarr's `series` is refused). A show's Tags `daily` and `anime` set
+ * how it is numbered: see `Numbering`.
  */
-export type Kind = "film" | "show" | "daily_show" | "anime";
+export type Kind = "film" | "show";
 
 /** A Config kind and every item in its folder. */
 export type KindItems = {
@@ -2107,7 +2107,7 @@ export type ShowStatus = "continuing" | "ended";
 
 /**
  * What sort of show the source says a show is. Tags only, apart from
- * `suggested_kind`: a miniseries is placed and numbered like any show.
+ * `suggested_tags`: a miniseries is placed and numbered like any show.
  */
 export type ShowType = "scripted" | "miniseries" | "talk_show" | "news" | "reality" | "documentary";
 
@@ -3472,10 +3472,10 @@ export type TitleLookupOutput = {
    */
   media_paths: MediaPathOffer[];
   /**
-   * The Kind its show type points to when that is not the `kind` asked: `daily_show`
-   * for a talk or news show. Only offered; pass it to want_add to take it.
+   * Tags its show type suggests that it does not have: `daily` for a talk or news show.
+   * Only offered; pass them to want_add's `tags` or tag_add to take them.
    */
-  suggested_kind: Kind | null;
+  suggested_tags: Tag[];
   /** What the Classifier makes of it. */
   tags: Tag[];
   title: TitleMetadata;
@@ -4130,7 +4130,7 @@ export type ReleaseExplainInput = {
 
 export type ReleaseParseInput = {
   /**
-   * How to read `release_name`; `film` when absent. Any show Kind reads seasons, numbers,
+   * How to read `release_name`; `film` when absent. `show` reads seasons, numbers,
    * absolute numbers and air dates.
    */
   kind?: Kind | null;
@@ -4238,7 +4238,7 @@ export type TitleListInput = {
    * the output's `holds`.
    */
   holds?: Tag | null;
-  /** Only Titles of these Kinds. Default: every Kind. */
+  /** Only Titles of these Kinds, `film` or `show`. Default: both. */
   kinds?: Kind[];
   /** At most this many, 1 to 500. Default 100. */
   limit?: number;
@@ -4313,10 +4313,7 @@ export type TitleRemoveInput = {
 };
 
 export type TitleSearchInput = {
-  /**
-   * `film`, or a show: `show`, `daily_show`, `anime`. Needed unless `local`, where
-   * leaving it out finds both.
-   */
+  /** `film` or `show`. Needed unless `local`, where leaving it out finds both. */
   kind?: Kind | null;
   /**
    * Only what Bowerbird already knows, without asking the metadata source: its Titles,
@@ -4383,6 +4380,7 @@ export type WantAddInput = {
    * whatever its name.
    */
   ids?: ExternalIdsInput;
+  /** `film` or `show`. */
   kind: Kind;
   /**
    * The Media path its files go to: any Media path, usually one of title_lookup's `media_paths`. Default: the one
@@ -4402,6 +4400,11 @@ export type WantAddInput = {
    * its own. A film takes only "all".
    */
   scope?: ScopeInput | null;
+  /**
+   * Tags to add, as tag_add would; none the Title has is removed. A show tagged `daily`
+   * is searched by air date, one tagged `anime` by its absolute number too.
+   */
+  tags?: Tag[];
   /** Release year; tells remakes apart. */
   year?: number | null;
 };

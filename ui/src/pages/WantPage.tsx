@@ -49,6 +49,7 @@ import {
   episodeCode,
   episodesLabel,
   isShow,
+  offeredKind,
   partNumbers,
   scopeLabel,
   shortTimeLabel,
@@ -324,7 +325,7 @@ function MatchPicker({ want, onMatched }: { want: Want; onMatched: () => void })
   const { title } = want;
   const found = useLoad(
     `title_search:${want.id}`,
-    () => call<TitleSearchOutput>("title_search", { kind: title.kind, name: title.name, year: title.year }),
+    () => call<TitleSearchOutput>("title_search", { kind: offeredKind(title.kind), name: title.name, year: title.year }),
     false,
   );
   const { error, run } = useAction();

@@ -7,12 +7,16 @@ use crate::tag::Tag;
 use crate::text_enum;
 
 text_enum! {
-    /// A show numbered by season and episode is `show` (Sonarr's `series` is refused);
-    /// `daily_show` and `anime` are numbered by the Tag the Classifier gives them: see `Numbering`.
+    /// `film` or `show` (Sonarr's `series` is refused). A show's Tags `daily` and `anime` set
+    /// how it is numbered: see `Numbering`.
     pub enum Kind ("kind") {
         Film = "film",
         Show = "show" (not "series"),
+        // #931 deletes these two. Until then a stored record may hold one; no schema, page or
+        // operation offers them.
+        #[schemars(skip)]
         DailyShow = "daily_show",
+        #[schemars(skip)]
         Anime = "anime",
     }
 }

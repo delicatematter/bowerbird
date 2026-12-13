@@ -20,10 +20,10 @@ import type {
   Unmatchable,
   Unmatched,
 } from "../types";
-import { KIND_LABEL, UNMATCHABLE_SHORT, isShow, scanNews, scanWords, sizeLabel, timeLabel, tookLabel, whenLabel } from "../words";
+import { kindWord, offeredKind, UNMATCHABLE_SHORT, isShow, scanNews, scanWords, sizeLabel, timeLabel, tookLabel, whenLabel } from "../words";
 import { loadSchedules, schedulesChanged } from "./Schedules";
 
-const KINDS: Kind[] = ["film", "show", "daily_show", "anime"];
+const KINDS: Kind[] = ["film", "show"];
 
 /** Only a video file can be said to be a film or an episode; the rest can only be ignored. */
 const IDENTIFIABLE: Unmatchable[] = [
@@ -306,7 +306,7 @@ function PickRow({ attempt }: { attempt: MatchAttempt }) {
           <span>
             {attempt.file ? <code>{folderOf(attempt.file.path)}</code> : <b>{read}</b>}
             <span className="cell-note">
-              {attempt.file && `${attempt.file.media_path_id} · `}read as {read} · {KIND_LABEL[attempt.kind]}
+              {attempt.file && `${attempt.file.media_path_id} · `}read as {read} · {kindWord(attempt.kind)}
             </span>
           </span>
         }
@@ -348,8 +348,8 @@ export function AttemptPick({ attempt, head }: { attempt: MatchAttempt; head: Re
         </p>
       ) : searching ? (
         <TitleSearch
-          kinds={[attempt.kind]}
-          first={{ kind: attempt.kind, name: attempt.name, year: attempt.year?.toString() ?? "" }}
+          kinds={[offeredKind(attempt.kind)]}
+          first={{ kind: offeredKind(attempt.kind), name: attempt.name, year: attempt.year?.toString() ?? "" }}
           onPick={choose}
           onBack={() => setSearching(false)}
         />
@@ -712,7 +712,7 @@ function TitleSearch(props: {
           <div className="segmented" role="group" aria-label="Kind">
             {kinds.map((k) => (
               <button key={k} type="button" className={kind === k ? "on" : undefined} onClick={() => setKind(k)}>
-                {KIND_LABEL[k]}
+                {kindWord(k)}
               </button>
             ))}
           </div>
@@ -720,7 +720,7 @@ function TitleSearch(props: {
         <input
           type="search"
           aria-label="Name"
-          placeholder={`${KIND_LABEL[kind]} name`}
+          placeholder={`${kindWord(kind)} name`}
           value={name}
           onChange={(event) => setName(event.target.value)}
         />
@@ -767,7 +767,7 @@ function Identify({ mediaPathId, file, onBack }: { mediaPathId: string; file: Un
     call<LibraryAdoptOutput>("library_adopt", {
       media_path_id: mediaPathId,
       path: file.path,
-      kind: title.kind,
+      kind: offeredKind(title.kind),
       name: title.name,
       year: title.year ?? undefined,
       ids: title.ids,

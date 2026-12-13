@@ -55,7 +55,23 @@ pub fn add(
     input: NewWant,
     by: &str,
 ) -> Result<Want, StoreError> {
-    add_picked(connection, bus, input, None, &all_writable(), by)
+    add_picked(
+        connection,
+        bus,
+        input,
+        &Picked::default(),
+        &all_writable(),
+        by,
+    )
+}
+
+/// What a person picked at want_add besides the Title, its Scope and Profile.
+#[derive(Debug, Clone, Default)]
+pub struct Picked {
+    /// The Media path its files go to.
+    pub media_path_id: Option<MediaPathId>,
+    /// Tags it gets with origin `added`; none it has is removed.
+    pub tags: Vec<Tag>,
 }
 
 /// Finds no read-only Media path: for a caller that does not place files.
@@ -126,20 +142,20 @@ pub async fn with_match_at(
 pub type ReadOnlyMediaPathOf =
     Arc<dyn Fn(&Connection, &Title) -> Result<Option<ReadOnlyMediaPath>, StoreError> + Send + Sync>;
 
-/// [`add`], with the Media path its files go to when a person picked one; nothing is added when
-/// `read_only_media_path_of` finds that Media path read-only.
+/// [`add`], with what a person picked; nothing is added when `read_only_media_path_of` finds
+/// its Media path read-only.
 pub fn add_picked(
     connection: &mut Connection,
     bus: &EventBus,
     input: NewWant,
-    media_path_id: Option<&MediaPathId>,
+    picked: &Picked,
     read_only_media_path_of: &ReadOnlyMediaPathOf,
     by: &str,
 ) -> Result<Want, StoreError> {
     let transaction = connection.transaction()?;
-    let (id, logged) = add_in(&transaction, input, None, by)?;
+    let (id, logged) = add_in(&transaction, input, None, &picked.tags, by)?;
     let want = snapshot(&transaction, &id, &logged)?;
-    if let Some(media_path_id) = media_path_id {
+    if let Some(media_path_id) = &picked.media_path_id {
         pick_media_path(&transaction, &want.title.id, media_path_id)?;
     }
     refuse_read_only_media_path(&transaction, read_only_media_path_of, &want.title)?;
@@ -284,14 +300,19 @@ pub fn picked_media_path(
 }
 
 /// [`add`] in the caller's transaction, for `title_id` when given rather than the Title
-/// `input` names; publish the Events after commit.
+/// `input` names, adding `tags`; publish the Events after commit.
 pub(crate) fn add_in(
     transaction: &Connection,
     input: NewWant,
     title_id: Option<TitleId>,
+    tags: &[Tag],
     by: &str,
 ) -> Result<(WantId, Vec<LoggedEvent>), StoreError> {
     let asked = ask_in(transaction, input, title_id)?;
+    let title_id = read_want(transaction, &asked.want_id)?.title_id;
+    for added in tags {
+        tag::set(transaction, &title_id, added, TagOrigin::Added)?;
+    }
     let want = get(transaction, &asked.want_id)?;
     let title_id = want.title.id.clone();
     let by = Some(by.to_owned());
@@ -400,12 +421,14 @@ pub struct AskAgain {
     pub kind: Kind,
     pub ids: ExternalIds,
     pub media_path_id: Option<MediaPathId>,
+    /// Added; none is removed.
+    pub tags: Vec<Tag>,
 }
 
 /// Gives the open Want's Title what `again` names that differs, and logs it as one
 /// `want_changed`: ids it lacked (an unmatched Want then tries a match again), a Kind, a
-/// Media path. Answers the Want and the change, none when nothing differed: then nothing is
-/// written or logged. A new Media path is refused while it is read-only.
+/// Media path, Tags it did not have as added. Answers the Want and the change, none when
+/// nothing differed: then nothing is written or logged. A new Media path is refused while it is read-only.
 pub fn ask_again(
     connection: &mut Connection,
     bus: &EventBus,
@@ -420,6 +443,18 @@ pub fn ask_again(
     let mut said = Vec::new();
     if title.kind != again.kind {
         said.push(format!("kind {} → {}", title.kind, again.kind));
+        // #930 rewrites the old Kinds the same way: the numbering their Classifier Tag gave
+        // stays as the person's.
+        let numbering = match title.kind {
+            Kind::DailyShow => Tag::new("daily"),
+            Kind::Anime => Tag::new("anime"),
+            Kind::Film | Kind::Show => None,
+        };
+        if let Some(tag) = numbering.filter(|tag| {
+            again.kind == Kind::Show && title.tags.get(tag) != Some(&TagOrigin::Removed)
+        }) {
+            title.tags.insert(tag, TagOrigin::Added);
+        }
         title.kind = again.kind;
     }
     let ids = title.ids.clone();
@@ -442,6 +477,16 @@ pub fn ask_again(
             .map_or("none", MediaPathId::as_str);
         said.push(format!("media path {from} → {to}"));
         title.picked_media_path_id = Some(to.clone());
+    }
+    let mut added = Vec::new();
+    for tag in &again.tags {
+        let before = title.tags.insert(tag.clone(), TagOrigin::Added);
+        if matches!(before, None | Some(TagOrigin::Removed)) {
+            added.push(tag.as_str());
+        }
+    }
+    if !added.is_empty() {
+        said.push(format!("tags added: {}", added.join(", ")));
     }
     if said.is_empty() {
         return Ok((get(&transaction, id)?, None));
@@ -3594,6 +3639,7 @@ pub(crate) fn invalid(
 
 #[cfg(test)]
 mod tests {
+    use bowerbird_core::title::Numbering;
     use bowerbird_core::{PartNumber, WarningAnswer, WarningKind};
 
     use super::*;
@@ -4438,6 +4484,43 @@ mod tests {
                 "{refused:?}"
             );
             assert!(!get(connection, &typo.id)?.matched);
+            Ok(())
+        })
+        .await;
+    }
+
+    /// A Title stored as `daily_show`, asked for again as `show`, keeps its air-date numbering.
+    #[tokio::test]
+    async fn an_old_daily_show_asked_again_as_a_show_keeps_its_numbering() {
+        with_store(|connection| {
+            let bus = EventBus::default();
+            let want = add(
+                connection,
+                &bus,
+                NewWant {
+                    kind: Kind::DailyShow,
+                    ..show(Scope::default())
+                },
+                "local",
+            )?;
+            assert_eq!(want.title.numbering(), Numbering::AirDate);
+            let again = AskAgain {
+                kind: Kind::Show,
+                ids: ExternalIds::default(),
+                media_path_id: None,
+                tags: Vec::new(),
+            };
+            let (asked, change) =
+                ask_again(connection, &bus, &want.id, &again, &all_writable(), "local")?;
+            assert_eq!(asked.title.kind, Kind::Show);
+            assert_eq!(asked.title.numbering(), Numbering::AirDate);
+            assert_eq!(change.as_deref(), Some("kind daily_show → show"));
+            let matched = match_title(connection, &bus, &want.id, &show_metadata(), TODAY, None)?;
+            assert_eq!(
+                matched.title.numbering(),
+                Numbering::AirDate,
+                "past the Classifier"
+            );
             Ok(())
         })
         .await;

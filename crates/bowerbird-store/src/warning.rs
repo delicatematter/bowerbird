@@ -708,7 +708,7 @@ fn want_again(
         },
         profile_id,
     };
-    let (want_id, logged) = want::add_in(connection, input, Some(title.id.clone()), by)?;
+    let (want_id, logged) = want::add_in(connection, input, Some(title.id.clone()), &[], by)?;
     Ok((want_id, logged))
 }
 

@@ -15,7 +15,7 @@ import type {
   WantState,
 } from "./types";
 import {
-  KIND_LABEL,
+  kindWord,
   partWord,
   WANT_STATE_LABEL,
   agoLabel,
@@ -345,18 +345,25 @@ export function ReadOnlyMediaPathLink({ media_path }: { media_path?: MediaPathId
 }
 
 export function KindTag({ kind }: { kind: Kind }) {
-  return <span className="kind">{KIND_LABEL[kind]}</span>;
+  return <span className="kind">{kindWord(kind)}</span>;
 }
 
 /** A Title's Tags; `onRemove` adds a button to each, `pending` greys the ones being saved. */
-export function Tags(props: { tags: string[]; onRemove?: (tag: string) => void; pending?: string[]; fixed?: string[] }) {
-  const { tags, onRemove, pending = [], fixed = [] } = props;
+export function Tags(props: {
+  tags: string[];
+  onRemove?: (tag: string) => void;
+  pending?: string[];
+  fixed?: string[];
+  help?: Record<string, string>;
+}) {
+  const { tags, onRemove, pending = [], fixed = [], help = {} } = props;
   if (tags.length === 0) return <p className="muted">No tags.</p>;
   return (
     <ul className="tags">
       {tags.map((tag) => (
         <li key={tag} className={pending.includes(tag) ? "tag pending" : "tag"}>
           {tag}
+          {Object.hasOwn(help, tag) && <Help text={help[tag]} about={tag} />}
           {onRemove && !fixed.includes(tag) && (
             <button type="button" className="link" aria-label={`Remove the tag ${tag}`} onClick={() => onRemove(tag)}>
               ×
