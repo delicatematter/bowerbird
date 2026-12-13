@@ -11,8 +11,8 @@ import {
   PartPill,
   Poster,
   StatePill,
-  WantPill,
   Tags,
+  WantPill,
   useAction,
   useLoad,
 } from "../common";
@@ -38,7 +38,6 @@ import type {
   Warning,
 } from "../types";
 import {
-  ROOT_REASON_WORDS,
   UNCHECKED_LABEL,
   UNMATCHABLE_SHORT,
   WANT_STATE_LABEL,
@@ -94,7 +93,16 @@ export function TitlePage({ titleId }: { titleId: string }) {
     if (wantOnly) redirect(`/wants/${wantOnly}`);
   }, [wantOnly]);
   if (loaded.status === "loading" || wantOnly) return <Loading />;
-  if (loaded.status === "failed") return <ErrorBox error={loaded.error} />;
+  if (loaded.status === "failed") {
+    if (loaded.error.kind === "not_found") {
+      return (
+        <Empty title="No Title here">
+          <Link to="/">Back to the library</Link>
+        </Empty>
+      );
+    }
+    return <ErrorBox error={loaded.error} />;
+  }
   const { title, seasons, media_files: files, want, downloads, file_gone: fileGone } = loaded.value;
   const show = isShow(title.kind);
   const gone = goneParts(fileGone);
@@ -152,32 +160,19 @@ export function TitlePage({ titleId }: { titleId: string }) {
               </a>
             )}
           </p>
-          {want ? (
-            <p className="want-line">
-              <WantPill state={want.state} />
-              <span>
-                {show && want.matched && `${countsWords(want.progress)} · `}
-                <Link to={`/wants/${want.id}`}>Want</Link>
-              </span>
-            </p>
-          ) : (
-            <Unmatched title={title} />
-          )}
+          {!want && <Unmatched title={title} />}
           <Remove title={title} />
           <TagEditor title={title} />
         </div>
-        <dl className="facts">
-          <Placement title={title} />
-          <dt>Profile</dt>
-          <dd>
-            <ProfileSetting
-              current={title.never_upgrade ? null : (title.profile_id ?? "")}
-              onChoose={(profile_id) => call<Title>("title_set", { title_id: title.id, profile_id })}
-              onNever={() => call<Title>("title_set", { title_id: title.id, never_upgrade: true })}
-            />
-            {show && <Follow title={title} />}
-          </dd>
-        </dl>
+        <Facts
+          title={title}
+          want={want}
+          parts={parts}
+          files={files}
+          downloads={downloads}
+          gone={gone}
+          onWant={wantable && !want ? () => setAsking({}) : undefined}
+        />
       </header>
 
       {!want && <Identify title={title} />}
@@ -234,13 +229,7 @@ export function TitlePage({ titleId }: { titleId: string }) {
           </>
         )
       ) : (
-        <Film
-          parts={parts}
-          files={files}
-          downloads={downloads}
-          gone={gone}
-          onWant={wantable && !want ? () => setAsking({}) : undefined}
-        />
+        <Film parts={parts} files={files} downloads={downloads} />
       )}
 
       <Unchecked files={files} />
@@ -370,39 +359,98 @@ function TagEditor({ title }: { title: Title }) {
   );
 }
 
-/** The Root its files are in, or would go to and why. */
-function Placement({ title }: { title: Title }) {
+/** Every fact beside the poster, as on the Want page. */
+function Facts(props: {
+  title: Title;
+  want: TitleGetOutput["want"];
+  parts: Part[];
+  files: MediaFile[];
+  downloads: DownloadProgress[];
+  gone: Map<string, string>;
+  onWant?: () => void;
+}) {
+  const { title, want, parts, files, downloads, gone, onWant } = props;
+  const show = isShow(title.kind);
+  const part = show ? undefined : parts[0];
+  const qualities = [...new Set(files.map((file) => qualityLabel({ ...file.quality, size: null })))];
+  return (
+    <dl className="facts">
+      {want ? (
+        <>
+          <dt>State</dt>
+          <dd>
+            <WantPill state={want.state} to={`/wants/${want.id}`} />
+          </dd>
+        </>
+      ) : (
+        part && (
+          <>
+            <dt>State</dt>
+            <dd className="film-state">
+              <PartWord part={part} download={downloads.find((d) => d.part_ids.includes(part.id))} gone={gone} />
+              <ReleaseDate part={part} />
+              {part.state === "skipped" && onWant && (
+                <button type="button" onClick={onWant}>
+                  Want
+                </button>
+              )}
+            </dd>
+          </>
+        )
+      )}
+      {show && parts.length > 0 && (
+        <>
+          <dt>Episodes</dt>
+          <dd>
+            {want?.matched ? countsWords(want.progress) : episodeCounts(parts)}
+          </dd>
+        </>
+      )}
+      {!show && files.length > 0 && (
+        <>
+          <dt>Quality</dt>
+          <dd>{qualities.join(" · ")}</dd>
+          <dt>Size</dt>
+          <dd>{sizeLabel(files.reduce((sum, file) => sum + file.bytes, 0))}</dd>
+        </>
+      )}
+      <dt>Root</dt>
+      <dd>
+        <RootValue title={title} />
+      </dd>
+      <dt>Profile</dt>
+      <dd>
+        <ProfileSetting
+          current={title.never_upgrade ? null : (title.profile_id ?? "")}
+          onChoose={(profile_id) => call<Title>("title_set", { title_id: title.id, profile_id })}
+          onNever={() => call<Title>("title_set", { title_id: title.id, never_upgrade: true })}
+        />
+      </dd>
+      {show && (
+        <>
+          <dt>Follow</dt>
+          <dd>
+            <Follow title={title} />
+          </dd>
+        </>
+      )}
+    </dl>
+  );
+}
+
+/** The Root its files are in, or the one a Want would place them in. */
+function RootValue({ title }: { title: Title }) {
   const loaded = useLoad(
     `placement_explain:${title.id}:${title.tags.join(",")}`,
     () => call<PlacementExplainOutput>("placement_explain", { title_id: title.id }),
     (change) => change.kind === "event" && change.event.name === "config_applied",
   );
   if (loaded.status === "loading") return null;
-  if (loaded.status === "failed") {
-    return (
-      <>
-        <dt>Root</dt>
-        <dd>
-          <ErrorBox error={loaded.error} />
-        </dd>
-      </>
-    );
-  }
-  const { choice } = loaded.value;
+  if (loaded.status === "failed") return <ErrorBox error={loaded.error} />;
+  const { root_id, path } = loaded.value.choice;
   return (
     <>
-      <dt>Root</dt>
-      <dd>{choice.root_id}</dd>
-      <dt>Path</dt>
-      <dd>
-        <code>{choice.path}</code>
-      </dd>
-      {choice.reason !== "already_there" && (
-        <>
-          <dt>Not there yet</dt>
-          <dd>{ROOT_REASON_WORDS[choice.reason]}</dd>
-        </>
-      )}
+      {root_id} <code className="muted">{path}</code>
     </>
   );
 }
@@ -481,32 +529,16 @@ function Remove({ title }: { title: Title }) {
   );
 }
 
-function Film(props: {
-  parts: Part[];
-  files: MediaFile[];
-  downloads: DownloadProgress[];
-  gone: Map<string, string>;
-  onWant?: () => void;
-}) {
-  const { parts, files, downloads, gone, onWant } = props;
+/** The film's file paths and its Download. */
+function Film({ parts, files, downloads }: { parts: Part[]; files: MediaFile[]; downloads: DownloadProgress[] }) {
   const part = parts[0];
   const download = part && downloads.find((d) => d.part_ids.includes(part.id));
+  if (!download && files.length === 0) return null;
   return (
     <section className="panel">
-      <h2>File</h2>
-      {part && (
-        <p className="film-state">
-          <PartWord part={part} download={download} gone={gone} />
-          <ReleaseDate part={part} />
-          {part.state === "skipped" && onWant && (
-            <button type="button" onClick={onWant}>
-              Want
-            </button>
-          )}
-        </p>
-      )}
+      <h2>{files.length > 1 ? "Files" : "File"}</h2>
       {download && <DownloadBar download={download} />}
-      {files.length === 0 ? <p className="muted">No file</p> : <Files files={files} />}
+      {files.length > 0 && <Files files={files} />}
       {files.length > 0 && <ExtraVideos files={files} />}
     </section>
   );
@@ -577,6 +609,20 @@ function ExtraVideos({ files }: { files: MediaFile[] }) {
   );
 }
 
+function episodeCounts(parts: Part[]): string {
+  const count = (state: PartState) => parts.filter((part) => part.state === state).length;
+  return countsWords(
+    {
+      parts: parts.length,
+      available: count("available"),
+      needs_help: count("needs_help"),
+      missing: count("missing"),
+      unreleased: count("unreleased"),
+    },
+    "episode",
+  );
+}
+
 function Season(props: {
   group: PartGroup;
   filesByPart: Map<string, MediaFile[]>;
@@ -596,18 +642,7 @@ function Season(props: {
     <details className="season" open={open}>
       <summary>
         <h2>{seasonLabel(season)}</h2>
-        <span className="count">
-          {countsWords(
-            {
-              parts: group.parts.length,
-              available: held,
-              needs_help: count("needs_help"),
-              missing: count("missing"),
-              unreleased: count("unreleased"),
-            },
-            "episode",
-          )}
-        </span>
+        <span className="count">{episodeCounts(group.parts)}</span>
         {want && group.parts.some((part) => part.state === "skipped") && (
           <button
             type="button"
@@ -725,7 +760,16 @@ function ReleaseDate({ part }: { part: Part }) {
   );
 }
 
+/** One file is its path; several keep a quality and size each. */
 function Files({ files }: { files: MediaFile[] }) {
+  const one = files[0];
+  if (files.length === 1 && one) {
+    return (
+      <p>
+        <code>{one.path}</code>
+      </p>
+    );
+  }
   return (
     <table className="data">
       <thead>

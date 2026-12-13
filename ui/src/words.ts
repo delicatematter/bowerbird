@@ -15,7 +15,6 @@ import type {
   Part,
   PartState,
   PlacementMethod,
-  RootReason,
   ProfileSummary,
   Quality,
   RuledOut,
@@ -319,14 +318,6 @@ export const PLACEMENT_METHOD_WORDS: Record<PlacementMethod, string> = {
   reflink: "reflink, no extra space",
   hardlink: "hard link, no extra space",
   copy: "copy, full size",
-};
-
-/** Why a Title goes to its Root. */
-export const ROOT_REASON_WORDS: Record<RootReason, string> = {
-  already_there: "Already there",
-  picked: "Picked",
-  holds: "By tag",
-  default: "Default",
 };
 
 /** Config kinds as a person calls them. */

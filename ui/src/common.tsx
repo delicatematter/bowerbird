@@ -280,12 +280,19 @@ export function Loading() {
   return <p className="loading">Loading…</p>;
 }
 
-export function StatePill({ state, label }: { state: PartState | WantState; label: string }) {
-  return <span className={`pill pill-${tone(state)}`}>{label}</span>;
+export function StatePill({ state, label, to }: { state: PartState | WantState; label: string; to?: string }) {
+  const className = `pill pill-${tone(state)}`;
+  return to ? (
+    <Link to={to} className={className}>
+      {label}
+    </Link>
+  ) : (
+    <span className={className}>{label}</span>
+  );
 }
 
-export function WantPill({ state }: { state: WantState }) {
-  return <StatePill state={state} label={WANT_STATE_LABEL[state]} />;
+export function WantPill({ state, to }: { state: WantState; to?: string }) {
+  return <StatePill state={state} label={WANT_STATE_LABEL[state]} to={to} />;
 }
 
 export function KindTag({ kind }: { kind: Kind }) {
