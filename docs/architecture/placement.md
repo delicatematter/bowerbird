@@ -42,9 +42,9 @@
 **Because:** the filesystem decides whether to share and says nothing; ext4 copies in the kernel. Counters are pool-wide, so only a controlled trial reads them meaningfully.
 **Revisit if:** a filesystem exposes per-file sharing cheaply.
 
-### `copy` is a read/write loop
-**Chose:** our own loop.
+### `copy` is a read/write loop over the data, keeping holes
+**Chose:** our own loop, reading only the ranges `SEEK_DATA`/`SEEK_HOLE` name and setting the length, so a sparse source stays sparse (#425); where the filesystem refuses those seeks (`EINVAL`, `ENOTSUP`), every byte.
 **Over:** `std::fs::copy` or `std::io::copy`.
-**Because:** on Linux both call `copy_file_range` with their own round size, which would make `copy` an unaligned block-sharing attempt and leave no real copy to compare against.
+**Because:** on Linux both call `copy_file_range` with their own round size, which would make `copy` an unaligned block-sharing attempt and leave no real copy to compare against. Copied byte for byte, a 30 GB sparse file took 30 GB of the Library's disk (#412). The copy stops at the source's length when placement began: a finished download does not grow.
 **Revisit if:** std offers a copy that never calls `copy_file_range`.
 

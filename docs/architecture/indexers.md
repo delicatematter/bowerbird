@@ -123,7 +123,7 @@
 **Revisit if:** repair needs a response from before a restart.
 
 ### One rule for when an Indexer is failing
-**Chose:** the causes below. While failing, the Indexer has one `indexer_failing` Warning ("tracker: signed out since …"), reworded if the cause changes; `bowerbird_indexer_failing` is 1.
+**Chose:** the causes below. While failing, the Indexer has one `indexer_failing` Warning, reworded if the cause changes; `bowerbird_indexer_failing` is 1. The worker closes it with its failing once the Indexer leaves Config (#430).
 
 | Cause | When | Raised by | Jobs wait for links | Cleared by |
 |---|---|---|---|---|

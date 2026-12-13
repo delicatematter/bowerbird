@@ -306,10 +306,7 @@ export type Feed = {
   dropped: Record<string, number>;
   /** Why the last poll failed; the Indexer counts as having no usable Feed meanwhile. */
   error: string | null;
-  /**
-   * Why the Indexer is failing, for any cause; its `indexer_failing` Warning says since
-   * when.
-   */
+  /** Why the Indexer is failing, for any cause. */
   failing: string | null;
   /** Whether a poll missed Releases recently, so the comb is catching up. */
   gap_open: boolean;

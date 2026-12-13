@@ -392,18 +392,16 @@ pub fn source_available(
 }
 
 /// Raises the Indexer's `indexer_failing`, or rewords the open one when `reason`
-/// changed: one per Indexer, saying since when it has failed. Logs `warning_raised` in
+/// changed: one per Indexer, raised when it started failing. Logs `warning_raised` in
 /// the caller's transaction; `None` when the open one already says so.
 pub fn indexer_failing(
     connection: &Connection,
     indexer_id: &IndexerId,
     reason: &str,
-    now: i64,
 ) -> Result<Option<LoggedEvent>, StoreError> {
     let subject = Subject::Indexer(indexer_id.clone());
     let kind = WarningKind::IndexerFailing;
     let Some(open) = open_about(connection, &subject, kind)?.pop() else {
-        let since = date::timestamp(now);
         let new = NewWarning {
             kind,
             subject,
@@ -411,16 +409,15 @@ pub fn indexer_failing(
             part_ids: Vec::new(),
             paths: Vec::new(),
             reason: Some(reason.to_owned()),
-            message: format!("{indexer_id}: {reason} since {since}"),
+            message: format!("{indexer_id}: {reason}"),
         };
         return raise(connection, &new).map(Some);
     };
-    let message = format!("{indexer_id}: {reason} since {}", open.raised_at);
     let mut record = read(connection, &open.id)?;
-    if record.message == message {
+    if record.reason.as_deref() == Some(reason) {
         return Ok(None);
     }
-    record.message = message;
+    record.message = format!("{indexer_id}: {reason}");
     record.reason = Some(reason.to_owned());
     record.dismissed = None;
     write(connection, &record)?;
@@ -439,6 +436,22 @@ pub fn indexer_working(
         .iter()
         .map(|warning| close(connection, &warning.id))
         .collect()
+}
+
+/// The Indexers with an open `indexer_failing` (a closed Warning is deleted).
+pub fn failing_indexers(connection: &Connection) -> Result<Vec<IndexerId>, StoreError> {
+    let mut statement = connection.prepare(
+        "SELECT DISTINCT json_extract(body, '$.indexer_id') FROM warning
+         WHERE json_extract(body, '$.kind') = ?1
+           AND json_extract(body, '$.indexer_id') IS NOT NULL",
+    )?;
+    let ids = statement
+        .query_map([WarningKind::IndexerFailing.as_str()], |row| {
+            row.get::<_, String>(0)
+        })?
+        .map(|id| id.map(IndexerId::new))
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(ids)
 }
 
 /// Acts on the answer and closes the Warning, logging `warning_answered`. `profile_id`

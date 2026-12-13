@@ -89,8 +89,7 @@ pub struct Feed {
     pub polled_at: Option<String>,
     /// Why the last poll failed; the Indexer counts as having no usable Feed meanwhile.
     pub error: Option<String>,
-    /// Why the Indexer is failing, for any cause; its `indexer_failing` Warning says since
-    /// when.
+    /// Why the Indexer is failing, for any cause.
     pub failing: Option<String>,
     /// New Releases the last poll read, and how many of those started a Job.
     pub seen: u32,
@@ -197,18 +196,28 @@ pub(crate) fn worked(
     indexer_id: &IndexerId,
     worked: Worked,
 ) -> Result<bool, StoreError> {
-    let mut stored = get(connection, indexer_id)?;
+    let stored = get(connection, indexer_id)?;
     let Some(cause) = stored.failing_cause else {
         return Ok(false);
     };
     if !worked.clears(cause) {
         return Ok(false);
     }
+    clear_failing(connection, stored)?;
+    Ok(true)
+}
+
+/// Clears whatever [`failed`] recorded: the Indexer left Config, so one added again under
+/// its name starts clean.
+pub(crate) fn removed(connection: &Connection, indexer_id: &IndexerId) -> Result<(), StoreError> {
+    clear_failing(connection, get(connection, indexer_id)?)
+}
+
+fn clear_failing(connection: &Connection, mut stored: FeedRecord) -> Result<(), StoreError> {
     stored.failing = None;
     stored.failed_at = None;
     stored.failing_cause = None;
-    write(connection, &stored)?;
-    Ok(true)
+    write(connection, &stored)
 }
 
 pub(crate) fn put(

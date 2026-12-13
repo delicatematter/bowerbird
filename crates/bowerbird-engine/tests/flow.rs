@@ -414,6 +414,50 @@ async fn a_turned_down_link_marks_the_indexer_failing_not_the_release() {
     }
 }
 
+/// #430: nothing calls a removed Indexer again to clear its failing, so the next tick
+/// closes its Warning; one added back under its name starts clean.
+#[tokio::test]
+async fn removing_a_failing_indexer_closes_its_warning() {
+    let h = harness(false);
+    h.client.fail_adds(Some(OperationError::new(
+        ErrorKind::Forbidden,
+        "fake.test answered 403",
+    )));
+    let want_id = h.matched_want().await;
+    h.engine.search(want_id).await.unwrap();
+    h.engine.tick().await.unwrap();
+    h.engine.tick().await.unwrap();
+    let failing = || async {
+        h.store
+            .call(|c| bowerbird_store::warning::failing_indexers(c))
+            .await
+            .unwrap()
+    };
+    assert_eq!(failing().await, [IndexerId::new("fake")]);
+
+    let mut events = h.bus.subscribe();
+    let none: Arc<Indexers> = Arc::new(BTreeMap::new);
+    let removed = Plugins {
+        indexers: none,
+        ..h.plugins.clone()
+    };
+    h.engine_with(h.settings.clone(), removed)
+        .tick()
+        .await
+        .unwrap();
+    assert!(failing().await.is_empty());
+    let logged = events.try_recv().unwrap();
+    assert!(
+        matches!(&logged.event, Event::WarningClosed { warning }
+            if warning.indexer_id == Some(IndexerId::new("fake"))),
+        "{:?}",
+        logged.event
+    );
+
+    let back = h.engine_with(h.settings.clone(), h.plugins.clone());
+    assert_eq!(back.feeds().await.unwrap()[0].failing, None);
+}
+
 #[tokio::test]
 async fn a_restart_resumes_a_download() {
     let h = harness(true);

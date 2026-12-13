@@ -560,6 +560,7 @@ impl Engine {
             }
         }
         self.settle_wants().await;
+        self.forget_removed_indexers().await;
         if let Err(error) = self.end_seeding(now).await {
             tracing::error!(%error, "removing placed Downloads");
         }
@@ -1996,7 +1997,7 @@ impl Engine {
             .call(move |c| {
                 let transaction = c.transaction()?;
                 feed::failed(&transaction, &id, cause, &reason, now)?;
-                let logged = warning::indexer_failing(&transaction, &id, cause.words(), now)?;
+                let logged = warning::indexer_failing(&transaction, &id, cause.words())?;
                 transaction.commit()?;
                 Ok(logged)
             })
@@ -2044,6 +2045,54 @@ impl Engine {
             Err(error) => {
                 tracing::error!(%indexer_id, %error, "clearing the Indexer's failing");
             }
+        }
+    }
+
+    /// Closes the `indexer_failing` of each Indexer no longer configured, and clears its
+    /// failing: no poll or search runs for it again to do so (#430).
+    async fn forget_removed_indexers(&self) {
+        let failing = match self
+            .inner
+            .store
+            .call(|c| warning::failing_indexers(c))
+            .await
+        {
+            Ok(failing) if failing.is_empty() => return,
+            Ok(failing) => failing,
+            Err(error) => {
+                tracing::error!(%error, "reading failing Indexers");
+                return;
+            }
+        };
+        let configured = (self.inner.plugins.indexers)();
+        let removed: Vec<IndexerId> = failing
+            .into_iter()
+            .filter(|id| !configured.contains_key(id))
+            .collect();
+        if removed.is_empty() {
+            return;
+        }
+        let closed = self
+            .inner
+            .store
+            .call(move |c| {
+                let transaction = c.transaction()?;
+                let mut closed = Vec::new();
+                for id in &removed {
+                    feed::removed(&transaction, id)?;
+                    closed.extend(warning::indexer_working(&transaction, id)?);
+                }
+                transaction.commit()?;
+                Ok(closed)
+            })
+            .await;
+        match closed {
+            Ok(closed) => {
+                for logged in closed {
+                    self.inner.bus.publish(logged);
+                }
+            }
+            Err(error) => tracing::error!(%error, "closing removed Indexers' Warnings"),
         }
     }
 

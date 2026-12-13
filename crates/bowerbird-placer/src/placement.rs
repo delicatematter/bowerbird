@@ -1,6 +1,6 @@
 use std::ffi::OsStr;
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, Read, Write};
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -522,17 +522,57 @@ fn reflink(_: &File, _: &File, _: u64) -> io::Result<()> {
     ))
 }
 
-fn plain_copy(mut input: &File, mut output: &File, _: u64) -> io::Result<()> {
+/// Holes stay holes (#425); a filesystem that cannot say where they are gets every byte.
+fn plain_copy(input: &File, output: &File, len: u64) -> io::Result<()> {
+    use rustix::fs::{SeekFrom, seek};
+    use rustix::io::Errno;
     let mut buffer = vec![0; 1 << 20];
-    loop {
-        let read = match input.read(&mut buffer) {
-            Ok(0) => return Ok(()),
+    let mut at = 0;
+    while at < len {
+        let data = match seek(input, SeekFrom::Data(at)) {
+            Ok(data) => data,
+            // ENXIO: no data from `at` on, the rest is a hole.
+            Err(Errno::NXIO) => break,
+            Err(Errno::INVAL | Errno::NOTSUP) => {
+                copy_range(input, output, &mut buffer, at, len)?;
+                break;
+            }
+            Err(error) => return Err(error.into()),
+        };
+        let hole = seek(input, SeekFrom::Hole(data))?.min(len);
+        copy_range(input, output, &mut buffer, data, hole)?;
+        at = hole;
+    }
+    output.set_len(len)
+}
+
+fn copy_range(
+    input: &File,
+    output: &File,
+    buffer: &mut [u8],
+    mut at: u64,
+    end: u64,
+) -> io::Result<()> {
+    use std::os::unix::fs::FileExt;
+    while at < end {
+        let want = usize::try_from(end - at)
+            .unwrap_or(usize::MAX)
+            .min(buffer.len());
+        let read = match input.read_at(&mut buffer[..want], at) {
+            Ok(0) => {
+                return Err(io::Error::new(
+                    io::ErrorKind::UnexpectedEof,
+                    "source shrank during the copy",
+                ));
+            }
             Ok(read) => read,
             Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
             Err(error) => return Err(error),
         };
-        output.write_all(&buffer[..read])?;
+        output.write_all_at(&buffer[..read], at)?;
+        at += read as u64;
     }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -823,6 +863,37 @@ mod tests {
         assert_eq!((placed.method, placed.bytes), (PlacementMethod::Copy, 4));
         fs::write(dir.path("library/film.mkv"), b"edited").unwrap();
         assert_eq!(fs::read(dir.path("source")).unwrap(), b"film");
+    }
+
+    /// #425: a copy keeps the source's holes, and its data where it was.
+    #[test]
+    fn copy_keeps_holes() {
+        use std::os::unix::fs::FileExt;
+        const LEN: u64 = 64 << 20;
+        let dir = Dir::new();
+        let source = File::create(dir.path("source")).unwrap();
+        source.set_len(LEN).unwrap();
+        source.write_all_at(b"middle", LEN / 2).unwrap();
+        source.write_all_at(b"end", LEN - 3).unwrap();
+        source.sync_all().unwrap();
+        let on_disk = |path: &Path| fs::metadata(path).unwrap().blocks() * 512;
+
+        let placed = dir
+            .placement(&[PlacementMethod::Copy])
+            .place_blocking()
+            .unwrap();
+        assert_eq!((placed.method, placed.bytes), (PlacementMethod::Copy, LEN));
+        let film = dir.path("library/film.mkv");
+        assert!(on_disk(&film) < 1 << 20, "{} bytes on disk", on_disk(&film));
+        let copied = File::open(&film).unwrap();
+        let read = |at: u64, len: usize| {
+            let mut buffer = vec![0xff; len];
+            copied.read_exact_at(&mut buffer, at).unwrap();
+            buffer
+        };
+        assert_eq!(read(0, 4096), vec![0; 4096]);
+        assert_eq!(read(LEN / 2, 6), b"middle");
+        assert_eq!(read(LEN - 3, 3), b"end");
     }
 
     /// A crash mid-copy leaves the Job's placing file; placing again replaces it, and
