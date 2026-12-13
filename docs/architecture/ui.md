@@ -174,3 +174,15 @@ The project (#369): pages read like a control panel, not a narrator. A page show
 **Over:** an operation that adds to a Want's Scope; sending only the season or episode.
 **Because:** `want_add` sets the Scope and skips every Part outside it, held ones included, so sending one season would mark the rest of the show Not wanted. The dialog shows the full Selection before anything is saved, and an agent calls the same `want_add`.
 **Revisit if:** agents add to Scopes often enough that each building the union becomes a bug source.
+
+### A show counts held episodes against aired ones, specials only once held
+**Chose:** the Library card and the Title page both show held episodes (`parts_available`; on a matched Want the Title page takes `want.progress.available`, the same count while out-of-Scope Parts are `skipped`) of `parts_out_all`: every episode out (#159 6.2: out the day after it airs), wanted or not, and a special only once held.
+**Over:** wanted episodes (a Want's Parts in Scope, unreleased ones included); every Part the show has.
+**Because:** the Library is what is held, so the base is what could be held now: a show held in part reads as part of the show, Want or not. Unaired episodes are not missing yet. Specials sit outside a show by default (#159 1.3), so an unheld one is not a gap; a held one is. The Title page's other counts (missing, searching, not out yet) stay the Want's.
+**Revisit if:** the project wants a show's card to read against its Want's Scope.
+
+### A card's count shortens to fit its one line
+**Chose:** `HeldOf` measures the line and takes the longest of "7 of 120 episodes", "7 of 120", "7/120" that fits beside the state; with room for none, the bar alone carries it.
+**Over:** wrapping under the state; an ellipsis; one short form on every card.
+**Because:** #566: the line never wraps and a number is never cut. Most cards have room for the noun every count carries; a fixed short form would drop it on all of them for the few long shows.
+**Revisit if:** the measuring shows up in the Library's render time with hundreds of cards.

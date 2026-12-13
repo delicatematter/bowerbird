@@ -169,6 +169,8 @@ pub struct TitleGetOutput {
     pub title: Title,
     /// Every Part by season, `skipped` ones too. A film's one group has no season.
     pub seasons: Vec<PartGroup>,
+    /// What its held episodes count against, as `title_list`'s `parts_out_all`.
+    pub parts_out_all: u32,
     /// Live media files only, by Part.
     pub media_files: Vec<MediaFile>,
     /// Its open Want: what is still missing or on its way.
@@ -200,9 +202,16 @@ impl Operation for TitleGet {
         Ok(self
             .store
             .call(move |connection| {
+                let parts = want::parts(connection, &id)?;
+                let today = bowerbird_core::date::today();
+                let parts_out_all = parts
+                    .iter()
+                    .map(|part| u32::from(want::counted_out(part, &today)))
+                    .sum();
                 Ok(TitleGetOutput {
                     title: want::title(connection, &id)?,
-                    seasons: by_season(want::parts(connection, &id)?),
+                    parts_out_all,
+                    seasons: by_season(parts),
                     media_files: media_file::live_of_title(connection, &id)?,
                     want: want::of_title(connection, &id)?,
                     downloads: want::downloads(connection, std::slice::from_ref(&id))?
@@ -454,6 +463,7 @@ mod tests {
             .map(|group| (group.season, group.parts.len()))
             .collect();
         assert_eq!(seasons, vec![(Some(1), 2), (Some(2), 1)]);
+        assert_eq!(got.parts_out_all, 3);
         let paths: Vec<&str> = got.media_files.iter().map(|f| f.path.as_str()).collect();
         assert_eq!(paths, vec!["new.mkv"], "the replaced file is not live");
         assert!(got.want.is_some());

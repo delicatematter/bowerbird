@@ -1886,11 +1886,10 @@ export type TitleSummary = {
    * Library.
    */
   parts_out: number;
-  /**
-   * Every Part out, `skipped` ones too: those out by their release dates and any counted
-   * in `parts_out`.
-   */
+  /** What a show's held episodes count against: its Parts [`counted_out`]. */
   parts_out_all: number;
+  /** Parts `processing`: fetched, their files being put in place. */
+  parts_processing: number;
   /** Parts not out yet and not `skipped`; not in `parts_out`. */
   parts_unreleased: number;
   title: Title;
@@ -2573,6 +2572,8 @@ export type TitleGetOutput = {
   file_gone: Warning[];
   /** Live media files only, by Part. */
   media_files: MediaFile[];
+  /** What its held episodes count against, as `title_list`'s `parts_out_all`. */
+  parts_out_all: number;
   /** Every Part by season, `skipped` ones too. A film's one group has no season. */
   seasons: PartGroup[];
   title: Title;

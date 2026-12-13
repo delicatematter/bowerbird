@@ -1757,9 +1757,10 @@ pub struct TitleSummary {
     pub parts_unreleased: u32,
     /// Of `parts_out`, the ones in `needs_help`.
     pub parts_needs_help: u32,
-    /// Every Part out, `skipped` ones too: those out by their release dates and any counted
-    /// in `parts_out`.
+    /// What a show's held episodes count against: its Parts [`counted_out`].
     pub parts_out_all: u32,
+    /// Parts `processing`: fetched, their files being put in place.
+    pub parts_processing: u32,
     /// Its open Want's `state`.
     pub want_state: Option<WantState>,
     /// In the Library: at least one of its files is on disk. A Title wanted with nothing
@@ -1884,6 +1885,7 @@ pub fn titles(connection: &Connection, filter: &TitleFilter) -> Result<TitleList
             parts_unreleased: row.get(18)?,
             parts_needs_help: row.get(19)?,
             parts_out_all: 0,
+            parts_processing: 0,
             want_state: None,
             held: row.get(20)?,
             downloads: Vec::new(),
@@ -1896,36 +1898,47 @@ pub fn titles(connection: &Connection, filter: &TitleFilter) -> Result<TitleList
         .collect();
     let mut downloads = downloads(connection, &ids)?;
     let mut states = want_states(connection, &ids)?;
-    let mut out_all = out_all(connection, &ids)?;
+    let mut counts = part_counts(connection, &ids)?;
     for summary in &mut titles {
         summary.downloads = downloads.remove(&summary.title.id).unwrap_or_default();
         summary.want_state = states.remove(&summary.title.id);
-        summary.parts_out_all = out_all.remove(&summary.title.id).unwrap_or_default();
+        let (out_all, processing) = counts.remove(&summary.title.id).unwrap_or_default();
+        summary.parts_out_all = out_all;
+        summary.parts_processing = processing;
     }
     Ok(TitleListPage { titles, total })
 }
 
-/// Each Title's Parts out today by their release dates, or held as out (`parts_out`).
-/// Read through `ReleaseDates::is_out`, so the count agrees with the worker's.
-fn out_all(
+/// Counted against a show's held episodes: Out by its state or by `ReleaseDates::is_out`
+/// (so it agrees with the worker), `skipped` ones too; a special only once `available`,
+/// as a show is wanted without its specials unless asked.
+pub fn counted_out(part: &Part, today: &str) -> bool {
+    if part.season == Some(0) {
+        return part.state == PartState::Available;
+    }
+    !matches!(part.state, PartState::Skipped | PartState::Unreleased)
+        || part.release_dates.is_out(today)
+}
+
+/// Each Title's `parts_out_all` and `parts_processing`.
+fn part_counts(
     connection: &Connection,
     title_ids: &[TitleId],
-) -> Result<HashMap<TitleId, u32>, StoreError> {
+) -> Result<HashMap<TitleId, (u32, u32)>, StoreError> {
     let ids: Vec<&str> = title_ids.iter().map(|id| id.as_str()).collect();
     let mut statement = connection.prepare(&format!(
         "{PART_SELECT} WHERE title_id IN (SELECT value FROM json_each(?1))"
     ))?;
     let rows = statement.query_map([serde_json::to_string(&ids)?], read_part)?;
     let today = bowerbird_core::date::today();
-    let mut out_all: HashMap<TitleId, u32> = HashMap::new();
+    let mut counts: HashMap<TitleId, (u32, u32)> = HashMap::new();
     for part in rows {
         let part = part?;
-        let counted = !matches!(part.state, PartState::Skipped | PartState::Unreleased);
-        if counted || part.release_dates.is_out(&today) {
-            *out_all.entry(part.title_id).or_default() += 1;
-        }
+        let (out_all, processing) = counts.entry(part.title_id.clone()).or_default();
+        *out_all += u32::from(counted_out(&part, &today));
+        *processing += u32::from(part.state == PartState::Processing);
     }
-    Ok(out_all)
+    Ok(counts)
 }
 
 /// Unmatched Wants the worker tries on its own: not waiting for a pick, oldest first.
@@ -2939,6 +2952,37 @@ mod tests {
             };
             let listed = &titles(connection, &filter)?.titles[0];
             assert_eq!((listed.parts_out, listed.parts_out_all), (1, 3));
+            Ok(())
+        })
+        .await;
+    }
+
+    /// A special counts only once held, aired or not; a `processing` Part is counted apart.
+    #[tokio::test]
+    async fn parts_out_all_leaves_out_specials_not_held() {
+        with_store(|connection| {
+            let bus = EventBus::default();
+            let mut metadata = show_metadata();
+            metadata.parts.push(episode(0, 1, "2021-12-01"));
+            metadata.parts.push(episode(0, 2, "2021-12-02"));
+            let want = add(connection, &bus, show(Scope::default()))?;
+            let want = match_title(connection, &bus, &want.id, &metadata, TODAY)?;
+            let p = parts(connection, &want.title.id)?;
+            let id = |season, number| {
+                let part = p
+                    .iter()
+                    .find(|part| (part.season, part.number) == (Some(season), Some(number)));
+                part.unwrap().id.clone()
+            };
+            set_part_state(connection, &id(0, 1), PartState::Available)?;
+            set_part_state(connection, &id(1, 1), PartState::Processing)?;
+            let filter = TitleFilter {
+                limit: 10,
+                ..TitleFilter::default()
+            };
+            let listed = &titles(connection, &filter)?.titles[0];
+            // Three aired episodes and the held special; the unheld special and S3 are out.
+            assert_eq!((listed.parts_out_all, listed.parts_processing), (4, 1));
             Ok(())
         })
         .await;

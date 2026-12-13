@@ -26,6 +26,8 @@ const { values: opts } = parseArgs({
 if (!opts.password) throw new Error("--password: the account's password");
 const BASE = opts.url.replace(/\/$/, "");
 const NARROW = 390;
+// The UI's `SESSION_KEY` (ui/src/api.ts): pages read the Session from local storage.
+const SESSION_KEY = "bowerbird.session";
 const WITHIN_MS = 20_000;
 const widths = [...new Set([NARROW, ...opts.widths.split(",").map(Number)])];
 
@@ -98,19 +100,26 @@ class Tab {
   }
   call(name, args = {}) {
     return this.evaluate(`fetch("/api/v1/operations/${name}", {
-      method: "POST", headers: {"content-type": "application/json"}, body: ${JSON.stringify(JSON.stringify(args))},
+      method: "POST", body: ${JSON.stringify(JSON.stringify(args))},
+      headers: {"content-type": "application/json", authorization: "Bearer " + localStorage.getItem(${JSON.stringify(SESSION_KEY)})},
     }).then(async (r) => { const body = await r.json(); if (!r.ok) throw new Error(JSON.stringify(body)); return body; })`);
   }
   width(width) {
     return this.send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: width <= NARROW });
   }
-  /** Loaded, drawn, nothing loading and every image settled. */
+  /** Loaded, drawn, nothing loading and every image in the window settled: posters load lazily. */
   async settled(path) {
     await this.until(
       `${path} drawn`,
       `document.readyState === 'complete' && !!document.querySelector('.site-header nav') && !document.querySelector('.loading') &&
-       [...document.images].every((img) => img.complete)`,
+       [...document.images].every((img) => img.complete || img.getBoundingClientRect().top > innerHeight)`,
     );
+  }
+  /** The whole page in one window, so nothing scrolls out of it and every poster loads. */
+  async tall(path, width) {
+    const height = await this.evaluate("document.documentElement.scrollHeight");
+    await this.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: width <= NARROW });
+    await this.settled(path);
   }
 }
 
@@ -156,7 +165,10 @@ async function main() {
     const status = await tab.evaluate(`fetch("/auth/session").then((r) => r.json()).then((state) => fetch(state.setup ? "/auth/setup" : "/auth/sign-in", {
       method: "POST", headers: {"content-type": "application/json"},
       body: JSON.stringify({ email: ${JSON.stringify(opts.email)}, password: ${JSON.stringify(opts.password)} }),
-    })).then((r) => r.status)`);
+    })).then(async (r) => {
+      if (r.ok) localStorage.setItem(${JSON.stringify(SESSION_KEY)}, (await r.json()).session);
+      return r.status;
+    })`);
     if (status >= 400) throw new Error(`setup or sign-in answered ${status}`);
 
     const [titles, wants, warnings, fulfilled] = await Promise.all([
@@ -208,7 +220,9 @@ async function main() {
             failures.push(`${page.name} (${page.path}) is ${seen.width} px wide at ${width}: ${seen.culprits.join("; ")}`);
           } else console.log(`ok: ${page.name} fits ${width} px`);
         }
-        if (page.name === "library" && width === NARROW) {
+        const posters = page.name === "library" && width === NARROW;
+        if (posters || opts.shots) await tab.tall(page.path, width);
+        if (posters) {
           const held = titles.items.filter(({ title }) => title.poster).map(({ title }) => title.name);
           const broken = await tab.evaluate(`[...document.querySelectorAll('.grid .card')].filter((card) => {
             const img = card.querySelector('img.poster');
@@ -223,9 +237,6 @@ async function main() {
         }
         if (opts.shots) {
           mkdirSync(opts.shots, { recursive: true });
-          // The whole page in one window, so nothing scrolls out of the picture.
-          const height = await tab.evaluate("document.documentElement.scrollHeight");
-          await tab.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: width <= NARROW });
           const { data } = await tab.send("Page.captureScreenshot", { format: "png" });
           const file = join(opts.shots, `${page.name.replace(/[^\w-]+/g, "-").toLowerCase()}-${width}.png`);
           writeFileSync(file, Buffer.from(data, "base64"));

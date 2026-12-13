@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { MAX_PAGE, call } from "../api";
 import {
   Bar,
@@ -369,13 +369,14 @@ function DownloadingCard({ summary }: { summary: TitleSummary }) {
 function Card({ summary }: { summary: TitleSummary }) {
   const { title, parts_available: available, downloads } = summary;
   const film = title.kind === "film";
-  // A show's held episodes count against every episode out, wanted or not.
   const base = film ? summary.parts_out : summary.parts_out_all;
   const ratio = base === 0 ? 0 : available / base;
-  // Parts the running Downloads carry, and how many of them they have fetched, as the client last reported.
+  // Parts the running Downloads carry, and how many of them they have fetched, as the client last
+  // reported; a `processing` Part's Download is done and no longer on it.
   const running = downloads.filter((d) => d.state !== "queued");
-  const fetchingParts = running.reduce((sum, d) => sum + d.part_ids.length, 0);
-  const fetched = running.reduce((sum, d) => sum + d.progress * d.part_ids.length, 0);
+  const processing = summary.parts_processing;
+  const fetchingParts = running.reduce((sum, d) => sum + d.part_ids.length, processing);
+  const fetched = running.reduce((sum, d) => sum + d.progress * d.part_ids.length, processing);
   const frames = countedFrames(base, available, fetchingParts, summary.want_state != null ? "wanted" : "empty");
   const state = cardState(summary);
   return (
@@ -392,11 +393,7 @@ function Card({ summary }: { summary: TitleSummary }) {
           </span>
           <span className="card-state">
             <span className={`pill pill-${state.tone}`}>{state.word}</span>
-            {!film && base > 0 && (
-              <span>
-                <span className="figure">{available}</span> of {countOf(base, "episode")}
-              </span>
-            )}
+            {!film && base > 0 && <HeldOf key={`${available}/${base}`} held={available} total={base} />}
           </span>
           {!film && summary.parts_needs_help > 0 && (
             <span className="card-note trouble">{helpLabel(summary.parts_needs_help)}</span>
@@ -413,6 +410,57 @@ function Card({ summary }: { summary: TitleSummary }) {
         </div>
       </Link>
     </li>
+  );
+}
+
+/** Longest first: "7 of 120 episodes", "7 of 120", "7/120". */
+const HELD_OF_FORMS = [
+  { joint: " of ", noun: true },
+  { joint: " of ", noun: false },
+  { joint: "/", noun: false },
+];
+
+/**
+ * Held of total beside the state, in the longest form its line has room for, so the line never
+ * wraps; with room for none, the bar alone carries it.
+ */
+function HeldOf({ held, total }: { held: number; total: number }) {
+  const [at, setAt] = useState(0);
+  const [resized, setResized] = useState(0);
+  const ref = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    const line = ref.current?.parentElement;
+    if (line && at < HELD_OF_FORMS.length && line.scrollWidth > line.clientWidth) setAt(at + 1);
+  }, [at, resized]);
+  useLayoutEffect(() => {
+    const line = ref.current?.parentElement;
+    if (!line) return;
+    // A resize, or a web font loading after the first measure, starts over from the longest.
+    let live = true;
+    const restart = () => {
+      if (!live) return;
+      setAt(0);
+      setResized((n) => n + 1);
+    };
+    const observer = new ResizeObserver(restart);
+    observer.observe(line);
+    void document.fonts?.ready.then(restart);
+    return () => {
+      live = false;
+      observer.disconnect();
+    };
+  }, []);
+  const form = HELD_OF_FORMS[at];
+  return (
+    <span ref={ref} className="held-of">
+      {form && (
+        <>
+          <span className="figure">{held}</span>
+          {form.joint}
+          {form.noun ? countOf(total, "episode") : total}
+        </>
+      )}
+    </span>
   );
 }
 

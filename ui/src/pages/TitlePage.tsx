@@ -158,6 +158,7 @@ export function TitlePage({ titleId }: { titleId: string }) {
           title={title}
           want={want}
           parts={parts}
+          outAll={loaded.value.parts_out_all}
           files={files}
           downloads={downloads}
           gone={gone}
@@ -357,12 +358,13 @@ function Facts(props: {
   title: Title;
   want: TitleGetOutput["want"];
   parts: Part[];
+  outAll: number;
   files: MediaFile[];
   downloads: DownloadProgress[];
   gone: Map<string, string>;
   onWant?: () => void;
 }) {
-  const { title, want, parts, files, downloads, gone, onWant } = props;
+  const { title, want, parts, outAll, files, downloads, gone, onWant } = props;
   const show = isShow(title.kind);
   const part = show ? undefined : parts[0];
   const qualities = [...new Set(files.map((file) => qualityLabel({ ...file.quality, size: null })))];
@@ -395,7 +397,13 @@ function Facts(props: {
         <>
           <dt>Episodes</dt>
           <dd>
-            {want?.matched ? countsWords(want.progress) : episodeCounts(parts)}
+            {/* The total is every episode out, as on the Library card; the other counts stay the
+                Want's. Its `available` matches the card's while held specials stay in the Want's
+                Parts and `counted_out` counts them. */}
+            {countsWords(
+              { ...(want?.matched ? want.progress : stateCounts(parts)), parts: outAll },
+              "episode",
+            )}
           </dd>
         </>
       )}
@@ -602,19 +610,18 @@ function ExtraVideos({ files }: { files: MediaFile[] }) {
   );
 }
 
-function episodeCounts(parts: Part[]): string {
+function stateCounts(parts: Part[]) {
   const count = (state: PartState) => parts.filter((part) => part.state === state).length;
-  return countsWords(
-    {
-      parts: parts.length,
-      available: count("available"),
-      needs_help: count("needs_help"),
-      missing: count("missing"),
-      unreleased: count("unreleased"),
-    },
-    "episode",
-  );
+  return {
+    parts: parts.length,
+    available: count("available"),
+    needs_help: count("needs_help"),
+    missing: count("missing"),
+    unreleased: count("unreleased"),
+  };
 }
+
+const episodeCounts = (parts: Part[]) => countsWords(stateCounts(parts), "episode");
 
 function Season(props: {
   group: PartGroup;

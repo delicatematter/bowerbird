@@ -1158,19 +1158,26 @@ main {
   color: var(--mute);
 }
 
+/* One line: `HeldOf` shortens the count until it fits. */
 .card-state {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 4px 8px;
+  gap: 8px;
+  overflow: hidden;
   margin-top: auto;
   color: var(--dim);
   font-size: 13px;
 }
 
 .card-state .pill {
+  flex: none;
   font-size: 13px;
+}
+
+.held-of {
+  flex: none;
+  white-space: nowrap;
 }
 
 .card-note {
