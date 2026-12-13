@@ -1,7 +1,7 @@
 import { useEffect, useId, useState } from "react";
 import { SESSION_KEY, SIGNED_OUT } from "./api";
-import { session, signOut, type SessionState } from "./auth";
-import { Empty, ErrorBox, Loading, forgetLoaded, toOperationError, useLoad } from "./common";
+import { session, signOut } from "./auth";
+import { ErrorBox, Loading, NotFound, forgetLoaded, toOperationError, useLoad } from "./common";
 import { startLive, useLiveDown } from "./live";
 import { Activity } from "./pages/Activity";
 import { Library } from "./pages/Library";
@@ -9,12 +9,12 @@ import { AUTHORIZE_PAGE, ChooseName, Consent, SETUP_PAGE, Setup, SignIn } from "
 import { TitlePage, type LitTab } from "./pages/TitlePage";
 import { WantPage } from "./pages/WantPage";
 import { Wants } from "./pages/Wants";
-import { MOVED, RENAMED, SettingsLayout, SettingsSubpage, isSettingsPage, useWaiting } from "./pages/Settings";
+import { FIRST_SETTINGS, SettingsLayout, SettingsSubpage, isSettingsPage, useWaiting } from "./pages/Settings";
 import { WarningPage } from "./pages/Warnings";
 import { Link, navigate, redirect, useLocation } from "./router";
-import { SearchBar, focusSearch } from "./search";
+import { SearchBar } from "./search";
 import { ONBOARDING_PATH, Onboarding, loadOnboarding, onboardingChanged } from "./pages/Onboarding";
-import type { User } from "./types";
+import type { SessionState, User } from "./types";
 import { Tooltip } from "./tooltip";
 
 /** Setup, sign-in or the display-name prompt until someone is signed in with a name. */
@@ -59,17 +59,14 @@ function Shell({ user, onChanged }: { user: User; onChanged: () => void }) {
   const { path } = useLocation();
   useEffect(startLive, []);
   const down = useLiveDown();
-  const moved = movedTo(path);
   const onboarding = useLoad("onboarding_get", loadOnboarding, onboardingChanged);
   const unfinished = onboarding.status === "ready" && onboarding.value.unfinished;
   useEffect(() => {
     if (unfinished && path === "/") redirect(ONBOARDING_PATH);
   }, [unfinished, path]);
   useEffect(() => {
-    if (moved === undefined) return;
-    redirect(moved + location.search);
-    if (path === "/add") focusSearch();
-  }, [moved]);
+    if (path === "/settings") redirect(FIRST_SETTINGS + location.search);
+  }, [path]);
   const [titleTab, setTitleTab] = useState<LitTab>();
   const tab = titleTab !== undefined && path === `/titles/${titleTab.titleId}` ? titleTab.tab : undefined;
   const on = (prefix: string) => (path === prefix || path.startsWith(`${prefix}/`) ? "on" : undefined);
@@ -104,7 +101,7 @@ function Shell({ user, onChanged }: { user: User; onChanged: () => void }) {
         </p>
       )}
       <main>
-        {moved !== undefined ? null : path.startsWith("/settings/") ? (
+        {path === "/settings" ? null : path.startsWith("/settings/") ? (
           <SettingsLayout path={path}>
             <Page path={path} user={user} onChanged={onChanged} onTitleTab={setTitleTab} />
           </SettingsLayout>
@@ -114,15 +111,6 @@ function Shell({ user, onChanged }: { user: User; onChanged: () => void }) {
       </main>
     </>
   );
-}
-
-/** Where an old address lives now: under Settings, or for Add the search bar. */
-function movedTo(path: string): string | undefined {
-  if (path === "/add") return "/";
-  if (RENAMED[path] !== undefined) return RENAMED[path];
-  const top = `/${path.split("/")[1] ?? ""}`;
-  const to = MOVED[top];
-  return to === undefined ? undefined : to + path.slice(top.length);
 }
 
 function SignOut({ onDone }: { onDone: () => void }) {
@@ -186,9 +174,5 @@ function Page(props: {
   if (title?.[1]) return <TitlePage key={title[1]} titleId={title[1]} onTab={onTitleTab} />;
   const want = /^\/wants\/(want_[0-9A-Za-z]+)$/.exec(path);
   if (want?.[1]) return <WantPage key={want[1]} wantId={want[1]} />;
-  return (
-    <Empty title="No page here">
-      <Link to="/">Back to the library</Link>
-    </Empty>
-  );
+  return <NotFound />;
 }

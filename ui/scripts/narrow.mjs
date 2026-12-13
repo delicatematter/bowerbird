@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 // Loads every page in headless Chrome at a phone's width (390 px) and fails when one is wider
-// than the window, naming the elements that stick out (#409), or when a panel head's title and
-// side overlap (#715). Pages: the Library and its filters, Wants, every Want and every Title
-// page, a fulfilled Want's old address, Activity with every Job's story open, every Warning,
-// every Settings page, the search panel and the add dialog. It also fails when a Title card's
-// poster does not load. `--shots <dir>` saves each page at every `--widths` width; `--only
+// than the window, naming the elements that stick out (#409), when a panel head's title and
+// side overlap (#715), or on a console error or uncaught exception. Pages: the Library and its
+// filters, Wants, every Want and every Title page, Activity with every Job's story open, every
+// Warning, every Settings page, the search panel and the add dialog. It also fails when a Title
+// card's poster does not load. `--shots <dir>` saves each page at every `--widths` width; `--only
 // <prefix>` checks only the pages whose name starts with it, such as `settings` (the search
 // pages call the metadata services). Needs a running Bowerbird with something in it, such as a
 // Local run (local/README.md).
@@ -42,8 +42,10 @@ class Cdp {
     this.ws = ws;
     this.next = 1;
     this.pending = new Map();
+    this.onEvent = () => {};
     ws.addEventListener("message", (message) => {
       const data = JSON.parse(message.data);
+      if (data.method) return this.onEvent(data);
       if (!data.id || !this.pending.has(data.id)) return;
       const { resolve, reject } = this.pending.get(data.id);
       this.pending.delete(data.id);
@@ -189,7 +191,20 @@ async function main() {
     const { targetId } = await cdp.send("Target.createTarget", { url: "about:blank" });
     const { sessionId } = await cdp.send("Target.attachToTarget", { targetId, flatten: true });
     const tab = new Tab(cdp, sessionId);
+    let current = "/";
+    cdp.onEvent = ({ sessionId: from, method, params }) => {
+      if (from !== sessionId) return;
+      if (method === "Runtime.exceptionThrown") {
+        failures.push(`${current}: ${params.exceptionDetails.exception?.description ?? params.exceptionDetails.text}`);
+      } else if (method === "Runtime.consoleAPICalled" && params.type === "error") {
+        failures.push(`${current}: ${params.args.map((arg) => arg.value ?? arg.description).join(" ")}`);
+      } else if (method === "Log.entryAdded" && params.entry.level === "error") {
+        failures.push(`${current}: ${params.entry.text} ${params.entry.url ?? ""}`);
+      }
+    };
     await tab.send("Page.enable");
+    await tab.send("Runtime.enable");
+    await tab.send("Log.enable");
     await tab.send("Page.navigate", { url: `${BASE}/` });
     await tab.until("the page to load", "document.readyState === 'complete'");
     const status = await tab.evaluate(`fetch("/auth/session").then((r) => r.json()).then((state) => fetch(state.setup ? "/auth/setup" : "/auth/sign-in", {
@@ -201,11 +216,10 @@ async function main() {
     })`);
     if (status >= 400) throw new Error(`setup or sign-in answered ${status}`);
 
-    const [titles, wants, warnings, fulfilled] = await Promise.all([
+    const [titles, wants, warnings] = await Promise.all([
       tab.call("title_list", { limit: 500 }),
       tab.call("want_list", { limit: 500 }),
       tab.call("warning_list", { limit: 50 }),
-      tab.call("event_list", { name: "want_fulfilled", limit: 1 }),
     ]);
     const pages = [
       { name: "library", path: "/" },
@@ -215,7 +229,6 @@ async function main() {
       { name: "activity", path: "/activity", open: ".job-head" },
       ...titles.items.map(({ title }) => ({ name: `title-${title.name}`, path: `/titles/${title.id}` })),
       ...wants.items.map((want) => ({ name: `want-${want.title.name}`, path: `/wants/${want.id}` })),
-      ...fulfilled.items.map((event) => ({ name: `want-fulfilled-${event.want.title.name}`, path: `/wants/${event.want.id}` })),
       ...warnings.items.map((warning) => ({ name: `warning-${warning.kind}`, path: `/settings/warnings/${warning.id}` })),
       ...SETTINGS.map((page) => ({ name: `settings-${page}`, path: `/settings/${page}` })),
       { name: "search", path: "/", search: "severance" },
@@ -227,6 +240,7 @@ async function main() {
     ];
 
     for (const page of pages.filter((page) => page.name.startsWith(opts.only))) {
+      current = page.path;
       for (const width of widths) {
         await tab.width(width);
         await tab.send("Page.navigate", { url: `${BASE}${page.path}` });

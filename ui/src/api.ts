@@ -1,15 +1,11 @@
-const OPERATIONS = "/api/v1/operations";
+import type { OperationError } from "./types";
 
-export type OperationSpec = {
-  name: string;
-  description: string;
-  read_only: boolean;
-};
+export type { OperationError };
+
+const OPERATIONS = "/api/v1/operations";
 
 /** The largest `limit` the list operations accept. */
 export const MAX_PAGE = 500;
-
-export type OperationError = { kind: string; message: string; hint?: string };
 
 export class ApiError extends Error {
   readonly error: OperationError;
@@ -55,10 +51,6 @@ async function parse<T>(response: Response): Promise<T> {
     throw new ApiError(body?.error ?? { kind: "internal", message: response.statusText });
   }
   return (await response.json()) as T;
-}
-
-export async function listOperations(): Promise<OperationSpec[]> {
-  return parse(await fetch(OPERATIONS, { headers: authorization() }));
 }
 
 /** `signal` drops a call whose answer is no longer wanted, as a search typed past. */

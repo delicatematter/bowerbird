@@ -35,7 +35,7 @@ export function navigate(to: string) {
   window.scrollTo(0, 0);
 }
 
-/** Swaps this history entry's address for `to`: an old address, so Back skips it. */
+/** Swaps this history entry's address for `to`, so Back skips the one left. */
 export function redirect(to: string) {
   history.replaceState(history.state, "", to);
   shown = location.pathname + location.search;

@@ -1,19 +1,8 @@
 // The one connection to the Live stream (`/api/v1/live`) for every tab of this browser. It
 // runs in a SharedWorker (live-worker.ts); where there is none, in the tab itself.
-import type { DownloadProgress, LoggedEvent } from "./types";
+import type { LoggedEvent, Nudge } from "./types";
 
 const LIVE = "/api/v1/live";
-
-/** Mirrors `Nudge` in crates/bowerbird-core/src/event_bus.rs. */
-export type Nudge =
-  | { name: "download"; download: DownloadProgress }
-  | { name: "job"; job_id: string }
-  | { name: "feed"; indexer_id: string }
-  | { name: "title"; title_id: string }
-  | { name: "scan"; root_id: string; running: boolean }
-  | { name: "import"; running: boolean }
-  | { name: "sink"; kind: string; id: string }
-  | { name: "schedule"; schedule_id: string; running: boolean };
 
 /** `reload`: re-read everything; the stream cannot say what changed. */
 export type LiveMessage = { kind: "event"; event: LoggedEvent } | { kind: "nudge"; nudge: Nudge } | { kind: "reload" };

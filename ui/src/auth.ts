@@ -1,18 +1,7 @@
 // The server's sign-in routes, outside the operations: they work before anyone signs in.
 import { ApiError, authorization, forgetSession, keepSession, sessionValue } from "./api";
 import { redirect } from "./router";
-import type { User } from "./types";
-
-/** What `GET /auth/session` says; mirrors `SessionState` in crates/bowerbird-auth/src/routes.rs. */
-export type SessionState = {
-  /** No user yet: only setup, or a first OIDC sign-in, works. */
-  setup: boolean;
-  /** Email and password sign-in is on. */
-  password: boolean;
-  /** The OIDC provider's name, when OIDC sign-in is on. */
-  oidc: string | null;
-  user: User | null;
-};
+import type { Agent, Consented, OidcStarted, SessionState, SignedIn } from "./types";
 
 const OIDC = "/auth/oidc";
 const OIDC_CALLBACK = "/auth/oidc/callback";
@@ -47,7 +36,7 @@ async function post<T>(path: string, body?: object): Promise<T | undefined> {
 }
 
 async function signedIn(path: string, body: object): Promise<void> {
-  const answer = await post<{ session: string }>(path, body);
+  const answer = await post<SignedIn>(path, body);
   if (!answer) throw new ApiError({ kind: "internal", message: "no session" });
   keepSession(answer.session);
 }
@@ -66,7 +55,7 @@ export async function signOut(): Promise<void> {
 export async function startOidc(): Promise<void> {
   const started = await fetch(OIDC);
   if (!started.ok) throw new ApiError({ kind: "unavailable", message: started.statusText });
-  const { url, pending } = (await started.json()) as { url: string; pending: string };
+  const { url, pending } = (await started.json()) as OidcStarted;
   sessionStorage.setItem(OIDC_PENDING, pending);
   sessionStorage.setItem(OIDC_RETURN, location.pathname + location.search);
   location.assign(url);
@@ -88,15 +77,6 @@ async function finishOidc(): Promise<void> {
   await signedIn(OIDC_CALLBACK, { code, state, pending });
 }
 
-/** Who asks to log in through MCP; mirrors `Client` in crates/bowerbird-auth/src/mcp_login.rs. */
-export type Agent = {
-  name: string;
-  /** The host of its metadata document: who vouches for the name. */
-  host: string;
-  /** Where the browser goes back to. */
-  redirect_host: string;
-};
-
 /** The agent an MCP login request (`/authorize`'s query string) is for. */
 export async function agent(request: string): Promise<Agent> {
   const answer = await post<Agent>("/auth/authorize", { request });
@@ -106,7 +86,7 @@ export async function agent(request: string): Promise<Agent> {
 
 /** Allow or Deny; then the browser goes back to the agent. */
 export async function consent(request: string, allow: boolean): Promise<void> {
-  const answer = await post<{ redirect: string }>("/auth/consent", { request, allow });
+  const answer = await post<Consented>("/auth/consent", { request, allow });
   if (!answer) throw new ApiError({ kind: "internal", message: "no redirect" });
   location.assign(answer.redirect);
 }

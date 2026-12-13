@@ -6,6 +6,7 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 
 use bowerbird_core::id::UserId;
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 use url::{Url, form_urlencoded};
@@ -71,8 +72,8 @@ struct ClientMetadata {
 }
 
 /// What the consent screen names.
-#[derive(Debug, Serialize)]
-pub struct Client {
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct Agent {
     pub name: String,
     /// The host serving its metadata document: who vouches for the name.
     pub host: String,
@@ -82,7 +83,7 @@ pub struct Client {
 
 struct Checked {
     request: AuthorizationRequest,
-    client: Client,
+    agent: Agent,
 }
 
 /// An error of the token endpoint, RFC 6749 5.2.
@@ -157,8 +158,8 @@ impl McpLogin {
     }
 
     /// Who is asking, if the request is one Bowerbird would grant.
-    pub async fn client(&self, query: &str) -> Result<Client, AuthError> {
-        Ok(self.check(query).await?.client)
+    pub async fn agent(&self, query: &str) -> Result<Agent, AuthError> {
+        Ok(self.check(query).await?.agent)
     }
 
     /// Where to send the browser: back to the client with a code, or with `access_denied`.
@@ -169,7 +170,7 @@ impl McpLogin {
         allow: bool,
         now: i64,
     ) -> Result<String, AuthError> {
-        let Checked { request, client } = self.check(query).await?;
+        let Checked { request, agent } = self.check(query).await?;
         let mut redirect = Url::parse(&request.redirect_uri)
             .map_err(|error| refused(format!("redirect_uri: {error}")))?;
         {
@@ -185,7 +186,7 @@ impl McpLogin {
                     code.clone(),
                     Code {
                         client_id: request.client_id,
-                        client_name: client.name,
+                        client_name: agent.name,
                         redirect_uri: request.redirect_uri.clone(),
                         challenge: request.code_challenge,
                         user,
@@ -301,7 +302,7 @@ impl McpLogin {
             return Err(refused("the client's document has no client_name"));
         }
         Ok(Checked {
-            client: Client {
+            agent: Agent {
                 name: client_name,
                 host: document_url.host_str().unwrap_or_default().to_owned(),
                 redirect_host: redirect.host_str().unwrap_or_default().to_owned(),

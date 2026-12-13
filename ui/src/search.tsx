@@ -46,7 +46,7 @@ const PAUSE_MS = 500;
 const FOUND = 8;
 
 /** Puts the cursor in the search bar, as `/` does. */
-export function focusSearch() {
+function focusSearch() {
   window.dispatchEvent(new Event(FOCUS));
 }
 
@@ -102,6 +102,7 @@ export async function addWant(pick: Pick, profileId?: string, scope?: Scope, roo
   // The add may have changed the user's New Want Profile: the next Add dialog must not start on the old one.
   forget("profile_list");
   const ids = idsOf(pick);
+  // #763: start_spacing_seconds spaces the worker's matches apart, so a second quick add would wait.
   if (ids == null || want.matched) return { want };
   try {
     const matched = await call<WantMatchOutput>("want_match", { want_id: want.id, ...ids });
@@ -513,7 +514,7 @@ export function AddDialog(props: {
       : [],
   );
   const { wanted, skipped } = scopeCounts(scope, episodes);
-  const chosen = profile ?? (choices.status === "ready" ? choices.value.newWantProfileId : undefined);
+  const chosen = profile ?? (choices.status === "ready" ? choices.value.new_want_profile_id : undefined);
   const manyRoots = roots.status === "ready" && Object.keys(roots.value.roots).length > 1;
   const rootId = root ?? looked?.root_choice?.root_id;
   const rootStatus = roots.status === "ready" && rootId !== undefined ? roots.value.roots[rootId] : undefined;

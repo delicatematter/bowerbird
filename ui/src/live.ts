@@ -6,7 +6,7 @@ import { SESSION_KEY, sessionEnded, sessionValue } from "./api";
 import { Hub, type HubMessage, type LiveMessage, type TabMessage } from "./live-hub";
 import type { DownloadProgress, LoggedEvent } from "./types";
 
-export type { LiveMessage, Nudge } from "./live-hub";
+export type { LiveMessage } from "./live-hub";
 
 const listeners = new Set<(change: LiveMessage) => void>();
 // Newest progress per Download, newer than any page's copy while the stream is up.

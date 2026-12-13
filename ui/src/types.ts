@@ -379,6 +379,9 @@ export type FieldDiff = {
 /** The filesystem under a storage path, standing for its order of Placement methods. */
 export type FilesystemPreset = "btrfs" | "xfs" | "zfs" | "plain";
 
+/** Which Metadata source serves films. */
+export type FilmSource = "tmdb" | "radarr_metadata";
+
 /** A metadata source's Title, and whether Bowerbird already has it. */
 export type Found = {
   /** Set when it is a Title Bowerbird has; want_add would change that Title. */
@@ -1726,6 +1729,9 @@ export type Selection = AllWord | Chosen;
 
 /** What a Field holds, and so which input edits it. */
 export type Shape = "text" | "integer" | "number" | "switch" | "choice" | "secret" | "profile" | "root" | "list" | "map" | "group" | "any";
+
+/** Which Metadata source serves shows. */
+export type ShowSource = "tmdb" | "skyhook";
 
 /** Whether a show may still announce episodes. */
 export type ShowStatus = "continuing" | "ended";
@@ -3809,4 +3815,98 @@ export type WarningListInput = {
   offset?: number;
   /** Only this Want's Warnings. */
   want_id?: WantId | null;
+};
+
+/** What the UI needs before it can show anything. */
+export type SessionState = {
+  /** The OIDC provider's name, when OIDC sign-in is on. */
+  oidc: string | null;
+  /** Email and password sign-in is on. */
+  password: boolean;
+  /** No user exists: only setup, or a first OIDC sign-in, works. */
+  setup: boolean;
+  /** Who the bearer Session signs in as. */
+  user: User | null;
+};
+
+/** The UI keeps `session` in local storage and sends it as `Authorization: Bearer`. */
+export type SignedIn = {
+  session: string;
+};
+
+/** Where to send the browser, and what its page keeps until the provider sends it back. */
+export type OidcStarted = {
+  pending: string;
+  url: string;
+};
+
+/** What the consent screen names. */
+export type Agent = {
+  /** The host serving its metadata document: who vouches for the name. */
+  host: string;
+  name: string;
+  /** Where the code goes; the spec requires showing it. */
+  redirect_host: string;
+};
+
+export type Consented = {
+  /** Where the browser goes next: back to the agent. */
+  redirect: string;
+};
+
+/**
+ * Something changed that is not worth an Event: a hint for what a live page re-reads.
+ * Never logged, so lost when nobody listens.
+ */
+export type Nudge = {
+  download: DownloadProgress;
+  name: "download";
+} | {
+  job_id: JobId;
+  name: "job";
+} | {
+  indexer_id: IndexerId;
+  name: "feed";
+} | {
+  name: "title";
+  title_id: TitleId;
+} | {
+  name: "scan";
+  root_id: RootId;
+  running: boolean;
+} | {
+  name: "import";
+  running: boolean;
+} | {
+  id: ConfigItemId;
+  kind: string;
+  name: "sink";
+} | {
+  name: "schedule";
+  running: boolean;
+  schedule_id: ScheduleId;
+};
+
+/** The one error every surface renders. `hint` is the suggested fix, for agents. */
+export type OperationError = {
+  hint?: string | null;
+  kind: ErrorKind;
+  message: string;
+};
+
+/**
+ * Which source serves each. Switching keeps every Title: a refresh reads its episodes
+ * again from the new source by number (docs/architecture/metadata.md).
+ */
+export type MetadataSettings = {
+  /**
+   * Where Bowerbird looks films up: `tmdb`, which needs `tmdb.api_key`, or `radarr_metadata`,
+   * Radarr's service, which needs no key.
+   */
+  films: FilmSource;
+  /**
+   * Where Bowerbird looks shows up: `tmdb`, which needs `tmdb.api_key`, or `skyhook`, Sonarr's
+   * service, which needs no key and numbers episodes as TheTVDB does, as release names do.
+   */
+  shows: ShowSource;
 };

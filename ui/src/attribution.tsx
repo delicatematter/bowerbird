@@ -4,7 +4,7 @@
 // docs/architecture/ui.md says why.
 import { call } from "./api";
 import { useLoad } from "./common";
-import type { SettingsEffectiveOutput } from "./types";
+import type { MetadataSettings, SettingsEffectiveOutput } from "./types";
 
 const TMDB = "https://www.themoviedb.org/";
 const TVDB = "https://thetvdb.com/";
@@ -12,16 +12,14 @@ const SONARR = "https://sonarr.tv/";
 const RADARR = "https://radarr.video/";
 const NOTICE = "This product uses the TMDB API but is not endorsed or certified by TMDB.";
 
-type Sources = { films: "tmdb" | "radarr_metadata"; shows: "tmdb" | "skyhook" };
-
 /** `metadata.films` and `metadata.shows`; TMDB for both until the settings are read. */
-export function useSources(): Sources {
+export function useSources(): MetadataSettings {
   const loaded = useLoad("settings_effective", () => call<SettingsEffectiveOutput>("settings_effective", {}), false);
-  const metadata = loaded.status === "ready" ? (loaded.value.settings.metadata as Partial<Sources> | undefined) : undefined;
+  const metadata = loaded.status === "ready" ? (loaded.value.settings.metadata as Partial<MetadataSettings> | undefined) : undefined;
   return { films: metadata?.films ?? "tmdb", shows: metadata?.shows ?? "tmdb" };
 }
 
-const usesTmdb = (sources: Sources) => sources.films === "tmdb" || sources.shows === "tmdb";
+const usesTmdb = (sources: MetadataSettings) => sources.films === "tmdb" || sources.shows === "tmdb";
 
 function Link({ href, children }: { href: string; children: string }) {
   return (
@@ -32,7 +30,7 @@ function Link({ href, children }: { href: string; children: string }) {
 }
 
 /** A source by name, linked to whom the credit goes. */
-function Source({ sources, which }: { sources: Sources; which: "films" | "shows" }) {
+function Source({ sources, which }: { sources: MetadataSettings; which: "films" | "shows" }) {
   if (sources[which] === "tmdb") return <Link href={TMDB}>TMDB</Link>;
   return which === "films" ? (
     <>

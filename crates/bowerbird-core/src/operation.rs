@@ -69,7 +69,7 @@ crate::text_enum! {
 }
 
 /// The one error every surface renders. `hint` is the suggested fix, for agents.
-#[derive(Debug, Clone, thiserror::Error, Serialize)]
+#[derive(Debug, Clone, thiserror::Error, Serialize, JsonSchema)]
 #[error("{kind}: {message}")]
 pub struct OperationError {
     pub kind: ErrorKind,

@@ -11,6 +11,8 @@ use std::fs;
 use std::path::Path;
 
 use bowerbird_core::Registry;
+use schemars::JsonSchema;
+use schemars::generate::SchemaSettings;
 use serde_json::{Map, Value};
 
 const HEADER: &str =
@@ -20,9 +22,33 @@ const HEADER: &str =
 
 type Renames = BTreeMap<String, String>;
 
-/// Every operation's input and output, plus each `$defs` entry once. An input definition
-/// that differs from the output one of the same name (defaults make fields optional) gets an
-/// `Input` suffix.
+/// What the pages read outside an operation's answer: the sign-in routes, the Live stream's
+/// Nudges, an error body and the metadata settings.
+fn served() -> Vec<Value> {
+    vec![
+        served_schema::<bowerbird_auth::SessionState>(),
+        served_schema::<bowerbird_auth::SignedIn>(),
+        served_schema::<bowerbird_auth::OidcStarted>(),
+        served_schema::<bowerbird_auth::Agent>(),
+        served_schema::<bowerbird_auth::Consented>(),
+        served_schema::<bowerbird_core::Nudge>(),
+        served_schema::<bowerbird_core::OperationError>(),
+        served_schema::<bowerbird_metadata::MetadataSettings>(),
+    ]
+}
+
+/// As the registry makes an output schema, keeping the title: it names the type.
+fn served_schema<T: JsonSchema>() -> Value {
+    SchemaSettings::draft2020_12()
+        .for_serialize()
+        .into_generator()
+        .into_root_schema_for::<T>()
+        .to_value()
+}
+
+/// Every operation's input and output and each served type, plus each `$defs` entry once.
+/// An input definition that differs from the output one of the same name (defaults make
+/// fields optional) gets an `Input` suffix.
 fn render(registry: &Registry) -> String {
     let mut defs: BTreeMap<String, (Value, Renames)> = BTreeMap::new();
     let mut roots: Vec<(String, Value, Renames)> = Vec::new();
@@ -37,6 +63,17 @@ fn render(registry: &Registry) -> String {
             let renames = collect(&schema, input, &mut defs);
             roots.push((format!("{}{suffix}", pascal(spec.name)), schema, renames));
         }
+    }
+    for mut schema in served() {
+        let renames = collect(&schema, false, &mut defs);
+        let name = match schema
+            .as_object_mut()
+            .and_then(|object| object.remove("title"))
+        {
+            Some(Value::String(name)) => name,
+            other => panic!("a served type's schema has no title: {other:?}"),
+        };
+        roots.push((name, schema, renames));
     }
     let mut out = String::from(HEADER);
     for (name, (schema, renames)) in &defs {

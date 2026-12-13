@@ -1,20 +1,13 @@
 import { useState, type FormEvent } from "react";
 import { call, type OperationError } from "../api";
-import { ErrorBox, Loading, toOperationError, useLoad } from "../common";
-import type { ProfileCheckOutput, ProfileListOutput, ProfileSummary } from "../types";
+import { ErrorBox, Loading, toOperationError, useChoices } from "../common";
+import type { ProfileCheckOutput, ProfileSummary } from "../types";
 import { countOf, profileWords, qualityLabel } from "../words";
 import { ConfigKind, type Seed } from "./SettingsBlocks";
 
-/** What changes a Profile or which Titles have it. */
-const CHANGES = ["config_applied", "want_added", "want_changed", "title_changed", "title_removed"];
-
 /** Each Profile as fields, its Levels as rows. Saving a built-in one makes a Config Profile of its id. */
 export function Profiles() {
-  const loaded = useLoad(
-    "profile_list:full",
-    () => call<ProfileListOutput>("profile_list"),
-    (change) => change.kind === "event" && CHANGES.includes(change.event.name),
-  );
+  const loaded = useChoices();
   return (
     <section>
       {loaded.status === "loading" && <Loading />}

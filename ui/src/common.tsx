@@ -8,9 +8,7 @@ import type {
   Kind,
   Part,
   PartState,
-  ProfileId,
   ProfileListOutput,
-  ProfileSummary,
   RootId,
   RootListOutput,
   RootStatus,
@@ -254,15 +252,15 @@ export function PartPill({ part, download }: { part: Part; download?: DownloadPr
   return <StatePill state={part.state} label={label} />;
 }
 
-/** The Profiles a Want can name, and the one the signed-in user's new Want starts on. */
-export function useChoices(): Loaded<{ profiles: ProfileSummary[]; newWantProfileId: ProfileId }> {
+/** What changes a Profile or which Titles have it. */
+const PROFILE_CHANGES = ["config_applied", "want_added", "want_changed", "title_changed", "title_removed"];
+
+/** The Profiles, which Titles and users have each, and the one the signed-in user's new Want starts on. */
+export function useChoices(): Loaded<ProfileListOutput> {
   return useLoad(
     "profile_list",
-    async () => {
-      const listed = await call<ProfileListOutput>("profile_list");
-      return { profiles: listed.profiles, newWantProfileId: listed.new_want_profile_id };
-    },
-    (change) => change.kind === "event" && change.event.name === "config_applied",
+    () => call<ProfileListOutput>("profile_list"),
+    (change) => change.kind === "event" && PROFILE_CHANGES.includes(change.event.name),
   );
 }
 
@@ -276,6 +274,15 @@ export function useRoots() {
     (change) =>
       (change.kind === "event" && change.event.name === "config_applied") ||
       (change.kind === "nudge" && change.nudge.name === "scan" && !change.nudge.running),
+  );
+}
+
+/** An address with nothing behind it, or a Want gone once fulfilled or cancelled. */
+export function NotFound() {
+  return (
+    <Empty title="No page here">
+      <Link to="/">Back to the library</Link>
+    </Empty>
   );
 }
 

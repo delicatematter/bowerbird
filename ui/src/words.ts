@@ -651,6 +651,7 @@ const STEP_WORDS: Record<string, string> = {
   engine: "Stopped",
 };
 
+// #767: once the server sends these words and missedLead's and missedWords', the copies go.
 /** Why Releases were ruled out, after their count: "3 fit no level"; the engine's `cause_words` says the same. */
 export const RULED_OUT_WORDS: Record<RuledOut, string> = {
   parts: "for other episodes",

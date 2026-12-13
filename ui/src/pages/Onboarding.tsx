@@ -97,8 +97,7 @@ function Paths({ onNext }: { onNext: () => void }) {
   const [filesystem, setFilesystem] = useState("");
   const [holds, setHolds] = useState("");
   const [isDefault, setDefault] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<OperationError>();
+  const { pending: busy, error, run } = useAction();
   if (roots.status === "loading") return <Loading />;
   if (roots.status === "failed") return <ErrorBox error={roots.error} />;
   const added = Object.entries(roots.value.roots);
@@ -109,18 +108,16 @@ function Paths({ onNext }: { onNext: () => void }) {
   const besideAny = ["path", "root_id", "holds", "storage"].some(under);
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    setBusy(true);
-    setError(undefined);
     const storage = filesystem ? { filesystem } : undefined;
-    call("root_add", { root_id: rootId, path, holds: holds.trim() || undefined, storage, default: isDefault })
-      .then(() => {
+    run(
+      () => call("root_add", { root_id: rootId, path, holds: holds.trim() || undefined, storage, default: isDefault }),
+      () => {
         setPath("");
         setName(undefined);
         setHolds("");
         setDefault(false);
-      })
-      .catch((e: unknown) => setError(toOperationError(e)))
-      .finally(() => setBusy(false));
+      },
+    );
   };
   return (
     <>
@@ -306,7 +303,7 @@ function ImportStep({ onNext }: { onNext: () => void }) {
   if (roots.status === "failed") return <ErrorBox error={roots.error} />;
   const state = run.value;
   const rootIds = Object.entries(roots.value.roots).filter(([, r]) => r.holds).map(([id]) => id);
-  const profileId = profile ?? choices.value.newWantProfileId;
+  const profileId = profile ?? choices.value.new_want_profile_id;
   const input = () => {
     const access = (source: Source) =>
       given[source].url.trim()

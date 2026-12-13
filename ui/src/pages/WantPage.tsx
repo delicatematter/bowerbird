@@ -1,20 +1,21 @@
 import { type ReactNode, useEffect, useState } from "react";
-import { MAX_PAGE, call, type OperationError } from "../api";
+import { call, type OperationError } from "../api";
 import { ChoosingTable } from "../choosing";
 import { Confirm, useConfirm } from "../confirm";
 import { WantActions } from "../actions";
 import {
   Ago,
   DownloadBar,
-  Empty,
   ErrorBox,
   KindTag,
   Loading,
+  NotFound,
   Poster,
   Tags,
   WantPill,
   announceChange,
   toOperationError,
+  useAction,
   useLoad,
 } from "../common";
 import { named, useNow } from "../live";
@@ -24,7 +25,6 @@ import { Link, navigate } from "../router";
 import { ScopePicker, ScopePreview, type Episode } from "../scope";
 import type {
   Collecting,
-  EventListOutput,
   IndexerListOutput,
   Part,
   Refusal,
@@ -43,7 +43,6 @@ import type {
   WarningListOutput,
 } from "../types";
 import {
-  WANT_STATE_LABEL,
   countOf,
   countsWords,
   dateLabel,
@@ -85,7 +84,7 @@ export function WantPage({ wantId }: { wantId: string }) {
   const [scoping, setScoping] = useState(false);
   if (loaded.status === "loading") return <Loading />;
   if (loaded.status === "failed") {
-    if (loaded.error.kind === "not_found") return <WantEnded wantId={wantId} />;
+    if (loaded.error.kind === "not_found") return <NotFound />;
     return <ErrorBox error={loaded.error} />;
   }
   const { want, title: got, warnings, hasIndexers } = loaded.value;
@@ -279,46 +278,6 @@ function Choosing({ collecting, profileId }: { collecting: Collecting; profileId
   );
 }
 
-/**
- * A Want gone from its address: fulfilled or cancelled, read from its Event, and its Title.
- * Older than the last 500 of either, it reads as gone.
- */
-function WantEnded({ wantId }: { wantId: string }) {
-  const ended = useLoad(
-    `want_ended:${wantId}`,
-    async () => {
-      for (const name of ["want_fulfilled", "want_cancelled"] as const) {
-        const { items } = await call<EventListOutput>("event_list", { name, limit: MAX_PAGE });
-        for (const event of items) {
-          if ((event.name === "want_fulfilled" || event.name === "want_cancelled") && event.want.id === wantId) {
-            return { fulfilled: event.name === "want_fulfilled", title: event.want.title };
-          }
-        }
-      }
-      return null;
-    },
-    false,
-  );
-  if (ended.status === "loading") return <Loading />;
-  if (ended.status === "failed") return <ErrorBox error={ended.error} />;
-  if (!ended.value) {
-    return (
-      <Empty title="Not found">
-        <Link to="/wants">Wants</Link>
-      </Empty>
-    );
-  }
-  const { fulfilled, title } = ended.value;
-  return (
-    <Empty title={fulfilled ? WANT_STATE_LABEL.available : "Cancelled"}>
-      <Link to={`/titles/${title.id}`}>
-        {title.name}
-        {title.year != null && ` (${title.year})`}
-      </Link>
-    </Empty>
-  );
-}
-
 /** A Want added by name only: the same search as adding, to pick which one was meant. */
 function MatchPicker({ want, onMatched }: { want: Want; onMatched: () => void }) {
   const { title } = want;
@@ -327,13 +286,8 @@ function MatchPicker({ want, onMatched }: { want: Want; onMatched: () => void })
     () => call<TitleSearchOutput>("title_search", { kind: title.kind, name: title.name, year: title.year }),
     false,
   );
-  const [error, setError] = useState<OperationError>();
-  const pick = (picked: TitleMetadata) => {
-    setError(undefined);
-    call<WantMatchOutput>("want_match", { want_id: want.id, ...picked.ids })
-      .then(onMatched)
-      .catch((e: unknown) => setError(toOperationError(e)));
-  };
+  const { error, run } = useAction();
+  const pick = (picked: TitleMetadata) => run(() => call<WantMatchOutput>("want_match", { want_id: want.id, ...picked.ids }), onMatched);
   return (
     <section className="panel">
       <h2>Match</h2>
@@ -415,16 +369,12 @@ function ScopeEditor(props: { want: Want; episodes: Episode[]; onDone: () => voi
 /** Starts a search for every missing film or episode of the Want. */
 function SearchNow(props: { want: Want; disabled: boolean; onChanged: (notice?: string) => void }) {
   const { want, disabled, onChanged } = props;
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<OperationError>();
-  const search = () => {
-    setBusy(true);
-    setError(undefined);
-    call<WantSearchOutput>("want_search", { want_id: want.id })
-      .then(({ jobs }) => onChanged(jobs.length === 0 ? "Already running" : undefined))
-      .catch((e: unknown) => setError(toOperationError(e)))
-      .finally(() => setBusy(false));
-  };
+  const { pending: busy, error, run } = useAction();
+  const search = () =>
+    run(
+      () => call<WantSearchOutput>("want_search", { want_id: want.id }),
+      ({ jobs }) => onChanged(jobs.length === 0 ? "Already running" : undefined),
+    );
   return (
     <>
       <button type="button" disabled={busy || disabled} onClick={search}>

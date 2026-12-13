@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
-import { call, type OperationError } from "../api";
-import { Empty, ErrorBox, Loading, toOperationError, useAction, useLoad } from "../common";
+import { call } from "../api";
+import { Empty, ErrorBox, Loading, useAction, useLoad } from "../common";
 import { Confirm, useConfirm } from "../confirm";
 import { session } from "../auth";
 import type { LiveMessage } from "../live";
@@ -24,16 +24,10 @@ export function Account({ user, onChanged }: { user: User; onChanged: () => void
 
 function DisplayName({ user, onChanged }: { user: User; onChanged: () => void }) {
   const [name, setName] = useState(user.display_name ?? "");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<OperationError>();
+  const { pending: busy, error, run } = useAction();
   const save = (event: FormEvent) => {
     event.preventDefault();
-    setBusy(true);
-    setError(undefined);
-    call<User>("user_set", { display_name: name })
-      .then(onChanged)
-      .catch((e: unknown) => setError(toOperationError(e)))
-      .finally(() => setBusy(false));
+    run(() => call<User>("user_set", { display_name: name }), onChanged);
   };
   return (
     <form className="toolbar" onSubmit={save}>

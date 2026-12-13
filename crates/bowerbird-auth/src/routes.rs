@@ -11,11 +11,12 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use bowerbird_core::{Caller, ErrorKind, OperationError};
 use bowerbird_rest::ApiError;
+use schemars::JsonSchema;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 use crate::auth::{Auth, AuthError};
-use crate::mcp_login::{self, Client, McpLogin};
+use crate::mcp_login::{self, Agent, McpLogin};
 use crate::oidc::{self, Pending};
 use crate::operations;
 use crate::user::{Email, User};
@@ -162,8 +163,8 @@ fn failure(error: OperationError) -> Response {
 }
 
 /// What the UI needs before it can show anything.
-#[derive(Debug, Serialize)]
-struct SessionState {
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct SessionState {
     /// No user exists: only setup, or a first OIDC sign-in, works.
     setup: bool,
     /// Email and password sign-in is on.
@@ -216,8 +217,8 @@ fn body<T: DeserializeOwned>(headers: &HeaderMap, body: &Bytes) -> Result<T, Api
 }
 
 /// The UI keeps `session` in local storage and sends it as `Authorization: Bearer`.
-#[derive(Debug, Serialize)]
-struct SignedIn {
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct SignedIn {
     session: String,
 }
 
@@ -304,8 +305,8 @@ async fn sign_out(State(auth): State<Auth>, headers: HeaderMap) -> Response {
 }
 
 /// Where to send the browser, and what its page keeps until the provider sends it back.
-#[derive(Debug, Serialize)]
-struct OidcStarted {
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct OidcStarted {
     url: String,
     pending: String,
 }
@@ -399,8 +400,8 @@ struct ConsentInput {
     allow: bool,
 }
 
-#[derive(Serialize)]
-struct Consented {
+#[derive(Serialize, JsonSchema)]
+pub struct Consented {
     /// Where the browser goes next: back to the agent.
     redirect: String,
 }
@@ -436,11 +437,11 @@ async fn authorize(
     State(auth): State<Auth>,
     headers: HeaderMap,
     bytes: Bytes,
-) -> Result<Json<Client>, ApiError> {
+) -> Result<Json<Agent>, ApiError> {
     let input: AuthorizeInput = body(&headers, &bytes)?;
     let (login, _) = consenting(&auth, &headers).await?;
     Ok(Json(
-        login.client(&input.request).await.map_err(login_refused)?,
+        login.agent(&input.request).await.map_err(login_refused)?,
     ))
 }
 

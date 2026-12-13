@@ -218,7 +218,7 @@ function ProfilePick({ onPick, onCancel }: { onPick: (profileId: string) => void
   const [picked, setPicked] = useState<string>();
   if (choices.status === "loading") return <Loading />;
   if (choices.status === "failed") return <ErrorBox error={choices.error} />;
-  const chosen = picked ?? choices.value.newWantProfileId;
+  const chosen = picked ?? choices.value.new_want_profile_id;
   return (
     <div className="profile-pick">
       <ProfileSelect value={chosen} onChange={setPicked} />

@@ -190,13 +190,6 @@ const sizeWords = (judged: Judged) =>
 const perHourWords = (judged: Judged) =>
   judged.per_hour == null ? "–" : `${judged.per_hour.replace(/ GB\/h$/, "")}${judged.running_assumed ? " (assumed)" : ""}`;
 
-/** "1 · 2160p, on target", or "none" for a Release meeting no Level. */
-function levelWords(judged: Judged): string {
-  if (judged.level == null) return "none";
-  const resolution = judged.level_name?.replace(/^level \d+, /, "");
-  return `${judged.level}${resolution ? ` · ${resolution}` : ""}${judged.on_target ? ", on target" : ""}`;
-}
-
 function Seen(props: { steps: StepResult[]; offered: Offered[]; picked?: Offered; distinct: number }) {
   const { steps, offered, picked, distinct } = props;
   const searched = steps.flatMap((step) => (step.detail?.name === "searched" ? [{ step, detail: step.detail }] : []));
@@ -227,7 +220,10 @@ function Seen(props: { steps: StepResult[]; offered: Offered[]; picked?: Offered
               </td>
               <td data-label="Size" className="num">{sizeWords(o.judged)}</td>
               <td data-label="GB/h" className="num">{perHourWords(o.judged)}</td>
-              <td data-label="Level">{levelWords(o.judged)}</td>
+              <td data-label="Level">
+                {o.judged.level_name ?? "none"}
+                {o.judged.on_target && ", on target"}
+              </td>
               <td data-label="Seeders" className="num">{o.judged.seeders ?? "–"}</td>
               <td data-label="Indexer">{o.indexers.join(", ")}</td>
             </tr>

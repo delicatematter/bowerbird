@@ -35,38 +35,15 @@ export const SETTINGS: Entry[] = [
   { page: "advanced", label: "Advanced" },
 ];
 
-const FIRST = `/settings/${SETTINGS[0]?.page ?? "library"}`;
-
-/** Old top-level addresses and where they live now. */
-export const MOVED: Record<string, string> = {
-  "/disk": "/settings/disk",
-  "/warnings": "/settings/warnings",
-  "/profiles": "/settings/profiles",
-  "/config": "/settings/library",
-  "/account": "/settings/account",
-};
-
-/** Settings addresses that changed: Settings itself opens its first subpage; Config was split up. */
-export const RENAMED: Record<string, string> = {
-  "/settings": FIRST,
-  "/settings/config": FIRST,
-};
+export const FIRST_SETTINGS = `/settings/${SETTINGS[0]?.page ?? "library"}`;
 
 export function isSettingsPage(page: string): page is SettingsPage {
   return SETTINGS.some((entry) => entry.page === page);
 }
 
-export function useOpenWarnings(): { open: number; dismissed: number } {
+function useOpenWarnings(): number {
   const all = useLoad("warning_list", () => call<WarningListOutput>("warning_list", { limit: 1 }), warningsChanged);
-  const hidden = useLoad(
-    "warning_list:dismissed",
-    () => call<WarningListOutput>("warning_list", { dismissed: true, limit: 1 }),
-    warningsChanged,
-  );
-  return {
-    open: all.status === "ready" ? all.value.total : 0,
-    dismissed: hidden.status === "ready" ? hidden.value.total : 0,
-  };
+  return all.status === "ready" ? all.value.total : 0;
 }
 
 export type Waiting = { page: SettingsPage; count: number; words: string[] };
@@ -83,7 +60,7 @@ export function useWaiting(): Waiting[] {
       counts.push([disk.files, `${disk.files} not recognised`], [disk.picks, `${disk.picks} to pick`]);
       counts.push([disk.notFound, `${disk.notFound} not found`]);
     }
-    if (page === "warnings") counts.push([warnings.open, countOf(warnings.open, "Warning")]);
+    if (page === "warnings") counts.push([warnings, countOf(warnings, "Warning")]);
     counts.push([keys, countOf(keys, "unknown setting")]);
     const shown = counts.filter(([n]) => n > 0);
     const count = shown.reduce((sum, [n]) => sum + n, 0);

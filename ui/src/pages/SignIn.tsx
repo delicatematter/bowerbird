@@ -1,8 +1,8 @@
 import { useState, type FormEvent, type ReactNode } from "react";
 import { call, type OperationError } from "../api";
-import { agent, consent, setup, signIn, startOidc, type SessionState } from "../auth";
-import { ErrorBox, Loading, toOperationError, useLoad } from "../common";
-import type { User } from "../types";
+import { agent, consent, setup, signIn, startOidc } from "../auth";
+import { ErrorBox, Loading, toOperationError, useAction, useLoad } from "../common";
+import type { SessionState, User } from "../types";
 
 /** A small centred card: the pages shown before the app. */
 function Card({ title, children }: { title: string; children: ReactNode }) {
@@ -20,18 +20,12 @@ function Card({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-/** Runs `action` on submit, showing its error; `done` after it succeeds. */
-function useSubmit(action: () => Promise<unknown>, done: () => void) {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<OperationError>();
+/** Runs `work` on submit, showing its error; `done` after it succeeds. */
+function useSubmit(work: () => Promise<unknown>, done: () => void) {
+  const { pending: busy, error, run } = useAction();
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    setBusy(true);
-    setError(undefined);
-    action()
-      .then(done)
-      .catch((e: unknown) => setError(toOperationError(e)))
-      .finally(() => setBusy(false));
+    run(work, done);
   };
   return { busy, error, submit };
 }
@@ -154,16 +148,8 @@ export const AUTHORIZE_PAGE = "/authorize";
 export function Consent({ user }: { user: User }) {
   const request = location.search.slice(1);
   const asking = useLoad(`authorize:${request}`, () => agent(request), false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<OperationError>();
-  const answer = (allow: boolean) => {
-    setBusy(true);
-    setError(undefined);
-    consent(request, allow).catch((e: unknown) => {
-      setError(toOperationError(e));
-      setBusy(false);
-    });
-  };
+  const { pending: busy, error, run } = useAction();
+  const answer = (allow: boolean) => run(() => consent(request, allow));
   if (asking.status === "loading") return <Loading />;
   if (asking.status === "failed") {
     return <ErrorBox error={asking.error} />;
