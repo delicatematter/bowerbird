@@ -18,6 +18,7 @@ import {
   useLoad,
   type Loaded,
 } from "../common";
+import { Confirm, useConfirm } from "../confirm";
 import { type LiveMessage, liveDownload, named, useNow } from "../live";
 import { Link, navigate } from "../router";
 import { AddDialog, SearchLink, addWant, type Pick } from "../search";
@@ -566,19 +567,20 @@ function SearchBetter({ title, parts }: { title: Title; parts: Part[] }) {
 
 /** Says what removing does to the files, from `title_remove`'s plan, before it happens. */
 function Remove({ title }: { title: Title }) {
-  const [plan, setPlan] = useState<TitleRemoveOutput>();
+  const confirm = useConfirm<TitleRemoveOutput>();
+  const plan = confirm.asking;
   const action = useAction();
   const busy = action.pending;
   const error = action.error;
   const run = (planOnly: boolean) =>
     action.run(
       () => call<TitleRemoveOutput>("title_remove", { title_id: title.id, plan: planOnly }),
-      (done) => (planOnly ? setPlan(done) : navigate("/")),
+      (done) => (planOnly ? confirm.ask(done) : navigate("/")),
     );
   return (
     <div className="remove">
       {plan ? (
-        <p className="confirm" role="alert">
+        <Confirm as="div" back="Keep it" busy={busy} onBack={confirm.back}>
           Remove {title.name}
           {title.year != null && ` (${title.year})`}?{" "}
           {plan.files === 0
@@ -598,13 +600,10 @@ function Remove({ title }: { title: Title }) {
           )}
           <button type="button" className="danger" disabled={busy} onClick={() => run(false)}>
             {busy ? "Removing…" : plan.deletes_files && plan.files > 0 ? "Remove and delete files" : "Remove"}
-          </button>{" "}
-          <button type="button" disabled={busy} onClick={() => setPlan(undefined)}>
-            Keep it
           </button>
-        </p>
+        </Confirm>
       ) : (
-        <button type="button" className="danger" disabled={busy} onClick={() => run(true)}>
+        <button ref={confirm.opener} type="button" className="danger" disabled={busy} onClick={() => run(true)}>
           Remove…
         </button>
       )}

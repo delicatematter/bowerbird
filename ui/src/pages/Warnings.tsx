@@ -13,6 +13,7 @@ import {
   useChoices,
   useLoad,
 } from "../common";
+import { Confirm, useConfirm } from "../confirm";
 import type { LiveMessage } from "../live";
 import { ProfileSelect } from "../profile-select";
 import { Link, useLocation } from "../router";
@@ -148,7 +149,8 @@ export function WarningAnswers({ warning }: { warning: WarningDetail }) {
   const [sent, setSent] = useState<WarningAnswer>();
   // Wanting again a Title only a scan adopted needs a Profile to look for.
   const [choosing, setChoosing] = useState(false);
-  const [removing, setRemoving] = useState(false);
+  const confirm = useConfirm();
+  const removing = confirm.asking === true;
   const want = warning.title_want;
   const needsProfile = !want && warning.title?.profile_id == null;
   const answer = (choice: WarningAnswer, profile_id?: string) => {
@@ -157,7 +159,7 @@ export function WarningAnswers({ warning }: { warning: WarningDetail }) {
       return;
     }
     if (choice === "remove" && !removing) {
-      setRemoving(true);
+      confirm.ask(true);
       return;
     }
     setSent(choice);
@@ -165,7 +167,7 @@ export function WarningAnswers({ warning }: { warning: WarningDetail }) {
       () => call("warning_answer", { warning_id: warning.id, answer: choice, profile_id }),
       () => {
         setChoosing(false);
-        setRemoving(false);
+        confirm.done();
       },
     );
   };
@@ -180,23 +182,21 @@ export function WarningAnswers({ warning }: { warning: WarningDetail }) {
       ) : choosing ? (
         <ProfilePick onPick={(id) => answer("want", id)} onCancel={() => setChoosing(false)} />
       ) : removing ? (
-        <p className="confirm" role="alert">
+        <Confirm back="Back" busy={action.pending} onBack={confirm.back}>
           {warning.title?.kind === "film"
             ? `Remove ${warning.title.name}? Nothing more is downloaded for it.`
             : `Leave ${episodes || "these episodes"} out? With nothing else on disk, the show goes.`}{" "}
           <button type="button" className="danger" disabled={action.pending} onClick={() => answer("remove")}>
             {WARNING_ANSWER_LABEL.remove}
-          </button>{" "}
-          <button type="button" disabled={action.pending} onClick={() => setRemoving(false)}>
-            Back
           </button>
-        </p>
+        </Confirm>
       ) : (
         <div className="actions">
           {want && <WantPill state={want.state} to={`/wants/${want.id}`} />}
           {warning.answers.map((choice) => (
             <button
               key={choice}
+              ref={choice === "remove" ? confirm.opener : undefined}
               type="button"
               className={choice === "cancel" ? "danger" : choice === "remove" ? undefined : "primary"}
               disabled={action.pending}

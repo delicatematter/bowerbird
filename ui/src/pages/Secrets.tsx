@@ -2,6 +2,7 @@
 import { Fragment, useState } from "react";
 import { call } from "../api";
 import { Empty, ErrorBox, Loading, useAction } from "../common";
+import { Confirm, useConfirm } from "../confirm";
 import { useSecretList } from "../fields";
 import { Link } from "../router";
 import type { SecretUse } from "../types";
@@ -32,14 +33,12 @@ export function Secrets() {
   const list = useSecretList();
   const action = useAction();
   const [copied, setCopied] = useState(false);
-  const [confirming, setConfirming] = useState<string>();
   if (list.status === "loading") return <Loading />;
   if (list.status === "failed") return <ErrorBox error={list.error} />;
   const { recipient, secrets } = list.value;
   const copy = () => {
     void navigator.clipboard.writeText(recipient).then(() => setCopied(true));
   };
-  const remove = (name: string) => action.run(() => call("secret_remove", { name }), () => setConfirming(undefined));
   return (
     <>
       <h2 className="section-title">Secrets</h2>
@@ -78,22 +77,7 @@ export function Secrets() {
                     </td>
                     <td>{secret.used_by.length === 0 ? <span className="muted">unused</span> : <UsedBy uses={secret.used_by} />}</td>
                     <td>
-                      {secret.set &&
-                        secret.used_by.length === 0 &&
-                        (confirming === secret.name ? (
-                          <span className="confirm">
-                            <button type="button" className="danger" disabled={action.pending} onClick={() => remove(secret.name)}>
-                              Delete
-                            </button>
-                            <button type="button" disabled={action.pending} onClick={() => setConfirming(undefined)}>
-                              Back
-                            </button>
-                          </span>
-                        ) : (
-                          <button type="button" aria-label={`Delete ${secret.name}`} onClick={() => setConfirming(secret.name)}>
-                            Delete…
-                          </button>
-                        ))}
+                      {secret.set && secret.used_by.length === 0 && <Delete name={secret.name} action={action} />}
                     </td>
                   </tr>
                 ))}
@@ -103,5 +87,28 @@ export function Secrets() {
         )}
       </div>
     </>
+  );
+}
+
+function Delete({ name, action }: { name: string; action: ReturnType<typeof useAction> }) {
+  const confirm = useConfirm();
+  if (confirm.asking) {
+    return (
+      <Confirm as="span" back="Back" busy={action.pending} onBack={confirm.back}>
+        <button
+          type="button"
+          className="danger"
+          disabled={action.pending}
+          onClick={() => action.run(() => call("secret_remove", { name }), confirm.done)}
+        >
+          Delete
+        </button>
+      </Confirm>
+    );
+  }
+  return (
+    <button ref={confirm.opener} type="button" aria-label={`Delete ${name}`} onClick={() => confirm.ask(true)}>
+      Delete…
+    </button>
   );
 }

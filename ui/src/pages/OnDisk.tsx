@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { call, type OperationError } from "../api";
 import { Ago, Empty, ErrorBox, Loading, Pager, announceChange, toOperationError, useAction, useLoad } from "../common";
+import { Confirm, useConfirm } from "../confirm";
 import { type LiveMessage, onChange } from "../live";
 import { Candidates } from "../pick";
 import { Link, navigate, useLocation } from "../router";
@@ -454,7 +455,7 @@ function Scans() {
 /** Why the latest scan of a place changed nothing there, and what to do about it. */
 function Refused(props: { root: RootStatus; refused: ScanRefusal; busy: boolean; onScanAnyway: () => void }) {
   const { root, refused, busy, onScanAnyway } = props;
-  const [confirming, setConfirming] = useState(false);
+  const confirm = useConfirm();
   const overridable = refused.cause === "too_many_gone" || refused.cause === "empty";
   const what: Record<ScanRefusal["cause"], ReactNode> = {
     too_many_gone: (
@@ -488,19 +489,16 @@ function Refused(props: { root: RootStatus; refused: ScanRefusal; busy: boolean;
         )}
       </p>
       {overridable &&
-        (confirming ? (
-          <p className="confirm">
+        (confirm.asking ? (
+          <Confirm back="Back" busy={busy} onBack={confirm.back}>
             Mark {refused.gone} files gone? Each raises a File gone Warning.{" "}
             <button type="button" className="danger" disabled={busy} onClick={onScanAnyway}>
               {busy ? "Scanning…" : "Mark them gone"}
-            </button>{" "}
-            <button type="button" disabled={busy} onClick={() => setConfirming(false)}>
-              Back
             </button>
-          </p>
+          </Confirm>
         ) : (
           <p>
-            <button type="button" onClick={() => setConfirming(true)}>
+            <button ref={confirm.opener} type="button" onClick={() => confirm.ask(true)}>
               Scan anyway…
             </button>
           </p>
@@ -511,7 +509,8 @@ function Refused(props: { root: RootStatus; refused: ScanRefusal; busy: boolean;
 
 /** One file or folder the scan left alone, and what a person can say about it. */
 function FileRow({ rootId, file, showRoot }: { rootId: string; file: Unmatched; showRoot?: boolean }) {
-  const [mode, setMode] = useState<"identify" | "ignore">();
+  const [identifying, setIdentifying] = useState(false);
+  const confirm = useConfirm();
   const ignore = useAction();
   const identifiable = IDENTIFIABLE.includes(file.reason);
   return (
@@ -524,21 +523,21 @@ function FileRow({ rootId, file, showRoot }: { rootId: string; file: Unmatched; 
             {UNMATCHABLE_SHORT[file.reason]}
           </span>
         </span>
-        {mode === undefined && (
+        {!identifying && !confirm.asking && (
           <span className="disk-file-actions">
             {identifiable && (
-              <button type="button" className="primary" onClick={() => setMode("identify")}>
+              <button type="button" className="primary" onClick={() => setIdentifying(true)}>
                 Say what it is…
               </button>
             )}
-            <button type="button" onClick={() => setMode("ignore")}>
+            <button ref={confirm.opener} type="button" onClick={() => confirm.ask(true)}>
               Ignore…
             </button>
           </span>
         )}
       </div>
-      {mode === "ignore" && (
-        <p className="confirm" role="alert">
+      {confirm.asking && (
+        <Confirm back="Back" busy={ignore.pending} onBack={confirm.back}>
           Ignore it for good? Nothing on disk changes.{" "}
           <button
             type="button"
@@ -547,14 +546,11 @@ function FileRow({ rootId, file, showRoot }: { rootId: string; file: Unmatched; 
             onClick={() => ignore.run(() => call("library_ignore", { root_id: rootId, path: file.path }))}
           >
             {ignore.pending ? "Ignoring…" : "Ignore it"}
-          </button>{" "}
-          <button type="button" disabled={ignore.pending} onClick={() => setMode(undefined)}>
-            Back
           </button>
-        </p>
+        </Confirm>
       )}
       {ignore.error && <ErrorBox error={ignore.error} />}
-      {mode === "identify" && <Identify rootId={rootId} file={file} onBack={() => setMode(undefined)} />}
+      {identifying && <Identify rootId={rootId} file={file} onBack={() => setIdentifying(false)} />}
     </li>
   );
 }

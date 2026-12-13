@@ -197,3 +197,9 @@ The project (#369): pages read like a control panel, not a narrator. A page show
 **Over:** leaving `title_changed` out of Activity.
 **Because:** a scan's matches are each a Title gaining its name, poster and Profile, and the same Event carries a person's Profile or Follow change; folding keeps them in the history without one first scan filling the first screen.
 **Revisit if:** another Event kind comes in runs.
+
+### A destructive action asks in place, focused on the safe choice
+**Chose:** one inline `Confirm` (`ui/src/confirm.tsx`), focus on the safe choice.
+**Over:** a modal dialog; the browser's `confirm()`; focus on the destructive button.
+**Because:** #494: the question stays beside what it is about, and a keyboard user who opened it by mistake loses nothing with a second Enter.
+**Revisit if:** a confirm needs more than a sentence and two buttons, such as a choice of what to keep.

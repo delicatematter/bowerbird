@@ -1,11 +1,12 @@
 import { useState } from "react";
 import { call, type OperationError } from "./api";
 import { ErrorBox, announceChange, toOperationError } from "./common";
+import { Confirm, useConfirm } from "./confirm";
 import type { Want } from "./types";
 
 /** Cancel, which asks once, in the page. */
 export function WantActions({ want, onChanged }: { want: Want; onChanged: (want: Want) => void }) {
-  const [confirming, setConfirming] = useState(false);
+  const confirm = useConfirm();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<OperationError>();
 
@@ -14,7 +15,7 @@ export function WantActions({ want, onChanged }: { want: Want; onChanged: (want:
     setError(undefined);
     call<Want>(operation, { want_id: want.id })
       .then((changed) => {
-        setConfirming(false);
+        confirm.done();
         onChanged(changed);
         announceChange();
       })
@@ -24,17 +25,14 @@ export function WantActions({ want, onChanged }: { want: Want; onChanged: (want:
 
   return (
     <span className="want-actions">
-      {confirming ? (
-        <span className="confirm" role="alert">
+      {confirm.asking ? (
+        <Confirm as="span" back="Keep want" busy={busy} onBack={confirm.back}>
           <button type="button" className="danger" disabled={busy} onClick={() => run("want_cancel")}>
             Cancel want, keep files
-          </button>{" "}
-          <button type="button" disabled={busy} onClick={() => setConfirming(false)}>
-            Keep want
           </button>
-        </span>
+        </Confirm>
       ) : (
-        <button type="button" disabled={busy} onClick={() => setConfirming(true)}>
+        <button ref={confirm.opener} type="button" disabled={busy} onClick={() => confirm.ask(true)}>
           Cancel want…
         </button>
       )}

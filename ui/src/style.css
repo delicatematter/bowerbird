@@ -2096,6 +2096,14 @@ tr.arrived {
   width: 5.5rem;
 }
 
+.when-editor input[aria-invalid] {
+  border-color: var(--red);
+}
+
+.schedules .nowrap {
+  white-space: nowrap;
+}
+
 .warnings {
   margin: 0 0 16px;
   padding: 0;

@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { call, type OperationError } from "../api";
-import { Empty, ErrorBox, Loading, announceChange, toOperationError, useLoad } from "../common";
+import { Empty, ErrorBox, Loading, toOperationError, useAction, useLoad } from "../common";
+import { Confirm, useConfirm } from "../confirm";
 import { session } from "../auth";
 import type { Token, TokenListOutput, User, UserListOutput } from "../types";
 import { dateLabel } from "../words";
@@ -96,21 +97,17 @@ function Users() {
 function Tokens() {
   // A function, not `false`: no Event touches Tokens, but `reload` (sent by every action) still re-reads.
   const loaded = useLoad("token_list", () => call<TokenListOutput>("token_list", {}), () => false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<OperationError>();
-  const revoke = (token: Token) => {
-    setBusy(true);
-    setError(undefined);
-    call("token_remove", { token_id: token.id })
-      .then(announceChange)
-      .catch((e: unknown) => setError(toOperationError(e)))
-      .finally(() => setBusy(false));
-  };
+  const action = useAction();
+  // `token_list` lists live Tokens only, so the revoked one is named here once its row goes.
+  // #673: a `token_revoked` Event goes in Activity.
+  const [revoked, setRevoked] = useState<Token>();
+  const revoke = (token: Token) => action.run(() => call<Token>("token_remove", { token_id: token.id }), setRevoked);
 
   return (
     <>
       <h2 className="section-head">Tokens</h2>
-      {error && <ErrorBox error={error} />}
+      {revoked && <p className="notice">Revoked {revoked.name}</p>}
+      {action.error && <ErrorBox error={action.error} />}
       {loaded.status === "loading" && <Loading />}
       {loaded.status === "failed" && <ErrorBox error={loaded.error} />}
       {loaded.status === "ready" &&
@@ -139,9 +136,7 @@ function Tokens() {
                     {dateLabel(token.expires_at)}
                   </td>
                   <td>
-                    <button type="button" className="danger" disabled={busy} onClick={() => revoke(token)}>
-                      Revoke
-                    </button>
+                    <Revoke busy={action.pending} onRevoke={() => revoke(token)} />
                   </td>
                 </tr>
               ))}
@@ -149,5 +144,23 @@ function Tokens() {
           </table>
         ))}
     </>
+  );
+}
+
+function Revoke({ busy, onRevoke }: { busy: boolean; onRevoke: () => void }) {
+  const confirm = useConfirm();
+  if (confirm.asking) {
+    return (
+      <Confirm as="span" back="Keep it" busy={busy} onBack={confirm.back}>
+        <button type="button" className="danger" disabled={busy} onClick={onRevoke}>
+          {busy ? "Revoking…" : "Revoke"}
+        </button>
+      </Confirm>
+    );
+  }
+  return (
+    <button ref={confirm.opener} type="button" className="danger" disabled={busy} onClick={() => confirm.ask(true)}>
+      Revoke…
+    </button>
   );
 }
