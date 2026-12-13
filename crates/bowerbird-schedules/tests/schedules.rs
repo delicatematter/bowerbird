@@ -33,7 +33,7 @@ fn harness() -> Harness {
 fn harness_in(dir: Arc<TempDir>) -> Harness {
     let store = Store::new(
         dir.path().join("bowerbird.db"),
-        &[bowerbird_schedules::MIGRATIONS],
+        &[bowerbird_schedules::TABLES],
     );
     let runs: Arc<Vec<AtomicU32>> = Arc::new(BUILT_IN.iter().map(|_| AtomicU32::new(0)).collect());
     let gate = Arc::new(Semaphore::new(1000));
@@ -326,12 +326,24 @@ async fn a_run_whose_process_died_ends_interrupted_at_the_next_run() {
     let scan = h.schedule(ScheduleName::LibraryScan).await;
     let id = scan.id.clone();
     let dead = bowerbird_core::id::ScheduleRunId::generate();
-    let dead_id = dead.clone();
+    let run = ScheduleRun {
+        id: dead.clone(),
+        schedule_id: id.clone(),
+        started_at: date::timestamp(date::now_seconds() - 60),
+        finished_at: None,
+        failed: false,
+        outcome: None,
+        by: None,
+    };
     h.store
         .call(move |c| {
             c.execute(
-                "INSERT INTO schedule_run (id, schedule_id, started_at) VALUES (?1, ?2, ?3)",
-                (dead_id.as_str(), id.as_str(), date::now_seconds() - 60),
+                "INSERT INTO schedule_run (id, schedule_id, body) VALUES (?1, ?2, ?3)",
+                (
+                    run.id.as_str(),
+                    id.as_str(),
+                    bowerbird_store::record::encode(&run)?,
+                ),
             )?;
             Ok(())
         })
@@ -389,4 +401,37 @@ async fn a_bad_time_or_an_off_next_run_is_refused() {
         .await
         .unwrap_err();
     assert_eq!(refused.kind, ErrorKind::InvalidInput);
+}
+
+#[tokio::test]
+async fn an_unknown_key_in_a_stored_schedule_is_ignored_and_gone_after_its_next_write() {
+    let h = harness();
+    let scan = h.schedule(ScheduleName::LibraryScan).await;
+    let id = scan.id.clone();
+    let retired = move |c: &rusqlite::Connection| -> Result<bool, rusqlite::Error> {
+        c.query_row(
+            "SELECT json_type(body, '$.retired') IS NOT NULL FROM schedule WHERE id = ?1",
+            [id.as_str()],
+            |r| r.get(0),
+        )
+    };
+    let id = scan.id.clone();
+    h.store
+        .call(move |c| {
+            c.execute(
+                "UPDATE schedule SET body = json_set(body, '$.retired', 'gone') WHERE id = ?1",
+                [id.as_str()],
+            )?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+    assert!(
+        h.schedule(ScheduleName::LibraryScan).await.on,
+        "read past it"
+    );
+
+    h.set(&scan.id, Some(false), None).await;
+    let kept = h.store.call(move |c| Ok(retired(c)?)).await.unwrap();
+    assert!(!kept, "the write left it out");
 }

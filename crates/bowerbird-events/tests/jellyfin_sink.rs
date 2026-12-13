@@ -70,10 +70,7 @@ async fn start(sink: Value) -> Harness {
     let (sinks_sender, sinks) = watch::channel(Arc::new(sinks));
     let (_, webhooks) = watch::channel(Arc::new(BTreeMap::new()));
     let (_, webhook_sinks) = watch::channel(Arc::new(BTreeMap::new()));
-    let store = Store::new(
-        dir.path().join("bowerbird.db"),
-        &[bowerbird_events::MIGRATIONS],
-    );
+    let store = Store::new(dir.path().join("bowerbird.db"), &[bowerbird_events::TABLES]);
     let bus = EventBus::default();
     let http = HttpClient::new(&HttpSettings {
         per_host_interval_ms: 0,

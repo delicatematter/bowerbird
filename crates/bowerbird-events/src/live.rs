@@ -276,7 +276,7 @@ mod tests {
 
     fn fixture() -> Fixture {
         let dir = tempfile::tempdir().unwrap();
-        let store = Store::new(dir.path().join("bowerbird.db"), &[crate::MIGRATIONS]);
+        let store = Store::new(dir.path().join("bowerbird.db"), &[crate::TABLES]);
         let bus = EventBus::default();
         let live = Live::new(store.clone(), bus.clone());
         Fixture {

@@ -1,6 +1,6 @@
 -- path is relative to its Root, so moving a Root is a Config change only. A
 -- multi-episode file is one row per Part it holds, so a path is unique per Part.
-CREATE TABLE media_file (
+CREATE TABLE IF NOT EXISTS media_file (
     id TEXT PRIMARY KEY,
     part_id TEXT NOT NULL REFERENCES part (id),
     root_id TEXT NOT NULL,
@@ -25,10 +25,10 @@ CREATE TABLE media_file (
     UNIQUE (root_id, path, part_id)
 ) STRICT;
 
-CREATE INDEX media_file_part_id ON media_file (part_id);
+CREATE INDEX IF NOT EXISTS media_file_part_id ON media_file (part_id);
 
 -- What each Root's last scan could not match; each scan replaces its Root's rows.
-CREATE TABLE library_unmatched (
+CREATE TABLE IF NOT EXISTS library_unmatched (
     root_id TEXT NOT NULL,
     path TEXT NOT NULL,
     reason TEXT NOT NULL,
@@ -37,7 +37,7 @@ CREATE TABLE library_unmatched (
 
 -- Paths a person said are not media, and everything under them: no scan lists or adopts
 -- them again.
-CREATE TABLE library_ignored (
+CREATE TABLE IF NOT EXISTS library_ignored (
     root_id TEXT NOT NULL,
     path TEXT NOT NULL,
     ignored_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
@@ -46,7 +46,7 @@ CREATE TABLE library_ignored (
 
 -- What the worker's probe found placing a file in each Root can do; a Root's Config
 -- storage wins over it.
-CREATE TABLE root_storage (
+CREATE TABLE IF NOT EXISTS root_storage (
     root_id TEXT PRIMARY KEY,
     path TEXT NOT NULL,
     -- A StorageProbe (JSON), or NULL when the probe could not write there.

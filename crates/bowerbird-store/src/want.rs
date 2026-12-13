@@ -1508,7 +1508,7 @@ pub fn remove_title(
     Ok((title(connection, id)?, logged))
 }
 
-/// Reads the library area's `media_file` table, which the binary always migrates. Only
+/// Reads the library area's `media_file` table, which the binary always creates. Only
 /// live rows count, as in `media_file::live`: a replaced row's file is gone.
 fn has_file(connection: &Connection, id: &PartId) -> Result<bool, StoreError> {
     Ok(connection.query_row(

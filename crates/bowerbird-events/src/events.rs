@@ -222,7 +222,7 @@ mod tests {
     #[tokio::test]
     async fn an_apply_restarts_changed_sinks_and_forgets_removed_ones() {
         let dir = tempfile::tempdir().unwrap();
-        let store = Store::new(dir.path().join("bowerbird.db"), &[crate::MIGRATIONS]);
+        let store = Store::new(dir.path().join("bowerbird.db"), &[crate::TABLES]);
         let runner = Runner {
             store: store.clone(),
             bus: EventBus::default(),

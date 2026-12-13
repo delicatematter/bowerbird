@@ -9,10 +9,10 @@ use std::time::Duration;
 use bowerbird_core::id::{ScheduleId, ScheduleRunId};
 use bowerbird_core::schedule::{ScheduleName, When};
 use bowerbird_core::{ErrorKind, Event, EventBus, Nudge, OperationError, date};
-use bowerbird_store::{Store, StoreError, event_log};
+use bowerbird_store::{Store, StoreError, event_log, record};
 use rusqlite::{Connection, OptionalExtension, params};
 use schemars::JsonSchema;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tokio::sync::Notify;
 use tokio::task::JoinHandle;
 
@@ -77,9 +77,10 @@ pub struct Schedule {
     pub runs: Vec<ScheduleRun>,
 }
 
-#[derive(Debug, Clone, Serialize, JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct ScheduleRun {
     pub id: ScheduleRunId,
+    pub schedule_id: ScheduleId,
     /// RFC 3339, UTC.
     pub started_at: String,
     /// RFC 3339, UTC; absent while it runs.
@@ -91,13 +92,14 @@ pub struct ScheduleRun {
     pub by: Option<String>,
 }
 
-struct Row {
+/// A Schedule as stored; [`Schedule`] adds its description and runs.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct ScheduleRecord {
     id: ScheduleId,
     name: ScheduleName,
-    description: &'static str,
-    work: Work,
     on: bool,
     when: When,
+    /// Unix seconds.
     next_run_at: Option<i64>,
 }
 
@@ -192,27 +194,27 @@ impl Schedules {
         &self,
         now: i64,
     ) -> Result<(Vec<JoinHandle<ScheduleRun>>, Option<i64>), StoreError> {
-        let rows = self.rows(now).await?;
+        let rows = self.records(now).await?;
         let mut started = Vec::new();
         let mut next = None::<i64>;
-        for row in rows {
-            let Some(at) = row.next_run_at.filter(|_| row.on) else {
+        for (record, (_, work)) in rows {
+            let Some(at) = record.next_run_at.filter(|_| record.on) else {
                 continue;
             };
-            if self.is_running(row.name) {
+            if self.is_running(record.name) {
                 continue;
             }
             if at > now {
                 next = Some(next.map_or(at, |next| next.min(at)));
                 continue;
             }
-            match self.begin(&row, now, None).await {
+            match self.begin(&record, work, now, None).await {
                 Ok(handle) => started.push(handle),
                 // Running already, here or elsewhere; looked at again within `LOOK_AGAIN`.
                 Err(error) if error.kind == ErrorKind::Conflict => {
-                    tracing::debug!(schedule = %row.name, %error, "due, running already");
+                    tracing::debug!(schedule = %record.name, %error, "due, running already");
                 }
-                Err(error) => tracing::error!(schedule = %row.name, %error, "starting a run"),
+                Err(error) => tracing::error!(schedule = %record.name, %error, "starting a run"),
             }
         }
         Ok((started, next))
@@ -229,22 +231,30 @@ impl Schedules {
     /// task of its own, so a panic in it still ends the run.
     async fn begin(
         &self,
-        row: &Row,
+        schedule: &ScheduleRecord,
+        work: &Work,
         now: i64,
         by: Option<String>,
     ) -> Result<JoinHandle<ScheduleRun>, OperationError> {
-        let work = Arc::clone(&row.work);
+        let work = Arc::clone(work);
         let run_id = ScheduleRunId::generate();
         // The lock alone keeps runs apart, in this process too: each take opens the file anew.
-        let Some(lock) = self.take_lock(row.name).await? else {
-            let since = self.unfinished_since(row.id.clone()).await;
-            return Err(overlap(row.name, since));
+        let Some(lock) = self.take_lock(schedule.name).await? else {
+            let since = self.unfinished_since(schedule.id.clone()).await;
+            return Err(overlap(schedule.name, since));
         };
         let asked = by.is_some();
-        let next = (!asked && row.on).then(|| row.when.next_after(now));
-        let timing = serde_json::to_string(&row.when)
-            .map_err(|e| OperationError::new(ErrorKind::Internal, e.to_string()))?;
-        let (schedule_id, id, recorded_by) = (row.id.clone(), run_id.clone(), by.clone());
+        let next = (!asked && schedule.on).then(|| schedule.when.next_after(now));
+        let run = ScheduleRun {
+            id: run_id.clone(),
+            schedule_id: schedule.id.clone(),
+            started_at: date::timestamp(now),
+            finished_at: None,
+            failed: false,
+            outcome: None,
+            by: by.clone(),
+        };
+        let (schedule_id, when) = (schedule.id.clone(), schedule.when);
         let recorded = self
             .inner
             .store
@@ -252,17 +262,15 @@ impl Schedules {
                 let transaction = c.transaction()?;
                 // Holding the lock, an unfinished run is one whose process died.
                 end_unfinished(&transaction, &schedule_id, now)?;
-                transaction.execute(
-                    "INSERT INTO schedule_run (id, schedule_id, started_at, by) VALUES (?1, ?2, ?3, ?4)",
-                    params![id.as_str(), schedule_id.as_str(), now, recorded_by],
-                )?;
-                // Guarded: a `schedule_set` since `rows()` read the row keeps its own timing.
-                if let Some(next) = next {
-                    transaction.execute(
-                        "UPDATE schedule SET next_run_at = ?2 \
-                         WHERE id = ?1 AND enabled = 1 AND timing = ?3",
-                        params![schedule_id.as_str(), next, timing],
-                    )?;
+                write_run(&transaction, &run)?;
+                // Guarded: a `schedule_set` since `records()` read it keeps its own timing.
+                if let Some(next) = next
+                    && let Some(mut stored) = read_schedule(&transaction, &schedule_id)?
+                    && stored.on
+                    && stored.when == when
+                {
+                    stored.next_run_at = Some(next);
+                    write_schedule(&transaction, &stored)?;
                 }
                 transaction.commit()?;
                 Ok(())
@@ -271,7 +279,7 @@ impl Schedules {
         recorded?;
         if let Ok(mut running) = self.inner.running.lock() {
             running.insert(
-                row.name,
+                schedule.name,
                 Running {
                     started_at: now,
                     _lock: lock,
@@ -279,11 +287,11 @@ impl Schedules {
             );
         }
         self.inner.bus.nudge(Nudge::Schedule {
-            schedule_id: row.id.clone(),
+            schedule_id: schedule.id.clone(),
             running: true,
         });
         let schedules = self.clone();
-        let (schedule_id, name) = (row.id.clone(), row.name);
+        let (schedule_id, name) = (schedule.id.clone(), schedule.name);
         Ok(tokio::spawn(async move {
             let job = tokio::spawn(work(Run {
                 started_at: now,
@@ -320,6 +328,7 @@ impl Schedules {
         }
         let run = ScheduleRun {
             id: run_id.clone(),
+            schedule_id: schedule_id.clone(),
             started_at: date::timestamp(started_at),
             finished_at: Some(date::timestamp(finished_at)),
             failed,
@@ -329,29 +338,27 @@ impl Schedules {
         let event = (!nothing).then(|| Event::ScheduleRan {
             schedule_id: schedule_id.clone(),
             schedule: name,
-            run_id: run_id.clone(),
+            run_id,
             by,
             started_at: run.started_at.clone(),
             failed,
-            outcome: outcome.clone(),
+            outcome,
         });
         let nudge = Nudge::Schedule {
             schedule_id: schedule_id.clone(),
             running: false,
         };
+        let stored = run.clone();
         let logged = self
             .inner
             .store
             .call(move |c| {
                 let transaction = c.transaction()?;
-                transaction.execute(
-                    "UPDATE schedule_run SET finished_at = ?2, failed = ?3, outcome = ?4 WHERE id = ?1",
-                    params![run_id.as_str(), finished_at, failed, outcome],
-                )?;
+                write_run(&transaction, &stored)?;
                 transaction.execute(
                     "DELETE FROM schedule_run WHERE schedule_id = ?1 AND id NOT IN \
                      (SELECT id FROM schedule_run WHERE schedule_id = ?1 \
-                      ORDER BY started_at DESC, id DESC LIMIT ?2)",
+                      ORDER BY json_extract(body, '$.started_at') DESC, id DESC LIMIT ?2)",
                     params![schedule_id.as_str(), KEEP_RUNS],
                 )?;
                 let logged = event
@@ -380,14 +387,14 @@ impl Schedules {
     /// Runs a process stopped in the middle of: ended as failed, so none shows running.
     /// One whose lock another process holds is still going and stays.
     async fn end_interrupted(&self) -> Result<(), OperationError> {
-        for row in self.rows(date::now_seconds()).await? {
-            let Some(lock) = self.take_lock(row.name).await? else {
+        for (schedule, _) in self.records(date::now_seconds()).await? {
+            let Some(lock) = self.take_lock(schedule.name).await? else {
                 continue;
             };
             let now = date::now_seconds();
             self.inner
                 .store
-                .call(move |c| end_unfinished(c, &row.id, now))
+                .call(move |c| end_unfinished(c, &schedule.id, now))
                 .await?;
             drop(lock);
         }
@@ -422,19 +429,16 @@ impl Schedules {
 
     /// When the Schedule's unfinished run started, if it has one.
     async fn unfinished_since(&self, id: ScheduleId) -> Option<i64> {
-        self.inner
+        let unfinished = self
+            .inner
             .store
-            .call(move |c| {
-                Ok(c.query_row(
-                    "SELECT max(started_at) FROM schedule_run \
-                     WHERE schedule_id = ?1 AND finished_at IS NULL",
-                    [id.as_str()],
-                    |r| r.get::<_, Option<i64>>(0),
-                )?)
-            })
+            .call(move |c| unfinished(c, &id))
             .await
-            .ok()
-            .flatten()
+            .ok()?;
+        unfinished
+            .iter()
+            .filter_map(|run| date::seconds(&run.started_at))
+            .max()
     }
 
     /// When a run of it started that another process is running now.
@@ -448,10 +452,10 @@ impl Schedules {
 
     /// Every built-in Schedule, seeded on first sight, in [`BUILT_IN`]'s order.
     pub async fn list(&self) -> Result<Vec<Schedule>, StoreError> {
-        let rows = self.rows(date::now_seconds()).await?;
+        let rows = self.records(date::now_seconds()).await?;
         let mut schedules = Vec::new();
-        for row in rows {
-            schedules.push(self.schedule(row).await?);
+        for (schedule, (default, _)) in rows {
+            schedules.push(self.schedule(schedule, default.description).await?);
         }
         Ok(schedules)
     }
@@ -466,18 +470,18 @@ impl Schedules {
         next_run_at: Option<i64>,
         by: String,
     ) -> Result<Schedule, OperationError> {
-        let mut row = self.row(id).await?;
+        let (mut schedule, (default, _)) = self.record(id).await?;
         let now = date::now_seconds();
-        let turned_on = on == Some(true) && !row.on;
+        let turned_on = on == Some(true) && !schedule.on;
         if let Some(on) = on {
-            row.on = on;
+            schedule.on = on;
         }
         if let Some(when) = when {
             when.check()
                 .map_err(|why| OperationError::new(ErrorKind::InvalidInput, why))?;
-            row.when = when;
+            schedule.when = when;
         }
-        row.next_run_at = match (row.on, next_run_at) {
+        schedule.next_run_at = match (schedule.on, next_run_at) {
             (false, Some(_)) => {
                 return Err(OperationError::new(
                     ErrorKind::InvalidInput,
@@ -487,31 +491,26 @@ impl Schedules {
             }
             (false, None) => None,
             (true, Some(at)) => Some(at),
-            (true, None) if turned_on || when.is_some() || row.next_run_at.is_none() => {
-                Some(row.when.next_after(now))
+            (true, None) if turned_on || when.is_some() || schedule.next_run_at.is_none() => {
+                Some(schedule.when.next_after(now))
             }
-            (true, None) => row.next_run_at,
+            (true, None) => schedule.next_run_at,
         };
         let event = Event::ScheduleChanged {
-            schedule_id: row.id.clone(),
-            schedule: row.name,
+            schedule_id: schedule.id.clone(),
+            schedule: schedule.name,
             by,
-            on: row.on,
-            when: row.when,
-            next_run_at: row.next_run_at.map(date::timestamp),
+            on: schedule.on,
+            when: schedule.when,
+            next_run_at: schedule.next_run_at.map(date::timestamp),
         };
-        let timing = serde_json::to_string(&row.when)
-            .map_err(|e| OperationError::new(ErrorKind::Internal, e.to_string()))?;
-        let (id, on, next) = (row.id.clone(), row.on, row.next_run_at);
+        let stored = schedule.clone();
         let logged = self
             .inner
             .store
             .call(move |c| {
                 let transaction = c.transaction()?;
-                transaction.execute(
-                    "UPDATE schedule SET enabled = ?2, timing = ?3, next_run_at = ?4 WHERE id = ?1",
-                    params![id.as_str(), on, timing, next],
-                )?;
+                write_schedule(&transaction, &stored)?;
                 let logged = event_log::append(&transaction, &event)?;
                 transaction.commit()?;
                 Ok(logged)
@@ -519,132 +518,191 @@ impl Schedules {
             .await?;
         self.inner.bus.publish(logged);
         self.inner.wake.notify_one();
-        Ok(self.schedule(row).await?)
+        Ok(self.schedule(schedule, default.description).await?)
     }
 
     /// Runs a Schedule now and answers once it ends, whether on or off; it keeps going if
     /// the caller hangs up. Refused while it runs: two runs never overlap.
     pub async fn run(&self, id: &ScheduleId, by: String) -> Result<ScheduleRun, OperationError> {
-        let row = self.row(id).await?;
-        let handle = self.begin(&row, date::now_seconds(), Some(by)).await?;
+        let (schedule, (_, work)) = self.record(id).await?;
+        let handle = self
+            .begin(&schedule, work, date::now_seconds(), Some(by))
+            .await?;
         handle
             .await
             .map_err(|error| OperationError::new(ErrorKind::Internal, error.to_string()))
     }
 
-    async fn schedule(&self, row: Row) -> Result<Schedule, StoreError> {
-        let id = row.id.clone();
+    async fn schedule(
+        &self,
+        schedule: ScheduleRecord,
+        description: &str,
+    ) -> Result<Schedule, StoreError> {
+        let id = schedule.id.clone();
         let runs = self.inner.store.call(move |c| runs(c, &id)).await?;
         let here = self
             .inner
             .running
             .lock()
             .ok()
-            .and_then(|running| running.get(&row.name).map(|going| going.started_at));
+            .and_then(|running| running.get(&schedule.name).map(|going| going.started_at));
         let since = match here {
             Some(since) => Some(since),
-            None => self.running_elsewhere(row.name, &runs).await,
+            None => self.running_elsewhere(schedule.name, &runs).await,
         };
         let running_since = since.map(date::timestamp);
         Ok(Schedule {
-            id: row.id,
-            description: row.description.to_owned(),
-            name: row.name,
-            on: row.on,
-            when: row.when,
-            next_run_at: row.next_run_at.filter(|_| row.on).map(date::timestamp),
+            id: schedule.id,
+            description: description.to_owned(),
+            name: schedule.name,
+            on: schedule.on,
+            when: schedule.when,
+            next_run_at: schedule
+                .next_run_at
+                .filter(|_| schedule.on)
+                .map(date::timestamp),
             running_since,
             runs,
         })
     }
 
-    async fn row(&self, id: &ScheduleId) -> Result<Row, StoreError> {
-        let rows = self.rows(date::now_seconds()).await?;
+    async fn record(
+        &self,
+        id: &ScheduleId,
+    ) -> Result<(ScheduleRecord, &(BuiltIn, Work)), StoreError> {
+        let rows = self.records(date::now_seconds()).await?;
         rows.into_iter()
-            .find(|row| row.id == *id)
+            .find(|(schedule, _)| schedule.id == *id)
             .ok_or_else(|| StoreError::NotFound(format!("Schedule {id}")))
     }
 
     /// Seeds any built-in Schedule the store has not seen, due at `now`, then reads them
-    /// all. A run's `now` seeds, so what it seeds is due in that same run.
-    async fn rows(&self, now: i64) -> Result<Vec<Row>, StoreError> {
+    /// all, each beside its built-in and work. A run's `now` seeds, so what it seeds is
+    /// due in that same run.
+    async fn records(
+        &self,
+        now: i64,
+    ) -> Result<Vec<(ScheduleRecord, &(BuiltIn, Work))>, StoreError> {
         let defaults: Vec<BuiltIn> = self.inner.defaults.iter().map(|(d, _)| *d).collect();
         let stored = self
             .inner
             .store
             .call(move |c| {
+                let mut stored = Vec::new();
                 for default in &defaults {
-                    seed(c, default, now)?;
+                    let schedule = match read_schedule_named(c, default.name)? {
+                        Some(schedule) => schedule,
+                        None => seed(c, default, now)?,
+                    };
+                    stored.push(schedule);
                 }
-                let mut rows = Vec::new();
-                for default in &defaults {
-                    let row = c.query_row(
-                        "SELECT id, enabled, timing, next_run_at FROM schedule WHERE name = ?1",
-                        [default.name.as_str()],
-                        |r| {
-                            Ok((
-                                r.get::<_, ScheduleId>(0)?,
-                                r.get::<_, bool>(1)?,
-                                r.get::<_, String>(2)?,
-                                r.get::<_, Option<i64>>(3)?,
-                            ))
-                        },
-                    )?;
-                    let (id, on, timing, next_run_at) = row;
-                    let when: When = serde_json::from_str(&timing)?;
-                    rows.push((id, on, when, next_run_at));
-                }
-                Ok(rows)
+                Ok(stored)
             })
             .await?;
-        let rows = stored.into_iter().zip(&self.inner.defaults);
-        Ok(rows
-            .map(|((id, on, when, next_run_at), (default, work))| Row {
-                id,
-                name: default.name,
-                description: default.description,
-                work: Arc::clone(work),
-                on,
-                when,
-                next_run_at,
-            })
-            .collect())
+        Ok(stored.into_iter().zip(&self.inner.defaults).collect())
     }
 }
 
 /// A new Schedule runs at once.
-fn seed(c: &Connection, default: &BuiltIn, now: i64) -> Result<(), StoreError> {
-    let known = c
-        .query_row(
-            "SELECT 1 FROM schedule WHERE name = ?1",
-            [default.name.as_str()],
-            |_| Ok(()),
-        )
-        .optional()?;
-    if known.is_some() {
-        return Ok(());
-    }
+fn seed(c: &Connection, default: &BuiltIn, now: i64) -> Result<ScheduleRecord, StoreError> {
+    let schedule = ScheduleRecord {
+        id: ScheduleId::generate(),
+        name: default.name,
+        on: default.on,
+        when: default.when,
+        next_run_at: default.on.then_some(now),
+    };
+    write_schedule(c, &schedule)?;
+    Ok(schedule)
+}
+
+fn write_schedule(c: &Connection, schedule: &ScheduleRecord) -> Result<(), StoreError> {
     c.execute(
-        "INSERT INTO schedule (id, name, enabled, timing, next_run_at) VALUES (?1, ?2, ?3, ?4, ?5)",
+        "INSERT INTO schedule (id, name, body) VALUES (?1, ?2, ?3)
+         ON CONFLICT (id) DO UPDATE SET body = excluded.body",
         params![
-            ScheduleId::generate().as_str(),
-            default.name.as_str(),
-            default.on,
-            serde_json::to_string(&default.when)?,
-            default.on.then_some(now),
+            schedule.id.as_str(),
+            schedule.name.as_str(),
+            record::encode(schedule)?
         ],
     )?;
     Ok(())
 }
 
+fn read_schedule(c: &Connection, id: &ScheduleId) -> Result<Option<ScheduleRecord>, StoreError> {
+    c.query_row(
+        "SELECT body FROM schedule WHERE id = ?1",
+        [id.as_str()],
+        |r| r.get::<_, String>(0),
+    )
+    .optional()?
+    .map(|body| record::decode("schedule", id.as_str(), &body))
+    .transpose()
+}
+
+fn read_schedule_named(
+    c: &Connection,
+    name: ScheduleName,
+) -> Result<Option<ScheduleRecord>, StoreError> {
+    c.query_row(
+        "SELECT id, body FROM schedule WHERE name = ?1",
+        [name.as_str()],
+        |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)),
+    )
+    .optional()?
+    .map(|(id, body)| record::decode("schedule", &id, &body))
+    .transpose()
+}
+
+fn write_run(c: &Connection, run: &ScheduleRun) -> Result<(), StoreError> {
+    c.execute(
+        "INSERT INTO schedule_run (id, schedule_id, body) VALUES (?1, ?2, ?3)
+         ON CONFLICT (id) DO UPDATE SET body = excluded.body",
+        params![
+            run.id.as_str(),
+            run.schedule_id.as_str(),
+            record::encode(run)?
+        ],
+    )?;
+    Ok(())
+}
+
+/// Every run of the Schedule, newest first: at most [`KEEP_RUNS`] and the one going on.
+fn read_runs(c: &Connection, id: &ScheduleId) -> Result<Vec<ScheduleRun>, StoreError> {
+    let mut statement = c.prepare(
+        "SELECT id, body FROM schedule_run WHERE schedule_id = ?1 \
+         ORDER BY json_extract(body, '$.started_at') DESC, id DESC",
+    )?;
+    let rows = statement
+        .query_map([id.as_str()], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+    rows.iter()
+        .map(|(id, body)| record::decode("schedule_run", id, body))
+        .collect()
+}
+
+fn unfinished(c: &Connection, id: &ScheduleId) -> Result<Vec<ScheduleRun>, StoreError> {
+    let mut runs = read_runs(c, id)?;
+    runs.retain(|run| run.finished_at.is_none());
+    Ok(runs)
+}
+
+fn runs(c: &Connection, id: &ScheduleId) -> Result<Vec<ScheduleRun>, StoreError> {
+    let mut runs = read_runs(c, id)?;
+    runs.truncate(KEEP_RUNS as usize);
+    Ok(runs)
+}
+
 /// Call only holding the Schedule's lock: then no unfinished run is still going.
 fn end_unfinished(c: &Connection, id: &ScheduleId, now: i64) -> Result<(), StoreError> {
-    c.execute(
-        "UPDATE schedule_run SET finished_at = ?2, failed = 1, \
-         outcome = 'interrupted: Bowerbird stopped' \
-         WHERE schedule_id = ?1 AND finished_at IS NULL",
-        params![id.as_str(), now],
-    )?;
+    for mut run in unfinished(c, id)? {
+        run.finished_at = Some(date::timestamp(now));
+        run.failed = true;
+        run.outcome = Some("interrupted: Bowerbird stopped".to_owned());
+        write_run(c, &run)?;
+    }
     Ok(())
 }
 
@@ -655,24 +713,4 @@ fn overlap(name: ScheduleName, since: Option<i64>) -> OperationError {
         format!("{name} is running since {since}; two runs never overlap"),
     )
     .with_hint("schedule_list shows its running_since until it ends")
-}
-
-fn runs(c: &Connection, id: &ScheduleId) -> Result<Vec<ScheduleRun>, StoreError> {
-    let mut statement = c.prepare(
-        "SELECT id, started_at, finished_at, failed, outcome, by FROM schedule_run \
-         WHERE schedule_id = ?1 ORDER BY started_at DESC, id DESC LIMIT ?2",
-    )?;
-    let runs = statement
-        .query_map(params![id.as_str(), KEEP_RUNS], |r| {
-            Ok(ScheduleRun {
-                id: r.get(0)?,
-                started_at: date::timestamp(r.get(1)?),
-                finished_at: r.get::<_, Option<i64>>(2)?.map(date::timestamp),
-                failed: r.get(3)?,
-                outcome: r.get(4)?,
-                by: r.get(5)?,
-            })
-        })?
-        .collect::<Result<Vec<_>, _>>()?;
-    Ok(runs)
 }

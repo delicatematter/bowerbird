@@ -60,7 +60,7 @@ pub async fn serve(
     observability: &Observability,
 ) -> anyhow::Result<crate::Exit> {
     let listen = settings.listen;
-    // Before binding, so a bad path or a failed migration fails the process, not a request
+    // Before binding, so a bad path or an outdated store fails the process, not a request
     // after the pod is Ready.
     store.check().await.context("store not ready")?;
     auth.load_key().await.context("auth")?;

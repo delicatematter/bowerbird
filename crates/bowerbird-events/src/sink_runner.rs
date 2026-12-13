@@ -12,9 +12,9 @@ use rusqlite::OptionalExtension;
 use crate::sink::SinkName;
 use crate::webhook_sink::Poster;
 
-pub const MIGRATIONS: bowerbird_store::Migrations = bowerbird_store::Migrations {
+pub const TABLES: bowerbird_store::Tables = bowerbird_store::Tables {
     area: "events",
-    steps: &[include_str!("../migrations/0001_sink_cursor.sql")],
+    sql: include_str!("../tables.sql"),
 };
 
 pub(crate) const BATCH: u32 = 100;

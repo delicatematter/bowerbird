@@ -17,7 +17,7 @@ use bowerbird_library::NewMediaFile;
 use bowerbird_library::guard::{self, Clearance, Cleared};
 use bowerbird_library::media_file;
 use bowerbird_rules::{DecidedBy, RuleDecision};
-use bowerbird_store::{Migrations, StoreError, event_log, want};
+use bowerbird_store::{StoreError, Tables, event_log, want};
 use rusqlite::types::Type;
 use rusqlite::{Connection, OptionalExtension, Row, params_from_iter};
 use schemars::JsonSchema;
@@ -26,12 +26,9 @@ use serde::{Deserialize, Serialize};
 use crate::pacing::PastJob;
 use crate::refusal::{self, NewRefusal};
 
-pub const MIGRATIONS: Migrations = Migrations {
+pub const TABLES: Tables = Tables {
     area: "engine",
-    steps: &[
-        include_str!("../migrations/0001_job.sql"),
-        include_str!("../migrations/0002_no_shadow.sql"),
-    ],
+    sql: include_str!("../tables.sql"),
 };
 
 text_enum! {

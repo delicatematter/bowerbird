@@ -1,5 +1,5 @@
 //! Recording a match attempt, here so `title_refresh` and the worker record alike. The
-//! `match_attempt` table is the engine area's, which the binary always migrates.
+//! `match_attempt` table is the engine area's, which the binary always creates.
 
 use bowerbird_core::EventBus;
 use bowerbird_core::id::TitleId;

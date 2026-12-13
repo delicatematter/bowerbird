@@ -33,7 +33,7 @@
 ### Episodes adopt before any match, seasonless when the name lacks a season
 **Chose:** a scanned episode becomes a Part by season and number when its name has them; an air date or an anime's Absolute number makes a seasonless Part, holding the air date, or the Absolute number in `number`. The match gives such a Part the metadata's season and number (air date equal, or `AbsoluteNumbers` equal) instead of adding another. A later scan finds a show's Title through the files already adopted from its folder, since the match renames it.
 **Over:** guessing season 1; leaving such files unadopted until a match; a separate `absolute` column.
-**Because:** the file is on disk now and must not be fetched again; only the metadata knows where a daily episode or Absolute number sits. Keeping the Part's id keeps its media file. `number` holds the Absolute number only while `season` is NULL, which avoids a migration for a state that a match ends.
+**Because:** the file is on disk now and must not be fetched again; only the metadata knows where a daily episode or Absolute number sits. Keeping the Part's id keeps its media file. `number` holds the Absolute number only while `season` is NULL, which avoids a table change for a state that a match ends.
 **Revisit if:** a seasonless Part outlives its match (the metadata lacks it) and confuses Search or upgrades.
 
 ### Media file paths are relative to their Root

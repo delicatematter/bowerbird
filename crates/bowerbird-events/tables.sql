@@ -1,5 +1,5 @@
 -- Each running Sink's place in the event log and how its sending goes; `sink_list` reads it.
-CREATE TABLE sink_cursor (
+CREATE TABLE IF NOT EXISTS sink_cursor (
     -- The Sink's Config kind and id, e.g. `jellyfin_sink` and `home`.
     kind TEXT NOT NULL,
     id TEXT NOT NULL,

@@ -33,22 +33,22 @@ use bowerbird_schedules::Schedules;
 use bowerbird_script::ScriptHost;
 use bowerbird_secrets::Secrets;
 use bowerbird_settings::Settings;
-use bowerbird_store::{Migrations, Retention, Store};
+use bowerbird_store::{Retention, Store, Tables};
 use clap::{Arg, ArgAction, Command, value_parser};
 
 use crate::serve::ServeSettings;
 
 pub(crate) use crate::folders::Folders;
 
-/// A crate with tables adds its `Migrations` here.
-const AREAS: &[Migrations] = &[
-    bowerbird_events::MIGRATIONS,
-    bowerbird_auth::MIGRATIONS,
-    bowerbird_engine::MIGRATIONS,
-    bowerbird_library::MIGRATIONS,
-    bowerbird_schedules::MIGRATIONS,
-    bowerbird_onboarding::MIGRATIONS,
-    bowerbird_indexers::MIGRATIONS,
+/// A crate with tables adds its `TABLES` here.
+const AREAS: &[Tables] = &[
+    bowerbird_events::TABLES,
+    bowerbird_auth::TABLES,
+    bowerbird_engine::TABLES,
+    bowerbird_library::TABLES,
+    bowerbird_schedules::TABLES,
+    bowerbird_onboarding::TABLES,
+    bowerbird_indexers::TABLES,
 ];
 
 /// The registry, and what `serve` runs beside it.
@@ -460,14 +460,11 @@ mod tests {
 
     /// The store can't depend on the area crates, so its test copy is checked here.
     #[test]
-    fn test_store_migrates_as_the_binary() {
-        let migrations = |areas: &[Migrations]| -> Vec<(&str, Vec<&str>)> {
-            areas.iter().map(|m| (m.area, m.steps.to_vec())).collect()
+    fn test_store_creates_what_the_binary_creates() {
+        let tables = |areas: &[Tables]| -> Vec<(&str, &str)> {
+            areas.iter().map(|t| (t.area, t.sql)).collect()
         };
-        assert_eq!(
-            migrations(bowerbird_store::testing::OTHERS),
-            migrations(AREAS)
-        );
+        assert_eq!(tables(bowerbird_store::testing::OTHERS), tables(AREAS));
     }
 
     /// Others' numbers: the metadata sources'.

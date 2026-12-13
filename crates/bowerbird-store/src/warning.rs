@@ -597,7 +597,7 @@ fn titled(warning: &Warning) -> Result<&bowerbird_core::Title, StoreError> {
         .ok_or_else(|| StoreError::Conflict(format!("Warning {} names no Title", warning.id)))
 }
 
-/// Reads the library area's `media_file` table, which the binary always migrates.
+/// Reads the library area's `media_file` table, which the binary always creates.
 fn has_live_file(connection: &Connection, title_id: &TitleId) -> Result<bool, StoreError> {
     Ok(connection.query_row(
         "SELECT EXISTS (SELECT 1 FROM media_file JOIN part ON part.id = media_file.part_id

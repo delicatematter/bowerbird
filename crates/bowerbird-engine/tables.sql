@@ -1,4 +1,4 @@
-CREATE TABLE job (
+CREATE TABLE IF NOT EXISTS job (
     id TEXT PRIMARY KEY,
     title_id TEXT NOT NULL REFERENCES title (id),
     -- The Want it was started for, NULL for an upgrade. No foreign key: a Want is deleted
@@ -6,13 +6,8 @@ CREATE TABLE job (
     want_id TEXT,
     stage TEXT NOT NULL,
     state TEXT NOT NULL,
-    -- Set when the Job starts, so changing the setting never strands a Job halfway.
-    shadow INTEGER NOT NULL,
     -- The chosen Release as JSON. Its link holds Secret markers, never a key.
     release TEXT,
-    -- A shadowed Job's choice (`WouldTake`) as JSON. Kept for good, unlike the Parts' copy,
-    -- which a placed file or a cancelled Want clears: `would_take_list` reads a whole run.
-    would_take TEXT,
     -- Releases a Feed offered, as a JSON array: Search judges these instead of asking the
     -- Indexers. Cleared once a Release is chosen, so a Refusal searches for real.
     offered TEXT,
@@ -34,21 +29,21 @@ CREATE TABLE job (
     updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
 ) STRICT;
 
-CREATE INDEX job_title_id ON job (title_id);
-CREATE INDEX job_want_id ON job (want_id);
-CREATE INDEX job_state ON job (state);
-CREATE INDEX job_seeding ON job (seeding_since) WHERE seeding_since IS NOT NULL;
+CREATE INDEX IF NOT EXISTS job_title_id ON job (title_id);
+CREATE INDEX IF NOT EXISTS job_want_id ON job (want_id);
+CREATE INDEX IF NOT EXISTS job_state ON job (state);
+CREATE INDEX IF NOT EXISTS job_seeding ON job (seeding_since) WHERE seeding_since IS NOT NULL;
 
 -- The Parts a Job is for: one, or a season's.
-CREATE TABLE job_part (
+CREATE TABLE IF NOT EXISTS job_part (
     job_id TEXT NOT NULL REFERENCES job (id),
     part_id TEXT NOT NULL REFERENCES part (id),
     PRIMARY KEY (job_id, part_id)
 ) STRICT;
 
-CREATE INDEX job_part_part_id ON job_part (part_id);
+CREATE INDEX IF NOT EXISTS job_part_part_id ON job_part (part_id);
 
-CREATE TABLE step_result (
+CREATE TABLE IF NOT EXISTS step_result (
     id TEXT PRIMARY KEY,
     job_id TEXT NOT NULL REFERENCES job (id),
     stage TEXT NOT NULL,
@@ -62,11 +57,11 @@ CREATE TABLE step_result (
     happened_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
 ) STRICT;
 
-CREATE INDEX step_result_job_id ON step_result (job_id);
+CREATE INDEX IF NOT EXISTS step_result_job_id ON step_result (job_id);
 
 -- Why a Title could not be matched to metadata yet. Kept per Title: a Title a scan adopted
 -- has no Want of its own, and a Want has exactly one Title.
-CREATE TABLE match_attempt (
+CREATE TABLE IF NOT EXISTS match_attempt (
     -- No foreign key: a match may drop the Title first; the worker sweeps such rows.
     title_id TEXT PRIMARY KEY,
     -- In a row; the wait before the next try grows with it.
@@ -81,7 +76,7 @@ CREATE TABLE match_attempt (
 
 -- A Release given up on for a Part, so Decide skips it. Decide matches by name, not
 -- release_id: every Indexer that lists the same upload names it alike.
-CREATE TABLE refusal (
+CREATE TABLE IF NOT EXISTS refusal (
     id TEXT PRIMARY KEY,
     part_id TEXT NOT NULL REFERENCES part (id),
     job_id TEXT NOT NULL REFERENCES job (id),
@@ -93,10 +88,10 @@ CREATE TABLE refusal (
     refused_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
 ) STRICT;
 
-CREATE INDEX refusal_part_id ON refusal (part_id);
+CREATE INDEX IF NOT EXISTS refusal_part_id ON refusal (part_id);
 
 -- Where each Indexer's Feed was left off.
-CREATE TABLE feed (
+CREATE TABLE IF NOT EXISTS feed (
     indexer_id TEXT PRIMARY KEY,
     -- The newest Release the last complete poll processed, and when it was published.
     cursor TEXT,
@@ -120,17 +115,17 @@ CREATE TABLE feed (
 ) STRICT;
 
 -- Every Release a Feed showed, so none is judged twice.
-CREATE TABLE release_seen (
+CREATE TABLE IF NOT EXISTS release_seen (
     release_id TEXT PRIMARY KEY,
     seen_at TEXT NOT NULL
 ) STRICT;
 
-CREATE INDEX release_seen_seen_at ON release_seen (seen_at);
+CREATE INDEX IF NOT EXISTS release_seen_seen_at ON release_seen (seen_at);
 
 -- Releases a collecting Job keeps for each of its Parts until it chooses (`job.choose_at`).
 -- Emptied when the Job chooses or ends, and swept of rows no collecting Job holds; at most
 -- 100 per Part.
-CREATE TABLE collected_release (
+CREATE TABLE IF NOT EXISTS collected_release (
     part_id TEXT NOT NULL REFERENCES part (id),
     release_id TEXT NOT NULL,
     -- The Release as JSON. Its link holds Secret markers, never a key.
@@ -154,7 +149,7 @@ CREATE TABLE collected_release (
 -- A placement's placing file in the Library (`DestinationPath::placing_path`), recorded
 -- before it is written and dropped once it is gone, so startup removes what a crash left.
 -- Retention keeps a Job while a row names it: the record outlives the file, never the reverse.
-CREATE TABLE placing (
+CREATE TABLE IF NOT EXISTS placing (
     -- Bytes: a path need not be UTF-8.
     path BLOB PRIMARY KEY,
     -- The id in the placing file's name: a Job's, or a fresh one for `place_file`, which has

@@ -529,7 +529,7 @@ mod tests {
     }
 
     fn store(dir: &tempfile::TempDir) -> Store {
-        Store::new(dir.path().join("test.db"), &[crate::MIGRATIONS])
+        Store::new(dir.path().join("test.db"), &[crate::TABLES])
     }
 
     /// The Secrets in `dir`: a restart opens the same folders and key.

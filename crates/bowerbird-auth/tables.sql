@@ -3,7 +3,7 @@
 -- sessions_ended_through: a Session id; every Session whose id sorts at or before it is
 -- ended (a password reset). Ids sort by creation, finer than a JWT's whole-second iat.
 -- new_want_profile_id: the Profile their last want_add named; the store sets and reads it.
-CREATE TABLE user (
+CREATE TABLE IF NOT EXISTS user (
     id TEXT PRIMARY KEY,
     email TEXT NOT NULL UNIQUE,
     display_name TEXT,
@@ -14,14 +14,14 @@ CREATE TABLE user (
 ) STRICT;
 
 -- Sessions signed out before they expire; a row goes once its Session has expired anyway.
-CREATE TABLE revoked_session (
+CREATE TABLE IF NOT EXISTS revoked_session (
     id TEXT PRIMARY KEY,
     expires_at INTEGER NOT NULL
 ) STRICT;
 
 -- A Token is a JWT; this keeps what the list shows. A Token is live while its row is:
 -- Revoke deletes it.
-CREATE TABLE token (
+CREATE TABLE IF NOT EXISTS token (
     id TEXT PRIMARY KEY,
     user_id TEXT NOT NULL REFERENCES user (id) ON DELETE CASCADE,
     name TEXT NOT NULL,

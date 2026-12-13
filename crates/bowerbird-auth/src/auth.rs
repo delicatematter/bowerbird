@@ -85,9 +85,9 @@ struct Inner {
 }
 
 /// Users, revoked Sessions and Tokens.
-pub const MIGRATIONS: bowerbird_store::Migrations = bowerbird_store::Migrations {
+pub const TABLES: bowerbird_store::Tables = bowerbird_store::Tables {
     area: "auth",
-    steps: &[include_str!("../migrations/0001_auth.sql")],
+    sql: include_str!("../tables.sql"),
 };
 
 const CONCURRENT_HASHES: usize = 2;
@@ -426,7 +426,7 @@ mod tests {
     }
 
     async fn fresh(dir: &tempfile::TempDir) -> Auth {
-        let store = Store::new(dir.path().join("test.db"), &[MIGRATIONS]);
+        let store = Store::new(dir.path().join("test.db"), &[TABLES]);
         let (_secrets, secrets) = bowerbird_secrets::testing::secrets();
         let auth = Auth::new(AuthSettings::default(), store, secrets).unwrap();
         auth.load_key().await.unwrap();

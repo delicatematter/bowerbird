@@ -1,6 +1,6 @@
 //! Retention: deleting old Events and finished Jobs in small batches, so the lock is
 //! never held long. Reads the engine's and events' tables (`job`, `refusal`,
-//! `sink_cursor`): the binary always migrates them.
+//! `sink_cursor`): the binary always creates them.
 
 use bowerbird_core::{Event, EventBus};
 use rusqlite::Connection;

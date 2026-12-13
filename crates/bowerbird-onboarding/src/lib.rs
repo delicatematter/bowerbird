@@ -9,14 +9,14 @@ use bowerbird_core::{
     CallContext, ConfigKind, ErrorKind, Event, EventBus, Library, NoInput, Operation,
     OperationError, Registry, RegistryError, Storage, Tag,
 };
-use bowerbird_store::{Migrations, Store, StoreError, event_log};
+use bowerbird_store::{Store, StoreError, Tables, event_log};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
-pub const MIGRATIONS: Migrations = Migrations {
+pub const TABLES: Tables = Tables {
     area: "onboarding",
-    steps: &[include_str!("../migrations/0001_onboarding.sql")],
+    sql: include_str!("../tables.sql"),
 };
 
 pub fn register(

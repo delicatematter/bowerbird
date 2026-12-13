@@ -9,7 +9,7 @@ use bowerbird_core::id::{MediaFileId, PartId, RootId, TitleId};
 use bowerbird_core::plugin::{Unchecked, unchecked};
 use bowerbird_core::{ExternalIds, Kind, Part, PartState, Quality, Revision, text_enum};
 use bowerbird_store::want;
-use bowerbird_store::{Migrations, StoreError};
+use bowerbird_store::{StoreError, Tables};
 use rusqlite::{Connection, OptionalExtension};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -19,9 +19,9 @@ use crate::library_scan::Unmatched;
 use crate::naming::ExistingFolder;
 use crate::root_choice::TitleRoots;
 
-pub const MIGRATIONS: Migrations = Migrations {
+pub const TABLES: Tables = Tables {
     area: "library",
-    steps: &[include_str!("../migrations/0001_media_file.sql")],
+    sql: include_str!("../tables.sql"),
 };
 
 /// A path in the Library, relative to its Root, with `/` between components.

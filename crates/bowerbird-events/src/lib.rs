@@ -19,6 +19,6 @@ pub use jellyfin_sink::{JellyfinSink, PathMapping};
 pub use live::LIVE_PATH;
 pub use operations::register;
 pub use sink::{SinkError, SinkName};
-pub use sink_runner::MIGRATIONS;
+pub use sink_runner::TABLES;
 pub use webhook::{WEBHOOKS_PATH, Webhook};
 pub use webhook_sink::WebhookSink;

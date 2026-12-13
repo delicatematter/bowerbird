@@ -49,7 +49,7 @@ mod tests {
     use super::*;
     use crate::token::TokenClaims;
     use crate::user::{self, NewUser};
-    use crate::{MIGRATIONS, token};
+    use crate::{TABLES, token};
 
     fn person(connection: &Connection, email: &str, display_name: Option<&str>) -> UserId {
         user::add(
@@ -67,7 +67,7 @@ mod tests {
     #[tokio::test]
     async fn a_user_by_display_name_or_email_and_a_token_by_its_name() {
         let dir = tempfile::tempdir().unwrap();
-        let store = Store::new(dir.path().join("test.db"), &[MIGRATIONS]);
+        let store = Store::new(dir.path().join("test.db"), &[TABLES]);
         store
             .call(|connection| {
                 let ada = person(connection, "ada@example.com", Some("Ada"));

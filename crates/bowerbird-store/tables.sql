@@ -1,6 +1,6 @@
 -- Ids are entity ids (bowerbird_core::id): TEXT, sorting by creation time.
 
-CREATE TABLE title (
+CREATE TABLE IF NOT EXISTS title (
     id TEXT PRIMARY KEY,
     kind TEXT NOT NULL,
     name TEXT NOT NULL,
@@ -35,7 +35,7 @@ CREATE TABLE title (
     metadata_at TEXT
 ) STRICT;
 
-CREATE TABLE part (
+CREATE TABLE IF NOT EXISTS part (
     id TEXT PRIMARY KEY,
     title_id TEXT NOT NULL REFERENCES title (id),
     state TEXT NOT NULL,
@@ -54,8 +54,6 @@ CREATE TABLE part (
     -- The latest DownloadProgress (JSON) of the Download holding the Part, while it is
     -- `downloading`.
     download TEXT,
-    -- WouldTake (JSON): the Release a shadowed Job chose for it, until a file is recorded.
-    would_take TEXT,
     -- When a Job last searched for it, or judged what a Feed offered for it.
     searched_at TEXT,
     -- A person answered keep on a `parts_unlisted` naming this Part: refreshes stop asking.
@@ -65,11 +63,11 @@ CREATE TABLE part (
     absolute INTEGER
 ) STRICT;
 
-CREATE INDEX part_title_id ON part (title_id);
+CREATE INDEX IF NOT EXISTS part_title_id ON part (title_id);
 
 -- A Title's Tags. A refresh replaces the `classifier` rows only; `removed` keeps a Tag the
 -- Classifier would give from coming back.
-CREATE TABLE title_tag (
+CREATE TABLE IF NOT EXISTS title_tag (
     title_id TEXT NOT NULL REFERENCES title (id) ON DELETE CASCADE,
     tag TEXT NOT NULL,
     origin TEXT NOT NULL CHECK (origin IN ('classifier', 'added', 'removed')),
@@ -78,21 +76,19 @@ CREATE TABLE title_tag (
 
 -- A row only while something it asked for is missing: fulfilled or cancelled, it is
 -- deleted and the event log keeps it. Its Profile is the Title's.
-CREATE TABLE want (
+CREATE TABLE IF NOT EXISTS want (
     id TEXT PRIMARY KEY,
     title_id TEXT NOT NULL UNIQUE REFERENCES title (id),
     scope TEXT NOT NULL,
     -- NULL until a metadata source matches the Title.
     matched_at TEXT,
-    -- 1 when its Jobs grab for real while engine.shadow is on.
-    live INTEGER NOT NULL DEFAULT 0,
     -- When a person last said it is still wanted; the next ask waits from here.
     kept_at TEXT,
     added_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
 ) STRICT;
 
 -- Open Warnings only: answering one deletes it, and the event log keeps it.
-CREATE TABLE warning (
+CREATE TABLE IF NOT EXISTS warning (
     id TEXT PRIMARY KEY,
     kind TEXT NOT NULL,
     -- Null for a `scan_refused`, which names a Root instead.
@@ -116,11 +112,11 @@ CREATE TABLE warning (
     dismissed_at TEXT
 ) STRICT;
 
-CREATE INDEX warning_title_id ON warning (title_id);
+CREATE INDEX IF NOT EXISTS warning_title_id ON warning (title_id);
 
 -- `seq` is the log's order, not `id`: two processes (the CLI and `serve`) can write ids
 -- out of order, and a Sink's cursor must never skip an Event.
-CREATE TABLE event (
+CREATE TABLE IF NOT EXISTS event (
     id TEXT PRIMARY KEY,
     seq INTEGER NOT NULL UNIQUE,
     happened_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
@@ -128,16 +124,16 @@ CREATE TABLE event (
     payload TEXT NOT NULL
 ) STRICT;
 
-CREATE INDEX event_name ON event (name);
-CREATE INDEX event_happened_at ON event (happened_at);
+CREATE INDEX IF NOT EXISTS event_name ON event (name);
+CREATE INDEX IF NOT EXISTS event_happened_at ON event (happened_at);
 
-CREATE TRIGGER event_no_update BEFORE UPDATE ON event
+CREATE TRIGGER IF NOT EXISTS event_no_update BEFORE UPDATE ON event
 BEGIN
     SELECT RAISE(ABORT, 'the event log is append-only');
 END;
 
 -- Retention deletes old Events (`events.keep_days`, at least a day); nothing else may.
-CREATE TRIGGER event_no_delete BEFORE DELETE ON event
+CREATE TRIGGER IF NOT EXISTS event_no_delete BEFORE DELETE ON event
 WHEN old.happened_at > strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-1 day')
 BEGIN
     SELECT RAISE(ABORT, 'the event log is append-only');

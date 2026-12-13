@@ -5,13 +5,13 @@ mod built_in;
 mod operations;
 mod schedules;
 
-use bowerbird_store::Migrations;
+use bowerbird_store::Tables;
 
 pub use built_in::{BUILT_IN, BuiltIn};
 pub use operations::{ScheduleIdInput, ScheduleListOutput, ScheduleSetInput, register};
 pub use schedules::{Outcome, Run, Schedule, ScheduleRun, Schedules, Work, work};
 
-pub const MIGRATIONS: Migrations = Migrations {
+pub const TABLES: Tables = Tables {
     area: "schedules",
-    steps: &[include_str!("../migrations/0001_schedule.sql")],
+    sql: include_str!("../tables.sql"),
 };

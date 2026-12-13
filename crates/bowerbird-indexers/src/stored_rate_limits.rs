@@ -1,12 +1,12 @@
 use bowerbird_core::id::IndexerId;
 use bowerbird_http::{RateLimitState, RateLimitStore};
-use bowerbird_store::{Migrations, Store, StoreError};
+use bowerbird_store::{Store, StoreError, Tables};
 use futures::future::BoxFuture;
 use rusqlite::{Connection, OptionalExtension, params};
 
-pub const MIGRATIONS: Migrations = Migrations {
+pub const TABLES: Tables = Tables {
     area: "indexers",
-    steps: &[include_str!("../migrations/0001_indexer_rate_limit.sql")],
+    sql: include_str!("../tables.sql"),
 };
 
 /// Indexers' Rate limits in the Store, for [`bowerbird_http::HttpClient::keep_rate_limits`].

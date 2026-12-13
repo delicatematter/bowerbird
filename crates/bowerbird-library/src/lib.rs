@@ -24,7 +24,7 @@ pub use library_scan::{
     FEATURE_LENGTH, LibraryScan, LibraryScanInput, LibraryScanOutput, LibraryUnmatched,
     LibraryUnmatchedInput, LibraryUnmatchedOutput, RootScan, RootUnmatched, Unmatched,
 };
-pub use media_file::{Adopted, LibraryPath, MIGRATIONS, MediaFile, NewMediaFile};
+pub use media_file::{Adopted, LibraryPath, MediaFile, NewMediaFile, TABLES};
 pub use operations::{
     PlacementExplainInput, PlacementExplainOutput, TagInput, TagListInput, TagListOutput,
     TitleGetInput, TitleGetOutput, TitleListInput, TitleListOutput, register,

@@ -26,7 +26,7 @@ pub use engine_settings::EngineSettings;
 pub use feed::Feed;
 pub use follow::Polls;
 pub use indexer_settings::IndexerSettings;
-pub use job::{Job, JobState, MIGRATIONS, Stage, StepOutcome, StepResult};
+pub use job::{Job, JobState, Stage, StepOutcome, StepResult, TABLES};
 pub use match_attempt::MatchAttempt;
 pub use operations::register;
 pub use plugins::{Indexers, Plugins};

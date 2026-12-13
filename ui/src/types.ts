@@ -1446,6 +1446,7 @@ export type ScheduleRun = {
   id: ScheduleRunId;
   /** What it did, or why it failed, in a few words; absent while it runs. */
   outcome: string | null;
+  schedule_id: ScheduleId;
   /** RFC 3339, UTC. */
   started_at: string;
 };
@@ -2382,6 +2383,7 @@ export type ScheduleRunOutput = {
   id: ScheduleRunId;
   /** What it did, or why it failed, in a few words; absent while it runs. */
   outcome: string | null;
+  schedule_id: ScheduleId;
   /** RFC 3339, UTC. */
   started_at: string;
 };

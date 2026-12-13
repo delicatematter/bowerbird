@@ -49,6 +49,22 @@ Below are only the rules that change how code is written here. Clippy enforces w
 - Prefer ownership and borrows over `Rc`/`Arc`; `Arc` for state shared across tasks is fine.
 - Names: `new`/`try_new`; getters `foo()`, `foo_mut()`, `set_foo()`, no `get_`; `as_`/`to_`/`into_` by cost; no abbreviations outsiders would not know.
 
+## Stored records
+
+A record struct is stored as its `body` ([store.md](../architecture/store.md)); serde reads every older body, or the store is wiped.
+
+| Change | Rule |
+|---|---|
+| Field added | `#[serde(default)]` whose value is true of every record written before it; if none is, an `Option` and the code says what `None` means. A default that stands in for an older stored shape belongs only on records and Event payloads. |
+| Field removed | delete it. Never `deny_unknown_fields` on a record: the old key is ignored and gone at the next write. |
+| Field renamed | `#[serde(alias = "old")]`. |
+| Field reshaped, beyond what a default, alias or `Option` reads | a wipe; no rewrite passes. |
+| Enum gains a variant | nothing; no downgrades. |
+| Enum loses a variant | keep it `#[deprecated]`, Event payloads too (the log keeps 365 days); or wipe. |
+| Fixed column or id format changed | a wipe: the open-time check refuses the old store. |
+
+Defaults, aliases and deprecated variants go at the next wipe.
+
 ## Code shape
 
 - One runtime, tokio. Never block inside an `async fn`: filesystem and CPU work go through `spawn_blocking`.

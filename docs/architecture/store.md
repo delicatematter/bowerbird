@@ -1,15 +1,21 @@
 # Store
 
-### Each area brings its own Migrations
-**Chose:** a crate with tables exports a `Migrations` (area name plus embedded SQL steps); the binary lists them in `Store::new`; `migration_version` keeps one version per area.
-**Over:** one shared migrations directory, or one global `user_version`.
-**Because:** parallel crates never touch the same migration file or fight over the next number. The cost: foreign keys across areas only point at tables of areas listed earlier.
-**Revisit if:** areas need to migrate each other's tables.
+### No migrations: an entity is a document, a changed table is a wipe
+**Chose:** each area's `tables.sql` holds only `CREATE ... IF NOT EXISTS`, run at every open, so a new table or index just appears. An entity is a row of id, the few columns that never change (a parent id, a UNIQUE key) and `body`: its record struct through `record::encode` and `record::decode`. Each kind has its own read and write functions; the write copies the columns from the struct, parent ids included. A field added, removed or renamed is handled by serde ([rust.md](../conventions/rust.md#stored-records)); what serde cannot read, and any change to a table, is a wipe. Converted so far: `schedule`, `schedule_run` (#569 converts the rest).
+**Over:** numbered migrations, or a column per field.
+**Because:** a product decision. A body cannot disagree with its columns, and a field change costs no SQL. The cost: SQL on a field is `json_extract`, a CHECK is not compared, and no database constraint covers a field inside a body.
+**Revisit if:** a store holds data that a wipe would lose and someone needs kept.
 
 ### A newer build keeps the stored state
 **Chose:** `crates/bowerbird/tests/kept_state.rs` is the guard: it starts the current binary on the folders captured from an older one ([fixture](../../crates/bowerbird/tests/fixtures/kept_state/README.md)) and checks it through REST. Until #569's step 7, a PR that changes a stored shape or where the store lives edits the area's SQL in place, adds no numbered migration, and re-captures the fixture with its README's command. At step 7 the fixture is captured once more and frozen; re-capturing it after that is a wipe and is agreed first. A removed or renamed key in a stored Config item or `settings.saved.yaml` must not stop a start (#568).
 **Over:** numbered migrations, or no upgrade test.
 **Because:** a product decision. Every store, the operator's included, is wiped once at step 7, so a migration before it keeps nothing.
+
+### Open refuses a store whose tables differ
+**Chose:** at open, the files run in a fresh in-memory database and every table there is compared with the store's by what SQLite's pragmas report: columns (name, type, NOT NULL, default, primary key), UNIQUE constraints, foreign keys, STRICT. The first difference of each table, and each table no file defines, go in an error that says to wipe. Indexes, triggers and CHECKs are left out; changing an index or a trigger means a new name. The check runs before the files, so an index on a column an older table lacks fails with ours, not SQLite's.
+**Over:** comparing `sqlite_schema.sql` text, or no check.
+**Because:** a comment or whitespace edit in a file must never ask for a wipe, and a changed table must never be used silently.
+**Revisit if:** a CHECK or trigger change needs catching; the pragmas cannot see either.
 
 ### One connection behind a mutex, on the blocking pool
 **Chose:** one `rusqlite::Connection` behind a `std::sync::Mutex`, every call through `spawn_blocking`.
@@ -18,7 +24,7 @@
 **Revisit if:** a long read (a UI listing, an export) visibly stalls writes; then add read-only connections. At full size the longest hold is a scan's commit, about 210 ms (measured at 565 Titles); `bowerbird_store::sql=debug` logs such waits with their caller.
 
 ### Opened on first use
-**Chose:** the file is opened and migrated by the first call, not at start.
+**Chose:** the file is opened, and its tables created, by the first call, not at start.
 **Over:** opening in `main`.
 **Because:** a command that never touched the store created no file. Holds only until #530, since only `serve` is left (#520).
 **Revisit if:** #530 lands; then the store opens in `main`.
@@ -31,7 +37,7 @@
 ### Retention reads other areas' tables
 **Chose:** `retention` deletes from `job`, `job_part`, `step_result` and checks `refusal` and `sink_cursor` directly.
 **Over:** each area pruning its own tables.
-**Because:** what may go depends on Wants, Warnings, Refusals and Sinks together; one place keeps the rules side by side. Each Part's latest Job stays, since the worker's search schedule reads it. Tests migrate the other areas' SQL by path.
+**Because:** what may go depends on Wants, Warnings, Refusals and Sinks together; one place keeps the rules side by side. Each Part's latest Job stays, since the worker's search schedule reads it. Tests create the other areas' tables from their SQL by path.
 **Revisit if:** an area's tables change shape often; then each area exports its own prune, as the engine already does for `release_seen` (feed.rs).
 
 ### Retention runs apart from the Engine
@@ -54,5 +60,5 @@
 ### Re-scoping reads the library's `media_file`
 **Chose:** `want::rescope` queries `media_file` to tell a skipped Part with a file (`available`) from one without.
 **Over:** passing the answer in, or a column on `part`.
-**Because:** one `EXISTS` beats plumbing; the binary always migrates the library area.
+**Because:** one `EXISTS` beats plumbing; the binary always creates the library area's tables.
 **Revisit if:** the store must run without the library area.
