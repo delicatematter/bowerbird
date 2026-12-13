@@ -99,7 +99,7 @@ fn app(mut settings: Settings, folders: &Folders, secrets: Secrets) -> anyhow::R
     )?
     .map(|client| Arc::new(client) as Arc<dyn DownloadClient>);
     let bus = EventBus::default();
-    let store = Store::new(database, AREAS);
+    let store = Store::open(database, AREAS)?;
     http.keep_rate_limits(Arc::new(bowerbird_indexers::StoredRateLimits::new(
         store.clone(),
     )));

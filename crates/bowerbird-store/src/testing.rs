@@ -34,8 +34,12 @@ pub const OTHERS: &[Tables] = &[
 ];
 
 /// `bowerbird.db` in `dir`.
+#[allow(
+    clippy::expect_used,
+    reason = "for tests: a store that does not open fails one"
+)]
 pub fn store(dir: impl AsRef<Path>) -> Store {
-    Store::new(dir.as_ref().join("bowerbird.db"), OTHERS)
+    Store::open(dir.as_ref().join("bowerbird.db"), OTHERS).expect("the test store opens")
 }
 
 #[cfg(test)]

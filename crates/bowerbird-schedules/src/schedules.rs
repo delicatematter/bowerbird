@@ -1,7 +1,5 @@
 use std::collections::HashMap;
-use std::fs::{File, OpenOptions, TryLockError};
 use std::future::Future;
-use std::path::PathBuf;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -104,11 +102,6 @@ struct ScheduleRecord {
     next_run_at: Option<i64>,
 }
 
-struct Running {
-    started_at: i64,
-    _lock: File,
-}
-
 /// Every built-in Schedule, its work, and what runs now. Cheap to clone.
 #[derive(Clone)]
 pub struct Schedules {
@@ -119,11 +112,9 @@ struct Inner {
     store: Store,
     bus: EventBus,
     defaults: Vec<(BuiltIn, Work)>,
-    /// This process's runs, by name, each holding its Schedule's lock file, which keeps
-    /// out any other run, in this process or another on the same store.
-    running: Mutex<HashMap<ScheduleName, Running>>,
-    /// The database's path: a Schedule's lock file sits beside it.
-    database: PathBuf,
+    /// The runs going on, by name, with when each started: a name here keeps out a
+    /// second run.
+    running: Mutex<HashMap<ScheduleName, i64>>,
     wake: Notify,
 }
 
@@ -137,7 +128,6 @@ impl Schedules {
             .collect();
         Self {
             inner: Arc::new(Inner {
-                database: store.path().to_owned(),
                 store,
                 bus,
                 defaults,
@@ -211,7 +201,7 @@ impl Schedules {
             }
             match self.begin(&record, work, now, None).await {
                 Ok(handle) => started.push(handle),
-                // Running already, here or elsewhere; looked at again within `LOOK_AGAIN`.
+                // `schedule_run` started it since `is_running`; looked at again within `LOOK_AGAIN`.
                 Err(error) if error.kind == ErrorKind::Conflict => {
                     tracing::debug!(schedule = %record.name, %error, "due, running already");
                 }
@@ -239,11 +229,7 @@ impl Schedules {
     ) -> Result<JoinHandle<ScheduleRun>, OperationError> {
         let work = Arc::clone(work);
         let run_id = ScheduleRunId::generate();
-        // The lock alone keeps runs apart, in this process too: each take opens the file anew.
-        let Some(lock) = self.take_lock(schedule.name).await? else {
-            let since = self.unfinished_since(schedule.id.clone()).await;
-            return Err(overlap(schedule.name, since));
-        };
+        let claim = self.claim(schedule.name, now)?;
         let asked = by.is_some();
         let next = (!asked && schedule.on).then(|| schedule.when.next_after(now));
         let run = ScheduleRun {
@@ -261,8 +247,6 @@ impl Schedules {
             .store
             .call(move |c| {
                 let transaction = c.transaction()?;
-                // Holding the lock, an unfinished run is one whose process died.
-                end_unfinished(&transaction, &schedule_id, now)?;
                 write_run(&transaction, &run)?;
                 // Guarded: a `schedule_set` since `records()` read it keeps its own timing.
                 if let Some(next) = next
@@ -278,21 +262,12 @@ impl Schedules {
             })
             .await;
         recorded?;
-        if let Ok(mut running) = self.inner.running.lock() {
-            running.insert(
-                schedule.name,
-                Running {
-                    started_at: now,
-                    _lock: lock,
-                },
-            );
-        }
         self.inner.bus.nudge(Nudge::Schedule {
             schedule_id: schedule.id.clone(),
             running: true,
         });
         let schedules = self.clone();
-        let (schedule_id, name) = (schedule.id.clone(), schedule.name);
+        let schedule_id = schedule.id.clone();
         Ok(tokio::spawn(async move {
             let job = tokio::spawn(work(Run {
                 started_at: now,
@@ -303,7 +278,7 @@ impl Schedules {
                 Err(error) => Err(format!("the run panicked: {error}")),
             };
             schedules
-                .finish(schedule_id, name, run_id, now, by, result)
+                .finish(schedule_id, claim, run_id, now, by, result)
                 .await
         }))
     }
@@ -311,12 +286,13 @@ impl Schedules {
     async fn finish(
         &self,
         schedule_id: ScheduleId,
-        name: ScheduleName,
+        claim: Claim,
         run_id: ScheduleRunId,
         started_at: i64,
         by: Option<String>,
         result: Result<Outcome, String>,
     ) -> ScheduleRun {
+        let name = claim.name;
         let finished_at = date::now_seconds();
         let (failed, outcome, nothing) = match result {
             Ok(Outcome { said, nothing }) => (false, said, nothing),
@@ -369,7 +345,7 @@ impl Schedules {
                 Ok(logged)
             })
             .await;
-        self.forget_running(name);
+        drop(claim);
         match logged {
             Ok(Some(logged)) => self.inner.bus.publish(logged),
             Ok(None) => self.inner.bus.nudge(nudge),
@@ -379,76 +355,41 @@ impl Schedules {
         run
     }
 
-    fn forget_running(&self, name: ScheduleName) {
-        if let Ok(mut running) = self.inner.running.lock() {
-            running.remove(&name);
+    /// Marks the Schedule running from `now` until the [`Claim`] drops; refused while a run
+    /// of it is.
+    fn claim(&self, name: ScheduleName, now: i64) -> Result<Claim, OperationError> {
+        let mut running = self.inner.running.lock().map_err(|_| {
+            OperationError::new(ErrorKind::Internal, "the running Schedules are unusable")
+        })?;
+        if let Some(&since) = running.get(&name) {
+            return Err(overlap(name, since));
         }
-    }
-
-    /// Runs a process stopped in the middle of: ended as failed, so none shows running.
-    /// One whose lock another process holds is still going and stays.
-    async fn end_interrupted(&self) -> Result<(), OperationError> {
-        for (schedule, _) in self.records(date::now_seconds()).await? {
-            let Some(lock) = self.take_lock(schedule.name).await? else {
-                continue;
-            };
-            let now = date::now_seconds();
-            self.inner
-                .store
-                .call(move |c| end_unfinished(c, &schedule.id, now))
-                .await?;
-            drop(lock);
-        }
-        Ok(())
-    }
-
-    /// The Schedule's lock file, taken without waiting: `None` while another holds it. The
-    /// OS lets go when the holder exits, however it exits.
-    async fn take_lock(&self, name: ScheduleName) -> Result<Option<File>, OperationError> {
-        let mut path = self.inner.database.clone().into_os_string();
-        path.push(format!("-{name}.lock"));
-        let taken = tokio::task::spawn_blocking(move || {
-            let file = OpenOptions::new()
-                .create(true)
-                .truncate(false)
-                .write(true)
-                .open(&path)?;
-            match file.try_lock() {
-                Ok(()) => Ok(Some(file)),
-                Err(TryLockError::WouldBlock) => Ok(None),
-                Err(TryLockError::Error(error)) => Err(error),
-            }
+        running.insert(name, now);
+        Ok(Claim {
+            schedules: self.clone(),
+            name,
         })
-        .await;
-        let internal = |error: String| {
-            OperationError::new(ErrorKind::Internal, format!("{name} lock: {error}"))
-        };
-        taken
-            .map_err(|error| internal(error.to_string()))?
-            .map_err(|error| internal(error.to_string()))
     }
 
-    /// When the Schedule's unfinished run started, if it has one.
-    async fn unfinished_since(&self, id: ScheduleId) -> Option<i64> {
-        let unfinished = self
-            .inner
+    /// Before any run starts, so an unfinished run is one the last process stopped in the
+    /// middle of: ended as failed, so none shows running.
+    async fn end_interrupted(&self) -> Result<(), StoreError> {
+        let ids: Vec<ScheduleId> = (self.records(date::now_seconds()).await?)
+            .into_iter()
+            .map(|(schedule, _)| schedule.id)
+            .collect();
+        let now = date::now_seconds();
+        self.inner
             .store
-            .call(move |c| unfinished(c, &id))
+            .call(move |c| {
+                let transaction = c.transaction()?;
+                for id in &ids {
+                    end_unfinished(&transaction, id, now)?;
+                }
+                transaction.commit()?;
+                Ok(())
+            })
             .await
-            .ok()?;
-        unfinished
-            .iter()
-            .filter_map(|run| date::seconds(&run.started_at))
-            .max()
-    }
-
-    /// When a run of it started that another process is running now.
-    async fn running_elsewhere(&self, name: ScheduleName, runs: &[ScheduleRun]) -> Option<i64> {
-        let unfinished = runs.first().filter(|run| run.finished_at.is_none())?;
-        match self.take_lock(name).await {
-            Ok(None) => date::seconds(&unfinished.started_at),
-            _ => None,
-        }
     }
 
     /// Every built-in Schedule, seeded on first sight, in [`BUILT_IN`]'s order.
@@ -541,17 +482,13 @@ impl Schedules {
     ) -> Result<Schedule, StoreError> {
         let id = schedule.id.clone();
         let runs = self.inner.store.call(move |c| runs(c, &id)).await?;
-        let here = self
+        let running_since = self
             .inner
             .running
             .lock()
             .ok()
-            .and_then(|running| running.get(&schedule.name).map(|going| going.started_at));
-        let since = match here {
-            Some(since) => Some(since),
-            None => self.running_elsewhere(schedule.name, &runs).await,
-        };
-        let running_since = since.map(date::timestamp);
+            .and_then(|running| running.get(&schedule.name).copied())
+            .map(date::timestamp);
         Ok(Schedule {
             id: schedule.id,
             description: description.to_owned(),
@@ -601,6 +538,21 @@ impl Schedules {
             })
             .await?;
         Ok(stored.into_iter().zip(&self.inner.defaults).collect())
+    }
+}
+
+/// A Schedule's place in the running map. Dropped, it leaves the map: so a `run` future
+/// dropped mid-write (a client hanging up), a failed write and a panic all end the run.
+struct Claim {
+    schedules: Schedules,
+    name: ScheduleName,
+}
+
+impl Drop for Claim {
+    fn drop(&mut self) {
+        if let Ok(mut running) = self.schedules.inner.running.lock() {
+            running.remove(&self.name);
+        }
     }
 }
 
@@ -696,7 +648,6 @@ fn runs(c: &Connection, id: &ScheduleId) -> Result<Vec<ScheduleRun>, StoreError>
     Ok(runs)
 }
 
-/// Call only holding the Schedule's lock: then no unfinished run is still going.
 fn end_unfinished(c: &Connection, id: &ScheduleId, now: i64) -> Result<(), StoreError> {
     for mut run in unfinished(c, id)? {
         run.finished_at = Some(date::timestamp(now));
@@ -707,11 +658,51 @@ fn end_unfinished(c: &Connection, id: &ScheduleId, now: i64) -> Result<(), Store
     Ok(())
 }
 
-fn overlap(name: ScheduleName, since: Option<i64>) -> OperationError {
-    let since = since.map_or_else(|| "now".to_owned(), date::timestamp);
+fn overlap(name: ScheduleName, since: i64) -> OperationError {
     OperationError::new(
         ErrorKind::Conflict,
-        format!("{name} is running since {since}; two runs never overlap"),
+        format!(
+            "{name} is running since {}; two runs never overlap",
+            date::timestamp(since)
+        ),
     )
     .with_hint("schedule_list shows its running_since until it ends")
+}
+
+#[cfg(test)]
+mod tests {
+    use bowerbird_store::testing;
+
+    use super::*;
+
+    /// A `schedule_run` whose client hangs up while the run's row waits on the store.
+    #[tokio::test]
+    async fn a_begin_dropped_mid_write_leaves_the_schedule_free() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = testing::store(&dir);
+        let nothing = work(|_| async { Ok(Outcome::nothing_if(true, "")) });
+        let schedules =
+            Schedules::new(store.clone(), EventBus::default(), move |_| nothing.clone());
+        let rows = schedules.records(date::now_seconds()).await.unwrap();
+        let (record, (_, work)) = &rows[0];
+
+        let (locked, held) = tokio::sync::oneshot::channel();
+        let (release, released) = tokio::sync::oneshot::channel::<()>();
+        let holder = store.call(move |_| {
+            let _ = locked.send(());
+            let _ = released.blocking_recv();
+            Ok(())
+        });
+        let holder = tokio::spawn(holder);
+        held.await.unwrap();
+        let begun = schedules.begin(record, work, date::now_seconds(), Some("user".into()));
+        let dropped = tokio::time::timeout(Duration::from_millis(50), begun).await;
+        assert!(dropped.is_err(), "the write waits on the held store");
+        assert!(!schedules.is_running(record.name));
+
+        release.send(()).unwrap();
+        holder.await.unwrap().unwrap();
+        let listed = schedules.list().await.unwrap();
+        assert_eq!(listed[0].running_since, None);
+    }
 }

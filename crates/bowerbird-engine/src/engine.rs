@@ -1626,7 +1626,7 @@ impl Engine {
                         None => Event::TitleChanged {
                             by,
                             title: title.clone(),
-                            change: Some(change),
+                            change,
                             choose_at,
                         },
                     }),
@@ -1634,7 +1634,7 @@ impl Engine {
                     (None, change) => change.map(|change| Event::TitleChanged {
                         by,
                         title: title.clone(),
-                        change: Some(change),
+                        change,
                         choose_at: None,
                     }),
                 };
@@ -3675,7 +3675,7 @@ impl Engine {
                 }
                 let title = want::title(&transaction, &title_id)?;
                 let event = Event::TitleRemoved {
-                    by: Some(by),
+                    by,
                     title: title.clone(),
                     files_deleted: delete,
                     files: cleared.iter().map(|c| c.path().to_path_buf()).collect(),

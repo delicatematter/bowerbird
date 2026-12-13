@@ -71,6 +71,11 @@ async fn a_newer_build_keeps_the_stored_state() {
     for folder in ["state", "secrets", "key"] {
         copy(&fixture.join(folder), &dir.path().join(folder));
     }
+    let dump = std::fs::read_to_string(fixture.join("store.sql")).unwrap();
+    rusqlite::Connection::open(dir.path().join("state/bowerbird.db"))
+        .unwrap()
+        .execute_batch(&dump)
+        .unwrap();
     write_settings(dir.path(), "");
     let _log = Arc::new(Mutex::new(Vec::new()));
     let (child, url) = serve(dir.path(), &[], &_log).await;
@@ -183,17 +188,14 @@ async fn a_newer_build_keeps_the_stored_state() {
     let kept = &settings["values"]["downloads"]["give_up_after_minutes"];
     assert_eq!(kept, &json!(90.0), "saved settings");
 
-    // The server serves an Event it cannot decode as `unreadable`; here that is a failure.
-    let mut offset = json!(0);
-    let mut read = 0;
+    let (mut offset, mut read, mut total) = (json!(0), 0, 0);
     while !offset.is_null() {
         let page = json!({"offset": offset, "limit": 500});
         let page = bowerbird.call("event_list", page).await;
-        for event in page["items"].as_array().unwrap() {
-            assert_ne!(event["name"], "unreadable", "{event}");
-            read += 1;
-        }
+        read += page["items"].as_array().unwrap().len();
+        total = page["total"].as_u64().unwrap();
         offset = page["next_offset"].clone();
     }
     assert!(read > 0, "Events");
+    assert_eq!(read as u64, total, "every Event decodes");
 }

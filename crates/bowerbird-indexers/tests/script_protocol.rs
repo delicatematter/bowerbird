@@ -266,7 +266,7 @@ impl Run {
             Arc::new(host),
             http,
             secrets,
-            Store::new(dir.path().join("bowerbird.db"), &[TABLES]),
+            Store::open(dir.path().join("bowerbird.db"), &[TABLES]).unwrap(),
         ));
         Self {
             indexers,

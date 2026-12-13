@@ -80,19 +80,20 @@ impl Operation for EventList {
             title_id: input.title_id,
             before: input.before,
             after: input.after,
-            offset: input.offset.get(),
+            offset: input.offset,
             limit: input.limit.get(),
         };
-        let (events, total, callers, oldest_at) = self
+        let (page, callers, oldest_at) = self
             .store
             .call(move |connection| {
-                let (events, total) = event_log::recent(connection, &query)?;
-                let callers = caller_names(connection, events.iter().filter_map(|e| e.event.by()))?;
-                Ok((events, total, callers, event_log::oldest_at(connection)?))
+                let page = event_log::recent(connection, &query)?;
+                let by = page.items.iter().filter_map(|e| e.event.by());
+                let callers = caller_names(connection, by)?;
+                Ok((page, callers, event_log::oldest_at(connection)?))
             })
             .await?;
         Ok(EventListOutput {
-            page: Page::new(events, total, input.offset),
+            page,
             callers,
             oldest_at,
         })

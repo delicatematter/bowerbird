@@ -3,8 +3,8 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use bowerbird_core::Library;
 use bowerbird_core::id::RootId;
+use bowerbird_core::{Library, date};
 use bowerbird_store::{StoreError, record};
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
@@ -15,18 +15,16 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) struct Scanned {
     /// Unix seconds.
+    #[serde(with = "date::stored")]
     pub at: i64,
     pub adopted: u32,
     pub known: u32,
     pub unmatched: u32,
     pub gone: u32,
-    /// How long the scan took, up to its commit. `None`: stored before #682, untimed.
-    #[serde(default)]
-    pub seconds: Option<f64>,
-    /// So a Root moved elsewhere shows no scan of the old place. `None`: stored before
-    /// #682, taken as the Root's path, as it was read then.
-    #[serde(default)]
-    pub path: Option<PathBuf>,
+    /// How long the scan took, up to its commit.
+    pub seconds: f64,
+    /// So a Root moved elsewhere shows no scan of the old place.
+    pub path: PathBuf,
 }
 
 /// Each of `library`'s Roots' last scan of the path it has now.
@@ -45,7 +43,7 @@ pub(crate) fn last_scanned(
         let root_id = RootId::new(root_id);
         if library
             .root(&root_id)
-            .is_some_and(|root| scanned.path.as_ref().is_none_or(|path| *path == root.path))
+            .is_some_and(|root| scanned.path == root.path)
         {
             scans.insert(root_id, scanned);
         }
@@ -80,10 +78,8 @@ pub fn set(connection: &Connection, now: i64, library: Option<&Library>) -> Resu
             metrics::gauge!("bowerbird_library_scan_files", "root" => root.clone(), "outcome" => outcome)
                 .set(f64::from(files));
         }
-        if let Some(seconds) = scanned.seconds {
-            metrics::gauge!("bowerbird_library_scan_duration_seconds", "root" => root.clone())
-                .set(seconds);
-        }
+        metrics::gauge!("bowerbird_library_scan_duration_seconds", "root" => root.clone())
+            .set(scanned.seconds);
         let age = now.saturating_sub(scanned.at).max(0);
         metrics::gauge!("bowerbird_library_scan_age_seconds", "root" => root).set(age as f64);
     }
@@ -130,19 +126,4 @@ pub(crate) fn store(
         (root_id.as_str(), record::encode(scanned)?),
     )?;
     Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_last_scan_stored_before_its_duration_and_path_reads() {
-        let body = r#"{"at":1781300000,"adopted":1,"known":2,"unmatched":0,"gone":0}"#;
-        let scanned: Scanned = record::decode("library_last_scan", "films", body).unwrap();
-        assert_eq!(
-            (scanned.known, scanned.seconds, scanned.path),
-            (2, None, None)
-        );
-    }
 }

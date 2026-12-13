@@ -438,7 +438,7 @@ function byOf(event: LoggedEvent): string | null | undefined {
   return "by" in event ? event.by : undefined;
 }
 
-/** "root wanted" when a Caller did it; "Wanted" when Bowerbird did, or the Event predates `by`. */
+/** "root wanted" when a Caller did it; "Wanted" when Bowerbird did. */
 function lead(by: string | null | undefined, verb: string, who: Who): ReactNode {
   if (!by) return verb;
   const lower = verb.charAt(0).toLowerCase() + verb.slice(1);
@@ -463,7 +463,7 @@ function describe(event: LoggedEvent, who: Who) {
     case "want_rescoped":
       return (
         <>
-          {event.by ? <>{who(event.by)} changed the episodes of</> : "Episodes of"} <TitleName title={event.want.title} />: {event.unskipped.length} in,{" "}
+          {who(event.by)} changed the episodes of <TitleName title={event.want.title} />: {event.unskipped.length} in,{" "}
           {event.skipped.length} out
         </>
       );
@@ -477,12 +477,11 @@ function describe(event: LoggedEvent, who: Who) {
     case "want_fulfilled":
       return <><TitleName title={event.want.title} /> {WANT_STATE_LABEL.available.toLowerCase()}</>;
     case "want_cancelled":
-      return <>{lead(event.by, "Cancelled", who)} <TitleName title={event.want.title} /></>;
+      return <>{who(event.by)} cancelled <TitleName title={event.want.title} /></>;
     case "title_changed":
       return (
         <>
-          {lead(event.by, "Updated", who)} <TitleName title={event.title} />
-          {event.change && <>: {event.change}</>}
+          {lead(event.by, "Updated", who)} <TitleName title={event.title} />: {event.change}
           {chooseAt(event.choose_at)}
         </>
       );
@@ -493,7 +492,7 @@ function describe(event: LoggedEvent, who: Who) {
     case "title_removed":
       return (
         <>
-          {lead(event.by, "Removed", who)} <TitleName title={event.title} />
+          {who(event.by)} removed <TitleName title={event.title} />
           {event.files_deleted ? ", files deleted" : ""}
         </>
       );
@@ -501,14 +500,10 @@ function describe(event: LoggedEvent, who: Who) {
       return <><WarningSubject warning={event.warning} /> <WarningPill kind={event.warning.kind} /></>;
     case "warning_answered": {
       const answer = warningAnswerLabel(event.warning.kind, event.answer);
-      return event.by ? (
+      return (
         <>
           {who(event.by)} answered <WarningSubject warning={event.warning} /> <WarningPill kind={event.warning.kind} /> “
           {answer}”
-        </>
-      ) : (
-        <>
-          <WarningSubject warning={event.warning} /> <WarningPill kind={event.warning.kind} /> answered “{answer}”
         </>
       );
     }
@@ -665,12 +660,6 @@ function describe(event: LoggedEvent, who: Who) {
       return (
         <>
           {who(event.by)} revoked Token <b>{event.token}</b>
-        </>
-      );
-    case "unreadable":
-      return (
-        <>
-          Unreadable <code title={event.error}>{event.stored_name}</code>
         </>
       );
     default: {

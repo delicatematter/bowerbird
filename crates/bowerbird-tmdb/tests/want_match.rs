@@ -160,7 +160,7 @@ async fn without_a_key_it_says_what_to_set() {
         bowerbird_secrets::testing::secrets().1,
     )
     .unwrap();
-    let store = Store::new(dir.path().join("bowerbird.db"), &[]);
+    let store = Store::open(dir.path().join("bowerbird.db"), &[]).unwrap();
     let mut registry = Registry::default();
     let source: Arc<dyn MetadataSource> = Arc::new(tmdb);
     bowerbird_metadata::register(

@@ -49,10 +49,10 @@
 **Over:** the Sink reading media file rows and the Library's Roots.
 **Because:** Events are snapshots; a Root moved or a row replaced since would announce the wrong place. A receiver that mounts the Library elsewhere maps the paths (`path_mappings`).
 
-### An Event that does not decode reads as `unreadable`
-**Chose:** a logged row this build cannot decode reads as `Event::Unreadable` (its id, time, stored `name` and the decode error), logged as an error once per row per process; `event_list`, the Live stream and Sinks carry it like any other. `kept_state` fails on one.
-**Over:** failing the read, as before #711; skipping the row; a tolerant decoder per variant.
-**Because:** one `title_changed` stored before #668 failed every `event_list` page and emptied Activity, and stalled every Sink at that row for ever. A skipped row would leave `total` counting it and a Sink silently passing it. Every Event ever logged must still decode (an Event embeds whole served structs, so a required field added to `Title`, `Want`, `Part` or `Warning` breaks every older Event): this rule limits the damage of a slip, it does not permit one.
+### An Event that does not decode is skipped
+**Chose:** `event_log`'s reads skip a row this build cannot decode and log an error each time, so `event_list`, the Live stream and Sinks never see it; `event_list`'s `total` and offsets still count it. `kept_state` fails when `total` exceeds what it read.
+**Over:** failing the read; serving the row as an `unreadable` Event every reader must handle.
+**Because:** one bad row once failed every `event_list` page and stalled every Sink at that row for ever (#711). Every Event logged must still decode (an Event embeds whole served structs, so a required field added to `Title`, `Want`, `Part` or `Warning` breaks every older Event): skipping limits the damage of a slip, it does not permit one.
 
 ### A Sink's failure is one Event per reason
 **Chose:** `sink_failing` is logged when a Sink starts failing or its reason changes; `sink_list` shows the reason until a send works, which only nudges.
@@ -71,6 +71,6 @@
 **Revisit if:** a Sink receiver needs names, which it would have to resolve itself.
 
 ### Who an Event names is who asked, not what followed
-**Chose:** an Event an operation logs carries its Caller as `by`, including what the answer did on the way (a Warning answered `remove` names the person on its `title_removed` too). What follows on its own names no one: a followed show's new-episode Want, a scan's `adopted_profile`, the worker's matches. `by` on the Want, Title and Warning-answer Events is an `Option`, so those logged before it read as Bowerbird's.
+**Chose:** an Event an operation logs carries its Caller as `by`, including what the answer did on the way (a Warning answered `remove` names the person on its `title_removed` too). What follows on its own names no one: a followed show's new-episode Want, a scan's `adopted_profile`, the worker's matches. `by` is an `Option` only where Bowerbird also acts alone: `want_added`, `want_matched`, `want_changed`, `title_changed` and `schedule_ran`.
 **Over:** naming the Caller only on the first Event of a call, or giving a follow Want the name of whoever last ran `title_refresh`.
 **Because:** Activity reads one line per Event, and a line the person caused without their name reads as Bowerbird acting alone; a follow is Bowerbird keeping a promise, whoever happened to refresh.

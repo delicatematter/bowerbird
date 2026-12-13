@@ -22,27 +22,27 @@ use crate::warning::{Warning, WarningAnswer};
 #[serde(tag = "name", rename_all = "snake_case")]
 pub enum Event {
     WantAdded {
-        /// The Caller, as `Caller` displays; none when Bowerbird did it, or logged before #653.
+        /// The Caller, as `Caller` displays; none when Bowerbird did it.
         by: Option<String>,
         want: Want,
     },
     /// A metadata source filled in the Title and its Parts; the Want left `pending`.
     WantMatched {
-        /// The Caller, as `Caller` displays; none when Bowerbird did it, or logged before #653.
+        /// The Caller, as `Caller` displays; none when Bowerbird did it.
         by: Option<String>,
         want: Want,
     },
     /// The Want's Scope changed and Parts moved into or out of `skipped`.
     WantRescoped {
-        /// The Caller, as `Caller` displays; none when logged before #653.
-        by: Option<String>,
+        /// The Caller, as `Caller` displays.
+        by: String,
         want: Want,
         unskipped: Vec<PartChange>,
         skipped: Vec<PartChange>,
     },
     /// The Want changed: its Profile (and with it its Title's), or needs a pick.
     WantChanged {
-        /// The Caller, as `Caller` displays; none when Bowerbird did it, or logged before #653.
+        /// The Caller, as `Caller` displays; none when Bowerbird did it.
         by: Option<String>,
         want: Want,
         /// What changed and what it did, e.g. `profile 4k → hd · choosing`.
@@ -59,20 +59,19 @@ pub enum Event {
     },
     /// The Want is gone; what is in the Library stays.
     WantCancelled {
-        /// The Caller, as `Caller` displays; none when logged before #653.
-        by: Option<String>,
+        /// The Caller, as `Caller` displays.
+        by: String,
         want: Want,
     },
     /// A Title changed outside a Want: its Profile or follow choice, or the metadata
     /// source matched one a scan adopted, or found several it could be.
     TitleChanged {
-        /// The Caller, as `Caller` displays; none when Bowerbird did it, or logged before #653.
+        /// The Caller, as `Caller` displays; none when Bowerbird did it.
         by: Option<String>,
         title: Title,
         /// What changed, in words: a new Profile and what it did, as `want_changed` says it
-        /// (`profile hd → 4k · searching 1 for better`), `follow on`, `matched`. Absent or
-        /// null when logged before #668.
-        change: Option<String>,
+        /// (`profile hd → 4k · searching 1 for better`), `follow on`, `matched`.
+        change: String,
         /// As `want_changed`'s.
         choose_at: Option<String>,
     },
@@ -92,8 +91,8 @@ pub enum Event {
     },
     /// Taken out of the Library; any Want for it is gone.
     TitleRemoved {
-        /// The Caller, as `Caller` displays; none when logged before #653.
-        by: Option<String>,
+        /// The Caller, as `Caller` displays.
+        by: String,
         title: Title,
         /// Its files were deleted from disk, as `engine.delete_removed_files` permits.
         files_deleted: bool,
@@ -106,8 +105,8 @@ pub enum Event {
         warning: Warning,
     },
     WarningAnswered {
-        /// The Caller, as `Caller` displays; none when logged before #653.
-        by: Option<String>,
+        /// The Caller, as `Caller` displays.
+        by: String,
         warning: Warning,
         answer: WarningAnswer,
     },
@@ -342,14 +341,6 @@ pub enum Event {
         files_outside: u32,
         tags_added: u32,
     },
-    /// A logged Event this build cannot decode, read in its place so one bad row does not
-    /// fail the whole read. Never logged.
-    Unreadable {
-        /// The `name` it was logged under.
-        stored_name: String,
-        /// Why it did not decode.
-        error: String,
-    },
 }
 
 impl Event {
@@ -395,7 +386,6 @@ impl Event {
             Self::SecretRemoved { .. } => "secret_removed",
             Self::TokenAdded { .. } => "token_added",
             Self::TokenRevoked { .. } => "token_revoked",
-            Self::Unreadable { .. } => "unreadable",
         }
     }
 
@@ -417,16 +407,16 @@ impl Event {
             | Self::LibraryIgnored { by, .. }
             | Self::ScheduleChanged { by, .. }
             | Self::OnboardingSkipped { by }
-            | Self::ImportFinished { by, .. } => Some(by),
+            | Self::ImportFinished { by, .. }
+            | Self::WantRescoped { by, .. }
+            | Self::WantCancelled { by, .. }
+            | Self::TitleRemoved { by, .. }
+            | Self::WarningAnswered { by, .. } => Some(by),
             Self::ScheduleRan { by, .. }
             | Self::WantAdded { by, .. }
             | Self::WantMatched { by, .. }
-            | Self::WantRescoped { by, .. }
             | Self::WantChanged { by, .. }
-            | Self::WantCancelled { by, .. }
-            | Self::TitleChanged { by, .. }
-            | Self::TitleRemoved { by, .. }
-            | Self::WarningAnswered { by, .. } => by.as_deref(),
+            | Self::TitleChanged { by, .. } => by.as_deref(),
             Self::WantFulfilled { .. }
             | Self::WarningRaised { .. }
             | Self::WarningClosed { .. }
@@ -439,8 +429,7 @@ impl Event {
             | Self::LibraryScanned { .. }
             | Self::FeedGap { .. }
             | Self::SinkFailing { .. }
-            | Self::HistoryPruned { .. }
-            | Self::Unreadable { .. } => None,
+            | Self::HistoryPruned { .. } => None,
         }
     }
 }
@@ -490,33 +479,5 @@ mod tests {
             want: want(),
         };
         assert_eq!(serde_json::json!(event)["name"], event.name());
-    }
-
-    #[test]
-    fn an_event_logged_before_its_caller_was_kept_names_no_one() {
-        let mut stored = serde_json::json!(Event::WantAdded {
-            by: Some("user_a".into()),
-            want: want(),
-        });
-        stored.as_object_mut().unwrap().remove("by");
-        let event: Event = serde_json::from_value(stored).unwrap();
-        assert_eq!(event.by(), None);
-    }
-
-    /// #711: `change` came with #668; `title_changed` Events logged before it lack the key.
-    #[test]
-    fn a_title_changed_logged_before_its_change_reads() {
-        let mut stored = serde_json::json!(Event::TitleChanged {
-            by: None,
-            title: dune(),
-            change: Some("matched".into()),
-            choose_at: None,
-        });
-        stored.as_object_mut().unwrap().remove("change");
-        let event: Event = serde_json::from_value(stored).unwrap();
-        let Event::TitleChanged { change, .. } = event else {
-            panic!("{event:?}");
-        };
-        assert_eq!(change, None);
     }
 }

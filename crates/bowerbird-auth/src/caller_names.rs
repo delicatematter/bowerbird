@@ -89,7 +89,7 @@ mod tests {
     #[tokio::test]
     async fn a_user_by_display_name_or_email_and_a_token_by_its_name() {
         let dir = tempfile::tempdir().unwrap();
-        let store = Store::new(dir.path().join("test.db"), &[TABLES]);
+        let store = Store::open(dir.path().join("test.db"), &[TABLES]).unwrap();
         store
             .call(|connection| {
                 let ada = person(connection, "ada@example.com", Some("Ada"));

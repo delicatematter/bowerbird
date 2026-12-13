@@ -966,7 +966,7 @@ mod tests {
     }
 
     fn store(dir: &TempDir) -> Store {
-        Store::new(dir.path().join("bowerbird.db"), &[])
+        Store::open(dir.path().join("bowerbird.db"), &[]).unwrap()
     }
 
     /// A key made in the folder on first use, as a fresh start makes one.

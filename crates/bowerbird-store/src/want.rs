@@ -890,7 +890,7 @@ pub fn match_adopted(
         &Event::TitleChanged {
             by: by.map(str::to_owned),
             title: title.clone(),
-            change: Some("matched".into()),
+            change: "matched".into(),
             choose_at: None,
         },
     )?);
@@ -921,7 +921,7 @@ pub fn mark_adopted_needs_pick_in(
         &Event::TitleChanged {
             by: by.map(str::to_owned),
             title,
-            change: Some("needs a pick".into()),
+            change: "needs a pick".into(),
             choose_at: None,
         },
     )?))
@@ -1008,7 +1008,7 @@ pub fn give_adopted_profile(
             &Event::TitleChanged {
                 by: None,
                 title,
-                change: Some(said),
+                change: said,
                 choose_at: None,
             },
         )?);
@@ -1282,7 +1282,7 @@ pub fn rescope(
     let mut logged = vec![event_log::append(
         &transaction,
         &Event::WantRescoped {
-            by: Some(by.to_owned()),
+            by: by.to_owned(),
             want,
             unskipped: unskipped.clone(),
             skipped: skipped.clone(),
@@ -1492,7 +1492,7 @@ pub(crate) fn cancel_in(
     let mut logged = vec![event_log::append(
         connection,
         &Event::WantCancelled {
-            by: Some(by.to_owned()),
+            by: by.to_owned(),
             want: want.clone(),
         },
     )?];

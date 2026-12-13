@@ -1,5 +1,5 @@
 #!/bin/sh
-# Captures ./state, ./secrets and ./key from a Bowerbird binary: sh capture.sh target/debug/bowerbird
+# Captures ./store.sql, ./state, ./secrets and ./key from a Bowerbird binary: sh capture.sh target/debug/bowerbird
 # The fixed /tmp path keeps the Root paths in Config the same on every capture.
 set -eu
 bin=$(realpath "$1")
@@ -44,6 +44,8 @@ wait "$pid" || true
 test ! -e "$base/state/bowerbird.db-wal"
 rm -rf "$here/state" "$here/secrets" "$here/key"
 mkdir -p "$here/state" "$here/secrets" "$here/key"
-cp -R "$base/state/bowerbird.db" "$base/state/settings.saved.yaml" "$base/state/config" "$here/state/"
+# Text, not the database file: a re-capture's diff is readable and small.
+sqlite3 "$base/state/bowerbird.db" .dump > "$here/store.sql"
+cp -R "$base/state/settings.saved.yaml" "$base/state/config" "$here/state/"
 cp "$base/secrets/indexer.one.access.api_key.age" "$here/secrets/"
 cp "$base/key/key.txt" "$here/key/"

@@ -349,7 +349,8 @@ mod tests {
     #[tokio::test]
     async fn the_database_refuses_a_second_user_with_the_same_email() {
         let dir = tempfile::tempdir().unwrap();
-        let store = bowerbird_store::Store::new(dir.path().join("test.db"), &[crate::TABLES]);
+        let store =
+            bowerbird_store::Store::open(dir.path().join("test.db"), &[crate::TABLES]).unwrap();
         store
             .call(|connection| {
                 let ada = || NewUser {

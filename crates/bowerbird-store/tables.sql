@@ -38,7 +38,7 @@ CREATE TABLE IF NOT EXISTS warning (
 
 CREATE INDEX IF NOT EXISTS warning_title_id ON warning (title_id);
 
--- `seq` is the log's order, not `id`: two processes (the CLI and `serve`) can write ids
+-- `seq` is the log's order, not `id`: a clock that steps back across a restart writes ids
 -- out of order, and a Sink's cursor must never skip an Event.
 CREATE TABLE IF NOT EXISTS event (
     id TEXT PRIMARY KEY,

@@ -62,9 +62,6 @@ pub async fn serve(
     observability: &Observability,
 ) -> anyhow::Result<crate::Exit> {
     let listen = settings.listen;
-    // Before binding, so a bad path or an outdated store fails the process, not a request
-    // after the pod is Ready.
-    store.check().await.context("store not ready")?;
     if !listen.ip().is_loopback() && auth.setup_needed().await.context("setup_needed")? {
         tracing::warn!(%listen, "no user yet: whoever reaches the UI first can set it up");
     }

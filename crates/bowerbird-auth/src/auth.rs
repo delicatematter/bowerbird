@@ -425,7 +425,7 @@ mod tests {
     }
 
     async fn fresh(dir: &tempfile::TempDir) -> Auth {
-        let store = Store::new(dir.path().join("test.db"), &[TABLES]);
+        let store = Store::open(dir.path().join("test.db"), &[TABLES]).unwrap();
         let (_secrets, secrets) = bowerbird_secrets::testing::secrets();
         Auth::new(AuthSettings::default(), store, EventBus::default(), secrets).unwrap()
     }

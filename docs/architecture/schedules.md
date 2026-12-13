@@ -33,11 +33,11 @@
 **Over:** queueing a second run, or replaying every missed slot.
 **Because:** each Schedule's work covers everything due, so a second run or a replay does the same work twice.
 
-### A lock file per Schedule keeps runs apart across processes
-**Chose:** a run holds an OS lock on `<database>-<schedule>.lock`, taken without waiting (`File::try_lock`). Taken elsewhere, `schedule_run` answers Conflict and an on-time run waits; a run still going in another process shows in `running_since`. An unfinished run whose lock is free belonged to a process that died: it is ended `interrupted: Bowerbird stopped` when `serve` starts or the Schedule next runs.
-**Over:** a lease row in the database with a heartbeat.
-**Because:** the store already leans on SQLite's file locks for one writer at a time, and an OS lock is released however its holder exits, so no heartbeat or expiry to tune. #530: one process now, so an in-memory lock may do.
-**Revisit if:** the database moves to a filesystem without working locks; SQLite breaks there too.
+### Runs are kept apart in memory
+**Chose:** `Schedules` holds the runs going on, by name; a second run of one is refused. At start, before any run, every unfinished run in the store is ended `interrupted: Bowerbird stopped`.
+**Over:** an OS lock file per Schedule, or a lease row with a heartbeat.
+**Because:** only `serve` opens the store (#520), so no other process can be running one.
+**Revisit if:** a second process opens the store.
 
 ### An Event only for a run that did something
 **Chose:** a run that failed or changed something logs `schedule_ran` with its `outcome`, except `retention`, which logs `history_pruned` when it pruned and nothing otherwise ([store.md](store.md)); one whose `Outcome` says `nothing` only writes its `schedule_run` row, which the Schedules page shows as its last run, and sends a `schedule` Nudge so an open page re-reads. A `feed_poll` match starts a Job, which logs its own. `schedule_set` logs `schedule_changed`.

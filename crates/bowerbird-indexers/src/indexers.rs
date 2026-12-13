@@ -255,7 +255,7 @@ mod tests {
 
     fn store() -> (tempfile::TempDir, Store) {
         let dir = tempfile::tempdir().unwrap();
-        let store = Store::new(dir.path().join("bowerbird.db"), &[crate::TABLES]);
+        let store = Store::open(dir.path().join("bowerbird.db"), &[crate::TABLES]).unwrap();
         (dir, store)
     }
 

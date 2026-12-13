@@ -908,8 +908,8 @@ fn record_scan(
         known: adoption.known,
         unmatched: count(adoption.unmatched.len()),
         gone: count(gone.len()),
-        seconds: Some(started.elapsed().as_secs_f64()),
-        path: Some(root.to_path_buf()),
+        seconds: started.elapsed().as_secs_f64(),
+        path: root.to_path_buf(),
     };
     gauges::store(&transaction, root_id, &scanned)?;
     let event = Event::LibraryScanned {
@@ -1862,7 +1862,7 @@ mod tests {
             events.try_recv().is_err(),
             "a scan that changed nothing logs nothing"
         );
-        let (logged, _) = store
+        let logged = store
             .call(|connection| {
                 event_log::recent(
                     connection,
@@ -1873,7 +1873,8 @@ mod tests {
                 )
             })
             .await
-            .unwrap();
+            .unwrap()
+            .items;
         let scans = logged
             .iter()
             .filter(|e| e.event.name() == "library_scanned");

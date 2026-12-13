@@ -62,7 +62,7 @@ pub fn open(script: &str, id: &IndexerId, url: &str, dir: &Path) -> (Indexers, S
         Arc::new(host),
         http,
         secrets.clone(),
-        Store::new(dir.join("bowerbird.db"), &[TABLES]),
+        Store::open(dir.join("bowerbird.db"), &[TABLES]).unwrap(),
     );
     (indexers, secrets)
 }

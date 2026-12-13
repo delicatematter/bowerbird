@@ -339,10 +339,9 @@ mod tests {
     #[tokio::test]
     async fn a_new_access_starts_afresh() {
         let dir = tempfile::tempdir().unwrap();
-        let sessions = SiteSessions::new(Store::new(
-            dir.path().join("bowerbird.db"),
-            &[crate::TABLES],
-        ));
+        let sessions = SiteSessions::new(
+            Store::open(dir.path().join("bowerbird.db"), &[crate::TABLES]).unwrap(),
+        );
         let id = IndexerId::new("two");
         let access = Access::default().with("password", "one");
         let mut session = SiteSession::default();

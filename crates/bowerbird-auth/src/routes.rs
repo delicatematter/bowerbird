@@ -530,7 +530,7 @@ mod tests {
     }
 
     fn store(dir: &tempfile::TempDir) -> Store {
-        Store::new(dir.path().join("test.db"), &[crate::TABLES])
+        Store::open(dir.path().join("test.db"), &[crate::TABLES]).unwrap()
     }
 
     /// The Secrets in `dir`: a restart opens the same folders and key.
@@ -1396,10 +1396,11 @@ mod tests {
             limit: 10,
             ..event_log::Recent::default()
         };
-        let (events, _) = store(&dir)
+        let events = store(&dir)
             .call(move |connection| event_log::recent(connection, &query))
             .await
-            .unwrap();
+            .unwrap()
+            .items;
         let logged: Vec<Value> = events
             .iter()
             .rev()

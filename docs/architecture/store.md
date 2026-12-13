@@ -55,7 +55,7 @@
 **Revisit if:** a served type stops computing anything.
 
 ### A newer build keeps the stored state
-**Chose:** a stored-shape change follows the reader rules in [rust.md](../conventions/rust.md#stored-records); a `tables.sql` changes only by adding a table, which must read sensibly empty on an older store, or an index. A change to an existing table's columns or keys, or one Rust cannot read, is agreed first. One guard: `crates/bowerbird/tests/kept_state.rs` starts the current binary on kept folders ([fixture](../../crates/bowerbird/tests/fixtures/kept_state/README.md)) and checks it through REST. When it fails, the reader is wrong, not the fixture; it is re-captured only at a planned reset the director announces on #2. A removed or renamed key in a stored Config item or `settings.saved.yaml` must not stop a start (#568).
+**Chose:** a stored-shape change follows the reader rules in [rust.md](../conventions/rust.md#stored-records); a `tables.sql` changes only by adding a table, which must read sensibly empty on an older store, or an index. A change to an existing table's columns or keys, or one Rust cannot read, is agreed first. One guard: `crates/bowerbird/tests/kept_state.rs` starts the current binary on captured folders and a `sqlite3 .dump` of their store ([fixture](../../crates/bowerbird/tests/fixtures/kept_state/README.md)) and checks it through REST. When it fails, the reader is wrong, not the fixture; it is re-captured only at a planned reset the director announces on #2. A removed or renamed key in a stored Config item or `settings.saved.yaml` must not stop a start (#568).
 **Over:** numbered migrations, a wipe on each shape change, or no upgrade test.
 **Because:** a product decision. The fixture stands in for people's stores: re-capturing it hides the change that would refuse theirs.
 
@@ -71,11 +71,11 @@
 **Because:** SQLite allows one writer anyway, and our reads are small. Twenty lines of our own beat a dependency.
 **Revisit if:** a long read (a UI listing, an export) visibly stalls writes; then add read-only connections. At full size the longest hold is a scan's commit, about 210 ms (measured at 565 Titles); `bowerbird_store::sql=debug` logs such waits with their caller.
 
-### Opened on first use
-**Chose:** the file is opened, and its tables created, by the first call, not at start.
-**Over:** opening in `main`.
-**Because:** a command that never touched the store created no file. Holds only until #530, since only `serve` is left (#520).
-**Revisit if:** #530 lands; then the store opens in `main`.
+### One process opens the store
+**Chose:** `serve` opens the file and runs every `tables.sql` as it starts, so a bad path or an outdated store fails the start. No busy timeout, no `IMMEDIATE` open, no lock across processes.
+**Over:** opening on first use, and guards for a second process.
+**Because:** only `serve` is left (#520), and its one connection is the only writer.
+**Revisit if:** a second process opens the store.
 
 ### Append-only enforced by triggers
 **Chose:** `BEFORE UPDATE` and `BEFORE DELETE` triggers on `event` that abort; the delete one only for Events less than a day old.

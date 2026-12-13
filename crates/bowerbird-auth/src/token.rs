@@ -209,7 +209,7 @@ mod tests {
     #[tokio::test]
     async fn a_removed_tokens_name_is_searched_through_its_index() {
         let dir = tempfile::tempdir().unwrap();
-        let store = Store::new(dir.path().join("test.db"), &[TABLES]);
+        let store = Store::open(dir.path().join("test.db"), &[TABLES]).unwrap();
         let plan: Vec<String> = store
             .call(|connection| {
                 let mut statement =

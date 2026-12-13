@@ -106,7 +106,7 @@ mod tests {
     use super::*;
 
     fn store(dir: &tempfile::TempDir) -> Store {
-        Store::new(dir.path().join("bowerbird.db"), &[TABLES])
+        Store::open(dir.path().join("bowerbird.db"), &[TABLES]).unwrap()
     }
 
     fn client(store: Store, key: &RateLimitKey) -> HttpClient {

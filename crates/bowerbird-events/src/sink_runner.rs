@@ -19,7 +19,8 @@ pub const TABLES: bowerbird_store::Tables = bowerbird_store::Tables {
 };
 
 pub(crate) const BATCH: u32 = 100;
-/// Catches Events another process wrote; this one's bus never hears of them.
+/// An Event whose caller hung up after its write committed is in the log but never on
+/// the bus: the write's blocking task outlives the dropped future, the publish does not.
 pub(crate) const POLL: Duration = Duration::from_secs(10);
 const MAX_BACKOFF: Duration = Duration::from_secs(300);
 /// Tries at one Event, waiting twice as long after each failure, before it is skipped.
@@ -260,7 +261,7 @@ mod tests {
             kind: "webhook_sink",
             id: ConfigItemId::try_new("hook").unwrap(),
         };
-        let store = Store::new(path.clone(), &[crate::TABLES]);
+        let store = Store::open(path.clone(), &[crate::TABLES]).unwrap();
         assert_eq!(cursor(&store, &name).await.unwrap(), None);
         failing(&store, &bus, &name, "down".into()).await;
         let last = store
@@ -271,7 +272,7 @@ mod tests {
         save(&store, &bus, &name, &last, true).await;
         drop(store);
 
-        let store = Store::new(path, &[crate::TABLES]);
+        let store = Store::open(path, &[crate::TABLES]).unwrap();
         assert_eq!(cursor(&store, &name).await.unwrap(), Some(last.clone()));
         let sinks = store.call(|c| all(c)).await.unwrap();
         let [sink] = sinks.as_slice() else {

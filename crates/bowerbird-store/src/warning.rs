@@ -522,7 +522,7 @@ pub fn answer(
     let mut logged = vec![event_log::append(
         &transaction,
         &Event::WarningAnswered {
-            by: Some(by.to_owned()),
+            by: by.to_owned(),
             warning: warning.clone(),
             answer,
         },
@@ -561,7 +561,7 @@ pub fn answer(
                 logged.push(event_log::append(
                     &transaction,
                     &Event::TitleRemoved {
-                        by: Some(by.to_owned()),
+                        by: by.to_owned(),
                         title,
                         files_deleted: false,
                         files: Vec::new(),

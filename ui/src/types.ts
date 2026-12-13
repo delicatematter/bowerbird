@@ -747,24 +747,24 @@ export type LoggedEvent = {
   happened_at: string;
   id: EventId;
 } & ({
-  /** The Caller, as `Caller` displays; none when Bowerbird did it, or logged before #653. */
+  /** The Caller, as `Caller` displays; none when Bowerbird did it. */
   by: string | null;
   name: "want_added";
   want: Want;
 } | {
-  /** The Caller, as `Caller` displays; none when Bowerbird did it, or logged before #653. */
+  /** The Caller, as `Caller` displays; none when Bowerbird did it. */
   by: string | null;
   name: "want_matched";
   want: Want;
 } | {
-  /** The Caller, as `Caller` displays; none when logged before #653. */
-  by: string | null;
+  /** The Caller, as `Caller` displays. */
+  by: string;
   name: "want_rescoped";
   skipped: PartChange[];
   unskipped: PartChange[];
   want: Want;
 } | {
-  /** The Caller, as `Caller` displays; none when Bowerbird did it, or logged before #653. */
+  /** The Caller, as `Caller` displays; none when Bowerbird did it. */
   by: string | null;
   /** What changed and what it did, e.g. `profile 4k → hd · choosing`. */
   change: string;
@@ -780,19 +780,18 @@ export type LoggedEvent = {
   parts: Part[];
   want: Want;
 } | {
-  /** The Caller, as `Caller` displays; none when logged before #653. */
-  by: string | null;
+  /** The Caller, as `Caller` displays. */
+  by: string;
   name: "want_cancelled";
   want: Want;
 } | {
-  /** The Caller, as `Caller` displays; none when Bowerbird did it, or logged before #653. */
+  /** The Caller, as `Caller` displays; none when Bowerbird did it. */
   by: string | null;
   /**
    * What changed, in words: a new Profile and what it did, as `want_changed` says it
-   * (`profile hd → 4k · searching 1 for better`), `follow on`, `matched`. Absent or
-   * null when logged before #668.
+   * (`profile hd → 4k · searching 1 for better`), `follow on`, `matched`.
    */
-  change: string | null;
+  change: string;
   /** As `want_changed`'s. */
   choose_at: string | null;
   name: "title_changed";
@@ -810,8 +809,8 @@ export type LoggedEvent = {
   tag: Tag;
   title: Title;
 } | {
-  /** The Caller, as `Caller` displays; none when logged before #653. */
-  by: string | null;
+  /** The Caller, as `Caller` displays. */
+  by: string;
   /** The files deleted, absolute; empty when none were. */
   files: string[];
   /** Its files were deleted from disk, as `engine.delete_removed_files` permits. */
@@ -825,8 +824,8 @@ export type LoggedEvent = {
   warning: Warning;
 } | {
   answer: WarningAnswer;
-  /** The Caller, as `Caller` displays; none when logged before #653. */
-  by: string | null;
+  /** The Caller, as `Caller` displays. */
+  by: string;
   name: "warning_answered";
   warning: Warning;
 } | {
@@ -1026,12 +1025,6 @@ export type LoggedEvent = {
   /** Given the Profile, or set never to upgrade. */
   titles_set: number;
   wants_added: number;
-} | {
-  /** Why it did not decode. */
-  error: string;
-  name: "unreadable";
-  /** The `name` it was logged under. */
-  stored_name: string;
 });
 
 export type MatchAttempt = {

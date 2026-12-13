@@ -29,8 +29,8 @@ const MAX_STREAMS: usize = 64;
 const MAX_BEHIND: u32 = 200;
 /// Messages queued per stream while the socket is slow; Events wait, Nudges are dropped.
 const QUEUE: usize = 32;
-/// Catches Events another process wrote, which this one's bus never hears of, and ends a
-/// stream whose Session or Token stopped being valid.
+/// Ends a stream whose Session or Token stopped being valid (no Event says so), and reads
+/// the log again for an Event committed but never published: its caller hung up first.
 const TICK: Duration = Duration::from_secs(10);
 
 #[derive(Clone)]
@@ -315,10 +315,11 @@ mod tests {
 
     async fn fixture() -> Fixture {
         let dir = tempfile::tempdir().unwrap();
-        let store = Store::new(
+        let store = Store::open(
             dir.path().join("bowerbird.db"),
             &[crate::TABLES, bowerbird_auth::TABLES],
-        );
+        )
+        .unwrap();
         let (_secrets, secrets) = bowerbird_secrets::testing::secrets();
         let auth = Auth::new(
             Default::default(),

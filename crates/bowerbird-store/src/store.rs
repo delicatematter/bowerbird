@@ -6,8 +6,8 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use bowerbird_core::{ErrorKind, OperationError};
+use rusqlite::Connection;
 use rusqlite::trace::{TraceEvent, TraceEventCodes};
-use rusqlite::{Connection, TransactionBehavior};
 
 /// One area's tables: `CREATE ... IF NOT EXISTS` statements, embedded with `include_str!`
 /// and run at every open, so a new table or index just appears. Any other change to a
@@ -85,8 +85,8 @@ impl From<StoreError> for OperationError {
     }
 }
 
-/// The SQLite file holding state. Cheap to clone. Opens on first use; `serve` opens it
-/// up front with [`Store::check`]. #530: open it eagerly instead.
+/// The SQLite file holding state, opened once by the one process that serves. Cheap to
+/// clone.
 #[derive(Debug, Clone)]
 pub struct Store {
     inner: Arc<Inner>,
@@ -94,33 +94,26 @@ pub struct Store {
 
 #[derive(Debug)]
 struct Inner {
-    /// The SQLite file; created with its directory on first use.
-    path: PathBuf,
-    areas: &'static [Tables],
     // One connection: SQLite has one writer anyway, and reads are fast enough to share it.
-    connection: Mutex<Option<Connection>>,
+    connection: Mutex<Connection>,
 }
 
 impl Store {
-    /// `areas` are the other areas' tables, run after [`TABLES`] in this order.
-    pub fn new(path: PathBuf, areas: &'static [Tables]) -> Self {
-        Self {
+    /// Opens the file, creating it and its directory, and runs [`TABLES`] then `areas` in
+    /// this order.
+    pub fn open(path: PathBuf, areas: &'static [Tables]) -> Result<Self, StoreError> {
+        let connection = open(&path, areas)?;
+        Ok(Self {
             inner: Arc::new(Inner {
-                path,
-                areas,
-                connection: Mutex::new(None),
+                connection: Mutex::new(connection),
             }),
-        }
+        })
     }
 
-    /// Opens if nothing has yet, then checks the connection answers.
+    /// Checks the connection answers.
     pub async fn check(&self) -> Result<(), StoreError> {
         self.call(|connection| Ok(connection.query_row("SELECT 1", [], |_| Ok(()))?))
             .await
-    }
-
-    pub fn path(&self) -> &Path {
-        &self.inner.path
     }
 
     /// A call panicked holding the connection; every later call fails until a restart.
@@ -145,14 +138,10 @@ impl Store {
         async move {
             tokio::task::spawn_blocking(move || {
                 let asked = Instant::now();
-                let mut slot = inner.connection.lock().map_err(|_| StoreError::Poisoned)?;
+                let mut connection = inner.connection.lock().map_err(|_| StoreError::Poisoned)?;
                 let waited = asked.elapsed();
-                let mut connection = match slot.take() {
-                    Some(connection) => connection,
-                    None => open(&inner.path, inner.areas)?,
-                };
                 let result = f(&mut connection);
-                *slot = Some(connection);
+                drop(connection);
                 let held = asked.elapsed() - waited;
                 if waited + held >= SLOW_CALL {
                     tracing::debug!(
@@ -208,9 +197,6 @@ fn open(path: &Path, areas: &[Tables]) -> Result<Connection, StoreError> {
         fs::create_dir_all(dir).map_err(|e| wrap(e.into()))?;
     }
     let mut connection = Connection::open(path).map_err(|e| wrap(e.into()))?;
-    // WAL lets readers run while one writes; the timeout covers the brief overlap of
-    // two writers. #530: whether one process still needs the timeout.
-    connection.busy_timeout(Duration::from_secs(5))?;
     let journal_mode: String =
         connection.pragma_update_and_check(None, "journal_mode", "WAL", |row| row.get(0))?;
     if !journal_mode.eq_ignore_ascii_case("wal") {
@@ -226,8 +212,7 @@ fn open(path: &Path, areas: &[Tables]) -> Result<Connection, StoreError> {
     let areas: Vec<&Tables> = std::iter::once(&TABLES).chain(areas).collect();
     let wanted = Connection::open_in_memory()?;
     run(&wanted, &areas)?;
-    // `IMMEDIATE`: two processes starting at once cannot both create.
-    let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let transaction = connection.transaction()?;
     // Checked before the files run: an index on a column an older table lacks would
     // otherwise fail first, with SQLite's message instead of ours.
     let differences = differences(&shapes(&wanted)?, &shapes(&transaction)?);
@@ -409,14 +394,12 @@ mod tests {
               CREATE TABLE IF NOT EXISTS gone (id TEXT PRIMARY KEY) STRICT;",
     };
 
-    async fn opened(dir: &TempDir, areas: &'static [Tables]) -> Result<(), StoreError> {
-        Store::new(dir.path().join("bowerbird.db"), areas)
-            .check()
-            .await
+    fn opened(dir: &TempDir, areas: &'static [Tables]) -> Result<Store, StoreError> {
+        Store::open(dir.path().join("bowerbird.db"), areas)
     }
 
-    #[tokio::test]
-    async fn a_table_of_an_older_shape_refuses_to_start_and_says_wipe() {
+    #[test]
+    fn a_table_of_an_older_shape_refuses_to_start_and_says_wipe() {
         const NEW: Tables = Tables {
             area: "test",
             sql: "CREATE TABLE IF NOT EXISTS thing (
@@ -426,8 +409,8 @@ mod tests {
                   ) STRICT;",
         };
         let dir = TempDir::new().unwrap();
-        opened(&dir, &[OLD]).await.unwrap();
-        let refused = opened(&dir, &[NEW]).await.unwrap_err().to_string();
+        opened(&dir, &[OLD]).unwrap();
+        let refused = opened(&dir, &[NEW]).unwrap_err().to_string();
         assert!(refused.contains("must be wiped"), "{refused}");
         assert!(
             refused.contains(
@@ -438,8 +421,8 @@ mod tests {
         assert!(refused.contains("table gone is in no file"), "{refused}");
     }
 
-    #[tokio::test]
-    async fn a_comment_or_whitespace_edit_opens_and_an_added_index_appears() {
+    #[test]
+    fn a_comment_or_whitespace_edit_opens_and_an_added_index_appears() {
         const EDITED: Tables = Tables {
             area: "test",
             sql: "-- A thing, named once.
@@ -450,8 +433,8 @@ mod tests {
                   CREATE INDEX IF NOT EXISTS thing_name ON thing (name);",
         };
         let dir = TempDir::new().unwrap();
-        opened(&dir, &[OLD]).await.unwrap();
-        opened(&dir, &[EDITED]).await.unwrap();
+        opened(&dir, &[OLD]).unwrap();
+        opened(&dir, &[EDITED]).unwrap();
         let connection = Connection::open(dir.path().join("bowerbird.db")).unwrap();
         let index: String = connection
             .query_row(

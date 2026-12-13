@@ -1,12 +1,12 @@
 # Kept-state fixture
 
-`state/`, `secrets/` and `key/` are what `serve` wrote with #649 (#569 step 6, 13 Dec 2026), captured by `capture.sh`; `tests/kept_state.rs` starts the current binary on a copy. Synthetic: one user, three Roots, Titles adopted from empty files, one Want, a retimed Schedule, an Indexer pointed at `127.0.0.1:9` with a dummy Secret, and one saved setting. `key/` is a throwaway key made at the capture. No session signing key: `serve` makes a new one and the user signs in again.
+`store.sql` (a `sqlite3 .dump` of `bowerbird.db`), `state/`, `secrets/` and `key/` are what `serve` wrote with #739 (13 Dec 2026), captured by `capture.sh`; `tests/kept_state.rs` loads the dump into a copy of the folders and starts the current binary on them. Synthetic: one user, three Roots, Titles adopted from empty files, one Want, a retimed Schedule, an Indexer pointed at `127.0.0.1:9` with a dummy Secret, and one saved setting. `key/` is a throwaway key made at the capture. No session signing key: `serve` makes a new one and the user signs in again.
 
 The Root paths name `/tmp/bowerbird-kept-state`, which only exists during a capture; the test checks them as stored. Its Schedules fall due a few hours after the capture: `library_scan` then finds the Roots missing and `missing_search` asks `127.0.0.1:9`, which refuses. Neither changes what the test checks.
 
-Frozen at #649. A failing `kept_state` test means the reader is wrong, not the fixture: fix it by the reader rules ([rust.md](../../../../../docs/conventions/rust.md#stored-records)).
+Frozen at #739. A failing `kept_state` test means the reader is wrong, not the fixture: fix it by the reader rules ([rust.md](../../../../../docs/conventions/rust.md#stored-records)).
 
-The one stored-state fixture, re-captured only at a planned reset ([store.md](../../../../../docs/architecture/store.md)). From the repo root (needs `curl` and `jq`):
+The one stored-state fixture, re-captured only at a planned reset ([store.md](../../../../../docs/architecture/store.md)). From the repo root (needs `curl`, `jq` and `sqlite3`):
 
 ```sh
 cargo build -p bowerbird && sh crates/bowerbird/tests/fixtures/kept_state/capture.sh target/debug/bowerbird

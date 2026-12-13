@@ -29,8 +29,8 @@ pub struct MatchAttemptRecord {
     /// RFC 3339, UTC.
     pub attempted_at: String,
     /// The source's Rate limit refused the call: tried again then, not after the backoff.
-    /// `None` on a try the source answered, and on every attempt stored before the field.
-    #[serde(default, with = "date::stored_option")]
+    /// `None` on a try the source answered.
+    #[serde(with = "date::stored_option")]
     pub refused_until: Option<i64>,
 }
 
@@ -113,26 +113,4 @@ pub fn leave_adopted_unmatched(
         bus.publish(logged);
     }
     Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn an_attempt_stored_before_refused_until_reads() {
-        let record = MatchAttemptRecord {
-            title_id: TitleId::generate(),
-            attempts: 2,
-            reason: "down".to_owned(),
-            candidates: Vec::new(),
-            not_found: false,
-            attempted_at: date::timestamp(0),
-            refused_until: None,
-        };
-        let mut body = serde_json::to_value(&record).unwrap();
-        body.as_object_mut().unwrap().remove("refused_until");
-        let read: MatchAttemptRecord = serde_json::from_value(body).unwrap();
-        assert_eq!(read, record);
-    }
 }

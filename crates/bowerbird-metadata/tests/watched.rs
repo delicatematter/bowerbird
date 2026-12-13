@@ -55,7 +55,7 @@ impl MetadataSource for Flaky {
 #[tokio::test]
 async fn a_refusing_source_raises_one_warning_that_its_next_answer_closes() {
     let dir = tempfile::tempdir().unwrap();
-    let store = Store::new(dir.path().join("bowerbird.db"), &[]);
+    let store = Store::open(dir.path().join("bowerbird.db"), &[]).unwrap();
     let flaky = Arc::new(Flaky::default());
     let watched = Watched::new(
         MetadataSourceName::Skyhook,
