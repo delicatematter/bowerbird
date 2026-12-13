@@ -130,6 +130,9 @@ pub enum RateLimitError {
         per_day: u32,
         resets_in: Duration,
     },
+    /// What its stored state allows is unknown, so nothing goes.
+    #[error("{key}: its stored Rate limit cannot be read: {error}")]
+    Unread { key: RateLimitKey, error: String },
 }
 
 /// `5h 3m`, `12m`, `40s`.
@@ -144,9 +147,14 @@ fn hours_minutes(wait: Duration) -> String {
 
 /// An Indexer's Rate limit as stored, so a restart never grants a fresh burst or quota.
 /// Times are Unix seconds on Bowerbird's clock; `quota_day` counts days since 1970.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+///
+/// Stored inside a record: a field added later must default to the limiting side, never
+/// to a free quota. A body missing a field is refused, so a missing `paused_until` never
+/// reads as "not paused".
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RateLimitState {
     pub due_at: i64,
+    #[serde(deserialize_with = "Option::deserialize")]
     pub paused_until: Option<i64>,
     pub quota_day: i64,
     pub quota_used: u32,
@@ -278,9 +286,10 @@ impl RateLimiter {
             .map_or(self.default, |service| service.limit)
     }
 
-    /// `None` without a `per_day`.
+    /// `None` without a `per_day`, or while the stored state cannot be read: a fresh quota
+    /// would disagree with `take_turn`, which refuses then.
     pub(crate) async fn quota(&self, key: &RateLimitKey) -> Option<Quota> {
-        self.restore(key).await;
+        self.restore(key).await.ok()?;
         let today = (self.now_seconds)().div_euclid(DAY);
         let services = self.services();
         let limit = services.get(key).map_or(self.default, |s| s.limit);
@@ -307,7 +316,7 @@ impl RateLimiter {
     }
 
     async fn take_turn(&self, key: &RateLimitKey) -> Result<Waited, RateLimitError> {
-        self.restore(key).await;
+        self.restore(key).await?;
         let (slot, waited, keep) = {
             let now = Instant::now();
             let now_seconds = (self.now_seconds)();
@@ -385,21 +394,22 @@ impl RateLimiter {
         }
     }
 
-    /// Reads `key`'s stored state once; a failed read is logged and tried again next call.
-    async fn restore(&self, key: &RateLimitKey) {
+    /// Reads `key`'s stored state once; a failed read is tried again next call, and until
+    /// one works the Indexer is refused: going on would grant a fresh burst and quota.
+    async fn restore(&self, key: &RateLimitKey) -> Result<(), RateLimitError> {
         let Some((store, id)) = self.store_for(key) else {
-            return;
+            return Ok(());
         };
         if self.services().get(key).is_some_and(|s| s.restored) {
-            return;
+            return Ok(());
         }
-        let state = match store.load(id).await {
-            Ok(state) => state,
-            Err(error) => {
-                tracing::warn!(indexer_id = %id, %error, "reading the stored Rate limit");
-                return;
-            }
-        };
+        let state = store
+            .load(id)
+            .await
+            .map_err(|error| RateLimitError::Unread {
+                key: key.clone(),
+                error,
+            })?;
         let now = Instant::now();
         let mut services = self.services();
         let service = services
@@ -409,6 +419,7 @@ impl RateLimiter {
             service.merge(state, now, (self.now_seconds)());
         }
         service.restored = true;
+        Ok(())
     }
 
     async fn save(&self, key: &RateLimitKey, state: Option<RateLimitState>) {

@@ -63,7 +63,7 @@ A record struct is stored as its `body` ([store.md](../architecture/store.md)); 
 | Enum loses a variant | keep it `#[deprecated]`, Event payloads too (the log keeps 365 days); or wipe. |
 | Fixed column or id format changed | a wipe: the open-time check refuses the old store. |
 
-Defaults, aliases and deprecated variants go at the next wipe.
+Defaults, aliases and deprecated variants go at the next wipe. Where a missing field would read as permission (a pause, a spent quota), refuse it instead: `RateLimitState.paused_until` uses `deserialize_with = "Option::deserialize"`.
 
 ## Code shape
 

@@ -1,7 +1,7 @@
 # Store
 
 ### No migrations: an entity is a document, a changed table is a wipe
-**Chose:** each area's `tables.sql` holds only `CREATE ... IF NOT EXISTS`, run at every open, so a new table or index just appears. An entity is a row of id, the few columns that never change (a parent id, a UNIQUE key) and `body`: its record struct through `record::encode` and `record::decode`. Each kind has its own read and write functions; the write copies the columns from the struct, parent ids included. A field added, removed or renamed is handled by serde ([rust.md](../conventions/rust.md#stored-records)); what serde cannot read, and any change to a table, is a wipe. Converted so far: `schedule`, `schedule_run`, `user`, `token` (#569 converts the rest).
+**Chose:** each area's `tables.sql` holds only `CREATE ... IF NOT EXISTS`, run at every open, so a new table or index just appears. An entity is a row of id, the few columns that never change (a parent id, a UNIQUE key) and `body`: its record struct through `record::encode` and `record::decode`. Each kind has its own read and write functions; the write copies the columns from the struct, parent ids included. A field added, removed or renamed is handled by serde ([rust.md](../conventions/rust.md#stored-records)); what serde cannot read, and any change to a table, is a wipe. Converted so far: `schedule`, `schedule_run`, `user`, `token`, `sink_cursor`, `indexer_rate_limit` (#569 converts the rest).
 **Over:** numbered migrations, or a column per field.
 **Because:** a product decision. A body cannot disagree with its columns, and a field change costs no SQL. The cost: SQL on a field is `json_extract`, a CHECK is not compared, and no database constraint covers a field inside a body.
 **Revisit if:** a store holds data that a wipe would lose and someone needs kept.
@@ -35,7 +35,7 @@
 **Because:** costs nothing and catches the mistake in the crate that makes it, while Retention (at least a day, `events.keep_days`) can still delete.
 
 ### Retention reads other areas' tables
-**Chose:** `retention` deletes from `job`, `job_part`, `step_result` and checks `refusal` and `sink_cursor` directly.
+**Chose:** `retention` deletes from `job`, `job_part`, `step_result` and checks `refusal` and `sink_cursor` directly. A Sink cursor's Event cannot go, since only Events before the lowest one do, so no foreign key is needed.
 **Over:** each area pruning its own tables.
 **Because:** what may go depends on Wants, Warnings, Refusals and Sinks together; one place keeps the rules side by side. Each Part's latest Job stays, since the worker's search schedule reads it. Tests create the other areas' tables from their SQL by path.
 **Revisit if:** an area's tables change shape often; then each area exports its own prune, as the engine already does for `release_seen` (feed.rs).

@@ -10,6 +10,8 @@ use bowerbird_store::{Store, event_log};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use crate::sink_runner;
+
 pub fn register(registry: &mut Registry, store: &Store) -> Result<(), RegistryError> {
     registry.register(EventList {
         store: store.clone(),
@@ -78,7 +80,7 @@ impl Operation for EventList {
 }
 
 /// A Sink `serve` runs, and how its sending goes.
-#[derive(Debug, Serialize, JsonSchema)]
+#[derive(Debug, Serialize, Deserialize, JsonSchema)]
 pub struct SinkStatus {
     /// The Sink's Config kind, e.g. `jellyfin_sink`.
     pub kind: String,
@@ -117,24 +119,7 @@ impl Operation for SinkList {
     async fn call(&self, _: CallContext, _: NoInput) -> Result<SinkListOutput, OperationError> {
         let sinks = self
             .store
-            .call(|connection| {
-                let mut statement = connection.prepare(
-                    "SELECT kind, id, event_id, failing, failed_at, sent_at, fallback
-                     FROM sink_cursor ORDER BY kind, id",
-                )?;
-                let rows = statement.query_map([], |row| {
-                    Ok(SinkStatus {
-                        kind: row.get(0)?,
-                        id: row.get(1)?,
-                        cursor: row.get(2)?,
-                        failing: row.get(3)?,
-                        failed_at: row.get(4)?,
-                        sent_at: row.get(5)?,
-                        fallback: row.get(6)?,
-                    })
-                })?;
-                Ok(rows.collect::<Result<Vec<_>, _>>()?)
-            })
+            .call(|connection| sink_runner::all(connection))
             .await?;
         Ok(SinkListOutput { sinks })
     }

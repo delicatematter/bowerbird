@@ -21,8 +21,10 @@ pub fn prune_events(connection: &Connection, before: i64, limit: u32) -> Result<
              SELECT seq FROM event
              WHERE happened_at < strftime('%Y-%m-%dT%H:%M:%SZ', ?1, 'unixepoch')
                AND seq < (SELECT max(seq) FROM event)
+               -- One lookup by event.id (its primary key) per Sink: a handful of rows.
                AND seq < coalesce((SELECT min(event.seq) FROM sink_cursor
-                                   JOIN event ON event.id = sink_cursor.event_id), 1e18)
+                                   JOIN event ON event.id = json_extract(sink_cursor.body, '$.cursor')),
+                                  1e18)
                AND coalesce(json_extract(payload, '$.want.id'),
                             json_extract(payload, '$.want_id'), '')
                    NOT IN (SELECT id FROM want)
@@ -218,7 +220,8 @@ mod tests {
                 event_at(c, old, &[]);
                 event_at(c, old, &[]);
                 c.execute(
-                    "INSERT INTO sink_cursor (kind, id, event_id) VALUES ('webhook_sink', 'hook', ?1)",
+                    "INSERT INTO sink_cursor (kind, id, body)
+                     VALUES ('webhook_sink', 'hook', json_object('cursor', ?1))",
                     [&cursor],
                 )?;
                 prune_events(c, old + DAY, BATCH)?;

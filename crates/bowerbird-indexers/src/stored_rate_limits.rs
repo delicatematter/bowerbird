@@ -1,13 +1,21 @@
 use bowerbird_core::id::IndexerId;
 use bowerbird_http::{RateLimitState, RateLimitStore};
-use bowerbird_store::{Store, StoreError, Tables};
+use bowerbird_store::{Store, StoreError, Tables, record};
 use futures::future::BoxFuture;
 use rusqlite::{Connection, OptionalExtension, params};
+use serde::{Deserialize, Serialize};
 
 pub const TABLES: Tables = Tables {
     area: "indexers",
     sql: include_str!("../tables.sql"),
 };
+
+/// An `indexer_rate_limit` body.
+#[derive(Serialize, Deserialize)]
+struct RateLimitRecord {
+    indexer_id: IndexerId,
+    state: RateLimitState,
+}
 
 /// Indexers' Rate limits in the Store, for [`bowerbird_http::HttpClient::keep_rate_limits`].
 pub struct StoredRateLimits {
@@ -28,7 +36,7 @@ impl RateLimitStore for StoredRateLimits {
         let indexer = indexer.clone();
         Box::pin(async move {
             self.store
-                .call(move |c| Ok(read(c, &indexer)?))
+                .call(move |c| read(c, &indexer))
                 .await
                 .map_err(|error| error.to_string())
         })
@@ -48,20 +56,15 @@ impl RateLimitStore for StoredRateLimits {
                         Some(stored) => stored.later(state),
                         None => state,
                     };
-                    tx.execute(
-                        "INSERT OR REPLACE INTO indexer_rate_limit
-                         (indexer_id, due_at, paused_until, quota_day, quota_used)
-                         VALUES (?1, ?2, ?3, ?4, ?5)",
-                        params![
-                            indexer.as_str(),
-                            state.due_at,
-                            state.paused_until,
-                            state.quota_day,
-                            state.quota_used
-                        ],
+                    write(
+                        &tx,
+                        &RateLimitRecord {
+                            indexer_id: indexer,
+                            state,
+                        },
                     )?;
                     tx.commit()?;
-                    Ok::<_, StoreError>(())
+                    Ok(())
                 })
                 .await
                 .map_err(|error| error.to_string())
@@ -69,19 +72,101 @@ impl RateLimitStore for StoredRateLimits {
     }
 }
 
-fn read(c: &Connection, indexer: &IndexerId) -> rusqlite::Result<Option<RateLimitState>> {
+fn read(c: &Connection, indexer: &IndexerId) -> Result<Option<RateLimitState>, StoreError> {
     c.query_row(
-        "SELECT due_at, paused_until, quota_day, quota_used
-         FROM indexer_rate_limit WHERE indexer_id = ?1",
+        "SELECT body FROM indexer_rate_limit WHERE indexer_id = ?1",
         [indexer.as_str()],
-        |row| {
-            Ok(RateLimitState {
-                due_at: row.get(0)?,
-                paused_until: row.get(1)?,
-                quota_day: row.get(2)?,
-                quota_used: row.get(3)?,
-            })
-        },
+        |row| row.get::<_, String>(0),
     )
-    .optional()
+    .optional()?
+    .map(|body| record::decode::<RateLimitRecord>("indexer_rate_limit", indexer.as_str(), &body))
+    .transpose()
+    .map(|stored| stored.map(|stored| stored.state))
+}
+
+fn write(c: &Connection, stored: &RateLimitRecord) -> Result<(), StoreError> {
+    c.execute(
+        "INSERT INTO indexer_rate_limit (indexer_id, body) VALUES (?1, ?2)
+         ON CONFLICT (indexer_id) DO UPDATE SET body = excluded.body",
+        params![stored.indexer_id.as_str(), record::encode(stored)?],
+    )?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use bowerbird_core::date;
+    use bowerbird_http::{
+        HttpClient, HttpError, HttpSettings, RateLimit, RateLimitError, RateLimitKey,
+    };
+    use reqwest::Method;
+
+    use super::*;
+
+    fn store(dir: &tempfile::TempDir) -> Store {
+        Store::new(dir.path().join("bowerbird.db"), &[TABLES])
+    }
+
+    fn client(store: Store, key: &RateLimitKey) -> HttpClient {
+        let http = HttpClient::new(&HttpSettings::default()).unwrap();
+        http.set_rate_limit(
+            key,
+            Some(RateLimit {
+                per_minute: 10,
+                burst: 5,
+                per_day: Some(10),
+            }),
+        );
+        http.keep_rate_limits(Arc::new(StoredRateLimits::new(store)));
+        http
+    }
+
+    #[tokio::test]
+    async fn the_spent_count_survives_a_restart() {
+        let dir = tempfile::tempdir().unwrap();
+        let indexer = IndexerId::new("indexer_a");
+        let now = date::now_seconds();
+        let state = RateLimitState {
+            due_at: now,
+            paused_until: None,
+            quota_day: now.div_euclid(24 * 60 * 60),
+            quota_used: 3,
+        };
+        StoredRateLimits::new(store(&dir))
+            .save(&indexer, state)
+            .await
+            .unwrap();
+
+        let key = RateLimitKey::Indexer(indexer);
+        let quota = client(store(&dir), &key).quota(&key).await.unwrap();
+        assert_eq!(quota.used, 3);
+    }
+
+    #[tokio::test]
+    async fn a_body_missing_a_field_reads_as_limited_not_free() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = store(&dir);
+        store
+            .call(|c| {
+                c.execute(
+                    "INSERT INTO indexer_rate_limit (indexer_id, body) VALUES ('indexer_a', ?1)",
+                    [r#"{"indexer_id":"indexer_a","state":{"due_at":0,"quota_day":0,"quota_used":0}}"#],
+                )?;
+                Ok(())
+            })
+            .await
+            .unwrap();
+
+        let key = RateLimitKey::Indexer(IndexerId::new("indexer_a"));
+        let http = client(store, &key);
+        // Never sent: a refused turn comes before the request.
+        let request = http.request(Method::GET, "http://127.0.0.1:9/");
+        let error = http.send_limited(&key, request).await.unwrap_err();
+        assert!(
+            matches!(error, HttpError::RateLimited(RateLimitError::Unread { .. })),
+            "{error}"
+        );
+    }
 }

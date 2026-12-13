@@ -83,7 +83,9 @@ impl HttpError {
                     .to_owned(),
             ),
             HttpError::RateLimited(
-                RateLimitError::Paused { .. } | RateLimitError::QuotaSpent { .. },
+                RateLimitError::Paused { .. }
+                | RateLimitError::QuotaSpent { .. }
+                | RateLimitError::Unread { .. },
             ) => None,
             HttpError::Request { host, error } => request_hint(host, error),
             HttpError::Status { host, status } => match *status {

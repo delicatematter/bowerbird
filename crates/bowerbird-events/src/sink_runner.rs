@@ -5,10 +5,11 @@
 use std::time::Duration;
 
 use bowerbird_core::id::EventId;
-use bowerbird_core::{Event, EventBus, LoggedEvent, Nudge};
-use bowerbird_store::{Store, StoreError, event_log};
-use rusqlite::OptionalExtension;
+use bowerbird_core::{Event, EventBus, LoggedEvent, Nudge, date};
+use bowerbird_store::{Store, StoreError, event_log, record};
+use rusqlite::{Connection, OptionalExtension};
 
+use crate::operations::SinkStatus;
 use crate::sink::SinkName;
 use crate::webhook_sink::Poster;
 
@@ -75,21 +76,24 @@ pub(crate) async fn cursor(store: &Store, sink: &SinkName) -> Result<Option<Even
     let sink = sink.clone();
     store
         .call(move |connection| {
-            let saved: Option<Option<EventId>> = connection
-                .query_row(
-                    "SELECT event_id FROM sink_cursor WHERE kind = ?1 AND id = ?2",
-                    (sink.kind, &sink.id),
-                    |row| row.get(0),
-                )
-                .optional()?;
-            if let Some(saved) = saved {
-                return Ok(saved);
+            let transaction = connection.transaction()?;
+            if let Some(saved) = read(&transaction, &sink)? {
+                return Ok(saved.cursor);
             }
-            let newest = event_log::last_id(connection)?;
-            connection.execute(
-                "INSERT INTO sink_cursor (kind, id, event_id) VALUES (?1, ?2, ?3)",
-                (sink.kind, &sink.id, &newest),
+            let newest = event_log::last_id(&transaction)?;
+            write(
+                &transaction,
+                &SinkStatus {
+                    kind: sink.kind.to_owned(),
+                    id: sink.id,
+                    cursor: newest.clone(),
+                    failing: None,
+                    failed_at: None,
+                    sent_at: None,
+                    fallback: None,
+                },
             )?;
+            transaction.commit()?;
             Ok(newest)
         })
         .await
@@ -108,6 +112,41 @@ pub(crate) async fn forget(store: &Store, sink: &SinkName) -> Result<(), StoreEr
             Ok(())
         })
         .await
+}
+
+fn read(connection: &Connection, sink: &SinkName) -> Result<Option<SinkStatus>, StoreError> {
+    connection
+        .query_row(
+            "SELECT body FROM sink_cursor WHERE kind = ?1 AND id = ?2",
+            (sink.kind, &sink.id),
+            |row| row.get::<_, String>(0),
+        )
+        .optional()?
+        .map(|body| record::decode("sink_cursor", &sink.to_string(), &body))
+        .transpose()
+}
+
+fn write(connection: &Connection, status: &SinkStatus) -> Result<(), StoreError> {
+    connection.execute(
+        "INSERT INTO sink_cursor (kind, id, body) VALUES (?1, ?2, ?3)
+         ON CONFLICT (kind, id) DO UPDATE SET body = excluded.body",
+        (&status.kind, &status.id, record::encode(status)?),
+    )?;
+    Ok(())
+}
+
+/// Every Sink's status, by kind and id.
+pub(crate) fn all(connection: &Connection) -> Result<Vec<SinkStatus>, StoreError> {
+    let mut statement =
+        connection.prepare("SELECT kind || '/' || id, body FROM sink_cursor ORDER BY kind, id")?;
+    let rows = statement
+        .query_map([], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+    rows.iter()
+        .map(|(name, body)| record::decode("sink_cursor", name, body))
+        .collect()
 }
 
 /// A send that worked.
@@ -129,28 +168,25 @@ pub(crate) async fn save(
     let (name, cursor) = (sink.clone(), cursor.clone());
     let changed = store
         .call(move |connection| {
-            let Some(sent) = sent else {
-                connection.execute(
-                    "UPDATE sink_cursor SET event_id = ?3 WHERE kind = ?1 AND id = ?2",
-                    (name.kind, &name.id, &cursor),
-                )?;
+            let transaction = connection.transaction()?;
+            // A Sink forgotten while it sent: its late save is dropped.
+            let Some(mut status) = read(&transaction, &name)? else {
                 return Ok(false);
             };
-            let changed: bool = connection
-                .query_row(
-                    "SELECT failing IS NOT NULL OR fallback IS NOT ?3 FROM sink_cursor
-                     WHERE kind = ?1 AND id = ?2",
-                    (name.kind, &name.id, &sent.fallback),
-                    |row| row.get(0),
-                )
-                .optional()?
-                .unwrap_or(false);
-            connection.execute(
-                "UPDATE sink_cursor SET event_id = ?3, failing = NULL, failed_at = NULL,
-                     fallback = ?4, sent_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
-                 WHERE kind = ?1 AND id = ?2",
-                (name.kind, &name.id, &cursor, &sent.fallback),
-            )?;
+            status.cursor = Some(cursor);
+            let changed = match sent {
+                Some(sent) => {
+                    let changed = status.failing.is_some() || status.fallback != sent.fallback;
+                    status.failing = None;
+                    status.failed_at = None;
+                    status.fallback = sent.fallback;
+                    status.sent_at = Some(date::timestamp(date::now_seconds()));
+                    changed
+                }
+                None => false,
+            };
+            write(&transaction, &status)?;
+            transaction.commit()?;
             Ok(changed)
         })
         .await;
@@ -171,23 +207,16 @@ pub(crate) async fn failing(store: &Store, bus: &EventBus, sink: &SinkName, reas
     let logged = store
         .call(move |connection| {
             let transaction = connection.transaction()?;
-            let before: Option<String> = transaction
-                .query_row(
-                    "SELECT failing FROM sink_cursor WHERE kind = ?1 AND id = ?2",
-                    (name.kind, &name.id),
-                    |row| row.get(0),
-                )
-                .optional()?
-                .flatten();
-            if before.as_deref() == Some(reason.as_str()) {
-                return Ok(None);
+            if let Some(mut status) = read(&transaction, &name)? {
+                if status.failing.as_deref() == Some(reason.as_str()) {
+                    return Ok(None);
+                }
+                status.failing = Some(reason.clone());
+                status
+                    .failed_at
+                    .get_or_insert_with(|| date::timestamp(date::now_seconds()));
+                write(&transaction, &status)?;
             }
-            transaction.execute(
-                "UPDATE sink_cursor SET failing = ?3,
-                     failed_at = coalesce(failed_at, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
-                 WHERE kind = ?1 AND id = ?2",
-                (name.kind, &name.id, &reason),
-            )?;
             let event = Event::SinkFailing {
                 kind: name.kind.to_owned(),
                 id: name.id,
@@ -230,5 +259,48 @@ async fn deliver(sink: &Poster, event: &LoggedEvent, attempts: u32) -> Result<()
         tokio::time::sleep(backoff).await;
         backoff = (backoff * 2).min(MAX_BACKOFF);
         attempt += 1;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use bowerbird_core::id::ConfigItemId;
+
+    use super::*;
+
+    #[tokio::test]
+    async fn a_sink_cursor_survives_a_restart() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("bowerbird.db");
+        let bus = EventBus::default();
+        let name = SinkName {
+            kind: "webhook_sink",
+            id: ConfigItemId::try_new("hook").unwrap(),
+        };
+        let store = Store::new(path.clone(), &[crate::TABLES]);
+        assert_eq!(cursor(&store, &name).await.unwrap(), None);
+        failing(&store, &bus, &name, "down".into()).await;
+        let last = store
+            .call(|c| event_log::last_id(c))
+            .await
+            .unwrap()
+            .unwrap();
+        let sent = Sent {
+            fallback: Some("too_many_folders".into()),
+        };
+        save(&store, &bus, &name, &last, Some(sent)).await;
+        drop(store);
+
+        let store = Store::new(path, &[crate::TABLES]);
+        assert_eq!(cursor(&store, &name).await.unwrap(), Some(last.clone()));
+        let sinks = store.call(|c| all(c)).await.unwrap();
+        let [sink] = sinks.as_slice() else {
+            panic!("{sinks:?}")
+        };
+        assert_eq!(sink.cursor, Some(last));
+        assert_eq!(sink.failing, None);
+        assert_eq!(sink.failed_at, None);
+        assert_eq!(sink.fallback.as_deref(), Some("too_many_folders"));
+        assert!(sink.sent_at.is_some());
     }
 }
