@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { call, type OperationError } from "../api";
-import { ErrorBox, Loading, toOperationError, useAction, useChoices, useLoad } from "../common";
+import { ErrorBox, Loading, loadRoots, toOperationError, useAction, useChoices, useLoad } from "../common";
 import type { LiveMessage } from "../live";
 import { ProfileSelect } from "../profile-select";
 import { navigate, useLocation } from "../router";
@@ -14,7 +14,6 @@ import type {
   TimeUnit,
   When,
 } from "../types";
-import { loadRoots } from "./OnDisk";
 import { EveryInputs, loadSchedules } from "./Schedules";
 
 /** Media paths, an import from Radarr and Sonarr, then the first scan; `onboarding_get` sends a person here until a Root exists or they skip. */

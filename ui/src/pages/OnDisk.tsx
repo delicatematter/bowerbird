@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { call, type OperationError } from "../api";
-import { Ago, Empty, ErrorBox, Loading, Pager, announceChange, toOperationError, useAction, useLoad } from "../common";
+import { Ago, Empty, ErrorBox, Loading, Pager, announceChange, toOperationError, useAction, useLoad, useRoots } from "../common";
 import { Confirm, useConfirm } from "../confirm";
 import { type LiveMessage, onChange } from "../live";
 import { Candidates } from "../pick";
@@ -74,23 +74,6 @@ export function useOnDiskWaiting(): { files: number; picks: number; notFound: nu
     picks: picks.status === "ready" ? picks.value.total : 0,
     notFound: notFound.status === "ready" ? notFound.value.total : 0,
   };
-}
-
-/** No Library answers not_found: no Root either. */
-export const loadRoots = () =>
-  call<RootListOutput>("root_list").catch((e: unknown) => {
-    if (toOperationError(e).kind === "not_found") return { roots: {} } as RootListOutput;
-    throw e;
-  });
-
-function useRoots() {
-  return useLoad(
-    "root_list",
-    loadRoots,
-    (change) =>
-      (change.kind === "event" && change.event.name === "config_applied") ||
-      (change.kind === "nudge" && change.nudge.name === "scan" && !change.nudge.running),
-  );
 }
 
 /** "All recognised" only once a scan has looked at something. */

@@ -1,6 +1,7 @@
 import { type ReactNode, useEffect, useState } from "react";
 import { MAX_PAGE, call, type OperationError } from "../api";
 import { ChoosingTable } from "../choosing";
+import { Confirm, useConfirm } from "../confirm";
 import { WantActions } from "../actions";
 import {
   Ago,
@@ -442,7 +443,7 @@ function SearchNow(props: { want: Want; disabled: boolean; onChanged: (notice?: 
 function NeedsHelp(props: { titleId: string; parts: Part[]; want: Want; onChanged: (notice?: string) => void }) {
   const { titleId, parts, want, onChanged } = props;
   const [busy, setBusy] = useState(false);
-  const [confirming, setConfirming] = useState(false);
+  const confirm = useConfirm();
   const [error, setError] = useState<OperationError>();
   const ids = parts.map((part) => part.id).join(",");
   const loaded = useLoad(
@@ -477,7 +478,7 @@ function NeedsHelp(props: { titleId: string; parts: Part[]; want: Want; onChange
       onChanged();
     } finally {
       setBusy(false);
-      setConfirming(false);
+      confirm.done();
     }
   };
 
@@ -511,13 +512,19 @@ function NeedsHelp(props: { titleId: string; parts: Part[]; want: Want; onChange
             {parts.some((part) => part.season != null) && <td />}
             <td colSpan={2}>{untried > 0 ? `${countOf(untried, "release")} not tried` : "None left to try"}</td>
             <td>
-              {untried === 0 && !confirming ? (
-                <button type="button" disabled={loaded.status !== "ready"} onClick={() => setConfirming(true)}>
-                  Forget and search again…
-                </button>
-              ) : (
+              {untried > 0 ? (
                 <button type="button" className="primary" disabled={busy || loaded.status !== "ready"} onClick={() => void tryNext()}>
-                  {untried > 0 ? "Try next" : `Forget ${mine.length} and search`}
+                  Try next
+                </button>
+              ) : confirm.asking ? (
+                <Confirm as="span" back="Back" busy={busy} onBack={confirm.back}>
+                  <button type="button" className="danger" disabled={busy || loaded.status !== "ready"} onClick={() => void tryNext()}>
+                    Forget {mine.length} and search
+                  </button>
+                </Confirm>
+              ) : (
+                <button ref={confirm.opener} type="button" disabled={loaded.status !== "ready"} onClick={() => confirm.ask(true)}>
+                  Forget and search again…
                 </button>
               )}
             </td>

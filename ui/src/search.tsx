@@ -19,6 +19,7 @@ import {
   toOperationError,
   useChoices,
   useLoad,
+  useRoots,
 } from "./common";
 import { ProfileSelect } from "./profile-select";
 import { navigate, useLocation } from "./router";
@@ -30,7 +31,6 @@ import type {
   Found,
   Known,
   Kind,
-  RootListOutput,
   Scope,
   TitleLookupOutput,
   TitleMetadata,
@@ -500,11 +500,7 @@ export function AddDialog(props: {
     },
     false,
   );
-  const roots = useLoad(
-    "root_list",
-    () => call<RootListOutput>("root_list"),
-    (change) => change.kind === "event" && change.event.name === "config_applied",
-  );
+  const roots = useRoots();
   const [profile, setProfile] = useState<string | undefined>(props.profileId);
   const [scope, setScope] = useState<Scope>(props.scope ?? { selection: "all", future: true });
   // Sent only when changed: left alone, the Root follows the Title's Tags.

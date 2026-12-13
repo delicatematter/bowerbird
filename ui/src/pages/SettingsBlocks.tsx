@@ -2,7 +2,7 @@
 // `settings-homes.json` gives it, each drawn from its Field.
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { call } from "../api";
-import { Ago, Empty, ErrorBox, Loading, rootReadOnly, useLoad } from "../common";
+import { Ago, Empty, ErrorBox, Loading, rootReadOnly, useLoad, useRoots } from "../common";
 import { useLocation } from "../router";
 import { AddBox, CLEAR, FieldEditor, SecretNamesUnder, at, defaults, useDraft, withAt, type Access } from "../fields";
 import type { LiveMessage } from "../live";
@@ -13,7 +13,6 @@ import type {
   ConfigSchemaOutput,
   Field,
   Item,
-  RootListOutput,
   RootStatus,
   SaveFieldError,
   SettingsGetOutput,
@@ -424,11 +423,7 @@ function UnknownFields(props: { keys: string[]; item: unknown; original: unknown
 
 /** The one place each Root is edited: its fields from the Library item, its probe and its scan. */
 export function Roots() {
-  const loaded = useLoad(
-    "root_list",
-    () => call<RootListOutput>("root_list"),
-    (change) => configApplied(change) || (change.kind === "nudge" && change.nudge.name === "scan" && !change.nudge.running),
-  );
+  const loaded = useRoots();
   const list = useLoad("config_list:library", () => call<ConfigListOutput>("config_list", { kind: "library" }), configApplied);
   const schema = useLoad("config_schema", () => call<ConfigSchemaOutput>("config_schema", {}), false);
   const draft = useDraft();

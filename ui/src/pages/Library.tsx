@@ -14,11 +14,12 @@ import {
   rereader,
   toOperationError,
   useLoad,
+  useRoots,
 } from "../common";
 import { liveDownload, onChange, useNow } from "../live";
 import type { OperationError } from "../api";
 import { Link, redirect, useLocation } from "../router";
-import type { Kind, Resolution, RootListOutput, TitleListOutput, TitleSort, TitleSummary } from "../types";
+import type { Kind, Resolution, TitleListOutput, TitleSort, TitleSummary } from "../types";
 import { useOnDiskWaiting } from "./OnDisk";
 import { ONBOARDING_PATH, loadOnboarding, onboardingChanged } from "./Onboarding";
 import { WarningLines } from "./Warnings";
@@ -364,11 +365,7 @@ function TagFilter(props: { tags: string[]; seen: string[]; onChange: (tags: str
 
 /** Only with more than one Root to tell apart. */
 function RootFilter({ root, onChange }: { root: string; onChange: (root: string) => void }) {
-  const roots = useLoad(
-    "root_list",
-    () => call<RootListOutput>("root_list"),
-    (change) => change.kind === "event" && change.event.name === "config_applied",
-  );
+  const roots = useRoots();
   const ids = roots.status === "ready" ? Object.keys(roots.value.roots).sort() : [];
   if (ids.length < 2 && !root) return null;
   return (
