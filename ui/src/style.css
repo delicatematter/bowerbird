@@ -1763,6 +1763,15 @@ td time {
   overflow-wrap: anywhere;
 }
 
+.events button.fold {
+  gap: 8px;
+  width: auto;
+  min-height: 0;
+  font: inherit;
+  white-space: normal;
+  text-align: left;
+}
+
 .events .when {
   width: 13rem;
   color: var(--mute);

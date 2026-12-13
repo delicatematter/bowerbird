@@ -1544,6 +1544,15 @@ pub fn of_title(connection: &Connection, title_id: &TitleId) -> Result<Option<Wa
     }
 }
 
+/// Still open: a fulfilled or cancelled Want is deleted, and a new one gets a new id.
+pub fn exists(connection: &Connection, id: &WantId) -> Result<bool, StoreError> {
+    Ok(connection.query_row(
+        "SELECT EXISTS (SELECT 1 FROM want WHERE id = ?1)",
+        [id],
+        |row| row.get(0),
+    )?)
+}
+
 /// A Title Bowerbird has, with its Want and whether the Library holds it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct KnownTitle {

@@ -16,6 +16,7 @@ import type {
   WantGetOutput,
 } from "../types";
 import { JobStory } from "../job-story";
+import { runsOf } from "../runs";
 import { WarningPill, WarningSubject } from "./Warnings";
 import {
   BOWERBIRD,
@@ -23,6 +24,7 @@ import {
   WANT_STATE_LABEL,
   configItemWords,
   countOf,
+  missedLead,
   episodeCode,
   episodesLabel,
   jobWord,
@@ -98,8 +100,10 @@ export function Activity() {
         <h1>Activity</h1>
       </div>
       <Feeds />
-      <h2 className="section-title">Jobs running</h2>
-      {jobs.value.running.length === 0 ? <Empty title="No Jobs running" /> : <Jobs jobs={jobs.value.running} />}
+      <h2 className="section-title">
+        Jobs running {jobs.value.running.length === 0 && <span className="muted">none</span>}
+      </h2>
+      {jobs.value.running.length > 0 && <Jobs jobs={jobs.value.running} />}
       {jobs.value.ended.length > 0 && (
         <>
           <h2 className="section-title">Jobs ended</h2>
@@ -112,17 +116,13 @@ export function Activity() {
       ) : (
         <table className="list events stack">
           <tbody>
-            {collapse(events).map(({ event, fulfilled }) => (
-              <tr key={event.id} className={fresh.has(event.id) ? "arrived" : undefined}>
-                <td className="muted when">
-                  <Ago at={event.happened_at} />
-                </td>
-                <td>
-                  {describe(event, who)}
-                  {fulfilled && ` · ${WANT_STATE_LABEL.available}`}
-                </td>
-              </tr>
-            ))}
+            {runsOf(collapse(events), runKey, RUN_MIN).map((run) =>
+              run.length === 1 && run[0] ? (
+                <EventRow key={run[0].event.id} line={run[0]} fresh={fresh} who={who} />
+              ) : (
+                <EventRun key={run[run.length - 1]?.event.id} run={run} fresh={fresh} who={who} />
+              ),
+            )}
           </tbody>
         </table>
       )}
@@ -130,11 +130,89 @@ export function Activity() {
   );
 }
 
+type Line = { event: LoggedEvent; fulfilled: boolean };
+type Who = (by: string | null | undefined) => ReactNode;
+
+function EventRow({ line, fresh, who }: { line: Line; fresh: Set<string>; who: Who }) {
+  const { event, fulfilled } = line;
+  return (
+    <tr className={fresh.has(event.id) ? "arrived" : undefined}>
+      <td className="muted when">
+        <Ago at={event.happened_at} />
+      </td>
+      <td>
+        {describe(event, who)}
+        {fulfilled && ` · ${WANT_STATE_LABEL.available}`}
+      </td>
+    </tr>
+  );
+}
+
+/** From this many in a row, Events of one kind by one Caller fold into one line. */
+const RUN_MIN = 3;
+
+/** Events that fold, and the verb a run of them reads with. */
+const FOLD_VERB: Partial<Record<LoggedEvent["name"], string>> = {
+  title_changed: "Updated",
+  title_removed: "Removed",
+  want_added: "Wanted",
+  want_matched: "Matched",
+  want_cancelled: "Cancelled",
+};
+
+function foldTitle(event: LoggedEvent): Title | undefined {
+  switch (event.name) {
+    case "title_changed":
+    case "title_removed":
+      return event.title;
+    case "want_added":
+    case "want_matched":
+    case "want_cancelled":
+      return event.want.title;
+    default:
+      return undefined;
+  }
+}
+
+function runKey({ event }: Line): string | undefined {
+  return FOLD_VERB[event.name] ? `${event.name} ${byOf(event) ?? ""}` : undefined;
+}
+
+/** "Updated 17 Titles" at the newest one's time, opening to each; one Title reads as its line and a count. */
+function EventRun({ run, fresh, who }: { run: Line[]; fresh: Set<string>; who: Who }) {
+  const [open, setOpen] = useState(false);
+  const [newest] = run;
+  if (!newest) return null;
+  const titles = new Set(run.map(({ event }) => foldTitle(event)?.id));
+  return (
+    <>
+      <tr className={run.some(({ event }) => fresh.has(event.id)) ? "arrived" : undefined}>
+        <td className="muted when">
+          <Ago at={newest.event.happened_at} />
+        </td>
+        <td>
+          <button type="button" className="link fold" aria-expanded={open} onClick={() => setOpen(!open)}>
+            <span className="caret" aria-hidden="true" />
+            {titles.size === 1 ? (
+              <>
+                {describe(newest.event, who)} · {countOf(run.length, "time")}
+              </>
+            ) : (
+              `${FOLD_VERB[newest.event.name] ?? ""} ${countOf(titles.size, "Title")}`
+            )}
+          </button>
+        </td>
+      </tr>
+      {open && run.map((line) => <EventRow key={line.event.id} line={line} fresh={fresh} who={who} />)}
+    </>
+  );
+}
+
 /**
  * One line per completion: Place also writes `part_available` for each Part and, for the last
  * one, `want_fulfilled`. Those fold into their `release_placed` when it is in the list.
  */
-function collapse(events: LoggedEvent[]): { event: LoggedEvent; fulfilled: boolean }[] {
+function collapse(events: LoggedEvent[]): Line[] {
   const placedParts = new Set<string>();
   const placedWants = new Set<string>();
   for (const event of events) {
@@ -154,14 +232,18 @@ function collapse(events: LoggedEvent[]): { event: LoggedEvent; fulfilled: boole
   });
 }
 
-/** "chooses 14:05", "2 releases refused", "try 2": what a Job waits on or how it ended. */
+/** "chooses 14:05", "No Indexer", "try 2": what a Job waits on or how it ended. */
 function jobPhrase(job: JobSummary): string {
   const refused = job.refusals.length;
   if (job.state === "running") {
     const collecting = job.choose_at && (job.stage === "search" || job.stage === "decide");
     return collecting && job.choose_at ? `chooses ${timeLabel(job.choose_at)}` : "";
   }
-  if (job.state === "failed" && refused > 0) return `${countOf(refused, "release")} refused`;
+  const last = job.last_step;
+  if (job.state === "failed" && last) {
+    // A miss's reason also names the closest Release and the unsearched; its Steps show those.
+    return last.detail?.name === "missed" ? missedLead(last.detail.missed) : last.reason;
+  }
   if (job.state === "succeeded" && refused > 0) return `try ${refused + 1}`;
   return "";
 }
@@ -188,7 +270,7 @@ function JobRow({ job }: { job: JobSummary }) {
       <button type="button" className="job-head" onClick={() => setOpen(!open)} aria-expanded={open}>
         <span className={`pill pill-${tone}`}>{word}</span>
         <span className="job-name">
-          <TitleName title={job.title} />
+          <TitleName title={job.title} to={job.want_open && job.want_id ? `/wants/${job.want_id}` : undefined} />
           {job.part_numbers.length > 0 && <b> {episodesLabel(job.part_numbers)}</b>}
           {phrase && <span className="job-phrase"> · {phrase}</span>}
           {job.release_name && <code className="release muted">{job.release_name}</code>}
@@ -208,9 +290,9 @@ function JobRow({ job }: { job: JobSummary }) {
   );
 }
 
-function TitleName({ title }: { title: Title }) {
+function TitleName({ title, to }: { title: Title; to?: string }) {
   return (
-    <Link to={`/titles/${title.id}`}>
+    <Link to={to ?? `/titles/${title.id}`}>
       {title.name}
       {title.year != null && ` (${title.year})`}
     </Link>
@@ -273,8 +355,9 @@ function byOf(event: LoggedEvent): string | null | undefined {
   return "by" in event ? event.by : undefined;
 }
 
-function describe(event: LoggedEvent, who: (by: string | null | undefined) => ReactNode) {
+function describe(event: LoggedEvent, who: Who) {
   switch (event.name) {
+    // #653: the Want Events name their Caller here once they carry `by`.
     case "want_added":
       return <>Wanted <TitleName title={event.want.title} /></>;
     case "want_matched":
@@ -381,7 +464,7 @@ function describe(event: LoggedEvent, who: (by: string | null | undefined) => Re
     case "config_applied":
       return (
         <>
-          {who(event.by)} changed Config:{" "}
+          {who(event.by)}{" "}
           {event.changes
             .map((change) => `${CONFIG_ACTION_LABEL[change.action]} ${configItemWords(change.kind, change.id)}`)
             .join(", ")}

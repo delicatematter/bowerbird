@@ -348,8 +348,11 @@ const CONFIG_KIND_ONE: Record<string, string> = {
   webhook_sink: "outgoing webhook",
 };
 
-export const configItemWords = (kind: string, id: string) =>
-  `${CONFIG_KIND_ONE[kind] ?? kind.replaceAll("_", " ")} ${id}`;
+/** An id equal to its kind (`library`) reads as the kind alone: "Library". */
+export const configItemWords = (kind: string, id: string) => {
+  const one = CONFIG_KIND_ONE[kind] ?? kind.replaceAll("_", " ");
+  return id === kind ? one : `${one} ${id}`;
+};
 
 export const CONFIG_ACTION_LABEL: Record<ConfigAction, string> = {
   create: "added",

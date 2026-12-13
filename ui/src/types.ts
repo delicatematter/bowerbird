@@ -473,6 +473,8 @@ export type JobSummary = {
   /** The Download's latest progress while the Job is running and the client has it. */
   download: DownloadProgress | null;
   id: JobId;
+  /** Its newest step result: what an ended Job ended on, and why. */
+  last_step: StepResult | null;
   /** It left a Part `needs_help`: a failed Job reads Needs help, else Failed. */
   needs_help: boolean;
   /** The Parts it searches for until Decide, then the Parts its Release holds. */
@@ -499,6 +501,8 @@ export type JobSummary = {
   updated_at: string;
   /** The Want it was started for; none for an upgrade. The Want may be gone since. */
   want_id: WantId | null;
+  /** `want_id` is still a Want: one fulfilled or cancelled since is gone. */
+  want_open: boolean;
 };
 
 /** Why numbered files are one film and not several. Anything less is never joined. */

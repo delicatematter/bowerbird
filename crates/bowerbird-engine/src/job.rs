@@ -1059,6 +1059,26 @@ pub(crate) fn left_needs_help(connection: &Connection, id: &JobId) -> Result<boo
     Ok(found)
 }
 
+/// The newest step result, if any.
+pub(crate) fn last_step(
+    connection: &Connection,
+    id: &JobId,
+) -> Result<Option<StepResult>, StoreError> {
+    let found: Option<(String, String)> = connection
+        .query_row(
+            "SELECT id, body FROM step_result WHERE job_id = ?1 ORDER BY id DESC LIMIT 1",
+            [id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()?;
+    found
+        .map(|(id, body)| {
+            let step: StepRecord = record::decode("step_result", &id, &body)?;
+            Ok(step.step)
+        })
+        .transpose()
+}
+
 /// In the order they were recorded.
 pub(crate) fn steps(connection: &Connection, id: &JobId) -> Result<Vec<StepResult>, StoreError> {
     steps_of(connection, id, None)

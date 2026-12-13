@@ -191,3 +191,9 @@ The project (#369): pages read like a control panel, not a narrator. A page show
 **Over:** wrapping under the state; an ellipsis; one short form on every card.
 **Because:** #566: the line never wraps and a number is never cut. Most cards have room for the noun every count carries; a fixed short form would drop it on all of them for the few long shows.
 **Revisit if:** the measuring shows up in the Library's render time with hundreds of cards.
+
+### Activity folds runs of Title Events, and hides none
+**Chose:** three or more `title_changed`, `title_removed`, `want_added`, `want_matched` or `want_cancelled` in a row, by one Caller, read as one line ("Updated 17 Titles") at the newest one's time, opening to each.
+**Over:** leaving `title_changed` out of Activity.
+**Because:** a scan's matches are each a Title gaining its name, poster and Profile, and the same Event carries a person's Profile or Follow change; folding keeps them in the history without one first scan filling the first screen.
+**Revisit if:** another Event kind comes in runs.

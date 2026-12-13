@@ -1286,6 +1286,48 @@ async fn a_miss_says_how_many_indexers_were_asked() {
     }
 }
 
+/// #549: `job_list` says why a failed Job ended, and links its Want only while it is open.
+#[tokio::test]
+async fn job_list_says_why_a_job_failed_and_whether_its_want_is_open() {
+    let h = harness(false);
+    let engine = h.engine_with(
+        h.settings.clone(),
+        Plugins {
+            indexers: no_indexers(),
+            ..h.plugins.clone()
+        },
+    );
+    let want_id = h.matched_want().await;
+    engine.search(want_id.clone()).await.unwrap();
+    engine.tick().await.unwrap();
+
+    let mut registry = bowerbird_core::Registry::default();
+    bowerbird_engine::register(&mut registry, &engine, &h.store).unwrap();
+    let list = || async {
+        let context = bowerbird_core::CallContext {
+            caller: bowerbird_core::Caller::Local,
+        };
+        let listed = registry
+            .call(context, "job_list", serde_json::json!({}))
+            .await
+            .unwrap();
+        listed["items"][0].clone()
+    };
+    let job = list().await;
+    assert_eq!(job["state"], "failed", "{job}");
+    assert_eq!(job["last_step"]["reason"], "No Indexer", "{job}");
+    assert_eq!(job["last_step"]["detail"]["name"], "missed", "{job}");
+    assert_eq!(job["want_open"], true, "{job}");
+
+    let bus = h.bus.clone();
+    h.store
+        .call(move |connection| want::cancel(connection, &bus, &want_id))
+        .await
+        .unwrap();
+    let job = list().await;
+    assert_eq!(job["want_open"], false, "{job}");
+}
+
 /// `download_list` names the Title holding each Download and when a placed one began
 /// seeding; a client whose list fails reads `down`, with its error.
 #[tokio::test]

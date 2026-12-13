@@ -523,6 +523,10 @@ pub struct JobSummary {
     pub refusals: Vec<job::JobRefusal>,
     /// It left a Part `needs_help`: a failed Job reads Needs help, else Failed.
     pub needs_help: bool,
+    /// Its newest step result: what an ended Job ended on, and why.
+    pub last_step: Option<StepResult>,
+    /// `want_id` is still a Want: one fulfilled or cancelled since is gone.
+    pub want_open: bool,
 }
 
 /// The Title, read once per list.
@@ -540,18 +544,25 @@ fn title_of(
 }
 
 fn summarize(connection: &Connection, jobs: Vec<Job>) -> Result<Vec<JobSummary>, StoreError> {
-    let mut titles: BTreeMap<TitleId, Title> = BTreeMap::new();
+    let mut titles = BTreeMap::new();
     let mut summaries = Vec::with_capacity(jobs.len());
     for job in jobs {
         let title = title_of(connection, &mut titles, &job.title_id)?;
+        let want_open = match &job.want_id {
+            Some(id) => want::exists(connection, id)?,
+            None => false,
+        };
         let refusals = job::refusals(connection, &job.id)?;
         let needs_help = job::left_needs_help(connection, &job.id)?;
+        let last_step = job::last_step(connection, &job.id)?;
         summaries.push(JobSummary {
             part_numbers: part_numbers(connection, &job.part_ids)?,
+            want_open,
             job,
             title,
             refusals,
             needs_help,
+            last_step,
         });
     }
     Ok(summaries)
