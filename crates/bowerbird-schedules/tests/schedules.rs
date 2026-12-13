@@ -15,7 +15,7 @@ use bowerbird_schedules::{
 };
 use bowerbird_store::Store;
 use tempfile::TempDir;
-use tokio::sync::Semaphore;
+use tokio::sync::{Notify, Semaphore};
 
 struct Harness {
     _dir: TempDir,
@@ -25,6 +25,8 @@ struct Harness {
     runs: Arc<Vec<AtomicU32>>,
     /// The library scan waits for a permit while this is closed, so a run can be held open.
     gate: Arc<Semaphore>,
+    /// Told as the library scan's work starts, by when its run is recorded.
+    started: Arc<Notify>,
 }
 
 fn harness() -> Harness {
@@ -36,16 +38,19 @@ fn harness() -> Harness {
     .unwrap();
     let runs: Arc<Vec<AtomicU32>> = Arc::new(BUILT_IN.iter().map(|_| AtomicU32::new(0)).collect());
     let gate = Arc::new(Semaphore::new(1000));
-    let (all, held) = (Arc::clone(&runs), Arc::clone(&gate));
+    let started = Arc::new(Notify::new());
+    let (all, held, told) = (Arc::clone(&runs), Arc::clone(&gate), Arc::clone(&started));
     let works = move |name: ScheduleName| {
         let index = BUILT_IN.iter().position(|b| b.name == name).unwrap();
-        let (runs, gate) = (Arc::clone(&all), Arc::clone(&held));
+        let (runs, gate, started) = (Arc::clone(&all), Arc::clone(&held), Arc::clone(&told));
         let gated = name == ScheduleName::LibraryScan;
         let nothing = name == ScheduleName::Retention;
         work(move |_: Run| {
-            let (runs, gate) = (Arc::clone(&runs), Arc::clone(&gate));
+            let (runs, gate, started) =
+                (Arc::clone(&runs), Arc::clone(&gate), Arc::clone(&started));
             async move {
                 if gated {
+                    started.notify_one();
                     let _permit = gate.acquire().await.map_err(|e| e.to_string())?;
                 }
                 runs[index].fetch_add(1, Ordering::SeqCst);
@@ -61,6 +66,7 @@ fn harness() -> Harness {
         schedules,
         runs,
         gate,
+        started,
     }
 }
 
@@ -212,13 +218,11 @@ async fn two_runs_of_one_schedule_never_overlap() {
         let (schedules, id) = (h.schedules.clone(), scan.id.clone());
         tokio::spawn(async move { schedules.run(&ScheduleRef::Id(id), "test".into()).await })
     };
-    let running = loop {
-        let scan = h.schedule(ScheduleName::LibraryScan).await;
-        if scan.running_since.is_some() {
-            break scan;
-        }
-        tokio::task::yield_now().await;
-    };
+    // Not a poll of `running_since`: it shows from the claim, before the run is recorded
+    // (#831).
+    h.started.notified().await;
+    let running = h.schedule(ScheduleName::LibraryScan).await;
+    assert!(running.running_since.is_some(), "running");
     assert!(
         running.runs[0].finished_at.is_none(),
         "listed while it runs"

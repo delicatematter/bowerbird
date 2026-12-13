@@ -7,8 +7,10 @@
 
 use std::sync::{Arc, Mutex};
 
-use bowerbird_core::id::{JobId, MediaPathId, ProfileId, TitleId};
-use bowerbird_core::{CallContext, Caller, EventBus, ExternalIds, Kind, Quality, Revision, Scope};
+use bowerbird_core::id::{JobId, MediaPathId, ProfileId, TitleId, TokenId, UserId};
+use bowerbird_core::{
+    CallContext, Caller, Event, EventBus, ExternalIds, Kind, Quality, Revision, Scope,
+};
 use bowerbird_library::media_file;
 use bowerbird_store::StoreError;
 use bowerbird_store::want::{self, NewWant};
@@ -24,16 +26,72 @@ enum Run {
     /// A `/metrics` scrape, through serve.rs's own gauges.
     Scrape,
     /// The comb's reads: `want::missing` and `available`, then each wanted Title's.
-    // #733: `job::history` is not reached from here.
     Comb,
 }
 
 struct Screen {
     name: &'static str,
     run: Run,
-    /// Tables read whole, once per statement, never once per row of another.
-    walks: &'static [&'static str],
+    walks: &'static [Walk],
 }
+
+/// A table read whole, once per statement, never once per row of another; only by the
+/// statements holding `by`, so the screen's other reads of it (a name by id, say) still
+/// need an index. `by` is matched against the statement with its whitespace collapsed.
+struct Walk {
+    table: &'static str,
+    by: &'static str,
+}
+
+const fn walk_of(table: &'static str, by: &'static str) -> Walk {
+    Walk { table, by }
+}
+
+/// Every filter reads the body: the Holds choices, the count and the page.
+const LIBRARY: &[Walk] = &[
+    walk_of("title", "SELECT DISTINCT (SELECT held_tag.value"),
+    walk_of("title", "SELECT count(*) FROM title"),
+    walk_of("title", "SELECT title.id AS page_id FROM title"),
+];
+
+/// The name filter reads the body, for the page and its count.
+const WANTS: &[Walk] = &[walk_of(
+    "title",
+    "FROM want JOIN title ON title.id = want.title_id WHERE (?1 IS NULL OR",
+)];
+
+/// The page and its count, in `updated_at` order from the body; Retention prunes the history.
+const JOBS: &[Walk] = &[walk_of("job", "FROM job WHERE 1 = 1")];
+
+/// The page and its count, newest first by `seq` up to the page's limit. Its Callers'
+/// names (a User's, a revoked Token's) are read by id.
+const EVENTS: &[Walk] = &[walk_of("event", "FROM event WHERE 1 = 1")];
+
+/// Counted whole, once per scrape (`event` from its happened_at index: 7.5 ms at 200,000
+/// rows); `sink_cursor`, `feed` and `schedule` hold a row per Sink, per Indexer and per
+/// Schedule.
+const SCRAPE: &[Walk] = &[
+    walk_of("want", "AS added_at FROM want JOIN title"),
+    walk_of("title", "want.title_id = title.id)), 0) FROM title"),
+    walk_of(
+        "title",
+        "SELECT id FROM title WHERE json_extract(title.body, '$.removed_at') IS NOT NULL",
+    ),
+    walk_of("title", "AS kind, count(*) FROM title"),
+    walk_of("title", "json_extract(title.body, '$.kind') != 'film')"),
+    walk_of("part", "AS state, count(*) FROM part"),
+    walk_of(
+        "part",
+        "FROM part WHERE json_extract(body, '$.download') IS NOT NULL",
+    ),
+    walk_of("warning", "FROM warning GROUP BY"),
+    walk_of("job", "AS stage, count(*), min("),
+    walk_of("media_file", "AS bytes FROM media_file WHERE"),
+    walk_of("event", "unixepoch(min(happened_at)) FROM event"),
+    walk_of("sink_cursor", "FROM sink_cursor"),
+    walk_of("feed", "FROM feed ORDER BY"),
+    walk_of("schedule", "LIMIT 1) FROM schedule"),
+];
 
 fn screens(title_id: &str, event_id: &str) -> Vec<Screen> {
     // Parameters are planned unbound, so every filter's subquery is in each sort's plan.
@@ -46,8 +104,7 @@ fn screens(title_id: &str, event_id: &str) -> Vec<Screen> {
                 "min_resolution": "1080p", "below_resolution": "1080p",
                 "resolution_unknown": true, "wants_better": true, "sort": sort}),
         ),
-        // Every filter reads the body.
-        walks: &["title"],
+        walks: LIBRARY,
     };
     vec![
         library("Library by name", "name"),
@@ -57,25 +114,23 @@ fn screens(title_id: &str, event_id: &str) -> Vec<Screen> {
         Screen {
             name: "Library",
             run: Run::Operation("title_list", json!({"held": null})),
-            walks: &["title"],
+            walks: LIBRARY,
         },
         Screen {
             name: "Wants",
             // Matches Dune, so the per-Want reads run.
             run: Run::Operation("want_list", json!({"name": "un"})),
-            // The name filter reads the body.
-            walks: &["title"],
+            walks: WANTS,
         },
         Screen {
             name: "Wants by out",
             run: Run::Operation("want_list", json!({"name": "un", "sort": "out"})),
-            walks: &["title"],
+            walks: WANTS,
         },
         Screen {
             name: "Jobs",
             run: Run::Operation("job_list", json!({})),
-            // In `updated_at` order, from the body; Retention prunes the history.
-            walks: &["job"],
+            walks: JOBS,
         },
         Screen {
             name: "A Title's Jobs",
@@ -85,8 +140,7 @@ fn screens(title_id: &str, event_id: &str) -> Vec<Screen> {
         Screen {
             name: "Events",
             run: Run::Operation("event_list", json!({})),
-            // Counted, and read newest first by `seq` up to the page's limit.
-            walks: &["event"],
+            walks: EVENTS,
         },
         Screen {
             name: "Older Events",
@@ -117,21 +171,7 @@ fn screens(title_id: &str, event_id: &str) -> Vec<Screen> {
         Screen {
             name: "Scrape",
             run: Run::Scrape,
-            // Counted whole, once per scrape (`event` from its happened_at index: 7.5 ms at
-            // 200,000 rows); `sink_cursor`, `feed` and `schedule` hold a row per Sink, per
-            // Indexer and per Schedule.
-            walks: &[
-                "want",
-                "title",
-                "part",
-                "warning",
-                "media_file",
-                "job",
-                "event",
-                "sink_cursor",
-                "feed",
-                "schedule",
-            ],
+            walks: SCRAPE,
         },
         Screen {
             name: "Comb",
@@ -170,6 +210,7 @@ fn comb(connection: &Connection, title_id: &TitleId) -> Result<(), StoreError> {
     want::parts(connection, title_id)?;
     want::running_minutes(connection, title_id)?;
     let part_id = want::film_part(connection, title_id)?;
+    bowerbird_engine::job_history(connection, std::slice::from_ref(&part_id))?;
     let file = media_file::on_disk(connection, &part_id)?.expect("Dune's file");
     media_file::sharing(connection, &file)?;
     Ok(())
@@ -235,11 +276,14 @@ fn scanned(line: &PlanLine) -> Option<&str> {
     if line.detail.contains("media_file_live_media_path") {
         return Some("media_file");
     }
-    line.detail.strip_prefix("SCAN ")?.split(' ').next()
+    let (step, rest) = line.detail.split_once(' ')?;
+    // A min() or max() with no index to seek plans as a bare `SEARCH`, yet reads every row.
+    let whole = step == "SCAN" || (step == "SEARCH" && !rest.contains(" USING "));
+    whole.then(|| rest.split(' ').next()).flatten()
 }
 
-/// Why `line` walks a growing table, if it does.
-fn walk(screen: &Screen, lines: &[PlanLine], line: &PlanLine) -> Option<String> {
+/// Why `line` of `sql`'s plan walks a growing table, if it does.
+fn walk(screen: &Screen, sql: &str, lines: &[PlanLine], line: &PlanLine) -> Option<String> {
     // Built from the whole table on every call.
     if line.detail.contains("AUTOMATIC") {
         return Some("indexes a table on every call".into());
@@ -265,7 +309,11 @@ fn walk(screen: &Screen, lines: &[PlanLine], line: &PlanLine) -> Option<String> 
         }
         parent = up.parent;
     }
-    if !screen.walks.contains(&table) {
+    if !screen
+        .walks
+        .iter()
+        .any(|walk| walk.table == table && sql.contains(walk.by))
+    {
         return Some(format!("walks {table}"));
     }
     // A second scan of it in one statement can be the inner loop of a join.
@@ -290,9 +338,20 @@ async fn every_page_finds_its_rows_through_an_index() {
                 scope: Scope::default(),
                 profile_id: ProfileId::new("hd"),
             };
-            let title_id = want::add(connection, &EventBus::default(), dune, "local")?
+            // Events by a User and by a Token, so the Events screen reads both names.
+            let ada = UserId::generate();
+            let title_id = want::add(connection, &EventBus::default(), dune, ada.as_str())?
                 .title
                 .id;
+            bowerbird_store::event_log::append(
+                connection,
+                &Event::TokenRevoked {
+                    by: TokenId::generate().to_string(),
+                    token_id: TokenId::generate(),
+                    token: "claude".into(),
+                    user: "ada@example.com".into(),
+                },
+            )?;
             let file = media_file::NewMediaFile {
                 part_id: want::film_part(connection, &title_id)?,
                 media_path_id: MediaPathId::new("media"),
@@ -341,20 +400,37 @@ async fn every_page_finds_its_rows_through_an_index() {
                 connection.trace_v2(TraceEventCodes::empty(), None::<fn(TraceEvent<'_>)>)?;
                 Ok(statements
                     .into_iter()
-                    .map(|sql| (plan(connection, &sql), sql))
+                    .map(|sql| {
+                        let words = sql.split_whitespace().collect::<Vec<_>>().join(" ");
+                        (plan(connection, &sql), words)
+                    })
                     .collect::<Vec<_>>())
             })
             .await
             .expect("plans");
         for (lines, sql) in &plans {
             for line in lines {
-                if let Some(why) = walk(&screen, lines, line) {
-                    let sql = sql.split_whitespace().collect::<Vec<_>>().join(" ");
+                if let Some(why) = walk(&screen, sql, lines, line) {
                     faults.push(format!(
                         "{}: {why}: {}\n  in {sql}",
                         screen.name, line.detail
                     ));
                 }
+            }
+        }
+        // Else a walk outlives its statement and lets through the next one holding its words.
+        for allowed in screen.walks {
+            let used = plans.iter().any(|(lines, sql)| {
+                sql.contains(allowed.by)
+                    && lines
+                        .iter()
+                        .any(|line| scanned(line) == Some(allowed.table))
+            });
+            if !used {
+                faults.push(format!(
+                    "{}: no statement walks {} by {:?}",
+                    screen.name, allowed.table, allowed.by
+                ));
             }
         }
     }

@@ -1012,7 +1012,7 @@ pub(crate) fn running(connection: &Connection) -> Result<Vec<JobRow>, StoreError
 const HISTORY: i64 = 16;
 
 /// Each Part's latest Jobs, newest first; a Part with none is left out.
-pub(crate) fn history(
+pub fn history(
     connection: &Connection,
     parts: &[PartId],
 ) -> Result<HashMap<PartId, Vec<PastJob>>, StoreError> {

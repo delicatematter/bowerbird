@@ -28,7 +28,7 @@ impl Backoff {
 
 /// One of a Part's Jobs, as pacing reads it; Unix seconds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct PastJob {
+pub struct PastJob {
     pub state: JobState,
     pub updated_at: i64,
 }
