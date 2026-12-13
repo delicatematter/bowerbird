@@ -571,8 +571,8 @@ export type JobSummary = {
   release_name: string | null;
   /** The chosen Release's Quality, as its name says. */
   release_quality: Quality | null;
-  /** The media files its placements replaced: what an upgrade took the place of. */
-  replaced: MediaFile[];
+  /** The files its placements replaced, as they were: what an upgrade took the place of. */
+  replaced: ReplacedFile[];
   /**
    * Searches it stands for. A search that fails with nothing chosen for the same Parts
    * as this Job did folds into it, so a Part nothing finds keeps one Job, not one a day.
@@ -1099,31 +1099,6 @@ export type MatchAttempt = {
   year: number | null;
 };
 
-/** A media file: one file in the Library, for one Part it holds. */
-export type MediaFile = {
-  /** RFC 3339, UTC: when it was recorded, or last recorded again at its path. */
-  added_at: string;
-  bytes: number;
-  height?: number | null;
-  id: MediaFileId;
-  media_path_id: MediaPathId;
-  part_id: PartId;
-  path: LibraryPath;
-  /** 1, 2, ... for a film stored in several files (cd1, cd2): together they are its file. */
-  piece: number | null;
-  quality: Quality;
-  revision: Revision;
-  running_seconds?: number | null;
-  /**
-   * Why Bowerbird did not read its container: one it does not read, or a scan could not
-   * read this file. A placed one had only its size held to the Profile's Levels; an
-   * adopted one, like every adopted file, was not checked.
-   */
-  unchecked: Unchecked | null;
-  /** The first video track's picture size. */
-  width?: number | null;
-};
-
 /** A media file's id, `media_file_` and 17 letters or digits. */
 export type MediaFileId = string;
 
@@ -1629,10 +1604,10 @@ export type ReleaseInput = {
   seeders?: number | null;
 };
 
-/** A Library file a placement replaced, as it was. */
+/** A Library file a placement replaced, as it was before. */
 export type ReplacedFile = {
   bytes: number;
-  /** Absolute, as Bowerbird saw it. */
+  /** Inside its Media path, as a media file's `path`. */
   path: string;
   quality: Quality;
 };

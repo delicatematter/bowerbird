@@ -1,6 +1,7 @@
 //! Jobs and their step results, stored as records (`JobRecord`, `StepRecord`).
 
 use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
 use std::str::FromStr;
 use std::time::Duration;
 
@@ -128,6 +129,9 @@ pub(crate) struct JobRecord {
     pub choose_at: Option<String>,
     /// The media files its placements replaced: what an upgrade took the place of.
     pub replaced: Vec<MediaFileId>,
+    /// `replaced` as each file was before: a placement under the old file's name rewrites
+    /// its row (#893).
+    pub replaced_files: Vec<ReplacedFile>,
 }
 
 impl JobRecord {
@@ -152,7 +156,7 @@ impl JobRecord {
             release: self.release,
             offered: self.offered,
             take: self.take,
-            replaced: self.replaced,
+            replaced_files: self.replaced_files,
         }
     }
 }
@@ -347,8 +351,7 @@ pub(crate) struct JobRow {
     pub offered: Vec<Release>,
     /// The one Release a person asked for by name.
     pub take: Option<String>,
-    /// The media files its placements replaced.
-    pub replaced: Vec<MediaFileId>,
+    pub replaced_files: Vec<ReplacedFile>,
 }
 
 /// A Release a collecting Job keeps for one of its Parts until it chooses.
@@ -535,6 +538,7 @@ pub(crate) fn start_in(
                 updated_at: now,
                 choose_at: None,
                 replaced: Vec::new(),
+                replaced_files: Vec::new(),
             },
         )?;
         for (part_id, state) in parts {
@@ -665,6 +669,10 @@ pub(crate) fn apply(
         let going = media_file::retiring(transaction, &file.part_id, &id)?;
         let ids: Vec<MediaFileId> = going.iter().map(|old| old.id.clone()).collect();
         let mut gone = vec![id.clone()];
+        // Taken over: `record` rewrote the live row at the same path.
+        if before.iter().any(|old| old.id == id) {
+            record.replaced.push(id.clone());
+        }
         for old in going {
             let clearance = match library {
                 Some(library) => guard::clear(transaction, library, &old.id, &old.part_id, &ids)?,
@@ -681,15 +689,12 @@ pub(crate) fn apply(
             }
             media_file::replace(transaction, &old.id, &id)?;
             gone.push(old.id.clone());
-            // #893: misses an upgrade placed under the old file's name.
             record.replaced.push(old.id);
         }
         for old in before.iter().filter(|old| gone.contains(&old.id)) {
-            let path = library
-                .and_then(|library| library.media_path(&old.media_path_id))
-                .map(|media_path| media_path.path.join(old.path.as_str()));
+            let path = PathBuf::from(old.path.as_str());
             // A multi-episode file is one row per Part.
-            if let Some(path) = path.filter(|path| !replaced.iter().any(|r| r.path == *path)) {
+            if !replaced.iter().any(|r| r.path == path) {
                 replaced.push(ReplacedFile {
                     path,
                     quality: old.quality,
@@ -698,6 +703,7 @@ pub(crate) fn apply(
             }
         }
     }
+    record.replaced_files.extend(replaced.iter().cloned());
     write(transaction, &record)?;
     // After the write: `collect` reads the record again to set `choose_at`.
     match &transition.collect {

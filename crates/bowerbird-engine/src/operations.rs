@@ -8,7 +8,8 @@ use bowerbird_core::plugin::{ClientDownload, ClientDownloadId, ClientState};
 use bowerbird_core::{
     CallContext, ErrorKind, EventBus, Kind, Limit, NoInput, NotSearched, Offset, Operation,
     OperationError, Page, Part, PartNumber, PartState, Quality, Registry, RegistryError,
-    Resolution, SeedRule, Tag, Title, Want, WantState, Warning, WarningAnswer, WarningKind, date,
+    ReplacedFile, Resolution, SeedRule, Tag, Title, Want, WantState, Warning, WarningAnswer,
+    WarningKind, date,
 };
 use bowerbird_library::media_file::{self, MediaFile};
 use bowerbird_library::media_path_choice::{MediaPathChooser, holds_order};
@@ -1245,8 +1246,8 @@ pub struct JobSummary {
     pub release_bytes: Option<u64>,
     /// The chosen Release's Quality, as its name says.
     pub release_quality: Option<Quality>,
-    /// The media files its placements replaced: what an upgrade took the place of.
-    pub replaced: Vec<MediaFile>,
+    /// The files its placements replaced, as they were: what an upgrade took the place of.
+    pub replaced: Vec<ReplacedFile>,
     /// A succeeded Job's files now; null for any other.
     pub placed: Option<Placed>,
 }
@@ -1306,7 +1307,7 @@ fn summarize(connection: &Connection, rows: Vec<JobRow>) -> Result<Vec<JobSummar
     for JobRow {
         job,
         release,
-        replaced,
+        replaced_files,
         ..
     } in rows
     {
@@ -1321,7 +1322,7 @@ fn summarize(connection: &Connection, rows: Vec<JobRow>) -> Result<Vec<JobSummar
             indexer_id: release.as_ref().map(|release| release.indexer_id.clone()),
             release_bytes: release.as_ref().and_then(|release| release.bytes),
             release_quality: release.map(|release| parser.parse(&release.name).quality),
-            replaced: media_file::of_ids(connection, &replaced)?,
+            replaced: replaced_files,
             refusals: job::refusals(connection, &job.id)?,
             needs_help: job::left_needs_help(connection, &job.id)?,
             last_step: job::last_step(connection, &job.id)?,
@@ -1341,8 +1342,9 @@ pub struct JobList {
 impl Operation for JobList {
     const NAME: &'static str = "job_list";
     const DESCRIPTION: &'static str = "List Jobs, last changed first, each with its Title, its Parts' season and number, \
-        its chosen Release's Indexer, size and Quality, the media files it replaced \
-        (`replaced`: an upgrade's old files, with their Quality and size), and for a succeeded \
+        its chosen Release's Indexer, size and Quality, the files it replaced \
+        (`replaced`: an upgrade's old files as they were, each with its path in its Media path, \
+        Quality and size), and for a succeeded \
         Job what became of its files (`placed`: `held`, still in the Library; `replaced` by a \
         later Job; `gone` from disk).";
     const READ_ONLY: bool = true;

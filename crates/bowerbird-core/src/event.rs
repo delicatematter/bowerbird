@@ -18,10 +18,10 @@ use crate::title::Title;
 use crate::want::{PartChange, Want};
 use crate::warning::{Warning, WarningAnswer};
 
-/// A Library file a placement replaced, as it was.
+/// A Library file a placement replaced, as it was before.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct ReplacedFile {
-    /// Absolute, as Bowerbird saw it.
+    /// Inside its Media path, as a media file's `path`.
     pub path: PathBuf,
     pub quality: Quality,
     pub bytes: u64,

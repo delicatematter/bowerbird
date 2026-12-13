@@ -194,6 +194,12 @@ impl Harness {
 
     /// Places the last download, `gb` GB.
     async fn place(&self, now: i64, gb: u64) {
+        self.complete(now, gb).await;
+        assert_eq!(self.jobs("succeeded").await, 1, "placed");
+    }
+
+    /// Completes the last download, `gb` GB, then the worker at `now`.
+    async fn complete(&self, now: i64, gb: u64) {
         self.placer.report(gb * GB);
         let n = self.client.added().len();
         self.client.complete(
@@ -204,7 +210,6 @@ impl Harness {
             }],
         );
         self.tick(now).await;
-        assert_eq!(self.jobs("succeeded").await, 1, "placed");
     }
 
     async fn jobs(&self, state: &str) -> i64 {
@@ -1566,11 +1571,7 @@ async fn a_file_placed_without_its_sample_holds_the_level_that_took_it() {
         .call("title_get", json!({ "title_id": h.title_id }))
         .await
         .unwrap();
-    let old = h
-        .dir
-        .path()
-        .join("films")
-        .join(got["media_files"][0]["path"].as_str().unwrap());
+    let old = got["media_files"][0]["path"].clone();
 
     let later = start + WEEK;
     h.at(later, vec![offer("B", "2160p", 40, later)]).await;
@@ -1601,7 +1602,7 @@ async fn a_file_placed_without_its_sample_holds_the_level_that_took_it() {
     let replaced = &replaced.as_array().unwrap()[0];
     assert_eq!(replaced["bytes"], json!(19 * GB));
     assert_eq!(replaced["quality"]["resolution"], "2160p");
-    assert_eq!(replaced["path"], json!(old));
+    assert_eq!(replaced["path"], old);
 }
 
 /// An unread video is held to its own size: the same 19 GB film is 9.5 GB/h, under `uhd`.
@@ -1677,4 +1678,86 @@ async fn a_later_feed_pass_reaches_the_job_a_feed_started() {
             "mid judgement {mid_judgement}"
         );
     }
+}
+
+/// #893: an upgrade to a higher Level lands at a new path, then one on target within it at
+/// the same path, taking over its row. Each earlier Job reads Replaced, and History and
+/// Activity name the file each upgrade replaced as it was.
+#[tokio::test]
+async fn an_upgrade_at_a_new_path_and_at_the_same_path_both_read_replaced() {
+    let levels = json!([uhd(), {"resolution": "1080p", "min_gb_per_hour": 2.5,
+                                "max_gb_per_hour": 10, "target_gb_per_hour": 5}]);
+    let h = Harness::new(Way::Search, profile(levels, 1.0)).await;
+    let mut at = now();
+    for (group, resolution, gb) in [("A", "1080p", 8), ("B", "2160p", 26), ("C", "2160p", 39)] {
+        h.at(at, vec![offer(group, resolution, gb, at)]).await;
+        h.at(at + HOUR, Vec::new()).await;
+        h.complete(at + HOUR, gb).await;
+        at += WEEK;
+    }
+    assert_eq!(h.jobs("succeeded").await, 3, "{:?}", h.taken());
+
+    let listed = h
+        .call("job_list", json!({ "title_id": h.title_id }))
+        .await
+        .unwrap();
+    let jobs = listed["items"].as_array().unwrap();
+    let rows: Vec<_> = jobs
+        .iter()
+        .map(|job| {
+            let replaced: Vec<_> = job["replaced"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|file| (file["quality"]["resolution"].clone(), file["bytes"].clone()))
+                .collect();
+            (job["release_name"].clone(), job["placed"].clone(), replaced)
+        })
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            (
+                json!("Dune.2021.2160p.BluRay.x265-C"),
+                json!("held"),
+                vec![(json!("2160p"), json!(26 * GB))]
+            ),
+            (
+                json!("Dune.2021.2160p.BluRay.x265-B"),
+                json!("replaced"),
+                vec![(json!("1080p"), json!(8 * GB))]
+            ),
+            (
+                json!("Dune.2021.1080p.BluRay.x265-A"),
+                json!("replaced"),
+                Vec::new()
+            ),
+        ],
+        "{listed:#}"
+    );
+    let got = h
+        .call("title_get", json!({ "title_id": h.title_id }))
+        .await
+        .unwrap();
+    let live = &got["media_files"][0]["path"];
+    assert_eq!(&jobs[0]["replaced"][0]["path"], live, "C at B's path");
+    assert_ne!(&jobs[1]["replaced"][0]["path"], live, "B at a new path");
+
+    let activity: Vec<Value> = h
+        .store
+        .call(|c| {
+            let mut statement = c.prepare(
+                "SELECT json_extract(payload, '$.replaced') FROM event
+                 WHERE name = 'release_placed' ORDER BY seq DESC",
+            )?;
+            let rows = statement.query_map([], |r| r.get::<_, String>(0))?;
+            Ok(rows.collect::<Result<Vec<_>, _>>()?)
+        })
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|replaced| serde_json::from_str(&replaced).unwrap())
+        .collect();
+    let history: Vec<Value> = jobs.iter().map(|job| job["replaced"].clone()).collect();
+    assert_eq!(activity, history, "Activity names what History does");
 }

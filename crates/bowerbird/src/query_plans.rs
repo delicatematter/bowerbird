@@ -416,7 +416,7 @@ async fn every_page_finds_its_rows_through_an_index() {
                          'take', NULL, 'client_download_id', NULL, 'seeding_since', NULL,
                          'searches', 1, 'started_at', '2026-01-01T00:00:00Z',
                          'updated_at', '2026-01-01T00:00:00Z', 'choose_at', NULL,
-                         'replaced', json_array()))",
+                         'replaced', json_array(), 'replaced_files', json_array()))",
                     (title_id.as_str(), job_id.as_str(), state),
                 )?;
                 if state == "succeeded" {

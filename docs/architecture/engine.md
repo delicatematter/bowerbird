@@ -120,10 +120,10 @@
 **Because:** a crash leaves at worst an orphan file, never a Part without one. Decide never replaces a file that meets no Level, since it may be one the scan adopted (rules.md). A video beside may be another film, so deleting it is a person's call (#159 8.9).
 **Revisit if:** orphans from crashes show up; a sweep over replaced rows can remove them.
 
-### A Job keeps the ids of the files it replaced
-**Chose:** a Job's record lists the media files its placements marked `replaced_by` (`replaced`); `job_list` serves those rows, and the chosen Release's Indexer, size and Quality, from the record, for the Title page's History (#775).
-**Over:** a `placed_by` Job id on each media file; reading the path out of the placer step's `reason`.
-**Because:** nothing stored said which Job replaced a file. The record is never trimmed, where Retention trims step results, and `reason` is for people. One id list on the Job is written only in an upgrade, where `placed_by` would touch every media file write.
+### A Job keeps the ids of the files it replaced, and each file as it was
+**Chose:** a Job's record lists the media files its placements replaced (`replaced`), a row taken over at the same path included, and each file's path, Quality and size from before (`replaced_files`, the `release_placed` Event's `replaced`); `job_list` serves those, and the chosen Release's Indexer, size and Quality, from the record, for the Title page's History (#775, #893).
+**Over:** a `placed_by` Job id on each media file; reading the path out of the placer step's `reason`; a fresh row for a file placed under the old one's name; reading the Job's `release_placed`.
+**Because:** nothing stored said which Job replaced a file. The record is never trimmed, where Retention trims step results and Events, and `reason` is for people. One list on the Job is written only in an upgrade, where `placed_by` would touch every media file write. A media file is unique by Media path, path and Part, so a same-name upgrade rewrites the old row: only a copy taken first still says what was replaced.
 **Revisit if:** a page needs, from a file, the Job that placed it.
 
 ### Cancel at a Step boundary, and remove what only the Job used
