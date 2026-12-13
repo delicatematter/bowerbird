@@ -983,6 +983,7 @@ async fn title_get_serves_a_held_films_running_upgrade() {
             .unwrap()
     };
     assert_eq!(get().await["jobs"], json!([]));
+    assert_eq!(get().await["upgrading"], false);
 
     h.set_title_profile("q").await;
     h.tick(start).await;
@@ -992,6 +993,10 @@ async fn title_get_serves_a_held_films_running_upgrade() {
     assert_eq!(jobs[0]["want_id"], Value::Null, "an upgrade has no Want");
     assert_eq!(jobs[0]["choose_at"], json!(date::timestamp(start + HOUR)));
     assert_eq!(collecting["want"], Value::Null);
+    assert_eq!(
+        collecting["upgrading"], true,
+        "the Library card says Upgrading"
+    );
     let plan = json!({ "title_id": h.title_id, "plan": true });
     let planned = h.call("want_search", plan.clone()).await.unwrap();
     assert_eq!(
@@ -1024,6 +1029,7 @@ async fn title_get_serves_a_held_films_running_upgrade() {
     h.place(start + HOUR, 8).await;
     let placed = get().await;
     assert_eq!(placed["jobs"], json!([]));
+    assert_eq!(placed["upgrading"], false);
     assert_eq!(
         placed["downloads"],
         json!([]),

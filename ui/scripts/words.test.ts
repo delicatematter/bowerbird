@@ -1,7 +1,7 @@
 // node --test scripts/
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { Feed, LevelSummary, ListedIndexer, TitleFile } from "../src/types.ts";
+import type { Feed, LevelSummary, ListedIndexer, Title, TitleFile } from "../src/types.ts";
 import {
   configItemWords,
   containerLabel,
@@ -14,8 +14,26 @@ import {
   revisionWord,
   seasonWords,
   seasonsLabel,
+  titleState,
   upgradeWord,
 } from "../src/words.ts";
+
+test("a held film shows Upgrading while a Job upgrades it, a Download's percent once it downloads", () => {
+  const film = {
+    title: { kind: "film" } as Title,
+    parts_out: 1,
+    parts_available: 1,
+    parts_unreleased: 0,
+    parts_needs_help: 0,
+    want_state: null,
+    downloads: [],
+    upgrading: false,
+  };
+  assert.deepEqual(titleState(film), { word: "In library", tone: "done" });
+  assert.deepEqual(titleState({ ...film, upgrading: true }), { word: "Upgrading", tone: "busy" });
+  const download = { state: "downloading", progress: 0.4, bytes: null } as Parameters<typeof titleState>[0]["downloads"][number];
+  assert.equal(titleState({ ...film, upgrading: true, downloads: [download] }).word, "Downloading 40%");
+});
 
 test("seasons newest first, an unnumbered group after them, Specials last", () => {
   const seasons = [0, 1, null, 3, 2].map((season) => ({ season }));

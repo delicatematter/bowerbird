@@ -811,11 +811,6 @@ main {
   margin: 0;
 }
 
-.error-hint {
-  margin-top: 4px !important;
-  color: var(--dim);
-}
-
 .field-error,
 .config-errors {
   color: var(--redhi);
@@ -1008,6 +1003,10 @@ main {
   font-family: var(--mono);
   font-size: 12.5px;
   white-space: nowrap;
+}
+
+.download-rest {
+  color: var(--mute);
 }
 
 .shared {
@@ -2912,6 +2911,11 @@ button.help-mark:focus-visible {
 @media (max-width: 40rem) {
   .account a {
     display: none;
+  }
+
+  .download-rest {
+    flex-basis: 100%;
+    white-space: normal;
   }
 
   /* Each value carries its unit, so a phone shows them as one wrapped line, no heads. */

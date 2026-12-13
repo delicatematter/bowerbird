@@ -143,7 +143,8 @@ impl Operation for TitleList {
         `tags`, `holds`, `min_resolution`, `below_resolution` and `resolution_unknown` narrow it further, \
         all together. Each comes with how many of their Parts are out, how many of those are \
         available, how many are not out yet, the progress of their running Downloads, the \
-        `bytes` of their files on disk and the lowest `resolution` among them. Titles adopted by \
+        `bytes` of their files on disk, the lowest `resolution` among them and whether a running \
+        Job is `upgrading` one of their files. Titles adopted by \
         library_scan are here without a Want. `holds` lists the Tags Titles are first under in the \
         Media path choice's order; the input `holds` lists the Titles under one.";
     const READ_ONLY: bool = true;

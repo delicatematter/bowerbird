@@ -2064,6 +2064,8 @@ pub struct TitleSummary {
     pub held: bool,
     /// Its running Downloads, one each.
     pub downloads: Vec<DownloadProgress>,
+    /// A running Job holds one of its `available` Parts: an upgrade.
+    pub upgrading: bool,
     /// Bytes of its files on disk, a multi-episode file once.
     pub bytes: u64,
     /// The lowest resolution of its files on disk; null when one of them has none read,
@@ -2254,6 +2256,7 @@ fn summaries(
     let mut states = want_states(connection, &ids)?;
     let mut counts = part_counts(connection, &ids)?;
     let mut on_disk = on_disk(connection, &ids)?;
+    let upgrading = upgrading(connection, &ids)?;
     let summaries: Vec<TitleSummary> = titles
         .into_iter()
         .map(|(title, held)| {
@@ -2261,6 +2264,7 @@ fn summaries(
             TitleSummary {
                 downloads: downloads.remove(&title.id).unwrap_or_default(),
                 want_state: states.remove(&title.id),
+                upgrading: upgrading.contains(&title.id),
                 counts: counts.remove(&title.id).unwrap_or_default(),
                 title,
                 held,
@@ -2270,6 +2274,24 @@ fn summaries(
         })
         .collect();
     Ok(summaries)
+}
+
+/// The Titles a running Job upgrades: it holds one of their `available` Parts.
+fn upgrading(
+    connection: &Connection,
+    title_ids: &[TitleId],
+) -> Result<HashSet<TitleId>, StoreError> {
+    let ids = serde_json::to_string(&title_ids.iter().map(TitleId::as_str).collect::<Vec<_>>())?;
+    let mut statement = connection.prepare(
+        "SELECT DISTINCT part.title_id FROM part
+         JOIN job_part ON job_part.part_id = part.id
+         JOIN job ON job.id = job_part.job_id
+         WHERE part.title_id IN (SELECT value FROM json_each(?1))
+             AND json_extract(part.body, '$.state') = 'available'
+             AND json_extract(job.body, '$.state') = 'running'",
+    )?;
+    let rows = statement.query_map([ids], |row| row.get::<_, TitleId>(0))?;
+    Ok(rows.collect::<Result<_, _>>()?)
 }
 
 /// Each held Title's [`HELD_BYTES`] and lowest resolution on disk, unknown lowest.

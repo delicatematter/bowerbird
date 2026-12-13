@@ -66,6 +66,9 @@ export const PART_STATE_LABEL: Record<PartState, string> = {
 /** A Part not wanted because its file went, while its `file_gone` Warning is open. */
 export const GONE_LABEL = "Gone";
 
+/** A held Title a running Job is upgrading. */
+export const UPGRADING = "Upgrading";
+
 /** Seasons newest first, Specials (season 0) last; an unnumbered group sorts as 0, before Specials. */
 export const newestFirst = <T extends { season: number | null }>(groups: T[]) =>
   specialsLast([...groups].sort((a, b) => (b.season ?? 0) - (a.season ?? 0)));
@@ -637,7 +640,7 @@ export const DOWNLOAD_STATE_LABEL: Record<DownloadState, string> = {
 export function titleState(
   summary: Pick<
     TitleSummary,
-    "title" | "parts_out" | "parts_available" | "parts_unreleased" | "parts_needs_help" | "want_state" | "downloads"
+    "title" | "parts_out" | "parts_available" | "parts_unreleased" | "parts_needs_help" | "want_state" | "downloads" | "upgrading"
   >,
 ): { word: string; tone: string } {
   const { title, parts_out: out, parts_available: available, parts_unreleased: unreleased } = summary;
@@ -654,7 +657,9 @@ export function titleState(
     return { word: WANT_STATE_LABEL[summary.want_state], tone: tone(summary.want_state) };
   }
   if (out === 0) return { word: PART_STATE_LABEL.unreleased, tone: tone("unreleased") };
-  if (available >= out) return { word: PART_STATE_LABEL.available, tone: tone("available") };
+  if (available >= out) {
+    return summary.upgrading ? { word: UPGRADING, tone: "busy" } : { word: PART_STATE_LABEL.available, tone: tone("available") };
+  }
   return { word: PART_STATE_LABEL.missing, tone: tone("missing") };
 }
 
@@ -682,33 +687,37 @@ export function durationLabel(seconds: number): string {
 
 export const percent = (fraction: number) => `${Math.floor(Math.min(1, Math.max(0, fraction)) * 100)}%`;
 
-/** A Download's bar, as the client reported it; each figure the client did not give is left out. Compact keeps
- * percent, speeds and time left. */
-export function downloadWords(download: DownloadProgress, compact = false): string[] {
-  const d = download;
-  if (d.state === "queued") return [DOWNLOAD_STATE_LABEL.queued];
+/**
+ * A Download's bar, as the client reported it; each figure the client did not give is left out. `lead` is what a
+ * person watches: percent, down speed, time left, or the state when not downloading, then the client's word.
+ * `rest` follows muted.
+ */
+export function downloadWords(d: DownloadProgress): { lead: string[]; rest: string[] } {
   const downloading = d.state === "downloading";
-  const words = [
+  const lead = [
     downloading ? percent(d.progress) : DOWNLOAD_STATE_LABEL[d.state],
-    downloading && d.bytes_per_second != null ? `↓ ${sizeLabel(d.bytes_per_second)}/s` : null,
-    downloading && d.upload_bytes_per_second != null ? `↑ ${sizeLabel(d.upload_bytes_per_second)}/s` : null,
+    downloading && d.bytes_per_second != null ? `↓ ${sizeLabel(d.bytes_per_second)}/s` : null,
     downloading && d.seconds_left != null ? `${durationLabel(d.seconds_left)} left` : null,
+    d.message,
   ];
-  if (!compact) {
-    words.push(
-      downloading && d.seeders != null ? countOf(d.seeders, "seeder") : null,
-      downloading && d.leechers != null ? countOf(d.leechers, "leecher") : null,
-      d.bytes && d.bytes_done != null ? `${sizeLabel(d.bytes_done, d.bytes)} of ${sizeLabel(d.bytes)}` : d.bytes ? sizeLabel(d.bytes) : null,
-      d.reported_state,
-    );
-  }
-  return words.filter((word): word is string => !!word);
+  const rest = [
+    downloading && d.upload_bytes_per_second != null ? `↑ ${sizeLabel(d.upload_bytes_per_second)}/s` : null,
+    downloading && d.seeders != null ? countOf(d.seeders, "seeder") : null,
+    downloading && d.leechers != null ? countOf(d.leechers, "leecher") : null,
+    d.bytes && d.bytes_done != null ? `${sizeLabel(d.bytes_done, d.bytes)} of ${sizeLabel(d.bytes)}` : d.bytes ? sizeLabel(d.bytes) : null,
+  ];
+  const given = (word: string | null): word is string => !!word;
+  return { lead: lead.filter(given), rest: rest.filter(given) };
 }
 
-/** A report's age to the second for its first minute, then as `agoLabel`. */
-export function reportAgeLabel(rfc3339: string, now: number): string {
+/** The Live read asks every 2 s (`live_progress::READ_EVERY`); older than this, the figures stopped moving. */
+const STALE_AFTER_SECONDS = 5;
+
+/** A stale report's age, to the second for its first minute, then as `agoLabel`; null while fresh. */
+export function reportAgeLabel(rfc3339: string, now: number): string | null {
   const seconds = Math.floor((now - new Date(rfc3339).getTime()) / 1000);
-  return seconds >= 0 && seconds < 60 ? `${seconds} s ago` : agoLabel(rfc3339, now);
+  if (seconds <= STALE_AFTER_SECONDS) return null;
+  return seconds < 60 ? `${seconds} s ago` : agoLabel(rfc3339, now);
 }
 
 /** How far several Downloads are together, weighted by size when the client gives every size. */

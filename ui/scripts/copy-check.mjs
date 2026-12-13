@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Fails on any string in ui/src over --max words (default 12) that copy-allow.json does not
 // list with a reason (#369): on a page, a string that long is a sentence explaining something.
-// A shorter one fails too when it reads as an explanation (#409, `explains` below).
+// A shorter one fails too when it reads as an explanation (#409, `explains` below), and any that names an
+// operation or reads an error's `hint` (#806).
 // `--max 5 --list` prints every string of six words or more: the copy inventory.
 // A JSX run counts each `{…}` or child element as one word, so a sentence split by a <code>
 // is still one sentence. A word is a token with a letter or digit.
@@ -85,14 +86,28 @@ function files(dir) {
   });
 }
 
-/** Every string a person could read in `code`, with where it starts. */
+// Every operation, from its generated `…Output` type. Hints name them, so a page shows an error's message only.
+const OPERATIONS = [...readFileSync(join(src, "types.ts"), "utf8").matchAll(/^export type (\w+)Output\b/gm)].map(([, name]) =>
+  name.replace(/(?<!^)[A-Z]/g, (c) => `_${c}`).toLowerCase(),
+);
+if (!OPERATIONS.includes("title_list")) throw new Error("copy-check: no operation names read from types.ts");
+const OPERATION = new RegExp(`\\b(${OPERATIONS.join("|")})\\b`);
+
+/** Every string a person could read in `code`, with where it starts; `code` marks one a call or comparison reads. */
 function strings(file, code) {
   const { program, errors } = parseSync(file, code);
   if (errors.length > 0) throw new Error(`${file}: ${errors[0].message}`);
   const found = [];
+  let inCode = 0;
   const add = (text, start) => {
     const words = count(text);
-    if (words > 0) found.push({ text: squash(text), words, start });
+    if (words > 0) found.push({ text: squash(text), words, start, code: inCode > 0 });
+  };
+  // An operation's name as a call's argument, a load key or a value compared is code, not page text.
+  const asCode = (node) => {
+    inCode++;
+    walk(node);
+    inCode--;
   };
   const walk = (node) => {
     if (!node || typeof node.type !== "string") return;
@@ -109,6 +124,18 @@ function strings(file, code) {
         // A class list or style is never read.
         if (node.name?.name === "className" || node.name?.name === "style") return;
         break;
+      case "CallExpression":
+        walk(node.callee);
+        for (const argument of node.arguments) asCode(argument);
+        return;
+      case "BinaryExpression":
+        asCode(node.left);
+        asCode(node.right);
+        return;
+      case "SwitchCase":
+        asCode(node.test);
+        for (const statement of node.consequent) walk(statement);
+        return;
       case "Literal":
         if (typeof node.value === "string") add(node.value, node.start);
         return;
@@ -159,7 +186,19 @@ const used = new Set();
 for (const path of files(src).sort()) {
   const code = readFileSync(path, "utf8");
   const file = relative(ui, path);
-  for (const { text, words, start } of strings(path, code)) {
+  for (const match of code.matchAll(/\.hint\b/g)) {
+    failed++;
+    console.error(`${file}:${lineOf(code, match.index)}: reads a hint, which is written for agents`);
+  }
+  for (const { text, words, start, code: read } of strings(path, code)) {
+    // A load key, `title_list:…`, is code wherever it is built.
+    const key = /^\w+(:|$)/.test(text) && OPERATIONS.includes(text.split(":")[0]);
+    const operation = read || key ? null : text.match(OPERATION);
+    if (operation && !opts.list) {
+      failed++;
+      console.error(`${file}:${lineOf(code, start)}: names the operation ${operation[1]}: ${text}`);
+      continue;
+    }
     const why = words > MAX ? `${words} words` : explains(text);
     if (!why && !opts.list) continue;
     if (opts.list && words <= MAX) continue;

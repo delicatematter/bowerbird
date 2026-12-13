@@ -252,7 +252,7 @@ export type DownloadSummary = {
   job_id: JobId | null;
   /** Connected peers that lack some piece. */
   leechers: number | null;
-  /** The client's own words, mostly when `failed`. */
+  /** A short word where the client says more than `state`, e.g. `stalled`; pages show it as is. */
   message: string | null;
   /** The client's name for it, mostly the Release's. */
   name: string;
@@ -2144,6 +2144,8 @@ export type TitleSummary = {
    */
   resolution: Resolution | null;
   title: Title;
+  /** A running Job holds one of its `available` Parts: an upgrade. */
+  upgrading: boolean;
   /** Its open Want's `state`. */
   want_state: WantState | null;
 };
@@ -2927,6 +2929,8 @@ export type TitleGetOutput = {
    */
   seasons: TitleSeason[];
   title: Title;
+  /** A running Job holds one of its `available` Parts: an upgrade. */
+  upgrading: boolean;
   /** Its open Want: what is still missing or on its way. */
   want: Want | null;
   /** Its open Want's `state`. */

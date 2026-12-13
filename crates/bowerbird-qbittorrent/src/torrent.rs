@@ -104,40 +104,26 @@ pub(crate) struct TorrentContentEntry {
     pub size: u64,
 }
 
-/// The state, and a message when qBittorrent's own word says more than ours.
+/// The state, and a short word when qBittorrent's own says more than ours; the bar shows it as is.
 pub(crate) fn download_state(state: &str) -> (DownloadState, Option<String>) {
-    let mapped = match state {
+    let (mapped, word) = match state {
         // Every byte is there; the rest is seeding or paused.
         "uploading" | "stalledUP" | "queuedUP" | "forcedUP" | "pausedUP" | "stoppedUP" => {
-            DownloadState::Completed
+            (DownloadState::Completed, None)
         }
         "downloading" | "forcedDL" | "metaDL" | "forcedMetaDL" | "moving" => {
-            DownloadState::Downloading
+            (DownloadState::Downloading, None)
         }
-        "stalledDL" => {
-            return (
-                DownloadState::Downloading,
-                Some("stalled · qBittorrent stalledDL".to_owned()),
-            );
-        }
+        "stalledDL" => (DownloadState::Downloading, Some("stalled")),
         // A recheck of a finished torrent may yet find pieces missing.
-        "queuedDL" | "checkingDL" | "checkingUP" | "checkingResumeData" | "allocating" => {
-            DownloadState::Queued
+        "checkingDL" | "checkingUP" | "checkingResumeData" => {
+            (DownloadState::Queued, Some("checking"))
         }
+        "queuedDL" | "allocating" => (DownloadState::Queued, None),
         // `paused*` before qBittorrent 5, `stopped*` since.
-        "pausedDL" | "stoppedDL" => DownloadState::Paused,
-        "error" => {
-            return (
-                DownloadState::Failed,
-                Some("failed · qBittorrent error".to_owned()),
-            );
-        }
-        "missingFiles" => {
-            return (
-                DownloadState::Failed,
-                Some("files missing · qBittorrent missingFiles".to_owned()),
-            );
-        }
+        "pausedDL" | "stoppedDL" => (DownloadState::Paused, None),
+        "error" => (DownloadState::Failed, None),
+        "missingFiles" => (DownloadState::Failed, Some("files missing")),
         // A state from a newer qBittorrent: keep waiting rather than give up on it.
         other => {
             return (
@@ -146,7 +132,7 @@ pub(crate) fn download_state(state: &str) -> (DownloadState, Option<String>) {
             );
         }
     };
-    (mapped, None)
+    (mapped, word.map(str::to_owned))
 }
 
 #[cfg(test)]
@@ -165,22 +151,26 @@ mod tests {
     #[test]
     fn every_state_seen_from_qbittorrent_5_3_maps() {
         let expected = [
-            ("forcedDL", DownloadState::Downloading, false),
-            ("metaDL", DownloadState::Downloading, false),
-            ("forcedMetaDL", DownloadState::Downloading, false),
-            ("moving", DownloadState::Downloading, false),
-            ("stalledDL", DownloadState::Downloading, true),
-            ("queuedDL", DownloadState::Queued, false),
-            ("checkingDL", DownloadState::Queued, false),
-            ("checkingResumeData", DownloadState::Queued, false),
-            ("stoppedDL", DownloadState::Paused, false),
-            ("stalledUP", DownloadState::Completed, false),
-            ("queuedUP", DownloadState::Completed, false),
-            ("forcedUP", DownloadState::Completed, false),
-            ("stoppedUP", DownloadState::Completed, false),
-            ("checkingUP", DownloadState::Queued, false),
-            ("error", DownloadState::Failed, true),
-            ("missingFiles", DownloadState::Failed, true),
+            ("forcedDL", DownloadState::Downloading, None),
+            ("metaDL", DownloadState::Downloading, None),
+            ("forcedMetaDL", DownloadState::Downloading, None),
+            ("moving", DownloadState::Downloading, None),
+            ("stalledDL", DownloadState::Downloading, Some("stalled")),
+            ("queuedDL", DownloadState::Queued, None),
+            ("checkingDL", DownloadState::Queued, Some("checking")),
+            (
+                "checkingResumeData",
+                DownloadState::Queued,
+                Some("checking"),
+            ),
+            ("stoppedDL", DownloadState::Paused, None),
+            ("stalledUP", DownloadState::Completed, None),
+            ("queuedUP", DownloadState::Completed, None),
+            ("forcedUP", DownloadState::Completed, None),
+            ("stoppedUP", DownloadState::Completed, None),
+            ("checkingUP", DownloadState::Queued, Some("checking")),
+            ("error", DownloadState::Failed, None),
+            ("missingFiles", DownloadState::Failed, Some("files missing")),
         ];
         let torrents = fixture("torrents_info_states.json");
         assert_eq!(
@@ -188,11 +178,11 @@ mod tests {
             expected.len(),
             "one fixture entry per state"
         );
-        for (torrent, (state, mapped, has_message)) in torrents.iter().zip(expected) {
+        for (torrent, (state, mapped, word)) in torrents.iter().zip(expected) {
             assert_eq!(torrent.state, state, "fixture order");
             let (got, message) = download_state(&torrent.state);
             assert_eq!(got, mapped, "{state}");
-            assert_eq!(message.is_some(), has_message, "{state}: {message:?}");
+            assert_eq!(message.as_deref(), word, "{state}");
             assert_eq!(torrent.eta, Some(NO_ETA), "{state}: no peer, no estimate");
             assert_eq!(torrent.ratio(), Some(0.0), "{state}: nothing uploaded");
         }
@@ -203,17 +193,21 @@ mod tests {
     #[test]
     fn states_not_seen_map() {
         let expected = [
-            ("downloading", DownloadState::Downloading, false),
-            ("uploading", DownloadState::Completed, false),
-            ("allocating", DownloadState::Queued, false),
-            ("pausedDL", DownloadState::Paused, false),
-            ("pausedUP", DownloadState::Completed, false),
-            ("someFutureState", DownloadState::Queued, true),
+            ("downloading", DownloadState::Downloading, None),
+            ("uploading", DownloadState::Completed, None),
+            ("allocating", DownloadState::Queued, None),
+            ("pausedDL", DownloadState::Paused, None),
+            ("pausedUP", DownloadState::Completed, None),
+            (
+                "someFutureState",
+                DownloadState::Queued,
+                Some("qBittorrent state someFutureState"),
+            ),
         ];
-        for (state, mapped, has_message) in expected {
+        for (state, mapped, word) in expected {
             let (got, message) = download_state(state);
             assert_eq!(got, mapped, "{state}");
-            assert_eq!(message.is_some(), has_message, "{state}: {message:?}");
+            assert_eq!(message.as_deref(), word, "{state}");
         }
     }
 

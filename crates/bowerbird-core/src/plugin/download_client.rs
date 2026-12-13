@@ -57,7 +57,7 @@ pub struct ClientDownload {
     /// 0.0 to 1.0 by contract, unchecked: clients can send NaN or more than 1, so the
     /// engine clamps.
     pub progress: f32,
-    /// The client's own words, mostly when `failed`.
+    /// A short word where the client says more than `state`, e.g. `stalled`; pages show it as is.
     pub message: Option<String>,
     #[serde(flatten)]
     pub figures: DownloadFigures,

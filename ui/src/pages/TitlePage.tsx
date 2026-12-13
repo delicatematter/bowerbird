@@ -663,7 +663,7 @@ function Film({ parts, files, downloads }: { parts: Part[]; files: TitleFile[]; 
   if (!download && files.length === 0) return null;
   return (
     <section className="panel">
-      <h2>{files.length > 1 ? "Files" : "File"}</h2>
+      <h2>{files.length === 0 ? "Download" : files.length > 1 ? "Files" : "File"}</h2>
       {download && <DownloadBar download={download} />}
       {files.length > 0 && <Files files={files} />}
       {files.length > 0 && <ExtraVideos files={files} />}

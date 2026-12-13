@@ -724,7 +724,7 @@ impl Operation for TitleGet {
         served. Each media file has what its headers say \
         (`running_seconds`, `width`, `height`, absent until read) and how the Title's Profile \
         judges it: the `level` it meets and `wants_better`, true when an upgrade is searched \
-        for.";
+        for; `upgrading` as in title_list.";
     const READ_ONLY: bool = true;
     type Input = TitleGetInput;
     type Output = TitleGetOutput;

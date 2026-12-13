@@ -206,13 +206,15 @@ export function Ago({ at, focusable = true }: { at: string; focusable?: boolean 
   );
 }
 
-/** A running Download as the client last reported it, and how long ago; or that it is queued. */
+/** A running Download as the client last reported it, and its age once stale; or that it is queued. */
 export function DownloadBar(props: { download: DownloadProgress; compact?: boolean }) {
   const { compact } = props;
   // Ticks each second, which also picks up the stream's newest copy.
   const now = useNow();
   const download = liveDownload(props.download);
   const queued = download.state === "queued";
+  const { lead, rest } = downloadWords(download);
+  const age = reportAgeLabel(download.reported_at, now);
   return (
     <div className={compact ? "download compact" : "download"}>
       <div
@@ -228,13 +230,17 @@ export function DownloadBar(props: { download: DownloadProgress; compact?: boole
         />
       </div>
       <span className="download-words">
-        {downloadWords(download, compact).join(" · ")} ·{" "}
-        <Tooltip text={timeLabel(download.reported_at)}>
-          <time dateTime={download.reported_at}>{reportAgeLabel(download.reported_at, now)}</time>
-        </Tooltip>
+        {lead.join(" · ")}
+        {age && (
+          <>
+            {" · "}
+            <Tooltip text={timeLabel(download.reported_at)}>
+              <time dateTime={download.reported_at}>{age}</time>
+            </Tooltip>
+          </>
+        )}
       </span>
-      {!compact && download.message && <span className="muted"> {download.message}</span>}
-    </div>
+      {!compact && rest.length > 0 && <span className="download-words download-rest">{rest.join(" · ")}</span>}    </div>
   );
 }
 
@@ -285,11 +291,11 @@ export function NotFound() {
   );
 }
 
+/** An operation's refusal: its message only; its `hint` is written for agents. */
 export function ErrorBox({ error }: { error: OperationError }) {
   return (
     <div className="error-box" role="alert">
       <p className="error-message">{error.message}</p>
-      {error.hint && <p className="error-hint">{error.hint}</p>}
     </div>
   );
 }
