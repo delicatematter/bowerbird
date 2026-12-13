@@ -14,7 +14,8 @@ use bowerbird_core::{
 };
 use bowerbird_secrets::{Plaintext, SecretName, Secrets, SecretsError};
 use bowerbird_settings::{
-    Field, Prepared, SaveError, SavedSettings, drop_unknown, fields_of, item_errors,
+    Field, Prepared, SaveError, SavedSettings, drop_secret_values, drop_unknown, fields_of,
+    item_errors,
 };
 use bowerbird_store::{Store, StoreError, event_log};
 use rusqlite::Connection;
@@ -146,7 +147,7 @@ pub struct Item {
     pub id: ConfigItemId,
     /// Absent when the file is not valid YAML. Keys no field names are left out.
     pub item: Option<Value>,
-    /// The file as written.
+    /// The file as written; empty when `item` left out a Secret field's value.
     pub text: String,
     /// Non-empty when the running process ignores this file.
     pub errors: Vec<ValidationError>,
@@ -230,9 +231,10 @@ impl Config {
         let mut found = Vec::new();
         for (kind, any) in &self.kinds {
             for (id, file) in read_folder(&self.dir.join(any.folder()))? {
-                let Ok(content) = file.content else {
+                let Ok(mut content) = file.content else {
                     continue;
                 };
+                any.drop_secret_values(&id, &mut content);
                 for (field, name) in any.secret_fields(&content) {
                     found.push(ItemSecret {
                         kind,
@@ -622,6 +624,10 @@ trait AnyKind: Send + Sync {
     /// file out of the receivers.
     fn check_loaded(&self, id: &ConfigItemId, item: &Value) -> Vec<ValidationError>;
     fn secret_fields(&self, item: &Value) -> BTreeSet<(String, SecretName)>;
+    /// Removes from `item` each Secret field holding what is most likely a value rather
+    /// than a name: not a Secret's name, or one neither set nor under `<kind>.<id>.`.
+    /// Answers their keys.
+    fn drop_secret_values(&self, id: &ConfigItemId, item: &mut Value) -> Vec<String>;
     /// Some field of the kind names a Secret, so its ids must not nest.
     fn has_secrets(&self) -> bool;
     /// Removes the keys of `item` no field names, which parsing leaves out, and answers them.
@@ -730,6 +736,14 @@ impl<K: ConfigKind> AnyKind for TypedKind<K> {
     }
 
     fn check_loaded(&self, id: &ConfigItemId, item: &Value) -> Vec<ValidationError> {
+        // Before any check that would echo it.
+        let values = self.drop_secret_values(id, &mut item.clone());
+        if !values.is_empty() {
+            let message = format!("not a Secret's name under {}.{id}.", K::KEY);
+            return (values.into_iter())
+                .map(|field| ValidationError::new(field, message.clone()))
+                .collect();
+        }
         let mut errors = self.check(id, item);
         for (field, name) in self.secret_fields(item) {
             if !self.secrets.is_set(&name) {
@@ -744,6 +758,15 @@ impl<K: ConfigKind> AnyKind for TypedKind<K> {
 
     fn secret_fields(&self, item: &Value) -> BTreeSet<(String, SecretName)> {
         secret_fields(item, &self.schema)
+    }
+
+    fn drop_secret_values(&self, id: &ConfigItemId, item: &mut Value) -> Vec<String> {
+        let own = format!("{}.{id}.", K::KEY);
+        let is_name = |raw: &str| {
+            SecretName::try_new(raw)
+                .is_ok_and(|name| raw.starts_with(&own) || self.secrets.is_set(&name))
+        };
+        drop_secret_values(&self.fields, "", item, &is_name)
     }
 
     fn drop_unknown(&self, item: &mut Value) -> Vec<String> {
@@ -820,15 +843,21 @@ fn nests(a: &ConfigItemId, b: &ConfigItemId) -> bool {
 
 fn item(any: &dyn AnyKind, id: ConfigItemId, file: File) -> Item {
     match file.content {
-        Ok(mut content) => Item {
-            errors: any.check_loaded(&id, &content),
-            item: Some({
-                any.drop_unknown(&mut content);
-                content
-            }),
-            id,
-            text: file.text,
-        },
+        Ok(mut content) => {
+            let errors = any.check_loaded(&id, &content);
+            let values = any.drop_secret_values(&id, &mut content);
+            any.drop_unknown(&mut content);
+            Item {
+                errors,
+                item: Some(content),
+                id,
+                text: if values.is_empty() {
+                    file.text
+                } else {
+                    String::new()
+                },
+            }
+        }
         Err(error) => Item {
             id,
             item: None,

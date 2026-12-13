@@ -7,6 +7,7 @@ publish.workspace = true
 
 [dependencies]
 bowerbird-core.workspace = true
+bowerbird-secrets.workspace = true
 schemars.workspace = true
 serde.workspace = true
 serde-saphyr = { workspace = true, features = ["serialize"] }

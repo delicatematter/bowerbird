@@ -11,7 +11,7 @@ use serde_json::{Map, Value};
 use tokio::sync::watch;
 
 use crate::field::{Field, Shape, fields_of};
-use crate::settings::{Effective, SettingsError};
+use crate::settings::{Effective, Origin, SettingsError};
 
 /// The refusal of a key no setting has.
 pub const NO_SUCH_SETTING: &str = "no such setting";
@@ -172,12 +172,19 @@ impl SavedSettings {
         for key in &reset {
             remove_path(&mut file, key);
         }
-        // A key no Field names is written out of the file, as a start already leaves it out.
+        // What a start leaves out is written out of the file: a key no Field names, and a
+        // Secret field the file holds no Secret's name in.
         let built = next.with_file(file.clone()).map_err(by_key)?;
-        let built = if built.unknown.is_empty() {
+        let file_origin = Origin::File(next.path());
+        let left_out: Vec<&String> = (built.unknown.iter())
+            .chain(&built.not_secret_names)
+            .filter(|(_, origin)| **origin == file_origin)
+            .map(|(key, _)| key)
+            .collect();
+        let built = if left_out.is_empty() {
             built
         } else {
-            for key in built.unknown.keys() {
+            for key in left_out {
                 remove_path(&mut file, key);
             }
             next.with_file(file).map_err(by_key)?

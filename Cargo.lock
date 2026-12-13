@@ -444,6 +444,7 @@ dependencies = [
  "tokio",
  "tower",
  "tracing",
+ "tracing-subscriber",
  "url",
 ]
 
@@ -904,6 +905,7 @@ name = "bowerbird-settings"
 version = "0.1.0"
 dependencies = [
  "bowerbird-core",
+ "bowerbird-secrets",
  "schemars",
  "serde",
  "serde-saphyr",

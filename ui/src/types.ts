@@ -491,7 +491,7 @@ export type Item = {
   id: ConfigItemId;
   /** Absent when the file is not valid YAML. Keys no field names are left out. */
   item: unknown;
-  /** The file as written. */
+  /** The file as written; empty when `item` left out a Secret field's value. */
   text: string;
 };
 

@@ -32,6 +32,11 @@
 **Over:** `deny_unknown_fields` refusing the start; keeping it, listing it on the Settings pages and removing it by a reset (#561), which nobody asked for (#746); a Warning; a migration per rename.
 **Because:** an upgrade that removes or renames a key must not cost a start of an instance whose state is kept. A Warning is about a stored thing; this is a file key.
 
+### A Secret field holding no name is left out at start
+**Chose:** a start leaves out a Secret field whose value is not a Secret's name under its section, from the file or the environment, and logs its key alone, as an unknown key; the next save writes it out of the file. A Config item file holding one that is neither set nor its own is left out, named in `config_list` by field, with its `text` empty. A required one (`auth.oidc.client_secret`) stops the start, naming the key.
+**Over:** stopping the start for every one, as a known key of the wrong type does.
+**Because:** such a value is most likely a secret typed in by hand (invariant 6); the start must not serve, log or echo it, and an instance holding one from before must still start. The cost: that setting runs at its default until the name is fixed.
+
 ### A save checks by building every section again
 **Chose:** a claim records its section's type, so a save rebuilds every section from the changed file under the same environment: the same deserialize and `SettingsSection::validate` as a start, every error by key. Nothing is written while any fails.
 **Over:** validating the changed keys against the JSON Schema.

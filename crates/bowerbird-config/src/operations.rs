@@ -7,7 +7,7 @@ use bowerbird_secrets::{Plaintext, SecretName};
 use bowerbird_settings::{Field, NO_SUCH_SETTING, SavedSettings};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Map, Value};
 
 use crate::config::{
     Change, Config, ConfigError, KindItems, UNSET_SECRET, Written, fields_of_kind,
@@ -117,7 +117,7 @@ pub struct ConfigList(Config);
 
 impl Operation for ConfigList {
     const NAME: &'static str = "config_list";
-    const DESCRIPTION: &'static str = "Every Config kind, or one, with each item as data and as the text of its file, and the errors that keep any of them from loading. A key in a file that no field names is left out of `item`, and the next save of the item drops it. To change an item, edit `item` and send it whole in settings_save's `config`.";
+    const DESCRIPTION: &'static str = "Every Config kind, or one, with each item as data and as the text of its file, and the errors that keep any of them from loading. A key in a file that no field names is left out of `item`, and the next save of the item drops it. A Secret field holding neither a set Secret's name nor one under `<kind>.<id>.` is left out of `item` and empties `text`. To change an item, edit `item` and send it whole in settings_save's `config`.";
     const READ_ONLY: bool = true;
     type Input = ConfigListInput;
     type Output = ConfigListOutput;
@@ -247,6 +247,15 @@ impl Operation for SettingsSave {
         let view = settings.view()?;
         let named = secret_fields(&Value::Object(view.values.clone()), &schema);
         let setting: BTreeSet<SecretName> = input.secrets.keys().cloned().collect();
+        // A rebuild leaves out a name outside its section, so the names sent are read here.
+        let sent: BTreeSet<(String, SecretName)> = (input.values.iter())
+            .flat_map(|(key, value)| {
+                let nested = (key.rsplit('.')).fold(value.clone(), |inner, segment| {
+                    Value::Object(Map::from_iter([(segment.to_owned(), inner)]))
+                });
+                secret_fields(&nested, &schema)
+            })
+            .collect();
         let prepared = if input.values.is_empty() && input.reset.is_empty() {
             None
         } else {
@@ -257,7 +266,9 @@ impl Operation for SettingsSave {
                     .map_err(|error| OperationError::new(ErrorKind::Internal, error.to_string()))?;
             match checked {
                 Ok(prepared) => {
-                    let next = secret_fields(&Value::Object(prepared.values().clone()), &schema);
+                    let mut next =
+                        secret_fields(&Value::Object(prepared.values().clone()), &schema);
+                    next.extend(sent);
                     let secrets = config.secrets();
                     // An unset name is most likely a value, which the foreign refusal would echo.
                     let (unset, set): (Vec<_>, Vec<_>) = next

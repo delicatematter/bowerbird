@@ -11,7 +11,9 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
 
-use crate::field::{drop_unknown, fields_of};
+use bowerbird_secrets::SecretName;
+
+use crate::field::{drop_secret_values, drop_unknown, fields_of};
 
 /// In the state folder: the one settings file, read at start and rewritten by `settings_save`.
 pub const SETTINGS_FILE: &str = "settings.yaml";
@@ -94,6 +96,7 @@ pub struct Settings {
     generator: SchemaGenerator,
     claimed: BTreeMap<&'static str, Claimed>,
     unknown: BTreeMap<String, Origin>,
+    not_secret_names: BTreeMap<String, Origin>,
 }
 
 /// What a section is built from, kept so a save can build every section again.
@@ -201,6 +204,7 @@ impl Settings {
             generator: SchemaGenerator::default(),
             claimed: BTreeMap::new(),
             unknown: BTreeMap::new(),
+            not_secret_names: BTreeMap::new(),
         }
     }
 
@@ -257,6 +261,13 @@ impl Settings {
             };
             set(&mut tree, path, value);
         }
+        let own = format!("{}.", S::KEY);
+        let is_name = |raw: &str| raw.starts_with(&own) && SecretName::try_new(raw).is_ok();
+        let not_names = drop_secret_values(&fields, S::KEY, &mut tree, &is_name);
+        for key in &not_names {
+            self.not_secret_names
+                .insert(key.clone(), self.origin_of(key));
+        }
         let mut section: S = serde_path_to_error::deserialize(tree).map_err(|error| {
             let mut key = S::KEY.to_owned();
             for segment in error.path().iter() {
@@ -264,11 +275,20 @@ impl Settings {
                     key = format!("{key}.{segment}");
                 }
             }
-            vec![SettingsError::Invalid {
+            // A required Secret field left out fails here: its own error says why.
+            let mut errors: Vec<SettingsError> = (not_names.iter())
+                .map(|key| SettingsError::Invalid {
+                    origin: self.origin_of(key),
+                    message: format!("not a Secret's name under {own}"),
+                    key: key.clone(),
+                })
+                .collect();
+            errors.push(SettingsError::Invalid {
                 origin: self.origin_of(&key),
                 message: error.into_inner().to_string(),
                 key,
-            }]
+            });
+            errors
         })?;
         let invalid: Vec<SettingsError> = section
             .validate()
@@ -329,7 +349,9 @@ impl Settings {
             .collect();
         self.unknown.extend(unclaimed);
         let mut origins = self.origins();
-        origins.retain(|key, _| !under_any(key, &self.unknown));
+        origins.retain(|key, _| {
+            !under_any(key, &self.unknown) && !under_any(key, &self.not_secret_names)
+        });
         let mut configured = Map::new();
         let mut defaults = Map::new();
         let mut properties = Map::new();
@@ -366,6 +388,7 @@ impl Settings {
             defaults,
             locked,
             unknown: self.unknown,
+            not_secret_names: self.not_secret_names,
             sources: self.sources,
         })
     }
@@ -458,6 +481,10 @@ pub struct Effective {
     /// Keys the file sets that no Field names, as after an upgrade removed or renamed one:
     /// logged at start and left out; the next save writes the file without them.
     pub unknown: BTreeMap<String, Origin>,
+    /// Secret fields holding no Secret name under their section: most likely a value typed
+    /// in (invariant 6). Logged at start by key alone and left out; the next save writes the
+    /// file without them.
+    pub not_secret_names: BTreeMap<String, Origin>,
     sources: Sources,
 }
 

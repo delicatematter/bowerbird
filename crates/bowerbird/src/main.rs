@@ -14,6 +14,8 @@ mod query_plans;
 #[cfg(test)]
 mod repeats;
 mod schedule_work;
+#[cfg(test)]
+mod secret_values;
 mod serve;
 #[cfg(test)]
 mod settings_homes;
@@ -403,9 +405,7 @@ async fn run() -> anyhow::Result<Exit> {
         store,
         saved,
     } = tokio::task::spawn_blocking(move || app(settings, &folders, with)).await??;
-    for (key, origin) in &saved.running().unknown {
-        tracing::warn!(key, %origin, "unknown key; left out");
-    }
+    warn_left_out(saved.running());
     serve::serve(
         Arc::new(registry),
         auth,
@@ -432,11 +432,28 @@ pub(crate) fn test_app() -> (tempfile::TempDir, App) {
 /// sections claimed too.
 #[cfg(test)]
 pub(crate) fn app_in(dir: &std::path::Path) -> App {
+    try_app_in(dir).expect("app builds")
+}
+
+/// [`app_in`], or why the start refused.
+#[cfg(test)]
+pub(crate) fn try_app_in(dir: &std::path::Path) -> anyhow::Result<App> {
     let folders = Folders::under(dir);
-    let secrets = Secrets::open(&folders.key, &folders.secrets).expect("Secrets open");
-    let settings = Settings::load(&folders.state).expect("settings load");
-    let settings = Loaded::new(settings).expect("sections claimed").settings;
-    app(settings, &folders, secrets).expect("app builds")
+    let secrets = Secrets::open(&folders.key, &folders.secrets)?;
+    let settings = Loaded::new(Settings::load(&folders.state)?)?.settings;
+    let app = app(settings, &folders, secrets)?;
+    warn_left_out(app.saved.running());
+    Ok(app)
+}
+
+/// Each settings key a start left out, by key alone: a Secret field's may hold a value.
+fn warn_left_out(settings: &bowerbird_settings::Effective) {
+    for (key, origin) in &settings.unknown {
+        tracing::warn!(key, %origin, "unknown key; left out");
+    }
+    for (key, origin) in &settings.not_secret_names {
+        tracing::warn!(key, %origin, "not a Secret's name; left out");
+    }
 }
 
 /// How the process ends: `serve` restarts to apply saved settings.

@@ -37,7 +37,7 @@ The deployer's key options:
 **Because:** a Config item or settings file can then be shown, diffed and committed whole.
 
 ### A field names only a Secret under `<kind>.<id>.` or its section
-**Chose:** a Config item names only Secrets under `<kind>.<id>.`, checked at save and at load (an item that does not is left out, named in `config_list`); a new id of a kind with a Secret field may not nest under another of its kind (`one.access` under `one`). A setting a save changes names only Secrets under its section (`qbittorrent.`). `settings_save` sets no Secret a locked setting names: the OIDC client secret, and any setting an environment variable sets, whose Secret is then written offline with `age`.
+**Chose:** a Config item names only Secrets under `<kind>.<id>.`, checked at save and at load (an item that does not is left out, named in `config_list`); a new id of a kind with a Secret field may not nest under another of its kind (`one.access` under `one`). A setting names only Secrets under its section (`qbittorrent.`): a save refuses another, and a start leaves it out ([settings.md](settings.md#a-secret-field-holding-no-name-is-left-out-at-start)). `settings_save` sets no Secret a locked setting names: the OIDC client secret, and any setting an environment variable sets, whose Secret is then written offline with `age`.
 **Over:** naming any Secret, or a list of Bowerbird's own that no field may name.
 **Because:** any caller, a Token included, can point an item or setting at an address of its choosing, so naming another's Secret, or the Session signing key, would send it there (#854). `<kind>.<id>.` is the name a page already gives a field, so saved items keep loading.
 
