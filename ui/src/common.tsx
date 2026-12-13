@@ -19,7 +19,7 @@ import type {
 import {
   DOWNLOAD_STATE_LABEL,
   KIND_LABEL,
-  PART_STATE_LABEL,
+  partWord,
   WANT_STATE_LABEL,
   agoLabel,
   durationLabel,
@@ -247,12 +247,11 @@ export function DownloadBar(props: { download: DownloadProgress; compact?: boole
   );
 }
 
-/** A Part's pill, saying Queued while its Download waits in the client's queue. */
 export function PartPill({ part, download }: { part: Part; download?: DownloadProgress }) {
-  if (part.state === "downloading" && download && liveDownload(download).state === "queued") {
-    return <span className="pill pill-wait">{DOWNLOAD_STATE_LABEL.queued}</span>;
-  }
-  return <StatePill state={part.state} label={PART_STATE_LABEL[part.state]} />;
+  const live = download && liveDownload(download);
+  const label = partWord(part.state, live);
+  if (label === DOWNLOAD_STATE_LABEL.queued) return <span className="pill pill-wait">{label}</span>;
+  return <StatePill state={part.state} label={label} />;
 }
 
 /** The Profiles a Want can name, and the one the signed-in user's new Want starts on. */

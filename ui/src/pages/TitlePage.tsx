@@ -57,9 +57,11 @@ import {
   jobWord,
   isShow,
   partNumbers,
-  percent,
   countOf,
   countsWords,
+  inClientWords,
+  restOf,
+  seasonWords,
   GONE_LABEL,
   qualityLabel,
   seasonLabel,
@@ -231,7 +233,7 @@ export function TitlePage(props: { titleId: string; onTab: (lit: LitTab) => void
           <>
             {downloads.length > 0 && (
               <section className="panel">
-                <h2>Downloading</h2>
+                <h2>Downloads</h2>
                 <ul className="shared">
                   {downloads.map((download) => (
                     <li key={download.client_download_id}>
@@ -692,32 +694,6 @@ function ExtraVideos({ files }: { files: MediaFile[] }) {
   );
 }
 
-/** What `countsWords` lists after held of out, from the server's counts. */
-function restOf(counts: {
-  parts_missing: number;
-  parts_needs_help: number;
-  parts_processing: number;
-  parts_unreleased: number;
-}) {
-  return {
-    missing: counts.parts_missing,
-    needs_help: counts.parts_needs_help,
-    processing: counts.parts_processing,
-    unreleased: counts.parts_unreleased,
-  };
-}
-
-/** A season counted as the head counts the show; one with none out says what is coming. */
-function seasonWords(group: PartGroup): string {
-  if (group.parts_out_all > 0) {
-    return countsWords(
-      { ...restOf(group), available: group.parts_available, parts: group.parts_out_all },
-      "episode",
-    );
-  }
-  return group.parts_unreleased > 0 ? `${group.parts_unreleased} not out yet` : countOf(group.parts.length, "episode");
-}
-
 /** A show nobody wants as a whole: the word its Library card shows, from the same counts. */
 function ShowState({ summary }: { summary: TitleSummary }) {
   const state = titleState(summary);
@@ -881,9 +857,7 @@ function UpgradeRelease({ upgrade }: { upgrade?: Job }) {
 /** An episode row's share of a Download, whose bar is in the panel above the seasons. */
 function InClient({ download }: { download: DownloadProgress }) {
   useNow();
-  const live = liveDownload(download);
-  if (live.state === "queued") return <span>Queued</span>;
-  return <span>{percent(live.progress)}</span>;
+  return <span>{inClientWords(liveDownload(download))}</span>;
 }
 
 /** When it is out, by the server's day: an episode the day after it airs. */

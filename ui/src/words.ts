@@ -3,6 +3,7 @@ import type {
   When,
   ClientState,
   ConfigAction,
+  DatedPart,
   DecidedBy,
   DownloadProgress,
   DownloadState,
@@ -17,6 +18,7 @@ import type {
   MetadataSourceName,
   Missed,
   Part,
+  PartGroup,
   PartState,
   PlacementMethod,
   ProfileSummary,
@@ -110,13 +112,54 @@ export function countsWords(
   progress: Partial<WantProgress> & { parts: number; available: number },
   unit = "wanted episode",
 ): string {
-  const rest = COUNTED.flatMap(([field, word]) => {
+  const total = unit ? countOf(progress.parts, unit) : progress.parts;
+  return [`${progress.available} of ${total} in library`, ...restWords(progress)].join(" · ");
+}
+
+function restWords(progress: Partial<WantProgress>): string[] {
+  return COUNTED.flatMap(([field, word]) => {
     const n = progress[field] ?? 0;
     if (n === 0) return [];
     return [field === "needs_help" ? helpLabel(n) : `${n} ${word}`];
   });
-  const total = unit ? countOf(progress.parts, unit) : progress.parts;
-  return [`${progress.available} of ${total} in library`, ...rest].join(" · ");
+}
+
+/** What `countsWords` lists after held of out, from the server's counts. */
+export function restOf(counts: RestCounts) {
+  return {
+    missing: counts.parts_missing,
+    needs_help: counts.parts_needs_help,
+    processing: counts.parts_processing,
+    unreleased: counts.parts_unreleased,
+  };
+}
+
+type RestCounts = Pick<PartGroup, "parts_missing" | "parts_needs_help" | "parts_processing" | "parts_unreleased">;
+
+/** A season's head: held and out counted apart while some episodes have not aired. */
+export function seasonWords(
+  group: RestCounts & Pick<PartGroup, "parts_available" | "parts_out_all"> & { parts: Pick<DatedPart, "out">[] },
+): string {
+  const out = group.parts_out_all;
+  const total = group.parts.length;
+  // Not `parts_out_all`: that leaves out skipped specials even once they have aired.
+  const aired = group.parts.filter((part) => part.out).length;
+  if (out === 0) return group.parts_unreleased > 0 ? `${group.parts_unreleased} not out yet` : countOf(total, "episode");
+  if (aired >= total) return countsWords({ ...restOf(group), available: group.parts_available, parts: out }, "episode");
+  // "of 20 out" already says what is not out yet.
+  const rest = restWords({ ...restOf(group), unreleased: 0 });
+  return [`${group.parts_available} in library`, `${aired} of ${total} out`, ...rest].join(" · ");
+}
+
+/** A Part's word: Queued while its Download waits in the client's queue. */
+export function partWord(state: PartState, download?: Pick<DownloadProgress, "state">): string {
+  if (state === "downloading" && download?.state === "queued") return DOWNLOAD_STATE_LABEL.queued;
+  return PART_STATE_LABEL[state];
+}
+
+/** An episode row's second column while it downloads: the client's percent once it has reported any. */
+export function inClientWords(download: Pick<DownloadProgress, "progress">): string | null {
+  return download.progress > 0 ? percent(download.progress) : null;
 }
 
 export function tone(state: PartState | WantState): string {

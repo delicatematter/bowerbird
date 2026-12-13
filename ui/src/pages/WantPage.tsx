@@ -190,7 +190,7 @@ export function WantPage({ wantId }: { wantId: string }) {
 
       {got.downloads.length > 0 && (
         <section className="panel">
-          <h2>{got.downloads.every((download) => download.state === "queued") ? WANT_STATE_LABEL.queued : WANT_STATE_LABEL.downloading}</h2>
+          <h2>Downloads</h2>
           <ul className="shared">
             {got.downloads.map((download) => (
               <li key={download.client_download_id}>
