@@ -72,6 +72,12 @@
 **Because:** a quiet scan logs no Event, so after a restart the Event showed an older scan, and a quiet scan by hand left no trace anywhere. The row holds the scan's own counts. A copy in memory is a second answer that a restart forgets. The path keeps a Media path moved elsewhere from showing the old place's scan.
 **Revisit if:** pages need more than the last scan per Media path.
 
+### Free space is read when asked, and never totalled
+**Chose:** `media_path_list` and `/metrics` read each Media path's free and total bytes through one `statvfs` read (`gauges::spaces`) on every call, 2 s at most, skipping a path whose earlier read has run past that (`Statting`, one per process); nothing is stored. The top-level `held` totals Titles, files and bytes; no free space is totalled.
+**Over:** storing the last reading; a total of free space.
+**Because:** a stored reading is stale the moment a download lands, and a hung mount must not hang the page. Two Media paths on one filesystem or one ZFS pool report the same free bytes, under different filesystem ids for datasets, so a sum would count the room twice.
+**Revisit if:** people want a Library-wide free figure; it needs the pool, not the path.
+
 ### One Library item holds the Media paths
 **Chose:** one Config item, `config/library/library.yaml`, with a map of Media paths (each with the Tag it holds), `default_media_path`, the Naming scheme and `max_gone_percent`; an item under another id is ignored.
 **Over:** a Config kind per Media path, with the default elsewhere.

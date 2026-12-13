@@ -14,6 +14,7 @@ use bowerbird_store::{Store, event_log};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use crate::gauges::Statting;
 use crate::library_scan::{LibraryScan, LibraryUnmatched, no_library};
 use crate::media_file;
 use crate::media_path_choice::{MediaPathChoice, MediaPathChooser};
@@ -26,6 +27,7 @@ pub fn register(
     bus: &EventBus,
     placement: &MediaPathChooser,
     reader: Arc<dyn ContainerReader>,
+    statting: &Statting,
 ) -> Result<(), RegistryError> {
     registry
         .register(LibraryScan::new(
@@ -37,6 +39,7 @@ pub fn register(
         .register(MediaPathList {
             store: store.clone(),
             placement: placement.clone(),
+            statting: statting.clone(),
         })?
         .register(LibraryUnmatched {
             store: store.clone(),

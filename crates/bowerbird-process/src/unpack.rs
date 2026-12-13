@@ -361,7 +361,8 @@ fn rar_reason(error: &rar_reader::Error) -> String {
 }
 
 fn free_bytes(dir: &Path) -> Result<u64, OperationError> {
-    bowerbird_library::gauges::free_bytes(dir)
+    bowerbird_library::gauges::space(dir)
+        .map(|space| space.free)
         .map_err(|error| unavailable("checking free space in", dir, &error))
 }
 

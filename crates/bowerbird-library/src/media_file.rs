@@ -789,43 +789,93 @@ pub struct MediaPathHeld {
     pub titles: u32,
     /// Live files in the Media path, a removed Title's kept ones too.
     pub files: u32,
+    /// The live files' bytes.
+    pub bytes: u64,
 }
 
-/// [`MediaPathHeld`] of every Media path with a live file.
-pub fn held_by_media_path(
+/// [`MediaPathHeld`] of every Media path with a live file, and of some of them together.
+#[derive(Debug, Default)]
+pub struct Held {
+    pub by_media_path: BTreeMap<MediaPathId, MediaPathHeld>,
+    /// The asked-for Media paths together: a Title in two of them counts once.
+    pub all: MediaPathHeld,
+}
+
+/// Each Media path's live files and their bytes, `titles` left at 0: the one definition of the
+/// Library's bytes.
+pub fn live_files_by_media_path(
     connection: &Connection,
 ) -> Result<BTreeMap<MediaPathId, MediaPathHeld>, StoreError> {
-    let mut held = BTreeMap::<MediaPathId, MediaPathHeld>::new();
-    // Covered by `media_file_live_media_path`, and the Titles by `media_file_live_media_path_part`.
+    // Covered by `media_file_live_media_path`. A multi-episode file is one row per Part, so a
+    // file is a path.
     let mut files = connection.prepare(
-        "SELECT media_path_id, count(DISTINCT path) FROM media_file
-         WHERE json_extract(body, '$.replaced_by') IS NULL
-             AND json_extract(body, '$.gone_at') IS NULL
+        "SELECT media_path_id, count(*), coalesce(sum(bytes), 0) FROM (
+             SELECT media_path_id, max(json_extract(body, '$.bytes')) AS bytes
+             FROM media_file
+             WHERE json_extract(body, '$.replaced_by') IS NULL
+                 AND json_extract(body, '$.gone_at') IS NULL
+             GROUP BY media_path_id, path)
          GROUP BY media_path_id",
     )?;
-    for row in files.query_map([], |row| Ok((row.get::<_, String>(0)?, row.get(1)?)))? {
-        let (media_path_id, count) = row?;
-        held.entry(MediaPathId::new(media_path_id))
-            .or_default()
-            .files = count;
-    }
-    // Distinct first: each Title's body is read once, not once per file.
+    let rows = files.query_map([], |row| {
+        Ok((
+            MediaPathId::new(row.get::<_, String>(0)?),
+            MediaPathHeld {
+                titles: 0,
+                files: row.get(1)?,
+                // A sum of file sizes, never negative.
+                bytes: row.get::<_, i64>(2)?.cast_unsigned(),
+            },
+        ))
+    })?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
+/// [`Held`], with `media_path_ids` together.
+pub fn held_by_media_path(
+    connection: &Connection,
+    media_path_ids: &[MediaPathId],
+) -> Result<Held, StoreError> {
+    let mut held = live_files_by_media_path(connection)?;
+    // Covered by `media_file_live_media_path_part`. Distinct first: each Title's body is read
+    // once, not once per file. Materialized, so the total's row reads no body again; it has a
+    // null Media path.
     let mut titles = connection.prepare(
-        "SELECT placed.media_path_id, count(*) FROM (SELECT DISTINCT media_file.media_path_id, part.title_id
-             FROM media_file CROSS JOIN part ON part.id = media_file.part_id
-             WHERE json_extract(media_file.body, '$.replaced_by') IS NULL
-                 AND json_extract(media_file.body, '$.gone_at') IS NULL) AS placed
-         CROSS JOIN title ON title.id = placed.title_id
-         WHERE json_extract(title.body, '$.removed_at') IS NULL
-         GROUP BY placed.media_path_id",
+        "WITH held AS MATERIALIZED (SELECT placed.media_path_id, placed.title_id
+             FROM (SELECT DISTINCT media_file.media_path_id, part.title_id
+                 FROM media_file CROSS JOIN part ON part.id = media_file.part_id
+                 WHERE json_extract(media_file.body, '$.replaced_by') IS NULL
+                     AND json_extract(media_file.body, '$.gone_at') IS NULL) AS placed
+             CROSS JOIN title ON title.id = placed.title_id
+             WHERE json_extract(title.body, '$.removed_at') IS NULL)
+         SELECT media_path_id, count(*) FROM held GROUP BY media_path_id
+         UNION ALL SELECT NULL, count(DISTINCT title_id) FROM held
+             WHERE media_path_id IN (SELECT value FROM json_each(?1))",
     )?;
-    for row in titles.query_map([], |row| Ok((row.get::<_, String>(0)?, row.get(1)?)))? {
-        let (media_path_id, count) = row?;
-        held.entry(MediaPathId::new(media_path_id))
-            .or_default()
-            .titles = count;
+    let ids = serde_json::to_string(media_path_ids)?;
+    let mut total = MediaPathHeld::default();
+    for row in titles.query_map([ids], |row| {
+        Ok((row.get::<_, Option<String>>(0)?, row.get(1)?))
+    })? {
+        match row? {
+            (Some(media_path_id), count) => {
+                held.entry(MediaPathId::new(media_path_id))
+                    .or_default()
+                    .titles = count;
+            }
+            (None, count) => total.titles = count,
+        }
     }
-    Ok(held)
+    for id in media_path_ids {
+        if let Some(one) = held.get(id) {
+            total.files += one.files;
+            total.bytes += one.bytes;
+        }
+    }
+    Ok(Held {
+        by_media_path: held,
+        all: total,
+    })
 }
 
 /// The Media path holding the Title's newest live file, where its next ones go too, and the one

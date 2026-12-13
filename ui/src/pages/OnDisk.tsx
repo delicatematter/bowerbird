@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { Fragment, useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { call, type OperationError } from "../api";
 import { Ago, Empty, ErrorBox, Loading, Pager, announceChange, toOperationError, useAction, useLoad, useMediaPaths } from "../common";
 import { Confirm, useConfirm } from "../confirm";
@@ -11,6 +11,7 @@ import type {
   LibraryUnmatchedOutput,
   MatchAttempt,
   MatchAttemptListOutput,
+  MediaPathHeld,
   MediaPathListOutput,
   MediaPathStatus,
   ScanRefusal,
@@ -19,7 +20,7 @@ import type {
   Unmatchable,
   Unmatched,
 } from "../types";
-import { KIND_LABEL, UNMATCHABLE_SHORT, isShow, scanWords, timeLabel, whenLabel } from "../words";
+import { KIND_LABEL, UNMATCHABLE_SHORT, isShow, scanNews, scanWords, sizeLabel, timeLabel, tookLabel, whenLabel } from "../words";
 import { loadSchedules, schedulesChanged } from "./Schedules";
 
 const KINDS: Kind[] = ["film", "show", "daily_show", "anime"];
@@ -427,36 +428,108 @@ function Scans() {
         </button>
       </div>
       <ScanSchedule />
-      <ul className="disk-media-paths">
-        {ids.map((id) => {
-          const media_path = media_paths.value.media_paths[id];
-          const refused = running[id] ? undefined : media_path?.refused;
-          return (
-            <li key={id}>
-              <span>
-                <b>{id}</b>
-                <code className="cell-note">{media_paths.value.media_paths[id]?.path}</code>
-              </span>
-              <span className="disk-media-path-state" role="status">
-                {media_path && <ScanState media_path={media_path} running={!!running[id]} />}
-              </span>
-              <button type="button" disabled={scan.pending || running[id]} onClick={() => start(id)}>
-                Scan
-              </button>
-              {refused && media_path && (
-                <Refused
-                  media_path={media_path}
-                  refused={refused}
-                  busy={scan.pending}
-                  onScanAnyway={() => start(id, true)}
-                />
-              )}
-            </li>
-          );
-        })}
-      </ul>
+      <table className="data stack disk-media-paths">
+        <thead>
+          <tr>
+            <th>Media path</th>
+            <th className="num">Titles</th>
+            <th className="num">Files</th>
+            <th className="num">Size</th>
+            <th className="num">Free</th>
+            <th>Last scan</th>
+            <th />
+          </tr>
+        </thead>
+        <tbody>
+          {ids.map((id) => {
+            const media_path = media_paths.value.media_paths[id];
+            if (!media_path) return null;
+            const refused = running[id] ? undefined : media_path.refused;
+            return (
+              <Fragment key={id}>
+                <tr>
+                  <td>
+                    <b>{id}</b>
+                    <code className="cell-note">{media_path.path}</code>
+                  </td>
+                  <HeldCells held={media_path.held} />
+                  <td className="num" data-label="Free">
+                    {media_path.free_bytes != null && media_path.total_bytes != null && (
+                      <>
+                        {sizeLabel(media_path.free_bytes)} <span className="muted">of {sizeLabel(media_path.total_bytes)}</span>
+                      </>
+                    )}
+                  </td>
+                  <td data-label="Last scan" role="status">
+                    <LastScanCell media_path={media_path} running={!!running[id]} />
+                  </td>
+                  <td>
+                    <button type="button" disabled={scan.pending || running[id]} onClick={() => start(id)}>
+                      Scan
+                    </button>
+                  </td>
+                </tr>
+                {refused && (
+                  <tr>
+                    <td colSpan={7}>
+                      <Refused
+                        media_path={media_path}
+                        refused={refused}
+                        busy={scan.pending}
+                        onScanAnyway={() => start(id, true)}
+                      />
+                    </td>
+                  </tr>
+                )}
+              </Fragment>
+            );
+          })}
+        </tbody>
+        {ids.length > 1 && (
+          <tfoot>
+            <tr>
+              <td>
+                <b>Total</b>
+              </td>
+              <HeldCells held={media_paths.value.held} />
+              <td />
+              <td />
+              <td />
+            </tr>
+          </tfoot>
+        )}
+      </table>
       {scan.error && !anyRefused && <ErrorBox error={scan.error} />}
     </div>
+  );
+}
+
+/** When and how fast; what the scan found only where it is news. */
+function LastScanCell({ media_path, running }: { media_path: MediaPathStatus; running: boolean }) {
+  const last = media_path.last_scan;
+  if (running || media_path.refused || !last) return <ScanState media_path={media_path} running={running} />;
+  const news = scanNews(last);
+  return (
+    <>
+      <Ago at={last.at} /> <span className="muted">in {tookLabel(last.seconds)}</span>
+      {news && <span className="cell-note">{news}</span>}
+    </>
+  );
+}
+
+function HeldCells({ held }: { held: MediaPathHeld }) {
+  return (
+    <>
+      <td className="num" data-label="Titles">
+        {held.titles}
+      </td>
+      <td className="num" data-label="Files">
+        {held.files}
+      </td>
+      <td className="num" data-label="Size">
+        {sizeLabel(held.bytes)}
+      </td>
+    </>
   );
 }
 

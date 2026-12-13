@@ -619,6 +619,8 @@ export type LastScan = {
   at: string;
   gone: number;
   known: number;
+  /** How long the scan took. */
+  seconds: number;
   unmatched: number;
 };
 
@@ -1121,6 +1123,8 @@ export type MediaPathChoice = {
 
 /** What the store holds in a Media path. */
 export type MediaPathHeld = {
+  /** The live files' bytes. */
+  bytes: number;
   /** Live files in the Media path, a removed Title's kept ones too. */
   files: number;
   /** Held Titles with a live file in the Media path. */
@@ -1191,6 +1195,11 @@ export type MediaPathStatus = {
    * Empty while the probe found the Media path read-only: nothing can be placed there.
    */
   effective_methods: PlacementMethod[];
+  /**
+   * Room left on its filesystem ([`crate::gauges::Space`]), read on each call. Absent when
+   * the folder cannot be read or does not answer in 2 s.
+   */
+  free_bytes?: number | null;
   /** What the store holds in it now, not what the last scan saw. */
   held: MediaPathHeld;
   holds?: Tag | null;
@@ -1207,6 +1216,8 @@ export type MediaPathStatus = {
   refused?: ScanRefusal | null;
   /** As Config gives it; unset fields mean the probe decides. */
   storage: Storage;
+  /** Its filesystem's size; absent with `free_bytes`. */
+  total_bytes?: number | null;
 };
 
 /** An `Unmatched` with its Media path, as library_unmatched lists it. */
@@ -2672,6 +2683,8 @@ export type MatchAttemptListOutput = {
 export type MediaPathListOutput = {
   /** Config's `default_media_path`. Absent with no Library. */
   default_media_path?: MediaPathId | null;
+  /** What the store holds in all the Media paths together. */
+  held: MediaPathHeld;
   media_paths: Record<string, MediaPathStatus>;
 };
 

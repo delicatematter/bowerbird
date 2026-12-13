@@ -263,6 +263,8 @@ pub struct MediaPathListOutput {
     /// Config's `default_media_path`. Absent with no Library.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub default_media_path: Option<MediaPathId>,
+    /// What the store holds in all the Media paths together.
+    pub held: MediaPathHeld,
 }
 
 /// A Media path's last scan, whether or not it changed anything.
@@ -274,6 +276,8 @@ pub struct LastScan {
     pub known: u32,
     pub unmatched: u32,
     pub gone: u32,
+    /// How long the scan took.
+    pub seconds: f64,
 }
 
 /// The gauges' record as `media_path_list` shows it; the fields are meant to match.
@@ -285,6 +289,7 @@ impl From<crate::gauges::Scanned> for LastScan {
             known: scan.known,
             unmatched: scan.unmatched,
             gone: scan.gone,
+            seconds: scan.seconds,
         }
     }
 }
@@ -312,11 +317,19 @@ pub struct MediaPathStatus {
     pub refused: Option<ScanRefusal>,
     /// What the store holds in it now, not what the last scan saw.
     pub held: MediaPathHeld,
+    /// Room left on its filesystem ([`crate::gauges::Space`]), read on each call. Absent when
+    /// the folder cannot be read or does not answer in 2 s.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub free_bytes: Option<u64>,
+    /// Its filesystem's size; absent with `free_bytes`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub total_bytes: Option<u64>,
 }
 
 pub struct MediaPathList {
     pub(crate) store: Store,
     pub(crate) placement: MediaPathChooser,
+    pub(crate) statting: crate::gauges::Statting,
 }
 
 impl Operation for MediaPathList {
@@ -327,12 +340,16 @@ impl Operation for MediaPathList {
         a Config change, and the methods a placement uses: Config's storage when it names \
         them, else what the probe found. `probe.kept` is true once a person answered `keep` to \
         its `read_only` Warning: no probe raises it again until one can write there. Block \
-        sharing on ZFS cannot be told from a copy by trying it; it is assumed on ZFS only. Each Media path also says when it was last scanned and \
-        what that scan found, even a scan that changed nothing, and why scans refuse it: the \
-        latest scan's refusal, or an overlap with another Media path or one of Bowerbird's own \
-        folders, which no scan or placement touches. `held` counts the Held Titles with a live \
-        file in the Media path and its live files. `default_media_path` is the Media path a Title goes to when \
-        none holds its Tags. With no Library yet, there is no Media path.";
+        sharing on ZFS cannot be told from a copy by trying it; it is assumed on ZFS only. \
+        Each Media path also says when it was last scanned, \
+        how long that took (`seconds`) and what that scan found, even a scan that changed \
+        nothing, and why scans refuse it: the latest scan's refusal, or an overlap with another \
+        Media path or one of Bowerbird's own folders, which no scan or placement touches. `held` \
+        counts the Held Titles with a live file in the Media path, its live files and their \
+        bytes; the top-level `held` is all Media paths together, a Title in two counted once. \
+        `free_bytes` and `total_bytes` are its filesystem's room left and size, read on each \
+        call, absent when the folder cannot be read or does not answer in 2 s. `default_media_path` is the Media path a \
+        Title goes to when none holds its Tags. With no Library yet, there is no Media path.";
     const READ_ONLY: bool = true;
     type Input = NoInput;
     type Output = MediaPathListOutput;
@@ -346,23 +363,33 @@ impl Operation for MediaPathList {
             return Ok(MediaPathListOutput {
                 media_paths: BTreeMap::new(),
                 default_media_path: None,
+                held: MediaPathHeld::default(),
             });
         };
         let ids: Vec<MediaPathId> = library.media_paths.keys().cloned().collect();
         let scanned_library = library.clone();
-        let (probes, mut scans, mut refusals, mut held) = self
+        let (
+            probes,
+            mut scans,
+            mut refusals,
+            media_file::Held {
+                mut by_media_path,
+                all,
+            },
+        ) = self
             .store
             .call(move |connection| {
+                let held = media_file::held_by_media_path(connection, &ids)?;
                 let probes = ids
                     .into_iter()
                     .map(|id| Ok((get(connection, &id)?, id)))
                     .collect::<Result<Vec<_>, StoreError>>()?;
                 let scans = crate::gauges::last_scanned(connection, &scanned_library)?;
                 let refusals = scan_refusal::kept(connection, &scanned_library)?;
-                let held = media_file::held_by_media_path(connection)?;
                 Ok((probes, scans, refusals, held))
             })
             .await?;
+        let mut spaces = crate::gauges::spaces(&library, &self.statting).await;
         let mut overlaps = {
             let (own, library) = (self.placement.own_folders().clone(), library.clone());
             tokio::task::spawn_blocking(move || own.overlaps(&library))
@@ -372,7 +399,7 @@ impl Operation for MediaPathList {
         let mut media_paths = BTreeMap::new();
         for (probe, id) in probes {
             let last_scan = scans.remove(&id).map(LastScan::from);
-            let held = held.remove(&id).unwrap_or_default();
+            let held = by_media_path.remove(&id).unwrap_or_default();
             let refused = match overlaps.remove(&id) {
                 Some(why) => Some(ScanRefusal::overlap(why)),
                 None => refusals.remove(&id),
@@ -380,6 +407,7 @@ impl Operation for MediaPathList {
             let Some(media_path) = library.media_path(&id) else {
                 continue;
             };
+            let space = spaces.remove(&id);
             let detected = probe.as_ref().and_then(|p| p.methods_at(&media_path.path));
             let read_only = probe
                 .as_ref()
@@ -399,12 +427,15 @@ impl Operation for MediaPathList {
                     last_scan,
                     refused,
                     held,
+                    free_bytes: space.map(|s| s.free),
+                    total_bytes: space.map(|s| s.total),
                 },
             );
         }
         Ok(MediaPathListOutput {
             media_paths,
             default_media_path: Some(library.default_media_path),
+            held: all,
         })
     }
 }

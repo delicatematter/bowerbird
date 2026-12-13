@@ -267,12 +267,13 @@ export function qualityLabel(quality: Quality): string {
 }
 
 const UNITS: [number, string][] = [
+  [1e12, "TB"],
   [1e9, "GB"],
   [1e6, "MB"],
   [1e3, "KB"],
 ];
 
-/** Decimal, as disks are sold: "65.8 GB" from 1 GB up, "658.2 MB" below. */
+/** Decimal, as disks are sold: "1.2 TB" from 1 TB up, "65.8 GB" from 1 GB, "658.2 MB" below. */
 export function sizeLabel(bytes: number, unitOf: number = bytes): string {
   const unit = UNITS.find(([scale]) => unitOf >= scale);
   // A no-break space: a size never splits from its unit.
@@ -287,6 +288,13 @@ export function fileLabel(file: TitleFile): string {
 export function revisionWord(revision: Revision): string | undefined {
   if (revision.version <= 1) return undefined;
   return revision.repack ? "Repack" : "Proper";
+}
+
+/** How long a scan took: "8 ms", "4.2 s", "3 min". */
+export function tookLabel(seconds: number): string {
+  if (seconds < 1) return `${Math.round(seconds * 1000)}\u00a0ms`;
+  if (seconds < 60) return `${seconds.toFixed(1)}\u00a0s`;
+  return minutesLabel(Math.round(seconds / 60));
 }
 
 /** "131 min". */
@@ -449,9 +457,16 @@ export const UNMATCHABLE_SHORT: Record<Unmatchable, string> = {
   removed: "Title removed",
 };
 
-/** "3 new, 120 known, 2 not recognised": what one Media path's scan found. */
+/** "120 known, 3 new, 2 not recognised": what one Media path's scan found. */
 export function scanWords(scan: { adopted: number; known: number; unmatched: number; gone: number }): string {
-  const words = [`${scan.adopted} new`, `${scan.known} known`, `${scan.unmatched} not recognised`];
+  return [`${scan.known} known`, scanNews(scan)].filter(Boolean).join(", ");
+}
+
+/** What a scan found besides files already known: "2 new, 1 not recognised"; empty when nothing. */
+export function scanNews(scan: { adopted: number; unmatched: number; gone: number }): string {
+  const words = [];
+  if (scan.adopted > 0) words.push(`${scan.adopted} new`);
+  if (scan.unmatched > 0) words.push(`${scan.unmatched} not recognised`);
   if (scan.gone > 0) words.push(`${scan.gone} gone from disk`);
   return words.join(", ");
 }

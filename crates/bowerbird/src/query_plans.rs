@@ -67,10 +67,23 @@ const JOBS: &[Walk] = &[walk_of("job", "FROM job WHERE 1 = 1")];
 /// names (a User's, a revoked Token's) are read by id.
 const EVENTS: &[Walk] = &[walk_of("event", "FROM event WHERE 1 = 1")];
 
+const LIVE_BYTES: Walk = walk_of("media_file", "AS bytes FROM media_file WHERE");
+const LAST_SCANS: Walk = walk_of("library_last_scan", "FROM library_last_scan");
+
+/// Live files counted and summed per Media path, and their Titles counted from the covering
+/// index, once per call; the last-scan and refusal tables hold a row per Media path.
+const ON_DISK: &[Walk] = &[
+    LIVE_BYTES,
+    walk_of("media_file", "WITH held AS MATERIALIZED"),
+    LAST_SCANS,
+    walk_of("library_scan_refusal", "FROM library_scan_refusal"),
+];
+
 /// Counted whole, once per scrape (`event` from its happened_at index: 7.5 ms at 200,000
-/// rows); `sink_cursor`, `feed` and `schedule` hold a row per Sink, per Indexer and per
-/// Schedule.
+/// rows); `sink_cursor`, `feed`, `schedule` and `library_last_scan` hold a row per Sink, per
+/// Indexer, per Schedule and per Media path.
 const SCRAPE: &[Walk] = &[
+    LAST_SCANS,
     walk_of("want", "AS added_at FROM want JOIN title"),
     walk_of("title", "want.title_id = title.id)), 0) FROM title"),
     walk_of(
@@ -86,7 +99,7 @@ const SCRAPE: &[Walk] = &[
     ),
     walk_of("warning", "FROM warning GROUP BY"),
     walk_of("job", "AS stage, count(*), min("),
-    walk_of("media_file", "AS bytes FROM media_file WHERE"),
+    LIVE_BYTES,
     walk_of("event", "unixepoch(min(happened_at)) FROM event"),
     walk_of("sink_cursor", "FROM sink_cursor"),
     walk_of("feed", "FROM feed ORDER BY"),
@@ -180,6 +193,11 @@ fn screens(title_id: &str, event_id: &str) -> Vec<Screen> {
                 json!({"title_id": title_id, "held_or_wanted": true}),
             ),
             walks: &[],
+        },
+        Screen {
+            name: "On disk",
+            run: Run::Operation("media_path_list", json!({})),
+            walks: ON_DISK,
         },
         Screen {
             name: "Scrape",
@@ -339,7 +357,7 @@ fn walk(screen: &Screen, sql: &str, lines: &[PlanLine], line: &PlanLine) -> Opti
 
 #[tokio::test]
 async fn every_page_finds_its_rows_through_an_index() {
-    let (_dir, app) = crate::test_app();
+    let (dir, app) = crate::test_app();
     let (title_id, event_id) = app
         .store
         .call(|connection| {
@@ -404,6 +422,22 @@ async fn every_page_finds_its_rows_through_an_index() {
         })
         .await
         .expect("a Want and a Job add");
+    // Dune's Media path, so `media_path_list` reads.
+    let media = dir.path().join("media");
+    std::fs::create_dir_all(&media).expect("the Media path's folder");
+    let library = json!({"config": [{"kind": "library", "id": "library", "item": {
+        "media_paths": {"media": {"path": media}},
+        "default_media_path": "media",
+    }}]});
+    let context = CallContext {
+        caller: Caller::User(bowerbird_core::id::UserId::generate()),
+    };
+    let saved = app
+        .registry
+        .call(context, "settings_save", library)
+        .await
+        .expect("the Library saves");
+    assert_eq!(saved["errors"], json!([]), "{saved}");
     let mut faults = Vec::new();
     for screen in screens(title_id.as_str(), event_id.as_str()) {
         let seen = app

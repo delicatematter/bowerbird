@@ -1,12 +1,9 @@
 //! Jobs, Downloads and Indexers, as `/metrics` shows them. Read on a scrape.
 
-use std::collections::{HashMap, HashSet};
-use std::path::PathBuf;
-use std::sync::{Arc, Mutex as StdMutex};
-use std::time::Duration;
+use std::collections::{BTreeMap, HashMap};
+use std::sync::Arc;
 
-use bowerbird_core::Library;
-use bowerbird_core::id::{IndexerId, MediaPathId};
+use bowerbird_core::id::IndexerId;
 use bowerbird_core::plugin::DownloadState;
 use bowerbird_store::StoreError;
 use rusqlite::Connection;
@@ -22,9 +19,6 @@ const RUNNING: [DownloadState; 3] = [
     DownloadState::Paused,
 ];
 
-/// How long a scrape waits on the media paths' `statvfs`.
-const STATVFS_WAIT: Duration = Duration::from_secs(2);
-
 impl Engine {
     /// Sets these and the Library's gauges into `recorder`: only Indexers and Media paths in
     /// Config get a series.
@@ -37,8 +31,8 @@ impl Engine {
         let now = bowerbird_core::date::now_seconds();
         let into = Arc::clone(&recorder);
         let free = match &library {
-            Some(library) => self.free_bytes(library).await,
-            None => Vec::new(),
+            Some(library) => bowerbird_library::gauges::spaces(library, &self.inner.statting).await,
+            None => BTreeMap::new(),
         };
         let (stages, downloads, feeds) = self
             .inner
@@ -54,44 +48,10 @@ impl Engine {
         let transfer = self.inner.transfer.lock().await;
         metrics::with_local_recorder(&*recorder, || {
             transfer.set_gauges();
-            bowerbird_library::gauges::set_free_bytes(free);
+            bowerbird_library::gauges::set_free_bytes(&free);
             self.set(&stages, &downloads, &feeds, indexers.into_keys(), now);
         });
         Ok(())
-    }
-
-    /// Each Media path's free bytes. One whose filesystem does not answer in [`STATVFS_WAIT`]
-    /// (a hung network mount) is left out, so it cannot stall `/metrics`; its read is not
-    /// tried again until the stuck one returns, so hung reads cannot pile up.
-    async fn free_bytes(&self, library: &Library) -> Vec<(MediaPathId, u64)> {
-        let deadline = tokio::time::Instant::now() + STATVFS_WAIT;
-        let mut reads = Vec::new();
-        for (id, media_path) in &library.media_paths {
-            let statting = Arc::clone(&self.inner.statting);
-            let path = media_path.path.clone();
-            if !lock(&statting).insert(path.clone()) {
-                continue;
-            }
-            let read = tokio::task::spawn_blocking(move || {
-                let free = bowerbird_library::gauges::free_bytes(&path);
-                lock(&statting).remove(&path);
-                free
-            });
-            reads.push((id.clone(), read));
-        }
-        let mut free = Vec::new();
-        for (id, read) in reads {
-            match tokio::time::timeout_at(deadline, read).await {
-                Ok(Ok(Ok(bytes))) => free.push((id, bytes)),
-                // Unreadable or unmounted: `absent()` on the series shows it.
-                Ok(Ok(Err(_))) => {}
-                Ok(Err(error)) => tracing::warn!(%error, media_path = %id, "reading gauges"),
-                Err(_) => {
-                    tracing::warn!(media_path = %id, "reading gauges: media path did not answer")
-                }
-            }
-        }
-        free
     }
 
     fn set(
@@ -144,13 +104,6 @@ impl Engine {
             }
         }
     }
-}
-
-fn lock(statting: &StdMutex<HashSet<PathBuf>>) -> std::sync::MutexGuard<'_, HashSet<PathBuf>> {
-    // A panic while held leaves the set itself whole.
-    statting
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 /// The running Jobs in one Stage.

@@ -123,6 +123,7 @@ impl World {
             self.bus.clone(),
             plugins,
             placement,
+            Default::default(),
         )
     }
 

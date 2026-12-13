@@ -14,9 +14,12 @@ import {
   partWord,
   revisionWord,
   seasonWords,
+  scanNews,
   seasonsLabel,
   shortTimeLabel,
+  sizeLabel,
   titleState,
+  tookLabel,
   upgradeWord,
   WARNING_CLOSED_LABEL,
   WARNING_KIND_LABEL,
@@ -180,4 +183,17 @@ test("a Level's GB/h read as saved, never rounded (#828)", () => {
     two_hours: { largest: false, min_gb: 2.22 * 2, max_gb: 2.31 * 2, target_gb: 2.255 * 2 },
   } as unknown as LevelSummary;
   assert.equal(levelWords(level), "1080p 2.22 to 2.31 GB/h, target 2.255");
+});
+
+test("a scan's time in ms below a second, then seconds, then minutes; sizes reach TB", () => {
+  assert.equal(tookLabel(0.0085), "9\u00a0ms");
+  assert.equal(tookLabel(4.21), "4.2\u00a0s");
+  assert.equal(tookLabel(185), "3\u00a0min");
+  assert.equal(sizeLabel(1.2e12), "1.2\u00a0TB");
+  assert.equal(sizeLabel(43.1e9), "43.1\u00a0GB");
+});
+
+test("a scan's news names only what is not zero", () => {
+  assert.equal(scanNews({ adopted: 0, unmatched: 0, gone: 0 }), "");
+  assert.equal(scanNews({ adopted: 2, unmatched: 0, gone: 1 }), "2 new, 1 gone from disk");
 });

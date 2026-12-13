@@ -21,7 +21,7 @@
 ### A Media path's Titles are counted from a third liveness index
 **Chose:** `media_file_live_media_path_part`, live files by Media path with their Part, for `media_path_list`'s `held` (#516).
 **Over:** the two liveness indexes alone.
-**Because:** at 5,000 Titles, 50,000 Parts and 60,000 files (release build, median of 9) `held` took 64 ms: neither index has both `media_path_id` and `part_id`, so every live file's row was read. With the index it takes 36 ms, the Part join and the distinct pairs being the rest. The cost: one more index entry per file written.
+**Because:** at 5,000 Titles, 50,000 Parts and 60,000 files (release build, median of 9) `held` took 64 ms: neither index has both `media_path_id` and `part_id`, so every live file's row was read. With the index it takes 36 ms, the Part join and the distinct pairs being the rest. Summing bytes and counting the Library's distinct Titles too (#781) took it from 19 to 26 ms on a later machine; the Titles' pairs are materialized once for both. The cost: one more index entry per file written.
 **Revisit if:** `held` passes 50 ms.
 
 ### An Event's Title is read from an expression index

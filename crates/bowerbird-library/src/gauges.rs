@@ -1,7 +1,10 @@
-//! The Library's bytes and each Media path's last scan, for `/metrics` and `media_path_list`.
+//! The Library's bytes and each Media path's last scan and free space, for `/metrics` and
+//! `media_path_list`.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
 
 use bowerbird_core::id::MediaPathId;
 use bowerbird_core::{Library, date};
@@ -53,15 +56,10 @@ pub(crate) fn last_scanned(
 
 /// `now` is Unix seconds. Only Media paths in `library` get a series.
 pub fn set(connection: &Connection, now: i64, library: Option<&Library>) -> Result<(), StoreError> {
-    // A multi-episode file is one row per Part.
-    let bytes: i64 = connection.query_row(
-        "SELECT coalesce(sum(bytes), 0) FROM (SELECT DISTINCT media_path_id, path,
-                 json_extract(body, '$.bytes') AS bytes
-             FROM media_file WHERE json_extract(body, '$.replaced_by') IS NULL
-                 AND json_extract(body, '$.gone_at') IS NULL)",
-        [],
-        |row| row.get(0),
-    )?;
+    let bytes: u64 = crate::media_file::live_files_by_media_path(connection)?
+        .values()
+        .map(|held| held.bytes)
+        .sum();
     metrics::gauge!("bowerbird_library_bytes").set(bytes as f64);
 
     let Some(library) = library else {
@@ -87,17 +85,85 @@ pub fn set(connection: &Connection, now: i64, library: Option<&Library>) -> Resu
     Ok(())
 }
 
-/// The free bytes where `path` is, as `statvfs` gives them to an unprivileged writer.
-pub fn free_bytes(path: &Path) -> std::io::Result<u64> {
-    let stat = rustix::fs::statvfs(path)?;
-    Ok(stat.f_bavail.saturating_mul(stat.f_frsize))
+/// How long a read of the Media paths' [`Space`] waits on their `statvfs`.
+const STATVFS_WAIT: Duration = Duration::from_secs(2);
+
+/// The paths whose `statvfs` is running now, and since when: a hung mount's call may never
+/// return, so one running past [`STATVFS_WAIT`] is not started again until it does. One per
+/// process, shared by `/metrics` and `media_path_list`.
+#[derive(Debug, Clone, Default)]
+pub struct Statting(Arc<Mutex<HashMap<PathBuf, Instant>>>);
+
+impl Statting {
+    fn lock(&self) -> MutexGuard<'_, HashMap<PathBuf, Instant>> {
+        // A panic while held leaves the map itself whole.
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
 }
 
-/// Sets each Media path's [`free_bytes`].
-pub fn set_free_bytes(free: Vec<(MediaPathId, u64)>) {
-    for (id, bytes) in free {
+/// A filesystem's room, as `statvfs` gives it to an unprivileged writer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Space {
+    pub free: u64,
+    pub total: u64,
+}
+
+/// The [`Space`] where `path` is.
+pub fn space(path: &Path) -> std::io::Result<Space> {
+    let stat = rustix::fs::statvfs(path)?;
+    Ok(Space {
+        free: stat.f_bavail.saturating_mul(stat.f_frsize),
+        total: stat.f_blocks.saturating_mul(stat.f_frsize),
+    })
+}
+
+/// Each of `library`'s Media paths' [`Space`], for `/metrics` and `media_path_list`. One that
+/// cannot be read, or does not answer in [`STATVFS_WAIT`] (a hung network mount), is left out,
+/// so it stalls neither; see [`Statting`].
+pub async fn spaces(library: &Library, statting: &Statting) -> BTreeMap<MediaPathId, Space> {
+    let deadline = tokio::time::Instant::now() + STATVFS_WAIT;
+    let mut reads = Vec::new();
+    for (id, media_path) in &library.media_paths {
+        let path = media_path.path.clone();
+        let started = Instant::now();
+        let oldest = *statting.lock().entry(path.clone()).or_insert(started);
+        // A read still under the wait is a healthy one another caller started: read again.
+        if started.duration_since(oldest) >= STATVFS_WAIT {
+            continue;
+        }
+        let statting = statting.clone();
+        let read = tokio::task::spawn_blocking(move || {
+            let space = space(&path);
+            let mut running = statting.lock();
+            if running.get(&path) == Some(&oldest) {
+                running.remove(&path);
+            }
+            space
+        });
+        reads.push((id.clone(), read));
+    }
+    let mut spaces = BTreeMap::new();
+    for (id, read) in reads {
+        match tokio::time::timeout_at(deadline, read).await {
+            Ok(Ok(Ok(space))) => {
+                spaces.insert(id, space);
+            }
+            // Unreadable or unmounted: `absent()` on the gauge shows it.
+            Ok(Ok(Err(_))) => {}
+            Ok(Err(error)) => tracing::warn!(%error, media_path = %id, "reading free space"),
+            Err(_) => {
+                tracing::warn!(media_path = %id, "reading free space: media path did not answer")
+            }
+        }
+    }
+    spaces
+}
+
+/// Sets each Media path's free bytes from [`spaces`].
+pub fn set_free_bytes(spaces: &BTreeMap<MediaPathId, Space>) {
+    for (id, space) in spaces {
         metrics::gauge!("bowerbird_media_path_free_bytes", "media_path" => id.to_string())
-            .set(bytes as f64);
+            .set(space.free as f64);
     }
 }
 

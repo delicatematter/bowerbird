@@ -70,6 +70,7 @@ async fn downloading(count: usize, downloads: DownloadSettings) -> (World, Engin
         world.bus.clone(),
         plugins,
         world.placement.clone(),
+        Default::default(),
     );
     let mut titles = Vec::new();
     for n in 0..count {
@@ -288,6 +289,7 @@ async fn with_nothing_in_fetch_an_open_page_asks_nothing() {
         world.bus.clone(),
         world.plugins(),
         world.placement.clone(),
+        Default::default(),
     );
     tokio::time::pause();
     let reader = engine.clone();

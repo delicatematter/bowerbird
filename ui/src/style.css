@@ -2222,24 +2222,30 @@ tr.arrived {
   margin: 0;
 }
 
-.disk-media-paths,
 .disk-files {
   margin: 12px 0 0;
   padding: 0;
   list-style: none;
 }
 
-.disk-media-paths li {
-  display: grid;
-  grid-template-columns: minmax(12rem, 1fr) 2fr auto;
-  gap: 12px;
-  align-items: center;
-  padding: 8px 0;
-  border-top: 1px solid var(--rule);
+.disk-media-paths {
+  margin-top: 12px;
+}
+
+.disk-media-paths td {
+  vertical-align: middle;
+}
+
+.disk-media-paths code {
+  overflow-wrap: normal;
+  white-space: nowrap;
+}
+
+.disk-media-paths tfoot td {
+  border-top-color: var(--edge-strong);
 }
 
 .disk-media-path-refused {
-  grid-column: 1 / -1;
   padding: 8px 12px;
   border-radius: 6px;
   background: var(--red-ground);
@@ -3161,8 +3167,9 @@ button.help-mark:focus-visible {
     min-width: 0;
   }
 
-  .disk-media-paths li {
-    grid-template-columns: minmax(0, 1fr);
+  .disk-media-paths code {
+    overflow-wrap: anywhere;
+    white-space: normal;
   }
 
   .disk-file-head {

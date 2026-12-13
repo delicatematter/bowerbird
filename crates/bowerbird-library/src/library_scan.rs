@@ -2764,6 +2764,7 @@ mod tests {
         let listed = MediaPathList {
             store: store.clone(),
             placement: scan.placement.clone(),
+            statting: Default::default(),
         }
         .call(
             CallContext {
@@ -2812,6 +2813,7 @@ mod tests {
                 let list = MediaPathList {
                     store: store.clone(),
                     placement: scan.placement.clone(),
+                    statting: Default::default(),
                 };
                 let caller = CallContext {
                     caller: Caller::User(bowerbird_core::id::UserId::generate()),
@@ -2834,7 +2836,14 @@ mod tests {
                     .filter(|line| line.starts_with("bowerbird_library_scan"))
                     .map(str::to_owned)
                     .collect();
-                (serde_json::to_value(&listed.media_paths).unwrap(), gauges)
+                let mut shown = serde_json::to_value(&listed.media_paths).unwrap();
+                // Read from the disk now, which other processes are writing to.
+                for media_path in shown.as_object_mut().unwrap().values_mut() {
+                    let media_path = media_path.as_object_mut().unwrap();
+                    media_path.remove("free_bytes");
+                    media_path.remove("total_bytes");
+                }
+                (shown, gauges)
             }
         };
 
@@ -2879,6 +2888,7 @@ mod tests {
         let list = MediaPathList {
             store: store.clone(),
             placement: scan.placement.clone(),
+            statting: Default::default(),
         };
         let last = || async {
             let listed = list
@@ -2896,6 +2906,7 @@ mod tests {
                 known,
                 unmatched,
                 gone,
+                ..
             } = listed.media_paths[&MediaPathId::new("restarted")]
                 .last_scan
                 .clone()
@@ -2963,29 +2974,40 @@ mod tests {
         let list = |placement: MediaPathChooser| {
             let store = store.clone();
             async move {
-                let listed = MediaPathList { store, placement }
-                    .call(
-                        CallContext {
-                            caller: Caller::User(bowerbird_core::id::UserId::generate()),
-                        },
-                        NoInput {},
-                    )
-                    .await
-                    .unwrap();
-                listed
+                let listed = MediaPathList {
+                    store,
+                    placement,
+                    statting: Default::default(),
+                }
+                .call(
+                    CallContext {
+                        caller: Caller::User(bowerbird_core::id::UserId::generate()),
+                    },
+                    NoInput {},
+                )
+                .await
+                .unwrap();
+                let mut held = listed
                     .media_paths
                     .into_iter()
                     .map(|(id, media_path)| (id.to_string(), media_path.held))
-                    .collect::<Vec<_>>()
+                    .collect::<Vec<_>>();
+                held.push(("all".to_owned(), listed.held));
+                held
             }
         };
-        let held = |titles, files| MediaPathHeld { titles, files };
+        let held = |titles, files, bytes| MediaPathHeld {
+            titles,
+            files,
+            bytes,
+        };
         assert_eq!(
             list(scan.placement.clone()).await,
             [
-                ("empty".to_owned(), held(0, 0)),
-                ("films".to_owned(), held(1, 2)),
-                ("shows".to_owned(), held(1, 2)),
+                ("empty".to_owned(), held(0, 0, 0)),
+                ("films".to_owned(), held(1, 2, 4000)),
+                ("shows".to_owned(), held(1, 2, 1800)),
+                ("all".to_owned(), held(2, 4, 5800)),
             ]
         );
 
@@ -3004,18 +3026,46 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(
-            list(without).await,
+            list(without.clone()).await,
             [
-                ("empty".to_owned(), held(0, 0)),
-                ("films".to_owned(), held(1, 2)),
+                ("empty".to_owned(), held(0, 0, 0)),
+                ("films".to_owned(), held(1, 2, 4000)),
+                ("all".to_owned(), held(1, 2, 4000)),
             ]
         );
         let kept = store
-            .call(|connection| media_file::held_by_media_path(connection))
+            .call(|connection| media_file::held_by_media_path(connection, &[]))
             .await
             .unwrap()
+            .by_media_path
             .remove(&MediaPathId::new("shows"));
-        assert_eq!(kept, Some(held(1, 2)), "the store still holds them");
+        assert_eq!(kept, Some(held(1, 2, 1800)), "the store still holds them");
+
+        // Free space is read on each call: a folder that is gone has none.
+        fs::remove_dir(&media_paths[2].1).unwrap();
+        let listed = MediaPathList {
+            store: store.clone(),
+            placement: without,
+            statting: Default::default(),
+        }
+        .call(
+            CallContext {
+                caller: Caller::User(bowerbird_core::id::UserId::generate()),
+            },
+            NoInput {},
+        )
+        .await
+        .unwrap();
+        let films = &listed.media_paths[&MediaPathId::new("films")];
+        assert!(
+            films
+                .free_bytes
+                .zip(films.total_bytes)
+                .is_some_and(|(free, total)| free <= total && total > 0),
+            "{films:?}"
+        );
+        let empty = &listed.media_paths[&MediaPathId::new("empty")];
+        assert_eq!((empty.free_bytes, empty.total_bytes), (None, None));
     }
 
     /// Before setup there is no Library: `media_path_list` answers no Media path, not an error.
@@ -3030,6 +3080,7 @@ mod tests {
         let listed = MediaPathList {
             store: store_in(dir.path()),
             placement: MediaPathChooser::new(receiver),
+            statting: Default::default(),
         }
         .call(
             CallContext {

@@ -134,8 +134,7 @@ pub(crate) struct Inner {
     watches: Mutex<HashMap<JobId, Watch>>,
     /// What the Live read asks the client for; the tick fills it.
     pub(crate) fetching: watch::Sender<Fetching>,
-    /// The media paths whose free space a scrape is reading now.
-    pub(crate) statting: Arc<std::sync::Mutex<HashSet<PathBuf>>>,
+    pub(crate) statting: gauges::Statting,
     /// The client's category as `/metrics` shows it.
     pub(crate) transfer: Mutex<Transfer>,
 }
@@ -281,6 +280,7 @@ impl Engine {
         bus: EventBus,
         plugins: Plugins,
         placement: MediaPathChooser,
+        statting: gauges::Statting,
     ) -> Self {
         let scan = LibraryScan::new(
             store.clone(),
@@ -301,7 +301,7 @@ impl Engine {
                 refresh_since: Mutex::default(),
                 watches: Mutex::default(),
                 fetching: watch::Sender::default(),
-                statting: Arc::default(),
+                statting,
                 transfer: Mutex::default(),
                 settings,
                 downloads,

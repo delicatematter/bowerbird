@@ -175,12 +175,14 @@ fn app(mut settings: Settings, folders: &Folders, secrets: Secrets) -> anyhow::R
         &bowerbird_engine::indexer_priorities_of(Arc::clone(&indexers)),
         bowerbird_auth::NEW_WANT_PROFILES,
     )?;
+    let statting = bowerbird_library::gauges::Statting::default();
     bowerbird_library::register(
         &mut registry,
         &store,
         &bus,
         &placement,
         Arc::new(bowerbird_process::HeaderReader),
+        &statting,
     )?;
     let webhook_sinks = config.kind::<bowerbird_events::WebhookSink>()?;
     let jellyfin_sinks = config.kind::<bowerbird_events::JellyfinSink>()?;
@@ -196,6 +198,7 @@ fn app(mut settings: Settings, folders: &Folders, secrets: Secrets) -> anyhow::R
         bus.clone(),
         plugins(metadata_source, indexers, profiles, download_client),
         placement,
+        statting,
     );
     bowerbird_engine::register(&mut registry, &engine, &store)?;
     let schedules = Schedules::new(
