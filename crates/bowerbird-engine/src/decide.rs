@@ -9,7 +9,7 @@ use bowerbird_core::id::{IndexerId, JobId, PartId};
 use bowerbird_core::plugin::{Candidate, Parser, Verdict};
 use bowerbird_core::{
     AbsoluteNumbers, BestMissed, Kind, MissCause, Missed, ParsedRelease, Part, PartState, Quality,
-    Release, Title, words,
+    Release, Title,
 };
 use bowerbird_rules::{
     ChainDecision, CompiledProfile, DecidedBy, Fit, IndexerPriorities, Measured, Rank, Running,
@@ -278,7 +278,7 @@ pub(crate) fn missed(
             reason: candidate.reason.clone(),
             lacked: candidate.lacked.clone(),
         });
-    Missed {
+    let mut missed = Missed {
         job_id: job_id.clone(),
         part_ids: job_parts.to_vec(),
         profile_id: profile.id().clone(),
@@ -287,76 +287,16 @@ pub(crate) fn missed(
         causes,
         best,
         unsearched,
-    }
-}
-
-/// `missed` as a phrase with its numbers, for the step's reason; the UI's `missedWords`
-/// writes the same from the fields: `No release fits 4k-bluray · closest Blu-ray 2160p
-/// remux 32.9 GB/h, max 28.0 GB/h`.
-pub(crate) fn missed_words(missed: &Missed) -> String {
-    let profile = &missed.profile_id;
-    let holding: Vec<&MissCause> = (missed.causes.iter())
-        .filter(|cause| cause.ruled_out != RuledOut::Parts)
-        .collect();
-    let unsearched: Vec<&str> = missed.unsearched.iter().map(IndexerId::as_str).collect();
-    let unsearched = unsearched.join(", ");
-    let none_answered = missed.releases == 0 && missed.asked == missed.unsearched.len();
-    let mut words = match missed.causes.as_slice() {
-        _ if missed.asked == 0 => "No Indexer".to_owned(),
-        _ if none_answered => format!("Not searched: {unsearched}"),
-        _ if missed.releases == 0 => "Nothing on offer".to_owned(),
-        _ if matches!(holding.as_slice(), [only] if only.ruled_out == RuledOut::OneMissing) => {
-            "Only season packs, 1 episode missing".to_owned()
-        }
-        [only] if only.ruled_out == RuledOut::NoLevel => format!("No release fits {profile}"),
-        causes => {
-            let groups: Vec<String> = causes
-                .iter()
-                .map(|cause| {
-                    let why = cause_words(cause.ruled_out, cause.rule.as_deref());
-                    format!("{} {why}", cause.releases)
-                })
-                .collect();
-            groups.join(", ")
-        }
+        lead: String::new(),
+        words: String::new(),
     };
-    if let Some(best) = &missed.best {
-        words.push_str(&format!(
-            " · closest {}",
-            words::quality_lead(&best.quality)
-        ));
-        if let Some(lacked) = &best.lacked {
-            words.push_str(&format!(" {lacked}"));
-        }
-    }
-    if !missed.unsearched.is_empty() && !none_answered {
-        words.push_str(&format!(" · not searched: {unsearched}"));
-    }
-    words
+    missed.write_words();
+    missed
 }
 
 /// "1 Release", "5 Releases".
 pub(crate) fn releases_words(n: usize) -> String {
     format!("{n} {}", if n == 1 { "Release" } else { "Releases" })
-}
-
-/// Why a group of Releases was ruled out, after its count: `3 fit no level`. The UI's
-/// `RULED_OUT_WORDS` and `RULE_WORDS` say the same.
-fn cause_words(ruled_out: RuledOut, rule: Option<&str>) -> &'static str {
-    match ruled_out {
-        RuledOut::Parts => "for other episodes",
-        RuledOut::Refused => "refused before",
-        RuledOut::NoLevel => "fit no level",
-        RuledOut::NotUpgrade => "no better than the file held",
-        RuledOut::OneMissing => "season packs, 1 episode missing",
-        RuledOut::Rules => match rule {
-            Some("title_match") => "another title",
-            Some("min_seeders") => "too few seeders",
-            Some("reject_dub_only") => "dubbed only",
-            Some("reject_hardcoded_subs") => "hardcoded subtitles",
-            _ => "turned down by a Rule",
-        },
-    }
 }
 
 /// `level 1, 2160p, on target`.
@@ -1299,7 +1239,7 @@ mod tests {
         let (judged, best) = run_film(&profile, &HashMap::new(), &HashMap::new(), releases);
         assert_eq!(best, None, "{judged:?}");
         let miss = missed(&judged, &job_id(1), &[part_id(1)], &profile, 1, Vec::new());
-        let words = missed_words(&miss);
+        let words = miss.words;
         assert!(
             words.ends_with("closest Blu-ray 2160p remux 33.0 GB/h, max 28.0 GB/h"),
             "{words}"
@@ -1323,7 +1263,7 @@ mod tests {
         let profile = builtin("4k-bluray");
         let unsearched = vec![IndexerId::new("x")];
         let miss = missed(&[], &job_id(1), &[part_id(1)], &profile, 1, unsearched);
-        assert_eq!(missed_words(&miss), "Not searched: x");
+        assert_eq!(miss.words, "Not searched: x");
     }
 
     /// choosing.md's held rows: only a higher Level, or on target where the file is not.

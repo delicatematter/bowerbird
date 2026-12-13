@@ -1181,8 +1181,8 @@ pub struct JobGet {
 
 impl Operation for JobGet {
     const NAME: &'static str = "job_get";
-    const DESCRIPTION: &'static str =
-        "Get one Job with its step results: what each Step did and why.";
+    const DESCRIPTION: &'static str = "Get one Job with its step results: what each Step did and why. A judged Release \
+        ruled out says why in `ruled_out_words`; a missed choice in its `lead` and `words`.";
     const READ_ONLY: bool = true;
     type Input = JobGetInput;
     type Output = JobGetOutput;

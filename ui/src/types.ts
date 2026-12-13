@@ -1212,6 +1212,11 @@ export type Missed = {
   /** Why none was taken, the cause of most Releases first. */
   causes: MissCause[];
   job_id: JobId;
+  /**
+   * Why none was taken, in a few words: `No release fits 4k-bluray`, `3 fit no level,
+   * 1 too few seeders`.
+   */
+  lead: string;
   /** The Parts the Job looked for. */
   part_ids: PartId[];
   profile_id: ProfileId;
@@ -1219,6 +1224,11 @@ export type Missed = {
   releases: number;
   /** Indexers that could not be searched, so `releases` may be short. */
   unsearched: IndexerId[];
+  /**
+   * `lead`, then the closest Release and the Indexers not searched: `No release fits
+   * 4k-bluray · closest Blu-ray 2160p remux 32.9 GB/h, max 28.0 GB/h`.
+   */
+  words: string;
 };
 
 export type Modifier = "screener" | "regional" | "remux" | "disc" | "raw";
@@ -1881,6 +1891,11 @@ export type StepDetail = {
   revision: number;
   /** Absent when accepted. */
   ruled_out: RuledOut | null;
+  /**
+   * Why it was ruled out, in words: `too few seeders and dubbed only`; absent when
+   * accepted.
+   */
+  ruled_out_words: string | null;
   /** Every Rule's Decision, rejects included. */
   rules: RuleDecision[];
   /** `per_hour` is over a running time assumed, the metadata source giving none. */

@@ -1343,7 +1343,8 @@ main {
 
 .title-head {
   display: grid;
-  grid-template-columns: 176px minmax(0, 1fr) minmax(0, auto);
+  /* Fixed facts columns, so every Title and Want page puts its values in one place. */
+  grid-template-columns: 176px minmax(0, 1fr) minmax(0, 36rem);
   gap: 20px 28px;
   align-items: start;
   margin-bottom: 28px;
@@ -1397,6 +1398,7 @@ main {
 }
 
 .title-head .facts {
+  grid-template-columns: 5.5rem minmax(0, 1fr);
   min-width: 15rem;
   margin: 6px 0 0;
   padding-left: clamp(20px, 2.4vw, 40px);
@@ -2304,6 +2306,11 @@ tr.arrived {
   z-index: 1;
 }
 
+/* The top Save bar sits over the head's right end: an Add there moves left of it. */
+.settings-page:has(.save-bar.top) .page-head:has(.add-item) {
+  padding-right: 11rem;
+}
+
 .save-bar.bottom {
   margin-top: 16px;
 }
@@ -2962,6 +2969,10 @@ button.help-mark:focus-visible {
   .save-bar.top {
     position: static;
     margin-bottom: 12px;
+  }
+
+  .settings-page:has(.save-bar.top) .page-head:has(.add-item) {
+    padding-right: 0;
   }
 
   /* A `.stack` table on a phone: each row a card, each cell a line, labelled by its data-label. */

@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link, redirect, useLocation } from "../router";
 import { SearchLink } from "../search";
 import type { DownloadProgress, IndexerListOutput, JobListOutput, WantDetail, WantListOutput, WantSort } from "../types";
-import { countsWords, dateLabel, isShow, missedLead } from "../words";
+import { countsWords, dateLabel, isShow } from "../words";
 
 /** The queue: what is pending or on its way. A Want opens its own page; the Library is only what is held. */
 const PAGE = 50;
@@ -195,5 +195,5 @@ function MissingReason({ want, hasIndexers }: { want: WantDetail; hasIndexers: b
     );
   }
   const last = want.missed[0];
-  return last ? <> · {missedLead(last)}</> : null;
+  return last ? <> · {last.lead}</> : null;
 }

@@ -17,7 +17,7 @@ use bowerbird_core::tag::classify;
 use bowerbird_core::title::comparable;
 use bowerbird_core::{
     AbsoluteNumbers, Announced, Caller, CollectedRelease, Collecting, Event, EventBus, ExternalIds,
-    FileNumbering, InfoHash, Kind, LoggedEvent, Part, PartActivity, PartChange, PartNumber,
+    FileNumbering, Kind, LoggedEvent, Missed, Part, PartActivity, PartChange, PartNumber,
     PartState, Resolution, Scope, Selection, Tag, TagOrigin, Title, Want, WantDetail, WantProgress,
     WantState, WarningKind, date,
 };
@@ -532,8 +532,9 @@ pub fn with_missed(connection: &Connection, wants: &mut [WantDetail]) -> Result<
             let Some(detail) = detail? else { continue };
             let mut value: serde_json::Value = serde_json::from_str(&detail)?;
             if value.get("name").and_then(serde_json::Value::as_str) == Some("missed") {
-                want.missed
-                    .push(serde_json::from_value(value["missed"].take())?);
+                let mut missed: Missed = serde_json::from_value(value["missed"].take())?;
+                missed.write_words();
+                want.missed.push(missed);
             }
         }
     }
@@ -553,20 +554,20 @@ pub fn with_collecting(
              AND json_extract(body, '$.choose_at') IS NOT NULL
          ORDER BY id DESC",
     )?;
-    // One row per name: two Indexers offering the same file are one Release to a person.
-    // #731: rank each (Indexer, name) row as the Job does, then keep the best per name.
+    // One row per Release, (Indexer, name), ranked as the Job ranks it; then one per name,
+    // its best row's: two Indexers offering the same file are one Release to a person.
     let mut kept = connection.prepare(
-        "SELECT json_extract(body, '$.release.name') AS name,
-             group_concat(DISTINCT json_extract(body, '$.release.indexer_id')),
+        "SELECT json_extract(body, '$.release.name'),
+             json_extract(body, '$.release.indexer_id'),
              min(json_extract(body, '$.published_at')),
              min(json_extract(body, '$.level')), max(json_extract(body, '$.on_target')),
              max(json_extract(body, '$.quality')), max(json_extract(body, '$.bytes_per_hour')),
-             group_concat(DISTINCT json_extract(body, '$.release.info_hash')),
+             max(json_extract(body, '$.release.info_hash')),
              min(json_extract(body, '$.distance')),
-             max(json_extract(body, '$.release.seeders')), min(release_id)
+             max(json_extract(body, '$.release.seeders')), release_id
          FROM collected_release
          WHERE part_id IN (SELECT part_id FROM job_part WHERE job_id = ?1)
-         GROUP BY name",
+         GROUP BY release_id",
     )?;
     for want in wants {
         let found = jobs
@@ -578,17 +579,10 @@ pub fn with_collecting(
         for (job_id, choose_at) in found {
             let mut ranked = kept
                 .query_map([&job_id], |row| {
-                    let indexers: Option<String> = row.get(1)?;
+                    let indexer = IndexerId::new(row.get::<_, String>(1)?);
                     let quality: Option<String> = row.get(5)?;
                     let bytes_per_hour: Option<i64> = row.get(6)?;
-                    let info_hashes: Option<String> = row.get(7)?;
-                    // `group_concat` has no order.
-                    let mut info_hashes: Vec<InfoHash> = info_hashes
-                        .iter()
-                        .flat_map(|hashes| hashes.split(','))
-                        .filter_map(|h| h.parse().ok())
-                        .collect();
-                    info_hashes.sort();
+                    let info_hash: Option<String> = row.get(7)?;
                     let name: String = row.get(0)?;
                     let level: i64 = row.get(3)?;
                     let on_target: bool = row.get(4)?;
@@ -600,24 +594,17 @@ pub fn with_collecting(
                         bytes_per_hour: bytes_per_hour.and_then(|b| u64::try_from(b).ok()),
                     };
                     let seeders: Option<i64> = row.get(9)?;
-                    let indexers: Vec<IndexerId> = indexers
-                        .iter()
-                        .flat_map(|ids| ids.split(','))
-                        .map(IndexerId::new)
-                        .collect();
-                    // The Job takes this name from whichever offering Indexer ranks first.
-                    let priority = indexers.iter().filter_map(|id| priorities.get(id)).min();
                     let rank = Rank::collected(
                         want.want.title.kind,
                         &name,
                         fit,
                         seeders.and_then(|s| u32::try_from(s).ok()),
-                        priority.copied(),
+                        priorities.get(&indexer).copied(),
                         row.get(10)?,
                     );
                     let release = CollectedRelease {
                         name,
-                        indexers,
+                        indexers: vec![indexer],
                         published_at: row.get(2)?,
                         level: level_number(level),
                         on_target,
@@ -625,14 +612,24 @@ pub fn with_collecting(
                             .map(|q| serde_json::from_str(&q).map_err(|e| invalid(5, e)))
                             .transpose()?,
                         bytes_per_hour: bytes_per_hour.and_then(|b| u64::try_from(b).ok()),
-                        info_hashes,
+                        info_hashes: info_hash.and_then(|h| h.parse().ok()).into_iter().collect(),
                     };
                     Ok((rank, release))
                 })?
                 .collect::<Result<Vec<_>, _>>()?;
             ranked.sort_by(|a, b| b.0.cmp(&a.0));
-            let collected: Vec<CollectedRelease> =
-                ranked.into_iter().map(|(_, release)| release).collect();
+            let mut collected: Vec<CollectedRelease> = Vec::new();
+            for (_, row) in ranked {
+                let Some(named) = collected.iter_mut().find(|kept| kept.name == row.name) else {
+                    collected.push(row);
+                    continue;
+                };
+                named.indexers.extend(row.indexers);
+                named.published_at = named.published_at.clone().min(row.published_at);
+                named.info_hashes.extend(row.info_hashes);
+                named.info_hashes.sort();
+                named.info_hashes.dedup();
+            }
             let Some(best) = collected.first() else {
                 continue;
             };

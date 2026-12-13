@@ -2062,7 +2062,7 @@ impl Engine {
                     Stage::Decide,
                     "choose",
                     StepOutcome::Failed,
-                    decide::missed_words(&missed),
+                    missed.words.clone(),
                 );
                 choose.detail = Some(Box::new(StepDetail::Missed { missed }));
                 steps.push(choose);
@@ -4429,6 +4429,7 @@ pub(crate) fn judged_step(judged: &Judged, profile: &CompiledProfile) -> NewStep
             .as_ref()
             .map(|decision| decision.rules.clone())
             .unwrap_or_default(),
+        ruled_out_words: None,
     }));
     step
 }

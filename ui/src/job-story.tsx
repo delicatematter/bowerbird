@@ -1,17 +1,15 @@
 // A Job's step results as tables: what was seen, ruled out and picked, then the steps after.
 // Ids and Step names stay in `job_get` for agents.
 import { ChoosingTable } from "./choosing";
-import type { Collecting, RuledOut, StepDetail, StepResult } from "./types";
+import type { Collecting, StepDetail, StepResult } from "./types";
 import {
   DECIDED_BY_WORDS,
-  RULE_WORDS,
-  RULED_OUT_WORDS,
   WANT_STATE_LABEL,
   countOf,
   listWords,
-  missedWords,
   sizeLabel,
   stepWords,
+  shortTimeLabel,
   timeLabel,
 } from "./words";
 
@@ -100,7 +98,7 @@ function AttemptStory({ steps, choosing }: { steps: StepResult[]; choosing?: Cho
                     <td data-label="Release">
                       <code className="release">{o.name}</code>
                     </td>
-                    <td data-label="Why">{whyWords(o)}</td>
+                    <td data-label="Why">{o.judged.ruled_out_words}</td>
                   </tr>
                 ))}
               </tbody>
@@ -111,7 +109,7 @@ function AttemptStory({ steps, choosing }: { steps: StepResult[]; choosing?: Cho
       {choosing ? (
         <>
           <h4>
-            Choosing <span className="muted">{timeLabel(choosing.collecting.choose_at)}</span>
+            Choosing <span className="muted">{shortTimeLabel(choosing.collecting.choose_at, Date.now())}</span>
           </h4>
           <ChoosingTable collecting={choosing.collecting} profileId={choosing.profileId} />
         </>
@@ -137,7 +135,7 @@ function AttemptStory({ steps, choosing }: { steps: StepResult[]; choosing?: Cho
                   <td data-label="Releases" className="num">
                     {collecting.releases}
                   </td>
-                  <td data-label="Chooses">{timeLabel(collecting.choose_at)}</td>
+                  <td data-label="Chooses">{shortTimeLabel(collecting.choose_at, Date.now())}</td>
                 </tr>
               </tbody>
             </table>
@@ -290,7 +288,7 @@ function Steps({ steps }: { steps: StepResult[] }) {
 }
 
 function Outcome({ step }: { step: StepResult }) {
-  if (step.detail?.name === "missed") return <>{missedWords(step.detail.missed)}</>;
+  if (step.detail?.name === "missed") return <>{step.detail.missed.words}</>;
   if (step.detail?.name === "needs_help") {
     return (
       <>
@@ -342,13 +340,3 @@ function gather(steps: StepResult[]): Offered[] {
 }
 
 const same = (a: string, b?: string | null) => b != null && a.toLowerCase() === b.toLowerCase();
-
-/** Why a Release was ruled out: its Rules' words when Rules turned it down. */
-function whyWords(offered: Offered): string {
-  const ruledOut: RuledOut | null = offered.judged.ruled_out;
-  if (ruledOut !== "rules") return ruledOut ? RULED_OUT_WORDS[ruledOut] : "turned down";
-  const rules = offered.judged.rules
-    .filter((rule) => rule.verdict === "reject")
-    .map((rule) => RULE_WORDS[rule.rule] ?? rule.rule);
-  return listWords(rules) || RULED_OUT_WORDS.rules;
-}

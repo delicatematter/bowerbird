@@ -8,7 +8,7 @@ pub(crate) use bowerbird_core::RuledOut;
 use bowerbird_core::id::{
     IndexerId, JobId, MediaFileId, PartId, ProfileId, ReleaseId, StepResultId, TitleId, WantId,
 };
-use bowerbird_core::plugin::{ClientDownloadId, DownloadProgress};
+use bowerbird_core::plugin::{ClientDownloadId, DownloadProgress, Verdict};
 use bowerbird_core::{
     ErrorKind, Event, Kind, Library, LoggedEvent, Missed, OperationError, PartState, Quality,
     Release, date, text_enum,
@@ -225,6 +225,11 @@ pub enum StepDetail {
         ruled_out: Option<RuledOut>,
         /// Every Rule's Decision, rejects included.
         rules: Vec<RuleDecision>,
+        /// Why it was ruled out, in words: `too few seeders and dubbed only`; absent when
+        /// accepted.
+        // Rewritten on every read, so older steps get it.
+        #[serde(default, skip_deserializing)]
+        ruled_out_words: Option<String>,
     },
     /// The Release Decide chose, and what set it above the next best.
     Chosen {
@@ -262,6 +267,35 @@ pub enum StepDetail {
     Missed { missed: Missed },
     /// A Part gave up after too many Refusals in a row: the Releases, newest first.
     NeedsHelp { release_names: Vec<String> },
+}
+
+impl StepDetail {
+    /// Writes its served words from its facts; they are never read back.
+    pub(crate) fn write_words(&mut self) {
+        match self {
+            Self::Missed { missed } => missed.write_words(),
+            Self::Judged {
+                ruled_out: Some(ruled_out),
+                rules,
+                ruled_out_words,
+                ..
+            } => {
+                let why: Vec<&str> = match ruled_out {
+                    RuledOut::Rules => (rules.iter())
+                        .filter(|rule| rule.decision.verdict == Verdict::Reject)
+                        .map(|rule| ruled_out.words(Some(&rule.rule)))
+                        .collect(),
+                    _ => Vec::new(),
+                };
+                *ruled_out_words = Some(match why.split_last() {
+                    None => ruled_out.words(None).to_owned(),
+                    Some((last, [])) => (*last).to_owned(),
+                    Some((last, rest)) => format!("{} and {last}", rest.join(", ")),
+                });
+            }
+            _ => {}
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -1131,7 +1165,10 @@ pub(crate) fn last_step(
         .optional()?;
     found
         .map(|(id, body)| {
-            let step: StepRecord = record::decode("step_result", &id, &body)?;
+            let mut step: StepRecord = record::decode("step_result", &id, &body)?;
+            if let Some(detail) = &mut step.step.detail {
+                detail.write_words();
+            }
             Ok(step.step)
         })
         .transpose()
@@ -1159,7 +1196,10 @@ fn steps_of(
         .collect::<Result<Vec<_>, _>>()?;
     let mut steps = Vec::new();
     for (id, body) in found {
-        let step: StepRecord = record::decode("step_result", &id, &body)?;
+        let mut step: StepRecord = record::decode("step_result", &id, &body)?;
+        if let Some(detail) = &mut step.step.detail {
+            detail.write_words();
+        }
         steps.push(step.step);
     }
     Ok(steps)

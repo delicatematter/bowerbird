@@ -33,7 +33,6 @@ import {
   partNumbers,
   scanWords,
   shortTimeLabel,
-  timeLabel,
   warningAnswerLabel,
   whenLabel,
 } from "../words";
@@ -430,7 +429,7 @@ function jobPhrase(job: JobSummary): string {
   const refused = job.refusals.length;
   if (job.state === "running") {
     const collecting = job.choose_at && (job.stage === "search" || job.stage === "decide");
-    return collecting && job.choose_at ? `chooses ${timeLabel(job.choose_at)}` : "";
+    return collecting && job.choose_at ? `chooses ${shortTimeLabel(job.choose_at, Date.now())}` : "";
   }
   const last = job.last_step;
   if (job.state === "failed" && last) return endedReason(last);

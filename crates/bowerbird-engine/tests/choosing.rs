@@ -830,6 +830,54 @@ async fn the_want_page_ranks_by_indexer_priority_as_the_job_does() {
     }
 }
 
+/// One name from two Indexers, one with more seeders and the other the better priority,
+/// is two Releases to the Job: a rival both beat on its own is the Want page's best, as it
+/// is the Job's (#731).
+#[tokio::test]
+async fn the_want_page_ranks_each_indexers_copy_as_the_job_does() {
+    for way in [Way::Feed, Way::Search] {
+        let mut h = Harness::new(way, profile(json!([uhd()]), 1.0)).await;
+        let indexer = |priority| {
+            Arc::new(FakeFeed {
+                has_feed: true,
+                priority: Some(priority),
+                ..FakeFeed::default()
+            })
+        };
+        let (first, second) = (indexer(1), indexer(2));
+        h.indexers = common::indexers(vec![
+            ("tracker", h.tracker.clone()),
+            ("first", first.clone()),
+            ("second", second.clone()),
+        ]);
+        h.restart();
+        let start = now();
+        let from = |indexer: &str, group: &str, seeders: u32| {
+            let mut release = offer(group, "2160p", 40, start);
+            release.indexer_id = IndexerId::new(indexer);
+            release.id = ReleaseId::of(&release.indexer_id, &release.name);
+            release.seeders = Some(seeders);
+            release
+        };
+        let seeded = from("tracker", "A", 150);
+        let ranked = from("first", "A", 5);
+        let rival = from("second", "B", 150);
+        first.find(vec![ranked.clone()]);
+        second.find(vec![rival.clone()]);
+        h.at(start, vec![seeded]).await;
+        // #726: in the same poll pass they would miss the Job.
+        first.publish([ranked]);
+        second.publish([rival.clone()]);
+        h.at(start + 30 * MINUTE, Vec::new()).await;
+
+        let [collecting] = h.want().await.collecting.try_into().unwrap();
+        assert_eq!(collecting.releases, 2, "{way:?}");
+        assert_eq!(collecting.best, rival.name, "{way:?}");
+        h.tick(start + HOUR).await;
+        assert_eq!(h.taken(), std::slice::from_ref(&rival.name), "{way:?}");
+    }
+}
+
 /// Decide choosing at once, the Job choosing what it collected and the Want page's order
 /// agree where a PROPER and then seeders break the tie (#678).
 #[tokio::test]

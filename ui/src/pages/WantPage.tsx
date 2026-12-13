@@ -50,7 +50,6 @@ import {
   episodeCode,
   episodesLabel,
   isShow,
-  missedWords,
   partNumbers,
   scopeLabel,
   shortTimeLabel,
@@ -159,7 +158,7 @@ export function WantPage({ wantId }: { wantId: string }) {
                 {want.missed.map((missed) => (
                   <span key={missed.job_id}>
                     {which(missed.part_ids) && `${which(missed.part_ids)} · `}
-                    {missedWords(missed)}
+                    {missed.words}
                     {missed.best && (
                       <>
                         {" · "}

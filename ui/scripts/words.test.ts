@@ -14,6 +14,7 @@ import {
   revisionWord,
   seasonWords,
   seasonsLabel,
+  shortTimeLabel,
   titleState,
   upgradeWord,
 } from "../src/words.ts";
@@ -136,4 +137,13 @@ test("a Level reads in GB/h, or in GB for a film's running time", () => {
   assert.equal(levelWords(level), "2160p 4 to 45 GB/h, target 9");
   assert.equal(levelWords(level, 151), "2160p 10 to 113 GB, target 23 GB");
   assert.equal(levelWords(level, 60), "2160p 4 to 45 GB, target 9 GB");
+});
+
+test("a time reads its clock today, its day this year, its year when far off (#770)", () => {
+  const now = new Date(2026, 11, 13, 9, 0).getTime();
+  const at = (year: number, month: number, day: number, hours: number, minutes: number) =>
+    new Date(year, month, day, hours, minutes).toISOString();
+  assert.equal(shortTimeLabel(at(2026, 11, 13, 17, 33), now), "17:33");
+  assert.equal(shortTimeLabel(at(2026, 3, 10, 0, 1), now), "10 Apr 00:01");
+  assert.equal(shortTimeLabel(at(2038, 3, 10, 0, 1), now), "10 Apr 2038, 00:01");
 });

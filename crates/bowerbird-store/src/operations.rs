@@ -307,7 +307,8 @@ impl Operation for WantList {
         cancelled Want is gone; its Title stays in the Library. `needs_pick` marks one whose name fits several Titles: pass the \
         chosen tmdb_id to want_match. `read_only` marks one whose Media path (`read_only_media_path`) is \
         read-only: no Job starts for it. \
-        `missed` says why the last search of a missing film or episode took nothing. \
+        `missed` says why the last search of a missing film or episode took nothing, in words \
+        in its `lead`. \
         `out_date` is the day its first film or episode not out yet is out; `sort: out` \
         lists the soonest first.";
     const READ_ONLY: bool = true;
@@ -425,7 +426,8 @@ impl Operation for WantGet {
         match_attempt_list has them, want_match with a tmdb_id picks one. \
         `read_only`: its Media path (`read_only_media_path`) is read-only, so no Job starts for it. \
         `missed` says why the last search of a missing film or episode took nothing: \
-        how many distinct releases, why each group was ruled out, and the best that missed.";
+        how many distinct releases, why each group was ruled out, and the best that missed; \
+        `lead` in a few words, `words` with the closest release and the indexers not searched.";
     const READ_ONLY: bool = true;
     type Input = WantGetInput;
     type Output = WantGetOutput;

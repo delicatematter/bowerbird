@@ -14,7 +14,6 @@ import type {
   LevelSummary,
   ListedIndexer,
   MetadataSourceName,
-  Missed,
   Part,
   PartGroup,
   PartState,
@@ -26,7 +25,6 @@ import type {
   TitleFile,
   TitleSeason,
   TitleSummary,
-  RuledOut,
   Scope,
   PartNumber,
   Stage,
@@ -386,12 +384,14 @@ export function agoLabel(rfc3339: string, now: number): string {
   return timeLabel(rfc3339);
 }
 
-/** "17:33" today, else "13 Dec 16:31": a time soon, in a table cell. */
+/** "17:33" today, "13 Dec 16:31" this year, else "10 Apr 2038, 00:01". */
 export function shortTimeLabel(rfc3339: string, now: number): string {
   const date = new Date(rfc3339);
   if (Number.isNaN(date.getTime())) return rfc3339;
+  const today = new Date(now);
+  if (date.getFullYear() !== today.getFullYear()) return timeLabel(rfc3339);
   const clock = `${pad(date.getHours())}:${pad(date.getMinutes())}`;
-  return date.toDateString() === new Date(now).toDateString()
+  return date.toDateString() === today.toDateString()
     ? clock
     : `${date.getDate()} ${MONTHS[date.getMonth()]} ${clock}`;
 }
@@ -765,25 +765,6 @@ const STEP_WORDS: Record<string, string> = {
   engine: "Stopped",
 };
 
-// #767: once the server sends these words and missedLead's and missedWords', the copies go.
-/** Why Releases were ruled out, after their count: "3 fit no level"; the engine's `cause_words` says the same. */
-export const RULED_OUT_WORDS: Record<RuledOut, string> = {
-  parts: "for other episodes",
-  refused: "refused before",
-  rules: "turned down by a Rule",
-  no_level: "fit no level",
-  not_upgrade: "no better than the file held",
-  one_missing: "season packs, 1 episode missing",
-};
-
-/** The fixed Rules every Release passes, by name; `cause_words` in the engine says the same. */
-export const RULE_WORDS: Record<string, string> = {
-  title_match: "another title",
-  min_seeders: "too few seeders",
-  reject_dub_only: "dubbed only",
-  reject_hardcoded_subs: "hardcoded subtitles",
-};
-
 /** What set the picked Release above the next best. */
 export const DECIDED_BY_WORDS: Record<Exclude<DecidedBy, "only">, string> = {
   parts: "more episodes",
@@ -815,38 +796,8 @@ function leadWords(quality: Quality): string | undefined {
   return lead.length ? lead.join(" ") : undefined;
 }
 
-/**
- * Why the last look took nothing, as the engine's `missed_words` writes it: "No release fits
- * 4k-bluray · closest Blu-ray 2160p remux 32.9 GB/h, max 28.0 GB/h".
- */
-/** Why a search found nothing, without the closest release or the unsearched Indexers. */
-export function missedLead(missed: Missed): string {
-  const { releases, asked, unsearched, causes, profile_id } = missed;
-  const holding = causes.filter((cause) => cause.ruled_out !== "parts");
-  if (asked === 0) return "No Indexer";
-  if (releases === 0 && asked === unsearched.length) return `Not searched: ${unsearched.join(", ")}`;
-  if (releases === 0) return "Nothing on offer";
-  if (holding.length === 1 && holding[0]?.ruled_out === "one_missing") return "Only season packs, 1 episode missing";
-  if (causes.length === 1 && causes[0]?.ruled_out === "no_level") return `No release fits ${profile_id}`;
-  return causes
-    .map((cause) => {
-      const why = cause.ruled_out === "rules" && cause.rule ? RULE_WORDS[cause.rule] : undefined;
-      return `${cause.releases} ${why ?? RULED_OUT_WORDS[cause.ruled_out]}`;
-    })
-    .join(", ");
-}
-
 /** Why a failed Job ended: a miss's lead, else its last step's reason. A miss's reason also names
  * the closest Release and the unsearched; its Steps show those. */
 export function endedReason(step: StepResult): string {
-  return step.detail?.name === "missed" ? missedLead(step.detail.missed) : step.reason;
-}
-
-export function missedWords(missed: Missed): string {
-  const { releases, asked, unsearched, best } = missed;
-  const noneAnswered = releases === 0 && asked === unsearched.length;
-  let words = missedLead(missed);
-  if (best) words += ` · closest ${qualityLead(best.quality)}${best.lacked ? ` ${best.lacked}` : ""}`;
-  if (unsearched.length > 0 && !noneAnswered) words += ` · not searched: ${unsearched.join(", ")}`;
-  return words;
+  return step.detail?.name === "missed" ? step.detail.missed.lead : step.reason;
 }
