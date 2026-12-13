@@ -2,7 +2,10 @@
 //! Workspace, `HeaderReader` reads the container headers Verify checks.
 
 mod avi;
+mod bounded_file;
 mod header_reader;
+mod matroska;
+mod mp4;
 mod unpack;
 
 pub use header_reader::HeaderReader;

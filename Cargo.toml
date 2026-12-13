@@ -60,14 +60,10 @@ markup5ever_rcdom = "0.40"
 http = "1"
 # Script dates; bowerbird-indexers bundles the zone database (script.md).
 jiff = { version = "1", default-features = false, features = ["std"] }
-# Header parsing only, pure Rust (no ffmpeg: hard rule 1).
-matroska = "0.30"
 metrics = "0.25"
 metrics-exporter-prometheus = { version = "0.19", default-features = false }
 # Pure Rust RAR 2.9-5 reader, libarchive lineage; see process.md.
 rar-reader = "0.1"
-# Header parsing only, pure Rust (no ffmpeg: hard rule 1).
-re_mp4 = "0.6"
 regex = "1"
 # gzip: Tracker Two answers gzip even to a request that never offered it (#469).
 reqwest = { version = "0.13", default-features = false, features = ["rustls", "http2", "json", "gzip"] }

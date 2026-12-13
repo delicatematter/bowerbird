@@ -30,11 +30,11 @@
 **Because:** #159 5.4: nothing enters the Library unchecked. Such Releases are rare and another is the usual fix; the setting is for people whose sources carry little else.
 **Revisit if:** refusals by `unchecked` show up for Releases people want.
 
-### A header parser's panic is an unreadable file
-**Chose:** `HeaderReader` parses in `spawn_blocking` and turns a panic (its `JoinError`) into an `unreadable` refusal; the one exception to rust.md's "never `catch_unwind`".
-**Over:** letting the panic take the Job down; hand-checking every header before the parser sees it.
-**Because:** `matroska` asserts on a bad SeekHead, and the files are the internet's. A panic there says the file is bad, not that Bowerbird's state is, so nothing is left half-written to distrust.
-**Revisit if:** `matroska` returns errors for malformed headers instead of asserting.
+### Matroska and MP4 headers through our own bounded readers
+**Chose:** `matroska.rs` and `mp4.rs` read only the elements and boxes behind `Container`, a fixed number of levels deep, skipping the rest by seeking; every size is checked against its parent and the file before anything is allocated, and one file may cost at most 16 MiB read and 10,000 headers. A panic in `spawn_blocking` (its `JoinError`) is still an `unreadable` file: the one exception to rust.md's "never `catch_unwind`".
+**Over:** the `matroska` and `re_mp4` crates; patching them upstream.
+**Because:** both allocated from sizes in the file and `matroska` recursed without a limit, so a 30-byte file aborted the process at every Verify and scan (#853); an abort is not a panic, so no guard catches it.
+**Revisit if:** a real file's headers need more than the budget, or a fact outside `Container` is wanted.
 
 ### A Processor or Verify refusal is a Refusal
 **Chose:** a `rejected` step result, then the Refusal path: the Release is recorded as refused and the Job searches again at once.

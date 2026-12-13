@@ -1,16 +1,18 @@
 use std::fs::File;
-use std::io::{BufReader, Read as _, Seek as _, SeekFrom};
+use std::io::{Read as _, Seek as _, SeekFrom};
 use std::path::Path;
 use std::time::Instant;
 
-use bowerbird_core::plugin::{Container, ContainerReader, Picture, ReadFailure, unchecked};
+#[cfg(test)]
+use bowerbird_core::plugin::Picture;
+use bowerbird_core::plugin::{Container, ContainerReader, ReadFailure, unchecked};
 use futures::FutureExt as _;
 use futures::future::BoxFuture;
 
-use crate::avi;
+use crate::bounded_file::BoundedFile;
+use crate::{avi, matroska, mp4};
 
-/// Matroska, MP4 and AVI headers. Proves the container, not that every frame
-/// decodes: archive checksums and torrent piece hashes cover truncation.
+/// Matroska, MP4 and AVI headers. Proves the container, not that every frame decodes: archive checksums and torrent piece hashes cover truncation.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct HeaderReader;
 
@@ -18,8 +20,7 @@ impl ContainerReader for HeaderReader {
     fn read<'a>(&'a self, path: &'a Path) -> BoxFuture<'a, Result<Option<Container>, ReadFailure>> {
         let path = path.to_path_buf();
         async move {
-            // Both parsers trust the file more than they should (`matroska` asserts on a
-            // bad SeekHead); in a blocking task a panic is a JoinError, not a crash.
+            // A panic here is a bug of ours on a bad file: a JoinError, read as unreadable.
             tokio::task::spawn_blocking(move || {
                 let started = Instant::now();
                 let read = read_headers(&path);
@@ -62,65 +63,15 @@ fn read_headers(path: &Path) -> Result<Option<Container>, ReadFailure> {
             .map(Some)
             .map_err(|error| invalid("AVI", &error));
     }
+    let mut file = BoundedFile::new(file).map_err(cannot_open)?;
     if matroska {
-        let parsed = matroska::Matroska::open(BufReader::new(file))
-            .map_err(|error| invalid("Matroska", &error))?;
-        let picture = parsed
-            .tracks
-            .iter()
-            .find_map(|track| match &track.settings {
-                matroska::Settings::Video(video) => Some(Picture {
-                    width: u32::try_from(video.pixel_width).unwrap_or(u32::MAX),
-                    height: u32::try_from(video.pixel_height).unwrap_or(u32::MAX),
-                }),
-                _ => None,
-            });
-        let mut container = Container {
-            duration: parsed.info.duration,
-            picture,
-            title: parsed.info.title.clone().and_then(non_empty),
-            ..Container::default()
-        };
-        matroska_tags(&parsed.tags, &mut container);
-        return Ok(Some(container));
+        return matroska::read(&mut file)
+            .map(Some)
+            .map_err(|error| invalid("Matroska", &error));
     }
-    let size = file.metadata().map_err(cannot_open)?.len();
-    let parsed =
-        re_mp4::Mp4::read(BufReader::new(file), size).map_err(|error| invalid("MP4", &error))?;
-    let header = &parsed.moov.mvhd;
-    // A fragmented MP4 may leave mvhd's duration 0; that is unknown, not a sample.
-    let duration = (header.timescale > 0 && header.duration > 0)
-        .then(|| {
-            std::time::Duration::try_from_secs_f64(
-                header.duration as f64 / f64::from(header.timescale),
-            )
-            .ok()
-        })
-        .flatten();
-    let picture = parsed
-        .tracks()
-        .values()
-        .find(|track| track.kind == Some(re_mp4::TrackKind::Video))
-        .map(|track| Picture {
-            width: track.width.into(),
-            height: track.height.into(),
-        });
-    let mut container = Container {
-        duration,
-        picture,
-        ..Container::default()
-    };
-    let udta = parsed
-        .moov
-        .udta
-        .as_ref()
-        .and_then(|udta| udta.meta.as_ref());
-    for meta in [parsed.moov.meta.as_ref(), udta].into_iter().flatten() {
-        if let re_mp4::MetaBox::Mdir { ilst: Some(ilst) } = meta {
-            mp4_tags(ilst, &mut container);
-        }
-    }
-    Ok(Some(container))
+    mp4::read(&mut file)
+        .map(Some)
+        .map_err(|error| invalid("MP4", &error))
 }
 
 /// Up to `length` bytes from `start`: fewer at the end of the file.
@@ -131,54 +82,16 @@ fn read_at(file: &mut File, start: u64, length: u64) -> std::io::Result<Vec<u8>>
     Ok(bytes)
 }
 
-fn non_empty(text: String) -> Option<String> {
+pub(crate) fn non_empty(text: String) -> Option<String> {
     let text = text.trim();
     (!text.is_empty()).then(|| text.to_owned())
 }
 
 /// The first four digits that make a plausible year: `1988`, `1988-07-15`.
-fn year(text: &str) -> Option<u16> {
+pub(crate) fn year(text: &str) -> Option<u16> {
     let digits = text.trim().get(..4)?;
     let year: u16 = digits.parse().ok()?;
     (1870..=2200).contains(&year).then_some(year)
-}
-
-/// Matroska's official tag names; a nested SimpleTag is not read.
-fn matroska_tags(tags: &[matroska::Tag], container: &mut Container) {
-    for simple in tags.iter().flat_map(|tag| &tag.simple) {
-        let Some(matroska::TagValue::String(value)) = &simple.value else {
-            continue;
-        };
-        match simple.name.to_ascii_uppercase().as_str() {
-            "TITLE" if container.title.is_none() => container.title = non_empty(value.clone()),
-            "DATE_RELEASED" | "DATE_RECORDED" | "DATE" if container.year.is_none() => {
-                container.year = year(value);
-            }
-            "IMDB" if container.ids.imdb_id.is_none() => {
-                container.ids.imdb_id = bowerbird_core::title::imdb_id(value);
-            }
-            // `movie/603` as the spec writes it, or a bare number.
-            "TMDB" if container.ids.tmdb_id.is_none() => {
-                let id = value.trim();
-                let id = id.strip_prefix("movie/").unwrap_or(id);
-                container.ids.tmdb_id = id.parse().ok();
-            }
-            _ => {}
-        }
-    }
-}
-
-fn mp4_tags(ilst: &re_mp4::IlstBox, container: &mut Container) {
-    use re_mp4::Metadata as _;
-    if container.title.is_none() {
-        container.title = ilst.title().map(|t| t.into_owned()).and_then(non_empty);
-    }
-    if container.year.is_none() {
-        container.year = ilst
-            .items
-            .get(&re_mp4::MetadataKey::Year)
-            .and_then(|item| year(&String::from_utf8_lossy(&item.data.data)));
-    }
 }
 
 #[cfg(test)]
@@ -311,5 +224,106 @@ mod tests {
         let avi = Path::new(SYNTHETIC).join("film-1h52m-720x304.avi");
         let container = HeaderReader.read(&avi).await.unwrap().unwrap();
         assert_eq!(container.duration, Some(Duration::from_secs(6720)));
+    }
+
+    /// An EBML element header with an 8-byte size.
+    fn ebml(id: &[u8], size: u64) -> Vec<u8> {
+        let mut header = id.to_vec();
+        header.push(0x01);
+        header.extend_from_slice(&size.to_be_bytes()[1..]);
+        header
+    }
+
+    /// The three files of #853 that aborted the process through `matroska` and `re_mp4`.
+    #[tokio::test]
+    async fn refuses_headers_whose_sizes_would_abort_the_process() {
+        // An Info whose SegmentUID claims 2^52 bytes.
+        let mut small_mkv = vec![0x1A, 0x45, 0xDF, 0xA3, 0x80];
+        small_mkv.extend([0x18, 0x53, 0x80, 0x67, 0xFF]);
+        small_mkv.extend([0x15, 0x49, 0xA9, 0x66, 0x8A]);
+        small_mkv.extend(ebml(&[0x73, 0xA4], 1 << 52));
+        small_mkv.extend([0; 5]);
+        assert_eq!(small_mkv.len(), 30);
+
+        // 4 MB of ChapterAtom inside ChapterAtom.
+        let depth = (4 << 20) / 9;
+        let mut nested_mkv = vec![0x1A, 0x45, 0xDF, 0xA3, 0x80];
+        nested_mkv.extend([0x18, 0x53, 0x80, 0x67, 0xFF]);
+        nested_mkv.extend(ebml(&[0x10, 0x43, 0xA7, 0x70], 9 * depth + 9));
+        nested_mkv.extend(ebml(&[0x45, 0xB9], 9 * depth));
+        for level in 1..=depth {
+            nested_mkv.extend(ebml(&[0xB6], 9 * (depth - level)));
+        }
+
+        // A meta whose hdlr's largesize claims 2^52 bytes.
+        let mut mp4 = Vec::new();
+        mp4.extend(b"\0\0\0\x14ftypisom\0\0\x02\0isom");
+        mp4.extend(b"\0\0\0\x38moov\0\0\0\x30meta\0\0\0\0\0\0\0\x01hdlr");
+        mp4.extend((1u64 << 52).to_be_bytes());
+        mp4.extend([0; 20]);
+        assert_eq!(mp4.len(), 76);
+
+        let dir = tempfile::tempdir().unwrap();
+        for (name, bytes) in [
+            ("small.mkv", small_mkv),
+            ("nested.mkv", nested_mkv),
+            ("hdlr.mp4", mp4),
+        ] {
+            let path = dir.path().join(name);
+            std::fs::write(&path, bytes).unwrap();
+            let why = HeaderReader
+                .read(&path)
+                .await
+                .map(|_| ())
+                .map_err(|f| f.why);
+            assert_eq!(why, Err(Unchecked::Unreadable), "{name}");
+        }
+    }
+
+    /// Every cut of a real head is refused; random damage ends in a value, never an abort.
+    #[test]
+    fn cut_or_damaged_headers_end_in_a_value() {
+        type Reader = fn(&mut BoundedFile<std::io::Cursor<Vec<u8>>>) -> Result<Container, String>;
+        let read = |reader: Reader, bytes: &[u8]| {
+            let mut file = BoundedFile::new(std::io::Cursor::new(bytes.to_vec())).unwrap();
+            reader(&mut file)
+        };
+        let fixtures: [(&str, Reader); 4] = [
+            ("real/film-2160p-head.mkv", matroska::read),
+            ("real/sample-head.mp4", mp4::read),
+            ("synthetic/die-hard-tagged.mkv", matroska::read),
+            ("synthetic/film-1h52m-1920x800.mkv", matroska::read),
+        ];
+        let mut state = 0x9E37_79B9_7F4A_7C15_u64;
+        let mut random = move || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state
+        };
+        let fixtures_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+        for (file, reader) in fixtures {
+            let whole = std::fs::read(fixtures_dir.join(file)).unwrap();
+            assert!(read(reader, &whole).is_ok(), "{file}");
+            for end in 0..whole.len() {
+                let cut = read(reader, &whole[..end]);
+                if file.starts_with("real/") {
+                    assert!(cut.is_err(), "{file} cut at {end}");
+                }
+            }
+            for _ in 0..3000 {
+                let mut damaged = whole.clone();
+                for _ in 0..=random() % 8 {
+                    let at = (random() % damaged.len() as u64) as usize;
+                    damaged[at] = match random() % 4 {
+                        // A size's length marker, or all ones.
+                        0 => 0x01,
+                        1 => 0xFF,
+                        _ => random() as u8,
+                    };
+                }
+                let _ = read(reader, &damaged);
+            }
+        }
     }
 }
