@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use bowerbird_core::id::ConfigItemId;
 use bowerbird_core::{CallContext, ErrorKind, NoInput, Operation, OperationError};
-use bowerbird_secrets::{Plaintext, SecretName};
+use bowerbird_secrets::SecretName;
 use bowerbird_settings::SavedSettings;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -85,49 +85,6 @@ impl Uses {
     }
 }
 
-#[derive(Debug, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct SecretSetInput {
-    /// Lower case letters, digits, `.`, `_` and `-`, e.g. `indexer.one.access.api_key`.
-    pub name: SecretName,
-    /// Trailing line endings are dropped. Never shown again.
-    pub value: Plaintext,
-}
-
-pub struct SecretSet(pub(crate) Uses);
-
-impl Operation for SecretSet {
-    const NAME: &'static str = "secret_set";
-    const DESCRIPTION: &'static str = "Set a Secret: its value is encrypted to the key into <name>.age in the secrets folder and is in force at once. Nothing reads a value back. Config and settings name a Secret by its name. Refused for a Secret Bowerbird keeps itself.";
-    type Input = SecretSetInput;
-    type Output = ();
-
-    async fn call(
-        &self,
-        context: CallContext,
-        input: SecretSetInput,
-    ) -> Result<(), OperationError> {
-        if input.value.is_empty() {
-            return Err(
-                OperationError::new(ErrorKind::InvalidInput, "a Secret's value is empty")
-                    .with_hint("secret_remove removes a Secret"),
-            );
-        }
-        if let Some((_, by)) = self.0.own.iter().find(|(name, _)| *name == input.name) {
-            return Err(OperationError::new(
-                ErrorKind::Conflict,
-                format!("Secret {} is used by {by}", input.name),
-            ));
-        }
-        self.0
-            .config
-            .set_secret(input.name, input.value, &context.caller)
-            .await?;
-        let config = self.0.config.clone();
-        blocking(move || config.refresh()).await
-    }
-}
-
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct SecretEntry {
     pub name: SecretName,
@@ -147,7 +104,7 @@ pub struct SecretList(pub(crate) Uses);
 
 impl Operation for SecretList {
     const NAME: &'static str = "secret_list";
-    const DESCRIPTION: &'static str = "Every Secret set or named, whether it is set, and what uses each: Config items by kind, id and field, settings by key. Never a value. Also the key's recipient, for encrypting a Secret offline with age.";
+    const DESCRIPTION: &'static str = "Every Secret set or named, whether it is set, and what uses each: Config items by kind, id and field, settings by key. Never a value. Also the key's recipient, for encrypting a Secret offline with age. settings_save's `secrets` sets one.";
     const READ_ONLY: bool = true;
     type Input = NoInput;
     type Output = SecretListOutput;
@@ -181,8 +138,7 @@ pub struct SecretRemove(pub(crate) Uses);
 
 impl Operation for SecretRemove {
     const NAME: &'static str = "secret_remove";
-    const DESCRIPTION: &'static str =
-        "Delete a Secret's file and value. Refused while anything uses it; secret_list says what.";
+    const DESCRIPTION: &'static str = "Delete a Secret's file and value. Refused while anything uses it; secret_list says what. settings_save's `secrets` sets one.";
     type Input = SecretRemoveInput;
     type Output = ();
 

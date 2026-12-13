@@ -19,7 +19,7 @@ use common::{serve, write_settings};
 const EMAIL: &str = "test@example.com";
 /// MCP login's issuer; the test reaches the server at its real address.
 const PUBLIC_URL: &str = "http://bowerbird.test";
-/// A dummy, set through `secret_set`.
+/// A dummy, set through `settings_save`.
 const SECRET: &str = "dummy-secret-c0ffee";
 
 struct Bowerbird {
@@ -205,8 +205,8 @@ async fn a_session_outlives_a_restart_and_ends_at_sign_out_or_a_new_password() {
     let three = bowerbird.sign_in("second horse").await;
     assert_eq!(bowerbird.as_session(&three).await, StatusCode::OK);
 
-    let set = "/api/v1/operations/secret_set";
-    let input = json!({"name": "tmdb.api_key", "value": SECRET});
+    let set = "/api/v1/operations/settings_save";
+    let input = json!({"secrets": {"tmdb.api_key": SECRET}});
     let (status, body) = bowerbird.post(set, Some(&three), input).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     let list = "/api/v1/operations/secret_list";
@@ -378,9 +378,9 @@ async fn a_revoked_tokens_events_keep_its_name() {
     let bowerbird = Bowerbird::start(dir.path()).await;
     let session = bowerbird.session("/auth/setup", "first horse").await;
     let token = mcp_login(&bowerbird, &session).await;
-    let set = json!({"name": "spare.agent", "value": "x"});
+    let set = json!({"secrets": {"spare.agent": "x"}});
     let (status, body) = bowerbird
-        .post("/api/v1/operations/secret_set", Some(&token), set)
+        .post("/api/v1/operations/settings_save", Some(&token), set)
         .await;
     assert_eq!(status, StatusCode::OK, "{body}");
     let (_, body) = bowerbird

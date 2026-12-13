@@ -45,8 +45,7 @@ function invalid(field: Field, value: unknown): string | undefined {
 
 // ---- The Draft: every unsaved edit on a page.
 
-/** `original`: the read the Draft started from; a later re-read is a new object, and `followed` needs the one `item` was copied from. */
-type ItemDraft = { kind: string; id: string; item: unknown; original: unknown };
+type ItemDraft = { kind: string; id: string; item: unknown };
 
 type Draft = {
   /** Settings by dotted key; a key's draft covers every key under it. Undefined resets it. */
@@ -131,7 +130,7 @@ export function DraftProvider({ children }: { children: ReactNode }) {
       const next = { ...draft };
       const name = `${kind}/${id}`;
       if (original !== undefined && same(item, original)) delete next[name];
-      else next[name] = { kind, id, item, original: next[name] ? next[name].original : original };
+      else next[name] = { kind, id, item };
       return next;
     });
   };

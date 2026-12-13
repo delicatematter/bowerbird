@@ -21,10 +21,10 @@
 **Because:** `settings.yaml` is the deployment's, often mounted read-only (a ConfigMap, a compose bind mount) and full of comments a rewrite would drop. The state folder is always writable. The cost: an operator editing `settings.yaml` does not see a saved value override it unless they read the Origin.
 **Revisit if:** operators keep editing `settings.yaml` under a saved value; then the save could fold its keys back into the file it came from.
 
-### A key no Field names is left out, not refused
-**Chose:** a key in `settings.yaml` or the saved settings that no Field names (the walk `settings_get` serves) is left out of its section, kept in its file and listed in `settings_get`'s `unknown`; a saved one is removed by a reset. The environment and flags stay strict, and a known key of the wrong type still stops the start.
-**Over:** `deny_unknown_fields` refusing the start; deleting it with a Warning; a migration per rename.
-**Because:** an upgrade that removes or renames a key must not cost a start of an instance whose state is kept (#561), and a misspelt hand-typed key must still be seen. A Warning is about a stored thing; this is a file key. The page never removes one from `settings.yaml`, which it never rewrites.
+### A key no Field names is dropped with a warning
+**Chose:** a key in `settings.yaml` or the saved settings that no Field names (the walk `settings_get` serves) is named in one WARN line (file and key) at start and left out of its section; the next save writes the saved settings without it. `settings_save` refuses one by name, and the environment and flags stay strict. A known key of the wrong type still stops the start.
+**Over:** `deny_unknown_fields` refusing the start; keeping it, listing it on the Settings pages and removing it by a reset (#561), which nobody asked for (#746); a Warning; a migration per rename.
+**Because:** an upgrade that removes or renames a key must not cost a start of an instance whose state is kept. A Warning is about a stored thing; this is a file key. `settings.yaml` is never rewritten, so one there is logged at every start.
 
 ### A save checks by building every section again
 **Chose:** a claim records its section's type, so a save rebuilds every section from the same sources plus the new saved layer: the same deserialize and `SettingsSection::validate` as a start, every error by key. Nothing is written while any fails.
@@ -42,10 +42,10 @@
 **Over:** one list in the settings crate.
 **Because:** the crate knows which of its keys could lock a person out or point the store elsewhere.
 
-### One save for settings and Config
-**Chose:** `settings_save` in `bowerbird-config` takes setting keys, resets, Config changes and Secrets, checks all of them, then sets the Secrets, applies the Config changes and writes the saved settings inside the store's call.
-**Over:** the page calling `config_apply` and a settings operation in turn.
-**Because:** a subpage holds both (Indexers: the kind and the `indexers` settings) and its Save is one action. A failure writing the settings file after Config applied leaves Config applied; both are checked first, so that is an I/O failure only.
+### One write for settings, Config and Secrets
+**Chose:** `settings_save` in `bowerbird-config` takes setting keys, resets, Config changes and Secrets, checks all of them, then sets the Secrets and, inside the store's call, writes the Config changes and the saved settings. It is the only write for all three; `secret_remove` removes a Secret.
+**Over:** `config_plan`/`config_apply` and `secret_set` beside it.
+**Because:** a subpage holds both (Indexers: the kind and the `indexers` settings) and its Save is one action; an agent learns one way to change anything (#746). A failure writing the settings file after Config was written leaves Config written; both are checked first, so that is an I/O failure only.
 
 ### Fields come from the JSON Schema, on the server
 **Chose:** `Field`, read from the schemars schema (`$ref`s resolved, `Option` as nullable, string enums as choices), with defaults from the section's `Default`; `settings_get` and `config_schema` return them.

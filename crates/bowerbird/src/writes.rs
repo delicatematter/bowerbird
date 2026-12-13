@@ -20,8 +20,6 @@ const WRITES: &[&str] = &[
     "library_scan",
     "library_adopt",
     "library_ignore",
-    "config_apply",
-    "media_path_add",
     "settings_save",
     "onboarding_skip",
     "schedule_set",
@@ -32,7 +30,6 @@ const WRITES: &[&str] = &[
     "user_set",
     "user_remove",
     "token_remove",
-    "secret_set",
     "secret_remove",
 ];
 

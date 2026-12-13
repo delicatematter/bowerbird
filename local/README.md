@@ -33,8 +33,8 @@ Type a Secret on its field in Settings, or send one from a file without showing 
 read -rs PASSWORD
 SESSION=$(jq -n --arg password "$PASSWORD" '{email: "<your email>", password: $password}' \
   | curl -fsS --json @- http://127.0.0.1:7979/auth/sign-in | jq -r .session)
-jq -Rs '{name: "indexer.tracker_one.access.api_key", value: .}' < file \
-  | curl -fsS -H "Authorization: Bearer $SESSION" --json @- http://127.0.0.1:7979/api/v1/operations/secret_set
+jq -Rs '{secrets: {"indexer.tracker_one.access.api_key": .}}' < file \
+  | curl -fsS -H "Authorization: Bearer $SESSION" --json @- http://127.0.0.1:7979/api/v1/operations/settings_save
 ```
 
 Or offline, with Bowerbird stopped: `age -r <recipient> -o ~/.config/bowerbird-local/secrets/<name>.age < file`, the recipient from Settings > Advanced.

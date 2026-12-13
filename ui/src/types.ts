@@ -132,7 +132,7 @@ export type Collecting = {
 
 export type ConfigAction = "create" | "update" | "delete";
 
-/** One item changed by a Config apply, with its new content (`None` once deleted). */
+/** One item changed by a save, with its new content (`None` once deleted). */
 export type ConfigChange = {
   action: ConfigAction;
   id: ConfigItemId;
@@ -408,16 +408,6 @@ export type Field = {
   shape: Shape;
 };
 
-/** One field that differs. Objects are compared key by key; arrays and scalars whole. */
-export type FieldDiff = {
-  /** Null when the field is removed. */
-  after: unknown;
-  /** Null when the field is new. */
-  before: unknown;
-  /** Dotted path inside the item; empty for a created or deleted item. */
-  field: string;
-};
-
 /** The filesystem under a storage path, standing for its order of Placement methods. */
 export type FilesystemPreset = "btrfs" | "xfs" | "zfs" | "plain";
 
@@ -484,21 +474,10 @@ export type Item = {
   /** Non-empty when the running process ignores this file. */
   errors: ValidationError[];
   id: ConfigItemId;
-  /** Absent when the file is not valid YAML. */
+  /** Absent when the file is not valid YAML. Keys no field names are left out. */
   item: unknown;
   /** The file as written. */
   text: string;
-  /** Keys no field of the kind names, by dotted path; left out when loading. */
-  unknown: string[];
-};
-
-/** A validation error with the item it belongs to. */
-export type ItemError = {
-  /** Dotted path inside the item; empty for the item as a whole. */
-  field: string;
-  id: ConfigItemId;
-  kind: string;
-  message: string;
 };
 
 export type Job = {
@@ -845,7 +824,7 @@ export type LoggedEvent = {
   name: "warning_dismissed";
   warning: Warning;
 } | {
-  /** The Caller who applied it, as `Caller` displays. */
+  /** The Caller who saved it, as `Caller` displays. */
   by: string;
   changes: ConfigChange[];
   name: "config_applied";
@@ -1338,23 +1317,6 @@ export type PartState = "unreleased" | "missing" | "searching" | "downloading" |
 /** How a file reaches its destination. */
 export type PlacementMethod = "hardlink" | "block_share" | "reflink" | "copy";
 
-export type PlannedChange = {
-  action: ConfigAction;
-  /**
-   * The file's comments below its top are lost: a rewrite keeps only the comment block
-   * the file starts with.
-   */
-  comments_lost: boolean;
-  /**
-   * The file as a line diff: `-` removed, `+` added, a space for context, `@@` for
-   * unchanged lines left out.
-   */
-  diff: string;
-  fields: FieldDiff[];
-  id: ConfigItemId;
-  kind: string;
-};
-
 /**
  * What we look for: Levels best first, and how long to collect releases before choosing.
  * No id field: as a Config item its id is the file name. See docs/architecture/choosing.md.
@@ -1608,9 +1570,9 @@ export type Running = {
   minutes: number;
 };
 
-/** Why one value was refused: a setting, or a Config item's field. */
+/** Why one value was refused: a setting, a Config item's field or a Secret. */
 export type SaveFieldError = {
-  /** Dotted path; empty for the whole item. */
+  /** Dotted path, or a Secret's name; empty for the whole item. */
   field: string;
   id: ConfigItemId | null;
   /** Set for a Config item. */
@@ -2454,6 +2416,13 @@ export type When = {
   unit: TimeUnit;
 };
 
+/** An item a save wrote. */
+export type Written = {
+  action: ConfigAction;
+  id: ConfigItemId;
+  kind: string;
+};
+
 export type CacheClearOutput = {
   cleared: string[];
 };
@@ -2462,37 +2431,8 @@ export type CacheStatsOutput = {
   caches: CacheUsage[];
 };
 
-export type ConfigApplyOutput = {
-  changes: PlannedChange[];
-  /** The `config_applied` Event in the event log; absent when nothing changed. */
-  event_id: EventId | null;
-};
-
-export type ConfigGetOutput = {
-  /** Non-empty when the running process ignores this file. */
-  errors: ValidationError[];
-  id: ConfigItemId;
-  /** Absent when the file is not valid YAML. */
-  item: unknown;
-  /** The file as written. */
-  text: string;
-  /** Keys no field of the kind names, by dotted path; left out when loading. */
-  unknown: string[];
-};
-
 export type ConfigListOutput = {
   kinds: KindItems[];
-};
-
-export type ConfigPlanOutput = {
-  /**
-   * The files this plan read, hashed. config_apply takes it back and refuses the
-   * change if any of them changed since.
-   */
-  base: string;
-  changes: PlannedChange[];
-  /** Apply refuses the plan while any are left. */
-  errors: ItemError[];
 };
 
 export type ConfigSchemaOutput = {
@@ -2641,12 +2581,6 @@ export type MatchAttemptListOutput = {
   next_offset: number | null;
   /** Across every page. */
   total: number;
-};
-
-export type MediaPathAddOutput = {
-  default_media_path: MediaPathId;
-  media_path_id: MediaPathId;
-  path: string;
 };
 
 export type MediaPathListOutput = {
@@ -2803,8 +2737,6 @@ export type SecretListOutput = {
 
 export type SecretRemoveOutput = null;
 
-export type SecretSetOutput = null;
-
 export type SettingsEffectiveOutput = {
   /** Where each non-default value came from, by dotted key. */
   origins: Record<string, string>;
@@ -2822,19 +2754,13 @@ export type SettingsGetOutput = {
    * it.
    */
   restarting: boolean;
-  /**
-   * Keys the files set that this build does not know, by dotted key, with where each
-   * is. A start ignores them; a save keeps them. One in the saved settings is removed
-   * by resetting it.
-   */
-  unknown: Record<string, string>;
   /** Every section as the next start reads it, before paths resolve. */
   values: Record<string, unknown>;
 };
 
 export type SettingsSaveOutput = {
   /** The Config items written: they apply at once. */
-  config: PlannedChange[];
+  config: Written[];
   /** Nothing was written while any are here. */
   errors: SaveFieldError[];
   /** `serve` is restarting to apply the save; settings_get says when done. */
@@ -3385,28 +3311,9 @@ export type CacheClearInput = {
 
 export type CacheStatsInput = Record<string, never>;
 
-export type ConfigApplyInput = {
-  /** The plan's `base`: the apply is refused if any file it read has changed since. */
-  base: string;
-  /** The changes config_plan was given. */
-  changes: Change[];
-};
-
-export type ConfigGetInput = {
-  /** The item's id: its file name without `.yaml`. */
-  id: string;
-  /** The item's kind, as config_schema names it, e.g. `indexer`. */
-  kind: string;
-};
-
 export type ConfigListInput = {
   /** Leave out for every kind. */
   kind?: string | null;
-};
-
-export type ConfigPlanInput = {
-  /** Items to create, replace or delete; pass the same list to config_apply. */
-  changes: Change[];
 };
 
 export type ConfigSchemaInput = {
@@ -3592,22 +3499,6 @@ export type MatchAttemptListInput = {
   title_id?: TitleId | null;
 };
 
-export type MediaPathAddInput = {
-  /** Make it the default Media path. The first Media path is the default anyway. */
-  default?: boolean;
-  /**
-   * The Tag of the Titles placed here: `film`, `show`, or a narrower one such as
-   * `standup`. Left out, it holds nothing in particular.
-   */
-  holds?: Tag | null;
-  /** The Media path's name: lowercase letters, digits, `.`, `_` or `-`, e.g. `media`. */
-  media_path_id: MediaPathId;
-  /** Absolute; the folder must exist and Bowerbird must be able to read it. */
-  path: string;
-  /** How the folder behaves; left out, a probe decides. */
-  storage?: Storage | null;
-};
-
 export type MediaPathListInput = Record<string, never>;
 
 export type OnboardingGetInput = Record<string, never>;
@@ -3726,26 +3617,19 @@ export type SecretRemoveInput = {
   name: SecretName;
 };
 
-export type SecretSetInput = {
-  /** Lower case letters, digits, `.`, `_` and `-`, e.g. `indexer.one.access.api_key`. */
-  name: SecretName;
-  /** Trailing line endings are dropped. Never shown again. */
-  value: string;
-};
-
 export type SettingsEffectiveInput = Record<string, never>;
 
 export type SettingsGetInput = Record<string, never>;
 
 export type SettingsSaveInput = {
-  /** Config items to create, replace or delete, as config_plan takes them. */
+  /** Config items to create or replace, whole, or delete with a null `item`. */
   config?: Change[];
-  /**
-   * Dotted keys set back to their default; an `unknown` key of the saved settings
-   * (settings_get) is removed.
-   */
+  /** Dotted keys set back to their default. */
   reset?: string[];
-  /** Secrets to set, by name, as secret_set does, once everything else is checked. */
+  /**
+   * Secrets to set, by name: lower case letters, digits, `.`, `_` and `-`, e.g.
+   * `indexer.one.access.api_key`. Trailing line endings are dropped; never shown again.
+   */
   secrets?: Record<string, string>;
   /**
    * Dotted key to its new value, e.g. `{"http.timeout_seconds": 60}`. A Secret's field

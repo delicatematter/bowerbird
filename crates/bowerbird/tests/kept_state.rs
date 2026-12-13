@@ -180,8 +180,11 @@ async fn a_newer_build_keeps_the_stored_state() {
         "Schedule"
     );
 
-    let indexer = json!({"kind": "indexer", "id": "one"});
-    let indexer = bowerbird.call("config_get", indexer).await;
+    let indexers = bowerbird
+        .call("config_list", json!({"kind": "indexer"}))
+        .await;
+    let indexer = &indexers["kinds"][0]["items"][0];
+    assert_eq!(indexer["id"], "one", "Indexer: {indexers}");
     assert_eq!(indexer["errors"], json!([]), "Indexer: {indexer}");
     assert_eq!(indexer["item"]["script"], "tracker_one", "Indexer");
     assert_eq!(indexer["item"]["feed"], false, "Indexer");

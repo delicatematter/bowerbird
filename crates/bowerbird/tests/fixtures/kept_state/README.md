@@ -4,7 +4,7 @@
 
 The Media paths name `/tmp/bowerbird-kept-state`, which only exists during a capture; the test checks them as stored. Its Schedules fall due a few hours after the capture: `library_scan` then finds the Media paths missing and `missing_search` asks `127.0.0.1:9`, which refuses. Neither changes what the test checks.
 
-Frozen at #757. A failing `kept_state` test means the reader is wrong, not the fixture: fix it by the reader rules ([rust.md](../../../../../docs/conventions/rust.md#stored-records)).
+Frozen at #757; that capture added the Media paths by three `media_path_add` calls, which `capture.sh` now makes one `settings_save`, so a re-capture stores different Events. A failing `kept_state` test means the reader is wrong, not the fixture: fix it by the reader rules ([rust.md](../../../../../docs/conventions/rust.md#stored-records)).
 
 The one stored-state fixture, re-captured only at a planned reset ([store.md](../../../../../docs/architecture/store.md)). From the repo root (needs `curl`, `jq` and `sqlite3`):
 

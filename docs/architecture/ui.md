@@ -238,8 +238,3 @@ The project (#369): pages read like a control panel, not a narrator. A page show
 **Because:** #494: the question stays beside what it is about, and a keyboard user who opened it by mistake loses nothing with a second Enter.
 **Revisit if:** a confirm needs more than a sentence and two buttons, such as a choice of what to keep.
 
-### An Unknown row follows its list item by copy, not by id
-**Chose:** `withAt` (`ui/src/tree.ts`) remembers which object each copy came from, so the panel finds where a kept key's list item went after an earlier item was removed (#709). It follows against the read the Draft started from, which the Draft keeps: every re-read of the page is a new object no copy descends from.
-**Over:** an id in each list item; matching items by content.
-**Because:** a Profile's `levels` and a sink's `path_mappings` have no id, an id added to the Draft would be sent to the server, and content changes when the item is edited in the same Draft.
-**Revisit if:** lists are often edited outside `withAt`: the JSON textarea (`AnyInput`) already does, and every Unknown key under a list edited there reads removed.

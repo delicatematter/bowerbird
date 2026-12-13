@@ -25,7 +25,7 @@
 **Revisit if:** settings become writable through an operation.
 
 ### Onboarding comes after Setup
-**Chose:** once signed in, a person whose Library has no Media path lands on `/start` (Onboarding): add media paths, import from Radarr and Sonarr, then time the first scan. Unfinished means no Media path and not skipped (`onboarding_get`); `onboarding_skip` stops the redirect for good, and Settings > Library links back, to the start and to the Import step. Onboarding calls signed-in operations only, no new anonymous route; `ANONYMOUS_PATHS` is unchanged. An agent does the same through `media_path_add`, `import_run`, then `schedule_set` or `schedule_run` on `library_scan`.
+**Chose:** once signed in, a person whose Library has no Media path lands on `/start` (Onboarding): add media paths, import from Radarr and Sonarr, then time the first scan. Unfinished means no Media path and not skipped (`onboarding_get`); `onboarding_skip` stops the redirect for good, and Settings > Library links back, to the start and to the Import step. Onboarding calls signed-in operations only, no new anonymous route; `ANONYMOUS_PATHS` is unchanged. An agent does the same through `settings_save` (the Library item's `media_paths`), `import_run`, then `schedule_set` or `schedule_run` on `library_scan`.
 **Over:** media paths on the first-person page, before any sign-in.
 **Because:** adding a Media path writes Config; only a signed-in caller may (invariant 3). A path is typed, not browsed: a folder picker would list the server's disk to the browser.
 **Revisit if:** people mistype paths often; an operation listing folders under an allowed prefix would do.
@@ -90,7 +90,7 @@
 **Revisit if:** something other than Bowerbird must verify a Session or a Token.
 
 ### The signing key is a Secret
-**Chose:** the Secret `session-signing-key`, 32 random bytes as base64url, made at the first start and read at every start. `secret_set` and `secret_remove` refuse it. A wrong size stops the start.
+**Chose:** the Secret `session-signing-key`, 32 random bytes as base64url, made at the first start and read at every start. `settings_save` and `secret_remove` refuse it. A wrong size stops the start.
 **Over:** a file of its own beside the database; a key in settings, or one made at every start.
 **Because:** a restart must keep everyone signed in, and the key is then encrypted at rest like every other ([secrets.md](secrets.md)). Deleting it signs everyone out.
 **Revisit if:** two instances must accept each other's Sessions.

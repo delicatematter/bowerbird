@@ -40,6 +40,6 @@ The deployer's key options:
 **Because:** swap is the host's to encrypt; `mlock` is capped low in containers.
 
 ### Secret operations live in bowerbird-config
-**Chose:** `secret_set`, `secret_list` and `secret_remove` register from `bowerbird-config`, not `bowerbird-secrets`.
+**Chose:** `secret_list` and `secret_remove` register from `bowerbird-config`, not `bowerbird-secrets`; a Secret is set only through `settings_save`'s `secrets`, which refuses Bowerbird's own (`session-signing-key`) with `secret_remove`'s wording.
 **Over:** the area's own crate.
 **Because:** they need what names each Secret, which only Config and settings know.

@@ -32,7 +32,7 @@ What has bitten us, one line each, and what to do instead. Lessons, not rules: n
 - Tracker Two's unasked gzip read as signed out (#602), Tracker One's empty 200 as no results (#477): compare with what the site documents and record the real answer as a fixture first.
 - A retried sign-in can lock a private tracker account (#599): once a request carrying the Access has left, the attempt is spent.
 - A passkey in a path slipped past a redactor that knew parameter names (#328): redact by the Access's values.
-- An unknown Config key stopped `serve` or silently dropped its item (#568, #652): leave it out, keep it in the file, show it.
+- An unknown Config key stopped `serve` or silently dropped its item (#568, #652): drop the key, never the item, and log it by name.
 
 ## Size and process
 

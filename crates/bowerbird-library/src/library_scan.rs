@@ -148,7 +148,7 @@ impl Operation for LibraryScan {
 /// What every operation that needs the Library answers when there is none.
 pub(crate) fn no_library() -> OperationError {
     OperationError::new(ErrorKind::NotFound, "no Library is configured").with_hint(format!(
-        "create the {} item {} with config_plan and config_apply; config_list with kind library shows its errors",
+        "create the {} item {} with settings_save; config_list with kind library shows its errors",
         <Library as ConfigKind>::KEY,
         Library::ID
     ))

@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { call, type OperationError } from "../api";
-import { ErrorBox, Loading, toOperationError, useAction, useChoices, useLoad, useMediaPaths } from "../common";
+import { ErrorBox, Loading, toOperationError, useAction, useChoices, useLibraryConfig, useLoad, useMediaPaths } from "../common";
 import type { LiveMessage } from "../live";
 import { ProfileSelect } from "../profile-select";
 import { navigate, useLocation } from "../router";
@@ -10,6 +10,8 @@ import type {
   ImportCounts,
   ImportGetOutput,
   OnboardingGetOutput,
+  SaveFieldError,
+  SettingsSaveOutput,
   SourceFound,
   TimeUnit,
   When,
@@ -68,7 +70,7 @@ export function Onboarding() {
 
 const FILESYSTEMS: FilesystemPreset[] = ["zfs", "btrfs", "xfs", "plain"];
 
-/** `media_path_add` and the import's errors lead with their field: `path: no folder at …`, `sonarr_api_key: …`. */
+/** The import's errors lead with their field: `sonarr_api_key: …`. */
 function fieldOf(error: OperationError | undefined): [string, string] | undefined {
   const match = error && /^([a-z_.]+): (.*)$/s.exec(error.message);
   return match?.[1] && match[2] ? [match[1], match[2]] : undefined;
@@ -90,28 +92,60 @@ function HoldsTags() {
   );
 }
 
+const LIBRARY = { kind: "library", id: "library" };
+
+/** Where a refusal of the Library item shows on the form: `media_paths.<id>.path` beside Path. */
+function placeOf(error: SaveFieldError, mediaPathId: string): string | undefined {
+  const own = `media_paths.${mediaPathId}`;
+  if (error.field === own) return "media_path_id";
+  const inside = error.field.startsWith(`${own}.`) ? error.field.slice(own.length + 1).split(".")[0] : undefined;
+  return inside && ["path", "holds", "storage"].includes(inside) ? inside : undefined;
+}
+
+/** A holds clash between two Media paths is named on whichever comes later by name; here it is about the new one. */
+function aboutTheNewOne(error: SaveFieldError, mediaPathId: string): SaveFieldError {
+  const other = /^media_paths\.([^.]+)\.holds$/.exec(error.field)?.[1];
+  if (!other || other === mediaPathId || error.message !== `taken by ${mediaPathId}`) return error;
+  return { ...error, field: `media_paths.${mediaPathId}.holds`, message: `taken by ${other}` };
+}
+
 function Paths({ onNext }: { onNext: () => void }) {
   const media_paths = useMediaPaths();
+  const library = useLibraryConfig();
   const [path, setPath] = useState("");
   const [name, setName] = useState<string>();
   const [filesystem, setFilesystem] = useState("");
   const [holds, setHolds] = useState("");
   const [isDefault, setDefault] = useState(false);
+  const [refused, setRefused] = useState<SaveFieldError[]>([]);
   const { pending: busy, error, run } = useAction();
-  if (media_paths.status === "loading") return <Loading />;
-  if (media_paths.status === "failed") return <ErrorBox error={media_paths.error} />;
+  const failed = [media_paths, library].find((load) => load.status === "failed");
+  if (failed?.status === "failed") return <ErrorBox error={failed.error} />;
+  if (media_paths.status !== "ready" || library.status !== "ready") return <Loading />;
   const added = Object.entries(media_paths.value.media_paths);
   const mediaPathId = name ?? nameOf(path);
-  const field = fieldOf(error);
-  const under = (key: string) => field !== undefined && (field[0] === key || field[0].startsWith(`${key}.`));
-  const beside = (key: string) => (under(key) ? <span className="field-error">{field?.[1]}</span> : null);
-  const besideAny = ["path", "media_path_id", "holds", "storage"].some(under);
+  const beside = (key: string) => {
+    const found = refused.find((e) => placeOf(e, mediaPathId) === key);
+    return found ? <span className="field-error">{found.message}</span> : null;
+  };
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    const storage = filesystem ? { filesystem } : undefined;
+    // #819: a Library file that does not load is replaced, not refused.
+    const item = (library.value.kinds[0]?.items.find((entry) => entry.id === LIBRARY.id)?.item ?? {}) as Record<string, unknown>;
+    const paths = { ...((item.media_paths as Record<string, unknown> | undefined) ?? {}) };
+    if (mediaPathId in paths) {
+      setRefused([{ kind: LIBRARY.kind, id: LIBRARY.id, field: `media_paths.${mediaPathId}`, message: "taken" }]);
+      return;
+    }
+    paths[mediaPathId] = { path, holds: holds.trim() || undefined, storage: filesystem ? { filesystem } : undefined };
+    const first = Object.keys(paths).length === 1 || item.default_media_path === undefined;
+    const next = { ...item, media_paths: paths, default_media_path: first || isDefault ? mediaPathId : item.default_media_path };
+    setRefused([]);
     run(
-      () => call("media_path_add", { media_path_id: mediaPathId, path, holds: holds.trim() || undefined, storage, default: isDefault }),
-      () => {
+      () => call<SettingsSaveOutput>("settings_save", { config: [{ ...LIBRARY, item: next }] }),
+      (saved) => {
+        setRefused(saved.errors.map((e) => aboutTheNewOne(e, mediaPathId)));
+        if (saved.errors.length > 0) return;
         setPath("");
         setName(undefined);
         setHolds("");
@@ -119,6 +153,7 @@ function Paths({ onNext }: { onNext: () => void }) {
       },
     );
   };
+  const elsewhere = refused.filter((e) => placeOf(e, mediaPathId) === undefined);
   return (
     <>
       {added.length > 0 && (
@@ -172,7 +207,12 @@ function Paths({ onNext }: { onNext: () => void }) {
             <input type="checkbox" checked={isDefault} onChange={(e) => setDefault(e.target.checked)} /> Default
           </label>
         )}
-        {error && !besideAny && <ErrorBox error={error} />}
+        {elsewhere.map((e) => (
+          <p key={e.field} className="field-error">
+            {e.field && <code>{e.field}</code>} {e.message}
+          </p>
+        ))}
+        {error && <ErrorBox error={error} />}
         <button type="submit" disabled={busy}>
           Add
         </button>

@@ -139,9 +139,9 @@ fn a_config_key_left_out_at_start_is_logged() {
     let line = started
         .log
         .lines()
-        .find(|line| line.contains("no such field; left out"));
+        .find(|line| line.contains("unknown key; left out"));
     assert!(
-        line.is_some_and(|line| line.contains("renamed_key")),
+        line.is_some_and(|line| line.contains("profiles/hd.yaml") && line.contains("renamed_key")),
         "{}",
         started.log
     );

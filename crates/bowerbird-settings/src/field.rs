@@ -156,6 +156,64 @@ pub fn item_errors(fields: &[Field], item: &Value) -> Vec<ValidationError> {
     out
 }
 
+/// Removes from `group` every key `fields` does not name, at any depth, and answers each
+/// by its dotted key. `group` sits at `key`, where `fields`' keys start. A Map's keys and an
+/// `any` value are the person's own.
+pub fn drop_unknown(fields: &[Field], key: &str, group: &mut Value) -> Vec<String> {
+    let mut dropped = Vec::new();
+    drop_in_group(fields, key, key, group, &mut dropped);
+    dropped
+}
+
+fn drop_in_group(
+    fields: &[Field],
+    own: &str,
+    key: &str,
+    group: &mut Value,
+    dropped: &mut Vec<String>,
+) {
+    let Value::Object(map) = group else {
+        return;
+    };
+    let join = |at: &str, name: &str| {
+        if at.is_empty() {
+            name.to_owned()
+        } else {
+            format!("{at}.{name}")
+        }
+    };
+    map.retain(|name, value| {
+        let Some(field) = fields.iter().find(|field| field.key == join(own, name)) else {
+            dropped.push(join(key, name));
+            return false;
+        };
+        let before = dropped.len();
+        field.drop_unknown(&join(key, name), value, dropped);
+        // Left empty, a group would replace the default around it instead of filling in
+        // from it.
+        dropped.len() == before || !value.as_object().is_some_and(Map::is_empty)
+    });
+}
+
+impl Field {
+    fn drop_unknown(&self, key: &str, value: &mut Value, dropped: &mut Vec<String>) {
+        match (self.shape, value, &self.item) {
+            (Shape::Group, value, _) => drop_in_group(&self.fields, &self.key, key, value, dropped),
+            (Shape::List, Value::Array(items), Some(item)) => {
+                for (index, entry) in items.iter_mut().enumerate() {
+                    item.drop_unknown(&format!("{key}.{index}"), entry, dropped);
+                }
+            }
+            (Shape::Map, Value::Object(entries), Some(item)) => {
+                for (name, entry) in entries {
+                    item.drop_unknown(&format!("{key}.{name}"), entry, dropped);
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
 /// `fields`' keys sit under `own` (their own Field keys), and `key` is where this group is
 /// in the value being checked.
 fn check_group(

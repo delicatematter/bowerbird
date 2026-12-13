@@ -3,10 +3,10 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { call } from "../api";
 import { Confirm, useConfirm } from "../confirm";
-import { Ago, Empty, ErrorBox, Loading, useLoad, useMediaPaths } from "../common";
+import { Ago, Empty, ErrorBox, Loading, useLibraryConfig, useLoad, useMediaPaths } from "../common";
 import { useLocation } from "../router";
 import { AddBox, CLEAR, FieldEditor, SecretNamesUnder, defaults, useDraft, type Access } from "../fields";
-import { at, followed, withAt } from "../tree";
+import { at, withAt } from "../tree";
 import type { LiveMessage } from "../live";
 import HOMES from "../settings-homes.json";
 import { ScanState, useScanning } from "./OnDisk";
@@ -54,19 +54,6 @@ function homedOn(field: Field, page: SettingsPage): boolean {
 
 const useSettings = () => useLoad("settings_get", () => call<SettingsGetOutput>("settings_get", {}), saved);
 
-/** An unknown key under no page's prefix is Advanced's. */
-const unknownHome = (key: string): SettingsPage => homeOf(key) ?? "advanced";
-
-function unknownOn(unknown: Record<string, string>, page: SettingsPage): string[] {
-  return Object.keys(unknown).filter((key) => unknownHome(key) === page);
-}
-
-/** The page of each key this build does not know. */
-export function useUnknownPages(): SettingsPage[] {
-  const loaded = useSettings();
-  return loaded.status === "ready" ? Object.keys(loaded.value.unknown).map(unknownHome) : [];
-}
-
 /** Every setting homed on `page`, by section, as fields. */
 export function SettingValues({ page }: { page: SettingsPage }) {
   return HOMES[page].settings.length === 0 ? null : <Values page={page} />;
@@ -77,7 +64,7 @@ function Values({ page }: { page: SettingsPage }) {
   const draft = useDraft();
   if (loaded.status === "loading") return <Loading />;
   if (loaded.status === "failed") return <ErrorBox error={loaded.error} />;
-  const { fields, values, origins, unknown } = loaded.value;
+  const { fields, values, origins } = loaded.value;
   const read = (key: string) => {
     const original = at(values, key);
     const above = Object.keys(draft.settings).find((k) => key === k || key.startsWith(`${k}.`));
@@ -104,75 +91,7 @@ function Values({ page }: { page: SettingsPage }) {
           ))}
         </Fold>
       ))}
-      <Unknown keys={unknownOn(unknown, page)} unknown={unknown} />
     </>
-  );
-}
-
-/** Keys the files set that this build does not know; one in the saved settings is removed by a reset. */
-function Unknown({ keys, unknown }: { keys: string[]; unknown: Record<string, string> }) {
-  const draft = useDraft();
-  if (keys.length === 0) return null;
-  return (
-    <>
-      <h2 className="section-title">Unknown</h2>
-      <div className="panel">
-        <UnknownTable>
-          {keys.map((key) => (
-            <UnknownRow
-              key={key}
-              name={key}
-              removed={key in draft.settings}
-              error={draft.errors.find((e) => e.kind == null && e.field === key)?.message}
-              onRemove={unknown[key].startsWith("saved ") ? () => draft.setSetting(key, undefined, null) : undefined}
-              onUndo={() => draft.setSetting(key, undefined, undefined)}
-            >
-              <td>
-                <Origin origin={unknown[key]} />
-              </td>
-            </UnknownRow>
-          ))}
-        </UnknownTable>
-      </div>
-    </>
-  );
-}
-
-function UnknownTable({ children }: { children: ReactNode }) {
-  return (
-    <div className="table-scroll">
-      <table className="unknown-keys">
-        <tbody>{children}</tbody>
-      </table>
-    </div>
-  );
-}
-
-/** A key this build does not know; `children` are the cells between the key and its actions. */
-function UnknownRow(props: { name: string; removed: boolean; error?: string; onRemove?: () => void; onUndo?: () => void; children?: ReactNode }) {
-  const { name, removed, error, onRemove, onUndo } = props;
-  return (
-    <tr data-key={name}>
-      <td>
-        <code>{name}</code>
-        {error && <span className="field-error">{error}</span>}
-      </td>
-      {props.children}
-      <td>
-        {removed && <span className="pill pill-trouble">removed</span>}{" "}
-        {removed
-          ? onUndo && (
-              <button type="button" className="link" onClick={onUndo}>
-                Undo
-              </button>
-            )
-          : onRemove && (
-              <button type="button" className="link" aria-label={`Remove ${name}`} onClick={onRemove}>
-                Remove
-              </button>
-            )}
-      </td>
-    </tr>
   );
 }
 
@@ -359,7 +278,7 @@ function ItemPanel(props: {
     <Fold
       className={`panel config-item${drafted ? " changed" : ""}`}
       data={{ "data-item": `${kind}/${id}` }}
-      open={props.open || (!file && !seed) || errors.length > 0 || (file?.errors.length ?? 0) > 0 || (file?.unknown.length ?? 0) > 0}
+      open={props.open || (!file && !seed) || errors.length > 0 || (file?.errors.length ?? 0) > 0}
       title={
         <>
           {id}
@@ -410,9 +329,6 @@ function ItemPanel(props: {
             {error.field && <code>{error.field}</code>} {error.message}
           </p>
         ))}
-      {!removed && file && file.unknown.length > 0 && (
-        <UnknownFields keys={file.unknown} item={item} original={drafted ? drafted.original : original} change={(next) => draft.setItem(kind, id, next, original)} />
-      )}
       {!removed && (file?.item !== null || drafted) && (
         <SecretNamesUnder value={`${kind}.${id}.`}>
           {fields.map((field) => (
@@ -426,37 +342,10 @@ function ItemPanel(props: {
   );
 }
 
-/** Keys an item's file has that its kind does not. */
-function UnknownFields(props: { keys: string[]; item: unknown; original: unknown; change: (item: unknown) => void }) {
-  const { keys, item, original, change } = props;
-  return (
-    <>
-      <h3>Unknown</h3>
-      <UnknownTable>
-        {keys.map((key) => {
-          const now = followed(original, item, key);
-          if (now === undefined) return <UnknownRow key={key} name={key} removed />;
-          // No Undo once the key's parent is gone: it would rebuild half a list item.
-          const parent = at(item, now.slice(0, Math.max(now.lastIndexOf("."), 0)));
-          return (
-            <UnknownRow
-              key={key}
-              name={key}
-              removed={at(item, now) === undefined}
-              onRemove={() => change(withAt(item, now, undefined))}
-              onUndo={parent !== null && typeof parent === "object" ? () => change(withAt(item, now, at(original, key))) : undefined}
-            />
-          );
-        })}
-      </UnknownTable>
-    </>
-  );
-}
-
 /** The one place each Media path is edited: its fields from the Library item, its probe and its scan. */
 export function MediaPaths() {
   const loaded = useMediaPaths();
-  const list = useLoad("config_list:library", () => call<ConfigListOutput>("config_list", { kind: "library" }), configApplied);
+  const list = useLibraryConfig();
   const schema = useLoad("config_schema", () => call<ConfigSchemaOutput>("config_schema", {}), false);
   const draft = useDraft();
   const running = useScanning();

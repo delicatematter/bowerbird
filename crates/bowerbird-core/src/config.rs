@@ -1,4 +1,4 @@
-//! The contract a Config kind meets. The machinery (files, plan, apply) lives in
+//! The contract a Config kind meets. The machinery (files, checks, the save) lives in
 //! `bowerbird-config`; a kind lives with the crate that uses it and depends only on core.
 
 use std::collections::BTreeMap;
@@ -13,7 +13,7 @@ use tokio::sync::watch;
 use crate::id::ConfigItemId;
 use crate::text_enum;
 
-/// A kind's valid items by id, replaced on every apply that touches the kind.
+/// A kind's valid items by id, replaced on every save that touches the kind.
 pub type KindReceiver<K> = watch::Receiver<Arc<BTreeMap<<K as ConfigKind>::Id, K>>>;
 
 /// One kind of Config item, stored one item per file in its own folder.
@@ -64,7 +64,7 @@ text_enum! {
     }
 }
 
-/// One item changed by a Config apply, with its new content (`None` once deleted).
+/// One item changed by a save, with its new content (`None` once deleted).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct ConfigChange {
     pub kind: String,

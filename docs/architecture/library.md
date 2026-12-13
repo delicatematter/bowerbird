@@ -168,13 +168,7 @@
 **Because:** `Part 1` and `Part 2` are as often two films of one story as one film cut in two, and an upgrade of a wrong join deletes a film (#159 8.9). A wrong refusal only lists a piece as an extra. Different years or titles differ outside the number, so they never form a set; a length that cannot be read proves nothing.
 **Revisit if:** metadata keeps a running time, so a `part` set adding up to it can join; or split films of 45 to 60 minutes a piece show up unjoined; or sets show up loose at a Media path's top level, which the walk does not join.
 
-### Media path writes live in bowerbird-onboarding
-**Chose:** `media_path_add` is in `bowerbird-onboarding`; `media_path_list` and the other Media path reads stay in `bowerbird-library`. A Media path operation that writes Config goes beside `media_path_add`.
-**Over:** `bowerbird-library` depending on `bowerbird-config`.
-**Because:** adding a Media path writes the Library's Config item, and the Library crate reads Config only through what the binary hands it.
-**Revisit if:** a second crate needs Config writes about Media paths.
-
 ### The worker scans a Media path as soon as Config adds it
 **Chose:** the worker's probe loop wakes on every Library change; a Media path it had not seen, or whose path changed, is probed and then scanned alone. A start scans nothing: the `library_scan` Schedule does.
 **Over:** the Settings page calling `library_scan` after its save.
-**Because:** a Media path added by `media_path_add`, `config_apply` or an agent is scanned the same way, and a page that closes mid-save leaves no path unscanned. The page shows the scan from its `scan` nudges and `media_path_list`.
+**Because:** a Media path added by Onboarding, Settings or an agent is scanned the same way, and a page that closes mid-save leaves no path unscanned. The page shows the scan from its `scan` nudges and `media_path_list`.

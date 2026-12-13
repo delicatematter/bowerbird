@@ -24,7 +24,7 @@
 ### Sinks are Config
 **Chose:** Config kinds `webhook_sink` and `jellyfin_sink`, owned by `bowerbird-events`, picked up live by `serve`.
 **Over:** the `events` settings section.
-**Because:** agents add and change them, so they belong with plan and apply and need no restart. A removed Sink's cursor is forgotten, so re-adding the id starts at the newest Event. A Secret resolves as the item loads, so an unset variable is a plan error on `secret`.
+**Because:** agents add and change them, so they belong in Config and need no restart. A removed Sink's cursor is forgotten, so re-adding the id starts at the newest Event. A Secret resolves as the item loads, so one not set leaves the Sink `ignored` until it is.
 
 ### The Live stream reads the log, like a Sink
 **Chose:** `GET /api/v1/live` behind sign-in; each stream reads the event log after its cursor (`after` or `Last-Event-ID`), the bus only wakes it. More than 200 behind, or a cursor the log does not hold, gets `reload` and starts at the newest Event. At most 64 streams, 32 queued messages each. Nudges (progress, a Job moving, a Feed read) ride a second, lossy channel on the bus.

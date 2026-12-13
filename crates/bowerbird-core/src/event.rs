@@ -122,7 +122,7 @@ pub enum Event {
         warning: Warning,
     },
     ConfigApplied {
-        /// The Caller who applied it, as `Caller` displays.
+        /// The Caller who saved it, as `Caller` displays.
         by: String,
         changes: Vec<ConfigChange>,
     },
@@ -133,7 +133,7 @@ pub enum Event {
         /// Dotted keys, without their values.
         keys: Vec<String>,
     },
-    /// A Secret was set, by `secret_set` or `settings_save`; the Event never holds its value.
+    /// A Secret was set by `settings_save`; the Event never holds its value.
     SecretSaved {
         /// The Caller, as `Caller` displays.
         by: String,

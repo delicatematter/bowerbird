@@ -114,7 +114,7 @@ impl OwnFolders {
         found
     }
 
-    /// For `Config::kind_validated`: an overlapping Media path is refused at load and plan.
+    /// For `Config::kind_validated`: an overlapping Media path is refused at load and save.
     pub fn validate(&self, library: &Library) -> Vec<ValidationError> {
         self.overlaps(library)
             .into_iter()

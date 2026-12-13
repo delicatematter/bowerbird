@@ -9,9 +9,7 @@ use serde_json::Value;
 
 const UNPAGED: &[(&str, &str)] = &[
     ("cache_stats", "one per registered cache"),
-    ("config_get", "one Config item"),
     ("config_list", "Config, written by a person"),
-    ("config_plan", "the changes given"),
     ("config_schema", "one per Config kind"),
     (
         "download_list",

@@ -181,9 +181,18 @@ mod tests {
 
         let state = call(&registry, "onboarding_get", json!({})).await;
         assert_eq!(state["unfinished"], true, "{state}");
-        let added = json!({"media_path_id": "media", "path": media});
-        let media_path = call(&registry, "media_path_add", added).await;
-        assert_eq!(media_path["default_media_path"], "media", "{media_path}");
+        let library = |media_paths: Value| {
+            json!({"config": [{"kind": "library", "id": "library", "item": {
+                "media_paths": media_paths, "default_media_path": "media",
+            }}]})
+        };
+        let saved = call(
+            &registry,
+            "settings_save",
+            library(json!({"media": {"path": media}})),
+        )
+        .await;
+        assert_eq!(saved["errors"], json!([]), "{saved}");
         let state = call(&registry, "onboarding_get", json!({})).await;
         assert_eq!(
             (&state["media_paths"], &state["unfinished"]),
@@ -217,15 +226,11 @@ mod tests {
         let titles = call(&registry, "title_list", json!({})).await;
         assert_eq!(titles["total"], 1, "the scan took it in: {titles}");
 
-        let inside = json!({"media_path_id": "inside", "path": film});
-        let refused = try_call(&registry, "media_path_add", inside)
-            .await
-            .unwrap_err();
-        assert!(refused.message.starts_with("path:"), "{refused:?}");
-        let missing = json!({"media_path_id": "gone", "path": dir.path().join("not-there")});
-        let refused = try_call(&registry, "media_path_add", missing)
-            .await
-            .unwrap_err();
-        assert!(refused.message.contains("no folder"), "{refused:?}");
+        let inside = library(json!({"media": {"path": media}, "inside": {"path": film}}));
+        let refused = call(&registry, "settings_save", inside).await;
+        assert_eq!(
+            refused["errors"][0]["field"], "media_paths.inside.path",
+            "{refused}"
+        );
     }
 }

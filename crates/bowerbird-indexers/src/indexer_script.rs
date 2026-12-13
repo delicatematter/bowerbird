@@ -254,7 +254,7 @@ impl IndexerScripts {
         configured.or_else(|| self.built_in.get(id).cloned())
     }
 
-    /// Changes whenever an apply replaces the Config items.
+    /// Changes whenever a save replaces the Config items.
     pub fn config(&self) -> &KindReceiver<IndexerScript> {
         &self.config
     }

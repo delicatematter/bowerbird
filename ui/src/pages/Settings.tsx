@@ -10,7 +10,7 @@ import { ClientPill, Downloads } from "./Downloads";
 import { Indexers } from "./Indexers";
 import { OnDisk, useOnDiskWaiting } from "./OnDisk";
 import { Profiles } from "./Profiles";
-import { ConfigItems, MediaPaths, SettingValues, useUnknownPages, type SettingsPage } from "./SettingsBlocks";
+import { ConfigItems, MediaPaths, SettingValues, type SettingsPage } from "./SettingsBlocks";
 import { Schedules } from "./Schedules";
 import { Secrets } from "./Secrets";
 import { IMPORT_STEP_PATH, ONBOARDING_PATH } from "./Onboarding";
@@ -47,16 +47,13 @@ export type Waiting = { page: SettingsPage; count: number; words: string[] };
 export function useWaiting(): Waiting[] {
   const disk = useOnDiskWaiting();
   const warnings = useOpenWarnings();
-  const unknown = useUnknownPages();
   return SETTINGS.flatMap(({ page }) => {
-    const keys = unknown.filter((home) => home === page).length;
     const counts: [number, string][] = [];
     if (page === "disk") {
       counts.push([disk.files, `${disk.files} not recognised`], [disk.picks, `${disk.picks} to pick`]);
       counts.push([disk.notFound, `${disk.notFound} not found`]);
     }
     if (page === "warnings") counts.push([warnings, countOf(warnings, "Warning")]);
-    counts.push([keys, countOf(keys, "unknown setting")]);
     const shown = counts.filter(([n]) => n > 0);
     const count = shown.reduce((sum, [n]) => sum + n, 0);
     return count > 0 ? [{ page, count, words: shown.map(([, words]) => words) }] : [];

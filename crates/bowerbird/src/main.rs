@@ -1,8 +1,6 @@
 #[cfg(test)]
 mod caller_events;
 #[cfg(test)]
-mod config_unknown;
-#[cfg(test)]
 mod described;
 mod folders;
 #[cfg(test)]
@@ -390,7 +388,7 @@ async fn run() -> anyhow::Result<Exit> {
         saved,
     } = tokio::task::spawn_blocking(move || app(settings, &folders, with)).await??;
     for (key, origin) in &saved.running().unknown {
-        tracing::warn!(key, %origin, "not a setting; left out");
+        tracing::warn!(key, %origin, "unknown key; left out");
     }
     serve::serve(
         Arc::new(registry),

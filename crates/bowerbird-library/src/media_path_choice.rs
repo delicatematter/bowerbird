@@ -89,7 +89,8 @@ impl MediaPathChooser {
 }
 
 /// For `Config::kind_validated`: a Media path overlapping `own_folders` or another Media path is
-/// refused at load and plan time.
+/// #818: refusing a folder that does not exist or cannot be read goes here.
+/// #818: a folder that does not exist or cannot be read is checked here.
 pub fn validate_library(
     own_folders: &OwnFolders,
 ) -> impl Fn(&Library) -> Vec<ValidationError> + Send + Sync + 'static {

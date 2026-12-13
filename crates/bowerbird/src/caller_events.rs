@@ -78,8 +78,8 @@ async fn writes(app: &crate::App, caller: &Caller, show: &str) -> (Vec<(String, 
     call(
         app,
         caller,
-        "secret_set",
-        json!({"name": secret, "value": "x"}),
+        "settings_save",
+        json!({"secrets": {&secret: "x"}}),
     )
     .await;
     call(app, caller, "secret_remove", json!({"name": secret})).await;

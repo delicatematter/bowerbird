@@ -262,7 +262,8 @@ async fn an_indexer_without_its_secret_is_off_and_with_it_ready() {
 }
 
 /// #604: `secret_remove` refuses a Secret anything names, naming what; Bowerbird's own
-/// without a hint, and `secret_set` refuses that one too. One nothing names is removed.
+/// without a hint, and `settings_save` refuses to set that one (#751). One nothing names is
+/// removed.
 #[tokio::test]
 async fn a_secret_in_use_is_refused_and_an_unused_one_removed() {
     let dir = tempfile::tempdir().expect("temp dir");
@@ -291,18 +292,16 @@ async fn a_secret_in_use_is_refused_and_an_unused_one_removed() {
     assert_eq!(kind, bowerbird_core::ErrorKind::Conflict);
     assert_eq!(message, "Secret session-signing-key is used by session");
     assert_eq!(hint, None);
-    let context = CallContext {
-        caller: Caller::User(bowerbird_core::id::UserId::generate()),
-    };
-    let input = json!({"name": "session-signing-key", "value": "x"});
-    let error = match app.registry.call(context, "secret_set", input).await {
-        Ok(answer) => panic!("session-signing-key set: {answer}"),
-        Err(error) => error,
-    };
-    assert_eq!(error.kind, bowerbird_core::ErrorKind::Conflict);
+    let answer = call(
+        &app,
+        "settings_save",
+        json!({"secrets": {"session-signing-key": "x"}}),
+    )
+    .await;
     assert_eq!(
-        error.message,
-        "Secret session-signing-key is used by session"
+        answer["errors"],
+        json!([{"kind": null, "id": null, "field": "session-signing-key", "message": "Secret session-signing-key is used by session"}]),
+        "{answer}"
     );
     let (kind, message, hint) = refused("indexer.ok.access.password").await;
     assert_eq!(kind, bowerbird_core::ErrorKind::Conflict);
@@ -331,4 +330,67 @@ async fn a_secret_in_use_is_refused_and_an_unused_one_removed() {
             "session-signing-key"
         ]
     );
+}
+
+/// #746: an agent changes a setting, a Config item and a Secret through settings_save
+/// alone, reads each back, and is told by name of a key no field names.
+#[tokio::test]
+async fn settings_save_is_the_one_write_for_settings_config_and_secrets() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let app = start(dir.path());
+    let mut writes: Vec<&str> = app
+        .registry
+        .iter()
+        .filter(|spec| !spec.read_only)
+        .map(|spec| spec.name)
+        .filter(|name| {
+            ["settings_", "config_", "secret_"]
+                .iter()
+                .any(|area| name.starts_with(area))
+        })
+        .collect();
+    writes.sort_unstable();
+    assert_eq!(writes, ["secret_remove", "settings_save"]);
+
+    let values = json!({"values": {"wants.ask_after_days": 9}});
+    let answer = call(&app, "settings_save", values).await;
+    assert_eq!(answer["errors"], json!([]), "{answer}");
+    let view = call(&app, "settings_get", json!({})).await;
+    assert_eq!(view["values"]["wants"]["ask_after_days"], 9);
+
+    let profile =
+        |item: Value| json!({"config": [{"kind": "profile", "id": "mine", "item": item}]});
+    let levels = json!({"levels": [{"resolution": "1080p"}]});
+    let answer = call(&app, "settings_save", profile(levels)).await;
+    assert_eq!(answer["config"][0]["action"], "create", "{answer}");
+    let listed = call(&app, "config_list", json!({"kind": "profile"})).await;
+    assert_eq!(listed["kinds"][0]["items"][0]["id"], "mine", "{listed}");
+    let answer = call(&app, "settings_save", profile(Value::Null)).await;
+    assert_eq!(answer["config"][0]["action"], "delete", "{answer}");
+
+    let secrets = json!({"secrets": {"spare": "x"}});
+    let answer = call(&app, "settings_save", secrets).await;
+    assert_eq!(answer["errors"], json!([]), "{answer}");
+    let listed = call(&app, "secret_list", json!({})).await;
+    let spare = listed["secrets"]
+        .as_array()
+        .and_then(|secrets| secrets.iter().find(|secret| secret["name"] == "spare"));
+    assert_eq!(
+        spare.map(|spare| &spare["set"]),
+        Some(&json!(true)),
+        "{listed}"
+    );
+
+    let typos = json!({
+        "values": {"wants.typo": 1},
+        "config": [{"kind": "profile", "id": "mine", "item": {"levels": [{"resolution": "1080p", "old_size": 4}]}}],
+    });
+    let answer = call(&app, "settings_save", typos).await;
+    let refused: Vec<&str> = answer["errors"]
+        .as_array()
+        .expect("errors")
+        .iter()
+        .filter_map(|error| error["field"].as_str())
+        .collect();
+    assert_eq!(refused, ["wants.typo", "levels.0.old_size"], "{answer}");
 }

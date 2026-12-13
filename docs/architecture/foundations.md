@@ -31,9 +31,9 @@ Decisions taken before any code, 2026-12-11.
 **Because:** the database stays small and safe to back up, and a cache can be deleted without thought.
 
 ### Config is files, not database rows
-**Chose:** declarative files as the source of truth, changed through plan-then-apply.
+**Chose:** declarative files as the source of truth, changed through one checked write (`settings_save`).
 **Over:** settings edited in a UI and stored in the database.
-**Because:** agents manage it; they need diffs, validation and history, and humans only need to read it.
+**Because:** agents manage it; they need validation and history, and humans only need to read it.
 
 ### One operation registry
 **Chose:** define each capability once and expose it as REST and MCP.

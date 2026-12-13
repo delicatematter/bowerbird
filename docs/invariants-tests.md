@@ -8,7 +8,7 @@ A change that moves one of these behaviours updates its row.
 
 | # | Code | Test | Mutated |
 |---|---|---|---|
-| 1 One Library | `Library::of` (`bowerbird-core/src/library.rs`) reads the one item `library`; `Library::refuse_id` refuses any other at load and plan | `a_library_under_another_id_is_refused_at_plan_and_load` | another id accepted |
+| 1 One Library | `Library::of` (`bowerbird-core/src/library.rs`) reads the one item `library`; `Library::refuse_id` refuses any other at load and save | `a_library_under_another_id_is_refused_at_check_and_load` | another id accepted |
 | 2 Everything has an id | `id::check` (`bowerbird-core/src/id.rs`); `ReleaseId::of` | `parse_refuses_another_entity_or_a_bad_body`; `release_id_is_deterministic`; `no_operation_carries_an_integer_id` | body length unchecked |
 | 3 Nobody is anonymous | `routes::authenticate` (`bowerbird-auth`); `live::still_valid` (`bowerbird-events`) re-checks an open Live stream | `no_operation_is_reachable_without_signing_in`; `anonymous_paths_are_fixed`; `setup_first_then_sign_in`; `forged_expired_and_revoked_sessions_get_the_same_answer`; `a_session_outlives_a_restart_and_ends_at_sign_out_or_a_new_password`; `a_new_password_ends_every_session_of_its_user_at_once`; `removing_a_user_ends_their_sessions_and_tokens_at_once`; `a_live_stream_ends_within_a_tick_of_its_credential` | no credential after setup let through |
 | 4 Every indexer call is rate limited | `HttpClient::send_limited` (`bowerbird-http`), or `send_in_turn` with the `Turn` only `HttpClient::turn` gives; `RateLimiter` | `a_hundred_searches_at_once_leave_at_the_configured_rate`; `a_pause_is_honoured_until_it_ends_and_spares_other_services`; `a_restart_mid_burst_grants_no_fresh_burst`; `a_spent_daily_quota_waits_for_the_next_day_across_a_restart` | `wait_turn` skipped; the Store not kept (`keep_rate_limits`). Partly: on the limiter alone; a 429 reaching the pause through a real Indexer is checked on a local run (#456) |
@@ -81,7 +81,7 @@ A change that moves one of these behaviours updates its row.
 | 9.3 | | none | No role exists to test |
 | 9.4 | | none: local run (#456) | |
 | 9.5 | | `events_before_the_cutoff_go_unless_something_still_needs_them` | |
-| 9.6 | `Config::apply` (`bowerbird-config/src/config.rs`) | `apply_writes_records_and_notifies` | files not written |
+| 9.6 | `Config::save` (`bowerbird-config/src/config.rs`) | `a_save_writes_records_and_notifies` | files not written |
 | 9.7 | `DownloadLink::marked`, `IndexerProtocol::fetch_link`, `bowerbird_http::redact` | `every_spelling_is_marked_and_filled_back`; `a_marked_link_is_filled_and_its_redirect_to_a_magnet_followed`; `the_indexers_own_values_are_marked_wherever_they_sit` | not mutated against these tests |
 | 10.1 | | `a_release_holds_the_parts_it_names` (case added) | unreleased Parts allowed in a pack |
 | 10.3 | | none | Only Indexer scripts and qBittorrent plugins exist |

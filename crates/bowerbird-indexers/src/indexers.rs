@@ -18,7 +18,7 @@ use crate::sign_in::{SiteSessions, Standing};
 
 type Built = BTreeMap<IndexerId, Arc<dyn IndexerProtocol>>;
 
-/// The Indexers in Config, each built with its script. Rebuilt only when an apply
+/// The Indexers in Config, each built with its script. Rebuilt only when a save
 /// replaces the Indexers or the Indexer scripts, so a search does not compile scripts.
 pub struct Indexers {
     config: KindReceiver<Indexer>,
@@ -38,7 +38,7 @@ struct BuiltFrom {
 }
 
 impl Indexers {
-    /// Applies each Indexer's `rate_limit` now and, under a runtime, after every apply: a
+    /// Applies each Indexer's `rate_limit` now and, under a runtime, after every save: a
     /// grab fetches its link through that limit without building an Indexer (#201).
     pub fn new(
         config: KindReceiver<Indexer>,
@@ -134,7 +134,7 @@ impl Indexers {
     fn secret(&self, name: &SecretName) -> Result<Plaintext, OperationError> {
         self.secrets.get(name).ok_or_else(|| {
             OperationError::new(ErrorKind::InvalidInput, format!("Secret {name} is not set"))
-                .with_hint("secret_set sets it")
+                .with_hint("settings_save's `secrets` sets it")
         })
     }
 
@@ -324,7 +324,7 @@ mod tests {
         );
     }
 
-    /// No search runs: a grab after a restart or an apply must see the Indexer's limit.
+    /// No search runs: a grab after a restart or a save must see the Indexer's limit.
     #[tokio::test]
     async fn each_apply_sets_the_rate_limits_without_a_search() {
         let own = RateLimit {

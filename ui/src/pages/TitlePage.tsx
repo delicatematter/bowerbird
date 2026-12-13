@@ -534,7 +534,12 @@ export function MediaPathValue({ title }: { title: Title }) {
     (change) => change.kind === "event" && change.event.name === "config_applied",
   );
   if (loaded.status === "loading") return null;
-  if (loaded.status === "failed") return <ErrorBox error={loaded.error} />;
+  if (loaded.status === "failed")
+    return loaded.error.kind === "not_found" ? (
+      <Link to="/settings/library">No Library</Link>
+    ) : (
+      <ErrorBox error={loaded.error} />
+    );
   const { media_path_id, path } = loaded.value.choice;
   return (
     <>

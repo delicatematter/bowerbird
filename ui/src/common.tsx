@@ -4,6 +4,7 @@ import type { Frame } from "./frames";
 import { type LiveMessage, emit, liveDownload, onChange, useNow } from "./live";
 import { Link, useLocation } from "./router";
 import type {
+  ConfigListOutput,
   DownloadProgress,
   Kind,
   Part,
@@ -263,6 +264,15 @@ export function useMediaPaths() {
     (change) =>
       (change.kind === "event" && change.event.name === "config_applied") ||
       (change.kind === "nudge" && change.nudge.name === "scan" && !change.nudge.running),
+  );
+}
+
+/** The Library's Config item, as `settings_save` takes it back. */
+export function useLibraryConfig() {
+  return useLoad(
+    "config_list:library",
+    () => call<ConfigListOutput>("config_list", { kind: "library" }),
+    (change) => change.kind === "event" && change.event.name === "config_applied",
   );
 }
 

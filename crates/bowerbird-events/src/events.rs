@@ -48,7 +48,7 @@ impl Events {
         }
     }
 
-    /// One task per Sink, restarted when an apply changes it. Returns once every Sink has
+    /// One task per Sink, restarted when a save changes it. Returns once every Sink has
     /// its cursor, so no later Event is missed.
     pub async fn start_sinks(&self) -> Result<(), StoreError> {
         let runner = self.runner.clone();
@@ -114,7 +114,7 @@ struct Runner {
 }
 
 impl Runner {
-    /// Starts the kind's Sinks now and follows every apply after.
+    /// Starts the kind's Sinks now and follows every save after.
     async fn watch<K, F, R>(&self, mut sinks: KindReceiver<K>, start: R) -> Result<(), StoreError>
     where
         K: ConfigKind + PartialEq + Clone,
@@ -130,7 +130,7 @@ impl Runner {
             while sinks.changed().await.is_ok() {
                 let wanted = Arc::clone(&sinks.borrow_and_update());
                 if let Err(error) = runner.reconcile(&mut running, &wanted, &start).await {
-                    // The next apply retries whatever did not start.
+                    // The next save retries whatever did not start.
                     tracing::error!(%error, kind = K::KEY, "starting sinks");
                 }
             }
@@ -219,7 +219,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn an_apply_restarts_changed_sinks_and_forgets_removed_ones() {
+    async fn a_save_restarts_changed_sinks_and_forgets_removed_ones() {
         let dir = tempfile::tempdir().unwrap();
         let store = Store::open(dir.path().join("bowerbird.db"), &[crate::TABLES]).unwrap();
         let runner = Runner {
