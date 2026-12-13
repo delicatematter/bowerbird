@@ -12,6 +12,19 @@
 **Because:** both usually mount the library at the same paths (#101), and Bowerbird never moves what a library holds (#159 8.11).
 **Revisit if:** a Radarr or Sonarr in another container mounts the library elsewhere, so every file shows as outside.
 
+### A source's root folder gives its Titles the Tag its Root holds
+**Chose:** each film's and show's `rootFolderPath` is matched to a Root, and the Title takes the Tag that Root `holds`, so placement puts a Want where the source kept its kind. `import_check` lists each root folder with its count and Root.
+
+| Root folder | Root | Tag |
+| --- | --- | --- |
+| named in `radarr_root_folders` or `sonarr_root_folders` | the one named, wherever it is | what it holds |
+| at the path of a Root that holds a Tag (a trailing `/` aside) | that Root | what it holds |
+| neither | none, listed so | none |
+
+**Over:** the folder's name as a Tag (`/standup` → `standup`); a Root guessed from a similar path.
+**Because:** a Radarr or Sonarr may sort by root folder and use no tags (#531); Bowerbird places by the Tag a Root holds. The folder's name is the source's word; the mapping only names a Root, files still count at the path the source gives.
+**Revisit if:** sources' root folders stop lining up with Roots one to one.
+
 ### Wanted is what the source monitors and has no file of
 **Chose:** a monitored film without a file, or a show with a monitored episode without one (or that follows new seasons), gets a Want under the step's Profile; a Profile a person already gave the Title stands. A show's Want leaves out the episodes whose files lie outside every Root, so a season held elsewhere is chosen by episode. Held with nothing missing, the Title takes the Profile; unmonitored and held, never upgrade.
 **Over:** Takeover's rule that the Library decides what is missing.

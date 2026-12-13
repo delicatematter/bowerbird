@@ -18,8 +18,10 @@ pub struct SourceItem {
     /// A show's; `None` for a film.
     pub show: Option<ShowMonitoring>,
     pub files: Vec<SourceFile>,
-    /// The source's tag labels.
+    /// The source's tag labels, and the Tag its root folder's Root holds.
     pub tags: Vec<String>,
+    /// The source's root folder it lies under, at the path the source sees.
+    pub root_folder: Option<PathBuf>,
 }
 
 /// A file the source recorded, at the path the source sees.

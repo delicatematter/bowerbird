@@ -1,7 +1,9 @@
+use std::collections::BTreeMap;
+use std::path::PathBuf;
 use std::pin::pin;
 use std::sync::Arc;
 
-use bowerbird_core::id::ProfileId;
+use bowerbird_core::id::{ProfileId, RootId};
 use bowerbird_core::{
     CallContext, ErrorKind, Event, EventBus, NoInput, Nudge, Operation, OperationError, Registry,
     RegistryError, date,
@@ -19,6 +21,7 @@ use crate::arr::{ApiKey, Arr, ArrAccess, Listed};
 use crate::import_item::{ImportCounts, Roots, find_files, import_item};
 use crate::import_source::ImportSource;
 use crate::monitored::SourceItem;
+use crate::root_folder::{RootFolderFound, RootFolders};
 
 /// Radarr and Sonarr are the person's own, on their network: each call is a local database
 /// read, so they are paced far above an Indexer.
@@ -83,6 +86,10 @@ pub struct ImportInput {
     #[serde(default)]
     #[schemars(extend("writeOnly" = true))]
     pub radarr_api_key: Option<ApiKey>,
+    /// A Radarr root folder, as Radarr sees it, and the Root whose Tag its films take, where
+    /// that Root is at another path. A folder not named takes the Root at its own path.
+    #[serde(default)]
+    pub radarr_root_folders: BTreeMap<String, RootId>,
     /// Sonarr's web address, e.g. `http://sonarr:8989`: read for shows.
     #[serde(default)]
     pub sonarr_url: Option<String>,
@@ -90,6 +97,9 @@ pub struct ImportInput {
     #[serde(default)]
     #[schemars(extend("writeOnly" = true))]
     pub sonarr_api_key: Option<ApiKey>,
+    /// As `radarr_root_folders`, for Sonarr's shows.
+    #[serde(default)]
+    pub sonarr_root_folders: BTreeMap<String, RootId>,
     /// The Profile of what they monitor. Default: 4k-preferred, not the caller's New
     /// Want Profile, which an import never sets.
     #[serde(default)]
@@ -106,6 +116,8 @@ pub struct SourceFound {
     pub wanted: u32,
     /// Files under no Root of the Library.
     pub outside: u32,
+    /// Its root folders by path.
+    pub root_folders: Vec<RootFolderFound>,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -130,7 +142,10 @@ pub struct ImportState {
 
 impl Shared {
     /// The sources given, each checked as far as it can be without a call.
-    fn arrs(&self, input: ImportInput) -> Result<(Vec<Arr>, ProfileId), OperationError> {
+    fn arrs(
+        &self,
+        input: ImportInput,
+    ) -> Result<(Vec<(Arr, RootFolders)>, ProfileId), OperationError> {
         let profile_id = input
             .profile_id
             .unwrap_or_else(bowerbird_rules::default_profile);
@@ -142,11 +157,22 @@ impl Shared {
                 ..error
             })?;
         let given = [
-            (ImportSource::Radarr, input.radarr_url, input.radarr_api_key),
-            (ImportSource::Sonarr, input.sonarr_url, input.sonarr_api_key),
+            (
+                ImportSource::Radarr,
+                input.radarr_url,
+                input.radarr_api_key,
+                input.radarr_root_folders,
+            ),
+            (
+                ImportSource::Sonarr,
+                input.sonarr_url,
+                input.sonarr_api_key,
+                input.sonarr_root_folders,
+            ),
         ];
+        let library = self.placement.library();
         let mut arrs = Vec::new();
-        for (source, url, api_key) in given {
+        for (source, url, api_key, root_folders) in given {
             if url.is_none() && api_key.is_none() {
                 continue;
             }
@@ -154,7 +180,9 @@ impl Shared {
                 url: url.unwrap_or_default(),
                 api_key: api_key.unwrap_or_default(),
             };
-            arrs.push(Arr::new(source, access, self.http.clone())?);
+            let field = format!("{}_root_folders", source.as_str());
+            let root_folders = RootFolders::of(library.as_ref(), root_folders, &field)?;
+            arrs.push((Arr::new(source, access, self.http.clone())?, root_folders));
         }
         if arrs.is_empty() {
             return Err(OperationError::new(
@@ -171,7 +199,12 @@ impl Shared {
 
     /// Each item in turn, in its own transaction: a run stopped part way keeps what it
     /// did, and running it again finishes the rest.
-    async fn run(self: Arc<Self>, arrs: Vec<Arr>, profile_id: ProfileId, by: String) {
+    async fn run(
+        self: Arc<Self>,
+        arrs: Vec<(Arr, RootFolders)>,
+        profile_id: ProfileId,
+        by: String,
+    ) {
         let roots = self.roots();
         let error = match self.list(arrs).await {
             Ok(sources) => self.bring_all(sources, &roots, &profile_id).await,
@@ -214,9 +247,12 @@ impl Shared {
     }
 
     /// Every source's films or shows, counted before the slow part.
-    async fn list(&self, arrs: Vec<Arr>) -> Result<Vec<(Arr, Listed)>, OperationError> {
+    async fn list(
+        &self,
+        arrs: Vec<(Arr, RootFolders)>,
+    ) -> Result<Vec<(Arr, RootFolders, Listed)>, OperationError> {
         let mut sources = Vec::new();
-        for arr in arrs {
+        for (arr, root_folders) in arrs {
             let listed = arr.list().await?;
             {
                 let mut state = self.state.lock().await;
@@ -225,7 +261,7 @@ impl Shared {
                     ImportSource::Sonarr => state.counts.shows += count(listed.len()),
                 }
             }
-            sources.push((arr, listed));
+            sources.push((arr, root_folders, listed));
         }
         self.bus.nudge(Nudge::Import { running: true });
         Ok(sources)
@@ -234,15 +270,18 @@ impl Shared {
     /// Why it stopped short, if it did.
     async fn bring_all(
         &self,
-        sources: Vec<(Arr, Listed)>,
+        sources: Vec<(Arr, RootFolders, Listed)>,
         roots: &Roots,
         profile_id: &ProfileId,
     ) -> Option<String> {
-        for (arr, listed) in sources {
+        for (arr, root_folders, listed) in sources {
             let mut items = pin!(arr.items(listed));
             while let Some(item) = items.next().await {
                 let brought = match item {
-                    Ok(item) => self.bring(item, roots, profile_id).await,
+                    Ok(mut item) => {
+                        root_folders.tag_item(&mut item);
+                        self.bring(item, roots, profile_id).await
+                    }
                     Err(failed) => Err(failed),
                 };
                 if let Err(stopped) = brought {
@@ -304,8 +343,8 @@ impl Operation for ImportCheck {
     const NAME: &'static str = "import_check";
     const DESCRIPTION: &'static str = "Read a Radarr, a Sonarr or both and count what an \
         import would find: films or shows, files, those monitored with something missing, \
-        and files under no Root of the Library. Changes nothing anywhere; the API key is \
-        used for this call only and never kept.";
+        files under no Root of the Library, and each root folder with the Root it matches. \
+        Changes nothing anywhere; the API key is used for this call only and never kept.";
     const READ_ONLY: bool = true;
     type Input = ImportInput;
     type Output = ImportFound;
@@ -321,15 +360,17 @@ impl Operation for ImportCheck {
             radarr: None,
             sonarr: None,
         };
-        for arr in arrs {
+        for (arr, root_folders) in arrs {
             let listed = arr.list().await?;
             let mut counts = SourceFound {
                 titles: count(listed.len()),
                 ..SourceFound::default()
             };
+            let mut folders = Vec::new();
             let mut items = pin!(arr.items(listed));
             while let Some(item) = items.next().await {
                 let item = item?;
+                folders.extend(item.root_folder.clone());
                 counts.files += count(item.files.len());
                 let outside = item.files.iter();
                 counts.outside +=
@@ -341,6 +382,7 @@ impl Operation for ImportCheck {
                     };
                 counts.wanted += u32::from(wanted);
             }
+            counts.root_folders = root_folders.found(folders.iter().map(PathBuf::as_path));
             match arr.source() {
                 ImportSource::Radarr => found.radarr = Some(counts),
                 ImportSource::Sonarr => found.sonarr = Some(counts),
@@ -357,9 +399,9 @@ impl Operation for ImportRun {
     const DESCRIPTION: &'static str = "Bring what a Radarr, a Sonarr or both hold into the \
         Library, once: each film and show becomes a Title with its ids, the files it has \
         under a Root are adopted where they lie (a file under no Root is counted and \
-        listed, never moved), its tags become Tags, and what it monitors and has no file \
-        of becomes a Want under profile_id; held with nothing missing, the Title takes the \
-        Profile, and unmonitored, never upgrade. Nothing is written to Radarr or Sonarr. \
+        listed, never moved), its tags and the Tag its root folder's Root holds become \
+        Tags, and what it monitors and has no file of becomes a Want under profile_id; held \
+        with nothing missing, the Title takes the Profile, and unmonitored, never upgrade. Nothing is written to Radarr or Sonarr. \
         Answers at once; import_get shows its counts as it goes. \
         Running it again adds only what is new. Refused while one runs. The API key lives \
         in memory for the run only; a restart stops the run, and running it again \

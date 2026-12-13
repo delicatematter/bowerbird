@@ -1398,6 +1398,16 @@ export type RootChoice = {
   root_id: RootId;
 };
 
+/** One root folder of a source, as `import_check` shows it. */
+export type RootFolderFound = {
+  /** As the source gave it. */
+  path: string;
+  /** The Root it matches; none and its Titles get no Tag from it. */
+  root_id: RootId | null;
+  /** Its films or shows. */
+  titles: number;
+};
+
 /** A Root's id, as the Library's Config item names it. */
 export type RootId = string;
 
@@ -1751,6 +1761,8 @@ export type SourceFound = {
   files: number;
   /** Files under no Root of the Library. */
   outside: number;
+  /** Its root folders by path. */
+  root_folders: RootFolderFound[];
   /** Films or shows. */
   titles: number;
   /** Monitored with something it has no file of. */
@@ -3169,12 +3181,19 @@ export type ImportCheckInput = {
   /** Radarr's Settings > General > API Key. */
   radarr_api_key?: ApiKey | null;
   /**
+   * A Radarr root folder, as Radarr sees it, and the Root whose Tag its films take, where
+   * that Root is at another path. A folder not named takes the Root at its own path.
+   */
+  radarr_root_folders?: Record<string, RootId>;
+  /**
    * Radarr's web address, e.g. `http://radarr:7878`: read for films. Give a Radarr, a
    * Sonarr or both.
    */
   radarr_url?: string | null;
   /** Sonarr's Settings > General > API Key. */
   sonarr_api_key?: ApiKey | null;
+  /** As `radarr_root_folders`, for Sonarr's shows. */
+  sonarr_root_folders?: Record<string, RootId>;
   /** Sonarr's web address, e.g. `http://sonarr:8989`: read for shows. */
   sonarr_url?: string | null;
 };
@@ -3190,12 +3209,19 @@ export type ImportRunInput = {
   /** Radarr's Settings > General > API Key. */
   radarr_api_key?: ApiKey | null;
   /**
+   * A Radarr root folder, as Radarr sees it, and the Root whose Tag its films take, where
+   * that Root is at another path. A folder not named takes the Root at its own path.
+   */
+  radarr_root_folders?: Record<string, RootId>;
+  /**
    * Radarr's web address, e.g. `http://radarr:7878`: read for films. Give a Radarr, a
    * Sonarr or both.
    */
   radarr_url?: string | null;
   /** Sonarr's Settings > General > API Key. */
   sonarr_api_key?: ApiKey | null;
+  /** As `radarr_root_folders`, for Sonarr's shows. */
+  sonarr_root_folders?: Record<string, RootId>;
   /** Sonarr's web address, e.g. `http://sonarr:8989`: read for shows. */
   sonarr_url?: string | null;
 };

@@ -365,6 +365,7 @@ mod tests {
             show: None,
             files: Vec::new(),
             tags: vec!["4K Kids".into()],
+            root_folder: None,
         }
     }
 
@@ -411,6 +412,7 @@ mod tests {
             }),
             files: Vec::new(),
             tags: Vec::new(),
+            root_folder: None,
         }
     }
 

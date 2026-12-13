@@ -237,6 +237,7 @@ fn film(movie: Movie, tags: Vec<String>) -> SourceItem {
         show: None,
         files,
         tags,
+        root_folder: root_folder(movie.root_folder_path),
     }
 }
 
@@ -317,6 +318,7 @@ fn show(
         show: Some(ShowMonitoring { seasons, follow }),
         files,
         tags,
+        root_folder: root_folder(series.root_folder_path),
     }
 }
 
@@ -327,6 +329,10 @@ fn labels(tags: &HashMap<u64, String>, ids: &[u64]) -> Vec<String> {
 /// Radarr and Sonarr write 0 for an unknown year.
 fn year(year: Option<u32>) -> Option<u16> {
     year.filter(|y| *y > 0).and_then(|y| u16::try_from(y).ok())
+}
+
+fn root_folder(path: Option<String>) -> Option<PathBuf> {
+    path.filter(|path| !path.is_empty()).map(PathBuf::from)
 }
 
 /// They send `""` for none.
@@ -351,6 +357,7 @@ struct Movie {
     #[serde(default)]
     has_file: bool,
     movie_file: Option<MovieFile>,
+    root_folder_path: Option<String>,
     #[serde(default)]
     tags: Vec<u64>,
 }
@@ -373,6 +380,7 @@ struct Series {
     monitored: bool,
     series_type: Option<String>,
     monitor_new_items: Option<String>,
+    root_folder_path: Option<String>,
     #[serde(default)]
     seasons: Vec<SeriesSeason>,
     #[serde(default)]

@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { call, type OperationError } from "../api";
-import { ErrorBox, Loading, loadRoots, toOperationError, useAction, useChoices, useLoad } from "../common";
+import { ErrorBox, Loading, toOperationError, useAction, useChoices, useLoad, useRoots } from "../common";
 import type { LiveMessage } from "../live";
 import { ProfileSelect } from "../profile-select";
 import { navigate, useLocation } from "../router";
@@ -91,7 +91,7 @@ function HoldsTags() {
 }
 
 function Paths({ onNext }: { onNext: () => void }) {
-  const roots = useLoad("root_list", loadRoots, onboardingChanged);
+  const roots = useRoots();
   const [path, setPath] = useState("");
   const [name, setName] = useState<string>();
   const [filesystem, setFilesystem] = useState("");
@@ -290,6 +290,8 @@ function resultRows(counts: ImportCounts): [string, number][] {
 function ImportStep({ onNext }: { onNext: () => void }) {
   const choices = useChoices();
   const run = useLoad("import_get", () => call<ImportGetOutput>("import_get"), importChanged);
+  const roots = useRoots();
+  const [mapped, setMapped] = useState<Record<Source, Record<string, string>>>({ radarr: {}, sonarr: {} });
   const [given, setGiven] = useState<Record<Source, { url: string; api_key: string }>>({
     radarr: { url: "", api_key: "" },
     sonarr: { url: "", api_key: "" },
@@ -298,15 +300,29 @@ function ImportStep({ onNext }: { onNext: () => void }) {
   const [found, setFound] = useState<ImportCheckOutput>();
   const [busy, setBusy] = useState<"check" | "import">();
   const [error, setError] = useState<OperationError>();
-  if (choices.status === "loading" || run.status === "loading") return <Loading />;
+  if (choices.status === "loading" || run.status === "loading" || roots.status === "loading") return <Loading />;
   if (choices.status === "failed") return <ErrorBox error={choices.error} />;
   if (run.status === "failed") return <ErrorBox error={run.error} />;
+  if (roots.status === "failed") return <ErrorBox error={roots.error} />;
   const state = run.value;
+  const rootIds = Object.entries(roots.value.roots).filter(([, r]) => r.holds).map(([id]) => id);
   const profileId = profile ?? choices.value.newWantProfileId;
   const input = () => {
     const access = (source: Source) =>
-      given[source].url.trim() ? { [`${source}_url`]: given[source].url, [`${source}_api_key`]: given[source].api_key } : {};
+      given[source].url.trim()
+        ? {
+            [`${source}_url`]: given[source].url,
+            [`${source}_api_key`]: given[source].api_key,
+            [`${source}_root_folders`]: mapped[source],
+          }
+        : {};
     return { ...access("radarr"), ...access("sonarr"), profile_id: profileId };
+  };
+  const map = (source: Source, folder: string, rootId: string) => {
+    const next = { ...mapped[source] };
+    if (rootId) next[folder] = rootId;
+    else delete next[folder];
+    setMapped({ ...mapped, [source]: next });
   };
   // A run that stopped short says why, led by its field, as a call's error does.
   const shown = error ?? (state.error ? ({ kind: "unavailable", message: state.error } as OperationError) : undefined);
@@ -357,6 +373,34 @@ function ImportStep({ onNext }: { onNext: () => void }) {
             {beside(`${source}_api_key`)}
           </label>
           {found?.[source] && <Facts rows={foundRows(titles, found[source])} />}
+          {found?.[source] && found[source].root_folders.length > 0 && (
+            <table className="list" aria-label="Root folders">
+              <tbody>
+                {found[source].root_folders.map((folder) => (
+                  <tr key={folder.path}>
+                    <td>
+                      <code>{folder.path}</code>
+                    </td>
+                    <td className="count">{folder.titles}</td>
+                    <td>
+                      <select
+                        aria-label={`Root for ${folder.path}`}
+                        value={mapped[source][folder.path] ?? folder.root_id ?? ""}
+                        onChange={(e) => map(source, folder.path, e.target.value)}
+                      >
+                        {folder.root_id === null && <option value="">None</option>}
+                        {rootIds.map((id) => (
+                          <option key={id} value={id}>
+                            {id}
+                          </option>
+                        ))}
+                      </select>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
         </fieldset>
       ))}
       <label>
