@@ -1290,9 +1290,9 @@ impl Engine {
     /// at once (#159 2.8): a Job collecting for the Title is judged again under it, which
     /// chooses now or moves `choose_at`, and what [`search_now`] gives is searched like any
     /// search, through the Indexers' rate limits, not when the comb reaches it. `want_changed`
-    /// says what it did when the Title has a Want, `title_changed` otherwise. Left to the
-    /// project (#370): whether a running Download the new Profile refuses is stopped, and
-    /// whether a held file that meets no Level is replaced; until then neither is touched.
+    /// says what it did when the Title has a Want, `title_changed` otherwise. A running
+    /// Download is left to finish, and a held file that meets no Level is never replaced
+    /// (#159 2.6).
     pub async fn set_title(
         &self,
         title_id: TitleId,
