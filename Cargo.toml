@@ -52,7 +52,7 @@ hmac = "0.13"
 html5ever = "0.40"
 markup5ever_rcdom = "0.40"
 http = "1"
-# RFC 2822 parsing for feed dates; no time zone database needed.
+# Script dates; bowerbird-indexers bundles the zone database (script.md).
 jiff = { version = "1", default-features = false, features = ["std"] }
 # Header parsing only, pure Rust (no ffmpeg: hard rule 1).
 matroska = "0.30"

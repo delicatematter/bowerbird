@@ -19,7 +19,7 @@
 use std::path::{Path, PathBuf};
 
 use bowerbird_core::Access;
-use bowerbird_core::id::IndexerId;
+use bowerbird_core::id::{IndexerId, IndexerScriptId};
 use bowerbird_indexers::{Contract, Hosts, IndexerScript, ListingPage, built_in};
 use bowerbird_script::{ScriptHost, ScriptLimits};
 use regex::Regex;
@@ -174,4 +174,18 @@ fn a_key_in_a_fixture_is_found_by_its_look() {
              "name": "Dune.2021.1080p.BluRay.x264-PLUME",
              "marker": "⟦access:passkey⟧", "at": "2026-12-12T18:07:27Z"}"#;
     assert_eq!(keys_in(text), ["a3f9c2e81b7d4f6a9c0e2b5d8f1a4c7e"]);
+}
+
+#[test]
+fn tracker_three_asks_for_the_next_page_by_number() {
+    let host = host();
+    let script = &built_in()[&IndexerScriptId::new("tracker_three")];
+    let compiled = host.compile(&script.source).unwrap();
+    let feed = json!({ "url": "https://tracker-three.example/", "next": 2 });
+    let request: Value = host.call(&compiled, "feed_request", &feed).unwrap();
+    let url = Url::parse(request["url"].as_str().unwrap()).unwrap();
+    assert!(
+        url.query_pairs().any(|(k, v)| k == "page_no" && v == "2"),
+        "{url}"
+    );
 }

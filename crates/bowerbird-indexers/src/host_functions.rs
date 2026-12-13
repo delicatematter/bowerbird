@@ -1,11 +1,13 @@
-//! What an Indexer script can call. All pure: none reads a file, the network, the clock
-//! or a zone database, so a script's output depends on its input alone.
+//! What an Indexer script can call. All pure: none reads a file, the network or the
+//! clock, and the zone database is compiled in, so a script's output depends on its input
+//! alone.
 
 use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, Mutex};
 
 use bowerbird_core::{SecretMarker, percent_encode_marked};
 use jiff::fmt::rfc2822::DateTimeParser;
+use jiff::tz::TimeZone;
 use regex::{Regex, RegexBuilder};
 use rhai::{Array, Dynamic, Engine, EvalAltResult, Map};
 
@@ -24,6 +26,7 @@ pub fn register_host_functions(engine: &mut Engine) {
         })
         .register_fn("from_unix", from_unix)
         .register_fn("date", date)
+        .register_fn("date", date_in)
         .register_fn("rfc2822", rfc2822)
         .register_fn("size", size)
         .register_fn("regex_match", regex_match)
@@ -76,13 +79,25 @@ fn from_unix(seconds: i64) -> Dynamic {
 /// `text` read by a strftime `format`; without an offset in it, the time is UTC. Text it
 /// cannot read comes back as it is, so the contract drops the Listing naming the value.
 fn date(text: &str, format: &str) -> Dynamic {
+    read_date(text, format, &TimeZone::UTC)
+}
+
+/// As `date`, but a time without an offset is in the IANA `zone`.
+fn date_in(text: &str, format: &str, zone: &str) -> Answer {
+    let zone = jiff::tz::db()
+        .get(zone)
+        .map_err(|e| error(format!("date: {e}")))?;
+    Ok(read_date(text, format, &zone))
+}
+
+fn read_date(text: &str, format: &str, zone: &TimeZone) -> Dynamic {
     let Ok(parsed) = jiff::fmt::strtime::parse(format, text) else {
         return text.into();
     };
     let at = parsed.to_timestamp().or_else(|_| {
         parsed
             .to_datetime()
-            .and_then(|datetime| jiff::tz::Offset::UTC.to_timestamp(datetime))
+            .and_then(|datetime| zone.to_ambiguous_timestamp(datetime).compatible())
     });
     at.map_or_else(|_| text.into(), |at| at.to_string().into())
 }
@@ -369,6 +384,8 @@ mod tests {
                     hd: regex_match(body.name, "1080p"),
                     size: size("1.5 GB"),
                     bad: date("nope", "%Y"),
+                    winter: date("2026-12-13 00:13:49", "%Y-%m-%d %H:%M:%S", "Europe/Budapest"),
+                    summer: date("2026-07-01 12:00:00", "%Y-%m-%d %H:%M:%S", "Europe/Budapest"),
                 }
             }"#,
             json!({"body": r#"{"name": "Film.Name.2024.1080p", "time": 1733510620}"#}),
@@ -379,8 +396,20 @@ mod tests {
                 "at": "2024-12-06T18:43:40Z", "on": "2024-12-06T18:43:00Z",
                 "mail": "2024-12-06T18:43:40Z", "title": "Film.Name", "year": "2024",
                 "hd": true, "size": 1_500_000_000, "bad": "nope",
+                "winter": "2026-12-12T23:13:49Z", "summer": "2026-07-01T10:00:00Z",
             })
         );
+    }
+
+    #[test]
+    fn an_unknown_zone_fails_the_script() {
+        let mut host = ScriptHost::new(ScriptLimits::default());
+        register_host_functions(host.engine_mut());
+        let script = host
+            .compile(r#"fn main(x) { date("2026-12-13 00:13", "%Y-%m-%d %H:%M", "Mars/Olympus") }"#)
+            .unwrap();
+        let error = host.call::<Value, Value>(&script, "main", &json!(null));
+        assert!(error.unwrap_err().to_string().contains("Mars/Olympus"));
     }
 
     #[test]
