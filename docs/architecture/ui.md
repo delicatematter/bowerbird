@@ -161,10 +161,16 @@ The project (#369): pages read like a control panel, not a narrator. A page show
 **Revisit if:** TMDB's multi-search is wired into `MetadataSource`; then one call.
 
 ### The add dialog previews the Media path through `title_lookup`
-**Chose:** `title_lookup` runs the Classifier on the fetched metadata and the Media path choice on an unsaved Title, whose fresh id is never stored. The dialog shows the Media path only when the Library has more than one, as a choice among its holders when more than one Media path holds one of its Tags; `want_add` gets `media_path_id` only when the person changed it.
+**Chose:** `title_lookup` runs the Classifier on the fetched metadata and the Media path choice on an unsaved Title, whose fresh id is never stored, and serves the Media paths a person may pick in the order offered, each read-only or not (`media_paths`). The dialog lists them as served, the first writable one picked; `want_add` gets `media_path_id` only when the person changed it.
 **Over:** adding first and showing them on the Want page; a separate preview operation.
 **Because:** a person or agent should see where something lands before asking for it, and lookup already fetches the facts the Classifier reads. The choice reads only the Tags, so an unsaved Title answers the same as a stored one without files or a pick. Sending the Media path only when changed keeps a later Tag edit able to move a Title that has no files yet.
 **Revisit if:** the Media path choice reads something only a stored Title has.
+
+### A film's Profile reads in GB for its running time
+**Chose:** where a film's running time is known (the add dialog, Want and Title pages), its Profile's Levels read in GB for that time ("2160p 10 to 113 GB, target 23 GB" for 151 minutes): the page scales `profile_list`'s `two_hours` sizes, defaults filled in, to its minutes. GB/h stays in Settings > Profiles; a show, whose episodes differ in length, keeps GB/h too.
+**Over:** `profile_list` or `title_lookup` serving sizes for a running time.
+**Because:** a collector thinks in file sizes (#785). The server already serves the sizes for one running time; scaling them is a multiplication, not a rule, and a second call per dialog, or sizes for every Profile in `title_lookup`, buys nothing.
+**Revisit if:** a Level's size stops being linear in the running time.
 
 ### Removing states its consequence from a plan
 **Chose:** `title_remove` with `plan: true` returns the file count and whether removing deletes them; the page asks with those words.

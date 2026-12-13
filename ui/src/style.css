@@ -1970,6 +1970,10 @@ tr.arrived {
   white-space: nowrap;
 }
 
+.wants .out {
+  white-space: nowrap;
+}
+
 .wants .state-lines {
   display: flex;
   flex-direction: column;

@@ -43,6 +43,10 @@ pub struct WantDetail {
     /// The read-only Media path it waits on, while its `state` is `read_only`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub read_only_media_path: Option<MediaPathId>,
+    /// `YYYY-MM-DD`, UTC: the day its first Part not out yet is out. Absent when every Part
+    /// is out or none not out yet is dated.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub out_date: Option<String>,
 }
 
 impl From<Want> for WantDetail {
@@ -53,6 +57,7 @@ impl From<Want> for WantDetail {
             missed: Vec::new(),
             collecting: Vec::new(),
             read_only_media_path: None,
+            out_date: None,
         }
     }
 }

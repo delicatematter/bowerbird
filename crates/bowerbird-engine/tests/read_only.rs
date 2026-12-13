@@ -101,7 +101,7 @@ async fn a_want_for_a_read_only_media_path_is_refused_with_its_name() {
     );
     let wants = world
         .store
-        .call(|c| bowerbird_store::want::list(c, None, 0, 10))
+        .call(|c| bowerbird_store::want::list(c, None, Default::default(), 0, 10))
         .await
         .unwrap();
     assert_eq!(wants.1, 0, "nothing was added");

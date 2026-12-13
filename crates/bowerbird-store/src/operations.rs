@@ -101,7 +101,7 @@ pub struct WantAddInput {
     /// it the New Want Profile of the caller's user, if any.
     #[serde(default)]
     pub profile_id: Option<ProfileId>,
-    /// The Media path its files go to: any Media path, usually one of title_lookup's `media_path_choice.holders`. Default: the one
+    /// The Media path its files go to: any Media path, usually one of title_lookup's `media_paths`. Default: the one
     /// holding its narrowest Tag, else the default Media path. Files already in a Media path keep it
     /// there.
     #[serde(default)]
@@ -279,6 +279,9 @@ pub struct WantListInput {
     /// Only Wants whose Title's name contains this, case aside.
     #[serde(default)]
     pub name: Option<String>,
+    /// `state` (default) or `out` (soonest `out_date` first).
+    #[serde(default)]
+    pub sort: want::WantSort,
     #[serde(default)]
     pub offset: Offset,
     #[serde(default)]
@@ -304,7 +307,9 @@ impl Operation for WantList {
         cancelled Want is gone; its Title stays in the Library. `needs_pick` marks one whose name fits several Titles: pass the \
         chosen tmdb_id to want_match. `read_only` marks one whose Media path (`read_only_media_path`) is \
         read-only: no Job starts for it. \
-        `missed` says why the last search of a missing film or episode took nothing.";
+        `missed` says why the last search of a missing film or episode took nothing. \
+        `out_date` is the day its first film or episode not out yet is out; `sort: out` \
+        lists the soonest first.";
     const READ_ONLY: bool = true;
     type Input = WantListInput;
     type Output = WantListOutput;
@@ -321,7 +326,8 @@ impl Operation for WantList {
         let (wants, total) = self
             .store
             .call(move |connection| {
-                let (wants, total) = want::list(connection, name.as_deref(), offset.get(), limit)?;
+                let (wants, total) =
+                    want::list(connection, name.as_deref(), input.sort, offset.get(), limit)?;
                 let mut wants: Vec<WantDetail> = wants.into_iter().map(WantDetail::from).collect();
                 for want in &mut wants {
                     want::with_searched_at(connection, want)?;
@@ -329,6 +335,7 @@ impl Operation for WantList {
                 want::with_missed(connection, &mut wants)?;
                 want::with_collecting(connection, &priorities, &mut wants)?;
                 want::with_read_only_media_path(connection, &read_only_media_path_of, &mut wants)?;
+                want::with_out_date(connection, &mut wants)?;
                 Ok((wants, total))
             })
             .await?;
@@ -414,7 +421,7 @@ impl Operation for WantGet {
     const NAME: &'static str = "want_get";
     const DESCRIPTION: &'static str = "Get one open Want: its Title, Profile, Scope and \
         progress, with the Title's Parts, each with its release dates, `out_date` and \
-        `running_minutes`. `needs_pick`: its name fits several Titles; \
+        `running_minutes`; the Want's `out_date` is the soonest of its Parts not out yet. `needs_pick`: its name fits several Titles; \
         match_attempt_list has them, want_match with a tmdb_id picks one. \
         `read_only`: its Media path (`read_only_media_path`) is read-only, so no Job starts for it. \
         `missed` says why the last search of a missing film or episode took nothing: \
@@ -442,6 +449,7 @@ impl Operation for WantGet {
                     &read_only_media_path_of,
                     std::slice::from_mut(&mut want),
                 )?;
+                want::with_out_date(connection, std::slice::from_mut(&mut want))?;
                 let title_id = &want.want.title.id;
                 let parts = want::parts(connection, title_id)?;
                 let running = want::running_minutes(connection, title_id)?;

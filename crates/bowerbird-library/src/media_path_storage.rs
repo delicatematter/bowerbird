@@ -156,6 +156,31 @@ pub fn read_only_refusal(choice: &MediaPathChoice) -> String {
     read_only_media_path(choice).refusal()
 }
 
+/// A Media path a person may pick for a Title at want_add.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
+pub struct MediaPathOffer {
+    pub media_path_id: MediaPathId,
+    /// Its last probe found it read-only: want_add refuses it.
+    pub read_only: bool,
+}
+
+/// [`media_path_choice::offered`], each with its state.
+pub fn offers_with_state(
+    connection: &Connection,
+    library: &Library,
+    title: &Title,
+    choice: &MediaPathChoice,
+) -> Result<Vec<MediaPathOffer>, StoreError> {
+    let read_only = read_only_media_paths(connection, library)?;
+    Ok(media_path_choice::offered(library, title, choice)
+        .into_iter()
+        .map(|media_path_id| MediaPathOffer {
+            read_only: read_only.contains(&media_path_id),
+            media_path_id,
+        })
+        .collect())
+}
+
 /// The read-only Media path a Title's files would go to: `want_add` refuses it, and its Want
 /// reads `read_only`.
 pub fn read_only_media_path_of(placement: MediaPathChooser) -> ReadOnlyMediaPathOf {

@@ -32,6 +32,9 @@ pub struct Profile {
 /// One rung of a Profile. Sizes are GB per hour of running time.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+// The editor's columns in the order a Level is read out ("1080p 2.5 to 10 GB/h, target 5"),
+// not the schema's alphabetical one.
+#[schemars(extend("x-order" = ["resolution", "min_gb_per_hour", "max_gb_per_hour", "target_gb_per_hour"]))]
 pub struct Level {
     /// The resolution this Level takes: `sd` is 480p, 576p or a DVD of unknown resolution; `any` is
     /// every resolution, unknown included.

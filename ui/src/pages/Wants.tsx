@@ -3,16 +3,31 @@ import { Ago, DownloadBar, Empty, ErrorBox, KindTag, Loading, Pager, ReadOnlyMed
 import { useEffect, useRef, useState } from "react";
 import { Link, redirect, useLocation } from "../router";
 import { SearchLink } from "../search";
-import type { DownloadProgress, IndexerListOutput, JobListOutput, WantDetail, WantListOutput } from "../types";
-import { countsWords, isShow, missedLead } from "../words";
+import type { DownloadProgress, IndexerListOutput, JobListOutput, WantDetail, WantListOutput, WantSort } from "../types";
+import { countsWords, dateLabel, isShow, missedLead } from "../words";
 
 /** The queue: what is pending or on its way. A Want opens its own page; the Library is only what is held. */
 const PAGE = 50;
+
+const SORTS: { label: string; value: WantSort }[] = [
+  { label: "By state", value: "state" },
+  { label: "By out date", value: "out" },
+];
+
+/** `/wants?name=…&sort=out`, the first page. */
+function addressOf(name: string, sort: WantSort): string {
+  const query = new URLSearchParams();
+  if (name) query.set("name", name);
+  if (sort !== "state") query.set("sort", sort);
+  const search = query.toString();
+  return search ? `/wants?${search}` : "/wants";
+}
 
 export function Wants() {
   const { query } = useLocation();
   const page = Math.max(0, Number(query.get("page") ?? 1) - 1) || 0;
   const name = query.get("name") ?? "";
+  const sort = SORTS.find((s) => s.value === query.get("sort"))?.value ?? "state";
   const [typed, setTyped] = useState(name);
   // As the Library's name filter: the address holds it, and Back or a link types over it.
   const written = useRef(name);
@@ -21,20 +36,23 @@ export function Wants() {
     written.current = name;
     setTyped(name);
   }, [name]);
+  // The timer reads the address live, so a sort changed while it waits is kept.
+  const live = useRef({ name, sort });
+  live.current = { name, sort };
   useEffect(() => {
     const timer = setTimeout(() => {
       const next = typed.trim();
-      if (next === name) return;
+      if (next === live.current.name) return;
       written.current = next;
-      redirect(next ? `/wants?${new URLSearchParams({ name: next }).toString()}` : "/wants");
+      redirect(addressOf(next, live.current.sort));
     }, 250);
     return () => clearTimeout(timer);
   }, [typed]);
   const loaded = useLoad(
-    `wants:${name}:${page}`,
+    `wants:${name}:${sort}:${page}`,
     async () => {
       const [{ items: wants, total }, { items: jobs }, { indexers }] = await Promise.all([
-        call<WantListOutput>("want_list", { name: name || undefined, offset: page * PAGE, limit: PAGE }),
+        call<WantListOutput>("want_list", { name: name || undefined, sort, offset: page * PAGE, limit: PAGE }),
         call<JobListOutput>("job_list", { state: "running", limit: MAX_PAGE }),
         call<IndexerListOutput>("indexer_list"),
       ]);
@@ -74,6 +92,13 @@ export function Wants() {
           value={typed}
           onChange={(event) => setTyped(event.target.value)}
         />
+        <select aria-label="Sort" value={sort} onChange={(event) => redirect(addressOf(name, event.target.value as WantSort))}>
+          {SORTS.map((option) => (
+            <option key={option.value} value={option.value}>
+              {option.label}
+            </option>
+          ))}
+        </select>
         {name && (
           <button type="button" className="link clear-filters" onClick={() => setTyped("")}>
             Clear
@@ -95,6 +120,7 @@ export function Wants() {
               <tr>
                 <th>Name</th>
                 <th>State</th>
+                <th>Out</th>
                 <th>Profile</th>
                 <th>Added</th>
               </tr>
@@ -143,6 +169,9 @@ function WantRow({ want, downloads, hasIndexers }: { want: WantDetail; downloads
             <span className="cell-note">{countsWords({ parts: progress.parts, available: progress.available })}</span>
           )}
         </div>
+      </td>
+      <td className="muted out" data-label="Out">
+        {want.out_date && dateLabel(want.out_date)}
       </td>
       <td className="profile" data-label="Profile">
         {want.title.profile_id}

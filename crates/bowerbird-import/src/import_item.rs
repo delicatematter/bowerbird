@@ -469,7 +469,7 @@ mod tests {
                 "{first:?}"
             );
             assert_eq!(first.tags_added, 3, "one Tag each for the films: {first:?}");
-            let wants = want::list(connection, None, 0, u32::MAX)?.0;
+            let wants = want::list(connection, None, want::WantSort::State, 0, u32::MAX)?.0;
             let named: Vec<&str> = wants.iter().map(|w| w.title.name.as_str()).collect();
             assert_eq!(named, ["Up", "Breaking Bad"]);
             let matrix = want::find(
@@ -529,7 +529,12 @@ mod tests {
             );
             let kept = matrix.tags.iter().any(|tag| tag.as_str() == "4k-kids");
             assert!(!kept, "a removed Tag stays removed");
-            assert_eq!(want::list(connection, None, 0, u32::MAX)?.0.len(), 2);
+            assert_eq!(
+                want::list(connection, None, want::WantSort::State, 0, u32::MAX)?
+                    .0
+                    .len(),
+                2
+            );
             Ok(())
         })
         .await;

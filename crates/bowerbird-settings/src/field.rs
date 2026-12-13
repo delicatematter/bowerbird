@@ -234,8 +234,17 @@ impl Walker<'_> {
             .and_then(Value::as_array)
             .map(|r| r.iter().filter_map(Value::as_str).collect())
             .unwrap_or_default();
+        // serde_json's map sorts keys; a type may name its order in `x-order`.
+        let order: Vec<&str> = schema
+            .get("x-order")
+            .and_then(Value::as_array)
+            .map(|names| names.iter().filter_map(Value::as_str).collect())
+            .unwrap_or_default();
+        let mut properties: Vec<(&String, &Value)> = properties.iter().collect();
         properties
-            .iter()
+            .sort_by_key(|(name, _)| order.iter().position(|n| n == name).unwrap_or(order.len()));
+        properties
+            .into_iter()
             .map(|(name, property)| {
                 let key = if prefix.is_empty() {
                     name.clone()
@@ -465,6 +474,24 @@ mod tests {
         assert_eq!(limit.fields[0].key, "s.limit.burst");
         assert_eq!(limit.fields[0].default, Some(json!(5)));
         assert_eq!(by_key("s.when").shape, Shape::Any);
+    }
+
+    #[test]
+    fn a_levels_columns_read_as_its_summary_does() {
+        let schema = schemars::schema_for!(bowerbird_core::Level).to_value();
+        let keys: Vec<String> = fields_of(&schema, &Map::new(), "", None)
+            .into_iter()
+            .map(|field| field.key)
+            .collect();
+        assert_eq!(
+            keys,
+            [
+                "resolution",
+                "min_gb_per_hour",
+                "max_gb_per_hour",
+                "target_gb_per_hour"
+            ]
+        );
     }
 
     #[test]

@@ -8,8 +8,10 @@ use bowerbird_core::{
     CallContext, ErrorKind, EventBus, ExternalIds, Kind, Nudge, Operation, OperationError, Part,
     Registry, RegistryError, Tag, Title, Want, WantState,
 };
-use bowerbird_library::media_path_storage::read_only_media_path_of;
-use bowerbird_library::{MediaPathChoice, MediaPathChooser, TitleMediaPaths, media_file};
+use bowerbird_library::media_path_storage::{self, MediaPathOffer, read_only_media_path_of};
+use bowerbird_library::{
+    MediaPathChoice, MediaPathChooser, TitleMediaPaths, media_file, media_path_choice,
+};
 use bowerbird_store::want::ReadOnlyMediaPathOf;
 use bowerbird_store::{Store, StoreError, want};
 use rusqlite::Connection;
@@ -256,6 +258,9 @@ pub struct TitleLookupOutput {
     pub tags: Vec<Tag>,
     /// Where its files would go, and every Media path that could hold it. Absent without a Library.
     pub media_path_choice: Option<MediaPathChoice>,
+    /// The Media paths want_add may be given for it, in the order offered, each read-only
+    /// or not. Empty without a Library.
+    pub media_paths: Vec<MediaPathOffer>,
     pub known: Option<Known>,
     /// The Kind its show type points to when that is not the `kind` asked: `daily_show`
     /// for a talk or news show. Only offered; pass it to want_add to take it.
@@ -273,8 +278,8 @@ impl Operation for TitleLookup {
     const NAME: &'static str = "title_lookup";
     const DESCRIPTION: &'static str = "Fetch one film or show from the metadata source, \
         storing nothing: its episodes and release dates, the Tags the Classifier gives it, \
-        the Media path its files would go to, and a Kind its show type suggests. \
-        The preview before want_add.";
+        the Media path its files would go to and those want_add may be given instead, and a \
+        Kind its show type suggests. The preview before want_add.";
     const READ_ONLY: bool = true;
     type Input = TitleLookupInput;
     type Output = TitleLookupOutput;
@@ -310,7 +315,8 @@ impl Operation for TitleLookup {
         };
         let metadata = title.clone();
         let read_only_media_path_of = self.read_only_media_path_of.clone();
-        let (known, stored) = self
+        let placement = self.placement.clone();
+        let (known, media_path_choice, media_paths) = self
             .store
             .call(move |connection| {
                 let mut found = [Found {
@@ -327,13 +333,16 @@ impl Operation for TitleLookup {
                     )),
                     None => None,
                 };
-                Ok((known, stored))
+                let (title, placed) = stored.unwrap_or((unsaved, TitleMediaPaths::default()));
+                let Some(library) = placement.library() else {
+                    return Ok((known, None, Vec::new()));
+                };
+                let choice = media_path_choice::choose(&library, &title, &placed);
+                let offers =
+                    media_path_storage::offers_with_state(connection, &library, &title, &choice)?;
+                Ok((known, Some(choice), offers))
             })
             .await?;
-        let media_path_choice = match &stored {
-            Some((title, placed)) => self.placement.choose(title, placed),
-            None => self.placement.choose(&unsaved, &TitleMediaPaths::default()),
-        };
         let suggested_kind = title
             .facts
             .show_type
@@ -343,6 +352,7 @@ impl Operation for TitleLookup {
             title,
             tags,
             media_path_choice,
+            media_paths,
             known,
             suggested_kind,
         })

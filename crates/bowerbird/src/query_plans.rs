@@ -67,6 +67,11 @@ fn screens(title_id: &str, event_id: &str) -> Vec<Screen> {
             walks: &["title"],
         },
         Screen {
+            name: "Wants by out",
+            run: Run::Operation("want_list", json!({"name": "un", "sort": "out"})),
+            walks: &["title"],
+        },
+        Screen {
             name: "Jobs",
             run: Run::Operation("job_list", json!({})),
             // In `updated_at` order, from the body; Retention prunes the history.

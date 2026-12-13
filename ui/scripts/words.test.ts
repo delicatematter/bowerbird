@@ -1,13 +1,14 @@
 // node --test scripts/
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { Feed, ListedIndexer, TitleFile } from "../src/types.ts";
+import type { Feed, LevelSummary, ListedIndexer, TitleFile } from "../src/types.ts";
 import {
   configItemWords,
   containerLabel,
   headerLabels,
   inClientWords,
   indexerState,
+  levelWords,
   newestFirst,
   partWord,
   revisionWord,
@@ -99,4 +100,14 @@ test("a held file's upgrade word: none without a Profile, then Upgrade, Top or N
   assert.equal(upgradeWord(file(1, false), true)?.word, "Top");
   assert.equal(upgradeWord(file(null, false), true)?.word, "Never");
   assert.equal(upgradeWord(file(null, true), true)?.word, "Upgrade", "a cam is always replaced");
+});
+
+test("a Level reads in GB/h, or in GB for a film's running time", () => {
+  const level = {
+    resolution: "2160p",
+    two_hours: { largest: false, min_gb: 8, max_gb: 90, target_gb: 18 },
+  } as unknown as LevelSummary;
+  assert.equal(levelWords(level), "2160p 4 to 45 GB/h, target 9");
+  assert.equal(levelWords(level, 151), "2160p 10 to 113 GB, target 23 GB");
+  assert.equal(levelWords(level, 60), "2160p 4 to 45 GB, target 9 GB");
 });

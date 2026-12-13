@@ -462,20 +462,27 @@ export const UNCHECKED_LABEL: Record<Unchecked, string> = {
 /** "12.5", "28": a GB-per-hour figure without a needless ".0". */
 const gb = (n: number) => String(Number(n.toFixed(1)));
 
-/** "2160p 11 to 28 GB/h, target 16", or "largest on offer" for a Level that takes the largest. */
-export function levelWords(level: LevelSummary): string {
+/**
+ * "2160p 11 to 28 GB/h, target 16"; for a running time, sizes: "2160p 10 to 113 GB, target
+ * 23 GB". "largest on offer" for a Level that takes the largest.
+ */
+export function levelWords(level: LevelSummary, minutes?: number | null): string {
   const resolution = level.resolution === "any" ? "" : `${level.resolution} `;
   const { largest, min_gb, max_gb, target_gb } = level.two_hours;
   if (largest) return `${resolution}largest on offer`;
-  // Two hours' worth, halved: the numbers with any default filled in.
-  const range = gbRange(min_gb == null ? null : min_gb / 2, max_gb == null ? null : max_gb / 2, " GB/h");
-  const target = target_gb == null ? "" : `, target ${gb(target_gb / 2)}`;
+  // The server's two hours' worth, defaults filled in, scaled.
+  const scale = minutes ? minutes / 120 : 1 / 2;
+  // A file's size reads whole from 10 GB.
+  const at = (n: number) => (minutes && n * scale >= 10 ? Math.round(n * scale) : n * scale);
+  const unit = minutes ? " GB" : "";
+  const range = gbRange(min_gb == null ? null : at(min_gb), max_gb == null ? null : at(max_gb), unit || " GB/h");
+  const target = target_gb == null ? "" : `, target ${gb(at(target_gb))}${unit}`;
   return `${resolution}${range}${target}`;
 }
 
-/** A Profile's Levels, best first, on one line. */
-export function profileWords(profile: ProfileSummary): string {
-  return profile.levels.map(levelWords).join(" · ");
+/** A Profile's Levels, best first, on one line; in GB for a film's `minutes` when known. */
+export function profileWords(profile: ProfileSummary, minutes?: number | null): string {
+  return profile.levels.map((level) => levelWords(level, minutes)).join(" · ");
 }
 
 /** "10 to 30 GB", "from 10 GB", "up to 30 GB", or "any size". */

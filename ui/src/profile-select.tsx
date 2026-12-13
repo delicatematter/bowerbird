@@ -18,8 +18,10 @@ export function ProfileSelect(props: {
   describedBy?: string;
   /** A word beside the box, such as how the Profile judges a held file. */
   beside?: ReactNode;
+  /** A film's running time: its Levels read in GB. */
+  minutes?: number | null;
 }) {
-  const { value, onChange, never, disabled, id, label = "Profile", describedBy, beside } = props;
+  const { value, onChange, never, disabled, id, label = "Profile", describedBy, beside, minutes } = props;
   const choices = useChoices();
   if (choices.status === "loading") return <Loading />;
   if (choices.status === "failed") return <ErrorBox error={choices.error} />;
@@ -41,7 +43,7 @@ export function ProfileSelect(props: {
         {beside}
         <Link to="/settings/profiles">Profiles</Link>
       </span>
-      {chosen && <span className="profile-levels muted">{profileWords(chosen)}</span>}
+      {chosen && <span className="profile-levels muted">{profileWords(chosen, minutes)}</span>}
     </span>
   );
 }
@@ -52,8 +54,9 @@ export function ProfileSetting(props: {
   onChoose: (profileId: string) => Promise<unknown>;
   onNever?: () => Promise<unknown>;
   beside?: ReactNode;
+  minutes?: number | null;
 }) {
-  const { onChoose, onNever, beside } = props;
+  const { onChoose, onNever, beside, minutes } = props;
   const current = props.current ?? (onNever ? NEVER : "");
   const action = useAction();
   const [picked, setPicked] = useState<string>();
@@ -65,7 +68,7 @@ export function ProfileSetting(props: {
   };
   return (
     <>
-      <ProfileSelect value={picked ?? current} onChange={choose} never={!!onNever} disabled={action.pending} beside={beside} />
+      <ProfileSelect value={picked ?? current} onChange={choose} never={!!onNever} disabled={action.pending} beside={beside} minutes={minutes} />
       {action.error && <ErrorBox error={action.error} />}
     </>
   );

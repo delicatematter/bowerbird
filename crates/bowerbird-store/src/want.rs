@@ -1645,50 +1645,141 @@ pub fn get(connection: &Connection, id: &WantId) -> Result<Want, StoreError> {
     record.into_want(connection, &title)
 }
 
-/// In `WantState` order: those needing a person first, then on their way, searching, missing, not out yet; `limit` from `offset`, with how many there are in all.
+bowerbird_core::text_enum! {
+    /// The order `want_list` gives Wants in. Unlike `TitleSort` it has no `order_by`: `Out`
+    /// is worked out in Rust ([`ReleaseDates::out_day`]), not SQL.
+    #[derive(Default)]
+    pub enum WantSort ("want sort") {
+        /// By `state`: those needing a person first, then on their way, searching,
+        /// missing, not out yet.
+        #[default]
+        State = "state",
+        /// Soonest `out_date` first; those without one after, by `state`.
+        Out = "out",
+    }
+}
+
+/// In `sort` order; `limit` from `offset`, with how many there are in all.
 pub fn list(
     connection: &Connection,
     name: Option<&str>,
+    sort: WantSort,
     offset: u32,
     limit: u32,
 ) -> Result<(Vec<Want>, u32), StoreError> {
     let name = name.map(like_pattern);
-    // Mirrors `WantState::of` group for group; Queued folds into downloading and Choosing
-    // into searching, coarse enough for SQL. ReadOnly sorts by its Parts: SQL cannot see
-    // the Probe.
+    let wants = match sort {
+        WantSort::State => wants_where(
+            connection,
+            &format!(
+                "{NAME_LIKE} ORDER BY {}, want.id LIMIT ?2 OFFSET ?3",
+                state_rank()
+            ),
+            (name.as_deref(), limit, offset),
+        )?,
+        WantSort::Out => {
+            let ids = by_out(connection, name.as_deref())?;
+            let page: Vec<&WantId> = ids
+                .iter()
+                .skip(offset as usize)
+                .take(limit as usize)
+                .collect();
+            let mut wants = wants_where(
+                connection,
+                "want.id IN (SELECT value FROM json_each(?1))",
+                [serde_json::to_string(&page)?],
+            )?;
+            wants.sort_by_key(|want| page.iter().position(|id| **id == want.id));
+            wants
+        }
+    };
+    let total = connection.query_row(
+        &format!(
+            "SELECT count(*) FROM want JOIN title ON title.id = want.title_id WHERE {NAME_LIKE}"
+        ),
+        [name.as_deref()],
+        |row| row.get(0),
+    )?;
+    Ok((wants, total))
+}
+
+/// Every Want when `?1` is null, else those whose Title's name is like it.
+const NAME_LIKE: &str = "(?1 IS NULL OR json_extract(title.body, '$.name') LIKE ?1 ESCAPE '\\')";
+
+/// Mirrors `WantState::of` group for group; Queued folds into downloading and Choosing into
+/// searching, coarse enough for SQL. ReadOnly sorts by its Parts: SQL cannot see the Probe.
+fn state_rank() -> String {
     let has = |states: &str| {
         format!(
             "EXISTS (SELECT 1 FROM part WHERE part.title_id = want.title_id
                  AND json_extract(part.body, '$.state') IN ({states}))"
         )
     };
-    let wants = wants_where(
-        connection,
-        &format!(
-            "(?1 IS NULL OR json_extract(title.body, '$.name') LIKE ?1 ESCAPE '\\')
-             ORDER BY CASE
-                 WHEN json_extract(title.body, '$.needs_pick') THEN 0
-                 WHEN json_extract(want.body, '$.matched_at') IS NULL THEN 1
-                 WHEN {} THEN 2
-                 WHEN {} THEN 3
-                 WHEN {} THEN 4
-                 WHEN {} THEN 5
-                 ELSE 6 END, want.id
-             LIMIT ?2 OFFSET ?3",
-            has("'needs_help'"),
-            has("'downloading', 'processing'"),
-            has("'searching'"),
-            has("'missing'"),
-        ),
-        (name.as_deref(), limit, offset),
-    )?;
-    let total = connection.query_row(
-        "SELECT count(*) FROM want JOIN title ON title.id = want.title_id
-         WHERE (?1 IS NULL OR json_extract(title.body, '$.name') LIKE ?1 ESCAPE '\\')",
-        [name.as_deref()],
-        |row| row.get(0),
-    )?;
-    Ok((wants, total))
+    format!(
+        "CASE
+             WHEN json_extract(title.body, '$.needs_pick') THEN 0
+             WHEN json_extract(want.body, '$.matched_at') IS NULL THEN 1
+             WHEN {} THEN 2
+             WHEN {} THEN 3
+             WHEN {} THEN 4
+             WHEN {} THEN 5
+             ELSE 6 END",
+        has("'needs_help'"),
+        has("'downloading', 'processing'"),
+        has("'searching'"),
+        has("'missing'"),
+    )
+}
+
+/// The `release_dates` of the Want's Parts not out yet, as one JSON array.
+const UNRELEASED_DATES: &str =
+    "(SELECT json_group_array(json(json_extract(part.body, '$.release_dates')))
+     FROM part WHERE part.title_id = want.title_id
+         AND json_extract(part.body, '$.state') = 'unreleased')";
+
+/// The soonest [`ReleaseDates::out_day`] of [`UNRELEASED_DATES`]: Rust's, so not SQL.
+fn soonest_out(dates: &str) -> Result<Option<(i64, ReleaseDates)>, StoreError> {
+    let dates: Vec<ReleaseDates> = serde_json::from_str(dates)?;
+    Ok(dates
+        .into_iter()
+        .filter_map(|dates| Some((dates.out_day()?, dates)))
+        .min_by_key(|(day, _)| *day))
+}
+
+/// Every Want whose name is like `name` in [`WantSort::Out`] order.
+fn by_out(connection: &Connection, name: Option<&str>) -> Result<Vec<WantId>, StoreError> {
+    let mut statement = connection.prepare(&format!(
+        "SELECT want.id, {}, {UNRELEASED_DATES}
+         FROM want JOIN title ON title.id = want.title_id WHERE {NAME_LIKE}",
+        state_rank()
+    ))?;
+    let rows = statement.query_map([name], |row| {
+        Ok((
+            row.get::<_, WantId>(0)?,
+            row.get::<_, i64>(1)?,
+            row.get::<_, String>(2)?,
+        ))
+    })?;
+    let mut keyed = Vec::new();
+    for row in rows {
+        let (id, rank, dates) = row?;
+        let out = soonest_out(&dates)?.map(|(day, _)| day);
+        keyed.push(((out.is_none(), out, rank), id));
+    }
+    keyed.sort();
+    Ok(keyed.into_iter().map(|(_, id)| id).collect())
+}
+
+/// Each Want's `out_date`: the soonest of its Parts not out yet.
+pub fn with_out_date(connection: &Connection, wants: &mut [WantDetail]) -> Result<(), StoreError> {
+    let mut statement = connection.prepare(&format!(
+        "SELECT {UNRELEASED_DATES} FROM want WHERE want.id = ?1"
+    ))?;
+    for want in wants {
+        let dates: String = statement.query_row([&want.want.id], |row| row.get(0))?;
+        want.out_date = soonest_out(&dates)?.and_then(|(_, dates)| dates.out_date());
+    }
+    Ok(())
 }
 
 /// `LIKE` for a name that contains `part`: ASCII case aside, good enough for a filter box.
@@ -3827,7 +3918,7 @@ mod tests {
             assert_eq!(again.id, first.id, "one Want per Title");
             assert_eq!(again.title.profile_id, Some(ProfileId::new("4k")));
             assert_eq!(again.progress.missing, 3);
-            assert_eq!(list(connection, None, 0, 100)?.0.len(), 1);
+            assert_eq!(list(connection, None, WantSort::State, 0, 100)?.0.len(), 1);
             assert!(event_names(connection).contains(&"want_changed".to_owned()));
 
             // Same show, named so only the match can tell.
@@ -4176,6 +4267,58 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn wants_sort_by_the_day_their_first_part_is_out() {
+        with_store(|connection| {
+            let bus = EventBus::default();
+            let named = |name: &str| NewWant {
+                name: name.into(),
+                ..input()
+            };
+            let unmatched = add(connection, &bus, named("Nameless"), "local")?;
+            let later = add(connection, &bus, input(), "local")?;
+            match_title(
+                connection,
+                &bus,
+                &later.id,
+                &film_metadata("2099-01-01"),
+                TODAY,
+                None,
+            )?;
+            let sooner = add(connection, &bus, named("Arrival"), "local")?;
+            let arrival = TitleMetadata {
+                name: "Arrival".into(),
+                ids: ExternalIds {
+                    tmdb_id: Some(329_865),
+                    ..ExternalIds::default()
+                },
+                ..film_metadata("2098-06-01")
+            };
+            match_title(connection, &bus, &sooner.id, &arrival, TODAY, None)?;
+            let ids = |sort, offset| -> Result<Vec<WantId>, StoreError> {
+                let wants = list(connection, None, sort, offset, 100)?.0;
+                Ok(wants.into_iter().map(|want| want.id).collect())
+            };
+            assert_eq!(
+                ids(WantSort::Out, 0)?,
+                [sooner.id.clone(), later.id.clone(), unmatched.id.clone()],
+                "none dated last"
+            );
+            assert_eq!(ids(WantSort::Out, 1)?[0], later.id, "paged after sorting");
+            assert_eq!(ids(WantSort::State, 0)?[0], unmatched.id);
+            let mut details: Vec<WantDetail> = list(connection, None, WantSort::Out, 0, 100)?
+                .0
+                .into_iter()
+                .map(WantDetail::from)
+                .collect();
+            with_out_date(connection, &mut details)?;
+            let dates: Vec<Option<&str>> = details.iter().map(|d| d.out_date.as_deref()).collect();
+            assert_eq!(dates, [Some("2098-06-01"), Some("2099-01-01"), None]);
+            Ok(())
+        })
+        .await;
+    }
+
+    #[tokio::test]
     async fn wants_and_events_survive_a_restart() {
         let dir = tempfile::tempdir().unwrap();
         let added = testing::store(&dir)
@@ -4187,7 +4330,7 @@ mod tests {
 
         let store = testing::store(&dir);
         let (wants, _) = store
-            .call(|connection| list(connection, None, 0, 100))
+            .call(|connection| list(connection, None, WantSort::State, 0, 100))
             .await
             .unwrap();
         assert_eq!(wants, vec![added.clone()]);

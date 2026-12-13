@@ -153,6 +153,34 @@ pub fn holds_order(library: &Library) -> Vec<Tag> {
     order
 }
 
+/// The Media paths a person may pick for `title` at want_add, in the order offered:
+/// `choice`'s, its other holders, the default, the rest by name. One holding `film` or `show`
+/// is left out for a Title without that Tag. Only `choice`'s when the files are already there.
+pub fn offered(library: &Library, title: &Title, choice: &MediaPathChoice) -> Vec<MediaPathId> {
+    if choice.reason == MediaPathReason::AlreadyThere {
+        return vec![choice.media_path_id.clone()];
+    }
+    let order = std::iter::once(&choice.media_path_id)
+        .chain(&choice.holders)
+        .chain(std::iter::once(&library.default_media_path))
+        .chain(library.media_paths.keys());
+    let mut offered: Vec<MediaPathId> = Vec::new();
+    for id in order {
+        let Some(media_path) = library.media_path(id) else {
+            continue;
+        };
+        let other_kind = media_path
+            .holds
+            .as_ref()
+            .is_some_and(|tag| tag.is_broad() && !title.tags.contains(tag));
+        if offered.contains(id) || (other_kind && *id != choice.media_path_id) {
+            continue;
+        }
+        offered.push(id.clone());
+    }
+    offered
+}
+
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeMap;
@@ -215,6 +243,38 @@ mod tests {
             tags: tags.iter().filter_map(|tag| Tag::new(tag)).collect(),
             show_type: None,
         }
+    }
+
+    #[test]
+    fn a_person_is_offered_the_choice_its_holders_the_default_then_the_rest() {
+        let offered = |title: &Title, placed: TitleMediaPaths| {
+            let library = library();
+            let choice = choose(&library, title, &placed);
+            let ids = offered(&library, title, &choice);
+            ids.iter()
+                .map(|id| id.as_str().to_owned())
+                .collect::<Vec<_>>()
+        };
+        let special = title(Kind::Film, &["film", "standup", "comedy"]);
+        assert_eq!(
+            offered(&special, TitleMediaPaths::default()),
+            ["comedy", "standup", "movies", "misc"],
+            "no show's Media path for a film"
+        );
+        let show = title(Kind::Anime, &["anime", "show"]);
+        assert_eq!(
+            offered(&show, TitleMediaPaths::default()),
+            ["series", "misc", "comedy", "standup"]
+        );
+        let there = TitleMediaPaths {
+            current: Some(MediaPathId::new("series")),
+            picked: None,
+        };
+        assert_eq!(
+            offered(&special, there),
+            ["series"],
+            "files already there leave no choice"
+        );
     }
 
     #[test]

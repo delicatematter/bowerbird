@@ -4,7 +4,6 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { call } from "../api";
 import { Confirm, useConfirm } from "../confirm";
 import { Ago, Empty, ErrorBox, Loading, useLoad, useMediaPaths } from "../common";
-import { mediaPathReadOnly } from "../media-path-pick";
 import { useLocation } from "../router";
 import { AddBox, CLEAR, FieldEditor, SecretNamesUnder, defaults, useDraft, type Access } from "../fields";
 import { at, followed, withAt } from "../tree";
@@ -542,7 +541,8 @@ function MediaPathPanel(props: {
   const added = was === undefined && value !== undefined;
   const confirm = useConfirm();
   const held = status && status.held.files > 0 ? status.held : undefined;
-  const readOnly = status ? mediaPathReadOnly(status) : false;
+  // The server gives no effective methods only to a Media path its probe found read-only.
+  const readOnly = status ? status.effective_methods.length === 0 : false;
   const probe = status?.probe;
   const fromConfig = status?.storage.filesystem != null;
   // Without Config or a probe the methods are only a default guess: say nothing about them.

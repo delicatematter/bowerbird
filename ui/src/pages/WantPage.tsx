@@ -25,7 +25,6 @@ import { Link, navigate } from "../router";
 import { ScopePicker, ScopePreview, type Episode } from "../scope";
 import type {
   Collecting,
-  DatedPart,
   IndexerListOutput,
   Part,
   Refusal,
@@ -125,7 +124,7 @@ export function WantPage({ wantId }: { wantId: string }) {
           </div>
           {title.tags.length > 0 && <Tags tags={title.tags} />}
         </div>
-        <Facts want={want} files={got.media_files.length} outDate={firstOut(parts)}>
+        <Facts want={want} files={got.media_files.length} minutes={show ? undefined : parts[0]?.running_minutes}>
           {show && want.matched && (
             <>
               <dt>Episodes</dt>
@@ -222,15 +221,9 @@ export function WantPage({ wantId }: { wantId: string }) {
   );
 }
 
-/** The day the first Part not out yet comes out, if the source dates it. */
-function firstOut(parts: DatedPart[]): string | undefined {
-  const dates = parts.flatMap((part) => (part.state === "unreleased" && part.out_date ? [part.out_date] : []));
-  return dates.sort()[0];
-}
-
 /** State, Media path, Profile and times, as a small grid. */
-function Facts(props: { want: WantDetail; files: number; outDate?: string; children: ReactNode }) {
-  const { want, files, outDate, children } = props;
+function Facts(props: { want: WantDetail; files: number; minutes?: number | null; children: ReactNode }) {
+  const { want, files, minutes, children } = props;
   const now = useNow();
   const choosing = want.collecting[0];
   return (
@@ -238,7 +231,7 @@ function Facts(props: { want: WantDetail; files: number; outDate?: string; child
       <dt>State</dt>
       <dd>
         <WantPill state={want.state} />
-        {want.state === "unreleased" && outDate && <span className="muted"> {dateLabel(outDate)}</span>}
+        {want.state === "unreleased" && want.out_date && <span className="muted"> {dateLabel(want.out_date)}</span>}
       </dd>
       {children}
       {files > 0 && (
@@ -257,6 +250,7 @@ function Facts(props: { want: WantDetail; files: number; outDate?: string; child
       <dd>
         <ProfileSetting
           current={want.title.profile_id}
+          minutes={minutes}
           onChoose={(profile_id) => call<Want>("want_set", { want_id: want.id, profile_id })}
         />
       </dd>

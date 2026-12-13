@@ -1117,6 +1117,13 @@ export type MediaPathHeld = {
 /** A Media path's id, as the Library's Config item names it. */
 export type MediaPathId = string;
 
+/** A Media path a person may pick for a Title at want_add. */
+export type MediaPathOffer = {
+  media_path_id: MediaPathId;
+  /** Its last probe found it read-only: want_add refuses it. */
+  read_only: boolean;
+};
+
 /** A Media path's last probe. */
 export type MediaPathProbe = {
   /** Why the probe could not write in the Media path. */
@@ -2257,6 +2264,11 @@ export type WantDetail = {
    * first.
    */
   missed: Missed[];
+  /**
+   * `YYYY-MM-DD`, UTC: the day its first Part not out yet is out. Absent when every Part
+   * is out or none not out yet is dated.
+   */
+  out_date?: string | null;
   progress: WantProgress;
   /** The read-only Media path it waits on, while its `state` is `read_only`. */
   read_only_media_path?: MediaPathId | null;
@@ -2288,6 +2300,12 @@ export type WantProgress = {
   searching: number;
   unreleased: number;
 };
+
+/**
+ * The order `want_list` gives Wants in. Unlike `TitleSort` it has no `order_by`: `Out`
+ * is worked out in Rust ([`ReleaseDates::out_day`]), not SQL.
+ */
+export type WantSort = "state" | "out";
 
 /**
  * Where a Want stands, in one word: the first of these that holds for it or for any
@@ -2963,6 +2981,11 @@ export type TitleLookupOutput = {
   known: Known | null;
   /** Where its files would go, and every Media path that could hold it. Absent without a Library. */
   media_path_choice: MediaPathChoice | null;
+  /**
+   * The Media paths want_add may be given for it, in the order offered, each read-only
+   * or not. Empty without a Library.
+   */
+  media_paths: MediaPathOffer[];
   /**
    * The Kind its show type points to when that is not the `kind` asked: `daily_show`
    * for a talk or news show. Only offered; pass it to want_add to take it.
@@ -3859,7 +3882,7 @@ export type WantAddInput = {
   ids?: ExternalIdsInput;
   kind: Kind;
   /**
-   * The Media path its files go to: any Media path, usually one of title_lookup's `media_path_choice.holders`. Default: the one
+   * The Media path its files go to: any Media path, usually one of title_lookup's `media_paths`. Default: the one
    * holding its narrowest Tag, else the default Media path. Files already in a Media path keep it
    * there.
    */
@@ -3895,6 +3918,8 @@ export type WantListInput = {
   name?: string | null;
   /** Skip this many. A page's `next_offset` reads the next. */
   offset?: number;
+  /** `state` (default) or `out` (soonest `out_date` first). */
+  sort?: WantSort;
 };
 
 export type WantMatchInput = {
