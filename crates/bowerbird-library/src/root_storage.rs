@@ -12,7 +12,7 @@ use bowerbird_core::{
     Title, WarningKind, date,
 };
 use bowerbird_store::record::{decode, encode};
-use bowerbird_store::want::{self, PlacementCheck};
+use bowerbird_store::want::{self, ReadOnlyRoot, ReadOnlyRootOf};
 use bowerbird_store::warning::{self, NewWarning, Subject};
 use bowerbird_store::{Store, StoreError};
 use rusqlite::{Connection, OptionalExtension};
@@ -114,32 +114,33 @@ fn read_only_choice(
     Ok(read_only.contains(&choice.root_id).then_some(choice))
 }
 
-/// Why nothing is added or started for a Title that would go to `choice`'s read-only Root.
-pub fn read_only_refusal(choice: &RootChoice) -> String {
-    format!(
-        "root {} ({}) is read-only",
-        choice.root_id,
-        choice.path.display()
-    )
+fn read_only_root(choice: &RootChoice) -> ReadOnlyRoot {
+    ReadOnlyRoot {
+        root_id: choice.root_id.clone(),
+        path: choice.path.clone(),
+    }
 }
 
-/// For `want_add`: refuses a Title whose files would go to a read-only Root.
-pub fn placement_check(placement: RootChooser) -> PlacementCheck {
+/// Why nothing is added or started for a Title that would go to `choice`'s read-only Root.
+pub fn read_only_refusal(choice: &RootChoice) -> String {
+    read_only_root(choice).refusal()
+}
+
+/// The read-only Root a Title's files would go to: `want_add` refuses it, and its Want
+/// reads `read_only`.
+pub fn read_only_root_of(placement: RootChooser) -> ReadOnlyRootOf {
     Arc::new(move |connection, title| {
         let Some(library) = placement.library() else {
-            return Ok(());
+            return Ok(None);
         };
         let read_only = read_only_roots(connection, &library)?;
-        match read_only_choice(connection, &library, &read_only, title)? {
-            Some(choice) => Err(StoreError::Conflict(read_only_refusal(&choice))),
-            None => Ok(()),
-        }
+        let choice = read_only_choice(connection, &library, &read_only, title)?;
+        Ok(choice.as_ref().map(read_only_root))
     })
 }
 
 /// The Titles among `title_ids` whose files would go to a read-only Root, with where; each
 /// such Root gets one open `read_only` Warning. No Job starts for them.
-// #586: their Wants still read `missing`; the one word for an unplaceable Want goes here.
 pub fn unplaceable(
     connection: &mut Connection,
     library: &Library,

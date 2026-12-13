@@ -4,6 +4,7 @@
 //! publish; `ask_in` and `set_title_in` log none, for a caller that logs one Event for many.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use bowerbird_core::id::{IndexerId, JobId, PartId, ProfileId, RootId, TitleId, UserId, WantId};
@@ -51,21 +52,41 @@ pub fn add(
     bus: &EventBus,
     input: NewWant,
 ) -> Result<Want, StoreError> {
-    add_picked(connection, bus, input, None, &|_, _| Ok(()))
+    let nowhere: ReadOnlyRootOf = Arc::new(|_, _| Ok(None));
+    add_picked(connection, bus, input, None, &nowhere)
 }
 
-/// Refuses a Title whose files would go where nothing can be written. The library area
-/// gives it: only it knows the Roots and their probes.
-pub type PlacementCheck = Arc<dyn Fn(&Connection, &Title) -> Result<(), StoreError> + Send + Sync>;
+/// The Root a Title's files would go to, when its last Probe found it read-only.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReadOnlyRoot {
+    pub root_id: RootId,
+    pub path: PathBuf,
+}
+
+impl ReadOnlyRoot {
+    /// Why nothing is added or started for a Title placed here.
+    pub fn refusal(&self) -> String {
+        format!(
+            "root {} ({}) is read-only",
+            self.root_id,
+            self.path.display()
+        )
+    }
+}
+
+/// Finds a Title's read-only Root. The library area gives it: only it knows the Roots and
+/// their probes.
+pub type ReadOnlyRootOf =
+    Arc<dyn Fn(&Connection, &Title) -> Result<Option<ReadOnlyRoot>, StoreError> + Send + Sync>;
 
 /// [`add`], with the Root its files go to when a person picked one; nothing is added when
-/// `placeable` refuses the Title.
+/// `read_only_root_of` finds that Root read-only.
 pub fn add_picked(
     connection: &mut Connection,
     bus: &EventBus,
     input: NewWant,
     root_id: Option<&RootId>,
-    placeable: &dyn Fn(&Connection, &Title) -> Result<(), StoreError>,
+    read_only_root_of: &ReadOnlyRootOf,
 ) -> Result<Want, StoreError> {
     let transaction = connection.transaction()?;
     let (id, logged) = add_in(&transaction, input, None)?;
@@ -75,7 +96,9 @@ pub fn add_picked(
         title.picked_root_id = Some(root_id.clone());
         write_title(&transaction, &title)?;
     }
-    placeable(&transaction, &want.title)?;
+    if let Some(root) = read_only_root_of(&transaction, &want.title)? {
+        return Err(StoreError::Conflict(root.refusal()));
+    }
     transaction.commit()?;
     publish(bus, logged);
     Ok(want)
@@ -623,6 +646,37 @@ pub fn want_states(
         );
     }
     Ok(states)
+}
+
+/// The read-only Root holding back a Want of `title` in `state`: `Some` only when `state`
+/// is one [`WantState::on_read_only_root`] changes.
+pub fn read_only_root(
+    connection: &Connection,
+    read_only_root_of: &ReadOnlyRootOf,
+    title: &Title,
+    state: WantState,
+) -> Result<Option<RootId>, StoreError> {
+    if state.on_read_only_root() == state {
+        return Ok(None);
+    }
+    Ok(read_only_root_of(connection, title)?.map(|root| root.root_id))
+}
+
+/// Each Want's `state` and `read_only_root`, by [`read_only_root`].
+pub fn with_read_only_root(
+    connection: &Connection,
+    read_only_root_of: &ReadOnlyRootOf,
+    wants: &mut [WantDetail],
+) -> Result<(), StoreError> {
+    for detail in wants {
+        let want = &mut detail.want;
+        detail.read_only_root =
+            read_only_root(connection, read_only_root_of, &want.title, want.state)?;
+        if detail.read_only_root.is_some() {
+            want.state = want.state.on_read_only_root();
+        }
+    }
+    Ok(())
 }
 
 /// What [`refresh_title`] changed.
@@ -1511,7 +1565,8 @@ pub fn list(
 ) -> Result<(Vec<Want>, u32), StoreError> {
     let name = name.map(like_pattern);
     // Mirrors `WantState::of` group for group; Queued folds into downloading and Choosing
-    // into searching, coarse enough for SQL.
+    // into searching, coarse enough for SQL. ReadOnly sorts by its Parts: SQL cannot see
+    // the Probe.
     let has = |states: &str| {
         format!(
             "EXISTS (SELECT 1 FROM part WHERE part.title_id = want.title_id

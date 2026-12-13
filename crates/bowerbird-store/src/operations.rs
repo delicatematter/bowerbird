@@ -21,7 +21,7 @@ pub fn register(
     bus: &EventBus,
     profiles: &Profiles,
     libraries: &KindReceiver<Library>,
-    placeable: &want::PlacementCheck,
+    read_only_root_of: &want::ReadOnlyRootOf,
     new_want_profiles: want::NewWantProfiles,
 ) -> Result<(), RegistryError> {
     registry
@@ -30,7 +30,7 @@ pub fn register(
             bus: bus.clone(),
             profiles: profiles.clone(),
             libraries: libraries.clone(),
-            placeable: placeable.clone(),
+            read_only_root_of: read_only_root_of.clone(),
             new_want_profiles,
         })?
         .register(ProfileList {
@@ -40,9 +40,11 @@ pub fn register(
         })?
         .register(WantList {
             store: store.clone(),
+            read_only_root_of: read_only_root_of.clone(),
         })?
         .register(WantGet {
             store: store.clone(),
+            read_only_root_of: read_only_root_of.clone(),
         })?
         .register(WantRescope {
             store: store.clone(),
@@ -103,7 +105,7 @@ pub struct WantAdd {
     bus: EventBus,
     profiles: Profiles,
     libraries: KindReceiver<Library>,
-    placeable: want::PlacementCheck,
+    read_only_root_of: want::ReadOnlyRootOf,
     new_want_profiles: want::NewWantProfiles,
 }
 
@@ -173,13 +175,14 @@ impl Operation for WantAdd {
         };
         let bus = self.bus.clone();
         let user = context.caller.user_id().cloned();
-        let placeable = self.placeable.clone();
+        let read_only_root_of = self.read_only_root_of.clone();
         let new_want_profiles = self.new_want_profiles;
         Ok(self
             .store
             .call(move |connection| {
                 want::refuse_held_in_full(connection, &new)?;
-                let want = want::add_picked(connection, &bus, new, root_id.as_ref(), &*placeable)?;
+                let want =
+                    want::add_picked(connection, &bus, new, root_id.as_ref(), &read_only_root_of)?;
                 if let (Some(user), Some(profile_id)) = (user, picked) {
                     // The Want is already added and published; failing here would report it as not.
                     if let Err(error) = (new_want_profiles.set)(connection, &user, &profile_id) {
@@ -269,14 +272,16 @@ pub struct WantListOutput {
 
 pub struct WantList {
     store: Store,
+    read_only_root_of: want::ReadOnlyRootOf,
 }
 
 impl Operation for WantList {
     const NAME: &'static str = "want_list";
-    const DESCRIPTION: &'static str = "List the open Wants in `state` order (needs a pick, not matched, needs help, downloading, processing, searching, missing, not out yet), or only those \
+    const DESCRIPTION: &'static str = "List the open Wants in `state` order (needs a pick, not matched, needs help, downloading, processing, searching, missing or read-only, not out yet), or only those \
         whose name contains `name`: what is still missing or on its way. A fulfilled or \
         cancelled Want is gone; its Title stays in the Library. `needs_pick` marks one whose name fits several Titles: pass the \
-        chosen tmdb_id to want_match. \
+        chosen tmdb_id to want_match. `read_only` marks one whose Root (`read_only_root`) is \
+        read-only: no Job starts for it. \
         `missed` says why the last search of a missing film or episode took nothing.";
     const READ_ONLY: bool = true;
     type Input = WantListInput;
@@ -289,6 +294,7 @@ impl Operation for WantList {
     ) -> Result<WantListOutput, OperationError> {
         let (offset, limit) = (input.offset, input.limit.get());
         let name = input.name.filter(|name| !name.trim().is_empty());
+        let read_only_root_of = self.read_only_root_of.clone();
         let (wants, total) = self
             .store
             .call(move |connection| {
@@ -299,6 +305,7 @@ impl Operation for WantList {
                 }
                 want::with_missed(connection, &mut wants)?;
                 want::with_collecting(connection, &mut wants)?;
+                want::with_read_only_root(connection, &read_only_root_of, &mut wants)?;
                 Ok((wants, total))
             })
             .await?;
@@ -371,6 +378,7 @@ pub fn by_season(parts: Vec<Part>, today: &str) -> Vec<PartGroup> {
 
 pub struct WantGet {
     store: Store,
+    read_only_root_of: want::ReadOnlyRootOf,
 }
 
 impl Operation for WantGet {
@@ -378,6 +386,7 @@ impl Operation for WantGet {
     const DESCRIPTION: &'static str = "Get one open Want: its Title, Profile, Scope and \
         progress, with the Title's Parts. `needs_pick`: its name fits several Titles; \
         match_attempt_list has them, want_match with a tmdb_id picks one. \
+        `read_only`: its Root (`read_only_root`) is read-only, so no Job starts for it. \
         `missed` says why the last search of a missing film or episode took nothing: \
         how many distinct releases, why each group was ruled out, and the best that missed.";
     const READ_ONLY: bool = true;
@@ -389,6 +398,7 @@ impl Operation for WantGet {
         _: CallContext,
         input: WantGetInput,
     ) -> Result<WantGetOutput, OperationError> {
+        let read_only_root_of = self.read_only_root_of.clone();
         let output = self
             .store
             .call(move |connection| {
@@ -396,6 +406,11 @@ impl Operation for WantGet {
                 want::with_searched_at(connection, &mut want)?;
                 want::with_missed(connection, std::slice::from_mut(&mut want))?;
                 want::with_collecting(connection, std::slice::from_mut(&mut want))?;
+                want::with_read_only_root(
+                    connection,
+                    &read_only_root_of,
+                    std::slice::from_mut(&mut want),
+                )?;
                 let parts = want::parts(connection, &want.want.title.id)?;
                 Ok(WantGetOutput {
                     want,

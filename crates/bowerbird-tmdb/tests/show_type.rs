@@ -49,7 +49,7 @@ async fn surface() -> Surface {
         &bus,
         &bowerbird_rules::Profiles::builtin(),
         &libraries,
-        &bowerbird_library::root_storage::placement_check(bowerbird_library::RootChooser::new(
+        &bowerbird_library::root_storage::read_only_root_of(bowerbird_library::RootChooser::new(
             libraries.clone(),
         )),
         bowerbird_auth::NEW_WANT_PROFILES,

@@ -67,8 +67,8 @@ async fn a_new_want_reaches_the_sink_and_the_event_list() {
         &profiles,
         &tokio::sync::watch::channel(Arc::new(std::collections::BTreeMap::new())).1,
         // No Library, so nowhere to refuse.
-        &(Arc::new(|_: &rusqlite::Connection, _: &bowerbird_core::Title| Ok(()))
-            as bowerbird_store::want::PlacementCheck),
+        &(Arc::new(|_: &rusqlite::Connection, _: &bowerbird_core::Title| Ok(None))
+            as bowerbird_store::want::ReadOnlyRootOf),
         bowerbird_auth::NEW_WANT_PROFILES,
     )
     .unwrap();

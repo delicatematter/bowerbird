@@ -119,7 +119,7 @@ export function WantPage({ wantId }: { wantId: string }) {
           </p>
           {notice && <p className="notice">{notice}</p>}
           <div className="actions">
-            {want.matched && missing.length > 0 && <SearchNow want={want} disabled={!hasIndexers} onChanged={refresh} />}
+            {want.matched && missing.length > 0 && want.state !== "read_only" && <SearchNow want={want} disabled={!hasIndexers} onChanged={refresh} />}
             <WantActions want={want} onChanged={() => navigate("/wants")} />
           </div>
           {title.tags.length > 0 && <Tags tags={title.tags} />}
@@ -141,7 +141,7 @@ export function WantPage({ wantId }: { wantId: string }) {
               </dd>
             </>
           )}
-          {want.matched && !hasIndexers && missing.length > 0 && (
+          {want.matched && !hasIndexers && missing.length > 0 && want.state !== "read_only" && (
             <>
               <dt>Missing</dt>
               <dd>

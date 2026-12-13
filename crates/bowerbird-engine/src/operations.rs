@@ -1,12 +1,15 @@
 use std::collections::{BTreeMap, HashMap};
 
-use bowerbird_core::id::{JobId, PartId, ProfileId, RefusalId, TitleId, WantId};
+use bowerbird_core::id::{JobId, PartId, ProfileId, RefusalId, RootId, TitleId, WantId};
 use bowerbird_core::plugin::{ClientDownload, ClientDownloadId};
 use bowerbird_core::{
     CallContext, ErrorKind, EventBus, Limit, NoInput, Offset, Operation, OperationError, Page,
-    Part, PartNumber, Registry, RegistryError, Title, Want, Warning, WarningKind, date, text_enum,
+    Part, PartNumber, Registry, RegistryError, Title, Want, WantState, Warning, WarningKind, date,
+    text_enum,
 };
 use bowerbird_library::media_file::{self, MediaFile};
+use bowerbird_library::root_storage::read_only_root_of;
+use bowerbird_store::want::ReadOnlyRootOf;
 use bowerbird_store::{PartGroup, Store, StoreError, by_season, want, warning};
 use rusqlite::Connection;
 use schemars::JsonSchema;
@@ -35,6 +38,7 @@ pub fn register(
         })?
         .register(TitleGet {
             store: store.clone(),
+            read_only_root_of: read_only_root_of(engine.inner.placement.clone()),
         })?
         .register(FeedList {
             engine: engine.clone(),
@@ -601,6 +605,9 @@ pub struct TitleGetOutput {
     pub media_files: Vec<MediaFile>,
     /// Its open Want: what is still missing or on its way.
     pub want: Option<Want>,
+    /// The read-only Root its Want waits on, while the Want's `state` is `read_only`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub read_only_root: Option<RootId>,
     /// Its running Jobs, last changed first: an upgrade's too, which no Want shows.
     pub jobs: Vec<Job>,
     /// Its open `file_gone` Warnings: the Parts whose file went, until someone answers.
@@ -609,6 +616,7 @@ pub struct TitleGetOutput {
 
 pub struct TitleGet {
     store: Store,
+    read_only_root_of: ReadOnlyRootOf,
 }
 
 impl Operation for TitleGet {
@@ -626,9 +634,27 @@ impl Operation for TitleGet {
         input: TitleGetInput,
     ) -> Result<TitleGetOutput, OperationError> {
         let id = input.title_id;
+        let read_only_root_of = self.read_only_root_of.clone();
         Ok(self
             .store
             .call(move |connection| {
+                let mut want = want::of_title(connection, &id)?;
+                let mut read_only_root = None;
+                if let Some(want) = &mut want {
+                    read_only_root = want::read_only_root(
+                        connection,
+                        &read_only_root_of,
+                        &want.title,
+                        want.state,
+                    )?;
+                    if read_only_root.is_some() {
+                        want.state = want.state.on_read_only_root();
+                    }
+                }
+                let mut summary = want::summary(connection, &id)?;
+                if read_only_root.is_some() {
+                    summary.want_state = summary.want_state.map(WantState::on_read_only_root);
+                }
                 let parts = want::parts(connection, &id)?;
                 let running = job::Filter {
                     title_id: Some(id.clone()),
@@ -637,10 +663,11 @@ impl Operation for TitleGet {
                     ..job::Filter::default()
                 };
                 Ok(TitleGetOutput {
-                    summary: want::summary(connection, &id)?,
                     seasons: by_season(parts, &date::today()),
                     media_files: media_file::live_of_title(connection, &id)?,
-                    want: want::of_title(connection, &id)?,
+                    summary,
+                    want,
+                    read_only_root,
                     jobs: job::list(connection, &running)?.0,
                     file_gone: warning::open_about(
                         connection,
@@ -949,10 +976,13 @@ mod tests {
         let context = CallContext {
             caller: Caller::Local,
         };
-        let got = TitleGet { store }
-            .call(context, TitleGetInput { title_id })
-            .await
-            .unwrap();
+        let got = TitleGet {
+            store,
+            read_only_root_of: std::sync::Arc::new(|_, _| Ok(None)),
+        }
+        .call(context, TitleGetInput { title_id })
+        .await
+        .unwrap();
         let seasons: Vec<(Option<u32>, usize)> = got
             .seasons
             .iter()
@@ -1068,10 +1098,13 @@ mod tests {
         let context = CallContext {
             caller: Caller::Local,
         };
-        let got = TitleGet { store }
-            .call(context, TitleGetInput { title_id })
-            .await
-            .unwrap();
+        let got = TitleGet {
+            store,
+            read_only_root_of: std::sync::Arc::new(|_, _| Ok(None)),
+        }
+        .call(context, TitleGetInput { title_id })
+        .await
+        .unwrap();
         assert_eq!(listed, vec![got.summary.clone()], "card and page agree");
 
         // S1E1, S1E2 aired yesterday, the wanted S0E1 and the held S0E2; not S1E3 airing

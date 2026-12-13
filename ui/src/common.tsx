@@ -11,6 +11,7 @@ import type {
   ProfileId,
   ProfileListOutput,
   ProfileSummary,
+  RootId,
   RootStatus,
   WantState,
 } from "./types";
@@ -303,6 +304,20 @@ export function StatePill({ state, label, to }: { state: PartState | WantState; 
 
 export function WantPill({ state, to }: { state: WantState; to?: string }) {
   return <StatePill state={state} label={WANT_STATE_LABEL[state]} to={to} />;
+}
+
+/** A Root's panel in Settings > Library. */
+export const rootPath = (root: RootId) => `/settings/library?root=${encodeURIComponent(root)}`;
+
+/** The read-only Root a Want waits on, for a row with no Root of its own. */
+export function ReadOnlyRootLink({ root }: { root?: RootId | null }) {
+  if (!root) return null;
+  return (
+    <>
+      {" · "}
+      <Link to={rootPath(root)}>{root}</Link>
+    </>
+  );
 }
 
 export function KindTag({ kind }: { kind: Kind }) {

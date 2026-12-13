@@ -1262,7 +1262,7 @@ async fn a_miss_says_how_many_indexers_were_asked() {
             &h.bus,
             &h.plugins.profiles,
             h.placement.config(),
-            &bowerbird_library::root_storage::placement_check(h.placement.clone()),
+            &bowerbird_library::root_storage::read_only_root_of(h.placement.clone()),
             bowerbird_auth::NEW_WANT_PROFILES,
         )
         .unwrap();

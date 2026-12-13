@@ -1,5 +1,5 @@
 import { MAX_PAGE, call } from "../api";
-import { Ago, DownloadBar, Empty, ErrorBox, KindTag, Loading, Pager, WantPill, useLoad } from "../common";
+import { Ago, DownloadBar, Empty, ErrorBox, KindTag, Loading, Pager, ReadOnlyRootLink, WantPill, useLoad } from "../common";
 import { useEffect, useRef, useState } from "react";
 import { Link, redirect, useLocation } from "../router";
 import { SearchLink } from "../search";
@@ -133,6 +133,7 @@ function WantRow({ want, downloads, hasIndexers }: { want: WantDetail; downloads
         <div className="state-lines">
           <span>
             <WantPill state={want.state} />
+            <ReadOnlyRootLink root={want.read_only_root} />
             <MissingReason want={want} hasIndexers={hasIndexers} />
           </span>
           {moving.map((download) => (

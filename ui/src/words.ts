@@ -80,6 +80,7 @@ export const WANT_STATE_LABEL: Record<WantState, string> = {
   downloading: "Downloading",
   queued: "Queued",
   processing: "Processing",
+  read_only: "Read-only",
   choosing: "Choosing",
   searching: "Searching",
   missing: "Missing",
@@ -129,6 +130,7 @@ export function tone(state: PartState | WantState): string {
       return "busy";
     case "needs_help":
     case "needs_pick":
+    case "read_only":
       return "trouble";
     case "skipped":
       return "off";

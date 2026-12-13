@@ -7,11 +7,12 @@ mod common;
 
 use std::sync::Arc;
 
+use bowerbird_core::fake::FakeContainerReader;
 use bowerbird_core::id::{IndexerId, ReleaseId, RootId};
 use bowerbird_core::plugin::{IndexerProtocol, PlacementMethod, StorageProbe};
 use bowerbird_core::{
     CallContext, Caller, DownloadLink, ErrorKind, Event, ExternalIds, PartState, Registry, Release,
-    Warning, WarningKind,
+    Want, Warning, WarningKind,
 };
 use bowerbird_engine::{Engine, Plugins};
 use bowerbird_library::root_storage;
@@ -77,7 +78,7 @@ fn registry(world: &World) -> Registry {
         &world.bus,
         &hd(),
         world.placement.config(),
-        &root_storage::placement_check(world.placement.clone()),
+        &root_storage::read_only_root_of(world.placement.clone()),
         bowerbird_auth::NEW_WANT_PROFILES,
     )
     .unwrap();
@@ -182,6 +183,71 @@ async fn a_read_only_root_holds_back_jobs_until_a_probe_can_write() {
     engine.pace_at(common::now()).await;
     engine.tick().await.unwrap();
     assert_eq!(feed.searches(), 1, "it searches once writable");
+}
+
+/// `(state, read_only_root)` as `want_list`, `want_get`, `title_get` and `title_list` give
+/// them; `title_list` serves no Root.
+async fn want_words(registry: &Registry, want: &Want) -> Vec<(Value, Value)> {
+    let call = |name: &'static str, input: Value| async move {
+        let context = CallContext {
+            caller: Caller::Local,
+        };
+        registry.call(context, name, input).await.unwrap()
+    };
+    let listed = call("want_list", json!({})).await;
+    let got = call("want_get", json!({"want_id": want.id})).await;
+    let title = call("title_get", json!({"title_id": want.title.id})).await;
+    let titles = call("title_list", json!({"held": null})).await;
+    vec![
+        (
+            listed["items"][0]["state"].clone(),
+            listed["items"][0]["read_only_root"].clone(),
+        ),
+        (
+            got["want"]["state"].clone(),
+            got["want"]["read_only_root"].clone(),
+        ),
+        (
+            title["want"]["state"].clone(),
+            title["read_only_root"].clone(),
+        ),
+        (titles["items"][0]["want_state"].clone(), Value::Null),
+    ]
+}
+
+#[tokio::test]
+async fn a_want_whose_root_turned_read_only_reads_read_only_until_it_can_write() {
+    let world = World::new();
+    let feed = FakeFeed::new(false);
+    let engine = engine(&world, &feed);
+    let mut registry = registry(&world);
+    bowerbird_library::register(
+        &mut registry,
+        &world.store,
+        &world.bus,
+        &world.placement,
+        Arc::new(FakeContainerReader),
+    )
+    .unwrap();
+    bowerbird_engine::register(&mut registry, &engine, &world.store).unwrap();
+    let (want, _) = world
+        .matched_film("Dune", 2021, "hd", PartState::Missing, None)
+        .await;
+    probed(&world, "films", false).await;
+    let missing = (json!("missing"), Value::Null);
+    assert_eq!(want_words(&registry, &want).await, vec![missing.clone(); 4]);
+
+    probed(&world, "films", true).await;
+    let read_only = (json!("read_only"), json!("films"));
+    let mut expected = vec![read_only.clone(); 3];
+    expected.push((json!("read_only"), Value::Null));
+    assert_eq!(want_words(&registry, &want).await, expected);
+    engine.pace_at(common::now()).await;
+    engine.tick().await.unwrap();
+    assert_eq!(feed.searches(), 0, "no Job for it");
+
+    probed(&world, "films", false).await;
+    assert_eq!(want_words(&registry, &want).await, vec![missing; 4]);
 }
 
 fn release(name: &str) -> Release {

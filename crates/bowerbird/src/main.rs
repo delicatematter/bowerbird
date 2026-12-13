@@ -149,7 +149,7 @@ fn app(mut settings: Settings, folders: &Folders, secrets: Secrets) -> anyhow::R
         &bus,
         &profiles,
         &libraries,
-        &bowerbird_library::root_storage::placement_check(placement.clone()),
+        &bowerbird_library::root_storage::read_only_root_of(placement.clone()),
         bowerbird_auth::NEW_WANT_PROFILES,
     )?;
     bowerbird_import::register(&mut registry, &http, &store, &bus, &profiles, &placement)?;

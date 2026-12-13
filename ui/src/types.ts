@@ -2089,6 +2089,8 @@ export type WantDetail = {
    */
   missed: Missed[];
   progress: WantProgress;
+  /** The read-only Root it waits on, while its `state` is `read_only`. */
+  read_only_root?: RootId | null;
   scope: Scope;
   /** When a Job last searched for any of its Parts; RFC 3339, UTC. */
   searched_at?: string | null;
@@ -2122,7 +2124,7 @@ export type WantProgress = {
  * Where a Want stands, in one word: the first of these that holds for it or for any
  * Part it covers.
  */
-export type WantState = "needs_help" | "downloading" | "processing" | "searching" | "missing" | "available" | "needs_pick" | "not_matched" | "queued" | "choosing" | "unreleased";
+export type WantState = "needs_help" | "downloading" | "processing" | "searching" | "missing" | "available" | "needs_pick" | "not_matched" | "queued" | "read_only" | "choosing" | "unreleased";
 
 /**
  * Something a person should look at and decide on. Not a state of a Want: it stays open
@@ -2729,6 +2731,8 @@ export type TitleGetOutput = {
   parts_processing: number;
   /** Parts not out yet and not `skipped`; not in `parts_out`. */
   parts_unreleased: number;
+  /** The read-only Root its Want waits on, while the Want's `state` is `read_only`. */
+  read_only_root?: RootId | null;
   /** Every Part by season, `skipped` ones too. A film's one group has no season. */
   seasons: PartGroup[];
   title: Title;

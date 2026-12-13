@@ -13,6 +13,7 @@ import {
   StatePill,
   Tags,
   WantPill,
+  rootPath,
   useAction,
   useLoad,
   type Loaded,
@@ -498,7 +499,7 @@ export function RootValue({ title }: { title: Title }) {
   const { root_id, path } = loaded.value.choice;
   return (
     <>
-      {root_id} <code className="muted">{path}</code>
+      <Link to={rootPath(root_id)}>{root_id}</Link> <code className="muted">{path}</code>
     </>
   );
 }

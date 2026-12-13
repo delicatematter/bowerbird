@@ -10,7 +10,7 @@ use bowerbird_core::{
     RegistryError, Resolution, Tag, TagOrigin, Title,
 };
 use bowerbird_store::tag::{self, TitleTag};
-use bowerbird_store::want::{self, TitleFilter, TitleSummary};
+use bowerbird_store::want::{self, ReadOnlyRootOf, TitleFilter, TitleSummary};
 use bowerbird_store::{Store, event_log};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -18,7 +18,7 @@ use serde::{Deserialize, Serialize};
 use crate::library_scan::{LibraryScan, LibraryUnmatched, no_library};
 use crate::media_file;
 use crate::root_choice::{RootChoice, RootChooser};
-use crate::root_storage::RootList;
+use crate::root_storage::{RootList, read_only_root_of};
 use crate::unmatched::{LibraryAdopt, LibraryIgnore};
 
 pub fn register(
@@ -54,6 +54,7 @@ pub fn register(
         })?
         .register(TitleList {
             store: store.clone(),
+            read_only_root_of: read_only_root_of(placement.clone()),
         })?
         .register(TagList {
             store: store.clone(),
@@ -114,6 +115,7 @@ pub struct TitleListOutput {
 
 pub struct TitleList {
     pub(crate) store: Store,
+    pub(crate) read_only_root_of: ReadOnlyRootOf,
 }
 
 impl Operation for TitleList {
@@ -144,9 +146,26 @@ impl Operation for TitleList {
             offset: input.offset.get(),
             limit: input.limit.get(),
         };
+        let read_only_root_of = self.read_only_root_of.clone();
         let page = self
             .store
-            .call(move |connection| want::titles(connection, &filter))
+            .call(move |connection| {
+                let mut page = want::titles(connection, &filter)?;
+                for summary in &mut page.titles {
+                    if let Some(state) = summary.want_state
+                        && want::read_only_root(
+                            connection,
+                            &read_only_root_of,
+                            &summary.title,
+                            state,
+                        )?
+                        .is_some()
+                    {
+                        summary.want_state = Some(state.on_read_only_root());
+                    }
+                }
+                Ok(page)
+            })
             .await?;
         Ok(TitleListOutput {
             page: Page::new(page.titles, page.total, input.offset),

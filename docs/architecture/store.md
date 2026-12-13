@@ -84,5 +84,11 @@
 ### The New Want Profile goes through auth's user record
 **Chose:** `want_add` and `profile_list` read and set it through `want::NewWantProfiles`, two functions the binary passes in from `bowerbird_auth::NEW_WANT_PROFILES`, which read and write the whole `UserRecord`.
 **Over:** SQL on `user` from the store crate, or moving `UserRecord` into it.
-**Because:** a Document has one write function, and the store crate cannot name the auth crate, which depends on it. `PlacementCheck` crosses the same way.
+**Because:** a Document has one write function, and the store crate cannot name the auth crate, which depends on it. `ReadOnlyRootOf` crosses the same way.
 **Revisit if:** Wants move out of the store crate (#445) into one that can depend on auth.
+
+### Read-only is a Want state served, never logged
+**Chose:** `WantState::of` stays a function of Parts; the answers that can see the Probes (through `ReadOnlyRootOf`, which finds a Title's read-only Root) turn Choosing, Searching and Missing into Read-only. Events keep the Parts' word.
+**Over:** filling it in `want::get` and `want_states`, which every Event and the engine also read.
+**Because:** the store cannot see Roots or Probes, and threading `ReadOnlyRootOf` through every Want read would reach the engine and the Event log for a word only pages need. A Probe changes no Part, so a logged word would go stale when the Root turns writable.
+**Revisit if:** an Event consumer needs the word (a webhook saying why nothing happens).

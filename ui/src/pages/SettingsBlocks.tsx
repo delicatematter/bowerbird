@@ -1,8 +1,9 @@
 // What a Settings subpage edits of Config and the settings: only the keys and Config kinds
 // `settings-homes.json` gives it, each drawn from its Field.
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { call } from "../api";
 import { Ago, Empty, ErrorBox, Loading, rootReadOnly, useLoad } from "../common";
+import { useLocation } from "../router";
 import { CLEAR, FieldEditor, SecretNamesUnder, at, defaults, useDraft, withAt, type Access } from "../fields";
 import type { LiveMessage } from "../live";
 import HOMES from "../settings-homes.json";
@@ -383,6 +384,7 @@ export function Roots() {
     (change) => configApplied(change) || (change.kind === "nudge" && change.nudge.name === "scan" && !change.nudge.running),
   );
   const running = useScanning();
+  const shown = useLocation().query.get("root");
   return (
     <>
       <h2 className="section-title">Places on disk</h2>
@@ -391,7 +393,7 @@ export function Roots() {
       {loaded.status === "ready" && (
         <div className="roots">
           {Object.entries(loaded.value.roots).map(([id, root]) => (
-            <RootPanel key={id} id={id} root={root} scanning={!!running[id]} />
+            <RootPanel key={id} id={id} root={root} scanning={!!running[id]} shown={shown === id} />
           ))}
         </div>
       )}
@@ -399,14 +401,19 @@ export function Roots() {
   );
 }
 
-function RootPanel({ id, root, scanning }: { id: string; root: RootStatus; scanning: boolean }) {
+function RootPanel(props: { id: string; root: RootStatus; scanning: boolean; shown: boolean }) {
+  const { id, root, scanning, shown } = props;
   const { probe, storage } = root;
+  const panel = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (shown) panel.current?.scrollIntoView({ block: "start" });
+  }, [shown]);
   const fromConfig = storage.placement_methods != null || storage.filesystem != null;
   const readOnly = rootReadOnly(root);
   // Without Config or a probe the methods are only a default guess: say nothing about them.
   const known = !readOnly && (fromConfig || probe?.found != null);
   return (
-    <div className="panel">
+    <div className="panel" ref={panel}>
       <div className="panel-head">
         <h2>{id}</h2>
         {readOnly && <span className="pill pill-trouble">Read-only</span>}

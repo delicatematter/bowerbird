@@ -8,7 +8,9 @@ use bowerbird_core::{
     CallContext, ErrorKind, EventBus, ExternalIds, Kind, Nudge, Operation, OperationError, Part,
     Registry, RegistryError, Tag, Title, Want, WantState,
 };
+use bowerbird_library::root_storage::read_only_root_of;
 use bowerbird_library::{RootChoice, RootChooser, TitleRoots, media_file};
+use bowerbird_store::want::ReadOnlyRootOf;
 use bowerbird_store::{Store, StoreError, want};
 use rusqlite::Connection;
 use schemars::JsonSchema;
@@ -40,11 +42,13 @@ pub fn register(
             source: Arc::clone(source),
             store: store.clone(),
             searched,
+            read_only_root_of: read_only_root_of(placement.clone()),
         })?
         .register(TitleLookup {
             source: Arc::clone(source),
             store: store.clone(),
             placement: placement.clone(),
+            read_only_root_of: read_only_root_of(placement.clone()),
         })?
         .register(WantMatch {
             source: Arc::clone(source),
@@ -108,7 +112,11 @@ pub struct Known {
 }
 
 /// Fills `want_state` for the Titles with a Want.
-pub(crate) fn with_states(connection: &Connection, found: &mut [Found]) -> Result<(), StoreError> {
+pub(crate) fn with_states(
+    connection: &Connection,
+    read_only_root_of: &ReadOnlyRootOf,
+    found: &mut [Found],
+) -> Result<(), StoreError> {
     let ids: Vec<TitleId> = found
         .iter()
         .filter_map(|found| found.known.as_ref())
@@ -117,7 +125,19 @@ pub(crate) fn with_states(connection: &Connection, found: &mut [Found]) -> Resul
         .collect();
     let mut states = want::want_states(connection, &ids)?;
     for known in found.iter_mut().filter_map(|found| found.known.as_mut()) {
-        known.want_state = states.remove(&known.title_id);
+        known.want_state = match states.remove(&known.title_id) {
+            // Checked here too so only a Want Read-only could change loads its Title.
+            Some(state) if state.on_read_only_root() != state => {
+                let title = want::title(connection, &known.title_id)?;
+                let held = want::read_only_root(connection, read_only_root_of, &title, state)?;
+                Some(if held.is_some() {
+                    state.on_read_only_root()
+                } else {
+                    state
+                })
+            }
+            state => state,
+        };
     }
     Ok(())
 }
@@ -129,6 +149,7 @@ pub struct TitleSearch {
     source: Arc<dyn MetadataSource>,
     store: Store,
     searched: SearchedCache,
+    read_only_root_of: ReadOnlyRootOf,
 }
 
 impl Operation for TitleSearch {
@@ -150,6 +171,7 @@ impl Operation for TitleSearch {
     ) -> Result<TitleSearchOutput, OperationError> {
         if input.local {
             let searched = self.searched.clone();
+            let read_only_root_of = self.read_only_root_of.clone();
             let titles = self
                 .store
                 .call(move |connection| {
@@ -161,7 +183,7 @@ impl Operation for TitleSearch {
                         limit: LOCAL_LIMIT,
                     };
                     let mut found = local(titles, &searched, &query);
-                    with_states(connection, &mut found)?;
+                    with_states(connection, &read_only_root_of, &mut found)?;
                     Ok(found)
                 })
                 .await?;
@@ -180,6 +202,7 @@ impl Operation for TitleSearch {
             year: input.year,
         };
         let found = self.source.search(&query).await?;
+        let read_only_root_of = self.read_only_root_of.clone();
         let titles = self
             .store
             .call(move |connection| {
@@ -190,7 +213,7 @@ impl Operation for TitleSearch {
                         Ok(Found { title, known })
                     })
                     .collect::<Result<Vec<_>, StoreError>>()?;
-                with_states(connection, &mut found)?;
+                with_states(connection, &read_only_root_of, &mut found)?;
                 Ok(found)
             })
             .await?;
@@ -242,6 +265,7 @@ pub struct TitleLookup {
     source: Arc<dyn MetadataSource>,
     store: Store,
     placement: RootChooser,
+    read_only_root_of: ReadOnlyRootOf,
 }
 
 impl Operation for TitleLookup {
@@ -284,6 +308,7 @@ impl Operation for TitleLookup {
             show_type: title.facts.show_type,
         };
         let metadata = title.clone();
+        let read_only_root_of = self.read_only_root_of.clone();
         let (known, stored) = self
             .store
             .call(move |connection| {
@@ -291,7 +316,7 @@ impl Operation for TitleLookup {
                     known: known(connection, &metadata)?,
                     title: metadata,
                 }];
-                with_states(connection, &mut found)?;
+                with_states(connection, &read_only_root_of, &mut found)?;
                 let [Found { known, .. }] = found;
                 // A Title Bowerbird has goes where its files and its pick say.
                 let stored = match &known {
