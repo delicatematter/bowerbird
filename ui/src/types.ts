@@ -665,7 +665,7 @@ export type Level = {
   resolution: LevelResolution;
   /**
    * The file size this Level prefers, in GB per hour of running time; the closer a release is,
-   * the better. If empty, size does not matter and no file counts as on target.
+   * the better. If empty, the largest in range wins and a file in range is kept.
    */
   target_gb_per_hour?: number | null;
 };
@@ -706,7 +706,7 @@ export type LevelSummary = {
   resolution: LevelResolution;
   /**
    * The file size this Level prefers, in GB per hour of running time; the closer a release is,
-   * the better. If empty, size does not matter and no file counts as on target.
+   * the better. If empty, the largest in range wins and a file in range is kept.
    */
   target_gb_per_hour?: number | null;
   two_hours: TwoHours;
@@ -2118,8 +2118,8 @@ export type StepDetail = {
   /** Every Release judged, each Indexer's sighting counted. */
   found: number;
   /**
-   * Its Level takes the largest on offer (`Level::takes_largest`): say so, not
-   * closeness to a target.
+   * Its Level takes the largest in range (`Level::takes_largest`: no target, or one
+   * past the max): say so, not closeness to a target.
    */
   largest: boolean;
   /** 1 is best. */
@@ -2416,8 +2416,8 @@ export type TokenId = string;
  */
 export type TwoHours = {
   /**
-   * Its target is past its max, so it takes the largest on offer and nothing is on
-   * target: say that, not the target, which is then absent here.
+   * No target, or one past its max: it takes the largest in range and nothing is on
+   * target. Say that, not the target, which is then absent here.
    */
   largest: boolean;
   max_gb: number | null;

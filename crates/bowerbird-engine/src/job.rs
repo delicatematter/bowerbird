@@ -253,8 +253,8 @@ pub enum StepDetail {
         /// Levels in the Profile.
         levels: usize,
         on_target: bool,
-        /// Its Level takes the largest on offer (`Level::takes_largest`): say so, not
-        /// closeness to a target.
+        /// Its Level takes the largest in range (`Level::takes_largest`: no target, or one
+        /// past the max): say so, not closeness to a target.
         #[serde(default)]
         largest: bool,
         decided_by: DecidedBy,

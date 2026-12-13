@@ -609,6 +609,77 @@ async fn a_higher_level_replaces_a_lower_once_choosing_time_passed() {
     .await;
 }
 
+/// `uhd` without its target: 20 to 60 GB for a two-hour film, the largest wins (#1005).
+fn uhd_plain() -> Value {
+    json!({"resolution": "2160p", "min_gb_per_hour": 10, "max_gb_per_hour": 30})
+}
+
+#[tokio::test]
+async fn without_a_target_the_largest_in_range_is_taken() {
+    example(
+        json!([uhd_plain()]),
+        None,
+        &[
+            ("A", "2160p", 55, 0),
+            ("B", "2160p", 26, 0),
+            ("C", "2160p", 39, 0),
+            ("D", "2160p", 61, 0),
+        ],
+        Some("A"),
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn without_a_target_a_file_in_range_is_kept() {
+    example(
+        json!([uhd_plain()]),
+        Some(("2160p", 26)),
+        &[("A", "2160p", 55, 0)],
+        None,
+    )
+    .await;
+}
+
+/// A held Title collecting a same-Level upgrade whose Profile loses its target: the Job
+/// ends with nothing taken, and the file reads Top.
+#[tokio::test]
+async fn a_target_cleared_while_collecting_an_upgrade_takes_nothing() {
+    let profiles = json!({
+        "p": profile(json!([uhd()]), 1.0),
+        "q": profile(json!([uhd_plain()]), 1.0),
+    });
+    let h = Harness::with_profiles(Way::Search, profiles).await;
+    h.hold("2160p", 26).await;
+    h.tick(now()).await;
+    assert_eq!(h.judged().await, (json!(1), json!(true)), "off target");
+    let start = now();
+    h.tracker.publish(vec![offer("A", "2160p", 39, start)]);
+    h.tracker.find(h.tracker.feed.lock().unwrap().clone());
+    h.call("want_search", json!({ "title_id": h.title_id }))
+        .await
+        .unwrap();
+    h.tick(start).await;
+    assert_eq!(h.choose_at().await, Some(start + HOUR), "collecting");
+
+    h.set_title_profile("q").await;
+    h.tick(start + HOUR).await;
+    assert_eq!(h.taken(), Vec::<String>::new());
+    assert_eq!(h.jobs("running").await, 0);
+    assert_eq!(
+        h.last_title_change().await.as_deref(),
+        Some("profile p → q · nothing collected fits"),
+        "ends as any upgrade that finds nothing better"
+    );
+    let got = h
+        .call("title_get", json!({ "title_id": h.title_id }))
+        .await
+        .unwrap();
+    assert_eq!(got["seasons"][0]["parts"][0]["state"], "available");
+    assert_eq!(got["media_files"][0]["bytes"], json!(26 * GB), "kept");
+    assert_eq!(h.judged().await, (json!(1), json!(false)), "Top");
+}
+
 /// Nothing is chosen before `choose_after_hours`; what arrives meanwhile is weighed too,
 /// and the choice is counted from the first better Release.
 #[tokio::test]
@@ -912,8 +983,8 @@ async fn a_profile_picked_just_after_placing_goes_to_the_title() {
     assert_eq!(title.profile_id, Some(ProfileId::new("q")));
 }
 
-/// Without a target, size is no preference: the Want page's best is the Release the Job
-/// takes (#527).
+/// Without a target the larger beats more seeders, and the Want page's best is the Release
+/// the Job takes (#527, #1005).
 #[tokio::test]
 async fn the_want_page_ranks_collected_releases_as_the_job_does() {
     for way in [Way::Feed, Way::Search] {
@@ -924,9 +995,9 @@ async fn the_want_page_ranks_collected_releases_as_the_job_does() {
         seeded.seeders = Some(150);
         h.at(start, vec![large, seeded]).await;
         let [collecting] = h.want().await.collecting.try_into().unwrap();
-        assert_eq!(collecting.best, "Dune.2021.1080p.BluRay.x265-B", "{way:?}");
+        assert_eq!(collecting.best, "Dune.2021.2160p.BluRay.x265-A", "{way:?}");
         h.tick(start + HOUR).await;
-        assert_eq!(h.taken(), ["Dune.2021.1080p.BluRay.x265-B"], "{way:?}");
+        assert_eq!(h.taken(), ["Dune.2021.2160p.BluRay.x265-A"], "{way:?}");
     }
 }
 

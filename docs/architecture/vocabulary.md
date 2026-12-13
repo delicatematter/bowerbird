@@ -34,7 +34,7 @@ Columns: the term as prose uses it, the Rust type, and the `snake_case` form for
 | Announced | `Announced` | | When a Part became known: `Before` (the Selection decides) or `Later` (future decides). |
 | Re-scope | `Rescoped`, `PartChange` | `want_rescope`, `want_rescoped`, `unskipped`, `skipped` | Setting a Want's Scope: Parts move between `skipped` and their real state. |
 | Profile | `Profile`, `ProfileId` | `profile`, `profile_id`, `warnings` | Named quality preferences on a Title: Levels best first, `choose_after_hours`, `tolerance_percent`. [choosing.md](choosing.md). |
-| Level | `Level`, `LevelResolution`, `Fit`, `Level::takes_largest` | `levels[]`, `level`, `largest` | One rung of a Profile: a resolution and a size range in GB per hour of running time around a target. Shown 1-based, counted from 0 in code. |
+| Level | `Level`, `LevelResolution`, `Fit`, `Level::takes_largest` | `levels[]`, `level`, `largest` | One rung of a Profile: a resolution and a size range in GB per hour of running time, with an optional target. Shown 1-based, counted from 0 in code. |
 | On target | `Fit::on_target` | `on_target` | Within the Profile's `tolerance_percent` of its Level's target; a file on target is never replaced within its Level. |
 | Choose after hours | `CompiledProfile::choose_after_seconds` | `choose_after_hours` | How long after the first better release was published Bowerbird collects before it chooses. |
 | Collecting (shown as Choosing) | `Job::choose_at`, `job::Collected`, `WantDetail::collecting`, `Collecting`, `CollectedRelease` | `collecting`, `choose_at`, `collected_release`, `collected`, `indexers`, `bytes_per_hour` | A Job that found something better than what is held and gathers Releases until `choose_at`. |

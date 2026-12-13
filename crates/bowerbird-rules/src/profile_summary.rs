@@ -31,8 +31,8 @@ pub struct LevelSummary {
 /// limit or no target.
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct TwoHours {
-    /// Its target is past its max, so it takes the largest on offer and nothing is on
-    /// target: say that, not the target, which is then absent here.
+    /// No target, or one past its max: it takes the largest in range and nothing is on
+    /// target. Say that, not the target, which is then absent here.
     pub largest: bool,
     pub min_gb: Option<f64>,
     pub max_gb: Option<f64>,

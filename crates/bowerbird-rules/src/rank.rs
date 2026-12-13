@@ -23,7 +23,7 @@ text_enum! {
         OnTarget = "on_target",
         /// Closer to the Level's target.
         Distance = "distance",
-        /// As close to the target, and larger.
+        /// Larger, as close to the target or with no target.
         Size = "size",
         /// A PROPER or REPACK over the first release.
         Revision = "revision",
@@ -137,10 +137,8 @@ fn on_target(fit: Option<&Fit>) -> bool {
     fit.is_some_and(|fit| fit.on_target)
 }
 
-/// Only against a target: without one, size is no preference.
 fn larger(fit: Option<&Fit>) -> Option<u64> {
-    fit.filter(|fit| fit.distance.is_some())
-        .and_then(|fit| fit.bytes_per_hour)
+    fit.and_then(|fit| fit.bytes_per_hour)
 }
 
 /// Seeders by order of magnitude, so near-equal counts decide nothing: none, unknown, 1 to
@@ -222,7 +220,7 @@ mod tests {
     }
 
     #[test]
-    fn without_a_target_size_decides_nothing() {
+    fn without_a_target_the_larger_wins() {
         let without = |bytes| Rank {
             fit: Some(Fit {
                 level: 0,
@@ -232,7 +230,12 @@ mod tests {
             }),
             ..rank("x")
         };
-        assert_eq!(without(GB).decided_by(&without(9 * GB)), DecidedBy::Tie);
+        let more_seeders = Rank {
+            seeders: Some(1000),
+            ..without(GB)
+        };
+        assert_eq!(without(9 * GB).decided_by(&more_seeders), DecidedBy::Size);
+        assert!(without(9 * GB) > more_seeders);
     }
 
     #[test]

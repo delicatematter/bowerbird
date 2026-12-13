@@ -150,7 +150,7 @@ impl CompiledProfile {
     }
 
     /// Measured bytes per hour, written to compare with `level`'s range; a Level that takes
-    /// the largest has none to compare with, as in the UI.
+    /// the largest shows no range, as in the UI.
     pub fn per_hour(&self, level: Option<usize>, bytes_per_hour: u64) -> String {
         match level.and_then(|index| self.levels.get(index)) {
             Some(level) if !level.takes_largest() => {
@@ -274,7 +274,13 @@ impl CompiledProfile {
             Upgrade::yes(format!("{new_name} is above {old_name} on disk"))
         } else if candidate.level > held.level {
             Upgrade::no(format!("{new_name} is below {old_name} on disk"))
-        } else if held.distance.is_none() || !self.can_be_on_target(held.level) {
+        } else if self
+            .levels
+            .get(held.level)
+            .is_some_and(|l| l.target_gb_per_hour.is_none())
+        {
+            Upgrade::no(format!("{new_name}, as on disk, and in range"))
+        } else if !self.can_be_on_target(held.level) {
             Upgrade::no(format!(
                 "{new_name}, as on disk, and nothing in it can be on target"
             ))
@@ -347,21 +353,14 @@ impl CompiledProfile {
                 let why = if let Some(refused) = &refused {
                     refused.clone()
                 } else if met && level.takes_largest() {
-                    "meets it; it takes the largest on offer".to_owned()
-                } else if met {
-                    match (level.target_gb_per_hour, on_target) {
-                        (None, _) => "meets it; it has no target".to_owned(),
-                        (Some(target), true) => format!(
-                            "meets it, on target ({}, {} for {running})",
-                            words::gb_per_hour(target),
-                            words::size(bytes(target * hours))
-                        ),
-                        (Some(target), false) => format!(
-                            "meets it, off target ({}, {} for {running})",
-                            words::gb_per_hour(target),
-                            words::size(bytes(target * hours))
-                        ),
-                    }
+                    "meets it; it takes the largest in range".to_owned()
+                } else if let (true, Some(target)) = (met, level.target_gb_per_hour) {
+                    format!(
+                        "meets it, {} target ({}, {} for {running})",
+                        if on_target { "on" } else { "off" },
+                        words::gb_per_hour(target),
+                        words::size(bytes(target * hours))
+                    )
                 } else if fit.is_ok_and(|fit| fit.level < index) {
                     "a better level is met first".to_owned()
                 } else if !level.resolution.takes(quality.resolution, quality.source) {
@@ -652,6 +651,87 @@ mod tests {
             largest.distance < small.distance,
             "the largest is closest (#311)"
         );
+    }
+
+    /// #1005's Profile: 1080p 0.9 to 10 GB/h and 720p 0.7 to 8, neither with a target.
+    fn plain() -> CompiledProfile {
+        compiled(json!({ "levels": [
+            { "resolution": "1080p", "min_gb_per_hour": 0.9, "max_gb_per_hour": 10 },
+            { "resolution": "720p", "min_gb_per_hour": 0.7, "max_gb_per_hour": 8 },
+        ] }))
+    }
+
+    /// A two-hour film at `gb_per_hour`.
+    fn at(gb_per_hour: f64) -> Measured {
+        Measured {
+            bytes: Some(bytes(gb_per_hour * 2.0)),
+            running: Running::known(120),
+        }
+    }
+
+    /// The best of `sizes` in GB/h, offered as 1080p films; the smaller have more seeders.
+    fn best_of(profile: &CompiledProfile, sizes: &[f64]) -> f64 {
+        use crate::rank::Rank;
+        use bowerbird_core::id::{IndexerId, ReleaseId};
+        let ranked = sizes.iter().enumerate().map(|(index, &size)| {
+            let rank = Rank {
+                parts: 1,
+                fit: Some(profile.fit(&hd(), at(size)).unwrap()),
+                revision: 1,
+                seeders: Some(10_u32.pow(4 - u32::try_from(index).unwrap())),
+                indexer_priority: None,
+                release_id: ReleaseId::of(&IndexerId::new("a"), &index.to_string()),
+            };
+            (rank, size)
+        });
+        ranked.max_by(|a, b| a.0.cmp(&b.0)).unwrap().1
+    }
+
+    #[test]
+    fn without_a_target_the_largest_in_range_wins() {
+        let profile = plain();
+        assert_eq!(best_of(&profile, &[1.4, 2.7, 6.0]), 6.0);
+        assert!(profile.takes_largest(0) && profile.takes_largest(1));
+    }
+
+    #[test]
+    fn with_a_target_the_closest_still_wins() {
+        let profile = four_k();
+        assert_eq!(best_of(&profile, &[2.7, 6.0, 9.0]), 6.0, "closest");
+        assert_eq!(best_of(&profile, &[4.7, 6.0, 9.0]), 4.7, "on target");
+        assert_eq!(best_of(&profile, &[3.0, 7.0]), 7.0, "same distance");
+        assert!(!profile.takes_largest(0) && !profile.takes_largest(1));
+    }
+
+    #[test]
+    fn without_a_target_a_file_in_range_is_kept() {
+        let profile = plain();
+        assert!(!profile.wants_better(&hd(), at(2.7)));
+        let larger = profile.fit(&hd(), at(6.0)).unwrap();
+        let upgrade = profile.upgrade(&hd(), at(2.7), &larger);
+        assert!(!upgrade.is_upgrade);
+        assert_eq!(upgrade.reason, "level 1, 1080p, as on disk, and in range");
+    }
+
+    #[test]
+    fn without_a_target_a_higher_level_still_replaces() {
+        let profile = plain();
+        let held = FilmParser.parse("Dune.2021.720p.WEB-DL-A").quality;
+        assert!(profile.wants_better(&held, at(3.0)));
+        let offered = profile.fit(&hd(), at(2.0)).unwrap();
+        assert!(profile.upgrade(&held, at(3.0), &offered).is_upgrade);
+    }
+
+    #[test]
+    fn without_a_target_a_file_outside_its_levels_range_is_kept() {
+        let profile = plain();
+        let offered = profile.fit(&hd(), at(5.0)).unwrap();
+        for size in [0.5, 12.0] {
+            assert!(!profile.wants_better(&hd(), at(size)), "{size}");
+            let upgrade = profile.upgrade(&hd(), at(size), &offered);
+            assert!(!upgrade.is_upgrade, "{size}");
+            assert!(upgrade.reason.contains("meets no Level"), "{upgrade:?}");
+        }
     }
 
     #[test]

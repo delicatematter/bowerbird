@@ -48,6 +48,13 @@ Each row is a test in `crates/bowerbird-engine/tests/choosing.rs`, through the F
 | 26 GB held; 30 GB appears | nothing | closer, but still off target |
 | 1080p 10 GB held; 2160p 30 GB appears | 2160p 30 GB, once `choose_after_hours` has passed | higher level |
 
+Without a target, the same level is 20 to 60 GB:
+
+| On offer when it chooses, or held | Taken | Why |
+|---|---|---|
+| 26, 39, 55 and 61 GB | 55 GB | the largest in range; 61 is over the max |
+| 26 GB held; 55 GB appears | nothing | the file is in range |
+
 Two levels may share a resolution. Wanting the disc copy but taking the web copy meanwhile:
 
 ```yaml
@@ -61,7 +68,7 @@ Two levels may share a resolution. Wanting the disc copy but taking the web copy
 |---|---|---|---|
 | `resolution` | level | `2160p`, `1080p`, `720p`, `sd`, or `any` | required |
 | `min_gb_per_hour`, `max_gb_per_hour` | level | the sizes that meet it | half and double of `target_gb_per_hour`; no limit when that is also left out |
-| `target_gb_per_hour` | level | the sweet spot | no preference on size; more seeders wins |
+| `target_gb_per_hour` | level | the sweet spot | the largest in range wins; a file in range is kept |
 | `levels` | Profile | the levels, first is best | |
 | `choose_after_hours` | Profile | how long to collect before choosing; `0` takes the first release that meets a level | 1 |
 | `tolerance_percent` | Profile | how far from `target_gb_per_hour` still counts as on target | 10 |
