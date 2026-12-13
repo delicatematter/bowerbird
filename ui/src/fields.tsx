@@ -8,7 +8,7 @@ import { setLeaveGuard } from "./router";
 import { Tooltip } from "./tooltip";
 import { at, withAt } from "./tree";
 import type { Field, SaveFieldError, SecretListOutput, SettingsGetOutput, SettingsSaveOutput } from "./types";
-import { sizeLabel } from "./words";
+import { groupWords, sizeLabel } from "./words";
 
 function canonical(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(canonical);
@@ -330,9 +330,12 @@ function withCode(text: string): ReactNode {
 
 const simple = (field: Field) => ["text", "integer", "number", "choice", "switch", "profile", "media_path"].includes(field.shape);
 
+/** An empty choice: an unset `filesystem` is the probe's, as the Add Media path form says. */
+const unsetWord = (field: Field) => (field.key === "storage.filesystem" ? "Probe" : "unset");
+
 /** A value as its input shows it, with the unit beside the input: "10 per minute", "on", "unset". */
 function shownValue(field: Field, value: unknown): string {
-  if (value === null || value === undefined) return "unset";
+  if (value === null || value === undefined) return unsetWord(field);
   if (field.shape === "switch") return value === true ? "on" : "off";
   if (typeof value === "number") {
     const unit = unitOf(field.key);
@@ -390,11 +393,13 @@ function Group(props: { field: Field; access: Access; name: string; value: unkno
       </div>
     );
   }
+  // Templates read whole: a group of text keys takes one line per key.
+  const rows = field.fields.every((child) => child.shape === "text");
   return (
-    <fieldset className="field-group" data-key={field.key}>
+    <fieldset className={`field-group${rows ? " rows" : ""}`} data-key={field.key}>
       <legend>
         <span>
-          <code>{name}:</code>
+          <span className="group-name">{groupWords(name)}</span>
           <HelpMark field={field} name={name} id={about} />
         </span>
         {field.nullable && !field.locked && (
@@ -490,7 +495,7 @@ function Input(props: {
     case "choice":
       return (
         <select aria-label={label} aria-describedby={describedBy} value={typeof value === "string" ? value : ""} disabled={disabled} onChange={(e) => onChange(e.target.value === "" ? null : e.target.value)}>
-          {(field.nullable || typeof value !== "string") && <option value="">unset</option>}
+          {(field.nullable || typeof value !== "string") && <option value="">{unsetWord(field)}</option>}
           {field.choices.map((choice) => (
             <option key={choice} value={choice}>
               {choice}

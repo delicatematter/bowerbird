@@ -20,7 +20,7 @@ import type {
   SaveFieldError,
   SettingsGetOutput,
 } from "../types";
-import { CONFIG_KIND_LABEL, PLACEMENT_METHOD_WORDS, configKindOne, countOf } from "../words";
+import { CONFIG_KIND_LABEL, PLACEMENT_METHOD_LABEL, PLACEMENT_METHOD_WORDS, configKindOne, countOf, groupWords } from "../words";
 import { Tooltip } from "../tooltip";
 
 export type SettingsPage = keyof typeof HOMES;
@@ -86,7 +86,7 @@ function Values({ page }: { page: SettingsPage }) {
     <>
       <h2 className="section-title">Settings</h2>
       {sections.map((section) => (
-        <Fold key={section.key} className="panel settings-form" data={{ "data-section": section.key }} open={sections.length <= 5} title={<code>{section.key}</code>}>
+        <Fold key={section.key} className="panel settings-form" data={{ "data-section": section.key }} open={sections.length <= 5} title={<span className="group-name">{groupWords(section.key)}</span>}>
           {section.fields.map((field) => (
             <FieldEditor key={field.key} field={field} access={access} />
           ))}
@@ -416,7 +416,7 @@ export function MediaPaths() {
   };
   return (
     <>
-      <h2 className="section-title">Places on disk</h2>
+      <h2 className="section-title">Media paths</h2>
       {body()}
     </>
   );
@@ -445,38 +445,52 @@ function MediaPathPanel(props: {
   const confirm = useConfirm();
   const held = status && status.held.files > 0 ? status.held : undefined;
   // The server gives no effective methods only to a Media path its probe found read-only.
-  const readOnly = status ? status.effective_methods.length === 0 : false;
+  const first = status?.effective_methods[0];
+  const readOnly = status !== undefined && first === undefined;
   const probe = status?.probe;
   const fromConfig = status?.storage.filesystem != null;
   // Without Config or a probe the methods are only a default guess: say nothing about them.
-  const known = status && !readOnly && (fromConfig || probe?.found != null);
+  const known = status && first && (fromConfig || probe?.found != null);
+  const errorOf = (key: string) => errors.find((error) => error.field === `media_paths.${id}.${key}`)?.message;
   const access: Access = {
     read: (key) => ({ value: at(value, key), original: at(was, key) }),
     write: (key, next) => onChange(withAt(value, key, next)),
     pinned: (key) => at(value, key) !== undefined,
-    errorOf: (key) => errors.find((error) => error.field === `media_paths.${id}.${key}`)?.message,
-    note: (shown) => {
-      if (shown.key !== "storage.filesystem") return null;
-      const checked = probe?.found ? (
-        <span className="muted">
-          {probe.found.filesystem} · checked <Ago at={probe.probed_at} />
-        </span>
-      ) : probe?.error ? (
-        <span className="trouble">
-          Check failed <Ago at={probe.probed_at} />: {probe.error}
-        </span>
-      ) : null;
-      const methods = known ? (
-        <span className="muted">{status.effective_methods.map((method) => PLACEMENT_METHOD_WORDS[method]).join("; then ")}</span>
-      ) : null;
-      if (!checked || !methods) return checked ?? methods;
-      return (
-        <>
-          {checked} · {methods}
-        </>
-      );
-    },
+    errorOf,
   };
+  const storage = field?.fields.find((child) => child.key === "storage");
+  const filesystem = storage?.fields.find((child) => child.key === "storage.filesystem");
+  const [storageOpen, setStorageOpen] = useState(at(value, "storage.filesystem") != null);
+  const showStorage = storageOpen || errors.some((error) => error.field.startsWith(`media_paths.${id}.storage`));
+  const placement = readOnly ? (
+    <span className="pill pill-trouble">Read-only</span>
+  ) : known ? (
+    PLACEMENT_METHOD_LABEL[first]
+  ) : probe?.error ? (
+    <span className="trouble">Check failed</span>
+  ) : (
+    "Not checked"
+  );
+  const detail = (probe || known) && (
+    <>
+      {probe?.found && (
+        <>
+          {probe.found.filesystem} · checked <Ago at={probe.probed_at} />
+        </>
+      )}
+      {probe?.error && (
+        <>
+          Check failed <Ago at={probe.probed_at} />: {probe.error}
+        </>
+      )}
+      {known && (
+        <>
+          {probe && <br />}
+          {status.effective_methods.map((method) => PLACEMENT_METHOD_WORDS[method]).join("; then ")}
+        </>
+      )}
+    </>
+  );
   return (
     <div className={`panel config-item media-path-panel${removed || added ? " changed" : ""}`} ref={panel} data-media-path={id}>
       <div className="panel-head">
@@ -487,7 +501,18 @@ function MediaPathPanel(props: {
               <ScanState media_path={status} running={scanning} />
             </span>
           )}
-          {readOnly && <span className="pill pill-trouble">Read-only</span>}
+          {status && (
+            <Tooltip text={detail || undefined} clear=".panel-head" focusable={!filesystem || removed}>
+              {filesystem && !removed ? (
+                <button type="button" className="link placement" aria-expanded={showStorage} onClick={() => setStorageOpen(!showStorage)}>
+                  {placement}
+                  <span className="caret" aria-hidden="true" />
+                </button>
+              ) : (
+                <span className="placement">{placement}</span>
+              )}
+            </Tooltip>
+          )}
           {added && <span className="pill pill-wait">new</span>}
           {removed && <span className="pill pill-trouble">removed</span>}
           {field &&
@@ -536,7 +561,14 @@ function MediaPathPanel(props: {
           </p>
         ))}
       {field && !removed ? (
-        field.fields.map((child) => <FieldEditor key={child.key} field={child} access={access} />)
+        <>
+          {field.fields
+            .filter((child) => child !== storage)
+            .map((child) => (
+              <FieldEditor key={child.key} field={child} access={access} />
+            ))}
+          {showStorage && filesystem && <FieldEditor field={filesystem} access={access} />}
+        </>
       ) : (
         status && (
           <dl className="fields">

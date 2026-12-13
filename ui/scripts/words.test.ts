@@ -6,6 +6,7 @@ import {
   configItemWords,
   containerLabel,
   countsWords,
+  groupWords,
   headerLabels,
   inClientWords,
   indexerState,
@@ -196,4 +197,10 @@ test("a scan's time in ms below a second, then seconds, then minutes; sizes reac
 test("a scan's news names only what is not zero", () => {
   assert.equal(scanNews({ adopted: 0, unmatched: 0, gone: 0 }), "");
   assert.equal(scanNews({ adopted: 2, unmatched: 0, gone: 1 }), "2 new, 1 gone from disk");
+});
+
+test("a settings group reads as page words, never a key (#842)", () => {
+  assert.equal(groupWords("tmdb.rate_limit"), "Rate limit");
+  assert.equal(groupWords("qbittorrent"), "qBittorrent");
+  assert.equal(groupWords("engine.workspace_storage"), "Workspace storage");
 });

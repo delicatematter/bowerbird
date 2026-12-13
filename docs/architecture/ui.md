@@ -65,9 +65,9 @@ The project (#369): pages read like a control panel, not a narrator. A page show
 `ui/scripts/copy-check.mjs` runs in CI after the UI build and fails on any string in `ui/src` over twelve words that `ui/scripts/copy-allow.json` does not list with a reason. It also fails on a string of three words or more that reads as prose (a full stop, a joining word, an aside, a verb from a short list): short sentences slipped past the length limit, and narration is mostly short. `--max 5 --list` prints the copy inventory. It also fails on page text naming an operation, and on any read of a `hint`. It sees one literal at a time, so a sentence built with `+` or `.join` slips past it.
 
 ### Settings subpages edit through Fields and one Draft
-**Chose:** `ui/src/fields.tsx` draws an input per Field shape, labelled with its YAML key; a nested key sits under its group as YAML nests it. Every edit on a subpage waits in one Draft, marked in `--changed` with a dot, until Save (top right and bottom, only while something changed) sends one `settings_save`; Enter in a field does the same. Errors show beside their keys and the rest stays as typed. A link away asks once; a reload asks through the browser. Config items and sections fold, open when a kind has one item or a page five sections or fewer. Scripts' source text stays a plain text area.
+**Chose:** `ui/src/fields.tsx` draws an input per Field shape, labelled with its YAML key; a nested key sits under its group as YAML nests it, the group and section named in words ("Rate limit", `groupWords`), and a group of text keys (the Naming templates) one key per line so each reads whole. A Media path's empty `filesystem` choice reads Probe, as on the Add Media path form. Every edit on a subpage waits in one Draft, marked in `--changed` with a dot, until Save (top right and bottom, only while something changed) sends one `settings_save`; Enter in a field does the same. Errors show beside their keys and the rest stays as typed. A link away asks once; a reload asks through the browser. Config items and sections fold, open when a kind has one item or a page five sections or fewer. Scripts' source text stays a plain text area.
 **Over:** a form per page; saving each field as it changes.
-**Because:** the project (#389): everything a field, keys as in YAML, one Save. Folding keeps a page with many items within a few screens. Built-in Profiles show as items too: saving one makes a Config Profile of its id.
+**Because:** the project (#389): everything a field, keys as in YAML, one Save; group names in words since #842, leaf keys stay as in YAML. Folding keeps a page with many items within a few screens. Built-in Profiles show as items too: saving one makes a Config Profile of its id.
 **Revisit if:** a key needs an input its shape does not give (a duration typed as `1h`); then a shape, not a page.
 
 ### A key explains itself behind a question mark
@@ -81,9 +81,9 @@ The project (#369): pages read like a control panel, not a narrator. A page show
 **Because:** #491: a Rust type name tells the operator nothing, and an agent calling `settings_save` gets the words a person sees.
 
 ### Each Media path is edited in its own panel
-**Chose:** Settings > Library draws each Media path of the Library item as one panel under Places on disk: its keys, the probe's filesystem and the methods in force beside `filesystem`, its scan and Read-only in the head. The Library item's panel leaves `media_paths` out.
-**Over:** the generic map editor inside the Library item, beside read-only Media path cards.
-**Because:** #491: two places showed each path and the map editor left a blank column beside each Media path's keys.
+**Chose:** Settings > Library draws each Media path of the Library item as one short panel under Media paths: `holds` and `path` on one line; in the head its scan and its first Placement method as one value ("Hard link", or Read-only), the probe's filesystem and every method in order on hover. That value opens `storage.filesystem`, which shows unasked only while set or refused. The Library item's panel leaves `media_paths` out.
+**Over:** the generic map editor inside the Library item, beside read-only Media path cards; the `storage` group drawn open in every panel.
+**Because:** #491: two places showed each path and the map editor left a blank column beside each Media path's keys. #842: an open `storage` group with its probe sentence made three Media paths a screen and a half; the override is rarely set.
 
 ### Words a person reads, not the vocabulary
 **Chose:** labels in `ui/src/words.ts`: film, show, season, episode, "In library"; code and JSON keep Title, Part and the state names.

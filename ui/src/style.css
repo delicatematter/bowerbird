@@ -1527,6 +1527,7 @@ main {
 }
 
 .season > summary::before,
+.placement .caret,
 .fold .caret {
   content: "";
   display: block;
@@ -1539,6 +1540,7 @@ main {
 }
 
 .season[open] > summary::before,
+.placement[aria-expanded="true"] .caret,
 .fold[aria-expanded="true"] .caret {
   transform: rotate(90deg);
 }
@@ -2175,6 +2177,17 @@ tr.arrived {
   margin: 0;
 }
 
+/* holds and path side by side, each key as wide as its name. */
+.media-path-panel .field {
+  grid-template-columns: auto minmax(0, 1fr);
+}
+
+button.placement {
+  gap: 8px;
+  color: var(--ink);
+  font-weight: 400;
+}
+
 /* Add a Media path: one row on a wide screen, wrapping as it narrows. */
 .media-path-form {
   display: flex;
@@ -2699,6 +2712,20 @@ button.help-mark:focus-visible {
 
 .field-group > .field-group {
   margin-left: 16px;
+}
+
+.field-group.rows > .field {
+  grid-column: 1 / -1;
+}
+
+.group-name {
+  font-family: var(--text);
+}
+
+.field-group legend .group-name {
+  color: var(--dim);
+  font-size: 13px;
+  font-weight: 600;
 }
 
 .attribution p {

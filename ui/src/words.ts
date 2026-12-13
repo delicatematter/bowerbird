@@ -479,6 +479,25 @@ export const PLACEMENT_METHOD_WORDS: Record<PlacementMethod, string> = {
   copy: "copy, full size",
 };
 
+/** The first Placement method a Media path tries, as its one value. */
+export const PLACEMENT_METHOD_LABEL: Record<PlacementMethod, string> = {
+  block_share: "Block share",
+  reflink: "Reflink",
+  hardlink: "Hard link",
+  copy: "Copy",
+};
+
+const GROUP_NAMES: Record<string, string> = { auth: "Sign-in", oidc: "OIDC", qbittorrent: "qBittorrent", tmdb: "TMDB" };
+
+/** A settings group's key as a heading: `rate_limit` reads "Rate limit". */
+export function groupWords(key: string): string {
+  const last = key.slice(key.lastIndexOf(".") + 1);
+  const named = GROUP_NAMES[last];
+  if (named) return named;
+  const words = last.replaceAll("_", " ");
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
 /** The vocabulary's names, plural. */
 export const CONFIG_KIND_LABEL: Record<string, string> = {
   indexer: "Indexers",
