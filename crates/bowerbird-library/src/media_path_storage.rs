@@ -1,44 +1,44 @@
-//! What placing a file in each Root can do, as the worker's probe found it, and
-//! `root_list`, which shows it beside what Config says.
+//! What placing a file in each Media path can do, as the worker's probe found it, and
+//! `media_path_list`, which shows it beside what Config says.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use bowerbird_core::id::{RootId, TitleId};
+use bowerbird_core::id::{MediaPathId, TitleId};
 use bowerbird_core::plugin::{PlacementMethod, StorageProbe};
 use bowerbird_core::{
     CallContext, ErrorKind, Library, LoggedEvent, NoInput, Operation, OperationError, Storage, Tag,
     Title, WarningKind, date,
 };
 use bowerbird_store::record::{decode, encode};
-use bowerbird_store::want::{self, ReadOnlyRoot, ReadOnlyRootOf};
+use bowerbird_store::want::{self, ReadOnlyMediaPath, ReadOnlyMediaPathOf};
 use bowerbird_store::warning::{self, NewWarning, Subject};
 use bowerbird_store::{Store, StoreError};
 use rusqlite::{Connection, OptionalExtension};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::media_file::{self, RootHeld};
-use crate::root_choice::{self, RootChoice, RootChooser, RootReason};
+use crate::media_file::{self, MediaPathHeld};
+use crate::media_path_choice::{self, MediaPathChoice, MediaPathChooser, MediaPathReason};
 use crate::scan_refusal::{self, ScanRefusal};
 
-/// A Root's last probe.
+/// A Media path's last probe.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-pub struct RootProbe {
-    pub root_id: RootId,
+pub struct MediaPathProbe {
+    pub media_path_id: MediaPathId,
     /// The path probed; a probe of another path says nothing about this one.
     pub path: PathBuf,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub found: Option<StorageProbe>,
-    /// Why the probe could not write in the Root.
+    /// Why the probe could not write in the Media path.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
     /// RFC 3339, UTC.
     pub probed_at: String,
 }
 
-impl RootProbe {
+impl MediaPathProbe {
     /// What the probe found usable, when it probed this path.
     pub fn methods_at(&self, path: &std::path::Path) -> Option<&[PlacementMethod]> {
         (self.path == path)
@@ -53,12 +53,12 @@ impl RootProbe {
     }
 }
 
-/// Records a probe. One that finds the Root read-only where the last did not raises its
+/// Records a probe. One that finds the Media path read-only where the last did not raises its
 /// `read_only` Warning, so one a person kept stays closed across retries and restarts; one
 /// that could write there closes it.
 pub fn record(
     connection: &mut Connection,
-    root_id: &RootId,
+    media_path_id: &MediaPathId,
     path: &std::path::Path,
     probed: &Result<StorageProbe, String>,
 ) -> Result<Vec<LoggedEvent>, StoreError> {
@@ -66,8 +66,8 @@ pub fn record(
         Ok(found) => (Some(found.clone()), None),
         Err(error) => (None, Some(error.clone())),
     };
-    let probe = RootProbe {
-        root_id: root_id.clone(),
+    let probe = MediaPathProbe {
+        media_path_id: media_path_id.clone(),
         path: path.to_owned(),
         found,
         error,
@@ -75,16 +75,17 @@ pub fn record(
     };
     let transaction = connection.transaction()?;
     // #799: a probe error between two read-only probes loses this, re-raising a kept one.
-    let was_read_only = get(&transaction, root_id)?.is_some_and(|last| last.read_only_at(path));
+    let was_read_only =
+        get(&transaction, media_path_id)?.is_some_and(|last| last.read_only_at(path));
     write(&transaction, &probe)?;
-    let subject = Subject::Root(root_id.clone());
+    let subject = Subject::MediaPath(media_path_id.clone());
     let open = warning::open_about(&transaction, &subject, WarningKind::ReadOnly)?;
     let mut logged = Vec::new();
     match probed {
         Ok(found) if found.read_only => {
             if !was_read_only && open.is_empty() {
-                let root = ReadOnlyRoot {
-                    root_id: root_id.clone(),
+                let media_path = ReadOnlyMediaPath {
+                    media_path_id: media_path_id.clone(),
                     path: path.to_owned(),
                     holds_files: false,
                 };
@@ -97,7 +98,7 @@ pub fn record(
                         part_ids: Vec::new(),
                         paths: Vec::new(),
                         reason: None,
-                        message: root.fact(),
+                        message: media_path.fact(),
                     },
                 )?);
             }
@@ -113,69 +114,69 @@ pub fn record(
     Ok(logged)
 }
 
-/// The Roots of `library` whose last probe found their path read-only.
-fn read_only_roots(
+/// The Media paths of `library` whose last probe found their path read-only.
+fn read_only_media_paths(
     connection: &Connection,
     library: &Library,
-) -> Result<BTreeSet<RootId>, StoreError> {
+) -> Result<BTreeSet<MediaPathId>, StoreError> {
     let mut read_only = BTreeSet::new();
-    for (id, root) in &library.roots {
-        if get(connection, id)?.is_some_and(|probe| probe.read_only_at(&root.path)) {
+    for (id, media_path) in &library.media_paths {
+        if get(connection, id)?.is_some_and(|probe| probe.read_only_at(&media_path.path)) {
             read_only.insert(id.clone());
         }
     }
     Ok(read_only)
 }
 
-/// Where `title`'s files would go, when that Root is read-only.
+/// Where `title`'s files would go, when that Media path is read-only.
 fn read_only_choice(
     connection: &Connection,
     library: &Library,
-    read_only: &BTreeSet<RootId>,
+    read_only: &BTreeSet<MediaPathId>,
     title: &Title,
-) -> Result<Option<RootChoice>, StoreError> {
+) -> Result<Option<MediaPathChoice>, StoreError> {
     if read_only.is_empty() {
         return Ok(None);
     }
-    let placed = media_file::roots_of_title(connection, &title.id)?;
-    let choice = root_choice::choose(library, title, &placed);
-    Ok(read_only.contains(&choice.root_id).then_some(choice))
+    let placed = media_file::media_paths_of_title(connection, &title.id)?;
+    let choice = media_path_choice::choose(library, title, &placed);
+    Ok(read_only.contains(&choice.media_path_id).then_some(choice))
 }
 
-fn read_only_root(choice: &RootChoice) -> ReadOnlyRoot {
-    ReadOnlyRoot {
-        root_id: choice.root_id.clone(),
+fn read_only_media_path(choice: &MediaPathChoice) -> ReadOnlyMediaPath {
+    ReadOnlyMediaPath {
+        media_path_id: choice.media_path_id.clone(),
         path: choice.path.clone(),
-        holds_files: choice.reason == RootReason::AlreadyThere,
+        holds_files: choice.reason == MediaPathReason::AlreadyThere,
     }
 }
 
-/// Why nothing is added or started for a Title that would go to `choice`'s read-only Root.
-pub fn read_only_refusal(choice: &RootChoice) -> String {
-    read_only_root(choice).refusal()
+/// Why nothing is added or started for a Title that would go to `choice`'s read-only Media path.
+pub fn read_only_refusal(choice: &MediaPathChoice) -> String {
+    read_only_media_path(choice).refusal()
 }
 
-/// The read-only Root a Title's files would go to: `want_add` refuses it, and its Want
+/// The read-only Media path a Title's files would go to: `want_add` refuses it, and its Want
 /// reads `read_only`.
-pub fn read_only_root_of(placement: RootChooser) -> ReadOnlyRootOf {
+pub fn read_only_media_path_of(placement: MediaPathChooser) -> ReadOnlyMediaPathOf {
     Arc::new(move |connection, title| {
         let Some(library) = placement.library() else {
             return Ok(None);
         };
-        let read_only = read_only_roots(connection, &library)?;
+        let read_only = read_only_media_paths(connection, &library)?;
         let choice = read_only_choice(connection, &library, &read_only, title)?;
-        Ok(choice.as_ref().map(read_only_root))
+        Ok(choice.as_ref().map(read_only_media_path))
     })
 }
 
-/// The Titles among `title_ids` whose files would go to a read-only Root, with where. No
-/// Job starts for them. A read: the probe raises the Root's Warning.
+/// The Titles among `title_ids` whose files would go to a read-only Media path, with where. No
+/// Job starts for them. A read: the probe raises the Media path's Warning.
 pub fn unplaceable(
     connection: &Connection,
     library: &Library,
     title_ids: &BTreeSet<TitleId>,
-) -> Result<BTreeMap<TitleId, RootChoice>, StoreError> {
-    let read_only = read_only_roots(connection, library)?;
+) -> Result<BTreeMap<TitleId, MediaPathChoice>, StoreError> {
+    let read_only = read_only_media_paths(connection, library)?;
     let mut unplaceable = BTreeMap::new();
     if read_only.is_empty() {
         return Ok(unplaceable);
@@ -190,36 +191,39 @@ pub fn unplaceable(
 }
 
 /// The one write of a probe; its column is a copy from `probe`.
-fn write(connection: &Connection, probe: &RootProbe) -> Result<(), StoreError> {
+fn write(connection: &Connection, probe: &MediaPathProbe) -> Result<(), StoreError> {
     connection.execute(
-        "INSERT INTO root_storage (root_id, body) VALUES (?1, ?2)
-         ON CONFLICT (root_id) DO UPDATE SET body = excluded.body",
-        (probe.root_id.as_str(), encode(probe)?),
+        "INSERT INTO media_path_storage (media_path_id, body) VALUES (?1, ?2)
+         ON CONFLICT (media_path_id) DO UPDATE SET body = excluded.body",
+        (probe.media_path_id.as_str(), encode(probe)?),
     )?;
     Ok(())
 }
 
-pub fn get(connection: &Connection, root_id: &RootId) -> Result<Option<RootProbe>, StoreError> {
+pub fn get(
+    connection: &Connection,
+    media_path_id: &MediaPathId,
+) -> Result<Option<MediaPathProbe>, StoreError> {
     connection
         .query_row(
-            "SELECT body FROM root_storage WHERE root_id = ?1",
-            [root_id.as_str()],
+            "SELECT body FROM media_path_storage WHERE media_path_id = ?1",
+            [media_path_id.as_str()],
             |row| row.get::<_, String>(0),
         )
         .optional()?
-        .map(|body| decode("root_storage", root_id.as_str(), &body))
+        .map(|body| decode("media_path_storage", media_path_id.as_str(), &body))
         .transpose()
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
-pub struct RootListOutput {
-    pub roots: BTreeMap<RootId, RootStatus>,
-    /// Config's `default_root`. Absent with no Library.
+pub struct MediaPathListOutput {
+    pub media_paths: BTreeMap<MediaPathId, MediaPathStatus>,
+    /// Config's `default_media_path`. Absent with no Library.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub default_root: Option<RootId>,
+    pub default_media_path: Option<MediaPathId>,
 }
 
-/// A Root's last scan, whether or not it changed anything.
+/// A Media path's last scan, whether or not it changed anything.
 #[derive(Debug, Clone, Serialize, JsonSchema)]
 pub struct LastScan {
     /// RFC 3339, UTC.
@@ -230,7 +234,7 @@ pub struct LastScan {
     pub gone: u32,
 }
 
-/// The gauges' record as `root_list` shows it; the fields are meant to match.
+/// The gauges' record as `media_path_list` shows it; the fields are meant to match.
 impl From<crate::gauges::Scanned> for LastScan {
     fn from(scan: crate::gauges::Scanned) -> Self {
         Self {
@@ -244,7 +248,7 @@ impl From<crate::gauges::Scanned> for LastScan {
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
-pub struct RootStatus {
+pub struct MediaPathStatus {
     pub path: PathBuf,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub holds: Option<Tag>,
@@ -252,52 +256,56 @@ pub struct RootStatus {
     pub storage: Storage,
     /// Absent until the worker of a running `serve` has probed this path.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub probe: Option<RootProbe>,
+    pub probe: Option<MediaPathProbe>,
     /// What a placement here tries, in order: Config's, else the probe's, else `zfs`'s.
-    /// Empty while the probe found the Root read-only: nothing can be placed there.
+    /// Empty while the probe found the Media path read-only: nothing can be placed there.
     pub effective_methods: Vec<PlacementMethod>,
     /// The last scan of the path. Absent until scanned.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last_scan: Option<LastScan>,
     /// Why scans refuse the path: the latest scan's refusal, kept while its `scan_refused`
-    /// Warning is open; or, as the disk is now, an overlap with another Root or one of
+    /// Warning is open; or, as the disk is now, an overlap with another Media path or one of
     /// Bowerbird's own folders, which placements refuse too.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub refused: Option<ScanRefusal>,
     /// What the store holds in it now, not what the last scan saw.
-    pub held: RootHeld,
+    pub held: MediaPathHeld,
 }
 
-pub struct RootList {
+pub struct MediaPathList {
     pub(crate) store: Store,
-    pub(crate) placement: RootChooser,
+    pub(crate) placement: MediaPathChooser,
 }
 
-impl Operation for RootList {
-    const NAME: &'static str = "root_list";
-    const DESCRIPTION: &'static str = "List the Library's Roots with the filesystem under each \
+impl Operation for MediaPathList {
+    const NAME: &'static str = "media_path_list";
+    const DESCRIPTION: &'static str = "List the Library's Media paths with the filesystem under each \
         and what placing a file there can do (block_share, reflink, hardlink, copy), as \
-        `serve` found by trying each once with a small file in the Root at startup and after \
+        `serve` found by trying each once with a small file in the Media path at startup and after \
         a Config change, and the methods a placement uses: Config's storage when it names \
         them, else what the probe found. Block sharing on ZFS cannot be told from a copy by \
-        trying it; it is assumed on ZFS only. Each Root also says when it was last scanned and \
+        trying it; it is assumed on ZFS only. Each Media path also says when it was last scanned and \
         what that scan found, even a scan that changed nothing, and why scans refuse it: the \
-        latest scan's refusal, or an overlap with another Root or one of Bowerbird's own \
+        latest scan's refusal, or an overlap with another Media path or one of Bowerbird's own \
         folders, which no scan or placement touches. `held` counts the Held Titles with a live \
-        file in the Root and its live files. `default_root` is the Root a Title goes to when \
-        none holds its Tags. With no Library yet, there is no Root.";
+        file in the Media path and its live files. `default_media_path` is the Media path a Title goes to when \
+        none holds its Tags. With no Library yet, there is no Media path.";
     const READ_ONLY: bool = true;
     type Input = NoInput;
-    type Output = RootListOutput;
+    type Output = MediaPathListOutput;
 
-    async fn call(&self, _: CallContext, _: NoInput) -> Result<RootListOutput, OperationError> {
+    async fn call(
+        &self,
+        _: CallContext,
+        _: NoInput,
+    ) -> Result<MediaPathListOutput, OperationError> {
         let Some(library) = self.placement.library() else {
-            return Ok(RootListOutput {
-                roots: BTreeMap::new(),
-                default_root: None,
+            return Ok(MediaPathListOutput {
+                media_paths: BTreeMap::new(),
+                default_media_path: None,
             });
         };
-        let ids: Vec<RootId> = library.roots.keys().cloned().collect();
+        let ids: Vec<MediaPathId> = library.media_paths.keys().cloned().collect();
         let scanned_library = library.clone();
         let (probes, mut scans, mut refusals, mut held) = self
             .store
@@ -308,7 +316,7 @@ impl Operation for RootList {
                     .collect::<Result<Vec<_>, StoreError>>()?;
                 let scans = crate::gauges::last_scanned(connection, &scanned_library)?;
                 let refusals = scan_refusal::kept(connection, &scanned_library)?;
-                let held = media_file::held_by_root(connection)?;
+                let held = media_file::held_by_media_path(connection)?;
                 Ok((probes, scans, refusals, held))
             })
             .await?;
@@ -318,7 +326,7 @@ impl Operation for RootList {
                 .await
                 .map_err(|e| OperationError::new(ErrorKind::Internal, e.to_string()))?
         };
-        let mut roots = BTreeMap::new();
+        let mut media_paths = BTreeMap::new();
         for (probe, id) in probes {
             let last_scan = scans.remove(&id).map(LastScan::from);
             let held = held.remove(&id).unwrap_or_default();
@@ -326,21 +334,23 @@ impl Operation for RootList {
                 Some(why) => Some(ScanRefusal::overlap(why)),
                 None => refusals.remove(&id),
             };
-            let Some(root) = library.root(&id) else {
+            let Some(media_path) = library.media_path(&id) else {
                 continue;
             };
-            let detected = probe.as_ref().and_then(|p| p.methods_at(&root.path));
-            let read_only = probe.as_ref().is_some_and(|p| p.read_only_at(&root.path));
-            roots.insert(
+            let detected = probe.as_ref().and_then(|p| p.methods_at(&media_path.path));
+            let read_only = probe
+                .as_ref()
+                .is_some_and(|p| p.read_only_at(&media_path.path));
+            media_paths.insert(
                 id,
-                RootStatus {
-                    path: root.path.clone(),
-                    holds: root.holds.clone(),
-                    storage: root.storage.clone(),
+                MediaPathStatus {
+                    path: media_path.path.clone(),
+                    holds: media_path.holds.clone(),
+                    storage: media_path.storage.clone(),
                     effective_methods: if read_only {
                         Vec::new()
                     } else {
-                        root.storage.methods_with(detected).to_vec()
+                        media_path.storage.methods_with(detected).to_vec()
                     },
                     probe,
                     last_scan,
@@ -349,9 +359,9 @@ impl Operation for RootList {
                 },
             );
         }
-        Ok(RootListOutput {
-            roots,
-            default_root: Some(library.default_root),
+        Ok(MediaPathListOutput {
+            media_paths,
+            default_media_path: Some(library.default_media_path),
         })
     }
 }

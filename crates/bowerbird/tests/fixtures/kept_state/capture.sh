@@ -1,6 +1,6 @@
 #!/bin/sh
 # Captures ./store.sql, ./state, ./secrets and ./key from a Bowerbird binary: sh capture.sh target/debug/bowerbird
-# The fixed /tmp path keeps the Root paths in Config the same on every capture.
+# The fixed /tmp path keeps the Media paths in Config the same on every capture.
 set -eu
 bin=$(realpath "$1")
 here=$(cd "$(dirname "$0")" && pwd)
@@ -27,9 +27,9 @@ call() {
     -H 'content-type: application/json' -d "$2"
   echo
 }
-call root_add "{\"root_id\":\"movies\",\"path\":\"$base/library/movies\",\"holds\":\"film\"}"
-call root_add "{\"root_id\":\"series\",\"path\":\"$base/library/series\",\"holds\":\"show\"}"
-call root_add "{\"root_id\":\"standup\",\"path\":\"$base/library/standup\",\"holds\":\"standup\"}"
+call media_path_add "{\"media_path_id\":\"movies\",\"path\":\"$base/library/movies\",\"holds\":\"film\"}"
+call media_path_add "{\"media_path_id\":\"series\",\"path\":\"$base/library/series\",\"holds\":\"show\"}"
+call media_path_add "{\"media_path_id\":\"standup\",\"path\":\"$base/library/standup\",\"holds\":\"standup\"}"
 call library_scan '{}'
 call want_add '{"kind":"film","name":"Dune","year":2021}'
 scan=$(call schedule_list '{}' | jq -r '.schedules[] | select(.name == "library_scan") | .id')

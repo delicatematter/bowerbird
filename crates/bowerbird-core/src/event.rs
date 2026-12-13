@@ -5,7 +5,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::config::ConfigChange;
 use crate::id::{
-    ConfigItemId, IndexerId, JobId, ReleaseId, RootId, ScheduleId, ScheduleRunId, TokenId, WantId,
+    ConfigItemId, IndexerId, JobId, MediaPathId, ReleaseId, ScheduleId, ScheduleRunId, TokenId,
+    WantId,
 };
 use crate::part::Part;
 use crate::plugin::ClientDownloadId;
@@ -237,10 +238,10 @@ pub enum Event {
         title: Title,
         part: Part,
     },
-    /// A scan of one Root finished. One per Root, never one per file: a first scan adopts
+    /// A scan of one Media path finished. One per Media path, never one per file: a first scan adopts
     /// hundreds of films at once.
     LibraryScanned {
-        root_id: RootId,
+        media_path_id: MediaPathId,
         /// Titles that got a newly adopted media file.
         titles: u32,
         adopted: u32,
@@ -249,15 +250,15 @@ pub enum Event {
         unmatched: u32,
         /// Media files found missing from disk and marked gone.
         gone: u32,
-        /// Titles given the Library's `adopted_profile`, from any Root.
+        /// Titles given the Library's `adopted_profile`, from any Media path.
         profiled: u32,
     },
     /// A person said what a file the scan left alone is: it is a media file of `title` now.
     LibraryAdopted {
         /// The Caller, as `Caller` displays.
         by: String,
-        root_id: RootId,
-        /// Relative to the Root.
+        media_path_id: MediaPathId,
+        /// Relative to the Media path.
         path: String,
         title: Title,
     },
@@ -265,7 +266,7 @@ pub enum Event {
     LibraryIgnored {
         /// The Caller, as `Caller` displays.
         by: String,
-        root_id: RootId,
+        media_path_id: MediaPathId,
         path: String,
     },
     /// An Indexer's Feed moved past what one poll reads: Releases since `since` may have

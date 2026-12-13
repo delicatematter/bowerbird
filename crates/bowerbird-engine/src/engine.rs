@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use bowerbird_core::confined;
 use bowerbird_core::id::{
-    IndexerId, JobId, MediaFileId, PartId, ProfileId, ReleaseId, RootId, TitleId, WantId,
+    IndexerId, JobId, MediaFileId, MediaPathId, PartId, ProfileId, ReleaseId, TitleId, WantId,
 };
 use bowerbird_core::plugin::{
     ClientDownload, ClientDownloadId, Container, DestinationPath, DownloadClient, DownloadFile,
@@ -22,7 +22,8 @@ use bowerbird_library::guard::{self, Clearance, Cleared, Overwrite};
 use bowerbird_library::media_file::Header;
 use bowerbird_library::{
     FEATURE_LENGTH, LibraryPath, LibraryScan, LibraryScanInput, LibraryScanOutput, MediaFile,
-    NewMediaFile, RootChoice, RootChooser, TitleRoots, gauges, media_file, naming, root_storage,
+    MediaPathChoice, MediaPathChooser, NewMediaFile, TitleMediaPaths, gauges, media_file,
+    media_path_storage, naming,
 };
 use bowerbird_metadata::NoMatch;
 use bowerbird_rules::{CompiledProfile, Measured, Profiles};
@@ -78,7 +79,7 @@ pub(crate) struct Inner {
     pub(crate) store: Store,
     pub(crate) bus: EventBus,
     pub(crate) plugins: Plugins,
-    pub(crate) placement: RootChooser,
+    pub(crate) placement: MediaPathChooser,
     scan: LibraryScan,
     wake: Notify,
     search_pacer: Mutex<Pacer>,
@@ -112,11 +113,11 @@ struct Polled {
     answer: Option<Result<HashMap<ClientDownloadId, ClientDownload>, OperationError>>,
 }
 
-/// The worker's last probe of each Root, and the Library Config it probed under.
+/// The worker's last probe of each Media path, and the Library Config it probed under.
 #[derive(Default)]
-struct RootProbes {
+struct MediaPathProbes {
     library: Option<Library>,
-    roots: HashMap<RootId, LastProbe>,
+    media_paths: HashMap<MediaPathId, LastProbe>,
 }
 
 struct LastProbe {
@@ -244,7 +245,7 @@ impl Engine {
         store: Store,
         bus: EventBus,
         plugins: Plugins,
-        placement: RootChooser,
+        placement: MediaPathChooser,
     ) -> Self {
         let scan = LibraryScan::new(
             store.clone(),
@@ -286,13 +287,13 @@ impl Engine {
         let library = self.clone();
         let mut changes = self.inner.placement.config().clone();
         // Read now: a path added from here on is one to scan.
-        let mut probes = RootProbes {
+        let mut probes = MediaPathProbes {
             library: self.inner.placement.library(),
-            ..RootProbes::default()
+            ..MediaPathProbes::default()
         };
         tokio::spawn(async move {
             loop {
-                library.probe_roots(&mut probes).await;
+                library.probe_media_paths(&mut probes).await;
                 tokio::select! {
                     Ok(()) = changes.changed() => {}
                     () = tokio::time::sleep(poll) => {}
@@ -345,41 +346,43 @@ impl Engine {
         });
     }
 
-    /// Probes each Root at startup, again whenever the Library's Config changes, and a Root
+    /// Probes each Media path at startup, again whenever the Library's Config changes, and a Media path
     /// that failed as soon as its folder appears, or else every ten minutes (a disk mounted
-    /// later). A missing folder is created first when the Root has never held a file. A
+    /// later). A missing folder is created first when the Media path has never held a file. A
     /// failure is logged once until it changes. A path added since `probes.library` is
     /// scanned once probed, unless the Library was never scanned: then Onboarding's First
     /// scan step scans it, after Import (import.md).
-    async fn probe_roots(&self, probes: &mut RootProbes) {
+    async fn probe_media_paths(&self, probes: &mut MediaPathProbes) {
         const RETRY: Duration = Duration::from_secs(600);
         let Some(library) = self.inner.placement.library() else {
             return;
         };
         let mut added = Vec::new();
         if probes.library.as_ref() != Some(&library) {
-            probes.roots.retain(|id, _| library.roots.contains_key(id));
-            for last in probes.roots.values_mut() {
+            probes
+                .media_paths
+                .retain(|id, _| library.media_paths.contains_key(id));
+            for last in probes.media_paths.values_mut() {
                 last.due = true;
             }
             let before = probes.library.as_ref();
             added = library
-                .roots
+                .media_paths
                 .iter()
-                .filter(|(id, root)| {
+                .filter(|(id, media_path)| {
                     before
-                        .and_then(|before| before.root(id))
-                        .is_none_or(|was| was.path != root.path)
+                        .and_then(|before| before.media_path(id))
+                        .is_none_or(|was| was.path != media_path.path)
                 })
                 .map(|(id, _)| id.clone())
                 .collect();
             probes.library = Some(library.clone());
         }
-        for (root_id, root) in &library.roots {
-            let exists = folder_exists(&root.path).await;
-            if let Some(last) = probes.roots.get(root_id)
+        for (media_path_id, media_path) in &library.media_paths {
+            let exists = folder_exists(&media_path.path).await;
+            if let Some(last) = probes.media_paths.get(media_path_id)
                 && !last.due
-                && last.path == root.path
+                && last.path == media_path.path
                 && last
                     .failed
                     .as_ref()
@@ -388,18 +391,19 @@ impl Engine {
                 continue;
             }
             if !exists {
-                self.create_root_folder(root_id, &root.path).await;
+                self.create_root_folder(media_path_id, &media_path.path)
+                    .await;
             }
             let found = self
                 .inner
                 .plugins
                 .placer
-                .probe(root.path.clone())
+                .probe(media_path.path.clone())
                 .await
                 .map_err(|error| error.message);
             let before = probes
-                .roots
-                .get(root_id)
+                .media_paths
+                .get(media_path_id)
                 .and_then(|last| last.failed.clone());
             let failed = match &found {
                 // Probed again like a failure, in case it is remounted, but said once.
@@ -409,7 +413,7 @@ impl Engine {
                         .as_ref()
                         .is_none_or(|before| before.error != READ_ONLY)
                     {
-                        tracing::info!(root = %root_id, "a Root is read-only; nothing is placed there");
+                        tracing::info!(media_path = %media_path_id, "a Media path is read-only; nothing is placed there");
                     }
                     Some(ProbeFailure {
                         at: Instant::now(),
@@ -418,34 +422,34 @@ impl Engine {
                     })
                 }
                 Ok(found) => {
-                    tracing::info!(root = %root_id, filesystem = %found.filesystem,
-                        methods = ?found.methods, "probed a Root's storage");
+                    tracing::info!(media_path = %media_path_id, filesystem = %found.filesystem,
+                        methods = ?found.methods, "probed a Media path's storage");
                     None
                 }
                 Err(error) => {
                     if before.as_ref().is_none_or(|before| before.error != *error) {
-                        tracing::warn!(root = %root_id, %error, "probing a Root's storage");
+                        tracing::warn!(media_path = %media_path_id, %error, "probing a Media path's storage");
                     }
                     Some(ProbeFailure {
                         at: Instant::now(),
-                        existed: folder_exists(&root.path).await,
+                        existed: folder_exists(&media_path.path).await,
                         error: error.clone(),
                     })
                 }
             };
-            probes.roots.insert(
-                root_id.clone(),
+            probes.media_paths.insert(
+                media_path_id.clone(),
                 LastProbe {
-                    path: root.path.clone(),
+                    path: media_path.path.clone(),
                     due: false,
                     failed,
                 },
             );
-            let (id, path) = (root_id.clone(), root.path.clone());
+            let (id, path) = (media_path_id.clone(), media_path.path.clone());
             let recorded = self
                 .inner
                 .store
-                .call(move |c| root_storage::record(c, &id, &path, &found))
+                .call(move |c| media_path_storage::record(c, &id, &path, &found))
                 .await;
             match recorded {
                 Ok(closed) => {
@@ -457,7 +461,9 @@ impl Engine {
                         self.inner.bus.publish(event);
                     }
                 }
-                Err(error) => tracing::error!(root = %root_id, %error, "recording a Root's probe"),
+                Err(error) => {
+                    tracing::error!(media_path = %media_path_id, %error, "recording a Media path's probe")
+                }
             }
         }
         if added.is_empty() {
@@ -471,54 +477,56 @@ impl Engine {
                 return;
             }
         }
-        // Apart, so probing goes on while a large Root is walked. A refusal also raises a
-        // Warning; either way the Root waits for the next `library_scan`.
+        // Apart, so probing goes on while a large Media path is walked. A refusal also raises a
+        // Warning; either way the Media path waits for the next `library_scan`.
         let scan = self.inner.scan.clone();
         tokio::spawn(async move {
-            for root_id in added {
+            for media_path_id in added {
                 let input = LibraryScanInput {
-                    root_id: Some(root_id.clone()),
+                    media_path_id: Some(media_path_id.clone()),
                     ..LibraryScanInput::default()
                 };
                 if let Err(error) = scan.scan(input).await {
-                    tracing::info!(root = %root_id, %error,
-                        "an added Root was not scanned; it waits for the next Library scan");
+                    tracing::info!(media_path = %media_path_id, %error,
+                        "an added Media path was not scanned; it waits for the next Library scan");
                 }
             }
         });
     }
 
-    /// Only for a Root that never held a file: for one that did, a missing folder is a
+    /// Only for a Media path that never held a file: for one that did, a missing folder is a
     /// disk not mounted, and creating it would fill the disk underneath. `create_dir`, not
     /// `create_dir_all`: the parent must be there already.
-    async fn create_root_folder(&self, root_id: &RootId, path: &Path) {
-        let id = root_id.clone();
+    async fn create_root_folder(&self, media_path_id: &MediaPathId, path: &Path) {
+        let id = media_path_id.clone();
         let fresh = self
             .inner
             .store
-            .call(move |c| media_file::root_is_new(c, &id))
+            .call(move |c| media_file::media_path_is_new(c, &id))
             .await;
         match fresh {
             Ok(true) => {}
             Ok(false) => return,
             Err(error) => {
-                tracing::error!(root = %root_id, %error, "reading a Root's files");
+                tracing::error!(media_path = %media_path_id, %error, "reading a Media path's files");
                 return;
             }
         }
         let folder = path.to_owned();
         let created = tokio::task::spawn_blocking(move || std::fs::create_dir(folder)).await;
         match created {
-            Ok(Ok(())) => tracing::info!(root = %root_id, path = %path.display(),
-                "created a Root's folder"),
+            Ok(Ok(())) => tracing::info!(media_path = %media_path_id, path = %path.display(),
+                "created a Media path's folder"),
             // The probe that follows says what is wrong.
             Ok(Err(_)) => {}
-            Err(error) => tracing::error!(root = %root_id, %error, "creating a Root's folder"),
+            Err(error) => {
+                tracing::error!(media_path = %media_path_id, %error, "creating a Media path's folder")
+            }
         }
     }
 
-    /// Scans every Root: the `library_scan` Schedule's run. One refusing Root is logged by
-    /// the scan and does not stop the others. `None` while the Library has no Root.
+    /// Scans every Media path: the `library_scan` Schedule's run. One refusing Media path is logged by
+    /// the scan and does not stop the others. `None` while the Library has no Media path.
     pub async fn scan_library(&self) -> Result<Option<LibraryScanOutput>, OperationError> {
         if self.inner.placement.library().is_none() {
             return Ok(None);
@@ -1255,17 +1263,17 @@ impl Engine {
             .min())
     }
 
-    /// [`root_storage::unplaceable`]: the Titles no Job may start for.
+    /// [`media_path_storage::unplaceable`]: the Titles no Job may start for.
     async fn unplaceable(
         &self,
         title_ids: BTreeSet<TitleId>,
-    ) -> Result<BTreeMap<TitleId, RootChoice>, StoreError> {
+    ) -> Result<BTreeMap<TitleId, MediaPathChoice>, StoreError> {
         let Some(library) = self.inner.placement.library() else {
             return Ok(BTreeMap::new());
         };
         self.inner
             .store
-            .call(move |c| root_storage::unplaceable(c, &library, &title_ids))
+            .call(move |c| media_path_storage::unplaceable(c, &library, &title_ids))
             .await
     }
 
@@ -1275,7 +1283,7 @@ impl Engine {
         match unplaceable.get(title_id) {
             Some(choice) => Err(OperationError::new(
                 ErrorKind::Conflict,
-                root_storage::read_only_refusal(choice),
+                media_path_storage::read_only_refusal(choice),
             )),
             None => Ok(()),
         }
@@ -1440,8 +1448,9 @@ impl Engine {
             bowerbird_store::check_profile(&self.inner.plugins.profiles, profile_id)?;
         }
         if change.follow == Some(true) {
-            // Only starting to follow makes Wants, which want_add refuses on a read-only Root.
-            let read_only_root_of = root_storage::read_only_root_of(self.inner.placement.clone());
+            // Only starting to follow makes Wants, which want_add refuses on a read-only Media path.
+            let read_only_media_path_of =
+                media_path_storage::read_only_media_path_of(self.inner.placement.clone());
             let id = title_id.clone();
             self.inner
                 .store
@@ -1450,7 +1459,7 @@ impl Engine {
                     if title.follow {
                         return Ok(());
                     }
-                    want::refuse_read_only_root(c, &read_only_root_of, &title)
+                    want::refuse_read_only_media_path(c, &read_only_media_path_of, &title)
                 })
                 .await?;
         }
@@ -1738,7 +1747,7 @@ impl Engine {
                 )
             }
             (_, Stage::Fetch, Some(release), None) => {
-                // Started before its Root turned read-only: it waits rather than download.
+                // Started before its Media path turned read-only: it waits rather than download.
                 let title_ids = BTreeSet::from([title.id.clone()]);
                 if !self.unplaceable(title_ids).await?.is_empty() {
                     return Ok(Advanced::Waiting);
@@ -2992,7 +3001,7 @@ impl Engine {
                     .await;
             }
         };
-        // A scan would adopt files saved inside a Root, and removing the Download would
+        // A scan would adopt files saved inside a Media path, and removing the Download would
         // then delete Library files.
         if let Some(reason) = self.inside_library(files.clone()).await {
             return Some(ended(
@@ -3003,7 +3012,7 @@ impl Engine {
                     Stage::Process,
                     "download client",
                     StepOutcome::Failed,
-                    format!("{reason}; set its save path outside every Root"),
+                    format!("{reason}; set its save path outside every Media path"),
                 )],
             ));
         }
@@ -3044,7 +3053,7 @@ impl Engine {
                     transition
                         .media_files
                         .iter()
-                        .map(|file| (&file.root_id, file.path.as_str())),
+                        .map(|file| (&file.media_path_id, file.path.as_str())),
                 );
                 transition.events.insert(
                     0,
@@ -3144,7 +3153,7 @@ impl Engine {
         } else {
             files
         };
-        let Some((library, choice)) = self.choose_root(title).await else {
+        let Some((library, choice)) = self.choose_media_path(title).await else {
             steps.push(NewStepResult::new(
                 Stage::Place,
                 "library",
@@ -3155,32 +3164,32 @@ impl Engine {
         };
         steps.push(NewStepResult::new(
             Stage::Place,
-            "root choice",
+            "media path choice",
             StepOutcome::Ok,
             format!(
                 "{} · {} · {}",
-                choice.root_id,
+                choice.media_path_id,
                 choice.path.display(),
                 choice.reason
             ),
         ));
-        let Some(root) = library.root(&choice.root_id).cloned() else {
+        let Some(media_path) = library.media_path(&choice.media_path_id).cloned() else {
             steps.push(NewStepResult::new(
                 Stage::Place,
                 "library",
                 StepOutcome::Failed,
-                format!("no Root {} in config", choice.root_id),
+                format!("no Media path {} in config", choice.media_path_id),
             ));
             return Placing::NeedsHelp(steps);
         };
-        let root_id = choice.root_id;
+        let media_path_id = choice.media_path_id;
         // A failed check refuses: placing into an overlap is what it guards against.
         let overlap = {
             let (own, library) = (self.inner.placement.own_folders().clone(), library.clone());
             match tokio::task::spawn_blocking(move || own.overlaps(&library)).await {
-                Ok(mut overlaps) => overlaps.remove(&root_id),
+                Ok(mut overlaps) => overlaps.remove(&media_path_id),
                 Err(error) => Some(format!(
-                    "checking Root {root_id} for overlap failed: {error}"
+                    "checking Media path {media_path_id} for overlap failed: {error}"
                 )),
             }
         };
@@ -3194,19 +3203,19 @@ impl Engine {
             return Placing::NeedsHelp(steps);
         }
         let probe = {
-            let id = root_id.clone();
+            let id = media_path_id.clone();
             self.inner
                 .store
-                .call(move |c| root_storage::get(c, &id))
+                .call(move |c| media_path_storage::get(c, &id))
                 .await
                 .unwrap_or_else(|error| {
-                    tracing::warn!(%error, root = %root_id, "reading a Root's probe");
+                    tracing::warn!(%error, media_path = %media_path_id, "reading a Media path's probe");
                     None
                 })
         };
-        let methods = root
+        let methods = media_path
             .storage
-            .methods_with(probe.as_ref().and_then(|p| p.methods_at(&root.path)))
+            .methods_with(probe.as_ref().and_then(|p| p.methods_at(&media_path.path)))
             .to_vec();
         // A Part skipped since the grab is not placed.
         let wanted: Vec<Part> = held
@@ -3319,7 +3328,7 @@ impl Engine {
         let mut events = Vec::new();
         for (path, parts, parsed, unchecked_why, header) in verified {
             let existing = {
-                let (part, id) = (parts[0].clone(), root_id.clone());
+                let (part, id) = (parts[0].clone(), media_path_id.clone());
                 self.inner
                     .store
                     .call(move |c| media_file::existing_folder(c, &part, &id))
@@ -3355,7 +3364,7 @@ impl Engine {
                 }
             };
             let retiring = match self
-                .overwrite(&library, &root_id, &placed_path, title, &parts, &path)
+                .overwrite(&library, &media_path_id, &placed_path, title, &parts, &path)
                 .await
             {
                 Overwrite::Free => None,
@@ -3365,11 +3374,11 @@ impl Engine {
                         Stage::Place,
                         "placer",
                         StepOutcome::Ok,
-                        format!("{placed_path} in {root_id}, placed before a restart"),
+                        format!("{placed_path} in {media_path_id}, placed before a restart"),
                     ));
                     media_files.extend(parts.iter().map(|part| NewMediaFile {
                         part_id: part.id.clone(),
-                        root_id: root_id.clone(),
+                        media_path_id: media_path_id.clone(),
                         path: placed_path.clone(),
                         bytes,
                         quality: parsed.quality,
@@ -3396,13 +3405,13 @@ impl Engine {
                     continue;
                 }
             };
-            let destination = DestinationPath::new(root.path.join(placed_path.as_str()));
+            let destination = DestinationPath::new(media_path.path.join(placed_path.as_str()));
             let placed = match self
                 .place_at(
                     job_id,
                     &path,
                     destination,
-                    &root_id,
+                    &media_path_id,
                     &placed_path,
                     &parts,
                     retiring,
@@ -3420,12 +3429,12 @@ impl Engine {
                 Stage::Place,
                 "placer",
                 StepOutcome::Ok,
-                format!("{placed_path} in {root_id}, by {}", placed.method),
+                format!("{placed_path} in {media_path_id}, by {}", placed.method),
             ));
             for part in parts {
                 media_files.push(NewMediaFile {
                     part_id: part.id.clone(),
-                    root_id: root_id.clone(),
+                    media_path_id: media_path_id.clone(),
                     path: placed_path.clone(),
                     bytes: placed.bytes,
                     quality: parsed.quality,
@@ -3535,7 +3544,7 @@ impl Engine {
                 format!("creating {}: {error}", dir.display()),
             )
         })?;
-        let root = common_dir(&files);
+        let media_path = common_dir(&files);
         let mut copies = Vec::with_capacity(files.len());
         for file in files {
             // `strip_prefix` is lexical: a `..` would put the copy outside the Workspace.
@@ -3549,7 +3558,7 @@ impl Engine {
                     format!("download file {} has a `..`", file.path.display()),
                 ));
             }
-            let relative = file.path.strip_prefix(&root).unwrap_or(&file.path);
+            let relative = file.path.strip_prefix(&media_path).unwrap_or(&file.path);
             let target = dir.join(relative);
             if let Some(parent) = target.parent().map(Path::to_path_buf) {
                 tokio::fs::create_dir_all(&parent).await.map_err(|error| {
@@ -3580,23 +3589,23 @@ impl Engine {
 }
 
 impl Engine {
-    /// The Library and the Root the Title's files go to.
-    async fn choose_root(&self, title: &Title) -> Option<(Library, RootChoice)> {
+    /// The Library and the Media path the Title's files go to.
+    async fn choose_media_path(&self, title: &Title) -> Option<(Library, MediaPathChoice)> {
         let id = title.id.clone();
         let placed = match self
             .inner
             .store
-            .call(move |connection| media_file::roots_of_title(connection, &id))
+            .call(move |connection| media_file::media_paths_of_title(connection, &id))
             .await
         {
             Ok(placed) => placed,
             Err(error) => {
                 tracing::warn!(%error, title_id = %title.id, "reading where a Title's files are");
-                TitleRoots::default()
+                TitleMediaPaths::default()
             }
         };
         let library = self.inner.placement.library()?;
-        let choice = bowerbird_library::root_choice::choose(&library, title, &placed);
+        let choice = bowerbird_library::media_path_choice::choose(&library, title, &placed);
         Some((library, choice))
     }
 
@@ -3626,7 +3635,7 @@ impl Engine {
                 for file in &live {
                     if !files
                         .iter()
-                        .any(|f| f.root_id == file.root_id && f.path == file.path)
+                        .any(|f| f.media_path_id == file.media_path_id && f.path == file.path)
                     {
                         files.push(file.clone());
                     }
@@ -3664,7 +3673,7 @@ impl Engine {
                     for file in &files {
                         media_file::mark_gone(
                             &transaction,
-                            &file.root_id,
+                            &file.media_path_id,
                             std::slice::from_ref(&file.path),
                         )?;
                     }
@@ -3700,16 +3709,19 @@ impl Engine {
         })
     }
 
-    /// Where the files are on disk, once each, for an Event. A file whose Root is no
+    /// Where the files are on disk, once each, for an Event. A file whose Media path is no
     /// longer in Config is left out.
-    fn absolute<'a>(&self, files: impl Iterator<Item = (&'a RootId, &'a str)>) -> Vec<PathBuf> {
+    fn absolute<'a>(
+        &self,
+        files: impl Iterator<Item = (&'a MediaPathId, &'a str)>,
+    ) -> Vec<PathBuf> {
         let Some(library) = self.inner.placement.library() else {
             return Vec::new();
         };
         let mut absolute = Vec::new();
-        for (root_id, path) in files {
-            if let Some(root) = library.root(root_id) {
-                let path = root.path.join(path);
+        for (media_path_id, path) in files {
+            if let Some(media_path) = library.media_path(media_path_id) {
+                let path = media_path.path.join(path);
                 if !absolute.contains(&path) {
                     absolute.push(path);
                 }
@@ -3779,13 +3791,13 @@ impl Engine {
     async fn overwrite(
         &self,
         library: &Library,
-        root_id: &RootId,
+        media_path_id: &MediaPathId,
         placed_path: &LibraryPath,
         title: &Title,
         parts: &[&Part],
         source: &Path,
     ) -> Overwrite {
-        let (library, id, at) = (library.clone(), root_id.clone(), placed_path.clone());
+        let (library, id, at) = (library.clone(), media_path_id.clone(), placed_path.clone());
         let title_id = title.id.clone();
         let parts: Vec<PartId> = parts.iter().map(|part| part.id.clone()).collect();
         let source = source.to_owned();
@@ -3811,7 +3823,7 @@ impl Engine {
         job_id: &JobId,
         source: &Path,
         destination: DestinationPath,
-        root_id: &RootId,
+        media_path_id: &MediaPathId,
         placed_path: &LibraryPath,
         parts: &[&Part],
         retiring: Option<Cleared>,
@@ -3879,7 +3891,7 @@ impl Engine {
             Err(error) => error,
         };
         if retired.load(Ordering::SeqCst) {
-            let (id, at) = (root_id.clone(), placed_path.clone());
+            let (id, at) = (media_path_id.clone(), placed_path.clone());
             let marked = self
                 .inner
                 .store
@@ -3902,20 +3914,20 @@ impl Engine {
     /// After a film is placed, a `videos_beside` Warning names the other videos in the new
     /// file's folder that may be other films: an upgrade deletes only the Part's own
     /// files, so a person decides on the rest. A length that cannot be read counts as a
-    /// film's. Loose at the Root, everything is beside it, so nothing is named.
+    /// film's. Loose at the Media path, everything is beside it, so nothing is named.
     async fn warn_beside(&self, title: &Title, file: &NewMediaFile) -> Result<(), StoreError> {
-        let Some(root) = self
+        let Some(media_path) = self
             .inner
             .placement
             .library()
-            .and_then(|library| library.root(&file.root_id).cloned())
+            .and_then(|library| library.media_path(&file.media_path_id).cloned())
         else {
             return Ok(());
         };
         let Some((folder, placed)) = file.path.as_str().rsplit_once('/') else {
             return Ok(());
         };
-        let dir = root.path.join(folder);
+        let dir = media_path.path.join(folder);
         let names = tokio::task::spawn_blocking(move || {
             let Ok(entries) = std::fs::read_dir(&dir) else {
                 return Vec::new();
@@ -3936,11 +3948,11 @@ impl Engine {
             }
             let path = LibraryPath::new(format!("{folder}/{name}"));
             // Another Title's file is where it belongs.
-            let (root_id, at) = (file.root_id.clone(), path.clone());
+            let (media_path_id, at) = (file.media_path_id.clone(), path.clone());
             let holders = self
                 .inner
                 .store
-                .call(move |c| media_file::live_at(c, &root_id, &at))
+                .call(move |c| media_file::live_at(c, &media_path_id, &at))
                 .await?;
             if holders.iter().any(|part_id| *part_id != file.part_id) {
                 continue;
@@ -3949,7 +3961,7 @@ impl Engine {
                 .inner
                 .plugins
                 .container_reader
-                .read(&root.path.join(path.as_str()))
+                .read(&media_path.path.join(path.as_str()))
                 .await;
             let short =
                 matches!(read, Ok(Some(Container { duration: Some(d), .. })) if d < FEATURE_LENGTH);

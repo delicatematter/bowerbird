@@ -559,7 +559,7 @@ async fn a_failed_processor_needs_help() {
 async fn a_job_whose_placing_failed_reads_needs_help() {
     let h = harness(false);
     let want_id = h.matched_want().await;
-    // A Root not on disk: the Guard places nothing in it.
+    // A Media path not on disk: the Guard places nothing in it.
     let engine = h.world.engine_in(
         EngineSettings {
             place_unchecked: true,
@@ -1321,7 +1321,7 @@ async fn a_miss_says_how_many_indexers_were_asked() {
             &h.bus,
             &h.plugins.profiles,
             h.placement.config(),
-            &bowerbird_library::root_storage::read_only_root_of(h.placement.clone()),
+            &bowerbird_library::media_path_storage::read_only_media_path_of(h.placement.clone()),
             &(Arc::new(Default::default) as bowerbird_store::want::IndexerPrioritiesOf),
             bowerbird_auth::NEW_WANT_PROFILES,
         )

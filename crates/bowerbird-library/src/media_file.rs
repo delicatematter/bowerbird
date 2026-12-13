@@ -5,7 +5,7 @@ use std::fmt;
 use std::path::Path;
 
 use bowerbird_core::FileNumbering;
-use bowerbird_core::id::{MediaFileId, PartId, RootId, TitleId};
+use bowerbird_core::id::{MediaFileId, MediaPathId, PartId, TitleId};
 use bowerbird_core::plugin::{Container, Unchecked, unchecked};
 use bowerbird_core::{ExternalIds, Kind, Part, PartState, Quality, Resolution, Revision, date};
 use bowerbird_store::record::{decode, encode};
@@ -16,15 +16,15 @@ use serde::{Deserialize, Serialize};
 
 use crate::film_matcher::{Identified, Unmatchable};
 use crate::library_scan::Unmatched;
+use crate::media_path_choice::TitleMediaPaths;
 use crate::naming::ExistingFolder;
-use crate::root_choice::TitleRoots;
 
 pub const TABLES: Tables = Tables {
     area: "library",
     sql: include_str!("../tables.sql"),
 };
 
-/// A path in the Library, relative to its Root, with `/` between components.
+/// A path in the Library, relative to its Media path, with `/` between components.
 #[derive(
     Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, JsonSchema,
 )]
@@ -106,38 +106,38 @@ pub struct Adopted {
 #[derive(Debug, Default)]
 pub struct Adoption {
     pub adopted: Vec<Adopted>,
-    /// Already a media file of this Root; left as it is.
+    /// Already a media file of this Media path; left as it is.
     pub known: u32,
-    /// New files left alone: `auto_import` is off, or their Title was removed.
+    /// New files left alone: `auto_adopt` is off, or their Title was removed.
     pub unmatched: Vec<Unmatched>,
 }
 
 /// Records each file as a media file of an existing or new Title, and marks its Parts
 /// `available`; a multi-episode file is recorded once for each Part it holds. Without
-/// `auto_import`, only files known before come back. Runs in the caller's transaction: a
+/// `auto_adopt`, only files known before come back. Runs in the caller's transaction: a
 /// failed scan must leave nothing half adopted.
 pub fn adopt(
     connection: &Connection,
-    root_id: &RootId,
+    media_path_id: &MediaPathId,
     films: Vec<FoundFilm>,
     shows: Vec<FoundShow>,
-    auto_import: bool,
+    auto_adopt: bool,
 ) -> Result<Adoption, StoreError> {
     let mut adoption = Adoption::default();
     for file in films {
-        if adoption.revive(connection, root_id, &file.path)? {
+        if adoption.revive(connection, media_path_id, &file.path)? {
             continue;
         }
-        if gone_from_removed(connection, root_id, &file.path)? {
+        if gone_from_removed(connection, media_path_id, &file.path)? {
             adoption.leave(file.path, Unmatchable::Removed);
             continue;
         }
-        if is_known(connection, root_id, &file.path)? {
+        if is_known(connection, media_path_id, &file.path)? {
             adoption.known += 1;
             continue;
         }
-        if !auto_import {
-            adoption.leave(file.path, Unmatchable::AutoImportOff);
+        if !auto_adopt {
+            adoption.leave(file.path, Unmatchable::AutoAdoptOff);
             continue;
         }
         let Some((title_id, title_created)) = want::title_for(
@@ -165,7 +165,7 @@ pub fn adopt(
                 connection,
                 &NewMediaFile {
                     part_id: part_id.clone(),
-                    root_id: root_id.clone(),
+                    media_path_id: media_path_id.clone(),
                     path: piece.path.clone(),
                     bytes: piece.bytes,
                     quality: file.film.parsed.quality,
@@ -193,25 +193,25 @@ pub fn adopt(
                 adoption.leave(episode.path, Unmatchable::Removed);
                 continue;
             }
-            if adoption.revive(connection, root_id, &episode.path)? {
+            if adoption.revive(connection, media_path_id, &episode.path)? {
                 continue;
             }
-            if gone_from_removed(connection, root_id, &episode.path)? {
+            if gone_from_removed(connection, media_path_id, &episode.path)? {
                 adoption.leave(episode.path, Unmatchable::Removed);
                 continue;
             }
-            if is_known(connection, root_id, &episode.path)? {
+            if is_known(connection, media_path_id, &episode.path)? {
                 adoption.known += 1;
                 continue;
             }
-            if !auto_import {
-                adoption.leave(episode.path, Unmatchable::AutoImportOff);
+            if !auto_adopt {
+                adoption.leave(episode.path, Unmatchable::AutoAdoptOff);
                 continue;
             }
             let (title_id, title_created) = match &title {
                 Some(known) => known.clone(),
                 None => {
-                    let found = match folder_title(connection, root_id, &show.folder)? {
+                    let found = match folder_title(connection, media_path_id, &show.folder)? {
                         Some(id) => Some((id, false)),
                         None => want::title_for(
                             connection,
@@ -237,7 +237,7 @@ pub fn adopt(
                     connection,
                     &NewMediaFile {
                         part_id: part_id.clone(),
-                        root_id: root_id.clone(),
+                        media_path_id: media_path_id.clone(),
                         path: episode.path.clone(),
                         bytes: episode.bytes,
                         quality: episode.quality,
@@ -262,7 +262,7 @@ pub fn adopt(
 /// The Title of a file already adopted from `folder`.
 fn folder_title(
     connection: &Connection,
-    root_id: &RootId,
+    media_path_id: &MediaPathId,
     folder: &LibraryPath,
 ) -> Result<Option<TitleId>, StoreError> {
     let prefix = format!("{folder}/");
@@ -270,10 +270,10 @@ fn folder_title(
         .query_row(
             "SELECT part.title_id FROM media_file JOIN part ON part.id = media_file.part_id
              JOIN title ON title.id = part.title_id
-             WHERE media_file.root_id = ?1 AND substr(media_file.path, 1, length(?2)) = ?2
+             WHERE media_file.media_path_id = ?1 AND substr(media_file.path, 1, length(?2)) = ?2
                  AND json_extract(title.body, '$.removed_at') IS NULL
              LIMIT 1",
-            (root_id.as_str(), &prefix),
+            (media_path_id.as_str(), &prefix),
             |row| row.get(0),
         )
         .optional()?)
@@ -290,19 +290,19 @@ impl Adoption {
     fn revive(
         &mut self,
         connection: &Connection,
-        root_id: &RootId,
+        media_path_id: &MediaPathId,
         path: &LibraryPath,
     ) -> Result<bool, StoreError> {
         let mut statement = connection.prepare(
             "SELECT media_file.id, media_file.body, part.title_id
              FROM media_file JOIN part ON part.id = media_file.part_id
                  JOIN title ON title.id = part.title_id
-             WHERE media_file.root_id = ?1 AND media_file.path = ?2
+             WHERE media_file.media_path_id = ?1 AND media_file.path = ?2
                  AND json_extract(media_file.body, '$.gone_at') IS NOT NULL
                  AND json_extract(media_file.body, '$.replaced_by') IS NULL
                  AND json_extract(title.body, '$.removed_at') IS NULL",
         )?;
-        let rows = statement.query_map((root_id.as_str(), path.as_str()), |row| {
+        let rows = statement.query_map((media_path_id.as_str(), path.as_str()), |row| {
             Ok((
                 row.get::<_, String>(0)?,
                 row.get::<_, String>(1)?,
@@ -332,18 +332,18 @@ impl Adoption {
     }
 }
 
-/// Live paths of the Root's media files, one per file however many Parts it holds.
+/// Live paths of the Media path's media files, one per file however many Parts it holds.
 pub fn live_paths(
     connection: &Connection,
-    root_id: &RootId,
+    media_path_id: &MediaPathId,
 ) -> Result<Vec<LibraryPath>, StoreError> {
     let mut statement = connection.prepare(
         "SELECT DISTINCT path FROM media_file
-         WHERE root_id = ?1 AND json_extract(body, '$.replaced_by') IS NULL
+         WHERE media_path_id = ?1 AND json_extract(body, '$.replaced_by') IS NULL
              AND json_extract(body, '$.gone_at') IS NULL
          ORDER BY path",
     )?;
-    let rows = statement.query_map([root_id.as_str()], |row| {
+    let rows = statement.query_map([media_path_id.as_str()], |row| {
         row.get::<_, String>(0).map(LibraryPath::new)
     })?;
     Ok(rows.collect::<Result<_, _>>()?)
@@ -352,32 +352,32 @@ pub fn live_paths(
 /// The live rows at `path`, one per Part the file holds.
 pub fn live_at(
     connection: &Connection,
-    root_id: &RootId,
+    media_path_id: &MediaPathId,
     path: &LibraryPath,
 ) -> Result<Vec<PartId>, StoreError> {
     let mut statement = connection.prepare(
         "SELECT part_id FROM media_file
-         WHERE root_id = ?1 AND path = ?2 AND json_extract(body, '$.replaced_by') IS NULL
+         WHERE media_path_id = ?1 AND path = ?2 AND json_extract(body, '$.replaced_by') IS NULL
              AND json_extract(body, '$.gone_at') IS NULL",
     )?;
-    let rows = statement.query_map((root_id.as_str(), path.as_str()), |row| row.get(0))?;
+    let rows = statement.query_map((media_path_id.as_str(), path.as_str()), |row| row.get(0))?;
     Ok(rows.collect::<Result<_, _>>()?)
 }
 
-/// Every path the Root has a row for, gone and replaced ones too.
+/// Every path the Media path has a row for, gone and replaced ones too.
 pub fn known_paths(
     connection: &Connection,
-    root_id: &RootId,
+    media_path_id: &MediaPathId,
 ) -> Result<HashSet<LibraryPath>, StoreError> {
     let mut statement =
-        connection.prepare("SELECT DISTINCT path FROM media_file WHERE root_id = ?1")?;
-    let rows = statement.query_map([root_id.as_str()], |row| {
+        connection.prepare("SELECT DISTINCT path FROM media_file WHERE media_path_id = ?1")?;
+    let rows = statement.query_map([media_path_id.as_str()], |row| {
         row.get::<_, String>(0).map(LibraryPath::new)
     })?;
     Ok(rows.collect::<Result<_, _>>()?)
 }
 
-/// Live paths of the Root a scan opens again: for their unknown resolution, or for a
+/// Live paths of the Media path a scan opens again: for their unknown resolution, or for a
 /// [`Header`] they lack in a container Bowerbird reads. A file whose headers say neither
 /// length nor picture is opened at every scan: #797 marks one that will not parse.
 #[derive(Debug, Default)]
@@ -392,17 +392,20 @@ impl ToReadAgain {
     }
 }
 
-pub fn to_read_again(connection: &Connection, root_id: &RootId) -> Result<ToReadAgain, StoreError> {
+pub fn to_read_again(
+    connection: &Connection,
+    media_path_id: &MediaPathId,
+) -> Result<ToReadAgain, StoreError> {
     let mut statement = connection.prepare(
         "SELECT path, json_extract(body, '$.quality.resolution') IS NULL,
              json_extract(body, '$.running_seconds') IS NULL
                  AND json_extract(body, '$.width') IS NULL
                  AND json_extract(body, '$.unchecked') IS NULL
          FROM media_file
-         WHERE root_id = ?1 AND json_extract(body, '$.replaced_by') IS NULL
+         WHERE media_path_id = ?1 AND json_extract(body, '$.replaced_by') IS NULL
              AND json_extract(body, '$.gone_at') IS NULL",
     )?;
-    let rows = statement.query_map([root_id.as_str()], |row| {
+    let rows = statement.query_map([media_path_id.as_str()], |row| {
         Ok((
             LibraryPath::new(row.get::<_, String>(0)?),
             row.get::<_, bool>(1)?,
@@ -426,17 +429,17 @@ pub fn to_read_again(connection: &Connection, root_id: &RootId) -> Result<ToRead
 /// left as recorded.
 pub fn fill_resolution(
     connection: &Connection,
-    root_id: &RootId,
+    media_path_id: &MediaPathId,
     path: &LibraryPath,
     resolution: Resolution,
 ) -> Result<(), StoreError> {
     for mut file in read(
         connection,
         "SELECT id, body FROM media_file
-         WHERE root_id = ?1 AND path = ?2 AND json_extract(body, '$.replaced_by') IS NULL
+         WHERE media_path_id = ?1 AND path = ?2 AND json_extract(body, '$.replaced_by') IS NULL
              AND json_extract(body, '$.gone_at') IS NULL
              AND json_extract(body, '$.quality.resolution') IS NULL",
-        (root_id.as_str(), path.as_str()),
+        (media_path_id.as_str(), path.as_str()),
     )? {
         file.quality.resolution = Some(resolution);
         write(connection, &file)?;
@@ -447,16 +450,16 @@ pub fn fill_resolution(
 /// Gives the live files at `path` that have no [`Header`] `header`.
 pub fn fill_header(
     connection: &Connection,
-    root_id: &RootId,
+    media_path_id: &MediaPathId,
     path: &LibraryPath,
     header: Header,
 ) -> Result<(), StoreError> {
     for mut file in read(
         connection,
         "SELECT id, body FROM media_file
-         WHERE root_id = ?1 AND path = ?2 AND json_extract(body, '$.replaced_by') IS NULL
+         WHERE media_path_id = ?1 AND path = ?2 AND json_extract(body, '$.replaced_by') IS NULL
              AND json_extract(body, '$.gone_at') IS NULL",
-        (root_id.as_str(), path.as_str()),
+        (media_path_id.as_str(), path.as_str()),
     )? {
         if file.header == Header::default() {
             file.header = header;
@@ -470,7 +473,7 @@ pub fn fill_header(
 /// states are the caller's: a scan warns, a removal skips.
 pub fn mark_gone(
     connection: &Connection,
-    root_id: &RootId,
+    media_path_id: &MediaPathId,
     paths: &[LibraryPath],
 ) -> Result<Vec<(PartId, LibraryPath)>, StoreError> {
     let now = date::timestamp(date::now_seconds());
@@ -479,9 +482,9 @@ pub fn mark_gone(
         for mut file in read(
             connection,
             "SELECT id, body FROM media_file
-             WHERE root_id = ?1 AND path = ?2 AND json_extract(body, '$.replaced_by') IS NULL
+             WHERE media_path_id = ?1 AND path = ?2 AND json_extract(body, '$.replaced_by') IS NULL
                  AND json_extract(body, '$.gone_at') IS NULL",
-            (root_id.as_str(), path.as_str()),
+            (media_path_id.as_str(), path.as_str()),
         )? {
             file.gone_at = Some(now.clone());
             write(connection, &file)?;
@@ -494,38 +497,38 @@ pub fn mark_gone(
 /// A path whose only rows are gone ones of a removed Title: its file is back on disk.
 fn gone_from_removed(
     connection: &Connection,
-    root_id: &RootId,
+    media_path_id: &MediaPathId,
     path: &LibraryPath,
 ) -> Result<bool, StoreError> {
     Ok(connection.query_row(
         "SELECT EXISTS (SELECT 1 FROM media_file JOIN part ON part.id = media_file.part_id
                  JOIN title ON title.id = part.title_id
-             WHERE media_file.root_id = ?1 AND media_file.path = ?2
+             WHERE media_file.media_path_id = ?1 AND media_file.path = ?2
                  AND json_extract(media_file.body, '$.gone_at') IS NOT NULL
                  AND json_extract(title.body, '$.removed_at') IS NOT NULL)
-         AND NOT EXISTS (SELECT 1 FROM media_file WHERE root_id = ?1 AND path = ?2
+         AND NOT EXISTS (SELECT 1 FROM media_file WHERE media_path_id = ?1 AND path = ?2
              AND json_extract(body, '$.gone_at') IS NULL
              AND json_extract(body, '$.replaced_by') IS NULL)",
-        (root_id.as_str(), path.as_str()),
+        (media_path_id.as_str(), path.as_str()),
         |row| row.get(0),
     )?)
 }
 
 pub(crate) fn is_known(
     connection: &Connection,
-    root_id: &RootId,
+    media_path_id: &MediaPathId,
     path: &LibraryPath,
 ) -> Result<bool, StoreError> {
     let mut statement =
-        connection.prepare("SELECT 1 FROM media_file WHERE root_id = ?1 AND path = ?2")?;
-    Ok(statement.exists((root_id.as_str(), path.as_str()))?)
+        connection.prepare("SELECT 1 FROM media_file WHERE media_path_id = ?1 AND path = ?2")?;
+    Ok(statement.exists((media_path_id.as_str(), path.as_str()))?)
 }
 
 /// A file just put in a Library.
 #[derive(Debug, Clone)]
 pub struct NewMediaFile {
     pub part_id: PartId,
-    pub root_id: RootId,
+    pub media_path_id: MediaPathId,
     pub path: LibraryPath,
     pub bytes: u64,
     pub quality: Quality,
@@ -566,7 +569,7 @@ impl From<&Container> for Header {
 pub struct MediaFile {
     pub id: MediaFileId,
     pub part_id: PartId,
-    pub root_id: RootId,
+    pub media_path_id: MediaPathId,
     pub path: LibraryPath,
     pub bytes: u64,
     pub quality: Quality,
@@ -610,15 +613,19 @@ fn record_piece(
 ) -> Result<MediaFileId, StoreError> {
     let taken_over: Option<MediaFileId> = connection
         .query_row(
-            "SELECT id FROM media_file WHERE root_id = ?1 AND path = ?2 AND part_id = ?3",
-            (file.root_id.as_str(), file.path.as_str(), &file.part_id),
+            "SELECT id FROM media_file WHERE media_path_id = ?1 AND path = ?2 AND part_id = ?3",
+            (
+                file.media_path_id.as_str(),
+                file.path.as_str(),
+                &file.part_id,
+            ),
             |row| row.get(0),
         )
         .optional()?;
     let recorded = MediaFile {
         id: taken_over.unwrap_or_else(MediaFileId::generate),
         part_id: file.part_id.clone(),
-        root_id: file.root_id.clone(),
+        media_path_id: file.media_path_id.clone(),
         path: file.path.clone(),
         bytes: file.bytes,
         quality: file.quality,
@@ -637,12 +644,12 @@ fn record_piece(
 /// The one write of a media file; its columns are copies from `file`.
 fn write(connection: &Connection, file: &MediaFile) -> Result<(), StoreError> {
     connection.execute(
-        "INSERT INTO media_file (id, part_id, root_id, path, body) VALUES (?1, ?2, ?3, ?4, ?5)
+        "INSERT INTO media_file (id, part_id, media_path_id, path, body) VALUES (?1, ?2, ?3, ?4, ?5)
          ON CONFLICT (id) DO UPDATE SET body = excluded.body",
         (
             &file.id,
             &file.part_id,
-            file.root_id.as_str(),
+            file.media_path_id.as_str(),
             file.path.as_str(),
             encode(file)?,
         ),
@@ -724,64 +731,73 @@ pub fn live_of_title(
     )
 }
 
-/// Whether no file was ever recorded in the Root, live, replaced or gone.
-pub fn root_is_new(connection: &Connection, root_id: &RootId) -> Result<bool, StoreError> {
+/// Whether no file was ever recorded in the Media path, live, replaced or gone.
+pub fn media_path_is_new(
+    connection: &Connection,
+    media_path_id: &MediaPathId,
+) -> Result<bool, StoreError> {
     Ok(connection.query_row(
-        "SELECT NOT EXISTS (SELECT 1 FROM media_file WHERE root_id = ?1)",
-        [root_id.as_str()],
+        "SELECT NOT EXISTS (SELECT 1 FROM media_file WHERE media_path_id = ?1)",
+        [media_path_id.as_str()],
         |row| row.get(0),
     )?)
 }
 
-/// What the store holds in a Root.
+/// What the store holds in a Media path.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, JsonSchema)]
-pub struct RootHeld {
-    /// Held Titles with a live file in the Root.
+pub struct MediaPathHeld {
+    /// Held Titles with a live file in the Media path.
     pub titles: u32,
-    /// Live files in the Root, a removed Title's kept ones too.
+    /// Live files in the Media path, a removed Title's kept ones too.
     pub files: u32,
 }
 
-/// [`RootHeld`] of every Root with a live file.
-pub fn held_by_root(connection: &Connection) -> Result<BTreeMap<RootId, RootHeld>, StoreError> {
-    let mut held = BTreeMap::<RootId, RootHeld>::new();
-    // Covered by `media_file_live_root`, and the Titles by `media_file_live_root_part`.
+/// [`MediaPathHeld`] of every Media path with a live file.
+pub fn held_by_media_path(
+    connection: &Connection,
+) -> Result<BTreeMap<MediaPathId, MediaPathHeld>, StoreError> {
+    let mut held = BTreeMap::<MediaPathId, MediaPathHeld>::new();
+    // Covered by `media_file_live_media_path`, and the Titles by `media_file_live_media_path_part`.
     let mut files = connection.prepare(
-        "SELECT root_id, count(DISTINCT path) FROM media_file
+        "SELECT media_path_id, count(DISTINCT path) FROM media_file
          WHERE json_extract(body, '$.replaced_by') IS NULL
              AND json_extract(body, '$.gone_at') IS NULL
-         GROUP BY root_id",
+         GROUP BY media_path_id",
     )?;
     for row in files.query_map([], |row| Ok((row.get::<_, String>(0)?, row.get(1)?)))? {
-        let (root_id, count) = row?;
-        held.entry(RootId::new(root_id)).or_default().files = count;
+        let (media_path_id, count) = row?;
+        held.entry(MediaPathId::new(media_path_id))
+            .or_default()
+            .files = count;
     }
     // Distinct first: each Title's body is read once, not once per file.
     let mut titles = connection.prepare(
-        "SELECT placed.root_id, count(*) FROM (SELECT DISTINCT media_file.root_id, part.title_id
+        "SELECT placed.media_path_id, count(*) FROM (SELECT DISTINCT media_file.media_path_id, part.title_id
              FROM media_file CROSS JOIN part ON part.id = media_file.part_id
              WHERE json_extract(media_file.body, '$.replaced_by') IS NULL
                  AND json_extract(media_file.body, '$.gone_at') IS NULL) AS placed
          CROSS JOIN title ON title.id = placed.title_id
          WHERE json_extract(title.body, '$.removed_at') IS NULL
-         GROUP BY placed.root_id",
+         GROUP BY placed.media_path_id",
     )?;
     for row in titles.query_map([], |row| Ok((row.get::<_, String>(0)?, row.get(1)?)))? {
-        let (root_id, count) = row?;
-        held.entry(RootId::new(root_id)).or_default().titles = count;
+        let (media_path_id, count) = row?;
+        held.entry(MediaPathId::new(media_path_id))
+            .or_default()
+            .titles = count;
     }
     Ok(held)
 }
 
-/// The Root holding the Title's newest live file, where its next ones go too, and the one
+/// The Media path holding the Title's newest live file, where its next ones go too, and the one
 /// picked for it.
-pub fn roots_of_title(
+pub fn media_paths_of_title(
     connection: &Connection,
     title_id: &TitleId,
-) -> Result<TitleRoots, StoreError> {
+) -> Result<TitleMediaPaths, StoreError> {
     let current = connection
         .query_row(
-            "SELECT media_file.root_id FROM media_file JOIN part ON part.id = media_file.part_id
+            "SELECT media_file.media_path_id FROM media_file JOIN part ON part.id = media_file.part_id
              WHERE part.title_id = ?1 AND json_extract(media_file.body, '$.replaced_by') IS NULL
                  AND json_extract(media_file.body, '$.gone_at') IS NULL
              ORDER BY media_file.id DESC LIMIT 1",
@@ -789,27 +805,27 @@ pub fn roots_of_title(
             |row| row.get::<_, String>(0),
         )
         .optional()?
-        .map(RootId::new);
-    let picked = want::picked_root(connection, title_id)?;
-    Ok(TitleRoots { current, picked })
+        .map(MediaPathId::new);
+    let picked = want::picked_media_path(connection, title_id)?;
+    Ok(TitleMediaPaths { current, picked })
 }
 
-/// Where the Title's live files in `root_id` already are, for the Part's next file: its
+/// Where the Title's live files in `media_path_id` already are, for the Part's next file: its
 /// own file's folder, else one of the same season's, else the show's folder.
 pub fn existing_folder(
     connection: &Connection,
     part: &Part,
-    root_id: &RootId,
+    media_path_id: &MediaPathId,
 ) -> Result<Option<ExistingFolder>, StoreError> {
     let mut statement = connection.prepare(
         "SELECT media_file.path, part.id, json_extract(part.body, '$.season') FROM media_file
          JOIN part ON part.id = media_file.part_id
-         WHERE part.title_id = ?1 AND media_file.root_id = ?2
+         WHERE part.title_id = ?1 AND media_file.media_path_id = ?2
              AND json_extract(media_file.body, '$.replaced_by') IS NULL
              AND json_extract(media_file.body, '$.gone_at') IS NULL
          ORDER BY json_extract(media_file.body, '$.added_at') DESC",
     )?;
-    let rows = statement.query_map((&part.title_id, root_id.as_str()), |row| {
+    let rows = statement.query_map((&part.title_id, media_path_id.as_str()), |row| {
         Ok((
             LibraryPath::new(row.get::<_, String>(0)?),
             row.get::<_, PartId>(1)?,
@@ -840,13 +856,17 @@ pub fn existing_folder(
 pub fn sharing(connection: &Connection, file: &MediaFile) -> Result<Vec<PartId>, StoreError> {
     let mut statement = connection.prepare(
         "SELECT part_id FROM media_file
-         WHERE root_id = ?1 AND path = ?2 AND part_id != ?3
+         WHERE media_path_id = ?1 AND path = ?2 AND part_id != ?3
              AND json_extract(body, '$.replaced_by') IS NULL
              AND json_extract(body, '$.gone_at') IS NULL
          ORDER BY part_id",
     )?;
     let rows = statement.query_map(
-        (file.root_id.as_str(), file.path.as_str(), &file.part_id),
+        (
+            file.media_path_id.as_str(),
+            file.path.as_str(),
+            &file.part_id,
+        ),
         |row| row.get(0),
     )?;
     Ok(rows.collect::<Result<_, _>>()?)
@@ -900,7 +920,7 @@ pub(crate) fn retire(
 /// The Title, with its Profile and Tags, is untouched. Returns the rows that went.
 pub fn split(
     connection: &Connection,
-    root_id: &RootId,
+    media_path_id: &MediaPathId,
     set: &[LibraryPath],
 ) -> Result<Vec<LibraryPath>, StoreError> {
     let mut kept: Vec<PartId> = Vec::new();
@@ -909,10 +929,10 @@ pub fn split(
         let pieces = read(
             connection,
             "SELECT id, body FROM media_file
-             WHERE root_id = ?1 AND path = ?2 AND json_extract(body, '$.piece') IS NOT NULL
+             WHERE media_path_id = ?1 AND path = ?2 AND json_extract(body, '$.piece') IS NOT NULL
                  AND json_extract(body, '$.replaced_by') IS NULL
                  AND json_extract(body, '$.gone_at') IS NULL",
-            (root_id.as_str(), path.as_str()),
+            (media_path_id.as_str(), path.as_str()),
         )?;
         for mut file in pieces {
             if kept.contains(&file.part_id) {
@@ -966,7 +986,7 @@ mod tests {
             .call(|c| {
                 let file = |part_id: &PartId, path: &str, bytes, resolution| NewMediaFile {
                     part_id: part_id.clone(),
-                    root_id: RootId::new("media"),
+                    media_path_id: MediaPathId::new("media"),
                     path: LibraryPath::new(path),
                     bytes,
                     quality: Quality {
@@ -1045,7 +1065,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_database_refuses_a_second_file_at_the_same_root_path_and_part() {
+    async fn the_database_refuses_a_second_file_at_the_same_media_path_and_part() {
         let dir = tempfile::tempdir().unwrap();
         let store = bowerbird_store::testing::store(&dir);
         let refused = store
@@ -1064,7 +1084,7 @@ mod tests {
                     connection,
                     &NewMediaFile {
                         part_id,
-                        root_id: RootId::new("films"),
+                        media_path_id: MediaPathId::new("films"),
                         path: LibraryPath::new("Dune (2021)/Dune (2021).mkv"),
                         bytes: 100,
                         quality: Quality::default(),
@@ -1081,7 +1101,7 @@ mod tests {
             .unwrap();
         assert!(
             refused.contains(
-                "UNIQUE constraint failed: media_file.root_id, media_file.path, media_file.part_id"
+                "UNIQUE constraint failed: media_file.media_path_id, media_file.path, media_file.part_id"
             ),
             "{refused}"
         );

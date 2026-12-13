@@ -50,23 +50,26 @@ impl std::ops::Deref for Lib {
     }
 }
 
-/// `films` at `<dir>/films` unless `roots` says otherwise.
-fn lib(roots: impl FnOnce(&Path) -> Vec<(&'static str, PathBuf)>, delete_removed: bool) -> Lib {
-    lib_with(roots, delete_removed, |_| Arc::new(FilePlacer))
+/// `films` at `<dir>/films` unless `media_paths` says otherwise.
+fn lib(
+    media_paths: impl FnOnce(&Path) -> Vec<(&'static str, PathBuf)>,
+    delete_removed: bool,
+) -> Lib {
+    lib_with(media_paths, delete_removed, |_| Arc::new(FilePlacer))
 }
 
 /// [`lib`] with the Placer `placer` makes from the temp folder.
 fn lib_with(
-    roots: impl FnOnce(&Path) -> Vec<(&'static str, PathBuf)>,
+    media_paths: impl FnOnce(&Path) -> Vec<(&'static str, PathBuf)>,
     delete_removed: bool,
     placer: impl FnOnce(&Path) -> Arc<dyn Placer>,
 ) -> Lib {
-    let mut world = World::with_roots(|dir| {
-        let roots = roots(dir);
-        if roots.is_empty() {
+    let mut world = World::with_media_paths(|dir| {
+        let media_paths = media_paths(dir);
+        if media_paths.is_empty() {
             vec![("films", dir.join("films"))]
         } else {
-            roots
+            media_paths
         }
     });
     let own_folders =
@@ -108,15 +111,15 @@ impl Lib {
         (want.title.id, part_id)
     }
 
-    /// A live 720p media file row of `part` at `path` in `root`; the file is the test's.
-    async fn row(&self, root: &str, path: &str, part: &PartId) -> MediaFileId {
-        let (root, path, part) = (root.to_owned(), path.to_owned(), part.clone());
+    /// A live 720p media file row of `part` at `path` in `media_path`; the file is the test's.
+    async fn row(&self, media_path: &str, path: &str, part: &PartId) -> MediaFileId {
+        let (media_path, path, part) = (media_path.to_owned(), path.to_owned(), part.clone());
         self.store
             .call(move |c| {
                 common::hold(
                     c,
                     &part,
-                    &root,
+                    &media_path,
                     &path,
                     4,
                     r#"{"source":"web_dl","resolution":"720p","modifier":null}"#,
@@ -199,7 +202,7 @@ impl Lib {
         self.store
             .call(|c| {
                 let mut statement = c.prepare(
-                    "SELECT root_id || ':' || path FROM media_file
+                    "SELECT media_path_id || ':' || path FROM media_file
                      WHERE json_extract(body, '$.replaced_by') IS NULL
                          AND json_extract(body, '$.gone_at') IS NULL
                      ORDER BY 1",
@@ -279,7 +282,7 @@ async fn an_upgrade_deletes_the_parts_own_file_and_nothing_beside_it() {
 }
 
 #[tokio::test]
-async fn a_root_reached_through_a_symlink_is_upgraded_in_place() {
+async fn a_media_path_reached_through_a_symlink_is_upgraded_in_place() {
     let lib = lib(
         |dir| {
             std::fs::create_dir_all(dir.join("pool/films")).unwrap();
@@ -301,10 +304,10 @@ async fn a_root_reached_through_a_symlink_is_upgraded_in_place() {
     assert!(!lib.path(format!("pool/films/{OLD_PATH}")).exists());
 }
 
-/// A folder in the Root that is a symlink to elsewhere, and a row whose path climbs out
-/// with `..`: nothing is written or deleted outside the Root.
+/// A folder in the Media path that is a symlink to elsewhere, and a row whose path climbs out
+/// with `..`: nothing is written or deleted outside the Media path.
 #[tokio::test]
-async fn nothing_outside_the_root_is_written_or_deleted() {
+async fn nothing_outside_the_media_path_is_written_or_deleted() {
     let lib = lib(|_| Vec::new(), false);
     let (title, part) = lib.film("Dune", 2021).await;
     lib.write("elsewhere/Dune (2021) [WEBDL-720p].mkv", OLD);
@@ -317,12 +320,16 @@ async fn nothing_outside_the_root_is_written_or_deleted() {
         .await;
     assert_eq!(job.state, JobState::Failed, "{steps:#?}");
     assert!(
-        guard_step(&steps).is_some_and(|r| r.contains("leads out of Root films")),
+        guard_step(&steps).is_some_and(|r| r.contains("leads out of Media path films")),
         "{steps:#?}"
     );
     assert_eq!(lib.state(&part).await, PartState::NeedsHelp);
     let outside: Vec<_> = std::fs::read_dir(lib.path("elsewhere")).unwrap().collect();
-    assert_eq!(outside.len(), 1, "written outside the Root: {outside:?}");
+    assert_eq!(
+        outside.len(),
+        1,
+        "written outside the Media path: {outside:?}"
+    );
     assert_eq!(
         read(&lib.path("elsewhere/Dune (2021) [WEBDL-720p].mkv")),
         OLD
@@ -348,7 +355,7 @@ async fn nothing_outside_the_root_is_written_or_deleted() {
 /// A person linked a film in from another disk. Only a file itself is ever deleted: the
 /// link stays, both rows stay live and a person decides.
 #[tokio::test]
-async fn a_file_symlinked_into_the_root_is_left_and_the_part_needs_help() {
+async fn a_file_symlinked_into_the_media_path_is_left_and_the_part_needs_help() {
     let lib = lib(|_| Vec::new(), false);
     let (title, part) = lib.film("Dune", 2021).await;
     lib.write("other disk/Dune.mkv", OLD);
@@ -382,7 +389,7 @@ async fn a_file_symlinked_into_the_root_is_left_and_the_part_needs_help() {
     );
 }
 
-/// One file recorded for two Titles, once by the same path and once through a Root inside
+/// One file recorded for two Titles, once by the same path and once through a Media path inside
 /// another: neither an upgrade of one nor removing the other deletes it.
 #[tokio::test]
 async fn a_file_known_under_two_titles_is_never_deleted() {
@@ -416,7 +423,7 @@ async fn a_file_known_under_two_titles_is_never_deleted() {
         }
         lib.write("downloads/dune.mkv", NEW);
 
-        // Decide already declines a file it knows another Part holds. Nested Roots are
+        // Decide already declines a file it knows another Part holds. Nested Media paths are
         // refused before anything is placed in them.
         let (_, steps) = lib
             .upgrade(&dune, "Dune.2021", &["downloads/dune.mkv"])
@@ -427,7 +434,7 @@ async fn a_file_known_under_two_titles_is_never_deleted() {
         assert!(
             declined != nested
                 && (declined
-                    || guard_step(&steps).is_some_and(|r| r.contains("is inside Root all"))),
+                    || guard_step(&steps).is_some_and(|r| r.contains("is inside Media path all"))),
             "nested {nested}: {steps:#?}"
         );
         assert_eq!(
@@ -597,7 +604,7 @@ async fn removing_a_title_keeps_its_files_unless_settings_permit() {
     assert_eq!(read(&lib.path(format!("films/{OLD_PATH}"))), OLD);
 }
 
-/// The download client saving into a Root: nothing is placed from it, and when its Job
+/// The download client saving into a Media path: nothing is placed from it, and when its Job
 /// is cancelled the client is told to keep the files.
 #[tokio::test]
 async fn a_download_saved_inside_the_library_is_neither_placed_nor_deleted() {
@@ -616,9 +623,9 @@ async fn a_download_saved_inside_the_library_is_neither_placed_nor_deleted() {
         .await;
     assert_eq!(job.state, JobState::Failed, "{steps:#?}");
     assert!(
-        steps
-            .iter()
-            .any(|s| s.reason.contains("set its save path outside every Root")),
+        steps.iter().any(|s| s
+            .reason
+            .contains("set its save path outside every Media path")),
         "{steps:#?}"
     );
     assert_eq!(read(&lib.path(format!("films/{OLD_PATH}"))), OLD);
@@ -753,10 +760,10 @@ async fn a_restart_removes_what_a_crash_left_while_placing_and_nothing_else() {
     assert_eq!(recorded(&lib).await, left);
 }
 
-/// A Root a symlink, changed after Config accepted it, now leads into the Workspace
+/// A Media path a symlink, changed after Config accepted it, now leads into the Workspace
 /// folder: nothing is placed there and the Part needs help.
 #[tokio::test]
-async fn nothing_is_placed_in_a_root_that_now_overlaps_the_workspaces() {
+async fn nothing_is_placed_in_a_media_path_that_now_overlaps_the_workspaces() {
     let lib = lib(
         |dir| {
             std::fs::create_dir_all(dir.join("workspaces")).unwrap();

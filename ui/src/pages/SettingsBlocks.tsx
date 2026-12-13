@@ -3,8 +3,8 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { call } from "../api";
 import { Confirm, useConfirm } from "../confirm";
-import { Ago, Empty, ErrorBox, Loading, useLoad, useRoots } from "../common";
-import { rootReadOnly } from "../root-pick";
+import { Ago, Empty, ErrorBox, Loading, useLoad, useMediaPaths } from "../common";
+import { mediaPathReadOnly } from "../media-path-pick";
 import { useLocation } from "../router";
 import { AddBox, CLEAR, FieldEditor, SecretNamesUnder, defaults, useDraft, type Access } from "../fields";
 import { at, followed, withAt } from "../tree";
@@ -16,7 +16,7 @@ import type {
   ConfigSchemaOutput,
   Field,
   Item,
-  RootStatus,
+  MediaPathStatus,
   SaveFieldError,
   SettingsGetOutput,
 } from "../types";
@@ -347,10 +347,10 @@ function ItemPanel(props: {
     write: (key, value) => draft.setItem(kind, id, withAt(item, key, value), file || seed ? original : undefined),
     pinned: (key) => at(item, key) !== undefined,
     errorOf: (key) => errors.find((error) => error.field === key)?.message,
-    // Each Root is edited in its own panel (`Roots`).
-    shows: (field) => !(kind === LIBRARY && field.key === "roots"),
+    // Each Media path is edited in its own panel (`MediaPaths`).
+    shows: (field) => !(kind === LIBRARY && field.key === "media_paths"),
     inForce: inForce && ((field) => inForce(id, item, field)),
-    roots: kind === LIBRARY ? Object.keys(mapping(at(item, "roots")) ?? {}) : undefined,
+    media_paths: kind === LIBRARY ? Object.keys(mapping(at(item, "media_paths")) ?? {}) : undefined,
   };
   const remove = () => {
     // A new item is only dropped: null against null leaves no draft.
@@ -454,14 +454,14 @@ function UnknownFields(props: { keys: string[]; item: unknown; original: unknown
   );
 }
 
-/** The one place each Root is edited: its fields from the Library item, its probe and its scan. */
-export function Roots() {
-  const loaded = useRoots();
+/** The one place each Media path is edited: its fields from the Library item, its probe and its scan. */
+export function MediaPaths() {
+  const loaded = useMediaPaths();
   const list = useLoad("config_list:library", () => call<ConfigListOutput>("config_list", { kind: "library" }), configApplied);
   const schema = useLoad("config_schema", () => call<ConfigSchemaOutput>("config_schema", {}), false);
   const draft = useDraft();
   const running = useScanning();
-  const shown = useLocation().query.get("root");
+  const shown = useLocation().query.get("media_path");
   const failed = [loaded, list, schema].find((load) => load.status === "failed");
   const body = () => {
     if (failed?.status === "failed") return <ErrorBox error={failed.error} />;
@@ -470,19 +470,19 @@ export function Roots() {
     const original = file?.item ?? undefined;
     const drafted = draft.items[`${LIBRARY}/${LIBRARY}`];
     const item = drafted ? drafted.item : original;
-    const roots = mapping(at(item, "roots"));
-    const was = mapping(at(original, "roots")) ?? {};
-    const rootField = schema.value.fields.library?.find((field) => field.key === "roots")?.item ?? undefined;
-    const statuses = loaded.value.roots;
-    const ids = [...new Set([...Object.keys(statuses), ...Object.keys(was), ...Object.keys(roots ?? {})])];
+    const media_paths = mapping(at(item, "media_paths"));
+    const was = mapping(at(original, "media_paths")) ?? {};
+    const mediaPathField = schema.value.fields.library?.find((field) => field.key === "media_paths")?.item ?? undefined;
+    const statuses = loaded.value.media_paths;
+    const ids = [...new Set([...Object.keys(statuses), ...Object.keys(was), ...Object.keys(media_paths ?? {})])];
     const errors = draft.errors.filter((error) => error.kind === LIBRARY && error.id === LIBRARY);
-    const setRoot = (id: string, root: unknown) => {
-      const next = { ...roots };
-      if (root === undefined) delete next[id];
-      else next[id] = root;
-      draft.setItem(LIBRARY, LIBRARY, { ...mapping(item), roots: next }, file ? original : undefined);
+    const setMediaPath = (id: string, media_path: unknown) => {
+      const next = { ...media_paths };
+      if (media_path === undefined) delete next[id];
+      else next[id] = media_path;
+      draft.setItem(LIBRARY, LIBRARY, { ...mapping(item), media_paths: next }, file ? original : undefined);
     };
-    const whole = errors.filter((error) => error.field === "roots");
+    const whole = errors.filter((error) => error.field === "media_paths");
     return (
       <>
         {whole.map((error, index) => (
@@ -490,24 +490,24 @@ export function Roots() {
             {error.message}
           </p>
         ))}
-        <div className="roots">
+        <div className="media-paths">
           {ids.map((id) => (
-            <RootPanel
+            <MediaPathPanel
               key={id}
               id={id}
               status={statuses[id]}
-              field={roots && rootField}
-              value={roots?.[id]}
+              field={media_paths && mediaPathField}
+              value={media_paths?.[id]}
               was={was[id]}
-              errors={errors.filter((error) => error.field === `roots.${id}` || error.field.startsWith(`roots.${id}.`))}
-              onChange={(root) => setRoot(id, root)}
+              errors={errors.filter((error) => error.field === `media_paths.${id}` || error.field.startsWith(`media_paths.${id}.`))}
+              onChange={(media_path) => setMediaPath(id, media_path)}
               scanning={!!running[id]}
               shown={shown === id}
             />
           ))}
         </div>
-        {roots && rootField && (
-          <AddBox what="Root" label="New Root id" placeholder="id" taken={ids} onAdd={(id) => setRoot(id, defaults(rootField))} />
+        {media_paths && mediaPathField && (
+          <AddBox what="Media path" label="New Media path id" placeholder="id" taken={ids} onAdd={(id) => setMediaPath(id, defaults(mediaPathField))} />
         )}
       </>
     );
@@ -520,16 +520,16 @@ export function Roots() {
   );
 }
 
-function RootPanel(props: {
+function MediaPathPanel(props: {
   id: string;
-  /** Absent for a Root not saved yet. */
-  status?: RootStatus;
-  /** A Root's Field; absent while the Library item cannot be edited here. */
+  /** Absent for a Media path not saved yet. */
+  status?: MediaPathStatus;
+  /** A Media path's Field; absent while the Library item cannot be edited here. */
   field?: Field;
   value: unknown;
   was: unknown;
   errors: SaveFieldError[];
-  onChange: (root: unknown) => void;
+  onChange: (media_path: unknown) => void;
   scanning: boolean;
   shown: boolean;
 }) {
@@ -542,7 +542,7 @@ function RootPanel(props: {
   const added = was === undefined && value !== undefined;
   const confirm = useConfirm();
   const held = status && status.held.files > 0 ? status.held : undefined;
-  const readOnly = status ? rootReadOnly(status) : false;
+  const readOnly = status ? mediaPathReadOnly(status) : false;
   const probe = status?.probe;
   const fromConfig = status?.storage.filesystem != null;
   // Without Config or a probe the methods are only a default guess: say nothing about them.
@@ -551,7 +551,7 @@ function RootPanel(props: {
     read: (key) => ({ value: at(value, key), original: at(was, key) }),
     write: (key, next) => onChange(withAt(value, key, next)),
     pinned: (key) => at(value, key) !== undefined,
-    errorOf: (key) => errors.find((error) => error.field === `roots.${id}.${key}`)?.message,
+    errorOf: (key) => errors.find((error) => error.field === `media_paths.${id}.${key}`)?.message,
     note: (shown) => {
       if (shown.key !== "storage.filesystem") return null;
       const checked = probe?.found ? (
@@ -575,13 +575,13 @@ function RootPanel(props: {
     },
   };
   return (
-    <div className={`panel config-item root-panel${removed || added ? " changed" : ""}`} ref={panel} data-root={id}>
+    <div className={`panel config-item media-path-panel${removed || added ? " changed" : ""}`} ref={panel} data-media-path={id}>
       <div className="panel-head">
         <h2>{id}</h2>
         <span className="muted">
           {status && (
             <span role="status">
-              <ScanState root={status} running={scanning} />
+              <ScanState media_path={status} running={scanning} />
             </span>
           )}
           {readOnly && <span className="pill pill-trouble">Read-only</span>}
@@ -617,7 +617,7 @@ function RootPanel(props: {
                 ref={confirm.opener}
                 type="button"
                 className="link"
-                aria-label={`Remove Root ${id}`}
+                aria-label={`Remove Media path ${id}`}
                 onClick={() => (status ? confirm.ask(true) : onChange(undefined))}
               >
                 Remove
@@ -626,7 +626,7 @@ function RootPanel(props: {
         </span>
       </div>
       {errors
-        .filter((error) => error.field === `roots.${id}`)
+        .filter((error) => error.field === `media_paths.${id}`)
         .map((error, index) => (
           <p key={index} className="field-error">
             {error.message}

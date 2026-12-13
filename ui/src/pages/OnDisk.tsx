@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { call, type OperationError } from "../api";
-import { Ago, Empty, ErrorBox, Loading, Pager, announceChange, toOperationError, useAction, useLoad, useRoots } from "../common";
+import { Ago, Empty, ErrorBox, Loading, Pager, announceChange, toOperationError, useAction, useLoad, useMediaPaths } from "../common";
 import { Confirm, useConfirm } from "../confirm";
 import { type LiveMessage, onChange } from "../live";
 import { Candidates } from "../pick";
@@ -11,8 +11,8 @@ import type {
   LibraryUnmatchedOutput,
   MatchAttempt,
   MatchAttemptListOutput,
-  RootListOutput,
-  RootStatus,
+  MediaPathListOutput,
+  MediaPathStatus,
   ScanRefusal,
   TitleMetadata,
   TitleSearchOutput,
@@ -31,7 +31,7 @@ const IDENTIFIABLE: Unmatchable[] = [
   "extra_video",
   "no_episode",
   "no_show_folder",
-  "auto_import_off",
+  "auto_adopt_off",
 ];
 
 const PICKS_PAGE = 20;
@@ -77,19 +77,19 @@ export function useOnDiskWaiting(): { files: number; picks: number; notFound: nu
 }
 
 /** "All recognised" only once a scan has looked at something. */
-type Looked = "no_root" | "not_scanned" | "scanned";
+type Looked = "no_media_path" | "not_scanned" | "scanned";
 
-function looked(roots: RootListOutput): Looked {
-  const all = Object.values(roots.roots);
-  if (all.length === 0) return "no_root";
-  return all.some((root) => root.last_scan) ? "scanned" : "not_scanned";
+function looked(media_paths: MediaPathListOutput): Looked {
+  const all = Object.values(media_paths.media_paths);
+  if (all.length === 0) return "no_media_path";
+  return all.some((media_path) => media_path.last_scan) ? "scanned" : "not_scanned";
 }
 
 /** The places on disk: scanning them, what needs a pick or was not found, and what the last scans could not place. */
 export function OnDisk() {
   const { files, picks, notFound } = useOnDiskWaiting();
-  const roots = useRoots();
-  const seen = roots.status === "ready" ? looked(roots.value) : undefined;
+  const media_paths = useMediaPaths();
+  const seen = media_paths.status === "ready" ? looked(media_paths.value) : undefined;
   const counts = [
     picks > 0 && `${picks} to pick`,
     notFound > 0 && `${notFound} not found`,
@@ -101,8 +101,8 @@ export function OnDisk() {
         <h1>On disk</h1>
         {counts.length > 0 && <span className="count">{counts.join(" · ")}</span>}
       </div>
-      {seen === "no_root" ? (
-        <Empty title="No Root">
+      {seen === "no_media_path" ? (
+        <Empty title="No Media path">
           <Link to="/settings/library">Library</Link>
         </Empty>
       ) : (
@@ -123,14 +123,14 @@ export function OnDisk() {
 /** What the last scans could not place, a page at a time, by place and reason. */
 function Unrecognised() {
   const { query } = useLocation();
-  const root = query.get("root") ?? "";
+  const media_path = query.get("media_path") ?? "";
   const reason = (query.get("reason") ?? "") as Unmatchable | "";
   const page = Math.max(0, Number(query.get("files") ?? 1) - 1) || 0;
   const loaded = useLoad(
-    `library_unmatched:${root}:${reason}:${page}`,
+    `library_unmatched:${media_path}:${reason}:${page}`,
     () =>
       call<LibraryUnmatchedOutput>("library_unmatched", {
-        root_id: root || undefined,
+        media_path_id: media_path || undefined,
         reasons: reason ? [reason] : [],
         offset: page * FILES_PAGE,
         limit: FILES_PAGE,
@@ -143,7 +143,7 @@ function Unrecognised() {
     if (loaded.status === "ready" && page > 0 && page >= pages) filter("files", pages <= 1 ? "" : String(pages));
   }, [loaded.status, page, pages]);
   /** Another filter starts again at the first page. */
-  function filter(name: "root" | "reason" | "files", value: string) {
+  function filter(name: "media_path" | "reason" | "files", value: string) {
     const next = new URLSearchParams(query);
     if (name !== "files") next.delete("files");
     if (value) next.set(name, value);
@@ -153,15 +153,15 @@ function Unrecognised() {
   }
   if (loaded.status === "loading") return <Loading />;
   if (loaded.status === "failed") return <ErrorBox error={loaded.error} />;
-  const { items, roots, reasons } = loaded.value;
-  if (Object.keys(roots).length === 0) return <Empty title="All recognised" />;
-  const rootIds = Object.keys(roots);
+  const { items, media_paths, reasons } = loaded.value;
+  if (Object.keys(media_paths).length === 0) return <Empty title="All recognised" />;
+  const mediaPathIds = Object.keys(media_paths);
   // A filter whose rows are all gone keeps its option, or nothing on the page could clear it.
-  const places = [...new Set([...rootIds, ...(root ? [root] : [])])];
+  const places = [...new Set([...mediaPathIds, ...(media_path ? [media_path] : [])])];
   const counted = [
     ...new Set([...(Object.keys(reasons) as Unmatchable[]).filter((r) => (reasons[r] ?? 0) > 0), ...(reason ? [reason] : [])]),
   ];
-  const byPlace = places.length > 1 || !!root;
+  const byPlace = places.length > 1 || !!media_path;
   const byReason = counted.length > 1 || !!reason;
   // The page head counts them; each filter's options count their own.
   return (
@@ -170,11 +170,11 @@ function Unrecognised() {
         <div className="panel-head">
           <div className="toolbar">
             {byPlace && (
-              <select aria-label="Place" value={root} onChange={(e) => filter("root", e.target.value)}>
+              <select aria-label="Place" value={media_path} onChange={(e) => filter("media_path", e.target.value)}>
                 <option value="">Every place</option>
                 {places.map((id) => (
                   <option key={id} value={id}>
-                    {id} ({roots[id] ?? 0})
+                    {id} ({media_paths[id] ?? 0})
                   </option>
                 ))}
               </select>
@@ -195,7 +195,7 @@ function Unrecognised() {
       {items.length === 0 ? (
         <p className="muted">
           None here.{" "}
-          {(root || reason) && (
+          {(media_path || reason) && (
             <Link to="/settings/disk">Show every file</Link>
           )}
         </p>
@@ -203,10 +203,10 @@ function Unrecognised() {
         <ul className="disk-files">
           {items.map((file) => (
             <FileRow
-              key={`${file.root_id}/${file.path}`}
-              rootId={file.root_id}
+              key={`${file.media_path_id}/${file.path}`}
+              mediaPathId={file.media_path_id}
               file={file}
-              showRoot={rootIds.length > 1}
+              showMediaPath={mediaPathIds.length > 1}
             />
           ))}
         </ul>
@@ -289,7 +289,7 @@ function NotFound() {
   );
 }
 
-/** The folder a Title's file names: a film's or show's own folder, or the file at a Root's top. */
+/** The folder a Title's file names: a film's or show's own folder, or the file at a Media path's top. */
 function folderOf(path: string): string {
   return path.split("/")[0] ?? path;
 }
@@ -304,7 +304,7 @@ function PickRow({ attempt }: { attempt: MatchAttempt }) {
           <span>
             {attempt.file ? <code>{folderOf(attempt.file.path)}</code> : <b>{read}</b>}
             <span className="cell-note">
-              {attempt.file && `${attempt.file.root_id} · `}read as {read} · {KIND_LABEL[attempt.kind]}
+              {attempt.file && `${attempt.file.media_path_id} · `}read as {read} · {KIND_LABEL[attempt.kind]}
             </span>
           </span>
         }
@@ -367,15 +367,15 @@ export function AttemptPick({ attempt, head }: { attempt: MatchAttempt; head: Re
 
 type Running = Record<string, boolean>;
 
-/** Which Roots are being scanned, from the Live stream's `scan` nudges. */
+/** Which Media paths are being scanned, from the Live stream's `scan` nudges. */
 export function useScanning(): Running {
   const [running, setRunning] = useState<Running>({});
   useEffect(
     () =>
       onChange((change) => {
         if (change.kind === "nudge" && change.nudge.name === "scan") {
-          const { root_id, running: now } = change.nudge;
-          setRunning((before) => ({ ...before, [root_id]: now }));
+          const { media_path_id, running: now } = change.nudge;
+          setRunning((before) => ({ ...before, [media_path_id]: now }));
         }
       }),
     [],
@@ -383,14 +383,14 @@ export function useScanning(): Running {
   return running;
 }
 
-/** A Root's scan: running, refused, or what the last one found. */
-export function ScanState({ root, running }: { root: RootStatus; running: boolean }) {
-  const last = root.last_scan;
+/** A Media path's scan: running, refused, or what the last one found. */
+export function ScanState({ media_path, running }: { media_path: MediaPathStatus; running: boolean }) {
+  const last = media_path.last_scan;
   if (running) return <span className="pill pill-busy">Scanning…</span>;
-  if (root.refused) {
+  if (media_path.refused) {
     return (
       <span className="trouble">
-        Scan refused <Ago at={root.refused.at} />
+        Scan refused <Ago at={media_path.refused.at} />
       </span>
     );
   }
@@ -406,18 +406,18 @@ export function ScanState({ root, running }: { root: RootStatus; running: boolea
 }
 
 function Scans() {
-  const roots = useRoots();
+  const media_paths = useMediaPaths();
   const running = useScanning();
   const scan = useAction();
-  const start = (rootId?: string, confirmGone = false) =>
+  const start = (mediaPathId?: string, confirmGone = false) =>
     scan.run(() =>
-      call("library_scan", { ...(rootId ? { root_id: rootId } : {}), ...(confirmGone ? { confirm_gone: true } : {}) }),
+      call("library_scan", { ...(mediaPathId ? { media_path_id: mediaPathId } : {}), ...(confirmGone ? { confirm_gone: true } : {}) }),
     );
-  if (roots.status === "loading") return <Loading />;
-  if (roots.status === "failed") return <ErrorBox error={roots.error} />;
-  const ids = Object.keys(roots.value.roots);
+  if (media_paths.status === "loading") return <Loading />;
+  if (media_paths.status === "failed") return <ErrorBox error={media_paths.error} />;
+  const ids = Object.keys(media_paths.value.media_paths);
   // A refusal shows beside its place; the call's error would only repeat it.
-  const anyRefused = ids.some((id) => roots.value.roots[id]?.refused);
+  const anyRefused = ids.some((id) => media_paths.value.media_paths[id]?.refused);
   return (
     <div className="panel">
       <div className="panel-head">
@@ -427,25 +427,25 @@ function Scans() {
         </button>
       </div>
       <ScanSchedule />
-      <ul className="disk-roots">
+      <ul className="disk-media-paths">
         {ids.map((id) => {
-          const root = roots.value.roots[id];
-          const refused = running[id] ? undefined : root?.refused;
+          const media_path = media_paths.value.media_paths[id];
+          const refused = running[id] ? undefined : media_path?.refused;
           return (
             <li key={id}>
               <span>
                 <b>{id}</b>
-                <code className="cell-note">{roots.value.roots[id]?.path}</code>
+                <code className="cell-note">{media_paths.value.media_paths[id]?.path}</code>
               </span>
-              <span className="disk-root-state" role="status">
-                {root && <ScanState root={root} running={!!running[id]} />}
+              <span className="disk-media-path-state" role="status">
+                {media_path && <ScanState media_path={media_path} running={!!running[id]} />}
               </span>
               <button type="button" disabled={scan.pending || running[id]} onClick={() => start(id)}>
                 Scan
               </button>
-              {refused && root && (
+              {refused && media_path && (
                 <Refused
-                  root={root}
+                  media_path={media_path}
                   refused={refused}
                   busy={scan.pending}
                   onScanAnyway={() => start(id, true)}
@@ -484,8 +484,8 @@ function ScanSchedule() {
 }
 
 /** Why the latest scan of a place changed nothing there, and what to do about it. */
-function Refused(props: { root: RootStatus; refused: ScanRefusal; busy: boolean; onScanAnyway: () => void }) {
-  const { root, refused, busy, onScanAnyway } = props;
+function Refused(props: { media_path: MediaPathStatus; refused: ScanRefusal; busy: boolean; onScanAnyway: () => void }) {
+  const { media_path, refused, busy, onScanAnyway } = props;
   const confirm = useConfirm();
   const overridable = refused.cause === "too_many_gone" || refused.cause === "empty";
   const what: Record<ScanRefusal["cause"], ReactNode> = {
@@ -497,25 +497,25 @@ function Refused(props: { root: RootStatus; refused: ScanRefusal; busy: boolean;
     empty: <>Empty, {refused.recorded} files recorded</>,
     missing: (
       <>
-        Folder missing: <code>{root.path}</code>
+        Folder missing: <code>{media_path.path}</code>
       </>
     ),
     unreadable: (
       <>
-        Unreadable: <code>{root.path}</code>: {refused.reason}
+        Unreadable: <code>{media_path.path}</code>: {refused.reason}
       </>
     ),
     overlap: <>Overlap: {refused.reason}</>,
     failed: <>Failed: {refused.reason}</>,
   };
   return (
-    <div className="disk-root-refused" role="alert">
+    <div className="disk-media-path-refused" role="alert">
       <p>
         {what[refused.cause]}
-        {root.last_scan && (
+        {media_path.last_scan && (
           <span className="muted">
             {" "}
-            · last good scan <Ago at={root.last_scan.at} />
+            · last good scan <Ago at={media_path.last_scan.at} />
           </span>
         )}
       </p>
@@ -539,7 +539,7 @@ function Refused(props: { root: RootStatus; refused: ScanRefusal; busy: boolean;
 }
 
 /** One file or folder the scan left alone, and what a person can say about it. */
-function FileRow({ rootId, file, showRoot }: { rootId: string; file: Unmatched; showRoot?: boolean }) {
+function FileRow({ mediaPathId, file, showMediaPath }: { mediaPathId: string; file: Unmatched; showMediaPath?: boolean }) {
   const [identifying, setIdentifying] = useState(false);
   const confirm = useConfirm();
   const ignore = useAction();
@@ -550,7 +550,7 @@ function FileRow({ rootId, file, showRoot }: { rootId: string; file: Unmatched; 
         <span>
           <code>{file.path}</code>
           <span className="cell-note">
-            {showRoot && `${rootId} · `}
+            {showMediaPath && `${mediaPathId} · `}
             {UNMATCHABLE_SHORT[file.reason]}
           </span>
         </span>
@@ -574,14 +574,14 @@ function FileRow({ rootId, file, showRoot }: { rootId: string; file: Unmatched; 
             type="button"
             className="danger"
             disabled={ignore.pending}
-            onClick={() => ignore.run(() => call("library_ignore", { root_id: rootId, path: file.path }))}
+            onClick={() => ignore.run(() => call("library_ignore", { media_path_id: mediaPathId, path: file.path }))}
           >
             {ignore.pending ? "Ignoring…" : "Ignore it"}
           </button>
         </Confirm>
       )}
       {ignore.error && <ErrorBox error={ignore.error} />}
-      {identifying && <Identify rootId={rootId} file={file} onBack={() => setIdentifying(false)} />}
+      {identifying && <Identify mediaPathId={mediaPathId} file={file} onBack={() => setIdentifying(false)} />}
     </li>
   );
 }
@@ -683,7 +683,7 @@ export function TitleSearch(props: {
 }
 
 /** Search, pick, and the file is adopted as that film or show. */
-function Identify({ rootId, file, onBack }: { rootId: string; file: Unmatched; onBack: () => void }) {
+function Identify({ mediaPathId, file, onBack }: { mediaPathId: string; file: Unmatched; onBack: () => void }) {
   const [season, setSeason] = useState("");
   const [episode, setEpisode] = useState("");
   const [error, setError] = useState<OperationError>();
@@ -694,7 +694,7 @@ function Identify({ rootId, file, onBack }: { rootId: string; file: Unmatched; o
     setAdopting(true);
     setError(undefined);
     call<LibraryAdoptOutput>("library_adopt", {
-      root_id: rootId,
+      media_path_id: mediaPathId,
       path: file.path,
       kind: title.kind,
       name: title.name,

@@ -9,8 +9,8 @@ import type {
   Part,
   PartState,
   ProfileListOutput,
-  RootId,
-  RootListOutput,
+  MediaPathId,
+  MediaPathListOutput,
   WantState,
 } from "./types";
 import {
@@ -256,10 +256,10 @@ export function useChoices(): Loaded<ProfileListOutput> {
   );
 }
 
-export function useRoots() {
+export function useMediaPaths() {
   return useLoad(
-    "root_list",
-    () => call<RootListOutput>("root_list"),
+    "media_path_list",
+    () => call<MediaPathListOutput>("media_path_list"),
     (change) =>
       (change.kind === "event" && change.event.name === "config_applied") ||
       (change.kind === "nudge" && change.nudge.name === "scan" && !change.nudge.running),
@@ -312,16 +312,16 @@ export function WantPill({ state, to }: { state: WantState; to?: string }) {
   return <StatePill state={state} label={WANT_STATE_LABEL[state]} to={to} />;
 }
 
-/** A Root's panel in Settings > Library. */
-export const rootPath = (root: RootId) => `/settings/library?root=${encodeURIComponent(root)}`;
+/** A Media path's panel in Settings > Library. */
+export const mediaPathPage = (media_path: MediaPathId) => `/settings/library?media_path=${encodeURIComponent(media_path)}`;
 
-/** The read-only Root a Want waits on, for a row with no Root of its own. */
-export function ReadOnlyRootLink({ root }: { root?: RootId | null }) {
-  if (!root) return null;
+/** The read-only Media path a Want waits on, for a row with no Media path of its own. */
+export function ReadOnlyMediaPathLink({ media_path }: { media_path?: MediaPathId | null }) {
+  if (!media_path) return null;
   return (
     <>
       {" · "}
-      <Link to={rootPath(root)}>{root}</Link>
+      <Link to={mediaPathPage(media_path)}>{media_path}</Link>
     </>
   );
 }

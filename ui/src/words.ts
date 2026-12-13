@@ -398,11 +398,11 @@ export const UNMATCHABLE_SHORT: Record<Unmatchable, string> = {
   no_show_folder: "Outside a show folder",
   not_utf8: "Name not UTF-8",
   unreadable: "Unreadable",
-  auto_import_off: "New, not taken in",
+  auto_adopt_off: "New, not taken in",
   removed: "Title removed",
 };
 
-/** "3 new, 120 known, 2 not recognised": what one Root's scan found. */
+/** "3 new, 120 known, 2 not recognised": what one Media path's scan found. */
 export function scanWords(scan: { adopted: number; known: number; unmatched: number; gone: number }): string {
   const words = [`${scan.adopted} new`, `${scan.known} known`, `${scan.unmatched} not recognised`];
   if (scan.gone > 0) words.push(`${scan.gone} gone from disk`);
@@ -487,7 +487,7 @@ export function hoursWords(hours: number): string {
   return `${hours} ${hours === 1 ? "hour" : "hours"}`;
 }
 
-/** A Warning's kind as its pill, beside the subject it names (Title, source, Indexer, Root). */
+/** A Warning's kind as its pill, beside the subject it names (Title, source, Indexer, Media path). */
 export const WARNING_KIND_LABEL: Record<WarningKind, string> = {
   still_wanted: "Still wanted?",
   file_gone: "File gone",
@@ -549,7 +549,7 @@ export const WARNING_ANSWER_LABEL: Record<WarningAnswer, string> = {
   remove: "Remove",
 };
 
-/** `keep` means "keep looking" only for `still_wanted`; on the others it leaves the files or the Root be. */
+/** `keep` means "keep looking" only for `still_wanted`; on the others it leaves the files or the Media path be. */
 export function warningAnswerLabel(kind: WarningKind, answer: WarningAnswer): string {
   if (answer !== "keep") return WARNING_ANSWER_LABEL[answer];
   if (kind === "read_only") return "Keep read-only";
@@ -711,8 +711,8 @@ const STEP_WORDS: Record<string, string> = {
   workspace: "Unpacking",
   verify: "Checked",
   matcher: "Recognised",
-  "root choice": "Root",
-  "placement script": "Root",
+  "media path choice": "Media path",
+  "placement script": "Media path",
   library: "Library",
   naming: "Named",
   guard: "Kept a file safe",

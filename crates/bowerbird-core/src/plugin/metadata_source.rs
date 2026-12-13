@@ -135,7 +135,7 @@ impl ShowType {
     }
 
     /// Talk and news shows are numbered by air date. Offered, never applied: the Kind a
-    /// person or the Root gave wins.
+    /// person or the Media path gave wins.
     pub fn suggested_kind(self) -> Option<Kind> {
         matches!(self, Self::TalkShow | Self::News).then_some(Kind::DailyShow)
     }

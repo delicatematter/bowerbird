@@ -1,6 +1,6 @@
-//! Bowerbird's own folders, which no Root may overlap, and Roots that overlap each other.
-//! A scan of a Root holding a Workspace would adopt its files, and clearing a folder
-//! holding a Root would delete Library files. See docs/architecture/file-safety.md.
+//! Bowerbird's own folders, which no Media path may overlap, and Media paths that overlap each other.
+//! A scan of a Media path holding a Workspace would adopt its files, and clearing a folder
+//! holding a Media path would delete Library files. See docs/architecture/file-safety.md.
 
 use std::collections::BTreeMap;
 use std::ffi::OsString;
@@ -9,7 +9,7 @@ use std::io;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
-use bowerbird_core::id::RootId;
+use bowerbird_core::id::MediaPathId;
 use bowerbird_core::{Library, ValidationError};
 
 /// Where Bowerbird writes and removes files of its own, each by name.
@@ -22,77 +22,88 @@ pub struct OwnFolders {
 struct OwnFolder {
     name: &'static str,
     path: PathBuf,
-    /// The state folder only holds the others: a Root inside it, beside them, is fine.
-    may_hold_roots: bool,
+    /// The state folder only holds the others: a Media path inside it, beside them, is fine.
+    may_hold_media_paths: bool,
 }
 
 impl OwnFolders {
-    /// The state folder: no Root may hold it.
+    /// The state folder: no Media path may hold it.
     pub fn state(path: impl Into<PathBuf>) -> Self {
         Self {
             folders: vec![OwnFolder {
                 name: "the state folder",
                 path: path.into(),
-                may_hold_roots: true,
+                may_hold_media_paths: true,
             }],
         }
     }
 
-    /// A folder (or file) Bowerbird writes and removes in: no Root may hold it or lie in it.
+    /// A folder (or file) Bowerbird writes and removes in: no Media path may hold it or lie in it.
     pub fn with(mut self, name: &'static str, path: impl Into<PathBuf>) -> Self {
         self.folders.push(OwnFolder {
             name,
             path: path.into(),
-            may_hold_roots: false,
+            may_hold_media_paths: false,
         });
         self
     }
 
-    /// Why each Root that may not be used may not, as the disk is now. Blocks on file I/O.
-    pub fn overlaps(&self, library: &Library) -> BTreeMap<RootId, String> {
+    /// Why each Media path that may not be used may not, as the disk is now. Blocks on file I/O.
+    pub fn overlaps(&self, library: &Library) -> BTreeMap<MediaPathId, String> {
         let folders: Vec<(&OwnFolder, Resolved)> = self
             .folders
             .iter()
             .map(|folder| (folder, Resolved::new(&folder.path)))
             .collect();
-        let roots: Vec<(&RootId, Resolved)> = library
-            .roots
+        let media_paths: Vec<(&MediaPathId, Resolved)> = library
+            .media_paths
             .iter()
-            .map(|(id, root)| (id, Resolved::new(&root.path)))
+            .map(|(id, media_path)| (id, Resolved::new(&media_path.path)))
             .collect();
         let mut found = BTreeMap::new();
-        for (id, root) in &roots {
-            let root_names = || format!("Root {id} ({})", root.path.display());
+        for (id, media_path) in &media_paths {
+            let media_path_names = || format!("Media path {id} ({})", media_path.path.display());
             for (folder, own) in &folders {
                 let own_names = format!("{} ({})", folder.name, own.path.display());
-                let holds = own.within(root);
-                let inside = !folder.may_hold_roots && root.within(own);
+                let holds = own.within(media_path);
+                let inside = !folder.may_hold_media_paths && media_path.within(own);
                 let why = match (holds, inside) {
-                    (true, true) => format!("{} is the same folder as {own_names}", root_names()),
-                    (true, false) => format!("{} holds {own_names}", root_names()),
-                    (false, true) => format!("{} is inside {own_names}", root_names()),
+                    (true, true) => {
+                        format!("{} is the same folder as {own_names}", media_path_names())
+                    }
+                    (true, false) => format!("{} holds {own_names}", media_path_names()),
+                    (false, true) => format!("{} is inside {own_names}", media_path_names()),
                     (false, false) => continue,
                 };
                 found.entry((*id).clone()).or_insert(why);
             }
         }
-        for (i, (id, root)) in roots.iter().enumerate() {
-            for (other_id, other) in &roots[i + 1..] {
-                let names =
-                    |id: &RootId, root: &Resolved| format!("Root {id} ({})", root.path.display());
-                let why = match (root.within(other), other.within(root)) {
+        for (i, (id, media_path)) in media_paths.iter().enumerate() {
+            for (other_id, other) in &media_paths[i + 1..] {
+                let names = |id: &MediaPathId, media_path: &Resolved| {
+                    format!("Media path {id} ({})", media_path.path.display())
+                };
+                let why = match (media_path.within(other), other.within(media_path)) {
                     (true, true) => {
                         format!(
                             "{} is the same folder as {}",
-                            names(id, root),
+                            names(id, media_path),
                             names(other_id, other)
                         )
                     }
                     (true, false) => {
-                        format!("{} is inside {}", names(id, root), names(other_id, other))
+                        format!(
+                            "{} is inside {}",
+                            names(id, media_path),
+                            names(other_id, other)
+                        )
                     }
                     (false, true) => {
-                        format!("{} is inside {}", names(other_id, other), names(id, root))
+                        format!(
+                            "{} is inside {}",
+                            names(other_id, other),
+                            names(id, media_path)
+                        )
                     }
                     (false, false) => continue,
                 };
@@ -103,11 +114,11 @@ impl OwnFolders {
         found
     }
 
-    /// For `Config::kind_validated`: an overlapping Root is refused at load and plan.
+    /// For `Config::kind_validated`: an overlapping Media path is refused at load and plan.
     pub fn validate(&self, library: &Library) -> Vec<ValidationError> {
         self.overlaps(library)
             .into_iter()
-            .map(|(id, why)| ValidationError::new(format!("roots.{id}.path"), why))
+            .map(|(id, why)| ValidationError::new(format!("media_paths.{id}.path"), why))
             .collect()
     }
 }
@@ -191,18 +202,18 @@ fn identity(path: &Path) -> Option<(u64, u64)> {
 mod tests {
     use std::os::unix::fs::symlink;
 
-    use bowerbird_core::{Root, Storage};
+    use bowerbird_core::{MediaPath, Storage};
 
     use super::*;
 
-    fn library(roots: &[(&str, PathBuf)]) -> Library {
+    fn library(media_paths: &[(&str, PathBuf)]) -> Library {
         Library {
-            roots: roots
+            media_paths: media_paths
                 .iter()
                 .map(|(id, path)| {
                     (
-                        RootId::new(*id),
-                        Root {
+                        MediaPathId::new(*id),
+                        MediaPath {
                             path: path.clone(),
                             storage: Storage::default(),
                             holds: None,
@@ -210,10 +221,10 @@ mod tests {
                     )
                 })
                 .collect(),
-            default_root: RootId::new(roots[0].0),
+            default_media_path: MediaPathId::new(media_paths[0].0),
             naming: Default::default(),
             max_gone_percent: 10,
-            auto_import: true,
+            auto_adopt: true,
             adopted_profile: None,
             adopted_follow: false,
         }
@@ -228,16 +239,16 @@ mod tests {
     }
 
     /// Each pair, with every own folder there or not yet: refused, naming both paths
-    /// resolved; a Root beside them, inside the state folder, is fine.
+    /// resolved; a Media path beside them, inside the state folder, is fine.
     #[test]
-    fn a_root_overlapping_an_own_folder_or_another_root_is_refused() {
+    fn a_media_path_overlapping_an_own_folder_or_another_media_path_is_refused() {
         let temp = tempfile::tempdir().unwrap();
         let base = fs::canonicalize(temp.path()).unwrap();
         let data = base.join("data");
         fs::create_dir_all(data.join("workspaces")).unwrap();
         fs::create_dir_all(base.join("pool/films")).unwrap();
         let own = own(&data);
-        let refused = |roots: &[(&str, PathBuf)]| own.overlaps(&library(roots));
+        let refused = |media_paths: &[(&str, PathBuf)]| own.overlaps(&library(media_paths));
 
         let fine = refused(&[
             ("films", base.join("pool/films")),
@@ -258,7 +269,7 @@ mod tests {
         ];
         for (path, why) in cases {
             let found = refused(&[("films", path.clone())]);
-            let message = &found[&RootId::new("films")];
+            let message = &found[&MediaPathId::new("films")];
             assert!(message.contains(why), "{}: {message}", path.display());
             assert!(message.contains(&path.display().to_string()), "{message}");
         }
@@ -269,7 +280,7 @@ mod tests {
         ]);
         assert_eq!(nested.len(), 2, "{nested:?}");
         assert!(
-            nested[&RootId::new("all")].contains("Root films"),
+            nested[&MediaPathId::new("all")].contains("Media path films"),
             "{nested:?}"
         );
         let twice = refused(&[
@@ -277,11 +288,11 @@ mod tests {
             ("b", base.join("pool/films/")),
         ]);
         assert!(
-            twice[&RootId::new("a")].contains("same folder"),
+            twice[&MediaPathId::new("a")].contains("same folder"),
             "{twice:?}"
         );
         let validated = own.validate(&library(&[("films", data.join("cache"))]));
-        assert_eq!(validated[0].field, "roots.films.path");
+        assert_eq!(validated[0].field, "media_paths.films.path");
     }
 
     /// A symlink is resolved: the message names where it leads, and a link that changes
@@ -296,13 +307,13 @@ mod tests {
         let link = base.join("films");
         symlink(base.join("pool/films"), &link).unwrap();
         let own = own(&data);
-        let roots = library(&[("films", link.clone())]);
-        assert!(own.overlaps(&roots).is_empty());
+        let media_paths = library(&[("films", link.clone())]);
+        assert!(own.overlaps(&media_paths).is_empty());
 
         fs::remove_file(&link).unwrap();
         symlink(data.join("workspaces"), &link).unwrap();
-        let found = own.overlaps(&roots);
-        let message = &found[&RootId::new("films")];
+        let found = own.overlaps(&media_paths);
+        let message = &found[&MediaPathId::new("films")];
         assert!(
             message.contains(&data.join("workspaces").display().to_string()),
             "{message}"

@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, HashMap};
 
-use bowerbird_core::id::{PartId, ProfileId, RootId, WantId, WarningId};
+use bowerbird_core::id::{MediaPathId, PartId, ProfileId, WantId, WarningId};
 use bowerbird_core::{
     CallContext, ErrorKind, EventBus, ExternalIds, Kind, KindReceiver, Library, Limit, NoInput,
     Offset, Operation, OperationError, Page, Part, PartChange, Registry, RegistryError, Scope,
@@ -25,7 +25,7 @@ pub fn register(
     bus: &EventBus,
     profiles: &Profiles,
     libraries: &KindReceiver<Library>,
-    read_only_root_of: &want::ReadOnlyRootOf,
+    read_only_media_path_of: &want::ReadOnlyMediaPathOf,
     priorities_of: &want::IndexerPrioritiesOf,
     new_want_profiles: want::NewWantProfiles,
 ) -> Result<(), RegistryError> {
@@ -35,7 +35,7 @@ pub fn register(
             bus: bus.clone(),
             profiles: profiles.clone(),
             libraries: libraries.clone(),
-            read_only_root_of: read_only_root_of.clone(),
+            read_only_media_path_of: read_only_media_path_of.clone(),
             new_want_profiles,
         })?
         .register(ProfileList {
@@ -45,12 +45,12 @@ pub fn register(
         })?
         .register(WantList {
             store: store.clone(),
-            read_only_root_of: read_only_root_of.clone(),
+            read_only_media_path_of: read_only_media_path_of.clone(),
             priorities_of: priorities_of.clone(),
         })?
         .register(WantGet {
             store: store.clone(),
-            read_only_root_of: read_only_root_of.clone(),
+            read_only_media_path_of: read_only_media_path_of.clone(),
             priorities_of: priorities_of.clone(),
         })?
         .register(WantRescope {
@@ -75,7 +75,7 @@ pub fn register(
             store: store.clone(),
             bus: bus.clone(),
             profiles: profiles.clone(),
-            read_only_root_of: read_only_root_of.clone(),
+            read_only_media_path_of: read_only_media_path_of.clone(),
         })?;
     Ok(())
 }
@@ -101,11 +101,11 @@ pub struct WantAddInput {
     /// it the New Want Profile of the caller's user, if any.
     #[serde(default)]
     pub profile_id: Option<ProfileId>,
-    /// The Root its files go to: any Root, usually one of title_lookup's `root_choice.holders`. Default: the one
-    /// holding its narrowest Tag, else the default Root. Files already in a Root keep it
+    /// The Media path its files go to: any Media path, usually one of title_lookup's `media_path_choice.holders`. Default: the one
+    /// holding its narrowest Tag, else the default Media path. Files already in a Media path keep it
     /// there.
     #[serde(default)]
-    pub root_id: Option<RootId>,
+    pub media_path_id: Option<MediaPathId>,
 }
 
 pub struct WantAdd {
@@ -113,7 +113,7 @@ pub struct WantAdd {
     bus: EventBus,
     profiles: Profiles,
     libraries: KindReceiver<Library>,
-    read_only_root_of: want::ReadOnlyRootOf,
+    read_only_media_path_of: want::ReadOnlyMediaPathOf,
     new_want_profiles: want::NewWantProfiles,
 }
 
@@ -123,8 +123,8 @@ impl Operation for WantAdd {
         asks for is in the Library, then goes; the Title keeps its Profile, and a show with \
         future on is followed. A Title already known (adopted by a scan, removed, or wanted \
         before) is reused; one with an open Want has that Want changed instead. Its files go \
-        to the Root holding its narrowest Tag unless root_id names another; nothing is added \
-        while that Root is read-only (a conflict naming it and the next step). A Title \
+        to the Media path holding its narrowest Tag unless media_path_id names another; nothing is added \
+        while that Media path is read-only (a conflict naming it and the next step). A Title \
         holding everything asked for, under another Profile, is a conflict: title_set \
         changes its Profile. It answers at once: a Title not matched yet carries only what \
         was given, and gets its year, ids and Parts with want_matched seconds later.";
@@ -159,19 +159,22 @@ impl Operation for WantAdd {
             }
         };
         check_profile(&self.profiles, &profile_id)?;
-        if let Some(root_id) = &input.root_id {
-            let roots: Vec<RootId> = Library::of(&self.libraries.borrow())
-                .map(|library| library.roots.keys().cloned().collect())
+        if let Some(media_path_id) = &input.media_path_id {
+            let media_paths: Vec<MediaPathId> = Library::of(&self.libraries.borrow())
+                .map(|library| library.media_paths.keys().cloned().collect())
                 .unwrap_or_default();
-            if !roots.contains(root_id) {
-                let known: Vec<&str> = roots.iter().map(RootId::as_str).collect();
+            if !media_paths.contains(media_path_id) {
+                let known: Vec<&str> = media_paths.iter().map(MediaPathId::as_str).collect();
                 return Err(OperationError::new(
                     ErrorKind::InvalidInput,
-                    format!("root_id: no Root {root_id}; known: {}", known.join(", ")),
+                    format!(
+                        "media_path_id: no Media path {media_path_id}; known: {}",
+                        known.join(", ")
+                    ),
                 ));
             }
         }
-        let root_id = input.root_id;
+        let media_path_id = input.media_path_id;
         let new = want::NewWant {
             kind: input.kind,
             name: input.name,
@@ -183,7 +186,7 @@ impl Operation for WantAdd {
         let bus = self.bus.clone();
         let by = context.caller.to_string();
         let user = context.caller.user_id().clone();
-        let read_only_root_of = self.read_only_root_of.clone();
+        let read_only_media_path_of = self.read_only_media_path_of.clone();
         let new_want_profiles = self.new_want_profiles;
         Ok(self
             .store
@@ -193,8 +196,8 @@ impl Operation for WantAdd {
                     connection,
                     &bus,
                     new,
-                    root_id.as_ref(),
-                    &read_only_root_of,
+                    media_path_id.as_ref(),
+                    &read_only_media_path_of,
                     &by,
                 )?;
                 if let Some(profile_id) = picked {
@@ -290,7 +293,7 @@ pub struct WantListOutput {
 
 pub struct WantList {
     store: Store,
-    read_only_root_of: want::ReadOnlyRootOf,
+    read_only_media_path_of: want::ReadOnlyMediaPathOf,
     priorities_of: want::IndexerPrioritiesOf,
 }
 
@@ -299,7 +302,7 @@ impl Operation for WantList {
     const DESCRIPTION: &'static str = "List the open Wants in `state` order (needs a pick, not matched, needs help, downloading, processing, searching, missing or read-only, not out yet), or only those \
         whose name contains `name`: what is still missing or on its way. A fulfilled or \
         cancelled Want is gone; its Title stays in the Library. `needs_pick` marks one whose name fits several Titles: pass the \
-        chosen tmdb_id to want_match. `read_only` marks one whose Root (`read_only_root`) is \
+        chosen tmdb_id to want_match. `read_only` marks one whose Media path (`read_only_media_path`) is \
         read-only: no Job starts for it. \
         `missed` says why the last search of a missing film or episode took nothing.";
     const READ_ONLY: bool = true;
@@ -313,7 +316,7 @@ impl Operation for WantList {
     ) -> Result<WantListOutput, OperationError> {
         let (offset, limit) = (input.offset, input.limit.get());
         let name = input.name.filter(|name| !name.trim().is_empty());
-        let read_only_root_of = self.read_only_root_of.clone();
+        let read_only_media_path_of = self.read_only_media_path_of.clone();
         let priorities = (self.priorities_of)();
         let (wants, total) = self
             .store
@@ -325,7 +328,7 @@ impl Operation for WantList {
                 }
                 want::with_missed(connection, &mut wants)?;
                 want::with_collecting(connection, &priorities, &mut wants)?;
-                want::with_read_only_root(connection, &read_only_root_of, &mut wants)?;
+                want::with_read_only_media_path(connection, &read_only_media_path_of, &mut wants)?;
                 Ok((wants, total))
             })
             .await?;
@@ -403,7 +406,7 @@ pub fn by_season(parts: Vec<Part>, running: &HashMap<PartId, u32>, today: &str) 
 
 pub struct WantGet {
     store: Store,
-    read_only_root_of: want::ReadOnlyRootOf,
+    read_only_media_path_of: want::ReadOnlyMediaPathOf,
     priorities_of: want::IndexerPrioritiesOf,
 }
 
@@ -413,7 +416,7 @@ impl Operation for WantGet {
         progress, with the Title's Parts, each with its release dates, `out_date` and \
         `running_minutes`. `needs_pick`: its name fits several Titles; \
         match_attempt_list has them, want_match with a tmdb_id picks one. \
-        `read_only`: its Root (`read_only_root`) is read-only, so no Job starts for it. \
+        `read_only`: its Media path (`read_only_media_path`) is read-only, so no Job starts for it. \
         `missed` says why the last search of a missing film or episode took nothing: \
         how many distinct releases, why each group was ruled out, and the best that missed.";
     const READ_ONLY: bool = true;
@@ -425,7 +428,7 @@ impl Operation for WantGet {
         _: CallContext,
         input: WantGetInput,
     ) -> Result<WantGetOutput, OperationError> {
-        let read_only_root_of = self.read_only_root_of.clone();
+        let read_only_media_path_of = self.read_only_media_path_of.clone();
         let priorities = (self.priorities_of)();
         let output = self
             .store
@@ -434,9 +437,9 @@ impl Operation for WantGet {
                 want::with_searched_at(connection, &mut want)?;
                 want::with_missed(connection, std::slice::from_mut(&mut want))?;
                 want::with_collecting(connection, &priorities, std::slice::from_mut(&mut want))?;
-                want::with_read_only_root(
+                want::with_read_only_media_path(
                     connection,
-                    &read_only_root_of,
+                    &read_only_media_path_of,
                     std::slice::from_mut(&mut want),
                 )?;
                 let title_id = &want.want.title.id;
@@ -592,7 +595,7 @@ impl Operation for WarningList {
     const DESCRIPTION: &'static str = "List open Warnings, oldest first: what a person should \
         look at and decide on, with the answers each takes. A dismissed one is still open; \
         `dismissed` filters on it. `client_unavailable` says the download client is off or a \
-        call to it found it unavailable (`reason`); `read_only` names a Root the Probe found \
+        call to it found it unavailable (`reason`); `read_only` names a Media path the Probe found \
         read-only.";
     const READ_ONLY: bool = true;
     type Input = WarningListInput;
@@ -687,7 +690,7 @@ impl Operation for WarningDismiss {
     const NAME: &'static str = "warning_dismiss";
     const DESCRIPTION: &'static str = "Dismiss a Warning: it leaves the top of the Library but \
         stays open and can still be answered. Records who and when. Raising it again (its \
-        condition back, or another of its kind about the same Title or Root) clears this.";
+        condition back, or another of its kind about the same Title or Media path) clears this.";
     type Input = WarningDismissInput;
     type Output = Warning;
 
@@ -720,15 +723,15 @@ pub struct WarningAnswerOp {
     store: Store,
     bus: EventBus,
     profiles: Profiles,
-    read_only_root_of: want::ReadOnlyRootOf,
+    read_only_media_path_of: want::ReadOnlyMediaPathOf,
 }
 
 impl Operation for WarningAnswerOp {
     const NAME: &'static str = "warning_answer";
     const DESCRIPTION: &'static str = "Answer a Warning with one of its `answers`, which closes \
         it. `want` on a Title with no Profile yet needs profile_id. `want` on a `file_gone` \
-        wants the Parts again in the Root their files were in, and is refused (a conflict, as \
-        want_add's) while that Root is read-only.";
+        wants the Parts again in the Media path their files were in, and is refused (a conflict, as \
+        want_add's) while that Media path is read-only.";
     type Input = WarningAnswerInput;
     type Output = Warning;
 
@@ -742,7 +745,7 @@ impl Operation for WarningAnswerOp {
         }
         let bus = self.bus.clone();
         let by = context.caller.to_string();
-        let read_only_root_of = self.read_only_root_of.clone();
+        let read_only_media_path_of = self.read_only_media_path_of.clone();
         Ok(self
             .store
             .call(move |connection| {
@@ -752,7 +755,7 @@ impl Operation for WarningAnswerOp {
                     &input.warning_id,
                     input.answer,
                     input.profile_id,
-                    &read_only_root_of,
+                    &read_only_media_path_of,
                     &by,
                 )
             })

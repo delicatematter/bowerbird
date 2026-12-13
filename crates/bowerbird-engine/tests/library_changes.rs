@@ -4,22 +4,22 @@ mod common;
 
 use std::time::Duration;
 
-use bowerbird_core::id::RootId;
+use bowerbird_core::id::MediaPathId;
 use bowerbird_core::{Event, Nudge};
-use bowerbird_library::RootChooser;
+use bowerbird_library::MediaPathChooser;
 use bowerbird_store::event_log;
 use common::{World, library};
 use tokio::sync::watch;
 
-/// Starts the worker over a Library of films, adds shows, and answers the first Root scan
+/// Starts the worker over a Library of films, adds shows, and answers the first Media path scan
 /// that starts within `wait`.
 #[allow(clippy::unwrap_used, reason = "test helper")]
-async fn scan_after_adding_shows(world: &World, wait: Duration) -> Option<RootId> {
+async fn scan_after_adding_shows(world: &World, wait: Duration) -> Option<MediaPathId> {
     let films = ("films", world.path("films"));
     let shows = ("shows", world.path("shows"));
     std::fs::create_dir_all(&shows.1).unwrap();
     let (config, receiver) = watch::channel(library(std::slice::from_ref(&films)));
-    let placement = RootChooser::new(receiver);
+    let placement = MediaPathChooser::new(receiver);
     let engine = world.engine_in(world.settings(), world.plugins(), placement);
     let mut nudges = world.bus.subscribe_nudges();
     engine.start();
@@ -28,11 +28,11 @@ async fn scan_after_adding_shows(world: &World, wait: Duration) -> Option<RootId
     tokio::time::timeout(wait, async {
         loop {
             if let Nudge::Scan {
-                root_id,
+                media_path_id,
                 running: true,
             } = nudges.recv().await.unwrap()
             {
-                return root_id;
+                return media_path_id;
             }
         }
     })
@@ -45,7 +45,7 @@ async fn scan_after_adding_shows(world: &World, wait: Duration) -> Option<RootId
 async fn a_media_path_added_is_scanned_at_once() {
     let world = World::new();
     let scanned = Event::LibraryScanned {
-        root_id: RootId::new("films"),
+        media_path_id: MediaPathId::new("films"),
         titles: 0,
         adopted: 0,
         known: 0,
@@ -64,7 +64,7 @@ async fn a_media_path_added_is_scanned_at_once() {
 
 /// Onboarding's First scan step comes after Import (import.md).
 #[tokio::test]
-async fn roots_added_to_a_never_scanned_library_are_not_scanned() {
+async fn media_paths_added_to_a_never_scanned_library_are_not_scanned() {
     let world = World::new();
     let scan = scan_after_adding_shows(&world, Duration::from_secs(2)).await;
     assert_eq!(scan, None);

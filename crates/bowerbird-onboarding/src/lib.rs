@@ -1,10 +1,10 @@
-//! Onboarding, after the first person: the Library's Roots and the first Library scan. The person
+//! Onboarding, after the first person: the Library's Media paths and the first Library scan. The person
 //! is made by `bowerbird-auth`'s anonymous setup route; everything here needs sign-in.
 
 use std::path::{Path, PathBuf};
 
 use bowerbird_config::{Change, Config, ConfigError};
-use bowerbird_core::id::{ConfigItemId, RootId};
+use bowerbird_core::id::{ConfigItemId, MediaPathId};
 use bowerbird_core::{
     CallContext, ConfigKind, ErrorKind, Event, EventBus, Library, NoInput, Operation,
     OperationError, Registry, RegistryError, Storage, Tag,
@@ -33,7 +33,7 @@ pub fn register(
     registry
         .register(OnboardingGet(onboarding.clone()))?
         .register(OnboardingSkip(onboarding.clone()))?
-        .register(RootAdd(onboarding))?;
+        .register(MediaPathAdd(onboarding))?;
     Ok(())
 }
 
@@ -46,19 +46,19 @@ struct Onboarding {
 
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct OnboardingState {
-    /// Roots the Library has in Config.
-    pub roots: u32,
+    /// Media paths the Library has in Config.
+    pub media_paths: u32,
     pub skipped: bool,
-    /// No Root and not skipped: the onboarding page asks for media paths next.
+    /// No Media path and not skipped: the onboarding page asks for media paths next.
     pub unfinished: bool,
 }
 
 impl Onboarding {
     async fn state(&self) -> Result<OnboardingState, OperationError> {
         let library = self.library().await?;
-        let roots = library
+        let media_paths = library
             .as_ref()
-            .and_then(|item| item.get("roots"))
+            .and_then(|item| item.get("media_paths"))
             .and_then(Value::as_object)
             .map_or(0, Map::len);
         let skipped = self
@@ -72,11 +72,11 @@ impl Onboarding {
                 Ok(found.is_some())
             })
             .await?;
-        let roots = u32::try_from(roots).unwrap_or(u32::MAX);
+        let media_paths = u32::try_from(media_paths).unwrap_or(u32::MAX);
         Ok(OnboardingState {
-            roots,
+            media_paths,
             skipped,
-            unfinished: roots == 0 && !skipped,
+            unfinished: media_paths == 0 && !skipped,
         })
     }
 
@@ -101,7 +101,7 @@ pub struct OnboardingGet(Onboarding);
 impl Operation for OnboardingGet {
     const NAME: &'static str = "onboarding_get";
     const DESCRIPTION: &'static str = "Whether Onboarding is unfinished: the \
-        Library has no Root and nobody skipped it. Then add media paths with root_add and time \
+        Library has no Media path and nobody skipped it. Then add media paths with media_path_add and time \
         the first Library scan with schedule_set or schedule_run on library_scan.";
     const READ_ONLY: bool = true;
     type Input = NoInput;
@@ -151,9 +151,9 @@ impl Operation for OnboardingSkip {
 
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct RootAddInput {
-    /// The Root's name: lowercase letters, digits, `.`, `_` or `-`, e.g. `media`.
-    pub root_id: RootId,
+pub struct MediaPathAddInput {
+    /// The Media path's name: lowercase letters, digits, `.`, `_` or `-`, e.g. `media`.
+    pub media_path_id: MediaPathId,
     /// Absolute; the folder must exist and Bowerbird must be able to read it.
     pub path: PathBuf,
     /// How the folder behaves; left out, a probe decides.
@@ -163,46 +163,46 @@ pub struct RootAddInput {
     /// `standup`. Left out, it holds nothing in particular.
     #[serde(default)]
     pub holds: Option<Tag>,
-    /// Make it the default Root. The first Root is the default anyway.
+    /// Make it the default Media path. The first Media path is the default anyway.
     #[serde(default)]
     pub default: bool,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
-pub struct RootAddOutput {
-    pub root_id: RootId,
+pub struct MediaPathAddOutput {
+    pub media_path_id: MediaPathId,
     pub path: PathBuf,
-    pub default_root: RootId,
+    pub default_media_path: MediaPathId,
 }
 
-pub struct RootAdd(Onboarding);
+pub struct MediaPathAdd(Onboarding);
 
-impl Operation for RootAdd {
-    const NAME: &'static str = "root_add";
-    const DESCRIPTION: &'static str = "Add a media path to the Library as a Root, creating the \
+impl Operation for MediaPathAdd {
+    const NAME: &'static str = "media_path_add";
+    const DESCRIPTION: &'static str = "Add a media path to the Library as a Media path, creating the \
         Library's Config item with it as the default when there is none. Refused unless the \
-        folder exists, Bowerbird can read it, it overlaps no other Root and none of \
-        Bowerbird's own folders, and no other Root holds the same Tag. New Titles carrying \
+        folder exists, Bowerbird can read it, it overlaps no other Media path and none of \
+        Bowerbird's own folders, and no other Media path holds the same Tag. New Titles carrying \
         that Tag go there. Nothing on disk changes; library_scan reads it. Other changes \
-        to Roots go through config_plan and config_apply on kind library.";
-    type Input = RootAddInput;
-    type Output = RootAddOutput;
+        to Media paths go through config_plan and config_apply on kind library.";
+    type Input = MediaPathAddInput;
+    type Output = MediaPathAddOutput;
 
     async fn call(
         &self,
         context: CallContext,
-        input: RootAddInput,
-    ) -> Result<RootAddOutput, OperationError> {
-        let RootAddInput {
-            root_id,
+        input: MediaPathAddInput,
+    ) -> Result<MediaPathAddOutput, OperationError> {
+        let MediaPathAddInput {
+            media_path_id,
             path,
             storage,
             holds,
             default,
         } = input;
         let invalid = |message: String| OperationError::new(ErrorKind::InvalidInput, message);
-        ConfigItemId::try_new(root_id.as_str())
-            .map_err(|why| invalid(format!("root_id: {why}")))?;
+        ConfigItemId::try_new(media_path_id.as_str())
+            .map_err(|why| invalid(format!("media_path_id: {why}")))?;
         let checked = path.clone();
         tokio::task::spawn_blocking(move || readable(&checked))
             .await
@@ -212,25 +212,26 @@ impl Operation for RootAdd {
             .0
             .library()
             .await?
-            .unwrap_or_else(|| json!({"roots": {}}));
+            .unwrap_or_else(|| json!({"media_paths": {}}));
         let Some(object) = item.as_object_mut() else {
             return Err(invalid("the Library's Config item is not a map".to_owned()));
         };
-        let roots = object
-            .entry("roots")
+        let media_paths = object
+            .entry("media_paths")
             .or_insert_with(|| json!({}))
             .as_object_mut()
-            .ok_or_else(|| invalid("the Library's roots are not a map".to_owned()))?;
-        if roots.contains_key(root_id.as_str()) {
+            .ok_or_else(|| invalid("the Library's media paths are not a map".to_owned()))?;
+        if media_paths.contains_key(media_path_id.as_str()) {
             return Err(OperationError::new(
                 ErrorKind::Conflict,
-                format!("root_id: a Root named {root_id} exists"),
+                format!("media_path_id: a Media path named {media_path_id} exists"),
             ));
         }
         // Validation names whichever of the two comes later by name; here it is the new one.
         if let Some(holds) = &holds {
-            let taken = roots.iter().find(|(_, root)| {
-                root.get("holds")
+            let taken = media_paths.iter().find(|(_, media_path)| {
+                media_path
+                    .get("holds")
                     .and_then(Value::as_str)
                     .and_then(Tag::new)
                     .as_ref()
@@ -240,24 +241,24 @@ impl Operation for RootAdd {
                 return Err(invalid(format!("holds: taken by {other}")));
             }
         }
-        let mut root = json!({ "path": path });
+        let mut media_path = json!({ "path": path });
         if let Some(storage) = storage {
-            root["storage"] = serde_json::to_value(storage)
+            media_path["storage"] = serde_json::to_value(storage)
                 .map_err(|e| OperationError::new(ErrorKind::Internal, e.to_string()))?;
         }
         if let Some(holds) = holds {
-            root["holds"] = json!(holds);
+            media_path["holds"] = json!(holds);
         }
-        let first = roots.is_empty();
-        roots.insert(root_id.to_string(), root);
-        if first || default || !object.contains_key("default_root") {
-            object.insert("default_root".to_owned(), json!(root_id));
+        let first = media_paths.is_empty();
+        media_paths.insert(media_path_id.to_string(), media_path);
+        if first || default || !object.contains_key("default_media_path") {
+            object.insert("default_media_path".to_owned(), json!(media_path_id));
         }
-        let default_root = RootId::new(
+        let default_media_path = MediaPathId::new(
             object
-                .get("default_root")
+                .get("default_media_path")
                 .and_then(Value::as_str)
-                .unwrap_or(root_id.as_str()),
+                .unwrap_or(media_path_id.as_str()),
         );
         let library_id = ConfigItemId::try_new(Library::ID)
             .map_err(|why| OperationError::new(ErrorKind::Internal, why))?;
@@ -277,12 +278,15 @@ impl Operation for RootAdd {
             let why: Vec<String> = plan
                 .errors
                 .iter()
-                .map(
-                    |error| match error.field.strip_prefix(&format!("roots.{root_id}.")) {
+                .map(|error| {
+                    match error
+                        .field
+                        .strip_prefix(&format!("media_paths.{media_path_id}."))
+                    {
                         Some(field) => format!("{field}: {}", error.message),
                         None => format!("{}: {}", error.field, error.message),
-                    },
-                )
+                    }
+                })
                 .collect();
             return Err(invalid(why.join("; ")));
         }
@@ -290,15 +294,15 @@ impl Operation for RootAdd {
             .config
             .apply(changes(), plan.base, &context.caller)
             .await?;
-        Ok(RootAddOutput {
-            root_id,
+        Ok(MediaPathAddOutput {
+            media_path_id,
             path,
-            default_root,
+            default_media_path,
         })
     }
 }
 
-/// Why `path` cannot be a Root as the disk is now.
+/// Why `path` cannot be a Media path as the disk is now.
 fn readable(path: &Path) -> Result<(), String> {
     if !path.is_absolute() {
         return Err("must be absolute".to_owned());

@@ -5,34 +5,34 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::config::{ConfigKind, ValidationError};
-use crate::id::{ConfigItemId, LibraryId, ProfileId, RootId};
+use crate::id::{ConfigItemId, LibraryId, MediaPathId, ProfileId};
 use crate::storage::Storage;
 use crate::tag::Tag;
 use crate::text_enum;
 
-/// The one Library: the Roots it spans, what each holds, and how placed files are named. Its file is `config/library/library.yaml`; an item
+/// The one Library: the Media paths it spans, what each holds, and how placed files are named. Its file is `config/library/library.yaml`; an item
 /// under any other id is refused.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Library {
-    /// The Roots, places on disk the Library spans, by id: where each is, what it holds and how
+    /// The Media paths, places on disk the Library spans, by id: where each is, what it holds and how
     /// files get there.
-    pub roots: BTreeMap<RootId, Root>,
-    /// The Root a Title goes to when no Root holds one of its Tags.
-    pub default_root: RootId,
+    pub media_paths: BTreeMap<MediaPathId, MediaPath>,
+    /// The Media path a Title goes to when no Media path holds one of its Tags.
+    pub default_media_path: MediaPathId,
     /// How Bowerbird names the folders and files it places, with the tokens `{title}`, `{year}`,
     /// `{quality}`, `{edition}`, `{season}` and `{number}`. A Title that already has a folder gets
     /// its next files there.
     #[serde(default)]
     pub naming: NamingScheme,
-    /// The most of a Root's media files one Library scan may find missing from disk before it stops
+    /// The most of a Media path's media files one Library scan may find missing from disk before it stops
     /// and asks to confirm they are gone.
     #[serde(default = "default_max_gone_percent")]
     pub max_gone_percent: u8,
     /// Whether a Library scan adopts files it does not know. Off: they are listed as unmatched, and
     /// only a scan asked to adopt them does.
-    #[serde(default = "default_auto_import")]
-    pub auto_import: bool,
+    #[serde(default = "default_auto_adopt")]
+    pub auto_adopt: bool,
     /// The Profile a scan gives a Title the Library holds that has none, so its files are upgraded
     /// as a Want's would be. Unset: such Titles are never upgraded. A Profile a person, a Want or
     /// an Import gave is never replaced.
@@ -46,14 +46,14 @@ pub struct Library {
 /// A place on disk the Library spans.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct Root {
-    /// Where this Root is on disk, as Bowerbird sees it. An absolute path.
+pub struct MediaPath {
+    /// Where this Media path is on disk, as Bowerbird sees it. An absolute path.
     pub path: PathBuf,
-    /// How files are put in this Root.
+    /// How files are put in this Media path.
     #[serde(default)]
     pub storage: Storage,
     /// The Tag of the Titles placed here: `film`, `show`, or a narrower one such as `standup`. No
-    /// two Roots hold one Tag. Unset: nothing in particular.
+    /// two Media paths hold one Tag. Unset: nothing in particular.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub holds: Option<Tag>,
 }
@@ -62,7 +62,7 @@ fn default_max_gone_percent() -> u8 {
     10
 }
 
-fn default_auto_import() -> bool {
+fn default_auto_adopt() -> bool {
     true
 }
 
@@ -75,8 +75,8 @@ impl Library {
         items.get(&LibraryId::new(Self::ID))
     }
 
-    pub fn root(&self, id: &RootId) -> Option<&Root> {
-        self.roots.get(id)
+    pub fn media_path(&self, id: &MediaPathId) -> Option<&MediaPath> {
+        self.media_paths.get(id)
     }
 }
 
@@ -95,29 +95,34 @@ impl ConfigKind for Library {
 
     fn validate(&self) -> Vec<ValidationError> {
         let mut errors = Vec::new();
-        if self.roots.is_empty() {
-            errors.push(ValidationError::new("roots", "must name at least one Root"));
+        if self.media_paths.is_empty() {
+            errors.push(ValidationError::new(
+                "media_paths",
+                "must name at least one Media path",
+            ));
         }
-        for (id, root) in &self.roots {
-            let field = format!("roots.{id}");
+        for (id, media_path) in &self.media_paths {
+            let field = format!("media_paths.{id}");
             if let Err(message) = ConfigItemId::try_new(id.as_str()) {
                 errors.push(ValidationError::new(field.clone(), message));
             }
             // Relative to what would depend on the working directory of whoever applied it.
-            if !root.path.is_absolute() {
+            if !media_path.path.is_absolute() {
                 errors.push(ValidationError::new(
                     format!("{field}.path"),
                     "must be absolute",
                 ));
             }
         }
-        // Two Roots holding one Tag would leave a Title's place to their names' order.
-        let mut holders: BTreeMap<&Tag, &RootId> = BTreeMap::new();
-        for (id, root) in &self.roots {
-            let Some(tag) = &root.holds else { continue };
+        // Two Media paths holding one Tag would leave a Title's place to their names' order.
+        let mut holders: BTreeMap<&Tag, &MediaPathId> = BTreeMap::new();
+        for (id, media_path) in &self.media_paths {
+            let Some(tag) = &media_path.holds else {
+                continue;
+            };
             match holders.get(tag) {
                 Some(first) => errors.push(ValidationError::new(
-                    format!("roots.{id}.holds"),
+                    format!("media_paths.{id}.holds"),
                     format!("taken by {first}"),
                 )),
                 None => {
@@ -125,10 +130,11 @@ impl ConfigKind for Library {
                 }
             }
         }
-        if !self.roots.is_empty() && !self.roots.contains_key(&self.default_root) {
+        if !self.media_paths.is_empty() && !self.media_paths.contains_key(&self.default_media_path)
+        {
             errors.push(ValidationError::new(
-                "default_root",
-                format!("no Root named {}", self.default_root),
+                "default_media_path",
+                format!("no Media path named {}", self.default_media_path),
             ));
         }
         if self.adopted_follow && self.adopted_profile.is_none() {
@@ -178,14 +184,14 @@ impl ConfigKind for Library {
     }
 }
 
-/// Where a placed file goes inside its Root: `<folder>/<file>.<extension>`. Each
+/// Where a placed file goes inside its Media path: `<folder>/<file>.<extension>`. Each
 /// template is text with `{token}`s; a bracket pair left empty (no year) is dropped.
 /// The default is what Radarr writes, so the films already on disk follow it. An episode
 /// goes to `<folder>/<season_folder>/<episode_file>.<extension>`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct NamingScheme {
-    /// A film's or show's folder in its Root. Must hold `{title}` and `{year}`.
+    /// A film's or show's folder in its Media path. Must hold `{title}` and `{year}`.
     pub folder: String,
     /// A film's file name, before its extension. Must hold `{title}`.
     pub file: String,
@@ -263,42 +269,42 @@ mod tests {
 
     fn library(folder: &str, file: &str) -> Library {
         Library {
-            roots: BTreeMap::from([(
-                RootId::new("films"),
-                Root {
+            media_paths: BTreeMap::from([(
+                MediaPathId::new("films"),
+                MediaPath {
                     path: "/films".into(),
                     storage: Storage::default(),
                     holds: Tag::new("film"),
                 },
             )]),
-            default_root: RootId::new("films"),
+            default_media_path: MediaPathId::new("films"),
             naming: NamingScheme {
                 folder: folder.into(),
                 file: file.into(),
                 ..NamingScheme::default()
             },
             max_gone_percent: 10,
-            auto_import: true,
+            auto_adopt: true,
             adopted_profile: None,
             adopted_follow: false,
         }
     }
 
     #[test]
-    fn roots_are_checked() {
+    fn media_paths_are_checked() {
         let mut bad = library("{title} ({year})", "{title}");
-        bad.default_root = RootId::new("shows");
-        bad.roots.insert(
-            RootId::new("Standup"),
-            Root {
+        bad.default_media_path = MediaPathId::new("shows");
+        bad.media_paths.insert(
+            MediaPathId::new("Standup"),
+            MediaPath {
                 path: "standup".into(),
                 storage: Storage::default(),
                 holds: None,
             },
         );
-        bad.roots.insert(
-            RootId::new("movies"),
-            Root {
+        bad.media_paths.insert(
+            MediaPathId::new("movies"),
+            MediaPath {
                 path: "/movies".into(),
                 storage: Storage::default(),
                 holds: Tag::new("film"),
@@ -309,10 +315,10 @@ mod tests {
         assert_eq!(
             fields,
             [
-                "roots.Standup",
-                "roots.Standup.path",
-                "roots.movies.holds",
-                "default_root"
+                "media_paths.Standup",
+                "media_paths.Standup.path",
+                "media_paths.movies.holds",
+                "default_media_path"
             ]
         );
         assert_eq!(errors[2].message, "taken by films");

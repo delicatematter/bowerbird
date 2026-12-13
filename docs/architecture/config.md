@@ -35,7 +35,7 @@
 ### Apply takes the plan's base back
 **Chose:** `config_plan` returns `base`, a SHA-256 of the files it read (absent ones included); `config_apply` takes the changes and that base, plans again and refuses with `conflict` if the base differs.
 **Over:** a stored plan applied by id; a hash of the whole config directory.
-**Because:** nothing to keep or expire, and it survives a restart. Hashing only the touched files means a change to an unrelated item does not refuse the plan, even one a `kind_validated` check reads (a Root a Library names); apply validates again, so that check still holds.
+**Because:** nothing to keep or expire, and it survives a restart. Hashing only the touched files means a change to an unrelated item does not refuse the plan, even one a `kind_validated` check reads (a Media path a Library names); apply validates again, so that check still holds.
 
 ### Bowerbird rewrites the whole file and keeps only its leading comments
 **Chose:** render the item as YAML (keys sorted, multi-line strings as `|` blocks), keep the comment block a file starts with, and warn in the plan when an update drops other comments.

@@ -364,7 +364,7 @@ mod tests {
     }
 
     fn setup(email: &str) -> Request<Body> {
-        let input = json!({"email": email, "password": "root"});
+        let input = json!({"email": email, "password": "media_path"});
         Request::post(bowerbird_auth::SETUP_PATH)
             .header(header::CONTENT_TYPE, "application/json")
             .body(Body::from(input.to_string()))
@@ -513,7 +513,7 @@ mod tests {
         let (router, _) = router(&dir).await;
         let kept = session_of(&router, "ada@example.com").await;
         let token = token_of(&router, &kept).await;
-        let sign_in = json!({"email": "ada@example.com", "password": "root"});
+        let sign_in = json!({"email": "ada@example.com", "password": "media_path"});
         let request = Request::post("/auth/sign-in")
             .header(header::CONTENT_TYPE, "application/json")
             .body(Body::from(sign_in.to_string()))

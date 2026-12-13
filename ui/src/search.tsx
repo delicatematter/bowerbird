@@ -18,9 +18,9 @@ import {
   toOperationError,
   useChoices,
   useLoad,
-  useRoots,
+  useMediaPaths,
 } from "./common";
-import { rootPick } from "./root-pick";
+import { mediaPathPick } from "./media-path-pick";
 import { ProfileSelect } from "./profile-select";
 import { navigate, useLocation } from "./router";
 import { ScopePicker, ScopePreview, type Episode } from "./scope";
@@ -89,7 +89,7 @@ type Added = { status: "adding" } | { status: "added"; want: Want } | { status: 
 const failedOf = (added?: Added) => (added?.status === "failed" ? added.error : undefined);
 
 /** The Want is saved even when matching fails: it shows as not matched, and Bowerbird retries. */
-export async function addWant(pick: Pick, profileId?: string, scope?: Scope, rootId?: string): Promise<{ want: Want }> {
+export async function addWant(pick: Pick, profileId?: string, scope?: Scope, mediaPathId?: string): Promise<{ want: Want }> {
   const want = await call<Want>("want_add", {
     kind: pick.kind,
     name: pick.name,
@@ -97,7 +97,7 @@ export async function addWant(pick: Pick, profileId?: string, scope?: Scope, roo
     ids: idsOf(pick) ?? {},
     scope: isShow(pick.kind) ? scope : undefined,
     profile_id: profileId,
-    root_id: rootId,
+    media_path_id: mediaPathId,
   });
   // The add may have changed the user's New Want Profile: the next Add dialog must not start on the old one.
   forget("profile_list");
@@ -225,11 +225,11 @@ export function SearchBar() {
     setOpen(true);
     input.current?.focus();
   };
-  const add = (pick: Pick, profileId: string, scope?: Scope, rootId?: string) => {
+  const add = (pick: Pick, profileId: string, scope?: Scope, mediaPathId?: string) => {
     const key = keyOf(pick);
     if (added[key]?.status === "adding" || added[key]?.status === "added") return;
     setAdded((now) => ({ ...now, [key]: { status: "adding" } }));
-    addWant(pick, profileId, scope, rootId).then(
+    addWant(pick, profileId, scope, mediaPathId).then(
       (done) => {
         setAdded((now) => ({ ...now, [key]: { status: "added", ...done } }));
         closeDialog();
@@ -468,8 +468,8 @@ function FoundFailed(props: { error: OperationError; name: string; year?: number
 
 /**
  * Adding a Want: the Profile this person used last (else the Library's default), for a show its
- * episodes (`scope` when opened from a season or episode), and the Root when there is more
- * than one or it is read-only ([`rootPick`]). Enter adds, Escape cancels; closing
+ * episodes (`scope` when opened from a season or episode), and the Media path when there is more
+ * than one or it is read-only ([`mediaPathPick`]). Enter adds, Escape cancels; closing
  * returns focus to what opened it.
  */
 export function AddDialog(props: {
@@ -481,7 +481,7 @@ export function AddDialog(props: {
   held?: PartNumber[];
   /** The Title has a Want, which `want_add` changes. */
   changing?: boolean;
-  onAdd: (pick: Pick, profileId: string, scope?: Scope, rootId?: string) => void;
+  onAdd: (pick: Pick, profileId: string, scope?: Scope, mediaPathId?: string) => void;
   onClose: () => void;
   adding: boolean;
   /** Why the last Add was refused. */
@@ -501,10 +501,10 @@ export function AddDialog(props: {
     },
     false,
   );
-  const roots = useRoots();
+  const media_paths = useMediaPaths();
   const [profile, setProfile] = useState<string | undefined>(props.profileId);
   const [scope, setScope] = useState<Scope>(props.scope ?? { selection: "all", future: true });
-  const [root, setRoot] = useState<string>();
+  const [media_path, setMediaPath] = useState<string>();
   const looked = lookup.status === "ready" ? lookup.value : undefined;
   const held = props.held ?? [];
   const episodes: Episode[] = (looked?.title.parts ?? []).flatMap(({ season, number, name }) =>
@@ -514,11 +514,11 @@ export function AddDialog(props: {
   );
   const { wanted, skipped } = scopeCounts(scope, episodes);
   const chosen = profile ?? (choices.status === "ready" ? choices.value.new_want_profile_id : undefined);
-  const choice = looked?.root_choice;
-  const offered = choice && roots.status === "ready" ? rootPick(choice, roots.value, show) : undefined;
-  // Sent only when it differs from title_lookup's choice: left alone, the Root follows the Title's Tags.
-  const picked = root ?? offered?.preselected;
-  const rootId = picked !== choice?.root_id ? picked : undefined;
+  const choice = looked?.media_path_choice;
+  const offered = choice && media_paths.status === "ready" ? mediaPathPick(choice, media_paths.value, show) : undefined;
+  // Sent only when it differs from title_lookup's choice: left alone, the Media path follows the Title's Tags.
+  const picked = media_path ?? offered?.preselected;
+  const mediaPathId = picked !== choice?.media_path_id ? picked : undefined;
   const unwritable = !!offered && offered.preselected === undefined;
   const ready = !!chosen && lookup.status !== "loading" && !adding && !unwritable;
   const form = useRef<HTMLFormElement>(null);
@@ -526,12 +526,12 @@ export function AddDialog(props: {
   // stays put while it is open.
   useEffect(() => {
     const opener = document.activeElement;
-    const root = document.documentElement;
-    const overflow = root.style.overflow;
-    root.style.overflow = "hidden";
+    const media_path = document.documentElement;
+    const overflow = media_path.style.overflow;
+    media_path.style.overflow = "hidden";
     form.current?.focus();
     return () => {
-      root.style.overflow = overflow;
+      media_path.style.overflow = overflow;
       if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
     };
   }, []);
@@ -560,7 +560,7 @@ export function AddDialog(props: {
         }}
         onSubmit={(e) => {
           e.preventDefault();
-          if (ready && chosen) onAdd(pick, chosen, show ? scope : undefined, rootId);
+          if (ready && chosen) onAdd(pick, chosen, show ? scope : undefined, mediaPathId);
         }}
       >
         <div className="dialog-head">
@@ -578,18 +578,18 @@ export function AddDialog(props: {
             <label htmlFor="add-profile">Profile</label>
           </dt>
           <dd>{chosen !== undefined && <ProfileSelect id="add-profile" value={chosen} onChange={setProfile} />}</dd>
-          {offered && (offered.options.length > 1 || offered.preselected !== choice?.root_id) && (
+          {offered && (offered.options.length > 1 || offered.preselected !== choice?.media_path_id) && (
             <>
               <dt>
-                <label htmlFor="add-root">Root</label>
+                <label htmlFor="add-media-path">Media path</label>
               </dt>
               <dd>
                 {!offered.fixed && offered.options.length > 1 ? (
                   <select
-                    id="add-root"
-                    value={picked ?? choice?.root_id}
+                    id="add-media_path"
+                    value={picked ?? choice?.media_path_id}
                     disabled={unwritable}
-                    onChange={(e) => setRoot(e.target.value)}
+                    onChange={(e) => setMediaPath(e.target.value)}
                   >
                     {offered.options.map(({ id, readOnly }) => (
                       <option key={id} value={id} disabled={readOnly}>
@@ -599,7 +599,7 @@ export function AddDialog(props: {
                   </select>
                 ) : (
                   <>
-                    {choice?.root_id}
+                    {choice?.media_path_id}
                     {offered.options[0]?.readOnly && (
                       <>
                         {" "}
@@ -631,9 +631,9 @@ export function AddDialog(props: {
           <button type="button" onClick={onClose}>
             Cancel
           </button>
-          {/* Files already in a read-only Root: its pill is the reason, though others may be writable. */}
+          {/* Files already in a read-only Media path: its pill is the reason, though others may be writable. */}
           {unwritable ? (
-            !offered?.fixed && <span className="field-error">No writable root</span>
+            !offered?.fixed && <span className="field-error">No writable media_path</span>
           ) : (
             error &&
             !adding && (

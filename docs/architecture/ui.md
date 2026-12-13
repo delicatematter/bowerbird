@@ -79,10 +79,10 @@ The project (#369): pages read like a control panel, not a narrator. A page show
 **Over:** serde's message ("invalid type: string, expected u32"); checking only in the browser.
 **Because:** #491: a Rust type name tells the operator nothing, and an agent calling `settings_save` gets the words a person sees.
 
-### Each Root is edited in its own panel
-**Chose:** Settings > Library draws each Root of the Library item as one panel under Places on disk: its keys, the probe's filesystem and the methods in force beside `filesystem`, its scan and Read-only in the head. The Library item's panel leaves `roots` out.
-**Over:** the generic map editor inside the Library item, beside read-only Root cards.
-**Because:** #491: two places showed each path and the map editor left a blank column beside each Root's keys.
+### Each Media path is edited in its own panel
+**Chose:** Settings > Library draws each Media path of the Library item as one panel under Places on disk: its keys, the probe's filesystem and the methods in force beside `filesystem`, its scan and Read-only in the head. The Library item's panel leaves `media_paths` out.
+**Over:** the generic map editor inside the Library item, beside read-only Media path cards.
+**Because:** #491: two places showed each path and the map editor left a blank column beside each Media path's keys.
 
 ### Words a person reads, not the vocabulary
 **Chose:** labels in `ui/src/words.ts`: film, show, season, episode, "In library"; code and JSON keep Title, Part and the state names.
@@ -98,7 +98,7 @@ The project (#369): pages read like a control panel, not a narrator. A page show
 ### The Library is what is held; `title_list` lists it by default
 **Chose:** `title_list` returns only Held Titles (a live media file) unless `held` says otherwise; the Library page reads the default. A Title page opens whether Held or not; a Want's page and its Title's link to each other.
 **Over:** listing every Title with an `available` count beside it, filtering in the browser; a default of both.
-**Because:** the project's call (#340): something asked for with nothing on disk is not in the Library. An agent asking for the Library should get the Library without knowing a flag. A live file, not an `available` Part, is the test, so a Part gone `needs_help` in an upgrade whose old file stays is still held, and a gone file is not. A Title page that redirected to the Want while nothing was held left the Want with no way to its Title's Tags, Root and ids (#548).
+**Because:** the project's call (#340): something asked for with nothing on disk is not in the Library. An agent asking for the Library should get the Library without knowing a flag. A live file, not an `available` Part, is the test, so a Part gone `needs_help` in an upgrade whose old file stays is still held, and a gone file is not. A Title page that redirected to the Want while nothing was held left the Want with no way to its Title's Tags, Media path and ids (#548).
 **Revisit if:** a page needs Held and not Held Titles in one sorted list with paging; then a sort key, not two calls.
 
 ### Four top-level pages; the rest under Settings
@@ -143,8 +143,8 @@ The project (#369): pages read like a control panel, not a narrator. A page show
 **Revisit if:** the local answer needs more than 8 rows.
 
 ### Library filters are `title_list` filters, held in the address
-**Chose:** name, Kind, Tags (all of them), Root and a resolution floor, each a `title_list` input (`name`, `kinds`, `tags`, `root_id`, `min_resolution`), combined by the server and paged as before; the page writes them to `/?name=…&kind=film&tag=…&root=…&quality=1080p` with `history.replaceState`. Wants has `want_list`'s `name` the same way.
-**Over:** filtering the loaded page in the browser; pushing a history entry per filter change; Tags matching any of several.
+**Chose:** name, Kind, Tags (all of them) and a resolution floor, each a `title_list` input (`name`, `kinds`, `tags`, `min_resolution`), combined by the server and paged as before; the page writes them to `/?name=…&kind=film&tag=…&quality=1080p` with `history.replaceState`. Wants has `want_list`'s `name` the same way.
+**Over:** filtering the loaded page in the browser; pushing a history entry per filter change; Tags matching any of several; a filter by Media path, dropped in #396: where a file sits on disk is not how anyone looks for a film.
 **Because:** a filter over a paged list must run where the whole list is; and the Live re-read then drops a Title that stops matching with no extra code. Replacing the entry lets a reload and Back from a Title return to the same view, without Back stepping through every keystroke. Several Tags narrow, as every other filter does. "At least 1080p" means every file on disk is, since a show half in 720p is not held in 1080p.
 **Revisit if:** people want "any of these Tags", or a filter per season of a show.
 
@@ -154,11 +154,11 @@ The project (#369): pages read like a control panel, not a narrator. A page show
 **Because:** one field must find both without a choice first; the source's calls are cached and rate-limited server-side, so two per pause cost little.
 **Revisit if:** TMDB's multi-search is wired into `MetadataSource`; then one call.
 
-### The add dialog previews the Root through `title_lookup`
-**Chose:** `title_lookup` runs the Classifier on the fetched metadata and the Root choice on an unsaved Title, whose fresh id is never stored. The dialog shows the Root only when the Library has more than one, as a choice among its holders when more than one Root holds one of its Tags; `want_add` gets `root_id` only when the person changed it.
+### The add dialog previews the Media path through `title_lookup`
+**Chose:** `title_lookup` runs the Classifier on the fetched metadata and the Media path choice on an unsaved Title, whose fresh id is never stored. The dialog shows the Media path only when the Library has more than one, as a choice among its holders when more than one Media path holds one of its Tags; `want_add` gets `media_path_id` only when the person changed it.
 **Over:** adding first and showing them on the Want page; a separate preview operation.
-**Because:** a person or agent should see where something lands before asking for it, and lookup already fetches the facts the Classifier reads. The choice reads only the Tags, so an unsaved Title answers the same as a stored one without files or a pick. Sending the Root only when changed keeps a later Tag edit able to move a Title that has no files yet.
-**Revisit if:** the Root choice reads something only a stored Title has.
+**Because:** a person or agent should see where something lands before asking for it, and lookup already fetches the facts the Classifier reads. The choice reads only the Tags, so an unsaved Title answers the same as a stored one without files or a pick. Sending the Media path only when changed keeps a later Tag edit able to move a Title that has no files yet.
+**Revisit if:** the Media path choice reads something only a stored Title has.
 
 ### Removing states its consequence from a plan
 **Chose:** `title_remove` with `plan: true` returns the file count and whether removing deletes them; the page asks with those words.
@@ -179,7 +179,7 @@ The project (#369): pages read like a control panel, not a narrator. A page show
 **Revisit if:** a state needs a word per Part the list cannot give.
 
 ### Adding opens a dialog preselecting the New Want Profile
-**Chose:** a search result Bowerbird neither holds nor wants opens a dialog: Profile, for a show its Kind and episodes, the Root when there are several; Enter adds, Escape cancels. The Profile is the user's New Want Profile, read from `profile_list`; on a Title that has a Profile, that one.
+**Chose:** a search result Bowerbird neither holds nor wants opens a dialog: Profile, for a show its Kind and episodes, the Media path when there are several; Enter adds, Escape cancels. The Profile is the user's New Want Profile, read from `profile_list`; on a Title that has a Profile, that one.
 **Over:** adding in one click with the default Profile and an expander for the rest; the Title page's dialog starting on the New Want Profile too.
 **Because:** one click with the default added Wants under the wrong Profile; the last pick is what a person adding several in a row means. A Title's own Profile wins there because `want_add` replaces it: starting elsewhere would silently change a whole show's Profile to add one episode.
 **Revisit if:** people want a Profile per Kind remembered.
@@ -209,7 +209,7 @@ The project (#369): pages read like a control panel, not a narrator. A page show
 **Revisit if:** the measuring shows up in the Library's render time with hundreds of cards.
 
 ### Activity folds runs of Title Events, and hides none
-**Chose:** three or more `title_changed`, `title_removed`, `want_added`, `want_matched` or `want_cancelled` in a row, by one Caller, read as one line ("Updated 17 Titles", or "root wanted 17 Titles" when a Caller did it) at the newest one's time, opening to each.
+**Chose:** three or more `title_changed`, `title_removed`, `want_added`, `want_matched` or `want_cancelled` in a row, by one Caller, read as one line ("Updated 17 Titles", or "media path wanted 17 Titles" when a Caller did it) at the newest one's time, opening to each.
 **Over:** leaving `title_changed` out of Activity.
 **Because:** a scan's matches are each a Title gaining its name, poster and Profile, and the same Event carries a person's Profile or Follow change; folding keeps them in the history without one first scan filling the first screen.
 **Revisit if:** another Event kind comes in runs.

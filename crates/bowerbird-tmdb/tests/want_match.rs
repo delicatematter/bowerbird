@@ -80,9 +80,11 @@ async fn a_pending_want_becomes_a_title_with_one_part() {
         &bus,
         &profiles,
         &tokio::sync::watch::channel(Arc::new(std::collections::BTreeMap::new())).1,
-        &bowerbird_library::root_storage::read_only_root_of(bowerbird_library::RootChooser::new(
-            tokio::sync::watch::channel(Arc::new(std::collections::BTreeMap::new())).1,
-        )),
+        &bowerbird_library::media_path_storage::read_only_media_path_of(
+            bowerbird_library::MediaPathChooser::new(
+                tokio::sync::watch::channel(Arc::new(std::collections::BTreeMap::new())).1,
+            ),
+        ),
         &(Arc::new(Default::default) as bowerbird_store::want::IndexerPrioritiesOf),
         bowerbird_auth::NEW_WANT_PROFILES,
     )
@@ -182,7 +184,7 @@ async fn without_a_key_it_says_what_to_set() {
 }
 
 /// Without a Library, title_lookup places nothing.
-fn no_placement() -> bowerbird_library::RootChooser {
+fn no_placement() -> bowerbird_library::MediaPathChooser {
     let libraries = tokio::sync::watch::channel(Arc::new(std::collections::BTreeMap::new())).1;
-    bowerbird_library::RootChooser::new(libraries)
+    bowerbird_library::MediaPathChooser::new(libraries)
 }

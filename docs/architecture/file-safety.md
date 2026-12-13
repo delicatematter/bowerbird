@@ -10,10 +10,10 @@ A library may have no backup. Every way Bowerbird deletes, overwrites or renames
 | Placing: `Placer::place` gives its placing file the destination's name by a rename that refuses to replace (`renameat2` `RENAME_NOREPLACE`, macOS `RENAME_EXCL`), else a hard link and an unlink | Place of every Job | nothing: a file at the destination fails the step | `guard::overwrite` first: nothing there, or this placement's own left by a restart (nothing placed); a file that came after the check is kept and is a `guard` Step | `placer` `a_file_already_at_the_destination_is_never_replaced`, `without_a_noreplace_rename_it_links_and_still_never_replaces`, `with_neither_nothing_is_placed`; `a_file_put_at_the_destination_after_the_check_is_kept`, `a_placement_cut_short_finishes_and_a_strangers_file_is_kept` |
 | Retire under the same name: `guard::overwrite` → `Overwrite::Retire`, `guard::delete` in the Placer's `retire` | Place of a Job whose new file takes the Parts' own file's name | that file | the Guard, as `overwrite` above, then `delete` checks the inode and folder again; the Parts go `processing` before, and the rows are marked gone if the new file is then not placed | `an_upgrade_under_the_same_name_retires_the_old_file_first`, `an_upgrade_under_the_same_name_finishes_after_a_crash_at_each_point` |
 | Removing a Title: `Engine::remove_title` → `guard::clear`, `guard::delete` | `title_remove` with `engine.delete_removed_files` on | the Title's live media files | the Guard; a refused file stays on disk and is named in `kept` (plan too), and the Title is removed all the same | `removing_a_title_deletes_its_videos_and_nothing_else`, `a_file_known_under_two_titles_is_never_deleted` |
-| The download client deletes a Download with its data: `Engine::remove_download` → `DownloadClient::remove` | a cancel, a refused Release (a stalled or failed Download too), `downloads.after_placing: remove` and its ratio and days | the Download's files, wherever the client saved them | Fetch claims only Downloads in Bowerbird's category; `Delete` only when the client names the files and none lies in a Root, else `Keep`; Process places nothing from a Download inside a Root | `a_download_saved_inside_the_library_is_neither_placed_nor_deleted` |
+| The download client deletes a Download with its data: `Engine::remove_download` → `DownloadClient::remove` | a cancel, a refused Release (a stalled or failed Download too), `downloads.after_placing: remove` and its ratio and days | the Download's files, wherever the client saved them | Fetch claims only Downloads in Bowerbird's category; `Delete` only when the client names the files and none lies in a Media path, else `Keep`; Process places nothing from a Download inside a Media path | `a_download_saved_inside_the_library_is_neither_placed_nor_deleted` |
 | A Job's Workspace: `remove_workspace` → `confined::remove_dir_all` | the start of Process (what a cut-short run left) and the end of Process and Place | `engine.workspace_dir/<job id>` | `confined`: strictly inside `workspace_dir`, resolved | `core/src/confined.rs` tests |
 | Unpack: `confined::remove_file` of a nested archive; `File::create` of each member | the Unpack Processor | files in the Workspace | member names sanitized by the archive readers; a Workspace never hardlinks (`workspace_methods`), so truncating one never reaches a seeding file | `process/src/unpack.rs` tests |
-| Probe: `placement::probe` | `serve` at startup, on a Library Config change, every ten minutes while a Root fails or is read-only | `.bowerbird-probe-<pid>-<n>` in the Root | created with `create_new`; removed through `confined`; a crash's leftovers removed only by that exact shape; nothing written on a read-only mount | `placer` `a_probe_leaves_nothing_and_always_copies`, `a_probe_removes_only_its_own_leftovers` |
+| Probe: `placement::probe` | `serve` at startup, on a Library Config change, every ten minutes while a Media path fails or is read-only | `.bowerbird-probe-<pid>-<n>` in the Media path | created with `create_new`; removed through `confined`; a crash's leftovers removed only by that exact shape; nothing written on a read-only mount | `placer` `a_probe_leaves_nothing_and_always_copies`, `a_probe_removes_only_its_own_leftovers` |
 | A placement's placing file: `DestinationPath::placing_path`, `.<name>.bowerbird-<job id>` | each Placement; the Placer first removes one of the same Job left there | that file | `confined` to the destination's folder; the name holds the Job's id, unique to this database, and the Job placing now is the only one using it | `placer` `placing_again_replaces_only_its_own_leftover`; `file_safety.rs` `a_restart_removes_what_a_crash_left_while_placing_and_nothing_else` |
 | Placing files a crash left: `Engine::remove_placing_leftovers` | the Job worker's start, before it places anything | paths in table `placing` | `confined` to the file's folder; only a file (not a folder) whose name is the recorded id's placing name; the row is written before the file and dropped once it is gone | `a_restart_removes_what_a_crash_left_while_placing_and_nothing_else` |
 | Caches: `FileCache` `put`, `remove`, `sweep`, `clear` | every cached fetch, and the worker's sweep | files in the cache folder | `confined`; only names the cache gives (64 hex digits, `.tmp-`), so a cache set to any other folder deletes nothing there | `cache/src/file_cache.rs` tests |
@@ -21,9 +21,9 @@ A library may have no backup. Every way Bowerbird deletes, overwrites or renames
 | Secrets: `Secrets::set`, `set_blocking`, `delete` | `secret_set`, `secret_remove`, `settings_save`, the signing key's first start | `<secrets>/<name>.age` | names in `[a-z0-9._-]`; a temporary `.<name>.age.tmp`, mode 600, synced, renamed; one write at a time | `bowerbird-secrets` tests |
 | The key: `Secrets::open` | any start with no key, an empty key folder and no `.age` file | `<key>/key.txt` | `create_new`, mode 600; never while a Secret exists | `tests/start.rs` |
 
-Every row above assumes Roots stay apart from Bowerbird's own folders and from each other (`OwnFolders`): Config refuses an overlap at load and at `config_plan`, and a scan or placement refuses a Root that has come to overlap since, through a symlink. `root_list` gives the reason in `refused`, cause `overlap`.
+Every row above assumes Media paths stay apart from Bowerbird's own folders and from each other (`OwnFolders`): Config refuses an overlap at load and at `config_plan`, and a scan or placement refuses a Media path that has come to overlap since, through a symlink. `media_path_list` gives the reason in `refused`, cause `overlap`.
 
-Bowerbird removes no folder under a Root, and never calls `remove_dir_all` there. It creates a Root's folder only for a Root that never held a file.
+Bowerbird removes no folder under a Media path, and never calls `remove_dir_all` there. It creates a Media path's folder only for a Media path that never held a file.
 
 ### Retire checks in the transaction, deletes after the commit
 **Chose:** `guard::clear` runs in the transaction that records the new file, before the old row is marked; the file is deleted once that commits, and only if its inode and resolved folder are unchanged.
@@ -34,7 +34,7 @@ Bowerbird removes no folder under a Root, and never calls `remove_dir_all` there
 ### The same file is found by inode, among rows of the same name
 **Chose:** before deleting, every live row whose file name matches ignoring ASCII case is stat'ed; one with the same inode of another Title refuses, of the same Title keeps the file.
 **Over:** comparing paths; stat'ing every row.
-**Because:** a path misses a Root inside another Root, a symlinked folder and a case-insensitive filesystem, where the old row's name can be the new file. Every row costs a stat per media file per upgrade. A hardlink under another name is missed, which is harmless: deleting one link keeps the data.
+**Because:** a path misses a Media path inside another Media path, a symlinked folder and a case-insensitive filesystem, where the old row's name can be the new file. Every row costs a stat per media file per upgrade. A hardlink under another name is missed, which is harmless: deleting one link keeps the data.
 **Revisit if:** non-ASCII names differing only by case turn up.
 
 ### A refusal keeps both files and asks a person
@@ -44,7 +44,7 @@ Bowerbird removes no folder under a Root, and never calls `remove_dir_all` there
 **Revisit if:** refusals are common enough to want an answer on a Warning.
 
 ### Only a file itself is deleted or replaced
-**Chose:** a symlink, a folder or anything not a regular file is refused, and so is a path with `..` or one that resolves outside its Root.
+**Chose:** a symlink, a folder or anything not a regular file is refused, and so is a path with `..` or one that resolves outside its Media path.
 **Over:** removing a symlink as a link.
 **Because:** a link in the Library is a person's arrangement; Bowerbird did not make it.
 **Revisit if:** people keep Libraries of links on purpose.
@@ -66,21 +66,21 @@ Bowerbird removes no folder under a Root, and never calls `remove_dir_all` there
 
 | Pair | Decision | Why |
 |---|---|---|
-| A Root and the Config, secrets, cache or key folder, `engine.workspace_dir`, or the database, either inside the other | refused | a scan would adopt Workspace files, and clearing a Workspace would delete Library files |
-| A Root that holds the state folder | refused | it holds most of the above |
-| A Root inside the state folder, beside those folders | allowed | nothing removes anything in the state folder itself, only in the folders checked above |
-| A Root inside or equal to another Root | refused | the outer Root's scan adopts the inner's files a second time, under another path |
-| A Download's save path inside a Root | not checked at load; each Download is refused at Process | `qbittorrent.save_path` is in qBittorrent's paths and a category can override it; the files the client names, mapped, are what can be checked |
+| A Media path and the Config, secrets, cache or key folder, `engine.workspace_dir`, or the database, either inside the other | refused | a scan would adopt Workspace files, and clearing a Workspace would delete Library files |
+| A Media path that holds the state folder | refused | it holds most of the above |
+| A Media path inside the state folder, beside those folders | allowed | nothing removes anything in the state folder itself, only in the folders checked above |
+| A Media path inside or equal to another Media path | refused | the outer Media path's scan adopts the inner's files a second time, under another path |
+| A Download's save path inside a Media path | not checked at load; each Download is refused at Process | `qbittorrent.save_path` is in qBittorrent's paths and a category can override it; the files the client names, mapped, are what can be checked |
 
 Paths are compared after resolving symlinks, by device and inode where the outer folder exists, so another spelling on a case-insensitive filesystem or a bind mount counts; a folder not created yet is compared by name, ignoring ASCII case.
 **Over:** checking only at load; comparing paths as text.
 **Because:** Config is checked when it changes, but a symlink can be repointed any time; and text misses a case-insensitive spelling of the same folder.
-**Revisit if:** a person needs nested Roots, e.g. one Root per Kind under a whole-disk Root.
+**Revisit if:** a person needs nested Media paths, e.g. one Media path per Kind under a whole-disk Media path.
 
 ### A placing file is named for its Job and recorded before it is written
 **Chose:** `.<name>.bowerbird-<job id>` beside the destination, its path in table `placing` before a byte is written; the worker removes recorded ones at start, and a Job placing again removes its own.
 **Over:** the process id in the name, removed when the pid is not this process's.
-**Because:** in a container Bowerbird is always pid 1, so a pid proves nothing; a job id is unique to this database, and the record says where to look without walking every Root.
+**Because:** in a container Bowerbird is always pid 1, so a pid proves nothing; a job id is unique to this database, and the record says where to look without walking every Media path.
 **Revisit if:** two Bowerbird processes ever share one database.
 
 ### Placing never replaces; the old file under the same name goes just before

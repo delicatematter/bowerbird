@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, HashMap};
 
-use bowerbird_core::id::{JobId, PartId, ProfileId, RefusalId, RootId, TitleId, WantId};
+use bowerbird_core::id::{JobId, MediaPathId, PartId, ProfileId, RefusalId, TitleId, WantId};
 use bowerbird_core::plugin::{ClientDownload, ClientDownloadId};
 use bowerbird_core::{
     CallContext, ErrorKind, EventBus, Limit, NoInput, Offset, Operation, OperationError, Page,
@@ -8,9 +8,9 @@ use bowerbird_core::{
     text_enum,
 };
 use bowerbird_library::media_file::{self, MediaFile};
-use bowerbird_library::root_storage::read_only_root_of;
+use bowerbird_library::media_path_storage::read_only_media_path_of;
 use bowerbird_rules::Profiles;
-use bowerbird_store::want::{ReadOnlyRootOf, WantedPart};
+use bowerbird_store::want::{ReadOnlyMediaPathOf, WantedPart};
 use bowerbird_store::{PartGroup, Store, StoreError, by_season, want, warning};
 use rusqlite::Connection;
 use schemars::JsonSchema;
@@ -39,7 +39,7 @@ pub fn register(
         })?
         .register(TitleGet {
             store: store.clone(),
-            read_only_root_of: read_only_root_of(engine.inner.placement.clone()),
+            read_only_media_path_of: read_only_media_path_of(engine.inner.placement.clone()),
             profiles: engine.inner.plugins.profiles.clone(),
         })?
         .register(FeedList {
@@ -575,7 +575,7 @@ impl Operation for TitleSet {
         each held file it wants better than are searched for now; want_changed (with a Want) \
         or title_changed says what it did. A followed show gets a Want for each newly \
         announced episode; follow true is refused (a conflict, as want_add's) while its \
-        Root is read-only. Leave out what stays.";
+        Media path is read-only. Leave out what stays.";
     type Input = TitleSetInput;
     type Output = Title;
 
@@ -618,9 +618,9 @@ pub struct TitleGetOutput {
     pub media_files: Vec<TitleFile>,
     /// Its open Want: what is still missing or on its way.
     pub want: Option<Want>,
-    /// The read-only Root its Want waits on, while the Want's `state` is `read_only`.
+    /// The read-only Media path its Want waits on, while the Want's `state` is `read_only`.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub read_only_root: Option<RootId>,
+    pub read_only_media_path: Option<MediaPathId>,
     /// Its running Jobs, last changed first: an upgrade's too, which no Want shows.
     pub jobs: Vec<Job>,
     /// Its open `file_gone` Warnings: the Parts whose file went, until someone answers.
@@ -641,7 +641,7 @@ pub struct TitleFile {
 
 pub struct TitleGet {
     store: Store,
-    read_only_root_of: ReadOnlyRootOf,
+    read_only_media_path_of: ReadOnlyMediaPathOf,
     profiles: Profiles,
 }
 
@@ -663,27 +663,27 @@ impl Operation for TitleGet {
         input: TitleGetInput,
     ) -> Result<TitleGetOutput, OperationError> {
         let id = input.title_id;
-        let read_only_root_of = self.read_only_root_of.clone();
+        let read_only_media_path_of = self.read_only_media_path_of.clone();
         let profiles = self.profiles.clone();
         Ok(self
             .store
             .call(move |connection| {
                 let mut want = want::of_title(connection, &id)?;
-                let mut read_only_root = None;
+                let mut read_only_media_path = None;
                 if let Some(want) = &mut want {
-                    read_only_root = want::read_only_root(
+                    read_only_media_path = want::read_only_media_path(
                         connection,
-                        &read_only_root_of,
+                        &read_only_media_path_of,
                         &want.title,
                         want.state,
                     )?;
-                    if read_only_root.is_some() {
-                        want.state = want.state.on_read_only_root();
+                    if read_only_media_path.is_some() {
+                        want.state = want.state.on_read_only_media_path();
                     }
                 }
                 let mut summary = want::summary(connection, &id)?;
-                if read_only_root.is_some() {
-                    summary.want_state = summary.want_state.map(WantState::on_read_only_root);
+                if read_only_media_path.is_some() {
+                    summary.want_state = summary.want_state.map(WantState::on_read_only_media_path);
                 }
                 let parts = want::parts(connection, &id)?;
                 let media_files = judged(connection, &profiles, &summary.title, &parts)?;
@@ -699,7 +699,7 @@ impl Operation for TitleGet {
                     media_files,
                     summary,
                     want,
-                    read_only_root,
+                    read_only_media_path,
                     jobs: job::list(connection, &running)?.0,
                     file_gone: warning::open_about(
                         connection,
@@ -939,7 +939,7 @@ pub struct TitleRemoveOutput {
     /// Otherwise they stay on disk.
     pub deletes_files: bool,
     /// Files the Guard would not delete, each with why: shared with another Title, a
-    /// symlink, outside its Root. They stay on disk for a person to clear.
+    /// symlink, outside its Media path. They stay on disk for a person to clear.
     pub kept: Vec<String>,
     /// False for a plan.
     pub applied: bool,
@@ -984,7 +984,7 @@ impl Operation for TitleRemove {
 
 #[cfg(test)]
 mod tests {
-    use bowerbird_core::id::RootId;
+    use bowerbird_core::id::MediaPathId;
     use bowerbird_core::plugin::{PartMetadata, ReleaseDates, TitleMetadata};
     use bowerbird_core::{
         Caller, ExternalIds, FileNumbering, Kind, PartState, Quality, Revision, Scope, Selection,
@@ -1030,7 +1030,7 @@ mod tests {
                 let s1e1 = s1e1.unwrap();
                 let file = |path: &str| NewMediaFile {
                     part_id: s1e1.clone(),
-                    root_id: RootId::new("shows"),
+                    media_path_id: MediaPathId::new("shows"),
                     path: LibraryPath::new(path),
                     bytes: 100,
                     quality: Quality::default(),
@@ -1053,7 +1053,7 @@ mod tests {
         };
         let got = TitleGet {
             store,
-            read_only_root_of: std::sync::Arc::new(|_, _| Ok(None)),
+            read_only_media_path_of: std::sync::Arc::new(|_, _| Ok(None)),
             profiles: Profiles::builtin(),
         }
         .call(context, TitleGetInput { title_id })
@@ -1167,7 +1167,6 @@ mod tests {
                     name: None,
                     held: None,
                     tags: Vec::new(),
-                    root_id: None,
                     min_resolution: None,
                     below_resolution: None,
                     resolution_unknown: false,
@@ -1185,7 +1184,7 @@ mod tests {
         };
         let got = TitleGet {
             store,
-            read_only_root_of: std::sync::Arc::new(|_, _| Ok(None)),
+            read_only_media_path_of: std::sync::Arc::new(|_, _| Ok(None)),
             profiles: Profiles::builtin(),
         }
         .call(context, TitleGetInput { title_id })

@@ -1,6 +1,6 @@
 //! Warning rows: open ones only. Answering deletes the row; the event log keeps it.
 //!
-//! Raised again: a new Warning of the same kind about the same Title or Root while one is
+//! Raised again: a new Warning of the same kind about the same Title or Media path while one is
 //! open (more files of a Title gone), or a raiser that finds its own Warning still open
 //! and the condition back (`again`). Either clears a dismissal. A raiser that keeps the
 //! open one as it is (`still_wanted`, `scan_refused` with the same cause) does not.
@@ -9,7 +9,7 @@
 
 use std::collections::BTreeSet;
 
-use bowerbird_core::id::{IndexerId, PartId, ProfileId, RootId, TitleId, WantId, WarningId};
+use bowerbird_core::id::{IndexerId, MediaPathId, PartId, ProfileId, TitleId, WantId, WarningId};
 use bowerbird_core::plugin::MetadataSourceName;
 use bowerbird_core::{
     Dismissal, Event, EventBus, LoggedEvent, PartNumber, PartState, Scope, Selection, Warning,
@@ -28,7 +28,7 @@ use crate::want;
 pub enum Subject {
     Title(TitleId),
     /// A `scan_refused`'s or `read_only`'s.
-    Root(RootId),
+    MediaPath(MediaPathId),
     /// A `metadata_unavailable`'s.
     MetadataSource(MetadataSourceName),
     /// An `indexer_failing`'s.
@@ -44,21 +44,21 @@ pub struct NewWarning {
     pub subject: Subject,
     pub want_id: Option<WantId>,
     pub part_ids: Vec<PartId>,
-    /// Relative to their Root.
+    /// Relative to their Media path.
     pub paths: Vec<String>,
     pub reason: Option<String>,
     pub message: String,
 }
 
 /// A Warning as stored. [`Warning`] adds its Title, Parts and answers. One of `title_id`,
-/// `root_id`, `metadata_source` and `indexer_id` is set: its Subject; none for the
+/// `media_path_id`, `metadata_source` and `indexer_id` is set: its Subject; none for the
 /// download client.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct WarningRecord {
     pub id: WarningId,
     pub kind: WarningKind,
     pub title_id: Option<TitleId>,
-    pub root_id: Option<RootId>,
+    pub media_path_id: Option<MediaPathId>,
     pub metadata_source: Option<MetadataSourceName>,
     pub indexer_id: Option<IndexerId>,
     pub want_id: Option<WantId>,
@@ -109,7 +109,7 @@ pub fn raise(connection: &Connection, new: &NewWarning) -> Result<LoggedEvent, S
         id: WarningId::generate(),
         kind: new.kind,
         title_id: None,
-        root_id: None,
+        media_path_id: None,
         metadata_source: None,
         indexer_id: None,
         want_id: new.want_id.clone(),
@@ -122,7 +122,7 @@ pub fn raise(connection: &Connection, new: &NewWarning) -> Result<LoggedEvent, S
     };
     match &new.subject {
         Subject::Title(id) => warning.title_id = Some(id.clone()),
-        Subject::Root(id) => warning.root_id = Some(id.clone()),
+        Subject::MediaPath(id) => warning.media_path_id = Some(id.clone()),
         Subject::MetadataSource(source) => warning.metadata_source = Some(*source),
         Subject::Indexer(id) => warning.indexer_id = Some(id.clone()),
         Subject::DownloadClient => {}
@@ -195,7 +195,7 @@ pub fn get(connection: &Connection, id: &WarningId) -> Result<Warning, StoreErro
             .title_id
             .map(|title_id| want::title(connection, &title_id))
             .transpose()?,
-        root_id: warning.root_id,
+        media_path_id: warning.media_path_id,
         metadata_source: warning.metadata_source,
         indexer_id: warning.indexer_id,
         want_id: warning.want_id,
@@ -313,16 +313,16 @@ fn open_ids(
     subject: &Subject,
     kind: WarningKind,
 ) -> Result<Vec<WarningId>, StoreError> {
-    let (title_id, root_id, metadata_source, indexer_id) = match subject {
+    let (title_id, media_path_id, metadata_source, indexer_id) = match subject {
         Subject::Title(id) => (Some(id.as_str()), None, None, None),
-        Subject::Root(id) => (None, Some(id.as_str()), None, None),
+        Subject::MediaPath(id) => (None, Some(id.as_str()), None, None),
         Subject::MetadataSource(source) => (None, None, Some(source.as_str()), None),
         Subject::Indexer(id) => (None, None, None, Some(id.as_str())),
         Subject::DownloadClient => (None, None, None, None),
     };
     let mut statement = connection.prepare(
         "SELECT id FROM warning WHERE json_extract(body, '$.kind') = ?1 AND title_id IS ?2
-         AND json_extract(body, '$.root_id') IS ?3
+         AND json_extract(body, '$.media_path_id') IS ?3
          AND json_extract(body, '$.metadata_source') IS ?4
          AND json_extract(body, '$.indexer_id') IS ?5 ORDER BY id",
     )?;
@@ -331,7 +331,7 @@ fn open_ids(
             (
                 kind.as_str(),
                 title_id,
-                root_id,
+                media_path_id,
                 metadata_source,
                 indexer_id,
             ),
@@ -499,7 +499,7 @@ pub fn answer(
     id: &WarningId,
     answer: WarningAnswer,
     profile_id: Option<ProfileId>,
-    read_only_root_of: &want::ReadOnlyRootOf,
+    read_only_media_path_of: &want::ReadOnlyMediaPathOf,
     by: &str,
 ) -> Result<Warning, StoreError> {
     let transaction = connection.transaction()?;
@@ -545,7 +545,7 @@ pub fn answer(
                 &transaction,
                 &warning,
                 profile_id,
-                read_only_root_of,
+                read_only_media_path_of,
                 by,
             )?);
         }
@@ -579,24 +579,24 @@ pub fn answer(
     Ok(warning)
 }
 
-/// The gone Parts are wanted again, into the Root their files were in: `missing`, under
+/// The gone Parts are wanted again, into the Media path their files were in: `missing`, under
 /// the Title's Want, or a new Want for just them with the Title's Profile (or
-/// `profile_id`). Refused when that Root is read-only.
+/// `profile_id`). Refused when that Media path is read-only.
 fn want_again(
     connection: &Connection,
     warning: &Warning,
     profile_id: Option<ProfileId>,
-    read_only_root_of: &want::ReadOnlyRootOf,
+    read_only_media_path_of: &want::ReadOnlyMediaPathOf,
     by: &str,
 ) -> Result<Vec<LoggedEvent>, StoreError> {
     let title = titled(warning)?;
     let part_ids: Vec<&PartId> = warning.parts.iter().map(|part| &part.id).collect();
-    if let Some(root_id) = gone_root(connection, &part_ids)? {
-        want::pick_root(connection, &title.id, &root_id)?;
+    if let Some(media_path_id) = gone_media_path(connection, &part_ids)? {
+        want::pick_media_path(connection, &title.id, &media_path_id)?;
     }
-    want::refuse_read_only_root(
+    want::refuse_read_only_media_path(
         connection,
-        read_only_root_of,
+        read_only_media_path_of,
         &want::title(connection, &title.id)?,
     )?;
     for part in &warning.parts {
@@ -667,13 +667,16 @@ fn has_live_file(connection: &Connection, title_id: &TitleId) -> Result<bool, St
     )?)
 }
 
-/// The Root the newest gone file of `part_ids` was in. Reads the library area's
+/// The Media path the newest gone file of `part_ids` was in. Reads the library area's
 /// `media_file` table, as [`has_live_file`] does.
-fn gone_root(connection: &Connection, part_ids: &[&PartId]) -> Result<Option<RootId>, StoreError> {
+fn gone_media_path(
+    connection: &Connection,
+    part_ids: &[&PartId],
+) -> Result<Option<MediaPathId>, StoreError> {
     let part_ids = serde_json::to_string(part_ids)?;
     Ok(connection
         .query_row(
-            "SELECT root_id FROM media_file
+            "SELECT media_path_id FROM media_file
              WHERE part_id IN (SELECT value FROM json_each(?1))
                  AND json_extract(body, '$.gone_at') IS NOT NULL
              ORDER BY json_extract(body, '$.gone_at') DESC, id DESC LIMIT 1",
@@ -681,7 +684,7 @@ fn gone_root(connection: &Connection, part_ids: &[&PartId]) -> Result<Option<Roo
             |row| row.get::<_, String>(0),
         )
         .optional()?
-        .map(RootId::new))
+        .map(MediaPathId::new))
 }
 
 /// Raises a `still_wanted` Warning for each matched Want with a Part out at least

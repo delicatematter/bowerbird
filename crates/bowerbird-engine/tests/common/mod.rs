@@ -12,17 +12,17 @@ use std::sync::{Arc, Mutex};
 use bowerbird_core::fake::{
     FakeContainerReader, FakeDownloadClient, FakeMatcher, FakeMetadataSource, FakePlacer,
 };
-use bowerbird_core::id::{IndexerId, LibraryId, MediaFileId, PartId, ProfileId, RootId};
+use bowerbird_core::id::{IndexerId, LibraryId, MediaFileId, MediaPathId, PartId, ProfileId};
 use bowerbird_core::plugin::{FeedPage, FetchedLink, IndexerProtocol, PageToken, SearchQuery};
 use bowerbird_core::{
-    ErrorKind, EventBus, ExternalIds, Kind, Library, OperationError, PartState, Profile, Registry,
-    Release, Revision, Root, Scope, Storage, Want,
+    ErrorKind, EventBus, ExternalIds, Kind, Library, MediaPath, OperationError, PartState, Profile,
+    Registry, Release, Revision, Scope, Storage, Want,
 };
 use bowerbird_engine::{
     DownloadSettings, Engine, EngineSettings, IndexerSettings, Indexers, Plugins,
 };
 use bowerbird_library::media_file::{self, LibraryPath, NewMediaFile};
-use bowerbird_library::{RootChooser, root_storage};
+use bowerbird_library::{MediaPathChooser, media_path_storage};
 use bowerbird_rules::Profiles;
 use bowerbird_store::want::{self, NewWant};
 use bowerbird_store::{Store, StoreError, WantSettings};
@@ -37,29 +37,31 @@ pub struct World {
     pub bus: EventBus,
     pub client: Arc<FakeDownloadClient>,
     pub placer: Arc<FakePlacer>,
-    pub placement: RootChooser,
+    pub placement: MediaPathChooser,
     pub indexer_settings: IndexerSettings,
 }
 
 impl World {
-    /// One Root, `films` at `<dir>/films`.
+    /// One Media path, `films` at `<dir>/films`.
     pub fn new() -> Self {
-        Self::with_roots(|dir| vec![("films", dir.join("films"))])
+        Self::with_media_paths(|dir| vec![("films", dir.join("films"))])
     }
 
-    /// The Library's `roots` in the temp folder. Each folder is made unless something is
-    /// there already (a symlink a test made): a Root that is not there is a disk not
+    /// The Library's `media_paths` in the temp folder. Each folder is made unless something is
+    /// there already (a symlink a test made): a Media path that is not there is a disk not
     /// mounted, where the Guard places nothing.
-    pub fn with_roots(roots: impl FnOnce(&Path) -> Vec<(&'static str, PathBuf)>) -> Self {
+    pub fn with_media_paths(
+        media_paths: impl FnOnce(&Path) -> Vec<(&'static str, PathBuf)>,
+    ) -> Self {
         let dir = TempDir::new().unwrap();
         let store = bowerbird_store::testing::store(&dir);
-        let roots = roots(dir.path());
-        for (_, path) in &roots {
+        let media_paths = media_paths(dir.path());
+        for (_, path) in &media_paths {
             if !path.exists() {
                 std::fs::create_dir_all(path).unwrap();
             }
         }
-        let placement = placement(&roots);
+        let placement = placement(&media_paths);
         Self {
             dir,
             store,
@@ -110,7 +112,7 @@ impl World {
         &self,
         settings: EngineSettings,
         plugins: Plugins,
-        placement: RootChooser,
+        placement: MediaPathChooser,
     ) -> Engine {
         Engine::new(
             settings,
@@ -133,7 +135,7 @@ impl World {
             &self.bus,
             profiles,
             self.placement.config(),
-            &root_storage::read_only_root_of(self.placement.clone()),
+            &media_path_storage::read_only_media_path_of(self.placement.clone()),
             &(Arc::new(Default::default) as want::IndexerPrioritiesOf),
             bowerbird_auth::NEW_WANT_PROFILES,
         )
@@ -181,29 +183,29 @@ impl World {
     }
 }
 
-/// A Library of `roots`, the first the default, none holding a Tag.
-pub fn placement(roots: &[(&str, PathBuf)]) -> RootChooser {
-    RootChooser::new(watch::channel(library(roots)).1)
+/// A Library of `media_paths`, the first the default, none holding a Tag.
+pub fn placement(media_paths: &[(&str, PathBuf)]) -> MediaPathChooser {
+    MediaPathChooser::new(watch::channel(library(media_paths)).1)
 }
 
 /// The Config items of [`placement`]'s Library.
-pub fn library(roots: &[(&str, PathBuf)]) -> Arc<BTreeMap<LibraryId, Library>> {
+pub fn library(media_paths: &[(&str, PathBuf)]) -> Arc<BTreeMap<LibraryId, Library>> {
     let library = Library {
-        roots: roots
+        media_paths: media_paths
             .iter()
             .map(|(id, path)| {
-                let root = Root {
+                let media_path = MediaPath {
                     path: path.clone(),
                     storage: Storage::default(),
                     holds: None,
                 };
-                (RootId::new(*id), root)
+                (MediaPathId::new(*id), media_path)
             })
             .collect(),
-        default_root: RootId::new(roots[0].0),
+        default_media_path: MediaPathId::new(media_paths[0].0),
         naming: Default::default(),
         max_gone_percent: 10,
-        auto_import: true,
+        auto_adopt: true,
         adopted_profile: None,
         adopted_follow: false,
     };
@@ -229,7 +231,7 @@ pub fn indexers(all: Vec<(&str, Arc<dyn IndexerProtocol>)>) -> Arc<Indexers> {
 pub fn hold(
     connection: &rusqlite::Connection,
     part_id: &PartId,
-    root: &str,
+    media_path: &str,
     path: &str,
     bytes: u64,
     quality: &str,
@@ -238,7 +240,7 @@ pub fn hold(
         connection,
         &NewMediaFile {
             part_id: part_id.clone(),
-            root_id: RootId::new(root),
+            media_path_id: MediaPathId::new(media_path),
             path: LibraryPath::new(path),
             bytes,
             quality: serde_json::from_str(quality)?,

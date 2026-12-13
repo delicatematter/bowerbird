@@ -47,7 +47,7 @@ TMDB's terms (read once at themoviedb.org/api-terms-of-use, 2026-12-12) ask for 
 ### The metadata operations live in their own area crate
 **Chose:** `title_search`, `title_lookup`, `want_match` and `title_refresh` sit in `bowerbird-metadata` over `Arc<dyn MetadataSource>` (`Sources` picks one by Kind); each source crate only implements the trait.
 **Over:** keeping them in the TMDB crate, or folding them into the engine.
-**Because:** these touch the store and the Root choice, and each source would have copied them. The engine already owns the worker and Jobs, and needs only `find` from here.
+**Because:** these touch the store and the Media path choice, and each source would have copied them. The engine already owns the worker and Jobs, and needs only `find` from here.
 **Revisit if:** a source needs an operation the others cannot answer.
 
 ### One HTTP client for every Metadata source
@@ -93,9 +93,9 @@ TMDB's terms (read once at themoviedb.org/api-terms-of-use, 2026-12-12) ask for 
 **Revisit if:** another crate needs to write the table, or the backoff should count only the worker's tries.
 
 ### A show's type is Tags and a suggested Kind, nothing more
-**Chose:** TMDB's `type` becomes a Show type on the Title and one Classifier Tag. Talk and news shows suggest Kind `daily_show` in `title_lookup`; nothing applies it. A Title keeps the Kind its Want or Root gave, through match, adoption and refresh. `title_search` says nothing of it.
+**Chose:** TMDB's `type` becomes a Show type on the Title and one Classifier Tag. Talk and news shows suggest Kind `daily_show` in `title_lookup`; nothing applies it. A Title keeps the Kind its Want or Media path gave, through match, adoption and refresh. `title_search` says nothing of it.
 **Over:** setting `daily_show` on match; a miniseries layout without season folders; suggesting the Kind in `title_search`.
-**Because:** the project's ruling on #331: the Tags slice the Library and steer which Root a Title goes to, a miniseries keeps its season folder for simplicity, and a Kind a person chose is never changed behind them. TMDB's search answers carry no `type` (see the recorded `search_tv_*`), so `title_search` could say it only at one more request per result; `title_lookup` is already the preview before `want_add`.
+**Because:** the project's ruling on #331: the Tags slice the Library and steer which Media path a Title goes to, a miniseries keeps its season folder for simplicity, and a Kind a person chose is never changed behind them. TMDB's search answers carry no `type` (see the recorded `search_tv_*`), so `title_search` could say it only at one more request per result; `title_lookup` is already the preview before `want_add`.
 **Revisit if:** talk shows matched as `show` keep failing to find releases dated by air date: then the worker could raise a Warning offering the Kind.
 
 ### Local search ranks Title rows and recent search answers, in memory
@@ -138,7 +138,7 @@ Neither Skyhook nor Radarr's metadata service publishes terms for other apps. Us
 **Chose:** Radarr's metadata service dates are used as the service gives them, with no special case for a digital date equal to a TV date; Skyhook's TheTVDB genre names become genre Tags unmapped.
 **Over:** correcting dates, or mapping genres onto TMDB's names.
 **Because:** the interim rule is to do what Radarr and Sonarr do; a mapping would be guesswork kept up for sources that may be replaced.
-**Revisit if:** the metadata approach is decided, or the Root choice must work across sources.
+**Revisit if:** the metadata approach is decided, or the Media path choice must work across sources.
 
 ### One rate-limit key per Metadata source; a 5xx pauses each
 **Chose:** every Metadata source, TMDB included, calls under `RateLimitKey::Metadata(name)` and counts waits in one metric labelled by `source`. A 5xx pauses any of them as a 429 would (Retry-After if sent, else a minute).

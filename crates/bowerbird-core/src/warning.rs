@@ -1,7 +1,7 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::id::{IndexerId, RootId, WantId, WarningId};
+use crate::id::{IndexerId, MediaPathId, WantId, WarningId};
 use crate::part::Part;
 use crate::plugin::MetadataSourceName;
 use crate::text_enum;
@@ -14,13 +14,13 @@ use crate::want::Want;
 pub struct Warning {
     pub id: WarningId,
     pub kind: WarningKind,
-    /// The Title it asks about; absent for a Warning about a Root, a Metadata source, an
+    /// The Title it asks about; absent for a Warning about a Media path, a Metadata source, an
     /// Indexer or the download client.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<Title>,
-    /// The Root a `scan_refused` or `read_only` is about.
+    /// The Media path a `scan_refused` or `read_only` is about.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub root_id: Option<RootId>,
+    pub media_path_id: Option<MediaPathId>,
     /// The Metadata source a `metadata_unavailable` is about.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub metadata_source: Option<MetadataSourceName>,
@@ -31,7 +31,7 @@ pub struct Warning {
     pub want_id: Option<WantId>,
     /// The Parts it is about; empty for the whole Title.
     pub parts: Vec<Part>,
-    /// The files it is about, relative to their Root: a `file_gone`'s gone ones, a
+    /// The files it is about, relative to their Media path: a `file_gone`'s gone ones, a
     /// `videos_beside`'s other videos.
     pub paths: Vec<String>,
     /// Why, for a `scan_refused`, `metadata_unavailable`, `indexer_failing` or
@@ -78,8 +78,8 @@ text_enum! {
         /// An upgrade left videos beside the new file that may be other films: only a
         /// person deletes them.
         VideosBeside = "videos_beside",
-        /// A scan refused a Root and changed nothing in it: too many files missing, or the
-        /// Root empty, missing or unreadable. It takes no answer: a later scan of the Root
+        /// A scan refused a Media path and changed nothing in it: too many files missing, or the
+        /// Media path empty, missing or unreadable. It takes no answer: a later scan of the Media path
         /// that succeeds closes it.
         ScanRefused = "scan_refused",
         /// A Metadata source refused Bowerbird or did not answer. It takes no answer: the
@@ -93,8 +93,8 @@ text_enum! {
         /// out of step with its site: one per Indexer, since it first failed. It takes no
         /// answer: what clears the cause closes it (indexers.md).
         IndexerFailing = "indexer_failing",
-        /// The probe found a Root read-only, so no Job starts for a Title placed there: one
-        /// per Root, raised when a probe first finds it so. `keep` closes it; a probe that
+        /// The probe found a Media path read-only, so no Job starts for a Title placed there: one
+        /// per Media path, raised when a probe first finds it so. `keep` closes it; a probe that
         /// can write there closes it too.
         ReadOnly = "read_only",
         /// The download client is off (none configured, said at start) or a call to it

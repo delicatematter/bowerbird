@@ -105,9 +105,11 @@ async fn a_show_becomes_a_part_per_episode_and_refresh_adds_new_ones() {
         &bus,
         &profiles,
         &tokio::sync::watch::channel(Arc::new(std::collections::BTreeMap::new())).1,
-        &bowerbird_library::root_storage::read_only_root_of(bowerbird_library::RootChooser::new(
-            tokio::sync::watch::channel(Arc::new(std::collections::BTreeMap::new())).1,
-        )),
+        &bowerbird_library::media_path_storage::read_only_media_path_of(
+            bowerbird_library::MediaPathChooser::new(
+                tokio::sync::watch::channel(Arc::new(std::collections::BTreeMap::new())).1,
+            ),
+        ),
         &(Arc::new(Default::default) as bowerbird_store::want::IndexerPrioritiesOf),
         bowerbird_auth::NEW_WANT_PROFILES,
     )
@@ -206,7 +208,7 @@ async fn want_parts(registry: &Registry, want: &Value) -> Value {
 }
 
 /// Without a Library, title_lookup places nothing.
-fn no_placement() -> bowerbird_library::RootChooser {
+fn no_placement() -> bowerbird_library::MediaPathChooser {
     let libraries = tokio::sync::watch::channel(Arc::new(std::collections::BTreeMap::new())).1;
-    bowerbird_library::RootChooser::new(libraries)
+    bowerbird_library::MediaPathChooser::new(libraries)
 }

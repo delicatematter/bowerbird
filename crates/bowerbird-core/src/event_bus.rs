@@ -5,7 +5,7 @@ use std::sync::Arc;
 use tokio::sync::{broadcast, watch};
 
 use crate::event::Event;
-use crate::id::{ConfigItemId, EventId, IndexerId, JobId, RootId, ScheduleId, TitleId};
+use crate::id::{ConfigItemId, EventId, IndexerId, JobId, MediaPathId, ScheduleId, TitleId};
 use crate::plugin::DownloadProgress;
 
 /// An Event as the event log holds it. What the bus carries and Sinks send.
@@ -35,9 +35,12 @@ pub enum Nudge {
     Feed { indexer_id: IndexerId },
     /// A Title's metadata was read again: its Parts, dates, Tags or poster may differ.
     Title { title_id: TitleId },
-    /// A Library scan of the Root started, or ended (`library_scanned` follows unless it
-    /// refused the Root).
-    Scan { root_id: RootId, running: bool },
+    /// A Library scan of the Media path started, or ended (`library_scanned` follows unless it
+    /// refused the Media path).
+    Scan {
+        media_path_id: MediaPathId,
+        running: bool,
+    },
     /// An import from Radarr or Sonarr started, moved on, or ended (`import_finished`
     /// follows when it changed something).
     Import { running: bool },

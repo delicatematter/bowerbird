@@ -377,8 +377,8 @@ config_id! {
     ProfileId,
     /// The Library's id: its Config item's name.
     LibraryId,
-    /// A Root's id, as the Library's Config item names it.
-    RootId,
+    /// A Media path's id, as the Library's Config item names it.
+    MediaPathId,
     /// A Webhook sink's id: its Config item's name.
     WebhookSinkId,
     /// A Jellyfin sink's id: its Config item's name.

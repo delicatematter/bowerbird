@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { call, type OperationError } from "../api";
-import { ErrorBox, Loading, toOperationError, useAction, useChoices, useLoad, useRoots } from "../common";
+import { ErrorBox, Loading, toOperationError, useAction, useChoices, useLoad, useMediaPaths } from "../common";
 import type { LiveMessage } from "../live";
 import { ProfileSelect } from "../profile-select";
 import { navigate, useLocation } from "../router";
@@ -16,7 +16,7 @@ import type {
 } from "../types";
 import { EveryInputs, loadSchedules } from "./Schedules";
 
-/** Media paths, an import from Radarr and Sonarr, then the first scan; `onboarding_get` sends a person here until a Root exists or they skip. */
+/** Media paths, an import from Radarr and Sonarr, then the first scan; `onboarding_get` sends a person here until a Media path exists or they skip. */
 export const ONBOARDING_PATH = "/start";
 
 /** The import step, reopened from Settings > Library. */
@@ -68,7 +68,7 @@ export function Onboarding() {
 
 const FILESYSTEMS: FilesystemPreset[] = ["zfs", "btrfs", "xfs", "plain"];
 
-/** `root_add` and the import's errors lead with their field: `path: no folder at …`, `sonarr_api_key: …`. */
+/** `media_path_add` and the import's errors lead with their field: `path: no folder at …`, `sonarr_api_key: …`. */
 function fieldOf(error: OperationError | undefined): [string, string] | undefined {
   const match = error && /^([a-z_.]+): (.*)$/s.exec(error.message);
   return match?.[1] && match[2] ? [match[1], match[2]] : undefined;
@@ -91,26 +91,26 @@ function HoldsTags() {
 }
 
 function Paths({ onNext }: { onNext: () => void }) {
-  const roots = useRoots();
+  const media_paths = useMediaPaths();
   const [path, setPath] = useState("");
   const [name, setName] = useState<string>();
   const [filesystem, setFilesystem] = useState("");
   const [holds, setHolds] = useState("");
   const [isDefault, setDefault] = useState(false);
   const { pending: busy, error, run } = useAction();
-  if (roots.status === "loading") return <Loading />;
-  if (roots.status === "failed") return <ErrorBox error={roots.error} />;
-  const added = Object.entries(roots.value.roots);
-  const rootId = name ?? nameOf(path);
+  if (media_paths.status === "loading") return <Loading />;
+  if (media_paths.status === "failed") return <ErrorBox error={media_paths.error} />;
+  const added = Object.entries(media_paths.value.media_paths);
+  const mediaPathId = name ?? nameOf(path);
   const field = fieldOf(error);
   const under = (key: string) => field !== undefined && (field[0] === key || field[0].startsWith(`${key}.`));
   const beside = (key: string) => (under(key) ? <span className="field-error">{field?.[1]}</span> : null);
-  const besideAny = ["path", "root_id", "holds", "storage"].some(under);
+  const besideAny = ["path", "media_path_id", "holds", "storage"].some(under);
   const submit = (event: FormEvent) => {
     event.preventDefault();
     const storage = filesystem ? { filesystem } : undefined;
     run(
-      () => call("root_add", { root_id: rootId, path, holds: holds.trim() || undefined, storage, default: isDefault }),
+      () => call("media_path_add", { media_path_id: mediaPathId, path, holds: holds.trim() || undefined, storage, default: isDefault }),
       () => {
         setPath("");
         setName(undefined);
@@ -124,15 +124,15 @@ function Paths({ onNext }: { onNext: () => void }) {
       {added.length > 0 && (
         <table className="list">
           <tbody>
-            {added.map(([id, root]) => (
+            {added.map(([id, media_path]) => (
               <tr key={id}>
                 <td>
                   <code>{id}</code>
                 </td>
                 <td>
-                  <code>{root.path}</code>
+                  <code>{media_path.path}</code>
                 </td>
-                <td>{root.holds ?? <span className="muted">—</span>}</td>
+                <td>{media_path.holds ?? <span className="muted">—</span>}</td>
               </tr>
             ))}
           </tbody>
@@ -146,8 +146,8 @@ function Paths({ onNext }: { onNext: () => void }) {
         </label>
         <label>
           Name
-          <input required value={rootId} onChange={(e) => setName(e.target.value)} />
-          {beside("root_id")}
+          <input required value={mediaPathId} onChange={(e) => setName(e.target.value)} />
+          {beside("media_path_id")}
         </label>
         <label>
           Holds
@@ -264,7 +264,7 @@ function foundRows(titles: string, found: SourceFound): [string, number][] {
     [titles, found.titles],
     ["Files", found.files],
     ["Wanted", found.wanted],
-    ["Outside every Root", found.outside],
+    ["Outside every Media path", found.outside],
   ];
 }
 
@@ -275,7 +275,7 @@ function resultRows(counts: ImportCounts): [string, number][] {
     ["Profiles set", counts.titles_set],
     ["Files adopted", counts.files_adopted],
     ["Files known", counts.files_known],
-    ["Outside every Root", counts.files_outside],
+    ["Outside every Media path", counts.files_outside],
     ["Not on disk", counts.files_not_found],
     ["Tags added", counts.tags_added],
     ["Skipped", counts.skipped],
@@ -287,7 +287,7 @@ function resultRows(counts: ImportCounts): [string, number][] {
 function ImportStep({ onNext }: { onNext: () => void }) {
   const choices = useChoices();
   const run = useLoad("import_get", () => call<ImportGetOutput>("import_get"), importChanged);
-  const roots = useRoots();
+  const media_paths = useMediaPaths();
   const [mapped, setMapped] = useState<Record<Source, Record<string, string>>>({ radarr: {}, sonarr: {} });
   const [given, setGiven] = useState<Record<Source, { url: string; api_key: string }>>({
     radarr: { url: "", api_key: "" },
@@ -297,12 +297,12 @@ function ImportStep({ onNext }: { onNext: () => void }) {
   const [found, setFound] = useState<ImportCheckOutput>();
   const [busy, setBusy] = useState<"check" | "import">();
   const [error, setError] = useState<OperationError>();
-  if (choices.status === "loading" || run.status === "loading" || roots.status === "loading") return <Loading />;
+  if (choices.status === "loading" || run.status === "loading" || media_paths.status === "loading") return <Loading />;
   if (choices.status === "failed") return <ErrorBox error={choices.error} />;
   if (run.status === "failed") return <ErrorBox error={run.error} />;
-  if (roots.status === "failed") return <ErrorBox error={roots.error} />;
+  if (media_paths.status === "failed") return <ErrorBox error={media_paths.error} />;
   const state = run.value;
-  const rootIds = Object.entries(roots.value.roots).filter(([, r]) => r.holds).map(([id]) => id);
+  const mediaPathIds = Object.entries(media_paths.value.media_paths).filter(([, r]) => r.holds).map(([id]) => id);
   const profileId = profile ?? choices.value.new_want_profile_id;
   const input = () => {
     const access = (source: Source) =>
@@ -315,9 +315,9 @@ function ImportStep({ onNext }: { onNext: () => void }) {
         : {};
     return { ...access("radarr"), ...access("sonarr"), profile_id: profileId };
   };
-  const map = (source: Source, folder: string, rootId: string) => {
+  const map = (source: Source, folder: string, mediaPathId: string) => {
     const next = { ...mapped[source] };
-    if (rootId) next[folder] = rootId;
+    if (mediaPathId) next[folder] = mediaPathId;
     else delete next[folder];
     setMapped({ ...mapped, [source]: next });
   };
@@ -381,12 +381,12 @@ function ImportStep({ onNext }: { onNext: () => void }) {
                     <td className="count">{folder.titles}</td>
                     <td>
                       <select
-                        aria-label={`Root for ${folder.path}`}
-                        value={mapped[source][folder.path] ?? folder.root_id ?? ""}
+                        aria-label={`Media path for ${folder.path}`}
+                        value={mapped[source][folder.path] ?? folder.media_path_id ?? ""}
                         onChange={(e) => map(source, folder.path, e.target.value)}
                       >
-                        {folder.root_id === null && <option value="">None</option>}
-                        {rootIds.map((id) => (
+                        {folder.media_path_id === null && <option value="">None</option>}
+                        {mediaPathIds.map((id) => (
                           <option key={id} value={id}>
                             {id}
                           </option>
@@ -428,7 +428,7 @@ function ImportStep({ onNext }: { onNext: () => void }) {
           <Facts rows={resultRows(state.counts)} />
           {state.outside.length > 0 && (
             <details>
-              <summary>Outside every Root</summary>
+              <summary>Outside every Media path</summary>
               <ul className="paths">
                 {state.outside.map((path) => (
                   <li key={path}>

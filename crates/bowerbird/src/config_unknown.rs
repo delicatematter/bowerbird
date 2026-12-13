@@ -12,7 +12,7 @@ const ITEMS: [(&str, &str, &str, &str); 6] = [
     (
         "library",
         "library",
-        "roots: {films: {path: /media/films}}\ndefault_root: films\n",
+        "media_paths: {films: {path: /media/films}}\ndefault_media_path: films\n",
         "max_gone_percent: lots\n",
     ),
     (

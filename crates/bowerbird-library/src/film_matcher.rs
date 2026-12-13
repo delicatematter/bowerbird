@@ -69,14 +69,14 @@ text_enum! {
         /// A video in a show folder whose name gives no season and number, no air date
         /// and, for anime, no absolute number.
         NoEpisode = "no_episode",
-        /// An episode loose at the Library's root: only the show's folder names the show.
+        /// An episode loose in its Media path: only the show's folder names the show.
         NoShowFolder = "no_show_folder",
         /// The path is not UTF-8, so it cannot be stored.
         NotUtf8 = "not_utf8",
         /// A folder the process may not read.
         Unreadable = "unreadable",
-        /// A new file, left alone because the Library's `auto_import` is off.
-        AutoImportOff = "auto_import_off",
+        /// A new file, left alone because the Library's `auto_adopt` is off.
+        AutoAdoptOff = "auto_adopt_off",
         /// A new file of a Title taken out of the Library: never taken in again by a scan.
         Removed = "removed",
     }
@@ -100,8 +100,8 @@ pub struct Identified {
     pub parsed: ParsedRelease,
 }
 
-/// Names the film in `file`, which sits in `folder` unless it is loose at the Library's
-/// root. The folder decides the title and year, as Radarr chose it; the file only when
+/// Names the film in `file`, which sits in `folder` unless it is loose in its
+/// Media path. The folder decides the title and year, as Radarr chose it; the file only when
 /// the folder does not say.
 ///
 /// Clues read from the file (`Clues::default()` before any are): a written title and year
@@ -328,7 +328,7 @@ mod tests {
                 Some(Source::BluRay),
                 Some(Resolution::P1080),
             ),
-            // Loose at the Library's root.
+            // Loose in its Media path.
             (
                 None,
                 "Alien (1979) [Bluray-1080p].mkv",

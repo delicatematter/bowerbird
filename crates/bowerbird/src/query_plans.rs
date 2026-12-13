@@ -1,5 +1,5 @@
 //! Each page's store queries, and what a scrape and the comb read, find their rows through
-//! an index instead of walking a table that grows with the Library: #631's Root filter
+//! an index instead of walking a table that grows with the Library: #631's filter by Media path
 //! walked every live file for each Title and took 72 s at 5,000 Titles (#649). The store
 //! never runs ANALYZE, so SQLite plans from default estimates and the plan on a store
 //! holding one Title is the plan at any size. A sort needs no rule of its own: it is as big
@@ -43,7 +43,7 @@ fn screens(title_id: &str, event_id: &str) -> Vec<Screen> {
         run: Run::Operation(
             "title_list",
             json!({"kinds": ["film"], "name": "a", "held": null, "tags": ["x"],
-                "root_id": "films", "min_resolution": "1080p", "below_resolution": "1080p",
+                "min_resolution": "1080p", "below_resolution": "1080p",
                 "resolution_unknown": true, "sort": sort}),
         ),
         // Every filter reads the body.
@@ -215,9 +215,9 @@ fn plan(connection: &Connection, sql: &str) -> Vec<PlanLine> {
 
 /// The table a line scans, named as the query names it, so an alias too.
 fn scanned(line: &PlanLine) -> Option<&str> {
-    // The by-Root indexes lead with `replaced_by` and `gone_at`, null on nearly every
-    // file: searching one walks every live file, or a whole Root's.
-    if line.detail.contains("media_file_live_root") {
+    // The by-Media-path indexes lead with `replaced_by` and `gone_at`, null on nearly every
+    // file: searching one walks every live file, or a whole Media path's.
+    if line.detail.contains("media_file_live_media_path") {
         return Some("media_file");
     }
     line.detail.strip_prefix("SCAN ")?.split(' ').next()

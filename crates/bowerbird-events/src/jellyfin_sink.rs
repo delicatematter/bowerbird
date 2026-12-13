@@ -42,7 +42,7 @@ pub struct JellyfinSink {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PathMapping {
-    /// A path as Bowerbird sees it, e.g. a Root's.
+    /// A path as Bowerbird sees it, e.g. a Media path's.
     pub local: PathBuf,
     /// The same place as Jellyfin sees it.
     pub jellyfin: PathBuf,

@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex as StdMutex};
 use std::time::Duration;
 
 use bowerbird_core::Library;
-use bowerbird_core::id::{IndexerId, RootId};
+use bowerbird_core::id::{IndexerId, MediaPathId};
 use bowerbird_core::plugin::DownloadState;
 use bowerbird_store::StoreError;
 use rusqlite::Connection;
@@ -26,7 +26,7 @@ const RUNNING: [DownloadState; 3] = [
 const STATVFS_WAIT: Duration = Duration::from_secs(2);
 
 impl Engine {
-    /// Sets these and the Library's gauges into `recorder`: only Indexers and Roots in
+    /// Sets these and the Library's gauges into `recorder`: only Indexers and Media paths in
     /// Config get a series.
     pub async fn set_gauges(
         &self,
@@ -60,15 +60,15 @@ impl Engine {
         Ok(())
     }
 
-    /// Each Root's free bytes. A Root whose filesystem does not answer in [`STATVFS_WAIT`]
+    /// Each Media path's free bytes. One whose filesystem does not answer in [`STATVFS_WAIT`]
     /// (a hung network mount) is left out, so it cannot stall `/metrics`; its read is not
     /// tried again until the stuck one returns, so hung reads cannot pile up.
-    async fn free_bytes(&self, library: &Library) -> Vec<(RootId, u64)> {
+    async fn free_bytes(&self, library: &Library) -> Vec<(MediaPathId, u64)> {
         let deadline = tokio::time::Instant::now() + STATVFS_WAIT;
         let mut reads = Vec::new();
-        for (id, root) in &library.roots {
+        for (id, media_path) in &library.media_paths {
             let statting = Arc::clone(&self.inner.statting);
-            let path = root.path.clone();
+            let path = media_path.path.clone();
             if !lock(&statting).insert(path.clone()) {
                 continue;
             }
@@ -85,8 +85,10 @@ impl Engine {
                 Ok(Ok(Ok(bytes))) => free.push((id, bytes)),
                 // Unreadable or unmounted: `absent()` on the series shows it.
                 Ok(Ok(Err(_))) => {}
-                Ok(Err(error)) => tracing::warn!(%error, root = %id, "reading gauges"),
-                Err(_) => tracing::warn!(root = %id, "reading gauges: media path did not answer"),
+                Ok(Err(error)) => tracing::warn!(%error, media_path = %id, "reading gauges"),
+                Err(_) => {
+                    tracing::warn!(media_path = %id, "reading gauges: media path did not answer")
+                }
             }
         }
         free

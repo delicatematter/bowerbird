@@ -126,7 +126,7 @@ fn app(mut settings: Settings, folders: &Folders, secrets: Secrets) -> anyhow::R
         bowerbird_config::Config::new(config_dir, store.clone(), bus.clone(), secrets.clone());
     let libraries = config.kind_validated(bowerbird_library::validate_library(&own_folders))?;
     let placement =
-        bowerbird_library::RootChooser::new(libraries.clone()).with_own_folders(own_folders);
+        bowerbird_library::MediaPathChooser::new(libraries.clone()).with_own_folders(own_folders);
     bowerbird_metadata::register(
         &mut registry,
         &metadata_source,
@@ -171,7 +171,7 @@ fn app(mut settings: Settings, folders: &Folders, secrets: Secrets) -> anyhow::R
         &bus,
         &profiles,
         &libraries,
-        &bowerbird_library::root_storage::read_only_root_of(placement.clone()),
+        &bowerbird_library::media_path_storage::read_only_media_path_of(placement.clone()),
         &bowerbird_engine::indexer_priorities_of(Arc::clone(&indexers)),
         bowerbird_auth::NEW_WANT_PROFILES,
     )?;

@@ -377,7 +377,7 @@ async fn no_fit_leaves_it_as_it_is_with_the_reason() {
         .call(move |c| {
             for part in want::parts(c, &gone_id)? {
                 for file in media_file::live(c, &part.id)? {
-                    media_file::mark_gone(c, &file.root_id, &[file.path])?;
+                    media_file::mark_gone(c, &file.media_path_id, &[file.path])?;
                 }
             }
             Ok(())

@@ -1,5 +1,5 @@
-//! A Root the probe found read-only: nothing is added or searched for a Title placed there,
-//! until a probe finds it writable again (#523). CI runs as root, where a directory's mode
+//! A Media path the probe found read-only: nothing is added or searched for a Title placed there,
+//! until a probe finds it writable again (#523). CI runs as media path, where a directory's mode
 //! does not stop writes, so each test records the probe's result rather than running it.
 #![allow(clippy::unwrap_used, reason = "tests")]
 
@@ -8,7 +8,7 @@ mod common;
 use std::sync::Arc;
 
 use bowerbird_core::fake::FakeContainerReader;
-use bowerbird_core::id::{IndexerId, ProfileId, ReleaseId, RootId, TitleId, WarningId};
+use bowerbird_core::id::{IndexerId, MediaPathId, ProfileId, ReleaseId, TitleId, WarningId};
 use bowerbird_core::plugin::{IndexerProtocol, PlacementMethod, StorageProbe};
 use bowerbird_core::{
     CallContext, Caller, DownloadLink, ErrorKind, Event, ExternalIds, Kind, OperationError,
@@ -16,7 +16,7 @@ use bowerbird_core::{
 };
 use bowerbird_engine::{Engine, Plugins};
 use bowerbird_library::media_file::{self, LibraryPath, NewMediaFile};
-use bowerbird_library::root_storage;
+use bowerbird_library::media_path_storage;
 use bowerbird_store::{want, warning};
 use common::{FakeFeed, World};
 use serde_json::{Value, json};
@@ -34,12 +34,12 @@ fn probe(read_only: bool) -> StorageProbe {
     }
 }
 
-/// Records what a probe of `root` at `path` found, as the worker does; returns the Events.
-async fn probed(world: &World, root: &str, read_only: bool) -> Vec<Event> {
-    let (id, path) = (RootId::new(root), world.path(root));
+/// Records what a probe of `media_path` at `path` found, as the worker does; returns the Events.
+async fn probed(world: &World, media_path: &str, read_only: bool) -> Vec<Event> {
+    let (id, path) = (MediaPathId::new(media_path), world.path(media_path));
     world
         .store
-        .call(move |c| root_storage::record(c, &id, &path, &Ok(probe(read_only))))
+        .call(move |c| media_path_storage::record(c, &id, &path, &Ok(probe(read_only))))
         .await
         .unwrap()
         .into_iter()
@@ -82,9 +82,10 @@ async fn want_add(
 }
 
 #[tokio::test]
-async fn a_want_for_a_read_only_root_is_refused_with_its_name() {
-    let world =
-        World::with_roots(|dir| vec![("films", dir.join("films")), ("more", dir.join("more"))]);
+async fn a_want_for_a_read_only_media_path_is_refused_with_its_name() {
+    let world = World::with_media_paths(|dir| {
+        vec![("films", dir.join("films")), ("more", dir.join("more"))]
+    });
     let registry = world.registry(&hd());
     probed(&world, "films", true).await;
 
@@ -94,7 +95,7 @@ async fn a_want_for_a_read_only_root_is_refused_with_its_name() {
     assert_eq!(refused.kind, ErrorKind::Conflict);
     let films = world.path("films");
     assert!(
-        refused.message.contains("root films")
+        refused.message.contains("media path films")
             && refused.message.contains(&*films.to_string_lossy()),
         "{refused:?}"
     );
@@ -105,21 +106,21 @@ async fn a_want_for_a_read_only_root_is_refused_with_its_name() {
         .unwrap();
     assert_eq!(wants.1, 0, "nothing was added");
 
-    // Picked into a writable Root it is added; moved by a later pick to the read-only one,
+    // Picked into a writable Media path it is added; moved by a later pick to the read-only one,
     // refused.
     want_add(
         &registry,
-        json!({"kind": "film", "name": "Dune", "root_id": "more"}),
+        json!({"kind": "film", "name": "Dune", "media_path_id": "more"}),
     )
     .await
     .unwrap();
     let moved = want_add(
         &registry,
-        json!({"kind": "film", "name": "Dune", "root_id": "films"}),
+        json!({"kind": "film", "name": "Dune", "media_path_id": "films"}),
     )
     .await
     .unwrap_err();
-    assert!(moved.message.contains("root films"), "{moved:?}");
+    assert!(moved.message.contains("media path films"), "{moved:?}");
 
     probed(&world, "films", false).await;
     want_add(
@@ -131,7 +132,7 @@ async fn a_want_for_a_read_only_root_is_refused_with_its_name() {
 }
 
 #[tokio::test]
-async fn a_read_only_root_holds_back_jobs_until_a_probe_can_write() {
+async fn a_read_only_media_path_holds_back_jobs_until_a_probe_can_write() {
     let world = World::new();
     let feed = FakeFeed::new(false);
     let engine = engine(&world, &feed);
@@ -142,7 +143,7 @@ async fn a_read_only_root_holds_back_jobs_until_a_probe_can_write() {
 
     let refused = engine.search(want.id.clone()).await.unwrap_err();
     assert_eq!(refused.kind, ErrorKind::Conflict);
-    assert!(refused.message.contains("root films"), "{refused:?}");
+    assert!(refused.message.contains("media path films"), "{refused:?}");
     engine.pace_at(common::now()).await;
     engine.tick().await.unwrap();
     assert_eq!(feed.searches(), 0, "nothing was searched");
@@ -153,8 +154,12 @@ async fn a_read_only_root_holds_back_jobs_until_a_probe_can_write() {
         .unwrap();
     assert_eq!(jobs, 0);
     let raised = read_only_warnings(&world).await;
-    assert_eq!(raised.len(), 1, "one per Root, however often unplaceable");
-    assert_eq!(raised[0].root_id, Some(RootId::new("films")));
+    assert_eq!(
+        raised.len(),
+        1,
+        "one per Media path, however often unplaceable"
+    );
+    assert_eq!(raised[0].media_path_id, Some(MediaPathId::new("films")));
 
     // Still read-only at the next probe: the Warning stays as it is.
     assert!(probed(&world, "films", true).await.is_empty());
@@ -172,10 +177,10 @@ async fn a_read_only_root_holds_back_jobs_until_a_probe_can_write() {
 }
 
 #[tokio::test]
-async fn each_read_only_root_has_its_warning_from_the_probe_and_a_read_raises_none() {
-    let world = World::with_roots(|dir| {
+async fn each_read_only_media_path_has_its_warning_from_the_probe_and_a_read_raises_none() {
+    let world = World::with_media_paths(|dir| {
         ["films", "shows", "standup"]
-            .map(|root| (root, dir.join(root)))
+            .map(|media_path| (media_path, dir.join(media_path)))
             .to_vec()
     });
     let feed = FakeFeed::new(false);
@@ -185,10 +190,10 @@ async fn each_read_only_root_has_its_warning_from_the_probe_and_a_read_raises_no
     let (want, _) = world
         .matched_film("Dune", 2021, "hd", PartState::Missing, None)
         .await;
-    for root in ["films", "shows", "standup"] {
-        let raised = probed(&world, root, true).await;
+    for media_path in ["films", "shows", "standup"] {
+        let raised = probed(&world, media_path, true).await;
         assert!(
-            matches!(&raised[..], [Event::WarningRaised { warning }] if warning.root_id == Some(RootId::new(root))),
+            matches!(&raised[..], [Event::WarningRaised { warning }] if warning.media_path_id == Some(MediaPathId::new(media_path))),
             "{raised:?}"
         );
     }
@@ -197,7 +202,7 @@ async fn each_read_only_root_has_its_warning_from_the_probe_and_a_read_raises_no
     // Kept, so a read that raised Warnings would raise it again.
     let films = open
         .iter()
-        .find(|w| w.root_id == Some(RootId::new("films")));
+        .find(|w| w.media_path_id == Some(MediaPathId::new("films")));
     let (bus, id) = (world.bus.clone(), films.unwrap().id.clone());
     world
         .store
@@ -266,8 +271,8 @@ async fn a_kept_read_only_warning_stays_closed_until_the_root_turns_read_only_ag
     assert_eq!(read_only_warnings(&world).await.len(), 1);
 }
 
-/// `(state, read_only_root)` as `want_list`, `want_get`, `title_get` and `title_list` give
-/// them; `title_list` serves no Root.
+/// `(state, read_only_media_path)` as `want_list`, `want_get`, `title_get` and `title_list` give
+/// them; `title_list` serves no Media path.
 async fn want_words(registry: &Registry, want: &Want) -> Vec<(Value, Value)> {
     let call = |name: &'static str, input: Value| async move {
         let context = CallContext {
@@ -282,22 +287,22 @@ async fn want_words(registry: &Registry, want: &Want) -> Vec<(Value, Value)> {
     vec![
         (
             listed["items"][0]["state"].clone(),
-            listed["items"][0]["read_only_root"].clone(),
+            listed["items"][0]["read_only_media_path"].clone(),
         ),
         (
             got["want"]["state"].clone(),
-            got["want"]["read_only_root"].clone(),
+            got["want"]["read_only_media_path"].clone(),
         ),
         (
             title["want"]["state"].clone(),
-            title["read_only_root"].clone(),
+            title["read_only_media_path"].clone(),
         ),
         (titles["items"][0]["want_state"].clone(), Value::Null),
     ]
 }
 
 #[tokio::test]
-async fn a_want_whose_root_turned_read_only_reads_read_only_until_it_can_write() {
+async fn a_want_whose_media_path_turned_read_only_reads_read_only_until_it_can_write() {
     let world = World::new();
     let feed = FakeFeed::new(false);
     let engine = engine(&world, &feed);
@@ -352,7 +357,7 @@ fn release(name: &str) -> Release {
 }
 
 #[tokio::test]
-async fn a_job_started_before_its_root_turned_read_only_downloads_nothing() {
+async fn a_job_started_before_its_media_path_turned_read_only_downloads_nothing() {
     let world = World::new();
     let feed = FakeFeed::new(false);
     feed.find(vec![release("Dune.2021.1080p.WEB-DL.x264-GRP")]);
@@ -373,10 +378,10 @@ async fn a_job_started_before_its_root_turned_read_only_downloads_nothing() {
     assert_eq!(world.client.added().len(), 1);
 }
 
-/// A Title with no Want whose film file went from `root`, with its open `file_gone`
+/// A Title with no Want whose film file went from `media_path`, with its open `file_gone`
 /// Warning.
-async fn gone_from(world: &World, name: &str, root: &str) -> (TitleId, WarningId) {
-    let (name, root) = (name.to_owned(), RootId::new(root));
+async fn gone_from(world: &World, name: &str, media_path: &str) -> (TitleId, WarningId) {
+    let (name, media_path) = (name.to_owned(), MediaPathId::new(media_path));
     world
         .store
         .call(move |c| {
@@ -394,7 +399,7 @@ async fn gone_from(world: &World, name: &str, root: &str) -> (TitleId, WarningId
                 c,
                 &NewMediaFile {
                     part_id: part_id.clone(),
-                    root_id: root.clone(),
+                    media_path_id: media_path.clone(),
                     path: path.clone(),
                     bytes: 1,
                     quality: Quality::default(),
@@ -403,7 +408,7 @@ async fn gone_from(world: &World, name: &str, root: &str) -> (TitleId, WarningId
                     header: Default::default(),
                 },
             )?;
-            media_file::mark_gone(c, &root, &[path])?;
+            media_file::mark_gone(c, &media_path, &[path])?;
             want::set_part_state(c, &part_id, PartState::Skipped)?;
             let raised = warning::raise(
                 c,
@@ -434,11 +439,12 @@ async fn call(registry: &Registry, name: &str, input: Value) -> Result<Value, Op
 }
 
 /// #773: Die Hard's file was in writable `extra`; wanting it again must not send it to
-/// the read-only default Root.
+/// the read-only default Media path.
 #[tokio::test]
 async fn a_gone_file_is_wanted_again_in_its_own_root_and_never_a_read_only_one() {
-    let world =
-        World::with_roots(|dir| vec![("films", dir.join("films")), ("extra", dir.join("extra"))]);
+    let world = World::with_media_paths(|dir| {
+        vec![("films", dir.join("films")), ("extra", dir.join("extra"))]
+    });
     let registry = world.registry(&hd());
     probed(&world, "films", true).await;
 
@@ -455,10 +461,10 @@ async fn a_gone_file_is_wanted_again_in_its_own_root_and_never_a_read_only_one()
     assert_ne!(wants["items"][0]["state"], "read_only", "{wants:#}");
     let picked = world
         .store
-        .call(move |c| want::picked_root(c, &die_hard))
+        .call(move |c| want::picked_media_path(c, &die_hard))
         .await
         .unwrap();
-    assert_eq!(picked, Some(RootId::new("extra")));
+    assert_eq!(picked, Some(MediaPathId::new("extra")));
 
     let (heat, asked) = gone_from(&world, "Heat", "films").await;
     let refused = call(
@@ -470,7 +476,7 @@ async fn a_gone_file_is_wanted_again_in_its_own_root_and_never_a_read_only_one()
     .unwrap_err();
     assert_eq!(refused.kind, ErrorKind::Conflict);
     assert!(
-        refused.message.contains("root films") && refused.message.contains("root_id"),
+        refused.message.contains("media path films") && refused.message.contains("media_path_id"),
         "{refused:?}"
     );
     let heat_want = world
@@ -485,7 +491,7 @@ async fn a_gone_file_is_wanted_again_in_its_own_root_and_never_a_read_only_one()
 
 /// #773: following makes Wants, so it is refused where want_add is.
 #[tokio::test]
-async fn following_a_show_on_a_read_only_root_is_refused() {
+async fn following_a_show_on_a_read_only_media_path_is_refused() {
     let world = World::new();
     let feed = FakeFeed::new(false);
     let engine = engine(&world, &feed);
@@ -513,13 +519,13 @@ async fn following_a_show_on_a_read_only_root_is_refused() {
         .await
         .unwrap_err();
     assert_eq!(refused.kind, ErrorKind::Conflict);
-    assert!(refused.message.contains("root films"), "{refused:?}");
+    assert!(refused.message.contains("media path films"), "{refused:?}");
 
     probed(&world, "films", false).await;
     let followed = call(&registry, "title_set", follow.clone()).await.unwrap();
     assert_eq!(followed["follow"], true);
 
-    // Following again makes nothing new, so a read-only Root does not refuse it.
+    // Following again makes nothing new, so a read-only Media path does not refuse it.
     probed(&world, "films", true).await;
     call(&registry, "title_set", follow).await.unwrap();
 }

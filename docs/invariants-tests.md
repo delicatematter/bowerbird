@@ -52,8 +52,8 @@ A change that moves one of these behaviours updates its row.
 | 5.3 | `live::run` (`bowerbird-events/src/live.rs`); `Engine::read_live_progress` (`bowerbird-engine/src/live_progress.rs`) | `a_fresh_stream_says_reload_at_the_newest_event_then_follows_the_log`; `a_reconnect_resumes_after_the_last_event_seen_in_order`; `running_downloads_are_read_every_two_seconds_only_while_a_live_stream_is_open` | Events no longer wake the stream; reads with no stream open, every 1 s, one Nudge per Download |
 | 5.4 | `verify::verify` (`bowerbird-engine/src/verify.rs`), `Unpack` | `verify_table`; `an_avi_sample_is_refused_like_a_matroska_one`; `a_disc_image_is_placed_only_when_the_setting_allows` | sample length check removed |
 | 5.5 | | `default_scheme_writes_what_radarr_writes`; `an_episode_goes_in_its_season_folder` | also 8.11 |
-| 5.6 | | `a_probe_leaves_nothing_and_always_copies`; `a_root_it_may_not_write_is_read_only_and_untouched`; `zfs_is_the_default` | Partly: block sharing on real ZFS cannot be told from a copy by trying it; `root_list` assumes it on ZFS |
-| 5.7 | `tag::classify` (`bowerbird-core/src/tag.rs`), run at match and refresh (`bowerbird-store/src/tag.rs`); `root_choice::choose` (`bowerbird-library`) | `the_classifier_reads_everything_the_metadata_says`; `one_fit_by_name_and_year_gets_its_ids_poster_and_tags`; `a_title_goes_to_the_root_that_holds_its_narrowest_tag` | genres dropped; a Root holding a Tag ignored; the Root a Title is already in ignored |
+| 5.6 | | `a_probe_leaves_nothing_and_always_copies`; `a_media_path_it_may_not_write_is_read_only_and_untouched`; `zfs_is_the_default` | Partly: block sharing on real ZFS cannot be told from a copy by trying it; `media_path_list` assumes it on ZFS |
+| 5.7 | `tag::classify` (`bowerbird-core/src/tag.rs`), run at match and refresh (`bowerbird-store/src/tag.rs`); `media_path_choice::choose` (`bowerbird-library`) | `the_classifier_reads_everything_the_metadata_says`; `one_fit_by_name_and_year_gets_its_ids_poster_and_tags`; `a_title_goes_to_the_media_path_that_holds_its_narrowest_tag` | genres dropped; a Media path holding a Tag ignored; the Media path a Title is already in ignored |
 | 5.8 | | `kept_by_default_however_long_it_seeds`; the rest: local run (#456) | |
 | 5.9 | | `a_failure_keeps_the_changes_and_waits_longer_each_time`; the rest: local run (#456) | |
 | 6.1 | | `out_at_the_digital_or_physical_date`; `cinema_only_is_out_after_ninety_days` | |
@@ -67,15 +67,15 @@ A change that moves one of these behaviours updates its row.
 | 7.5 | `warning::ask_still_wanted` (`bowerbird-store/src/warning.rs`); Decide sends the Part back to missing | `a_want_long_out_with_nothing_found_asks_if_still_wanted` (case added); `a_still_wanted_warning_closes_when_it_no_longer_applies`; `nothing_acceptable_sends_the_part_back_to_missing`; `a_month_of_finding_nothing_keeps_one_job_per_part` | out-date compared to today, not the cutoff (survived before the added case) |
 | 7.6 | `warning::dismiss`, `warning::raise`, `warning::again` (`bowerbird-store/src/warning.rs`) | none: local run (#456) | |
 | 8.1 | | `adopts_film_folders_and_lists_the_rest`; `a_want_reuses_the_title_a_scan_adopted` | |
-| 8.2 | | `auto_import_off_lists_new_files_and_keeps_known_ones`; the rest: local run (#456) | |
+| 8.2 | | `auto_adopt_off_lists_new_files_and_keeps_known_ones`; the rest: local run (#456) | |
 | 8.3 | | `identifies_films_on_disk`; `reads_an_nfo`; `identifies_films_by_what_they_carry`; the rest: local run (#456) | |
-| 8.4 | `library_scan` marks the Part skipped and raises `file_gone` | `a_deleted_file_raises_a_warning_and_is_not_wanted_again`; `a_removed_title_stays_removed`; `marking_gone_stops_at_an_empty_root_or_too_many`; `a_refused_root_raises_one_warning_until_a_scan_succeeds` | gone Part set missing |
+| 8.4 | `library_scan` marks the Part skipped and raises `file_gone` | `a_deleted_file_raises_a_warning_and_is_not_wanted_again`; `a_removed_title_stays_removed`; `marking_gone_stops_at_an_empty_media_path_or_too_many`; `a_refused_media_path_raises_one_warning_until_a_scan_succeeds` | gone Part set missing |
 | 8.5 | `Engine::remove_title` (`delete_removed_files`), `want::cancel_in` | `bowerbird-engine/tests/file_safety.rs`; `removing_a_title_keeps_its_files_unless_settings_permit` (new); `removing_a_title_deletes_its_videos_and_nothing_else`; `cancelling_leaves_the_library_alone` | setting ignored, always delete (no test failed before the new one) |
 | 8.6 | | `bowerbird-engine/tests/adopted.rs` | |
 | 8.7 | | `bowerbird-import` tests; the rest: local run (#456) | |
 | 8.8 | | `the_adopted_profile_goes_to_titles_without_one_and_no_other` | |
 | 8.9 | | `a_numbered_set_is_one_film_only_when_certain`; `an_upgrade_beside_a_second_film_leaves_it_and_warns`; the rest: local run (#456) | |
-| 8.10 | | `a_root_overlapping_an_own_folder_or_another_root_is_refused`; `nothing_is_placed_in_a_root_that_now_overlaps_the_workspaces` | |
+| 8.10 | | `a_media_path_overlapping_an_own_folder_or_another_media_path_is_refused`; `nothing_is_placed_in_a_media_path_that_now_overlaps_the_workspaces` | |
 | 8.11 | `naming::placed_path` (`bowerbird-library/src/naming.rs`) | `existing_folders_are_kept_and_new_ones_have_the_year` | year not required; existing folder not kept |
 | 9.2 | | `setup_first_then_sign_in`; `an_oidc_sign_in_adds_its_user_once_and_checks_the_id_token`; `an_agent_logs_in_calls_and_is_refused_after_revoke_or_its_days`; `a_token_from_mcp_login_outlives_a_restart_and_ends_at_revoke`; `nobody_resets_another_users_password` | also invariant 3 |
 | 9.3 | | none | No role exists to test |

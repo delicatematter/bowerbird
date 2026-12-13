@@ -7,29 +7,29 @@
 **Revisit if:** people keep Radarr or Sonarr running beside Bowerbird for long and want their changes followed.
 
 ### A file counts where the source says it is, with no path mapping
-**Chose:** a file is adopted only when the path Radarr or Sonarr reports lies under a Root as Bowerbird sees it, and is on disk there. Others are counted and the first 20 listed (`outside`, `files_not_found`), never moved.
-**Over:** path mappings, as `qbittorrent.path_mappings` has; moving or copying files into a Root.
+**Chose:** a file is adopted only when the path Radarr or Sonarr reports lies under a Media path as Bowerbird sees it, and is on disk there. Others are counted and the first 20 listed (`outside`, `files_not_found`), never moved.
+**Over:** path mappings, as `qbittorrent.path_mappings` has; moving or copying files into a Media path.
 **Because:** both usually mount the library at the same paths (#101), and Bowerbird never moves what a library holds (#159 8.11).
 **Revisit if:** a Radarr or Sonarr in another container mounts the library elsewhere, so every file shows as outside.
 
-### A source's root folder gives its Titles the Tag its Root holds
-**Chose:** each film's and show's `rootFolderPath` is matched to a Root, and the Title takes the Tag that Root `holds`, so placement puts a Want where the source kept its kind. `import_check` lists each root folder with its count and Root.
+### A source's root folder gives its Titles the Tag its Media path holds
+**Chose:** each film's and show's `rootFolderPath` is matched to a Media path, and the Title takes the Tag that Media path `holds`, so placement puts a Want where the source kept its kind. `import_check` lists each root folder with its count and Media path.
 
-| Root folder | Root | Tag |
+| Root folder | Media path | Tag |
 | --- | --- | --- |
 | named in `radarr_root_folders` or `sonarr_root_folders` | the one named, wherever it is | what it holds |
-| at the path of a Root that holds a Tag (a trailing `/` aside) | that Root | what it holds |
+| at the path of a Media path that holds a Tag (a trailing `/` aside) | that Media path | what it holds |
 | neither | none, listed so | none |
 
-**Over:** the folder's name as a Tag (`/standup` → `standup`); a Root guessed from a similar path.
-**Because:** a Radarr or Sonarr may sort by root folder and use no tags (#531); Bowerbird places by the Tag a Root holds. The folder's name is the source's word; the mapping only names a Root, files still count at the path the source gives.
-**Revisit if:** sources' root folders stop lining up with Roots one to one.
+**Over:** the folder's name as a Tag (`/standup` → `standup`); a Media path guessed from a similar path.
+**Because:** a Radarr or Sonarr may sort by root folder and use no tags (#531); Bowerbird places by the Tag a Media path holds. The folder's name is the source's word; the mapping only names a Media path, files still count at the path the source gives.
+**Revisit if:** sources' root folders stop lining up with Media paths one to one.
 
 ### Wanted is what the source monitors and has no file of
-**Chose:** a monitored film without a file, or a show with a monitored episode without one (or that follows new seasons), gets a Want under the step's Profile; a Profile a person already gave the Title stands. A show's Want leaves out the episodes whose files lie outside every Root, so a season held elsewhere is chosen by episode. Held with nothing missing, the Title takes the Profile; unmonitored and held, never upgrade.
+**Chose:** a monitored film without a file, or a show with a monitored episode without one (or that follows new seasons), gets a Want under the step's Profile; a Profile a person already gave the Title stands. A show's Want leaves out the episodes whose files lie outside every Media path, so a season held elsewhere is chosen by episode. Held with nothing missing, the Title takes the Profile; unmonitored and held, never upgrade.
 **Over:** Takeover's rule that the Library decides what is missing.
-**Because:** a file outside every Root is still the person's (another disk, another mount); wanting it would fetch a second copy.
-**Revisit if:** people ask for what lies outside to be fetched into a Root.
+**Because:** a file outside every Media path is still the person's (another disk, another mount); wanting it would fetch a second copy.
+**Revisit if:** people ask for what lies outside to be fetched into a Media path.
 
 ### A run only adds
 **Chose:** a Title with a Want, a Profile or never-upgrade keeps it; a path the Library has any row for, gone ones too, is left; a Tag is added only where the Title has no row for it, so one a person removed stays removed; a removed Title is skipped, and so is anything without a TMDB, TVDB or IMDb id.

@@ -1280,7 +1280,7 @@ mod tests {
     #[test]
     fn a_library_under_another_id_is_refused_at_plan_and_load() {
         let dir = TempDir::new().unwrap();
-        let library = "roots: {films: {path: /films}}\ndefault_root: films\n";
+        let library = "media_paths: {films: {path: /films}}\ndefault_media_path: films\n";
         for id in ["library", "films"] {
             let path = dir.path().join(format!("config/library/{id}.yaml"));
             fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -1290,7 +1290,8 @@ mod tests {
         let libraries = config.kind::<bowerbird_core::Library>().unwrap();
         let loaded: Vec<String> = libraries.borrow().keys().map(ToString::to_string).collect();
         assert_eq!(loaded, ["library"]);
-        let item = json!({"roots": {"films": {"path": "/films"}}, "default_root": "films"});
+        let item =
+            json!({"media_paths": {"films": {"path": "/films"}}, "default_media_path": "films"});
         let changes = |id: &str| {
             vec![Change {
                 kind: "library".into(),

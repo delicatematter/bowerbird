@@ -43,9 +43,9 @@
 | `bowerbird_indexer_rate_limit_waits_total` | `indexer` | Are we queuing on, paused by, or out of daily quota on a rate limit? |
 | `bowerbird_metadata_requests_total` | `source`, `answer`: `network`, `cache`, `refused` | How often does each Metadata source get asked, how often does the File cache answer instead, and how often does its Rate limit refuse without asking? |
 | `bowerbird_metadata_rate_limit_waits_total` | `source`: `tmdb`, `skyhook`, `radarr_metadata` | Are we queuing on, or paused by, a Metadata source? |
-| `bowerbird_library_scan_files` | `root`, `outcome`: `adopted`, `known`, `unmatched`, `gone` | What did each Root's last scan find? The four sum to the files seen. |
-| `bowerbird_library_scan_age_seconds` | `root` | When did each Root last scan? A scan that changed nothing logs no Event but counts here. |
-| `bowerbird_library_scan_duration_seconds` | `root` | How long did each Root's last scan take? |
+| `bowerbird_library_scan_files` | `media_path`, `outcome`: `adopted`, `known`, `unmatched`, `gone` | What did each Media path's last scan find? The four sum to the files seen. |
+| `bowerbird_library_scan_age_seconds` | `media_path` | When did each Media path last scan? A scan that changed nothing logs no Event but counts here. |
+| `bowerbird_library_scan_duration_seconds` | `media_path` | How long did each Media path's last scan take? |
 | `bowerbird_schedule_last_success_age_seconds` | `schedule` | How long since each Schedule last ran without failing? None while none of its last 10 runs succeeded. |
 | `bowerbird_schedule_failing` | `schedule` | Did its last finished run fail? |
 | `bowerbird_store_bytes` | | How big is the store? |

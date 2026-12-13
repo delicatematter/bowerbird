@@ -268,7 +268,7 @@ impl Harness {
             &self.bus,
             &common::profiles(self.profiles.clone()),
             self.placement.config(),
-            &bowerbird_library::root_storage::read_only_root_of(self.placement.clone()),
+            &bowerbird_library::media_path_storage::read_only_media_path_of(self.placement.clone()),
             &bowerbird_engine::indexer_priorities_of(self.indexers.clone()),
             bowerbird_auth::NEW_WANT_PROFILES,
         )

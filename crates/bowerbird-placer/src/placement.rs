@@ -41,7 +41,7 @@ impl Placer for FilePlacer {
                 .map_err(|_| OperationError::new(ErrorKind::Internal, "the probe panicked"))?;
             probed.map_err(|error| {
                 OperationError::new(ErrorKind::Unavailable, format!("probing: {error}"))
-                    .with_hint("check the Root exists and the process may write to it")
+                    .with_hint("check the Media path exists and the process may write to it")
             })
         }
         .boxed()
@@ -52,7 +52,7 @@ impl Placer for FilePlacer {
 /// comes first, as in the presets: `block_share` only on ZFS, since `copy_file_range`
 /// succeeds everywhere and on ext4 is a plain copy in the kernel; `reflink` wherever
 /// `FICLONE` worked, because it shares or fails.
-/// A Root mounted read-only is found without writing where `statvfs` says so, else by
+/// A Media path mounted read-only is found without writing where `statvfs` says so, else by
 /// the one write that fails, as is one this process may not write; either way it is
 /// `read_only`, not an error. Files a crashed
 /// probe left are removed first: only names [`is_probe_file`] gives.
@@ -140,7 +140,7 @@ pub fn probe(dir: &Path) -> io::Result<StorageProbe> {
 const PROBE_PREFIX: &str = ".bowerbird-probe-";
 
 /// Hidden, unique per process and call, and shaped so the next probe knows its own
-/// leftovers from anything a person keeps in the Root.
+/// leftovers from anything a person keeps in the Media path.
 fn probe_path(dir: &Path) -> PathBuf {
     static COUNTER: AtomicU64 = AtomicU64::new(0);
     dir.join(format!(
@@ -952,11 +952,11 @@ mod tests {
     }
 
     #[test]
-    fn a_root_it_may_not_write_is_read_only_and_untouched() {
+    fn a_media_path_it_may_not_write_is_read_only_and_untouched() {
         use std::os::unix::fs::PermissionsExt;
         let dir = tempfile::tempdir().unwrap();
         fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o555)).unwrap();
-        // Root writes anyway, so there is nothing to show.
+        // Media path writes anyway, so there is nothing to show.
         if fs::write(dir.path().join("x"), b"x").is_ok() {
             return;
         }

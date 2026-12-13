@@ -268,7 +268,7 @@ mod tests {
             id: WarningId::generate(),
             kind: WarningKind::FileGone,
             title: Some(title.clone()),
-            root_id: None,
+            media_path_id: None,
             metadata_source: None,
             indexer_id: None,
             want_id: None,

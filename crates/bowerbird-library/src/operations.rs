@@ -3,29 +3,29 @@
 
 use std::sync::Arc;
 
-use bowerbird_core::id::{RootId, TitleId};
+use bowerbird_core::id::TitleId;
 use bowerbird_core::plugin::ContainerReader;
 use bowerbird_core::{
     CallContext, Event, EventBus, Kind, Limit, Offset, Operation, OperationError, Page, Registry,
     RegistryError, Resolution, Tag, TagOrigin, Title,
 };
 use bowerbird_store::tag::{self, TitleTag};
-use bowerbird_store::want::{self, ReadOnlyRootOf, TitleFilter, TitleSort, TitleSummary};
+use bowerbird_store::want::{self, ReadOnlyMediaPathOf, TitleFilter, TitleSort, TitleSummary};
 use bowerbird_store::{Store, event_log};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::library_scan::{LibraryScan, LibraryUnmatched, no_library};
 use crate::media_file;
-use crate::root_choice::{RootChoice, RootChooser};
-use crate::root_storage::{RootList, read_only_root_of};
+use crate::media_path_choice::{MediaPathChoice, MediaPathChooser};
+use crate::media_path_storage::{MediaPathList, read_only_media_path_of};
 use crate::unmatched::{LibraryAdopt, LibraryIgnore};
 
 pub fn register(
     registry: &mut Registry,
     store: &Store,
     bus: &EventBus,
-    placement: &RootChooser,
+    placement: &MediaPathChooser,
     reader: Arc<dyn ContainerReader>,
 ) -> Result<(), RegistryError> {
     registry
@@ -35,7 +35,7 @@ pub fn register(
             placement.clone(),
             reader,
         ))?
-        .register(RootList {
+        .register(MediaPathList {
             store: store.clone(),
             placement: placement.clone(),
         })?
@@ -54,7 +54,7 @@ pub fn register(
         })?
         .register(TitleList {
             store: store.clone(),
-            read_only_root_of: read_only_root_of(placement.clone()),
+            read_only_media_path_of: read_only_media_path_of(placement.clone()),
         })?
         .register(TagList {
             store: store.clone(),
@@ -90,9 +90,6 @@ pub struct TitleListInput {
     /// Only Titles with every one of these Tags.
     #[serde(default)]
     pub tags: Vec<Tag>,
-    /// Only Titles with a file on disk in this Root.
-    #[serde(default)]
-    pub root_id: Option<RootId>,
     /// Only Titles whose every file on disk is at least this resolution; a file whose
     /// resolution is unknown is below every one.
     #[serde(default)]
@@ -126,7 +123,7 @@ pub struct TitleListOutput {
 
 pub struct TitleList {
     pub(crate) store: Store,
-    pub(crate) read_only_root_of: ReadOnlyRootOf,
+    pub(crate) read_only_media_path_of: ReadOnlyMediaPathOf,
 }
 
 impl Operation for TitleList {
@@ -134,11 +131,10 @@ impl Operation for TitleList {
     const DESCRIPTION: &'static str = "List the Library's Titles, those with a file on disk, in `sort` order (by name by \
         default, a leading \"The\", \"A\" or \"An\" aside), or only those whose name contains `name`; `held: false` lists the Titles with \
         nothing on disk instead (Wants nothing has arrived for), `held: null` both. `kinds`, \
-        `tags`, `root_id`, `min_resolution`, `below_resolution` and `resolution_unknown` narrow \
-        it further, all together. Each comes with how many of their Parts are out, how many of \
-        those are available, how many are not out yet, the progress of their running \
-        Downloads, the `bytes` of their files on disk and the lowest `resolution` among them. \
-        Titles adopted by \
+        `tags`, `min_resolution`, `below_resolution` and `resolution_unknown` narrow it further, \
+        all together. Each comes with how many of their Parts are out, how many of those are \
+        available, how many are not out yet, the progress of their running Downloads, the \
+        `bytes` of their files on disk and the lowest `resolution` among them. Titles adopted by \
         library_scan are here without a Want.";
     const READ_ONLY: bool = true;
     type Input = TitleListInput;
@@ -154,7 +150,6 @@ impl Operation for TitleList {
             name: input.name.filter(|name| !name.trim().is_empty()),
             held: input.held,
             tags: input.tags,
-            root_id: input.root_id,
             min_resolution: input.min_resolution,
             below_resolution: input.below_resolution,
             resolution_unknown: input.resolution_unknown,
@@ -162,22 +157,22 @@ impl Operation for TitleList {
             offset: input.offset.get(),
             limit: input.limit.get(),
         };
-        let read_only_root_of = self.read_only_root_of.clone();
+        let read_only_media_path_of = self.read_only_media_path_of.clone();
         let page = self
             .store
             .call(move |connection| {
                 let mut page = want::titles(connection, &filter)?;
                 for summary in &mut page.titles {
                     if let Some(state) = summary.want_state
-                        && want::read_only_root(
+                        && want::read_only_media_path(
                             connection,
-                            &read_only_root_of,
+                            &read_only_media_path_of,
                             &summary.title,
                             state,
                         )?
                         .is_some()
                     {
-                        summary.want_state = Some(state.on_read_only_root());
+                        summary.want_state = Some(state.on_read_only_media_path());
                     }
                 }
                 Ok(page)
@@ -283,8 +278,8 @@ pub struct TagAdd(SetTag);
 impl Operation for TagAdd {
     const NAME: &'static str = "tag_add";
     const DESCRIPTION: &'static str = "Add a Tag to a Title. It stays through every refresh, \
-        and a Root holding it is chosen from the Title's next placement on; files already \
-        placed do not move, and the Title stays in the Root they are in.";
+        and a Media path holding it is chosen from the Title's next placement on; files already \
+        placed do not move, and the Title stays in the Media path they are in.";
     type Input = TagInput;
     type Output = Title;
 
@@ -316,19 +311,19 @@ pub struct PlacementExplainInput {
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct PlacementExplainOutput {
     pub title: Title,
-    pub choice: RootChoice,
+    pub choice: MediaPathChoice,
 }
 
 pub struct PlacementExplain {
     store: Store,
-    placement: RootChooser,
+    placement: MediaPathChooser,
 }
 
 impl Operation for PlacementExplain {
     const NAME: &'static str = "placement_explain";
-    const DESCRIPTION: &'static str = "Say which Root a Title's files go to and why: the Root \
+    const DESCRIPTION: &'static str = "Say which Media path a Title's files go to and why: the Media path \
         its files are already in, else the one picked at want_add, else the one holding \
-        its narrowest Tag, else the default Root. Changes nothing.";
+        its narrowest Tag, else the default Media path. Changes nothing.";
     const READ_ONLY: bool = true;
     type Input = PlacementExplainInput;
     type Output = PlacementExplainOutput;
@@ -342,7 +337,7 @@ impl Operation for PlacementExplain {
             .store
             .call(move |connection| {
                 let title = want::title(connection, &input.title_id)?;
-                let placed = media_file::roots_of_title(connection, &title.id)?;
+                let placed = media_file::media_paths_of_title(connection, &title.id)?;
                 Ok((title, placed))
             })
             .await?;

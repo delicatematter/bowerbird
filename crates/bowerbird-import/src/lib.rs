@@ -11,7 +11,7 @@ mod replay;
 mod root_folder;
 
 pub use arr::ApiKey;
-pub use import_item::{FoundFile, ImportCounts, Roots, import_item};
+pub use import_item::{FoundFile, ImportCounts, MediaPaths, import_item};
 pub use import_source::ImportSource;
 pub use monitored::{EpisodeMonitoring, SeasonMonitoring, ShowMonitoring, SourceFile, SourceItem};
 pub use operations::{ImportFound, ImportInput, ImportState, SourceFound, register};

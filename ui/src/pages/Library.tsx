@@ -14,7 +14,6 @@ import {
   rereader,
   toOperationError,
   useLoad,
-  useRoots,
 } from "../common";
 import { liveDownload, onChange, rereadsLibrary, useNow } from "../live";
 import type { OperationError } from "../api";
@@ -57,7 +56,7 @@ const SORTS: { label: string; value: TitleSort }[] = [
 ];
 
 /** The Library's filters and sort, as its address holds them (`/?kind=film&sort=added`). */
-type Filters = { name: string; kind: string; tags: string[]; root: string; quality: string; sort: TitleSort };
+type Filters = { name: string; kind: string; tags: string[]; quality: string; sort: TitleSort };
 
 function filtersOf(query: URLSearchParams): Filters {
   const quality = query.get("quality") ?? "";
@@ -65,7 +64,6 @@ function filtersOf(query: URLSearchParams): Filters {
     name: query.get("name") ?? "",
     kind: KINDS.some((k) => k.value === query.get("kind")) ? (query.get("kind") ?? "") : "",
     tags: query.getAll("tag"),
-    root: query.get("root") ?? "",
     quality: QUALITIES.some((q) => q.value === quality) ? quality : "",
     sort: SORTS.find((s) => s.value === query.get("sort"))?.value ?? "name",
   };
@@ -76,7 +74,6 @@ function addressOf(filters: Filters): string {
   if (filters.name) query.set("name", filters.name);
   if (filters.kind) query.set("kind", filters.kind);
   for (const tag of filters.tags) query.append("tag", tag);
-  if (filters.root) query.set("root", filters.root);
   if (filters.quality) query.set("quality", filters.quality);
   if (filters.sort !== "name") query.set("sort", filters.sort);
   const search = query.toString();
@@ -98,7 +95,7 @@ export function Library() {
   const { query } = useLocation();
   const filters = filtersOf(query);
   const address = addressOf(filters);
-  const filtered = Boolean(filters.name || filters.kind || filters.tags.length || filters.root || filters.quality);
+  const filtered = Boolean(filters.name || filters.kind || filters.tags.length || filters.quality);
   const setFilters = (next: Partial<Filters>) => redirect(addressOf({ ...filters, ...next }));
   const [typed, setTyped] = useState(filters.name);
   // The name this page last wrote: any other change to the address (Back, Clear) is typed over.
@@ -137,7 +134,6 @@ export function Library() {
       kinds: KINDS.find((k) => k.value === filters.kind)?.kinds ?? [],
       name: filters.name || undefined,
       tags: filters.tags,
-      root_id: filters.root || undefined,
       ...QUALITIES.find((q) => q.value === filters.quality)?.ask,
       sort: filters.sort,
       offset,
@@ -212,7 +208,7 @@ export function Library() {
   const titles = list?.titles ?? [];
   const total = list?.total;
   const all = list?.all;
-  const noRoot = onboarding.status === "ready" && onboarding.value.roots === 0 && total === 0 && !filtered;
+  const noMediaPath = onboarding.status === "ready" && onboarding.value.media_paths === 0 && total === 0 && !filtered;
   const clear = () => {
     written.current = "";
     setTyped("");
@@ -256,7 +252,6 @@ export function Library() {
           seen={titles.flatMap((summary) => summary.title.tags)}
           onChange={(tags) => setFilters({ tags })}
         />
-        <RootFilter root={filters.root} onChange={(root) => setFilters({ root })} />
         <select
           aria-label="Quality held"
           value={filters.quality}
@@ -286,12 +281,12 @@ export function Library() {
         )}
       </div>
       {error && <ErrorBox error={error} />}
-      {noRoot && (
-        <p className="no-root">
+      {noMediaPath && (
+        <p className="no-media-path">
           No media path · <Link to={ONBOARDING_PATH}>Add one</Link>
         </p>
       )}
-      {!error && !noRoot && total === 0 && !loading && (
+      {!error && !noMediaPath && total === 0 && !loading && (
         filtered ? (
           <Empty title="No matches">
             <button type="button" onClick={clear}>
@@ -362,23 +357,6 @@ function TagFilter(props: { tags: string[]; seen: string[]; onChange: (tags: str
         ))}
       </datalist>
     </div>
-  );
-}
-
-/** Only with more than one Root to tell apart. */
-function RootFilter({ root, onChange }: { root: string; onChange: (root: string) => void }) {
-  const roots = useRoots();
-  const ids = roots.status === "ready" ? Object.keys(roots.value.roots).sort() : [];
-  if (ids.length < 2 && !root) return null;
-  return (
-    <select aria-label="Root" value={root} onChange={(event) => onChange(event.target.value)}>
-      <option value="">Every Root</option>
-      {ids.map((id) => (
-        <option key={id} value={id}>
-          {id}
-        </option>
-      ))}
-    </select>
   );
 }
 

@@ -1,4 +1,4 @@
-//! The Guard: the one way a file under a Root is deleted or overwritten. The table of
+//! The Guard: the one way a file under a Media path is deleted or overwritten. The table of
 //! every path that can is docs/architecture/file-safety.md.
 #![allow(
     clippy::disallowed_methods,
@@ -12,7 +12,7 @@ use std::os::unix::fs::MetadataExt;
 use std::path::{Component, Path, PathBuf};
 
 use bowerbird_core::Library;
-use bowerbird_core::id::{MediaFileId, PartId, RootId, TitleId};
+use bowerbird_core::id::{MediaFileId, MediaPathId, PartId, TitleId};
 use bowerbird_store::{StoreError, record};
 use rusqlite::{Connection, OptionalExtension};
 
@@ -35,7 +35,7 @@ pub enum Clearance {
 pub struct Cleared {
     /// Resolved: no symlink in its folders.
     path: PathBuf,
-    root: PathBuf,
+    media_path: PathBuf,
     identity: Identity,
 }
 
@@ -78,9 +78,9 @@ impl From<&Metadata> for Identity {
 }
 
 /// Checks, in the caller's transaction and before it marks the row, that the live row
-/// `file_id` of `part_id` may have its file deleted: inside its Root once symlinks and `..`
+/// `file_id` of `part_id` may have its file deleted: inside its Media path once symlinks and `..`
 /// are resolved, a regular file, and not the file of a live row of another Title under any
-/// Root or spelling. `going` are the rows this change retires with it.
+/// Media path or spelling. `going` are the rows this change retires with it.
 pub fn clear(
     connection: &Connection,
     library: &Library,
@@ -105,7 +105,7 @@ pub fn clear(
     };
     let MediaFile {
         part_id: owner,
-        root_id,
+        media_path_id,
         path,
         ..
     } = record::decode("media_file", file_id.as_str(), &body)?;
@@ -114,7 +114,7 @@ pub fn clear(
             "{path} is not a file of {part_id}"
         )));
     }
-    let located = match locate(library, &root_id, &path) {
+    let located = match locate(library, &media_path_id, &path) {
         Ok(located) => located,
         Err(reason) => return Ok(Clearance::Refused(reason)),
     };
@@ -143,12 +143,12 @@ pub fn clear(
     }
     Ok(Clearance::Delete(Cleared {
         path: located.path,
-        root: located.root,
+        media_path: located.media_path,
         identity,
     }))
 }
 
-/// Deletes a cleared file, if it is still the one cleared and still inside its Root.
+/// Deletes a cleared file, if it is still the one cleared and still inside its Media path.
 /// `Ok(false)` when it is already gone.
 pub fn delete(cleared: &Cleared) -> io::Result<bool> {
     let changed = || {
@@ -159,7 +159,7 @@ pub fn delete(cleared: &Cleared) -> io::Result<bool> {
     };
     let parent = cleared.path.parent().ok_or_else(changed)?;
     match fs::canonicalize(parent) {
-        Ok(now) if now == parent && now.starts_with(&cleared.root) => {}
+        Ok(now) if now == parent && now.starts_with(&cleared.media_path) => {}
         Ok(_) => return Err(changed()),
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(false),
         Err(error) => return Err(error),
@@ -176,18 +176,18 @@ pub fn delete(cleared: &Cleared) -> io::Result<bool> {
     Ok(true)
 }
 
-/// What placing `source` at `path` in the Root finds there. Only the Parts' own file may
+/// What placing `source` at `path` in the Media path finds there. Only the Parts' own file may
 /// be retired; a copy of `source` itself is a placement a restart cut short.
 pub fn overwrite(
     connection: &Connection,
     library: &Library,
-    root_id: &RootId,
+    media_path_id: &MediaPathId,
     path: &LibraryPath,
     title_id: &TitleId,
     parts: &[PartId],
     source: &Path,
 ) -> Result<Overwrite, StoreError> {
-    let located = match locate(library, root_id, path) {
+    let located = match locate(library, media_path_id, path) {
         Ok(located) => located,
         Err(reason) => return Ok(Overwrite::Refused(reason)),
     };
@@ -217,7 +217,7 @@ pub fn overwrite(
     if !holders.is_empty() {
         return Ok(Overwrite::Retire(Cleared {
             path: located.path,
-            root: located.root,
+            media_path: located.media_path,
             identity,
         }));
     }
@@ -227,21 +227,24 @@ pub fn overwrite(
 }
 
 /// Why the files of a Download must not be deleted with it, if they must not: one lies in
-/// a Root once symlinks are resolved, so it may be, or become, a Library file.
+/// a Media path once symlinks are resolved, so it may be, or become, a Library file.
 pub fn inside_library<'a>(
     library: &Library,
     files: impl IntoIterator<Item = &'a Path>,
 ) -> Option<String> {
-    let roots: Vec<(&RootId, PathBuf)> = library
-        .roots
+    let media_paths: Vec<(&MediaPathId, PathBuf)> = library
+        .media_paths
         .iter()
-        .filter_map(|(id, root)| Some((id, fs::canonicalize(&root.path).ok()?)))
+        .filter_map(|(id, media_path)| Some((id, fs::canonicalize(&media_path.path).ok()?)))
         .collect();
     for file in files {
         let resolved = fs::canonicalize(file).unwrap_or_else(|_| file.to_path_buf());
-        if let Some((id, _)) = roots.iter().find(|(_, root)| resolved.starts_with(root)) {
+        if let Some((id, _)) = media_paths
+            .iter()
+            .find(|(_, media_path)| resolved.starts_with(media_path))
+        {
             return Some(format!(
-                "{} is inside Root {id}: the download client saves into the Library",
+                "{} is inside Media path {id}: the download client saves into the Library",
                 file.display()
             ));
         }
@@ -252,26 +255,36 @@ pub fn inside_library<'a>(
 struct Located {
     /// Its folders resolved.
     path: PathBuf,
-    root: PathBuf,
+    media_path: PathBuf,
 }
 
-/// Where a Library path is on disk, if it stays inside its Root. Folders that do not
+/// Where a Library path is on disk, if it stays inside its Media path. Folders that do not
 /// exist yet are fine: they cannot be symlinks.
-fn locate(library: &Library, root_id: &RootId, path: &LibraryPath) -> Result<Located, String> {
-    let Some(root) = library.root(root_id) else {
-        return Err(format!("{path}: its Root {root_id} is not in config"));
+fn locate(
+    library: &Library,
+    media_path_id: &MediaPathId,
+    path: &LibraryPath,
+) -> Result<Located, String> {
+    let Some(media_path) = library.media_path(media_path_id) else {
+        return Err(format!(
+            "{path}: its Media path {media_path_id} is not in config"
+        ));
     };
     let relative = Path::new(path.as_str());
     let normal = relative
         .components()
         .all(|component| matches!(component, Component::Normal(_)));
     let Some(name) = relative.file_name().filter(|_| normal) else {
-        return Err(format!("{path} is not a plain path inside a Root"));
+        return Err(format!("{path} is not a plain path inside a Media path"));
     };
-    let root_path = fs::canonicalize(&root.path)
-        .map_err(|error| format!("Root {root_id} at {}: {error}", root.path.display()))?;
-    let joined = root.path.join(relative);
-    let mut parent = joined.parent().unwrap_or(&root.path).to_path_buf();
+    let media_path_dir = fs::canonicalize(&media_path.path).map_err(|error| {
+        format!(
+            "Media path {media_path_id} at {}: {error}",
+            media_path.path.display()
+        )
+    })?;
+    let joined = media_path.path.join(relative);
+    let mut parent = joined.parent().unwrap_or(&media_path.path).to_path_buf();
     let mut missing = Vec::new();
     let resolved = loop {
         match fs::canonicalize(&parent) {
@@ -288,9 +301,9 @@ fn locate(library: &Library, root_id: &RootId, path: &LibraryPath) -> Result<Loc
             Err(error) => return Err(format!("{path}: {error}")),
         }
     };
-    if !resolved.starts_with(&root_path) {
+    if !resolved.starts_with(&media_path_dir) {
         return Err(format!(
-            "{path} leads out of Root {root_id} to {}",
+            "{path} leads out of Media path {media_path_id} to {}",
             resolved.display()
         ));
     }
@@ -301,7 +314,7 @@ fn locate(library: &Library, root_id: &RootId, path: &LibraryPath) -> Result<Loc
     located.push(name);
     Ok(Located {
         path: located,
-        root: root_path,
+        media_path: media_path_dir,
     })
 }
 
@@ -320,8 +333,8 @@ fn not_a_file(path: &LibraryPath, metadata: &Metadata) -> Option<String> {
     }
 }
 
-/// A live row other than `excluded`, of any Root, whose file is the one at `identity`:
-/// by inode, so another spelling on a case-insensitive filesystem, a Root inside another
+/// A live row other than `excluded`, of any Media path, whose file is the one at `identity`:
+/// by inode, so another spelling on a case-insensitive filesystem, a Media path inside another
 /// or a symlinked folder still counts. Only rows with the same file name, ignoring ASCII
 /// case, are looked at.
 fn same_file(
@@ -333,7 +346,7 @@ fn same_file(
 ) -> Result<Vec<(TitleId, Holder)>, StoreError> {
     let name = path.as_str().rsplit('/').next().unwrap_or(path.as_str());
     let mut statement = connection.prepare(
-        "SELECT media_file.id, media_file.part_id, root_id, path, part.title_id
+        "SELECT media_file.id, media_file.part_id, media_path_id, path, part.title_id
          FROM media_file JOIN part ON part.id = media_file.part_id
          WHERE lower(substr(path, -length(?1))) = lower(?1)
              AND (length(path) = length(?1) OR substr(path, -length(?1) - 1, 1) = '/')
@@ -344,21 +357,21 @@ fn same_file(
         Ok((
             row.get::<_, MediaFileId>(0)?,
             row.get::<_, PartId>(1)?,
-            RootId::new(row.get::<_, String>(2)?),
+            MediaPathId::new(row.get::<_, String>(2)?),
             LibraryPath::new(row.get::<_, String>(3)?),
             row.get::<_, TitleId>(4)?,
         ))
     })?;
     let mut found = Vec::new();
     for row in rows {
-        let (id, part_id, root_id, other, title_id) = row?;
+        let (id, part_id, media_path_id, other, title_id) = row?;
         if excluded.contains(&id) {
             continue;
         }
-        let Some(root) = library.root(&root_id) else {
+        let Some(media_path) = library.media_path(&media_path_id) else {
             continue;
         };
-        let Ok(metadata) = fs::metadata(root.path.join(other.as_str())) else {
+        let Ok(metadata) = fs::metadata(media_path.path.join(other.as_str())) else {
             continue;
         };
         if Identity::from(&metadata) == identity {
@@ -366,7 +379,7 @@ fn same_file(
                 title_id,
                 Holder {
                     part_id,
-                    root_id,
+                    media_path_id,
                     path: other,
                 },
             ));
@@ -377,13 +390,13 @@ fn same_file(
 
 struct Holder {
     part_id: PartId,
-    root_id: RootId,
+    media_path_id: MediaPathId,
     path: LibraryPath,
 }
 
 impl fmt::Display for Holder {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{} in Root {}", self.path, self.root_id)
+        write!(f, "{} in Media path {}", self.path, self.media_path_id)
     }
 }
 

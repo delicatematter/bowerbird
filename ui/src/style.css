@@ -1083,7 +1083,7 @@ main {
   flex-basis: 200px;
 }
 
-.no-root {
+.no-media-path {
   color: var(--dim);
 }
 
@@ -2141,24 +2141,24 @@ tr.arrived {
 
 /* ---- On disk */
 
-.roots {
+.media-paths {
   display: grid;
   gap: 12px;
   margin-bottom: 12px;
 }
 
-.roots .panel {
+.media-paths .panel {
   margin: 0;
 }
 
-.disk-roots,
+.disk-media-paths,
 .disk-files {
   margin: 12px 0 0;
   padding: 0;
   list-style: none;
 }
 
-.disk-roots li {
+.disk-media-paths li {
   display: grid;
   grid-template-columns: minmax(12rem, 1fr) 2fr auto;
   gap: 12px;
@@ -2167,7 +2167,7 @@ tr.arrived {
   border-top: 1px solid var(--rule);
 }
 
-.disk-root-refused {
+.disk-media-path-refused {
   grid-column: 1 / -1;
   padding: 8px 12px;
   border-radius: 6px;
@@ -2175,7 +2175,7 @@ tr.arrived {
   box-shadow: inset 2px 0 0 var(--red);
 }
 
-.disk-root-refused p {
+.disk-media-path-refused p {
   margin: 4px 0;
 }
 
@@ -3076,7 +3076,7 @@ button.help-mark:focus-visible {
     min-width: 0;
   }
 
-  .disk-roots li {
+  .disk-media-paths li {
     grid-template-columns: minmax(0, 1fr);
   }
 

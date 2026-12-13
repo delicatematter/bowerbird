@@ -12,7 +12,7 @@ import {
   useAction,
   useChoices,
   useLoad,
-  useRoots,
+  useMediaPaths,
 } from "../common";
 import { Confirm, useConfirm } from "../confirm";
 import type { LiveMessage } from "../live";
@@ -84,7 +84,7 @@ export function Warnings() {
   );
 }
 
-/** What a Warning is about, by name, linked to its page: a Title, Metadata source, Indexer or Root. */
+/** What a Warning is about, by name, linked to its page: a Title, Metadata source, Indexer or Media path. */
 export function WarningSubject({ warning }: { warning: Warning }) {
   const { title } = warning;
   if (title) {
@@ -97,15 +97,15 @@ export function WarningSubject({ warning }: { warning: Warning }) {
   }
   if (warning.indexer_id) return <Link to="/settings/indexers">{warning.indexer_id}</Link>;
   if (warning.kind === "client_unavailable") return <Link to="/settings/downloads">{DOWNLOAD_CLIENT}</Link>;
-  return <Link to="/settings/disk">{warning.root_id}</Link>;
+  return <Link to="/settings/disk">{warning.media_path_id}</Link>;
 }
 
 const DOWNLOAD_CLIENT = "Download client";
 
-/** A Root's path as Config gives it now. */
-function RootPath({ rootId }: { rootId: string }) {
-  const roots = useRoots();
-  const path = roots.status === "ready" ? roots.value.roots[rootId]?.path : undefined;
+/** A Media path's path as Config gives it now. */
+function MediaPathPath({ mediaPathId }: { mediaPathId: string }) {
+  const media_paths = useMediaPaths();
+  const path = media_paths.status === "ready" ? media_paths.value.media_paths[mediaPathId]?.path : undefined;
   if (!path) return null;
   return (
     <>
@@ -138,7 +138,7 @@ export function WarningItem({ warning, compact }: { warning: WarningDetail; comp
         {warning.dismissed && <span className="pill pill-wait">Dismissed</span>}
       </div>
       <dl className="facts">
-        {warning.root_id && <RootPath rootId={warning.root_id} />}
+        {warning.media_path_id && <MediaPathPath mediaPathId={warning.media_path_id} />}
         {episodes && (
           <>
             <dt>Episodes</dt>
@@ -367,10 +367,10 @@ function titleWords(warning: Warning): string {
   return `${title.name}${title.year != null ? ` (${title.year})` : ""}`;
 }
 
-/** The subject in words: "Severance (2022) S01E02", "TMDB", an Indexer or a Root. */
+/** The subject in words: "Severance (2022) S01E02", "TMDB", an Indexer or a Media path. */
 function aboutWords(warning: Warning): string {
   if (warning.title) return [titleWords(warning), episodesLabel(partNumbers(warning.parts))].filter(Boolean).join(" ");
   if (warning.metadata_source) return METADATA_SOURCE_LABEL[warning.metadata_source];
   if (warning.kind === "client_unavailable") return DOWNLOAD_CLIENT;
-  return warning.indexer_id ?? warning.root_id ?? "";
+  return warning.indexer_id ?? warning.media_path_id ?? "";
 }

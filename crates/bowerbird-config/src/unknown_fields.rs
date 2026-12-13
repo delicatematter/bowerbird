@@ -116,7 +116,7 @@ mod tests {
         url: String,
         /// A doc comment puts the `$ref` beside a description.
         limit: Option<Limit>,
-        roots: BTreeMap<String, Limit>,
+        media_paths: BTreeMap<String, Limit>,
         spare: Option<BTreeMap<String, Limit>>,
         levels: Vec<Limit>,
         arguments: serde_json::Map<String, Value>,
@@ -136,7 +136,7 @@ mod tests {
             "url": "u",
             "gone": 1,
             "limit": {"per_minute": 1, "burst": 2},
-            "roots": {"films": {"per_minute": 1, "old": true}},
+            "media_paths": {"films": {"per_minute": 1, "old": true}},
             "spare": {"a": {"per_minute": 1, "old": true}},
             "levels": [{"per_minute": 1}, {"per_minute": 2, "size": 3}],
             "arguments": {"anything": 1},
@@ -155,7 +155,7 @@ mod tests {
                 ("gone", "gone"),
                 ("levels.1.size", "levels.*.size"),
                 ("limit.burst", "limit.burst"),
-                ("roots.films.old", "roots.films.old"),
+                ("media_paths.films.old", "media_paths.films.old"),
                 ("spare.a.old", "spare.a.old"),
             ]
         );
@@ -164,7 +164,7 @@ mod tests {
             json!({
                 "url": "u",
                 "limit": {"per_minute": 1},
-                "roots": {"films": {"per_minute": 1}},
+                "media_paths": {"films": {"per_minute": 1}},
                 "spare": {"a": {"per_minute": 1}},
                 "levels": [{"per_minute": 1}, {"per_minute": 2}],
                 "arguments": {"anything": 1},

@@ -18,7 +18,7 @@ pub struct SourceItem {
     /// A show's; `None` for a film.
     pub show: Option<ShowMonitoring>,
     pub files: Vec<SourceFile>,
-    /// The source's tag labels, and the Tag its root folder's Root holds.
+    /// The source's tag labels, and the Tag its root folder's Media path holds.
     pub tags: Vec<String>,
     /// The source's root folder it lies under, at the path the source sees.
     pub root_folder: Option<PathBuf>,
@@ -60,7 +60,7 @@ impl ShowMonitoring {
     /// Every season whole is `"all"`, with `specials` when season 0 is whole too; season 0
     /// left out entirely still counts as whole. Following is `future`.
     ///
-    /// An episode in `outside`, held by the source outside every Root, counts as not monitored.
+    /// An episode in `outside`, held by the source outside every Media path, counts as not monitored.
     pub fn scope(&self, outside: &BTreeSet<PartNumber>) -> Scope {
         let mut seasons = BTreeSet::new();
         let mut parts = BTreeSet::new();
@@ -238,7 +238,7 @@ mod tests {
     }
 
     #[test]
-    fn episodes_held_outside_every_root_leave_the_scope() {
+    fn episodes_held_outside_every_media_path_leave_the_scope() {
         let show = ShowMonitoring {
             seasons: vec![
                 season(0, false, &[true]),

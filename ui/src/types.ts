@@ -20,8 +20,8 @@ export type AllWord = "all";
 export type ApiKey = string;
 
 export type AttemptFile = {
+  media_path_id: MediaPathId;
   path: LibraryPath;
-  root_id: RootId;
 };
 
 /** The main audio track's format. Atmos rides on TrueHD or E-AC-3 and is not told apart. */
@@ -454,7 +454,7 @@ export type ImportCounts = {
   files_known: number;
   /** Recorded by the source, not on disk. */
   files_not_found: number;
-  /** Under no Root: counted, never moved. */
+  /** Under no Media path: counted, never moved. */
   files_outside: number;
   films: number;
   shows: number;
@@ -617,7 +617,7 @@ export type Known = {
 /** An audio language a release names. */
 export type Language = "afrikaans" | "albanian" | "arabic" | "bengali" | "bulgarian" | "catalan" | "chinese" | "croatian" | "czech" | "danish" | "dutch" | "english" | "estonian" | "finnish" | "flemish" | "french" | "georgian" | "german" | "greek" | "hebrew" | "hindi" | "hungarian" | "icelandic" | "indonesian" | "irish" | "italian" | "japanese" | "kannada" | "korean" | "latvian" | "lithuanian" | "malayalam" | "marathi" | "mongolian" | "norwegian" | "persian" | "polish" | "portuguese" | "portuguese_br" | "romanian" | "romansh" | "russian" | "serbian" | "slovak" | "spanish" | "spanish_latino" | "swedish" | "tagalog" | "tamil" | "telugu" | "thai" | "turkish" | "ukrainian" | "urdu" | "vietnamese" | "original";
 
-/** A Root's last scan, whether or not it changed anything. */
+/** A Media path's last scan, whether or not it changed anything. */
 export type LastScan = {
   adopted: number;
   /** RFC 3339, UTC. */
@@ -693,7 +693,7 @@ export type LevelSummary = {
   two_hours: TwoHours;
 };
 
-/** A path in the Library, relative to its Root, with `/` between components. */
+/** A path in the Library, relative to its Media path, with `/` between components. */
 export type LibraryPath = string;
 
 export type ListedIndexer = {
@@ -944,27 +944,27 @@ export type LoggedEvent = {
   gone: number;
   /** Files already recorded by an earlier scan or placement. */
   known: number;
+  media_path_id: MediaPathId;
   name: "library_scanned";
-  /** Titles given the Library's `adopted_profile`, from any Root. */
+  /** Titles given the Library's `adopted_profile`, from any Media path. */
   profiled: number;
-  root_id: RootId;
   /** Titles that got a newly adopted media file. */
   titles: number;
   unmatched: number;
 } | {
   /** The Caller, as `Caller` displays. */
   by: string;
+  media_path_id: MediaPathId;
   name: "library_adopted";
-  /** Relative to the Root. */
+  /** Relative to the Media path. */
   path: string;
-  root_id: RootId;
   title: Title;
 } | {
   /** The Caller, as `Caller` displays. */
   by: string;
+  media_path_id: MediaPathId;
   name: "library_ignored";
   path: string;
-  root_id: RootId;
 } | {
   indexer_id: IndexerId;
   name: "feed_gap";
@@ -1059,6 +1059,105 @@ export type MatchAttempt = {
 
 /** A media file's id, `media_file_` and 17 letters or digits. */
 export type MediaFileId = string;
+
+/** Where a Title's files go, and why. */
+export type MediaPathChoice = {
+  /**
+   * Every Media path that holds one of the Title's Tags, in the order they are chosen: one
+   * holding a narrower Tag before one holding `film` or `show`, then by name. A person
+   * may pick any of them at want_add.
+   */
+  holders: MediaPathId[];
+  media_path_id: MediaPathId;
+  /** The Media path's absolute path. */
+  path: string;
+  reason: MediaPathReason;
+};
+
+/** What the store holds in a Media path. */
+export type MediaPathHeld = {
+  /** Live files in the Media path, a removed Title's kept ones too. */
+  files: number;
+  /** Held Titles with a live file in the Media path. */
+  titles: number;
+};
+
+/** A Media path's id, as the Library's Config item names it. */
+export type MediaPathId = string;
+
+/** A Media path's last probe. */
+export type MediaPathProbe = {
+  /** Why the probe could not write in the Media path. */
+  error?: string | null;
+  found?: StorageProbe | null;
+  media_path_id: MediaPathId;
+  /** The path probed; a probe of another path says nothing about this one. */
+  path: string;
+  /** RFC 3339, UTC. */
+  probed_at: string;
+};
+
+export type MediaPathReason = "already_there" | "picked" | "holds" | "default";
+
+/** What a scan found in one Media path: counts, and the first few of each list. */
+export type MediaPathScan = {
+  /**
+   * Parts adopted: a multi-episode file counts once for each episode it holds, and a
+   * file marked gone that is back counts again.
+   */
+  adopted: number;
+  /** The first 20 adopted; `title_list` lists every Held Title. */
+  first_adopted: Adopted[];
+  /** The first 20 marked gone; `warning_list` has their `file_gone` Warnings. */
+  first_gone: LibraryPath[];
+  /** The first 20 not matched, by path; `library_unmatched` lists them all. */
+  first_unmatched: Unmatched[];
+  /**
+   * Media files missing from disk, now marked gone. Each Title that lost its file
+   * raises a `file_gone` Warning; nothing is fetched until a person answers it.
+   */
+  gone: number;
+  /** Files already recorded by an earlier scan or placement. */
+  known: number;
+  /**
+   * Why this Media path was not scanned, changing nothing in it. The other Media paths are
+   * scanned regardless.
+   */
+  refused?: ScanRefusal | null;
+  /** Files it could not match. */
+  unmatched: number;
+};
+
+export type MediaPathStatus = {
+  /**
+   * What a placement here tries, in order: Config's, else the probe's, else `zfs`'s.
+   * Empty while the probe found the Media path read-only: nothing can be placed there.
+   */
+  effective_methods: PlacementMethod[];
+  /** What the store holds in it now, not what the last scan saw. */
+  held: MediaPathHeld;
+  holds?: Tag | null;
+  /** The last scan of the path. Absent until scanned. */
+  last_scan?: LastScan | null;
+  path: string;
+  /** Absent until the worker of a running `serve` has probed this path. */
+  probe?: MediaPathProbe | null;
+  /**
+   * Why scans refuse the path: the latest scan's refusal, kept while its `scan_refused`
+   * Warning is open; or, as the disk is now, an overlap with another Media path or one of
+   * Bowerbird's own folders, which placements refuse too.
+   */
+  refused?: ScanRefusal | null;
+  /** As Config gives it; unset fields mean the probe decides. */
+  storage: Storage;
+};
+
+/** An `Unmatched` with its Media path, as library_unmatched lists it. */
+export type MediaPathUnmatched = {
+  media_path_id: MediaPathId;
+  path: LibraryPath;
+  reason: Unmatchable;
+};
 
 /** Which service a Metadata source asks. */
 export type MetadataSourceName = "tmdb" | "skyhook" | "radarr_metadata";
@@ -1437,113 +1536,14 @@ export type Revision = {
   version: number;
 };
 
-/** Where a Title's files go, and why. */
-export type RootChoice = {
-  /**
-   * Every Root that holds one of the Title's Tags, in the order they are chosen: one
-   * holding a narrower Tag before one holding `film` or `show`, then by name. A person
-   * may pick any of them at want_add.
-   */
-  holders: RootId[];
-  /** The Root's absolute path. */
-  path: string;
-  reason: RootReason;
-  root_id: RootId;
-};
-
 /** One root folder of a source, as `import_check` shows it. */
 export type RootFolderFound = {
+  /** The Media path it matches; none and its Titles get no Tag from it. */
+  media_path_id: MediaPathId | null;
   /** As the source gave it. */
   path: string;
-  /** The Root it matches; none and its Titles get no Tag from it. */
-  root_id: RootId | null;
   /** Its films or shows. */
   titles: number;
-};
-
-/** What the store holds in a Root. */
-export type RootHeld = {
-  /** Live files in the Root, a removed Title's kept ones too. */
-  files: number;
-  /** Held Titles with a live file in the Root. */
-  titles: number;
-};
-
-/** A Root's id, as the Library's Config item names it. */
-export type RootId = string;
-
-/** A Root's last probe. */
-export type RootProbe = {
-  /** Why the probe could not write in the Root. */
-  error?: string | null;
-  found?: StorageProbe | null;
-  /** The path probed; a probe of another path says nothing about this one. */
-  path: string;
-  /** RFC 3339, UTC. */
-  probed_at: string;
-  root_id: RootId;
-};
-
-export type RootReason = "already_there" | "picked" | "holds" | "default";
-
-/** What a scan found in one Root: counts, and the first few of each list. */
-export type RootScan = {
-  /**
-   * Parts adopted: a multi-episode file counts once for each episode it holds, and a
-   * file marked gone that is back counts again.
-   */
-  adopted: number;
-  /** The first 20 adopted; `title_list` lists every Held Title. */
-  first_adopted: Adopted[];
-  /** The first 20 marked gone; `warning_list` has their `file_gone` Warnings. */
-  first_gone: LibraryPath[];
-  /** The first 20 not matched, by path; `library_unmatched` lists them all. */
-  first_unmatched: Unmatched[];
-  /**
-   * Media files missing from disk, now marked gone. Each Title that lost its file
-   * raises a `file_gone` Warning; nothing is fetched until a person answers it.
-   */
-  gone: number;
-  /** Files already recorded by an earlier scan or placement. */
-  known: number;
-  /**
-   * Why this Root was not scanned, changing nothing in it. The other Roots are
-   * scanned regardless.
-   */
-  refused?: ScanRefusal | null;
-  /** Files it could not match. */
-  unmatched: number;
-};
-
-export type RootStatus = {
-  /**
-   * What a placement here tries, in order: Config's, else the probe's, else `zfs`'s.
-   * Empty while the probe found the Root read-only: nothing can be placed there.
-   */
-  effective_methods: PlacementMethod[];
-  /** What the store holds in it now, not what the last scan saw. */
-  held: RootHeld;
-  holds?: Tag | null;
-  /** The last scan of the path. Absent until scanned. */
-  last_scan?: LastScan | null;
-  path: string;
-  /** Absent until the worker of a running `serve` has probed this path. */
-  probe?: RootProbe | null;
-  /**
-   * Why scans refuse the path: the latest scan's refusal, kept while its `scan_refused`
-   * Warning is open; or, as the disk is now, an overlap with another Root or one of
-   * Bowerbird's own folders, which placements refuse too.
-   */
-  refused?: ScanRefusal | null;
-  /** As Config gives it; unset fields mean the probe decides. */
-  storage: Storage;
-};
-
-/** An `Unmatched` with its Root, as library_unmatched lists it. */
-export type RootUnmatched = {
-  path: LibraryPath;
-  reason: Unmatchable;
-  root_id: RootId;
 };
 
 /** One Rule's verdict on one Release, with a reason a person can read later. */
@@ -1579,7 +1579,7 @@ export type SaveFieldError = {
   message: string;
 };
 
-/** Why a scan refused a Root, changing nothing in it. */
+/** Why a scan refused a Media path, changing nothing in it. */
 export type ScanRefusal = {
   /** RFC 3339, UTC. */
   at: string;
@@ -1591,11 +1591,11 @@ export type ScanRefusal = {
   /** The Library's limit when it refused. */
   max_gone_percent: number;
   reason: string;
-  /** Media files recorded in the Root, for `too_many_gone` and `empty`. */
+  /** Media files recorded in the Media path, for `too_many_gone` and `empty`. */
   recorded: number;
 };
 
-/** Why a scan refused a Root. */
+/** Why a scan refused a Media path. */
 export type ScanRefusalCause = "too_many_gone" | "empty" | "missing" | "unreadable" | "overlap" | "failed";
 
 /** A Schedule as the operations answer it. */
@@ -1743,7 +1743,7 @@ export type SecretUse = {
 export type Selection = AllWord | Chosen;
 
 /** What a Field holds, and so which input edits it. */
-export type Shape = "text" | "integer" | "number" | "switch" | "choice" | "secret" | "profile" | "root" | "list" | "map" | "group" | "any";
+export type Shape = "text" | "integer" | "number" | "switch" | "choice" | "secret" | "profile" | "media_path" | "list" | "map" | "group" | "any";
 
 /** Which Metadata source serves shows. */
 export type ShowSource = "tmdb" | "skyhook";
@@ -1827,7 +1827,7 @@ export type Source = "cam" | "telesync" | "telecine" | "workprint" | "dvd" | "tv
 /** What one source holds. */
 export type SourceFound = {
   files: number;
-  /** Files under no Root of the Library. */
+  /** Files under no Media path of the Library. */
   outside: number;
   /** Its root folders by path. */
   root_folders: RootFolderFound[];
@@ -2027,13 +2027,13 @@ export type TitleFile = {
    * Profile, or when it meets none, which is never replaced.
    */
   level: number | null;
+  media_path_id: MediaPathId;
   part_id: PartId;
   path: LibraryPath;
   /** 1, 2, ... for a film stored in several files (cd1, cd2): together they are its file. */
   piece: number | null;
   quality: Quality;
   revision: Revision;
-  root_id: RootId;
   running_seconds?: number | null;
   /**
    * The container is one Bowerbird does not read. A placed one had only its size held
@@ -2153,7 +2153,7 @@ export type TwoHours = {
 /** Why a media file's container is one Bowerbird does not read. */
 export type Unchecked = "disc" | "container";
 
-export type Unmatchable = "no_title" | "no_year" | "no_video" | "disc_folder" | "extra_video" | "no_episode" | "no_show_folder" | "not_utf8" | "unreadable" | "auto_import_off" | "removed";
+export type Unmatchable = "no_title" | "no_year" | "no_video" | "disc_folder" | "extra_video" | "no_episode" | "no_show_folder" | "not_utf8" | "unreadable" | "auto_adopt_off" | "removed";
 
 export type Unmatched = {
   path: LibraryPath;
@@ -2226,8 +2226,8 @@ export type WantDetail = {
    */
   missed: Missed[];
   progress: WantProgress;
-  /** The read-only Root it waits on, while its `state` is `read_only`. */
-  read_only_root?: RootId | null;
+  /** The read-only Media path it waits on, while its `state` is `read_only`. */
+  read_only_media_path?: MediaPathId | null;
   scope: Scope;
   /** When a Job last searched for any of its Parts; RFC 3339, UTC. */
   searched_at?: string | null;
@@ -2276,6 +2276,8 @@ export type Warning = {
   /** The Indexer an `indexer_failing` is about. */
   indexer_id?: IndexerId | null;
   kind: WarningKind;
+  /** The Media path a `scan_refused` or `read_only` is about. */
+  media_path_id?: MediaPathId | null;
   /**
    * The whole Warning in one phrase of values, for agents and logs; pages show the
    * fields. Never an instruction.
@@ -2286,7 +2288,7 @@ export type Warning = {
   /** The Parts it is about; empty for the whole Title. */
   parts: Part[];
   /**
-   * The files it is about, relative to their Root: a `file_gone`'s gone ones, a
+   * The files it is about, relative to their Media path: a `file_gone`'s gone ones, a
    * `videos_beside`'s other videos.
    */
   paths: string[];
@@ -2297,10 +2299,8 @@ export type Warning = {
    * `client_unavailable`.
    */
   reason: string | null;
-  /** The Root a `scan_refused` or `read_only` is about. */
-  root_id?: RootId | null;
   /**
-   * The Title it asks about; absent for a Warning about a Root, a Metadata source, an
+   * The Title it asks about; absent for a Warning about a Media path, a Metadata source, an
    * Indexer or the download client.
    */
   title?: Title | null;
@@ -2320,6 +2320,8 @@ export type WarningDetail = {
   /** The Indexer an `indexer_failing` is about. */
   indexer_id?: IndexerId | null;
   kind: WarningKind;
+  /** The Media path a `scan_refused` or `read_only` is about. */
+  media_path_id?: MediaPathId | null;
   /**
    * The whole Warning in one phrase of values, for agents and logs; pages show the
    * fields. Never an instruction.
@@ -2330,7 +2332,7 @@ export type WarningDetail = {
   /** The Parts it is about; empty for the whole Title. */
   parts: Part[];
   /**
-   * The files it is about, relative to their Root: a `file_gone`'s gone ones, a
+   * The files it is about, relative to their Media path: a `file_gone`'s gone ones, a
    * `videos_beside`'s other videos.
    */
   paths: string[];
@@ -2341,10 +2343,8 @@ export type WarningDetail = {
    * `client_unavailable`.
    */
   reason: string | null;
-  /** The Root a `scan_refused` or `read_only` is about. */
-  root_id?: RootId | null;
   /**
-   * The Title it asks about; absent for a Warning about a Root, a Metadata source, an
+   * The Title it asks about; absent for a Warning about a Media path, a Metadata source, an
    * Indexer or the download client.
    */
   title?: Title | null;
@@ -2456,7 +2456,7 @@ export type ImportGetOutput = {
   /** Why the run stopped short, led by the input field to fix. */
   error: string | null;
   finished_at: string | null;
-  /** The first files under no Root, as their source gave them. */
+  /** The first files under no Media path, as their source gave them. */
   outside: string[];
   running: boolean;
   started_at: string | null;
@@ -2468,7 +2468,7 @@ export type ImportRunOutput = {
   /** Why the run stopped short, led by the input field to fix. */
   error: string | null;
   finished_at: string | null;
-  /** The first files under no Root, as their source gave them. */
+  /** The first files under no Media path, as their source gave them. */
   outside: string[];
   running: boolean;
   started_at: string | null;
@@ -2519,20 +2519,20 @@ export type LibraryAdoptOutput = {
 export type LibraryIgnoreOutput = Record<string, unknown>;
 
 export type LibraryScanOutput = {
-  roots: Record<string, RootScan>;
+  media_paths: Record<string, MediaPathScan>;
 };
 
 export type LibraryUnmatchedOutput = {
-  items: RootUnmatched[];
+  items: MediaPathUnmatched[];
+  /** Every Media path's count whatever the filters; one with none is absent. */
+  media_paths: Record<string, number>;
   /** The `offset` of the next page; null on the last. */
   next_offset: number | null;
-  /** Every reason's count across Roots whatever the filters; one with none is absent. */
+  /** Every reason's count across Media paths whatever the filters; one with none is absent. */
   reasons: Record<string, number>;
-  /** Every Root's count whatever the filters; one with none is absent. */
-  roots: Record<string, number>;
   /** Across every page. */
   total: number;
-  /** Across Roots, those not `removed`: what waits on a person. */
+  /** Across Media paths, those not `removed`: what waits on a person. */
   waiting: number;
 };
 
@@ -2557,24 +2557,36 @@ export type MatchAttemptListOutput = {
   total: number;
 };
 
+export type MediaPathAddOutput = {
+  default_media_path: MediaPathId;
+  media_path_id: MediaPathId;
+  path: string;
+};
+
+export type MediaPathListOutput = {
+  /** Config's `default_media_path`. Absent with no Library. */
+  default_media_path?: MediaPathId | null;
+  media_paths: Record<string, MediaPathStatus>;
+};
+
 export type OnboardingGetOutput = {
-  /** Roots the Library has in Config. */
-  roots: number;
+  /** Media paths the Library has in Config. */
+  media_paths: number;
   skipped: boolean;
-  /** No Root and not skipped: the onboarding page asks for media paths next. */
+  /** No Media path and not skipped: the onboarding page asks for media paths next. */
   unfinished: boolean;
 };
 
 export type OnboardingSkipOutput = {
-  /** Roots the Library has in Config. */
-  roots: number;
+  /** Media paths the Library has in Config. */
+  media_paths: number;
   skipped: boolean;
-  /** No Root and not skipped: the onboarding page asks for media paths next. */
+  /** No Media path and not skipped: the onboarding page asks for media paths next. */
   unfinished: boolean;
 };
 
 export type PlacementExplainOutput = {
-  choice: RootChoice;
+  choice: MediaPathChoice;
   title: Title;
 };
 
@@ -2655,18 +2667,6 @@ export type ReleaseParseOutput = {
   /** The primary title first, then alternatives split on `AKA` or ` / `. */
   titles: string[];
   year: number | null;
-};
-
-export type RootAddOutput = {
-  default_root: RootId;
-  path: string;
-  root_id: RootId;
-};
-
-export type RootListOutput = {
-  /** Config's `default_root`. Absent with no Library. */
-  default_root?: RootId | null;
-  roots: Record<string, RootStatus>;
 };
 
 export type ScheduleListOutput = {
@@ -2898,8 +2898,8 @@ export type TitleGetOutput = {
   parts_processing: number;
   /** Parts not out yet and not `skipped`; not in `parts_out`. */
   parts_unreleased: number;
-  /** The read-only Root its Want waits on, while the Want's `state` is `read_only`. */
-  read_only_root?: RootId | null;
+  /** The read-only Media path its Want waits on, while the Want's `state` is `read_only`. */
+  read_only_media_path?: MediaPathId | null;
   /**
    * The lowest resolution of its files on disk; null when one of them has none read,
    * or none is on disk.
@@ -2924,8 +2924,8 @@ export type TitleListOutput = {
 
 export type TitleLookupOutput = {
   known: Known | null;
-  /** Where its files would go, and every Root that could hold it. Absent without a Library. */
-  root_choice: RootChoice | null;
+  /** Where its files would go, and every Media path that could hold it. Absent without a Library. */
+  media_path_choice: MediaPathChoice | null;
   /**
    * The Kind its show type points to when that is not the `kind` asked: `daily_show`
    * for a talk or news show. Only offered; pass it to want_add to take it.
@@ -2954,7 +2954,7 @@ export type TitleRemoveOutput = {
   files: number;
   /**
    * Files the Guard would not delete, each with why: shared with another Title, a
-   * symlink, outside its Root. They stay on disk for a person to clear.
+   * symlink, outside its Media path. They stay on disk for a person to clear.
    */
   kept: string[];
   title: Title;
@@ -3146,6 +3146,8 @@ export type WarningAnswerOutput = {
   /** The Indexer an `indexer_failing` is about. */
   indexer_id?: IndexerId | null;
   kind: WarningKind;
+  /** The Media path a `scan_refused` or `read_only` is about. */
+  media_path_id?: MediaPathId | null;
   /**
    * The whole Warning in one phrase of values, for agents and logs; pages show the
    * fields. Never an instruction.
@@ -3156,7 +3158,7 @@ export type WarningAnswerOutput = {
   /** The Parts it is about; empty for the whole Title. */
   parts: Part[];
   /**
-   * The files it is about, relative to their Root: a `file_gone`'s gone ones, a
+   * The files it is about, relative to their Media path: a `file_gone`'s gone ones, a
    * `videos_beside`'s other videos.
    */
   paths: string[];
@@ -3167,10 +3169,8 @@ export type WarningAnswerOutput = {
    * `client_unavailable`.
    */
   reason: string | null;
-  /** The Root a `scan_refused` or `read_only` is about. */
-  root_id?: RootId | null;
   /**
-   * The Title it asks about; absent for a Warning about a Root, a Metadata source, an
+   * The Title it asks about; absent for a Warning about a Media path, a Metadata source, an
    * Indexer or the download client.
    */
   title?: Title | null;
@@ -3187,6 +3187,8 @@ export type WarningDismissOutput = {
   /** The Indexer an `indexer_failing` is about. */
   indexer_id?: IndexerId | null;
   kind: WarningKind;
+  /** The Media path a `scan_refused` or `read_only` is about. */
+  media_path_id?: MediaPathId | null;
   /**
    * The whole Warning in one phrase of values, for agents and logs; pages show the
    * fields. Never an instruction.
@@ -3197,7 +3199,7 @@ export type WarningDismissOutput = {
   /** The Parts it is about; empty for the whole Title. */
   parts: Part[];
   /**
-   * The files it is about, relative to their Root: a `file_gone`'s gone ones, a
+   * The files it is about, relative to their Media path: a `file_gone`'s gone ones, a
    * `videos_beside`'s other videos.
    */
   paths: string[];
@@ -3208,10 +3210,8 @@ export type WarningDismissOutput = {
    * `client_unavailable`.
    */
   reason: string | null;
-  /** The Root a `scan_refused` or `read_only` is about. */
-  root_id?: RootId | null;
   /**
-   * The Title it asks about; absent for a Warning about a Root, a Metadata source, an
+   * The Title it asks about; absent for a Warning about a Media path, a Metadata source, an
    * Indexer or the download client.
    */
   title?: Title | null;
@@ -3228,6 +3228,8 @@ export type WarningGetOutput = {
   /** The Indexer an `indexer_failing` is about. */
   indexer_id?: IndexerId | null;
   kind: WarningKind;
+  /** The Media path a `scan_refused` or `read_only` is about. */
+  media_path_id?: MediaPathId | null;
   /**
    * The whole Warning in one phrase of values, for agents and logs; pages show the
    * fields. Never an instruction.
@@ -3238,7 +3240,7 @@ export type WarningGetOutput = {
   /** The Parts it is about; empty for the whole Title. */
   parts: Part[];
   /**
-   * The files it is about, relative to their Root: a `file_gone`'s gone ones, a
+   * The files it is about, relative to their Media path: a `file_gone`'s gone ones, a
    * `videos_beside`'s other videos.
    */
   paths: string[];
@@ -3249,10 +3251,8 @@ export type WarningGetOutput = {
    * `client_unavailable`.
    */
   reason: string | null;
-  /** The Root a `scan_refused` or `read_only` is about. */
-  root_id?: RootId | null;
   /**
-   * The Title it asks about; absent for a Warning about a Root, a Metadata source, an
+   * The Title it asks about; absent for a Warning about a Media path, a Metadata source, an
    * Indexer or the download client.
    */
   title?: Title | null;
@@ -3343,10 +3343,10 @@ export type ImportCheckInput = {
   /** Radarr's Settings > General > API Key. */
   radarr_api_key?: ApiKey | null;
   /**
-   * A Radarr root folder, as Radarr sees it, and the Root whose Tag its films take, where
-   * that Root is at another path. A folder not named takes the Root at its own path.
+   * A Radarr root folder, as Radarr sees it, and the Media path whose Tag its films take, where
+   * that Media path is at another path. A folder not named takes the Media path at its own path.
    */
-  radarr_root_folders?: Record<string, RootId>;
+  radarr_root_folders?: Record<string, MediaPathId>;
   /**
    * Radarr's web address, e.g. `http://radarr:7878`: read for films. Give a Radarr, a
    * Sonarr or both.
@@ -3355,7 +3355,7 @@ export type ImportCheckInput = {
   /** Sonarr's Settings > General > API Key. */
   sonarr_api_key?: ApiKey | null;
   /** As `radarr_root_folders`, for Sonarr's shows. */
-  sonarr_root_folders?: Record<string, RootId>;
+  sonarr_root_folders?: Record<string, MediaPathId>;
   /** Sonarr's web address, e.g. `http://sonarr:8989`: read for shows. */
   sonarr_url?: string | null;
 };
@@ -3371,10 +3371,10 @@ export type ImportRunInput = {
   /** Radarr's Settings > General > API Key. */
   radarr_api_key?: ApiKey | null;
   /**
-   * A Radarr root folder, as Radarr sees it, and the Root whose Tag its films take, where
-   * that Root is at another path. A folder not named takes the Root at its own path.
+   * A Radarr root folder, as Radarr sees it, and the Media path whose Tag its films take, where
+   * that Media path is at another path. A folder not named takes the Media path at its own path.
    */
-  radarr_root_folders?: Record<string, RootId>;
+  radarr_root_folders?: Record<string, MediaPathId>;
   /**
    * Radarr's web address, e.g. `http://radarr:7878`: read for films. Give a Radarr, a
    * Sonarr or both.
@@ -3383,7 +3383,7 @@ export type ImportRunInput = {
   /** Sonarr's Settings > General > API Key. */
   sonarr_api_key?: ApiKey | null;
   /** As `radarr_root_folders`, for Sonarr's shows. */
-  sonarr_root_folders?: Record<string, RootId>;
+  sonarr_root_folders?: Record<string, MediaPathId>;
   /** Sonarr's web address, e.g. `http://sonarr:8989`: read for shows. */
   sonarr_url?: string | null;
 };
@@ -3428,45 +3428,45 @@ export type LibraryAdoptInput = {
   /** From title_search: the Title with these ids is the one, whatever its name. */
   ids?: ExternalIdsInput;
   kind: Kind;
+  media_path_id: MediaPathId;
   /** The film or show the file holds, by name. */
   name: string;
-  /** A video file, relative to the Root, as library_unmatched lists it. */
+  /** A video file, relative to the Media path, as library_unmatched lists it. */
   path: LibraryPath;
-  root_id: RootId;
   /** Required for a film. */
   year?: number | null;
 };
 
 export type LibraryIgnoreInput = {
-  /** A file or folder relative to the Root; a folder covers everything in it. */
+  media_path_id: MediaPathId;
+  /** A file or folder relative to the Media path; a folder covers everything in it. */
   path: LibraryPath;
-  root_id: RootId;
 };
 
 export type LibraryScanInput = {
   /**
    * Adopt new files, or only list them, for this scan. Default: the Library's
-   * `auto_import`.
+   * `auto_adopt`.
    */
-  auto_import?: boolean | null;
+  auto_adopt?: boolean | null;
   /**
-   * Mark files gone even when more are missing than `max_gone_percent`, or a Root is
-   * empty. Check the Roots are mounted first.
+   * Mark files gone even when more are missing than `max_gone_percent`, or a Media path is
+   * empty. Check the Media paths are mounted first.
    */
   confirm_gone?: boolean;
-  /** Scan only this Root. Default: every Root. */
-  root_id?: RootId | null;
+  /** Scan only this Media path. Default: every Media path. */
+  media_path_id?: MediaPathId | null;
 };
 
 export type LibraryUnmatchedInput = {
   /** At most this many, 1 to 500. Default 100. */
   limit?: number;
+  /** Only this Media path's. */
+  media_path_id?: MediaPathId | null;
   /** Skip this many. A page's `next_offset` reads the next. */
   offset?: number;
   /** Only these reasons. Default: every reason. */
   reasons?: Unmatchable[];
-  /** Only this Root's. */
-  root_id?: RootId | null;
   /** Only this path and those inside it, as library_unmatched lists paths. */
   under?: LibraryPath | null;
 };
@@ -3486,6 +3486,24 @@ export type MatchAttemptListInput = {
   /** Only this Title's attempt, if it has one. */
   title_id?: TitleId | null;
 };
+
+export type MediaPathAddInput = {
+  /** Make it the default Media path. The first Media path is the default anyway. */
+  default?: boolean;
+  /**
+   * The Tag of the Titles placed here: `film`, `show`, or a narrower one such as
+   * `standup`. Left out, it holds nothing in particular.
+   */
+  holds?: Tag | null;
+  /** The Media path's name: lowercase letters, digits, `.`, `_` or `-`, e.g. `media`. */
+  media_path_id: MediaPathId;
+  /** Absolute; the folder must exist and Bowerbird must be able to read it. */
+  path: string;
+  /** How the folder behaves; left out, a probe decides. */
+  storage?: Storage | null;
+};
+
+export type MediaPathListInput = Record<string, never>;
 
 export type OnboardingGetInput = Record<string, never>;
 
@@ -3568,24 +3586,6 @@ export type ReleaseParseInput = {
   /** A release or file name, not a Unix path (names use `/` themselves), e.g. `Some.Film.2019.2160p.UHD.BluRay.x265-GROUP`. */
   name: string;
 };
-
-export type RootAddInput = {
-  /** Make it the default Root. The first Root is the default anyway. */
-  default?: boolean;
-  /**
-   * The Tag of the Titles placed here: `film`, `show`, or a narrower one such as
-   * `standup`. Left out, it holds nothing in particular.
-   */
-  holds?: Tag | null;
-  /** Absolute; the folder must exist and Bowerbird must be able to read it. */
-  path: string;
-  /** The Root's name: lowercase letters, digits, `.`, `_` or `-`, e.g. `media`. */
-  root_id: RootId;
-  /** How the folder behaves; left out, a probe decides. */
-  storage?: Storage | null;
-};
-
-export type RootListInput = Record<string, never>;
 
 export type ScheduleListInput = Record<string, never>;
 
@@ -3705,8 +3705,6 @@ export type TitleListInput = {
   offset?: number;
   /** true: only Titles with a file on disk whose resolution is unknown. */
   resolution_unknown?: boolean;
-  /** Only Titles with a file on disk in this Root. */
-  root_id?: RootId | null;
   /**
    * `name` (default), `year` (newest first), `added` (latest first file first) or
    * `size` (most bytes on disk first).
@@ -3818,6 +3816,12 @@ export type WantAddInput = {
    */
   ids?: ExternalIdsInput;
   kind: Kind;
+  /**
+   * The Media path its files go to: any Media path, usually one of title_lookup's `media_path_choice.holders`. Default: the one
+   * holding its narrowest Tag, else the default Media path. Files already in a Media path keep it
+   * there.
+   */
+  media_path_id?: MediaPathId | null;
   /** The Title's name as you would search for it, e.g. "Dune". */
   name: string;
   /**
@@ -3825,12 +3829,6 @@ export type WantAddInput = {
    * it the New Want Profile of the caller's user, if any.
    */
   profile_id?: ProfileId | null;
-  /**
-   * The Root its files go to: any Root, usually one of title_lookup's `root_choice.holders`. Default: the one
-   * holding its narrowest Tag, else the default Root. Files already in a Root keep it
-   * there.
-   */
-  root_id?: RootId | null;
   /**
    * Which Parts to get. Default: all, and Parts announced later too. A film takes
    * only "all".
@@ -3989,8 +3987,8 @@ export type Nudge = {
   name: "title";
   title_id: TitleId;
 } | {
+  media_path_id: MediaPathId;
   name: "scan";
-  root_id: RootId;
   running: boolean;
 } | {
   name: "import";

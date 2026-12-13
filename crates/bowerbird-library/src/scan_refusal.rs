@@ -1,10 +1,10 @@
-//! A scan's refusal of a Root: kept for `root_list` and raised as a `scan_refused` Warning,
-//! which a later scan of the Root that succeeds closes.
+//! A scan's refusal of a Media path: kept for `media_path_list` and raised as a `scan_refused` Warning,
+//! which a later scan of the Media path that succeeds closes.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
-use bowerbird_core::id::RootId;
+use bowerbird_core::id::MediaPathId;
 use bowerbird_core::{ErrorKind, Library, LoggedEvent, OperationError, WarningKind, text_enum};
 use bowerbird_store::warning::{self, NewWarning, Subject};
 use bowerbird_store::{StoreError, record};
@@ -13,7 +13,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 text_enum! {
-    /// Why a scan refused a Root.
+    /// Why a scan refused a Media path.
     pub enum ScanRefusalCause ("scan refusal cause") {
         /// More of its media files are missing than `max_gone_percent` allows.
         TooManyGone = "too_many_gone",
@@ -23,14 +23,14 @@ text_enum! {
         Missing = "missing",
         /// Bowerbird may not read it.
         Unreadable = "unreadable",
-        /// It overlaps another Root or one of Bowerbird's own folders.
+        /// It overlaps another Media path or one of Bowerbird's own folders.
         Overlap = "overlap",
         /// Bowerbird failed while scanning it; the log says why.
         Failed = "failed",
     }
 }
 
-/// Why a scan refused a Root, changing nothing in it.
+/// Why a scan refused a Media path, changing nothing in it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct ScanRefusal {
     /// RFC 3339, UTC.
@@ -42,7 +42,7 @@ pub struct ScanRefusal {
     // #708: these three are zero on the other causes; they belong inside those two.
     /// Media files missing from disk, for `too_many_gone` and `empty`.
     pub gone: u32,
-    /// Media files recorded in the Root, for `too_many_gone` and `empty`.
+    /// Media files recorded in the Media path, for `too_many_gone` and `empty`.
     pub recorded: u32,
     /// The Library's limit when it refused.
     pub max_gone_percent: u8,
@@ -65,7 +65,7 @@ impl ScanRefusal {
         Self::new(
             ScanRefusalCause::Overlap,
             why,
-            "move the Root or the folder apart",
+            "move the Media path or the folder apart",
         )
     }
 
@@ -74,20 +74,21 @@ impl ScanRefusal {
         Self::new(ScanRefusalCause::Failed, error.message.clone(), hint)
     }
 
-    /// The operation's error when every Root refused.
-    pub(crate) fn error(&self, root_id: &RootId) -> OperationError {
+    /// The operation's error when every Media path refused.
+    pub(crate) fn error(&self, media_path_id: &MediaPathId) -> OperationError {
         let kind = match self.cause {
             ScanRefusalCause::TooManyGone | ScanRefusalCause::Overlap => ErrorKind::Conflict,
             ScanRefusalCause::Missing => ErrorKind::NotFound,
             ScanRefusalCause::Empty | ScanRefusalCause::Unreadable => ErrorKind::Unavailable,
             ScanRefusalCause::Failed => ErrorKind::Internal,
         };
-        OperationError::new(kind, format!("root {root_id}: {}", self.reason)).with_hint(&self.hint)
+        OperationError::new(kind, format!("media path {media_path_id}: {}", self.reason))
+            .with_hint(&self.hint)
     }
 }
 
-/// A Root's latest refusal as `library_scan_refusal` stores it, with the path refused: a
-/// Root moved elsewhere shows no refusal of the old place.
+/// A Media path's latest refusal as `library_scan_refusal` stores it, with the path refused: a
+/// Media path moved elsewhere shows no refusal of the old place.
 #[derive(Debug, Serialize, Deserialize)]
 struct KeptRefusal {
     path: PathBuf,
@@ -95,16 +96,17 @@ struct KeptRefusal {
     refusal: ScanRefusal,
 }
 
-fn kept_refusals(connection: &Connection) -> Result<Vec<(RootId, KeptRefusal)>, StoreError> {
-    let mut statement = connection.prepare("SELECT root_id, body FROM library_scan_refusal")?;
+fn kept_refusals(connection: &Connection) -> Result<Vec<(MediaPathId, KeptRefusal)>, StoreError> {
+    let mut statement =
+        connection.prepare("SELECT media_path_id, body FROM library_scan_refusal")?;
     let rows = statement.query_map([], |row| {
         Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
     })?;
     let mut kept = Vec::new();
     for row in rows {
-        let (root_id, body) = row?;
-        let refusal = record::decode("library_scan_refusal", &root_id, &body)?;
-        kept.push((RootId::new(root_id), refusal));
+        let (media_path_id, body) = row?;
+        let refusal = record::decode("library_scan_refusal", &media_path_id, &body)?;
+        kept.push((MediaPathId::new(media_path_id), refusal));
     }
     Ok(kept)
 }
@@ -114,19 +116,21 @@ fn kept_refusals(connection: &Connection) -> Result<Vec<(RootId, KeptRefusal)>, 
 /// lock, so a scan that succeeds meanwhile cannot be overtaken.
 pub(crate) fn refused(
     connection: &mut Connection,
-    root_id: &RootId,
+    media_path_id: &MediaPathId,
     path: &Path,
     refusal: &ScanRefusal,
 ) -> Result<Vec<LoggedEvent>, StoreError> {
     let transaction = connection.transaction()?;
     let before = transaction
         .query_row(
-            "SELECT body FROM library_scan_refusal WHERE root_id = ?1",
-            [root_id.as_str()],
+            "SELECT body FROM library_scan_refusal WHERE media_path_id = ?1",
+            [media_path_id.as_str()],
             |row| row.get::<_, String>(0),
         )
         .optional()?
-        .map(|body| record::decode::<KeptRefusal>("library_scan_refusal", root_id.as_str(), &body))
+        .map(|body| {
+            record::decode::<KeptRefusal>("library_scan_refusal", media_path_id.as_str(), &body)
+        })
         .transpose()?
         .filter(|kept| kept.path == path)
         .map(|kept| kept.refusal);
@@ -135,18 +139,18 @@ pub(crate) fn refused(
         refusal: refusal.clone(),
     };
     transaction.execute(
-        "INSERT INTO library_scan_refusal (root_id, body) VALUES (?1, ?2)
-             ON CONFLICT (root_id) DO UPDATE SET body = excluded.body",
-        (root_id.as_str(), record::encode(&kept)?),
+        "INSERT INTO library_scan_refusal (media_path_id, body) VALUES (?1, ?2)
+             ON CONFLICT (media_path_id) DO UPDATE SET body = excluded.body",
+        (media_path_id.as_str(), record::encode(&kept)?),
     )?;
     let says = |refusal: &ScanRefusal| format!("{}; {}", refusal.reason, refusal.hint);
     if before
         .as_ref()
         .is_none_or(|before| says(before) != says(refusal))
     {
-        tracing::warn!(root = %root_id, refused = says(refusal), "library scan refused a Root");
+        tracing::warn!(media_path = %media_path_id, refused = says(refusal), "library scan refused a Media path");
     }
-    let subject = Subject::Root(root_id.clone());
+    let subject = Subject::MediaPath(media_path_id.clone());
     let open = warning::open_about(&transaction, &subject, WarningKind::ScanRefused)?;
     let same = before.is_none_or(|before| before.cause == refusal.cause);
     if !open.is_empty() && same {
@@ -157,7 +161,7 @@ pub(crate) fn refused(
     for open in open {
         logged.push(warning::close(&transaction, &open.id)?);
     }
-    let message = format!("{root_id}: {}", says(refusal));
+    let message = format!("{media_path_id}: {}", says(refusal));
     logged.push(warning::raise(
         &transaction,
         &NewWarning {
@@ -174,63 +178,71 @@ pub(crate) fn refused(
     Ok(logged)
 }
 
-/// A scan of the Root succeeded: closes its `scan_refused` Warning and drops its kept
+/// A scan of the Media path succeeded: closes its `scan_refused` Warning and drops its kept
 /// refusal, in the scan's transaction.
 pub(crate) fn close(
     connection: &Connection,
-    root_id: &RootId,
+    media_path_id: &MediaPathId,
 ) -> Result<Vec<LoggedEvent>, StoreError> {
     let forgotten = connection.execute(
-        "DELETE FROM library_scan_refusal WHERE root_id = ?1",
-        [root_id.as_str()],
+        "DELETE FROM library_scan_refusal WHERE media_path_id = ?1",
+        [media_path_id.as_str()],
     )?;
     if forgotten > 0 {
-        tracing::info!(root = %root_id, "library scan no longer refuses a Root");
+        tracing::info!(media_path = %media_path_id, "library scan no longer refuses a Media path");
     }
-    let subject = Subject::Root(root_id.clone());
+    let subject = Subject::MediaPath(media_path_id.clone());
     warning::open_about(connection, &subject, WarningKind::ScanRefused)?
         .iter()
         .map(|open| warning::close(connection, &open.id))
         .collect()
 }
 
-/// Closes the `scan_refused` and `read_only` Warnings of Roots no longer in the Library,
+/// Closes the `scan_refused` and `read_only` Warnings of Media paths no longer in the Library,
 /// and drops their kept refusals: nothing would scan or probe them again.
-pub(crate) fn close_gone_roots(
+pub(crate) fn close_gone_media_paths(
     connection: &Connection,
-    roots: &BTreeSet<RootId>,
+    media_paths: &BTreeSet<MediaPathId>,
 ) -> Result<Vec<LoggedEvent>, StoreError> {
     let kept: Vec<String> = connection
-        .prepare("SELECT root_id FROM library_scan_refusal")?
+        .prepare("SELECT media_path_id FROM library_scan_refusal")?
         .query_map([], |row| row.get(0))?
         .collect::<Result<_, _>>()?;
-    for root_id in kept {
-        if !roots.contains(&RootId::new(&root_id)) {
+    for media_path_id in kept {
+        if !media_paths.contains(&MediaPathId::new(&media_path_id)) {
             connection.execute(
-                "DELETE FROM library_scan_refusal WHERE root_id = ?1",
-                [&root_id],
+                "DELETE FROM library_scan_refusal WHERE media_path_id = ?1",
+                [&media_path_id],
             )?;
         }
     }
     let mut logged = Vec::new();
     for open in warning::list(connection)? {
-        let gone = open.root_id.as_ref().is_some_and(|id| !roots.contains(id));
-        let about_root = matches!(open.kind, WarningKind::ScanRefused | WarningKind::ReadOnly);
-        if about_root && gone {
+        let gone = open
+            .media_path_id
+            .as_ref()
+            .is_some_and(|id| !media_paths.contains(id));
+        let about_media_path =
+            matches!(open.kind, WarningKind::ScanRefused | WarningKind::ReadOnly);
+        if about_media_path && gone {
             logged.push(warning::close(connection, &open.id)?);
         }
     }
     Ok(logged)
 }
 
-/// The kept refusal of each Root at its configured path.
+/// The kept refusal of each Media path at its configured path.
 pub(crate) fn kept(
     connection: &Connection,
     library: &Library,
-) -> Result<BTreeMap<RootId, ScanRefusal>, StoreError> {
+) -> Result<BTreeMap<MediaPathId, ScanRefusal>, StoreError> {
     Ok(kept_refusals(connection)?
         .into_iter()
-        .filter(|(id, kept)| library.root(id).is_some_and(|root| root.path == kept.path))
+        .filter(|(id, kept)| {
+            library
+                .media_path(id)
+                .is_some_and(|media_path| media_path.path == kept.path)
+        })
         .map(|(id, kept)| (id, kept.refusal))
         .collect())
 }

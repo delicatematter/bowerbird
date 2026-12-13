@@ -1,28 +1,28 @@
 # Placement
 
-### A Root says which Tag it holds; no script
-**Chose:** `holds: <Tag>` on each Root. A new Title goes to the Root holding one of its Tags, a narrower Tag before `film` or `show`, then by Root name; none holds one, the default Root. A Root holding the Tag another already holds is refused at plan. The person adding a Want may pick another of the holders (`title.picked_root_id`).
+### A Media path says which Tag it holds; no script
+**Chose:** `holds: <Tag>` on each Media path. A new Title goes to the Media path holding one of its Tags, a narrower Tag before `film` or `show`, then by Media path name; none holds one, the default Media path. A Media path holding the Tag another already holds is refused at plan. The person adding a Want may pick another of the holders (`title.picked_media_path_id`).
 **Over:** a Rhai Placement script over Tags, Kind and year, written by hand; or setup writing that script from fields, which pages would have to parse back to show them.
 **Because:** a Tag per media path is what people say when they set one up (shows here, films there, stand-up there, #483), and every Title carries `film` or `show` from the Classifier. One field cannot fail at placement, so nothing needs a defaulting warning.
 **Revisit if:** a placement needs a condition no single Tag says, such as a year.
 
-### A Title stays in the Root it is in
-**Chose:** a Title with a live file in a Root gets its next files there, whatever its Tags, the Roots' `holds` or a pick say now.
+### A Title stays in the Media path it is in
+**Chose:** a Title with a live file in a Media path gets its next files there, whatever its Tags, the Media paths' `holds` or a pick say now.
 **Over:** choosing again for every file.
-**Because:** a Tag edited later would otherwise split a show across Roots, and Bowerbird never moves what exists (#159 8.11).
+**Because:** a Tag edited later would otherwise split a show across Media paths, and Bowerbird never moves what exists (#159 8.11).
 **Revisit if:** people want a re-placement operation that moves a Title.
 
-### Probe each Root; Config wins
-**Chose:** `serve` places a 64 KiB file in each Root once by every method, at startup, after a Root's path changes, and every ten minutes while it fails or the Root is read-only (a read-only mount found by `statvfs` without writing, else the one write that fails; logged once); what worked is recorded (`root_storage`, shown by `root_list`) and used unless the Root's `storage` names a preset or methods. The Workspace is not probed and keeps `zfs` unless set.
+### Probe each Media path; Config wins
+**Chose:** `serve` places a 64 KiB file in each Media path once by every method, at startup, after a Media path's path changes, and every ten minutes while it fails or the Media path is read-only (a read-only mount found by `statvfs` without writing, else the one write that fails; logged once); what worked is recorded (`media_path_storage`, shown by `media_path_list`) and used unless the Media path's `storage` names a preset or methods. The Workspace is not probed and keeps `zfs` unless set.
 **Over:** assuming ZFS everywhere, which left ext4 doing silent kernel copies; asking `statfs` alone.
-**Because:** trying is the most truthful test and needs no libc: `FICLONE` and hardlink either work or fail. What it cannot tell: whether `copy_file_range` shared blocks or copied them (only ZFS's pool counters say), so `block_share` is kept only where `statfs` names ZFS, and the filesystem name only on Linux; whether block cloning is enabled on the pool; and whether a method works from the Download's dataset, since the probe stays inside the Root. A method that fails from there falls back at placement (`fell_back`).
+**Because:** trying is the most truthful test and needs no libc: `FICLONE` and hardlink either work or fail. What it cannot tell: whether `copy_file_range` shared blocks or copied them (only ZFS's pool counters say), so `block_share` is kept only where `statfs` names ZFS, and the filesystem name only on Linux; whether block cloning is enabled on the pool; and whether a method works from the Download's dataset, since the probe stays inside the Media path. A method that fails from there falls back at placement (`fell_back`).
 **Revisit if:** a filesystem exposes per-file sharing cheaply, or Workspaces on plain filesystems become common.
 
-### Refuse placement into a read-only Root before fetching
-**Chose:** the Probe's `read_only` decides: `want_add`, `title_set` `follow` and a `file_gone`'s `want` refuse, and the worker starts no Job for, a Title whose Root choice is read-only (#523, #773). The Probe raises one `read_only` Warning per Root when it first finds the Root read-only; `keep` closes it for good, and a Probe that writes there closes it (#776).
+### Refuse placement into a read-only Media path before fetching
+**Chose:** the Probe's `read_only` decides: `want_add`, `title_set` `follow` and a `file_gone`'s `want` refuse, and the worker starts no Job for, a Title whose Media path choice is read-only (#523, #773). The Probe raises one `read_only` Warning per Media path when it first finds the Media path read-only; `keep` closes it for good, and a Probe that writes there closes it (#776).
 **Over:** refusing at placement, after the Download; a Warning per Want; raising it when a Job or a search is refused, which made the Warnings depend on which Title pages someone had opened.
 **Because:** a Download that cannot be placed only costs ratio and disk. Filtering after pacing would let an unplaceable Title head the comb's queue and spend every search. A Warning is raised by the state it describes, never by a read. Raising only on the change to read-only lets a Library kept read-only on purpose answer `keep` once, though the Probe retries every ten minutes and at each start.
-**Revisit if:** a narrower Tag the Classifier adds at match sends an accepted Title to a read-only Root often enough to matter; the worker leaves it out, but `want_add` said yes.
+**Revisit if:** a narrower Tag the Classifier adds at match sends an accepted Title to a read-only Media path often enough to matter; the worker leaves it out, but `want_add` said yes.
 
 ### `block_share` on ZFS, `reflink` on btrfs and XFS
 **Chose:** the `zfs` preset uses `copy_file_range` in record-aligned rounds; `btrfs` and `xfs` use `FICLONE`.

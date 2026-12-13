@@ -477,7 +477,7 @@ impl Script {
             overview: None,
             facts: Default::default(),
         };
-        let world = World::with_roots(|dir| vec![("shows", dir.join("shows"))]);
+        let world = World::with_media_paths(|dir| vec![("shows", dir.join("shows"))]);
         let indexer = FakeFeed::new(true);
         let engine = engine(&world, &indexer, &metadata);
         let input = NewWant {

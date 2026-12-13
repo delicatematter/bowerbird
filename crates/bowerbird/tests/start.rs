@@ -18,7 +18,7 @@ const SIGNING_KEY: &str = "session-signing-key.age";
 
 struct Folders {
     _dir: tempfile::TempDir,
-    root: PathBuf,
+    media_path: PathBuf,
 }
 
 /// How a start ended, with everything it logged until then.
@@ -30,15 +30,18 @@ struct Started {
 impl Folders {
     fn new() -> Self {
         let dir = tempfile::tempdir().unwrap();
-        let root = dir.path().to_owned();
+        let media_path = dir.path().to_owned();
         for folder in FOLDERS {
-            std::fs::create_dir_all(root.join(folder)).unwrap();
+            std::fs::create_dir_all(media_path.join(folder)).unwrap();
         }
-        Self { _dir: dir, root }
+        Self {
+            _dir: dir,
+            media_path,
+        }
     }
 
     fn path(&self, folder: &str) -> PathBuf {
-        self.root.join(folder)
+        self.media_path.join(folder)
     }
 
     fn key(&self) -> PathBuf {
@@ -181,7 +184,7 @@ fn secrets_without_their_key_refuse_naming_both_and_make_no_key() {
     let folders = Folders::new();
     assert!(folders.start().served);
     let file = folders.signing_key();
-    let moved = folders.root.join("key.txt.moved");
+    let moved = folders.media_path.join("key.txt.moved");
     std::fs::rename(folders.key(), &moved).unwrap();
 
     refused(&folders.start(), &[&folders.key(), &file]);
@@ -196,7 +199,7 @@ fn secrets_without_their_key_refuse_naming_both_and_make_no_key() {
     // Nor does a key it cannot read.
     std::fs::rename(&moved, folders.key()).unwrap();
     assert!(folders.start().served, "its own key opens them");
-    if !is_root() {
+    if !is_media_path() {
         let unreadable = std::fs::Permissions::from_mode(0o000);
         std::fs::set_permissions(folders.key(), unreadable).unwrap();
         refused(&folders.start(), &[&folders.key(), &file]);
@@ -215,7 +218,7 @@ fn no_key_and_no_usable_key_folder_refuses_naming_it() {
     std::fs::remove_file(folders.path("key").join("other")).unwrap();
     std::fs::create_dir(folders.path("key").join("lost+found")).unwrap();
 
-    if !is_root() {
+    if !is_media_path() {
         let read_only = std::fs::Permissions::from_mode(0o555);
         std::fs::set_permissions(folders.path("key"), read_only).unwrap();
         refused(&folders.start(), &[&folders.path("key")]);
@@ -223,8 +226,8 @@ fn no_key_and_no_usable_key_folder_refuses_naming_it() {
     }
 }
 
-/// Root ignores file modes.
-fn is_root() -> bool {
+/// Media path ignores file modes.
+fn is_media_path() -> bool {
     Command::new("id")
         .arg("-u")
         .output()

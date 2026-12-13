@@ -47,19 +47,19 @@ fn library_scan(e: Engine) -> Work {
         let engine = e.clone();
         async move {
             let Some(scanned) = engine.scan_library().await.map_err(|e| e.message)? else {
-                return Ok(Outcome::nothing_if(true, "no Root"));
+                return Ok(Outcome::nothing_if(true, "no Media path"));
             };
-            let roots = scanned.roots.values();
+            let media_paths = scanned.media_paths.values();
             let (mut adopted, mut gone, mut unmatched, mut refused) = (0, 0, 0, 0);
-            for root in roots {
-                adopted += root.adopted;
-                gone += root.gone;
-                unmatched += root.unmatched;
-                refused += usize::from(root.refused.is_some());
+            for media_path in media_paths {
+                adopted += media_path.adopted;
+                gone += media_path.gone;
+                unmatched += media_path.unmatched;
+                refused += usize::from(media_path.refused.is_some());
             }
             let mut said = format!(
                 "{adopted} adopted, {gone} gone, {unmatched} not recognised in {}",
-                count(scanned.roots.len(), "Root")
+                count(scanned.media_paths.len(), "Media path")
             );
             if refused > 0 {
                 said.push_str(&format!(", {refused} refused"));
@@ -181,12 +181,12 @@ mod tests {
 
         let state = call(&registry, "onboarding_get", json!({})).await;
         assert_eq!(state["unfinished"], true, "{state}");
-        let added = json!({"root_id": "media", "path": media});
-        let root = call(&registry, "root_add", added).await;
-        assert_eq!(root["default_root"], "media", "{root}");
+        let added = json!({"media_path_id": "media", "path": media});
+        let media_path = call(&registry, "media_path_add", added).await;
+        assert_eq!(media_path["default_media_path"], "media", "{media_path}");
         let state = call(&registry, "onboarding_get", json!({})).await;
         assert_eq!(
-            (&state["roots"], &state["unfinished"]),
+            (&state["media_paths"], &state["unfinished"]),
             (&json!(1), &json!(false))
         );
 
@@ -210,18 +210,22 @@ mod tests {
         assert_eq!(outcome("missing_search"), "no Indexer");
         assert_eq!(
             outcome("library_scan"),
-            "1 adopted, 0 gone, 0 not recognised in 1 Root"
+            "1 adopted, 0 gone, 0 not recognised in 1 Media path"
         );
         assert_eq!(outcome("title_refresh"), "0 followed shows");
         assert_eq!(outcome("retention"), "0 Events and 0 Jobs pruned");
         let titles = call(&registry, "title_list", json!({})).await;
         assert_eq!(titles["total"], 1, "the scan took it in: {titles}");
 
-        let inside = json!({"root_id": "inside", "path": film});
-        let refused = try_call(&registry, "root_add", inside).await.unwrap_err();
+        let inside = json!({"media_path_id": "inside", "path": film});
+        let refused = try_call(&registry, "media_path_add", inside)
+            .await
+            .unwrap_err();
         assert!(refused.message.starts_with("path:"), "{refused:?}");
-        let missing = json!({"root_id": "gone", "path": dir.path().join("not-there")});
-        let refused = try_call(&registry, "root_add", missing).await.unwrap_err();
+        let missing = json!({"media_path_id": "gone", "path": dir.path().join("not-there")});
+        let refused = try_call(&registry, "media_path_add", missing)
+            .await
+            .unwrap_err();
         assert!(refused.message.contains("no folder"), "{refused:?}");
     }
 }

@@ -11,19 +11,19 @@ use crate::media_file::LibraryPath;
 #[error("invalid naming template: {0}")]
 pub struct NamingError(String);
 
-/// A folder in the Root that already holds the Title's files. What exists is never
+/// A folder in the Media path that already holds the Title's files. What exists is never
 /// renamed or moved (#159 8.11), so a new file joins it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ExistingFolder {
     /// Holds the Part's file, or another episode of its season: the new file goes in it.
-    /// Empty for a file loose at the Root.
+    /// Empty for a file loose in the Media path.
     Folder(LibraryPath),
     /// The show's folder, with no file of this season yet: the season folder is ours.
     Show(LibraryPath),
 }
 
 /// `<folder>/<file>.<extension>`, or `<folder>/<season_folder>/<episode_file>.<extension>`
-/// for a Part with a season; relative to the Library's root. `parsed` is the placed file's
+/// for a Part with a season; relative to its Media path. `parsed` is the placed file's
 /// Release, for quality and edition. Inside `existing` when the Title has a folder already;
 /// a folder made anew needs the Title's year.
 pub fn placed_path(
@@ -338,7 +338,7 @@ mod tests {
                 Ok("Stirb langsam [1988]/Die Hard (1988) [Remux-2160p].mkv"),
             ),
             (
-                "a film loose at the Root stays loose",
+                "a film loose in the Media path stays loose",
                 &title("Die Hard", Some(1988)),
                 part(None, None),
                 &film,

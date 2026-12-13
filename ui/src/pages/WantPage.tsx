@@ -56,7 +56,7 @@ import {
   shortTimeLabel,
   timeLabel,
 } from "../words";
-import { RootValue, touchesTitle } from "./TitlePage";
+import { MediaPathValue, touchesTitle } from "./TitlePage";
 import { WarningItem } from "./Warnings";
 
 /**
@@ -228,7 +228,7 @@ function firstOut(parts: DatedPart[]): string | undefined {
   return dates.sort()[0];
 }
 
-/** State, Root, Profile and times, as a small grid. */
+/** State, Media path, Profile and times, as a small grid. */
 function Facts(props: { want: WantDetail; files: number; outDate?: string; children: ReactNode }) {
   const { want, files, outDate, children } = props;
   const now = useNow();
@@ -249,9 +249,9 @@ function Facts(props: { want: WantDetail; files: number; outDate?: string; child
           </dd>
         </>
       )}
-      <dt>Root</dt>
+      <dt>Media path</dt>
       <dd>
-        <RootValue title={want.title} />
+        <MediaPathValue title={want.title} />
       </dd>
       <dt>Profile</dt>
       <dd>

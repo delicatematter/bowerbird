@@ -1,5 +1,5 @@
 //! The Library: the Matcher, the naming scheme for placed files, media files, the
-//! Root choice, `library_scan`, which adopts what is already in the Roots, and the
+//! Media path choice, `library_scan`, which adopts what is already in the Media paths, and the
 //! Title and Tag operations.
 
 mod episode_matcher;
@@ -8,12 +8,12 @@ pub mod gauges;
 pub mod guard;
 mod library_scan;
 pub mod media_file;
+pub mod media_path_choice;
+pub mod media_path_storage;
 pub mod naming;
 mod operations;
 mod own_folders;
 mod recognise;
-pub mod root_choice;
-pub mod root_storage;
 mod scan_refusal;
 mod unmatched;
 
@@ -21,15 +21,17 @@ pub use bowerbird_store::want::TitleSummary;
 pub use film_matcher::{Unmatchable, is_main_video, is_sample};
 pub use library_scan::{
     FEATURE_LENGTH, LibraryScan, LibraryScanInput, LibraryScanOutput, LibraryUnmatched,
-    LibraryUnmatchedInput, LibraryUnmatchedOutput, RootScan, RootUnmatched, Unmatched,
+    LibraryUnmatchedInput, LibraryUnmatchedOutput, MediaPathScan, MediaPathUnmatched, Unmatched,
 };
 pub use media_file::{Adopted, LibraryPath, MediaFile, NewMediaFile, TABLES};
+pub use media_path_choice::{
+    MediaPathChoice, MediaPathChooser, MediaPathReason, TitleMediaPaths, validate_library,
+};
 pub use operations::{
     PlacementExplainInput, PlacementExplainOutput, TagInput, TagListInput, TagListOutput,
     TitleListInput, TitleListOutput, register,
 };
 pub use own_folders::OwnFolders;
-pub use root_choice::{RootChoice, RootChooser, RootReason, TitleRoots, validate_library};
 pub use scan_refusal::{ScanRefusal, ScanRefusalCause};
 pub use unmatched::{
     LibraryAdoptInput, LibraryAdoptOutput, LibraryIgnoreInput, LibraryIgnoreOutput, adopt_known,

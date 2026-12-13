@@ -45,16 +45,16 @@ async fn surface() -> Surface {
         &bus,
         &bowerbird_rules::Profiles::builtin(),
         &libraries,
-        &bowerbird_library::root_storage::read_only_root_of(bowerbird_library::RootChooser::new(
-            libraries.clone(),
-        )),
+        &bowerbird_library::media_path_storage::read_only_media_path_of(
+            bowerbird_library::MediaPathChooser::new(libraries.clone()),
+        ),
         &(Arc::new(Default::default) as bowerbird_store::want::IndexerPrioritiesOf),
         bowerbird_auth::NEW_WANT_PROFILES,
     )
     .unwrap();
     let source: Arc<dyn MetadataSource> =
         Arc::new(Tmdb::new(settings, http, &caches, secrets.clone()).unwrap());
-    let placement = bowerbird_library::RootChooser::new(libraries);
+    let placement = bowerbird_library::MediaPathChooser::new(libraries);
     bowerbird_metadata::register(&mut registry, &source, &store, &bus, &placement, &caches)
         .unwrap();
     Surface {

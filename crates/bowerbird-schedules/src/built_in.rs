@@ -27,7 +27,7 @@ pub const BUILT_IN: [BuiltIn; 5] = [
     },
     BuiltIn {
         name: ScheduleName::LibraryScan,
-        description: "Scan every Root for files added or gone.",
+        description: "Scan every Media path for files added or gone.",
         on: true,
         when: When::new(6, Hours),
     },

@@ -1,5 +1,5 @@
-default_root: movies
-roots:
+default_media_path: movies
+media_paths:
   movies:
     holds: film
     path: /tmp/bowerbird-kept-state/library/movies

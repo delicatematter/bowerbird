@@ -4,7 +4,7 @@
 **Chose:** a film folder's name decides title and year; a folder named exactly `Title (Year)` is read as written, others go through the Parser; the file name fills in only what the folder lacks.
 **Over:** parsing the file name first, as for a Download.
 **Because:** Radarr picked these folder names from TMDB, so they are the cleanest names on disk. The Parser treats `.` as a separator, which breaks `Mr. Smith`.
-**Revisit if:** Roots arrive that were not organised by Radarr.
+**Revisit if:** Media paths arrive that were not organised by Radarr.
 
 ### No year, no match
 **Chose:** a film with no year in its names, inside its container or in an `.nfo` beside it is reported `no_year` and not adopted.
@@ -22,7 +22,7 @@
 **Chose:** a scanned file whose name gives no resolution takes its video track's picture size, mapped by `Picture::resolution` (the rule Verify uses), read by the same `HeaderReader`. Its Source stays unknown. Every new file is opened, and its length and picture size are stored on its media file (`Header`). A known file is opened again while its resolution is unknown or it has no Header in a container Bowerbird reads, so files adopted before get them at the next scan.
 **Over:** the picture overriding the name, as Verify does at Place; a parser of our own that reads fewer bytes; storing where the resolution came from; opening only files whose name gives no resolution, which kept a first scan from opening every episode.
 **Because:** most hand-named films (`Title (Year).mkv`) read "Quality unknown" though their headers say, and a collector checks a file's own length and picture against the film's. At Place the picture is checked against a Release's claim; an adopted file's name was written by whoever filed it. `HeaderReader` already seeks past `mdat` and Clusters and reads only `moov` or the Matroska head (attachments included); a second parser would be a second answer. Nothing shows or uses the origin. A Source in a container is an encoder's guess at most.
-**Revisit if:** a first scan of a large Root on a network share takes minutes in the header reads, or later scans slow on files whose headers never give length or picture: each is opened again at every scan until #797.
+**Revisit if:** a first scan of a large Media path on a network share takes minutes in the header reads, or later scans slow on files whose headers never give length or picture: each is opened again at every scan until #797.
 
 ### Titles match by name and exact year, offline
 **Chose:** reuse a film Title with an id the file carries, else whose year is equal and whose name is equal ignoring case and punctuation; otherwise create one.
@@ -32,8 +32,8 @@
 
 ### The folder decides film or show
 **Chose:** a folder is a show's when it holds a season folder (`Season 01`, `Specials`) or a video named `S01E02`, `1x02` or by air date; the folder names the show (`Show (Year)` or `Show`), the season folder fills in a season the file name lacks. A show's Kind is a guess from the names (air dates: daily show; bare numbers: anime; else show).
-**Over:** a Kind per Root, or asking TMDB.
-**Because:** a Root may hold films and shows alike, and Sonarr and Radarr layouts differ in exactly this. A wrong Kind costs nothing: the Want and the match set it.
+**Over:** a Kind per Media path, or asking TMDB.
+**Because:** a Media path may hold films and shows alike, and Sonarr and Radarr layouts differ in exactly this. A wrong Kind costs nothing: the Want and the match set it.
 **Revisit if:** films ship with `S01E01`-like names, or show folders without season folders hold films' extras.
 
 ### Episodes adopt before any match, seasonless when the name lacks a season
@@ -42,11 +42,11 @@
 **Because:** the file is on disk now and must not be fetched again; only the metadata knows where a daily episode or Absolute number sits. Keeping the Part's id keeps its media file. `number` holds the Absolute number only while `season` is NULL, which avoids a table change for a state that a match ends.
 **Revisit if:** a seasonless Part outlives its match (the metadata lacks it) and confuses Search or upgrades.
 
-### Media file paths are relative to their Root
-**Chose:** `media_file.path` relative to its Root, with `root_id` beside it.
+### Media file paths are relative to their Media path
+**Chose:** `media_file.path` relative to its Media path, with `media_path_id` beside it.
 **Over:** absolute paths.
-**Because:** moving a Root, or mounting it elsewhere, is then a Config change and not a rewrite of every row.
-**Revisit if:** a media file must live outside any Root.
+**Because:** moving a Media path, or mounting it elsewhere, is then a Config change and not a rewrite of every row.
+**Revisit if:** a media file must live outside any Media path.
 
 ### Naming tokens write Radarr's quality names
 **Chose:** `{quality}` renders `Bluray-1080p`, `WEBDL-2160p`, `Remux-2160p`, as Radarr does.
@@ -54,23 +54,23 @@
 **Because:** files Bowerbird places sit beside files Radarr placed, and the Parser reads both back to the same Quality on a rescan.
 **Revisit if:** the Parser stops reading these names.
 
-### A scan is one Event per Root, with counts
-**Chose:** one `library_scanned` per Root scanned that changed something (adopted, gone, profiled, or a different unmatched list) or is the Root's first, carrying the Root id and counts, appended in the adoption's transaction; no progress reporting.
+### A scan is one Event per Media path, with counts
+**Chose:** one `library_scanned` per Media path scanned that changed something (adopted, gone, profiled, or a different unmatched list) or is the Media path's first, carrying the Media path id and counts, appended in the adoption's transaction; no progress reporting.
 **Over:** a `part_available` per adopted file, or progress Events during the walk; an Event for every scan.
 **Because:** a first scan adopts hundreds of films, which would flood Sinks. A scan of 500 film folders takes well under a second, too short to need progress. 6k episodes adopt in under 100 ms. The worker scans every interval, and an Event per scan buried Activity under identical lines (#263); whoever starts a scan gets its result in the output.
-**Revisit if:** a scan on a cold spinning-disk Root takes more than a few seconds, or a Sink needs the adopted paths.
+**Revisit if:** a scan on a cold spinning-disk Media path takes more than a few seconds, or a Sink needs the adopted paths.
 
-### Each Root's last scan is stored, one row per Root
-**Chose:** every scan that is not refused overwrites its Root's row in `library_last_scan` in the scan's transaction, with its duration and the path scanned; `root_list` and the gauges read only that row, never process memory (#641, #442).
+### Each Media path's last scan is stored, one row per Media path
+**Chose:** every scan that is not refused overwrites its Media path's row in `library_last_scan` in the scan's transaction, with its duration and the path scanned; `media_path_list` and the gauges read only that row, never process memory (#641, #442).
 **Over:** the last `library_scanned`, pieced out with the `library_scan` Schedule's runs; an Event for every scan; a copy in process memory.
-**Because:** a quiet scan logs no Event, so after a restart the Event showed an older scan, and a quiet scan by hand left no trace anywhere. The row holds the scan's own counts. A copy in memory is a second answer that a restart forgets. The path keeps a Root moved elsewhere from showing the old place's scan.
-**Revisit if:** pages need more than the last scan per Root.
+**Because:** a quiet scan logs no Event, so after a restart the Event showed an older scan, and a quiet scan by hand left no trace anywhere. The row holds the scan's own counts. A copy in memory is a second answer that a restart forgets. The path keeps a Media path moved elsewhere from showing the old place's scan.
+**Revisit if:** pages need more than the last scan per Media path.
 
-### One Library item holds the Roots
-**Chose:** one Config item, `config/library/library.yaml`, with a map of Roots (each with the Tag it holds), `default_root`, the Naming scheme and `max_gone_percent`; an item under another id is ignored.
-**Over:** a Config kind per Root, with the default elsewhere.
-**Because:** which Root is the default and that no two hold one Tag are checks across Roots; inside one item they are plain validation, and one file reads as the whole Library.
-**Revisit if:** Roots need per-Root settings that make the one file unwieldy.
+### One Library item holds the Media paths
+**Chose:** one Config item, `config/library/library.yaml`, with a map of Media paths (each with the Tag it holds), `default_media_path`, the Naming scheme and `max_gone_percent`; an item under another id is ignored.
+**Over:** a Config kind per Media path, with the default elsewhere.
+**Because:** which Media path is the default and that no two hold one Tag are checks across Media paths; inside one item they are plain validation, and one file reads as the whole Library.
+**Revisit if:** Media paths need settings of their own that make the one file unwieldy.
 
 ### Tags remember who set them
 **Chose:** the `TitleRecord` maps each Tag to its origin; a refresh replaces only the `classifier` ones, and `removed` hides a Tag the Classifier would give.
@@ -85,7 +85,7 @@
 **Revisit if:** people want their own Tag rules; then a script over `TitleFacts`.
 
 ### What a scan could not match is a table
-**Chose:** a `library_unmatched` table each scan replaces for its Root, in the transaction that appends `library_scanned`; the Event keeps only the count.
+**Chose:** a `library_unmatched` table each scan replaces for its Media path, in the transaction that appends `library_scanned`; the Event keeps only the count.
 **Over:** carrying the paths and reasons in the Event, or keeping the list in the memory of the process that scanned.
 **Because:** the list outlives a restart, and the Event would need `Unmatched` and `Unmatchable` moved into core and a field the log keeps forever, for a list the next scan replaces.
 **Revisit if:** a Sink needs the skipped paths.
@@ -102,44 +102,44 @@
 **Because:** a placement retires the file it replaces in the commit that records the new one and deletes the old file only after, so under the one connection's lock a replaced file is either on disk or no longer live. That covers every writer, not just Jobs, and keeps the library crate off the engine's tables. The re-check stats only the few missing files while holding the lock.
 **Revisit if:** something deletes a live file before committing its replacement.
 
-### The unmounted-disk guard refuses one Root, not the scan
-**Chose:** a Root that is empty but has recorded files, or has more than `max_gone_percent` (default 10) of them gone, or cannot be read, is refused, changing nothing in it, unless `confirm_gone` is set; the other Roots are scanned and the refusal is that Root's `refused`. The operation fails only when every Root refuses.
+### The unmounted-disk guard refuses one Media path, not the scan
+**Chose:** a Media path that is empty but has recorded files, or has more than `max_gone_percent` (default 10) of them gone, or cannot be read, is refused, changing nothing in it, unless `confirm_gone` is set; the other Media paths are scanned and the refusal is that Media path's `refused`. The operation fails only when every Media path refuses.
 **Over:** failing the whole scan at the first refusal.
-**Because:** an unmounted Root looks exactly like one whose files were all deleted. Roots sit on separate disks, so one lost mount must not stop the others' adoption, above all on the timer.
+**Because:** an unmounted Media path looks exactly like one whose files were all deleted. Media paths sit on separate disks, so one lost mount must not stop the others' adoption, above all on the timer.
 **Revisit if:** union filesystems with many branches lose one branch (under 10%) unnoticed.
 
-### A refused scan is a Warning about the Root, kept until a scan succeeds
-**Chose:** a refusal raises one `scan_refused` Warning naming the Root, not a Title, and no answer: a scan of the Root that succeeds closes it, and a new cause replaces it. The latest refusal (`ScanRefusal`) and the path refused are kept in `library_scan_refusal` while the Warning is open, written and removed with it; `root_list` gives it beside the last good `last_scan`. The refusal is decided and kept under the store's lock, so a scan that succeeds meanwhile cannot be overtaken by it.
+### A refused scan is a Warning about the Media path, kept until a scan succeeds
+**Chose:** a refusal raises one `scan_refused` Warning naming the Media path, not a Title, and no answer: a scan of the Media path that succeeds closes it, and a new cause replaces it. The latest refusal (`ScanRefusal`) and the path refused are kept in `library_scan_refusal` while the Warning is open, written and removed with it; `media_path_list` gives it beside the last good `last_scan`. The refusal is decided and kept under the store's lock, so a scan that succeeds meanwhile cannot be overtaken by it.
 **Over:** a Warning per refused scan; an answer that closes it; a table of every refusal; leaving refusals client-side; the refusal in process memory; its counts and cause on the Warning itself.
-**Because:** the worker refuses an unmounted Root at every interval, unseen until a person opens the On disk page (#282). A closed Warning would come back at the next interval, and only a scan, after a person looked, settles it. After a restart the page shows the same refusal, counts included, and a repeat of the same cause raises nothing. The Warning has only a reason and a time, not the cause and counts the On disk page shows, and widening the Warning for one kind would change a type every page reads.
-**Revisit if:** a Warning about something other than a Title or a Root is needed; then the Warning should name what it is about generically.
+**Because:** the worker refuses an unmounted Media path at every interval, unseen until a person opens the On disk page (#282). A closed Warning would come back at the next interval, and only a scan, after a person looked, settles it. After a restart the page shows the same refusal, counts included, and a repeat of the same cause raises nothing. The Warning has only a reason and a time, not the cause and counts the On disk page shows, and widening the Warning for one kind would change a type every page reads.
+**Revisit if:** a Warning about something other than a Title or a Media path is needed; then the Warning should name what it is about generically.
 
 ### A scan answers with counts and the first 20 of each list
-**Chose:** `library_scan` answers each Root's counts and its first 20 adopted, unmatched and gone; `title_list`, `library_unmatched` and `warning_list` hold the rest.
+**Chose:** `library_scan` answers each Media path's counts and its first 20 adopted, unmatched and gone; `title_list`, `library_unmatched` and `warning_list` hold the rest.
 **Over:** every adopted file, or a paged `library_scan`.
 **Because:** a first scan of thousands of videos answered over 1 MB, twice over MCP (#290); the lists it would page already exist elsewhere, and a scan cannot be re-run to fetch page two.
 **Revisit if:** an agent needs the adopted paths of one scan rather than the Titles.
 
 ### library_unmatched counts everything whatever its filters
-**Chose:** each answer carries counts by Root and by reason across every row, and `waiting`, whatever `root_id`, `reasons` or `under` say.
+**Chose:** each answer carries counts by Media path and by reason across every row, and `waiting`, whatever `media_path_id`, `reasons` or `under` say.
 **Over:** counts of the filtered rows only.
 **Because:** the nav badge and the On disk page's filters read their numbers from one row (`limit: 1`) or the page they already load; a filtered count is `total`.
-**Revisit if:** a filter needs counts within another filter, as reasons within one Root.
+**Revisit if:** a filter needs counts within another filter, as reasons within one Media path.
 
-### A Root's missing folder is created only if it never held a file
-**Chose:** at startup and on each probe, the worker creates a Root's missing folder when its parent exists and no media file was ever recorded in the Root; otherwise the probe fails and the scan refuses, each logged once until it changes.
+### A Media path's missing folder is created only if it never held a file
+**Chose:** at startup and on each probe, the worker creates a Media path's missing folder when its parent exists and no media file was ever recorded in the Media path; otherwise the probe fails and the scan refuses, each logged once until it changes.
 **Over:** always creating it; never creating it.
-**Because:** a new Root (a fresh volume) should just work, but for a Root that held files a missing folder means a disk not mounted, and creating it would fill the disk underneath with placed files.
-**Revisit if:** a Root's parent is itself a mount point that may be missing.
+**Because:** a new Media path (a fresh volume) should just work, but for a Media path that held files a missing folder means a disk not mounted, and creating it would fill the disk underneath with placed files.
+**Revisit if:** a Media path's parent is itself a mount point that may be missing.
 
 ### Scans run on a timer, and adopt what is new
-**Chose:** the `library_scan` Schedule scans every Root, one at a time, at first start and every 6 hours by default ([schedules.md](schedules.md)). A file not known is adopted unless `library.auto_import` is off; then it is listed `auto_import_off`, and `library_scan` with `auto_import: true` takes it in. A removed Title is never taken in again: its gone rows are not revived and its new files are listed `removed`.
+**Chose:** the `library_scan` Schedule scans every Media path, one at a time, at first start and every 6 hours by default ([schedules.md](schedules.md)). A file not known is adopted unless `library.auto_adopt` is off; then it is listed `auto_adopt_off`, and `library_scan` with `auto_adopt: true` takes it in. A removed Title is never taken in again: its gone rows are not revived and its new files are listed `removed`.
 **Over:** a filesystem watcher; scanning only on request.
 **Because:** a person adds films by hand and expects them to show up (#159 8.2). Inotify does not cross NFS or SMB, and a scan of 500 folders takes under a second.
-**Revisit if:** a scan of a cold spinning-disk Root takes long enough to matter every few hours.
+**Revisit if:** a scan of a cold spinning-disk Media path takes long enough to matter every few hours.
 
 ### What exists keeps its folder; what Bowerbird makes has the year
-**Chose:** a placed file joins the folder the Title's live files already have in that Root (its Part's, else its season's, else the show's, with our season folder); only a folder Bowerbird makes follows `naming.folder`, which must hold `{year}`, and a Title without a year gets none. Files are named by our pattern either way.
+**Chose:** a placed file joins the folder the Title's live files already have in that Media path (its Part's, else its season's, else the show's, with our season folder); only a folder Bowerbird makes follows `naming.folder`, which must hold `{year}`, and a Title without a year gets none. Files are named by our pattern either way.
 **Over:** placing every file at the scheme's path.
 **Because:** never renaming or moving what exists includes not splitting a Title across a person's folder and ours on an upgrade (#159 8.11). `Title (Year)` keeps remakes apart.
 **Revisit if:** people want a rename-to-scheme operation.
@@ -151,13 +151,13 @@
 **Revisit if:** the UI's `title_refresh` call stops being worth its request now the worker matches within minutes (#255).
 
 ### A running scan is a Nudge, not state
-**Chose:** a scan nudges `scan {root_id, running}` at the start and end of each Root; pages show "Scanning" from that, and the last result or refusal from `root_list`, read again when the scan ends.
-**Over:** a `scanning` flag in `root_list`.
-**Because:** the worker and the operation each own a `LibraryScan`, so a flag needs state shared between them, for something that lasts a second on most Roots. A page opened mid-scan misses the start; it sees the result when the scan ends.
-**Revisit if:** scans of large Roots take long enough that a page opened mid-scan matters.
+**Chose:** a scan nudges `scan {media_path_id, running}` at the start and end of each Media path; pages show "Scanning" from that, and the last result or refusal from `media_path_list`, read again when the scan ends.
+**Over:** a `scanning` flag in `media_path_list`.
+**Because:** the worker and the operation each own a `LibraryScan`, so a flag needs state shared between them, for something that lasts a second on most Media paths. A page opened mid-scan misses the start; it sees the result when the scan ends.
+**Revisit if:** scans of large Media paths take long enough that a page opened mid-scan matters.
 
 ### What the Library holds gets a Profile at each scan
-**Chose:** each scan gives `library.adopted_profile` (and `adopted_follow` to a show) to every matched Title with a live file, no Profile and no `never_upgrade`, from any Root, in its own transaction, one `title_changed` each.
+**Chose:** each scan gives `library.adopted_profile` (and `adopted_follow` to a show) to every matched Title with a live file, no Profile and no `never_upgrade`, from any Media path, in its own transaction, one `title_changed` each.
 **Over:** setting it only when a Title is created; an operation that applies it to earlier ones.
 **Because:** one pass covers new and earlier Titles, and a Title with no Profile and no `never_upgrade` is one nobody chose for: `want_add`, `title_set` and an Import set one or the other, so a person's choice is never replaced. An unmatched or `needs_pick` Title is known only by a name guessed from its folder, so a Release for another film could fit it and replace the person's file: it waits until matched, and the scan after that profiles it. The worker scans at startup, so a changed setting applies within one scan interval, or at once with `library_scan`. A Title the setting gave a Profile keeps it when the setting changes.
 **Revisit if:** people want a changed `adopted_profile` to reach Titles an earlier one gave a Profile.
@@ -166,15 +166,15 @@
 **Chose:** in a film folder, when the largest video is one of a set named alike but for one `cd`/`disc`/`dvd`/`part`/`pt` number, numbered 1 to n with none missing, the set is one Part with a media file per piece (`piece` 1..n) only when it is certain: a disc word with no two pieces feature length (60 minutes), or `part`/`pt` with every piece's container read at under 45 minutes. Otherwise the largest is the film and the rest are `extra_video`, and each scan splits a Part joined from such a set, keeping the largest. Decide weighs a join's summed size; an upgrade retires every piece. No scan records a join it is not certain of, so no piece is a guess.
 **Over:** joining any such set (#266); using the Title's running time, which Bowerbird does not store.
 **Because:** `Part 1` and `Part 2` are as often two films of one story as one film cut in two, and an upgrade of a wrong join deletes a film (#159 8.9). A wrong refusal only lists a piece as an extra. Different years or titles differ outside the number, so they never form a set; a length that cannot be read proves nothing.
-**Revisit if:** metadata keeps a running time, so a `part` set adding up to it can join; or split films of 45 to 60 minutes a piece show up unjoined; or sets show up loose at a Root's top level, which the walk does not join.
+**Revisit if:** metadata keeps a running time, so a `part` set adding up to it can join; or split films of 45 to 60 minutes a piece show up unjoined; or sets show up loose at a Media path's top level, which the walk does not join.
 
-### Root writes live in bowerbird-onboarding
-**Chose:** `root_add` is in `bowerbird-onboarding`; `root_list` and the other Root reads stay in `bowerbird-library`. A Root operation that writes Config goes beside `root_add`.
+### Media path writes live in bowerbird-onboarding
+**Chose:** `media_path_add` is in `bowerbird-onboarding`; `media_path_list` and the other Media path reads stay in `bowerbird-library`. A Media path operation that writes Config goes beside `media_path_add`.
 **Over:** `bowerbird-library` depending on `bowerbird-config`.
-**Because:** adding a Root writes the Library's Config item, and the Library crate reads Config only through what the binary hands it.
-**Revisit if:** a second crate needs Config writes about Roots.
+**Because:** adding a Media path writes the Library's Config item, and the Library crate reads Config only through what the binary hands it.
+**Revisit if:** a second crate needs Config writes about Media paths.
 
-### The worker scans a Root as soon as Config adds it
-**Chose:** the worker's probe loop wakes on every Library change; a Root it had not seen, or whose path changed, is probed and then scanned alone. A start scans nothing: the `library_scan` Schedule does.
+### The worker scans a Media path as soon as Config adds it
+**Chose:** the worker's probe loop wakes on every Library change; a Media path it had not seen, or whose path changed, is probed and then scanned alone. A start scans nothing: the `library_scan` Schedule does.
 **Over:** the Settings page calling `library_scan` after its save.
-**Because:** a Root added by `root_add`, `config_apply` or an agent is scanned the same way, and a page that closes mid-save leaves no path unscanned. The page shows the scan from its `scan` nudges and `root_list`.
+**Because:** a Media path added by `media_path_add`, `config_apply` or an agent is scanned the same way, and a page that closes mid-save leaves no path unscanned. The page shows the scan from its `scan` nudges and `media_path_list`.

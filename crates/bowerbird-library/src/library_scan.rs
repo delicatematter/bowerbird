@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock};
 use std::time::{Duration, Instant};
 
-use bowerbird_core::id::{PartId, ProfileId, RootId, TitleId};
+use bowerbird_core::id::{MediaPathId, PartId, ProfileId, TitleId};
 use bowerbird_core::plugin::{Container, ContainerReader, Parser};
 use bowerbird_core::{
     CallContext, ConfigKind, ErrorKind, Event, EventBus, Kind, Library, Limit, LoggedEvent, Nudge,
@@ -28,39 +28,39 @@ use crate::media_file::{
     self, Adopted, Adoption, FoundEpisode, FoundFilm, FoundShow, Header, LibraryPath, Piece,
     ToReadAgain,
 };
+use crate::media_path_choice::MediaPathChooser;
 use crate::recognise;
-use crate::root_choice::RootChooser;
 use crate::scan_refusal::{self, ScanRefusal, ScanRefusalCause};
 use crate::unmatched;
 
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct LibraryScanInput {
-    /// Scan only this Root. Default: every Root.
+    /// Scan only this Media path. Default: every Media path.
     #[serde(default)]
-    pub root_id: Option<RootId>,
-    /// Mark files gone even when more are missing than `max_gone_percent`, or a Root is
-    /// empty. Check the Roots are mounted first.
+    pub media_path_id: Option<MediaPathId>,
+    /// Mark files gone even when more are missing than `max_gone_percent`, or a Media path is
+    /// empty. Check the Media paths are mounted first.
     #[serde(default)]
     pub confirm_gone: bool,
     /// Adopt new files, or only list them, for this scan. Default: the Library's
-    /// `auto_import`.
+    /// `auto_adopt`.
     #[serde(default)]
-    pub auto_import: Option<bool>,
+    pub auto_adopt: Option<bool>,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct LibraryScanOutput {
-    pub roots: BTreeMap<RootId, RootScan>,
+    pub media_paths: BTreeMap<MediaPathId, MediaPathScan>,
 }
 
 /// How many of each list a scan answers with: a first scan of a large library adopts
 /// thousands of files, megabytes an agent cannot use.
 const FIRST_LISTED: usize = 20;
 
-/// What a scan found in one Root: counts, and the first few of each list.
+/// What a scan found in one Media path: counts, and the first few of each list.
 #[derive(Debug, Default, Serialize, JsonSchema)]
-pub struct RootScan {
+pub struct MediaPathScan {
     /// Parts adopted: a multi-episode file counts once for each episode it holds, and a
     /// file marked gone that is back counts again.
     pub adopted: u32,
@@ -77,13 +77,13 @@ pub struct RootScan {
     pub first_unmatched: Vec<Unmatched>,
     /// The first 20 marked gone; `warning_list` has their `file_gone` Warnings.
     pub first_gone: Vec<LibraryPath>,
-    /// Why this Root was not scanned, changing nothing in it. The other Roots are
+    /// Why this Media path was not scanned, changing nothing in it. The other Media paths are
     /// scanned regardless.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub refused: Option<ScanRefusal>,
 }
 
-impl RootScan {
+impl MediaPathScan {
     fn new(adoption: Adoption, gone: Vec<LibraryPath>) -> Self {
         Self {
             adopted: count(adoption.adopted.len()),
@@ -104,12 +104,12 @@ pub struct Unmatched {
     pub reason: Unmatchable,
 }
 
-/// Scans the Library's Roots: the operation, and the worker's timer.
+/// Scans the Library's Media paths: the operation, and the worker's timer.
 #[derive(Clone)]
 pub struct LibraryScan {
     store: Store,
     bus: EventBus,
-    placement: RootChooser,
+    placement: MediaPathChooser,
     /// Reads what a file says about itself when its name places nothing.
     reader: Arc<dyn ContainerReader>,
 }
@@ -117,20 +117,20 @@ pub struct LibraryScan {
 impl Operation for LibraryScan {
     const NAME: &'static str = "library_scan";
     const DESCRIPTION: &'static str = "Adopt the films and episodes already in the \
-        Library's Roots: tell film folders from show folders, match each to a Title \
+        Library's Media paths: tell film folders from show folders, match each to a Title \
         (creating it if none matches), record its video files as media files and mark their \
         Parts available. An episode's season and number come from its file name or season \
         folder; a film whose name gives no title or year is looked at inside (the title, \
         year and ids its container or an .nfo beside it carries). Never changes files on \
         disk, never renames. Safe to rerun; files recorded before are counted as known, and \
-        a removed Title's files are never taken in again. With auto_import off, new files \
+        a removed Title's files are never taken in again. With auto_adopt off, new files \
         are only listed. Lists what it could not match and why. A recorded file missing \
         from disk is marked gone and raises a file_gone Warning; nothing is downloaded by \
-        itself. A Root that is empty, unreadable or has more than max_gone_percent missing \
+        itself. A Media path that is empty, unreadable or has more than max_gone_percent missing \
         is refused, changing nothing in it, unless confirm_gone is set; one that overlaps \
-        another Root or one of Bowerbird's own folders is always refused. The other Roots \
-        are still scanned; root_list shows the refusal, and a scan_refused Warning stays \
-        open until a scan of that Root succeeds. Answers with counts and the first 20 of \
+        another Media path or one of Bowerbird's own folders is always refused. The other Media paths \
+        are still scanned; media_path_list shows the refusal, and a scan_refused Warning stays \
+        open until a scan of that Media path succeeds. Answers with counts and the first 20 of \
         each list: title_list, library_unmatched and warning_list hold the rest. The \
         library_scan Schedule runs it too.";
     type Input = LibraryScanInput;
@@ -154,18 +154,22 @@ pub(crate) fn no_library() -> OperationError {
     ))
 }
 
-/// What every operation that names a Root answers when the Library has no such Root.
-pub(crate) fn no_root(library: &Library, id: &RootId) -> OperationError {
-    let names: Vec<&str> = library.roots.keys().map(RootId::as_str).collect();
-    OperationError::new(ErrorKind::NotFound, format!("no Root {id}"))
-        .with_hint(format!("the Roots are {}", names.join(", ")))
+/// What every operation that names a Media path answers when the Library has no such Media path.
+pub(crate) fn no_media_path(library: &Library, id: &MediaPathId) -> OperationError {
+    let names: Vec<&str> = library
+        .media_paths
+        .keys()
+        .map(MediaPathId::as_str)
+        .collect();
+    OperationError::new(ErrorKind::NotFound, format!("no Media path {id}"))
+        .with_hint(format!("the Media paths are {}", names.join(", ")))
 }
 
 impl LibraryScan {
     pub fn new(
         store: Store,
         bus: EventBus,
-        placement: RootChooser,
+        placement: MediaPathChooser,
         reader: Arc<dyn ContainerReader>,
     ) -> Self {
         Self {
@@ -176,45 +180,45 @@ impl LibraryScan {
         }
     }
 
-    /// Scans `root_id`, or every Root one at a time. A Root that refuses is reported in
-    /// its `refused` and the rest go on; only when every Root refused is it an error.
+    /// Scans `media_path_id`, or every Media path one at a time. A Media path that refuses is reported in
+    /// its `refused` and the rest go on; only when every Media path refused is it an error.
     pub async fn scan(&self, input: LibraryScanInput) -> Result<LibraryScanOutput, OperationError> {
         let Some(library) = self.placement.library() else {
             return Err(no_library());
         };
         let LibraryScanInput {
-            root_id,
+            media_path_id,
             confirm_gone,
-            auto_import,
+            auto_adopt,
         } = input;
-        let auto_import = auto_import.unwrap_or(library.auto_import);
-        let roots: Vec<(RootId, PathBuf)> = match &root_id {
+        let auto_adopt = auto_adopt.unwrap_or(library.auto_adopt);
+        let media_paths: Vec<(MediaPathId, PathBuf)> = match &media_path_id {
             Some(id) => {
-                let Some(root) = library.root(id) else {
-                    return Err(no_root(&library, id));
+                let Some(media_path) = library.media_path(id) else {
+                    return Err(no_media_path(&library, id));
                 };
-                vec![(id.clone(), root.path.clone())]
+                vec![(id.clone(), media_path.path.clone())]
             }
             None => library
-                .roots
+                .media_paths
                 .iter()
-                .map(|(id, root)| (id.clone(), root.path.clone()))
+                .map(|(id, media_path)| (id.clone(), media_path.path.clone()))
                 .collect(),
         };
-        if root_id.is_none() {
-            let configured: BTreeSet<RootId> = library.roots.keys().cloned().collect();
+        if media_path_id.is_none() {
+            let configured: BTreeSet<MediaPathId> = library.media_paths.keys().cloned().collect();
             let bus = self.bus.clone();
             let closed = self
                 .store
                 .call(move |connection| {
-                    for event in scan_refusal::close_gone_roots(connection, &configured)? {
+                    for event in scan_refusal::close_gone_media_paths(connection, &configured)? {
                         bus.publish(event);
                     }
                     Ok(())
                 })
                 .await;
             if let Err(error) = closed {
-                tracing::error!(%error, "closing the Warnings of Roots no longer configured");
+                tracing::error!(%error, "closing the Warnings of Media paths no longer configured");
             }
         }
         // Config refused this at load; a symlink changed since is caught here.
@@ -226,48 +230,51 @@ impl LibraryScan {
         };
         let mut scanned = BTreeMap::new();
         let mut first_refusal = None;
-        for (root_id, path) in roots {
+        for (media_path_id, path) in media_paths {
             let options = ScanOptions {
                 max_gone_percent: library.max_gone_percent,
                 confirm_gone,
-                auto_import,
+                auto_adopt,
                 adopted_profile: library.adopted_profile.clone(),
                 adopted_follow: library.adopted_follow,
             };
             self.bus.nudge(Nudge::Scan {
-                root_id: root_id.clone(),
+                media_path_id: media_path_id.clone(),
                 running: true,
             });
             let scanning = Scanning {
                 bus: &self.bus,
-                root_id: &root_id,
+                media_path_id: &media_path_id,
             };
-            let stopped = match overlaps.get(&root_id) {
+            let stopped = match overlaps.get(&media_path_id) {
                 Some(why) => Err(Stopped::Refused(ScanRefusal::overlap(why.clone()))),
-                None => self.scan_root(&root_id, path.clone(), options).await,
+                None => {
+                    self.scan_media_path(&media_path_id, path.clone(), options)
+                        .await
+                }
             };
-            let scanned_root = match stopped {
+            let scanned_media_path = match stopped {
                 Ok(scan) => Ok(scan),
                 Err(Stopped::Recorded(refusal)) => Err(refusal),
                 Err(Stopped::Refused(refusal)) => {
-                    self.record_refusal(&root_id, path, &refusal).await;
+                    self.record_refusal(&media_path_id, path, &refusal).await;
                     Err(refusal)
                 }
             };
-            // Only now: its Nudge has the On disk page read root_list again.
+            // Only now: its Nudge has the On disk page read media_path_list again.
             drop(scanning);
-            match scanned_root {
+            match scanned_media_path {
                 Ok(scan) => {
-                    scanned.insert(root_id, scan);
+                    scanned.insert(media_path_id, scan);
                 }
                 Err(refusal) => {
-                    first_refusal.get_or_insert(refusal.error(&root_id));
+                    first_refusal.get_or_insert(refusal.error(&media_path_id));
                     let refused = Some(refusal);
                     scanned.insert(
-                        root_id,
-                        RootScan {
+                        media_path_id,
+                        MediaPathScan {
                             refused,
-                            ..RootScan::default()
+                            ..MediaPathScan::default()
                         },
                     );
                 }
@@ -278,13 +285,20 @@ impl LibraryScan {
         {
             return Err(error);
         }
-        Ok(LibraryScanOutput { roots: scanned })
+        Ok(LibraryScanOutput {
+            media_paths: scanned,
+        })
     }
 }
 
 impl LibraryScan {
-    async fn record_refusal(&self, root_id: &RootId, path: PathBuf, refusal: &ScanRefusal) {
-        let id = root_id.clone();
+    async fn record_refusal(
+        &self,
+        media_path_id: &MediaPathId,
+        path: PathBuf,
+        refusal: &ScanRefusal,
+    ) {
+        let id = media_path_id.clone();
         let refusal = refusal.clone();
         let bus = self.bus.clone();
         let recorded = self
@@ -297,12 +311,12 @@ impl LibraryScan {
             })
             .await;
         if let Err(error) = recorded {
-            tracing::error!(root = %root_id, %error, "keeping a scan's refusal");
+            tracing::error!(media_path = %media_path_id, %error, "keeping a scan's refusal");
         }
     }
 }
 
-/// Why `scan_root` stopped short.
+/// Why `scan_media_path` stopped short.
 #[derive(Debug)]
 enum Stopped {
     /// Already kept and warned about, under the store's lock.
@@ -332,22 +346,22 @@ impl From<WalkError> for Stopped {
         Self::Refused(ScanRefusal::new(
             cause,
             error.to_string(),
-            "check the Root's path exists and Bowerbird may read it",
+            "check the Media path's path exists and Bowerbird may read it",
         ))
     }
 }
 
-/// Says a Root's scan ended even when the call is dropped mid-scan (a client gone), so
+/// Says a Media path's scan ended even when the call is dropped mid-scan (a client gone), so
 /// the On disk page does not show it scanning forever.
 struct Scanning<'a> {
     bus: &'a EventBus,
-    root_id: &'a RootId,
+    media_path_id: &'a MediaPathId,
 }
 
 impl Drop for Scanning<'_> {
     fn drop(&mut self) {
         self.bus.nudge(Nudge::Scan {
-            root_id: self.root_id.clone(),
+            media_path_id: self.media_path_id.clone(),
             running: false,
         });
     }
@@ -357,20 +371,20 @@ impl Drop for Scanning<'_> {
 struct ScanOptions {
     max_gone_percent: u8,
     confirm_gone: bool,
-    auto_import: bool,
+    auto_adopt: bool,
     adopted_profile: Option<ProfileId>,
     adopted_follow: bool,
 }
 
 impl LibraryScan {
-    async fn scan_root(
+    async fn scan_media_path(
         &self,
-        root_id: &RootId,
-        root: PathBuf,
+        media_path_id: &MediaPathId,
+        media_path: PathBuf,
         options: ScanOptions,
-    ) -> Result<RootScan, Stopped> {
+    ) -> Result<MediaPathScan, Stopped> {
         let started = Instant::now();
-        let id = root_id.clone();
+        let id = media_path_id.clone();
         let (recorded, known, to_read_again) = self
             .store
             .call(move |connection| {
@@ -381,33 +395,40 @@ impl LibraryScan {
                 ))
             })
             .await?;
-        // Off the store's lock: only the adoption below holds it. A Root holds anything,
+        // Off the store's lock: only the adoption below holds it. A Media path holds anything,
         // so the walk tells film folders from show folders itself.
-        let walk_root = root.clone();
+        let walk_media_path = media_path.clone();
         let (mut walked, missing) = tokio::task::spawn_blocking(move || {
-            let walked = walk(&walk_root)?;
-            Ok::<_, WalkError>((walked, missing_from_disk(&walk_root, recorded)))
+            let walked = walk(&walk_media_path)?;
+            Ok::<_, WalkError>((walked, missing_from_disk(&walk_media_path, recorded)))
         })
         .await
         .map_err(|e| OperationError::new(ErrorKind::Internal, e.to_string()))??;
-        self.recognise(&root, &known, &to_read_again, &mut walked)
+        self.recognise(&media_path, &known, &to_read_again, &mut walked)
             .await;
         let resolutions_found = walked.resolutions_found.len();
         let headers_read = walked.headers.len();
         let walk_ms = started.elapsed().as_millis();
-        let id = root_id.clone();
+        let id = media_path_id.clone();
         let bus = self.bus.clone();
         let committed = self
             .store
             .call(move |connection| {
                 Ok(commit_scan(
-                    connection, &bus, &id, &root, walked, missing, options, started,
+                    connection,
+                    &bus,
+                    &id,
+                    &media_path,
+                    walked,
+                    missing,
+                    options,
+                    started,
                 ))
             })
             .await?;
         let (adoption, gone) = committed?;
         tracing::info!(
-            root = %root_id,
+            media_path = %media_path_id,
             adopted = adoption.adopted.len(),
             known = adoption.known,
             unmatched = adoption.unmatched.len(),
@@ -418,7 +439,7 @@ impl LibraryScan {
             total_ms = started.elapsed().as_millis(),
             "library scan finished"
         );
-        Ok(RootScan::new(adoption, gone))
+        Ok(MediaPathScan::new(adoption, gone))
     }
 
     /// Looks inside each new film: its ids join it to a Title the name alone would not,
@@ -429,7 +450,7 @@ impl LibraryScan {
     /// one film.
     async fn recognise(
         &self,
-        root: &Path,
+        media_path: &Path,
         known: &HashSet<LibraryPath>,
         to_read_again: &ToReadAgain,
         walked: &mut Walked,
@@ -437,7 +458,7 @@ impl LibraryScan {
         let reader = self.reader.as_ref();
         let mut lengths = HashMap::new();
         for path in walked.sets.iter().flat_map(NumberedSet::paths) {
-            let read = self.reader.read(&root.join(path.as_str())).await;
+            let read = self.reader.read(&media_path.join(path.as_str())).await;
             if let Ok(Some(Container {
                 duration: Some(duration),
                 ..
@@ -453,20 +474,20 @@ impl LibraryScan {
             if known.contains(&film.path) {
                 for path in film_paths(&film.path, film.pieces.as_deref()) {
                     if to_read_again.contains(&path) {
-                        self.look_again(root, to_read_again, path, named, &mut looked)
+                        self.look_again(media_path, to_read_again, path, named, &mut looked)
                             .await;
                     }
                 }
                 continue;
             }
-            let container = recognise::read(reader, root, &film.path).await;
-            film.ids = recognise::clues(container.as_ref(), root, &film.path)
+            let container = recognise::read(reader, media_path, &film.path).await;
+            film.ids = recognise::clues(container.as_ref(), media_path, &film.path)
                 .await
                 .ids;
             film.film.parsed.quality.resolution = recognise::resolution(named, container.as_ref());
             looked.header(&film.path, container.as_ref());
             for piece in film.pieces.iter().flatten() {
-                self.look(root, &piece.path, None, &mut looked).await;
+                self.look(media_path, &piece.path, None, &mut looked).await;
             }
         }
         for unplaced in std::mem::take(&mut walked.unplaced) {
@@ -476,14 +497,14 @@ impl LibraryScan {
                 walked.known_unplaced += 1;
                 for path in film_paths(&unplaced.path, unplaced.pieces.as_deref()) {
                     if to_read_again.contains(&path) {
-                        self.look_again(root, to_read_again, path, None, &mut looked)
+                        self.look_again(media_path, to_read_again, path, None, &mut looked)
                             .await;
                     }
                 }
                 continue;
             }
-            let container = recognise::read(reader, root, &unplaced.path).await;
-            let clues = recognise::clues(container.as_ref(), root, &unplaced.path).await;
+            let container = recognise::read(reader, media_path, &unplaced.path).await;
+            let clues = recognise::clues(container.as_ref(), media_path, &unplaced.path).await;
             let identified = (clues != Default::default())
                 .then(|| film_matcher::identify(unplaced.folder.as_deref(), &unplaced.file, &clues))
                 .and_then(Result::ok);
@@ -494,7 +515,7 @@ impl LibraryScan {
                         recognise::resolution(quality.resolution, container.as_ref());
                     looked.header(&unplaced.path, container.as_ref());
                     for piece in unplaced.pieces.iter().flatten() {
-                        self.look(root, &piece.path, None, &mut looked).await;
+                        self.look(media_path, &piece.path, None, &mut looked).await;
                     }
                     walked.films.push(FoundFilm {
                         path: unplaced.path,
@@ -514,11 +535,12 @@ impl LibraryScan {
             for episode in &mut show.episodes {
                 let named = episode.quality.resolution;
                 if !known.contains(&episode.path) {
-                    episode.quality.resolution =
-                        self.look(root, &episode.path, named, &mut looked).await;
+                    episode.quality.resolution = self
+                        .look(media_path, &episode.path, named, &mut looked)
+                        .await;
                 } else if to_read_again.contains(&episode.path) {
                     let path = episode.path.clone();
-                    self.look_again(root, to_read_again, path, named, &mut looked)
+                    self.look_again(media_path, to_read_again, path, named, &mut looked)
                         .await;
                 }
             }
@@ -531,12 +553,12 @@ impl LibraryScan {
     /// `looked`.
     async fn look(
         &self,
-        root: &Path,
+        media_path: &Path,
         path: &LibraryPath,
         named: Option<Resolution>,
         looked: &mut Looked,
     ) -> Option<Resolution> {
-        let container = recognise::read(self.reader.as_ref(), root, path).await;
+        let container = recognise::read(self.reader.as_ref(), media_path, path).await;
         looked.header(path, container.as_ref());
         recognise::resolution(named, container.as_ref())
     }
@@ -544,13 +566,13 @@ impl LibraryScan {
     /// [`Self::look`] for a recorded file.
     async fn look_again(
         &self,
-        root: &Path,
+        media_path: &Path,
         to_read_again: &ToReadAgain,
         path: LibraryPath,
         named: Option<Resolution>,
         looked: &mut Looked,
     ) {
-        let resolution = self.look(root, &path, named, looked).await;
+        let resolution = self.look(media_path, &path, named, looked).await;
         if let Some(resolution) = resolution
             && to_read_again.unknown_resolution.contains(&path)
         {
@@ -584,33 +606,33 @@ fn film_paths(first: &LibraryPath, pieces: Option<&[Piece]>) -> impl Iterator<It
 }
 
 /// Only `NotFound` counts: a file the process may not read is still there.
-fn missing_from_disk(root: &Path, recorded: Vec<LibraryPath>) -> Vec<LibraryPath> {
+fn missing_from_disk(media_path: &Path, recorded: Vec<LibraryPath>) -> Vec<LibraryPath> {
     recorded
         .into_iter()
         .filter(|path| {
-            fs::metadata(root.join(path.as_str()))
+            fs::metadata(media_path.join(path.as_str()))
                 .is_err_and(|error| error.kind() == io::ErrorKind::NotFound)
         })
         .collect()
 }
 
-/// An unmounted Root looks like one whose files were all deleted, so marking files gone
-/// stops at an empty root and at more than `max_percent` of the recorded files unless the
+/// An unmounted Media path looks like one whose files were all deleted, so marking files gone
+/// stops at an empty media path and at more than `max_percent` of the recorded files unless the
 /// caller confirms.
 fn check_gone(
     gone: usize,
     recorded: usize,
-    root_empty: bool,
+    media_path_empty: bool,
     max_percent: u8,
 ) -> Result<(), ScanRefusal> {
     if gone == 0 {
         return Ok(());
     }
-    let hint = "check the Root is mounted, then rerun with confirm_gone: true";
-    let mut refusal = if root_empty {
+    let hint = "check the Media path is mounted, then rerun with confirm_gone: true";
+    let mut refusal = if media_path_empty {
         ScanRefusal::new(
             ScanRefusalCause::Empty,
-            format!("the Root is empty but {recorded} media files are recorded there"),
+            format!("the Media path is empty but {recorded} media files are recorded there"),
             hint,
         )
     } else if gone * 100 > recorded * usize::from(max_percent) {
@@ -638,9 +660,9 @@ fn count(n: usize) -> u32 {
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct LibraryUnmatchedInput {
-    /// Only this Root's.
+    /// Only this Media path's.
     #[serde(default)]
-    pub root_id: Option<RootId>,
+    pub media_path_id: Option<MediaPathId>,
     /// Only these reasons. Default: every reason.
     #[serde(default)]
     pub reasons: Vec<Unmatchable>,
@@ -653,10 +675,10 @@ pub struct LibraryUnmatchedInput {
     pub limit: Limit,
 }
 
-/// An `Unmatched` with its Root, as library_unmatched lists it.
+/// An `Unmatched` with its Media path, as library_unmatched lists it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-pub struct RootUnmatched {
-    pub root_id: RootId,
+pub struct MediaPathUnmatched {
+    pub media_path_id: MediaPathId,
     pub path: LibraryPath,
     pub reason: Unmatchable,
 }
@@ -664,12 +686,12 @@ pub struct RootUnmatched {
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct LibraryUnmatchedOutput {
     #[serde(flatten)]
-    pub page: Page<RootUnmatched>,
-    /// Every Root's count whatever the filters; one with none is absent.
-    pub roots: BTreeMap<RootId, u32>,
-    /// Every reason's count across Roots whatever the filters; one with none is absent.
+    pub page: Page<MediaPathUnmatched>,
+    /// Every Media path's count whatever the filters; one with none is absent.
+    pub media_paths: BTreeMap<MediaPathId, u32>,
+    /// Every reason's count across Media paths whatever the filters; one with none is absent.
     pub reasons: BTreeMap<Unmatchable, u32>,
-    /// Across Roots, those not `removed`: what waits on a person.
+    /// Across Media paths, those not `removed`: what waits on a person.
     pub waiting: u32,
 }
 
@@ -679,8 +701,8 @@ pub struct LibraryUnmatched {
 
 impl Operation for LibraryUnmatched {
     const NAME: &'static str = "library_unmatched";
-    const DESCRIPTION: &'static str = "List what each Root's last library_scan could not \
-        match and why, by Root then path, with counts by Root and by reason.";
+    const DESCRIPTION: &'static str = "List what each Media path's last library_scan could not \
+        match and why, by Media path then path, with counts by Media path and by reason.";
     const READ_ONLY: bool = true;
     type Input = LibraryUnmatchedInput;
     type Output = LibraryUnmatchedOutput;
@@ -701,16 +723,16 @@ fn unmatched_page(
     connection: &mut Connection,
     input: &LibraryUnmatchedInput,
 ) -> Result<LibraryUnmatchedOutput, StoreError> {
-    let mut roots = BTreeMap::new();
+    let mut media_paths = BTreeMap::new();
     let mut reasons = BTreeMap::new();
     let mut waiting = 0;
     let mut statement = connection.prepare(
-        "SELECT root_id, json_extract(body, '$.reason') AS reason, count(*)
-         FROM library_unmatched GROUP BY root_id, reason",
+        "SELECT media_path_id, json_extract(body, '$.reason') AS reason, count(*)
+         FROM library_unmatched GROUP BY media_path_id, reason",
     )?;
     let counts = statement.query_map([], |row| {
         Ok((
-            RootId::new(row.get::<_, String>(0)?),
+            MediaPathId::new(row.get::<_, String>(0)?),
             row.get::<_, String>(1)?
                 .parse::<Unmatchable>()
                 .map_err(|e| {
@@ -724,15 +746,15 @@ fn unmatched_page(
         ))
     })?;
     for count in counts {
-        let (root_id, reason, n) = count?;
-        *roots.entry(root_id).or_insert(0) += n;
+        let (media_path_id, reason, n) = count?;
+        *media_paths.entry(media_path_id).or_insert(0) += n;
         *reasons.entry(reason).or_insert(0) += n;
         if reason != Unmatchable::Removed {
             waiting += n;
         }
     }
 
-    let root_id = input.root_id.as_ref().map(RootId::as_str);
+    let media_path_id = input.media_path_id.as_ref().map(MediaPathId::as_str);
     let reasons_filter = if input.reasons.is_empty() {
         None
     } else {
@@ -745,22 +767,22 @@ fn unmatched_page(
         .map(|under| under.as_str().trim_end_matches('/'))
         .filter(|under| !under.is_empty());
     // As settle reads a folder: not a sibling sharing its name's start.
-    let condition = "(?1 IS NULL OR root_id = ?1)
+    let condition = "(?1 IS NULL OR media_path_id = ?1)
         AND (?2 IS NULL OR json_extract(body, '$.reason') IN (SELECT value FROM json_each(?2)))
         AND (?3 IS NULL OR path = ?3 OR substr(path, 1, length(?3) + 1) = ?3 || '/')";
     let total: u32 = connection.query_row(
         &format!("SELECT count(*) FROM library_unmatched WHERE {condition}"),
-        (root_id, reasons_filter.as_deref(), under),
+        (media_path_id, reasons_filter.as_deref(), under),
         |row| row.get(0),
     )?;
     let items = read_unmatched(
         connection,
         &format!(
             "SELECT path, body FROM library_unmatched WHERE {condition}
-             ORDER BY root_id, path LIMIT ?4 OFFSET ?5"
+             ORDER BY media_path_id, path LIMIT ?4 OFFSET ?5"
         ),
         (
-            root_id,
+            media_path_id,
             reasons_filter.as_deref(),
             under,
             input.limit.get(),
@@ -769,7 +791,7 @@ fn unmatched_page(
     )?;
     Ok(LibraryUnmatchedOutput {
         page: Page::new(items, total, input.offset),
-        roots,
+        media_paths,
         reasons,
         waiting,
     })
@@ -779,31 +801,31 @@ fn unmatched_page(
 /// still holds each and it is still off disk. A placement retires the file it replaces in
 /// the commit that records the new one and deletes the old file after, so under the lock
 /// a replaced file is either on disk or no longer live: never gone, warned about, or
-/// counted towards refusing the Root.
+/// counted towards refusing the Media path.
 #[allow(clippy::too_many_arguments, reason = "one scan's parts, passed once")]
 fn commit_scan(
     connection: &mut Connection,
     bus: &EventBus,
-    root_id: &RootId,
-    root: &Path,
+    media_path_id: &MediaPathId,
+    media_path: &Path,
     walked: Walked,
     missing: Vec<LibraryPath>,
     options: ScanOptions,
     started: Instant,
 ) -> Result<(Adoption, Vec<LibraryPath>), Stopped> {
-    let live: HashSet<LibraryPath> = media_file::live_paths(connection, root_id)?
+    let live: HashSet<LibraryPath> = media_file::live_paths(connection, media_path_id)?
         .into_iter()
         .collect();
     let candidates: Vec<LibraryPath> = missing
         .into_iter()
         .filter(|path| live.contains(path))
         .collect();
-    // An empty walk is an unmounted Root: re-stat'ing all of it would hold the store's
+    // An empty walk is an unmounted Media path: re-stat'ing all of it would hold the store's
     // lock on a possibly hung mount, for an answer the guard already knows.
     let gone = if walked.empty {
         candidates
     } else {
-        missing_from_disk(root, candidates)
+        missing_from_disk(media_path, candidates)
     };
     if !options.confirm_gone
         && let Err(refusal) = check_gone(
@@ -813,26 +835,33 @@ fn commit_scan(
             options.max_gone_percent,
         )
     {
-        for event in scan_refusal::refused(connection, root_id, root, &refusal)? {
+        for event in scan_refusal::refused(connection, media_path_id, media_path, &refusal)? {
             bus.publish(event);
         }
         return Err(Stopped::Recorded(refusal));
     }
     let adoption = record_scan(
-        connection, bus, root_id, root, walked, &gone, &options, started,
+        connection,
+        bus,
+        media_path_id,
+        media_path,
+        walked,
+        &gone,
+        &options,
+        started,
     )?;
     Ok((adoption, gone))
 }
 
 /// Adopts what the walk found, marks `gone` files gone and raises their Warnings, closes
-/// the Warnings of files that are back, replaces the Root's unmatched list and appends
+/// the Warnings of files that are back, replaces the Media path's unmatched list and appends
 /// `library_scanned` if any of that changed something, in one transaction.
 #[allow(clippy::too_many_arguments, reason = "one scan's parts, passed once")]
 fn record_scan(
     connection: &mut Connection,
     bus: &EventBus,
-    root_id: &RootId,
-    root: &Path,
+    media_path_id: &MediaPathId,
+    media_path: &Path,
     mut walked: Walked,
     gone: &[LibraryPath],
     options: &ScanOptions,
@@ -841,29 +870,29 @@ fn record_scan(
     let transaction = connection.transaction()?;
     // Before `leave_out_settled`, so the pieces split off are listed as extra videos.
     for set in &walked.unjoined {
-        let split = media_file::split(&transaction, root_id, set)?;
+        let split = media_file::split(&transaction, media_path_id, set)?;
         if !split.is_empty() {
-            tracing::info!(root = %root_id, film = %set[0], ?split,
+            tracing::info!(media_path = %media_path_id, film = %set[0], ?split,
                 "split files no longer certainly one film");
         }
     }
-    leave_out_settled(&transaction, root_id, &mut walked)?;
+    leave_out_settled(&transaction, media_path_id, &mut walked)?;
     for found in &walked.resolutions_found {
-        media_file::fill_resolution(&transaction, root_id, &found.path, found.resolution)?;
+        media_file::fill_resolution(&transaction, media_path_id, &found.path, found.resolution)?;
     }
     let headers = std::mem::take(&mut walked.headers);
     let mut adoption = media_file::adopt(
         &transaction,
-        root_id,
+        media_path_id,
         walked.films,
         walked.shows,
-        options.auto_import,
+        options.auto_adopt,
     )?;
     // After adopting, so a new file's rows are there to fill.
     for (path, header) in headers {
-        media_file::fill_header(&transaction, root_id, &path, header)?;
+        media_file::fill_header(&transaction, media_path_id, &path, header)?;
     }
-    // Every Root's Titles, not just this one's: Titles adopted before the setting was.
+    // Every Media path's Titles, not just this one's: Titles adopted before the setting was.
     let profiled = match &options.adopted_profile {
         Some(profile_id) => {
             want::give_adopted_profile(&transaction, profile_id, options.adopted_follow)?
@@ -872,26 +901,26 @@ fn record_scan(
     };
     adoption.known += walked.known_unplaced;
     adoption.unmatched.extend(walked.unmatched);
-    let ignored = unmatched::ignored(&transaction, root_id)?;
+    let ignored = unmatched::ignored(&transaction, media_path_id)?;
     adoption.unmatched.retain(|u| !ignored.covers(&u.path));
     adoption.unmatched.sort_by(|a, b| a.path.cmp(&b.path));
-    // After adopting: a file moved within the Root keeps its Part available.
-    let lost = media_file::mark_gone(&transaction, root_id, gone)?;
+    // After adopting: a file moved within the Media path keeps its Part available.
+    let lost = media_file::mark_gone(&transaction, media_path_id, gone)?;
     let mut logged = warn_gone(&transaction, lost)?;
     logged.extend(close_back(&transaction)?);
-    logged.extend(scan_refusal::close(&transaction, root_id)?);
+    logged.extend(scan_refusal::close(&transaction, media_path_id)?);
     let profiled_count = count(profiled.len());
     logged.extend(profiled);
-    let listed_before = listed_unmatched(&transaction, root_id)?;
+    let listed_before = listed_unmatched(&transaction, media_path_id)?;
     transaction.execute(
-        "DELETE FROM library_unmatched WHERE root_id = ?1",
-        [root_id.as_str()],
+        "DELETE FROM library_unmatched WHERE media_path_id = ?1",
+        [media_path_id.as_str()],
     )?;
     for skipped in &adoption.unmatched {
         write_unmatched(
             &transaction,
-            &RootUnmatched {
-                root_id: root_id.clone(),
+            &MediaPathUnmatched {
+                media_path_id: media_path_id.clone(),
                 path: skipped.path.clone(),
                 reason: skipped.reason,
             },
@@ -909,11 +938,11 @@ fn record_scan(
         unmatched: count(adoption.unmatched.len()),
         gone: count(gone.len()),
         seconds: started.elapsed().as_secs_f64(),
-        path: root.to_path_buf(),
+        path: media_path.to_path_buf(),
     };
-    gauges::store(&transaction, root_id, &scanned)?;
+    gauges::store(&transaction, media_path_id, &scanned)?;
     let event = Event::LibraryScanned {
-        root_id: root_id.clone(),
+        media_path_id: media_path_id.clone(),
         titles: count(titles.len()),
         adopted: scanned.adopted,
         known: scanned.known,
@@ -923,12 +952,12 @@ fn record_scan(
     };
     // A scan that changed nothing would bury Activity under identical lines every
     // interval; its `scan` Nudge still says it ran, and `library_last_scan` holds it. The
-    // first per Root is logged, so `gauges::scanned_before` sees a scan by hand.
+    // first per Media path is logged, so `gauges::scanned_before` sees a scan by hand.
     let changed = !adoption.adopted.is_empty()
         || !gone.is_empty()
         || profiled_count > 0
-        || listed_before != listed_unmatched(&transaction, root_id)?
-        || !scan_logged(&transaction, root_id)?;
+        || listed_before != listed_unmatched(&transaction, media_path_id)?
+        || !scan_logged(&transaction, media_path_id)?;
     if changed {
         logged.push(event_log::append(&transaction, &event)?);
     }
@@ -942,22 +971,25 @@ fn record_scan(
 
 fn listed_unmatched(
     connection: &Connection,
-    root_id: &RootId,
-) -> Result<Vec<RootUnmatched>, StoreError> {
+    media_path_id: &MediaPathId,
+) -> Result<Vec<MediaPathUnmatched>, StoreError> {
     read_unmatched(
         connection,
-        "SELECT path, body FROM library_unmatched WHERE root_id = ?1 ORDER BY path",
-        [root_id.as_str()],
+        "SELECT path, body FROM library_unmatched WHERE media_path_id = ?1 ORDER BY path",
+        [media_path_id.as_str()],
     )
 }
 
 /// The one write of an unmatched path; its columns are copies from `unmatched`. The
 /// first reason for a path stands.
-fn write_unmatched(connection: &Connection, unmatched: &RootUnmatched) -> Result<(), StoreError> {
+fn write_unmatched(
+    connection: &Connection,
+    unmatched: &MediaPathUnmatched,
+) -> Result<(), StoreError> {
     connection.execute(
-        "INSERT OR IGNORE INTO library_unmatched (root_id, path, body) VALUES (?1, ?2, ?3)",
+        "INSERT OR IGNORE INTO library_unmatched (media_path_id, path, body) VALUES (?1, ?2, ?3)",
         (
-            unmatched.root_id.as_str(),
+            unmatched.media_path_id.as_str(),
             unmatched.path.as_str(),
             record::encode(unmatched)?,
         ),
@@ -970,7 +1002,7 @@ fn read_unmatched(
     connection: &Connection,
     sql: &str,
     params: impl rusqlite::Params,
-) -> Result<Vec<RootUnmatched>, StoreError> {
+) -> Result<Vec<MediaPathUnmatched>, StoreError> {
     let mut statement = connection.prepare(sql)?;
     let rows = statement.query_map(params, |row| {
         Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
@@ -983,11 +1015,11 @@ fn read_unmatched(
     Ok(listed)
 }
 
-fn scan_logged(connection: &Connection, root_id: &RootId) -> Result<bool, StoreError> {
+fn scan_logged(connection: &Connection, media_path_id: &MediaPathId) -> Result<bool, StoreError> {
     Ok(connection.query_row(
         "SELECT EXISTS (SELECT 1 FROM event WHERE name = 'library_scanned'
-             AND json_extract(payload, '$.root_id') = ?1)",
-        [root_id.as_str()],
+             AND json_extract(payload, '$.media_path_id') = ?1)",
+        [media_path_id.as_str()],
         |row| row.get(0),
     )?)
 }
@@ -996,11 +1028,11 @@ fn scan_logged(connection: &Connection, root_id: &RootId) -> Result<bool, StoreE
 /// or listed, and a file adopted by hand is not listed again under the reason the names gave.
 fn leave_out_settled(
     connection: &Connection,
-    root_id: &RootId,
+    media_path_id: &MediaPathId,
     walked: &mut Walked,
 ) -> Result<(), StoreError> {
-    let ignored = unmatched::ignored(connection, root_id)?;
-    let known = media_file::known_paths(connection, root_id)?;
+    let ignored = unmatched::ignored(connection, media_path_id)?;
+    let known = media_file::known_paths(connection, media_path_id)?;
     let keep = |path: &LibraryPath| known.contains(path) || !ignored.covers(path);
     walked.films.retain(|film| keep(&film.path));
     for show in &mut walked.shows {
@@ -1103,7 +1135,7 @@ struct Walked {
     unplaced: Vec<Unplaced>,
     /// Unplaced films already recorded, counted as known without being read again.
     known_unplaced: u32,
-    /// The root holds nothing but dot files.
+    /// The media path holds nothing but dot files.
     empty: bool,
     /// For `settle_sets`, once their lengths are read.
     sets: Vec<NumberedSet>,
@@ -1228,13 +1260,13 @@ fn season_folder(name: &str) -> Option<u32> {
     found["season"].parse().ok()
 }
 
-/// One level of film or show folders under the root, plus films loose at the root. A
+/// One level of film or show folders under the media path, plus films loose at the media path. A
 /// folder holding a season folder or a file named like an episode is a show's. A film
 /// folder's subfolders hold extras, as do a show folder's other than its season folders,
 /// so they are not entered.
-fn walk(root: &Path) -> Result<Walked, WalkError> {
-    let top = entries(root).map_err(|source| WalkError {
-        path: root.to_owned(),
+fn walk(media_path: &Path) -> Result<Walked, WalkError> {
+    let top = entries(media_path).map_err(|source| WalkError {
+        path: media_path.to_owned(),
         source,
     })?;
     let mut walked = Walked {
@@ -1247,12 +1279,12 @@ fn walk(root: &Path) -> Result<Walked, WalkError> {
             continue;
         };
         if entry.is_dir {
-            let Ok(inside) = entries(&root.join(name)) else {
+            let Ok(inside) = entries(&media_path.join(name)) else {
                 walked.unmatched(name, Unmatchable::Unreadable);
                 continue;
             };
             if looks_like_show(&inside) {
-                show_folder(root, name, inside, &mut walked);
+                show_folder(media_path, name, inside, &mut walked);
             } else {
                 film_folder(name, inside, &mut walked);
             }
@@ -1462,7 +1494,7 @@ struct EpisodeFile {
 
 /// The folder names the show, as Sonarr chose it: `Show (Year)` or `Show`. Episodes sit
 /// in season folders or loose in the show's.
-fn show_folder(root: &Path, name: &str, inside: Vec<Entry>, walked: &mut Walked) {
+fn show_folder(media_path: &Path, name: &str, inside: Vec<Entry>, walked: &mut Walked) {
     let mut files = Vec::new();
     let mut add = |folder: &str, entry: Entry, season, walked: &mut Walked| {
         let Some(file) = entry.name.to_str() else {
@@ -1490,7 +1522,7 @@ fn show_folder(root: &Path, name: &str, inside: Vec<Entry>, walked: &mut Walked)
             continue;
         };
         let folder = format!("{name}/{}", entry.name.to_string_lossy());
-        let Ok(season_files) = entries(&root.join(&folder)) else {
+        let Ok(season_files) = entries(&media_path.join(&folder)) else {
             walked.unmatched(folder, Unmatchable::Unreadable);
             continue;
         };
@@ -1603,24 +1635,24 @@ mod tests {
 
     use super::*;
 
-    fn touch(root: &Path, path: &str, bytes: u64) {
-        let path = root.join(path);
+    fn touch(media_path: &Path, path: &str, bytes: u64) {
+        let path = media_path.join(path);
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::File::create(&path).unwrap().set_len(bytes).unwrap();
     }
 
-    async fn scan(store: &Store, bus: &EventBus, root: &Path) -> (Adoption, Vec<Unmatched>) {
-        scan_with(store, bus, root, true).await
+    async fn scan(store: &Store, bus: &EventBus, media_path: &Path) -> (Adoption, Vec<Unmatched>) {
+        scan_with(store, bus, media_path, true).await
     }
 
     /// A scan without looking inside files: what the names place, and no guard.
     async fn scan_with(
         store: &Store,
         bus: &EventBus,
-        root: &Path,
-        auto_import: bool,
+        media_path: &Path,
+        auto_adopt: bool,
     ) -> (Adoption, Vec<Unmatched>) {
-        let mut walked = walk(root).unwrap();
+        let mut walked = walk(media_path).unwrap();
         walked.settle_sets(&HashMap::new());
         for unplaced in std::mem::take(&mut walked.unplaced) {
             walked.unmatched.push(Unmatched {
@@ -1628,22 +1660,22 @@ mod tests {
                 reason: unplaced.reason,
             });
         }
-        let root_id = RootId::new("films");
+        let media_path_id = MediaPathId::new("films");
         let bus = bus.clone();
-        let root = root.to_owned();
+        let media_path = media_path.to_owned();
         store
             .call(move |connection| {
-                let recorded = media_file::live_paths(connection, &root_id)?;
-                let gone = missing_from_disk(&root, recorded);
+                let recorded = media_file::live_paths(connection, &media_path_id)?;
+                let gone = missing_from_disk(&media_path, recorded);
                 let options = ScanOptions {
-                    auto_import,
+                    auto_adopt,
                     ..ScanOptions::default()
                 };
                 let adoption = record_scan(
                     connection,
                     &bus,
-                    &root_id,
-                    &root,
+                    &media_path_id,
+                    &media_path,
                     walked,
                     &gone,
                     &options,
@@ -1661,30 +1693,30 @@ mod tests {
     #[tokio::test]
     async fn a_file_an_upgrade_replaced_during_the_scan_is_not_gone() {
         let dir = tempfile::tempdir().unwrap();
-        let root = dir.path().join("films");
+        let media_path = dir.path().join("films");
         let old = "Dune (2021)/Dune (2021) [HDTV-720p].mkv";
         let new = "Dune (2021)/Dune (2021) [Bluray-1080p].mkv";
-        touch(&root, old, 1000);
+        touch(&media_path, old, 1000);
         let store = store_in(dir.path());
         let bus = EventBus::default();
-        let (adopted, _) = scan(&store, &bus, &root).await;
+        let (adopted, _) = scan(&store, &bus, &media_path).await;
         let part_id = adopted.adopted[0].part_id.clone();
 
-        let root_id = RootId::new("films");
-        let id = root_id.clone();
+        let media_path_id = MediaPathId::new("films");
+        let id = media_path_id.clone();
         let recorded = store
             .call(move |connection| media_file::live_paths(connection, &id))
             .await
             .unwrap();
-        let walked = walk(&root).unwrap();
+        let walked = walk(&media_path).unwrap();
 
-        touch(&root, new, 2000);
+        touch(&media_path, new, 2000);
         let part = part_id.clone();
         store
             .call(move |connection| {
                 let file = media_file::NewMediaFile {
                     part_id: part.clone(),
-                    root_id: RootId::new("films"),
+                    media_path_id: MediaPathId::new("films"),
                     path: LibraryPath::new(new),
                     bytes: 2000,
                     quality: Default::default(),
@@ -1698,14 +1730,14 @@ mod tests {
             })
             .await
             .unwrap();
-        fs::remove_file(root.join(old)).unwrap();
+        fs::remove_file(media_path.join(old)).unwrap();
 
-        let missing = missing_from_disk(&root, recorded);
+        let missing = missing_from_disk(&media_path, recorded);
         assert_eq!(missing, [LibraryPath::new(old)], "the walk saw it go");
         let mut events = bus.subscribe();
         let options = ScanOptions {
             max_gone_percent: 10,
-            auto_import: true,
+            auto_adopt: true,
             ..ScanOptions::default()
         };
         let commit_bus = bus.clone();
@@ -1714,8 +1746,8 @@ mod tests {
                 Ok(commit_scan(
                     connection,
                     &commit_bus,
-                    &root_id,
-                    &root,
+                    &media_path_id,
+                    &media_path,
                     walked,
                     missing,
                     options,
@@ -1740,7 +1772,7 @@ mod tests {
 
     async fn listed(store: &Store) -> Vec<String> {
         let input = LibraryUnmatchedInput {
-            root_id: Some(RootId::new("films")),
+            media_path_id: Some(MediaPathId::new("films")),
             ..Default::default()
         };
         let listed = store
@@ -1758,27 +1790,39 @@ mod tests {
     #[tokio::test]
     async fn adopts_film_folders_and_lists_the_rest() {
         let dir = tempfile::tempdir().unwrap();
-        let root = dir.path().join("films");
-        touch(&root, "Dune (2021)/Dune (2021) [Bluray-1080p].mkv", 2000);
-        touch(&root, "Dune (2021)/Dune (2021)-trailer.mkv", 50);
-        touch(&root, "Dune (2021)/Dune (2021) [Bluray-1080p].nfo", 1);
+        let media_path = dir.path().join("films");
         touch(
-            &root,
+            &media_path,
+            "Dune (2021)/Dune (2021) [Bluray-1080p].mkv",
+            2000,
+        );
+        touch(&media_path, "Dune (2021)/Dune (2021)-trailer.mkv", 50);
+        touch(&media_path, "Dune (2021)/Dune (2021) [Bluray-1080p].nfo", 1);
+        touch(
+            &media_path,
             "Arrival (2016)/Arrival.2016.1080p.BluRay.x264-SPARKS.mkv",
             1500,
         );
-        touch(&root, "Arrival (2016)/Sample/arrival-sample.mkv", 10);
-        touch(&root, "Heat (1995)/Heat (1995) [Remux-2160p].mkv", 9000);
-        touch(&root, "Heat (1995)/Heat (1995) [DVD].avi", 700);
-        touch(&root, "Alien (1979) [Bluray-1080p].mkv", 1200);
-        touch(&root, "Empty (2020)/Empty (2020).nfo", 1);
-        touch(&root, "Home Videos/birthday.mp4", 100);
-        touch(&root, "Silver Tide (2009)/Silver Tide (2009).ISO", 2500);
-        touch(&root, "Brazil (1985)/VIDEO_TS/VTS_01_1.VOB", 1000);
-        touch(&root, "Fight Club (1999)/VIDEO_TS.VOB", 10);
-        touch(&root, "Fight Club (1999)/VTS_01_1.VOB", 1000);
-        touch(&root, "Fight Club (1999)/vts_01_2.vob", 900);
-        touch(&root, ".DS_Store", 1);
+        touch(&media_path, "Arrival (2016)/Sample/arrival-sample.mkv", 10);
+        touch(
+            &media_path,
+            "Heat (1995)/Heat (1995) [Remux-2160p].mkv",
+            9000,
+        );
+        touch(&media_path, "Heat (1995)/Heat (1995) [DVD].avi", 700);
+        touch(&media_path, "Alien (1979) [Bluray-1080p].mkv", 1200);
+        touch(&media_path, "Empty (2020)/Empty (2020).nfo", 1);
+        touch(&media_path, "Home Videos/birthday.mp4", 100);
+        touch(
+            &media_path,
+            "Silver Tide (2009)/Silver Tide (2009).ISO",
+            2500,
+        );
+        touch(&media_path, "Brazil (1985)/VIDEO_TS/VTS_01_1.VOB", 1000);
+        touch(&media_path, "Fight Club (1999)/VIDEO_TS.VOB", 10);
+        touch(&media_path, "Fight Club (1999)/VTS_01_1.VOB", 1000);
+        touch(&media_path, "Fight Club (1999)/vts_01_2.vob", 900);
+        touch(&media_path, ".DS_Store", 1);
 
         let store = bowerbird_store::testing::store(&dir);
         let wanted = store
@@ -1798,7 +1842,7 @@ mod tests {
 
         let bus = EventBus::default();
         let mut events = bus.subscribe();
-        let (adoption, unmatched) = scan(&store, &bus, &root).await;
+        let (adoption, unmatched) = scan(&store, &bus, &media_path).await;
         let adopted: Vec<(&str, bool)> = adoption
             .adopted
             .iter()
@@ -1845,7 +1889,7 @@ mod tests {
         assert_eq!(parts[0].state, PartState::Available);
 
         let summary = |adopted, known| Event::LibraryScanned {
-            root_id: RootId::new("films"),
+            media_path_id: MediaPathId::new("films"),
             titles: adopted,
             adopted,
             known,
@@ -1855,7 +1899,7 @@ mod tests {
         };
         assert_eq!(events.try_recv().unwrap().event, summary(5, 0));
 
-        let (again, _) = scan(&store, &bus, &root).await;
+        let (again, _) = scan(&store, &bus, &media_path).await;
         assert_eq!(again.adopted, Vec::new());
         assert_eq!(again.known, 5);
         assert!(
@@ -1881,8 +1925,8 @@ mod tests {
         assert_eq!(scans.count(), 1, "the log agrees");
 
         assert_eq!(listed(&store).await.len(), 5);
-        fs::remove_dir_all(root.join("Empty (2020)")).unwrap();
-        scan(&store, &bus, &root).await;
+        fs::remove_dir_all(media_path.join("Empty (2020)")).unwrap();
+        scan(&store, &bus, &media_path).await;
         assert_eq!(
             listed(&store).await,
             vec![
@@ -1902,9 +1946,9 @@ mod tests {
         store
             .call(|connection| {
                 connection.execute_batch(
-                    "INSERT INTO library_unmatched (root_id, path, body)
+                    "INSERT INTO library_unmatched (media_path_id, path, body)
                      SELECT column1, column2,
-                         json_object('root_id', column1, 'path', column2, 'reason', column3)
+                         json_object('media_path_id', column1, 'path', column2, 'reason', column3)
                      FROM (VALUES
                      ('films', 'Heat (1995)/sample.mkv', 'extra_video'),
                      ('films', 'Heat (1995)/trailer.mkv', 'extra_video'),
@@ -1931,7 +1975,7 @@ mod tests {
         };
 
         let under = read(LibraryUnmatchedInput {
-            root_id: Some(RootId::new("films")),
+            media_path_id: Some(MediaPathId::new("films")),
             reasons: vec![Unmatchable::ExtraVideo],
             under: Some(LibraryPath::new("Heat (1995)")),
             ..Default::default()
@@ -1943,8 +1987,11 @@ mod tests {
             "a sibling sharing the folder's name is not inside it"
         );
         assert_eq!(
-            under.roots,
-            BTreeMap::from([(RootId::new("films"), 4), (RootId::new("shows"), 1)]),
+            under.media_paths,
+            BTreeMap::from([
+                (MediaPathId::new("films"), 4),
+                (MediaPathId::new("shows"), 1)
+            ]),
             "counts ignore the filters"
         );
         assert_eq!(under.reasons[&Unmatchable::ExtraVideo], 3);
@@ -2007,20 +2054,20 @@ mod tests {
     #[tokio::test]
     async fn a_deleted_file_raises_a_warning_and_is_not_wanted_again() {
         let dir = tempfile::tempdir().unwrap();
-        let root = dir.path().join("media");
+        let media_path = dir.path().join("media");
         let dune = "Dune (2021)/Dune (2021) [Bluray-1080p].mkv";
         let heat = "Heat (1995)/Heat (1995) [Bluray-1080p].mkv";
         let double = "Fargo/Season 01/Fargo.S01E01E02.720p.mkv";
         let single = "Fargo/Season 01/Fargo.S01E02.1080p.mkv";
         for path in [dune, heat] {
-            touch(&root, path, 2000);
+            touch(&media_path, path, 2000);
         }
         // The larger file takes S01E02, so that episode keeps a file.
-        touch(&root, double, 900);
-        touch(&root, single, 1000);
+        touch(&media_path, double, 900);
+        touch(&media_path, single, 1000);
         let store = store_in(dir.path());
         let bus = EventBus::default();
-        let (adoption, _) = scan(&store, &bus, &root).await;
+        let (adoption, _) = scan(&store, &bus, &media_path).await;
         let part_of = |path: &str| {
             let adopted = adoption.adopted.iter().filter(|a| a.path.as_str() == path);
             adopted.map(|a| a.part_id.clone()).collect::<Vec<_>>()
@@ -2031,9 +2078,9 @@ mod tests {
 
         let mut events = bus.subscribe();
         for path in [dune, double] {
-            fs::remove_file(root.join(path)).unwrap();
+            fs::remove_file(media_path.join(path)).unwrap();
         }
-        let (gone, _) = scan(&store, &bus, &root).await;
+        let (gone, _) = scan(&store, &bus, &media_path).await;
         assert!(gone.adopted.is_empty());
         use PartState::{Available, Skipped};
         assert_eq!(
@@ -2072,12 +2119,12 @@ mod tests {
             ["warning_raised", "warning_raised", "library_scanned"]
         );
 
-        let (again, _) = scan(&store, &bus, &root).await;
+        let (again, _) = scan(&store, &bus, &media_path).await;
         assert!(again.adopted.is_empty(), "gone stays gone");
         assert_eq!(open_warnings(&store).await.len(), 2, "asked once per file");
 
-        touch(&root, dune, 2000);
-        let (back, _) = scan(&store, &bus, &root).await;
+        touch(&media_path, dune, 2000);
+        let (back, _) = scan(&store, &bus, &media_path).await;
         let paths: Vec<&str> = back.adopted.iter().map(|a| a.path.as_str()).collect();
         assert_eq!(paths, [dune], "a file that is back is adopted again");
         assert_eq!(part_states(&store, &ids).await[0], Available);
@@ -2096,14 +2143,14 @@ mod tests {
     #[tokio::test]
     async fn a_gone_multi_episode_file_is_one_path() {
         let dir = tempfile::tempdir().unwrap();
-        let root = dir.path().join("media");
+        let media_path = dir.path().join("media");
         let double = "Fargo/Season 01/Fargo.S01E01E02.720p.mkv";
-        touch(&root, double, 900);
+        touch(&media_path, double, 900);
         let store = store_in(dir.path());
         let bus = EventBus::default();
-        scan(&store, &bus, &root).await;
-        fs::remove_file(root.join(double)).unwrap();
-        scan(&store, &bus, &root).await;
+        scan(&store, &bus, &media_path).await;
+        fs::remove_file(media_path.join(double)).unwrap();
+        scan(&store, &bus, &media_path).await;
         let warnings = open_warnings(&store).await;
         let raised: Vec<(WarningKind, usize, &[String])> = warnings
             .iter()
@@ -2116,23 +2163,23 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn auto_import_off_lists_new_files_and_keeps_known_ones() {
+    async fn auto_adopt_off_lists_new_files_and_keeps_known_ones() {
         let dir = tempfile::tempdir().unwrap();
-        let root = dir.path().join("media");
+        let media_path = dir.path().join("media");
         let dune = "Dune (2021)/Dune (2021) [Bluray-1080p].mkv";
         let heat = "Heat (1995)/Heat (1995) [Bluray-1080p].mkv";
         let episode = "Fargo/Season 01/Fargo.S01E01.720p.mkv";
-        touch(&root, dune, 2000);
+        touch(&media_path, dune, 2000);
         let store = store_in(dir.path());
         let bus = EventBus::default();
-        scan(&store, &bus, &root).await;
-        touch(&root, heat, 2000);
-        touch(&root, episode, 900);
-        fs::remove_file(root.join(dune)).unwrap();
-        scan_with(&store, &bus, &root, false).await;
-        touch(&root, dune, 2000);
+        scan(&store, &bus, &media_path).await;
+        touch(&media_path, heat, 2000);
+        touch(&media_path, episode, 900);
+        fs::remove_file(media_path.join(dune)).unwrap();
+        scan_with(&store, &bus, &media_path, false).await;
+        touch(&media_path, dune, 2000);
 
-        let (off, unmatched) = scan_with(&store, &bus, &root, false).await;
+        let (off, unmatched) = scan_with(&store, &bus, &media_path, false).await;
         let adopted: Vec<&str> = off.adopted.iter().map(|a| a.path.as_str()).collect();
         assert_eq!(adopted, [dune], "a known file coming back is not an import");
         let listed: Vec<(&str, Unmatchable)> = unmatched
@@ -2142,11 +2189,11 @@ mod tests {
         assert_eq!(
             listed,
             [
-                (episode, Unmatchable::AutoImportOff),
-                (heat, Unmatchable::AutoImportOff)
+                (episode, Unmatchable::AutoAdoptOff),
+                (heat, Unmatchable::AutoAdoptOff)
             ]
         );
-        let (on, unmatched) = scan(&store, &bus, &root).await;
+        let (on, unmatched) = scan(&store, &bus, &media_path).await;
         assert_eq!((on.adopted.len(), unmatched.len()), (2, 0));
     }
 
@@ -2155,15 +2202,15 @@ mod tests {
     #[tokio::test]
     async fn a_removed_title_stays_removed() {
         let dir = tempfile::tempdir().unwrap();
-        let root = dir.path().join("media");
+        let media_path = dir.path().join("media");
         let dune = "Dune (2021)/Dune (2021) [Bluray-1080p].mkv";
         let other = "Dune.2021.2160p.WEB-DL.mkv";
         let episode = "Fargo/Season 01/Fargo.S01E01.720p.mkv";
-        touch(&root, dune, 2000);
-        touch(&root, episode, 900);
+        touch(&media_path, dune, 2000);
+        touch(&media_path, episode, 900);
         let store = store_in(dir.path());
         let bus = EventBus::default();
-        let (adoption, _) = scan(&store, &bus, &root).await;
+        let (adoption, _) = scan(&store, &bus, &media_path).await;
         let titles: Vec<TitleId> = adoption
             .adopted
             .iter()
@@ -2177,17 +2224,17 @@ mod tests {
                 }
                 media_file::mark_gone(
                     connection,
-                    &RootId::new("films"),
+                    &MediaPathId::new("films"),
                     &[LibraryPath::new(dune)],
                 )?;
                 Ok(())
             })
             .await
             .unwrap();
-        touch(&root, other, 3000);
-        touch(&root, "Fargo/Season 01/Fargo.S01E02.720p.mkv", 900);
+        touch(&media_path, other, 3000);
+        touch(&media_path, "Fargo/Season 01/Fargo.S01E02.720p.mkv", 900);
 
-        let (again, unmatched) = scan(&store, &bus, &root).await;
+        let (again, unmatched) = scan(&store, &bus, &media_path).await;
         assert_eq!(again.adopted, Vec::new(), "nothing revived or adopted");
         assert_eq!(again.known, 1, "Fargo's first episode");
         let listed: Vec<(&str, Unmatchable)> = unmatched
@@ -2232,31 +2279,31 @@ mod tests {
 
     fn scanner(
         store: &Store,
-        roots: &[(&str, PathBuf)],
+        media_paths: &[(&str, PathBuf)],
         reader: impl ContainerReader + 'static,
     ) -> LibraryScan {
         let library = Library {
-            roots: roots
+            media_paths: media_paths
                 .iter()
                 .map(|(id, path)| {
-                    let root = bowerbird_core::Root {
+                    let media_path = bowerbird_core::MediaPath {
                         path: path.clone(),
                         storage: Default::default(),
                         holds: None,
                     };
-                    (RootId::new(*id), root)
+                    (MediaPathId::new(*id), media_path)
                 })
                 .collect(),
-            default_root: RootId::new(roots[0].0),
+            default_media_path: MediaPathId::new(media_paths[0].0),
             naming: Default::default(),
             max_gone_percent: 10,
-            auto_import: true,
+            auto_adopt: true,
             adopted_profile: None,
             adopted_follow: false,
         };
         let items = BTreeMap::from([(bowerbird_core::id::LibraryId::new(Library::ID), library)]);
         let (_, receiver) = tokio::sync::watch::channel(Arc::new(items));
-        let placement = RootChooser::new(receiver);
+        let placement = MediaPathChooser::new(receiver);
         LibraryScan::new(
             store.clone(),
             EventBus::default(),
@@ -2270,16 +2317,20 @@ mod tests {
     #[tokio::test]
     async fn a_film_its_name_cannot_place_is_placed_by_what_it_carries() {
         let dir = tempfile::tempdir().unwrap();
-        let root = dir.path().join("media");
-        touch(&root, "Filme/stirb.langsam.mkv", 2000);
-        touch(&root, "Heimvideos/geburtstag.mkv", 2000);
-        touch(&root, "Arrival/arrival.mkv", 2000);
+        let media_path = dir.path().join("media");
+        touch(&media_path, "Filme/stirb.langsam.mkv", 2000);
+        touch(&media_path, "Heimvideos/geburtstag.mkv", 2000);
+        touch(&media_path, "Arrival/arrival.mkv", 2000);
         fs::write(
-            root.join("Arrival/arrival.nfo"),
+            media_path.join("Arrival/arrival.nfo"),
             "<movie><title>Arrival</title><year>2016</year><tmdbid>329865</tmdbid></movie>",
         )
         .unwrap();
-        touch(&root, "Dune (2021)/Dune (2021) [Bluray-1080p].mkv", 2000);
+        touch(
+            &media_path,
+            "Dune (2021)/Dune (2021) [Bluray-1080p].mkv",
+            2000,
+        );
         let reader = Tagged(BTreeMap::from([
             (
                 "stirb.langsam.mkv",
@@ -2305,11 +2356,11 @@ mod tests {
             ),
         ]));
         let store = store_in(dir.path());
-        let scanned = scanner(&store, &[("media", root)], reader)
+        let scanned = scanner(&store, &[("media", media_path)], reader)
             .scan(LibraryScanInput::default())
             .await
             .unwrap();
-        let media = &scanned.roots[&RootId::new("media")];
+        let media = &scanned.media_paths[&MediaPathId::new("media")];
         let unmatched: Vec<(&str, Unmatchable)> = media
             .first_unmatched
             .iter()
@@ -2406,15 +2457,23 @@ mod tests {
     #[tokio::test]
     async fn a_name_without_a_resolution_takes_the_pictures() {
         let dir = tempfile::tempdir().unwrap();
-        let root = dir.path().join("media");
+        let media_path = dir.path().join("media");
         touch(
-            &root,
+            &media_path,
             "National Treasure (2004)/National Treasure (2004).mkv",
             2000,
         );
-        touch(&root, "Dune (2021)/Dune (2021) [Bluray-720p].mkv", 2000);
-        touch(&root, "Anima (2019)/Anima (2019).mkv", 2000);
-        touch(&root, "Severance/Season 1/Severance - S01E01.mkv", 2000);
+        touch(
+            &media_path,
+            "Dune (2021)/Dune (2021) [Bluray-720p].mkv",
+            2000,
+        );
+        touch(&media_path, "Anima (2019)/Anima (2019).mkv", 2000);
+        touch(
+            &media_path,
+            "Severance/Season 1/Severance - S01E01.mkv",
+            2000,
+        );
         let mut pictures = Pictures::default();
         pictures.sizes.extend([
             ("National Treasure (2004).mkv", (3840, 1608)),
@@ -2422,7 +2481,7 @@ mod tests {
             ("Severance - S01E01.mkv", (1920, 1080)),
         ]);
         let store = store_in(dir.path());
-        scanner(&store, &[("media", root.clone())], pictures.clone())
+        scanner(&store, &[("media", media_path.clone())], pictures.clone())
             .scan(LibraryScanInput::default())
             .await
             .unwrap();
@@ -2450,7 +2509,7 @@ mod tests {
 
         let mut rescan = Pictures::default();
         rescan.sizes.insert("Anima (2019).mkv", (1920, 1080));
-        scanner(&store, &[("media", root)], rescan.clone())
+        scanner(&store, &[("media", media_path)], rescan.clone())
             .scan(LibraryScanInput::default())
             .await
             .unwrap();
@@ -2476,10 +2535,10 @@ mod tests {
     /// Name, year, IMDb id, TMDB id.
     type Named<'a> = (&'a str, Option<u16>, Option<&'a str>, Option<u64>);
 
-    /// #282: a Root refused at every interval raises one Warning, replaced when the cause
+    /// #282: a Media path refused at every interval raises one Warning, replaced when the cause
     /// changes and closed by a scan that succeeds.
     #[tokio::test]
-    async fn a_refused_root_raises_one_warning_until_a_scan_succeeds() {
+    async fn a_refused_media_path_raises_one_warning_until_a_scan_succeeds() {
         let dir = tempfile::tempdir().unwrap();
         let films = dir.path().join("films");
         let folders: Vec<String> = (1..=10).map(|n| format!("Film {n} (20{n:02})")).collect();
@@ -2489,7 +2548,7 @@ mod tests {
         let store = store_in(dir.path());
         let scan = scanner(&store, &[("films", films.clone())], Tagged(BTreeMap::new()));
         let scanned = scan.scan(LibraryScanInput::default()).await.unwrap();
-        assert_eq!(scanned.roots[&RootId::new("films")].adopted, 10);
+        assert_eq!(scanned.media_paths[&MediaPathId::new("films")].adopted, 10);
         let refused = || async {
             let open = open_warnings(&store).await;
             let refused: Vec<_> = open
@@ -2497,9 +2556,9 @@ mod tests {
                 .filter(|w| w.kind == WarningKind::ScanRefused)
                 .collect();
             assert!(
-                refused
-                    .iter()
-                    .all(|w| w.root_id == Some(RootId::new("films")) && w.title.is_none()),
+                refused.iter().all(
+                    |w| w.media_path_id == Some(MediaPathId::new("films")) && w.title.is_none()
+                ),
                 "{refused:?}"
             );
             refused
@@ -2530,8 +2589,8 @@ mod tests {
             ..LibraryScanInput::default()
         };
         let scanned = scan.scan(confirmed).await.unwrap();
-        let root = &scanned.roots[&RootId::new("films")];
-        assert_eq!((root.gone, root.first_gone.len()), (10, 10));
+        let media_path = &scanned.media_paths[&MediaPathId::new("films")];
+        assert_eq!((media_path.gone, media_path.first_gone.len()), (10, 10));
         assert!(refused().await.is_empty());
         let gone = open_warnings(&store).await;
         assert!(
@@ -2540,17 +2599,17 @@ mod tests {
         );
     }
 
-    /// One Root that refuses does not stop the next; only when all refuse is it an error.
+    /// One Media path that refuses does not stop the next; only when all refuse is it an error.
     #[tokio::test]
-    async fn a_refusing_root_does_not_stop_the_others() {
+    async fn a_refusing_media_path_does_not_stop_the_others() {
         let dir = tempfile::tempdir().unwrap();
         let films = dir.path().join("films");
         touch(&films, "Dune (2021)/Dune (2021) [Bluray-1080p].mkv", 2000);
         let store = store_in(dir.path());
-        let roots = [("absent", dir.path().join("absent")), ("films", films)];
-        let scan = scanner(&store, &roots, Tagged(BTreeMap::new()));
+        let media_paths = [("absent", dir.path().join("absent")), ("films", films)];
+        let scan = scanner(&store, &media_paths, Tagged(BTreeMap::new()));
         let scanned = scan.scan(LibraryScanInput::default()).await.unwrap();
-        let absent = &scanned.roots[&RootId::new("absent")];
+        let absent = &scanned.media_paths[&MediaPathId::new("absent")];
         assert!(
             absent
                 .refused
@@ -2558,27 +2617,27 @@ mod tests {
                 .is_some_and(|r| r.cause == ScanRefusalCause::Missing),
             "{absent:?}"
         );
-        assert_eq!(scanned.roots[&RootId::new("films")].adopted, 1);
+        assert_eq!(scanned.media_paths[&MediaPathId::new("films")].adopted, 1);
 
         let error = scan
             .scan(LibraryScanInput {
-                root_id: Some(RootId::new("absent")),
+                media_path_id: Some(MediaPathId::new("absent")),
                 ..LibraryScanInput::default()
             })
             .await
             .unwrap_err();
         assert_eq!(error.kind, ErrorKind::NotFound, "{error}");
-        assert!(error.message.starts_with("root absent: "), "{error}");
+        assert!(error.message.starts_with("media path absent: "), "{error}");
     }
 
-    /// A Root whose symlink now leads into a Workspace is refused, adopting nothing there,
-    /// and `root_list` says why. A placing file a crash left is never adopted or listed.
+    /// A Media path whose symlink now leads into a Workspace is refused, adopting nothing there,
+    /// and `media_path_list` says why. A placing file a crash left is never adopted or listed.
     #[tokio::test]
-    async fn a_root_now_overlapping_an_own_folder_is_refused_and_placing_files_are_unseen() {
+    async fn a_media_path_now_overlapping_an_own_folder_is_refused_and_placing_files_are_unseen() {
         use bowerbird_core::{CallContext, Caller, NoInput};
 
+        use crate::media_path_storage::MediaPathList;
         use crate::own_folders::OwnFolders;
-        use crate::root_storage::RootList;
 
         let dir = tempfile::tempdir().unwrap();
         let films = dir.path().join("films");
@@ -2600,23 +2659,23 @@ mod tests {
         let link = dir.path().join("linked");
         std::os::unix::fs::symlink(&shows, &link).unwrap();
         let store = store_in(dir.path());
-        let roots = [("films", films), ("linked", link.clone())];
-        let scan = scanner(&store, &roots, Tagged(BTreeMap::new()));
+        let media_paths = [("films", films), ("linked", link.clone())];
+        let scan = scanner(&store, &media_paths, Tagged(BTreeMap::new()));
         let own = OwnFolders::state(dir.path()).with("engine.workspace_dir", &workspaces);
         let scan = LibraryScan {
             placement: scan.placement.clone().with_own_folders(own),
             ..scan
         };
         let scanned = scan.scan(LibraryScanInput::default()).await.unwrap();
-        let films = &scanned.roots[&RootId::new("films")];
+        let films = &scanned.media_paths[&MediaPathId::new("films")];
         assert_eq!(films.adopted, 1, "{films:?}");
         assert_eq!(films.unmatched, 0, "{films:?}");
-        assert_eq!(scanned.roots[&RootId::new("linked")].adopted, 1);
+        assert_eq!(scanned.media_paths[&MediaPathId::new("linked")].adopted, 1);
 
         std::fs::remove_file(&link).unwrap();
         std::os::unix::fs::symlink(&workspaces, &link).unwrap();
         let scanned = scan.scan(LibraryScanInput::default()).await.unwrap();
-        let linked = &scanned.roots[&RootId::new("linked")];
+        let linked = &scanned.media_paths[&MediaPathId::new("linked")];
         assert!(
             linked
                 .refused
@@ -2627,7 +2686,7 @@ mod tests {
         );
         assert_eq!(linked.adopted, 0);
 
-        let listed = RootList {
+        let listed = MediaPathList {
             store: store.clone(),
             placement: scan.placement.clone(),
         }
@@ -2639,37 +2698,43 @@ mod tests {
         )
         .await
         .unwrap();
-        let refused = listed.roots[&RootId::new("linked")].refused.as_ref();
+        let refused = listed.media_paths[&MediaPathId::new("linked")]
+            .refused
+            .as_ref();
         assert!(
             refused.is_some_and(|r| r.cause == ScanRefusalCause::Overlap
                 && r.reason
                     .contains("is the same folder as engine.workspace_dir")),
             "{refused:?}"
         );
-        assert!(listed.roots[&RootId::new("films")].refused.is_none());
+        assert!(
+            listed.media_paths[&MediaPathId::new("films")]
+                .refused
+                .is_none()
+        );
     }
 
-    /// A restart forgets nothing `root_list` and the scan gauges show: each Root's last
-    /// scan with its duration, and a refused Root's refusal.
+    /// A restart forgets nothing `media_path_list` and the scan gauges show: each Media path's last
+    /// scan with its duration, and a refused Media path's refusal.
     #[tokio::test]
     async fn a_restart_keeps_the_last_scans_and_refusals() {
         use bowerbird_core::{CallContext, Caller, NoInput};
         use metrics_exporter_prometheus::PrometheusBuilder;
 
-        use crate::root_storage::RootList;
+        use crate::media_path_storage::MediaPathList;
 
         let dir = tempfile::tempdir().unwrap();
         let films = dir.path().join("films");
         touch(&films, "Dune (2021)/Dune (2021).mkv", 2000);
         touch(&films, "holiday.mkv", 2000);
-        let roots = [("films", films), ("unmounted", dir.path().join("nowhere"))];
+        let media_paths = [("films", films), ("unmounted", dir.path().join("nowhere"))];
         // Fixed, so the age gauge is the same on both sides, and not 0.
         let now = bowerbird_core::date::now_seconds() + 60;
-        // What a process shows: root_list's answer and the scan gauges' lines.
+        // What a process shows: media_path_list's answer and the scan gauges' lines.
         let shown = |store: Store| {
-            let scan = scanner(&store, &roots, Tagged(BTreeMap::new()));
+            let scan = scanner(&store, &media_paths, Tagged(BTreeMap::new()));
             async move {
-                let list = RootList {
+                let list = MediaPathList {
                     store: store.clone(),
                     placement: scan.placement.clone(),
                 };
@@ -2694,16 +2759,20 @@ mod tests {
                     .filter(|line| line.starts_with("bowerbird_library_scan"))
                     .map(str::to_owned)
                     .collect();
-                (serde_json::to_value(&listed.roots).unwrap(), gauges)
+                (serde_json::to_value(&listed.media_paths).unwrap(), gauges)
             }
         };
 
         let store = store_in(dir.path());
-        let scanned = scanner(&store, &roots, Tagged(BTreeMap::new()))
+        let scanned = scanner(&store, &media_paths, Tagged(BTreeMap::new()))
             .scan(LibraryScanInput::default())
             .await
             .unwrap();
-        assert!(scanned.roots[&RootId::new("unmounted")].refused.is_some());
+        assert!(
+            scanned.media_paths[&MediaPathId::new("unmounted")]
+                .refused
+                .is_some()
+        );
         let before = shown(store).await;
         assert_eq!(before.0["films"]["last_scan"]["adopted"], 1, "{before:?}");
         assert_eq!(before.0["unmounted"]["refused"]["cause"], "missing");
@@ -2718,12 +2787,12 @@ mod tests {
         assert_eq!(shown(store_in(dir.path())).await, before);
     }
 
-    /// `root_list` gives a Root's latest scan, quiet or not.
+    /// `media_path_list` gives a Media path's latest scan, quiet or not.
     #[tokio::test]
     async fn the_last_scan_is_the_latest() {
         use bowerbird_core::{CallContext, Caller, NoInput, date};
 
-        use crate::root_storage::{LastScan, RootList};
+        use crate::media_path_storage::{LastScan, MediaPathList};
 
         let dir = tempfile::tempdir().unwrap();
         let films = dir.path().join("films");
@@ -2732,7 +2801,7 @@ mod tests {
         touch(&films, "holiday.mkv", 2000);
         let store = store_in(dir.path());
         let scan = scanner(&store, &[("restarted", films)], Tagged(BTreeMap::new()));
-        let list = RootList {
+        let list = MediaPathList {
             store: store.clone(),
             placement: scan.placement.clone(),
         };
@@ -2752,7 +2821,7 @@ mod tests {
                 known,
                 unmatched,
                 gone,
-            } = listed.roots[&RootId::new("restarted")]
+            } = listed.media_paths[&MediaPathId::new("restarted")]
                 .last_scan
                 .clone()
                 .unwrap();
@@ -2769,15 +2838,15 @@ mod tests {
         assert_eq!(quiet.1, [0, 2, 1, 0], "the second scan only knows");
     }
 
-    /// Each Root says what the store holds in it: Held Titles and live files, a
+    /// Each Media path says what the store holds in it: Held Titles and live files, a
     /// multi-episode file once, a gone file not at all, a removed Title's kept file among
-    /// the files only. A Root leaving the Library leaves its Titles and files as they were.
+    /// the files only. A Media path leaving the Library leaves its Titles and files as they were.
     #[tokio::test]
-    async fn root_list_counts_what_each_root_holds() {
+    async fn media_path_list_counts_what_each_media_path_holds() {
         use bowerbird_core::{CallContext, Caller, NoInput};
 
-        use crate::media_file::RootHeld;
-        use crate::root_storage::RootList;
+        use crate::media_file::MediaPathHeld;
+        use crate::media_path_storage::MediaPathList;
 
         let dir = tempfile::tempdir().unwrap();
         let films = dir.path().join("films");
@@ -2790,11 +2859,11 @@ mod tests {
         let empty = dir.path().join("empty");
         fs::create_dir_all(&empty).unwrap();
         let store = store_in(dir.path());
-        let roots = [("films", films), ("shows", shows), ("empty", empty)];
-        let scan = scanner(&store, &roots, Tagged(BTreeMap::new()));
+        let media_paths = [("films", films), ("shows", shows), ("empty", empty)];
+        let scan = scanner(&store, &media_paths, Tagged(BTreeMap::new()));
         let adopted = scan.scan(LibraryScanInput::default()).await.unwrap();
         let title_of = |path: &str| {
-            adopted.roots[&RootId::new("films")]
+            adopted.media_paths[&MediaPathId::new("films")]
                 .first_adopted
                 .iter()
                 .find(|a| a.path.as_str() == path)
@@ -2802,24 +2871,24 @@ mod tests {
                 .unwrap()
         };
         let heat = title_of("Heat (1995)/Heat (1995).mkv");
-        fs::remove_file(roots[0].1.join("Arrival (2016)/Arrival (2016).mkv")).unwrap();
+        fs::remove_file(media_paths[0].1.join("Arrival (2016)/Arrival (2016).mkv")).unwrap();
         store
             .call(move |connection| {
                 // Removed with its file kept, as when deleting is off.
                 want::remove_title(connection, &heat, "local")?;
                 media_file::mark_gone(
                     connection,
-                    &RootId::new("films"),
+                    &MediaPathId::new("films"),
                     &[LibraryPath::new("Arrival (2016)/Arrival (2016).mkv")],
                 )?;
                 Ok(())
             })
             .await
             .unwrap();
-        let list = |placement: RootChooser| {
+        let list = |placement: MediaPathChooser| {
             let store = store.clone();
             async move {
-                let listed = RootList { store, placement }
+                let listed = MediaPathList { store, placement }
                     .call(
                         CallContext {
                             caller: Caller::User(bowerbird_core::id::UserId::generate()),
@@ -2829,13 +2898,13 @@ mod tests {
                     .await
                     .unwrap();
                 listed
-                    .roots
+                    .media_paths
                     .into_iter()
-                    .map(|(id, root)| (id.to_string(), root.held))
+                    .map(|(id, media_path)| (id.to_string(), media_path.held))
                     .collect::<Vec<_>>()
             }
         };
-        let held = |titles, files| RootHeld { titles, files };
+        let held = |titles, files| MediaPathHeld { titles, files };
         assert_eq!(
             list(scan.placement.clone()).await,
             [
@@ -2846,10 +2915,10 @@ mod tests {
         );
 
         let mut library = scan.placement.library().unwrap();
-        library.roots.remove(&RootId::new("shows"));
+        library.media_paths.remove(&MediaPathId::new("shows"));
         let items = BTreeMap::from([(bowerbird_core::id::LibraryId::new(Library::ID), library)]);
         let (_, receiver) = tokio::sync::watch::channel(Arc::new(items));
-        let without = RootChooser::new(receiver);
+        let without = MediaPathChooser::new(receiver);
         LibraryScan::new(
             store.clone(),
             EventBus::default(),
@@ -2867,25 +2936,25 @@ mod tests {
             ]
         );
         let kept = store
-            .call(|connection| media_file::held_by_root(connection))
+            .call(|connection| media_file::held_by_media_path(connection))
             .await
             .unwrap()
-            .remove(&RootId::new("shows"));
+            .remove(&MediaPathId::new("shows"));
         assert_eq!(kept, Some(held(1, 2)), "the store still holds them");
     }
 
-    /// Before setup there is no Library: `root_list` answers no Root, not an error.
+    /// Before setup there is no Library: `media_path_list` answers no Media path, not an error.
     #[tokio::test]
-    async fn root_list_without_a_library_is_empty() {
+    async fn media_path_list_without_a_library_is_empty() {
         use bowerbird_core::{CallContext, Caller, NoInput};
 
-        use crate::root_storage::RootList;
+        use crate::media_path_storage::MediaPathList;
 
         let dir = tempfile::tempdir().unwrap();
         let (_, receiver) = tokio::sync::watch::channel(Arc::new(BTreeMap::new()));
-        let listed = RootList {
+        let listed = MediaPathList {
             store: store_in(dir.path()),
-            placement: RootChooser::new(receiver),
+            placement: MediaPathChooser::new(receiver),
         }
         .call(
             CallContext {
@@ -2895,11 +2964,11 @@ mod tests {
         )
         .await
         .unwrap();
-        assert!(listed.roots.is_empty());
+        assert!(listed.media_paths.is_empty());
     }
 
     #[test]
-    fn marking_gone_stops_at_an_empty_root_or_too_many() {
+    fn marking_gone_stops_at_an_empty_media_path_or_too_many() {
         assert!(check_gone(0, 100, true, 10).is_ok(), "nothing gone");
         assert!(check_gone(10, 100, false, 10).is_ok(), "at the limit");
         let too_many = check_gone(11, 100, false, 10).unwrap_err();
@@ -3070,30 +3139,30 @@ mod tests {
     #[tokio::test]
     async fn a_match_merges_with_the_episodes_a_scan_adopted() {
         let dir = tempfile::tempdir().unwrap();
-        let root = dir.path().join("shows");
+        let media_path = dir.path().join("shows");
         touch(
-            &root,
+            &media_path,
             "Severance (2022)/Season 01/Severance - S01E01.mkv",
             100,
         );
         touch(
-            &root,
+            &media_path,
             "Severance (2022)/Season 01/Severance - S01E02E03.mkv",
             200,
         );
         touch(
-            &root,
+            &media_path,
             "Frieren (2023)/Season 01/[SubsPlease] Sousou no Frieren - 04 (1080p).mkv",
             100,
         );
         touch(
-            &root,
+            &media_path,
             "The Daily Show/Season 2024/The Daily Show - 2024-03-05.mkv",
             100,
         );
         let store = bowerbird_store::testing::store(&dir);
         let bus = EventBus::default();
-        let (adoption, unmatched) = scan(&store, &bus, &root).await;
+        let (adoption, unmatched) = scan(&store, &bus, &media_path).await;
         assert_eq!(unmatched, []);
         assert_eq!(
             adoption.adopted.len(),
@@ -3272,7 +3341,7 @@ mod tests {
         );
 
         // A rescan finds every file known and adds no Part.
-        let (again, _) = scan(&store, &bus, &root).await;
+        let (again, _) = scan(&store, &bus, &media_path).await;
         assert_eq!((again.adopted.len(), again.known), (0, 4));
         let count = store
             .call(|connection| {
@@ -3286,11 +3355,11 @@ mod tests {
         // A new episode in a matched show's folder joins its Title, though the match
         // renamed it away from the folder's name.
         touch(
-            &root,
+            &media_path,
             "Frieren (2023)/Season 01/[SubsPlease] Sousou no Frieren - 05 (1080p).mkv",
             100,
         );
-        let (late, _) = scan(&store, &bus, &root).await;
+        let (late, _) = scan(&store, &bus, &media_path).await;
         let [new] = late.adopted.as_slice() else {
             panic!("{:?}", late.adopted);
         };
@@ -3335,14 +3404,14 @@ mod tests {
         use bowerbird_core::{CallContext, Caller};
 
         let dir = tempfile::tempdir().unwrap();
-        let root = dir.path().join("media");
-        touch(&root, "Filme/stirb.langsam.mkv", 2000);
-        touch(&root, "Heimvideos/2019/strand.mkv", 2000);
+        let media_path = dir.path().join("media");
+        touch(&media_path, "Filme/stirb.langsam.mkv", 2000);
+        touch(&media_path, "Heimvideos/2019/strand.mkv", 2000);
         let store = store_in(dir.path());
-        let scanner = scanner(&store, &[("media", root)], Tagged(BTreeMap::new()));
-        let media = RootId::new("media");
+        let scanner = scanner(&store, &[("media", media_path)], Tagged(BTreeMap::new()));
+        let media = MediaPathId::new("media");
         let first = scanner.scan(LibraryScanInput::default()).await.unwrap();
-        assert_eq!(first.roots[&media].unmatched, 2);
+        assert_eq!(first.media_paths[&media].unmatched, 2);
 
         let context = || CallContext {
             caller: Caller::User(bowerbird_core::id::UserId::generate()),
@@ -3356,7 +3425,7 @@ mod tests {
             .call(
                 context(),
                 LibraryAdoptInput {
-                    root_id: media.clone(),
+                    media_path_id: media.clone(),
                     path: LibraryPath::new("Filme/stirb.langsam.mkv"),
                     kind: Kind::Film,
                     name: "Die Hard".into(),
@@ -3381,7 +3450,7 @@ mod tests {
             .call(
                 context(),
                 LibraryIgnoreInput {
-                    root_id: media.clone(),
+                    media_path_id: media.clone(),
                     path: LibraryPath::new("Heimvideos"),
                 },
             )
@@ -3393,10 +3462,10 @@ mod tests {
         .call(context(), LibraryUnmatchedInput::default())
         .await
         .unwrap();
-        assert_eq!(listed.roots.get(&media), None);
+        assert_eq!(listed.media_paths.get(&media), None);
 
         let again = scanner.scan(LibraryScanInput::default()).await.unwrap();
-        let again = &again.roots[&media];
+        let again = &again.media_paths[&media];
         assert_eq!(again.unmatched, 0, "{again:?}");
         assert_eq!(again.known, 1, "the adopted file");
     }
@@ -3534,14 +3603,14 @@ mod tests {
     #[tokio::test]
     async fn a_film_in_pieces_is_one_part_holding_every_piece() {
         let dir = tempfile::tempdir().unwrap();
-        let root = dir.path().join("films");
-        touch(&root, "Heat (1995)/Heat (1995) cd1.avi", 700);
-        touch(&root, "Heat (1995)/Heat (1995) cd2.avi", 690);
-        touch(&root, "Heat (1995)/Heat (1995)-trailer.avi", 50);
+        let media_path = dir.path().join("films");
+        touch(&media_path, "Heat (1995)/Heat (1995) cd1.avi", 700);
+        touch(&media_path, "Heat (1995)/Heat (1995) cd2.avi", 690);
+        touch(&media_path, "Heat (1995)/Heat (1995)-trailer.avi", 50);
         let store = bowerbird_store::testing::store(&dir);
         let bus = EventBus::default();
 
-        let (adoption, _) = scan(&store, &bus, &root).await;
+        let (adoption, _) = scan(&store, &bus, &media_path).await;
 
         let paths: Vec<&str> = adoption.adopted.iter().map(|a| a.path.as_str()).collect();
         assert_eq!(
@@ -3560,7 +3629,7 @@ mod tests {
             .unwrap();
         assert_eq!(file.bytes, 1390, "the set's size");
 
-        let (again, _) = scan(&store, &bus, &root).await;
+        let (again, _) = scan(&store, &bus, &media_path).await;
         assert!(again.adopted.is_empty(), "{:?}", again.adopted);
     }
 
@@ -3569,11 +3638,11 @@ mod tests {
     #[tokio::test]
     async fn films_numbered_by_part_are_not_joined_and_an_old_join_is_split() {
         let dir = tempfile::tempdir().unwrap();
-        let root = dir.path().join("films");
+        let media_path = dir.path().join("films");
         let one = "Deathly Hallows (2010)/Deathly Hallows (2010) Part 1.mkv";
         let two = "Deathly Hallows (2010)/Deathly Hallows (2010) Part 2.mkv";
-        touch(&root, one, 700);
-        touch(&root, two, 690);
+        touch(&media_path, one, 700);
+        touch(&media_path, two, 690);
         let store = bowerbird_store::testing::store(&dir);
         let bus = EventBus::default();
         let extra = |unmatched: &[Unmatched]| {
@@ -3584,7 +3653,7 @@ mod tests {
                 .collect::<Vec<_>>()
         };
 
-        let (adoption, unmatched) = scan(&store, &bus, &root).await;
+        let (adoption, unmatched) = scan(&store, &bus, &media_path).await;
         let paths: Vec<&str> = adoption.adopted.iter().map(|a| a.path.as_str()).collect();
         assert_eq!(paths, [one], "the largest is the film");
         assert_eq!(extra(&unmatched), [two]);
@@ -3599,8 +3668,8 @@ mod tests {
                     [],
                 )?;
                 c.execute(
-                    "INSERT INTO media_file (id, part_id, root_id, path, body)
-                     SELECT ?1, part_id, root_id, ?2,
+                    "INSERT INTO media_file (id, part_id, media_path_id, path, body)
+                     SELECT ?1, part_id, media_path_id, ?2,
                          json_set(body, '$.id', ?1, '$.path', ?2, '$.bytes', 690, '$.piece', 2)
                      FROM media_file",
                     (bowerbird_core::id::MediaFileId::generate(), two),
@@ -3614,7 +3683,7 @@ mod tests {
             .await
             .unwrap();
 
-        let (again, unmatched) = scan(&store, &bus, &root).await;
+        let (again, unmatched) = scan(&store, &bus, &media_path).await;
         assert!(again.adopted.is_empty(), "{:?}", again.adopted);
         assert_eq!(extra(&unmatched), [two], "split off");
         let title_id = adoption.adopted[0].title_id.clone();
@@ -3635,16 +3704,16 @@ mod tests {
     #[tokio::test]
     async fn the_adopted_profile_goes_to_titles_without_one_and_no_other() {
         let dir = tempfile::tempdir().unwrap();
-        let root = dir.path().join("films");
-        touch(&root, "Heat (1995)/Heat (1995).mkv", 700);
-        touch(&root, "Dune (2021)/Dune (2021).mkv", 700);
-        touch(&root, "Severance/Season 01/Severance S01E01.mkv", 70);
-        touch(&root, "Arrival (2016)/Arrival (2016).mkv", 700);
-        touch(&root, "Solaris (1972)/Solaris (1972).mkv", 700);
+        let media_path = dir.path().join("films");
+        touch(&media_path, "Heat (1995)/Heat (1995).mkv", 700);
+        touch(&media_path, "Dune (2021)/Dune (2021).mkv", 700);
+        touch(&media_path, "Severance/Season 01/Severance S01E01.mkv", 70);
+        touch(&media_path, "Arrival (2016)/Arrival (2016).mkv", 700);
+        touch(&media_path, "Solaris (1972)/Solaris (1972).mkv", 700);
         let store = bowerbird_store::testing::store(&dir);
         let bus = EventBus::default();
         // Before the setting: adopted with no Profile, and one a person chose.
-        let (first, _) = scan(&store, &bus, &root).await;
+        let (first, _) = scan(&store, &bus, &media_path).await;
         let id = |name: &str| {
             let adopted = first
                 .adopted
@@ -3709,11 +3778,15 @@ mod tests {
     #[tokio::test]
     async fn a_scan_after_a_restart_finds_the_same_files_known() {
         let dir = tempfile::tempdir().unwrap();
-        let root = dir.path().join("media");
-        touch(&root, "Dune (2021)/Dune (2021) [Bluray-1080p].mkv", 2000);
-        touch(&root, "Fargo/Season 01/Fargo.S01E01E02.720p.mkv", 900);
-        touch(&root, "Fargo/Season 01/Fargo.S01E03.720p.mkv", 450);
-        touch(&root, "Home Videos/birthday.mp4", 100);
+        let media_path = dir.path().join("media");
+        touch(
+            &media_path,
+            "Dune (2021)/Dune (2021) [Bluray-1080p].mkv",
+            2000,
+        );
+        touch(&media_path, "Fargo/Season 01/Fargo.S01E01E02.720p.mkv", 900);
+        touch(&media_path, "Fargo/Season 01/Fargo.S01E03.720p.mkv", 450);
+        touch(&media_path, "Home Videos/birthday.mp4", 100);
         let bus = EventBus::default();
         let files = |store: Store, adopted: Vec<Adopted>| async move {
             store
@@ -3729,13 +3802,13 @@ mod tests {
         };
 
         let store = store_in(dir.path());
-        let (first, unmatched) = scan(&store, &bus, &root).await;
+        let (first, unmatched) = scan(&store, &bus, &media_path).await;
         assert_eq!(first.adopted.len(), 4, "a film and three episodes");
         let before = files(store.clone(), first.adopted.clone()).await;
         drop(store);
 
         let store = store_in(dir.path());
-        let (again, unmatched_again) = scan(&store, &bus, &root).await;
+        let (again, unmatched_again) = scan(&store, &bus, &media_path).await;
         assert!(again.adopted.is_empty(), "{:?}", again.adopted);
         assert_eq!(again.known, 3, "one per file");
         assert_eq!(unmatched_again, unmatched);

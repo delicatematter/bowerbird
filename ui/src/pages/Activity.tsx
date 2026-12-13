@@ -557,19 +557,19 @@ function describe(event: LoggedEvent, who: Who) {
     case "library_scanned":
       return (
         <>
-          Scanned <b>{event.root_id}</b>: {scanWords(event)}
+          Scanned <b>{event.media_path_id}</b>: {scanWords(event)}
         </>
       );
     case "library_adopted":
       return (
         <>
-          {who(event.by)} adopted <code>{event.path}</code> in <b>{event.root_id}</b>: <TitleName title={event.title} />
+          {who(event.by)} adopted <code>{event.path}</code> in <b>{event.media_path_id}</b>: <TitleName title={event.title} />
         </>
       );
     case "library_ignored":
       return (
         <>
-          {who(event.by)} ignored <code>{event.path}</code> in <b>{event.root_id}</b>
+          {who(event.by)} ignored <code>{event.path}</code> in <b>{event.media_path_id}</b>
         </>
       );
     case "config_applied":
@@ -613,7 +613,7 @@ function describe(event: LoggedEvent, who: Who) {
             `${event.titles_added} titles`,
             `${event.files_adopted} files`,
             `${event.wants_added} wanted`,
-            `${event.files_outside} outside every Root`,
+            `${event.files_outside} outside every Media path`,
           ].join(", ")}
         </>
       );

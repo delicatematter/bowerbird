@@ -1,10 +1,10 @@
 //! One film or show from Radarr or Sonarr brought into the Library: its Title, the files
-//! it holds under a Root, its Tags, and a Want or Profile for what it monitors.
+//! it holds under a Media path, its Tags, and a Want or Profile for what it monitors.
 
 use std::collections::BTreeSet;
 use std::path::{Component, Path, PathBuf};
 
-use bowerbird_core::id::{ProfileId, RootId, TitleId};
+use bowerbird_core::id::{MediaPathId, ProfileId, TitleId};
 use bowerbird_core::{FileNumbering, Library, PartNumber, PartState, Tag, TagOrigin, Title};
 use bowerbird_library::{LibraryPath, adopt_known};
 use bowerbird_store::StoreError;
@@ -29,7 +29,7 @@ pub struct ImportCounts {
     pub files_adopted: u32,
     /// Already in the Library.
     pub files_known: u32,
-    /// Under no Root: counted, never moved.
+    /// Under no Media path: counted, never moved.
     pub files_outside: u32,
     /// Recorded by the source, not on disk.
     pub files_not_found: u32,
@@ -52,28 +52,28 @@ impl ImportCounts {
     }
 }
 
-/// The Library's Roots, longest path first so a path finds its own Root.
+/// The Library's Media paths, longest path first so a path finds its own Media path.
 #[derive(Debug, Clone, Default)]
-pub struct Roots(Vec<(RootId, PathBuf)>);
+pub struct MediaPaths(Vec<(MediaPathId, PathBuf)>);
 
-impl Roots {
+impl MediaPaths {
     pub fn of(library: Option<&Library>) -> Self {
-        let mut roots: Vec<(RootId, PathBuf)> = library
+        let mut media_paths: Vec<(MediaPathId, PathBuf)> = library
             .map(|library| {
-                let listed = library.roots.iter();
+                let listed = library.media_paths.iter();
                 listed
-                    .map(|(id, root)| (id.clone(), root.path.clone()))
+                    .map(|(id, media_path)| (id.clone(), media_path.path.clone()))
                     .collect()
             })
             .unwrap_or_default();
-        roots.sort_by_key(|(_, path)| std::cmp::Reverse(path.as_os_str().len()));
-        Self(roots)
+        media_paths.sort_by_key(|(_, path)| std::cmp::Reverse(path.as_os_str().len()));
+        Self(media_paths)
     }
 
-    /// The Root holding `path`, and the path inside it. A path with `..` lies under none.
-    pub fn locate(&self, path: &Path) -> Option<(RootId, LibraryPath)> {
-        self.0.iter().find_map(|(id, root)| {
-            let inside = path.strip_prefix(root).ok()?;
+    /// The Media path holding `path`, and the path inside it. A path with `..` lies under none.
+    pub fn locate(&self, path: &Path) -> Option<(MediaPathId, LibraryPath)> {
+        self.0.iter().find_map(|(id, media_path)| {
+            let inside = path.strip_prefix(media_path).ok()?;
             let mut parts = Vec::new();
             for component in inside.components() {
                 match component {
@@ -86,27 +86,30 @@ impl Roots {
     }
 }
 
-/// A source's file under a Root, as found on disk.
+/// A source's file under a Media path, as found on disk.
 #[derive(Debug, Clone)]
 pub struct FoundFile {
-    pub root_id: RootId,
+    pub media_path_id: MediaPathId,
     pub path: LibraryPath,
     pub bytes: u64,
     pub episodes: Vec<PartNumber>,
 }
 
-/// Where each of the item's files is: under a Root and on disk, under none, or missing.
+/// Where each of the item's files is: under a Media path and on disk, under none, or missing.
 /// Reads the disk: call it off the async runtime.
-pub fn find_files(roots: &Roots, files: &[SourceFile]) -> (Vec<FoundFile>, Vec<SourceFile>, u32) {
+pub fn find_files(
+    media_paths: &MediaPaths,
+    files: &[SourceFile],
+) -> (Vec<FoundFile>, Vec<SourceFile>, u32) {
     let (mut found, mut outside, mut not_found) = (Vec::new(), Vec::new(), 0);
     for file in files {
-        let Some((root_id, path)) = roots.locate(&file.path) else {
+        let Some((media_path_id, path)) = media_paths.locate(&file.path) else {
             outside.push(file.clone());
             continue;
         };
         match std::fs::metadata(&file.path) {
             Ok(meta) if meta.is_file() => found.push(FoundFile {
-                root_id,
+                media_path_id,
                 path,
                 bytes: meta.len(),
                 episodes: file.episodes.clone(),
@@ -120,7 +123,7 @@ pub fn find_files(roots: &Roots, files: &[SourceFile]) -> (Vec<FoundFile>, Vec<S
 /// Brings one item in, in the caller's transaction, logging nothing. Only adds: a Title
 /// with a Want, a Profile or never-upgrade keeps it, and a file the Library has a row for
 /// stays as it is, so a second run changes nothing but what is new. A show's Want leaves out
-/// the episodes of `outside`, files the source holds under no Root; a film's Want ignores it.
+/// the episodes of `outside`, files the source holds under no Media path; a film's Want ignores it.
 pub fn import_item(
     connection: &Connection,
     item: &SourceItem,
@@ -262,7 +265,7 @@ fn adopt(
         };
         let adopted = adopt_known(
             connection,
-            &file.root_id,
+            &file.media_path_id,
             &file.path,
             file.bytes,
             item.kind,
@@ -304,44 +307,45 @@ fn add_tags(
 mod tests {
     use std::collections::BTreeMap;
 
-    use bowerbird_core::{ExternalIds, Kind, Root};
+    use bowerbird_core::{ExternalIds, Kind, MediaPath};
 
     use super::*;
     use crate::monitored::{EpisodeMonitoring, SeasonMonitoring, ShowMonitoring};
 
-    fn roots(paths: &[(&str, &str)]) -> Roots {
-        let roots: BTreeMap<RootId, Root> = paths
+    fn media_paths(paths: &[(&str, &str)]) -> MediaPaths {
+        let media_paths: BTreeMap<MediaPathId, MediaPath> = paths
             .iter()
             .map(|(id, path)| {
-                let root: Root = serde_json::from_value(serde_json::json!({"path": path})).unwrap();
-                (RootId::new(*id), root)
+                let media_path: MediaPath =
+                    serde_json::from_value(serde_json::json!({"path": path})).unwrap();
+                (MediaPathId::new(*id), media_path)
             })
             .collect();
         let library: Library = serde_json::from_value(serde_json::json!({
-            "roots": roots, "default_root": paths[0].0
+            "media_paths": media_paths, "default_media_path": paths[0].0
         }))
         .unwrap();
-        Roots::of(Some(&library))
+        MediaPaths::of(Some(&library))
     }
 
     #[test]
-    fn a_path_finds_the_root_holding_it_and_none_outside() {
-        let roots = roots(&[("media", "/srv/media"), ("films", "/srv/media-films")]);
-        let at = |path: &str| roots.locate(Path::new(path));
+    fn a_path_finds_the_media_path_holding_it_and_none_outside() {
+        let media_paths = media_paths(&[("media", "/srv/media"), ("films", "/srv/media-films")]);
+        let at = |path: &str| media_paths.locate(Path::new(path));
         assert_eq!(
             at("/srv/media-films/Up (2009)/Up (2009).mkv"),
             Some((
-                RootId::new("films"),
+                MediaPathId::new("films"),
                 LibraryPath::new("Up (2009)/Up (2009).mkv")
             ))
         );
         assert_eq!(
             at("/srv/media/Up (2009)/Up.mkv").map(|(id, _)| id),
-            Some(RootId::new("media"))
+            Some(MediaPathId::new("media"))
         );
         assert_eq!(at("/movies/Up (2009)/Up.mkv"), None);
         assert_eq!(at("/srv/media/../etc/passwd"), None);
-        assert_eq!(at("/srv/media"), None, "the Root itself is no file");
+        assert_eq!(at("/srv/media"), None, "the Media path itself is no file");
     }
 
     async fn with_store<T: Send + 'static>(
@@ -371,7 +375,7 @@ mod tests {
 
     fn found(path: &str, episodes: &[(u32, u32)]) -> FoundFile {
         FoundFile {
-            root_id: RootId::new("media"),
+            media_path_id: MediaPathId::new("media"),
             path: LibraryPath::new(path),
             bytes: 1000,
             episodes: episodes

@@ -59,7 +59,7 @@ const EXPLAINS = [
   "qBittorrent stopped it in state \"error\" and gives the cause only in its own log",
   "qBittorrent: stalled, no peers are sending",
   "0.7 GB, far below the 65.8 GB the Release said",
-  "Goes to media (the default: the Placement script named no Root)",
+  "Goes to media (the default: the Placement script named no Media path)",
   "its files are already there",
   "Saving changes no episodes.",
 ];

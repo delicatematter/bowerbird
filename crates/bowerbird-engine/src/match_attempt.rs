@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 
 use bowerbird_core::Kind;
-use bowerbird_core::id::{RootId, TitleId, WantId};
+use bowerbird_core::id::{MediaPathId, TitleId, WantId};
 use bowerbird_core::plugin::TitleMetadata;
 use bowerbird_library::LibraryPath;
 use bowerbird_metadata::MatchAttemptRecord;
@@ -42,7 +42,7 @@ pub struct MatchAttempt {
 
 #[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
 pub struct AttemptFile {
-    pub root_id: RootId,
+    pub media_path_id: MediaPathId,
     pub path: LibraryPath,
 }
 
@@ -158,14 +158,14 @@ pub(crate) fn list(
         "SELECT title.id, want.id, json_extract(title.body, '$.kind'),
              json_extract(title.body, '$.name'), json_extract(title.body, '$.year'),
              match_attempt.body,
-             file.root_id, file.path
+             file.media_path_id, file.path
          {from}
          LEFT JOIN media_file AS file ON file.id = (SELECT media_file.id FROM part
              CROSS JOIN media_file ON media_file.part_id = part.id
              WHERE part.title_id = title.id AND want.id IS NULL
                  AND json_extract(media_file.body, '$.replaced_by') IS NULL
                  AND json_extract(media_file.body, '$.gone_at') IS NULL
-             ORDER BY media_file.root_id, media_file.path LIMIT 1)
+             ORDER BY media_file.media_path_id, media_file.path LIMIT 1)
          {filter_sql}
          ORDER BY title.id LIMIT ?1 OFFSET ?2"
     ))?;
@@ -175,8 +175,8 @@ pub(crate) fn list(
             row.get::<_, Option<String>>(6)?,
             row.get::<_, Option<String>>(7)?,
         ) {
-            (Some(root), Some(path)) => Some(AttemptFile {
-                root_id: RootId::new(root),
+            (Some(media_path), Some(path)) => Some(AttemptFile {
+                media_path_id: MediaPathId::new(media_path),
                 path: LibraryPath::new(path),
             }),
             _ => None,

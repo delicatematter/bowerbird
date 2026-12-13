@@ -8,9 +8,9 @@ use bowerbird_core::{
     CallContext, ErrorKind, EventBus, ExternalIds, Kind, Nudge, Operation, OperationError, Part,
     Registry, RegistryError, Tag, Title, Want, WantState,
 };
-use bowerbird_library::root_storage::read_only_root_of;
-use bowerbird_library::{RootChoice, RootChooser, TitleRoots, media_file};
-use bowerbird_store::want::ReadOnlyRootOf;
+use bowerbird_library::media_path_storage::read_only_media_path_of;
+use bowerbird_library::{MediaPathChoice, MediaPathChooser, TitleMediaPaths, media_file};
+use bowerbird_store::want::ReadOnlyMediaPathOf;
 use bowerbird_store::{Store, StoreError, want};
 use rusqlite::Connection;
 use schemars::JsonSchema;
@@ -33,7 +33,7 @@ pub fn register(
     source: &Arc<dyn MetadataSource>,
     store: &Store,
     bus: &EventBus,
-    placement: &RootChooser,
+    placement: &MediaPathChooser,
     caches: &Caches,
 ) -> Result<(), RegisterError> {
     let searched = searched_cache(caches)?;
@@ -42,13 +42,13 @@ pub fn register(
             source: Arc::clone(source),
             store: store.clone(),
             searched,
-            read_only_root_of: read_only_root_of(placement.clone()),
+            read_only_media_path_of: read_only_media_path_of(placement.clone()),
         })?
         .register(TitleLookup {
             source: Arc::clone(source),
             store: store.clone(),
             placement: placement.clone(),
-            read_only_root_of: read_only_root_of(placement.clone()),
+            read_only_media_path_of: read_only_media_path_of(placement.clone()),
         })?
         .register(WantMatch {
             source: Arc::clone(source),
@@ -114,7 +114,7 @@ pub struct Known {
 /// Fills `want_state` for the Titles with a Want.
 pub(crate) fn with_states(
     connection: &Connection,
-    read_only_root_of: &ReadOnlyRootOf,
+    read_only_media_path_of: &ReadOnlyMediaPathOf,
     found: &mut [Found],
 ) -> Result<(), StoreError> {
     let ids: Vec<TitleId> = found
@@ -127,11 +127,12 @@ pub(crate) fn with_states(
     for known in found.iter_mut().filter_map(|found| found.known.as_mut()) {
         known.want_state = match states.remove(&known.title_id) {
             // Checked here too so only a Want Read-only could change loads its Title.
-            Some(state) if state.on_read_only_root() != state => {
+            Some(state) if state.on_read_only_media_path() != state => {
                 let title = want::title(connection, &known.title_id)?;
-                let held = want::read_only_root(connection, read_only_root_of, &title, state)?;
+                let held =
+                    want::read_only_media_path(connection, read_only_media_path_of, &title, state)?;
                 Some(if held.is_some() {
-                    state.on_read_only_root()
+                    state.on_read_only_media_path()
                 } else {
                     state
                 })
@@ -149,7 +150,7 @@ pub struct TitleSearch {
     source: Arc<dyn MetadataSource>,
     store: Store,
     searched: SearchedCache,
-    read_only_root_of: ReadOnlyRootOf,
+    read_only_media_path_of: ReadOnlyMediaPathOf,
 }
 
 impl Operation for TitleSearch {
@@ -171,7 +172,7 @@ impl Operation for TitleSearch {
     ) -> Result<TitleSearchOutput, OperationError> {
         if input.local {
             let searched = self.searched.clone();
-            let read_only_root_of = self.read_only_root_of.clone();
+            let read_only_media_path_of = self.read_only_media_path_of.clone();
             let titles = self
                 .store
                 .call(move |connection| {
@@ -183,7 +184,7 @@ impl Operation for TitleSearch {
                         limit: LOCAL_LIMIT,
                     };
                     let mut found = local(titles, &searched, &query);
-                    with_states(connection, &read_only_root_of, &mut found)?;
+                    with_states(connection, &read_only_media_path_of, &mut found)?;
                     Ok(found)
                 })
                 .await?;
@@ -202,7 +203,7 @@ impl Operation for TitleSearch {
             year: input.year,
         };
         let found = self.source.search(&query).await?;
-        let read_only_root_of = self.read_only_root_of.clone();
+        let read_only_media_path_of = self.read_only_media_path_of.clone();
         let titles = self
             .store
             .call(move |connection| {
@@ -213,7 +214,7 @@ impl Operation for TitleSearch {
                         Ok(Found { title, known })
                     })
                     .collect::<Result<Vec<_>, StoreError>>()?;
-                with_states(connection, &read_only_root_of, &mut found)?;
+                with_states(connection, &read_only_media_path_of, &mut found)?;
                 Ok(found)
             })
             .await?;
@@ -253,8 +254,8 @@ pub struct TitleLookupOutput {
     pub title: TitleMetadata,
     /// What the Classifier makes of it.
     pub tags: Vec<Tag>,
-    /// Where its files would go, and every Root that could hold it. Absent without a Library.
-    pub root_choice: Option<RootChoice>,
+    /// Where its files would go, and every Media path that could hold it. Absent without a Library.
+    pub media_path_choice: Option<MediaPathChoice>,
     pub known: Option<Known>,
     /// The Kind its show type points to when that is not the `kind` asked: `daily_show`
     /// for a talk or news show. Only offered; pass it to want_add to take it.
@@ -264,15 +265,15 @@ pub struct TitleLookupOutput {
 pub struct TitleLookup {
     source: Arc<dyn MetadataSource>,
     store: Store,
-    placement: RootChooser,
-    read_only_root_of: ReadOnlyRootOf,
+    placement: MediaPathChooser,
+    read_only_media_path_of: ReadOnlyMediaPathOf,
 }
 
 impl Operation for TitleLookup {
     const NAME: &'static str = "title_lookup";
     const DESCRIPTION: &'static str = "Fetch one film or show from the metadata source, \
         storing nothing: its episodes and release dates, the Tags the Classifier gives it, \
-        the Root its files would go to, and a Kind its show type suggests. \
+        the Media path its files would go to, and a Kind its show type suggests. \
         The preview before want_add.";
     const READ_ONLY: bool = true;
     type Input = TitleLookupInput;
@@ -290,7 +291,7 @@ impl Operation for TitleLookup {
         let tags: Vec<Tag> = classify(title.kind, title.year, &title.facts)
             .into_iter()
             .collect();
-        // Never stored: the Root choice reads only its Tags.
+        // Never stored: the Media path choice reads only its Tags.
         let unsaved = Title {
             id: TitleId::generate(),
             kind: title.kind,
@@ -308,7 +309,7 @@ impl Operation for TitleLookup {
             show_type: title.facts.show_type,
         };
         let metadata = title.clone();
-        let read_only_root_of = self.read_only_root_of.clone();
+        let read_only_media_path_of = self.read_only_media_path_of.clone();
         let (known, stored) = self
             .store
             .call(move |connection| {
@@ -316,22 +317,22 @@ impl Operation for TitleLookup {
                     known: known(connection, &metadata)?,
                     title: metadata,
                 }];
-                with_states(connection, &read_only_root_of, &mut found)?;
+                with_states(connection, &read_only_media_path_of, &mut found)?;
                 let [Found { known, .. }] = found;
                 // A Title Bowerbird has goes where its files and its pick say.
                 let stored = match &known {
                     Some(known) => Some((
                         want::title(connection, &known.title_id)?,
-                        media_file::roots_of_title(connection, &known.title_id)?,
+                        media_file::media_paths_of_title(connection, &known.title_id)?,
                     )),
                     None => None,
                 };
                 Ok((known, stored))
             })
             .await?;
-        let root_choice = match &stored {
+        let media_path_choice = match &stored {
             Some((title, placed)) => self.placement.choose(title, placed),
-            None => self.placement.choose(&unsaved, &TitleRoots::default()),
+            None => self.placement.choose(&unsaved, &TitleMediaPaths::default()),
         };
         let suggested_kind = title
             .facts
@@ -341,7 +342,7 @@ impl Operation for TitleLookup {
         Ok(TitleLookupOutput {
             title,
             tags,
-            root_choice,
+            media_path_choice,
             known,
             suggested_kind,
         })

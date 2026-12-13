@@ -7,7 +7,9 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use bowerbird_core::id::{IndexerId, JobId, PartId, ProfileId, RootId, TitleId, UserId, WantId};
+use bowerbird_core::id::{
+    IndexerId, JobId, MediaPathId, PartId, ProfileId, TitleId, UserId, WantId,
+};
 use bowerbird_core::plugin::{
     DownloadProgress, PartMetadata, ReleaseDates, ShowType, TitleFacts, TitleMetadata,
 };
@@ -56,26 +58,26 @@ pub fn add(
     add_picked(connection, bus, input, None, &all_writable(), by)
 }
 
-/// Finds no read-only Root: for a caller that does not place files.
-pub fn all_writable() -> ReadOnlyRootOf {
+/// Finds no read-only Media path: for a caller that does not place files.
+pub fn all_writable() -> ReadOnlyMediaPathOf {
     Arc::new(|_, _| Ok(None))
 }
 
-/// The Root a Title's files would go to, when its last Probe found it read-only.
+/// The Media path a Title's files would go to, when its last Probe found it read-only.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ReadOnlyRoot {
-    pub root_id: RootId,
+pub struct ReadOnlyMediaPath {
+    pub media_path_id: MediaPathId,
     pub path: PathBuf,
-    /// The Title's live files are there, so picking another Root changes nothing.
+    /// The Title's live files are there, so picking another Media path changes nothing.
     pub holds_files: bool,
 }
 
-impl ReadOnlyRoot {
+impl ReadOnlyMediaPath {
     /// The bare fact, as the `read_only` Warning says it.
     pub fn fact(&self) -> String {
         format!(
-            "root {} ({}) is read-only",
-            self.root_id,
+            "media path {} ({}) is read-only",
+            self.media_path_id,
             self.path.display()
         )
     }
@@ -85,7 +87,7 @@ impl ReadOnlyRoot {
         if self.holds_files {
             format!("{} and holds its files: make it writable", self.fact())
         } else {
-            format!("{}: give want_add a writable root_id", self.fact())
+            format!("{}: give want_add a writable media_path_id", self.fact())
         }
     }
 }
@@ -93,53 +95,53 @@ impl ReadOnlyRoot {
 /// The Indexers' priorities now. The engine area gives it: Indexers live in Config.
 pub type IndexerPrioritiesOf = Arc<dyn Fn() -> IndexerPriorities + Send + Sync>;
 
-/// Finds a Title's read-only Root. The library area gives it: only it knows the Roots and
+/// Finds a Title's read-only Media path. The library area gives it: only it knows the Media paths and
 /// their probes.
-pub type ReadOnlyRootOf =
-    Arc<dyn Fn(&Connection, &Title) -> Result<Option<ReadOnlyRoot>, StoreError> + Send + Sync>;
+pub type ReadOnlyMediaPathOf =
+    Arc<dyn Fn(&Connection, &Title) -> Result<Option<ReadOnlyMediaPath>, StoreError> + Send + Sync>;
 
-/// [`add`], with the Root its files go to when a person picked one; nothing is added when
-/// `read_only_root_of` finds that Root read-only.
+/// [`add`], with the Media path its files go to when a person picked one; nothing is added when
+/// `read_only_media_path_of` finds that Media path read-only.
 pub fn add_picked(
     connection: &mut Connection,
     bus: &EventBus,
     input: NewWant,
-    root_id: Option<&RootId>,
-    read_only_root_of: &ReadOnlyRootOf,
+    media_path_id: Option<&MediaPathId>,
+    read_only_media_path_of: &ReadOnlyMediaPathOf,
     by: &str,
 ) -> Result<Want, StoreError> {
     let transaction = connection.transaction()?;
     let (id, logged) = add_in(&transaction, input, None, by)?;
     let want = snapshot(&transaction, &id, &logged)?;
-    if let Some(root_id) = root_id {
-        pick_root(&transaction, &want.title.id, root_id)?;
+    if let Some(media_path_id) = media_path_id {
+        pick_media_path(&transaction, &want.title.id, media_path_id)?;
     }
-    refuse_read_only_root(&transaction, read_only_root_of, &want.title)?;
+    refuse_read_only_media_path(&transaction, read_only_media_path_of, &want.title)?;
     transaction.commit()?;
     publish(bus, logged);
     Ok(want)
 }
 
-/// The Root `title_id`'s files go to unless its live files are elsewhere.
-pub(crate) fn pick_root(
+/// The Media path `title_id`'s files go to unless its live files are elsewhere.
+pub(crate) fn pick_media_path(
     connection: &Connection,
     title_id: &TitleId,
-    root_id: &RootId,
+    media_path_id: &MediaPathId,
 ) -> Result<(), StoreError> {
     let mut title = read_title(connection, title_id)?;
-    title.picked_root_id = Some(root_id.clone());
+    title.picked_media_path_id = Some(media_path_id.clone());
     write_title(connection, &title)
 }
 
 /// The one refusal of every operation that makes, re-aims or follows a Want: a conflict
-/// when `title`'s files would go to a read-only Root.
-pub fn refuse_read_only_root(
+/// when `title`'s files would go to a read-only Media path.
+pub fn refuse_read_only_media_path(
     connection: &Connection,
-    read_only_root_of: &ReadOnlyRootOf,
+    read_only_media_path_of: &ReadOnlyMediaPathOf,
     title: &Title,
 ) -> Result<(), StoreError> {
-    match read_only_root_of(connection, title)? {
-        Some(root) => Err(StoreError::Conflict(root.refusal())),
+    match read_only_media_path_of(connection, title)? {
+        Some(media_path) => Err(StoreError::Conflict(media_path.refusal())),
         None => Ok(()),
     }
 }
@@ -227,13 +229,13 @@ pub fn new_want_users(
     Ok(users)
 }
 
-/// The Root picked for the Title at want_add.
-pub fn picked_root(
+/// The Media path picked for the Title at want_add.
+pub fn picked_media_path(
     connection: &Connection,
     title_id: &TitleId,
-) -> Result<Option<RootId>, StoreError> {
+) -> Result<Option<MediaPathId>, StoreError> {
     match read_title(connection, title_id) {
-        Ok(title) => Ok(title.picked_root_id),
+        Ok(title) => Ok(title.picked_media_path_id),
         Err(StoreError::NotFound(_)) => Ok(None),
         Err(error) => Err(error),
     }
@@ -397,7 +399,10 @@ pub fn match_title(
         taken.follow = own.follow;
         taken.removed_at = None;
         taken.never_upgrade = false;
-        taken.picked_root_id = own.picked_root_id.clone().or(taken.picked_root_id);
+        taken.picked_media_path_id = own
+            .picked_media_path_id
+            .clone()
+            .or(taken.picked_media_path_id);
         taken.kind = metadata.kind;
         write_title(&transaction, &taken)?;
         let mut record = read_want(&transaction, id)?;
@@ -700,32 +705,32 @@ pub fn want_states(
     Ok(states)
 }
 
-/// The read-only Root holding back a Want of `title` in `state`: `Some` only when `state`
-/// is one [`WantState::on_read_only_root`] changes.
-pub fn read_only_root(
+/// The read-only Media path holding back a Want of `title` in `state`: `Some` only when `state`
+/// is one [`WantState::on_read_only_media_path`] changes.
+pub fn read_only_media_path(
     connection: &Connection,
-    read_only_root_of: &ReadOnlyRootOf,
+    read_only_media_path_of: &ReadOnlyMediaPathOf,
     title: &Title,
     state: WantState,
-) -> Result<Option<RootId>, StoreError> {
-    if state.on_read_only_root() == state {
+) -> Result<Option<MediaPathId>, StoreError> {
+    if state.on_read_only_media_path() == state {
         return Ok(None);
     }
-    Ok(read_only_root_of(connection, title)?.map(|root| root.root_id))
+    Ok(read_only_media_path_of(connection, title)?.map(|media_path| media_path.media_path_id))
 }
 
-/// Each Want's `state` and `read_only_root`, by [`read_only_root`].
-pub fn with_read_only_root(
+/// Each Want's `state` and `read_only_media_path`, by [`read_only_media_path`].
+pub fn with_read_only_media_path(
     connection: &Connection,
-    read_only_root_of: &ReadOnlyRootOf,
+    read_only_media_path_of: &ReadOnlyMediaPathOf,
     wants: &mut [WantDetail],
 ) -> Result<(), StoreError> {
     for detail in wants {
         let want = &mut detail.want;
-        detail.read_only_root =
-            read_only_root(connection, read_only_root_of, &want.title, want.state)?;
-        if detail.read_only_root.is_some() {
-            want.state = want.state.on_read_only_root();
+        detail.read_only_media_path =
+            read_only_media_path(connection, read_only_media_path_of, &want.title, want.state)?;
+        if detail.read_only_media_path.is_some() {
+            want.state = want.state.on_read_only_media_path();
         }
     }
     Ok(())
@@ -1837,8 +1842,6 @@ pub struct TitleFilter {
     pub held: Option<bool>,
     /// Titles with every one of these Tags.
     pub tags: Vec<Tag>,
-    /// Titles with a live file in this Root.
-    pub root_id: Option<RootId>,
     /// Titles whose every live file is at least this resolution, and that have one.
     pub min_resolution: Option<Resolution>,
     /// Titles with a live file below this resolution: the held Titles `min_resolution`
@@ -1889,7 +1892,7 @@ impl TitleSort {
 /// Bytes of the Title's live files, a multi-episode file once: what `title_list` serves
 /// and sorts by.
 const HELD_BYTES: &str = "(SELECT coalesce(sum(held_file.bytes), 0) FROM (
-        SELECT DISTINCT media_file.root_id, media_file.path,
+        SELECT DISTINCT media_file.media_path_id, media_file.path,
             json_extract(media_file.body, '$.bytes') AS bytes
         FROM part CROSS JOIN media_file ON media_file.part_id = part.id
         WHERE part.title_id = title.id
@@ -1994,7 +1997,6 @@ pub fn titles(connection: &Connection, filter: &TitleFilter) -> Result<TitleList
     } else {
         Some(serde_json::to_string(&filter.tags)?)
     };
-    let root_id = filter.root_id.as_ref().map(RootId::as_str);
     // The resolutions at or above a level; a file with none read is below every level.
     let at_least = |level: Resolution| {
         let at_least: Vec<Resolution> = Resolution::ALL
@@ -2006,8 +2008,8 @@ pub fn titles(connection: &Connection, filter: &TitleFilter) -> Result<TitleList
     };
     let resolutions = filter.min_resolution.map(at_least).transpose()?;
     let below = filter.below_resolution.map(at_least).transpose()?;
-    // `CROSS JOIN` and `+media_file.root_id` keep SQLite off the live-by-Root index, which
-    // walks every live file for each Title (store.md has the timings).
+    // `CROSS JOIN` keeps SQLite off the live-by-Media-path index, which walks every live file
+    // for each Title (store.md has the timings).
     let condition = concat!(
         "json_extract(title.body, '$.removed_at') IS NULL
          AND (:kinds IS NULL
@@ -2019,12 +2021,6 @@ pub fn titles(connection: &Connection, filter: &TitleFilter) -> Result<TitleList
          AND (:tags IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(:tags) AS wanted_tag
              WHERE coalesce(json_extract(title.body, '$.tags.' || json_quote(wanted_tag.value)),
                  'removed') = 'removed'))
-         AND (:root_id IS NULL OR EXISTS (SELECT 1 FROM part CROSS JOIN media_file
-             ON media_file.part_id = part.id
-             WHERE part.title_id = title.id
-             AND json_extract(media_file.body, '$.replaced_by') IS NULL
-             AND json_extract(media_file.body, '$.gone_at') IS NULL
-             AND +media_file.root_id = :root_id))
          AND (:resolutions IS NULL OR (",
         in_library!(),
         " AND NOT EXISTS (SELECT 1 FROM part CROSS JOIN media_file ON media_file.part_id = part.id
@@ -2047,12 +2043,11 @@ pub fn titles(connection: &Connection, filter: &TitleFilter) -> Result<TitleList
              AND json_extract(media_file.body, '$.gone_at') IS NULL
              AND json_extract(media_file.body, '$.quality.resolution') IS NULL))"
     );
-    let filtered: [(&str, &dyn ToSql); 8] = [
+    let filtered: [(&str, &dyn ToSql); 7] = [
         (":kinds", &kinds),
         (":name", &name),
         (":held", &filter.held),
         (":tags", &tags),
-        (":root_id", &root_id),
         (":resolutions", &resolutions),
         (":below", &below),
         (":unknown", &filter.resolution_unknown),
@@ -2433,7 +2428,7 @@ fn insert_title(connection: &Connection, named: &Named<'_>) -> Result<TitleId, S
         show_type: None,
         profile_id: None,
         never_upgrade: false,
-        picked_root_id: None,
+        picked_media_path_id: None,
         follow: false,
         removed_at: None,
         needs_pick: false,
@@ -2765,8 +2760,8 @@ pub(crate) struct TitleRecord {
     pub profile_id: Option<ProfileId>,
     /// No Profile on purpose: a scan's adopted_profile passes it by. Never with a Profile.
     pub never_upgrade: bool,
-    /// The Root a person picked at want_add; files already in a Root win over it.
-    pub picked_root_id: Option<RootId>,
+    /// The Media path a person picked at want_add; files already in a Media path win over it.
+    pub picked_media_path_id: Option<MediaPathId>,
     /// A show whose newly announced episodes get a Want by themselves.
     pub follow: bool,
     /// Taken out of the Library; a scan does not take its files in again.
@@ -3129,7 +3124,7 @@ mod tests {
             show_type: None,
             profile_id: None,
             never_upgrade: false,
-            picked_root_id: None,
+            picked_media_path_id: None,
             follow: false,
             removed_at: None,
             needs_pick: false,
@@ -3266,7 +3261,7 @@ mod tests {
     /// the Want fulfilled when that was its last missing Part.
     fn place(connection: &Connection, part_id: &PartId) -> Result<(), StoreError> {
         connection.execute(
-            "INSERT INTO media_file (id, part_id, root_id, path, body)
+            "INSERT INTO media_file (id, part_id, media_path_id, path, body)
              VALUES (?1, ?2, 'films', ?1, '{}')",
             (bowerbird_core::id::MediaFileId::generate(), part_id),
         )?;
@@ -4162,7 +4157,7 @@ mod tests {
             write_want(connection, &want)?;
             // Alien has a live file beside a replaced one and a gone one; Alien: Earth's is gone.
             connection.execute(
-                "INSERT INTO media_file (id, part_id, root_id, path, body)
+                "INSERT INTO media_file (id, part_id, media_path_id, path, body)
                  VALUES ('a', printf('part_%017d', 1), 'r', 'a', '{}'),
                         ('b', printf('part_%017d', 1), 'r', 'b', '{\"replaced_by\":\"a\"}'),
                         ('c', printf('part_%017d', 3), 'r', 'c', '{\"gone_at\":\"2026-12-11T00:00:00Z\"}'),
@@ -4265,7 +4260,7 @@ mod tests {
                 write_part(connection, &PartRecord::new(part))?;
                 if let Some(arrived) = arrived {
                     connection.execute(
-                        "INSERT INTO media_file (id, part_id, root_id, path, body)
+                        "INSERT INTO media_file (id, part_id, media_path_id, path, body)
                          VALUES (printf('media_file_%017d', ?1), printf('part_%017d', ?2),
                              'r', ?2, '{}')",
                         (arrived, n),
@@ -4324,7 +4319,7 @@ mod tests {
             show_type: None,
             profile_id: None,
             never_upgrade: false,
-            picked_root_id: None,
+            picked_media_path_id: None,
             follow: false,
             removed_at: None,
             needs_pick: false,
@@ -4792,7 +4787,7 @@ mod tests {
                 ),
                 ("deleting a Part a media file holds", {
                     connection.execute(
-                        "INSERT INTO media_file (id, part_id, root_id, path, body)
+                        "INSERT INTO media_file (id, part_id, media_path_id, path, body)
                              VALUES ('a', ?1, 'films', 'Dune.mkv', '{}')",
                         [&part_id],
                     )?;

@@ -40,7 +40,7 @@ pub enum ObservabilityError {
 }
 
 /// Where a read of the gauges sets them: a recorder made fresh for each read, so a series
-/// nothing sets any more (an Indexer, Root or Sink gone from Config) leaves `/metrics`.
+/// nothing sets any more (an Indexer, Media path or Sink gone from Config) leaves `/metrics`.
 /// The `metrics` facade has no way to remove a series from the global recorder.
 pub type ScrapeRecorder = Arc<dyn metrics::Recorder + Send + Sync>;
 

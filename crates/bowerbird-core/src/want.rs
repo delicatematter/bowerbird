@@ -3,7 +3,7 @@ use std::collections::BTreeSet;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::id::{IndexerId, JobId, RootId, WantId};
+use crate::id::{IndexerId, JobId, MediaPathId, WantId};
 use crate::missed::Missed;
 use crate::parsed_release::Quality;
 use crate::part::{Part, PartState};
@@ -40,9 +40,9 @@ pub struct WantDetail {
     pub missed: Vec<Missed>,
     /// Jobs collecting Releases better than what is held, to choose among at `choose_at`.
     pub collecting: Vec<Collecting>,
-    /// The read-only Root it waits on, while its `state` is `read_only`.
+    /// The read-only Media path it waits on, while its `state` is `read_only`.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub read_only_root: Option<RootId>,
+    pub read_only_media_path: Option<MediaPathId>,
 }
 
 impl From<Want> for WantDetail {
@@ -52,7 +52,7 @@ impl From<Want> for WantDetail {
             searched_at: None,
             missed: Vec::new(),
             collecting: Vec::new(),
-            read_only_root: None,
+            read_only_media_path: None,
         }
     }
 }
@@ -342,9 +342,9 @@ text_enum! {
         /// Downloading, but every Download waits in the client's queue.
         Queued = "queued",
         Processing = "processing",
-        /// Its Title's Root is read-only: no Job starts for it; one started earlier waits
-        /// before its Download. Only an answer that knows the Roots says so
-        /// ([`WantState::on_read_only_root`]).
+        /// Its Title's Media path is read-only: no Job starts for it; one started earlier waits
+        /// before its Download. Only an answer that knows the Media paths says so
+        /// ([`WantState::on_read_only_media_path`]).
         ReadOnly = "read_only",
         /// A Job collects Releases to choose among at its `choose_at`.
         Choosing = "choosing",
@@ -377,9 +377,9 @@ impl WantState {
             .unwrap_or(Self::Available)
     }
 
-    /// What it reads as while its Title's Root is read-only: a word that waits on a search
+    /// What it reads as while its Title's Media path is read-only: a word that waits on a search
     /// or a Download becomes `ReadOnly`, since none starts there.
-    pub fn on_read_only_root(self) -> Self {
+    pub fn on_read_only_media_path(self) -> Self {
         match self {
             Self::Choosing | Self::Searching | Self::Missing => Self::ReadOnly,
             other => other,

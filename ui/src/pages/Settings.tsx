@@ -10,7 +10,7 @@ import { ClientPill, Downloads } from "./Downloads";
 import { Indexers } from "./Indexers";
 import { OnDisk, useOnDiskWaiting } from "./OnDisk";
 import { Profiles } from "./Profiles";
-import { ConfigItems, Roots, SettingValues, useUnknownPages, type SettingsPage } from "./SettingsBlocks";
+import { ConfigItems, MediaPaths, SettingValues, useUnknownPages, type SettingsPage } from "./SettingsBlocks";
 import { Schedules } from "./Schedules";
 import { Secrets } from "./Secrets";
 import { IMPORT_STEP_PATH, ONBOARDING_PATH } from "./Onboarding";
@@ -145,7 +145,7 @@ function Blocks({ page, user, onChanged }: { page: SettingsPage; user: User; onC
     case "library":
       return (
         <Subpage page={page} title="Library">
-          <Roots />
+          <MediaPaths />
           <p>
             <Link to={ONBOARDING_PATH}>Onboarding</Link> · <Link to={IMPORT_STEP_PATH}>Import</Link>
           </p>

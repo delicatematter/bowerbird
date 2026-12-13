@@ -3,13 +3,13 @@ use std::path::PathBuf;
 use std::pin::pin;
 use std::sync::Arc;
 
-use bowerbird_core::id::{ProfileId, RootId};
+use bowerbird_core::id::{MediaPathId, ProfileId};
 use bowerbird_core::{
     CallContext, ErrorKind, Event, EventBus, NoInput, Nudge, Operation, OperationError, Registry,
     RegistryError, date,
 };
 use bowerbird_http::{HttpClient, RateLimit, RateLimitKey};
-use bowerbird_library::RootChooser;
+use bowerbird_library::MediaPathChooser;
 use bowerbird_rules::Profiles;
 use bowerbird_store::{Store, event_log};
 use futures::StreamExt;
@@ -18,7 +18,7 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::Mutex;
 
 use crate::arr::{ApiKey, Arr, ArrAccess, Listed};
-use crate::import_item::{ImportCounts, Roots, find_files, import_item};
+use crate::import_item::{ImportCounts, MediaPaths, find_files, import_item};
 use crate::import_source::ImportSource;
 use crate::monitored::SourceItem;
 use crate::root_folder::{RootFolderFound, RootFolders};
@@ -31,7 +31,7 @@ pub(crate) const RATE_LIMIT: RateLimit = RateLimit {
     per_day: None,
 };
 
-/// Files under no Root an answer lists; the count covers them all.
+/// Files under no Media path an answer lists; the count covers them all.
 const LISTED: usize = 20;
 
 /// A Nudge after this many items, so a page shows progress without a call per item.
@@ -43,7 +43,7 @@ pub fn register(
     store: &Store,
     bus: &EventBus,
     profiles: &Profiles,
-    placement: &RootChooser,
+    placement: &MediaPathChooser,
 ) -> Result<(), RegistryError> {
     for source in [ImportSource::Radarr, ImportSource::Sonarr] {
         http.set_rate_limit(
@@ -71,7 +71,7 @@ struct Shared {
     store: Store,
     bus: EventBus,
     profiles: Profiles,
-    placement: RootChooser,
+    placement: MediaPathChooser,
     state: Mutex<ImportState>,
 }
 
@@ -86,10 +86,10 @@ pub struct ImportInput {
     #[serde(default)]
     #[schemars(extend("writeOnly" = true))]
     pub radarr_api_key: Option<ApiKey>,
-    /// A Radarr root folder, as Radarr sees it, and the Root whose Tag its films take, where
-    /// that Root is at another path. A folder not named takes the Root at its own path.
+    /// A Radarr root folder, as Radarr sees it, and the Media path whose Tag its films take, where
+    /// that Media path is at another path. A folder not named takes the Media path at its own path.
     #[serde(default)]
-    pub radarr_root_folders: BTreeMap<String, RootId>,
+    pub radarr_root_folders: BTreeMap<String, MediaPathId>,
     /// Sonarr's web address, e.g. `http://sonarr:8989`: read for shows.
     #[serde(default)]
     pub sonarr_url: Option<String>,
@@ -99,7 +99,7 @@ pub struct ImportInput {
     pub sonarr_api_key: Option<ApiKey>,
     /// As `radarr_root_folders`, for Sonarr's shows.
     #[serde(default)]
-    pub sonarr_root_folders: BTreeMap<String, RootId>,
+    pub sonarr_root_folders: BTreeMap<String, MediaPathId>,
     /// The Profile of what they monitor. Default: 4k-preferred, not the caller's New
     /// Want Profile, which an import never sets.
     #[serde(default)]
@@ -114,7 +114,7 @@ pub struct SourceFound {
     pub files: u32,
     /// Monitored with something it has no file of.
     pub wanted: u32,
-    /// Files under no Root of the Library.
+    /// Files under no Media path of the Library.
     pub outside: u32,
     /// Its root folders by path.
     pub root_folders: Vec<RootFolderFound>,
@@ -132,7 +132,7 @@ pub struct ImportState {
     pub running: bool,
     /// So far while running; zero before the first run.
     pub counts: ImportCounts,
-    /// The first files under no Root, as their source gave them.
+    /// The first files under no Media path, as their source gave them.
     pub outside: Vec<String>,
     pub started_at: Option<String>,
     pub finished_at: Option<String>,
@@ -193,8 +193,8 @@ impl Shared {
         Ok((arrs, profile_id))
     }
 
-    fn roots(&self) -> Roots {
-        Roots::of(self.placement.library().as_ref())
+    fn media_paths(&self) -> MediaPaths {
+        MediaPaths::of(self.placement.library().as_ref())
     }
 
     /// Each item in turn, in its own transaction: a run stopped part way keeps what it
@@ -205,9 +205,9 @@ impl Shared {
         profile_id: ProfileId,
         by: String,
     ) {
-        let roots = self.roots();
+        let media_paths = self.media_paths();
         let error = match self.list(arrs).await {
-            Ok(sources) => self.bring_all(sources, &roots, &profile_id).await,
+            Ok(sources) => self.bring_all(sources, &media_paths, &profile_id).await,
             Err(failed) => Some(failed.message),
         };
         let counts = {
@@ -271,7 +271,7 @@ impl Shared {
     async fn bring_all(
         &self,
         sources: Vec<(Arr, RootFolders, Listed)>,
-        roots: &Roots,
+        media_paths: &MediaPaths,
         profile_id: &ProfileId,
     ) -> Option<String> {
         for (arr, root_folders, listed) in sources {
@@ -280,7 +280,7 @@ impl Shared {
                 let brought = match item {
                     Ok(mut item) => {
                         root_folders.tag_item(&mut item);
-                        self.bring(item, roots, profile_id).await
+                        self.bring(item, media_paths, profile_id).await
                     }
                     Err(failed) => Err(failed),
                 };
@@ -295,12 +295,12 @@ impl Shared {
     async fn bring(
         &self,
         item: SourceItem,
-        roots: &Roots,
+        media_paths: &MediaPaths,
         profile_id: &ProfileId,
     ) -> Result<(), OperationError> {
-        let (roots, files) = (roots.clone(), item.files.clone());
+        let (media_paths, files) = (media_paths.clone(), item.files.clone());
         let (found, outside, not_found) =
-            tokio::task::spawn_blocking(move || find_files(&roots, &files))
+            tokio::task::spawn_blocking(move || find_files(&media_paths, &files))
                 .await
                 .map_err(|e| OperationError::new(ErrorKind::Internal, e.to_string()))?;
         let profile_id = profile_id.clone();
@@ -343,7 +343,7 @@ impl Operation for ImportCheck {
     const NAME: &'static str = "import_check";
     const DESCRIPTION: &'static str = "Read a Radarr, a Sonarr or both and count what an \
         import would find: films or shows, files, those monitored with something missing, \
-        files under no Root of the Library, and each root folder with the Root it matches. \
+        files under no Media path of the Library, and each root folder with the Media path it matches. \
         Changes nothing anywhere; the API key is used for this call only and never kept.";
     const READ_ONLY: bool = true;
     type Input = ImportInput;
@@ -355,7 +355,7 @@ impl Operation for ImportCheck {
         input: ImportInput,
     ) -> Result<ImportFound, OperationError> {
         let (arrs, _) = self.0.arrs(input)?;
-        let roots = self.0.roots();
+        let media_paths = self.0.media_paths();
         let mut found = ImportFound {
             radarr: None,
             sonarr: None,
@@ -373,8 +373,11 @@ impl Operation for ImportCheck {
                 folders.extend(item.root_folder.clone());
                 counts.files += count(item.files.len());
                 let outside = item.files.iter();
-                counts.outside +=
-                    count(outside.filter(|f| roots.locate(&f.path).is_none()).count());
+                counts.outside += count(
+                    outside
+                        .filter(|f| media_paths.locate(&f.path).is_none())
+                        .count(),
+                );
                 let wanted = item.monitored
                     && match &item.show {
                         None => !item.has_file,
@@ -398,8 +401,8 @@ impl Operation for ImportRun {
     const NAME: &'static str = "import_run";
     const DESCRIPTION: &'static str = "Bring what a Radarr, a Sonarr or both hold into the \
         Library, once: each film and show becomes a Title with its ids, the files it has \
-        under a Root are adopted where they lie (a file under no Root is counted and \
-        listed, never moved), its tags and the Tag its root folder's Root holds become \
+        under a Media path are adopted where they lie (a file under no Media path is counted and \
+        listed, never moved), its tags and the Tag its root folder's Media path holds become \
         Tags, and what it monitors and has no file of becomes a Want under profile_id; held \
         with nothing missing, the Title takes the Profile, and unmonitored, never upgrade. Nothing is written to Radarr or Sonarr. \
         Answers at once; import_get shows its counts as it goes. \

@@ -96,25 +96,25 @@ async fn a_newer_build_keeps_the_stored_state() {
         session,
     };
 
-    let roots = bowerbird.call("root_list", json!({})).await;
-    let roots: Vec<(&str, &str, &str)> = roots["roots"]
+    let media_paths = bowerbird.call("media_path_list", json!({})).await;
+    let media_paths: Vec<(&str, &str, &str)> = media_paths["media_paths"]
         .as_object()
         .unwrap()
         .iter()
-        .map(|(id, root)| {
-            let path = root["path"].as_str().unwrap();
-            (id.as_str(), root["holds"].as_str().unwrap(), path)
+        .map(|(id, media_path)| {
+            let path = media_path["path"].as_str().unwrap();
+            (id.as_str(), media_path["holds"].as_str().unwrap(), path)
         })
         .collect();
     let base = "/tmp/bowerbird-kept-state/library";
     assert_eq!(
-        roots,
+        media_paths,
         [
             ("movies", "film", &*format!("{base}/movies")),
             ("series", "show", &*format!("{base}/series")),
             ("standup", "standup", &*format!("{base}/standup")),
         ],
-        "Roots"
+        "Media paths"
     );
 
     let titles = bowerbird.call("title_list", json!({"held": null})).await;
@@ -127,8 +127,8 @@ async fn a_newer_build_keeps_the_stored_state() {
             .unwrap()
             .iter()
             .map(|file| {
-                let root = file["root_id"].as_str().unwrap();
-                format!("{root}/{}", file["path"].as_str().unwrap())
+                let media_path = file["media_path_id"].as_str().unwrap();
+                format!("{media_path}/{}", file["path"].as_str().unwrap())
             })
             .collect();
         held.push(json!([item["title"]["name"], files]));

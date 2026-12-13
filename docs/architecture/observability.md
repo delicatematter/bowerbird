@@ -19,7 +19,7 @@
 **Revisit if:** a kind like `conflict` starts hiding our own bugs.
 
 ### Sentry transport on a plain reqwest client
-**Chose:** `sentry` without default features, its reqwest transport with `rustls`, on a client from `bowerbird_http::client_builder` for the compiled-in roots ([build.md](build.md#tls-roots-compiled-in)).
+**Chose:** `sentry` without default features, its reqwest transport with `rustls`, on a client from `bowerbird_http::client_builder` for the compiled-in media paths ([build.md](build.md#tls-media-paths-compiled-in)).
 **Over:** sentry's default transport, and the shared `HttpClient`.
 **Because:** the default links native-tls (hard rule 1, banned in `deny.toml`). The transport wants a bare `reqwest::Client`.
 **Revisit if:** error reports need the HTTP client's timeouts or settings.
@@ -37,13 +37,13 @@
 **Revisit if:** a scrape's reads show up in store latency.
 
 ### Scrape gauges go into a fresh recorder each read
-**Chose:** each read of the gauges sets them into a new Prometheus recorder (`ScrapeRecorder`) that `/metrics` renders after the global one. Only Indexers, Roots (media paths) and Sinks in Config get a series, so one removed is gone at the next read. Histograms and counters live on the global recorder only: a name on both renders two `# TYPE` lines, which a scraper rejects.
+**Chose:** each read of the gauges sets them into a new Prometheus recorder (`ScrapeRecorder`) that `/metrics` renders after the global one. Only Indexers, Media paths and Sinks in Config get a series, so one removed is gone at the next read. Histograms and counters live on the global recorder only: a name on both renders two `# TYPE` lines, which a scraper rejects.
 **Over:** an idle timeout on the global recorder; zeroing the series that were set last time.
 **Because:** the `metrics` facade cannot remove a series. An idle timeout races the ten-second throttle and drops gauges set rarely; zeroing keeps a dead Indexer's series forever and needs a label set remembered per area.
 **Revisit if:** a gauge must be set outside a read: it then has to live in the global recorder and lingers again.
 
 ### Labels are fixed sets or Config names
-**Chose:** labels from a fixed set of words (states, kinds, `RefusalCause`, Event names, Schedule names, request outcomes) or a Config item's name (`indexer`, `root`, `media_path`, `sink`, `service`), and `version`. No test holds it; a Local run checks `/metrics` (#456).
+**Chose:** labels from a fixed set of words (states, kinds, `RefusalCause`, Event names, Schedule names, request outcomes) or a Config item's name (`indexer`, `media_path`, `sink`, `service`), and `version`. No test holds it; a Local run checks `/metrics` (#456).
 **Over:** a Title, a path, or a Refusal's reason as a label.
 **Because:** each label value is a series kept forever; free text grows without bound.
 **Revisit if:** someone needs per-Title numbers: those belong in an operation, not a metric.

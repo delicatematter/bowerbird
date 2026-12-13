@@ -28,11 +28,11 @@ static YEAR: LazyLock<Regex> = LazyLock::new(|| regex(r"(?i)<year>\s*(\d{4})\s*<
 /// `None` for a container the reader refuses or does not read.
 pub(crate) async fn read(
     reader: &dyn ContainerReader,
-    root: &Path,
+    media_path: &Path,
     path: &LibraryPath,
 ) -> Option<Container> {
     reader
-        .read(&root.join(path.as_str()))
+        .read(&media_path.join(path.as_str()))
         .await
         .unwrap_or_else(|error| {
             tracing::debug!(path = %path, %error, "reading a container");
@@ -50,8 +50,12 @@ pub(crate) fn resolution(
 
 /// The container's word first: an `.nfo` only fills what it lacks. Without a container the
 /// `.nfo` may still give clues.
-pub(crate) async fn clues(container: Option<&Container>, root: &Path, path: &LibraryPath) -> Clues {
-    let video = root.join(path.as_str());
+pub(crate) async fn clues(
+    container: Option<&Container>,
+    media_path: &Path,
+    path: &LibraryPath,
+) -> Clues {
+    let video = media_path.join(path.as_str());
     let mut clues = container
         .map(|container| Clues {
             title: container.title.clone(),
@@ -71,7 +75,7 @@ pub(crate) async fn clues(container: Option<&Container>, root: &Path, path: &Lib
 }
 
 /// `<video stem>.nfo`, else Kodi's `movie.nfo` in the same folder. A film loose at the
-/// Root has no folder of its own, so a `movie.nfo` there would speak for every one.
+/// Media path has no folder of its own, so a `movie.nfo` there would speak for every one.
 fn nfo_beside(video: &Path, in_folder: bool) -> Clues {
     let movie_nfo = in_folder.then(|| video.with_file_name("movie.nfo"));
     for candidate in std::iter::once(video.with_extension("nfo")).chain(movie_nfo) {

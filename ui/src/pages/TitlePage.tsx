@@ -13,7 +13,7 @@ import {
   StatePill,
   Tags,
   WantPill,
-  rootPath,
+  mediaPathPage,
   useAction,
   useLoad,
   type Loaded,
@@ -222,9 +222,9 @@ export function TitlePage(props: { titleId: string; onTab: (lit: LitTab) => void
           changing={!!want}
           adding={adding.pending}
           error={adding.error}
-          onAdd={(chosen, profileId, scope, rootId) =>
+          onAdd={(chosen, profileId, scope, mediaPathId) =>
             adding.run(
-              () => addWant(chosen, profileId, scope, rootId),
+              () => addWant(chosen, profileId, scope, mediaPathId),
               () => setAsking(undefined),
             )
           }
@@ -366,7 +366,7 @@ function TagEditor({ title }: { title: Title }) {
       : [],
   );
   // The kind badge says it already; removed, it would stay gone through every refresh
-  // and the Root holding it would lose the Title.
+  // and the Media path holding it would lose the Title.
   const known = origins.status === "ready";
   const fixed = KIND_TAGS[title.kind].filter((tag) => !known || derived.has(tag));
   const remove = (tag: string) => {
@@ -469,9 +469,9 @@ function Facts(props: {
           </dd>
         </>
       )}
-      <dt>Root</dt>
+      <dt>Media path</dt>
       <dd>
-        <RootValue title={title} />
+        <MediaPathValue title={title} />
       </dd>
       <dt>Profile</dt>
       <dd>
@@ -494,8 +494,8 @@ function Facts(props: {
   );
 }
 
-/** The Root its files are in, or the one a Want would place them in. */
-export function RootValue({ title }: { title: Title }) {
+/** The Media path its files are in, or the one a Want would place them in. */
+export function MediaPathValue({ title }: { title: Title }) {
   const loaded = useLoad(
     `placement_explain:${title.id}:${title.tags.join(",")}`,
     () => call<PlacementExplainOutput>("placement_explain", { title_id: title.id }),
@@ -503,10 +503,10 @@ export function RootValue({ title }: { title: Title }) {
   );
   if (loaded.status === "loading") return null;
   if (loaded.status === "failed") return <ErrorBox error={loaded.error} />;
-  const { root_id, path } = loaded.value.choice;
+  const { media_path_id, path } = loaded.value.choice;
   return (
     <>
-      <Link to={rootPath(root_id)}>{root_id}</Link> <code className="muted">{path}</code>
+      <Link to={mediaPathPage(media_path_id)}>{media_path_id}</Link> <code className="muted">{path}</code>
     </>
   );
 }
@@ -660,12 +660,12 @@ function Unchecked({ files }: { files: TitleFile[] }) {
 /** Other videos the last scan found beside the film's file and left alone. */
 function ExtraVideos({ files }: { files: TitleFile[] }) {
   // Each folder once: a film's pieces share theirs.
-  const folders = new Map<string, { root_id: string; under: string }>();
+  const folders = new Map<string, { media_path_id: string; under: string }>();
   for (const file of files) {
     const slash = file.path.lastIndexOf("/");
     if (slash < 0) continue;
     const under = file.path.slice(0, slash);
-    folders.set(`${file.root_id}/${under}`, { root_id: file.root_id, under });
+    folders.set(`${file.media_path_id}/${under}`, { media_path_id: file.media_path_id, under });
   }
   const loaded = useLoad(
     `library_unmatched:extra:${[...folders.keys()].join("|")}`,
@@ -686,7 +686,7 @@ function ExtraVideos({ files }: { files: TitleFile[] }) {
       <table className="data">
         <tbody>
           {skipped.map((unmatched) => (
-            <tr key={`${unmatched.root_id}/${unmatched.path}`}>
+            <tr key={`${unmatched.media_path_id}/${unmatched.path}`}>
               <td>
                 <code>{unmatched.path}</code>
               </td>

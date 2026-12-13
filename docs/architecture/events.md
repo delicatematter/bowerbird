@@ -45,9 +45,9 @@
 **Revisit if:** a replaced file lands in another folder than the one it replaces: only the new folder is announced.
 
 ### Events carry absolute file paths
-**Chose:** `release_placed` and `title_removed` list the files, absolute, as the engine resolved them from the Root.
-**Over:** the Sink reading media file rows and the Library's Roots.
-**Because:** Events are snapshots; a Root moved or a row replaced since would announce the wrong place. A receiver that mounts the Library elsewhere maps the paths (`path_mappings`).
+**Chose:** `release_placed` and `title_removed` list the files, absolute, as the engine resolved them from the Media path.
+**Over:** the Sink reading media file rows and the Library's Media paths.
+**Because:** Events are snapshots; a Media path moved or a row replaced since would announce the wrong place. A receiver that mounts the Library elsewhere maps the paths (`path_mappings`).
 
 ### An Event that does not decode is skipped
 **Chose:** `event_log`'s reads skip a row this build cannot decode and log an error each time, so `event_list`, the Live stream and Sinks never see it; `event_list`'s `total` and offsets still count it. `kept_state` fails when `total` exceeds what it read.

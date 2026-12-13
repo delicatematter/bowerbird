@@ -10,7 +10,7 @@ text_enum! {
     #[derive(Default)]
     pub enum AfterPlacing ("after placing") {
         /// Left in the client to seed. Costs nothing where the Library shares blocks or
-        /// hardlinks with it; on a Root that copies, it doubles the space until removed.
+        /// hardlinks with it; on a Media path that copies, it doubles the space until removed.
         #[default]
         Keep = "keep",
         /// Removed from the client with its files at once.

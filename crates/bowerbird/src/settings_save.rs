@@ -109,8 +109,8 @@ async fn a_refused_value_says_what_its_field_takes() {
     let dir = tempfile::tempdir().expect("temp dir");
     let app = start(dir.path());
     let library = json!({"kind": "library", "id": "library", "item": {
-        "roots": {"movies": {"path": "/m", "storage": {"filesystem": "fat"}, "holds": "film"}},
-        "default_root": "movies",
+        "media_paths": {"movies": {"path": "/m", "storage": {"filesystem": "fat"}, "holds": "film"}},
+        "default_media_path": "movies",
         "max_gone_percent": 300,
     }});
     let answer = call(
@@ -138,7 +138,7 @@ async fn a_refused_value_says_what_its_field_takes() {
             ("wants.ask_after_days", "a whole number, at least 0"),
             ("max_gone_percent", "a whole number from 0 to 255"),
             (
-                "roots.movies.storage.filesystem",
+                "media_paths.movies.storage.filesystem",
                 "one of btrfs, xfs, zfs, plain"
             ),
         ],
@@ -146,20 +146,20 @@ async fn a_refused_value_says_what_its_field_takes() {
     );
 }
 
-/// The UI does not check `default_root`; this refusal, by its key, is the only check.
+/// The UI does not check `default_media_path`; this refusal, by its key, is the only check.
 #[tokio::test]
-async fn a_default_root_naming_no_root_is_refused_by_its_key() {
+async fn a_default_media_path_naming_no_media_path_is_refused_by_its_key() {
     let dir = tempfile::tempdir().expect("temp dir");
     let app = start(dir.path());
     let library = json!({"kind": "library", "id": "library", "item": {
-        "roots": {"movies": {"path": "/m"}},
-        "default_root": "gone",
+        "media_paths": {"movies": {"path": "/m"}},
+        "default_media_path": "gone",
     }});
     let answer = call(&app, "settings_save", json!({ "config": [library] })).await;
     let refused = &answer["errors"];
     assert_eq!(
         refused,
-        &json!([{"kind": "library", "id": "library", "field": "default_root", "message": "no Root named gone"}]),
+        &json!([{"kind": "library", "id": "library", "field": "default_media_path", "message": "no Media path named gone"}]),
         "{answer}"
     );
     let listed = call(&app, "config_list", json!({"kind": "library"})).await;
