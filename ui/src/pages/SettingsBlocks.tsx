@@ -115,43 +115,62 @@ function Unknown({ keys, unknown }: { keys: string[]; unknown: Record<string, st
     <>
       <h2 className="section-title">Unknown</h2>
       <div className="panel">
-        <div className="table-scroll">
-          <table className="unknown-settings">
-            <tbody>
-              {keys.map((key) => {
-                const removed = key in draft.settings;
-                const error = draft.errors.find((e) => e.kind == null && e.field === key)?.message;
-                return (
-                  <tr key={key} data-key={key}>
-                    <td>
-                      <code>{key}</code>
-                      {error && <span className="field-error">{error}</span>}
-                    </td>
-                    <td>
-                      <Origin origin={unknown[key]} />
-                    </td>
-                    <td>
-                      {removed && <span className="pill pill-trouble">removed</span>}{" "}
-                      {removed ? (
-                        <button type="button" className="link" onClick={() => draft.setSetting(key, undefined, undefined)}>
-                          Undo
-                        </button>
-                      ) : (
-                        unknown[key].startsWith("saved ") && (
-                          <button type="button" className="link" aria-label={`Remove ${key}`} onClick={() => draft.setSetting(key, undefined, null)}>
-                            Remove
-                          </button>
-                        )
-                      )}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
+        <UnknownTable>
+          {keys.map((key) => (
+            <UnknownRow
+              key={key}
+              name={key}
+              removed={key in draft.settings}
+              error={draft.errors.find((e) => e.kind == null && e.field === key)?.message}
+              onRemove={unknown[key].startsWith("saved ") ? () => draft.setSetting(key, undefined, null) : undefined}
+              onUndo={() => draft.setSetting(key, undefined, undefined)}
+            >
+              <td>
+                <Origin origin={unknown[key]} />
+              </td>
+            </UnknownRow>
+          ))}
+        </UnknownTable>
       </div>
     </>
+  );
+}
+
+function UnknownTable({ children }: { children: ReactNode }) {
+  return (
+    <div className="table-scroll">
+      <table className="unknown-keys">
+        <tbody>{children}</tbody>
+      </table>
+    </div>
+  );
+}
+
+/** A key this build does not know; `children` are the cells between the key and its actions. */
+function UnknownRow(props: { name: string; removed: boolean; error?: string; onRemove?: () => void; onUndo?: () => void; children?: ReactNode }) {
+  const { name, removed, error, onRemove, onUndo } = props;
+  return (
+    <tr data-key={name}>
+      <td>
+        <code>{name}</code>
+        {error && <span className="field-error">{error}</span>}
+      </td>
+      {props.children}
+      <td>
+        {removed && <span className="pill pill-trouble">removed</span>}{" "}
+        {removed
+          ? onUndo && (
+              <button type="button" className="link" onClick={onUndo}>
+                Undo
+              </button>
+            )
+          : onRemove && (
+              <button type="button" className="link" aria-label={`Remove ${name}`} onClick={onRemove}>
+                Remove
+              </button>
+            )}
+      </td>
+    </tr>
   );
 }
 
@@ -312,7 +331,7 @@ function ItemPanel(props: {
     <Fold
       className={`panel config-item${drafted ? " changed" : ""}`}
       data={{ "data-item": `${kind}/${id}` }}
-      open={props.open || (!file && !seed) || errors.length > 0 || (file?.errors.length ?? 0) > 0}
+      open={props.open || (!file && !seed) || errors.length > 0 || (file?.errors.length ?? 0) > 0 || (file?.unknown.length ?? 0) > 0}
       title={
         <>
           {id}
@@ -363,6 +382,9 @@ function ItemPanel(props: {
             {error.field && <code>{error.field}</code>} {error.message}
           </p>
         ))}
+      {!removed && file && file.unknown.length > 0 && (
+        <UnknownFields keys={file.unknown} item={item} original={original} change={(next) => draft.setItem(kind, id, next, original)} />
+      )}
       {!removed && (file?.item !== null || drafted) && (
         <SecretNamesUnder value={`${kind}.${id}.`}>
           {fields.map((field) => (
@@ -373,6 +395,31 @@ function ItemPanel(props: {
       {!removed && file && file.item === null && !drafted && <p className="trouble">not valid YAML</p>}
       {props.extra}
     </Fold>
+  );
+}
+
+/** Keys an item's file has that its kind does not. */
+function UnknownFields(props: { keys: string[]; item: unknown; original: unknown; change: (item: unknown) => void }) {
+  const { keys, item, original, change } = props;
+  return (
+    <>
+      <h3>Unknown</h3>
+      <UnknownTable>
+        {keys.map((key) => {
+          // No Undo once the key's parent is gone: it would rebuild half a list item.
+          const parent = at(item, key.slice(0, Math.max(key.lastIndexOf("."), 0)));
+          return (
+            <UnknownRow
+              key={key}
+              name={key}
+              removed={at(item, key) === undefined}
+              onRemove={() => change(withAt(item, key, undefined))}
+              onUndo={parent !== null && typeof parent === "object" ? () => change(withAt(item, key, at(original, key))) : undefined}
+            />
+          );
+        })}
+      </UnknownTable>
+    </>
   );
 }
 

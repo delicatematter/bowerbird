@@ -1840,8 +1840,8 @@ tr.arrived {
 }
 
 /* A dotted key breaks anywhere, so Remove stays in a 390 px window. */
-.unknown-settings code,
-.unknown-settings .setting-origin {
+.unknown-keys code,
+.unknown-keys .setting-origin {
   overflow-wrap: anywhere;
 }
 

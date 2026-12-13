@@ -423,6 +423,7 @@ Bringing over once what a person's Radarr and Sonarr hold, at setup or by operat
 | Kind receiver | `KindReceiver` | | A kind's valid items by id, replaced on every apply. |
 | Plan, apply | `Plan`, `Applied`, `Change`, `PlannedChange`, `ConfigChange`, `Commit` | `plan`, `apply`, `changes`, `diff`, `comments_lost` | A dry run that returns a diff and validation errors, then the change. `Commit::Plan`/`Apply` picks one in a store call. `Change` is requested, `PlannedChange` adds the field diff, the file's line `diff` and `comments_lost`, `ConfigChange` is what the `config_applied` Event records with who applied it (`by`). |
 | Plan base | `Plan::base` | `base` | A hash of the files a Config plan read. `config_apply` takes it back and refuses with `conflict` if any of them changed since, so a change made in between is never overwritten. |
+| Unknown field | `Item::unknown` | `unknown` | Config's Unknown setting: a key in a Config item's file that no field of its kind names. Left out when the item loads, kept in the file, shown on the item's panel under Unknown. A change that leaves it out removes it; a plan refuses one the file does not have yet. |
 | Config action | `ConfigAction` | `action` | What a change does to an item: `create`, `update` or `delete`. |
 | Field diff | `FieldDiff` | `fields` | One field of an item that a change alters, with its value before and after. |
 | Validation error | `ValidationError`, `ItemError`, `SaveFieldError` | `errors`, `field` | Why an item is refused, naming the field by dotted path. |

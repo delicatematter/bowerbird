@@ -8,23 +8,27 @@ import { Tooltip } from "./tooltip";
 import type { Field, SaveFieldError, SecretListOutput, SettingsGetOutput, SettingsSaveOutput } from "./types";
 import { sizeLabel } from "./words";
 
-/** The value under a dotted `key`; `""` is `tree` itself. */
+/** The value under a dotted `key`, a list's items by index; `""` is `tree` itself. */
 export function at(tree: unknown, key: string): unknown {
   if (key === "") return tree;
   let value = tree;
   for (const part of key.split(".")) {
-    if (value === null || typeof value !== "object" || Array.isArray(value)) return undefined;
+    if (value === null || typeof value !== "object") return undefined;
     value = (value as Record<string, unknown>)[part];
   }
   return value;
 }
 
-/** `tree` with `value` under `key`, copying only the mappings on the way. */
+/** `tree` with `value` under `key`, or without the key when `value` is undefined, copying only what is on the way. */
 export function withAt(tree: unknown, key: string, value: unknown): unknown {
   if (key === "") return value;
   const [head, ...rest] = key.split(".");
-  const map = tree !== null && typeof tree === "object" && !Array.isArray(tree) ? (tree as Record<string, unknown>) : {};
-  return { ...map, [head]: withAt(map[head], rest.join("."), value) };
+  const inner = withAt(at(tree, head), rest.join("."), value);
+  if (Array.isArray(tree)) return tree.map((item, index) => (String(index) === head ? inner : item));
+  const map = tree !== null && typeof tree === "object" ? { ...(tree as Record<string, unknown>) } : {};
+  if (inner === undefined) delete map[head];
+  else map[head] = inner;
+  return map;
 }
 
 function canonical(value: unknown): unknown {

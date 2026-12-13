@@ -7,9 +7,11 @@
 mod config;
 mod diff;
 mod operations;
+mod schema_walk;
 mod secret_fields;
 mod secret_operations;
 mod text_diff;
+mod unknown_fields;
 
 pub use config::{
     Applied, Change, Config, ConfigError, Item, ItemError, ItemSecret, KindItems, KindReceiver,

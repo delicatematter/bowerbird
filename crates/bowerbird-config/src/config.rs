@@ -26,6 +26,7 @@ use tokio::sync::watch;
 use crate::diff::{FieldDiff, diff};
 use crate::secret_fields::secret_fields;
 use crate::text_diff::text_diff;
+use crate::unknown_fields::strip_unknown;
 
 const EXTENSION: &str = "yaml";
 
@@ -173,6 +174,8 @@ pub struct Item {
     pub text: String,
     /// Non-empty when the running process ignores this file.
     pub errors: Vec<ValidationError>,
+    /// Keys no field of the kind names, by dotted path; left out when loading.
+    pub unknown: Vec<String>,
 }
 
 /// A Config kind and every item in its folder.
@@ -393,6 +396,23 @@ impl Config {
             if let Some(item) = &change.item {
                 for invalid in any.check(&change.id, item) {
                     plan.errors.push(error(&invalid.field, invalid.message));
+                }
+                // One the file already has is kept; a new one is a typo. #692: a key whose
+                // list item moved counts as new.
+                let kept = match &before {
+                    Some(File {
+                        content: Ok(content),
+                        ..
+                    }) => any.unknown(content),
+                    _ => Vec::new(),
+                };
+                for key in any.unknown(item) {
+                    if !kept.contains(&key) {
+                        plan.errors.push(error(
+                            &key,
+                            "no such field; config_schema has the kind's fields".to_owned(),
+                        ));
+                    }
                 }
             }
             let (before_text, before_item) = match before {
@@ -629,6 +649,8 @@ trait AnyKind: Send + Sync {
     /// file out of the receivers.
     fn check_loaded(&self, id: &ConfigItemId, item: &Value) -> Vec<ValidationError>;
     fn secret_fields(&self, item: &Value) -> BTreeSet<(String, SecretName)>;
+    /// The keys of `item` no field names, which parsing leaves out.
+    fn unknown(&self, item: &Value) -> Vec<String>;
     fn publish(&self, files: &[(ConfigItemId, File)]);
 }
 
@@ -653,7 +675,9 @@ impl<K: ConfigKind> TypedKind<K> {
         if let Some(message) = K::refuse_id(id) {
             return Err(vec![ValidationError::new("", message)]);
         }
-        let parsed: K = serde_path_to_error::deserialize(item).map_err(|error| {
+        let mut known = item.clone();
+        strip_unknown(&mut known, &self.schema);
+        let parsed: K = serde_path_to_error::deserialize(known).map_err(|error| {
             let field = match error.path().to_string() {
                 root if root == "." => String::new(),
                 field => field,
@@ -703,6 +727,10 @@ impl<K: ConfigKind> AnyKind for TypedKind<K> {
         secret_fields(item, &self.schema)
     }
 
+    fn unknown(&self, item: &Value) -> Vec<String> {
+        strip_unknown(&mut item.clone(), &self.schema)
+    }
+
     fn publish(&self, files: &[(ConfigItemId, File)]) {
         let mut items = BTreeMap::new();
         for (id, file) in files {
@@ -715,6 +743,17 @@ impl<K: ConfigKind> AnyKind for TypedKind<K> {
             };
             match parsed {
                 Ok(item) => {
+                    // #686: at start this runs before logging does, so these are lost.
+                    if let Ok(content) = &file.content {
+                        for key in self.unknown(content) {
+                            tracing::warn!(
+                                kind = K::KEY,
+                                id = id.as_str(),
+                                field = key,
+                                "no such field; left out"
+                            );
+                        }
+                    }
                     items.insert(K::Id::from(id.clone()), item);
                 }
                 Err(errors) => {
@@ -738,6 +777,7 @@ fn item(any: &dyn AnyKind, id: ConfigItemId, file: File) -> Item {
     match file.content {
         Ok(content) => Item {
             errors: any.check_loaded(&id, &content),
+            unknown: any.unknown(&content),
             id,
             item: Some(content),
             text: file.text,
@@ -747,6 +787,7 @@ fn item(any: &dyn AnyKind, id: ConfigItemId, file: File) -> Item {
             item: None,
             text: file.text,
             errors: vec![error],
+            unknown: Vec::new(),
         },
     }
 }
@@ -978,11 +1019,6 @@ mod tests {
                 ("gone", ""),
                 ("a", "")
             ]
-        );
-        assert!(
-            plan.errors[1].message.contains("typo"),
-            "{:?}",
-            plan.errors[1]
         );
         assert!(!dir.path().join("config").exists(), "plan wrote files");
     }
@@ -1236,6 +1272,63 @@ mod tests {
             ["there is one Library and its id is `library`; write this item as `library`"]
         );
         assert_eq!(config.plan(changes("library")).unwrap().errors.len(), 0);
+    }
+
+    /// #652: an upgrade that removes or renames a field does not turn the item off.
+    #[test]
+    fn an_unknown_key_is_left_out_and_reported_and_a_wrong_type_still_refuses() {
+        let dir = TempDir::new().unwrap();
+        write(&dir, "films", "path: /films\nold_name: 1\n");
+        write(&dir, "shows", "path: [1]\nold_name: 1\n");
+        let (config, libraries) = config(&dir);
+        let loaded: Vec<String> = libraries.borrow().keys().map(ToString::to_string).collect();
+        assert_eq!(loaded, ["films"]);
+        let films = config.get("library", "films").unwrap();
+        assert_eq!(
+            (films.errors, films.unknown),
+            (vec![], vec!["old_name".to_owned()])
+        );
+        let shows = config.get("library", "shows").unwrap();
+        assert_eq!(shows.errors[0].field, "path", "{:?}", shows.errors);
+    }
+
+    #[tokio::test]
+    async fn apply_keeps_an_unknown_key_until_a_change_leaves_it_out() {
+        let dir = TempDir::new().unwrap();
+        write(&dir, "films", "old_name: 1\npath: /films\n");
+        let (config, _) = config(&dir);
+        apply(
+            &config,
+            vec![change(
+                "films",
+                Some(json!({"path": "/pool/films", "old_name": 1})),
+            )],
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            fs::read_to_string(file(&dir, "films")).unwrap(),
+            "old_name: 1\npath: /pool/films\n"
+        );
+        // A key the file does not have yet is a typo.
+        let plan = config
+            .plan(vec![change(
+                "films",
+                Some(json!({"path": "/pool/films", "old_name": 1, "pth": "/x"})),
+            )])
+            .unwrap();
+        let refused: Vec<&str> = plan.errors.iter().map(|e| e.field.as_str()).collect();
+        assert_eq!(refused, ["pth"]);
+        apply(
+            &config,
+            vec![change("films", Some(json!({"path": "/pool/films"})))],
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            fs::read_to_string(file(&dir, "films")).unwrap(),
+            "path: /pool/films\n"
+        );
     }
 
     #[test]

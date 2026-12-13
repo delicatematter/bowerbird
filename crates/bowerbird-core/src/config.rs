@@ -18,7 +18,8 @@ pub type KindReceiver<K> = watch::Receiver<Arc<BTreeMap<<K as ConfigKind>::Id, K
 
 /// One kind of Config item, stored one item per file in its own folder.
 ///
-/// Derive `Deserialize` with `#[serde(deny_unknown_fields)]` so a typo is an error. Hold
+/// Derive `Deserialize` with `#[serde(deny_unknown_fields)]`: its schema then names every
+/// key, so one it does not is reported as Unknown rather than read. Hold
 /// secrets as references, never values: items are written back to disk and into Events.
 pub trait ConfigKind: Serialize + DeserializeOwned + JsonSchema + Send + Sync + 'static {
     /// snake_case, singular: `profile`.

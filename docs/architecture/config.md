@@ -21,6 +21,11 @@
 **Because:** agents repair Config through the running process. Settings are few and set by the operator.
 **Revisit if:** a missing item does more harm than a refused start (e.g. a Library left out leaves Place with nowhere to put files).
 
+### A key no field names is left out, not refused
+**Chose:** a key in an item's file that its kind's schema does not name (`additionalProperties: false`) is left out when the item loads and listed in the item's `unknown`; the item loads. A plan keeps one the file already has and refuses one it does not. A known key of the wrong type still keeps the item out, the key named.
+**Over:** `deny_unknown_fields` refusing the item, which silently turns off the Library or an Indexer after an upgrade removes or renames a field; a migration per rename.
+**Because:** same as Unknown settings ([settings.md](settings.md)): an upgrade must not cost the operator an item, and a misspelt key must still show. Keeping a key the file has lets a save of another field round-trip it; refusing a new one still catches an agent's typo where it is made.
+
 ### Apply is atomic per file, inside the store's call
 **Chose:** plan, write each file by rename, and append `config_applied` in one store transaction while holding the store's connection.
 **Over:** a staging directory swapped in whole.

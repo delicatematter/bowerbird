@@ -434,6 +434,8 @@ export type Item = {
   item: unknown;
   /** The file as written. */
   text: string;
+  /** Keys no field of the kind names, by dotted path; left out when loading. */
+  unknown: string[];
 };
 
 /** A validation error with the item it belongs to. */
@@ -2261,6 +2263,8 @@ export type ConfigGetOutput = {
   item: unknown;
   /** The file as written. */
   text: string;
+  /** Keys no field of the kind names, by dotted path; left out when loading. */
+  unknown: string[];
 };
 
 export type ConfigListOutput = {

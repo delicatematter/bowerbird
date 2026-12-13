@@ -1,6 +1,8 @@
 #[cfg(test)]
 mod caller_events;
 #[cfg(test)]
+mod config_unknown;
+#[cfg(test)]
 mod described;
 mod folders;
 #[cfg(test)]

@@ -4,15 +4,13 @@ use bowerbird_secrets::SecretName;
 use schemars::JsonSchema as _;
 use serde_json::{Map, Value};
 
+use crate::schema_walk::{child_path, definitions, ref_name, resolve};
+
 /// Every Secret `value` names, by dotted field, found through its JSON Schema: a field is
 /// a Secret's when its schema is a `SecretName`. A string there that is not a valid name
 /// is left to deserializing, which refuses it.
 pub(crate) fn secret_fields(value: &Value, schema: &Value) -> BTreeSet<(String, SecretName)> {
-    let definitions = schema
-        .get("$defs")
-        .and_then(Value::as_object)
-        .cloned()
-        .unwrap_or_default();
+    let definitions = definitions(schema);
     let mut found = BTreeSet::new();
     walk(value, schema, &definitions, "", &mut found);
     found
@@ -25,27 +23,15 @@ fn walk(
     at: &str,
     found: &mut BTreeSet<(String, SecretName)>,
 ) {
-    let mut schema = schema;
-    // Follows `$ref`s; the bound stops a cycle.
-    for _ in 0..8 {
-        let Some(name) = schema
-            .get("$ref")
-            .and_then(Value::as_str)
-            .and_then(|target| target.rsplit('/').next())
-        else {
-            break;
-        };
-        if name == SecretName::schema_name() {
-            if let Some(Ok(secret)) = value.as_str().map(SecretName::try_new) {
-                found.insert((at.to_owned(), secret));
-            }
-            return;
+    if ref_name(schema).is_some_and(|name| name == SecretName::schema_name()) {
+        if let Some(Ok(secret)) = value.as_str().map(SecretName::try_new) {
+            found.insert((at.to_owned(), secret));
         }
-        match definitions.get(name) {
-            Some(definition) => schema = definition,
-            None => return,
-        }
+        return;
     }
+    let Some(schema) = resolve(schema, definitions) else {
+        return;
+    };
     for combinator in ["anyOf", "oneOf", "allOf"] {
         for branch in schema
             .get(combinator)
@@ -56,13 +42,7 @@ fn walk(
             walk(value, branch, definitions, at, found);
         }
     }
-    let field = |key: &str| {
-        if at.is_empty() {
-            key.to_owned()
-        } else {
-            format!("{at}.{key}")
-        }
-    };
+    let field = |key: &str| child_path(at, key);
     match value {
         Value::Object(object) => {
             let properties = schema.get("properties").and_then(Value::as_object);
