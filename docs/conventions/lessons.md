@@ -1,0 +1,39 @@
+# Lessons
+
+What has bitten us, one line each, and what to do instead. Lessons, not rules: nothing checks a pull request against them. At most 25: past that, merge two or drop the least useful, and drop one a test has made impossible.
+
+## Stored state
+
+- A field added to a stored record without a default stopped every older row decoding (#685, #682): `Option` or `#[serde(default)]` ([rust.md](rust.md#stored-records)), with a test on a body lacking the key. Installed stores are kept, so "rebuild the store" is never the fix.
+- Making `title_changed.change` required broke `event_list` on a kept store (#711): an Event's fields, and those of the served structs it embeds, are stored fields too.
+- #685 passed CI because `kept_state` held no row of that kind (#697): a new stored kind gets its own decode test.
+- A `tables.sql` edited in place failed every Job insert on a kept store (#580): follow [store.md](../architecture/store.md), which only adds.
+- Ten captures of `kept_state` are about 3 MB of main's 5.4 MB history (#721): screenshots go on a `pr-assets/*` branch or stay in scratch; capture a binary fixture once and keep it small.
+
+## Races and invariants
+
+- An unreadable stored Rate limit gave a fresh burst (#624): a read that fails refuses.
+- A Live stream outlived its Session (#683): a long-lived connection checks its credential again every tick.
+- A worker wrote a choice judged under the old Profile (#679, #674): a write resting on a read made before an await reads it again in its transaction and starts over if it moved.
+- A Root's last scan lived in statics, so a restart showed an older one (#682): what a page shows after a restart lives in the store.
+- Splitting `send_limited` left a public half that skipped the limit (#696): let the type carry the proof.
+- A wall-clock read where the caller passed `now` turned main red (#510): use the `now` you were handed, in every helper too.
+
+## One place
+
+- The same rule written twice drifted apart (#676, #648, #643, #700): one function; the server serves the result a page needs.
+- Merged changes left the old word or behaviour in docs and operation descriptions (#458, #605): the pull request fixes every text it makes false.
+- A #159 statement was rewritten to match faulty code (#651): where code and #159 disagree, file the fault.
+
+## Outside services
+
+- Tracker Two's unasked gzip read as signed out (#602), Tracker One's empty 200 as no results (#477): compare with what the site documents and record the real answer as a fixture first.
+- A retried sign-in can lock a private tracker account (#599): once a request carrying the Access has left, the attempt is spent.
+- A passkey in a path slipped past a redactor that knew parameter names (#328): redact by the Access's values.
+- An unknown Config key stopped `serve` or silently dropped its item (#568, #652): leave it out, keep it in the file, show it.
+
+## Size and process
+
+- A Root filter fine on the sample took 72 s at 5,000 Titles (#649): run `EXPLAIN QUERY PLAN` on a store of full size.
+- Two green pull requests can make main red together: rebase onto current main and run the full gate on the exact tree you push before merging.
+- A check nobody had seen fail reported wrong (#659, #697): show a new check failing on its fault before trusting it.
