@@ -343,10 +343,12 @@ impl Operation for TokenRemove {
         input: TokenRemoveInput,
     ) -> Result<Token, OperationError> {
         require_signed_in(&context)?;
-        Ok(self
+        let (token, logged) = self
             .auth
             .store()
-            .call(move |connection| token::remove(connection, &input.token_id))
-            .await?)
+            .call(move |connection| token::remove(connection, &input.token_id, &context.caller))
+            .await?;
+        self.auth.bus().publish(logged);
+        Ok(token)
     }
 }

@@ -1,7 +1,7 @@
 use std::sync::{Arc, OnceLock};
 
 use bowerbird_core::id::{TokenId, UserId};
-use bowerbird_core::{Caller, ErrorKind, OperationError};
+use bowerbird_core::{Caller, ErrorKind, EventBus, OperationError};
 use bowerbird_secrets::Secrets;
 use bowerbird_store::{Store, StoreError};
 use tokio::sync::Semaphore;
@@ -69,6 +69,7 @@ impl std::fmt::Debug for Auth {
 
 struct Inner {
     store: Store,
+    bus: EventBus,
     secrets: Secrets,
     session_days: u32,
     token_days: u32,
@@ -94,10 +95,16 @@ const CONCURRENT_HASHES: usize = 2;
 const DAY: i64 = 86_400;
 
 impl Auth {
-    pub fn new(settings: AuthSettings, store: Store, secrets: Secrets) -> Result<Self, AuthError> {
+    pub fn new(
+        settings: AuthSettings,
+        store: Store,
+        bus: EventBus,
+        secrets: Secrets,
+    ) -> Result<Self, AuthError> {
         Self::with_clock(
             settings,
             store,
+            bus,
             secrets,
             Arc::new(bowerbird_core::date::now_seconds),
         )
@@ -106,6 +113,7 @@ impl Auth {
     pub(crate) fn with_clock(
         settings: AuthSettings,
         store: Store,
+        bus: EventBus,
         secrets: Secrets,
         clock: Clock,
     ) -> Result<Self, AuthError> {
@@ -138,6 +146,7 @@ impl Auth {
         Ok(Self {
             inner: Arc::new(Inner {
                 store,
+                bus,
                 secrets,
                 session_days: settings.session_days,
                 token_days: settings.token_days,
@@ -153,6 +162,10 @@ impl Auth {
 
     pub(crate) fn store(&self) -> &Store {
         &self.inner.store
+    }
+
+    pub(crate) fn bus(&self) -> &EventBus {
+        &self.inner.bus
     }
 
     pub(crate) fn oidc(&self) -> Option<&Oidc> {
@@ -398,9 +411,11 @@ impl Auth {
             exp: now + lifetime,
         };
         let jwt = self.key()?.mint(&claims)?;
-        self.store()
+        let logged = self
+            .store()
             .call(move |connection| token::add(connection, &claims, &name))
             .await?;
+        self.bus().publish(logged);
         Ok((TokenValue::new(jwt), lifetime))
     }
 
@@ -428,7 +443,7 @@ mod tests {
     async fn fresh(dir: &tempfile::TempDir) -> Auth {
         let store = Store::new(dir.path().join("test.db"), &[TABLES]);
         let (_secrets, secrets) = bowerbird_secrets::testing::secrets();
-        let auth = Auth::new(AuthSettings::default(), store, secrets).unwrap();
+        let auth = Auth::new(AuthSettings::default(), store, EventBus::default(), secrets).unwrap();
         auth.load_key().await.unwrap();
         auth
     }

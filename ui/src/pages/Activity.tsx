@@ -566,6 +566,18 @@ function describe(event: LoggedEvent, who: Who) {
           {who(event.by)} removed Secret <code>{event.secret}</code>
         </>
       );
+    case "token_added":
+      return (
+        <>
+          {who(event.by)} allowed Token <b>{event.token}</b>
+        </>
+      );
+    case "token_revoked":
+      return (
+        <>
+          {who(event.by)} revoked Token <b>{event.token}</b>
+        </>
+      );
     default: {
       // A new Event fails the typecheck here until it gets words.
       const unknown: never = event;

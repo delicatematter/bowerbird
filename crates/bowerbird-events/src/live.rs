@@ -313,7 +313,13 @@ mod tests {
             &[crate::TABLES, bowerbird_auth::TABLES],
         );
         let (_secrets, secrets) = bowerbird_secrets::testing::secrets();
-        let auth = Auth::new(Default::default(), store.clone(), secrets).unwrap();
+        let auth = Auth::new(
+            Default::default(),
+            store.clone(),
+            EventBus::default(),
+            secrets,
+        )
+        .unwrap();
         auth.load_key().await.unwrap();
         let session = auth
             .setup("ada@example.com".parse().unwrap(), None, "root".into())

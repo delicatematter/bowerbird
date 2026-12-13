@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::config::ConfigChange;
 use crate::id::{
-    ConfigItemId, IndexerId, JobId, ReleaseId, RootId, ScheduleId, ScheduleRunId, WantId,
+    ConfigItemId, IndexerId, JobId, ReleaseId, RootId, ScheduleId, ScheduleRunId, TokenId, WantId,
 };
 use crate::part::Part;
 use crate::plugin::ClientDownloadId;
@@ -138,6 +138,26 @@ pub enum Event {
         /// The Caller, as `Caller` displays.
         by: String,
         secret: String,
+    },
+    /// MCP login made a Token; the Event never holds its value.
+    TokenAdded {
+        /// The User who allowed it, as `Caller` displays.
+        by: String,
+        token_id: TokenId,
+        /// The Token's name: the agent's.
+        token: String,
+        /// The email of the User it signs in as.
+        user: String,
+    },
+    /// `token_remove` revoked a Token.
+    TokenRevoked {
+        /// The Caller, as `Caller` displays.
+        by: String,
+        token_id: TokenId,
+        /// The Token's name: the agent's.
+        token: String,
+        /// The email of the User it signed in as.
+        user: String,
     },
     /// Decide chose the Release a Job grabs.
     ReleaseChosen {
@@ -359,6 +379,8 @@ impl Event {
             Self::SettingsSaved { .. } => "settings_saved",
             Self::SecretSaved { .. } => "secret_saved",
             Self::SecretRemoved { .. } => "secret_removed",
+            Self::TokenAdded { .. } => "token_added",
+            Self::TokenRevoked { .. } => "token_revoked",
         }
     }
 
@@ -372,6 +394,8 @@ impl Event {
             | Self::SettingsSaved { by, .. }
             | Self::SecretSaved { by, .. }
             | Self::SecretRemoved { by, .. }
+            | Self::TokenAdded { by, .. }
+            | Self::TokenRevoked { by, .. }
             | Self::RefusalCleared { by, .. }
             | Self::SignInHoldCleared { by, .. }
             | Self::LibraryAdopted { by, .. }

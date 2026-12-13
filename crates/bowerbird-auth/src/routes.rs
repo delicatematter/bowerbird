@@ -508,11 +508,11 @@ mod tests {
     use axum::body::Body;
     use axum::extract::Extension;
     use axum::middleware;
-    use bowerbird_core::Caller;
     use bowerbird_core::Registry;
     use bowerbird_core::date::now_seconds;
     use bowerbird_core::id::UserId;
-    use bowerbird_store::Store;
+    use bowerbird_core::{Caller, EventBus};
+    use bowerbird_store::{Store, event_log};
     use serde_json::{Value, json};
     use sha2::{Digest as _, Sha256};
     use tower::ServiceExt as _;
@@ -542,7 +542,7 @@ mod tests {
     }
 
     async fn started(settings: AuthSettings, dir: &tempfile::TempDir) -> Auth {
-        let auth = Auth::new(settings, store(dir), secrets(dir)).unwrap();
+        let auth = Auth::new(settings, store(dir), EventBus::default(), secrets(dir)).unwrap();
         auth.load_key().await.unwrap();
         auth
     }
@@ -729,8 +729,20 @@ mod tests {
     async fn two_starts_at_once_make_one_key() {
         for _ in 0..20 {
             let dir = tempfile::tempdir().unwrap();
-            let first = Auth::new(AuthSettings::default(), store(&dir), secrets(&dir)).unwrap();
-            let second = Auth::new(AuthSettings::default(), store(&dir), secrets(&dir)).unwrap();
+            let first = Auth::new(
+                AuthSettings::default(),
+                store(&dir),
+                EventBus::default(),
+                secrets(&dir),
+            )
+            .unwrap();
+            let second = Auth::new(
+                AuthSettings::default(),
+                store(&dir),
+                EventBus::default(),
+                secrets(&dir),
+            )
+            .unwrap();
             let (a, b) = tokio::join!(first.load_key(), second.load_key());
             a.unwrap();
             b.unwrap();
@@ -755,7 +767,13 @@ mod tests {
         let secrets = secrets(&dir);
         let short = Plaintext::new(base64url(b"short"));
         secrets.set(session_key(), short).await.unwrap();
-        let auth = Auth::new(AuthSettings::default(), store(&dir), secrets).unwrap();
+        let auth = Auth::new(
+            AuthSettings::default(),
+            store(&dir),
+            EventBus::default(),
+            secrets,
+        )
+        .unwrap();
         let error = auth.load_key().await.unwrap_err().to_string();
         assert!(error.contains("session-signing-key"), "names it: {error}");
     }
@@ -1109,6 +1127,7 @@ mod tests {
         let auth = Auth::with_clock(
             settings,
             store(dir),
+            EventBus::default(),
             secrets(dir),
             Arc::new(move || ticks.load(Ordering::Relaxed)),
         )
@@ -1379,6 +1398,67 @@ mod tests {
             StatusCode::UNAUTHORIZED,
             "token_days passed"
         );
+    }
+
+    /// #673: making and revoking a Token logs an Event naming its Caller, never the value.
+    #[tokio::test]
+    async fn a_token_made_or_revoked_logs_who_did_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let login = login(&dir).await;
+        let ada = send(&login.app, "GET", SESSION_PATH, Some(&login.session), None)
+            .await
+            .json()["user"]["id"]
+            .clone();
+        let values = [
+            login.token().await,
+            login.token().await,
+            login.token().await,
+        ];
+        let listed = login
+            .operation("token_list", &values[0], json!({}))
+            .await
+            .json()["tokens"]
+            .clone();
+        // Newest first: `ids[2]` is `values[0]`'s.
+        let ids: Vec<Value> = (0..3).map(|i| listed[i]["id"].clone()).collect();
+        let by_session = login
+            .operation("token_remove", &login.session, json!({"token_id": ids[2]}))
+            .await;
+        assert_eq!(by_session.status, StatusCode::OK, "{}", by_session.body);
+        let by_token = login
+            .operation("token_remove", &values[2], json!({"token_id": ids[1]}))
+            .await;
+        assert_eq!(by_token.status, StatusCode::OK, "{}", by_token.body);
+
+        let query = event_log::Recent {
+            name: None,
+            offset: 0,
+            limit: 10,
+        };
+        let (events, _) = store(&dir)
+            .call(move |connection| event_log::recent(connection, &query))
+            .await
+            .unwrap();
+        let logged: Vec<Value> = events
+            .iter()
+            .rev()
+            .map(|event| serde_json::to_value(&event.event).unwrap())
+            .collect();
+        let event = |name: &str, by: &Value, id: &Value| json!({"name": name, "by": by, "token_id": id, "token": "Test agent", "user": ADA});
+        assert_eq!(
+            logged,
+            [
+                event("token_added", &ada, &ids[2]),
+                event("token_added", &ada, &ids[1]),
+                event("token_added", &ada, &ids[0]),
+                event("token_revoked", &ada, &ids[2]),
+                event("token_revoked", &ids[0], &ids[1]),
+            ]
+        );
+        let bodies = serde_json::to_string(&logged).unwrap();
+        for value in &values {
+            assert!(!bodies.contains(value.as_str()), "no Token value logged");
+        }
     }
 
     #[tokio::test]

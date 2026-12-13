@@ -3,6 +3,7 @@ import { call, type OperationError } from "../api";
 import { Empty, ErrorBox, Loading, toOperationError, useAction, useLoad } from "../common";
 import { Confirm, useConfirm } from "../confirm";
 import { session } from "../auth";
+import type { LiveMessage } from "../live";
 import type { Token, TokenListOutput, User, UserListOutput } from "../types";
 import { dateLabel } from "../words";
 
@@ -94,12 +95,13 @@ function Users() {
   );
 }
 
+const tokenChanged = (change: LiveMessage) =>
+  change.kind === "event" && ["token_added", "token_revoked"].includes(change.event.name);
+
 function Tokens() {
-  // A function, not `false`: no Event touches Tokens, but `reload` (sent by every action) still re-reads.
-  const loaded = useLoad("token_list", () => call<TokenListOutput>("token_list", {}), () => false);
+  const loaded = useLoad("token_list", () => call<TokenListOutput>("token_list", {}), tokenChanged);
   const action = useAction();
   // `token_list` lists live Tokens only, so the revoked one is named here once its row goes.
-  // #673: a `token_revoked` Event goes in Activity.
   const [revoked, setRevoked] = useState<Token>();
   const revoke = (token: Token) => action.run(() => call<Token>("token_remove", { token_id: token.id }), setRevoked);
 

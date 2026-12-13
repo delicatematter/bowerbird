@@ -802,6 +802,24 @@ export type LoggedEvent = {
   name: "secret_removed";
   secret: string;
 } | {
+  /** The User who allowed it, as `Caller` displays. */
+  by: string;
+  name: "token_added";
+  /** The Token's name: the agent's. */
+  token: string;
+  token_id: TokenId;
+  /** The email of the User it signs in as. */
+  user: string;
+} | {
+  /** The Caller, as `Caller` displays. */
+  by: string;
+  name: "token_revoked";
+  /** The Token's name: the agent's. */
+  token: string;
+  token_id: TokenId;
+  /** The email of the User it signed in as. */
+  user: string;
+} | {
   job_id: JobId;
   name: "release_chosen";
   /** Every Part the Release holds that the Job takes. */

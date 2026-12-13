@@ -103,7 +103,12 @@ fn app(mut settings: Settings, folders: &Folders, secrets: Secrets) -> anyhow::R
     bowerbird_events::register(&mut registry, &store)?;
     let (metadata_source, metadata_keys) =
         metadata_source(&mut settings, &http, &caches, &store, &bus, &secrets)?;
-    let auth = Auth::new(settings.section()?, store.clone(), secrets.clone())?;
+    let auth = Auth::new(
+        settings.section()?,
+        store.clone(),
+        bus.clone(),
+        secrets.clone(),
+    )?;
     bowerbird_auth::register(&mut registry, &auth)?;
     let retention = Retention::new(
         store.clone(),

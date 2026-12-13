@@ -1,9 +1,9 @@
 //! Tokens: JWTs an agent gets through MCP login. The store keeps a record of each, for the
 //! list and Revoke; a Token is live while its record is.
 
-use bowerbird_core::date;
 use bowerbird_core::id::{TokenId, UserId};
-use bowerbird_store::{StoreError, record};
+use bowerbird_core::{Caller, Event, LoggedEvent, date};
+use bowerbird_store::{StoreError, event_log, record};
 use rusqlite::{Connection, OptionalExtension, Row};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -99,15 +99,21 @@ pub fn name(connection: &Connection, id: &TokenId) -> Result<Option<String>, Sto
         .transpose()
 }
 
-/// Records the Token `claims` describe, and forgets those expired by `claims.iat`.
-pub fn add(connection: &Connection, claims: &TokenClaims, name: &str) -> Result<(), StoreError> {
+/// Records the Token `claims` describe and logs `token_added`, naming the User who allowed
+/// it; forgets those expired by `claims.iat`.
+pub fn add(
+    connection: &mut Connection,
+    claims: &TokenClaims,
+    name: &str,
+) -> Result<LoggedEvent, StoreError> {
+    let transaction = connection.transaction()?;
     let now = date::timestamp(claims.iat);
-    connection.execute(
+    transaction.execute(
         "DELETE FROM token WHERE json_extract(body, '$.expires_at') <= ?1",
         [&now],
     )?;
     write(
-        connection,
+        &transaction,
         &TokenRecord {
             id: claims.jti.clone(),
             user_id: claims.sub.clone(),
@@ -115,7 +121,19 @@ pub fn add(connection: &Connection, claims: &TokenClaims, name: &str) -> Result<
             added_at: now,
             expires_at: date::timestamp(claims.exp),
         },
-    )
+    )?;
+    let token = get(&transaction, &claims.jti)?;
+    let logged = event_log::append(
+        &transaction,
+        &Event::TokenAdded {
+            by: Caller::User(claims.sub.clone()).to_string(),
+            token_id: token.id,
+            token: token.name,
+            user: token.user.to_string(),
+        },
+    )?;
+    transaction.commit()?;
+    Ok(logged)
 }
 
 /// Every live Token at `now`, newest first.
@@ -129,14 +147,34 @@ pub fn list(connection: &Connection, now: i64) -> Result<Vec<Token>, StoreError>
     rows.into_iter().map(decode).collect()
 }
 
-pub fn remove(connection: &Connection, id: &TokenId) -> Result<Token, StoreError> {
+fn get(connection: &Connection, id: &TokenId) -> Result<Token, StoreError> {
     let row = connection
-        .query_row(&format!("{SELECT} WHERE token.id = ?1"), [&id], read)
+        .query_row(&format!("{SELECT} WHERE token.id = ?1"), [id], read)
         .optional()?
         .ok_or_else(|| StoreError::NotFound(format!("token {id}")))?;
-    let token = decode(row)?;
-    connection.execute("DELETE FROM token WHERE id = ?1", [&id])?;
-    Ok(token)
+    decode(row)
+}
+
+/// Deletes the Token's record, so it stops working, and logs `token_revoked`, naming `by`.
+pub fn remove(
+    connection: &mut Connection,
+    id: &TokenId,
+    by: &Caller,
+) -> Result<(Token, LoggedEvent), StoreError> {
+    let transaction = connection.transaction()?;
+    let token = get(&transaction, id)?;
+    transaction.execute("DELETE FROM token WHERE id = ?1", [id])?;
+    let logged = event_log::append(
+        &transaction,
+        &Event::TokenRevoked {
+            by: by.to_string(),
+            token_id: token.id.clone(),
+            token: token.name.clone(),
+            user: token.user.to_string(),
+        },
+    )?;
+    transaction.commit()?;
+    Ok((token, logged))
 }
 
 /// Whether the Token is still recorded for its user: not revoked, its user not removed.
