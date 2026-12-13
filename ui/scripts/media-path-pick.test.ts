@@ -6,11 +6,12 @@ import type { MediaPathChoice, MediaPathOffer } from "../src/types.ts";
 
 const offer = (media_path_id: string, read_only = false): MediaPathOffer => ({ media_path_id, read_only });
 
-const choice = (reason: MediaPathChoice["reason"] = "holds"): MediaPathChoice => ({
-  holders: ["movies"],
+const choice = (reason: MediaPathChoice["reason"] = "rule"): MediaPathChoice => ({
+  matches: ["movies"],
   media_path_id: "movies",
   path: "/media/movies",
   reason,
+  rule: reason === "rule" ? { kind: "film" } : null,
 });
 
 test("the choice is preselected when writable", () => {

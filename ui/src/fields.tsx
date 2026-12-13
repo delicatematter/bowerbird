@@ -310,7 +310,7 @@ function LockedPill({ why, name }: { why: string; name: string }) {
 }
 
 /** The key's description behind a question mark after its name. */
-function HelpMark({ field, name, id }: { field: Field; name: string; id?: string }) {
+export function HelpMark({ field, name, id }: { field: Field; name: string; id?: string }) {
   if (!field.description) return null;
   return <Help text={withCode(field.description)} about={name} id={id} />;
 }

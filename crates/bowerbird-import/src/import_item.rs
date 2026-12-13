@@ -62,7 +62,7 @@ impl MediaPaths {
             .map(|library| {
                 let listed = library.media_paths.iter();
                 listed
-                    .map(|(id, media_path)| (id.clone(), media_path.path.clone()))
+                    .map(|media_path| (media_path.id.clone(), media_path.path.clone()))
                     .collect()
             })
             .unwrap_or_default();
@@ -162,6 +162,9 @@ pub fn import_item(
     };
     adopt(connection, item, files, &title_id, &mut counts)?;
     counts.tags_added = add_tags(connection, &title_id, &item.tags)?;
+    if let Some(media_path_id) = &item.media_path_id {
+        want::pick_media_path_unless_picked(connection, &title_id, media_path_id)?;
+    }
     let title = want::title(connection, &title_id)?;
     let open = want::of_title(connection, &title_id)?;
     if open.is_some() {
@@ -305,26 +308,18 @@ fn add_tags(
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeMap;
-
-    use bowerbird_core::{ExternalIds, Kind, MediaPath};
+    use bowerbird_core::{ExternalIds, Kind};
 
     use super::*;
     use crate::monitored::{EpisodeMonitoring, SeasonMonitoring, ShowMonitoring};
 
     fn media_paths(paths: &[(&str, &str)]) -> MediaPaths {
-        let media_paths: BTreeMap<MediaPathId, MediaPath> = paths
+        let media_paths: Vec<serde_json::Value> = paths
             .iter()
-            .map(|(id, path)| {
-                let media_path: MediaPath =
-                    serde_json::from_value(serde_json::json!({"path": path})).unwrap();
-                (MediaPathId::new(*id), media_path)
-            })
+            .map(|(id, path)| serde_json::json!({"id": id, "path": path}))
             .collect();
-        let library: Library = serde_json::from_value(serde_json::json!({
-            "media_paths": media_paths, "default_media_path": paths[0].0
-        }))
-        .unwrap();
+        let library: Library =
+            serde_json::from_value(serde_json::json!({ "media_paths": media_paths })).unwrap();
         MediaPaths::of(Some(&library))
     }
 
@@ -370,6 +365,7 @@ mod tests {
             files: Vec::new(),
             tags: vec!["4K Kids".into()],
             root_folder: None,
+            media_path_id: None,
         }
     }
 
@@ -417,6 +413,7 @@ mod tests {
             files: Vec::new(),
             tags: Vec::new(),
             root_folder: None,
+            media_path_id: None,
         }
     }
 

@@ -11,6 +11,7 @@ pub mod media_file;
 pub mod media_path_choice;
 pub mod media_path_storage;
 pub mod naming;
+pub mod old_library;
 mod operations;
 mod own_folders;
 mod recognise;

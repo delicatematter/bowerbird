@@ -3,6 +3,7 @@
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
+use bowerbird_core::id::MediaPathId;
 use bowerbird_core::{ExternalIds, Kind, PartNumber, Scope, Selection};
 
 /// One film or show as its source holds it.
@@ -18,10 +19,12 @@ pub struct SourceItem {
     /// A show's; `None` for a film.
     pub show: Option<ShowMonitoring>,
     pub files: Vec<SourceFile>,
-    /// The source's tag labels, and the Tag its root folder's Media path holds.
+    /// The source's tag labels.
     pub tags: Vec<String>,
     /// The source's root folder it lies under, at the path the source sees.
     pub root_folder: Option<PathBuf>,
+    /// Its root folder's Media path: the Title's pick unless it has one.
+    pub media_path_id: Option<MediaPathId>,
 }
 
 /// A file the source recorded, at the path the source sees.

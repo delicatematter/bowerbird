@@ -12,7 +12,7 @@ use bowerbird_core::{
 use bowerbird_store::{Store, StoreError, Tables, event_log};
 use schemars::JsonSchema;
 use serde::Serialize;
-use serde_json::{Map, Value};
+use serde_json::Value;
 
 pub const TABLES: Tables = Tables {
     area: "onboarding",
@@ -63,8 +63,8 @@ impl Onboarding {
         let media_paths = library
             .as_ref()
             .and_then(|item| item.get("media_paths"))
-            .and_then(Value::as_object)
-            .map_or(0, Map::len);
+            .and_then(Value::as_array)
+            .map_or(0, Vec::len);
         let skipped = self
             .store
             .call(|c| {

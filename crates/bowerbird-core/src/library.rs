@@ -9,17 +9,16 @@ use crate::id::{ConfigItemId, LibraryId, MediaPathId, ProfileId};
 use crate::storage::Storage;
 use crate::tag::Tag;
 use crate::text_enum;
+use crate::title::{Kind, Title};
 
-/// The one Library: the Media paths it spans, what each holds, and how placed files are named. Its file is `config/library/library.yaml`; an item
+/// The one Library: the Media paths it spans, which Titles each takes, and how placed files are named. Its file is `config/library/library.yaml`; an item
 /// under any other id is refused.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Library {
-    /// The Media paths, places on disk the Library spans, by id: where each is, what it holds and how
-    /// files get there.
-    pub media_paths: BTreeMap<MediaPathId, MediaPath>,
-    /// The Media path a film or show goes to when no Media path's `holds` matches one of its Tags.
-    pub default_media_path: MediaPathId,
+    /// The places on disk the Library spans, top first. A new Title goes to the first one with
+    /// a placement rule it matches.
+    pub media_paths: Vec<MediaPath>,
     /// How Bowerbird names the folders and files it places, with the tokens `{title}`, `{year}`,
     /// `{quality}`, `{edition}`, `{season}` and `{number}`. A Title that already has a folder gets
     /// its next files there.
@@ -50,15 +49,45 @@ pub struct Library {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct MediaPath {
+    /// Its name: letters, digits, `.`, `_` and `-`.
+    pub id: MediaPathId,
     /// Where this Media path is on disk as Bowerbird sees it, starting with `/`.
     pub path: PathBuf,
     /// How files are put in this Media path.
     #[serde(default)]
     pub storage: Storage,
-    /// The Tag of the Titles placed here: `film`, `show`, or a narrower one such as `standup`. No
-    /// two Media paths hold one Tag. If empty, nothing in particular.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub holds: Option<Tag>,
+    /// Which Titles are saved here. A Title goes to the first Media path, top to bottom, with a
+    /// rule it matches. A rule matches when the Title is that Kind and has all of the rule's
+    /// Tags. No rules: only Titles already here, or chosen for here when added.
+    #[serde(default)]
+    pub placement: Vec<PlacementRule>,
+}
+
+/// A Kind and the Tags a Title needs to match it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PlacementRule {
+    /// Film or show.
+    pub kind: Kind,
+    /// The Title must have every one of these Tags. None: every film, or every show.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tags: Vec<Tag>,
+}
+
+impl PlacementRule {
+    /// Whether `title` is this rule's Kind and has every one of its Tags. A show of any Kind
+    /// matches `show`.
+    pub fn matches(&self, title: &Title) -> bool {
+        self.kind.is_show() == title.kind.is_show()
+            && self.tags.iter().all(|tag| title.tags.contains(tag))
+    }
+}
+
+impl MediaPath {
+    /// The first of its rules `title` matches.
+    pub fn rule_for(&self, title: &Title) -> Option<&PlacementRule> {
+        self.placement.iter().find(|rule| rule.matches(title))
+    }
 }
 
 fn default_max_gone_percent() -> u8 {
@@ -79,7 +108,14 @@ impl Library {
     }
 
     pub fn media_path(&self, id: &MediaPathId) -> Option<&MediaPath> {
-        self.media_paths.get(id)
+        self.media_paths
+            .iter()
+            .find(|media_path| media_path.id == *id)
+    }
+
+    /// The Media paths' ids, in order.
+    pub fn media_path_ids(&self) -> impl Iterator<Item = &MediaPathId> {
+        self.media_paths.iter().map(|media_path| &media_path.id)
     }
 }
 
@@ -104,11 +140,18 @@ impl ConfigKind for Library {
                 "must name at least one Media path",
             ));
         }
-        for (id, media_path) in &self.media_paths {
+        let mut seen: Vec<&MediaPathId> = Vec::new();
+        for media_path in &self.media_paths {
+            let id = &media_path.id;
             let field = format!("media_paths.{id}");
             if let Err(message) = ConfigItemId::try_new(id.as_str()) {
                 errors.push(ValidationError::new(field.clone(), message));
             }
+            // Operations and errors address a Media path by its id.
+            if seen.contains(&id) {
+                errors.push(ValidationError::new(field.clone(), "taken"));
+            }
+            seen.push(id);
             // Relative to what would depend on the working directory of whoever applied it.
             if !media_path.path.is_absolute() {
                 errors.push(ValidationError::new(
@@ -116,29 +159,15 @@ impl ConfigKind for Library {
                     "must be absolute",
                 ));
             }
-        }
-        // Two Media paths holding one Tag would leave a Title's place to their names' order.
-        let mut holders: BTreeMap<&Tag, &MediaPathId> = BTreeMap::new();
-        for (id, media_path) in &self.media_paths {
-            let Some(tag) = &media_path.holds else {
-                continue;
-            };
-            match holders.get(tag) {
-                Some(first) => errors.push(ValidationError::new(
-                    format!("media_paths.{id}.holds"),
-                    format!("taken by {first}"),
-                )),
-                None => {
-                    holders.insert(tag, id);
+            // #931 deletes `daily_show` and `anime`; a rule's `show` matches every show.
+            for (index, rule) in media_path.placement.iter().enumerate() {
+                if rule.kind != Kind::Film && rule.kind != Kind::Show {
+                    errors.push(ValidationError::new(
+                        format!("{field}.placement.{index}.kind"),
+                        "film or show",
+                    ));
                 }
             }
-        }
-        if !self.media_paths.is_empty() && !self.media_paths.contains_key(&self.default_media_path)
-        {
-            errors.push(ValidationError::new(
-                "default_media_path",
-                format!("no Media path named {}", self.default_media_path),
-            ));
         }
         if self.adopted_follow && self.adopted_profile.is_none() {
             errors.push(ValidationError::new(
@@ -269,15 +298,7 @@ mod tests {
 
     fn library(folder: &str, file: &str) -> Library {
         Library {
-            media_paths: BTreeMap::from([(
-                MediaPathId::new("films"),
-                MediaPath {
-                    path: "/films".into(),
-                    storage: Storage::default(),
-                    holds: Tag::new("film"),
-                },
-            )]),
-            default_media_path: MediaPathId::new("films"),
+            media_paths: vec![media_path("films", "/films", Kind::Film)],
             naming: NamingScheme {
                 folder: folder.into(),
                 file: file.into(),
@@ -293,23 +314,12 @@ mod tests {
     #[test]
     fn media_paths_are_checked() {
         let mut bad = library("{title} ({year})", "{title}");
-        bad.default_media_path = MediaPathId::new("shows");
-        bad.media_paths.insert(
-            MediaPathId::new("Standup"),
-            MediaPath {
-                path: "standup".into(),
-                storage: Storage::default(),
-                holds: None,
-            },
-        );
-        bad.media_paths.insert(
-            MediaPathId::new("movies"),
-            MediaPath {
-                path: "/movies".into(),
-                storage: Storage::default(),
-                holds: Tag::new("film"),
-            },
-        );
+        bad.media_paths
+            .push(media_path("Standup", "standup", Kind::Film));
+        bad.media_paths
+            .push(media_path("films", "/movies", Kind::Film));
+        bad.media_paths
+            .push(media_path("anime", "/anime", Kind::Anime));
         let errors = bad.validate();
         let fields: Vec<&str> = errors.iter().map(|e| e.field.as_str()).collect();
         assert_eq!(
@@ -317,11 +327,52 @@ mod tests {
             [
                 "media_paths.Standup",
                 "media_paths.Standup.path",
-                "media_paths.movies.holds",
-                "default_media_path"
+                "media_paths.films",
+                "media_paths.anime.placement.0.kind",
             ]
         );
-        assert_eq!(errors[2].message, "taken by films");
+        assert_eq!(errors[2].message, "taken");
+    }
+
+    fn media_path(id: &str, path: &str, kind: Kind) -> MediaPath {
+        MediaPath {
+            id: MediaPathId::new(id),
+            path: path.into(),
+            storage: Storage::default(),
+            placement: vec![PlacementRule {
+                kind,
+                tags: Vec::new(),
+            }],
+        }
+    }
+
+    #[test]
+    fn a_rule_needs_its_kind_and_every_tag() {
+        let rule = PlacementRule {
+            kind: Kind::Show,
+            tags: vec![Tag::new("anime").unwrap()],
+        };
+        let title = |kind: Kind, tags: &[&str]| Title {
+            id: crate::id::TitleId::generate(),
+            kind,
+            name: "Akira".into(),
+            year: None,
+            ids: Default::default(),
+            poster: None,
+            aliases: Vec::new(),
+            profile_id: None,
+            never_upgrade: false,
+            follow: false,
+            removed: false,
+            needs_pick: false,
+            tags: tags.iter().filter_map(|tag| Tag::new(tag)).collect(),
+            show_type: None,
+            status: None,
+        };
+        assert!(rule.matches(&title(Kind::Show, &["show", "anime"])));
+        assert!(rule.matches(&title(Kind::Anime, &["anime"])), "any show");
+        assert!(!rule.matches(&title(Kind::Film, &["anime"])));
+        assert!(!rule.matches(&title(Kind::Show, &["show"])));
     }
 
     #[test]

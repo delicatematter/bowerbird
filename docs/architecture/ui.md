@@ -81,7 +81,7 @@ The project (#369): pages read like a control panel, not a narrator. A page show
 **Because:** #491: a Rust type name tells the operator nothing, and an agent calling `settings_save` gets the words a person sees.
 
 ### Each Media path is edited in its own panel
-**Chose:** Settings > Library draws each Media path of the Library item as one short panel under Media paths: `holds` and `path` on one line; in the head its scan and its first Placement method as one value ("Hard link", or Read-only), the probe's filesystem and every method in order behind a question mark. That value opens `storage.filesystem`, which shows unasked only while set or refused. The Library item's panel leaves `media_paths` out.
+**Chose:** Settings > Library draws each Media path of the Library item as one short panel under Media paths, in Config's order: `path`, then its `placement` rules as chips (`film · comedy · horror`); in the head its scan and its first Placement method as one value ("Hard link", or Read-only), the probe's filesystem and every method in order behind a question mark. That value opens `storage.filesystem`, which shows unasked only while set or refused. The Library item's panel leaves `media_paths` out.
 **Over:** the generic map editor inside the Library item, beside read-only Media path cards; the `storage` group drawn open in every panel.
 **Because:** #491: two places showed each path and the map editor left a blank column beside each Media path's keys. #842: an open `storage` group with its probe sentence made three Media paths a screen and a half; the override is rarely set.
 
@@ -150,10 +150,10 @@ The project (#369): pages read like a control panel, not a narrator. A page show
 **Revisit if:** people want "any of these Tags", or a filter per season of a show.
 
 ### Library tabs follow what the Media paths hold
-**Chose:** a tab per Tag `title_list` serves in `holds`: each Tag a Media path holds, plus `film` and `show`, shown once a held Title is first under it in the Media path choice's order (#787). Films leaves out a `standup` special because the special goes to the `standup` Media path by the same rule.
+**Chose:** a tab per Tag `title_list` serves in `holds`: each placement rule's first Tag, else its Kind, plus `film` and `show` (#957 makes them one tab per Media path), shown once a held Title is first under it in the Media path choice's order (#787). Films leaves out a `standup` special because the special goes to the `standup` Media path by the same rule.
 **Over:** Kind tabs with an `exclude_tags` input the page fills from Config, as #787 proposed: the page would write the choice's order a second time; and a tab setting, which nobody asked for.
-**Because:** the sample Library's Films tab was ten stand-up specials and three films. The tabs the operator set up are the Media paths' `holds`, so no Tag word is named in code beyond `film` and `show`.
-**Revisit if:** a Library wants a tab for a Tag no Media path holds.
+**Because:** the sample Library's Films tab was ten stand-up specials and three films. The tabs follow the operator's placement rules, so no Tag word is named in code beyond `film` and `show`.
+**Revisit if:** a Library wants a tab for a Tag no placement rule names.
 
 ### The search bar asks `title_search` twice, film and show
 **Chose:** two kind-specific `title_search` calls, `film` and `show`, at once.

@@ -12,17 +12,17 @@
 **Because:** both usually mount the library at the same paths (#101), and Bowerbird never moves what a library holds (#159 8.11).
 **Revisit if:** a Radarr or Sonarr in another container mounts the library elsewhere, so every file shows as outside.
 
-### A source's root folder gives its Titles the Tag its Media path holds
-**Chose:** each film's and show's `rootFolderPath` is matched to a Media path, and the Title takes the Tag that Media path `holds`, so placement puts a Want where the source kept its kind. `import_check` lists each root folder with its count and Media path.
+### A source's root folder picks its Titles' Media path
+**Chose:** each film's and show's `rootFolderPath` is matched to a Media path, which becomes the Title's pick (`picked_media_path_id`) unless it has one, so a Want goes where the source kept it. No Tag is added. `import_check` lists each root folder with its count and Media path.
 
-| Root folder | Media path | Tag |
-| --- | --- | --- |
-| named in `radarr_root_folders` or `sonarr_root_folders` | the one named, wherever it is | what it holds |
-| at the path of a Media path that holds a Tag (a trailing `/` aside) | that Media path | what it holds |
-| neither | none, listed so | none |
+| Root folder | Media path |
+| --- | --- |
+| named in `radarr_root_folders` or `sonarr_root_folders` | the one named, wherever it is |
+| at the path of a Media path (a trailing `/` aside) | that Media path |
+| neither | none, listed so: the placement rules choose |
 
-**Over:** the folder's name as a Tag (`/standup` → `standup`); a Media path guessed from a similar path.
-**Because:** a Radarr or Sonarr may sort by root folder and use no tags (#531); Bowerbird places by the Tag a Media path holds. The folder's name is the source's word; the mapping only names a Media path, files still count at the path the source gives.
+**Over:** the Tag the Media path held (#952 removed `holds`); the folder's name as a Tag (`/standup` → `standup`); a Media path guessed from a similar path.
+**Because:** a Radarr or Sonarr may sort by root folder and use no tags (#531). A pick says where the source kept a Title without inventing a Tag the rules would then have to name. The folder's name is the source's word; the mapping only names a Media path, files still count at the path the source gives.
 **Revisit if:** sources' root folders stop lining up with Media paths one to one.
 
 ### Wanted is what the source monitors and has no file of

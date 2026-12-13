@@ -178,7 +178,7 @@ impl Operation for WantAdd {
         }
         if let Some(media_path_id) = &input.media_path_id {
             let media_paths: Vec<MediaPathId> = Library::of(&self.libraries.borrow())
-                .map(|library| library.media_paths.keys().cloned().collect())
+                .map(|library| library.media_path_ids().cloned().collect())
                 .unwrap_or_default();
             if !media_paths.contains(media_path_id) {
                 let known: Vec<&str> = media_paths.iter().map(MediaPathId::as_str).collect();

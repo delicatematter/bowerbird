@@ -15,8 +15,8 @@ use bowerbird_core::fake::{
 use bowerbird_core::id::{IndexerId, LibraryId, MediaFileId, MediaPathId, PartId, ProfileId};
 use bowerbird_core::plugin::IndexerProtocol;
 use bowerbird_core::{
-    EventBus, ExternalIds, Kind, Library, MediaPath, PartState, Profile, Registry, Revision, Scope,
-    Storage, Want,
+    EventBus, ExternalIds, Kind, Library, MediaPath, PartState, PlacementRule, Profile, Registry,
+    Revision, Scope, Storage, Want,
 };
 use bowerbird_engine::{
     DownloadSettings, Engine, EngineSettings, IndexerSettings, Indexers, Plugins,
@@ -204,26 +204,32 @@ impl World {
     }
 }
 
-/// A Library of `media_paths`, the first the default, none holding a Tag.
+/// A Library of `media_paths`, the first taking every film and show, the rest none.
 pub fn placement(media_paths: &[(&str, PathBuf)]) -> MediaPathChooser {
     MediaPathChooser::new(watch::channel(library(media_paths)).1)
 }
 
 /// The Config items of [`placement`]'s Library.
 pub fn library(media_paths: &[(&str, PathBuf)]) -> Arc<BTreeMap<LibraryId, Library>> {
+    let every = |kind| PlacementRule {
+        kind,
+        tags: Vec::new(),
+    };
     let library = Library {
         media_paths: media_paths
             .iter()
-            .map(|(id, path)| {
-                let media_path = MediaPath {
-                    path: path.clone(),
-                    storage: Storage::default(),
-                    holds: None,
-                };
-                (MediaPathId::new(*id), media_path)
+            .enumerate()
+            .map(|(at, (id, path))| MediaPath {
+                id: MediaPathId::new(*id),
+                path: path.clone(),
+                storage: Storage::default(),
+                placement: if at == 0 {
+                    vec![every(Kind::Film), every(Kind::Show)]
+                } else {
+                    Vec::new()
+                },
             })
             .collect(),
-        default_media_path: MediaPathId::new(media_paths[0].0),
         naming: Default::default(),
         max_gone_percent: 10,
         auto_adopt: true,

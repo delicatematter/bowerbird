@@ -53,3 +53,9 @@
 **Over:** watching the directory.
 **Because:** `settings_save` is the supported path; a hand edit or `git pull` still shows in `config_list`.
 **Revisit if:** Config is managed by GitOps (issue #1, unknown 7): then a reload operation or a watcher.
+
+### A removed key is rewritten once, before load
+**Chose:** `rewrite_before_load` rewrites an old file into the new shape atomically, once, before Config loads it; nothing reads the old key after.
+**Over:** an alias or `#[serde(alias)]` kept beside the new key.
+**Because:** an alias is a second name for one idea that every reader of the file and the code must know forever. One rewrite at start leaves one shape.
+**Revisit if:** Config is managed by GitOps, where a rewritten file fights the source of truth.

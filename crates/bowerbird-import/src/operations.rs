@@ -86,7 +86,7 @@ pub struct ImportInput {
     #[serde(default)]
     #[schemars(extend("writeOnly" = true))]
     pub radarr_api_key: Option<ApiKey>,
-    /// A Radarr root folder, as Radarr sees it, and the Media path whose Tag its films take, where
+    /// A Radarr root folder, as Radarr sees it, and the Media path its films are picked for, where
     /// that Media path is at another path. A folder not named takes the Media path at its own path.
     #[serde(default)]
     pub radarr_root_folders: BTreeMap<String, MediaPathId>,
@@ -279,7 +279,7 @@ impl Shared {
             while let Some(item) = items.next().await {
                 let brought = match item {
                     Ok(mut item) => {
-                        root_folders.tag_item(&mut item);
+                        root_folders.pick_for(&mut item);
                         self.bring(item, media_paths, profile_id).await
                     }
                     Err(failed) => Err(failed),
@@ -402,8 +402,8 @@ impl Operation for ImportRun {
     const DESCRIPTION: &'static str = "Bring what a Radarr, a Sonarr or both hold into the \
         Library, once: each film and show becomes a Title with its ids, the files it has \
         under a Media path are adopted where they lie (a file under no Media path is counted and \
-        listed, never moved), its tags and the Tag its root folder's Media path holds become \
-        Tags, and what it monitors and has no file of becomes a Want under profile_id; held \
+        listed, never moved), its tags become Tags, its root folder's Media path becomes its pick unless it \
+        has one, and what it monitors and has no file of becomes a Want under profile_id; held \
         with nothing missing, the Title takes the Profile, and unmonitored, never upgrade. Nothing is written to Radarr or Sonarr. \
         Answers at once; import_get shows its counts as it goes. \
         Running it again adds only what is new. Refused while one runs. The API key lives \

@@ -260,7 +260,8 @@ pub struct TitleLookupOutput {
     pub title: TitleMetadata,
     /// What the Classifier makes of it.
     pub tags: Vec<Tag>,
-    /// Where its files would go, and every Media path that could hold it. Absent without a Library.
+    /// Where its files would go, the placement rule that chose it, and every Media path with a
+    /// rule it matches. Null without a Library, or when no Media path takes it.
     pub media_path_choice: Option<MediaPathChoice>,
     /// The Media paths want_add may be given for it, in the order offered, each read-only
     /// or not. Empty without a Library.
@@ -282,7 +283,8 @@ impl Operation for TitleLookup {
     const NAME: &'static str = "title_lookup";
     const DESCRIPTION: &'static str = "Fetch one film or show from the metadata source, \
         storing nothing: its episodes and release dates, the Tags the Classifier gives it, \
-        the Media path its files would go to and those want_add may be given instead, and a \
+        the Media path its files would go to and the placement rule that chose it (null when \
+        no Media path takes it), those want_add may be given instead, and a \
         Kind its show type suggests. The preview before want_add. Takes title_search's ids \
         flat (`tmdb_id`) or as want_add does (`ids: {tmdb_id}`).";
     const READ_ONLY: bool = true;
@@ -349,9 +351,13 @@ impl Operation for TitleLookup {
                     return Ok((known, None, Vec::new()));
                 };
                 let choice = media_path_choice::choose(&library, &title, &placed);
-                let offers =
-                    media_path_storage::offers_with_state(connection, &library, &title, &choice)?;
-                Ok((known, Some(choice), offers))
+                let offers = media_path_storage::offers_with_state(
+                    connection,
+                    &library,
+                    &title,
+                    choice.as_ref(),
+                )?;
+                Ok((known, choice, offers))
             })
             .await?;
         let suggested_kind = title

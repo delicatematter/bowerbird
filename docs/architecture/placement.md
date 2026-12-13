@@ -1,13 +1,13 @@
 # Placement
 
-### A Media path says which Tag it holds; no script
-**Chose:** `holds: <Tag>` on each Media path. A new Title goes to the Media path holding one of its Tags, a narrower Tag before `film` or `show`, then by Media path name; none holds one, the default Media path. A Media path holding the Tag another already holds is refused at plan. The person adding a Want may pick another of the holders (`title.picked_media_path_id`).
-**Over:** a Rhai Placement script over Tags, Kind and year, written by hand; or setup writing that script from fields, which pages would have to parse back to show them.
-**Because:** a Tag per media path is what people say when they set one up (shows here, films there, stand-up there, #483), and every Title carries `film` or `show` from the Classifier. One field cannot fail at placement, so nothing needs a defaulting warning.
-**Revisit if:** a placement needs a condition no single Tag says, such as a year.
+### Ordered Media paths with placement rules
+**Chose:** `media_paths` is a list, top first, and each Media path has `placement` rules: a Kind (`film` or `show`) and Tags that must all be present. A new Title goes to the first Media path with a rule it matches; none matches, no Media path takes it. The person adding a Want may pick any Media path (`title.picked_media_path_id`), as may an Import's root folder. An old `library.yaml` with `holds` or `default_media_path` is rewritten once at start (#952).
+**Over:** one `holds` Tag per Media path, narrowest first, then a default; a Rhai Placement script; a `media_path_order` key beside a map of Media paths.
+**Because:** `holds` was hard to read. A rule with no "not", no "any of" and no priority reads at a glance; a second rule is "or", and order is the only priority. The list's own order is what a person sees in the file; a second key repeating the ids could disagree with it.
+**Revisit if:** a placement needs a condition a Kind and Tags cannot say, such as a year.
 
 ### A Title stays in the Media path it is in
-**Chose:** a Title with a live file in a Media path gets its next files there, whatever its Tags, the Media paths' `holds` or a pick say now.
+**Chose:** a Title with a live file in a Media path gets its next files there, whatever its Tags, the rules, their order or a pick say now.
 **Over:** choosing again for every file.
 **Because:** a Tag edited later would otherwise split a show across Media paths, and Bowerbird never moves what exists (#159 8.11).
 **Revisit if:** people want a re-placement operation that moves a Title.

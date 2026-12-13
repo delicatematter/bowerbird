@@ -1,11 +1,11 @@
 import { useState, type FormEvent, type ReactNode } from "react";
-import { Switch } from "./switch";
-import type { FilesystemPreset, SaveFieldError } from "./types";
+import { DEFAULT_TAKES, TAKES, rulesOf, type Takes } from "./media-path-takes";
+import type { FilesystemPreset, PlacementRule, SaveFieldError } from "./types";
 
 const FILESYSTEMS: FilesystemPreset[] = ["zfs", "btrfs", "xfs", "plain"];
 
-/** A Media path as the Library item holds it. */
-export type NewMediaPath = { path: string; holds?: string; storage?: { filesystem: FilesystemPreset } };
+/** A Media path as the Library item's `media_paths` list holds it. */
+export type NewMediaPath = { id: string; path: string; placement: PlacementRule[]; storage?: { filesystem: FilesystemPreset } };
 
 /** A Media path's name from its folder's, in the names' charset. */
 export const nameOf = (path: string) =>
@@ -14,40 +14,38 @@ export const nameOf = (path: string) =>
     .replace(/[^a-z0-9._-]+/g, "-")
     .replace(/^-+|-+$/g, "");
 
+/** A placement rule as a chip reads it: `film · comedy · horror`. */
+export const ruleWords = (rule: PlacementRule) => [rule.kind, ...(rule.tags ?? [])].join(" · ");
+
 /** Where a refusal of the Library item shows on the form: `media_paths.<id>.path` beside Path. */
 function placeOf(error: SaveFieldError, mediaPathId: string): string | undefined {
   const own = `media_paths.${mediaPathId}`;
   if (error.field === own) return "media_path_id";
   const inside = error.field.startsWith(`${own}.`) ? error.field.slice(own.length + 1).split(".")[0] : undefined;
-  return inside && ["path", "holds", "storage"].includes(inside) ? inside : undefined;
+  return inside && ["path", "placement", "storage"].includes(inside) ? inside : undefined;
 }
 
 /**
- * Path first, then a Name proposed from its folder. Holds suggests `film`, `show` and `tags` (the Tags in
- * use), less `held`: those another Media path holds. `refused`: the save's errors; those about no field
- * here show under the form.
+ * Path first, then a Name proposed from its folder, then what it takes, saved as placement rules.
+ * `refused`: the save's errors; those about no field here show under the form.
  */
 export function MediaPathForm(props: {
   className: string;
   taken: string[];
-  held: string[];
-  tags: string[];
-  offerDefault: boolean;
   refused: SaveFieldError[];
   disabled?: boolean;
   autoFocus?: boolean;
-  onAdd: (id: string, mediaPath: NewMediaPath, isDefault: boolean) => void;
+  onAdd: (mediaPath: NewMediaPath) => void;
   children?: ReactNode;
 }) {
   const [path, setPath] = useState("");
   const [name, setName] = useState<string>();
   const [filesystem, setFilesystem] = useState<FilesystemPreset | "">("");
-  const [holds, setHolds] = useState("");
-  const [isDefault, setDefault] = useState(false);
+  const [takes, setTakes] = useState<Takes>(DEFAULT_TAKES);
   const mediaPathId = name ?? nameOf(path);
   const taken = props.taken.includes(mediaPathId);
   // A refusal is about what was sent: an edit since drops it.
-  const typed = JSON.stringify([path, mediaPathId, holds, filesystem]);
+  const typed = JSON.stringify([path, mediaPathId, takes, filesystem]);
   const [sent, setSent] = useState<string>();
   const refused = sent === typed ? props.refused : [];
   const beside = (key: string) => {
@@ -58,11 +56,12 @@ export function MediaPathForm(props: {
     event.preventDefault();
     if (taken) return;
     setSent(typed);
-    props.onAdd(
-      mediaPathId,
-      { path: path.trim(), holds: holds.trim() || undefined, storage: filesystem ? { filesystem } : undefined },
-      isDefault,
-    );
+    props.onAdd({
+      id: mediaPathId,
+      path: path.trim(),
+      placement: rulesOf(takes),
+      ...(filesystem ? { storage: { filesystem } } : {}),
+    });
   };
   const elsewhere = refused.filter((e) => placeOf(e, mediaPathId) === undefined);
   return (
@@ -78,16 +77,15 @@ export function MediaPathForm(props: {
         {beside("media_path_id")}
       </label>
       <label>
-        Holds
-        <input list="holds-tags" value={holds} onChange={(e) => setHolds(e.target.value)} />
-        <datalist id="holds-tags">
-          {[...new Set(["film", "show", ...props.tags])]
-            .filter((tag) => !props.held.includes(tag))
-            .map((tag) => (
-              <option key={tag} value={tag} />
-            ))}
-        </datalist>
-        {beside("holds")}
+        Takes
+        <select value={takes} onChange={(e) => setTakes(e.target.value as Takes)}>
+          {Object.entries(TAKES).map(([value, { words }]) => (
+            <option key={value} value={value}>
+              {words}
+            </option>
+          ))}
+        </select>
+        {beside("placement")}
       </label>
       <label>
         Storage
@@ -101,11 +99,6 @@ export function MediaPathForm(props: {
         </select>
         {beside("storage")}
       </label>
-      {props.offerDefault && (
-        <label className="check">
-          <Switch on={isDefault} label="Default" onChange={setDefault} /> Default
-        </label>
-      )}
       {elsewhere.map((e) => (
         <p key={e.field} className="field-error">
           {e.field && <code>{e.field}</code>} {e.message}

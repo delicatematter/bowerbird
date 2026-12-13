@@ -105,7 +105,7 @@ const DOWNLOAD_CLIENT = "Download client";
 /** A Media path's path as Config gives it now. */
 function MediaPathPath({ mediaPathId }: { mediaPathId: string }) {
   const media_paths = useMediaPaths();
-  const path = media_paths.status === "ready" ? media_paths.value.media_paths[mediaPathId]?.path : undefined;
+  const path = media_paths.status === "ready" ? media_paths.value.media_paths.find((media_path) => media_path.media_path_id === mediaPathId)?.path : undefined;
   if (!path) return null;
   return (
     <>

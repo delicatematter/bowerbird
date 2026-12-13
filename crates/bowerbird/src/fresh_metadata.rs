@@ -1,28 +1,15 @@
 //! #866: a fresh instance, with no settings, looks Titles up; one that chose TMDB without a
 //! key hears why it cannot from `onboarding_get`.
 
-use axum::http::StatusCode;
 use bowerbird_core::plugin::TitleQuery;
 use bowerbird_core::{CallContext, Caller, EventBus, Kind};
 use bowerbird_http::HttpClient;
-use bowerbird_http::testing::{Answer, replay};
 use bowerbird_secrets::Secrets;
 use bowerbird_settings::Settings;
 use bowerbird_store::Store;
 use serde_json::json;
 
 use crate::folders::Folders;
-
-/// A source crate's recorded answers, every call answered with `search`.
-async fn recorded(source: &str, search: &'static str) -> String {
-    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join(format!("../{source}/tests/fixtures/recorded"));
-    replay(dir, move |_| {
-        Answer::Recorded(search.to_owned(), StatusCode::OK)
-    })
-    .await
-    .unwrap()
-}
 
 #[tokio::test]
 async fn a_fresh_instance_looks_films_and_shows_up() {
@@ -32,8 +19,9 @@ async fn a_fresh_instance_looks_films_and_shows_up() {
     let secrets = Secrets::open(&folders.key, &folders.secrets).unwrap();
     let store = Store::open(folders.state.join("bowerbird.db"), crate::AREAS).unwrap();
     let mut keyless = crate::Keyless::default();
-    keyless.radarr.url = recorded("bowerbird-radarr-metadata", "search_dune_2021.json").await;
-    keyless.skyhook.url = recorded("bowerbird-skyhook", "search_futurama.json").await;
+    keyless.radarr.url =
+        crate::recorded("bowerbird-radarr-metadata", "search_dune_2021.json").await;
+    keyless.skyhook.url = crate::recorded("bowerbird-skyhook", "search_futurama.json").await;
     let (source, _) = crate::metadata_source(
         &mut settings,
         &HttpClient::new().unwrap(),

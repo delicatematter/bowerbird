@@ -26,8 +26,9 @@ call() {
     -H 'content-type: application/json' -d "$2"
   echo
 }
-media_path() { printf '"%s":{"path":"%s/library/%s","holds":"%s"}' "$1" "$base" "$1" "$2"; }
-call settings_save "{\"config\":[{\"kind\":\"library\",\"id\":\"library\",\"item\":{\"default_media_path\":\"movies\",\"media_paths\":{$(media_path movies film),$(media_path series show),$(media_path standup standup)}}}]}"
+media_path() { printf '{"id":"%s","path":"%s/library/%s","placement":%s}' "$1" "$base" "$1" "$2"; }
+standup='[{"kind":"film","tags":["standup"]},{"kind":"show","tags":["standup"]}]'
+call settings_save "{\"config\":[{\"kind\":\"library\",\"id\":\"library\",\"item\":{\"media_paths\":[$(media_path standup "$standup"),$(media_path series '[{"kind":"show"}]'),$(media_path movies '[{"kind":"film"}]')]}}]}"
 call library_scan '{}'
 call want_add '{"kind":"film","name":"Dune","year":2021}'
 scan=$(call schedule_list '{}' | jq -r '.schedules[] | select(.name == "library_scan") | .id')

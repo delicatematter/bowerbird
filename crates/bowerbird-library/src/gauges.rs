@@ -123,7 +123,8 @@ pub fn space(path: &Path) -> std::io::Result<Space> {
 pub async fn spaces(library: &Library, statting: &Statting) -> BTreeMap<MediaPathId, Space> {
     let deadline = tokio::time::Instant::now() + STATVFS_WAIT;
     let mut reads = Vec::new();
-    for (id, media_path) in &library.media_paths {
+    for media_path in &library.media_paths {
+        let id = &media_path.id;
         let path = media_path.path.clone();
         let started = Instant::now();
         let oldest = *statting.lock().entry(path.clone()).or_insert(started);

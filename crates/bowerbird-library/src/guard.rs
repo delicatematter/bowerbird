@@ -284,7 +284,8 @@ fn media_path_identities(library: &Library) -> Vec<Result<(&MediaPathId, Identit
     library
         .media_paths
         .iter()
-        .map(|(id, media_path)| {
+        .map(|media_path| {
+            let id = &media_path.id;
             fs::metadata(&media_path.path)
                 .map(|metadata| (id, Identity::from(&metadata)))
                 .map_err(|error| {
@@ -501,18 +502,13 @@ mod tests {
         Library {
             media_paths: media_paths
                 .iter()
-                .map(|(id, path)| {
-                    (
-                        MediaPathId::new(*id),
-                        MediaPath {
-                            path: path.clone(),
-                            storage: Storage::default(),
-                            holds: None,
-                        },
-                    )
+                .map(|(id, path)| MediaPath {
+                    id: MediaPathId::new(*id),
+                    path: path.clone(),
+                    storage: Storage::default(),
+                    placement: Vec::new(),
                 })
                 .collect(),
-            default_media_path: MediaPathId::new(media_paths[0].0),
             naming: Default::default(),
             max_gone_percent: 10,
             auto_adopt: true,

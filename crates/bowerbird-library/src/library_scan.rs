@@ -159,11 +159,7 @@ pub(crate) fn no_library() -> OperationError {
 
 /// What every operation that names a Media path answers when the Library has no such Media path.
 pub(crate) fn no_media_path(library: &Library, id: &MediaPathId) -> OperationError {
-    let names: Vec<&str> = library
-        .media_paths
-        .keys()
-        .map(MediaPathId::as_str)
-        .collect();
+    let names: Vec<&str> = library.media_path_ids().map(MediaPathId::as_str).collect();
     OperationError::new(ErrorKind::NotFound, format!("no Media path {id}"))
         .with_hint(format!("the Media paths are {}", names.join(", ")))
 }
@@ -205,11 +201,11 @@ impl LibraryScan {
             None => library
                 .media_paths
                 .iter()
-                .map(|(id, media_path)| (id.clone(), media_path.path.clone()))
+                .map(|media_path| (media_path.id.clone(), media_path.path.clone()))
                 .collect(),
         };
         if media_path_id.is_none() {
-            let configured: BTreeSet<MediaPathId> = library.media_paths.keys().cloned().collect();
+            let configured: BTreeSet<MediaPathId> = library.media_path_ids().cloned().collect();
             let bus = self.bus.clone();
             let closed = self
                 .store
@@ -2346,16 +2342,13 @@ mod tests {
         let library = Library {
             media_paths: media_paths
                 .iter()
-                .map(|(id, path)| {
-                    let media_path = bowerbird_core::MediaPath {
-                        path: path.clone(),
-                        storage: Default::default(),
-                        holds: None,
-                    };
-                    (MediaPathId::new(*id), media_path)
+                .map(|(id, path)| bowerbird_core::MediaPath {
+                    id: MediaPathId::new(*id),
+                    path: path.clone(),
+                    storage: Default::default(),
+                    placement: Vec::new(),
                 })
                 .collect(),
-            default_media_path: MediaPathId::new(media_paths[0].0),
             naming: Default::default(),
             max_gone_percent: 10,
             auto_adopt: true,
@@ -2819,19 +2812,13 @@ mod tests {
         )
         .await
         .unwrap();
-        let refused = listed.media_paths[&MediaPathId::new("linked")]
-            .refused
-            .as_ref();
+        let refused = listed.status("linked").refused.as_ref();
         assert!(
             refused.is_some_and(|r| r.cause == ScanRefusalCause::Overlap
                 && r.reason.contains("is the same folder as the cache folder")),
             "{refused:?}"
         );
-        assert!(
-            listed.media_paths[&MediaPathId::new("films")]
-                .refused
-                .is_none()
-        );
+        assert!(listed.status("films").refused.is_none());
     }
 
     /// A restart forgets nothing `media_path_list` and the scan gauges show: each Media path's last
@@ -2882,7 +2869,7 @@ mod tests {
                     .collect();
                 let mut shown = serde_json::to_value(&listed.media_paths).unwrap();
                 // Read from the disk now, which other processes are writing to.
-                for media_path in shown.as_object_mut().unwrap().values_mut() {
+                for media_path in shown.as_array_mut().unwrap() {
                     let media_path = media_path.as_object_mut().unwrap();
                     media_path.remove("free_bytes");
                     media_path.remove("total_bytes");
@@ -2902,8 +2889,9 @@ mod tests {
                 .is_some()
         );
         let before = shown(store).await;
-        assert_eq!(before.0["films"]["last_scan"]["adopted"], 1, "{before:?}");
-        assert_eq!(before.0["unmounted"]["refused"]["cause"], "missing");
+        assert_eq!(before.0[0]["media_path_id"], "films");
+        assert_eq!(before.0[0]["last_scan"]["adopted"], 1, "{before:?}");
+        assert_eq!(before.0[1]["refused"]["cause"], "missing");
         assert!(
             before
                 .1
@@ -2951,10 +2939,7 @@ mod tests {
                 unmatched,
                 gone,
                 ..
-            } = listed.media_paths[&MediaPathId::new("restarted")]
-                .last_scan
-                .clone()
-                .unwrap();
+            } = listed.status("restarted").last_scan.clone().unwrap();
             (
                 date::seconds(&at).unwrap(),
                 [adopted, known, unmatched, gone],
@@ -3034,7 +3019,7 @@ mod tests {
                 let mut held = listed
                     .media_paths
                     .into_iter()
-                    .map(|(id, media_path)| (id.to_string(), media_path.held))
+                    .map(|media_path| (media_path.media_path_id.to_string(), media_path.held))
                     .collect::<Vec<_>>();
                 held.push(("all".to_owned(), listed.held));
                 held
@@ -3048,15 +3033,17 @@ mod tests {
         assert_eq!(
             list(scan.placement.clone()).await,
             [
-                ("empty".to_owned(), held(0, 0, 0)),
                 ("films".to_owned(), held(1, 2, 4000)),
                 ("shows".to_owned(), held(1, 2, 1800)),
+                ("empty".to_owned(), held(0, 0, 0)),
                 ("all".to_owned(), held(2, 4, 5800)),
             ]
         );
 
         let mut library = scan.placement.library().unwrap();
-        library.media_paths.remove(&MediaPathId::new("shows"));
+        library
+            .media_paths
+            .retain(|media_path| media_path.id.as_str() != "shows");
         let items = BTreeMap::from([(bowerbird_core::id::LibraryId::new(Library::ID), library)]);
         let (_, receiver) = tokio::sync::watch::channel(Arc::new(items));
         let without = MediaPathChooser::new(receiver);
@@ -3072,8 +3059,8 @@ mod tests {
         assert_eq!(
             list(without.clone()).await,
             [
-                ("empty".to_owned(), held(0, 0, 0)),
                 ("films".to_owned(), held(1, 2, 4000)),
+                ("empty".to_owned(), held(0, 0, 0)),
                 ("all".to_owned(), held(1, 2, 4000)),
             ]
         );
@@ -3100,7 +3087,7 @@ mod tests {
         )
         .await
         .unwrap();
-        let films = &listed.media_paths[&MediaPathId::new("films")];
+        let films = &listed.status("films");
         assert!(
             films
                 .free_bytes
@@ -3108,7 +3095,7 @@ mod tests {
                 .is_some_and(|(free, total)| free <= total && total > 0),
             "{films:?}"
         );
-        let empty = &listed.media_paths[&MediaPathId::new("empty")];
+        let empty = &listed.status("empty");
         assert_eq!((empty.free_bytes, empty.total_bytes), (None, None));
     }
 

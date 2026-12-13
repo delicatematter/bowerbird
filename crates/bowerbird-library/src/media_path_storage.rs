@@ -8,8 +8,8 @@ use std::sync::Arc;
 use bowerbird_core::id::{MediaPathId, TitleId};
 use bowerbird_core::plugin::{PlacementMethod, StorageProbe};
 use bowerbird_core::{
-    CallContext, ErrorKind, Library, LoggedEvent, NoInput, Operation, OperationError, Storage, Tag,
-    Title, WarningKind, date,
+    CallContext, ErrorKind, Library, LoggedEvent, NoInput, Operation, OperationError,
+    PlacementRule, Storage, Tag, Title, WarningKind, date,
 };
 use bowerbird_store::record::{decode, encode};
 use bowerbird_store::tag;
@@ -127,7 +127,8 @@ fn read_only_media_paths(
     library: &Library,
 ) -> Result<BTreeSet<MediaPathId>, StoreError> {
     let mut read_only = BTreeSet::new();
-    for (id, media_path) in &library.media_paths {
+    for media_path in &library.media_paths {
+        let id = &media_path.id;
         if get(connection, id)?.is_some_and(|probe| probe.read_only_at(&media_path.path)) {
             read_only.insert(id.clone());
         }
@@ -147,7 +148,7 @@ fn read_only_choice(
     }
     let placed = media_file::media_paths_of_title(connection, &title.id)?;
     let choice = media_path_choice::choose(library, title, &placed);
-    Ok(read_only.contains(&choice.media_path_id).then_some(choice))
+    Ok(choice.filter(|choice| read_only.contains(&choice.media_path_id)))
 }
 
 fn read_only_media_path(choice: &MediaPathChoice) -> ReadOnlyMediaPath {
@@ -176,7 +177,7 @@ pub fn offers_with_state(
     connection: &Connection,
     library: &Library,
     title: &Title,
-    choice: &MediaPathChoice,
+    choice: Option<&MediaPathChoice>,
 ) -> Result<Vec<MediaPathOffer>, StoreError> {
     let read_only = read_only_media_paths(connection, library)?;
     Ok(media_path_choice::offered(library, title, choice)
@@ -261,14 +262,22 @@ pub fn get(
 
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct MediaPathListOutput {
-    pub media_paths: BTreeMap<MediaPathId, MediaPathStatus>,
-    /// Config's `default_media_path`. Absent with no Library.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub default_media_path: Option<MediaPathId>,
+    /// In Config's order: a new Title goes to the first with a rule it matches.
+    pub media_paths: Vec<MediaPathStatus>,
     /// What the store holds in all the Media paths together.
     pub held: MediaPathHeld,
-    /// Every Tag some Title shows: what a Media path could hold.
+    /// Every Tag some Title shows: what a placement rule may name.
     pub tags: Vec<Tag>,
+}
+
+#[cfg(test)]
+impl MediaPathListOutput {
+    pub(crate) fn status(&self, id: &str) -> &MediaPathStatus {
+        self.media_paths
+            .iter()
+            .find(|status| status.media_path_id.as_str() == id)
+            .expect("listed")
+    }
 }
 
 /// A Media path's last scan, whether or not it changed anything.
@@ -300,9 +309,10 @@ impl From<crate::gauges::Scanned> for LastScan {
 
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct MediaPathStatus {
+    pub media_path_id: MediaPathId,
     pub path: PathBuf,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub holds: Option<Tag>,
+    /// Which Titles go here, as Config gives them.
+    pub placement: Vec<PlacementRule>,
     /// As Config gives it; unset fields mean the probe decides.
     pub storage: Storage,
     /// Absent until the worker of a running `serve` has probed this path.
@@ -338,7 +348,9 @@ pub struct MediaPathList {
 
 impl Operation for MediaPathList {
     const NAME: &'static str = "media_path_list";
-    const DESCRIPTION: &'static str = "List the Library's Media paths with the filesystem under each \
+    const DESCRIPTION: &'static str = "List the Library's Media paths in order, each with its \
+        placement rules (a new Title goes to the first Media path with a rule it matches: the \
+        Title's Kind and every Tag the rule names), the filesystem under it \
         and what placing a file there can do (block_share, reflink, hardlink, copy), as \
         `serve` found by trying each once with a small file in the Media path at startup and after \
         a Config change, and the methods a placement uses: Config's storage when it names \
@@ -352,9 +364,8 @@ impl Operation for MediaPathList {
         counts the Held Titles with a live file in the Media path, its live files and their \
         bytes; the top-level `held` is all Media paths together, a Title in two counted once. \
         `free_bytes` and `total_bytes` are its filesystem's room left and size, read on each \
-        call, absent when the folder cannot be read or does not answer in 2 s. `default_media_path` is the Media path a \
-        Title goes to when none holds its Tags. With no Library yet, there is no Media path. \
-        `tags` is every Tag some Title shows: what a Media path's `holds` could take.";
+        call, absent when the folder cannot be read or does not answer in 2 s. With no Library \
+        yet, there is no Media path. `tags` is every Tag some Title shows: what a rule may name.";
     const READ_ONLY: bool = true;
     type Input = NoInput;
     type Output = MediaPathListOutput;
@@ -370,13 +381,12 @@ impl Operation for MediaPathList {
                 .call(|connection| tag::in_use(connection))
                 .await?;
             return Ok(MediaPathListOutput {
-                media_paths: BTreeMap::new(),
-                default_media_path: None,
+                media_paths: Vec::new(),
                 held: MediaPathHeld::default(),
                 tags,
             });
         };
-        let ids: Vec<MediaPathId> = library.media_paths.keys().cloned().collect();
+        let ids: Vec<MediaPathId> = library.media_path_ids().cloned().collect();
         let scanned_library = library.clone();
         let (
             probes,
@@ -408,7 +418,7 @@ impl Operation for MediaPathList {
                 .await
                 .map_err(|e| OperationError::new(ErrorKind::Internal, e.to_string()))?
         };
-        let mut media_paths = BTreeMap::new();
+        let mut media_paths = Vec::new();
         for (probe, id) in probes {
             let last_scan = scans.remove(&id).map(LastScan::from);
             let held = by_media_path.remove(&id).unwrap_or_default();
@@ -424,29 +434,26 @@ impl Operation for MediaPathList {
             let read_only = probe
                 .as_ref()
                 .is_some_and(|p| p.read_only_at(&media_path.path));
-            media_paths.insert(
-                id,
-                MediaPathStatus {
-                    path: media_path.path.clone(),
-                    holds: media_path.holds.clone(),
-                    storage: media_path.storage.clone(),
-                    effective_methods: if read_only {
-                        Vec::new()
-                    } else {
-                        media_path.storage.methods_with(detected).to_vec()
-                    },
-                    probe,
-                    last_scan,
-                    refused,
-                    held,
-                    free_bytes: space.map(|s| s.free),
-                    total_bytes: space.map(|s| s.total),
+            media_paths.push(MediaPathStatus {
+                media_path_id: id,
+                path: media_path.path.clone(),
+                placement: media_path.placement.clone(),
+                storage: media_path.storage.clone(),
+                effective_methods: if read_only {
+                    Vec::new()
+                } else {
+                    media_path.storage.methods_with(detected).to_vec()
                 },
-            );
+                probe,
+                last_scan,
+                refused,
+                held,
+                free_bytes: space.map(|s| s.free),
+                total_bytes: space.map(|s| s.total),
+            });
         }
         Ok(MediaPathListOutput {
             media_paths,
-            default_media_path: Some(library.default_media_path),
             held: all,
             tags,
         })

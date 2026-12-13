@@ -114,7 +114,7 @@ async fn a_value_in_a_secret_field_of_settings_yaml_is_left_out_at_load() {
                 .with_ansi(false)
                 .finish();
             let guard = tracing::subscriber::set_default(subscriber);
-            let app = match crate::try_app_in(dir.path()) {
+            let app = match crate::try_app_in(dir.path(), crate::Keyless::default()) {
                 Ok(app) => app,
                 // A required one left out, as `auth.oidc.client_secret`, stops the start.
                 Err(error) => {

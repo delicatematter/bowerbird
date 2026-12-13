@@ -515,7 +515,7 @@ export function AddDialog(props: {
   const choice = looked?.media_path_choice;
   const offered = looked && choice ? mediaPathPick(looked.media_paths, choice) : undefined;
   const filmMinutes = show ? undefined : looked?.title.parts[0]?.running_minutes;
-  // Sent only when it differs from title_lookup's choice: left alone, the Media path follows the Title's Tags.
+  // Sent only when it differs from title_lookup's choice: left alone, the placement rules choose the Media path.
   const picked = media_path ?? offered?.preselected;
   const mediaPathId = picked !== choice?.media_path_id ? picked : undefined;
   const unwritable = !!offered && offered.preselected === undefined;

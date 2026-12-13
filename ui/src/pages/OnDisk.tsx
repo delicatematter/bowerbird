@@ -81,7 +81,7 @@ export function useOnDiskWaiting(): { files: number; picks: number; notFound: nu
 type Looked = "no_media_path" | "not_scanned" | "scanned";
 
 function looked(media_paths: MediaPathListOutput): Looked {
-  const all = Object.values(media_paths.media_paths);
+  const all = media_paths.media_paths;
   if (all.length === 0) return "no_media_path";
   return all.some((media_path) => media_path.last_scan) ? "scanned" : "not_scanned";
 }
@@ -416,9 +416,9 @@ function Scans() {
     );
   if (media_paths.status === "loading") return <Loading />;
   if (media_paths.status === "failed") return <ErrorBox error={media_paths.error} />;
-  const ids = Object.keys(media_paths.value.media_paths);
+  const listed = media_paths.value.media_paths;
   // A refusal shows beside its place; the call's error would only repeat it.
-  const anyRefused = ids.some((id) => media_paths.value.media_paths[id]?.refused);
+  const anyRefused = listed.some((media_path) => media_path.refused);
   return (
     <div className="panel">
       <div className="panel-head">
@@ -441,9 +441,8 @@ function Scans() {
           </tr>
         </thead>
         <tbody>
-          {ids.map((id) => {
-            const media_path = media_paths.value.media_paths[id];
-            if (!media_path) return null;
+          {listed.map((media_path) => {
+            const id = media_path.media_path_id;
             const refused = running[id] ? undefined : media_path.refused;
             return (
               <Fragment key={id}>
@@ -485,7 +484,7 @@ function Scans() {
             );
           })}
         </tbody>
-        {ids.length > 1 && (
+        {listed.length > 1 && (
           <tfoot>
             <tr>
               <td>

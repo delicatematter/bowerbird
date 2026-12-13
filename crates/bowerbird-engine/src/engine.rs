@@ -383,7 +383,7 @@ impl Engine {
         if probes.library.as_ref() != Some(&library) {
             probes
                 .media_paths
-                .retain(|id, _| library.media_paths.contains_key(id));
+                .retain(|id, _| library.media_path(id).is_some());
             for last in probes.media_paths.values_mut() {
                 last.due = true;
             }
@@ -391,16 +391,17 @@ impl Engine {
             added = library
                 .media_paths
                 .iter()
-                .filter(|(id, media_path)| {
+                .filter(|media_path| {
                     before
-                        .and_then(|before| before.media_path(id))
+                        .and_then(|before| before.media_path(&media_path.id))
                         .is_none_or(|was| was.path != media_path.path)
                 })
-                .map(|(id, _)| id.clone())
+                .map(|media_path| media_path.id.clone())
                 .collect();
             probes.library = Some(library.clone());
         }
-        for (media_path_id, media_path) in &library.media_paths {
+        for media_path in &library.media_paths {
+            let media_path_id = &media_path.id;
             let exists = folder_exists(&media_path.path).await;
             if let Some(last) = probes.media_paths.get(media_path_id)
                 && !last.due
@@ -3213,14 +3214,17 @@ impl Engine {
     ) -> Placing {
         let plugins = &self.inner.plugins;
         let mut steps = Vec::new();
-        let Some((library, choice)) = self.choose_media_path(title).await else {
-            steps.push(NewStepResult::new(
-                Stage::Place,
-                "library",
-                StepOutcome::Failed,
-                "no Library in config",
-            ));
-            return Placing::NeedsHelp(steps);
+        let (library, choice) = match self.choose_media_path(title).await {
+            Ok(chosen) => chosen,
+            Err(why) => {
+                steps.push(NewStepResult::new(
+                    Stage::Place,
+                    "library",
+                    StepOutcome::Failed,
+                    why,
+                ));
+                return Placing::NeedsHelp(steps);
+            }
         };
         steps.push(NewStepResult::new(
             Stage::Place,
@@ -3654,8 +3658,8 @@ impl Engine {
 }
 
 impl Engine {
-    /// The Library and the Media path the Title's files go to.
-    async fn choose_media_path(&self, title: &Title) -> Option<(Library, MediaPathChoice)> {
+    /// The Library and the Media path the Title's files go to, or why there is none.
+    async fn choose_media_path(&self, title: &Title) -> Result<(Library, MediaPathChoice), String> {
         let id = title.id.clone();
         let placed = match self
             .inner
@@ -3669,9 +3673,14 @@ impl Engine {
                 TitleMediaPaths::default()
             }
         };
-        let library = self.inner.placement.library()?;
-        let choice = bowerbird_library::media_path_choice::choose(&library, title, &placed);
-        Some((library, choice))
+        let library = self
+            .inner
+            .placement
+            .library()
+            .ok_or_else(|| "no Library in config".to_owned())?;
+        let choice = bowerbird_library::media_path_choice::choose(&library, title, &placed)
+            .ok_or_else(|| bowerbird_library::media_path_choice::none_takes(title))?;
+        Ok((library, choice))
     }
 
     /// Takes the Title out of the Library and cancels its Want. Its files are deleted only
@@ -3867,7 +3876,7 @@ impl Engine {
         };
         let job = job.cloned();
         let removed = tokio::task::spawn_blocking(move || {
-            for media_path in library.media_paths.values() {
+            for media_path in &library.media_paths {
                 let root = &media_path.path;
                 let dirs: Vec<PathBuf> = match &job {
                     Some(job) => vec![root.join(unpack_folder_name(job))],

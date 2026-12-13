@@ -1,19 +1,21 @@
-//! A source's root folders, each matched to the Media path whose Tag its Titles take.
+//! A source's root folders, each matched to the Media path its Titles are picked for.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+#[cfg(test)]
+use bowerbird_core::Tag;
 use bowerbird_core::id::MediaPathId;
-use bowerbird_core::{ErrorKind, Library, OperationError, Tag};
+use bowerbird_core::{ErrorKind, Library, OperationError};
 use schemars::JsonSchema;
 use serde::Serialize;
 
 use crate::monitored::SourceItem;
 
-/// The Library's Media paths that hold a Tag, and the Media path the input names for a source root folder.
+/// The Library's Media paths, and the Media path the input names for a source root folder.
 #[derive(Debug)]
 pub struct RootFolders {
-    media_paths: BTreeMap<MediaPathId, (PathBuf, Tag)>,
+    media_paths: BTreeMap<MediaPathId, PathBuf>,
     given: BTreeMap<PathBuf, MediaPathId>,
 }
 
@@ -24,40 +26,31 @@ pub struct RootFolderFound {
     pub path: String,
     /// Its films or shows.
     pub titles: u32,
-    /// The Media path it matches; none and its Titles get no Tag from it.
+    /// The Media path it matches: its Titles are picked for it. None: the placement rules
+    /// choose.
     pub media_path_id: Option<MediaPathId>,
 }
 
 impl RootFolders {
-    /// `given` is the input's `<source>_root_folders`, refused when it names no Media path, a Media path
-    /// holding no Tag, or one folder twice (`/a` and `/a/`).
+    /// `given` is the input's `<source>_root_folders`, refused when it names no Media path or
+    /// one folder twice (`/a` and `/a/`).
     pub fn of(
         library: Option<&Library>,
         given: BTreeMap<String, MediaPathId>,
         field: &str,
     ) -> Result<Self, OperationError> {
         let refused = |message: String| OperationError::new(ErrorKind::InvalidInput, message);
-        let listed = library.map(|library| &library.media_paths);
-        let media_paths: BTreeMap<MediaPathId, (PathBuf, Tag)> = listed
+        let media_paths: BTreeMap<MediaPathId, PathBuf> = library
             .into_iter()
-            .flatten()
-            .filter_map(|(id, media_path)| {
-                Some((
-                    id.clone(),
-                    (media_path.path.clone(), media_path.holds.clone()?),
-                ))
-            })
+            .flat_map(|library| &library.media_paths)
+            .map(|media_path| (media_path.id.clone(), media_path.path.clone()))
             .collect();
         let mut folders = BTreeMap::new();
         for (folder, media_path_id) in given {
             if !media_paths.contains_key(&media_path_id) {
-                let named =
-                    listed.is_some_and(|media_paths| media_paths.contains_key(&media_path_id));
-                return Err(refused(if named {
-                    format!("{field}: {folder}: Media path {media_path_id} holds no Tag")
-                } else {
-                    format!("{field}: {folder}: no Media path {media_path_id}")
-                }));
+                return Err(refused(format!(
+                    "{field}: {folder}: no Media path {media_path_id}"
+                )));
             }
             if folders
                 .insert(PathBuf::from(&folder), media_path_id)
@@ -72,28 +65,23 @@ impl RootFolders {
         })
     }
 
-    /// The Media path named for `folder`, else the one at its path (a trailing `/` aside), and the
-    /// Tag it holds.
-    fn media_path(&self, folder: &Path) -> Option<(&MediaPathId, &Tag)> {
-        let named = self
-            .given
-            .get(folder)
-            .and_then(|id| self.media_paths.get_key_value(id));
-        let found = named.or_else(|| {
-            let mut at = self.media_paths.iter();
-            at.find(|(_, (path, _))| path == folder)
-        });
-        found.map(|(id, (_, tag))| (id, tag))
+    /// The Media path named for `folder`, else the one at its path (a trailing `/` aside).
+    fn media_path(&self, folder: &Path) -> Option<&MediaPathId> {
+        self.given.get(folder).or_else(|| {
+            self.media_paths
+                .iter()
+                .find(|(_, path)| *path == folder)
+                .map(|(id, _)| id)
+        })
     }
 
-    /// Adds the Tag the item's root folder's Media path holds to its tags.
-    pub fn tag_item(&self, item: &mut SourceItem) {
-        let tag = item
+    /// Sets the item's Media path to its root folder's.
+    pub fn pick_for(&self, item: &mut SourceItem) {
+        item.media_path_id = item
             .root_folder
             .as_deref()
-            .and_then(|folder| self.media_path(folder));
-        item.tags
-            .extend(tag.map(|(_, tag)| tag.as_str().to_owned()));
+            .and_then(|folder| self.media_path(folder))
+            .cloned();
     }
 
     /// Each folder of `folders`, one per Title, with its count and Media path, by path.
@@ -107,7 +95,7 @@ impl RootFolders {
             .map(|(folder, titles)| RootFolderFound {
                 path: folder.display().to_string(),
                 titles,
-                media_path_id: self.media_path(folder).map(|(id, _)| id.clone()),
+                media_path_id: self.media_path(folder).cloned(),
             })
             .collect()
     }
@@ -123,15 +111,14 @@ pub(crate) mod tests {
     use super::*;
     use crate::import_item::import_item;
 
-    /// Films at `/movies`, stand-up at `/comedy`, and `/standup` holding nothing.
+    /// Films at `/movies`, stand-up at `/standup`, and `/comedy` with no rule.
     pub(crate) fn library() -> Library {
         serde_json::from_value(serde_json::json!({
-            "media_paths": {
-                "movies": {"path": "/movies", "holds": "film"},
-                "comedy": {"path": "/comedy", "holds": "standup"},
-                "standup": {"path": "/standup"},
-            },
-            "default_media_path": "standup",
+            "media_paths": [
+                {"id": "standup", "path": "/standup", "placement": [{"kind": "film", "tags": ["standup"]}]},
+                {"id": "movies", "path": "/movies", "placement": [{"kind": "film"}]},
+                {"id": "comedy", "path": "/comedy"},
+            ],
         }))
         .unwrap()
     }
@@ -158,77 +145,84 @@ pub(crate) mod tests {
             files: Vec::new(),
             tags: Vec::new(),
             root_folder: Some(root_folder.into()),
+            media_path_id: None,
         }
     }
 
-    #[tokio::test]
-    async fn a_titles_root_folder_gives_it_the_tag_its_media_path_holds() {
+    /// Each Title's Media path, why, and whether it has the Tag `standup`, after importing
+    /// `items` with `given`.
+    async fn imported(
+        given: BTreeMap<String, MediaPathId>,
+        items: Vec<SourceItem>,
+    ) -> Vec<(String, MediaPathReason, bool)> {
         let library = library();
-        let folders = RootFolders::of(
-            Some(&library),
-            given(&[("/standup", "comedy")]),
-            "radarr_root_folders",
-        )
-        .unwrap();
-        let items = [
-            wanted("Inside", 823754, "/standup/"),
-            wanted("Heat", 949, "/movies"),
-            wanted("Flow", 823219, "/animation"),
-        ];
+        let folders = RootFolders::of(Some(&library), given, "radarr_root_folders").unwrap();
         let dir = tempfile::tempdir().unwrap();
         let store = bowerbird_store::testing::store(&dir);
         let titles = store
             .call(move |connection| {
                 let mut titles = Vec::new();
                 for mut item in items {
-                    folders.tag_item(&mut item);
+                    folders.pick_for(&mut item);
                     let profile_id = ProfileId::new("1080p");
                     import_item(connection, &item, &[], &[], &profile_id)?;
                     let ids = &item.ids;
-                    titles.push(want::find(
-                        connection, item.kind, &item.name, item.year, ids,
-                    )?);
+                    let title = want::find(connection, item.kind, &item.name, item.year, ids)?
+                        .expect("imported");
+                    let picked = want::picked_media_path(connection, &title.id)?;
+                    titles.push((title, picked));
                 }
                 Ok(titles)
             })
             .await
             .unwrap();
         let standup = Tag::new("standup").unwrap();
-        let placed: Vec<(bool, String, MediaPathReason)> = titles
+        titles
             .iter()
-            .map(|title| {
-                let title = title.as_ref().unwrap();
-                let choice =
-                    media_path_choice::choose(&library, title, &TitleMediaPaths::default());
-                let tagged = title.tags.contains(&standup);
-                (tagged, choice.media_path_id.to_string(), choice.reason)
+            .map(|(title, picked)| {
+                let placed = TitleMediaPaths {
+                    current: None,
+                    picked: picked.clone(),
+                };
+                let choice = media_path_choice::choose(&library, title, &placed).unwrap();
+                (
+                    choice.media_path_id.to_string(),
+                    choice.reason,
+                    title.tags.contains(&standup),
+                )
             })
-            .collect();
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn a_film_in_a_root_folder_is_picked_for_its_media_path_and_gains_no_tag() {
+        let placed = imported(
+            given(&[]),
+            vec![
+                wanted("Inside", 823754, "/standup/"),
+                wanted("Heat", 949, "/movies"),
+                wanted("Flow", 823219, "/animation"),
+            ],
+        )
+        .await;
         assert_eq!(
             placed,
             [
-                (true, "comedy".into(), MediaPathReason::Holds),
-                (false, "movies".into(), MediaPathReason::Holds),
-                (false, "movies".into(), MediaPathReason::Holds),
+                ("standup".into(), MediaPathReason::Picked, false),
+                ("movies".into(), MediaPathReason::Picked, false),
+                ("movies".into(), MediaPathReason::Rule, false),
             ],
-            "the input's Media path over the one at /standup; /animation has none, so no standup Tag"
+            "/animation has no Media path, so the rules choose"
         );
-    }
-
-    #[test]
-    fn a_media_path_holding_no_tag_matches_no_folder() {
-        let folders = RootFolders::of(Some(&library()), given(&[]), "radarr_root_folders");
-        let found = folders.unwrap().found([Path::new("/standup")].into_iter());
-        assert_eq!(found[0].media_path_id, None);
-        let refused = RootFolders::of(
-            Some(&library()),
-            given(&[("/animation", "standup")]),
-            "radarr_root_folders",
+        let named = imported(
+            given(&[("/standup", "comedy")]),
+            vec![wanted("Inside", 823754, "/standup/")],
         )
-        .unwrap_err();
+        .await;
         assert_eq!(
-            refused.message,
-            "radarr_root_folders: /animation: Media path standup holds no Tag"
+            named,
+            [("comedy".into(), MediaPathReason::Picked, false)],
+            "the input's Media path over the one at /standup"
         );
     }
 

@@ -1,11 +1,11 @@
-//! Which Media path a Title's files go to: the one already holding them, the one picked, the one
-//! holding its narrowest Tag, else the default.
+//! Which Media path a Title's files go to: the one already holding them, the one picked, else
+//! the first in order with a placement rule the Title matches.
 
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 use bowerbird_core::id::MediaPathId;
-use bowerbird_core::{KindReceiver, Library, Tag, Title, ValidationError};
+use bowerbird_core::{KindReceiver, Library, PlacementRule, Tag, Title, ValidationError};
 use schemars::JsonSchema;
 use serde::Serialize;
 
@@ -25,10 +25,11 @@ pub struct MediaPathChoice {
     /// The Media path's absolute path.
     pub path: PathBuf,
     pub reason: MediaPathReason,
-    /// Every Media path that holds one of the Title's Tags, in the order they are chosen: one
-    /// holding a narrower Tag before one holding `film` or `show`, then by name. A person
-    /// may pick any of them at want_add.
-    pub holders: Vec<MediaPathId>,
+    /// The placement rule that chose it; null unless `reason` is `rule`.
+    pub rule: Option<PlacementRule>,
+    /// Every Media path with a rule the Title matches, in order. A person may pick any of them
+    /// at want_add.
+    pub matches: Vec<MediaPathId>,
 }
 
 bowerbird_core::text_enum! {
@@ -37,10 +38,8 @@ bowerbird_core::text_enum! {
         AlreadyThere = "already_there",
         /// Picked at want_add.
         Picked = "picked",
-        /// The Media path holds one of the Title's Tags.
-        Holds = "holds",
-        /// No Media path holds any of its Tags.
-        Default = "default",
+        /// The first Media path with a placement rule the Title matches.
+        Rule = "rule",
     }
 }
 
@@ -82,11 +81,12 @@ impl MediaPathChooser {
     pub fn config(&self) -> &KindReceiver<Library> {
         &self.libraries
     }
+}
 
-    /// The Media path for `title`. `None` without a Library.
-    pub fn choose(&self, title: &Title, placed: &TitleMediaPaths) -> Option<MediaPathChoice> {
-        Some(choose(&self.library()?, title, placed))
-    }
+/// Why a Title has no Media path: an error naming it, for a caller that cannot place it.
+pub fn none_takes(title: &Title) -> String {
+    // #955: want_add refuses it and an open Want gets a `no_media_path` Warning.
+    format!("no Media path takes {}", title.name)
 }
 
 /// For `Config::kind_checked`: a Media path overlapping `own_folders` or another Media path is
@@ -106,14 +106,17 @@ pub fn library_on_save(library: &Library, before: Option<&Library>) -> Vec<Valid
     library
         .media_paths
         .iter()
-        .filter(|(id, media_path)| {
+        .filter(|media_path| {
             before
-                .and_then(|before| before.media_path(id))
+                .and_then(|before| before.media_path(&media_path.id))
                 .is_none_or(|was| was.path != media_path.path)
         })
-        .filter_map(|(id, media_path)| {
+        .filter_map(|media_path| {
             let why = unreadable(&media_path.path)?;
-            Some(ValidationError::new(format!("media_paths.{id}.path"), why))
+            Some(ValidationError::new(
+                format!("media_paths.{}.path", media_path.id),
+                why,
+            ))
         })
         .collect()
 }
@@ -128,83 +131,95 @@ fn unreadable(path: &Path) -> Option<&'static str> {
     std::fs::read_dir(path).err().map(|_| "cannot be read")
 }
 
-/// A Title with files in a Media path stays there, so a show never splits across Media paths when its
-/// Tags or the Media paths change. A Media path no longer in Config is passed over.
-pub fn choose(library: &Library, title: &Title, placed: &TitleMediaPaths) -> MediaPathChoice {
-    let holders: Vec<MediaPathId> = held(library)
-        .into_iter()
-        .filter(|(tag, _)| title.tags.contains(tag))
-        .map(|(_, id)| id.clone())
+/// A Title with files in a Media path stays there, so a show never splits across Media paths
+/// when its Tags, the rules or their order change. A Media path no longer in Config is passed
+/// over. `None`: no Media path takes the Title.
+pub fn choose(
+    library: &Library,
+    title: &Title,
+    placed: &TitleMediaPaths,
+) -> Option<MediaPathChoice> {
+    let mut ruled = library
+        .media_paths
+        .iter()
+        .filter_map(|media_path| Some((&media_path.id, media_path.rule_for(title)?)));
+    let first = ruled.next();
+    let matches: Vec<MediaPathId> = first
+        .iter()
+        .map(|(id, _)| (*id).clone())
+        .chain(ruled.map(|(id, _)| id.clone()))
         .collect();
     let known = |id: &Option<MediaPathId>| id.clone().filter(|id| library.media_path(id).is_some());
-    let (media_path_id, reason) = if let Some(current) = known(&placed.current) {
-        (current, MediaPathReason::AlreadyThere)
+    let (media_path_id, reason, rule) = if let Some(current) = known(&placed.current) {
+        (current, MediaPathReason::AlreadyThere, None)
     } else if let Some(picked) = known(&placed.picked) {
-        (picked, MediaPathReason::Picked)
-    } else if let Some(first) = holders.first() {
-        (first.clone(), MediaPathReason::Holds)
+        (picked, MediaPathReason::Picked, None)
     } else {
-        (library.default_media_path.clone(), MediaPathReason::Default)
+        let (id, rule) = first?;
+        (id.clone(), MediaPathReason::Rule, Some(rule.clone()))
     };
-    MediaPathChoice {
+    Some(MediaPathChoice {
         path: library
             .media_path(&media_path_id)
             .map(|media_path| media_path.path.clone())
             .unwrap_or_default(),
         media_path_id,
         reason,
-        holders,
-    }
+        rule,
+        matches,
+    })
 }
 
-/// Each Tag a Media path holds, with it, in the order `choose` tries them: a narrower Tag
-/// before `film` or `show`, then by Media path.
-fn held(library: &Library) -> Vec<(&Tag, &MediaPathId)> {
-    let mut held: Vec<(&Tag, &MediaPathId)> = library
+/// The Tags `title_list`'s `holds` sorts Titles by: each rule's first Tag, else its Kind, in
+/// order, then `film` and `show`, one of which the Classifier gives every Title. #957 replaces
+/// it with one tab per Media path.
+pub fn holds_order(library: &Library) -> Vec<Tag> {
+    let mut order: Vec<Tag> = Vec::new();
+    let ruled = library
         .media_paths
         .iter()
-        .filter_map(|(id, media_path)| Some((media_path.holds.as_ref()?, id)))
-        .collect();
-    held.sort_by_key(|(tag, id)| (tag.is_broad(), *id));
-    held
-}
-
-/// The Tags `title_list`'s `holds` sorts Titles by, in `choose`'s order: those Media paths
-/// hold, then `film` and `show` where none does, one of which the Classifier gives every Title.
-pub fn holds_order(library: &Library) -> Vec<Tag> {
-    let mut order: Vec<Tag> = held(library)
-        .into_iter()
-        .map(|(tag, _)| tag.clone())
-        .collect();
-    for broad in Tag::broad() {
-        if !order.contains(&broad) {
-            order.push(broad);
+        .flat_map(|media_path| &media_path.placement)
+        .filter_map(|rule| match rule.tags.first() {
+            Some(tag) => Some(tag.clone()),
+            None => Tag::new(rule.kind.as_str()),
+        });
+    for tag in ruled.chain(Tag::broad()) {
+        if !order.contains(&tag) {
+            order.push(tag);
         }
     }
     order
 }
 
-/// The Media paths a person may pick for `title` at want_add, in the order offered:
-/// `choice`'s, its other holders, the default, the rest by name. One holding `film` or `show`
-/// is left out for a Title without that Tag. Only `choice`'s when the files are already there.
-pub fn offered(library: &Library, title: &Title, choice: &MediaPathChoice) -> Vec<MediaPathId> {
-    if choice.reason == MediaPathReason::AlreadyThere {
+/// The Media paths a person may pick for `title` at want_add, in the order offered: `choice`'s,
+/// its other matches, the rest in order. One whose every rule names the other Kind is left out.
+/// Only `choice`'s when the files are already there.
+pub fn offered(
+    library: &Library,
+    title: &Title,
+    choice: Option<&MediaPathChoice>,
+) -> Vec<MediaPathId> {
+    if let Some(choice) = choice
+        && choice.reason == MediaPathReason::AlreadyThere
+    {
         return vec![choice.media_path_id.clone()];
     }
-    let order = std::iter::once(&choice.media_path_id)
-        .chain(&choice.holders)
-        .chain(std::iter::once(&library.default_media_path))
-        .chain(library.media_paths.keys());
+    let chosen = choice.map(|choice| &choice.media_path_id);
+    let order = chosen
+        .into_iter()
+        .chain(choice.into_iter().flat_map(|choice| &choice.matches))
+        .chain(library.media_path_ids());
     let mut offered: Vec<MediaPathId> = Vec::new();
     for id in order {
         let Some(media_path) = library.media_path(id) else {
             continue;
         };
-        let other_kind = media_path
-            .holds
-            .as_ref()
-            .is_some_and(|tag| tag.is_broad() && !title.tags.contains(tag));
-        if offered.contains(id) || (other_kind && *id != choice.media_path_id) {
+        let other_kind = !media_path.placement.is_empty()
+            && media_path
+                .placement
+                .iter()
+                .all(|rule| rule.kind.is_show() != title.kind.is_show());
+        if offered.contains(id) || (other_kind && Some(id) != chosen) {
             continue;
         }
         offered.push(id.clone());
@@ -214,47 +229,48 @@ pub fn offered(library: &Library, title: &Title, choice: &MediaPathChoice) -> Ve
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeMap;
-
     use bowerbird_core::id::TitleId;
-    use bowerbird_core::{Kind, MediaPath, Storage, Tag};
+    use bowerbird_core::{Kind, Tag};
 
     use super::*;
 
-    /// Three media paths, plus one that holds nothing in particular.
-    fn library() -> Library {
-        let media_path = |path: &str, holds: Option<&str>| MediaPath {
-            path: path.into(),
-            storage: Storage::default(),
-            holds: holds.and_then(Tag::new),
-        };
-        Library {
-            media_paths: BTreeMap::from([
-                (
-                    MediaPathId::new("comedy"),
-                    media_path("/comedy", Some("comedy")),
-                ),
-                (MediaPathId::new("misc"), media_path("/misc", None)),
-                (
-                    MediaPathId::new("movies"),
-                    media_path("/movies", Some("film")),
-                ),
-                (
-                    MediaPathId::new("series"),
-                    media_path("/series", Some("show")),
-                ),
-                (
-                    MediaPathId::new("standup"),
-                    media_path("/standup", Some("standup")),
-                ),
-            ]),
-            default_media_path: MediaPathId::new("misc"),
-            naming: Default::default(),
-            max_gone_percent: 10,
-            auto_adopt: true,
-            adopted_profile: None,
-            adopted_follow: false,
+    fn rule(kind: Kind, tags: &[&str]) -> PlacementRule {
+        PlacementRule {
+            kind,
+            tags: tags.iter().filter_map(|tag| Tag::new(tag)).collect(),
         }
+    }
+
+    /// Four Media paths, plus a catch-all for films.
+    fn library() -> Library {
+        serde_saphyr::from_str(
+            "
+media_paths:
+  - id: comedy-horror
+    path: /comedy-horror
+    placement:
+      - {kind: film, tags: [comedy, horror]}
+  - id: standup
+    path: /standup
+    placement:
+      - {kind: film, tags: [standup]}
+      - {kind: film, tags: [comedy, special]}
+  - id: anime
+    path: /anime
+    placement:
+      - {kind: show, tags: [anime]}
+      - {kind: show, tags: [animation]}
+  - id: series
+    path: /series
+    placement:
+      - {kind: show}
+  - id: movies
+    path: /movies
+    placement:
+      - {kind: film}
+",
+        )
+        .unwrap()
     }
 
     fn title(kind: Kind, tags: &[&str]) -> Title {
@@ -277,12 +293,190 @@ mod tests {
         }
     }
 
+    fn placed(current: Option<&str>, picked: Option<&str>) -> TitleMediaPaths {
+        TitleMediaPaths {
+            current: current.map(MediaPathId::new),
+            picked: picked.map(MediaPathId::new),
+        }
+    }
+
+    /// Every row of #952's worked cases.
     #[test]
-    fn a_person_is_offered_the_choice_its_holders_the_default_then_the_rest() {
+    fn a_title_goes_to_the_first_media_path_with_a_rule_it_matches() {
+        use MediaPathReason::{AlreadyThere, Picked, Rule};
+        let film = Kind::Film;
+        let show = Kind::Show;
+        let none = placed(None, None);
+        type Case<'a> = (
+            &'a str,
+            Kind,
+            &'a [&'a str],
+            TitleMediaPaths,
+            &'a str,
+            MediaPathReason,
+            Option<PlacementRule>,
+        );
+        let cases: Vec<Case> = vec![
+            (
+                "a stand-up special",
+                film,
+                &["film", "standup", "comedy", "2020s"],
+                none.clone(),
+                "standup",
+                Rule,
+                Some(rule(film, &["standup"])),
+            ),
+            (
+                "a comedy horror",
+                film,
+                &["film", "comedy", "horror"],
+                none.clone(),
+                "comedy-horror",
+                Rule,
+                Some(rule(film, &["comedy", "horror"])),
+            ),
+            (
+                "a stand-up special tagged horror",
+                film,
+                &["film", "standup", "comedy", "horror"],
+                none.clone(),
+                "comedy-horror",
+                Rule,
+                Some(rule(film, &["comedy", "horror"])),
+            ),
+            (
+                "a comedy special a person tagged special",
+                film,
+                &["film", "comedy", "special"],
+                none.clone(),
+                "standup",
+                Rule,
+                Some(rule(film, &["comedy", "special"])),
+            ),
+            (
+                "an anime",
+                show,
+                &["show", "anime", "animation", "japanese"],
+                none.clone(),
+                "anime",
+                Rule,
+                Some(rule(show, &["anime"])),
+            ),
+            (
+                "a cartoon",
+                show,
+                &["show", "animation", "kids"],
+                none.clone(),
+                "anime",
+                Rule,
+                Some(rule(show, &["animation"])),
+            ),
+            (
+                "a plain show",
+                show,
+                &["show", "drama"],
+                none.clone(),
+                "series",
+                Rule,
+                Some(rule(show, &[])),
+            ),
+            (
+                "a plain film",
+                film,
+                &["film", "drama"],
+                none.clone(),
+                "movies",
+                Rule,
+                Some(rule(film, &[])),
+            ),
+            (
+                "a film with files in movies, later tagged standup",
+                film,
+                &["film", "standup"],
+                placed(Some("movies"), None),
+                "movies",
+                AlreadyThere,
+                None,
+            ),
+            (
+                "a film picked into standup",
+                film,
+                &["film", "drama"],
+                placed(None, Some("standup")),
+                "standup",
+                Picked,
+                None,
+            ),
+            (
+                "files already there beat a pick",
+                film,
+                &["film"],
+                placed(Some("series"), Some("movies")),
+                "series",
+                AlreadyThere,
+                None,
+            ),
+            (
+                "a Media path gone from Config is passed over",
+                film,
+                &["film"],
+                placed(Some("gone"), Some("gone")),
+                "movies",
+                Rule,
+                Some(rule(film, &[])),
+            ),
+        ];
+        for (case, kind, tags, placed, media_path, reason, decided) in cases {
+            let chosen = choose(&library(), &title(kind, tags), &placed).expect(case);
+            assert_eq!(
+                (chosen.media_path_id.as_str(), chosen.reason, chosen.rule),
+                (media_path, reason, decided),
+                "{case}"
+            );
+            assert_eq!(
+                chosen.path,
+                PathBuf::from(format!("/{media_path}")),
+                "{case}"
+            );
+        }
+        let both = choose(
+            &library(),
+            &title(film, &["film", "standup", "comedy", "horror"]),
+            &none,
+        )
+        .expect("taken");
+        let ids: Vec<&str> = both.matches.iter().map(MediaPathId::as_str).collect();
+        assert_eq!(ids, ["comedy-horror", "standup", "movies"]);
+    }
+
+    #[test]
+    fn moving_a_media_path_up_changes_the_choice() {
+        let special = title(Kind::Film, &["film", "standup", "comedy", "horror"]);
+        let mut library = library();
+        library.media_paths.swap(0, 1);
+        let chosen = choose(&library, &special, &TitleMediaPaths::default()).expect("taken");
+        assert_eq!(chosen.media_path_id.as_str(), "standup");
+    }
+
+    #[test]
+    fn a_title_no_rule_takes_has_no_media_path() {
+        let mut library = library();
+        library
+            .media_paths
+            .retain(|media_path| media_path.id.as_str() != "movies");
+        let plain = title(Kind::Film, &["film", "drama"]);
+        assert_eq!(choose(&library, &plain, &TitleMediaPaths::default()), None);
+        let picked = choose(&library, &plain, &placed(None, Some("standup"))).expect("picked");
+        assert_eq!(picked.reason, MediaPathReason::Picked);
+        assert_eq!(none_takes(&plain), "no Media path takes Inside");
+    }
+
+    #[test]
+    fn a_person_is_offered_the_choice_its_matches_then_the_rest() {
         let offered = |title: &Title, placed: TitleMediaPaths| {
             let library = library();
             let choice = choose(&library, title, &placed);
-            let ids = offered(&library, title, &choice);
+            let ids = offered(&library, title, choice.as_ref());
             ids.iter()
                 .map(|id| id.as_str().to_owned())
                 .collect::<Vec<_>>()
@@ -290,99 +484,30 @@ mod tests {
         let special = title(Kind::Film, &["film", "standup", "comedy"]);
         assert_eq!(
             offered(&special, TitleMediaPaths::default()),
-            ["comedy", "standup", "movies", "misc"],
+            ["standup", "movies", "comedy-horror"],
             "no show's Media path for a film"
         );
         let show = title(Kind::Anime, &["anime", "show"]);
         assert_eq!(
             offered(&show, TitleMediaPaths::default()),
-            ["series", "misc", "comedy", "standup"]
+            ["anime", "series"]
         );
-        let there = TitleMediaPaths {
-            current: Some(MediaPathId::new("series")),
-            picked: None,
-        };
         assert_eq!(
-            offered(&special, there),
+            offered(&special, placed(Some("series"), None)),
             ["series"],
             "files already there leave no choice"
         );
     }
 
     #[test]
-    fn a_title_goes_to_the_media_path_that_holds_its_narrowest_tag() {
-        let film = title(Kind::Film, &["film", "drama"]);
-        let special = title(Kind::Film, &["film", "standup", "comedy"]);
-        let show = title(Kind::Anime, &["anime", "show"]);
-        let bare = title(Kind::Film, &["documentary"]);
-        let placed = |current: Option<&str>, picked: Option<&str>| TitleMediaPaths {
-            current: current.map(MediaPathId::new),
-            picked: picked.map(MediaPathId::new),
-        };
-        let cases: &[(&Title, TitleMediaPaths, &str, MediaPathReason, &[&str])] = &[
-            (
-                &film,
-                placed(None, None),
-                "movies",
-                MediaPathReason::Holds,
-                &["movies"],
-            ),
-            (
-                &show,
-                placed(None, None),
-                "series",
-                MediaPathReason::Holds,
-                &["series"],
-            ),
-            // Narrower Tags first, then by name.
-            (
-                &special,
-                placed(None, None),
-                "comedy",
-                MediaPathReason::Holds,
-                &["comedy", "standup", "movies"],
-            ),
-            (
-                &bare,
-                placed(None, None),
-                "misc",
-                MediaPathReason::Default,
-                &[],
-            ),
-            (
-                &special,
-                placed(None, Some("standup")),
-                "standup",
-                MediaPathReason::Picked,
-                &["comedy", "standup", "movies"],
-            ),
-            // Files already in a Media path keep the Title there, whatever was picked.
-            (
-                &film,
-                placed(Some("series"), Some("movies")),
-                "series",
-                MediaPathReason::AlreadyThere,
-                &["movies"],
-            ),
-            // A Media path gone from Config is passed over.
-            (
-                &film,
-                placed(Some("gone"), Some("gone")),
-                "movies",
-                MediaPathReason::Holds,
-                &["movies"],
-            ),
-        ];
-        for (title, placed, media_path, reason, holders) in cases {
-            let chosen = choose(&library(), title, placed);
-            let ids: Vec<&str> = chosen.holders.iter().map(MediaPathId::as_str).collect();
-            assert_eq!(
-                (chosen.media_path_id.as_str(), chosen.reason, ids.as_slice()),
-                (*media_path, *reason, *holders),
-                "{:?} {placed:?}",
-                title.tags
-            );
-            assert_eq!(chosen.path, PathBuf::from(format!("/{media_path}")));
-        }
+    fn the_tabs_follow_the_rules() {
+        let order: Vec<String> = holds_order(&library())
+            .iter()
+            .map(|tag| tag.as_str().to_owned())
+            .collect();
+        assert_eq!(
+            order,
+            ["comedy", "standup", "anime", "animation", "show", "film"]
+        );
     }
 }

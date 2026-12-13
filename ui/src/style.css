@@ -2169,7 +2169,7 @@ tr.arrived {
   margin: 0;
 }
 
-/* holds and path side by side, each key as wide as its name. */
+/* Each key beside its value, as wide as its name. */
 .media-path-panel .field {
   grid-template-columns: auto minmax(0, 1fr);
 }

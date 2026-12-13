@@ -1113,15 +1113,16 @@ export type MediaFileId = string;
 /** Where a Title's files go, and why. */
 export type MediaPathChoice = {
   /**
-   * Every Media path that holds one of the Title's Tags, in the order they are chosen: one
-   * holding a narrower Tag before one holding `film` or `show`, then by name. A person
-   * may pick any of them at want_add.
+   * Every Media path with a rule the Title matches, in order. A person may pick any of them
+   * at want_add.
    */
-  holders: MediaPathId[];
+  matches: MediaPathId[];
   media_path_id: MediaPathId;
   /** The Media path's absolute path. */
   path: string;
   reason: MediaPathReason;
+  /** The placement rule that chose it; null unless `reason` is `rule`. */
+  rule: PlacementRule | null;
 };
 
 /** What the store holds in a Media path. */
@@ -1161,7 +1162,7 @@ export type MediaPathProbe = {
   probed_at: string;
 };
 
-export type MediaPathReason = "already_there" | "picked" | "holds" | "default";
+export type MediaPathReason = "already_there" | "picked" | "rule";
 
 /** What a scan found in one Media path: counts, and the first few of each list. */
 export type MediaPathScan = {
@@ -1205,10 +1206,12 @@ export type MediaPathStatus = {
   free_bytes?: number | null;
   /** What the store holds in it now, not what the last scan saw. */
   held: MediaPathHeld;
-  holds?: Tag | null;
   /** The last scan of the path. Absent until scanned. */
   last_scan?: LastScan | null;
+  media_path_id: MediaPathId;
   path: string;
+  /** Which Titles go here, as Config gives them. */
+  placement: PlacementRule[];
   /** Absent until the worker of a running `serve` has probed this path. */
   probe?: MediaPathProbe | null;
   /**
@@ -1391,6 +1394,14 @@ export type Placed = "held" | "replaced" | "gone";
 
 /** How a file reaches its destination. */
 export type PlacementMethod = "hardlink" | "block_share" | "reflink" | "copy" | "move";
+
+/** A Kind and the Tags a Title needs to match it. */
+export type PlacementRule = {
+  /** Film or show. */
+  kind: Kind;
+  /** The Title must have every one of these Tags. None: every film, or every show. */
+  tags?: Tag[];
+};
 
 /**
  * What we look for: Levels best first, and how long to collect releases before choosing.
@@ -1636,7 +1647,10 @@ export type Revision = {
 
 /** One root folder of a source, as `import_check` shows it. */
 export type RootFolderFound = {
-  /** The Media path it matches; none and its Titles get no Tag from it. */
+  /**
+   * The Media path it matches: its Titles are picked for it. None: the placement rules
+   * choose.
+   */
   media_path_id: MediaPathId | null;
   /** As the source gave it. */
   path: string;
@@ -2745,12 +2759,11 @@ export type MatchAttemptListOutput = {
 };
 
 export type MediaPathListOutput = {
-  /** Config's `default_media_path`. Absent with no Library. */
-  default_media_path?: MediaPathId | null;
   /** What the store holds in all the Media paths together. */
   held: MediaPathHeld;
-  media_paths: Record<string, MediaPathStatus>;
-  /** Every Tag some Title shows: what a Media path could hold. */
+  /** In Config's order: a new Title goes to the first with a rule it matches. */
+  media_paths: MediaPathStatus[];
+  /** Every Tag some Title shows: what a placement rule may name. */
   tags: Tag[];
 };
 
@@ -2777,7 +2790,8 @@ export type OnboardingSkipOutput = {
 };
 
 export type PlacementExplainOutput = {
-  choice: MediaPathChoice;
+  /** Null when no Media path takes the Title. */
+  choice: MediaPathChoice | null;
   title: Title;
 };
 
@@ -3153,7 +3167,10 @@ export type TitleListOutput = {
 
 export type TitleLookupOutput = {
   known: Known | null;
-  /** Where its files would go, and every Media path that could hold it. Absent without a Library. */
+  /**
+   * Where its files would go, the placement rule that chose it, and every Media path with a
+   * rule it matches. Null without a Library, or when no Media path takes it.
+   */
   media_path_choice: MediaPathChoice | null;
   /**
    * The Media paths want_add may be given for it, in the order offered, each read-only
@@ -3571,7 +3588,7 @@ export type ImportCheckInput = {
   /** Radarr's Settings > General > API Key. */
   radarr_api_key?: ApiKey | null;
   /**
-   * A Radarr root folder, as Radarr sees it, and the Media path whose Tag its films take, where
+   * A Radarr root folder, as Radarr sees it, and the Media path its films are picked for, where
    * that Media path is at another path. A folder not named takes the Media path at its own path.
    */
   radarr_root_folders?: Record<string, MediaPathId>;
@@ -3599,7 +3616,7 @@ export type ImportRunInput = {
   /** Radarr's Settings > General > API Key. */
   radarr_api_key?: ApiKey | null;
   /**
-   * A Radarr root folder, as Radarr sees it, and the Media path whose Tag its films take, where
+   * A Radarr root folder, as Radarr sees it, and the Media path its films are picked for, where
    * that Media path is at another path. A folder not named takes the Media path at its own path.
    */
   radarr_root_folders?: Record<string, MediaPathId>;

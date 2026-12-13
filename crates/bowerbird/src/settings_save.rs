@@ -174,8 +174,7 @@ async fn a_refused_value_says_what_its_field_takes() {
     let dir = tempfile::tempdir().expect("temp dir");
     let app = start(dir.path());
     let library = json!({"kind": "library", "id": "library", "item": {
-        "media_paths": {"movies": {"path": "/m", "storage": {"filesystem": "fat"}, "holds": "film"}},
-        "default_media_path": "movies",
+        "media_paths": [{"id": "movies", "path": "/m", "storage": {"filesystem": "fat"}, "placement": [{"kind": "film"}]}],
         "max_gone_percent": 300,
     }});
     let answer = call(
@@ -211,20 +210,64 @@ async fn a_refused_value_says_what_its_field_takes() {
     );
 }
 
-/// The UI does not check `default_media_path`; this refusal, by its key, is the only check.
+/// An agent reorders Media paths with settings_save, and title_lookup's choice follows: the
+/// first with a rule the Title matches.
 #[tokio::test]
-async fn a_default_media_path_naming_no_media_path_is_refused_by_its_key() {
+async fn moving_a_media_path_up_changes_where_a_title_goes() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let mut keyless = crate::Keyless::default();
+    keyless.radarr.url = crate::recorded("bowerbird-radarr-metadata", "movie_438631.json").await;
+    let app = crate::app_keyless(dir.path(), keyless);
+    let folder = |name: &str| {
+        let path = dir.path().join(name);
+        std::fs::create_dir_all(&path).expect("folder");
+        path
+    };
+    let movies = json!({"id": "movies", "path": folder("movies"), "placement": [{"kind": "film"}]});
+    let scifi = json!({"id": "scifi", "path": folder("scifi"),
+        "placement": [{"kind": "film", "tags": ["science-fiction"]}]});
+    let save = |media_paths: Value| json!({"config": [{"kind": "library", "id": "library", "item": {"media_paths": media_paths}}]});
+    let lookup = json!({"kind": "film", "tmdb_id": 438631});
+
+    let saved = call(&app, "settings_save", save(json!([movies, scifi]))).await;
+    assert_eq!(saved["errors"], json!([]), "{saved}");
+    let looked = call(&app, "title_lookup", lookup.clone()).await;
+    let choice = &looked["media_path_choice"];
+    assert_eq!(
+        (&choice["media_path_id"], &choice["rule"]),
+        (&json!("movies"), &json!({"kind": "film"})),
+        "{looked}"
+    );
+    assert_eq!(choice["matches"], json!(["movies", "scifi"]));
+
+    let saved = call(&app, "settings_save", save(json!([scifi, movies]))).await;
+    assert_eq!(saved["errors"], json!([]), "{saved}");
+    let looked = call(&app, "title_lookup", lookup).await;
+    let choice = &looked["media_path_choice"];
+    assert_eq!(
+        (&choice["media_path_id"], &choice["reason"]),
+        (&json!("scifi"), &json!("rule")),
+        "{looked}"
+    );
+    assert_eq!(
+        choice["rule"],
+        json!({"kind": "film", "tags": ["science-fiction"]})
+    );
+}
+
+/// Operations and errors address a Media path by its id, so two with one id are refused.
+#[tokio::test]
+async fn two_media_paths_with_one_id_are_refused_by_it() {
     let dir = tempfile::tempdir().expect("temp dir");
     let app = start(dir.path());
     let library = json!({"kind": "library", "id": "library", "item": {
-        "media_paths": {"movies": {"path": "/m"}},
-        "default_media_path": "gone",
+        "media_paths": [{"id": "movies", "path": "/m"}, {"id": "movies", "path": "/n"}],
     }});
     let answer = call(&app, "settings_save", json!({ "config": [library] })).await;
     let refused = &answer["errors"];
     assert_eq!(
         refused,
-        &json!([{"kind": "library", "id": "library", "field": "default_media_path", "message": "no Media path named gone"}]),
+        &json!([{"kind": "library", "id": "library", "field": "media_paths.movies", "message": "taken"}]),
         "{answer}"
     );
     let listed = call(&app, "config_list", json!({"kind": "library"})).await;
@@ -552,7 +595,7 @@ async fn a_media_path_folder_missing_or_unreadable_is_refused_and_a_read_only_on
     std::fs::write(&file, "").expect("file");
     let library = |media_paths: Value| {
         json!({"config": [{"kind": "library", "id": "library", "item": {
-            "media_paths": media_paths, "default_media_path": "films",
+            "media_paths": media_paths,
         }}]})
     };
     let refused = |answer: &Value| -> Vec<(String, String)> {
@@ -571,28 +614,26 @@ async fn a_media_path_folder_missing_or_unreadable_is_refused_and_a_read_only_on
     let answer = call(
         &app,
         "settings_save",
-        library(json!({
-            "films": {"path": films}, "gone": {"path": gone},
-            "locked": {"path": locked}, "file": {"path": file},
-        })),
+        library(json!([
+            {"id": "films", "path": films}, {"id": "gone", "path": gone},
+            {"id": "locked", "path": locked}, {"id": "file", "path": file},
+        ])),
     )
     .await;
     // Root reads any folder, as on a runner in a container.
     let can_lock = std::fs::read_dir(&locked).is_err();
     std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755)).expect("unlock");
-    let mut expected = vec![
-        pair("media_paths.file.path", "not a folder"),
-        pair("media_paths.gone.path", "no such folder"),
-    ];
+    let mut expected = vec![pair("media_paths.gone.path", "no such folder")];
     if can_lock {
         expected.push(pair("media_paths.locked.path", "cannot be read"));
     }
+    expected.push(pair("media_paths.file.path", "not a folder"));
     assert_eq!(refused(&answer), expected, "{answer}");
 
     let answer = call(
         &app,
         "settings_save",
-        library(json!({"films": {"path": films}, "kept": {"path": read_only}})),
+        library(json!([{"id": "films", "path": films}, {"id": "kept", "path": read_only}])),
     )
     .await;
     assert_eq!(refused(&answer), [], "{answer}");
@@ -601,7 +642,10 @@ async fn a_media_path_folder_missing_or_unreadable_is_refused_and_a_read_only_on
     let answer = call(
         &app,
         "settings_save",
-        library(json!({"films": {"path": films, "holds": "film"}, "kept": {"path": read_only}})),
+        library(json!([
+            {"id": "films", "path": films, "placement": [{"kind": "film"}]},
+            {"id": "kept", "path": read_only},
+        ])),
     )
     .await;
     assert_eq!(

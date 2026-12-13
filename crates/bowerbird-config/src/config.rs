@@ -919,6 +919,28 @@ struct File {
     content: Result<Value, ValidationError>,
 }
 
+/// Rewrites the item `id` of kind `K` in `config_dir` when `rewrite` gives it a new shape, before
+/// Config loads it: for a key a later build removed, which the kind now refuses. `true` when it
+/// wrote. A missing file, or one that does not parse, is left for Config. Blocks on file I/O.
+pub fn rewrite_before_load<K: ConfigKind>(
+    config_dir: &Path,
+    id: &str,
+    rewrite: impl FnOnce(&Value) -> Option<Value>,
+) -> Result<bool, ConfigError> {
+    let path = config_dir.join(K::FOLDER).join(format!("{id}.yaml"));
+    let Some(File {
+        content: Ok(item), ..
+    }) = read_file(&path)?
+    else {
+        return Ok(false);
+    };
+    let Some(rewritten) = rewrite(&item) else {
+        return Ok(false);
+    };
+    write_atomically(&path, &render(&rewritten)?)?;
+    Ok(true)
+}
+
 /// `None` when the file does not exist.
 fn read_file(path: &Path) -> Result<Option<File>, ConfigError> {
     let text = match fs::read_to_string(path) {
@@ -1046,6 +1068,26 @@ mod tests {
         let path = file(dir, id);
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(path, text).unwrap();
+    }
+
+    #[test]
+    fn a_rewrite_before_load_runs_once() {
+        let dir = TempDir::new().unwrap();
+        write(&dir, "films", "path: /films\nold: 1\n");
+        let rewrite = |item: &Value| {
+            let mut item = item.as_object()?.clone();
+            item.remove("old")?;
+            Some(Value::Object(item))
+        };
+        let config_dir = dir.path().join("config");
+        assert!(rewrite_before_load::<Library>(&config_dir, "films", rewrite).unwrap());
+        let written = fs::read(file(&dir, "films")).unwrap();
+        assert_eq!(written, b"path: /films\n");
+        assert!(!rewrite_before_load::<Library>(&config_dir, "films", rewrite).unwrap());
+        assert_eq!(fs::read(file(&dir, "films")).unwrap(), written);
+        assert!(!rewrite_before_load::<Library>(&config_dir, "gone", rewrite).unwrap());
+        let (_, libraries) = config(&dir);
+        assert!(libraries.borrow().contains_key(&LibraryId::new("films")));
     }
 
     #[test]
@@ -1326,7 +1368,7 @@ mod tests {
     #[test]
     fn a_library_under_another_id_is_refused_at_check_and_load() {
         let dir = TempDir::new().unwrap();
-        let library = "media_paths: {films: {path: /films}}\ndefault_media_path: films\n";
+        let library = "media_paths: [{id: films, path: /films}]\n";
         for id in ["library", "films"] {
             let path = dir.path().join(format!("config/library/{id}.yaml"));
             fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -1336,8 +1378,7 @@ mod tests {
         let libraries = config.kind::<bowerbird_core::Library>().unwrap();
         let loaded: Vec<String> = libraries.borrow().keys().map(ToString::to_string).collect();
         assert_eq!(loaded, ["library"]);
-        let item =
-            json!({"media_paths": {"films": {"path": "/films"}}, "default_media_path": "films"});
+        let item = json!({"media_paths": [{"id": "films", "path": "/films"}]});
         let changes = |id: &str| {
             vec![Change {
                 kind: "library".into(),

@@ -222,7 +222,8 @@ pub struct PlacementExplainInput {
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct PlacementExplainOutput {
     pub title: Title,
-    pub choice: MediaPathChoice,
+    /// Null when no Media path takes the Title.
+    pub choice: Option<MediaPathChoice>,
 }
 
 pub struct PlacementExplain {
@@ -233,8 +234,10 @@ pub struct PlacementExplain {
 impl Operation for PlacementExplain {
     const NAME: &'static str = "placement_explain";
     const DESCRIPTION: &'static str = "Say which Media path a Title's files go to and why: the Media path \
-        its files are already in, else the one picked at want_add, else the one holding \
-        its narrowest Tag, else the default Media path. Changes nothing.";
+        its files are already in, else the one picked at want_add, else the first Media path, \
+        in media_path_list's order, with a placement rule the Title matches (its Kind and every \
+        Tag the rule names); `rule` is the rule that chose it. `choice` is null when no Media \
+        path takes the Title. Changes nothing.";
     const READ_ONLY: bool = true;
     type Input = PlacementExplainInput;
     type Output = PlacementExplainOutput;
@@ -252,10 +255,8 @@ impl Operation for PlacementExplain {
                 Ok((title, placed))
             })
             .await?;
-        let choice = self
-            .placement
-            .choose(&title, &placed)
-            .ok_or_else(no_library)?;
+        let library = self.placement.library().ok_or_else(no_library)?;
+        let choice = crate::media_path_choice::choose(&library, &title, &placed);
         Ok(PlacementExplainOutput { title, choice })
     }
 }

@@ -159,6 +159,22 @@ pub(crate) fn pick_media_path(
     write_title(connection, &title)
 }
 
+/// [`pick_media_path`] for a Title with no pick yet, as an Import's root folder does: a person's
+/// pick stands.
+pub fn pick_media_path_unless_picked(
+    connection: &Connection,
+    title_id: &TitleId,
+    media_path_id: &MediaPathId,
+) -> Result<(), StoreError> {
+    if read_title(connection, title_id)?
+        .picked_media_path_id
+        .is_none()
+    {
+        pick_media_path(connection, title_id, media_path_id)?;
+    }
+    Ok(())
+}
+
 /// The one refusal of every operation that makes, re-aims or follows a Want: a conflict
 /// when `title`'s files would go to a read-only Media path.
 pub fn refuse_read_only_media_path(

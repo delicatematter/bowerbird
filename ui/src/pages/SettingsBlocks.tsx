@@ -4,9 +4,9 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { call } from "../api";
 import { Confirm, useConfirm } from "../confirm";
 import { Ago, Empty, ErrorBox, Loading, useLibraryConfig, useLoad, useMediaPaths } from "../common";
-import { MediaPathForm } from "../media-path-form";
+import { MediaPathForm, ruleWords, type NewMediaPath } from "../media-path-form";
 import { useLocation } from "../router";
-import { AddBox, FieldEditor, SecretNamesUnder, defaults, useDraft, type Access } from "../fields";
+import { AddBox, FieldEditor, HelpMark, SecretNamesUnder, defaults, useDraft, type Access } from "../fields";
 import { at, withAt } from "../tree";
 import type { LiveMessage } from "../live";
 import HOMES from "../settings-homes.json";
@@ -17,6 +17,7 @@ import type {
   Field,
   Item,
   MediaPathStatus,
+  PlacementRule,
   SaveFieldError,
   SettingsGetOutput,
 } from "../types";
@@ -112,6 +113,14 @@ const LIBRARY = "library";
 
 const mapping = (value: unknown) =>
   value !== null && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined;
+
+/** The Library item's `media_paths`, in order. */
+const mediaPathList = (value: unknown) => (Array.isArray(value) ? value.filter((entry) => mapping(entry) !== undefined) : undefined);
+
+const idOf = (mediaPath: unknown) => {
+  const id = at(mediaPath, "id");
+  return typeof id === "string" ? id : "";
+};
 
 /** A built-in item a Config item of the same id would replace, such as a built-in Profile. */
 export type Seed = { id: string; item: unknown; label: string };
@@ -269,7 +278,7 @@ function ItemPanel(props: {
     // Each Media path is edited in its own panel (`MediaPaths`).
     shows: (field) => !(kind === LIBRARY && field.key === "media_paths"),
     inForce: inForce && ((field) => inForce(id, item, field)),
-    media_paths: kind === LIBRARY ? Object.keys(mapping(at(item, "media_paths")) ?? {}) : undefined,
+    media_paths: kind === LIBRARY ? (mediaPathList(at(item, "media_paths")) ?? []).map(idOf) : undefined,
   };
   const remove = () => {
     // A new item is only dropped: null against null leaves no draft.
@@ -359,23 +368,30 @@ export function MediaPaths() {
     const original = file?.item ?? undefined;
     const drafted = draft.items[`${LIBRARY}/${LIBRARY}`];
     const item = drafted ? drafted.item : original;
-    const media_paths = mapping(at(item, "media_paths"));
-    const was = mapping(at(original, "media_paths")) ?? {};
+    const media_paths = mediaPathList(at(item, "media_paths"));
+    const was = mediaPathList(at(original, "media_paths")) ?? [];
     const mediaPathField = schema.value.fields.library?.find((field) => field.key === "media_paths")?.item ?? undefined;
     const statuses = loaded.value.media_paths;
-    const ids = [...new Set([...Object.keys(statuses), ...Object.keys(was), ...Object.keys(media_paths ?? {})])];
+    // Config's order; one removed in the draft stays in view to undo.
+    const ids = [
+      ...new Set([...(media_paths ?? []).map(idOf), ...was.map(idOf), ...statuses.map((status) => status.media_path_id)]),
+    ];
     const errors = draft.errors.filter((error) => error.kind === LIBRARY && error.id === LIBRARY);
-    const setMediaPath = (id: string, media_path: unknown, isDefault = false) => {
-      const next = { ...media_paths };
-      if (media_path === undefined) delete next[id];
-      else next[id] = media_path;
-      const library = { ...mapping(item), media_paths: next, ...(isDefault ? { default_media_path: id } : {}) };
+    const setMediaPath = (id: string, media_path: unknown) => {
+      const next = [...(media_paths ?? [])];
+      const index = next.findIndex((entry) => idOf(entry) === id);
+      if (media_path === undefined) {
+        if (index >= 0) next.splice(index, 1);
+      } else if (index >= 0) {
+        next[index] = media_path;
+      } else {
+        // An undo puts it back where it was; a new one goes first.
+        const old = was.findIndex((entry) => idOf(entry) === id);
+        next.splice(Math.max(0, Math.min(old, next.length)), 0, media_path);
+      }
+      const library = { ...mapping(item), media_paths: next };
       draft.setItem(LIBRARY, LIBRARY, library, file ? original : undefined);
     };
-    const held = Object.values(media_paths ?? {}).flatMap((media_path) => {
-      const holds = at(media_path, "holds");
-      return typeof holds === "string" ? [holds] : [];
-    });
     const whole = errors.filter((error) => error.field === "media_paths");
     return (
       <>
@@ -389,10 +405,10 @@ export function MediaPaths() {
             <MediaPathPanel
               key={id}
               id={id}
-              status={statuses[id]}
+              status={statuses.find((status) => status.media_path_id === id)}
               field={media_paths && mediaPathField}
-              value={media_paths?.[id]}
-              was={was[id]}
+              value={media_paths?.find((entry) => idOf(entry) === id)}
+              was={was.find((entry) => idOf(entry) === id)}
               errors={errors.filter((error) => error.field === `media_paths.${id}` || error.field.startsWith(`media_paths.${id}.`))}
               onChange={(media_path) => setMediaPath(id, media_path)}
               scanning={!!running[id]}
@@ -405,11 +421,8 @@ export function MediaPaths() {
             key={ids.join(" ")}
             className="media-path-form"
             taken={ids}
-            held={held}
-            tags={loaded.value.tags}
-            offerDefault={ids.length > 0}
             refused={[]}
-            onAdd={setMediaPath}
+            onAdd={(media_path: NewMediaPath) => setMediaPath(media_path.id, media_path)}
           />
         )}
       </>
@@ -460,6 +473,8 @@ function MediaPathPanel(props: {
     errorOf,
   };
   const storage = field?.fields.find((child) => child.key === "storage");
+  const placementField = field?.fields.find((child) => child.key === "placement");
+  const rules = (Array.isArray(at(value ?? was, "placement")) ? at(value ?? was, "placement") : status?.placement ?? []) as PlacementRule[];
   const filesystem = storage?.fields.find((child) => child.key === "storage.filesystem");
   const [storageOpen, setStorageOpen] = useState(at(value, "storage.filesystem") != null);
   const showStorage = storageOpen || errors.some((error) => error.field.startsWith(`media_paths.${id}.storage`));
@@ -565,22 +580,51 @@ function MediaPathPanel(props: {
       {field && !removed ? (
         <>
           {field.fields
-            .filter((child) => child !== storage)
+            .filter((child) => child !== storage && child !== placementField && child.key !== "id")
             .map((child) => (
               <FieldEditor key={child.key} field={child} access={access} />
             ))}
+          {placementField && <Rules field={placementField} rules={rules} />}
           {showStorage && filesystem && <FieldEditor field={filesystem} access={access} />}
         </>
       ) : (
         status && (
-          <dl className="fields">
-            <dt>Path</dt>
-            <dd>
-              <code>{status.path}</code>
-            </dd>
-          </dl>
+          <>
+            <dl className="fields">
+              <dt>Path</dt>
+              <dd>
+                <code>{status.path}</code>
+              </dd>
+            </dl>
+            {placementField && <Rules field={placementField} rules={rules} />}
+          </>
         )
       )}
+    </div>
+  );
+}
+
+/** A Media path's placement rules, one chip each, in order. #956 edits them here. */
+function Rules({ field, rules }: { field: Field; rules: PlacementRule[] }) {
+  return (
+    <div className="field" data-key="placement">
+      <span className="field-key">
+        <code>placement</code>
+        <HelpMark field={field} name="placement" />
+      </span>
+      <div className="field-value">
+        {rules.length === 0 ? (
+          <span className="muted">None</span>
+        ) : (
+          <ul className="tags">
+            {rules.map((rule, index) => (
+              <li key={index} className="tag">
+                {ruleWords(rule)}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
     </div>
   );
 }

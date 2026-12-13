@@ -7,7 +7,7 @@ mkdir -p ~/.config/bowerbird-local/{state,secrets,cache,key,qbittorrent} ~/Downl
 chmod 700 ~/.config/bowerbird-local/{secrets,key}
 cp local/settings.example.yaml ~/.config/bowerbird-local/state/settings.yaml
 BOWERBIRD_COMMIT=$(git rev-parse HEAD) docker compose -f local/compose.yaml up -d --build   # start
-open http://127.0.0.1:7979   # first visit: create the account; Media paths /library/movies holds film, /library/series holds show, /library/standup holds standup
+open http://127.0.0.1:7979   # first visit: create the account; Media paths, in order: /library/standup for films and shows tagged standup, /library/series for shows, /library/movies for films
 docker compose -f local/compose.yaml down   # stop
 docker compose -f local/compose.yaml down && rm -rf ~/.config/bowerbird-local/{state,secrets,cache,key,qbittorrent}   # wipe
 ```

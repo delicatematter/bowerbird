@@ -2,7 +2,7 @@ import { useState, type FormEvent } from "react";
 import { call, type OperationError } from "../api";
 import { ErrorBox, Loading, toOperationError, useAction, useChoices, useLibraryConfig, useLoad, useMediaPaths } from "../common";
 import type { LiveMessage } from "../live";
-import { MediaPathForm, type NewMediaPath } from "../media-path-form";
+import { MediaPathForm, ruleWords, type NewMediaPath } from "../media-path-form";
 import { ProfileSelect } from "../profile-select";
 import { navigate, useLocation } from "../router";
 import { Switch } from "../switch";
@@ -77,13 +77,6 @@ function fieldOf(error: OperationError | undefined): [string, string] | undefine
 
 const LIBRARY = { kind: "library", id: "library" };
 
-/** A holds clash between two Media paths is named on whichever comes later by name; here it is about the new one. */
-function aboutTheNewOne(error: SaveFieldError, mediaPathId: string): SaveFieldError {
-  const other = /^media_paths\.([^.]+)\.holds$/.exec(error.field)?.[1];
-  if (!other || other === mediaPathId || error.message !== `taken by ${mediaPathId}`) return error;
-  return { ...error, field: `media_paths.${mediaPathId}.holds`, message: `taken by ${other}` };
-}
-
 function Paths({ onNext }: { onNext: () => void }) {
   const media_paths = useMediaPaths();
   const library = useLibraryConfig();
@@ -94,20 +87,18 @@ function Paths({ onNext }: { onNext: () => void }) {
   const failed = [media_paths, library].find((load) => load.status === "failed");
   if (failed?.status === "failed") return <ErrorBox error={failed.error} />;
   if (media_paths.status !== "ready" || library.status !== "ready") return <Loading />;
-  const added = Object.entries(media_paths.value.media_paths);
+  const added = media_paths.value.media_paths;
   const found = library.value.kinds[0];
   const file = found?.items.find((entry) => entry.id === LIBRARY.id);
   const item = (file?.item ?? {}) as Record<string, unknown>;
-  const paths = (item.media_paths as Record<string, { holds?: string }> | undefined) ?? {};
-  const add = (mediaPathId: string, mediaPath: NewMediaPath, isDefault: boolean) => {
-    const next = { ...paths, [mediaPathId]: mediaPath };
-    const first = Object.keys(next).length === 1 || item.default_media_path === undefined;
-    const saved = { ...item, media_paths: next, default_media_path: first || isDefault ? mediaPathId : item.default_media_path };
+  const paths = Array.isArray(item.media_paths) ? (item.media_paths as { id?: string }[]) : [];
+  const add = (mediaPath: NewMediaPath) => {
+    const saved = { ...item, media_paths: [mediaPath, ...paths] };
     setRefused([]);
     run(
       () => call<SettingsSaveOutput>("settings_save", { config: [{ ...LIBRARY, item: saved }] }),
       (answer) => {
-        setRefused(answer.errors.map((e) => aboutTheNewOne(e, mediaPathId)));
+        setRefused(answer.errors);
         if (answer.errors.length === 0) setRound(round + 1);
       },
     );
@@ -117,15 +108,15 @@ function Paths({ onNext }: { onNext: () => void }) {
       {added.length > 0 && (
         <table className="list">
           <tbody>
-            {added.map(([id, media_path]) => (
-              <tr key={id}>
+            {added.map((media_path) => (
+              <tr key={media_path.media_path_id}>
                 <td>
-                  <code>{id}</code>
+                  <code>{media_path.media_path_id}</code>
                 </td>
                 <td>
                   <code>{media_path.path}</code>
                 </td>
-                <td>{media_path.holds ?? <span className="muted">—</span>}</td>
+                <td>{media_path.placement.map(ruleWords).join(", ") || <span className="muted">—</span>}</td>
               </tr>
             ))}
           </tbody>
@@ -150,10 +141,7 @@ function Paths({ onNext }: { onNext: () => void }) {
         <MediaPathForm
           key={round}
           className="sign-in-form"
-          taken={Object.keys(paths)}
-          held={Object.values(paths).flatMap((p) => (p.holds ? [p.holds] : []))}
-          tags={media_paths.value.tags}
-          offerDefault={added.length > 0}
+          taken={paths.flatMap((p) => (p.id ? [p.id] : []))}
           refused={refused}
           disabled={busy}
           autoFocus
@@ -282,7 +270,7 @@ function ImportStep({ onNext }: { onNext: () => void }) {
   if (run.status === "failed") return <ErrorBox error={run.error} />;
   if (media_paths.status === "failed") return <ErrorBox error={media_paths.error} />;
   const state = run.value;
-  const mediaPathIds = Object.entries(media_paths.value.media_paths).filter(([, r]) => r.holds).map(([id]) => id);
+  const mediaPathIds = media_paths.value.media_paths.map((media_path) => media_path.media_path_id);
   const profileId = profile ?? choices.value.new_want_profile_id;
   const input = () => {
     const access = (source: Source) =>

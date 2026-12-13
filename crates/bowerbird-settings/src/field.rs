@@ -122,7 +122,7 @@ impl Field {
             Shape::List => {
                 if let (Some(items), Some(item)) = (value.as_array(), &self.item) {
                     for (index, entry) in items.iter().enumerate() {
-                        item.check(&format!("{key}.{index}"), entry, out);
+                        item.check(&entry_key(key, index, entry), entry, out);
                     }
                 }
                 value.is_array()
@@ -146,6 +146,15 @@ impl Field {
         if !fits {
             out.push(ValidationError::new(key, self.expects.clone()));
         }
+    }
+}
+
+/// A list entry's key: by its `id` when it has one, as a Media path does, so a refusal names
+/// it however the list is ordered; else by its index.
+fn entry_key(key: &str, index: usize, entry: &Value) -> String {
+    match entry.get("id").and_then(Value::as_str) {
+        Some(id) => format!("{key}.{id}"),
+        None => format!("{key}.{index}"),
     }
 }
 
@@ -198,7 +207,8 @@ impl Field {
             (Shape::Group, value, _) => drop_in_group(&self.fields, &self.key, key, value, dropped),
             (Shape::List, Value::Array(items), Some(item)) => {
                 for (index, entry) in items.iter_mut().enumerate() {
-                    item.drop_unknown(&format!("{key}.{index}"), entry, dropped);
+                    let at = entry_key(key, index, entry);
+                    item.drop_unknown(&at, entry, dropped);
                 }
             }
             (Shape::Map, Value::Object(entries), Some(item)) => {

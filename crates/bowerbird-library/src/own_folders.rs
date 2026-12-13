@@ -58,7 +58,7 @@ impl OwnFolders {
         let media_paths: Vec<(&MediaPathId, Resolved)> = library
             .media_paths
             .iter()
-            .map(|(id, media_path)| (id, Resolved::new(&media_path.path)))
+            .map(|media_path| (&media_path.id, Resolved::new(&media_path.path)))
             .collect();
         let mut found = BTreeMap::new();
         for (id, media_path) in &media_paths {
@@ -210,18 +210,13 @@ mod tests {
         Library {
             media_paths: media_paths
                 .iter()
-                .map(|(id, path)| {
-                    (
-                        MediaPathId::new(*id),
-                        MediaPath {
-                            path: path.clone(),
-                            storage: Storage::default(),
-                            holds: None,
-                        },
-                    )
+                .map(|(id, path)| MediaPath {
+                    id: MediaPathId::new(*id),
+                    path: path.clone(),
+                    storage: Storage::default(),
+                    placement: Vec::new(),
                 })
                 .collect(),
-            default_media_path: MediaPathId::new(media_paths[0].0),
             naming: Default::default(),
             max_gone_percent: 10,
             auto_adopt: true,

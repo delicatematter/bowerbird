@@ -557,6 +557,7 @@ export function MediaPathValue({ title }: { title: Title }) {
     ) : (
       <ErrorBox error={loaded.error} />
     );
+  if (!loaded.value.choice) return <Link to="/settings/library">None</Link>;
   const { media_path_id, path } = loaded.value.choice;
   return (
     <>

@@ -107,29 +107,43 @@ async fn a_newer_build_keeps_the_stored_state() {
         session,
     };
 
+    // The fixture's library.yaml holds `holds` and `default_media_path`, which start rewrites.
     let media_paths = bowerbird.call("media_path_list", json!({})).await;
-    let media_paths: Vec<(&str, &str, &str)> = media_paths["media_paths"]
-        .as_object()
+    let media_paths: Vec<(&str, &Value, &str)> = media_paths["media_paths"]
+        .as_array()
         .unwrap()
         .iter()
-        .map(|(id, media_path)| {
+        .map(|media_path| {
+            let id = media_path["media_path_id"].as_str().unwrap();
             let path = media_path["path"].as_str().unwrap();
-            (id.as_str(), media_path["holds"].as_str().unwrap(), path)
+            (id, &media_path["placement"], path)
         })
         .collect();
     let base = "/tmp/bowerbird-kept-state/library";
+    let standup = json!([
+        {"kind": "film", "tags": ["standup"]},
+        {"kind": "show", "tags": ["standup"]},
+    ]);
     assert_eq!(
         media_paths,
         [
-            ("movies", "film", &*format!("{base}/movies")),
-            ("series", "show", &*format!("{base}/series")),
-            ("standup", "standup", &*format!("{base}/standup")),
+            ("standup", &standup, &*format!("{base}/standup")),
+            (
+                "series",
+                &json!([{"kind": "show"}]),
+                &*format!("{base}/series")
+            ),
+            (
+                "movies",
+                &json!([{"kind": "film"}]),
+                &*format!("{base}/movies")
+            ),
         ],
-        "Media paths"
+        "Media paths, in the order the old file chose them"
     );
 
     let titles = bowerbird.call("title_list", json!({"held": null})).await;
-    let mut held = Vec::new();
+    let (mut held, mut placed) = (Vec::new(), Vec::new());
     for item in titles["items"].as_array().unwrap() {
         let id = item["title"]["id"].as_str().unwrap();
         let title = bowerbird
@@ -145,7 +159,43 @@ async fn a_newer_build_keeps_the_stored_state() {
             })
             .collect();
         held.push(json!([item["title"]["name"], files]));
+        let explained = bowerbird
+            .call("placement_explain", json!({"title_id": id}))
+            .await;
+        let choice = &explained["choice"];
+        placed.push(json!([
+            item["title"]["name"],
+            choice["media_path_id"],
+            choice["reason"]
+        ]));
     }
+    // Where the old file chose: films to movies, the show to series.
+    assert_eq!(
+        placed,
+        [
+            json!(["Arrival", "movies", "already_there"]),
+            json!(["Dune", "movies", "rule"]),
+            json!(["Heat", "movies", "already_there"]),
+            json!(["Severance", "series", "already_there"]),
+        ],
+        "every Title goes where it went"
+    );
+    let dune = titles["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|item| item["title"]["name"] == "Dune")
+        .map(|item| item["title"]["id"].clone())
+        .unwrap();
+    let tag = json!({"title_id": dune, "tag": "standup"});
+    bowerbird.call("tag_add", tag).await;
+    let explained = bowerbird
+        .call("placement_explain", json!({"title_id": dune}))
+        .await;
+    assert_eq!(
+        explained["choice"]["media_path_id"], "standup",
+        "a stand-up film still goes to standup: {explained}"
+    );
     assert_eq!(
         held,
         [

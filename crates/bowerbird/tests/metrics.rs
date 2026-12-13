@@ -73,8 +73,7 @@ async fn a_small_run_scrapes_every_new_name_with_a_true_value() {
     // An Indexer on a port nothing listens on: its one request fails without leaving the
     // machine.
     let library = json!({"kind": "library", "id": "library", "item": {
-        "media_paths": {"films": {"path": media, "holds": "film"}},
-        "default_media_path": "films",
+        "media_paths": [{"id": "films", "path": media, "placement": [{"kind": "film"}]}],
     }});
     let indexer = json!({"kind": "indexer", "id": "one", "item": {
         "script": "tracker_one",

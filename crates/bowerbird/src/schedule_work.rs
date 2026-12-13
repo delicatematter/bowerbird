@@ -183,13 +183,13 @@ mod tests {
         assert_eq!(state["unfinished"], true, "{state}");
         let library = |media_paths: Value| {
             json!({"config": [{"kind": "library", "id": "library", "item": {
-                "media_paths": media_paths, "default_media_path": "media",
+                "media_paths": media_paths,
             }}]})
         };
         let saved = call(
             &registry,
             "settings_save",
-            library(json!({"media": {"path": media}})),
+            library(json!([{"id": "media", "path": media}])),
         )
         .await;
         assert_eq!(saved["errors"], json!([]), "{saved}");
@@ -226,7 +226,10 @@ mod tests {
         let titles = call(&registry, "title_list", json!({})).await;
         assert_eq!(titles["total"], 1, "the scan took it in: {titles}");
 
-        let inside = library(json!({"media": {"path": media}, "inside": {"path": film}}));
+        let inside = library(json!([
+            {"id": "media", "path": media},
+            {"id": "inside", "path": film},
+        ]));
         let refused = call(&registry, "settings_save", inside).await;
         assert_eq!(
             refused["errors"][0]["field"], "media_paths.inside.path",

@@ -75,7 +75,12 @@ struct App {
 
 /// Every crate with operations exposes `register`; add one line here per crate, passing
 /// `settings.section()?` when it has a settings section.
-fn app(mut settings: Settings, folders: &Folders, secrets: Secrets) -> anyhow::Result<App> {
+fn app(
+    mut settings: Settings,
+    folders: &Folders,
+    secrets: Secrets,
+    keyless: Keyless,
+) -> anyhow::Result<App> {
     let mut registry = Registry::default();
     bowerbird_parser::register(&mut registry)?;
     let mut script_host = ScriptHost::new(bowerbird_script::ScriptLimits::default());
@@ -113,7 +118,7 @@ fn app(mut settings: Settings, folders: &Folders, secrets: Secrets) -> anyhow::R
         &store,
         &bus,
         &secrets,
-        Keyless::default(),
+        keyless,
     )?;
     let auth = Auth::new(
         settings.section()?,
@@ -125,6 +130,13 @@ fn app(mut settings: Settings, folders: &Folders, secrets: Secrets) -> anyhow::R
     let retention = Retention::new(store.clone(), bus.clone(), settings.section()?);
     let mut engine_settings: bowerbird_engine::EngineSettings = settings.section()?;
     let own_folders = own_folders.with("the Config folder", config_dir.clone());
+    if bowerbird_config::rewrite_before_load::<bowerbird_core::Library>(
+        &config_dir,
+        bowerbird_core::Library::ID,
+        bowerbird_library::old_library::rewrite,
+    )? {
+        tracing::info!("library.yaml: holds and default_media_path rewritten as placement rules");
+    }
     // A crate with a Config kind claims it here and hands the receiver to whatever uses it.
     let mut config =
         bowerbird_config::Config::new(config_dir, store.clone(), bus.clone(), secrets.clone());
@@ -404,7 +416,8 @@ async fn run() -> anyhow::Result<Exit> {
         schedules,
         store,
         saved,
-    } = tokio::task::spawn_blocking(move || app(settings, &folders, with)).await??;
+    } = tokio::task::spawn_blocking(move || app(settings, &folders, with, Keyless::default()))
+        .await??;
     warn_left_out(saved.running());
     serve::serve(
         Arc::new(registry),
@@ -432,16 +445,22 @@ pub(crate) fn test_app() -> (tempfile::TempDir, App) {
 /// sections claimed too.
 #[cfg(test)]
 pub(crate) fn app_in(dir: &std::path::Path) -> App {
-    try_app_in(dir).expect("app builds")
+    app_keyless(dir, Keyless::default())
 }
 
-/// [`app_in`], or why the start refused.
+/// [`app_in`] with the keyless sources at `keyless`, such as recorded answers.
 #[cfg(test)]
-pub(crate) fn try_app_in(dir: &std::path::Path) -> anyhow::Result<App> {
+pub(crate) fn app_keyless(dir: &std::path::Path, keyless: Keyless) -> App {
+    try_app_in(dir, keyless).expect("app builds")
+}
+
+/// [`app_keyless`], or why the start refused.
+#[cfg(test)]
+pub(crate) fn try_app_in(dir: &std::path::Path, keyless: Keyless) -> anyhow::Result<App> {
     let folders = Folders::under(dir);
     let secrets = Secrets::open(&folders.key, &folders.secrets)?;
     let settings = Loaded::new(Settings::load(&folders.state)?)?.settings;
-    let app = app(settings, &folders, secrets)?;
+    let app = app(settings, &folders, secrets, keyless)?;
     warn_left_out(app.saved.running());
     Ok(app)
 }
@@ -454,6 +473,18 @@ fn warn_left_out(settings: &bowerbird_settings::Effective) {
     for (key, origin) in &settings.not_secret_names {
         tracing::warn!(key, %origin, "not a Secret's name; left out");
     }
+}
+
+/// A source crate's recorded answers, every call answered with `file`; its URL.
+#[cfg(test)]
+pub(crate) async fn recorded(source: &str, file: &'static str) -> String {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join(format!("../{source}/tests/fixtures/recorded"));
+    bowerbird_http::testing::replay(dir, move |_| {
+        bowerbird_http::testing::Answer::Recorded(file.to_owned(), axum::http::StatusCode::OK)
+    })
+    .await
+    .expect("replay")
 }
 
 /// How the process ends: `serve` restarts to apply saved settings.
