@@ -2503,6 +2503,10 @@ button.help-mark:focus-visible {
   max-height: calc(90vh - 16px);
 }
 
+.add-dialog .actions {
+  align-items: center;
+}
+
 .dialog-scroll {
   min-height: 0;
   overflow-y: auto;

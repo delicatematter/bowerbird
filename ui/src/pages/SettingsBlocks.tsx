@@ -2,7 +2,7 @@
 // `settings-homes.json` gives it, each drawn from its Field.
 import { useState, type ReactNode } from "react";
 import { call } from "../api";
-import { Ago, Empty, ErrorBox, Loading, useLoad } from "../common";
+import { Ago, Empty, ErrorBox, Loading, rootReadOnly, useLoad } from "../common";
 import { FieldEditor, SecretNamesUnder, at, defaults, useDraft, withAt, type Access } from "../fields";
 import type { LiveMessage } from "../live";
 import HOMES from "../settings-homes.json";
@@ -334,8 +334,7 @@ export function Roots() {
 function RootPanel({ id, root, scanning }: { id: string; root: RootStatus; scanning: boolean }) {
   const { probe, storage } = root;
   const fromConfig = storage.placement_methods != null || storage.filesystem != null;
-  // The server gives no effective methods only to a Root its probe found read-only.
-  const readOnly = root.effective_methods.length === 0;
+  const readOnly = rootReadOnly(root);
   // Without Config or a probe the methods are only a default guess: say nothing about them.
   const known = !readOnly && (fromConfig || probe?.found != null);
   return (

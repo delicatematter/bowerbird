@@ -11,6 +11,7 @@ import type {
   ProfileId,
   ProfileListOutput,
   ProfileSummary,
+  RootStatus,
   WantState,
 } from "./types";
 import {
@@ -191,7 +192,7 @@ export function useAction() {
       .catch((e: unknown) => setError(toOperationError(e)))
       .finally(() => setPending(false));
   };
-  return { pending, error, run };
+  return { pending, error, run, clear: () => setError(undefined) };
 }
 
 /** "12 s ago", ticking; the full time on hover. */
@@ -261,6 +262,9 @@ export function useChoices(): Loaded<{ profiles: ProfileSummary[]; newWantProfil
     (change) => change.kind === "event" && change.event.name === "config_applied",
   );
 }
+
+/** The server gives no effective methods only to a Root its probe found read-only. */
+export const rootReadOnly = (root: RootStatus) => root.effective_methods.length === 0;
 
 export function ErrorBox({ error }: { error: OperationError }) {
   return (

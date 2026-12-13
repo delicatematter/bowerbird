@@ -19,7 +19,7 @@ import {
 import { type LiveMessage, liveDownload, named, useNow } from "../live";
 import { Link, navigate } from "../router";
 import { AddDialog, SearchLink, addWant, type Pick } from "../search";
-import { scopeAdding } from "../scope";
+import { scopeAdding } from "../scope-adding";
 import type {
   DownloadProgress,
   LibraryUnmatchedOutput,
@@ -167,7 +167,6 @@ export function TitlePage({ titleId }: { titleId: string }) {
 
       {!want && <Identify title={title} />}
 
-      {adding.error && <ErrorBox error={adding.error} />}
       {asking && (
         <AddDialog
           pick={pick}
@@ -178,13 +177,17 @@ export function TitlePage({ titleId }: { titleId: string }) {
           )}
           changing={!!want}
           adding={adding.pending}
+          error={adding.error}
           onAdd={(chosen, profileId, scope, rootId) =>
             adding.run(
               () => addWant(chosen, profileId, scope, rootId),
               () => setAsking(undefined),
             )
           }
-          onClose={() => setAsking(undefined)}
+          onClose={() => {
+            adding.clear();
+            setAsking(undefined);
+          }}
         />
       )}
 

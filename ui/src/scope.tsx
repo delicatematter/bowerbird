@@ -1,5 +1,5 @@
 // The Scope picker, shared by adding a Want and changing one on the show page.
-import type { Part, PartGroup, PartNumber, Scope } from "./types";
+import type { PartNumber, Scope } from "./types";
 import { PART_STATE_LABEL, countOf, episodeCode, pad, seasonLabel, specialsLast } from "./words";
 
 /** `held`: in the Library; kept in the Scope, else its Part goes `skipped`. */
@@ -37,30 +37,6 @@ export function scopeCounts(scope: Scope, episodes: Episode[]): { wanted: number
   const open = episodes.filter((episode) => !episode.held);
   const wanted = open.filter((episode) => inScope(scope, episode)).length;
   return { wanted, skipped: open.length - wanted };
-}
-
-/**
- * The Scope that adds `target` (a season, or one episode of it) to a show's Parts not
- * skipped. want_add replaces the Scope and skips every Part outside it, files or not, so
- * what is held or wanted must be named too. A season goes whole, which takes its later
- * episodes, only when it was whole before or is the target.
- */
-export function scopeAdding(seasons: PartGroup[], target: { season: number; number?: number }, base: Scope): Scope {
-  const takes = (part: Part) =>
-    part.state !== "skipped" ||
-    (part.season === target.season && (target.number === undefined || part.number === target.number));
-  const wasWhole = (season: number) =>
-    base.selection === "all" ? season !== 0 || !!base.specials : base.selection.seasons.includes(season);
-  const whole: number[] = [];
-  const chosen: PartNumber[] = [];
-  for (const { season, parts } of seasons) {
-    if (season == null) continue;
-    const taken = parts.filter(takes);
-    const asked = wasWhole(season) || (season === target.season && target.number === undefined);
-    if (asked && taken.length === parts.length) whole.push(season);
-    else for (const part of taken) if (part.number != null) chosen.push({ season, number: part.number });
-  }
-  return { ...base, selection: { seasons: whole, parts: chosen } };
 }
 
 export function ScopePicker(props: {
@@ -104,7 +80,15 @@ export function ScopePicker(props: {
           <button
             type="button"
             className={chosen ? "on" : undefined}
-            onClick={() => !chosen && choose(seasons.map((s) => s.season), [])}
+            onClick={() => {
+              if (chosen) return;
+              // As scopeAdding: a held season goes by its episodes.
+              const held = (s: Season) => s.episodes.every((e) => e.held);
+              choose(
+                seasons.filter((s) => !held(s)).map((s) => s.season),
+                seasons.filter(held).flatMap((s) => s.episodes.map(({ season, number }) => ({ season, number }))),
+              );
+            }}
           >
             Choose seasons or episodes
           </button>
@@ -120,6 +104,18 @@ export function ScopePicker(props: {
             const open = season.episodes.filter((e) => !e.held);
             const held = season.episodes.length - open.length;
             const picked = open.filter((e) => inScope(scope, e)).length;
+            if (!whole && open.length === 0) {
+              return (
+                <li key={season.season}>
+                  <span className="check held">
+                    <span className="pill pill-done">{PART_STATE_LABEL.available}</span>
+                    <span>
+                      {seasonLabel(season.season)} <span className="muted">{countOf(held, "episode")}</span>
+                    </span>
+                  </span>
+                </li>
+              );
+            }
             return (
               <li key={season.season}>
                 <label className="check">

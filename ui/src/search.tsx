@@ -15,6 +15,7 @@ import {
   WantPill,
   announceChange,
   forget,
+  rootReadOnly,
   toOperationError,
   useChoices,
   useLoad,
@@ -83,6 +84,8 @@ const keyOf = (pick: Pick) =>
   `${isShow(pick.kind) ? "show" : "film"}:${pick.ids?.tmdb_id ?? pick.ids?.tvdb_id ?? pick.ids?.imdb_id ?? pick.name}`;
 
 type Added = { status: "adding" } | { status: "added"; want: Want } | { status: "failed"; error: OperationError };
+
+const failedOf = (added?: Added) => (added?.status === "failed" ? added.error : undefined);
 
 /** The Want is saved even when matching fails: it shows as not matched, and Bowerbird retries. */
 export async function addWant(pick: Pick, profileId?: string, scope?: Scope, rootId?: string): Promise<{ want: Want }> {
@@ -230,16 +233,17 @@ export function SearchBar() {
         closeDialog();
         announceChange();
       },
-      (e: unknown) => {
-        setAdded((now) => ({ ...now, [key]: { status: "failed", error: toOperationError(e) } }));
-        closeDialog();
-      },
+      (e: unknown) => setAdded((now) => ({ ...now, [key]: { status: "failed", error: toOperationError(e) } })),
     );
   };
   const open_ = (pick: Pick) => {
     const done = added[keyOf(pick)];
     if (done?.status === "added") go(`/wants/${done.want.id}`);
-    else if (done?.status !== "adding") setAdding(pick);
+    else if (done?.status !== "adding") {
+      // A refusal answers the last try, not the next one.
+      if (done) setAdded(({ [keyOf(pick)]: _, ...rest }) => rest);
+      setAdding(pick);
+    }
   };
   const choose = ({ result: { title, known } }: Row) => {
     const path = known && knownPath(known);
@@ -324,6 +328,7 @@ export function SearchBar() {
         <AddDialog
           pick={adding}
           adding={added[keyOf(adding)]?.status === "adding"}
+          error={failedOf(added[keyOf(adding)])}
           onAdd={add}
           onClose={closeDialog}
         />
@@ -477,8 +482,10 @@ export function AddDialog(props: {
   onAdd: (pick: Pick, profileId: string, scope?: Scope, rootId?: string) => void;
   onClose: () => void;
   adding: boolean;
+  /** Why the last Add was refused. */
+  error?: OperationError;
 }) {
-  const { onAdd, onClose, adding } = props;
+  const { onAdd, onClose, adding, error } = props;
   // #465 (Anime), #466 (Daily show): the Kind choice comes back here once they work.
   const { pick } = props;
   const { kind } = pick;
@@ -511,6 +518,9 @@ export function AddDialog(props: {
   const { wanted, skipped } = scopeCounts(scope, episodes);
   const chosen = profile ?? (choices.status === "ready" ? choices.value.newWantProfileId : undefined);
   const manyRoots = roots.status === "ready" && Object.keys(roots.value.roots).length > 1;
+  const rootId = root ?? looked?.root_choice?.root_id;
+  const rootStatus = roots.status === "ready" && rootId !== undefined ? roots.value.roots[rootId] : undefined;
+  const readOnly = !!rootStatus && rootReadOnly(rootStatus);
   const ready = !!chosen && lookup.status !== "loading" && !adding;
   const form = useRef<HTMLFormElement>(null);
   // The dialog holds the keys from the start, so Enter adds without a click. The page behind
@@ -569,7 +579,7 @@ export function AddDialog(props: {
             <label htmlFor="add-profile">Profile</label>
           </dt>
           <dd>{chosen !== undefined && <ProfileSelect id="add-profile" value={chosen} onChange={setProfile} />}</dd>
-          {manyRoots && looked?.root_choice && (
+          {(manyRoots || readOnly) && looked?.root_choice && (
             <>
               <dt>
                 <label htmlFor="add-root">Root</label>
@@ -585,6 +595,12 @@ export function AddDialog(props: {
                   </select>
                 ) : (
                   looked.root_choice.root_id
+                )}
+                {readOnly && (
+                  <>
+                    {" "}
+                    <span className="pill pill-trouble">Read-only</span>
+                  </>
                 )}
               </dd>
             </>
@@ -609,6 +625,11 @@ export function AddDialog(props: {
           <button type="button" onClick={onClose}>
             Cancel
           </button>
+          {error && !adding && (
+            <span className="field-error" role="alert">
+              {error.message}
+            </span>
+          )}
         </div>
       </form>
     </div>,
