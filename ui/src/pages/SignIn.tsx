@@ -40,31 +40,29 @@ export function Setup({ state, onDone }: { state: SessionState; onDone: () => vo
   const { busy, error, submit } = useSubmit(() => setup(email, password), onDone);
   return (
     <Card title="Set up Bowerbird">
-      {state.password && (
-        <form className="sign-in-form" onSubmit={submit}>
-          <label>
-            Your email
-            <input type="email" autoComplete="username" required autoFocus value={email} onChange={(e) => setEmail(e.target.value)} />
-          </label>
-          <label>
-            Password
-            <input
-              type="password"
-              autoComplete="new-password"
-              required
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-            />
-          </label>
-          {error && <ErrorBox error={error} />}
-          <button type="submit" className="primary" disabled={busy}>
-            Create and sign in
-          </button>
-        </form>
-      )}
+      <form className="sign-in-form" onSubmit={submit}>
+        <label>
+          Your email
+          <input type="email" autoComplete="username" required autoFocus value={email} onChange={(e) => setEmail(e.target.value)} />
+        </label>
+        <label>
+          Password
+          <input
+            type="password"
+            autoComplete="new-password"
+            required
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+          />
+        </label>
+        {error && <ErrorBox error={error} />}
+        <button type="submit" className="primary" disabled={busy}>
+          Create and sign in
+        </button>
+      </form>
       {state.oidc ? (
         <>
-          {state.password && <p className="or muted">or</p>}
+          <p className="or muted">or</p>
           <OidcButton provider={state.oidc} />
         </>
       ) : null}
@@ -81,28 +79,26 @@ export function SignIn({ state, onDone }: { state: SessionState; onDone: () => v
   return (
     <Card title="Sign in">
       {oidcError && <ErrorBox error={{ kind: "unauthenticated", message: oidcError }} />}
-      {state.password && (
-        <form className="sign-in-form" onSubmit={submit}>
-          <label>
-            Email
-            <input type="email" autoComplete="username" required autoFocus value={email} onChange={(e) => setEmail(e.target.value)} />
-          </label>
-          <label>
-            Password
-            <input
-              type="password"
-              autoComplete="current-password"
-              required
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-            />
-          </label>
-          {error && <ErrorBox error={error} />}
-          <button type="submit" className="primary" disabled={busy}>
-            Sign in
-          </button>
-        </form>
-      )}
+      <form className="sign-in-form" onSubmit={submit}>
+        <label>
+          Email
+          <input type="email" autoComplete="username" required autoFocus value={email} onChange={(e) => setEmail(e.target.value)} />
+        </label>
+        <label>
+          Password
+          <input
+            type="password"
+            autoComplete="current-password"
+            required
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+          />
+        </label>
+        {error && <ErrorBox error={error} />}
+        <button type="submit" className="primary" disabled={busy}>
+          Sign in
+        </button>
+      </form>
       {state.oidc && <OidcButton provider={state.oidc} />}
     </Card>
   );

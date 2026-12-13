@@ -5,6 +5,7 @@
 mod auth;
 mod auth_settings;
 mod caller_names;
+mod credential;
 mod mcp_login;
 mod oidc;
 mod operations;

@@ -2427,7 +2427,8 @@ export type DownloadListOutput = {
 export type EventListOutput = {
   /**
    * The name of each User and Token an Event's `by` holds: a User's display name, else
-   * their email; a Token's name, kept once it is revoked. A removed User is absent (#725).
+   * their email; a Token's name, `removed` once it is revoked or expired. A removed User is
+   * absent (#725).
    */
   callers: Record<string, CallerName>;
   items: LoggedEvent[];
@@ -3937,8 +3938,6 @@ export type WarningListInput = {
 export type SessionState = {
   /** The OIDC provider's name, when OIDC sign-in is on. */
   oidc: string | null;
-  /** Email and password sign-in is on. */
-  password: boolean;
   /** No user exists: only setup, or a first OIDC sign-in, works. */
   setup: boolean;
   /** Who the bearer Session signs in as. */

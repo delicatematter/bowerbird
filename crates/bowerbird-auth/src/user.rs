@@ -4,12 +4,14 @@ use std::fmt;
 use std::str::FromStr;
 
 use bowerbird_core::date;
-use bowerbird_core::id::{ProfileId, SessionId, UserId};
+use bowerbird_core::id::{ProfileId, UserId};
 use bowerbird_store::want::{NewWantProfiles, UserNewWantProfile};
 use bowerbird_store::{StoreError, record};
 use rusqlite::{Connection, OptionalExtension, Row};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+
+use crate::credential;
 
 /// A user's email, trimmed and lowercased. Checked loosely: one `@` with something on
 /// either side and no spaces. Nothing is ever sent to it.
@@ -92,9 +94,6 @@ pub(crate) struct UserRecord {
     pub display_name: Option<String>,
     /// `None`: the user signs in through OIDC only.
     pub password_hash: Option<String>,
-    /// Every Session whose id sorts at or before this one is ended (a password reset). Ids
-    /// sort by creation, finer than a JWT's whole-second iat.
-    pub sessions_ended_through: Option<SessionId>,
     /// The Profile their last want_add named.
     pub new_want_profile_id: Option<ProfileId>,
     /// RFC 3339, UTC.
@@ -203,7 +202,6 @@ pub fn add(connection: &Connection, user: NewUser) -> Result<User, StoreError> {
         email: user.email,
         display_name: user.display_name,
         password_hash: user.password_hash,
-        sessions_ended_through: None,
         new_want_profile_id: None,
         added_at: date::timestamp(date::now_seconds()),
     };
@@ -268,13 +266,19 @@ pub fn set_display_name(
     })
 }
 
-/// Also ends every Session the user has so far: a reset password signs everyone out. A
-/// fresh id sorts after all of them, and before any signed in from now on.
-pub fn set_password(connection: &Connection, id: &UserId, hash: &str) -> Result<(), StoreError> {
-    update(connection, id, |user| {
+/// Also ends every Session the user has: a new password signs them out everywhere.
+pub fn set_password(
+    connection: &mut Connection,
+    id: &UserId,
+    hash: &str,
+) -> Result<(), StoreError> {
+    let transaction = connection.transaction()?;
+    update(&transaction, id, |user| {
         user.password_hash = Some(hash.to_owned());
-        user.sessions_ended_through = Some(SessionId::generate());
-    })
+    })?;
+    credential::end_sessions(&transaction, id)?;
+    transaction.commit()?;
+    Ok(())
 }
 
 /// The Profile the user's last want_add named; `None` for a user no longer there.
@@ -314,7 +318,7 @@ pub const NEW_WANT_PROFILES: NewWantProfiles = NewWantProfiles {
     every: new_want_profiles,
 };
 
-/// Its Tokens go with it, and its Sessions name a user no longer there.
+/// Its Sessions and Tokens go with it.
 pub fn remove(connection: &Connection, email: &Email) -> Result<User, StoreError> {
     let user = get(connection, email)?;
     connection.execute("DELETE FROM user WHERE id = ?1", [&user.id])?;

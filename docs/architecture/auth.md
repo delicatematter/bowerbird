@@ -19,7 +19,7 @@
 **Revisit if:** an instance is reachable by people the operator does not trust.
 
 ### Setup sets up no sign-in method
-**Chose:** the setup page offers the methods `auth` already turns on: email and password, and the OIDC button when `auth.oidc` is set. OIDC stays in the settings file.
+**Chose:** the setup page offers email and password, and the OIDC button when `auth.oidc` is set. OIDC stays in the settings file.
 **Over:** typing a provider's settings into the setup page.
 **Because:** these settings are locked: a wrong one could lock everyone out.
 **Revisit if:** settings become writable through an operation.
@@ -48,11 +48,11 @@
 **Because:** the project wants OIDC users added automatically. The cost: with a public provider such as Google and no allowed domains, anyone with an account gets in; the provider's own access policy, or `allowed_domains`, is the gate.
 **Revisit if:** a public provider is used without `allowed_domains`.
 
-### Tokens are JWTs with a record
-**Chose:** a Token is a JWT under the Signing key, as a Session is, plus a `token` row (id, user, name, made, ends). A Token is live while its row is: Revoke deletes the row, and so does removing its user. Expired rows go when the next Token is made.
-**Over:** an opaque value stored hashed; a JWT with no row, revoked through `revoked_session`.
-**Because:** the project's call (#521). Without a row nothing could list Tokens, and with one a second revocation list would only repeat it. The check costs one indexed lookup per request, as a Session's does.
-**Revisit if:** Tokens must be listed without the store.
+### One table of credentials
+**Chose:** every Session and Token is a JWT under the Signing key plus a `credential` row (id, user, kind, a Token's name, added, expires, revoked). It is valid while its row is there, not revoked and not expired: one lookup by id on every request. Sign-out deletes the Session's row, a password change deletes the user's Session rows, removing a user removes all theirs. Revoke marks a Token's row and keeps it, so Activity and `event_list`'s `callers` still name the Token. Retention forgets a Session's row once it expires, a Token's once it expired before the Event log's cutoff.
+**Over:** a deny-list of signed-out Sessions plus a per-user cutoff on time-sorted ids, beside a `token` row deleted at Revoke, with a revoked Token's name read back from its Events.
+**Because:** the project's call (#521) for Token rows: one mechanism ends both kinds, and the row a list needs is the row that ends it.
+**Revisit if:** the lookup shows in request latency.
 
 ### OIDC by hand, RS256 on aws-lc-rs
 **Chose:** our own authorization code flow with PKCE (`oidc.rs`). The ID token must be RS256, signed by a key from the provider's `jwks_uri`, fetched at each sign-in; then issuer, audience, `azp`, expiry and nonce are checked. The issuer must be https unless it is on loopback.
@@ -78,13 +78,13 @@
 **Because:** they must work without a Caller, and OIDC needs browser redirects, which no operation can answer. The files hold no data.
 
 ### Sessions are JWTs in local storage
-**Chose:** sign-in answers a JWT; the UI keeps it under one local-storage key and sends it as `Authorization: Bearer`, as agents send Tokens. Every request checks its signature, its expiry and the revocation list. No cookie is set anywhere.
+**Chose:** sign-in answers a JWT; the UI keeps it under one local-storage key and sends it as `Authorization: Bearer`, as agents send Tokens. Every request checks its signature and its row. A sign-in lasts 30 days. No cookie is set anywhere.
 **Over:** a random value in an HttpOnly cookie, stored hashed.
-**Because:** the project's call (#417). Its costs: a script running in the page can read the Session; nothing but the revocation list ends one before it expires.
+**Because:** the project's call (#417). Its cost: a script running in the page can read the Session.
 **Revisit if:** the UI ever renders content it did not write, such as HTML from a metadata source.
 
 ### HS256 by hand on `hmac` and `sha2`
-**Chose:** one 256-bit key, HMAC-SHA256 over the compact form, about 40 lines. The verifier accepts exactly the header `{"alg":"HS256","typ":"JWT"}`, compared byte for byte before the payload is read, and checks the signature in constant time. A Session's claims are `sub`, `jti` (a Session id), `iat`, `exp`; a Token's add `iss` (`public_url`) and `aud` (its MCP endpoint), and its `jti` is a Token id. Unknown claims are refused, so neither reads as the other, and a Token must name this `public_url`.
+**Chose:** one 256-bit key, HMAC-SHA256 over the compact form, about 40 lines. The verifier accepts exactly the header `{"alg":"HS256","typ":"JWT"}`, compared byte for byte before the payload is read, and checks the signature in constant time. Every JWT's claims are `sub`, `jti` (a Session or Token id), `aud` (`ui` for a Session, `mcp` for a Token) and `exp`; unknown claims are refused. The row must match `sub` and `aud`, so neither kind reads as the other.
 **Over:** a JWT crate.
 **Because:** only Bowerbird mints and verifies, so a shared key is enough, and both crates are already vetted. A crate brings algorithm choice, which is the classic JWT hole, and more for `cargo deny` to vet.
 **Revisit if:** something other than Bowerbird must verify a Session or a Token.
@@ -94,12 +94,6 @@
 **Over:** a file of its own beside the database; a key in settings, or one made at every start.
 **Because:** a restart must keep everyone signed in, and the key is then encrypted at rest like every other ([secrets.md](secrets.md)). Deleting it signs everyone out.
 **Revisit if:** two instances must accept each other's Sessions.
-
-### Revocation is a query on every request
-**Chose:** `revoked_session` holds a signed-out Session's id until its expiry; `UserRecord.sessions_ended_through` holds a Session id at a password change, and every Session whose id sorts at or before it is refused. A removed user's Sessions name a user that no longer exists. Sign-in drops the expired rows.
-**Over:** a copy in memory; a not-before time.
-**Because:** a revocation must outlive a restart, so it is in the store anyway. Ids sort by creation to the millisecond, so a sign-in right after a password change survives it, where `iat` is whole seconds.
-**Revisit if:** the query shows in request latency.
 
 ### OIDC finishes in the page that started it
 **Chose:** `/auth/oidc` answers the provider's URL and an opaque pending value, which the page keeps in session storage. The provider redirects to `/sign-in`, which posts the code, `state` and pending value to `/auth/oidc/callback`; that answers the Session's JWT.

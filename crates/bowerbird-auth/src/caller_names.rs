@@ -24,21 +24,15 @@ impl CallerName {
             removed: false,
         }
     }
-
-    fn removed(name: String) -> Self {
-        Self {
-            name,
-            removed: true,
-        }
-    }
 }
 
 /// Each of `bys` that is a User or Token id, with its name: a User's display name, else
-/// their email; a Token's name, which one whose record is gone keeps from its
-/// `token_added` and `token_revoked` Events. Unlisted: a removed User (#725), and a Token
-/// revoked before #714 logged those Events. One read per distinct id, not per Event.
+/// their email; a Token's name, `removed` once it is revoked or expired at `now`.
+/// Unlisted: a removed User (#725), and a Token retention forgot. One read per distinct
+/// id, not per Event.
 pub fn names<'a>(
     connection: &Connection,
+    now: i64,
     bys: impl IntoIterator<Item = &'a str>,
 ) -> Result<BTreeMap<String, CallerName>, StoreError> {
     let mut names = BTreeMap::new();
@@ -50,10 +44,7 @@ pub fn names<'a>(
             // #725: a removed User's name, from the Event its removal logs, goes here.
             user::read(connection, &id)?.map(|user| CallerName::live(user.name()))
         } else if let Ok(id) = by.parse::<TokenId>() {
-            match token::name(connection, &id)? {
-                Some(name) => Some(CallerName::live(name)),
-                None => token::logged_name(connection, &id)?.map(CallerName::removed),
-            }
+            token::name(connection, &id, now)?.map(|(name, removed)| CallerName { name, removed })
         } else {
             None
         };
@@ -68,8 +59,9 @@ pub fn names<'a>(
 mod tests {
     use bowerbird_store::Store;
 
+    use bowerbird_core::Caller;
+
     use super::*;
-    use crate::token::TokenClaims;
     use crate::user::{self, NewUser};
     use crate::{TABLES, token};
 
@@ -95,43 +87,48 @@ mod tests {
                 let ada = person(connection, "ada@example.com", Some("Ada"));
                 let bob = person(connection, "bob@example.com", None);
                 let blank = person(connection, "cy@example.com", Some("  "));
-                let agent = TokenClaims {
-                    iss: "https://bowerbird.example.com".into(),
-                    aud: "https://bowerbird.example.com/mcp".into(),
-                    sub: ada.clone(),
-                    jti: TokenId::generate(),
-                    iat: 0,
-                    exp: 86_400,
-                };
-                token::add(connection, &agent, "claude").unwrap();
-                let agent_id = agent.jti;
+                let agent_id = TokenId::generate();
+                token::add(connection, &agent_id, &ada, "claude", 0, 86_400).unwrap();
+                let revoked_id = TokenId::generate();
+                token::add(connection, &revoked_id, &ada, "old claude", 0, 86_400).unwrap();
+                token::revoke(connection, &revoked_id, &Caller::User(ada.clone())).unwrap();
                 let bys = [
                     ada.as_str(),
                     bob.as_str(),
                     blank.as_str(),
                     agent_id.as_str(),
+                    revoked_id.as_str(),
                     "user_00000000000000000",
                 ];
-                let names = names(connection, bys).unwrap();
+                let listed = names(connection, 1, bys).unwrap();
                 assert_eq!(
-                    names.get(ada.as_str()).map(|caller| caller.name.as_str()),
+                    listed.get(ada.as_str()).map(|caller| caller.name.as_str()),
                     Some("Ada")
                 );
                 assert_eq!(
-                    names.get(bob.as_str()).map(|caller| caller.name.as_str()),
+                    listed.get(bob.as_str()).map(|caller| caller.name.as_str()),
                     Some("bob@example.com")
                 );
                 assert_eq!(
-                    names.get(blank.as_str()).map(|caller| caller.name.as_str()),
+                    listed
+                        .get(blank.as_str())
+                        .map(|caller| caller.name.as_str()),
                     Some("cy@example.com")
                 );
-                assert_eq!(
-                    names
-                        .get(agent_id.as_str())
-                        .map(|caller| caller.name.as_str()),
-                    Some("claude")
-                );
-                assert_eq!(names.len(), 4, "removed ids: {names:?}");
+                let named = |id: &TokenId, name: &str, removed| {
+                    assert_eq!(
+                        listed.get(id.as_str()),
+                        Some(&CallerName {
+                            name: name.to_owned(),
+                            removed
+                        })
+                    );
+                };
+                named(&agent_id, "claude", false);
+                named(&revoked_id, "old claude", true);
+                let expired = names(connection, 86_400, [agent_id.as_str()]).unwrap();
+                assert!(expired[agent_id.as_str()].removed, "expired");
+                assert_eq!(listed.len(), 5, "removed ids: {listed:?}");
                 Ok(())
             })
             .await

@@ -266,7 +266,7 @@ pub struct TokenList {
 
 impl Operation for TokenList {
     const NAME: &'static str = "token_list";
-    const DESCRIPTION: &'static str = "List every live Token: the agent it was made for, the \
+    const DESCRIPTION: &'static str = "List every valid Token: the agent it was made for, the \
         user it signs in as, and when it ends. Agents get Tokens through MCP login only.";
     const READ_ONLY: bool = true;
     type Input = NoInput;
@@ -307,7 +307,7 @@ impl Operation for TokenRemove {
         let (token, logged) = self
             .auth
             .store()
-            .call(move |connection| token::remove(connection, &input.token_id, &context.caller))
+            .call(move |connection| token::revoke(connection, &input.token_id, &context.caller))
             .await?;
         self.auth.bus().publish(logged);
         Ok(token)

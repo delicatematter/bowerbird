@@ -67,7 +67,7 @@
 ### An Event's Caller is an id, named when read
 **Chose:** `by` stores the Caller's id (a Token's for an agent); `event_list` answers `callers`, each id's current name.
 **Over:** storing the name in the Event.
-**Because:** a display name changes and a Token is renamed by removing it; the id stays true. A Token whose record is gone keeps the name its newest `token_added` or `token_revoked` Event gave it, marked `removed`. That is one read per distinct Token on the page, through the partial index `event_token_id`: under a millisecond, where a scan of the whole log takes 60 ms at 200,000 Events. A removed User (#725), a Token revoked before #714 logged those Events, and one whose Events retention pruned have no name, so the id shows.
+**Because:** a display name changes and a Token is renamed by removing it; the id stays true. A revoked or expired Token keeps its name, marked `removed`, from its `credential` row, which retention keeps as long as it keeps Events ([auth.md](auth.md#one-table-of-credentials)). A removed User has no name (#725), so the id shows.
 **Revisit if:** a Sink receiver needs names, which it would have to resolve itself.
 
 ### Who an Event names is who asked, not what followed

@@ -1,0 +1,139 @@
+//! Sessions and Tokens: one JWT shape, and one table row each that says whether it is
+//! still valid.
+
+use bowerbird_core::id::{SessionId, TokenId, UserId};
+use bowerbird_store::StoreError;
+use rusqlite::{Connection, OptionalExtension};
+use serde::{Deserialize, Serialize};
+
+/// The claims of every Session and Token. `aud` says which: `ui` for a Session (stored as
+/// `kind` `session`), `mcp` for an agent's Token (`kind` `token`). The ids check their
+/// prefix, so a Session's `jti` never reads as a Token's. Unknown fields are refused.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "aud", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Claims {
+    Ui {
+        sub: UserId,
+        jti: SessionId,
+        /// Unix seconds after which it is refused.
+        exp: i64,
+    },
+    Mcp {
+        sub: UserId,
+        jti: TokenId,
+        exp: i64,
+    },
+}
+
+impl Claims {
+    pub fn sub(&self) -> &UserId {
+        match self {
+            Self::Ui { sub, .. } | Self::Mcp { sub, .. } => sub,
+        }
+    }
+
+    fn jti(&self) -> &str {
+        match self {
+            Self::Ui { jti, .. } => jti.as_str(),
+            Self::Mcp { jti, .. } => jti.as_str(),
+        }
+    }
+
+    pub fn exp(&self) -> i64 {
+        match self {
+            Self::Ui { exp, .. } | Self::Mcp { exp, .. } => *exp,
+        }
+    }
+
+    /// The `credential.kind` it is stored as.
+    fn kind(&self) -> &'static str {
+        match self {
+            Self::Ui { .. } => "session",
+            Self::Mcp { .. } => "token",
+        }
+    }
+}
+
+/// Records a new credential, valid from `now` until its `exp`. `name` is a Token's.
+pub fn add(
+    connection: &Connection,
+    claims: &Claims,
+    name: Option<&str>,
+    now: i64,
+) -> Result<(), StoreError> {
+    connection.execute(
+        "INSERT INTO credential (id, user_id, kind, name, added_at, expires_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        (
+            claims.jti(),
+            claims.sub(),
+            claims.kind(),
+            name,
+            now,
+            claims.exp(),
+        ),
+    )?;
+    Ok(())
+}
+
+/// Whether the row of the credential `claims` describe is there, for the same user and
+/// kind, and not revoked. Expiry is the JWT's `exp`, which `SigningKey::read` checks.
+pub fn valid(connection: &Connection, claims: &Claims) -> Result<bool, StoreError> {
+    Ok(connection
+        .query_row(
+            "SELECT 1 FROM credential
+             WHERE id = ?1 AND user_id = ?2 AND kind = ?3 AND NOT revoked",
+            (claims.jti(), claims.sub(), claims.kind()),
+            |_| Ok(()),
+        )
+        .optional()?
+        .is_some())
+}
+
+/// Sign-out.
+pub fn end_session(connection: &Connection, id: &SessionId) -> Result<(), StoreError> {
+    connection.execute(
+        "DELETE FROM credential WHERE id = ?1 AND kind = 'session'",
+        [id],
+    )?;
+    Ok(())
+}
+
+/// Every Session of the user, at a password change.
+pub fn end_sessions(connection: &Connection, user: &UserId) -> Result<(), StoreError> {
+    connection.execute(
+        "DELETE FROM credential WHERE user_id = ?1 AND kind = 'session'",
+        [user],
+    )?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn claims_refuse_a_mismatched_id_and_unknown_fields() {
+        let claims = Claims::Ui {
+            sub: UserId::generate(),
+            jti: SessionId::generate(),
+            exp: 1,
+        };
+        let mut json = serde_json::to_value(&claims).unwrap();
+        assert_eq!(
+            serde_json::from_value::<Claims>(json.clone()).unwrap(),
+            claims
+        );
+        json["aud"] = "mcp".into();
+        assert!(
+            serde_json::from_value::<Claims>(json.clone()).is_err(),
+            "a Session id as a Token"
+        );
+        json["aud"] = "ui".into();
+        json["iss"] = "x".into();
+        assert!(
+            serde_json::from_value::<Claims>(json).is_err(),
+            "an unknown field"
+        );
+    }
+}

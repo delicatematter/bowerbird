@@ -4,7 +4,7 @@ use bowerbird_auth::{CallerName, caller_names};
 use bowerbird_core::id::{ConfigItemId, EventId, TitleId};
 use bowerbird_core::{
     CallContext, Limit, LoggedEvent, NoInput, Offset, Operation, OperationError, Page, Registry,
-    RegistryError,
+    RegistryError, date,
 };
 use bowerbird_store::{Store, event_log};
 use schemars::JsonSchema;
@@ -50,7 +50,8 @@ pub struct EventListOutput {
     #[serde(flatten)]
     pub page: Page<LoggedEvent>,
     /// The name of each User and Token an Event's `by` holds: a User's display name, else
-    /// their email; a Token's name, kept once it is revoked. A removed User is absent (#725).
+    /// their email; a Token's name, `removed` once it is revoked or expired. A removed User is
+    /// absent (#725).
     pub callers: BTreeMap<String, CallerName>,
     /// RFC 3339, UTC: when the oldest Event kept was logged. Absent while the log is empty.
     pub oldest_at: Option<String>,
@@ -88,7 +89,7 @@ impl Operation for EventList {
             .call(move |connection| {
                 let page = event_log::recent(connection, &query)?;
                 let by = page.items.iter().filter_map(|e| e.event.by());
-                let callers = caller_names(connection, by)?;
+                let callers = caller_names(connection, date::now_seconds(), by)?;
                 Ok((page, callers, event_log::oldest_at(connection)?))
             })
             .await?;

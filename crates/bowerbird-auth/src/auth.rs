@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use bowerbird_core::id::{TokenId, UserId};
+use bowerbird_core::id::{SessionId, TokenId, UserId};
 use bowerbird_core::{Caller, ErrorKind, EventBus, OperationError};
 use bowerbird_secrets::Secrets;
 use bowerbird_store::{Store, StoreError};
@@ -8,11 +8,12 @@ use tokio::sync::Semaphore;
 use url::Url;
 
 use crate::auth_settings::AuthSettings;
+use crate::credential::{self, Claims};
 use crate::mcp_login::McpLogin;
 use crate::oidc::{Oidc, Vouched};
 use crate::password;
-use crate::session::{self, KeyError, SessionClaims, SigningKey};
-use crate::token::{self, TokenClaims};
+use crate::session::{KeyError, SigningKey};
+use crate::token;
 use crate::user::{self, Email, NewUser, User};
 use crate::value::TokenValue;
 
@@ -68,10 +69,8 @@ impl std::fmt::Debug for Auth {
 struct Inner {
     store: Store,
     bus: EventBus,
-    session_days: u32,
     token_days: u32,
     key: SigningKey,
-    password: bool,
     oidc: Option<Oidc>,
     /// Set exactly when `public_url` is: the metadata names absolute addresses.
     mcp_login: Option<McpLogin>,
@@ -81,7 +80,7 @@ struct Inner {
     hashing: Semaphore,
 }
 
-/// Users, revoked Sessions and Tokens.
+/// Users, and their Sessions and Tokens.
 pub const TABLES: bowerbird_store::Tables = bowerbird_store::Tables {
     area: "auth",
     sql: include_str!("../tables.sql"),
@@ -89,6 +88,7 @@ pub const TABLES: bowerbird_store::Tables = bowerbird_store::Tables {
 
 const CONCURRENT_HASHES: usize = 2;
 const DAY: i64 = 86_400;
+const SESSION_DAYS: i64 = 30;
 
 impl Auth {
     /// Reads the signing key, or makes it at the first start. Blocks on file I/O.
@@ -114,15 +114,8 @@ impl Auth {
         secrets: Secrets,
         clock: Clock,
     ) -> Result<Self, AuthError> {
-        if settings.session_days == 0 || settings.token_days == 0 {
-            return Err(AuthError::Settings(
-                "session_days and token_days must be at least 1".into(),
-            ));
-        }
-        if !settings.password && settings.oidc.is_none() {
-            return Err(AuthError::Settings(
-                "nobody could sign in: turn password on or configure oidc".into(),
-            ));
+        if settings.token_days == 0 {
+            return Err(AuthError::Settings("token_days must be at least 1".into()));
         }
         let public_url = settings
             .public_url
@@ -145,10 +138,8 @@ impl Auth {
             inner: Arc::new(Inner {
                 store,
                 bus,
-                session_days: settings.session_days,
                 token_days: settings.token_days,
                 key,
-                password: settings.password,
                 oidc,
                 mcp_login,
                 clock,
@@ -177,11 +168,6 @@ impl Auth {
         (self.inner.clock)()
     }
 
-    /// Whether email and password sign-in is on.
-    pub(crate) fn password(&self) -> bool {
-        self.inner.password
-    }
-
     fn key(&self) -> &SigningKey {
         &self.inner.key
     }
@@ -195,51 +181,50 @@ impl Auth {
         Ok(!any)
     }
 
-    /// Who a bearer Session or Token signs in as; `None` if it is neither, or revoked or
-    /// expired.
+    /// Who a bearer Session or Token signs in as; `None` if it is neither, or ended.
     pub async fn verify(&self, value: &TokenValue) -> Result<Option<Caller>, AuthError> {
-        if let Some(claims) = self.session(value).await? {
-            return Ok(Some(Caller::User(claims.sub)));
-        }
-        Ok(self.token(value).await?.map(|claims| Caller::Token {
-            user: claims.sub,
-            token: claims.jti,
+        let Some(claims) = self.valid(value).await? else {
+            return Ok(None);
+        };
+        Ok(Some(match claims {
+            Claims::Ui { sub, .. } => Caller::User(sub),
+            Claims::Mcp { sub, jti, .. } => Caller::Token {
+                user: sub,
+                token: jti,
+            },
         }))
     }
 
-    /// A Session's claims, unless it is forged, expired or ended early. A Token is not one.
-    pub(crate) async fn session(
-        &self,
-        value: &TokenValue,
-    ) -> Result<Option<SessionClaims>, AuthError> {
-        let Some(claims) = self.key().read::<SessionClaims>(value.expose(), self.now()) else {
+    /// The claims of a Session or Token this key signed whose row says it is valid. A Token
+    /// also needs MCP login on.
+    async fn valid(&self, value: &TokenValue) -> Result<Option<Claims>, AuthError> {
+        let now = self.now();
+        let Some(claims) = self.key().read(value.expose(), now) else {
             return Ok(None);
         };
-        let live = self
+        if matches!(claims, Claims::Mcp { .. }) && self.mcp_login().is_none() {
+            return Ok(None);
+        }
+        Ok(self
             .store()
-            .call(move |connection| Ok((!session::ended(connection, &claims)?).then_some(claims)))
-            .await?;
-        Ok(live)
+            .call(move |connection| Ok(credential::valid(connection, &claims)?.then_some(claims)))
+            .await?)
     }
 
-    /// A Token's claims, if it was issued here for the MCP endpoint at `public_url` and is
-    /// still recorded. A Session is not one.
-    pub(crate) async fn token(&self, value: &TokenValue) -> Result<Option<TokenClaims>, AuthError> {
-        let Some(login) = self.mcp_login() else {
-            return Ok(None);
-        };
-        let Some(claims) = self
-            .key()
-            .read::<TokenClaims>(value.expose(), self.now())
-            .filter(|claims| claims.iss == login.issuer() && claims.aud == login.resource())
-        else {
-            return Ok(None);
-        };
-        let live = self
-            .store()
-            .call(move |connection| Ok(token::live(connection, &claims)?.then_some(claims)))
-            .await?;
-        Ok(live)
+    /// A Session's claims, unless it is forged or ended. A Token is not one.
+    pub(crate) async fn session(&self, value: &TokenValue) -> Result<Option<Claims>, AuthError> {
+        Ok(self
+            .valid(value)
+            .await?
+            .filter(|claims| matches!(claims, Claims::Ui { .. })))
+    }
+
+    /// Who a Token signs in as, unless it is forged or ended. A Session is not one.
+    pub(crate) async fn token(&self, value: &TokenValue) -> Result<Option<Caller>, AuthError> {
+        Ok(self
+            .verify(value)
+            .await?
+            .filter(|caller| matches!(caller, Caller::Token { .. })))
     }
 
     /// The user a Session signs in as.
@@ -249,21 +234,17 @@ impl Auth {
         };
         Ok(Some(
             self.store()
-                .call(move |connection| user::by_id(connection, &claims.sub))
+                .call(move |connection| user::by_id(connection, claims.sub()))
                 .await?,
         ))
     }
 
-    /// A new Session if the email and password match. Always `None` with password sign-in
-    /// off.
+    /// A new Session if the email and password match.
     pub async fn sign_in(
         &self,
         email: Email,
         password: String,
     ) -> Result<Option<TokenValue>, AuthError> {
-        if !self.password() {
-            return Ok(None);
-        }
         let stored = self
             .store()
             .call(move |connection| user::password(connection, &email))
@@ -289,11 +270,6 @@ impl Auth {
         display_name: Option<String>,
         password: String,
     ) -> Result<Option<TokenValue>, AuthError> {
-        if !self.password() {
-            return Err(AuthError::Refused(
-                "password sign-in is off: sign in through the provider instead".into(),
-            ));
-        }
         if !self.setup_needed().await? {
             return Ok(None);
         }
@@ -363,14 +339,17 @@ impl Auth {
         Ok(tokio::task::spawn_blocking(work).await?)
     }
 
-    /// A new Session's JWT. Revocations past their expiry go here, at sign-in.
+    /// A new Session's JWT.
     pub async fn start_session(&self, user_id: UserId) -> Result<TokenValue, AuthError> {
         let now = self.now();
-        let jwt = self
-            .key()
-            .mint(&SessionClaims::new(user_id, now, self.inner.session_days))?;
+        let claims = Claims::Ui {
+            sub: user_id,
+            jti: SessionId::generate(),
+            exp: now + SESSION_DAYS * DAY,
+        };
+        let jwt = self.key().mint(&claims)?;
         self.store()
-            .call(move |connection| session::forget_expired(connection, now))
+            .call(move |connection| credential::add(connection, &claims, None, now))
             .await?;
         Ok(TokenValue::new(jwt))
     }
@@ -381,35 +360,33 @@ impl Auth {
         user: UserId,
         name: String,
     ) -> Result<(TokenValue, i64), AuthError> {
-        let login = self
-            .mcp_login()
-            .ok_or_else(|| AuthError::Settings("MCP login needs public_url".into()))?;
+        if self.mcp_login().is_none() {
+            return Err(AuthError::Settings("MCP login needs public_url".into()));
+        }
         let now = self.now();
         let lifetime = i64::from(self.inner.token_days) * DAY;
-        let claims = TokenClaims {
-            iss: login.issuer().to_owned(),
-            aud: login.resource().to_owned(),
-            sub: user,
-            jti: TokenId::generate(),
-            iat: now,
-            exp: now + lifetime,
-        };
-        let jwt = self.key().mint(&claims)?;
+        let id = TokenId::generate();
+        let expires_at = now + lifetime;
+        let jwt = self.key().mint(&Claims::Mcp {
+            sub: user.clone(),
+            jti: id.clone(),
+            exp: expires_at,
+        })?;
         let logged = self
             .store()
-            .call(move |connection| token::add(connection, &claims, &name))
+            .call(move |connection| token::add(connection, &id, &user, &name, now, expires_at))
             .await?;
         self.bus().publish(logged);
         Ok((TokenValue::new(jwt), lifetime))
     }
 
-    /// Only a valid Session is recorded, so an anonymous caller cannot grow the list.
+    /// Sign-out: the Session's row goes. Anything but a valid Session is ignored.
     pub async fn end_session(&self, value: &TokenValue) -> Result<(), AuthError> {
-        let Some(claims) = self.session(value).await? else {
+        let Some(Claims::Ui { jti, .. }) = self.session(value).await? else {
             return Ok(());
         };
         self.store()
-            .call(move |connection| session::revoke(connection, &claims))
+            .call(move |connection| credential::end_session(connection, &jti))
             .await?;
         Ok(())
     }

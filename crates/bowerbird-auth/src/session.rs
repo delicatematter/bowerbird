@@ -1,19 +1,14 @@
-//! A Session is a JWT, HS256 under the signing key, which also signs Tokens; the store keeps
-//! only what ends a Session early.
+//! The signing key: HS256 over every Session's and Token's JWT.
 
 use std::fmt;
 
-use bowerbird_core::id::{SessionId, UserId};
 use bowerbird_secrets::{Plaintext, SecretName, Secrets, SecretsError};
-use bowerbird_store::StoreError;
 use hmac::{Hmac, KeyInit as _, Mac as _};
-use rusqlite::Connection;
-use serde::de::DeserializeOwned;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use sha2::Sha256;
 use zeroize::Zeroizing;
 
-use crate::user;
+use crate::credential::Claims;
 use crate::value::{base64url, from_base64url, random};
 
 /// `{"alg":"HS256","typ":"JWT"}`, the only header minted or accepted: a token never chooses
@@ -91,81 +86,18 @@ impl SigningKey {
         Ok(format!("{signed}.{signature}"))
     }
 
-    /// The claims of a JWT this key signed that has not expired at `now`, if they are a `C`.
-    /// Says nothing of revocation.
-    pub fn read<C: DeserializeOwned + Expires>(&self, jwt: &str, now: i64) -> Option<C> {
+    /// The claims of a JWT this key signed that has not expired at `now`. Says nothing of
+    /// its row.
+    pub fn read(&self, jwt: &str, now: i64) -> Option<Claims> {
         let rest = jwt.strip_prefix(HEADER)?.strip_prefix('.')?;
         let (payload, signature) = rest.rsplit_once('.')?;
         let signature = from_base64url(signature).ok()?;
         self.mac(&format!("{HEADER}.{payload}"))
             .verify_slice(&signature)
             .ok()?;
-        let claims: C = serde_json::from_slice(&from_base64url(payload).ok()?).ok()?;
+        let claims: Claims = serde_json::from_slice(&from_base64url(payload).ok()?).ok()?;
         (now < claims.exp()).then_some(claims)
     }
-}
-
-/// Unix seconds after which a JWT is refused.
-pub trait Expires {
-    fn exp(&self) -> i64;
-}
-
-impl Expires for SessionClaims {
-    fn exp(&self) -> i64 {
-        self.exp
-    }
-}
-
-/// Unknown fields are refused, so a Token's claims, which add `iss` and `aud`, never read as
-/// a Session's.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct SessionClaims {
-    pub sub: UserId,
-    pub jti: SessionId,
-    /// Unix seconds.
-    pub iat: i64,
-    pub exp: i64,
-}
-
-impl SessionClaims {
-    pub fn new(user_id: UserId, now: i64, days: u32) -> Self {
-        Self {
-            sub: user_id,
-            jti: SessionId::generate(),
-            iat: now,
-            exp: now + i64::from(days) * 86_400,
-        }
-    }
-}
-
-/// Whether the Session was ended early: signed out, its user's password reset, or its user
-/// removed.
-pub fn ended(connection: &Connection, claims: &SessionClaims) -> Result<bool, StoreError> {
-    let user_live = user::read(connection, &claims.sub)?.is_some_and(|user| {
-        user.sessions_ended_through
-            .is_none_or(|through| through.as_str() < claims.jti.as_str())
-    });
-    let revoked: bool = connection.query_row(
-        "SELECT EXISTS (SELECT 1 FROM revoked_session WHERE id = ?1)",
-        [&claims.jti],
-        |row| row.get(0),
-    )?;
-    Ok(!user_live || revoked)
-}
-
-pub fn revoke(connection: &Connection, claims: &SessionClaims) -> Result<(), StoreError> {
-    connection.execute(
-        "INSERT OR IGNORE INTO revoked_session (id, expires_at) VALUES (?1, ?2)",
-        (&claims.jti, claims.exp),
-    )?;
-    Ok(())
-}
-
-/// A revoked Session that has expired is refused by its expiry alone.
-pub fn forget_expired(connection: &Connection, now: i64) -> Result<(), StoreError> {
-    connection.execute("DELETE FROM revoked_session WHERE expires_at <= ?1", [now])?;
-    Ok(())
 }
 
 #[cfg(test)]

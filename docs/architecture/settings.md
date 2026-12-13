@@ -38,7 +38,7 @@
 **Revisit if:** a restart costs more than a few seconds, or saves come often enough (agents) that each restart's fresh Rate limit allowance adds up to bursts.
 
 ### Locked keys are the section's to name
-**Chose:** `SettingsSection::LOCKED` lists keys no operation may change, each with a reason; a key the environment or a flag sets is locked too, since a saved value would not apply. Locked: `serve.listen`, `auth.password`, `auth.oidc`, `auth.public_url`. They show as disabled fields.
+**Chose:** `SettingsSection::LOCKED` lists keys no operation may change, each with a reason; a key the environment or a flag sets is locked too, since a saved value would not apply. Locked: `serve.listen`, `auth.oidc`, `auth.public_url`. They show as disabled fields.
 **Over:** one list in the settings crate.
 **Because:** the crate knows which of its keys could lock a person out or point the store elsewhere.
 

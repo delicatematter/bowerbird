@@ -53,9 +53,7 @@ function Users() {
         <dl className="fields">
           <dt>Methods</dt>
           <dd>
-            {[methods.value.password && "password", methods.value.oidc && `${methods.value.oidc} (SSO)`]
-              .filter(Boolean)
-              .join(", ")}
+            {methods.value.oidc ? `password, ${methods.value.oidc} (SSO)` : "password"}
           </dd>
         </dl>
       )}
@@ -95,7 +93,7 @@ const tokenChanged = (change: LiveMessage) =>
 function Tokens() {
   const loaded = useLoad("token_list", () => call<TokenListOutput>("token_list", {}), tokenChanged);
   const action = useAction();
-  // `token_list` lists live Tokens only, so the revoked one is named here once its row goes.
+  // `token_list` lists valid Tokens only, so the revoked one is named here.
   const [revoked, setRevoked] = useState<Token>();
   const revoke = (token: Token) => action.run(() => call<Token>("token_remove", { token_id: token.id }), setRevoked);
 

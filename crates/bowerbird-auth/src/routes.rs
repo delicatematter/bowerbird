@@ -9,7 +9,7 @@ use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use bowerbird_core::{Caller, ErrorKind, OperationError};
+use bowerbird_core::{ErrorKind, OperationError};
 use bowerbird_rest::ApiError;
 use schemars::JsonSchema;
 use serde::de::DeserializeOwned;
@@ -101,14 +101,14 @@ pub async fn authenticate_agent(
     next: Next,
 ) -> Response {
     let given = bearer(request.headers());
-    let claims = match &given {
+    let caller = match &given {
         Some(value) => match auth.token(value).await {
-            Ok(claims) => claims,
+            Ok(caller) => caller,
             Err(error) => return failure(error.into()),
         },
         None => None,
     };
-    let Some(claims) = claims else {
+    let Some(caller) = caller else {
         let challenge = match auth.mcp_login() {
             Some(login) => {
                 let error = if given.is_some() {
@@ -130,10 +130,7 @@ pub async fn authenticate_agent(
         };
         return refuse("MCP needs a Token", hint, challenge);
     };
-    request.extensions_mut().insert(Caller::Token {
-        user: claims.sub,
-        token: claims.jti,
-    });
+    request.extensions_mut().insert(caller);
     next.run(request).await
 }
 
@@ -167,8 +164,6 @@ fn failure(error: OperationError) -> Response {
 pub struct SessionState {
     /// No user exists: only setup, or a first OIDC sign-in, works.
     setup: bool,
-    /// Email and password sign-in is on.
-    password: bool,
     /// The OIDC provider's name, when OIDC sign-in is on.
     oidc: Option<String>,
     /// Who the bearer Session signs in as.
@@ -189,7 +184,6 @@ async fn session(State(auth): State<Auth>, headers: HeaderMap) -> Response {
     };
     let state = SessionState {
         setup,
-        password: auth.password(),
         oidc: auth.oidc().map(|oidc| oidc.provider_name().to_owned()),
         user,
     };
@@ -422,7 +416,7 @@ async fn consenting<'a>(
     };
     let claims =
         claims.ok_or_else(|| OperationError::new(ErrorKind::Unauthenticated, "sign in first"))?;
-    Ok((login, claims.sub))
+    Ok((login, claims.sub().clone()))
 }
 
 fn login_refused(error: AuthError) -> ApiError {
@@ -511,7 +505,7 @@ mod tests {
     use axum::middleware;
     use bowerbird_core::Registry;
     use bowerbird_core::date::now_seconds;
-    use bowerbird_core::id::UserId;
+    use bowerbird_core::id::{SessionId, UserId};
     use bowerbird_core::{Caller, EventBus};
     use bowerbird_store::{Store, event_log};
     use serde_json::{Value, json};
@@ -522,8 +516,9 @@ mod tests {
     use bowerbird_secrets::{Plaintext, SecretName, Secrets};
 
     use crate::auth_settings::{AuthSettings, OidcSettings};
-    use crate::session::{SessionClaims, SigningKey, session_key};
-    use crate::value::base64url;
+    use crate::credential::Claims;
+    use crate::session::{SigningKey, session_key};
+    use crate::value::{base64url, from_base64url};
 
     async fn whoami(Extension(caller): Extension<Caller>) -> String {
         format!("{caller:?}")
@@ -759,13 +754,29 @@ mod tests {
             Some(Caller::User(user_id)) => user_id,
             other => panic!("{other:?}"),
         };
-        let mint = |claims: &SessionClaims| key.mint(claims).unwrap();
-        let expired = mint(&SessionClaims {
+        let mint = |claims: &Claims| key.mint(claims).unwrap();
+        let later = now_seconds() + 86_400;
+        let expired = mint(&Claims::Ui {
+            sub: user_id.clone(),
+            jti: SessionId::generate(),
             exp: now_seconds() - 1,
-            ..SessionClaims::new(user_id.clone(), now_seconds() - 100, 1)
         });
         let parts: Vec<&str> = session.split('.').collect();
-        let other_user = mint(&SessionClaims::new(UserId::generate(), now_seconds(), 1));
+        let signed: serde_json::Value =
+            serde_json::from_slice(&from_base64url(parts[1]).unwrap()).unwrap();
+        let other_user = mint(&Claims::Ui {
+            sub: UserId::generate(),
+            jti: signed["jti"].as_str().unwrap().parse().unwrap(),
+            exp: later,
+        });
+        let never_recorded = mint(&Claims::Ui {
+            sub: user_id.clone(),
+            jti: SessionId::generate(),
+            exp: later,
+        });
+        let mut as_mcp = signed.clone();
+        as_mcp["aud"] = "mcp".into();
+        let as_token = key.mint(&as_mcp).unwrap();
         let other_payload = other_user.split('.').nth(1).unwrap();
         let tampered_payload = format!("{}.{other_payload}.{}", parts[0], parts[2]);
         let flipped = if parts[2].starts_with('A') { "B" } else { "A" };
@@ -792,46 +803,13 @@ mod tests {
             ("alg none", none),
             ("another alg", hs512),
             ("a user that does not exist", other_user),
+            ("a Session id never recorded", never_recorded),
+            ("a Session's id as a Token", as_token),
         ] {
             let reply = answer(send(&app, "GET", "/api/x", Some(&jwt), None).await);
             assert_eq!(reply, refused, "{what}");
         }
         assert_eq!(status(&app, &session).await, StatusCode::OK);
-    }
-
-    #[tokio::test]
-    async fn a_new_password_ends_every_earlier_session() {
-        let dir = tempfile::tempdir().unwrap();
-        let (auth, app, before) = ada(&dir).await;
-        let hash = auth.hash_password("new horse".into()).await.unwrap();
-        auth.store()
-            .call(move |connection| {
-                let ada = crate::user::get(connection, &ADA.parse().unwrap())?;
-                crate::user::set_password(connection, &ada.id, &hash)
-            })
-            .await
-            .unwrap();
-        assert_eq!(status(&app, &before).await, StatusCode::UNAUTHORIZED);
-        let input = json!({"email": ADA, "password": "new horse"});
-        let after = send(&app, "POST", SIGN_IN_PATH, None, Some(input))
-            .await
-            .session();
-        assert_eq!(
-            status(&app, &after).await,
-            StatusCode::OK,
-            "a sign-in right after the reset"
-        );
-    }
-
-    #[tokio::test]
-    async fn removing_a_user_ends_their_sessions() {
-        let dir = tempfile::tempdir().unwrap();
-        let (auth, app, session) = ada(&dir).await;
-        auth.store()
-            .call(|connection| crate::user::remove(connection, &ADA.parse().unwrap()))
-            .await
-            .unwrap();
-        assert_eq!(status(&app, &session).await, StatusCode::UNAUTHORIZED);
     }
 
     /// A test's OIDC provider: discovery, a token endpoint whose ID token it signs with its
@@ -956,7 +934,6 @@ mod tests {
     async fn oidc_auth(dir: &tempfile::TempDir, issuer: &str) -> Auth {
         let settings = AuthSettings {
             public_url: Some("http://127.0.0.1:7979".into()),
-            password: false,
             oidc: Some(OidcSettings {
                 issuer: issuer.to_owned(),
                 client_id: "bowerbird".into(),
@@ -1001,14 +978,7 @@ mod tests {
 
         let state = send(&app, "GET", SESSION_PATH, None, None).await.json();
         assert_eq!(state["setup"], json!(true), "no user yet");
-        assert_eq!(state["password"], json!(false));
         assert_eq!(state["oidc"], json!("Example"));
-        let password = json!({"email": ADA, "password": "correct horse"});
-        let password = send(&app, "POST", SIGN_IN_PATH, None, Some(password)).await;
-        assert_eq!(password.status, StatusCode::UNAUTHORIZED, "password is off");
-        let setup = json!({"email": ADA, "password": "correct horse"});
-        let setup = send(&app, "POST", SETUP_PATH, None, Some(setup)).await;
-        assert_eq!(setup.status, StatusCode::FORBIDDEN, "so is setting one up");
 
         let first = oidc_sign_in(&app, &issuer).await.session();
         let state = send(&app, "GET", SESSION_PATH, Some(&first), None)
@@ -1360,6 +1330,63 @@ mod tests {
             StatusCode::UNAUTHORIZED,
             "token_days passed"
         );
+    }
+
+    #[tokio::test]
+    async fn a_new_password_ends_every_session_of_its_user_at_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let login = login(&dir).await;
+        let token = login.token().await;
+        let other = sign_in(&login.app).await;
+        let changed = login
+            .operation("user_set", &login.session, json!({"password": "new horse"}))
+            .await;
+        assert_eq!(changed.status, StatusCode::OK, "{}", changed.body);
+        for session in [&login.session, &other] {
+            let reply = login.operation("user_list", session, json!({})).await;
+            assert_eq!(reply.status, StatusCode::UNAUTHORIZED);
+        }
+        assert_eq!(
+            login.mcp(Some(&token)).await.0,
+            StatusCode::OK,
+            "a Token stays"
+        );
+        let input = json!({"email": ADA, "password": "new horse"});
+        let after = send(&login.app, "POST", SIGN_IN_PATH, None, Some(input))
+            .await
+            .session();
+        let reply = login.operation("user_list", &after, json!({})).await;
+        assert_eq!(reply.status, StatusCode::OK, "a sign-in right after");
+    }
+
+    #[tokio::test]
+    async fn removing_a_user_ends_their_sessions_and_tokens_at_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let login = login(&dir).await;
+        let token = login.token().await;
+        let bob = json!({"email": "bob@example.com", "password": "bobs horse"});
+        let added = login
+            .operation("user_add", &login.session, bob.clone())
+            .await;
+        assert_eq!(added.status, StatusCode::OK, "{}", added.body);
+        let bob = send(&login.app, "POST", SIGN_IN_PATH, None, Some(bob))
+            .await
+            .session();
+        let removed = login
+            .operation("user_remove", &bob, json!({"email": ADA}))
+            .await;
+        assert_eq!(removed.status, StatusCode::OK, "{}", removed.body);
+        let reply = login
+            .operation("user_list", &login.session, json!({}))
+            .await;
+        assert_eq!(reply.status, StatusCode::UNAUTHORIZED, "Session");
+        assert_eq!(
+            login.mcp(Some(&token)).await.0,
+            StatusCode::UNAUTHORIZED,
+            "Token"
+        );
+        let reply = login.operation("user_list", &bob, json!({})).await;
+        assert_eq!(reply.status, StatusCode::OK, "another user's stays");
     }
 
     /// #673: making and revoking a Token logs an Event naming its Caller, never the value.

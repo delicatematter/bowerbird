@@ -1,6 +1,6 @@
 //! Retention: deleting old Events and finished Jobs in small batches, so the lock is
-//! never held long. Reads the engine's and events' tables (`job`, `refusal`,
-//! `sink_cursor`): the binary always creates them.
+//! never held long, and the rows of ended Sessions and Tokens. Reads the engine's, events' and auth's
+//! tables (`job`, `refusal`, `sink_cursor`, `credential`): the binary always creates them.
 
 use bowerbird_core::{Event, EventBus};
 use rusqlite::Connection;
@@ -144,6 +144,21 @@ pub fn holding_sinks(connection: &Connection, before: i64) -> Result<Vec<String>
     Ok(sinks)
 }
 
+/// Deletes Sessions expired by `now`, and Tokens expired before `events_before`, the
+/// Event log's cutoff: Activity names a Token's Events from its row, so it stays while they
+/// may. `None` keeps Tokens.
+pub fn forget_credentials(
+    connection: &Connection,
+    now: i64,
+    events_before: Option<i64>,
+) -> Result<(), StoreError> {
+    connection.execute(
+        "DELETE FROM credential WHERE expires_at <= CASE kind WHEN 'session' THEN ?1 ELSE ?2 END",
+        (now, events_before),
+    )?;
+    Ok(())
+}
+
 /// What the `retention` Schedule runs. Apart from the Engine, since it never touches a
 /// Job's progress.
 #[derive(Debug, Clone)]
@@ -193,11 +208,15 @@ impl Retention {
 
     async fn prune_batches(&self, now: i64) -> Result<Pruned, StoreError> {
         let mut pruned = Pruned::default();
+        let events_before = cutoff(now, self.settings.events_days);
+        self.store
+            .call(move |c| forget_credentials(c, now, events_before))
+            .await?;
         if let Some(before) = cutoff(now, self.settings.jobs_days) {
             pruned.jobs = self.batches(move |c| prune_jobs(c, before, BATCH)).await?;
             pruned.trimmed = self.batches(move |c| trim_jobs(c, before, BATCH)).await?;
         }
-        if let Some(before) = cutoff(now, self.settings.events_days) {
+        if let Some(before) = events_before {
             pruned.events = self
                 .batches(move |c| prune_events(c, before, BATCH))
                 .await?;
@@ -467,6 +486,44 @@ mod tests {
                 "job_wanted_judged_2",
                 "job_wanted_step",
             ]
+        );
+    }
+
+    #[tokio::test]
+    async fn expired_sessions_go_and_tokens_stay_while_their_events_may() {
+        let dir = tempfile::tempdir().unwrap();
+        let now = date::now_seconds();
+        let left = |events_before: Option<i64>| {
+            store(&dir).call(move |c| {
+                c.execute("DELETE FROM credential", [])?;
+                c.execute(
+                    "INSERT OR IGNORE INTO user (id, email, body) VALUES ('user_a', 'a@b', '{}')",
+                    [],
+                )?;
+                for (id, kind, name, expires_at, revoked) in [
+                    ("session_ended", "session", None, now, 0),
+                    ("session_live", "session", None, now + 1, 0),
+                    ("token_old", "token", Some("old"), now - 400 * DAY, 1),
+                    ("token_recent", "token", Some("recent"), now - DAY, 1),
+                ] {
+                    c.execute(
+                        "INSERT INTO credential (id, user_id, kind, name, added_at, expires_at, revoked)
+                         VALUES (?1, 'user_a', ?2, ?3, 0, ?4, ?5)",
+                        (id, kind, name, expires_at, revoked),
+                    )?;
+                }
+                forget_credentials(c, now, events_before)?;
+                Ok(ids(c, "SELECT id FROM credential ORDER BY id"))
+            })
+        };
+        assert_eq!(
+            left(Some(now - 365 * DAY)).await.unwrap(),
+            ["session_live", "token_recent"]
+        );
+        assert_eq!(
+            left(None).await.unwrap(),
+            ["session_live", "token_old", "token_recent"],
+            "Events kept forever"
         );
     }
 

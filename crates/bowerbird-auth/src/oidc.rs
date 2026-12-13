@@ -69,7 +69,7 @@ struct TokenResponse {
 }
 
 #[derive(Debug, Deserialize)]
-struct Claims {
+struct IdTokenClaims {
     iss: String,
     aud: Audience,
     exp: i64,
@@ -270,7 +270,7 @@ impl Oidc {
         self.vouched(claims)
     }
 
-    fn vouched(&self, claims: Claims) -> Result<Vouched, AuthError> {
+    fn vouched(&self, claims: IdTokenClaims) -> Result<Vouched, AuthError> {
         let email = match claims.email {
             Some(email) if claims.email_verified => email,
             _ => {
@@ -297,7 +297,7 @@ impl Oidc {
         Ok(Vouched { email, name })
     }
 
-    fn check(&self, claims: &Claims, pending: &Pending, now: i64) -> Result<(), AuthError> {
+    fn check(&self, claims: &IdTokenClaims, pending: &Pending, now: i64) -> Result<(), AuthError> {
         let problem = if claims.iss != self.issuer {
             "issuer"
         } else if !claims.aud.contains(&self.client_id) {
@@ -347,7 +347,7 @@ async fn get_json<T: serde::de::DeserializeOwned>(
 
 /// The ID token's claims, once an RS256 signature by one of the provider's keys checks out.
 /// Any other `alg` is refused: the token never chooses how it is checked.
-fn verified_claims(id_token: &str, jwks: &Jwks) -> Result<Claims, AuthError> {
+fn verified_claims(id_token: &str, jwks: &Jwks) -> Result<IdTokenClaims, AuthError> {
     let invalid = |what: String| AuthError::Oidc(format!("ID token: {what}"));
     let decode = |part: &str| from_base64url(part).map_err(|error| invalid(error.to_string()));
     let Some((signed, signature)) = id_token.rsplit_once('.') else {
@@ -427,8 +427,8 @@ mod tests {
         }
     }
 
-    fn good() -> Claims {
-        Claims {
+    fn good() -> IdTokenClaims {
+        IdTokenClaims {
             iss: "https://id.example.com".into(),
             aud: Audience::One("bowerbird".into()),
             exp: i64::MAX,
@@ -470,46 +470,46 @@ mod tests {
         let pending = pending();
         let now = 1_000;
         assert!(oidc.check(&good(), &pending, now).is_ok());
-        let wrong: Vec<(&str, Claims)> = vec![
+        let wrong: Vec<(&str, IdTokenClaims)> = vec![
             (
                 "issuer",
-                Claims {
+                IdTokenClaims {
                     iss: "https://evil.example.com".into(),
                     ..good()
                 },
             ),
             (
                 "audience",
-                Claims {
+                IdTokenClaims {
                     aud: Audience::One("other".into()),
                     ..good()
                 },
             ),
             (
                 "audiences",
-                Claims {
+                IdTokenClaims {
                     aud: Audience::Many(vec!["other".into()]),
                     ..good()
                 },
             ),
-            ("expiry", Claims { exp: now, ..good() }),
+            ("expiry", IdTokenClaims { exp: now, ..good() }),
             (
                 "no nonce",
-                Claims {
+                IdTokenClaims {
                     nonce: None,
                     ..good()
                 },
             ),
             (
                 "nonce",
-                Claims {
+                IdTokenClaims {
                     nonce: Some("other".into()),
                     ..good()
                 },
             ),
             (
                 "azp",
-                Claims {
+                IdTokenClaims {
                     aud: Audience::Many(vec!["bowerbird".into(), "other".into()]),
                     azp: Some("other".into()),
                     ..good()
@@ -522,7 +522,7 @@ mod tests {
                 "accepted wrong {what}"
             );
         }
-        let shared = Claims {
+        let shared = IdTokenClaims {
             aud: Audience::Many(vec!["bowerbird".into(), "other".into()]),
             azp: Some("bowerbird".into()),
             ..good()
@@ -536,17 +536,17 @@ mod tests {
         let vouched = oidc.vouched(good()).unwrap();
         assert_eq!(vouched.email.as_str(), "ada@example.com");
         assert_eq!(vouched.name.as_deref(), Some("Ada Lovelace"));
-        let unverified = Claims {
+        let unverified = IdTokenClaims {
             email_verified: false,
             ..good()
         };
         assert!(oidc.vouched(unverified).is_err(), "unverified");
-        let missing = Claims {
+        let missing = IdTokenClaims {
             email: None,
             ..good()
         };
         assert!(oidc.vouched(missing).is_err(), "no email");
-        let elsewhere = Claims {
+        let elsewhere = IdTokenClaims {
             email: Some("ada@example.org".into()),
             ..good()
         };
