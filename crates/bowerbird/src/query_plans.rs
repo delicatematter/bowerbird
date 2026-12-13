@@ -43,7 +43,8 @@ fn screens(title_id: &str) -> Vec<Screen> {
         run: Run::Operation(
             "title_list",
             json!({"kinds": ["film"], "name": "a", "held": null, "tags": ["x"],
-                "root_id": "films", "min_resolution": "1080p", "sort": sort}),
+                "root_id": "films", "min_resolution": "1080p", "below_resolution": "1080p",
+                "resolution_unknown": true, "sort": sort}),
         ),
         // Every filter reads the body.
         walks: &["title"],
@@ -52,6 +53,7 @@ fn screens(title_id: &str) -> Vec<Screen> {
         library("Library by name", "name"),
         library("Library by year", "year"),
         library("Library by added", "added"),
+        library("Library by size", "size"),
         Screen {
             name: "Library",
             run: Run::Operation("title_list", json!({"held": null})),

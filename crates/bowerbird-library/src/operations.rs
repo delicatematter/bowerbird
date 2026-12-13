@@ -97,7 +97,15 @@ pub struct TitleListInput {
     /// resolution is unknown is below every one.
     #[serde(default)]
     pub min_resolution: Option<Resolution>,
-    /// `name` (default), `year` (newest first) or `added` (latest first file first).
+    /// Only Titles with a file on disk below this resolution, one whose resolution is
+    /// unknown included: the held Titles `min_resolution` leaves out.
+    #[serde(default)]
+    pub below_resolution: Option<Resolution>,
+    /// true: only Titles with a file on disk whose resolution is unknown.
+    #[serde(default)]
+    pub resolution_unknown: bool,
+    /// `name` (default), `year` (newest first), `added` (latest first file first) or
+    /// `size` (most bytes on disk first).
     #[serde(default)]
     pub sort: TitleSort,
     #[serde(default)]
@@ -126,9 +134,11 @@ impl Operation for TitleList {
     const DESCRIPTION: &'static str = "List the Library's Titles, those with a file on disk, in `sort` order (by name by \
         default, a leading \"The\", \"A\" or \"An\" aside), or only those whose name contains `name`; `held: false` lists the Titles with \
         nothing on disk instead (Wants nothing has arrived for), `held: null` both. `kinds`, \
-        `tags`, `root_id` and `min_resolution` narrow it further, all together. Each comes \
-        with how many of their Parts are out, how many of those are available, how \
-        many are not out yet, and the progress of their running Downloads. Titles adopted by \
+        `tags`, `root_id`, `min_resolution`, `below_resolution` and `resolution_unknown` narrow \
+        it further, all together. Each comes with how many of their Parts are out, how many of \
+        those are available, how many are not out yet, the progress of their running \
+        Downloads, the `bytes` of their files on disk and the lowest `resolution` among them. \
+        Titles adopted by \
         library_scan are here without a Want.";
     const READ_ONLY: bool = true;
     type Input = TitleListInput;
@@ -146,6 +156,8 @@ impl Operation for TitleList {
             tags: input.tags,
             root_id: input.root_id,
             min_resolution: input.min_resolution,
+            below_resolution: input.below_resolution,
+            resolution_unknown: input.resolution_unknown,
             sort: input.sort,
             offset: input.offset.get(),
             limit: input.limit.get(),

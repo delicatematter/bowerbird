@@ -876,6 +876,115 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn title_list_sums_each_file_once_and_reads_unknown_as_lowest() {
+        use bowerbird_store::want::{self, TitleFilter, TitleSort};
+        let dir = tempfile::tempdir().unwrap();
+        let store = testing::store(&dir);
+        let names = |filter: TitleFilter| {
+            let store = store.clone();
+            async move {
+                store
+                    .call(move |c| {
+                        let page = want::titles(
+                            c,
+                            &TitleFilter {
+                                held: Some(true),
+                                limit: 10,
+                                ..filter
+                            },
+                        )?;
+                        Ok(page
+                            .titles
+                            .into_iter()
+                            .map(|s| (s.title.name, s.bytes, s.resolution))
+                            .collect::<Vec<_>>())
+                    })
+                    .await
+                    .unwrap()
+            }
+        };
+        store
+            .call(|c| {
+                let file = |part_id: &PartId, path: &str, bytes, resolution| NewMediaFile {
+                    part_id: part_id.clone(),
+                    root_id: RootId::new("media"),
+                    path: LibraryPath::new(path),
+                    bytes,
+                    quality: Quality {
+                        resolution,
+                        ..Quality::default()
+                    },
+                    revision: Revision::default(),
+                    unchecked: None,
+                };
+                let title = |kind, name| {
+                    want::title_for(c, kind, name, None, &ExternalIds::default())
+                        .map(|found| found.unwrap().0)
+                };
+                let remux = want::film_part(c, &title(Kind::Film, "Remux")?)?;
+                let old = record(c, &file(&remux, "Remux/old.mkv", 9, Some(Resolution::P720)))?;
+                let new = record(
+                    c,
+                    &file(&remux, "Remux/new.mkv", 40_000, Some(Resolution::P2160)),
+                )?;
+                retire(c, &remux, &new)?;
+                assert!(read_one(c, &old)?.unwrap().replaced_by.is_some());
+                let rip = want::film_part(c, &title(Kind::Film, "Rip")?)?;
+                record(c, &file(&rip, "Rip.mkv", 2_000, Some(Resolution::P720)))?;
+                let show = title(Kind::Show, "Show")?;
+                let episode = |number| {
+                    want::show_part(
+                        c,
+                        &show,
+                        &FileNumbering::Numbered(bowerbird_core::PartNumber { season: 1, number }),
+                    )
+                };
+                // A multi-episode file: one row per Part, counted once.
+                for number in [1, 2] {
+                    record(
+                        c,
+                        &file(
+                            &episode(number)?,
+                            "S01E01E02.mkv",
+                            3_000,
+                            Some(Resolution::P1080),
+                        ),
+                    )?;
+                }
+                record(c, &file(&episode(3)?, "S01E03.mkv", 1_000, None))?;
+                Ok(())
+            })
+            .await
+            .unwrap();
+        let remux = ("Remux".to_owned(), 40_000, Some(Resolution::P2160));
+        let rip = ("Rip".to_owned(), 2_000, Some(Resolution::P720));
+        let show = ("Show".to_owned(), 4_000, None);
+        let size = TitleFilter {
+            sort: TitleSort::Size,
+            ..TitleFilter::default()
+        };
+        assert_eq!(
+            names(size.clone()).await,
+            [remux.clone(), show.clone(), rip.clone()]
+        );
+        let below = TitleFilter {
+            below_resolution: Some(Resolution::P1080),
+            ..size.clone()
+        };
+        assert_eq!(names(below).await, [show.clone(), rip]);
+        let at_least = TitleFilter {
+            min_resolution: Some(Resolution::P1080),
+            ..size.clone()
+        };
+        assert_eq!(names(at_least).await, [remux]);
+        let unknown = TitleFilter {
+            resolution_unknown: true,
+            ..size
+        };
+        assert_eq!(names(unknown).await, [show]);
+    }
+
+    #[tokio::test]
     async fn the_database_refuses_a_second_file_at_the_same_root_path_and_part() {
         let dir = tempfile::tempdir().unwrap();
         let store = bowerbird_store::testing::store(&dir);

@@ -1841,6 +1841,11 @@ pub struct TitleFilter {
     pub root_id: Option<RootId>,
     /// Titles whose every live file is at least this resolution, and that have one.
     pub min_resolution: Option<Resolution>,
+    /// Titles with a live file below this resolution: the held Titles `min_resolution`
+    /// leaves out.
+    pub below_resolution: Option<Resolution>,
+    /// Titles with a live file whose resolution is unknown.
+    pub resolution_unknown: bool,
     pub sort: TitleSort,
     pub offset: u32,
     pub limit: u32,
@@ -1857,6 +1862,8 @@ bowerbird_core::text_enum! {
         Year = "year",
         /// Newest first by when the Title's first file arrived; one with none last.
         Added = "added",
+        /// Most bytes on disk first.
+        Size = "size",
     }
 }
 
@@ -1874,9 +1881,20 @@ impl TitleSort {
                  ON media_file.part_id = part.id WHERE part.title_id = title.id) DESC, \
                  title.id DESC"
                 .to_owned(),
+            Self::Size => format!("{HELD_BYTES} DESC, {SORT_NAME}, title.id"),
         }
     }
 }
+
+/// Bytes of the Title's live files, a multi-episode file once: what `title_list` serves
+/// and sorts by.
+const HELD_BYTES: &str = "(SELECT coalesce(sum(held_file.bytes), 0) FROM (
+        SELECT DISTINCT media_file.root_id, media_file.path,
+            json_extract(media_file.body, '$.bytes') AS bytes
+        FROM part CROSS JOIN media_file ON media_file.part_id = part.id
+        WHERE part.title_id = title.id
+        AND json_extract(media_file.body, '$.replaced_by') IS NULL
+        AND json_extract(media_file.body, '$.gone_at') IS NULL) AS held_file)";
 
 /// A Title's Parts counted by the one rule `title_list`, `title_get` and each season on
 /// the Title page share.
@@ -1936,6 +1954,11 @@ pub struct TitleSummary {
     pub held: bool,
     /// Its running Downloads, one each.
     pub downloads: Vec<DownloadProgress>,
+    /// Bytes of its files on disk, a multi-episode file once.
+    pub bytes: u64,
+    /// The lowest resolution of its files on disk; null when one of them has none read,
+    /// or none is on disk.
+    pub resolution: Option<Resolution>,
 }
 
 /// One page of `title_list`.
@@ -1972,18 +1995,17 @@ pub fn titles(connection: &Connection, filter: &TitleFilter) -> Result<TitleList
         Some(serde_json::to_string(&filter.tags)?)
     };
     let root_id = filter.root_id.as_ref().map(RootId::as_str);
-    // The resolutions at or above the floor; a file with none read is below every floor.
-    let resolutions = filter
-        .min_resolution
-        .map(|floor| {
-            let at_least: Vec<Resolution> = Resolution::ALL
-                .iter()
-                .copied()
-                .filter(|resolution| *resolution >= floor)
-                .collect();
-            serde_json::to_string(&at_least)
-        })
-        .transpose()?;
+    // The resolutions at or above a level; a file with none read is below every level.
+    let at_least = |level: Resolution| {
+        let at_least: Vec<Resolution> = Resolution::ALL
+            .iter()
+            .copied()
+            .filter(|resolution| *resolution >= level)
+            .collect();
+        serde_json::to_string(&at_least)
+    };
+    let resolutions = filter.min_resolution.map(at_least).transpose()?;
+    let below = filter.below_resolution.map(at_least).transpose()?;
     // `CROSS JOIN` and `+media_file.root_id` keep SQLite off the live-by-Root index, which
     // walks every live file for each Title (store.md has the timings).
     let condition = concat!(
@@ -2010,15 +2032,30 @@ pub fn titles(connection: &Connection, filter: &TitleFilter) -> Result<TitleList
              AND json_extract(media_file.body, '$.replaced_by') IS NULL
              AND json_extract(media_file.body, '$.gone_at') IS NULL
              AND coalesce(json_extract(media_file.body, '$.quality.resolution'), '')
-                 NOT IN (SELECT value FROM json_each(:resolutions)))))"
+                 NOT IN (SELECT value FROM json_each(:resolutions)))))
+         AND (:below IS NULL OR EXISTS (SELECT 1 FROM part CROSS JOIN media_file
+             ON media_file.part_id = part.id
+             WHERE part.title_id = title.id
+             AND json_extract(media_file.body, '$.replaced_by') IS NULL
+             AND json_extract(media_file.body, '$.gone_at') IS NULL
+             AND coalesce(json_extract(media_file.body, '$.quality.resolution'), '')
+                 NOT IN (SELECT value FROM json_each(:below))))
+         AND (NOT :unknown OR EXISTS (SELECT 1 FROM part CROSS JOIN media_file
+             ON media_file.part_id = part.id
+             WHERE part.title_id = title.id
+             AND json_extract(media_file.body, '$.replaced_by') IS NULL
+             AND json_extract(media_file.body, '$.gone_at') IS NULL
+             AND json_extract(media_file.body, '$.quality.resolution') IS NULL))"
     );
-    let filtered: [(&str, &dyn ToSql); 6] = [
+    let filtered: [(&str, &dyn ToSql); 8] = [
         (":kinds", &kinds),
         (":name", &name),
         (":held", &filter.held),
         (":tags", &tags),
         (":root_id", &root_id),
         (":resolutions", &resolutions),
+        (":below", &below),
+        (":unknown", &filter.resolution_unknown),
     ];
     let total: u32 = connection.query_row(
         &format!("SELECT count(*) FROM title WHERE {condition}"),
@@ -2078,17 +2115,68 @@ fn summaries(
     let mut downloads = downloads(connection, &ids)?;
     let mut states = want_states(connection, &ids)?;
     let mut counts = part_counts(connection, &ids)?;
+    let mut on_disk = on_disk(connection, &ids)?;
     let summaries: Vec<TitleSummary> = titles
         .into_iter()
-        .map(|(title, held)| TitleSummary {
-            downloads: downloads.remove(&title.id).unwrap_or_default(),
-            want_state: states.remove(&title.id),
-            counts: counts.remove(&title.id).unwrap_or_default(),
-            title,
-            held,
+        .map(|(title, held)| {
+            let (bytes, resolution) = on_disk.remove(&title.id).unwrap_or_default();
+            TitleSummary {
+                downloads: downloads.remove(&title.id).unwrap_or_default(),
+                want_state: states.remove(&title.id),
+                counts: counts.remove(&title.id).unwrap_or_default(),
+                title,
+                held,
+                bytes,
+                resolution,
+            }
         })
         .collect();
     Ok(summaries)
+}
+
+/// Each held Title's [`HELD_BYTES`] and lowest resolution on disk, unknown lowest.
+fn on_disk(
+    connection: &Connection,
+    title_ids: &[TitleId],
+) -> Result<HashMap<TitleId, (u64, Option<Resolution>)>, StoreError> {
+    let ids = serde_json::to_string(&title_ids.iter().map(TitleId::as_str).collect::<Vec<_>>())?;
+    let mut on_disk = HashMap::new();
+    let mut statement = connection.prepare(&format!(
+        "SELECT title.id, {HELD_BYTES} FROM title
+         WHERE title.id IN (SELECT value FROM json_each(?1))"
+    ))?;
+    let rows = statement.query_map([&ids], |row| {
+        Ok((row.get::<_, TitleId>(0)?, row.get::<_, i64>(1)?))
+    })?;
+    for row in rows {
+        let (id, bytes) = row?;
+        if let Ok(bytes @ 1..) = u64::try_from(bytes) {
+            on_disk.insert(id, (bytes, None));
+        }
+    }
+    let mut statement = connection.prepare(
+        "SELECT DISTINCT part.title_id, json_extract(media_file.body, '$.quality.resolution')
+         FROM part CROSS JOIN media_file ON media_file.part_id = part.id
+         WHERE part.title_id IN (SELECT value FROM json_each(?1))
+         AND json_extract(media_file.body, '$.replaced_by') IS NULL
+         AND json_extract(media_file.body, '$.gone_at') IS NULL",
+    )?;
+    let rows = statement.query_map([&ids], |row| {
+        Ok((row.get::<_, TitleId>(0)?, row.get::<_, Option<String>>(1)?))
+    })?;
+    let mut lowest: HashMap<TitleId, Option<Resolution>> = HashMap::new();
+    for row in rows {
+        let (id, resolution) = row?;
+        // A resolution this build does not know counts as unknown.
+        let resolution: Option<Resolution> = resolution
+            .and_then(|text| serde_json::from_value(serde_json::Value::String(text)).ok());
+        let low = lowest.entry(id).or_insert(resolution);
+        *low = (*low).min(resolution);
+    }
+    for (id, resolution) in lowest {
+        on_disk.entry(id).or_insert((0, None)).1 = resolution;
+    }
+    Ok(on_disk)
 }
 
 /// Counted against a show's held episodes: out by its state or by `ReleaseDates::is_out`

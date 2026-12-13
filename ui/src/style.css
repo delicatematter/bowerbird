@@ -1202,7 +1202,7 @@ main {
   color: var(--mute);
 }
 
-/* One line: `HeldOf` shortens the count until it fits. */
+/* One line: `Fitted` shortens the count or size until it fits. */
 .card-state {
   display: flex;
   align-items: center;

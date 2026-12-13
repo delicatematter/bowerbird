@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { MAX_PAGE, call } from "../api";
 import {
   Bar,
@@ -23,7 +23,7 @@ import type { Kind, Resolution, TitleListOutput, TitleSort, TitleSummary } from 
 import { useOnDiskWaiting } from "./OnDisk";
 import { ONBOARDING_PATH, loadOnboarding, onboardingChanged } from "./Onboarding";
 import { WarningLines } from "./Warnings";
-import { countOf, helpLabel, titleState } from "../words";
+import { countOf, helpLabel, sizeLabel, titleState } from "../words";
 import { countedFrames } from "../frames";
 
 const PAGE = 60;
@@ -34,21 +34,30 @@ const KINDS: { label: string; value: string; kinds: Kind[] }[] = [
   { label: "Shows", value: "show", kinds: ["show", "daily_show", "anime"] },
 ];
 
-const QUALITIES: { label: string; value: Resolution | "" }[] = [
-  { label: "Any quality", value: "" },
-  { label: "720p or better", value: "720p" },
-  { label: "1080p or better", value: "1080p" },
-  { label: "2160p", value: "2160p" },
+/** The address's `quality`, and what it asks `title_list` for. */
+const QUALITIES: {
+  label: string;
+  value: string;
+  ask: { min_resolution?: Resolution; below_resolution?: Resolution; resolution_unknown?: boolean };
+}[] = [
+  { label: "Any quality", value: "", ask: {} },
+  { label: "720p or better", value: "720p", ask: { min_resolution: "720p" } },
+  { label: "1080p or better", value: "1080p", ask: { min_resolution: "1080p" } },
+  { label: "2160p", value: "2160p", ask: { min_resolution: "2160p" } },
+  { label: "Below 1080p", value: "below-1080p", ask: { below_resolution: "1080p" } },
+  { label: "Below 2160p", value: "below-2160p", ask: { below_resolution: "2160p" } },
+  { label: "Quality unknown", value: "unknown", ask: { resolution_unknown: true } },
 ];
 
 const SORTS: { label: string; value: TitleSort }[] = [
   { label: "By name", value: "name" },
   { label: "By year", value: "year" },
   { label: "Recently added", value: "added" },
+  { label: "Largest", value: "size" },
 ];
 
 /** The Library's filters and sort, as its address holds them (`/?kind=film&sort=added`). */
-type Filters = { name: string; kind: string; tags: string[]; root: string; quality: Resolution | ""; sort: TitleSort };
+type Filters = { name: string; kind: string; tags: string[]; root: string; quality: string; sort: TitleSort };
 
 function filtersOf(query: URLSearchParams): Filters {
   const quality = query.get("quality") ?? "";
@@ -57,7 +66,7 @@ function filtersOf(query: URLSearchParams): Filters {
     kind: KINDS.some((k) => k.value === query.get("kind")) ? (query.get("kind") ?? "") : "",
     tags: query.getAll("tag"),
     root: query.get("root") ?? "",
-    quality: QUALITIES.some((q) => q.value === quality) ? (quality as Resolution | "") : "",
+    quality: QUALITIES.some((q) => q.value === quality) ? quality : "",
     sort: SORTS.find((s) => s.value === query.get("sort"))?.value ?? "name",
   };
 }
@@ -129,7 +138,7 @@ export function Library() {
       name: filters.name || undefined,
       tags: filters.tags,
       root_id: filters.root || undefined,
-      min_resolution: filters.quality || undefined,
+      ...QUALITIES.find((q) => q.value === filters.quality)?.ask,
       sort: filters.sort,
       offset,
       limit,
@@ -258,7 +267,7 @@ export function Library() {
         <select
           aria-label="Quality held"
           value={filters.quality}
-          onChange={(event) => setFilters({ quality: event.target.value as Resolution | "" })}
+          onChange={(event) => setFilters({ quality: event.target.value })}
         >
           {QUALITIES.map((option) => (
             <option key={option.value} value={option.value}>
@@ -403,6 +412,8 @@ function Card({ summary }: { summary: TitleSummary }) {
   const fetched = running.reduce((sum, d) => sum + d.progress * d.part_ids.length, processing);
   const frames = countedFrames(base, available, fetchingParts, summary.want_state != null ? "wanted" : "empty");
   const state = titleState(summary);
+  // A held film's "In library" says nothing its file does not.
+  const pill = !(film && state.tone === "done");
   return (
     <li>
       <Link to={`/titles/${title.id}`} className="card">
@@ -416,8 +427,12 @@ function Card({ summary }: { summary: TitleSummary }) {
             {title.year != null ? <span className="figure">{title.year}</span> : "Year unknown"}
           </span>
           <span className="card-state">
-            <span className={`pill pill-${state.tone}`}>{state.word}</span>
-            {!film && base > 0 && <HeldOf key={`${available}/${base}`} held={available} total={base} />}
+            {pill && <span className={`pill pill-${state.tone}`}>{state.word}</span>}
+            {film
+              ? summary.bytes > 0 && <FileLine summary={summary} />
+              : base > 0 && (
+                  <HeldOf key={`${available}/${base}/${summary.bytes}`} held={available} total={base} bytes={summary.bytes} />
+                )}
           </span>
           {!film && summary.parts_needs_help > 0 && (
             <span className="card-note trouble">{helpLabel(summary.parts_needs_help)}</span>
@@ -438,24 +453,49 @@ function Card({ summary }: { summary: TitleSummary }) {
   );
 }
 
-/** Longest first: "7 of 120 episodes", "7 of 120", "7/120". */
-const HELD_OF_FORMS = [
-  { joint: " of ", noun: true },
-  { joint: " of ", noun: false },
-  { joint: "/", noun: false },
-];
+/** "2160p · 2.7 GB"; the size alone when the line is short or the resolution unknown. */
+function FileLine({ summary }: { summary: TitleSummary }) {
+  const size = sizeLabel(summary.bytes);
+  const forms = summary.resolution ? [`${summary.resolution} · ${size}`, size] : [size];
+  return <Fitted key={forms[0]} forms={forms} />;
+}
 
-/**
- * Held of total beside the state, in the longest form its line has room for, so the line never
- * wraps.
- */
-function HeldOf({ held, total }: { held: number; total: number }) {
+/** Longest first: "7 of 120 episodes · 41.2 GB", "7 of 120 · 41.2 GB", "7/120 · 41.2 GB", "7/120". */
+function HeldOf({ held, total, bytes }: { held: number; total: number; bytes: number }) {
+  const size = bytes > 0 ? ` · ${sizeLabel(bytes)}` : "";
+  const count = (joint: string, of: ReactNode) => (
+    <>
+      <span className="figure">{held}</span>
+      {joint}
+      {of}
+    </>
+  );
+  const forms = [
+    <>
+      {count(" of ", countOf(total, "episode"))}
+      {size}
+    </>,
+    <>
+      {count(" of ", total)}
+      {size}
+    </>,
+    <>
+      {count("/", total)}
+      {size}
+    </>,
+    ...(size ? [count("/", total)] : []),
+  ];
+  return <Fitted forms={forms} />;
+}
+
+/** Beside the state, the longest of `forms` its line has room for, so the line never wraps. */
+function Fitted({ forms }: { forms: ReactNode[] }) {
   const [at, setAt] = useState(0);
   const [resized, setResized] = useState(0);
   const ref = useRef<HTMLSpanElement>(null);
   useLayoutEffect(() => {
     const line = ref.current?.parentElement;
-    if (line && at < HELD_OF_FORMS.length && line.scrollWidth > line.clientWidth) setAt(at + 1);
+    if (line && at < forms.length && line.scrollWidth > line.clientWidth) setAt(at + 1);
   }, [at, resized]);
   useLayoutEffect(() => {
     const line = ref.current?.parentElement;
@@ -475,16 +515,9 @@ function HeldOf({ held, total }: { held: number; total: number }) {
       observer.disconnect();
     };
   }, []);
-  const form = HELD_OF_FORMS[at];
   return (
     <span ref={ref} className="held-of">
-      {form && (
-        <>
-          <span className="figure">{held}</span>
-          {form.joint}
-          {form.noun ? countOf(total, "episode") : total}
-        </>
-      )}
+      {forms[at]}
     </span>
   );
 }

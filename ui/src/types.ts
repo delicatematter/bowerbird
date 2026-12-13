@@ -2065,10 +2065,12 @@ export type TitleMetadata = {
 };
 
 /** The order `title_list` gives Titles in. */
-export type TitleSort = "name" | "year" | "added";
+export type TitleSort = "name" | "year" | "added" | "size";
 
 /** A Title with counts of its Parts and Wants, as `title_list` and `title_get` give it. */
 export type TitleSummary = {
+  /** Bytes of its files on disk, a multi-episode file once. */
+  bytes: number;
   /** Its running Downloads, one each. */
   downloads: DownloadProgress[];
   /**
@@ -2093,6 +2095,11 @@ export type TitleSummary = {
   parts_processing: number;
   /** Parts not out yet and not `skipped`; not in `parts_out`. */
   parts_unreleased: number;
+  /**
+   * The lowest resolution of its files on disk; null when one of them has none read,
+   * or none is on disk.
+   */
+  resolution: Resolution | null;
   title: Title;
   /** Its open Want's `state`. */
   want_state: WantState | null;
@@ -2840,6 +2847,8 @@ export type TagRemoveOutput = {
 };
 
 export type TitleGetOutput = {
+  /** Bytes of its files on disk, a multi-episode file once. */
+  bytes: number;
   /** Its running Downloads, one each. */
   downloads: DownloadProgress[];
   /** Its open `file_gone` Warnings: the Parts whose file went, until someone answers. */
@@ -2872,6 +2881,11 @@ export type TitleGetOutput = {
   parts_unreleased: number;
   /** The read-only Root its Want waits on, while the Want's `state` is `read_only`. */
   read_only_root?: RootId | null;
+  /**
+   * The lowest resolution of its files on disk; null when one of them has none read,
+   * or none is on disk.
+   */
+  resolution: Resolution | null;
   /** Every Part by season, `skipped` ones too. A film's one group has no season. */
   seasons: PartGroup[];
   title: Title;
@@ -3618,6 +3632,11 @@ export type TitleGetInput = {
 
 export type TitleListInput = {
   /**
+   * Only Titles with a file on disk below this resolution, one whose resolution is
+   * unknown included: the held Titles `min_resolution` leaves out.
+   */
+  below_resolution?: Resolution | null;
+  /**
    * true: only the Library, Titles with a file on disk; false: only those with none, as
    * a Want nothing has arrived for yet; null: both. Default true.
    */
@@ -3635,9 +3654,14 @@ export type TitleListInput = {
   name?: string | null;
   /** Skip this many. A page's `next_offset` reads the next. */
   offset?: number;
+  /** true: only Titles with a file on disk whose resolution is unknown. */
+  resolution_unknown?: boolean;
   /** Only Titles with a file on disk in this Root. */
   root_id?: RootId | null;
-  /** `name` (default), `year` (newest first) or `added` (latest first file first). */
+  /**
+   * `name` (default), `year` (newest first), `added` (latest first file first) or
+   * `size` (most bytes on disk first).
+   */
   sort?: TitleSort;
   /** Only Titles with every one of these Tags. */
   tags?: Tag[];

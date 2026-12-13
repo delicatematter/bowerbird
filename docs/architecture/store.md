@@ -24,11 +24,17 @@
 **Because:** at 5,000 Titles, 50,000 Parts and 60,000 files (release build, median of 9) `held` took 64 ms: neither index has both `root_id` and `part_id`, so every live file's row was read. With the index it takes 36 ms, the Part join and the distinct pairs being the rest. The cost: one more index entry per file written.
 **Revisit if:** `held` passes 50 ms.
 
-### The Library's sorts use no index
+### The name, year and added sorts use no index
 **Chose:** `title_list` sorts by `year` on `json_extract` like the name order, and by `added` on the Title's first media file id, which sorts by creation.
 **Over:** an expression index for the year; an `added_at` in the body; the Title's own id, which dates a wanted Title from its Want, not its first file.
 **Because:** at 5,000 Titles, 14,000 Parts and 11,000 files (release build, median of 9) a first page takes 16 ms by name, 16 by year and 19 by added; the filter, not the sort, is the cost. A file's id already is its arrival time, so a stored time would be a second copy. The cost: a Title whose files all went and came back keeps its place by its first file.
 **Revisit if:** a first page passes 50 ms.
+
+### The size sort reads a liveness index
+**Chose:** `media_file_live_bytes`: live files by Part with resolution, Root, path and bytes, so a Title's `bytes` (distinct Root and path, as the gauges count a multi-episode file) and its lowest resolution come from the index alone (#772).
+**Over:** reading each file's body.
+**Because:** at 5,000 Titles, 50,000 Parts and 61,000 files (release build, median of 9) the first page by size took 70 ms reading bodies, 43 ms with the index; by name, 1080p or better and below 1080p stayed within noise of 20, 30 and 30 ms. It replaces `media_file_live`, whose columns it leads with. The cost: one more index entry per file written.
+**Revisit if:** the first page by size passes 50 ms.
 
 ### Titles by Profile are counted from the body
 **Chose:** `want::titles_by_profile` groups `title` on `json_extract(body, '$.profile_id')` with no index.

@@ -12,11 +12,15 @@ CREATE TABLE IF NOT EXISTS media_file (
 
 -- Live (not replaced, not gone) by Part and by Root without reading the body. A query
 -- uses them only when it spells each expression exactly as here (store.md).
-CREATE INDEX IF NOT EXISTS media_file_live ON media_file (
+-- By Part, also `title_list`'s bytes, lowest resolution and size sort.
+CREATE INDEX IF NOT EXISTS media_file_live_bytes ON media_file (
     part_id,
     json_extract(body, '$.replaced_by'),
     json_extract(body, '$.gone_at'),
-    json_extract(body, '$.quality.resolution')
+    json_extract(body, '$.quality.resolution'),
+    root_id,
+    path,
+    json_extract(body, '$.bytes')
 );
 
 CREATE INDEX IF NOT EXISTS media_file_live_root ON media_file (
