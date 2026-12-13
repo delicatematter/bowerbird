@@ -13,7 +13,7 @@
 **Revisit if:** a Radarr or Sonarr in another container mounts the library elsewhere, so every file shows as outside.
 
 ### Wanted is what the source monitors and has no file of
-**Chose:** a monitored film without a file, or a show with a monitored episode without one (or that follows new seasons), gets a Want under the step's Profile; a Profile a person already gave the Title stands. Held with nothing missing, the Title takes the Profile; unmonitored and held, never upgrade.
+**Chose:** a monitored film without a file, or a show with a monitored episode without one (or that follows new seasons), gets a Want under the step's Profile; a Profile a person already gave the Title stands. A show's Want leaves out the episodes whose files lie outside every Root, so a season held elsewhere is chosen by episode. Held with nothing missing, the Title takes the Profile; unmonitored and held, never upgrade.
 **Over:** Takeover's rule that the Library decides what is missing.
 **Because:** a file outside every Root is still the person's (another disk, another mount); wanting it would fetch a second copy.
 **Revisit if:** people ask for what lies outside to be fetched into a Root.

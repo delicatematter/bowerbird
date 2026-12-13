@@ -95,13 +95,13 @@ pub struct FoundFile {
     pub episodes: Vec<PartNumber>,
 }
 
-/// Where each of the item's files is: under a Root and on disk, under none (its path as the
-/// source gave it), or missing. Reads the disk: call it off the async runtime.
-pub fn find_files(roots: &Roots, files: &[SourceFile]) -> (Vec<FoundFile>, Vec<PathBuf>, u32) {
+/// Where each of the item's files is: under a Root and on disk, under none, or missing.
+/// Reads the disk: call it off the async runtime.
+pub fn find_files(roots: &Roots, files: &[SourceFile]) -> (Vec<FoundFile>, Vec<SourceFile>, u32) {
     let (mut found, mut outside, mut not_found) = (Vec::new(), Vec::new(), 0);
     for file in files {
         let Some((root_id, path)) = roots.locate(&file.path) else {
-            outside.push(file.path.clone());
+            outside.push(file.clone());
             continue;
         };
         match std::fs::metadata(&file.path) {
@@ -119,11 +119,13 @@ pub fn find_files(roots: &Roots, files: &[SourceFile]) -> (Vec<FoundFile>, Vec<P
 
 /// Brings one item in, in the caller's transaction, logging nothing. Only adds: a Title
 /// with a Want, a Profile or never-upgrade keeps it, and a file the Library has a row for
-/// stays as it is, so a second run changes nothing but what is new.
+/// stays as it is, so a second run changes nothing but what is new. A show's Want leaves out
+/// the episodes of `outside`, files the source holds under no Root; a film's Want ignores it.
 pub fn import_item(
     connection: &Connection,
     item: &SourceItem,
     files: &[FoundFile],
+    outside: &[SourceFile],
     profile_id: &ProfileId,
 ) -> Result<ImportCounts, StoreError> {
     let mut counts = ImportCounts::default();
@@ -183,6 +185,10 @@ pub fn import_item(
             .any(|part| !available.contains(&Some(*part))),
     };
     if missing {
+        let outside_parts = outside
+            .iter()
+            .flat_map(|file| file.episodes.iter().copied());
+        let outside_parts = outside_parts.collect();
         let new = want::NewWant {
             kind: item.kind,
             name: item.name.clone(),
@@ -191,7 +197,7 @@ pub fn import_item(
             scope: item
                 .show
                 .as_ref()
-                .map(|show| show.scope())
+                .map(|show| show.scope(&outside_parts))
                 .unwrap_or_default(),
             // A Profile a person chose stands.
             profile_id: title
@@ -412,7 +418,8 @@ mod tests {
         let mut total = ImportCounts::default();
         for (item, files) in items {
             let transaction = connection.transaction().unwrap();
-            let counts = import_item(&transaction, item, files, &ProfileId::new("1080p")).unwrap();
+            let counts =
+                import_item(&transaction, item, files, &[], &ProfileId::new("1080p")).unwrap();
             transaction.commit().unwrap();
             total.add(&counts);
         }

@@ -22,7 +22,7 @@ use crate::monitored::SourceItem;
 
 /// Radarr and Sonarr are the person's own, on their network: each call is a local database
 /// read, so they are paced far above an Indexer.
-const RATE_LIMIT: RateLimit = RateLimit {
+pub(crate) const RATE_LIMIT: RateLimit = RateLimit {
     per_minute: 1800,
     burst: 30,
     per_day: None,
@@ -267,26 +267,26 @@ impl Shared {
                 .await
                 .map_err(|e| OperationError::new(ErrorKind::Internal, e.to_string()))?;
         let profile_id = profile_id.clone();
+        let paths = outside.iter().take(LISTED);
+        let paths: Vec<String> = paths.map(|f| f.path.display().to_string()).collect();
+        let files_outside = count(outside.len());
         let mut counts = self
             .store
             .call(move |connection| {
                 let transaction = connection.transaction()?;
-                let counts = import_item(&transaction, &item, &found, &profile_id)?;
+                let counts = import_item(&transaction, &item, &found, &outside, &profile_id)?;
                 transaction.commit()?;
                 Ok(counts)
             })
             .await?;
-        counts.files_outside = count(outside.len());
+        counts.files_outside = files_outside;
         counts.files_not_found = not_found;
         let done = {
             let mut state = self.state.lock().await;
             state.counts.add(&counts);
             state.counts.done += 1;
             let room = LISTED.saturating_sub(state.outside.len());
-            let listed = outside.iter().take(room);
-            state
-                .outside
-                .extend(listed.map(|path| path.display().to_string()));
+            state.outside.extend(paths.into_iter().take(room));
             state.counts.done
         };
         if done % NUDGE_EVERY == 0 {

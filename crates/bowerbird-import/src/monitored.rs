@@ -57,28 +57,30 @@ impl ShowMonitoring {
     /// episodes announced later; otherwise its monitored episodes are chosen one by one.
     /// Every season whole is `"all"`, with `specials` when season 0 is whole too; season 0
     /// left out entirely still counts as whole. Following is `future`.
-    pub fn scope(&self) -> Scope {
+    ///
+    /// An episode in `outside`, held by the source outside every Root, counts as not monitored.
+    pub fn scope(&self, outside: &BTreeSet<PartNumber>) -> Scope {
         let mut seasons = BTreeSet::new();
         let mut parts = BTreeSet::new();
         let mut whole = self.seasons.iter().any(|season| season.number != 0);
         let mut specials = false;
         for season in &self.seasons {
-            if season.monitored && season.episodes.iter().all(|e| e.monitored) {
+            let at = |episode: &EpisodeMonitoring| PartNumber {
+                season: season.number,
+                number: episode.number,
+            };
+            let monitored = |e: &&EpisodeMonitoring| e.monitored && !outside.contains(&at(e));
+            if season.monitored && season.episodes.iter().all(|e| monitored(&e)) {
                 seasons.insert(season.number);
                 specials |= season.number == 0;
                 continue;
             }
-            let none = !season.monitored && season.episodes.iter().all(|e| !e.monitored);
+            let none = !season.monitored && !season.episodes.iter().any(|e| monitored(&e));
             if season.number == 0 && none {
                 continue;
             }
             whole = false;
-            for episode in season.episodes.iter().filter(|e| e.monitored) {
-                parts.insert(PartNumber {
-                    season: season.number,
-                    number: episode.number,
-                });
-            }
+            parts.extend(season.episodes.iter().filter(monitored).map(at));
         }
         if whole {
             return Scope {
@@ -229,8 +231,27 @@ mod tests {
             ("nothing listed", show(vec![], true), chosen(&[], &[], true)),
         ];
         for (case, show, scope) in cases {
-            assert_eq!(show.scope(), scope, "{case}");
+            assert_eq!(show.scope(&BTreeSet::new()), scope, "{case}");
         }
+    }
+
+    #[test]
+    fn episodes_held_outside_every_root_leave_the_scope() {
+        let show = ShowMonitoring {
+            seasons: vec![
+                season(0, false, &[true]),
+                season(1, true, &[true, true]),
+                season(2, true, &[true, true]),
+            ],
+            follow: true,
+        };
+        let outside =
+            [(0, 1), (1, 1), (1, 2), (2, 1)].map(|(season, number)| PartNumber { season, number });
+        let scope = show.scope(&BTreeSet::from(outside));
+        assert_eq!(scope, chosen(&[], &[(2, 2)], true));
+        let all = [(0, 1), (1, 1), (1, 2), (2, 1), (2, 2)]
+            .map(|(season, number)| PartNumber { season, number });
+        assert_eq!(show.scope(&BTreeSet::from(all)), chosen(&[], &[], true));
     }
 
     #[test]
