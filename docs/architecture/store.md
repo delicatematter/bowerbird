@@ -77,6 +77,12 @@
 **Because:** only `serve` is left (#520), and its one connection is the only writer.
 **Revisit if:** a second process opens the store.
 
+### SQLite's temporary storage is in memory
+**Chose:** `PRAGMA temp_store = MEMORY` at open, so sorts, temporary tables and statement journals never touch a file.
+**Over:** a temporary folder inside the state folder, cleaned at start and named through `SQLITE_TMPDIR`.
+**Because:** the scratch image has no `/var/tmp`, `/usr/tmp` or `/tmp`, and `/` is not writable, so a spill to a file fails the statement. The largest spill is an index build at open, tens of MB; nothing runs VACUUM.
+**Revisit if:** a statement sorts or rewrites a whole large table each run (an export, a VACUUM); then point `SQLITE_TMPDIR` at a folder inside the state folder.
+
 ### Append-only enforced by triggers
 **Chose:** `BEFORE UPDATE` and `BEFORE DELETE` triggers on `event` that abort; the delete one only for Events less than a day old.
 **Over:** a convention, or dropping the delete trigger for Retention.

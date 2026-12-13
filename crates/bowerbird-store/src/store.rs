@@ -208,6 +208,8 @@ fn open(path: &Path, areas: &[Tables]) -> Result<Connection, StoreError> {
     }
     connection.pragma_update(None, "synchronous", "NORMAL")?;
     connection.pragma_update(None, "foreign_keys", "ON")?;
+    // The scratch image has no temporary folder (docs/architecture/store.md).
+    connection.pragma_update(None, "temp_store", "MEMORY")?;
     time_statements(&mut connection)?;
     let areas: Vec<&Tables> = std::iter::once(&TABLES).chain(areas).collect();
     let wanted = Connection::open_in_memory()?;
