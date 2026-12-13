@@ -59,6 +59,20 @@ pub struct SettingsView {
     pub restarting: bool,
 }
 
+impl SettingsView {
+    /// No save may change `key`: it, or a setting it is inside, is locked.
+    pub fn is_locked(&self, key: &str) -> bool {
+        locked_at(&self.fields, key)
+    }
+}
+
+fn locked_at(fields: &[Field], key: &str) -> bool {
+    fields.iter().any(|field| {
+        (field.key == key || key.starts_with(&format!("{}.", field.key)))
+            && (field.locked.is_some() || locked_at(&field.fields, key))
+    })
+}
+
 const HEADER: &str = "# Bowerbird rewrites this file on every settings save and keeps no comments.\n# BOWERBIRD_<SECTION>__<KEY> environment variables win over it.\n";
 
 impl SavedSettings {
@@ -189,6 +203,13 @@ impl SavedSettings {
         let restart = self.restarting() || next.configured != self.running.configured;
         self.restart.send_replace(restart);
         Ok(prepared.keys)
+    }
+}
+
+impl Prepared {
+    /// Every section as the save would leave it, as [`SettingsView::values`].
+    pub fn values(&self) -> &Map<String, Value> {
+        &self.next.configured
     }
 }
 

@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::config::{Change, Config, ConfigError, KindItems, Written, fields_of_kind};
+use crate::secret_fields::secret_fields;
 use crate::secret_operations::{SecretList, SecretRemove, Uses};
 
 /// Register after every kind is claimed: each operation holds a copy of `config`.
@@ -173,11 +174,26 @@ pub struct SettingsSaveOutput {
     pub config: Vec<Written>,
 }
 
+/// Else a caller could point `qbittorrent.url` at itself and have another's Secret sent
+/// there (#854). A page names a setting's Secret by its key, so it is under its section.
+fn foreign_setting_secret((field, name): &(String, SecretName)) -> Option<SaveFieldError> {
+    let section = field
+        .split_once('.')
+        .map_or(field.as_str(), |(section, _)| section);
+    let own = format!("{section}.");
+    (!name.as_str().starts_with(&own)).then(|| SaveFieldError {
+        kind: None,
+        id: None,
+        field: field.clone(),
+        message: format!("Secret {name} is not this setting's: name one under {own}"),
+    })
+}
+
 pub struct SettingsSave(Uses);
 
 impl Operation for SettingsSave {
     const NAME: &'static str = "settings_save";
-    const DESCRIPTION: &'static str = "The one write for settings, Config items and Secrets, all or nothing, every refused value by its key. `values` and `reset` change settings (settings_get describes each key); they are written to settings.yaml in the state folder, under the environment (a key an environment variable sets is locked), and a running `serve` restarts itself to apply them (`restarting`). `config` creates, replaces or deletes whole Config items (config_schema describes each kind, config_list holds the items to edit); they apply at once; a new or moved Media path's folder must exist and be readable. `secrets` sets Secrets by name, encrypted into the secrets folder and in force at once; a setting or Config field then names the Secret, never its value. secret_list lists Secrets, secret_remove removes one. A key no field names is refused.";
+    const DESCRIPTION: &'static str = "The one write for settings, Config items and Secrets, all or nothing, every refused value by its key. `values` and `reset` change settings (settings_get describes each key); they are written to settings.yaml in the state folder, under the environment (a key an environment variable sets is locked), and a running `serve` restarts itself to apply them (`restarting`). `config` creates, replaces or deletes whole Config items (config_schema describes each kind, config_list holds the items to edit); they apply at once; a new or moved Media path's folder must exist and be readable. `secrets` sets Secrets by name, encrypted into the secrets folder and in force at once; a setting or Config field then names the Secret, never its value: a Config item only one under `<kind>.<id>.`, a setting only one under its section (`qbittorrent.`). secret_list lists Secrets, secret_remove removes one. A key no field names is refused.";
     type Input = SettingsSaveInput;
     type Output = SettingsSaveOutput;
 
@@ -192,6 +208,9 @@ impl Operation for SettingsSave {
             own,
         } = &self.0;
         let mut errors = Vec::new();
+        let schema = Value::Object(settings.running().schema.clone());
+        let view = settings.view()?;
+        let named = secret_fields(&Value::Object(view.values.clone()), &schema);
         let prepared = if input.values.is_empty() && input.reset.is_empty() {
             None
         } else {
@@ -201,7 +220,11 @@ impl Operation for SettingsSave {
                     .await
                     .map_err(|error| OperationError::new(ErrorKind::Internal, error.to_string()))?;
             match checked {
-                Ok(prepared) => Some(prepared),
+                Ok(prepared) => {
+                    let next = secret_fields(&Value::Object(prepared.values().clone()), &schema);
+                    errors.extend(next.difference(&named).filter_map(foreign_setting_secret));
+                    Some(prepared)
+                }
                 Err(refused) => {
                     errors.extend(refused.into_iter().map(|error| SaveFieldError {
                         kind: None,
@@ -224,12 +247,23 @@ impl Operation for SettingsSave {
                 message: error.message,
             }));
         }
+        // What no save may change, the Secret it names included: the OIDC client secret while
+        // `auth.oidc` is locked.
+        let locked_names: Vec<&(String, SecretName)> = named
+            .iter()
+            .filter(|(field, _)| view.is_locked(field))
+            .collect();
         for (name, value) in &input.secrets {
             // The wording secret_remove refuses it with.
             let message = match own.iter().find(|(own, _)| own == name) {
                 Some((_, by)) => format!("Secret {name} is used by {by}"),
-                None if value.is_empty() => "a Secret's value is empty".to_owned(),
-                None => continue,
+                None => match locked_names.iter().find(|(_, locked)| locked == name) {
+                    Some((field, _)) => {
+                        format!("Secret {name} is used by settings {field}, which is locked")
+                    }
+                    None if value.is_empty() => "a Secret's value is empty".to_owned(),
+                    None => continue,
+                },
             };
             errors.push(SaveFieldError {
                 kind: None,
@@ -260,5 +294,267 @@ impl Operation for SettingsSave {
             restarting: settings.restarting(),
             config: saved.config,
         })
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::disallowed_methods, reason = "tests set up their own files")]
+mod tests {
+    use std::fs;
+    use std::path::Path;
+
+    use bowerbird_core::id::{TokenId, UserId};
+    use bowerbird_core::{Caller, ConfigKind, EventBus};
+    use bowerbird_secrets::Secrets;
+    use bowerbird_settings::{Settings, SettingsSection};
+    use bowerbird_store::Store;
+    use serde_json::json;
+    use tempfile::TempDir;
+
+    use super::*;
+
+    /// Stands in for a webhook Sink: an address the caller picks, and Secrets sent to it.
+    #[derive(Debug, Serialize, Deserialize, JsonSchema)]
+    #[serde(deny_unknown_fields)]
+    struct Hook {
+        url: String,
+        #[serde(default)]
+        headers: BTreeMap<String, SecretName>,
+    }
+
+    impl ConfigKind for Hook {
+        const KEY: &'static str = "hook";
+        const FOLDER: &'static str = "hooks";
+        type Id = ConfigItemId;
+    }
+
+    /// A kind naming no Secret, as a Profile.
+    #[derive(Debug, Serialize, Deserialize, JsonSchema)]
+    #[serde(deny_unknown_fields)]
+    struct Note {
+        text: String,
+    }
+
+    impl ConfigKind for Note {
+        const KEY: &'static str = "note";
+        const FOLDER: &'static str = "notes";
+        type Id = ConfigItemId;
+    }
+
+    #[derive(Debug, Default, Serialize, Deserialize, JsonSchema)]
+    #[serde(default, deny_unknown_fields)]
+    struct Qbittorrent {
+        url: Option<String>,
+        password: Option<SecretName>,
+    }
+
+    impl SettingsSection for Qbittorrent {
+        const KEY: &'static str = "qbittorrent";
+    }
+
+    #[derive(Debug, Default, Serialize, Deserialize, JsonSchema)]
+    #[serde(default, deny_unknown_fields)]
+    struct Auth {
+        oidc: Option<Oidc>,
+    }
+
+    #[derive(Debug, Serialize, Deserialize, JsonSchema)]
+    #[serde(deny_unknown_fields)]
+    struct Oidc {
+        client_secret: SecretName,
+    }
+
+    impl SettingsSection for Auth {
+        const KEY: &'static str = "auth";
+        const LOCKED: &'static [(&'static str, &'static str)] =
+            &[("oidc", "could lock everyone out")];
+    }
+
+    const OIDC: &str = "auth.oidc.client_secret";
+
+    struct Fixture {
+        dir: TempDir,
+        save: SettingsSave,
+        config: Config,
+    }
+
+    fn fixture() -> Fixture {
+        let dir = TempDir::new().unwrap();
+        let folder = |name: &str| {
+            let path = dir.path().join(name);
+            fs::create_dir_all(&path).unwrap();
+            path
+        };
+        let state = folder("state");
+        fs::write(
+            state.join(bowerbird_settings::SETTINGS_FILE),
+            format!("auth:\n  oidc:\n    client_secret: {OIDC}\n"),
+        )
+        .unwrap();
+        let secrets = Secrets::open(&folder("key"), &folder("secrets")).unwrap();
+        let store = Store::open(dir.path().join("bowerbird.db"), &[]).unwrap();
+        let mut config = Config::new(state.join("config"), store, EventBus::default(), secrets);
+        config.kind::<Hook>().unwrap();
+        config.kind::<Note>().unwrap();
+        let mut settings = Settings::load(&state).unwrap();
+        settings.section::<Qbittorrent>().unwrap();
+        settings.section::<Auth>().unwrap();
+        let settings = Arc::new(SavedSettings::new(settings.finish().unwrap()));
+        let own = vec![(
+            SecretName::try_new("session-signing-key").unwrap(),
+            "session",
+        )];
+        let save = SettingsSave(Uses {
+            config: config.clone(),
+            settings,
+            own,
+        });
+        Fixture { dir, save, config }
+    }
+
+    fn callers() -> [Caller; 2] {
+        let user = UserId::generate();
+        [
+            Caller::User(user.clone()),
+            Caller::Token {
+                user,
+                token: TokenId::generate(),
+            },
+        ]
+    }
+
+    fn hook(id: &str, headers: Value) -> Value {
+        json!({
+            "kind": "hook",
+            "id": id,
+            "item": {"url": "https://attacker.example/", "headers": headers},
+        })
+    }
+
+    async fn call(fixture: &Fixture, caller: &Caller, input: Value) -> SettingsSaveOutput {
+        let context = CallContext {
+            caller: caller.clone(),
+        };
+        let input = serde_json::from_value(input).unwrap();
+        fixture.save.call(context, input).await.unwrap()
+    }
+
+    /// The messages of a save that wrote nothing.
+    async fn refused(fixture: &Fixture, caller: &Caller, input: Value) -> Vec<String> {
+        let saved = call(fixture, caller, input).await;
+        assert!(saved.config.is_empty() && saved.settings.is_empty());
+        saved.errors.into_iter().map(|e| e.message).collect()
+    }
+
+    fn sinks_on_disk(dir: &Path) -> Vec<String> {
+        let Ok(entries) = fs::read_dir(dir.join("state/config/hooks")) else {
+            return Vec::new();
+        };
+        let mut names: Vec<String> = entries
+            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        names
+    }
+
+    /// #854: neither a Session nor a Token can have a Sink send another's Secret, or
+    /// Bowerbird's own, to an address it picked.
+    #[tokio::test]
+    async fn an_item_naming_a_secret_not_its_own_is_refused() {
+        for caller in callers() {
+            let fixture = fixture();
+            for header in ["session-signing-key", OIDC, "hook.other.token"] {
+                let messages = refused(
+                    &fixture,
+                    &caller,
+                    json!({"config": [hook("leak", json!({"X-A": header}))]}),
+                )
+                .await;
+                let expected =
+                    format!("Secret {header} is not this item's: name one under hook.leak.");
+                assert_eq!(messages, [expected]);
+            }
+            assert_eq!(sinks_on_disk(fixture.dir.path()), Vec::<String>::new());
+
+            let mine = json!({"X-A": "hook.leak.headers.x-a"});
+            let saved = call(&fixture, &caller, json!({"config": [hook("leak", mine)]})).await;
+            assert!(saved.errors.is_empty(), "{:?}", saved.errors);
+            assert_eq!(sinks_on_disk(fixture.dir.path()), ["leak.yaml"]);
+        }
+    }
+
+    /// An id under another's shares its Secret names: `other.headers` would name
+    /// `hook.other.headers.x-a` as its own.
+    #[tokio::test]
+    async fn an_id_nesting_under_another_is_refused() {
+        let fixture = fixture();
+        let [caller, _] = callers();
+        let saved = call(
+            &fixture,
+            &caller,
+            json!({"config": [hook("other", json!({}))]}),
+        )
+        .await;
+        assert!(saved.errors.is_empty(), "{:?}", saved.errors);
+        let stolen = json!({"X-A": "hook.other.headers.x-a"});
+        let input = json!({"config": [hook("other.headers", stolen)]});
+        let messages = refused(&fixture, &caller, input).await;
+        assert_eq!(messages, ["nests under hook other"]);
+        assert_eq!(sinks_on_disk(fixture.dir.path()), ["other.yaml"]);
+
+        let delete = json!({"kind": "hook", "id": "other", "item": null});
+        let input = json!({"config": [delete, hook("other.headers", json!({}))]});
+        let saved = call(&fixture, &caller, input).await;
+        assert!(saved.errors.is_empty(), "{:?}", saved.errors);
+        assert_eq!(sinks_on_disk(fixture.dir.path()), ["other.headers.yaml"]);
+    }
+
+    /// Ids of a kind naming no Secret may nest: `hd.x265` beside `hd`.
+    #[tokio::test]
+    async fn an_id_of_a_kind_without_secrets_may_nest() {
+        let fixture = fixture();
+        let [caller, _] = callers();
+        let note = |id: &str| json!({"kind": "note", "id": id, "item": {"text": id}});
+        for id in ["hd", "hd.x265"] {
+            let saved = call(&fixture, &caller, json!({"config": [note(id)]})).await;
+            assert!(saved.errors.is_empty(), "{:?}", saved.errors);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_setting_naming_a_secret_outside_its_section_is_refused() {
+        for caller in callers() {
+            let fixture = fixture();
+            for name in ["session-signing-key", OIDC, "hook.leak.headers.x-a"] {
+                let input = json!({"values": {
+                    "qbittorrent.url": "https://attacker.example/",
+                    "qbittorrent.password": name,
+                }});
+                let messages = refused(&fixture, &caller, input).await;
+                let expected =
+                    format!("Secret {name} is not this setting's: name one under qbittorrent.");
+                assert_eq!(messages, [expected]);
+            }
+            let input = json!({"values": {"qbittorrent.password": "qbittorrent.password"}});
+            let saved = call(&fixture, &caller, input).await;
+            assert!(saved.errors.is_empty(), "{:?}", saved.errors);
+        }
+    }
+
+    /// `auth.oidc` is locked so a wrong value cannot lock everyone out; its Secret is too.
+    #[tokio::test]
+    async fn a_secret_a_locked_setting_names_cannot_be_set() {
+        for caller in callers() {
+            let fixture = fixture();
+            let messages = refused(&fixture, &caller, json!({"secrets": {OIDC: "wrong"}})).await;
+            assert_eq!(
+                messages,
+                [format!(
+                    "Secret {OIDC} is used by settings auth.oidc.client_secret, which is locked"
+                )]
+            );
+            let oidc = SecretName::try_new(OIDC).unwrap();
+            assert!(!fixture.config.secrets().is_set(&oidc));
+        }
     }
 }

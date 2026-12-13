@@ -168,6 +168,24 @@ fn authority(url: &reqwest::Url) -> String {
     }
 }
 
+/// The shared client sends Secrets reqwest does not know to strip (`X-Api-Key`, a Sink's
+/// headers, a login form re-sent on 307), so it follows a redirect only to the same scheme,
+/// host and port, or from http to https on the same host's default ports.
+fn same_place(from: &reqwest::Url, to: &reqwest::Url) -> bool {
+    from.host_str() == to.host_str()
+        && ((from.scheme() == to.scheme()
+            && from.port_or_known_default() == to.port_or_known_default())
+            || (from.scheme() == "http"
+                && to.scheme() == "https"
+                && from.port().is_none()
+                && to.port().is_none()))
+}
+
+/// Not a variant of the crate's error: `attempt.error` takes a boxed std error.
+#[derive(Debug, thiserror::Error)]
+#[error("redirected to {0}")]
+struct OtherHost(String);
+
 /// A reqwest builder that trusts only the compiled-in Mozilla roots: the image is
 /// `FROM scratch`, with no CA store to read. For clients outside [`HttpClient`], such
 /// as OIDC's.
@@ -214,10 +232,15 @@ impl HttpClient {
         let client = builder()?
             // A redirect to a magnet comes back as the 30x, not an error.
             .redirect(redirect::Policy::custom(|attempt| {
-                if matches!(attempt.url().scheme(), "http" | "https") {
-                    redirect::Policy::default().redirect(attempt)
-                } else {
+                let from = attempt.previous().last();
+                if !matches!(attempt.url().scheme(), "http" | "https") {
                     attempt.stop()
+                } else if from.is_some_and(|from| !same_place(from, attempt.url())) {
+                    let url = attempt.url();
+                    let to = OtherHost(format!("{}://{}", url.scheme(), authority(url)));
+                    attempt.error(to)
+                } else {
+                    redirect::Policy::default().redirect(attempt)
                 }
             }))
             .build()
@@ -270,7 +293,7 @@ impl HttpClient {
     }
 
     /// Send it with [`HttpClient::send`] or [`HttpClient::send_limited`]; its own `send` skips
-    /// the Rate limit.
+    /// the Rate limit. A redirect to another host or port is an error.
     pub fn request(&self, method: Method, url: &str) -> RequestBuilder {
         self.client.request(method, url)
     }
@@ -630,6 +653,63 @@ mod tests {
         let other = format!("{:?}", seen[1].1);
         assert!(!other.contains("s3cr3t"), "{other}");
         assert!(!seen[1].1.contains_key("referer"), "{other}");
+    }
+
+    /// The shapes qBittorrent's login, an Arr import and a webhook Sink send (#855): a 307
+    /// to another port would re-send each whole.
+    #[tokio::test]
+    async fn a_redirect_elsewhere_carries_no_secret_there() {
+        let reached: Arc<std::sync::Mutex<Vec<String>>> = Arc::default();
+        let elsewhere = serve(Router::new().fallback({
+            let reached = Arc::clone(&reached);
+            move |request: axum::extract::Request| async move {
+                reached.lock().unwrap().push(format!("{request:?}"));
+            }
+        }))
+        .await;
+        let home = serve(
+            Router::new().fallback(move |uri: axum::http::Uri| async move {
+                let to = format!("{elsewhere}{uri}");
+                (
+                    axum::http::StatusCode::TEMPORARY_REDIRECT,
+                    [(axum::http::header::LOCATION, to)],
+                )
+            }),
+        )
+        .await;
+        let client = HttpClient::new().unwrap();
+        let requests = [
+            client
+                .request(Method::POST, &format!("{home}/api/v2/auth/login"))
+                .header("Content-Type", "application/x-www-form-urlencoded")
+                .body("username=admin&password=s3cr3t"),
+            client
+                .request(Method::GET, &format!("{home}/api/v3/movie"))
+                .header("X-Api-Key", "s3cr3t"),
+            client
+                .request(Method::POST, &format!("{home}/hook"))
+                .header("X-Token", "s3cr3t")
+                .json(&serde_json::json!({"event": "grabbed"})),
+        ];
+        for request in requests {
+            let error = client.send(request).await.unwrap_err();
+            let message = error.to_string();
+            assert!(message.contains("redirected to http://"), "{message}");
+        }
+        assert_eq!(*reached.lock().unwrap(), Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_redirect_stays_on_its_host_or_moves_to_https() {
+        let url = |text: &str| reqwest::Url::parse(text).unwrap();
+        let same = |from: &str, to: &str| same_place(&url(from), &url(to));
+        assert!(same("http://qb:8080/a", "http://qb:8080/b"));
+        assert!(same("http://qb/a", "https://qb/a"));
+        assert!(same("https://qb/a", "https://qb:443/b"));
+        assert!(!same("http://qb:8080/a", "http://qb:9090/a"));
+        assert!(!same("http://qb:8080/a", "https://qb:8443/a"));
+        assert!(!same("https://qb/a", "http://qb/a"));
+        assert!(!same("http://qb/a", "http://sso.example/login"));
     }
 
     /// A 4xx is the Release's fault and refuses it (#174), but 401 and 403 are the

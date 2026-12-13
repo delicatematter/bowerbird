@@ -1,3 +1,4 @@
+use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io::{self, Write};
@@ -336,6 +337,17 @@ impl Config {
         let mut writes = Vec::new();
         let mut errors = Vec::new();
         let mut seen = BTreeSet::new();
+        // Nothing mixes with an item this save deletes.
+        let deletes: Vec<(String, ConfigItemId)> = changes
+            .iter()
+            .filter(|change| change.item.is_none())
+            .map(|change| (change.kind.clone(), change.id.clone()))
+            .collect();
+        let deleted: BTreeSet<(&str, &ConfigItemId)> = deletes
+            .iter()
+            .map(|(kind, id)| (kind.as_str(), id))
+            .collect();
+        let mut folders: BTreeMap<String, Vec<ConfigItemId>> = BTreeMap::new();
         for change in changes {
             let error = |field: &str, message: String| ItemError {
                 kind: change.kind.clone(),
@@ -354,6 +366,28 @@ impl Config {
             // An unparseable file is still there to replace or delete.
             let before = read_file(&self.path(any.as_ref(), &change.id))?
                 .map(|file| file.content.unwrap_or(Value::Null));
+            if any.has_secrets() && before.is_none() && change.item.is_some() {
+                let on_disk = match folders.entry(change.kind.clone()) {
+                    Entry::Occupied(entry) => entry.into_mut(),
+                    Entry::Vacant(entry) => {
+                        let ids = read_folder(&self.dir.join(any.folder()))?;
+                        entry.insert(ids.into_iter().map(|(id, _)| id).collect())
+                    }
+                };
+                let in_save = seen
+                    .iter()
+                    .filter(|(kind, _)| *kind == change.kind)
+                    .map(|(_, id)| id);
+                if let Some(other) = on_disk
+                    .iter()
+                    .chain(in_save)
+                    .filter(|other| !deleted.contains(&(change.kind.as_str(), *other)))
+                    .find(|other| nests(&change.id, other))
+                {
+                    errors.push(error("", format!("nests under {} {other}", change.kind)));
+                    continue;
+                }
+            }
             if let Some(item) = &change.item {
                 for invalid in any.check_save(&change.id, item, before.as_ref()) {
                     errors.push(error(&invalid.field, invalid.message));
@@ -555,6 +589,8 @@ trait AnyKind: Send + Sync {
     /// file out of the receivers.
     fn check_loaded(&self, id: &ConfigItemId, item: &Value) -> Vec<ValidationError>;
     fn secret_fields(&self, item: &Value) -> BTreeSet<(String, SecretName)>;
+    /// Some field of the kind names a Secret, so its ids must not nest.
+    fn has_secrets(&self) -> bool;
     /// Removes the keys of `item` no field names, which parsing leaves out, and answers them.
     fn drop_unknown(&self, item: &mut Value) -> Vec<String>;
     fn publish(&self, files: &[(ConfigItemId, File)]);
@@ -594,6 +630,10 @@ impl<K: ConfigKind> TypedKind<K> {
         if let Some(message) = K::refuse_id(id) {
             return Err(vec![ValidationError::new("", message)]);
         }
+        let outside = foreign_secrets(K::KEY, id, &self.secret_fields(item));
+        if !outside.is_empty() {
+            return Err(outside);
+        }
         let refused = item_errors(&self.fields, item);
         if !refused.is_empty() {
             return Err(refused);
@@ -627,6 +667,13 @@ impl<K: ConfigKind> AnyKind for TypedKind<K> {
 
     fn schema(&self) -> Value {
         self.schema.clone()
+    }
+
+    fn has_secrets(&self) -> bool {
+        self.schema
+            .get("$defs")
+            .and_then(|definitions| definitions.get(SecretName::schema_name().as_ref()))
+            .is_some()
     }
 
     fn check(&self, id: &ConfigItemId, item: &Value) -> Vec<ValidationError> {
@@ -708,6 +755,34 @@ impl<K: ConfigKind> AnyKind for TypedKind<K> {
         }
         self.sender.send_replace(Arc::new(items));
     }
+}
+
+/// A Config item names only Secrets under `<kind>.<id>.`, the names a page gives its fields:
+/// any caller may point an item at an address of its choosing, so naming another's Secret,
+/// or Bowerbird's own, would send it there (#854).
+fn foreign_secrets(
+    kind: &str,
+    id: &ConfigItemId,
+    named: &BTreeSet<(String, SecretName)>,
+) -> Vec<ValidationError> {
+    let own = format!("{kind}.{id}.");
+    named
+        .iter()
+        .filter(|(_, name)| !name.as_str().starts_with(&own))
+        .map(|(field, name)| {
+            ValidationError::new(
+                field.as_str(),
+                format!("Secret {name} is not this item's: name one under {own}"),
+            )
+        })
+        .collect()
+}
+
+/// Ids where one is the other's prefix up to a `.` share Secret names: `indexer.one.access.`
+/// is `one`'s and `one.access`'s alike.
+fn nests(a: &ConfigItemId, b: &ConfigItemId) -> bool {
+    let under = |a: &str, b: &str| a.strip_prefix(b).is_some_and(|rest| rest.starts_with('.'));
+    under(a.as_str(), b.as_str()) || under(b.as_str(), a.as_str())
 }
 
 fn item(any: &dyn AnyKind, id: ConfigItemId, file: File) -> Item {
@@ -1078,6 +1153,31 @@ mod tests {
         let found = config.item_secrets().unwrap();
         assert_eq!(found.len(), 1);
         assert_eq!((found[0].kind, found[0].field.as_str()), ("library", "key"));
+    }
+
+    /// #854: a file on disk is held to the rule a save is, so no Indexer or Sink ever gets
+    /// a Secret not its own.
+    #[tokio::test]
+    async fn an_item_naming_a_secret_not_its_own_is_left_out_at_load() {
+        let dir = TempDir::new().unwrap();
+        write(&dir, "films", "path: /f\nkey: session-signing-key\n");
+        let (config, libraries) = config(&dir);
+        let name = SecretName::try_new("session-signing-key").unwrap();
+        config
+            .secrets()
+            .set(name, Plaintext::new("hunter2".to_owned()))
+            .await
+            .unwrap();
+        config.refresh().unwrap();
+        assert!(libraries.borrow().is_empty());
+        let listed = config.get("library", "films").unwrap();
+        assert_eq!(
+            listed.errors,
+            [ValidationError::new(
+                "key",
+                "Secret session-signing-key is not this item's: name one under library.films."
+            )]
+        );
     }
 
     #[tokio::test]

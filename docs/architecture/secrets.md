@@ -34,6 +34,16 @@ The deployer's key options:
 **Over:** the value in the field.
 **Because:** a Config item or settings file can then be shown, diffed and committed whole.
 
+### A field names only a Secret under `<kind>.<id>.` or its section
+**Chose:** a Config item names only Secrets under `<kind>.<id>.`, checked at save and at load (an item that does not is left out, named in `config_list`); a new id of a kind with a Secret field may not nest under another of its kind (`one.access` under `one`). A setting a save changes names only Secrets under its section (`qbittorrent.`). `settings_save` sets no Secret a locked setting names: the OIDC client secret, and any setting an environment variable sets, whose Secret is then written offline with `age`.
+**Over:** naming any Secret, or a list of Bowerbird's own that no field may name.
+**Because:** any caller, a Token included, can point an item or setting at an address of its choosing, so naming another's Secret, or the Session signing key, would send it there (#854). `<kind>.<id>.` is the name a page already gives a field, so saved items keep loading.
+
+### Credentials go only where they were configured
+**Chose:** the shared HTTP client follows a redirect only to the same scheme, host and port, or from http to https on default ports; any other redirect fails, naming where it led. Metadata fetches are held to the same rule.
+**Over:** reqwest's default policy; a second client for requests without a Secret.
+**Because:** reqwest strips only Authorization and Cookie across hosts and re-sends a body on 307, so `X-Api-Key`, a webhook Sink's headers and the qBittorrent login would reach the redirect's host (#855). A metadata API that moves host is fixed by its url.
+
 ### Plaintext never reaches disk
 **Chose:** core dumps off for good at start, before any Secret is read: `RLIMIT_CORE` 0, hard limit included; on Linux also `PR_SET_DUMPABLE` 0, which a piped `core_pattern` needs.
 **Over:** `mlock`.
