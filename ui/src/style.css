@@ -1560,6 +1560,19 @@ main {
   display: none;
 }
 
+/* Inside the fold, its seasons sit flat: rows divided by a rule, not cards in a card. */
+.season.folded > .season {
+  margin: 0 4px;
+  border-top: 1px solid var(--edge);
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+}
+
+.season.folded > .season:last-child {
+  margin-bottom: 4px;
+}
+
 /* The season's filmstrip: sprockets above and below, one frame per episode. */
 .strip {
   position: relative;
@@ -1658,7 +1671,8 @@ main {
   white-space: normal;
 }
 
-.episodes tr.off td:not(.act) {
+.episodes tr.off td:not(.act),
+.episodes tr.upcoming td:not(.act) {
   color: var(--mute);
 }
 

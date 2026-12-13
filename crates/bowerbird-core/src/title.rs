@@ -2,7 +2,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::id::{ProfileId, TitleId};
-use crate::plugin::ShowType;
+use crate::plugin::{ShowStatus, ShowType};
 use crate::tag::Tag;
 use crate::text_enum;
 
@@ -57,6 +57,9 @@ pub struct Title {
     /// See ShowType; as of the last match or refresh.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub show_type: Option<ShowType>,
+    /// A show's, as of the last match or refresh; absent when the source does not say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status: Option<ShowStatus>,
 }
 
 /// A Title's ids in outside databases. Indexers search by them, so a match does not

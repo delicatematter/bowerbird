@@ -3,7 +3,6 @@ import type {
   When,
   ClientState,
   ConfigAction,
-  DatedPart,
   DecidedBy,
   DownloadProgress,
   DownloadState,
@@ -19,11 +18,13 @@ import type {
   Part,
   PartGroup,
   PartState,
+  ShowStatus,
   PlacementMethod,
   ProfileSummary,
   Quality,
   Revision,
   TitleFile,
+  TitleSeason,
   TitleSummary,
   RuledOut,
   Scope,
@@ -144,12 +145,12 @@ type RestCounts = Pick<PartGroup, "parts_missing" | "parts_needs_help" | "parts_
 
 /** A season's head: held and out counted apart while some episodes have not aired. */
 export function seasonWords(
-  group: RestCounts & Pick<PartGroup, "parts_available" | "parts_out_all"> & { parts: Pick<DatedPart, "out">[] },
+  group: RestCounts & Pick<TitleSeason, "parts_available" | "parts_out_all" | "parts_total" | "parts_total_out">,
 ): string {
   const out = group.parts_out_all;
-  const total = group.parts.length;
+  const total = group.parts_total;
   // Not `parts_out_all`: that leaves out skipped specials even once they have aired.
-  const aired = group.parts.filter((part) => part.out).length;
+  const aired = group.parts_total_out;
   if (out === 0) return group.parts_unreleased > 0 ? `${group.parts_unreleased} not out yet` : countOf(total, "episode");
   if (aired >= total) return countsWords({ ...restOf(group), available: group.parts_available, parts: out }, "episode");
   // "of 20 out" already says what is not out yet.
@@ -313,6 +314,26 @@ export function seasonLabel(season?: number | null): string {
   if (season == null) return "";
   return season === 0 ? "Specials" : `Season ${season}`;
 }
+
+/** "Seasons 1–40, 42–51, Specials": runs of numbers, Specials last. */
+export function seasonsLabel(seasons: number[]): string {
+  const runs: { first: number; last: number }[] = [];
+  for (const season of [...seasons].filter((s) => s !== 0).sort((a, b) => a - b)) {
+    const run = runs[runs.length - 1];
+    if (run && run.last + 1 === season) run.last = season;
+    else runs.push({ first: season, last: season });
+  }
+  const numbered = runs.map((run) => (run.last > run.first ? `${run.first}–${run.last}` : `${run.first}`)).join(", ");
+  const several = runs.length > 1 || runs.some((run) => run.last > run.first);
+  return [numbered && `${several ? "Seasons" : "Season"} ${numbered}`, seasons.includes(0) && "Specials"]
+    .filter(Boolean)
+    .join(", ");
+}
+
+export const SHOW_STATUS_LABEL: Record<ShowStatus, string> = {
+  continuing: "Continuing",
+  ended: "Ended",
+};
 
 export function scopeLabel(scope: Scope, kind: Kind): string {
   if (!isShow(kind)) return "";

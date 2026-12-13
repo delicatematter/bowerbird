@@ -312,6 +312,7 @@ impl Operation for TitleLookup {
             needs_pick: false,
             tags: tags.clone(),
             show_type: title.facts.show_type,
+            status: title.status,
         };
         let metadata = title.clone();
         let read_only_media_path_of = self.read_only_media_path_of.clone();

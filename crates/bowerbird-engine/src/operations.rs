@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use bowerbird_core::id::{
     IndexerId, JobId, MediaPathId, PartId, ProfileId, RefusalId, TitleId, WantId,
@@ -6,14 +6,15 @@ use bowerbird_core::id::{
 use bowerbird_core::plugin::{ClientDownload, ClientDownloadId};
 use bowerbird_core::{
     CallContext, ErrorKind, EventBus, Limit, NoInput, Offset, Operation, OperationError, Page,
-    Part, PartNumber, Quality, Registry, RegistryError, Title, Want, WantState, Warning,
+    Part, PartNumber, PartState, Quality, Registry, RegistryError, Title, Want, WantState, Warning,
     WarningKind, date, text_enum,
 };
 use bowerbird_library::media_file::{self, MediaFile};
 use bowerbird_library::media_path_storage::read_only_media_path_of;
 use bowerbird_rules::Profiles;
+use bowerbird_store::want::PartCounts;
 use bowerbird_store::want::{ReadOnlyMediaPathOf, WantedPart};
-use bowerbird_store::{PartGroup, Store, StoreError, by_season, want, warning};
+use bowerbird_store::{DatedPart, PartGroup, Store, StoreError, by_season, want, warning};
 use rusqlite::Connection;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -607,6 +608,13 @@ impl Operation for TitleSet {
 #[serde(deny_unknown_fields)]
 pub struct TitleGetInput {
     pub title_id: TitleId,
+    /// Only these seasons, each with its Parts and their media files.
+    #[serde(default)]
+    pub seasons: Vec<u32>,
+    /// Every season, with the Parts and media files of each with a Part held or wanted:
+    /// one not `skipped`.
+    #[serde(default)]
+    pub held_or_wanted: bool,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -614,9 +622,10 @@ pub struct TitleGetOutput {
     /// As `title_list` gives it, counts and Downloads included.
     #[serde(flatten)]
     pub summary: want::TitleSummary,
-    /// Every Part by season, `skipped` ones too. A film's one group has no season.
-    pub seasons: Vec<PartGroup>,
-    /// Live media files only, by Part.
+    /// Its seasons, newest last: every one, or those asked for. A film's one has no season
+    /// and always its Part.
+    pub seasons: Vec<TitleSeason>,
+    /// Live media files of the Parts served, by Part.
     pub media_files: Vec<TitleFile>,
     /// Its open Want: what is still missing or on its way.
     pub want: Option<Want>,
@@ -627,6 +636,62 @@ pub struct TitleGetOutput {
     pub jobs: Vec<Job>,
     /// Its open `file_gone` Warnings: the Parts whose file went, until someone answers.
     pub file_gone: Vec<Warning>,
+}
+
+/// One season as `title_get` serves it: its counts and bytes, and its Parts when asked.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct TitleSeason {
+    pub season: Option<u32>,
+    #[serde(flatten)]
+    pub counts: PartCounts,
+    /// Its Parts, `skipped` ones too.
+    pub parts_total: u32,
+    /// Of `parts_total`, the ones `out`.
+    pub parts_total_out: u32,
+    /// Bytes of its live files, a multi-episode file once.
+    pub bytes: u64,
+    /// The earliest `out_date` of its Parts; null with none known.
+    pub first_out_date: Option<String>,
+    /// The latest `out_date` of its Parts; null with none known.
+    pub last_out_date: Option<String>,
+    /// Every Part, `skipped` ones too; absent unless the season was asked for.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub parts: Option<Vec<DatedPart>>,
+}
+
+impl TitleSeason {
+    /// `files` are the Title's live files. A multi-episode file counts once in `bytes`, as
+    /// in the store's Title total (`DISTINCT media_path_id, path`); one spanning two
+    /// seasons counts in each.
+    fn of(group: PartGroup, files: &[MediaFile], served: bool) -> Self {
+        let mut distinct_files = HashSet::new();
+        for file in files {
+            if group
+                .parts
+                .iter()
+                .any(|dated| dated.part.id == file.part_id)
+            {
+                distinct_files.insert((&file.media_path_id, &file.path, file.bytes));
+            }
+        }
+        let dates = || {
+            group
+                .parts
+                .iter()
+                .filter_map(|dated| dated.out_date.clone())
+        };
+        let count = |n: usize| u32::try_from(n).unwrap_or(u32::MAX);
+        Self {
+            season: group.season,
+            counts: group.counts,
+            parts_total: count(group.parts.len()),
+            parts_total_out: count(group.parts.iter().filter(|dated| dated.out).count()),
+            bytes: distinct_files.iter().map(|(_, _, bytes)| bytes).sum(),
+            first_out_date: dates().min(),
+            last_out_date: dates().max(),
+            parts: served.then_some(group.parts),
+        }
+    }
 }
 
 /// A live media file, judged under its Title's Profile as the comb judges it.
@@ -649,12 +714,17 @@ pub struct TitleGet {
 
 impl Operation for TitleGet {
     const NAME: &'static str = "title_get";
-    const DESCRIPTION: &'static str = "Get one Title with its Parts by season (release \
-        dates, `out_date`, `running_minutes`), their media files, its open Want, its running \
-        Jobs, `file_gone` Warnings and the progress of its running Downloads. Each media file \
-        has what its headers say (`running_seconds`, `width`, `height`, absent until read) \
-        and how the Title's Profile judges it: the `level` it meets and `wants_better`, true \
-        when an upgrade is searched for.";
+    const DESCRIPTION: &'static str = "Get one Title with each season's counts, `bytes` \
+        and first and last `out_date`, its open Want, its running Jobs, `file_gone` Warnings \
+        and the progress of its running Downloads. A show's `title.status` is `continuing` or \
+        `ended`, absent when the metadata source does not say. A season's Parts (release \
+        dates, `out_date`, `running_minutes`) and their media files are served only when \
+        asked: `seasons` reads only those seasons, each with its Parts; `held_or_wanted` \
+        serves the Parts of every season with one not `skipped`. A film's one Part is always \
+        served. Each media file has what its headers say \
+        (`running_seconds`, `width`, `height`, absent until read) and how the Title's Profile \
+        judges it: the `level` it meets and `wants_better`, true when an upgrade is searched \
+        for.";
     const READ_ONLY: bool = true;
     type Input = TitleGetInput;
     type Output = TitleGetOutput;
@@ -688,8 +758,35 @@ impl Operation for TitleGet {
                     summary.want_state = summary.want_state.map(WantState::on_read_only_media_path);
                 }
                 let parts = want::parts(connection, &id)?;
-                let media_files = judged(connection, &profiles, &summary.title, &parts)?;
+                let files = media_file::live_of_title(connection, &id)?;
                 let running_minutes = want::running_minutes(connection, &id)?;
+                let seasons: Vec<TitleSeason> = by_season(parts, &running_minutes, &date::today())
+                    .into_iter()
+                    .filter(|group| {
+                        let asked = |season| input.seasons.contains(&season);
+                        input.seasons.is_empty() || group.season.is_none_or(asked)
+                    })
+                    .map(|group| {
+                        let served = group.season.is_none_or(|season| {
+                            input.seasons.contains(&season)
+                                || (input.held_or_wanted
+                                    && group
+                                        .parts
+                                        .iter()
+                                        .any(|dated| dated.part.state != PartState::Skipped))
+                        });
+                        TitleSeason::of(group, &files, served)
+                    })
+                    .collect();
+                let served: Vec<&DatedPart> = seasons
+                    .iter()
+                    .flat_map(|season| season.parts.iter().flatten())
+                    .collect();
+                let files = files
+                    .into_iter()
+                    .filter(|file| served.iter().any(|dated| dated.part.id == file.part_id))
+                    .collect();
+                let media_files = judged(connection, &profiles, &summary.title, &served, files)?;
                 let running = job::Filter {
                     title_id: Some(id.clone()),
                     state: Some(JobState::Running),
@@ -697,7 +794,7 @@ impl Operation for TitleGet {
                     ..job::Filter::default()
                 };
                 Ok(TitleGetOutput {
-                    seasons: by_season(parts, &running_minutes, &date::today()),
+                    seasons,
                     media_files,
                     summary,
                     want,
@@ -718,18 +815,18 @@ impl Operation for TitleGet {
     }
 }
 
-/// The Title's live media files, each judged with its Part's file on disk.
+/// `files`, live files of `parts`, each judged with its Part's file on disk.
 fn judged(
     connection: &Connection,
     profiles: &Profiles,
     title: &Title,
-    parts: &[Part],
+    parts: &[&DatedPart],
+    files: Vec<MediaFile>,
 ) -> Result<Vec<TitleFile>, StoreError> {
-    let files = media_file::live_of_title(connection, &title.id)?;
     let mut judgements = HashMap::new();
     if let Some(profile_id) = title.profile_id.as_ref().filter(|_| !title.removed) {
         let mut compiled = HashMap::new();
-        for part in parts {
+        for DatedPart { part, .. } in parts.iter().copied() {
             if !files.iter().any(|file| file.part_id == part.id) {
                 continue;
             }
@@ -1008,7 +1105,7 @@ impl Operation for TitleRemove {
 #[cfg(test)]
 mod tests {
     use bowerbird_core::id::MediaPathId;
-    use bowerbird_core::plugin::{PartMetadata, ReleaseDates, TitleMetadata};
+    use bowerbird_core::plugin::{PartMetadata, ReleaseDates, ShowStatus, TitleMetadata};
     use bowerbird_core::{
         Caller, ExternalIds, FileNumbering, Kind, PartState, Quality, Revision, Scope, Selection,
     };
@@ -1017,8 +1114,9 @@ mod tests {
 
     use super::*;
 
+    /// A long show's page reads summaries, then the seasons it opens (#779).
     #[tokio::test]
-    async fn title_get_groups_by_season_with_live_files_only() {
+    async fn title_get_serves_the_parts_and_files_of_the_seasons_asked_for() {
         let dir = tempfile::tempdir().unwrap();
         let store = bowerbird_store::testing::store(&dir);
         let title_id = store
@@ -1042,6 +1140,7 @@ mod tests {
                     (2, 1, PartState::Available),
                     (1, 1, PartState::Available),
                     (1, 2, PartState::Missing),
+                    (3, 1, PartState::Skipped),
                 ] {
                     let at = FileNumbering::Numbered(PartNumber { season, number });
                     let id = want::show_part(connection, &title_id, &at)?;
@@ -1071,32 +1170,70 @@ mod tests {
             .await
             .unwrap();
 
-        let context = CallContext {
-            caller: Caller::User(bowerbird_core::id::UserId::generate()),
+        let get = |seasons: Vec<u32>, held_or_wanted| {
+            let operation = TitleGet {
+                store: store.clone(),
+                read_only_media_path_of: std::sync::Arc::new(|_, _| Ok(None)),
+                profiles: Profiles::builtin(),
+            };
+            let input = TitleGetInput {
+                title_id: title_id.clone(),
+                seasons,
+                held_or_wanted,
+            };
+            async move {
+                let context = CallContext {
+                    caller: Caller::User(bowerbird_core::id::UserId::generate()),
+                };
+                operation.call(context, input).await.unwrap()
+            }
         };
-        let got = TitleGet {
-            store,
-            read_only_media_path_of: std::sync::Arc::new(|_, _| Ok(None)),
-            profiles: Profiles::builtin(),
-        }
-        .call(context, TitleGetInput { title_id })
-        .await
-        .unwrap();
-        let seasons: Vec<(Option<u32>, usize)> = got
-            .seasons
-            .iter()
-            .map(|group| (group.season, group.parts.len()))
-            .collect();
-        assert_eq!(seasons, vec![(Some(1), 2), (Some(2), 1)]);
-        assert_eq!(got.summary.counts.parts_out_all, 3);
-        let paths: Vec<&str> = got
-            .media_files
-            .iter()
-            .map(|f| f.file.path.as_str())
-            .collect();
-        assert_eq!(paths, vec!["new.mkv"], "the replaced file is not live");
-        assert!(got.want.is_some());
-        assert!(got.jobs.is_empty());
+        let served = |got: &TitleGetOutput| -> Vec<(Option<u32>, u32, u64, Option<usize>)> {
+            got.seasons
+                .iter()
+                .map(|group| {
+                    let parts = group.parts.as_ref().map(Vec::len);
+                    (group.season, group.parts_total, group.bytes, parts)
+                })
+                .collect()
+        };
+        let paths = |got: &TitleGetOutput| -> Vec<String> {
+            got.media_files
+                .iter()
+                .map(|f| f.file.path.as_str().to_owned())
+                .collect()
+        };
+
+        let summaries = get(Vec::new(), false).await;
+        assert_eq!(
+            served(&summaries),
+            vec![
+                (Some(1), 2, 100, None),
+                (Some(2), 1, 0, None),
+                (Some(3), 1, 0, None)
+            ],
+            "the replaced file is not counted"
+        );
+        assert!(paths(&summaries).is_empty());
+        assert_eq!(summaries.summary.counts.parts_out_all, 3);
+        assert!(summaries.want.is_some());
+        assert!(summaries.jobs.is_empty());
+
+        let page = get(Vec::new(), true).await;
+        assert_eq!(
+            served(&page),
+            vec![
+                (Some(1), 2, 100, Some(2)),
+                (Some(2), 1, 0, Some(1)),
+                (Some(3), 1, 0, None)
+            ],
+            "season 3 is all skipped"
+        );
+        assert_eq!(paths(&page), ["new.mkv"], "the replaced file is not live");
+
+        let third = get(vec![3], false).await;
+        assert_eq!(served(&third), vec![(Some(3), 1, 0, Some(1))]);
+        assert!(paths(&third).is_empty());
     }
 
     /// The Library card (`title_list`), the Title page's head and its season rows count
@@ -1145,7 +1282,7 @@ mod tests {
             aliases: Vec::new(),
             original_name: None,
             overview: None,
-            status: None,
+            status: Some(ShowStatus::Ended),
             facts: Default::default(),
         };
         let at = |season, number| PartNumber { season, number };
@@ -1203,10 +1340,18 @@ mod tests {
             read_only_media_path_of: std::sync::Arc::new(|_, _| Ok(None)),
             profiles: Profiles::builtin(),
         }
-        .call(context, TitleGetInput { title_id })
+        .call(
+            context,
+            TitleGetInput {
+                title_id,
+                seasons: Vec::new(),
+                held_or_wanted: true,
+            },
+        )
         .await
         .unwrap();
         assert_eq!(listed, vec![got.summary.clone()], "card and page agree");
+        assert_eq!(got.summary.title.status, Some(ShowStatus::Ended));
 
         // S1E1, S1E2 aired yesterday, the wanted S0E1 and the held S0E2; not S1E3 airing
         // today, the unwanted S0E3 or anything in 2099.
@@ -1235,9 +1380,19 @@ mod tests {
             .iter()
             .find(|group| group.season == Some(1))
             .unwrap();
+        assert_eq!(
+            (s1.parts_total, s1.parts_total_out),
+            (4, 2),
+            "S1E3 airs today, so is out tomorrow"
+        );
+        assert_eq!(
+            (s1.first_out_date.as_deref(), s1.last_out_date.as_deref()),
+            (Some("2022-02-19"), Some("2099-01-02"))
+        );
         let dated: Vec<(bool, Option<&str>)> = s1
             .parts
             .iter()
+            .flatten()
             .map(|dated| (dated.out, dated.out_date.as_deref()))
             .collect();
         assert_eq!(

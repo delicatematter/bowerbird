@@ -242,6 +242,7 @@ mod tests {
             needs_pick: false,
             tags: tags.iter().filter_map(|tag| Tag::new(tag)).collect(),
             show_type: None,
+            status: None,
         }
     }
 

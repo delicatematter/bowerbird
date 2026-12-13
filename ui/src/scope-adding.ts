@@ -1,6 +1,6 @@
 // Apart from scope.tsx, with type-only imports, so `node --test` strips them and runs its
 // test without a bundler.
-import type { Part, PartGroup, PartNumber, Scope } from "./types";
+import type { Part, PartNumber, Scope } from "./types";
 
 /**
  * Whether a known episode is in the Scope's Selection; `future` only reaches later ones. The
@@ -29,9 +29,14 @@ export function scopeCounts(scope: Scope, episodes: (PartNumber & { held?: boole
  * what is held or wanted must be named too. A season goes whole, which takes its later
  * episodes, only when it is the target, or was whole before and is not all in the Library:
  * a held season goes by its episodes, so the picker does not show it as asked for. Its
- * later episodes then join only through `future`.
+ * later episodes then join only through `future`. A season without `parts` is all skipped,
+ * as `title_get` serves it with `held_or_wanted`.
  */
-export function scopeAdding(seasons: PartGroup[], target: { season: number; number?: number }, base: Scope): Scope {
+export function scopeAdding(
+  seasons: { season: number | null; parts?: Part[] | null }[],
+  target: { season: number; number?: number },
+  base: Scope,
+): Scope {
   const takes = (part: Part) =>
     part.state !== "skipped" ||
     (part.season === target.season && (target.number === undefined || part.number === target.number));
@@ -41,6 +46,12 @@ export function scopeAdding(seasons: PartGroup[], target: { season: number; numb
   const chosen: PartNumber[] = [];
   for (const { season, parts } of seasons) {
     if (season == null) continue;
+    if (!parts) {
+      if (season !== target.season) continue;
+      if (target.number === undefined) whole.push(season);
+      else chosen.push({ season, number: target.number });
+      continue;
+    }
     const taken = parts.filter(takes);
     const held = parts.every((part) => part.state === "available");
     const asked = (wasWhole(season) && !held) || (season === target.season && target.number === undefined);

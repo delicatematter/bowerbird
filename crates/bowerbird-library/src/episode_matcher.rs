@@ -117,6 +117,7 @@ mod tests {
             needs_pick: false,
             tags: Vec::new(),
             show_type: None,
+            status: None,
         }
     }
 

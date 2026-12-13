@@ -121,7 +121,9 @@ async fn a_newer_build_keeps_the_stored_state() {
     let mut held = Vec::new();
     for item in titles["items"].as_array().unwrap() {
         let id = item["title"]["id"].as_str().unwrap();
-        let title = bowerbird.call("title_get", json!({"title_id": id})).await;
+        let title = bowerbird
+            .call("title_get", json!({"title_id": id, "held_or_wanted": true}))
+            .await;
         let files: Vec<String> = title["media_files"]
             .as_array()
             .unwrap()

@@ -3,9 +3,9 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { inScope, scopeAdding } from "../src/scope-adding.ts";
-import type { Part, PartGroup, PartNumber, PartState, Scope } from "../src/types.ts";
+import type { Part, PartNumber, PartState, Scope } from "../src/types.ts";
 
-const season = (n: number, states: PartState[]): PartGroup => ({
+const season = (n: number, states: PartState[]) => ({
   season: n,
   parts: states.map(
     (state, i) =>
@@ -39,6 +39,25 @@ test("a season part held, part wanted stays whole", () => {
   assert.deepEqual(scopeAdding(partly, { season: 2, number: 1 }, noWant).selection, {
     seasons: [1],
     parts: [{ season: 2, number: 1 }],
+  });
+});
+
+test("a season served without its Parts is all skipped: only the target joins", () => {
+  const folded = [season(1, ["available", "available"]), { season: 2 }, { season: 3, parts: null }];
+  assert.deepEqual(scopeAdding(folded, { season: 2 }, noWant).selection, {
+    seasons: [2],
+    parts: [
+      { season: 1, number: 1 },
+      { season: 1, number: 2 },
+    ],
+  });
+  assert.deepEqual(scopeAdding(folded, { season: 3, number: 4 }, noWant).selection, {
+    seasons: [],
+    parts: [
+      { season: 1, number: 1 },
+      { season: 1, number: 2 },
+      { season: 3, number: 4 },
+    ],
   });
 });
 

@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { call } from "../api";
 import {
   DownloadBar,
@@ -29,7 +29,6 @@ import type {
   LibraryUnmatchedOutput,
   MatchAttemptListOutput,
   Part,
-  PartGroup,
   PartState,
   PlacementExplainOutput,
   Kind,
@@ -38,6 +37,7 @@ import type {
   Title,
   TitleFile,
   TitleGetOutput,
+  TitleSeason,
   TitleSummary,
   TitleRemoveOutput,
   IndexerListOutput,
@@ -68,8 +68,10 @@ import {
   restOf,
   seasonWords,
   GONE_LABEL,
+  SHOW_STATUS_LABEL,
   qualityLabel,
   seasonLabel,
+  seasonsLabel,
   sizeLabel,
   newestFirst,
   titleState,
@@ -89,7 +91,7 @@ export function touchesTitle(change: LiveMessage, got: TitleGetOutput): boolean 
   if (change.nudge.name === "title") return change.nudge.title_id === got.title.id;
   if (change.nudge.name !== "download") return false;
   const { download } = change.nudge;
-  const mine = got.seasons.some((group) => group.parts.some((part) => download.part_ids.includes(part.id)));
+  const mine = got.seasons.some((group) => group.parts?.some((part) => download.part_ids.includes(part.id)));
   return mine && !got.downloads.some((d) => d.client_download_id === download.client_download_id);
 }
 
@@ -110,7 +112,7 @@ export function TitlePage(props: { titleId: string; onTab: (lit: LitTab) => void
   const { titleId, onTab } = props;
   const loaded = useLoad(
     `title_get:${titleId}`,
-    () => call<TitleGetOutput>("title_get", { title_id: titleId }),
+    () => call<TitleGetOutput>("title_get", { title_id: titleId, held_or_wanted: true }),
     touchesTitle,
   );
   const tab = tabOf(loaded);
@@ -133,7 +135,7 @@ export function TitlePage(props: { titleId: string; onTab: (lit: LitTab) => void
   const { title, seasons, media_files: files, want, downloads, jobs, file_gone: fileGone } = loaded.value;
   const show = isShow(title.kind);
   const gone = goneParts(fileGone);
-  const parts = seasons.flatMap((group) => group.parts);
+  const parts = seasons.flatMap((group) => group.parts ?? []);
   const pick: Pick = { kind: title.kind, name: title.name, year: title.year ?? undefined, ids: title.ids, poster: title.poster };
   // want_add finds the Title by its ids; without them it is the Match panel's to settle.
   const { tmdb_id, tvdb_id, imdb_id } = title.ids;
@@ -143,17 +145,17 @@ export function TitlePage(props: { titleId: string; onTab: (lit: LitTab) => void
     ? (target: { season: number; number?: number }) => setAsking({ scope: scopeAdding(seasons, target, base) })
     : undefined;
   const ordered = newestFirst(seasons);
+  // Served without Parts, a season holds and wants nothing: past one, they fold into a row.
+  const quiet = ordered.filter((group) => !group.parts);
+  const folded = quiet.length > 1 ? quiet : [];
   // One season opens: the newest that holds or wants an episode. Specials stay closed.
-  const opened = ordered.find((group) => group.season !== 0 && group.parts.some((part) => part.state !== "skipped"));
-  const filesByPart = new Map<string, TitleFile[]>();
-  for (const file of files) {
-    filesByPart.set(file.part_id, [...(filesByPart.get(file.part_id) ?? []), file]);
-  }
+  const opened = ordered.find((group) => group.season !== 0 && group.parts?.some((part) => part.state !== "skipped"));
+  const filesByPart = byPart(files);
   const downloadByPart = new Map<string, DownloadProgress>();
   for (const download of downloads) {
     for (const id of download.part_ids) downloadByPart.set(id, download);
   }
-  const partById = new Map(seasons.flatMap((group) => group.parts.map((part) => [part.id, part] as const)));
+  const partById = new Map(parts.map((part) => [part.id, part] as const));
   const upgrades = upgradesOf(parts, jobs);
 
   if (title.removed) {
@@ -175,6 +177,7 @@ export function TitlePage(props: { titleId: string; onTab: (lit: LitTab) => void
           <p className="meta">
             <KindTag kind={title.kind} />
             {title.year != null ? <Year year={title.year} part={show ? undefined : parts[0]} /> : "Year unknown"}
+            {show && title.status && <span>{SHOW_STATUS_LABEL[title.status]}</span>}
             {!show && parts[0]?.running_minutes != null && (
               <span className="figure">{minutesLabel(parts[0].running_minutes)}</span>
             )}
@@ -254,18 +257,38 @@ export function TitlePage(props: { titleId: string; onTab: (lit: LitTab) => void
                 </ul>
               </section>
             )}
-            {ordered.map((group) => (
-              <Season
-                key={group.season ?? "none"}
-                group={group}
-                filesByPart={filesByPart}
-                downloadByPart={downloadByPart}
-                gone={gone}
-                upgrades={upgrades}
-                open={group === opened}
-                onWant={onWant}
-              />
-            ))}
+            {ordered
+              .filter((group) => !folded.includes(group))
+              .map((group) => (
+                <Season
+                  key={group.season ?? "none"}
+                  titleId={title.id}
+                  group={group}
+                  filesByPart={filesByPart}
+                  downloadByPart={downloadByPart}
+                  gone={gone}
+                  upgrades={upgrades}
+                  open={group === opened}
+                  onWant={onWant}
+                />
+              ))}
+            {folded.length > 0 && (
+              <Folded seasons={folded}>
+                {folded.map((group) => (
+                  <Season
+                    key={group.season ?? "none"}
+                    titleId={title.id}
+                    group={group}
+                    filesByPart={filesByPart}
+                    downloadByPart={downloadByPart}
+                    gone={gone}
+                    upgrades={upgrades}
+                    open={false}
+                    onWant={onWant}
+                  />
+                ))}
+              </Folded>
+            )}
           </>
         )
       ) : (
@@ -469,6 +492,12 @@ function Facts(props: {
               "",
             )}
           </dd>
+        </>
+      )}
+      {show && summary.bytes > 0 && (
+        <>
+          <dt>Size</dt>
+          <dd className="figure">{sizeLabel(summary.bytes)}</dd>
         </>
       )}
       <dt>Media path</dt>
@@ -708,26 +737,55 @@ function ShowState({ summary }: { summary: TitleSummary }) {
   return <span className={`pill pill-${state.tone}`}>{state.word}</span>;
 }
 
-function Season(props: {
-  group: PartGroup;
+/** Seasons that hold and want nothing, as one row that opens to theirs. */
+function Folded({ seasons, children }: { seasons: TitleSeason[]; children: ReactNode }) {
+  const numbers = seasons.flatMap((group) => (group.season == null ? [] : [group.season]));
+  const episodes = seasons.reduce((sum, group) => sum + group.parts_total, 0);
+  return (
+    <details className="season folded">
+      <summary>
+        <h2>{seasonsLabel(numbers)}</h2>
+        <span className="count">
+          {countOf(seasons.length, "season")} · {countOf(episodes, "episode")}
+        </span>
+      </summary>
+      {children}
+    </details>
+  );
+}
+
+type EpisodeProps = {
   filesByPart: Map<string, TitleFile[]>;
   downloadByPart: Map<string, DownloadProgress>;
   gone: Map<string, string>;
   upgrades: Map<string, Job>;
-  open: boolean;
-  onWant?: (target: { season: number; number?: number }) => void;
-}) {
-  const { group, filesByPart, downloadByPart, gone, upgrades, open, onWant } = props;
-  const count = (state: PartState) => group.parts.filter((part) => part.state === state).length;
+};
+
+function Season(
+  props: EpisodeProps & {
+    titleId: string;
+    group: TitleSeason;
+    open: boolean;
+    onWant?: (target: { season: number; number?: number }) => void;
+  },
+) {
+  const { titleId, group, open, onWant, ...episodes } = props;
+  const [opened, setOpened] = useState(open);
+  const parts = group.parts;
+  const count = (state: PartState) => parts?.filter((part) => part.state === state).length ?? 0;
   const season = group.season;
   const want = season != null && onWant ? (number?: number) => onWant({ season, number }) : undefined;
-  const frames = framesOf(group.parts.map((part) => FRAME_OF[part.state]));
+  const frames = parts && framesOf(parts.map((part) => FRAME_OF[part.state]));
+  const skipped = group.parts_total - group.parts_out - group.parts_unreleased;
   return (
-    <details className="season" open={open}>
+    <details className="season" open={open} onToggle={(event) => setOpened(event.currentTarget.open)}>
       <summary>
         <h2>{seasonLabel(season)}</h2>
-        <span className="count">{seasonWords(group)}</span>
-        {want && group.parts.some((part) => part.state === "skipped") && (
+        <span className="count">
+          {seasonWords(group)}
+          {group.bytes > 0 && ` · ${sizeLabel(group.bytes)}`}
+        </span>
+        {want && skipped > 0 && (
           <button
             type="button"
             className="season-want"
@@ -739,66 +797,105 @@ function Season(props: {
             Want
           </button>
         )}
-        {frames ? (
+        {parts && frames ? (
           <span className="strip">
             <Frames
               frames={frames}
-              labels={group.parts.map((part) => (part.number == null ? "" : `E${String(part.number).padStart(2, "0")}`))}
+              labels={parts.map((part) => (part.number == null ? "" : `E${String(part.number).padStart(2, "0")}`))}
             />
           </span>
         ) : (
-          <Bar
-            held={group.parts_out_all > 0 ? group.parts_available / group.parts_out_all : 0}
-            fetching={group.parts_out_all > 0 ? (count("downloading") + count("processing")) / group.parts_out_all : 0}
-          />
+          parts && (
+            <Bar
+              held={group.parts_out_all > 0 ? group.parts_available / group.parts_out_all : 0}
+              fetching={group.parts_out_all > 0 ? (count("downloading") + count("processing")) / group.parts_out_all : 0}
+            />
+          )
         )}
       </summary>
-      <table className="episodes">
-        <tbody>
-          {group.parts.map((part) => {
-            const download = part.state === "downloading" ? downloadByPart.get(part.id) : undefined;
-            const files = filesByPart.get(part.id) ?? [];
-            return (
-              <tr key={part.id} className={part.state === "skipped" ? "off" : undefined}>
-                <td className="code">{episodeCode(part.season, part.number)}</td>
-                <td className="name">
-                  <span>{part.name}</span>
-                </td>
-                <td className="state">
-                  <PartWord part={part} download={download} gone={gone} upgrade={upgrades.get(part.id)} />
-                </td>
-                <td className="value">
-                  {download ? (
-                    <InClient download={download} />
-                  ) : files.length > 0 ? (
-                    <>
-                      {files.map((file) => (
-                        <span key={file.id} className="file">
-                          <Tooltip text={fileHover(file)} focusable>
-                            {fileLabel(file)}
-                          </Tooltip>
-                          {file.unchecked && " · unchecked"}
-                        </span>
-                      ))}
-                      <UpgradeRelease upgrade={upgrades.get(part.id)} />
-                    </>
-                  ) : (
-                    <ReleaseDate part={part} />
-                  )}
-                </td>
-                <td className="act">
-                  {want && part.state === "skipped" && part.number != null && (
-                    <button type="button" onClick={() => want(part.number ?? undefined)}>
-                      Want
-                    </button>
-                  )}
-                </td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
+      {parts ? (
+        <Episodes parts={parts} want={want} {...episodes} />
+      ) : (
+        opened &&
+        season != null && <SeasonParts titleId={titleId} season={season} want={want} {...episodes} />
+      )}
     </details>
+  );
+}
+
+/** A season `title_get` served without its Parts: read once it opens. */
+function SeasonParts(
+  props: EpisodeProps & { titleId: string; season: number; want?: (number?: number) => void },
+) {
+  const { titleId, season, ...rest } = props;
+  const loaded = useLoad(
+    `title_get:${titleId}:season:${season}`,
+    () => call<TitleGetOutput>("title_get", { title_id: titleId, seasons: [season] }),
+    touchesTitle,
+  );
+  if (loaded.status === "loading") return <Loading />;
+  if (loaded.status === "failed") return <ErrorBox error={loaded.error} />;
+  const parts = loaded.value.seasons.find((group) => group.season === season)?.parts ?? [];
+  return <Episodes {...rest} parts={parts} filesByPart={byPart(loaded.value.media_files)} />;
+}
+
+function byPart(files: TitleFile[]): Map<string, TitleFile[]> {
+  const filesByPart = new Map<string, TitleFile[]>();
+  for (const file of files) {
+    filesByPart.set(file.part_id, [...(filesByPart.get(file.part_id) ?? []), file]);
+  }
+  return filesByPart;
+}
+
+function Episodes(props: EpisodeProps & { parts: DatedPart[]; want?: (number?: number) => void }) {
+  const { parts, filesByPart, downloadByPart, gone, upgrades, want } = props;
+  return (
+    <table className="episodes">
+      <tbody>
+        {parts.map((part) => {
+          const download = part.state === "downloading" ? downloadByPart.get(part.id) : undefined;
+          const files = filesByPart.get(part.id) ?? [];
+          const upcoming = !part.out && part.state !== "available";
+          return (
+            <tr key={part.id} className={part.state === "skipped" ? "off" : upcoming ? "upcoming" : undefined}>
+              <td className="code">{episodeCode(part.season, part.number)}</td>
+              <td className="name">
+                <span title={part.name ?? undefined}>{part.name}</span>
+              </td>
+              <td className="state">
+                <PartWord part={part} download={download} gone={gone} upgrade={upgrades.get(part.id)} />
+              </td>
+              <td className="value">
+                {download ? (
+                  <InClient download={download} />
+                ) : files.length > 0 ? (
+                  <>
+                    {files.map((file) => (
+                      <span key={file.id} className="file">
+                        <Tooltip text={fileHover(file)} focusable>
+                          {fileLabel(file)}
+                        </Tooltip>
+                        {file.unchecked && " · unchecked"}
+                      </span>
+                    ))}
+                    <UpgradeRelease upgrade={upgrades.get(part.id)} />
+                  </>
+                ) : (
+                  <ReleaseDate part={part} />
+                )}
+              </td>
+              <td className="act">
+                {want && part.state === "skipped" && part.number != null && (
+                  <button type="button" onClick={() => want(part.number ?? undefined)}>
+                    Want
+                  </button>
+                )}
+              </td>
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
   );
 }
 
@@ -871,11 +968,14 @@ function InClient({ download }: { download: DownloadProgress }) {
 /** When it is out, by the server's day: an episode the day after it airs. */
 function ReleaseDate({ part }: { part: DatedPart }) {
   if (!part.out_date || part.state === "available") return null;
+  const episode = part.season != null;
+  const word = part.out ? "Out since " : episode ? "Airs " : part.state === "unreleased" ? "" : "Out ";
   return (
     <span className="muted">
       {" "}
-      {part.state === "unreleased" ? "" : part.out ? "Out since " : "Out "}
-      {dateLabel(part.out_date)}
+      {word}
+      {/* `out_date` is the day after airing, unless the source gave no air date. */}
+      {dateLabel(episode && !part.out ? (part.release_dates.air ?? part.out_date) : part.out_date)}
     </span>
   );
 }

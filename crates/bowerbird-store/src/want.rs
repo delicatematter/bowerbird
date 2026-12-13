@@ -11,7 +11,7 @@ use bowerbird_core::id::{
     IndexerId, JobId, MediaPathId, PartId, ProfileId, TitleId, UserId, WantId,
 };
 use bowerbird_core::plugin::{
-    DownloadProgress, PartMetadata, ReleaseDates, ShowType, TitleFacts, TitleMetadata,
+    DownloadProgress, PartMetadata, ReleaseDates, ShowStatus, ShowType, TitleFacts, TitleMetadata,
 };
 use bowerbird_core::tag::classify;
 use bowerbird_core::title::comparable;
@@ -2569,6 +2569,7 @@ fn insert_title(connection: &Connection, named: &Named<'_>) -> Result<TitleId, S
         poster: None,
         aliases: Vec::new(),
         show_type: None,
+        status: None,
         profile_id: None,
         never_upgrade: false,
         picked_media_path_id: None,
@@ -2610,6 +2611,7 @@ fn fill_in(title: &mut TitleRecord, metadata: &TitleMetadata) {
     }
     title.aliases.clone_from(&metadata.aliases);
     title.show_type = metadata.facts.show_type;
+    title.status = metadata.status;
     title.metadata_at = Some(date::timestamp(date::now_seconds()));
     tag::replace_classified(
         title,
@@ -2899,6 +2901,8 @@ pub(crate) struct TitleRecord {
     pub aliases: Vec<String>,
     /// A show's, as of the last match or refresh.
     pub show_type: Option<ShowType>,
+    /// A show's, as of the last match or refresh.
+    pub status: Option<ShowStatus>,
     /// Set by a Want and kept after it; `None` for a Title only adopted from disk.
     pub profile_id: Option<ProfileId>,
     /// No Profile on purpose: a scan's adopted_profile passes it by. Never with a Profile.
@@ -2944,6 +2948,7 @@ impl TitleRecord {
                 .map(|(tag, _)| tag.clone())
                 .collect(),
             show_type: self.show_type,
+            status: self.status,
         }
     }
 }
@@ -3265,6 +3270,7 @@ mod tests {
             poster: None,
             aliases: Vec::new(),
             show_type: None,
+            status: None,
             profile_id: None,
             never_upgrade: false,
             picked_media_path_id: None,
@@ -4561,6 +4567,7 @@ mod tests {
             poster: None,
             aliases: Vec::new(),
             show_type: None,
+            status: None,
             profile_id: None,
             never_upgrade: false,
             picked_media_path_id: None,

@@ -122,26 +122,23 @@ pub(crate) fn match_due_at(attempted_at: i64, attempts: u32, backoff: Backoff) -
 /// The least time between two refreshes of an ended show: it rarely changes.
 pub(crate) const ENDED_REST: i64 = 7 * 86_400;
 
-/// This process's last refresh of a show.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct LastRefresh {
-    pub at: i64,
-    /// What that refresh, or an earlier one, learned; `None` until a lookup said.
-    pub status: Option<ShowStatus>,
-}
-
 /// When a followed show is due for a refresh, given the start of the last `title_refresh`
-/// run: if this process last refreshed it before then, or never. An ended show rests
-/// [`ENDED_REST`] between refreshes; one of unknown status counts as continuing.
-pub(crate) fn refresh_due_at(last: Option<LastRefresh>, since: i64, now: i64) -> Option<i64> {
-    let Some(last) = last else {
+/// run: if this process last refreshed it (`last_at`) before then, or never. An ended
+/// show rests [`ENDED_REST`] between refreshes; one of unknown status counts as continuing.
+pub(crate) fn refresh_due_at(
+    last_at: Option<i64>,
+    status: Option<ShowStatus>,
+    since: i64,
+    now: i64,
+) -> Option<i64> {
+    let Some(at) = last_at else {
         return Some(since);
     };
-    let rested = match last.status {
-        Some(ShowStatus::Ended) => last.at.saturating_add(ENDED_REST) <= now,
+    let rested = match status {
+        Some(ShowStatus::Ended) => at.saturating_add(ENDED_REST) <= now,
         Some(ShowStatus::Continuing) | None => true,
     };
-    (last.at < since && rested).then_some(since)
+    (at < since && rested).then_some(since)
 }
 
 /// The due items, most overdue first.
@@ -432,18 +429,17 @@ mod tests {
 
     #[test]
     fn shows_refresh_once_per_run_and_an_ended_one_rests_a_week() {
-        let last = |at, status| Some(LastRefresh { at, status });
         let shows = |since, now| {
             [
-                ("yesterday", refresh_due_at(last(0, None), since, now)),
-                ("never", refresh_due_at(None, since, now)),
+                ("yesterday", refresh_due_at(Some(0), None, since, now)),
+                ("never", refresh_due_at(None, None, since, now)),
                 (
                     "just now",
-                    refresh_due_at(last(20 * HOUR, Some(ShowStatus::Continuing)), since, now),
+                    refresh_due_at(Some(20 * HOUR), Some(ShowStatus::Continuing), since, now),
                 ),
                 (
                     "ended yesterday",
-                    refresh_due_at(last(0, Some(ShowStatus::Ended)), since, now),
+                    refresh_due_at(Some(0), Some(ShowStatus::Ended), since, now),
                 ),
             ]
         };

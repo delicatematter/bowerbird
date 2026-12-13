@@ -66,13 +66,13 @@ export function WantPage({ wantId }: { wantId: string }) {
   const loaded = useLoad(
     `want:${wantId}`,
     async () => {
-      const { want } = await call<WantGetOutput>("want_get", { want_id: wantId });
+      const { want, seasons } = await call<WantGetOutput>("want_get", { want_id: wantId });
       const [title, { items: warnings }, { indexers }] = await Promise.all([
-        call<TitleGetOutput>("title_get", { title_id: want.title.id }),
+        call<TitleGetOutput>("title_get", { title_id: want.title.id, held_or_wanted: true }),
         call<WarningListOutput>("warning_list", { want_id: wantId }),
         call<IndexerListOutput>("indexer_list"),
       ]);
-      return { want, title, warnings, hasIndexers: indexers.length > 0 };
+      return { want, seasons, title, warnings, hasIndexers: indexers.length > 0 };
     },
     (change, { title }) =>
       touchesTitle(change, title) ||
@@ -87,9 +87,9 @@ export function WantPage({ wantId }: { wantId: string }) {
     if (loaded.error.kind === "not_found") return <NotFound />;
     return <ErrorBox error={loaded.error} />;
   }
-  const { want, title: got, warnings, hasIndexers } = loaded.value;
+  const { want, seasons, title: got, warnings, hasIndexers } = loaded.value;
   const { title } = want;
-  const parts = got.seasons.flatMap((group) => group.parts);
+  const parts = seasons.flatMap((group) => group.parts);
   const episodes: Episode[] = parts.flatMap((part) =>
     part.season != null && part.number != null ? [{ season: part.season, number: part.number }] : [],
   );

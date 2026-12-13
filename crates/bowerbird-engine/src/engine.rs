@@ -44,7 +44,7 @@ use crate::job::{
 };
 use crate::live_progress::Fetching;
 use crate::match_attempt;
-use crate::pacing::{self, CallBudget, Comb, LastRefresh, Pacer, Searched};
+use crate::pacing::{self, CallBudget, Comb, Pacer, Searched};
 use crate::placing;
 use crate::plugins::Plugins;
 use crate::refusal::{self, NewRefusal, Refused};
@@ -88,8 +88,8 @@ pub(crate) struct Inner {
     match_pacer: Mutex<Pacer>,
     /// Adopted Titles' matches, paced apart: a whole library waits behind no Want.
     adopted_budget: Mutex<CallBudget>,
-    /// This process's last refresh of each show.
-    refreshed: Mutex<HashMap<TitleId, LastRefresh>>,
+    /// When this process last refreshed each show.
+    refreshed: Mutex<HashMap<TitleId, i64>>,
     /// The start of the last `missing_search` run: a missing Part last searched before it
     /// is due.
     missing_search_since: Mutex<Option<i64>>,
@@ -1056,7 +1056,8 @@ impl Engine {
         let due = pacing::due(
             now,
             shows.into_iter().map(|title| {
-                let at = pacing::refresh_due_at(refreshed.get(&title.id).copied(), since, now);
+                let last_at = refreshed.get(&title.id).copied();
+                let at = pacing::refresh_due_at(last_at, title.status, since, now);
                 (title, at)
             }),
         );
@@ -1077,12 +1078,7 @@ impl Engine {
             .refreshed
             .lock()
             .await
-            .entry(title_id.clone())
-            .or_insert(LastRefresh {
-                at: now,
-                status: None,
-            })
-            .at = now;
+            .insert(title_id.clone(), now);
         let metadata = match self
             .inner
             .plugins
@@ -1090,12 +1086,7 @@ impl Engine {
             .lookup(title.kind, &title.ids)
             .await
         {
-            Ok(metadata) => {
-                if let Some(last) = self.inner.refreshed.lock().await.get_mut(&title_id) {
-                    last.status = metadata.status;
-                }
-                metadata
-            }
+            Ok(metadata) => metadata,
             Err(error) => {
                 tracing::warn!(%title_id, %error, "refreshing a show");
                 return Ok(());

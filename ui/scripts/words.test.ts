@@ -13,6 +13,7 @@ import {
   partWord,
   revisionWord,
   seasonWords,
+  seasonsLabel,
   upgradeWord,
 } from "../src/words.ts";
 
@@ -54,25 +55,32 @@ test("an episode row says its state once: the second column holds the client's p
 
 test("a season with episodes not out yet counts held and out apart from its size", () => {
   const counts = { parts_missing: 0, parts_needs_help: 0, parts_processing: 0, parts_unreleased: 0 };
-  const parts = (aired: number, total: number) => Array.from({ length: total }, (_, i) => ({ out: i < aired }));
+  const parts = (aired: number, total: number) => ({ parts_total_out: aired, parts_total: total });
   assert.equal(
-    seasonWords({ ...counts, parts_available: 7, parts_out_all: 8, parts: parts(8, 20) }),
+    seasonWords({ ...counts, parts_available: 7, parts_out_all: 8, ...parts(8, 20) }),
     "7 in library · 8 of 20 out",
   );
   assert.equal(
-    seasonWords({ ...counts, parts_unreleased: 3, parts_missing: 1, parts_available: 7, parts_out_all: 8, parts: parts(8, 20) }),
+    seasonWords({ ...counts, parts_unreleased: 3, parts_missing: 1, parts_available: 7, parts_out_all: 8, ...parts(8, 20) }),
     "7 in library · 8 of 20 out · 1 missing",
   );
   assert.equal(
-    seasonWords({ ...counts, parts_available: 7, parts_out_all: 20, parts: parts(20, 20) }),
+    seasonWords({ ...counts, parts_available: 7, parts_out_all: 20, ...parts(20, 20) }),
     "7 of 20 episodes in library",
   );
 });
 
 test("a Specials season with skipped specials that have all aired counts only those not skipped", () => {
   const counts = { parts_missing: 0, parts_needs_help: 0, parts_processing: 0, parts_unreleased: 0 };
-  const parts = Array.from({ length: 30 }, () => ({ out: true }));
-  assert.equal(seasonWords({ ...counts, parts_available: 2, parts_out_all: 2, parts }), "2 of 2 episodes in library");
+  const parts = { parts_total: 30, parts_total_out: 30 };
+  assert.equal(seasonWords({ ...counts, parts_available: 2, parts_out_all: 2, ...parts }), "2 of 2 episodes in library");
+});
+
+test("folded seasons read as runs, Specials last", () => {
+  assert.equal(seasonsLabel([51, 50, 49, 0]), "Seasons 49–51, Specials");
+  assert.equal(seasonsLabel([3, 1, 2, 5]), "Seasons 1–3, 5");
+  assert.equal(seasonsLabel([4]), "Season 4");
+  assert.equal(seasonsLabel([0]), "Specials");
 });
 
 test("a file's header facts: runtime, picture and overall bitrate, each absent until read", () => {

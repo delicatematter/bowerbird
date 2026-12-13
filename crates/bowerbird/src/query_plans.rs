@@ -108,7 +108,10 @@ fn screens(title_id: &str, event_id: &str) -> Vec<Screen> {
         },
         Screen {
             name: "Title",
-            run: Run::Operation("title_get", json!({"title_id": title_id})),
+            run: Run::Operation(
+                "title_get",
+                json!({"title_id": title_id, "held_or_wanted": true}),
+            ),
             walks: &[],
         },
         Screen {

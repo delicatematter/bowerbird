@@ -2034,6 +2034,8 @@ export type Title = {
   removed: boolean;
   /** See ShowType; as of the last match or refresh. */
   show_type?: ShowType | null;
+  /** A show's, as of the last match or refresh; absent when the source does not say. */
+  status?: ShowStatus | null;
   /** The Classifier's, with what people added and without what they removed. */
   tags: Tag[];
   year: number | null;
@@ -2107,6 +2109,40 @@ export type TitleMetadata = {
   /** A show's; `None` for a film or when the source does not say. */
   status: ShowStatus | null;
   year: number | null;
+};
+
+/** One season as `title_get` serves it: its counts and bytes, and its Parts when asked. */
+export type TitleSeason = {
+  /** Bytes of its live files, a multi-episode file once. */
+  bytes: number;
+  /** The earliest `out_date` of its Parts; null with none known. */
+  first_out_date: string | null;
+  /** The latest `out_date` of its Parts; null with none known. */
+  last_out_date: string | null;
+  /** Every Part, `skipped` ones too; absent unless the season was asked for. */
+  parts?: DatedPart[] | null;
+  /** Of `parts_out`, the ones `available`. */
+  parts_available: number;
+  /** Parts `missing`. */
+  parts_missing: number;
+  /** Of `parts_out`, the ones in `needs_help`. */
+  parts_needs_help: number;
+  /**
+   * Parts out and not `skipped`, whether a Want covers them or they are already in the
+   * Library.
+   */
+  parts_out: number;
+  /** What a show's held episodes count against: its Parts [`counted_out`]. */
+  parts_out_all: number;
+  /** Parts `processing`: fetched, their files being put in place. */
+  parts_processing: number;
+  /** Its Parts, `skipped` ones too. */
+  parts_total: number;
+  /** Of `parts_total`, the ones `out`. */
+  parts_total_out: number;
+  /** Parts not out yet and not `skipped`; not in `parts_out`. */
+  parts_unreleased: number;
+  season: number | null;
 };
 
 /** The order `title_list` gives Titles in. */
@@ -2863,6 +2899,8 @@ export type TagAddOutput = {
   removed: boolean;
   /** See ShowType; as of the last match or refresh. */
   show_type?: ShowType | null;
+  /** A show's, as of the last match or refresh; absent when the source does not say. */
+  status?: ShowStatus | null;
   /** The Classifier's, with what people added and without what they removed. */
   tags: Tag[];
   year: number | null;
@@ -2910,6 +2948,8 @@ export type TagRemoveOutput = {
   removed: boolean;
   /** See ShowType; as of the last match or refresh. */
   show_type?: ShowType | null;
+  /** A show's, as of the last match or refresh; absent when the source does not say. */
+  status?: ShowStatus | null;
   /** The Classifier's, with what people added and without what they removed. */
   tags: Tag[];
   year: number | null;
@@ -2929,7 +2969,7 @@ export type TitleGetOutput = {
   held: boolean;
   /** Its running Jobs, last changed first: an upgrade's too, which no Want shows. */
   jobs: Job[];
-  /** Live media files only, by Part. */
+  /** Live media files of the Parts served, by Part. */
   media_files: TitleFile[];
   /** Of `parts_out`, the ones `available`. */
   parts_available: number;
@@ -2955,8 +2995,11 @@ export type TitleGetOutput = {
    * or none is on disk.
    */
   resolution: Resolution | null;
-  /** Every Part by season, `skipped` ones too. A film's one group has no season. */
-  seasons: PartGroup[];
+  /**
+   * Its seasons, newest last: every one, or those asked for. A film's one has no season
+   * and always its Part.
+   */
+  seasons: TitleSeason[];
   title: Title;
   /** Its open Want: what is still missing or on its way. */
   want: Want | null;
@@ -3059,6 +3102,8 @@ export type TitleSetOutput = {
   removed: boolean;
   /** See ShowType; as of the last match or refresh. */
   show_type?: ShowType | null;
+  /** A show's, as of the last match or refresh; absent when the source does not say. */
+  status?: ShowStatus | null;
   /** The Classifier's, with what people added and without what they removed. */
   tags: Tag[];
   year: number | null;
@@ -3736,6 +3781,13 @@ export type TagRemoveInput = {
 };
 
 export type TitleGetInput = {
+  /**
+   * Every season, with the Parts and media files of each with a Part held or wanted:
+   * one not `skipped`.
+   */
+  held_or_wanted?: boolean;
+  /** Only these seasons, each with its Parts and their media files. */
+  seasons?: number[];
   title_id: TitleId;
 };
 
