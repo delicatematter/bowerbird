@@ -236,7 +236,7 @@ export function ConfigKind(props: {
   return (
     <>
       <h2 className="section-title">
-        {CONFIG_KIND_LABEL[kind] ?? kind.replaceAll("_", " ")} <span className="muted">· config/{folder}/</span>
+        {CONFIG_KIND_LABEL[kind]} <span className="muted">· config/{folder}/</span>
       </h2>
       {ids.length === 0 && <Empty title="None set up" />}
       {ids.map((id) => (

@@ -332,14 +332,15 @@ export const PLACEMENT_METHOD_WORDS: Record<PlacementMethod, string> = {
   copy: "copy, full size",
 };
 
-/** Config kinds as a person calls them. */
+/** The vocabulary's names, plural. */
 export const CONFIG_KIND_LABEL: Record<string, string> = {
   indexer: "Indexers",
+  indexer_script: "Indexer scripts",
   profile: "Profiles",
   library: "Library",
-  jellyfin_sink: "Jellyfin servers told about new files",
-  webhook: "Webhooks that start something",
-  webhook_sink: "Webhooks told about what happens",
+  jellyfin_sink: "Jellyfin sinks",
+  webhook: "Webhooks",
+  webhook_sink: "Webhook sinks",
 };
 
 /** One Config item of a kind: "the Jellyfin server jellyfin". */

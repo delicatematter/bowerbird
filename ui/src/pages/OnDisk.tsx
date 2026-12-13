@@ -19,7 +19,8 @@ import type {
   Unmatchable,
   Unmatched,
 } from "../types";
-import { KIND_LABEL, UNMATCHABLE_SHORT, isShow, scanWords } from "../words";
+import { KIND_LABEL, UNMATCHABLE_SHORT, isShow, scanWords, timeLabel, whenLabel } from "../words";
+import { loadSchedules, schedulesChanged } from "./Schedules";
 
 const KINDS: Kind[] = ["film", "show", "daily_show", "anime"];
 
@@ -75,24 +76,63 @@ export function useOnDiskWaiting(): { files: number; picks: number; notFound: nu
   };
 }
 
+/** No Library answers not_found: no Root either. */
+export const loadRoots = () =>
+  call<RootListOutput>("root_list").catch((e: unknown) => {
+    if (toOperationError(e).kind === "not_found") return { roots: {} } as RootListOutput;
+    throw e;
+  });
+
+function useRoots() {
+  return useLoad(
+    "root_list",
+    loadRoots,
+    (change) =>
+      (change.kind === "event" && change.event.name === "config_applied") ||
+      (change.kind === "nudge" && change.nudge.name === "scan" && !change.nudge.running),
+  );
+}
+
+/** "All recognised" only once a scan has looked at something. */
+type Looked = "no_root" | "not_scanned" | "scanned";
+
+function looked(roots: RootListOutput): Looked {
+  const all = Object.values(roots.roots);
+  if (all.length === 0) return "no_root";
+  return all.some((root) => root.last_scan) ? "scanned" : "not_scanned";
+}
+
 /** The places on disk: scanning them, what needs a pick or was not found, and what the last scans could not place. */
 export function OnDisk() {
   const { files, picks, notFound } = useOnDiskWaiting();
+  const roots = useRoots();
+  const seen = roots.status === "ready" ? looked(roots.value) : undefined;
+  const counts = [
+    picks > 0 && `${picks} to pick`,
+    notFound > 0 && `${notFound} not found`,
+    seen === "scanned" && `${files} not recognised`,
+  ].filter(Boolean);
   return (
     <section>
       <div className="page-head">
         <h1>On disk</h1>
-        <span className="count">
-          {picks > 0 && `${picks} to pick · `}
-          {notFound > 0 && `${notFound} not found · `}
-          {files} not recognised
-        </span>
+        {counts.length > 0 && <span className="count">{counts.join(" · ")}</span>}
       </div>
-      <Scans />
+      {seen === "no_root" ? (
+        <Empty title="No Root">
+          <Link to="/settings/library">Library</Link>
+        </Empty>
+      ) : (
+        <Scans />
+      )}
       <Picks />
       <NotFound />
-      <h2 className="section-title">Not recognised</h2>
-      <Unrecognised />
+      {(seen === "scanned" || seen === "not_scanned") && (
+        <>
+          <h2 className="section-title">Not recognised</h2>
+          {seen === "not_scanned" ? <Empty title="Not scanned" /> : <Unrecognised />}
+        </>
+      )}
     </section>
   );
 }
@@ -131,11 +171,7 @@ function Unrecognised() {
   if (loaded.status === "loading") return <Loading />;
   if (loaded.status === "failed") return <ErrorBox error={loaded.error} />;
   const { items, roots, reasons } = loaded.value;
-  if (Object.keys(roots).length === 0) {
-    return (
-      <Empty title="All recognised" />
-    );
-  }
+  if (Object.keys(roots).length === 0) return <Empty title="All recognised" />;
   const rootIds = Object.keys(roots);
   // A filter whose rows are all gone keeps its option, or nothing on the page could clear it.
   const places = [...new Set([...rootIds, ...(root ? [root] : [])])];
@@ -375,7 +411,7 @@ export function ScanState({ root, running }: { root: RootStatus; running: boolea
       </span>
     );
   }
-  if (!last) return <span className="muted">Not scanned yet</span>;
+  if (!last) return <span className="muted">Not scanned</span>;
   return (
     <>
       {scanWords(last)}{" "}
@@ -387,13 +423,7 @@ export function ScanState({ root, running }: { root: RootStatus; running: boolea
 }
 
 function Scans() {
-  const roots = useLoad(
-    "root_list",
-    () => call<RootListOutput>("root_list"),
-    (change) =>
-      (change.kind === "event" && change.event.name === "config_applied") ||
-      (change.kind === "nudge" && change.nudge.name === "scan" && !change.nudge.running),
-  );
+  const roots = useRoots();
   const running = useScanning();
   const scan = useAction();
   const start = (rootId?: string, confirmGone = false) =>
@@ -413,12 +443,7 @@ function Scans() {
           {scan.pending ? "Scanning…" : "Scan everything"}
         </button>
       </div>
-      <dl className="fields">
-        <dt>Schedule</dt>
-        <dd>
-          <Link to="/settings/schedules">Schedules</Link>
-        </dd>
-      </dl>
+      <ScanSchedule />
       <ul className="disk-roots">
         {ids.map((id) => {
           const root = roots.value.roots[id];
@@ -449,6 +474,29 @@ function Scans() {
       </ul>
       {scan.error && !anyRefused && <ErrorBox error={scan.error} />}
     </div>
+  );
+}
+
+/** `library_scan`'s Schedule: how often and when next, or Off. */
+function ScanSchedule() {
+  const loaded = useLoad("schedule_list", loadSchedules, schedulesChanged);
+  if (loaded.status === "loading") return null;
+  if (loaded.status === "failed") return <ErrorBox error={loaded.error} />;
+  const scan = loaded.value.schedules.find((s) => s.name === "library_scan");
+  if (!scan) return null;
+  return (
+    <dl className="fields">
+      <dt>Schedule</dt>
+      <dd>
+        <Link to="/settings/schedules">{scan.on ? whenLabel(scan.when) : "Off"}</Link>
+        {scan.next_run_at && (
+          <span className="muted">
+            {" "}
+            · next <time dateTime={scan.next_run_at}>{timeLabel(scan.next_run_at)}</time>
+          </span>
+        )}
+      </dd>
+    </dl>
   );
 }
 

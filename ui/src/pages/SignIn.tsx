@@ -61,7 +61,6 @@ export function Setup({ state, onDone }: { state: SessionState; onDone: () => vo
               value={password}
               onChange={(e) => setPassword(e.target.value)}
             />
-            <span className="hint muted">Any password works</span>
           </label>
           {error && <ErrorBox error={error} />}
           <button type="submit" className="primary" disabled={busy}>

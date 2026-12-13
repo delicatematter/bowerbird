@@ -31,42 +31,35 @@ function Link({ href, children }: { href: string; children: string }) {
   );
 }
 
-function Credits({ sources }: { sources: Sources }) {
-  const tmdb = usesTmdb(sources);
-  return (
+/** A source by name, linked to whom the credit goes. */
+function Source({ sources, which }: { sources: Sources; which: "films" | "shows" }) {
+  if (sources[which] === "tmdb") return <Link href={TMDB}>TMDB</Link>;
+  return which === "films" ? (
     <>
-      {tmdb && (
-        <>
-          {sources.films === "tmdb" && sources.shows === "tmdb" ? "Film and show" : sources.films === "tmdb" ? "Film" : "Show"}{" "}
-          data from <Link href={TMDB}>The Movie Database (TMDB)</Link>.{" "}
-        </>
-      )}
-      {sources.shows === "skyhook" && (
-        <>
-          Show data from <Link href={TVDB}>TheTVDB</Link> by way of <Link href={SONARR}>Sonarr</Link>'s Skyhook.{" "}
-        </>
-      )}
-      {sources.films === "radarr_metadata" && (
-        <>
-          Film data by way of <Link href={RADARR}>Radarr</Link>'s metadata service.{" "}
-        </>
-      )}
+      <Link href={RADARR}>Radarr</Link> metadata
+    </>
+  ) : (
+    <>
+      <Link href={TVDB}>TheTVDB</Link> via <Link href={SONARR}>Sonarr</Link> Skyhook
     </>
   );
 }
 
-/** The full credit, for the Metadata subpage of Settings. */
+/** Each source as a labelled value, and TMDB's notice: the Metadata subpage's credit. */
 export function MetadataNotice() {
   const sources = useSources();
   return (
     <div className="panel attribution">
-      <p>
-        Names, episodes, posters and Tags: <Credits sources={sources} />
-      </p>
-      <p className="muted">
-        Films from {sources.films === "tmdb" ? "TMDB" : "Radarr's metadata service"} (<code>metadata.films</code>), shows from{" "}
-        {sources.shows === "tmdb" ? "TMDB" : "Skyhook"} (<code>metadata.shows</code>).
-      </p>
+      <dl className="fields">
+        <dt>Films</dt>
+        <dd>
+          <Source sources={sources} which="films" />
+        </dd>
+        <dt>Shows</dt>
+        <dd>
+          <Source sources={sources} which="shows" />
+        </dd>
+      </dl>
       {usesTmdb(sources) && <p className="muted">{NOTICE}</p>}
     </div>
   );
@@ -75,21 +68,9 @@ export function MetadataNotice() {
 /** One quiet line under metadata results: each source as a labelled value, and TMDB's notice. */
 export function MetadataLine() {
   const sources = useSources();
-  const source = (which: "films" | "shows") =>
-    sources[which] === "tmdb" ? (
-      <Link href={TMDB}>TMDB</Link>
-    ) : which === "films" ? (
-      <>
-        <Link href={RADARR}>Radarr</Link> metadata
-      </>
-    ) : (
-      <>
-        <Link href={TVDB}>TheTVDB</Link> via <Link href={SONARR}>Sonarr</Link> Skyhook
-      </>
-    );
   return (
     <p className="attribution-line muted">
-      Films: {source("films")} · Shows: {source("shows")}
+      Films: <Source sources={sources} which="films" /> · Shows: <Source sources={sources} which="shows" />
       {usesTmdb(sources) && <span className="attribution-notice">{NOTICE}</span>}
     </p>
   );

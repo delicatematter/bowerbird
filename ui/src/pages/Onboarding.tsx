@@ -10,11 +10,11 @@ import type {
   ImportCounts,
   ImportGetOutput,
   OnboardingGetOutput,
-  RootListOutput,
   SourceFound,
   TimeUnit,
   When,
 } from "../types";
+import { loadRoots } from "./OnDisk";
 import { EveryInputs, loadSchedules } from "./Schedules";
 
 /** Media paths, an import from Radarr and Sonarr, then the first scan; `onboarding_get` sends a person here until a Root exists or they skip. */
@@ -92,16 +92,7 @@ function HoldsTags() {
 }
 
 function Paths({ onNext }: { onNext: () => void }) {
-  // No Library yet answers not_found: no Root either.
-  const roots = useLoad(
-    "root_list",
-    () =>
-      call<RootListOutput>("root_list").catch((e: unknown) => {
-        if (toOperationError(e).kind === "not_found") return { roots: {} };
-        throw e;
-      }),
-    onboardingChanged,
-  );
+  const roots = useLoad("root_list", loadRoots, onboardingChanged);
   const [path, setPath] = useState("");
   const [name, setName] = useState<string>();
   const [filesystem, setFilesystem] = useState("");

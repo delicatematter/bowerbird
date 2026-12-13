@@ -57,9 +57,11 @@ export function Indexers() {
     <section>
       <div className="page-head">
         <h1>Indexers</h1>
-        <span className="count">
-          {on} of {saved.length} on
-        </span>
+        {saved.length > 0 && (
+          <span className="count">
+            {on} of {saved.length} on
+          </span>
+        )}
       </div>
       <ConfigKind
         kind="indexer"

@@ -5,26 +5,6 @@
     "reason": "TMDB API terms require this notice (#330)."
   },
   {
-    "file": "src/attribution.tsx",
-    "text": "data from x .",
-    "reason": "A required credit to a metadata source (#330, #363)."
-  },
-  {
-    "file": "src/attribution.tsx",
-    "text": "Show data from x by way of x 's Skyhook.",
-    "reason": "A required credit to a metadata source (#330, #363)."
-  },
-  {
-    "file": "src/attribution.tsx",
-    "text": "Film data by way of x 's metadata service.",
-    "reason": "A required credit to a metadata source (#330, #363)."
-  },
-  {
-    "file": "src/attribution.tsx",
-    "text": "Films from x ( x ), shows from x ( x ).",
-    "reason": "Settings, Metadata: which source answers which kind; #389's lane."
-  },
-  {
     "file": "src/pages/OnDisk.tsx",
     "text": "Mark x files gone? Each raises a File gone Warning.",
     "reason": "A destructive action's consequence, kept as a sentence (docs/architecture/ui.md)."
