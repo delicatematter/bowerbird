@@ -1443,16 +1443,31 @@ impl Engine {
         Ok(jobs)
     }
 
-    /// The Parts [`Engine::search_title`] would search now, starting nothing.
-    pub async fn search_plan(&self, title_id: TitleId) -> Result<Vec<PartId>, OperationError> {
-        self.check_placeable(&title_id).await?;
+    /// The Parts [`Engine::search_title`] would search now, starting nothing; none, with why,
+    /// when nothing would be searched.
+    pub async fn search_plan(
+        &self,
+        title_id: TitleId,
+    ) -> Result<(Vec<PartId>, Option<NotSearched>), OperationError> {
+        if let Some(why) = self.not_searched(&title_id).await? {
+            return Ok((Vec::new(), Some(why)));
+        }
         let profiles = self.inner.plugins.profiles.clone();
         let groups = self
             .inner
             .store
             .call(move |c| search_now(c, &profiles, &want::title(c, &title_id)?))
             .await?;
-        Ok(groups.into_iter().flatten().collect())
+        Ok((groups.into_iter().flatten().collect(), None))
+    }
+
+    /// Why a search for the Title would start nothing, if it would not.
+    async fn not_searched(&self, title_id: &TitleId) -> Result<Option<NotSearched>, StoreError> {
+        if (self.inner.plugins.indexers)().is_empty() {
+            return Ok(Some(NotSearched::NoIndexer));
+        }
+        let unplaceable = self.unplaceable(BTreeSet::from([title_id.clone()])).await?;
+        Ok((!unplaceable.is_empty()).then_some(NotSearched::NotPlaceable))
     }
 
     /// `title_set`, and `want_set` through [`Engine::set_profile`]. A new Profile is in effect
@@ -1548,18 +1563,9 @@ impl Engine {
                 rejudged.push((running, seen, transition));
             }
         }
-        let unsearched = if new_profile.is_none() {
-            None
-        } else if (self.inner.plugins.indexers)().is_empty() {
-            Some(NotSearched::NoIndexer)
-        } else if !self
-            .unplaceable(BTreeSet::from([title_id.clone()]))
-            .await?
-            .is_empty()
-        {
-            Some(NotSearched::NotPlaceable)
-        } else {
-            None
+        let unsearched = match new_profile {
+            None => None,
+            Some(_) => self.not_searched(&title_id).await?,
         };
         let search = new_profile.is_some() && unsearched.is_none();
         let library = self.inner.placement.library();

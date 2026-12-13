@@ -77,6 +77,12 @@
 **Because:** an agent branched on what its own call did by reading `event_list` (#783). Reusing the Event's words keeps one text for the page and the agent.
 **Revisit if:** a write's outcome grows past what its Event says.
 
+### A plan that would search nothing says why
+**Chose:** a `want_search` plan on a Title it could not search (no Indexer, a read-only Media path) answers no Parts and `not_searched`, the reason word `title_set` already answers.
+**Over:** the 409 the search answers, or a page that reads the Media path's state before asking (#766).
+**Because:** a plan is a read that should not fail on a state it can name; no page repeats the engine's placeable and Indexer checks.
+**Revisit if:** a plan needs to say which Parts it would search once the reason clears.
+
 ### A Schedule is named by its name or its id
 **Chose:** `schedule_id` on `schedule_set` and `schedule_run` takes `missing_search` as readily as the id (`ScheduleRef`).
 **Over:** the name as the id, which re-keys stored Schedules, their runs and Events.

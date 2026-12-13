@@ -232,8 +232,13 @@ async fn each_read_only_media_path_has_its_warning_from_the_probe_and_a_read_rai
             json!({"want_id": want.id, "plan": true}),
         )
         .await
-        .unwrap_err();
-    assert_eq!(planned.kind, ErrorKind::Conflict, "{planned:?}");
+        .unwrap();
+    // #766: a plan answers why it would search nothing, never a conflict a page must hide.
+    assert_eq!(
+        (&planned["part_ids"], &planned["not_searched"]),
+        (&json!([]), &json!("not_placeable")),
+        "{planned}"
+    );
     assert!(events.try_recv().is_err(), "a plan logs nothing");
     assert_eq!(read_only_warnings(&world).await.len(), 2);
 }

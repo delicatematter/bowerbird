@@ -1151,6 +1151,42 @@ pub(crate) fn left_needs_help(connection: &Connection, id: &JobId) -> Result<boo
     Ok(found)
 }
 
+/// Whether a Job of the Title started after `id` placed the Part. Ids are in order of
+/// creation; `started_at` is to the second, which two Jobs can share.
+pub(crate) fn placed_after(
+    connection: &Connection,
+    title_id: &TitleId,
+    part_id: &PartId,
+    id: &JobId,
+) -> Result<bool, StoreError> {
+    let found = connection.query_row(
+        "SELECT EXISTS (SELECT 1 FROM job JOIN job_part ON job_part.job_id = job.id
+             WHERE job.title_id = ?1 AND job_part.part_id = ?2 AND job.id > ?3
+                 AND json_extract(job.body, '$.state') = 'succeeded')",
+        (title_id, part_id, id),
+        |row| row.get(0),
+    )?;
+    Ok(found)
+}
+
+/// Whether a Job of the Title started after `id` replaced a file of the Part.
+pub(crate) fn replaced_after(
+    connection: &Connection,
+    title_id: &TitleId,
+    part_id: &PartId,
+    id: &JobId,
+) -> Result<bool, StoreError> {
+    let found = connection.query_row(
+        "SELECT EXISTS (SELECT 1 FROM job, json_each(job.body, '$.replaced') AS replaced
+             JOIN media_file ON media_file.id = replaced.value
+             WHERE job.title_id = ?1 AND media_file.part_id = ?2
+                 AND job.id > ?3)",
+        (title_id, part_id, id),
+        |row| row.get(0),
+    )?;
+    Ok(found)
+}
+
 /// The newest step result, if any.
 pub(crate) fn last_step(
     connection: &Connection,

@@ -24,6 +24,7 @@ import {
   WARNING_ANSWER_LABEL,
   WARNING_KIND_LABEL,
   episodesLabel,
+  errorWords,
   partNumbers,
   warningAnswerLabel,
 } from "../words";
@@ -321,7 +322,7 @@ export function WarningLines() {
     setFailed(undefined);
     call("warning_dismiss", { warning_id: warning.id }).then(announceChange, (e: unknown) => {
       setGone((now) => now.filter((id) => id !== warning.id));
-      setFailed(toOperationError(e).message);
+      setFailed(errorWords(toOperationError(e)));
     });
   };
   return (

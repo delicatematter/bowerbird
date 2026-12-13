@@ -3,7 +3,7 @@ import { useLoad } from "../common";
 import { type LiveMessage, named } from "../live";
 import { Tooltip } from "../tooltip";
 import type { JobListOutput, JobSummary, MediaFile, Title } from "../types";
-import { countOf, dateLabel, endedReason, episodesLabel, jobWord, qualityLabel, sizeLabel, timeLabel } from "../words";
+import { PLACED_LABEL, countOf, dateLabel, endedReason, episodesLabel, jobWord, qualityLabel, sizeLabel, timeLabel } from "../words";
 
 function refreshes(title: Title) {
   return (change: LiveMessage) =>
@@ -53,7 +53,7 @@ export function History({ title }: { title: Title }) {
 }
 
 function Row({ job }: { job: JobSummary }) {
-  const { word, tone } = jobWord(job, false);
+  const { word, tone } = (job.placed && PLACED_LABEL[job.placed]) ?? jobWord(job, false);
   return (
     <tr>
       <td data-label="When">

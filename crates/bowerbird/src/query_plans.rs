@@ -375,18 +375,29 @@ async fn every_page_finds_its_rows_through_an_index() {
                 unchecked: None,
                 header: media_file::Header::default(),
             };
+            let part_id = file.part_id.clone();
             media_file::record(connection, &file)?;
-            // The engine's `JobRecord`, which this crate cannot write.
-            connection.execute(
-                "INSERT INTO job (id, title_id, body) VALUES (?2, ?1, json_object(
-                     'id', ?2, 'title_id', ?1, 'want_id', NULL, 'stage', 'decide',
-                     'state', 'running', 'release', NULL, 'offered', json_array(),
-                     'take', NULL, 'client_download_id', NULL, 'seeding_since', NULL,
-                     'searches', 1, 'started_at', '2026-01-01T00:00:00Z',
-                     'updated_at', '2026-01-01T00:00:00Z', 'choose_at', NULL,
-                     'replaced', json_array()))",
-                (title_id.as_str(), JobId::generate().as_str()),
-            )?;
+            // The engine's `JobRecord`, which this crate cannot write: a running one, and a
+            // succeeded one holding the Part, whose `placed` reads later Jobs and live files.
+            for state in ["running", "succeeded"] {
+                let job_id = JobId::generate();
+                connection.execute(
+                    "INSERT INTO job (id, title_id, body) VALUES (?2, ?1, json_object(
+                         'id', ?2, 'title_id', ?1, 'want_id', NULL, 'stage', 'decide',
+                         'state', ?3, 'release', NULL, 'offered', json_array(),
+                         'take', NULL, 'client_download_id', NULL, 'seeding_since', NULL,
+                         'searches', 1, 'started_at', '2026-01-01T00:00:00Z',
+                         'updated_at', '2026-01-01T00:00:00Z', 'choose_at', NULL,
+                         'replaced', json_array()))",
+                    (title_id.as_str(), job_id.as_str(), state),
+                )?;
+                if state == "succeeded" {
+                    connection.execute(
+                        "INSERT INTO job_part (job_id, part_id) VALUES (?1, ?2)",
+                        (job_id.as_str(), part_id.as_str()),
+                    )?;
+                }
+            }
             let event_id =
                 bowerbird_store::event_log::last_id(connection)?.expect("want_added is logged");
             Ok((title_id, event_id))

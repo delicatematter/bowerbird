@@ -84,7 +84,8 @@ test("each state's bar has one state word", () => {
   const queued = progress({ state: "queued", progress: 0, reported_state: "queuedDL" });
   assert.deepEqual(downloadWords(queued).lead, ["Queued"]);
   const checking = progress({ state: "queued", reported_state: "checkingDL", message: "checking" });
-  assert.deepEqual(downloadWords(checking).lead, ["Queued", "checking"]);
+  // #810: the page's State says Queued beside the bar, so the client's word leads alone.
+  assert.deepEqual(downloadWords(checking).lead, ["checking"]);
   const stalled = progress({ reported_state: "stalledDL", bytes_per_second: 0, seconds_left: null, message: "stalled" });
   assert.deepEqual(downloadWords(stalled).lead, ["25%", "↓ 0 B/s", "stalled"]);
   const completed = progress({ state: "completed", progress: 1, bytes_done: 100_000_000, reported_state: "uploading" });

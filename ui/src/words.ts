@@ -6,6 +6,7 @@ import type {
   DecidedBy,
   DownloadProgress,
   DownloadState,
+  ErrorKind,
   Feed,
   HoldWhy,
   JobState,
@@ -14,9 +15,11 @@ import type {
   LevelSummary,
   ListedIndexer,
   MetadataSourceName,
+  OperationError,
   Part,
   PartGroup,
   PartState,
+  Placed,
   ShowStatus,
   PlacementMethod,
   ProfileSummary,
@@ -63,6 +66,13 @@ export const PART_STATE_LABEL: Record<PartState, string> = {
 
 /** A Part not wanted because its file went, while its `file_gone` Warning is open. */
 export const GONE_LABEL = "Gone";
+
+/** A succeeded Job reads In library only while its file is held. */
+export const PLACED_LABEL: Record<Placed, { word: string; tone: string } | undefined> = {
+  held: undefined,
+  replaced: { word: "Replaced", tone: "off" },
+  gone: { word: GONE_LABEL, tone: "off" },
+};
 
 /** A held Title a running Job is upgrading. */
 export const UPGRADING = "Upgrading";
@@ -704,21 +714,36 @@ export function durationLabel(seconds: number): string {
   return `${Math.floor(minutes / 60)} h ${pad(minutes % 60)} min`;
 }
 
+/** An outage's or a fault's message is a chain of causes, not page words. */
+const ERROR_KIND_LABEL: Partial<Record<ErrorKind, string>> = {
+  unavailable: "Unavailable",
+  internal: "Error",
+};
+
+/** An operation's refusal as a page says it: its kind for an outage or a fault, else its message, capitalised. */
+export function errorWords(error: OperationError): string {
+  return ERROR_KIND_LABEL[error.kind] ?? error.message.charAt(0).toUpperCase() + error.message.slice(1);
+}
+
 export const percent = (fraction: number) => `${Math.floor(Math.min(1, Math.max(0, fraction)) * 100)}%`;
 
 /**
  * A Download's bar, as the client reported it; each figure the client did not give is left out. `lead` is what a
- * person watches: percent, down speed, time left, or the state when not downloading, then the client's word.
- * `rest` follows muted.
+ * person watches: percent, down speed, time left, then the client's word; otherwise the state and the client's
+ * word, which alone stands for Queued. `rest` follows muted.
  */
 export function downloadWords(d: DownloadProgress): { lead: string[]; rest: string[] } {
   const downloading = d.state === "downloading";
-  const lead = [
-    downloading ? percent(d.progress) : DOWNLOAD_STATE_LABEL[d.state],
-    downloading && d.bytes_per_second != null ? `↓ ${sizeLabel(d.bytes_per_second)}/s` : null,
-    downloading && d.seconds_left != null ? `${durationLabel(d.seconds_left)} left` : null,
-    d.message,
-  ];
+  const lead = downloading
+    ? [
+        percent(d.progress),
+        d.bytes_per_second != null ? `↓ ${sizeLabel(d.bytes_per_second)}/s` : null,
+        d.seconds_left != null ? `${durationLabel(d.seconds_left)} left` : null,
+        d.message,
+      ]
+    : d.state === "queued" && d.message
+      ? [d.message]
+      : [DOWNLOAD_STATE_LABEL[d.state], d.message];
   const rest = [
     downloading && d.upload_bytes_per_second != null ? `↑ ${sizeLabel(d.upload_bytes_per_second)}/s` : null,
     downloading && d.seeders != null ? countOf(d.seeders, "seeder") : null,

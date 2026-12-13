@@ -21,6 +21,7 @@ import {
   WANT_STATE_LABEL,
   agoLabel,
   downloadWords,
+  errorWords,
   reportAgeLabel,
   timeLabel,
   tone,
@@ -291,11 +292,16 @@ export function NotFound() {
   );
 }
 
-/** An operation's refusal: its message only; its `hint` is written for agents. */
+/** An operation's refusal in page words, the whole message on hover; its `hint` is written for agents. */
 export function ErrorBox({ error }: { error: OperationError }) {
+  const words = errorWords(error);
   return (
     <div className="error-box" role="alert">
-      <p className="error-message">{error.message}</p>
+      <p className="error-message">
+        <Tooltip text={words.toLowerCase() === error.message.toLowerCase() ? undefined : error.message} focusable>
+          {words}
+        </Tooltip>
+      </p>
     </div>
   );
 }

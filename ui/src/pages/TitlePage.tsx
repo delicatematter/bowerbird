@@ -24,6 +24,8 @@ import { Link, navigate } from "../router";
 import { AddDialog, SearchLink, addWant, type Pick } from "../search";
 import { scopeAdding } from "../scope-adding";
 import type {
+  MatchAttempt,
+  TitleRefreshOutput,
   DatedPart,
   DownloadProgress,
   LibraryUnmatchedOutput,
@@ -41,7 +43,6 @@ import type {
   TitleSummary,
   TitleRemoveOutput,
   TitleSetOutput,
-  IndexerListOutput,
   Job,
   WantSearchOutput,
   Warning,
@@ -133,7 +134,7 @@ export function TitlePage(props: { titleId: string; onTab: (lit: LitTab) => void
     }
     return <ErrorBox error={loaded.error} />;
   }
-  const { title, seasons, media_files: files, want, downloads, jobs, file_gone: fileGone } = loaded.value;
+  const { title, seasons, media_files: files, want, downloads, jobs, upgrades: upgraded, file_gone: fileGone } = loaded.value;
   const show = isShow(title.kind);
   const gone = goneParts(fileGone);
   const parts = seasons.flatMap((group) => group.parts ?? []);
@@ -157,7 +158,12 @@ export function TitlePage(props: { titleId: string; onTab: (lit: LitTab) => void
     for (const id of download.part_ids) downloadByPart.set(id, download);
   }
   const partById = new Map(parts.map((part) => [part.id, part] as const));
-  const upgrades = upgradesOf(parts, jobs);
+  const jobById = new Map(jobs.map((job) => [job.id, job] as const));
+  const upgrades = new Map<string, Job>();
+  for (const { part_id, job_id } of upgraded) {
+    const job = jobById.get(job_id);
+    if (job) upgrades.set(part_id, job);
+  }
 
   if (title.removed) {
     return (
@@ -332,12 +338,27 @@ function Unmatched({ title }: { title: Title }) {
       </p>
     );
   }
-  if (attempt) {
-    return (
-      <p className="trouble">Lookup failed: {attempt.reason}</p>
-    );
-  }
+  if (attempt) return <LookupFailed attempt={attempt} />;
   return null;
+}
+
+/** The Metadata source could not be reached: why on hover, a failed Retry's why once it has one. */
+function LookupFailed({ attempt }: { attempt: MatchAttempt }) {
+  const action = useAction();
+  return (
+    <p className="want-line">
+      <Tooltip text={action.error?.message ?? attempt.reason} focusable>
+        <span className="pill pill-trouble">Lookup failed</span>
+      </Tooltip>
+      <button
+        type="button"
+        disabled={action.pending}
+        onClick={() => action.run(() => call<TitleRefreshOutput>("title_refresh", { title_id: attempt.title_id }))}
+      >
+        Retry
+      </button>
+    </p>
+  );
 }
 
 /** Search and pick the match of a Title taken in from disk that has none. */
@@ -578,13 +599,7 @@ function Follow({ title }: { title: Title }) {
 function SearchBetter({ title, parts }: { title: Title; parts: Part[] }) {
   const loaded = useLoad(
     `want_search:plan:${title.id}`,
-    async () => {
-      const [{ part_ids }, { indexers }] = await Promise.all([
-        call<WantSearchOutput>("want_search", { title_id: title.id, plan: true }),
-        call<IndexerListOutput>("indexer_list"),
-      ]);
-      return { partIds: part_ids, hasIndexers: indexers.length > 0 };
-    },
+    () => call<WantSearchOutput>("want_search", { title_id: title.id, plan: true }),
     (change) =>
       (change.kind === "nudge" && change.nudge.name === "job") ||
       (change.kind === "event" &&
@@ -592,9 +607,9 @@ function SearchBetter({ title, parts }: { title: Title; parts: Part[] }) {
   );
   const action = useAction();
   if (loaded.status !== "ready") return null;
-  const { partIds, hasIndexers } = loaded.value;
+  const partIds = loaded.value.part_ids;
   const better = parts.some((part) => part.state === "available" && partIds.includes(part.id));
-  if (!better || !hasIndexers) return null;
+  if (!better) return null;
   return (
     <div className="actions">
       <button
@@ -937,17 +952,6 @@ function PartWord(props: { part: Part; download?: DownloadProgress; gone: Map<st
     );
   }
   return <PartPill part={part} download={download} />;
-}
-
-/** Each held Part a running Job holds: its upgrade, which no Want shows. */
-function upgradesOf(parts: Part[], jobs: Job[]): Map<string, Job> {
-  const upgrades = new Map<string, Job>();
-  for (const part of parts) {
-    if (part.state !== "available") continue;
-    const job = jobs.find((one) => one.part_ids.includes(part.id));
-    if (job) upgrades.set(part.id, job);
-  }
-  return upgrades;
 }
 
 /** An upgrade's word, as Activity's, with its percent while the client downloads it. */

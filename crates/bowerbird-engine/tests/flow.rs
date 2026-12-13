@@ -886,6 +886,81 @@ async fn upgrades_climb_the_levels_to_the_target_and_retire_the_old_file() {
         ],
         "{listed}"
     );
+    // #820: only the Job whose file is held reads In library; the 2nd replaced the 1st's.
+    let placed: Vec<_> = listed["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|job| job["placed"].clone())
+        .collect();
+    assert_eq!(
+        placed,
+        [serde_json::json!("held"), serde_json::json!("replaced")]
+    );
+}
+
+/// #820: a gone file wanted again and placed elsewhere leaves the first Job Gone, not a
+/// second In library.
+#[tokio::test]
+async fn a_gone_file_placed_again_reads_gone_on_the_first_job() {
+    let h = harness(false);
+    let want_id = h.matched_want().await;
+    let title_id = h.title_of(want_id.clone()).await;
+    for round in 1..=2 {
+        let jobs = h.engine.search_title(title_id.clone()).await.unwrap();
+        assert_eq!(jobs.len(), 1, "round {round}");
+        h.engine.tick().await.unwrap();
+        h.placer.report(6 * GB);
+        h.client
+            .complete(&ClientDownloadId::new(format!("fake-{round}")), movie());
+        h.engine.tick().await.unwrap();
+        let (job, steps) = h.job(&jobs[0]).await;
+        assert_eq!(job.state, JobState::Succeeded, "round {round}: {steps:#?}");
+        if round == 2 {
+            break;
+        }
+        // A scan found it missing; moved so the next placement is a new row, not a takeover.
+        h.store
+            .call(|c| {
+                c.execute(
+                    "UPDATE media_file SET path = 'moved.mkv',
+                         body = json_set(body, '$.gone_at', '2026-01-01T00:00:00Z', '$.path', 'moved.mkv')
+                     WHERE json_extract(body, '$.gone_at') IS NULL",
+                    [],
+                )?;
+                Ok(c.execute(
+                    "UPDATE part SET body = json_set(body, '$.state', 'missing')",
+                    [],
+                )?)
+            })
+            .await
+            .unwrap();
+    }
+
+    let mut registry = bowerbird_core::Registry::default();
+    bowerbird_engine::register(&mut registry, &h.engine, &h.store).unwrap();
+    let context = bowerbird_core::CallContext {
+        caller: bowerbird_core::Caller::User(bowerbird_core::id::UserId::generate()),
+    };
+    let listed = registry
+        .call(
+            context,
+            "job_list",
+            serde_json::json!({"title_id": title_id}),
+        )
+        .await
+        .unwrap();
+    let placed: Vec<_> = listed["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|job| job["placed"].clone())
+        .collect();
+    assert_eq!(
+        placed,
+        [serde_json::json!("held"), serde_json::json!("gone")],
+        "{listed}"
+    );
 }
 
 fn severance(episodes: u32) -> Arc<dyn MetadataSource> {

@@ -37,7 +37,7 @@ import type {
   Want,
   WantMatchOutput,
 } from "./types";
-import { GONE_LABEL, KIND_LABEL, isShow } from "./words";
+import { GONE_LABEL, KIND_LABEL, errorWords, isShow } from "./words";
 
 const FOCUS = "bowerbird:focus-search";
 /** #346: the local answer at every key, the metadata source after this pause. */
@@ -637,7 +637,7 @@ export function AddDialog(props: {
             error &&
             !adding && (
               <span className="field-error" role="alert">
-                {error.message}
+                {errorWords(error)}
               </span>
             )
           )}

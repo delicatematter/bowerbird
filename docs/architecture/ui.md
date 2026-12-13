@@ -60,7 +60,7 @@ The project (#369): pages read like a control panel, not a narrator. A page show
 - Empty states are one short line and one action. Buttons are a verb and an object.
 - A field may carry a hint of at most eight words when its name alone is ambiguous.
 - Kept as sentences: an error a person must act on, and a destructive action's consequence in one line.
-- No operation names. An error shows its message, and a link where the page knows the fix; its `hint` is for agents.
+- No operation names. An error shows its message, capitalised, and a link where the page knows the fix; an `unavailable` or `internal` one shows its kind (`errorWords`), since its message is a chain of causes. The whole message is on hover; `hint` is for agents.
 
 `ui/scripts/copy-check.mjs` runs in CI after the UI build and fails on any string in `ui/src` over twelve words that `ui/scripts/copy-allow.json` does not list with a reason. It also fails on a string of three words or more that reads as prose (a full stop, a joining word, an aside, a verb from a short list): short sentences slipped past the length limit, and narration is mostly short. `--max 5 --list` prints the copy inventory. It also fails on page text naming an operation, and on any read of a `hint`. It sees one literal at a time, so a sentence built with `+` or `.join` slips past it.
 

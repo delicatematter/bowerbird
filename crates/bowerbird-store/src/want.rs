@@ -2266,7 +2266,10 @@ fn summaries(
     let mut states = want_states(connection, &ids)?;
     let mut counts = part_counts(connection, &ids)?;
     let mut on_disk = on_disk(connection, &ids)?;
-    let upgrading = upgrading(connection, &ids)?;
+    let upgrading: HashSet<TitleId> = upgrades(connection, &ids)?
+        .into_iter()
+        .map(|upgrade| upgrade.title_id)
+        .collect();
     let summaries: Vec<TitleSummary> = titles
         .into_iter()
         .map(|(title, held)| {
@@ -2286,21 +2289,37 @@ fn summaries(
     Ok(summaries)
 }
 
-/// The Titles a running Job upgrades: it holds one of their `available` Parts.
-fn upgrading(
+/// An `available` Part a running Job holds: an upgrade, which no Want shows.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
+pub struct PartUpgrade {
+    #[serde(skip)]
+    pub title_id: TitleId,
+    pub part_id: PartId,
+    pub job_id: JobId,
+}
+
+/// Every upgrade of the Titles: the one rule behind `upgrading` and `title_get`'s `upgrades`.
+pub fn upgrades(
     connection: &Connection,
     title_ids: &[TitleId],
-) -> Result<HashSet<TitleId>, StoreError> {
+) -> Result<Vec<PartUpgrade>, StoreError> {
     let ids = serde_json::to_string(&title_ids.iter().map(TitleId::as_str).collect::<Vec<_>>())?;
     let mut statement = connection.prepare(
-        "SELECT DISTINCT part.title_id FROM part
+        "SELECT part.title_id, part.id, job.id FROM part
          JOIN job_part ON job_part.part_id = part.id
          JOIN job ON job.id = job_part.job_id
          WHERE part.title_id IN (SELECT value FROM json_each(?1))
              AND json_extract(part.body, '$.state') = 'available'
-             AND json_extract(job.body, '$.state') = 'running'",
+             AND json_extract(job.body, '$.state') = 'running'
+         ORDER BY part.id",
     )?;
-    let rows = statement.query_map([ids], |row| row.get::<_, TitleId>(0))?;
+    let rows = statement.query_map([ids], |row| {
+        Ok(PartUpgrade {
+            title_id: row.get(0)?,
+            part_id: row.get(1)?,
+            job_id: row.get(2)?,
+        })
+    })?;
     Ok(rows.collect::<Result<_, _>>()?)
 }
 

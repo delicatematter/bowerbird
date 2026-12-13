@@ -21,7 +21,7 @@ use rusqlite::Connection;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::engine::{Changed, Engine, judge_held, wanting_better};
+use crate::engine::{Changed, Engine, NotSearched, judge_held, wanting_better};
 use crate::feed::Feed;
 use crate::job::{self, Job, JobRow, JobState, StepResult};
 use crate::match_attempt::{self, MatchAttempt};
@@ -510,6 +510,8 @@ pub struct WantSearchOutput {
     pub jobs: Vec<Job>,
     /// The Parts searched, or for a plan those it would search.
     pub part_ids: Vec<PartId>,
+    /// A plan only: why it would search nothing.
+    pub not_searched: Option<NotSearched>,
 }
 
 pub struct WantSearch {
@@ -523,7 +525,9 @@ impl Operation for WantSearch {
         better than its file: search, decide and grab. A Part a running Job holds is left out. \
         The worker does the same on its own schedule. With release_name, take that one \
         Release by hand, e.g. a full season Bowerbird will not take for one missing episode. \
-        Follow it with job_get.";
+        Follow it with job_get. A plan starts nothing and lists the Parts it would search; \
+        none, with `not_searched` (`no_indexer`, `not_placeable`), when it would search \
+        nothing.";
     type Input = WantSearchInput;
     type Output = WantSearchOutput;
 
@@ -557,15 +561,21 @@ impl Operation for WantSearch {
             _ => return invalid("give want_id or title_id"),
         };
         let part_ids = jobs.iter().flat_map(|job| job.part_ids.clone()).collect();
-        Ok(WantSearchOutput { jobs, part_ids })
+        Ok(WantSearchOutput {
+            jobs,
+            part_ids,
+            not_searched: None,
+        })
     }
 }
 
 impl WantSearch {
     async fn plan(&self, title_id: TitleId) -> Result<WantSearchOutput, OperationError> {
+        let (part_ids, not_searched) = self.engine.search_plan(title_id).await?;
         Ok(WantSearchOutput {
             jobs: Vec::new(),
-            part_ids: self.engine.search_plan(title_id).await?,
+            part_ids,
+            not_searched,
         })
     }
 }
@@ -810,6 +820,8 @@ pub struct TitleGetOutput {
     pub read_only_media_path: Option<MediaPathId>,
     /// Its running Jobs, last changed first: an upgrade's too, which no Want shows.
     pub jobs: Vec<Job>,
+    /// Each served Part a running Job upgrades, with that Job: `upgrading`'s rule, per Part.
+    pub upgrades: Vec<want::PartUpgrade>,
     /// Its open `file_gone` Warnings: the Parts whose file went, until someone answers.
     pub file_gone: Vec<Warning>,
 }
@@ -902,7 +914,8 @@ impl Operation for TitleGet {
         (`unchecked`: `disc`, `container`, `cannot_open`, `unreadable`) \
         and how the Title's Profile \
         judges it: the `level` it meets and `wants_better`, true when an upgrade is searched \
-        for; `upgrading` as in title_list.";
+        for; `upgrading` as in title_list, and per served Part in `upgrades` (the Part and the \
+        running Job upgrading it).";
     const READ_ONLY: bool = true;
     type Input = TitleGetInput;
     type Output = TitleGetOutput;
@@ -965,6 +978,10 @@ impl Operation for TitleGet {
                     .filter(|file| served.iter().any(|dated| dated.part.id == file.part_id))
                     .collect();
                 let media_files = judged(connection, &profiles, &summary.title, &served, files)?;
+                let upgrades = want::upgrades(connection, std::slice::from_ref(&id))?
+                    .into_iter()
+                    .filter(|upgrade| served.iter().any(|dated| dated.part.id == upgrade.part_id))
+                    .collect();
                 let running = job::Filter {
                     title_id: Some(id.clone()),
                     state: Some(JobState::Running),
@@ -977,6 +994,7 @@ impl Operation for TitleGet {
                     summary,
                     want,
                     read_only_media_path,
+                    upgrades,
                     jobs: job::list(connection, &running)?
                         .0
                         .into_iter()
@@ -1079,6 +1097,43 @@ pub struct JobSummary {
     pub release_quality: Option<Quality>,
     /// The media files its placements replaced: what an upgrade took the place of.
     pub replaced: Vec<MediaFile>,
+    /// A succeeded Job's files now; null for any other.
+    pub placed: Option<Placed>,
+}
+
+/// What became of the files a succeeded Job placed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Placed {
+    /// A Part it placed has a live file and no later Job placed that Part: in the Library.
+    Held,
+    /// A later Job placed its Parts and replaced a file of one.
+    Replaced,
+    /// No Part it placed has a live file: gone from disk.
+    Gone,
+}
+
+/// Per Part: a later Job placed it (replaced when that one's `replaced` names a file of
+/// it), else it has a live file, else it is gone. The Job is held while any Part is.
+fn placed(connection: &Connection, job: &Job) -> Result<Option<Placed>, StoreError> {
+    if job.state != JobState::Succeeded || job.part_ids.is_empty() {
+        return Ok(None);
+    }
+    let mut any_replaced = false;
+    for part_id in &job.part_ids {
+        // Media files name no placing Job: a Part's live file is this Job's only while no
+        // later Job placed the Part.
+        if job::placed_after(connection, &job.title_id, part_id, &job.id)? {
+            any_replaced |= job::replaced_after(connection, &job.title_id, part_id, &job.id)?;
+        } else if !media_file::live(connection, part_id)?.is_empty() {
+            return Ok(Some(Placed::Held));
+        }
+    }
+    Ok(Some(if any_replaced {
+        Placed::Replaced
+    } else {
+        Placed::Gone
+    }))
 }
 
 /// The Title, read once per list.
@@ -1112,6 +1167,7 @@ fn summarize(connection: &Connection, rows: Vec<JobRow>) -> Result<Vec<JobSummar
         };
         let parser = bowerbird_parser::for_kind(title.kind);
         summaries.push(JobSummary {
+            placed: placed(connection, &job)?,
             indexer_id: release.as_ref().map(|release| release.indexer_id.clone()),
             release_bytes: release.as_ref().and_then(|release| release.bytes),
             release_quality: release.map(|release| parser.parse(&release.name).quality),
@@ -1135,8 +1191,10 @@ pub struct JobList {
 impl Operation for JobList {
     const NAME: &'static str = "job_list";
     const DESCRIPTION: &'static str = "List Jobs, last changed first, each with its Title, its Parts' season and number, \
-        its chosen Release's Indexer, size and Quality, and the media files it replaced \
-        (`replaced`: an upgrade's old files, with their Quality and size).";
+        its chosen Release's Indexer, size and Quality, the media files it replaced \
+        (`replaced`: an upgrade's old files, with their Quality and size), and for a succeeded \
+        Job what became of its files (`placed`: `held`, still in the Library; `replaced` by a \
+        later Job; `gone` from disk).";
     const READ_ONLY: bool = true;
     type Input = JobListInput;
     type Output = JobListOutput;

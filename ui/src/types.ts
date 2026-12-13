@@ -547,6 +547,8 @@ export type JobSummary = {
   part_ids: PartId[];
   /** Where its Parts sit in a show, in order; empty for a film. */
   part_numbers: PartNumber[];
+  /** A succeeded Job's files now; null for any other. */
+  placed: Placed | null;
   /** Its Refusals, oldest first. */
   refusals: JobRefusal[];
   /** The chosen Release's whole size, when the Indexer said. */
@@ -1359,6 +1361,15 @@ export type PartNumber = {
 };
 
 export type PartState = "unreleased" | "missing" | "searching" | "downloading" | "processing" | "available" | "needs_help" | "skipped";
+
+/** An `available` Part a running Job holds: an upgrade, which no Want shows. */
+export type PartUpgrade = {
+  job_id: JobId;
+  part_id: PartId;
+};
+
+/** What became of the files a succeeded Job placed. */
+export type Placed = "held" | "replaced" | "gone";
 
 /** How a file reaches its destination. */
 export type PlacementMethod = "hardlink" | "block_share" | "reflink" | "copy";
@@ -2992,6 +3003,8 @@ export type TitleGetOutput = {
    */
   seasons: TitleSeason[];
   title: Title;
+  /** Each served Part a running Job upgrades, with that Job: `upgrading`'s rule, per Part. */
+  upgrades: PartUpgrade[];
   /** A running Job holds one of its `available` Parts: an upgrade. */
   upgrading: boolean;
   /** Its open Want: what is still missing or on its way. */
@@ -3197,6 +3210,8 @@ export type WantRescopeOutput = {
 export type WantSearchOutput = {
   /** The Jobs started; none for a plan. */
   jobs: Job[];
+  /** A plan only: why it would search nothing. */
+  not_searched: NotSearched | null;
   /** The Parts searched, or for a plan those it would search. */
   part_ids: PartId[];
 };
