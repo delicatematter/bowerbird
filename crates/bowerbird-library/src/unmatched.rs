@@ -191,12 +191,12 @@ impl Operation for LibraryAdopt {
                 let title = want::title(&transaction, &title_id)?;
                 // The Title's Tags say whether a bare number is its Absolute number, so the
                 // name is read once the Title is known; a refusal drops the transaction.
-                let numbering = match (input.kind.is_show(), input.episode) {
+                let file_numbering = match (input.kind.is_show(), input.episode) {
                     (false, _) => Vec::new(),
                     (true, Some(at)) => vec![FileNumbering::Numbered(at)],
                     (true, None) => {
                         match episode_matcher::identify(title.numbering(), None, &parsed) {
-                            Ok(numbering) => numbering,
+                            Ok(file_numbering) => file_numbering,
                             Err(_) => {
                                 return Ok(Err(OperationError::new(
                                     ErrorKind::InvalidInput,
@@ -208,7 +208,7 @@ impl Operation for LibraryAdopt {
                     }
                 };
                 let part_ids = if input.kind.is_show() {
-                    numbering
+                    file_numbering
                         .iter()
                         .map(|n| want::show_part(&transaction, &title_id, n))
                         .collect::<Result<Vec<_>, _>>()?
