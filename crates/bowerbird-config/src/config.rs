@@ -13,13 +13,13 @@ use bowerbird_core::{
     ValidationError,
 };
 use bowerbird_secrets::{Plaintext, SecretName, Secrets};
-use bowerbird_settings::{Prepared, SaveError, SavedSettings};
+use bowerbird_settings::{Field, Prepared, SaveError, SavedSettings, fields_of, item_errors};
 use bowerbird_store::{Store, StoreError, event_log};
 use rusqlite::Connection;
 use schemars::JsonSchema;
 use schemars::generate::SchemaSettings;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Map, Value};
 use sha2::{Digest as _, Sha256};
 use tokio::sync::watch;
 
@@ -304,10 +304,12 @@ impl Config {
             return Err(ConfigError::Duplicate(K::KEY));
         }
         let (sender, receiver) = watch::channel(Arc::new(BTreeMap::new()));
+        let schema = schema_for::<K>();
         let kind: Arc<dyn AnyKind> = Arc::new(TypedKind::<K> {
             sender,
             validate: Box::new(validate),
-            schema: schema_for::<K>(),
+            fields: fields_of_kind(&schema),
+            schema,
             secrets: self.secrets.clone(),
         });
         kind.publish(&read_folder(&self.dir.join(K::FOLDER))?);
@@ -660,7 +662,18 @@ struct TypedKind<K: ConfigKind> {
     sender: watch::Sender<Arc<BTreeMap<K::Id, K>>>,
     validate: Validate<K>,
     schema: Value,
+    fields: Vec<Field>,
     secrets: Secrets,
+}
+
+/// A kind's Fields, as config_schema serves them.
+pub(crate) fn fields_of_kind(schema: &Value) -> Vec<Field> {
+    let empty = Map::new();
+    let definitions = schema
+        .get("$defs")
+        .and_then(Value::as_object)
+        .unwrap_or(&empty);
+    fields_of(schema, definitions, "", None)
 }
 
 fn schema_for<K: JsonSchema>() -> Value {
@@ -674,6 +687,10 @@ impl<K: ConfigKind> TypedKind<K> {
     fn parse(&self, id: &ConfigItemId, item: &Value) -> Result<K, Vec<ValidationError>> {
         if let Some(message) = K::refuse_id(id) {
             return Err(vec![ValidationError::new("", message)]);
+        }
+        let refused = item_errors(&self.fields, item);
+        if !refused.is_empty() {
+            return Err(refused);
         }
         let mut known = item.clone();
         strip_unknown(&mut known, &self.schema);

@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { call } from "../api";
 import { Ago, Empty, ErrorBox, Loading, rootReadOnly, useLoad } from "../common";
 import { useLocation } from "../router";
-import { CLEAR, FieldEditor, SecretNamesUnder, at, defaults, useDraft, withAt, type Access } from "../fields";
+import { AddBox, CLEAR, FieldEditor, SecretNamesUnder, at, defaults, useDraft, withAt, type Access } from "../fields";
 import type { LiveMessage } from "../live";
 import HOMES from "../settings-homes.json";
 import { ScanState, useScanning } from "./OnDisk";
@@ -15,9 +15,10 @@ import type {
   Item,
   RootListOutput,
   RootStatus,
+  SaveFieldError,
   SettingsGetOutput,
 } from "../types";
-import { CONFIG_KIND_LABEL, PLACEMENT_METHOD_WORDS } from "../words";
+import { CONFIG_KIND_LABEL, PLACEMENT_METHOD_WORDS, configKindOne } from "../words";
 import { Tooltip } from "../tooltip";
 
 export type SettingsPage = keyof typeof HOMES;
@@ -94,9 +95,7 @@ function Values({ page }: { page: SettingsPage }) {
   const sections = fields.filter((section) => homedOn(section, page));
   return (
     <>
-      <h2 className="section-title">
-        Settings <span className="muted">· settings.yaml</span>
-      </h2>
+      <h2 className="section-title">Settings</h2>
       {sections.map((section) => (
         <Fold key={section.key} className="panel settings-form" data={{ "data-section": section.key }} open={sections.length <= 5} title={<code>{section.key}</code>}>
           {section.fields.map((field) => (
@@ -187,6 +186,9 @@ export function ConfigItems({ page }: { page: SettingsPage }) {
   );
 }
 
+/** The one Library's kind and id (invariant 1), as Rust `Library::ID` and `refuse_id` hold it. */
+const LIBRARY = "library";
+
 /** A built-in item a Config item of the same id would replace, such as a built-in Profile. */
 export type Seed = { id: string; item: unknown; label: string };
 
@@ -206,11 +208,11 @@ export function ConfigKind(props: {
   const list = useLoad(`config_list:${kind}`, () => call<ConfigListOutput>("config_list", { kind }), configApplied);
   const schema = useLoad("config_schema", () => call<ConfigSchemaOutput>("config_schema", {}), false);
   const draft = useDraft();
-  const [adding, setAdding] = useState("");
   if (list.status === "loading" || schema.status === "loading") return <Loading />;
   if (list.status === "failed") return <ErrorBox error={list.error} />;
   if (schema.status === "failed") return <ErrorBox error={schema.error} />;
   const fields = schema.value.fields[kind] ?? [];
+  const one = configKindOne(kind);
   const found = list.value.kinds[0];
   const folder = found?.folder ?? kind;
   const onDisk = new Map((found?.items ?? []).map((item) => [item.id, item]));
@@ -226,12 +228,6 @@ export function ConfigKind(props: {
       if (value !== null || field.required) out[field.key] = value;
     }
     return out;
-  };
-  const add = () => {
-    const id = adding.trim();
-    if (!id || ids.includes(id)) return;
-    draft.setItem(kind, id, blank(), undefined);
-    setAdding("");
   };
   return (
     <>
@@ -255,18 +251,17 @@ export function ConfigKind(props: {
           inForce={props.inForce}
         />
       ))}
-      <div className="toolbar add-item">
-        <input
-          type="text"
-          aria-label={`New ${kind} id`}
-          placeholder="id"
-          value={adding}
-          onChange={(event) => setAdding(event.target.value)}
-        />
-        <button type="button" disabled={adding.trim() === "" || ids.includes(adding.trim())} onClick={add}>
-          Add
-        </button>
-      </div>
+      {kind !== LIBRARY ? (
+        <AddBox what={one} label={`New ${one} id`} placeholder="id" taken={ids} onAdd={(id) => draft.setItem(kind, id, blank(), undefined)} />
+      ) : (
+        ids.length === 0 && (
+          <div className="toolbar add-item">
+            <button type="button" onClick={() => draft.setItem(kind, LIBRARY, blank(), undefined)}>
+              Add {one}
+            </button>
+          </div>
+        )
+      )}
     </>
   );
 }
@@ -323,6 +318,8 @@ function ItemPanel(props: {
     write: (key, value) => draft.setItem(kind, id, withAt(item, key, value), file || seed ? original : undefined),
     pinned: (key) => at(item, key) !== undefined,
     errorOf: (key) => errors.find((error) => error.field === key)?.message,
+    // Each Root is edited in its own panel (`Roots`).
+    shows: (field) => !(kind === LIBRARY && field.key === "roots"),
     inForce: inForce && ((field) => inForce(id, item, field)),
   };
   const remove = () => {
@@ -425,83 +422,175 @@ function UnknownFields(props: { keys: string[]; item: unknown; original: unknown
   );
 }
 
-/** Each place on disk, how a file gets there, and its scan. */
+/** The one place each Root is edited: its fields from the Library item, its probe and its scan. */
 export function Roots() {
   const loaded = useLoad(
     "root_list",
     () => call<RootListOutput>("root_list"),
     (change) => configApplied(change) || (change.kind === "nudge" && change.nudge.name === "scan" && !change.nudge.running),
   );
+  const list = useLoad("config_list:library", () => call<ConfigListOutput>("config_list", { kind: "library" }), configApplied);
+  const schema = useLoad("config_schema", () => call<ConfigSchemaOutput>("config_schema", {}), false);
+  const draft = useDraft();
   const running = useScanning();
   const shown = useLocation().query.get("root");
+  const failed = [loaded, list, schema].find((load) => load.status === "failed");
+  const body = () => {
+    if (failed?.status === "failed") return <ErrorBox error={failed.error} />;
+    if (loaded.status !== "ready" || list.status !== "ready" || schema.status !== "ready") return <Loading />;
+    const file = list.value.kinds[0]?.items.find((entry) => entry.id === LIBRARY);
+    const original = file?.item ?? undefined;
+    const drafted = draft.items[`${LIBRARY}/${LIBRARY}`];
+    const item = drafted ? drafted.item : original;
+    const mapping = (value: unknown) =>
+      value !== null && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined;
+    const roots = mapping(at(item, "roots"));
+    const was = mapping(at(original, "roots")) ?? {};
+    const rootField = schema.value.fields.library?.find((field) => field.key === "roots")?.item ?? undefined;
+    const statuses = loaded.value.roots;
+    const ids = [...new Set([...Object.keys(statuses), ...Object.keys(was), ...Object.keys(roots ?? {})])];
+    const errors = draft.errors.filter((error) => error.kind === LIBRARY && error.id === LIBRARY);
+    const setRoot = (id: string, root: unknown) => {
+      const next = { ...roots };
+      if (root === undefined) delete next[id];
+      else next[id] = root;
+      draft.setItem(LIBRARY, LIBRARY, { ...mapping(item), roots: next }, file ? original : undefined);
+    };
+    const whole = errors.filter((error) => error.field === "roots");
+    return (
+      <>
+        {whole.map((error, index) => (
+          <p key={index} className="field-error">
+            {error.message}
+          </p>
+        ))}
+        <div className="roots">
+          {ids.map((id) => (
+            <RootPanel
+              key={id}
+              id={id}
+              status={statuses[id]}
+              field={roots && rootField}
+              value={roots?.[id]}
+              was={was[id]}
+              errors={errors.filter((error) => error.field === `roots.${id}` || error.field.startsWith(`roots.${id}.`))}
+              onChange={(root) => setRoot(id, root)}
+              scanning={!!running[id]}
+              shown={shown === id}
+            />
+          ))}
+        </div>
+        {roots && rootField && (
+          <AddBox what="Root" label="New Root id" placeholder="id" taken={ids} onAdd={(id) => setRoot(id, defaults(rootField))} />
+        )}
+      </>
+    );
+  };
   return (
     <>
       <h2 className="section-title">Places on disk</h2>
-      {loaded.status === "loading" && <Loading />}
-      {loaded.status === "failed" && <ErrorBox error={loaded.error} />}
-      {loaded.status === "ready" && (
-        <div className="roots">
-          {Object.entries(loaded.value.roots).map(([id, root]) => (
-            <RootPanel key={id} id={id} root={root} scanning={!!running[id]} shown={shown === id} />
-          ))}
-        </div>
-      )}
+      {body()}
     </>
   );
 }
 
-function RootPanel(props: { id: string; root: RootStatus; scanning: boolean; shown: boolean }) {
-  const { id, root, scanning, shown } = props;
-  const { probe, storage } = root;
+function RootPanel(props: {
+  id: string;
+  /** Absent for a Root not saved yet. */
+  status?: RootStatus;
+  /** A Root's Field; absent while the Library item cannot be edited here. */
+  field?: Field;
+  value: unknown;
+  was: unknown;
+  errors: SaveFieldError[];
+  onChange: (root: unknown) => void;
+  scanning: boolean;
+  shown: boolean;
+}) {
+  const { id, status, field, value, was, errors, onChange, scanning, shown } = props;
   const panel = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (shown) panel.current?.scrollIntoView({ block: "start" });
   }, [shown]);
-  const fromConfig = storage.placement_methods != null || storage.filesystem != null;
-  const readOnly = rootReadOnly(root);
+  const removed = was !== undefined && value === undefined;
+  const added = was === undefined && value !== undefined;
+  const readOnly = status ? rootReadOnly(status) : false;
+  const probe = status?.probe;
+  const fromConfig = status && (status.storage.placement_methods != null || status.storage.filesystem != null);
   // Without Config or a probe the methods are only a default guess: say nothing about them.
-  const known = !readOnly && (fromConfig || probe?.found != null);
-  return (
-    <div className="panel" ref={panel}>
-      <div className="panel-head">
-        <h2>{id}</h2>
-        {readOnly && <span className="pill pill-trouble">Read-only</span>}
-      </div>
-      <dl className="fields">
-        <dt>Path</dt>
-        <dd>
-          <code>{root.path}</code>
-        </dd>
-        <dt>Holds</dt>
-        <dd>{root.holds ?? <span className="muted">—</span>}</dd>
-        <dt>Filesystem</dt>
-        <dd>
-          {probe?.found ? (
-            <>
-              {probe.found.filesystem} <span className="muted">· checked <Ago at={probe.probed_at} /></span>
-            </>
-          ) : probe?.error ? (
+  const known = status && !readOnly && (fromConfig || probe?.found != null);
+  const access: Access = {
+    read: (key) => ({ value: at(value, key), original: at(was, key) }),
+    write: (key, next) => onChange(withAt(value, key, next)),
+    pinned: (key) => at(value, key) !== undefined,
+    errorOf: (key) => errors.find((error) => error.field === `roots.${id}.${key}`)?.message,
+    note: (shown) => {
+      if (shown.key === "storage.filesystem") {
+        if (probe?.found) {
+          return (
+            <span className="muted">
+              {probe.found.filesystem} · checked <Ago at={probe.probed_at} />
+            </span>
+          );
+        }
+        if (probe?.error) {
+          return (
             <span className="trouble">
               Check failed <Ago at={probe.probed_at} />: {probe.error}
             </span>
-          ) : (
-            <span className="muted">Not checked yet</span>
+          );
+        }
+      }
+      if (shown.key === "storage.placement_methods" && known) {
+        return <span className="muted">{status.effective_methods.map((method) => PLACEMENT_METHOD_WORDS[method]).join("; then ")}</span>;
+      }
+      return null;
+    },
+  };
+  return (
+    <div className={`panel config-item root-panel${removed || added ? " changed" : ""}`} ref={panel} data-root={id}>
+      <div className="panel-head">
+        <h2>{id}</h2>
+        <span className="muted">
+          {status && (
+            <span role="status">
+              <ScanState root={status} running={scanning} />
+            </span>
           )}
-        </dd>
-        {known && (
-          <>
-            <dt>Method</dt>
+          {readOnly && <span className="pill pill-trouble">Read-only</span>}
+          {added && <span className="pill pill-wait">new</span>}
+          {removed && <span className="pill pill-trouble">removed</span>}
+          {field &&
+            (removed ? (
+              <button type="button" className="link" onClick={() => onChange(was)}>
+                Undo
+              </button>
+            ) : (
+              <button type="button" className="link" aria-label={`Remove Root ${id}`} onClick={() => onChange(undefined)}>
+                Remove
+              </button>
+            ))}
+        </span>
+      </div>
+      {errors
+        .filter((error) => error.field === `roots.${id}`)
+        .map((error, index) => (
+          <p key={index} className="field-error">
+            {error.message}
+          </p>
+        ))}
+      {field && !removed ? (
+        field.fields.map((child) => <FieldEditor key={child.key} field={child} access={access} />)
+      ) : (
+        status && (
+          <dl className="fields">
+            <dt>Path</dt>
             <dd>
-              {root.effective_methods.map((method) => PLACEMENT_METHOD_WORDS[method]).join("; then ")}
-              {fromConfig && <span className="muted"> · from Config</span>}
+              <code>{status.path}</code>
             </dd>
-          </>
-        )}
-        <dt>Scan</dt>
-        <dd role="status">
-          <ScanState root={root} running={scanning} />
-        </dd>
-      </dl>
+          </dl>
+        )
+      )}
     </div>
   );
 }

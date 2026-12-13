@@ -338,6 +338,8 @@ export type Field = {
   default: unknown;
   /** What Bowerbird does with the value, from the field's doc comment; the form's tooltip. */
   description: string | null;
+  /** What it takes, in the words a refused value gets: "a whole number, at least 0". */
+  expects: string;
   /** For `group`. */
   fields: Field[];
   /** For `list` and `map`. */

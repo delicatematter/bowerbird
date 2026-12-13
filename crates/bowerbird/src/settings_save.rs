@@ -103,6 +103,49 @@ async fn one_refused_value_saves_nothing_and_a_good_save_outlasts_a_restart() {
     );
 }
 
+/// #491: a refused value names its key and what the Field takes, never a Rust type.
+#[tokio::test]
+async fn a_refused_value_says_what_its_field_takes() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let app = start(dir.path());
+    let library = json!({"kind": "library", "id": "library", "item": {
+        "roots": {"movies": {"path": "/m", "storage": {"filesystem": "fat"}, "holds": "film"}},
+        "default_root": "movies",
+        "max_gone_percent": 300,
+    }});
+    let answer = call(
+        &app,
+        "settings_save",
+        json!({"values": {"wants.ask_after_days": -5, "http.timeout_seconds": "abc", "engine.place_unchecked": "yes"}, "config": [library]}),
+    )
+    .await;
+    let refused: Vec<(&str, &str)> = answer["errors"]
+        .as_array()
+        .expect("errors")
+        .iter()
+        .map(|e| {
+            (
+                e["field"].as_str().unwrap_or(""),
+                e["message"].as_str().unwrap_or(""),
+            )
+        })
+        .collect();
+    assert_eq!(
+        refused,
+        [
+            ("engine.place_unchecked", "on or off"),
+            ("http.timeout_seconds", "a whole number, at least 0"),
+            ("wants.ask_after_days", "a whole number, at least 0"),
+            ("max_gone_percent", "a whole number from 0 to 255"),
+            (
+                "roots.movies.storage.filesystem",
+                "one of btrfs, xfs, zfs, plain"
+            ),
+        ],
+        "{answer}"
+    );
+}
+
 /// A setting is read once at start, so `serve` restarts on a save that changes one; the
 /// start that follows runs with every saved value.
 #[tokio::test]

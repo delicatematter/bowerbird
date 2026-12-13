@@ -2120,8 +2120,8 @@ tr.arrived {
 
 .roots {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(22rem, 100%), 1fr));
   gap: 12px;
+  margin-bottom: 12px;
 }
 
 .roots .panel {
@@ -2241,6 +2241,10 @@ tr.arrived {
   position: relative;
 }
 
+.draft {
+  display: contents;
+}
+
 .save-bar {
   display: flex;
   align-items: center;
@@ -2291,7 +2295,7 @@ tr.arrived {
 
 .settings-form > :not(.field),
 .config-item > :not(.field),
-.field:has(.map-input, .list-input, .table-scroll, textarea, .item-editor) {
+.field:has(.map-input, .list-input.has-rows, .table-scroll, textarea, .item-editor) {
   grid-column: 1 / -1;
 }
 
@@ -2369,11 +2373,11 @@ button.fold:hover {
   padding-left: 10px;
 }
 
-.field:has(.map-input, .list-input, .table-scroll, textarea, .item-editor) {
+.field:has(.map-input, .list-input.has-rows, .table-scroll, textarea, .item-editor) {
   align-items: start;
 }
 
-.field:has(.map-input, .list-input, .table-scroll, textarea, .item-editor) .field-key {
+.field:has(.map-input, .list-input.has-rows, .table-scroll, textarea, .item-editor) .field-key {
   padding-top: 10px;
 }
 
@@ -2463,7 +2467,7 @@ button.help-mark:focus-visible {
   min-width: 10rem;
 }
 
-.field-value input[type="number"] {
+.number input {
   width: 132px;
   font-family: var(--mono);
 }
@@ -2544,7 +2548,7 @@ button.help-mark:focus-visible {
   background: none;
 }
 
-.list.rows input[type="number"] {
+.list.rows .number input {
   width: 7rem;
 }
 

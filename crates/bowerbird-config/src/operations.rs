@@ -4,12 +4,14 @@ use std::sync::Arc;
 use bowerbird_core::id::ConfigItemId;
 use bowerbird_core::{CallContext, ErrorKind, Operation, OperationError, Registry, RegistryError};
 use bowerbird_secrets::{Plaintext, SecretName};
-use bowerbird_settings::{Field, SavedSettings, fields_of};
+use bowerbird_settings::{Field, SavedSettings};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use serde_json::{Map, Value};
+use serde_json::Value;
 
-use crate::config::{Applied, Change, Config, ConfigError, Item, KindItems, Plan, PlannedChange};
+use crate::config::{
+    Applied, Change, Config, ConfigError, Item, KindItems, Plan, PlannedChange, fields_of_kind,
+};
 use crate::secret_operations::{SecretList, SecretRemove, SecretSet, Uses};
 
 /// Register after every kind is claimed: each operation holds a copy of `config`.
@@ -98,14 +100,7 @@ impl Operation for ConfigSchema {
         };
         let fields = kinds
             .iter()
-            .map(|(kind, schema)| {
-                let empty = Map::new();
-                let definitions = schema
-                    .get("$defs")
-                    .and_then(Value::as_object)
-                    .unwrap_or(&empty);
-                (kind.clone(), fields_of(schema, definitions, "", None))
-            })
+            .map(|(kind, schema)| (kind.clone(), fields_of_kind(schema)))
             .collect();
         Ok(ConfigSchemaOutput { kinds, fields })
     }

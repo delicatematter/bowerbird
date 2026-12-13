@@ -7,7 +7,7 @@ mod operations;
 mod saved;
 mod settings;
 
-pub use field::{Field, Shape, fields_of};
+pub use field::{Field, Shape, fields_of, item_errors};
 pub use operations::{SettingsGet, register};
 pub use saved::{Prepared, SaveError, SavedSettings, SettingsView};
 pub use settings::{

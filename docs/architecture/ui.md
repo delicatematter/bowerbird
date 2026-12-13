@@ -64,7 +64,7 @@ The project (#369): pages read like a control panel, not a narrator. A page show
 `ui/scripts/copy-check.mjs` runs in CI after the UI build and fails on any string in `ui/src` over twelve words that `ui/scripts/copy-allow.json` does not list with a reason. It also fails on a string of three words or more that reads as prose (a full stop, a joining word, an aside, a verb from a short list): short sentences slipped past the length limit, and narration is mostly short. `--max 5 --list` prints the copy inventory. It sees one literal at a time, so a sentence built with `+` or `.join` slips past it.
 
 ### Settings subpages edit through Fields and one Draft
-**Chose:** `ui/src/fields.tsx` draws an input per Field shape, labelled with its YAML key; a nested key sits under its group as YAML nests it. Every edit on a subpage waits in one Draft, marked in `--changed` with a dot, until Save (top right and bottom, only while something changed) sends one `settings_save`. Errors show beside their keys and the rest stays as typed. A link away asks once; a reload asks through the browser. Config items and sections fold, open when a kind has one item or a page five sections or fewer. Scripts' source text stays a plain text area.
+**Chose:** `ui/src/fields.tsx` draws an input per Field shape, labelled with its YAML key; a nested key sits under its group as YAML nests it. Every edit on a subpage waits in one Draft, marked in `--changed` with a dot, until Save (top right and bottom, only while something changed) sends one `settings_save`; Enter in a field does the same. Errors show beside their keys and the rest stays as typed. A link away asks once; a reload asks through the browser. Config items and sections fold, open when a kind has one item or a page five sections or fewer. Scripts' source text stays a plain text area.
 **Over:** a form per page; saving each field as it changes.
 **Because:** the project (#389): everything a field, keys as in YAML, one Save. Folding keeps a page with many items within a few screens. Built-in Profiles show as items too: saving one makes a Config Profile of its id.
 **Revisit if:** a key needs an input its shape does not give (a duration typed as `1h`); then a shape, not a page.
@@ -73,6 +73,16 @@ The project (#369): pages read like a control panel, not a narrator. A page show
 **Chose:** a Field's `description` is its doc comment in the Rust settings or Config type, shown in a tooltip from a small question mark after the key's name; the reset control's tooltip names the default as the input shows it ("Reset to: 10 per minute"). One `Tooltip` (`ui/src/tooltip.tsx`), placed above or below the field's row. It is the UI's only hover text (#563): no `title` attribute; an anchor that is no control (a pill, a `<time>`) takes focus where its tip is the only place a fact shows.
 **Over:** a hint line under each field; a strings file in the UI; the browser's `title`.
 **Because:** the project (#544): the page stays free of explanation, which lives only in the tooltip. The doc comment is the one text, so agents read the same words in the schema; `described.rs` fails on a key without one. `title` shows nothing on keyboard focus or touch and may cover the field.
+
+### A refused value says what its Field takes
+**Chose:** one wording from the Field ("a whole number, at least 0", "one of btrfs, xfs, zfs, plain"), served as the Field's `expects`, not kept in `words.ts`. The form shows it beside a changed value at once; `settings_save` checks every setting and Config item against its Fields before the Rust type parses it and refuses with the same words. A number field is a text input, so "abc" stays as typed. A new value or a reset drops that key's error.
+**Over:** serde's message ("invalid type: string, expected u32"); checking only in the browser.
+**Because:** #491: a Rust type name tells the operator nothing, and an agent calling `settings_save` gets the words a person sees.
+
+### Each Root is edited in its own panel
+**Chose:** Settings > Library draws each Root of the Library item as one panel under Places on disk: its keys, the probe's filesystem beside `filesystem`, the methods in force beside `placement_methods`, its scan and Read-only in the head. The Library item's panel leaves `roots` out.
+**Over:** the generic map editor inside the Library item, beside read-only Root cards.
+**Because:** #491: two places showed each path and the map editor left a blank column beside each Root's keys.
 
 ### Words a person reads, not the vocabulary
 **Chose:** labels in `ui/src/words.ts`: film, show, season, episode, "In library"; code and JSON keep Title, Part and the state names.

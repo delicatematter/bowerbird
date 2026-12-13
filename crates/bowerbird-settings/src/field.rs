@@ -1,3 +1,4 @@
+use bowerbird_core::ValidationError;
 use schemars::JsonSchema;
 use serde::Serialize;
 use serde_json::{Map, Value};
@@ -54,6 +55,133 @@ pub struct Field {
     pub item: Option<Box<Field>>,
     /// Why no operation changes it; absent when one can.
     pub locked: Option<String>,
+    /// What it takes, in the words a refused value gets: "a whole number, at least 0".
+    pub expects: String,
+}
+
+impl Field {
+    fn wording(&self) -> String {
+        let range = |kind: &str| {
+            let n = |bound: f64| bound.to_string();
+            match (self.minimum, self.maximum) {
+                (Some(min), Some(max)) => format!("{kind} from {} to {}", n(min), n(max)),
+                (Some(min), None) => format!("{kind}, at least {}", n(min)),
+                (None, Some(max)) => format!("{kind}, at most {}", n(max)),
+                (None, None) => kind.to_owned(),
+            }
+        };
+        match self.shape {
+            Shape::Text => "text".to_owned(),
+            Shape::Integer => range("a whole number"),
+            Shape::Number => range("a number"),
+            Shape::Switch => "on or off".to_owned(),
+            Shape::Choice if self.choices.is_empty() => "nothing".to_owned(),
+            Shape::Choice => format!("one of {}", self.choices.join(", ")),
+            Shape::Secret => "a Secret's name".to_owned(),
+            Shape::Profile => "a Profile's id".to_owned(),
+            Shape::List => "a list".to_owned(),
+            Shape::Map | Shape::Group => "keys and values".to_owned(),
+            Shape::Any => "a value".to_owned(),
+        }
+    }
+
+    /// Each value under `key` this Field's type refuses, by its dotted key, in
+    /// [`Self::expects`]'s words. Checked before the type parses it, whose own words name
+    /// Rust types. Config items loaded from disk go through it too, so a schema-only bound
+    /// (`#[schemars(range(min = 1))]`) stops an item serde alone would accept.
+    pub fn errors(&self, key: &str, value: &Value) -> Vec<ValidationError> {
+        let mut out = Vec::new();
+        self.check(key, value, &mut out);
+        out
+    }
+
+    fn check(&self, key: &str, value: &Value, out: &mut Vec<ValidationError>) {
+        if value.is_null() && (self.nullable || self.shape == Shape::Any) {
+            return;
+        }
+        let within = |n: f64| {
+            self.minimum.is_none_or(|min| n >= min) && self.maximum.is_none_or(|max| n <= max)
+        };
+        let fits = match self.shape {
+            Shape::Text | Shape::Secret | Shape::Profile => value.is_string(),
+            Shape::Integer => {
+                (value.is_i64() || value.is_u64()) && value.as_f64().is_some_and(within)
+            }
+            Shape::Number => value.as_f64().is_some_and(within),
+            Shape::Switch => value.is_boolean(),
+            Shape::Choice => value
+                .as_str()
+                .is_some_and(|text| self.choices.iter().any(|choice| choice == text)),
+            Shape::List => {
+                if let (Some(items), Some(item)) = (value.as_array(), &self.item) {
+                    for (index, entry) in items.iter().enumerate() {
+                        item.check(&format!("{key}.{index}"), entry, out);
+                    }
+                }
+                value.is_array()
+            }
+            Shape::Map => {
+                if let (Some(entries), Some(item)) = (value.as_object(), &self.item) {
+                    for (name, entry) in entries {
+                        item.check(&format!("{key}.{name}"), entry, out);
+                    }
+                }
+                value.is_object()
+            }
+            Shape::Group => {
+                if let Some(map) = value.as_object() {
+                    check_group(&self.fields, &self.key, key, map, out);
+                }
+                value.is_object()
+            }
+            Shape::Any => true,
+        };
+        if !fits {
+            out.push(ValidationError::new(key, self.expects.clone()));
+        }
+    }
+}
+
+/// Each value of `item` that `fields` refuses, as [`Field::errors`] does: a Config item
+/// checked against its kind's Fields.
+pub fn item_errors(fields: &[Field], item: &Value) -> Vec<ValidationError> {
+    let mut out = Vec::new();
+    match item.as_object() {
+        Some(map) => check_group(fields, "", "", map, &mut out),
+        None => out.push(ValidationError::new("", "keys and values")),
+    }
+    out
+}
+
+/// `fields`' keys sit under `own` (their own Field keys), and `key` is where this group is
+/// in the value being checked.
+fn check_group(
+    fields: &[Field],
+    own: &str,
+    key: &str,
+    map: &Map<String, Value>,
+    out: &mut Vec<ValidationError>,
+) {
+    for child in fields {
+        let name = if own.is_empty() {
+            child.key.as_str()
+        } else {
+            child
+                .key
+                .strip_prefix(&format!("{own}."))
+                .unwrap_or(&child.key)
+        };
+        let at = if key.is_empty() {
+            name.to_owned()
+        } else {
+            format!("{key}.{name}")
+        };
+        match map.get(name) {
+            Some(value) => child.check(&at, value, out),
+            None if child.required => out.push(ValidationError::new(at, "required")),
+            None => {}
+        }
+    }
 }
 
 /// The Fields of `schema`'s properties under `prefix`, `$ref`s resolved against
@@ -129,6 +257,12 @@ impl Walker<'_> {
     }
 
     fn field(&self, schema: &Value, key: String, default: Option<Value>, depth: usize) -> Field {
+        let mut field = self.read(schema, key, default, depth);
+        field.expects = field.wording();
+        field
+    }
+
+    fn read(&self, schema: &Value, key: String, default: Option<Value>, depth: usize) -> Field {
         let mut field = Field {
             key,
             description: None,
@@ -143,6 +277,7 @@ impl Walker<'_> {
             fields: Vec::new(),
             item: None,
             locked: None,
+            expects: String::new(),
         };
         if depth > MAX_DEPTH {
             return field;
@@ -320,5 +455,41 @@ mod tests {
         assert_eq!(limit.fields[0].key, "s.limit.burst");
         assert_eq!(limit.fields[0].default, Some(json!(5)));
         assert_eq!(by_key("s.when").shape, Shape::Any);
+    }
+
+    #[test]
+    fn errors_name_the_nested_key_in_the_fields_words() {
+        let schema = json!({
+            "required": ["name"],
+            "properties": {
+                "name": {"type": "string"},
+                "port": {"type": ["integer", "null"], "minimum": 1},
+                "hosts": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "object",
+                        "properties": {"weight": {"type": "integer", "maximum": 9}},
+                    },
+                },
+            },
+        });
+        let fields = fields_of(&schema, &Map::new(), "", None);
+        let errors = |item: Value| -> Vec<(String, String)> {
+            item_errors(&fields, &item)
+                .into_iter()
+                .map(|e| (e.field, e.message))
+                .collect()
+        };
+        let pair = |field: &str, message: &str| (field.to_owned(), message.to_owned());
+        assert_eq!(errors(json!({"name": "a", "port": null})), []);
+        assert_eq!(errors(json!({})), [pair("name", "required")]);
+        assert_eq!(
+            errors(json!({"name": "a", "port": 1.5})),
+            [pair("port", "a whole number, at least 1")]
+        );
+        assert_eq!(
+            errors(json!({"name": "a", "hosts": {"h": {"weight": 10}}})),
+            [pair("hosts.h.weight", "a whole number, at most 9")]
+        );
     }
 }

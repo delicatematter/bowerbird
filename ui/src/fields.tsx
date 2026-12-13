@@ -1,6 +1,6 @@
 // Inputs drawn from a Field (settings_get, config_schema), so no page names a key. A page's
 // edits wait in one Draft until its Save sends them all in one settings_save.
-import { createContext, useContext, useEffect, useId, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useId, useState, type KeyboardEvent, type ReactNode } from "react";
 import { call, type OperationError } from "./api";
 import { ErrorBox, announceChange, toOperationError, useLoad } from "./common";
 import { ProfileSelect } from "./profile-select";
@@ -48,6 +48,22 @@ function canonical(value: unknown): unknown {
 export const same = (a: unknown, b: unknown) => JSON.stringify(canonical(a ?? null)) === JSON.stringify(canonical(b ?? null));
 
 const lastKey = (key: string) => key.slice(key.lastIndexOf(".") + 1);
+
+/** Why a simple field refuses `value`, before any save: what it takes. */
+function invalid(field: Field, value: unknown): string | undefined {
+  if (value === undefined) return undefined;
+  if (value === null) return field.nullable ? undefined : field.expects;
+  const within = (n: number) => (field.minimum == null || n >= field.minimum) && (field.maximum == null || n <= field.maximum);
+  const fits =
+    field.shape === "integer"
+      ? typeof value === "number" && Number.isInteger(value) && within(value)
+      : field.shape === "number"
+        ? typeof value === "number" && within(value)
+        : field.shape === "choice"
+          ? typeof value === "string" && field.choices.includes(value)
+          : true;
+  return fits ? undefined : field.expects;
+}
 
 // ---- The Draft: every unsaved edit on a page.
 
@@ -109,7 +125,10 @@ export function DraftProvider({ children }: { children: ReactNode }) {
     };
   }, [changes]);
 
-  const setSetting = (key: string, value: unknown, original: unknown) =>
+  // An error is about the value it was given: a new one, or a reset, drops it.
+  const near = (a: string, b: string) => a === b || a.startsWith(`${b}.`) || b.startsWith(`${a}.`);
+  const setSetting = (key: string, value: unknown, original: unknown) => {
+    setErrors((old) => old.filter((error) => error.kind != null || !near(error.field, key)));
     setSettings((draft) => {
       const next = { ...draft };
       const above = Object.keys(next).find((k) => key.startsWith(`${k}.`));
@@ -122,8 +141,13 @@ export function DraftProvider({ children }: { children: ReactNode }) {
       else next[key] = value;
       return next;
     });
+  };
 
-  const setItem = (kind: string, id: string, item: unknown, original: unknown) =>
+  const setItem = (kind: string, id: string, item: unknown, original: unknown) => {
+    const before = items[`${kind}/${id}`]?.item ?? original;
+    setErrors((old) =>
+      old.filter((error) => error.kind !== kind || error.id !== id || (error.field !== "" && same(at(before, error.field), at(item, error.field)))),
+    );
     setItems((draft) => {
       const next = { ...draft };
       const name = `${kind}/${id}`;
@@ -131,14 +155,17 @@ export function DraftProvider({ children }: { children: ReactNode }) {
       else next[name] = { kind, id, item };
       return next;
     });
+  };
 
-  const setSecret = (name: string, value: string | undefined) =>
+  const setSecret = (name: string, value: string | undefined) => {
+    setErrors((old) => old.filter((error) => error.kind != null || error.field !== name));
     setSecrets((draft) => {
       const next = { ...draft };
       if (value === undefined) delete next[name];
       else next[name] = value;
       return next;
     });
+  };
 
   const save = () => {
     setSaving(true);
@@ -183,13 +210,24 @@ export function DraftProvider({ children }: { children: ReactNode }) {
       )
     );
 
+  // Enter in a Field saves, as in a form; one in a form of its own, or an Add box, is not ours.
+  const enter = (event: KeyboardEvent) => {
+    const input = event.target;
+    if (event.key !== "Enter" || event.defaultPrevented || event.nativeEvent.isComposing) return;
+    if (!(input instanceof HTMLInputElement) || input.form || !input.closest(".field") || changes === 0 || saving || restarting) return;
+    event.preventDefault();
+    save();
+  };
+
   return (
     <DraftContext.Provider value={{ settings, items, secrets, errors, setSetting, setItem, setSecret }}>
-      {bar("top")}
-      {failed && <ErrorBox error={failed} />}
-      {children}
-      {errors.length > 0 && <p className="trouble">{errors.length} not saved</p>}
-      {bar("bottom")}
+      <div className="draft" onKeyDown={enter}>
+        {bar("top")}
+        {failed && <ErrorBox error={failed} />}
+        {children}
+        {errors.length > 0 && <p className="trouble">{errors.length} not saved</p>}
+        {bar("bottom")}
+      </div>
     </DraftContext.Provider>
   );
 }
@@ -227,7 +265,7 @@ export function FieldEditor({ field, access, label }: { field: Field; access: Ac
   if (field.shape === "group") return <Group field={field} access={access} name={name} value={value} about={described} />;
   const changed = !same(value, original);
   const disabled = access.disabled || field.locked != null;
-  const error = access.errorOf(field.key);
+  const error = (changed ? invalid(field, value) : undefined) ?? access.errorOf(field.key);
   return (
     <div className={`field${changed ? " changed" : ""}${error ? " invalid" : ""}`} data-key={field.key}>
       <span className="field-key">
@@ -344,7 +382,7 @@ function Group(props: { field: Field; access: Access; name: string; value: unkno
         </span>
         <div className="field-value">
           {access.inForce?.(field) ?? <span className="pill pill-off">Unset</span>}
-          {field.nullable && (
+          {field.nullable && !field.locked && (
             <button type="button" className="link" aria-label={`Set ${name}`} disabled={disabled} onClick={() => access.write(field.key, defaults(field))}>
               Set
             </button>
@@ -361,7 +399,7 @@ function Group(props: { field: Field; access: Access; name: string; value: unkno
           <code>{name}:</code>
           <HelpMark field={field} name={name} id={about} />
         </span>
-        {field.nullable && (
+        {field.nullable && !field.locked && (
           <button type="button" className="link" aria-label={`Remove ${name}`} disabled={disabled} onClick={() => access.write(field.key, null)}>
             Remove
           </button>
@@ -476,6 +514,14 @@ function Input(props: {
   }
 }
 
+/** A number as typed; text that is none stays text, so the field and the save refuse it by its words. */
+function parsed(text: string): unknown {
+  const raw = text.trim();
+  if (raw === "") return null;
+  const number = Number(raw);
+  return Number.isFinite(number) ? number : raw;
+}
+
 function NumberInput(props: {
   field: Field;
   value: unknown;
@@ -488,25 +534,23 @@ function NumberInput(props: {
   const [text, setText] = useState(value == null ? "" : String(value));
   // A value set from outside, by a reset or a reload, replaces what was typed.
   useEffect(() => {
-    if (Number(text) !== value || (text === "" && value != null)) setText(value == null ? "" : String(value));
+    if (!same(parsed(text), value)) setText(value == null ? "" : String(value));
   }, [value]);
   const unit = unitOf(field.key);
   return (
     <span className="number">
+      {/* Text, not number: a number input empties itself on "abc", and that would send null. */}
       <input
-        type="number"
+        type="text"
+        inputMode={field.shape === "integer" ? "numeric" : "decimal"}
         aria-label={props.label}
         aria-describedby={props.describedBy}
         value={text}
-        min={field.minimum ?? undefined}
-        max={field.maximum ?? undefined}
-        step={field.shape === "integer" ? 1 : "any"}
         placeholder={typeof field.default === "number" ? String(field.default) : field.nullable ? "unset" : undefined}
         disabled={props.disabled}
         onChange={(event) => {
           setText(event.target.value);
-          const raw = event.target.value.trim();
-          onChange(raw === "" ? null : Number(raw));
+          onChange(parsed(event.target.value));
         }}
       />
       {unit && <span className="muted">{unit}</span>}
@@ -642,7 +686,7 @@ function ListInput(props: {
     );
   }
   return (
-    <div className="list-input" role="group" aria-label={props.label} aria-describedby={props.describedBy}>
+    <div className={`list-input${items.length > 0 ? " has-rows" : ""}`} role="group" aria-label={props.label} aria-describedby={props.describedBy}>
       {items.map((entry, index) => (
         <span key={index} className="list-row">
           <Input field={item} value={entry} disabled={props.disabled} label={`${props.label} ${index + 1}`} onChange={(v) => set(index, v)} />
@@ -664,18 +708,11 @@ function MapInput(props: {
   onChange: (value: unknown) => void;
 }) {
   const map = props.value !== null && typeof props.value === "object" && !Array.isArray(props.value) ? (props.value as Record<string, unknown>) : {};
-  const [adding, setAdding] = useState("");
   const item = props.field.item;
   if (!item) return <AnyInput value={props.value} disabled={props.disabled} label={props.label} onChange={props.onChange} />;
   const entries = Object.entries(map);
   const rename = (from: string, to: string) =>
     props.onChange(Object.fromEntries(entries.map(([key, value]) => [key === from ? to : key, value])));
-  const add = () => {
-    const key = adding.trim();
-    if (!key || key in map) return;
-    props.onChange({ ...map, [key]: defaults(item) });
-    setAdding("");
-  };
   return (
     <div className="map-input" role="group" aria-label={props.label} aria-describedby={props.describedBy}>
       {entries.map(([key, value], index) => (
@@ -689,12 +726,16 @@ function MapInput(props: {
           />
         </div>
       ))}
-      <span className="map-row">
-        <input type="text" className="map-key" aria-label={`${props.label} new key`} placeholder="key" value={adding} disabled={props.disabled} onChange={(e) => setAdding(e.target.value)} />
-        <button type="button" disabled={props.disabled || adding.trim() === "" || adding.trim() in map} onClick={add}>
-          Add
-        </button>
-      </span>
+      <AddBox
+        what="key"
+        label={`${props.label} new key`}
+        placeholder="key"
+        taken={Object.keys(map)}
+        onAdd={(key) => props.onChange({ ...map, [key]: defaults(item) })}
+        className="map-row"
+        inputClass="map-key"
+        disabled={props.disabled}
+      />
     </div>
   );
 }
@@ -752,6 +793,49 @@ function AnyInput(props: { value: unknown; disabled: boolean; label: string; des
       />
       {bad && <span className="field-error">not JSON</span>}
     </span>
+  );
+}
+
+/** A new id or key, added by Enter or its button; one empty or in `taken` is not. */
+export function AddBox(props: {
+  /** What it adds: the button reads "Add {what}". */
+  what: string;
+  label: string;
+  placeholder: string;
+  taken: string[];
+  onAdd: (name: string) => void;
+  className?: string;
+  inputClass?: string;
+  disabled?: boolean;
+}) {
+  const [text, setText] = useState("");
+  const name = text.trim();
+  const ok = !props.disabled && name !== "" && !props.taken.includes(name);
+  const add = () => {
+    if (!ok) return;
+    props.onAdd(name);
+    setText("");
+  };
+  return (
+    <div className={props.className ?? "toolbar add-item"}>
+      <input
+        type="text"
+        className={props.inputClass}
+        aria-label={props.label}
+        placeholder={props.placeholder}
+        value={text}
+        disabled={props.disabled}
+        onChange={(event) => setText(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key !== "Enter") return;
+          event.preventDefault();
+          add();
+        }}
+      />
+      <button type="button" disabled={!ok} onClick={add}>
+        Add {props.what}
+      </button>
+    </div>
   );
 }
 

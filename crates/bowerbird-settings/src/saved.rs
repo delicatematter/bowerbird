@@ -116,6 +116,11 @@ impl SavedSettings {
         let all = fields(&next);
         let keys: Vec<String> = set.keys().chain(&reset).cloned().collect();
         let mut errors = Vec::new();
+        for (key, value) in &set {
+            if let Some(field) = find(&all, key) {
+                errors.extend(field.errors(key, value));
+            }
+        }
         for key in &keys {
             if find(&all, key).is_none() {
                 let message = match next.unknown.get(key) {
