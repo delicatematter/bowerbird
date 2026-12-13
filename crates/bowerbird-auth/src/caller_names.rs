@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use bowerbird_core::id::{TokenId, UserId};
 use bowerbird_store::StoreError;
-use rusqlite::Connection;
+use rusqlite::{Connection, OptionalExtension};
 use schemars::JsonSchema;
 use serde::Serialize;
 
@@ -24,12 +24,20 @@ impl CallerName {
             removed: false,
         }
     }
+
+    fn removed(name: String) -> Self {
+        Self {
+            name,
+            removed: true,
+        }
+    }
 }
 
 /// Each of `bys` that is a User or Token id, with its name: a User's display name, else
-/// their email; a Token's name, `removed` once it is revoked or expired at `now`.
-/// Unlisted: a removed User (#725), and a Token retention forgot. One read per distinct
-/// id, not per Event.
+/// their email; a Token's name, `removed` once it is revoked or expired at `now`. A removed
+/// User, and a Token that went with them, is named from its `user_removed` or
+/// `token_added` Event. Unlisted: one whose Event retention pruned, or a User removed
+/// before `user_removed` was logged. One read per distinct id, not per Event.
 pub fn names<'a>(
     connection: &Connection,
     now: i64,
@@ -41,10 +49,17 @@ pub fn names<'a>(
             continue;
         }
         let name = if let Ok(id) = by.parse::<UserId>() {
-            // #725: a removed User's name, from the Event its removal logs, goes here.
-            user::read(connection, &id)?.map(|user| CallerName::live(user.name()))
+            match user::read(connection, &id)? {
+                Some(user) => Some(CallerName::live(user.name())),
+                None => logged(connection, "user_removed", "user_id", "user_name", by)?
+                    .map(CallerName::removed),
+            }
         } else if let Ok(id) = by.parse::<TokenId>() {
-            token::name(connection, &id, now)?.map(|(name, removed)| CallerName { name, removed })
+            match token::name(connection, &id, now)? {
+                Some((name, removed)) => Some(CallerName { name, removed }),
+                None => logged(connection, "token_added", "token_id", "token", by)?
+                    .map(CallerName::removed),
+            }
         } else {
             None
         };
@@ -53,6 +68,26 @@ pub fn names<'a>(
         }
     }
     Ok(names)
+}
+
+/// The `name_field` of the newest `event` whose `id_field` is `id`. Few such Events, found
+/// through a name index.
+fn logged(
+    connection: &Connection,
+    event: &str,
+    id_field: &str,
+    name_field: &str,
+    id: &str,
+) -> Result<Option<String>, StoreError> {
+    Ok(connection
+        .query_row(
+            "SELECT json_extract(payload, '$.' || ?3) FROM event
+             WHERE name = ?1 AND json_extract(payload, '$.' || ?2) = ?4
+             ORDER BY seq DESC LIMIT 1",
+            (event, id_field, name_field, id),
+            |row| row.get(0),
+        )
+        .optional()?)
 }
 
 #[cfg(test)]
@@ -129,6 +164,31 @@ mod tests {
                 let expired = names(connection, 86_400, [agent_id.as_str()]).unwrap();
                 assert!(expired[agent_id.as_str()].removed, "expired");
                 assert_eq!(listed.len(), 5, "removed ids: {listed:?}");
+                Ok(())
+            })
+            .await
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_removed_user_and_their_token_keep_their_names() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(dir.path().join("test.db"), &[TABLES]).unwrap();
+        store
+            .call(|connection| {
+                let ada = person(connection, "ada@example.com", Some("Ada"));
+                let bob = person(connection, "bob@example.com", None);
+                let agent = TokenId::generate();
+                token::add(connection, &agent, &bob, "claude", 0, 86_400).unwrap();
+                let email = "bob@example.com".parse().unwrap();
+                user::remove(connection, &email, &Caller::User(ada.clone())).unwrap();
+                let listed = names(connection, 1, [bob.as_str(), agent.as_str()]).unwrap();
+                let removed = |name: &str| CallerName {
+                    name: name.to_owned(),
+                    removed: true,
+                };
+                assert_eq!(listed[bob.as_str()], removed("bob@example.com"));
+                assert_eq!(listed[agent.as_str()], removed("claude"));
                 Ok(())
             })
             .await

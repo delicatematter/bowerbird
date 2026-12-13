@@ -865,6 +865,13 @@ export type LoggedEvent = {
   /** The email of the User it signed in as. */
   user: string;
 } | {
+  /** The Caller, as `Caller` displays. */
+  by: string;
+  name: "user_removed";
+  user_id: UserId;
+  /** What Activity called them: their display name, else their email. */
+  user_name: string;
+} | {
   job_id: JobId;
   name: "release_chosen";
   /** Every Part the Release holds that the Job takes. */
@@ -2464,8 +2471,8 @@ export type DownloadListOutput = {
 export type EventListOutput = {
   /**
    * The name of each User and Token an Event's `by` holds: a User's display name, else
-   * their email; a Token's name, `removed` once it is revoked or expired. A removed User is
-   * absent (#725).
+   * their email; a Token's name, `removed` once it is revoked or expired. A removed User,
+   * and their Tokens, keep their names, `removed`.
    */
   callers: Record<string, CallerName>;
   items: LoggedEvent[];

@@ -50,8 +50,8 @@ pub struct EventListOutput {
     #[serde(flatten)]
     pub page: Page<LoggedEvent>,
     /// The name of each User and Token an Event's `by` holds: a User's display name, else
-    /// their email; a Token's name, `removed` once it is revoked or expired. A removed User is
-    /// absent (#725).
+    /// their email; a Token's name, `removed` once it is revoked or expired. A removed User,
+    /// and their Tokens, keep their names, `removed`.
     pub callers: BTreeMap<String, CallerName>,
     /// RFC 3339, UTC: when the oldest Event kept was logged. Absent while the log is empty.
     pub oldest_at: Option<String>,
@@ -65,8 +65,8 @@ impl Operation for EventList {
     const NAME: &'static str = "event_list";
     const DESCRIPTION: &'static str = "List Events from the event log, newest first, or \
         oldest first `after` an Event. Filter by name and Title (`title_id`); page back with \
-        `before`, the last Event read. An Event id the log no \
-        longer holds is not_found.";
+        `before`, the last Event read. `callers` names each `by`, a removed User or Token \
+        too. An Event id the log no longer holds is not_found.";
     const READ_ONLY: bool = true;
     type Input = EventListInput;
     type Output = EventListOutput;

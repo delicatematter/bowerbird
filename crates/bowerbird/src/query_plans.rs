@@ -148,6 +148,19 @@ fn screens(title_id: &str, event_id: &str) -> Vec<Screen> {
             walks: &[],
         },
         Screen {
+            name: "Events by name",
+            run: Run::Operation("event_list", json!({"name": "want_added"})),
+            walks: &[],
+        },
+        Screen {
+            name: "Older Events by name",
+            run: Run::Operation(
+                "event_list",
+                json!({"name": "want_added", "before": event_id}),
+            ),
+            walks: &[],
+        },
+        Screen {
             name: "A Title's Events",
             run: Run::Operation("event_list", json!({"title_id": title_id})),
             walks: &[],

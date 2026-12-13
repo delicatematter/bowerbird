@@ -50,6 +50,9 @@ CREATE TABLE IF NOT EXISTS event (
 
 CREATE INDEX IF NOT EXISTS event_name ON event (name);
 CREATE INDEX IF NOT EXISTS event_happened_at ON event (happened_at);
+-- `event_list`'s name filter reads a page newest first without sorting every Event of that
+-- name; `event_name` above, kept because tables.sql only adds, is its prefix.
+CREATE INDEX IF NOT EXISTS event_name_seq ON event (name, seq);
 -- `event_list`'s Title filter; event_log.rs's `TITLE_ID` must spell the expression the same.
 CREATE INDEX IF NOT EXISTS event_title ON event (
     coalesce(json_extract(payload, '$.title.id'), json_extract(payload, '$.want.title.id'),

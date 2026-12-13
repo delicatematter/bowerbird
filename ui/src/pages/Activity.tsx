@@ -2,7 +2,7 @@ import { type ReactNode, useEffect, useState } from "react";
 import { MAX_PAGE, type OperationError, call } from "../api";
 import { Ago, DownloadBar, Empty, ErrorBox, Loading, toOperationError, useLoad } from "../common";
 import { liveDownload, named, onChange, useNow } from "../live";
-import { Link, useLocation } from "../router";
+import { Link, redirect, useLocation } from "../router";
 import { loadSchedules, schedulesChanged } from "./Schedules";
 import type {
   EventListOutput,
@@ -44,14 +44,20 @@ const RECENT = 40;
 export function Activity() {
   const { query } = useLocation();
   const titleId = query.get("title") ?? undefined;
+  const eventName = nameOf(query.get("name"));
+  const jobsKey = `activity:jobs:${titleId ?? ""}`;
   const jobs = useLoad(
-    `activity:jobs:${titleId ?? ""}`,
+    jobsKey,
     async () => {
       const [running, recent] = await Promise.all([
         call<JobListOutput>("job_list", { state: "running", title_id: titleId, limit: MAX_PAGE }),
         call<JobListOutput>("job_list", { title_id: titleId, limit: RECENT }),
       ]);
-      return { running: running.items, ended: recent.items.filter((job) => job.state !== "running") };
+      return {
+        running: running.items,
+        ended: recent.items.filter((job) => job.state !== "running"),
+        endedTotal: recent.total - running.total,
+      };
     },
     (change, { running: shown }) => {
       if (change.kind === "event") return named(change.event).jobs.length > 0;
@@ -63,12 +69,12 @@ export function Activity() {
     },
   );
   // The stream's Events are prepended as they come; the list is re-read only to name a new `by`.
-  const eventsKey = `activity:events:${titleId ?? ""}`;
-  const logged = useLoad(
+  const eventsKey = `activity:events:${titleId ?? ""}:${eventName ?? ""}`;
+  const read = useLoad(
     eventsKey,
     async () => {
       const [page, title] = await Promise.all([
-        call<EventListOutput>("event_list", { limit: RECENT, title_id: titleId }),
+        call<EventListOutput>("event_list", { limit: RECENT, title_id: titleId, name: eventName }),
         titleId ? call<TitleGetOutput>("title_get", { title_id: titleId }).then((got) => got.title) : undefined,
       ]);
       return { ...page, title };
@@ -84,16 +90,20 @@ export function Activity() {
     setArrived([]);
     return onChange((change) => {
       if (change.kind !== "event" || (titleId && titleIdOf(change.event) !== titleId)) return;
+      if (eventName && change.event.name !== eventName) return;
       setArrived((before) => [change.event, ...before].slice(0, RECENT));
     });
-  }, [titleId]);
+  }, [titleId, eventName]);
   const [older, setOlder] = useState<Older>();
+  const [olderJobs, setOlderJobs] = useState<OlderJobs>();
   const [reading, setReading] = useState(false);
   const [readError, setReadError] = useState<OperationError>();
-  if (jobs.status === "loading" || logged.status === "loading") return <Loading />;
+  const [readingJobs, setReadingJobs] = useState(false);
+  const [jobsError, setJobsError] = useState<OperationError>();
+  if (jobs.status === "loading" || read.status === "loading") return <Loading />;
   if (jobs.status === "failed") return <ErrorBox error={jobs.error} />;
-  if (logged.status === "failed") return <ErrorBox error={logged.error} />;
-  const fetched = logged.value.items;
+  if (read.status === "failed") return <ErrorBox error={read.error} />;
+  const fetched = read.value.items;
   const oldestFetched = fetched[fetched.length - 1];
   // Older pages hang off the list as it stood when they were read. A re-read first page that
   // no longer reaches them (more Events arrived than it holds) would leave a gap: drop them.
@@ -108,14 +118,14 @@ export function Activity() {
     seen.add(event.id);
     return true;
   });
-  const left = below ? below.left : logged.value.total - fetched.length;
-  const callers = { ...below?.callers, ...logged.value.callers };
+  const left = below ? below.left : read.value.total - fetched.length;
+  const callers = { ...below?.callers, ...read.value.callers };
   const readOlder = () => {
     const last = events[events.length - 1];
     if (!last) return;
     setReading(true);
     setReadError(undefined);
-    call<EventListOutput>("event_list", { limit: RECENT, title_id: titleId, before: last.id })
+    call<EventListOutput>("event_list", { limit: RECENT, title_id: titleId, name: eventName, before: last.id })
       .then((page) =>
         setOlder({
           key: eventsKey,
@@ -126,6 +136,31 @@ export function Activity() {
       )
       .catch((error: unknown) => setReadError(toOperationError(error)))
       .finally(() => setReading(false));
+  };
+  // Offsets count running Jobs too; a Job that moved up meanwhile comes twice, so ids dedupe.
+  const runningIds = new Set(jobs.value.running.map((job) => job.id));
+  const jobsBelow = olderJobs?.key === jobsKey ? olderJobs : undefined;
+  const endedIds = new Set<string>();
+  const ended = [...jobs.value.ended, ...(jobsBelow?.jobs ?? [])].filter((job) => {
+    if (runningIds.has(job.id) || endedIds.has(job.id)) return false;
+    endedIds.add(job.id);
+    return true;
+  });
+  const jobsLeft = jobs.value.endedTotal - ended.length;
+  const readOlderJobs = () => {
+    const offset = jobsBelow?.offset ?? RECENT;
+    setReadingJobs(true);
+    setJobsError(undefined);
+    call<JobListOutput>("job_list", { title_id: titleId, offset, limit: RECENT })
+      .then((page) =>
+        setOlderJobs({
+          key: jobsKey,
+          jobs: [...(jobsBelow?.jobs ?? []), ...page.items.filter((job) => job.state !== "running")],
+          offset: offset + RECENT,
+        }),
+      )
+      .catch((error: unknown) => setJobsError(toOperationError(error)))
+      .finally(() => setReadingJobs(false));
   };
   const who = (by: string | null | undefined): ReactNode => {
     if (!by) return BOWERBIRD;
@@ -145,7 +180,7 @@ export function Activity() {
       </>
     );
   };
-  const title = logged.value.title;
+  const title = read.value.title;
 
   return (
     <section>
@@ -154,7 +189,7 @@ export function Activity() {
         {title && (
           <span>
             <TitleName title={title} />{" "}
-            <Link to="/activity" className="clear-filters">
+            <Link to={addressOf(undefined, eventName)} className="clear-filters">
               Clear
             </Link>
           </span>
@@ -165,15 +200,33 @@ export function Activity() {
         Jobs running {jobs.value.running.length === 0 && <span className="muted">none</span>}
       </h2>
       {jobs.value.running.length > 0 && <Jobs jobs={jobs.value.running} />}
-      {jobs.value.ended.length > 0 && (
+      {ended.length > 0 && (
         <>
           <h2 className="section-title">Jobs ended</h2>
-          <Jobs jobs={jobs.value.ended} />
+          <Jobs jobs={ended} />
         </>
       )}
-      <h2 className="section-title">Events</h2>
+      {jobsError && <ErrorBox error={jobsError} />}
+      {jobsLeft > 0 && (
+        <div className="more">
+          <button onClick={readOlderJobs} disabled={readingJobs}>
+            Older ({jobsLeft} left)
+          </button>
+        </div>
+      )}
+      <h2 className="section-title">
+        Events
+        <select aria-label="Event" value={eventName ?? ""} onChange={(e) => redirect(addressOf(titleId, e.target.value))}>
+          <option value="">Every Event</option>
+          {NAMES.map(([name, label]) => (
+            <option key={name} value={name}>
+              {label}
+            </option>
+          ))}
+        </select>
+      </h2>
       {events.length === 0 ? (
-        <Empty title="Nothing has happened yet" />
+        <Empty title={eventName ? "None" : "Nothing has happened yet"} />
       ) : (
         <table className="list events stack">
           <tbody>
@@ -195,13 +248,76 @@ export function Activity() {
           </button>
         </div>
       )}
-      {logged.value.oldest_at && <p className="muted">since {dateLabel(logged.value.oldest_at)}</p>}
+      {read.value.oldest_at && <p className="muted">since {dateLabel(read.value.oldest_at)}</p>}
     </section>
   );
 }
 
 /** Events read past the first page, after the list as it stood when they were read. */
 type Older = { key: string; events: LoggedEvent[]; callers: EventListOutput["callers"]; left: number };
+
+/** Ended Jobs read past the first page; `offset` is where the next page starts. */
+type OlderJobs = { key: string; jobs: JobSummary[]; offset: number };
+
+type EventName = LoggedEvent["name"];
+
+/** Each Event name as the page words it. */
+const NAME_LABEL: Record<EventName, string> = {
+  want_added: "Wanted",
+  want_matched: "Matched",
+  want_rescoped: "Episodes changed",
+  want_changed: "Want changed",
+  want_fulfilled: "Want in library",
+  want_cancelled: "Cancelled",
+  title_changed: "Updated",
+  tag_added: "Tagged",
+  tag_removed: "Untagged",
+  title_removed: "Removed",
+  warning_raised: "Warning raised",
+  warning_answered: "Warning answered",
+  warning_closed: "Warning closed",
+  warning_dismissed: "Warning dismissed",
+  config_applied: "Config saved",
+  release_chosen: "Chose",
+  release_grabbed: "Sent",
+  release_placed: "Placed",
+  release_refused: "Refused",
+  part_needs_help: "Needs help",
+  refusal_cleared: "Refusals cleared",
+  part_available: "In library",
+  library_scanned: "Scanned",
+  library_adopted: "Adopted",
+  library_ignored: "Ignored",
+  feed_gap: "Feed gap",
+  sign_in_hold_cleared: "Sign-in hold cleared",
+  sink_failing: "Sink failing",
+  history_pruned: "Pruned history",
+  import_finished: "Imported",
+  schedule_ran: "Schedule ran",
+  schedule_changed: "Schedule set",
+  onboarding_skipped: "Skipped onboarding",
+  settings_saved: "Settings saved",
+  secret_saved: "Secret set",
+  secret_removed: "Secret removed",
+  token_added: "Token allowed",
+  token_revoked: "Token revoked",
+  user_removed: "User removed",
+};
+
+const NAMES = (Object.entries(NAME_LABEL) as [EventName, string][]).sort(([, a], [, b]) => a.localeCompare(b));
+
+function nameOf(value: string | null): EventName | undefined {
+  return value && Object.hasOwn(NAME_LABEL, value) ? (value as EventName) : undefined;
+}
+
+/** Activity filtered to a Title and an Event name, either left out. */
+function addressOf(titleId: string | undefined, name: string | undefined): string {
+  const query = new URLSearchParams();
+  if (titleId) query.set("title", titleId);
+  if (name) query.set("name", name);
+  const search = query.toString();
+  return search ? `/activity?${search}` : "/activity";
+}
 
 /** Where `event_list`'s `title_id` finds an Event's Title: `event_log::TITLE_ID` and tables.sql's `event_title` read the same paths. */
 function titleIdOf(event: LoggedEvent): string | undefined {
@@ -232,14 +348,8 @@ function EventRow({ line, fresh, who }: { line: Line; fresh: Set<string>; who: W
 /** From this many in a row, Events of one kind by one Caller fold into one line. */
 const RUN_MIN = 3;
 
-/** Events that fold, and the verb a run of them reads with. */
-const FOLD_VERB: Partial<Record<LoggedEvent["name"], string>> = {
-  title_changed: "Updated",
-  title_removed: "Removed",
-  want_added: "Wanted",
-  want_matched: "Matched",
-  want_cancelled: "Cancelled",
-};
+/** Events that fold; a run reads with its name's label as the verb. */
+const FOLDS = new Set<EventName>(["title_changed", "title_removed", "want_added", "want_matched", "want_cancelled"]);
 
 function foldTitle(event: LoggedEvent): Title | undefined {
   switch (event.name) {
@@ -256,7 +366,7 @@ function foldTitle(event: LoggedEvent): Title | undefined {
 }
 
 function runKey({ event }: Line): string | undefined {
-  return FOLD_VERB[event.name] ? `${event.name} ${byOf(event) ?? ""}` : undefined;
+  return FOLDS.has(event.name) ?`${event.name} ${byOf(event) ?? ""}` : undefined;
 }
 
 /** "Updated 17 Titles" at the newest one's time, opening to each; one Title reads as its line and a count. */
@@ -280,7 +390,7 @@ function EventRun({ run, fresh, who }: { run: Line[]; fresh: Set<string>; who: W
               </>
             ) : (
               <>
-                {lead(byOf(newest.event), FOLD_VERB[newest.event.name] ?? "", who)} {countOf(titles.size, "Title")}
+                {lead(byOf(newest.event), NAME_LABEL[newest.event.name], who)} {countOf(titles.size, "Title")}
               </>
             )}
           </button>
@@ -657,6 +767,12 @@ function describe(event: LoggedEvent, who: Who) {
       return (
         <>
           {who(event.by)} revoked Token <b>{event.token}</b>
+        </>
+      );
+    case "user_removed":
+      return (
+        <>
+          {who(event.by)} removed User <b>{event.user_name}</b>
         </>
       );
     default: {

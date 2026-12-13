@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use crate::config::ConfigChange;
 use crate::id::{
     ConfigItemId, IndexerId, JobId, MediaPathId, ReleaseId, ScheduleId, ScheduleRunId, TokenId,
-    WantId,
+    UserId, WantId,
 };
 use crate::part::Part;
 use crate::plugin::ClientDownloadId;
@@ -164,6 +164,15 @@ pub enum Event {
         token: String,
         /// The email of the User it signed in as.
         user: String,
+    },
+    /// `user_remove` removed a User with their Sessions and Tokens. Activity names the
+    /// User's earlier Events from it.
+    UserRemoved {
+        /// The Caller, as `Caller` displays.
+        by: String,
+        user_id: UserId,
+        /// What Activity called them: their display name, else their email.
+        user_name: String,
     },
     /// Decide chose the Release a Job grabs.
     ReleaseChosen {
@@ -387,6 +396,7 @@ impl Event {
             Self::SecretRemoved { .. } => "secret_removed",
             Self::TokenAdded { .. } => "token_added",
             Self::TokenRevoked { .. } => "token_revoked",
+            Self::UserRemoved { .. } => "user_removed",
         }
     }
 
@@ -402,6 +412,7 @@ impl Event {
             | Self::SecretRemoved { by, .. }
             | Self::TokenAdded { by, .. }
             | Self::TokenRevoked { by, .. }
+            | Self::UserRemoved { by, .. }
             | Self::RefusalCleared { by, .. }
             | Self::SignInHoldCleared { by, .. }
             | Self::LibraryAdopted { by, .. }

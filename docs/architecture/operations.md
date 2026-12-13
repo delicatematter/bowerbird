@@ -68,8 +68,8 @@
 ### One Page for every list; the event log also pages by Event id
 **Chose:** every list operation takes `offset` and `limit` (`bowerbird_core::Page`: 1 to 500, default 100) and answers `items`, `total` and `next_offset`. `event_list` also takes `before` and `after`, an Event id each (#778). A read that answers a list without a Page is named with its reason in `crates/bowerbird/src/lists.rs`, or the test fails.
 **Over:** each crate's own `limit` check and default and its own list field; offset alone for the log.
-**Because:** an agent pages one list and knows them all. Offset on the log broke once a year of Events was kept: "since I last looked" shifts as Events arrive, and paging back to the oldest walks every skipped row. A `before`/`after` Event id is read as the log's `seq`, so nothing shifts it and the read starts at an index. Retention can delete that Event, which answers not_found rather than an empty page. `job_list` keeps offset alone: Jobs are 90 days and change state, so an id is no position.
-**Revisit if:** Activity's Jobs need paging past one page.
+**Because:** an agent pages one list and knows them all. Offset on the log broke once a year of Events was kept: "since I last looked" shifts as Events arrive, and paging back to the oldest walks every skipped row. A `before`/`after` Event id is read as the log's `seq`, so nothing shifts it and the read starts at an index. Retention can delete that Event, which answers not_found rather than an empty page. `job_list` keeps offset alone: Jobs are 90 days and change state, so an id is no position. Activity pages ended Jobs by offset: a Job that moved up meanwhile comes twice and is shown once, by id; one skips only when retention deletes a Job between pages.
+**Revisit if:** Activity's ended Jobs skip or repeat often enough to notice.
 
 ### A write answers what it did
 **Chose:** `title_set`, `want_set` and `warning_answer` answer the record beside what followed: the Event's `change` words, the Jobs started, a reason word when nothing was searched (`not_searched`), the Want a `file_gone` answer made.

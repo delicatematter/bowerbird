@@ -242,16 +242,23 @@ pub struct UserRemove {
 
 impl Operation for UserRemove {
     const NAME: &'static str = "user_remove";
-    const DESCRIPTION: &'static str = "Remove a user with their Sessions and Tokens.";
+    const DESCRIPTION: &'static str = "Remove a user with their Sessions and Tokens. Logs \
+        `user_removed`, from which `event_list` still names their earlier Events.";
     type Input = UserRemoveInput;
     type Output = User;
 
-    async fn call(&self, _: CallContext, input: UserRemoveInput) -> Result<User, OperationError> {
-        Ok(self
+    async fn call(
+        &self,
+        context: CallContext,
+        input: UserRemoveInput,
+    ) -> Result<User, OperationError> {
+        let (user, logged) = self
             .auth
             .store()
-            .call(move |connection| user::remove(connection, &input.email))
-            .await?)
+            .call(move |connection| user::remove(connection, &input.email, &context.caller))
+            .await?;
+        self.auth.bus().publish(logged);
+        Ok(user)
     }
 }
 

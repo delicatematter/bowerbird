@@ -3,10 +3,10 @@
 use std::fmt;
 use std::str::FromStr;
 
-use bowerbird_core::date;
 use bowerbird_core::id::{ProfileId, UserId};
+use bowerbird_core::{Caller, Event, LoggedEvent, date};
 use bowerbird_store::want::{NewWantProfiles, UserNewWantProfile};
-use bowerbird_store::{StoreError, record};
+use bowerbird_store::{StoreError, event_log, record};
 use rusqlite::{Connection, OptionalExtension, Row};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -318,11 +318,27 @@ pub const NEW_WANT_PROFILES: NewWantProfiles = NewWantProfiles {
     every: new_want_profiles,
 };
 
-/// Its Sessions and Tokens go with it.
-pub fn remove(connection: &Connection, email: &Email) -> Result<User, StoreError> {
-    let user = get(connection, email)?;
-    connection.execute("DELETE FROM user WHERE id = ?1", [&user.id])?;
-    Ok(user)
+/// Its Sessions and Tokens go with it. Logs `user_removed`, naming `by`: once the row is
+/// gone, that Event is where their name is kept.
+pub fn remove(
+    connection: &mut Connection,
+    email: &Email,
+    by: &Caller,
+) -> Result<(User, LoggedEvent), StoreError> {
+    let transaction = connection.transaction()?;
+    let user = read_by_email(&transaction, email)?
+        .ok_or_else(|| StoreError::NotFound(format!("user {email}")))?;
+    transaction.execute("DELETE FROM user WHERE id = ?1", [&user.id])?;
+    let logged = event_log::append(
+        &transaction,
+        &Event::UserRemoved {
+            by: by.to_string(),
+            user_id: user.id.clone(),
+            user_name: user.name(),
+        },
+    )?;
+    transaction.commit()?;
+    Ok((user.into(), logged))
 }
 
 pub fn any(connection: &Connection) -> Result<bool, StoreError> {

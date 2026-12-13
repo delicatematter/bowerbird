@@ -600,6 +600,13 @@ main {
   font: 400 13px var(--mono);
 }
 
+.section-title select {
+  align-self: center;
+  min-height: 32px;
+  font: 400 13px var(--text);
+  letter-spacing: normal;
+}
+
 /* ---- Search */
 
 .search {

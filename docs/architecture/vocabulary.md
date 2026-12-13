@@ -364,7 +364,7 @@ Bringing over once what a person's Radarr and Sonarr hold, at setup or by operat
 
 | Term | Rust | snake_case | Meaning |
 |---|---|---|---|
-| User | `User`, `UserId`, `Email` | `user`, `user_id`, `email`, `user_add`, `user_list`, `user_set`, `user_remove` | Someone who signs in, by password, OIDC or both. A user is their email, lowercased; there are no roles. |
+| User | `User`, `UserId`, `Email`, `Event::UserRemoved` | `user`, `user_id`, `email`, `user_add`, `user_list`, `user_set`, `user_remove`, `user_removed` | Someone who signs in, by password, OIDC or both. A user is their email, lowercased; there are no roles. Removing one logs `user_removed` (`by` the Caller, the User's id and `user_name`), from which Activity still names their earlier Events. |
 | Display name | | `display_name` | What the UI calls a User, chosen at their first sign-in and changed with `user_set`. |
 | Sign-in method | | `auth.oidc` | How people sign in: email and password always, and OIDC when `auth.oidc` is set. An OIDC sign-in finds its User by the verified email, or adds one named by the provider's `name` claim. |
 | Setup | `SETUP_PATH`, `ANONYMOUS_PATHS` | `/auth/setup`, `/setup` | Creating the first User, by email and password or a first OIDC sign-in, whenever no User exists. The one write without a Session or Token; until it is done every UI address is the setup page (`/setup`) and nothing else works over HTTP. |
