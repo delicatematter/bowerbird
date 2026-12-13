@@ -659,7 +659,10 @@ function Season(props: {
             />
           </span>
         ) : (
-          <Bar held={held / group.parts.length} fetching={count("downloading") / group.parts.length} />
+          <Bar
+            held={held / group.parts.length}
+            fetching={(count("downloading") + count("processing")) / group.parts.length}
+          />
         )}
       </summary>
       <table className="episodes">
