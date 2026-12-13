@@ -55,11 +55,7 @@ pub fn open(script: &str, id: &IndexerId, url: &str, dir: &Path) -> (Indexers, S
     let mut host = ScriptHost::new(ScriptLimits::default());
     bowerbird_indexers::register_host_functions(host.engine_mut());
     let none: BTreeMap<IndexerScriptId, IndexerScript> = BTreeMap::new();
-    let http = HttpClient::new(&HttpSettings {
-        per_host_interval_ms: 0,
-        ..HttpSettings::default()
-    })
-    .unwrap();
+    let http = HttpClient::new(&HttpSettings::default()).unwrap();
     let indexers = Indexers::new(
         watch::channel(Arc::new(BTreeMap::from([(id.clone(), indexer)]))).1,
         IndexerScripts::new(watch::channel(Arc::new(none)).1),

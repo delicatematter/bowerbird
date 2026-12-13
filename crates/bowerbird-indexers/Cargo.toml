@@ -21,7 +21,6 @@ metrics.workspace = true
 regex.workspace = true
 reqwest.workspace = true
 rhai.workspace = true
-roxmltree.workspace = true
 rusqlite.workspace = true
 schemars.workspace = true
 serde.workspace = true

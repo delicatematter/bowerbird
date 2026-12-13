@@ -74,8 +74,6 @@ reqwest = { version = "0.13", default-features = false, features = ["rustls", "h
 # Pure Rust. Never enable `unchecked`: it compiles the limits out.
 rhai = { version = "1.27", default-features = false, features = ["std", "sync", "serde"] }
 rmcp = { version = "3.13", default-features = false, features = ["server", "transport-streamable-http-server"] }
-# Pure Rust, read-only DOM for Indexer scripts' `xml()`: answers are small, so a tree beats events.
-roxmltree = "0.21"
 rusqlite = { version = "0.44", default-features = false, features = ["bundled", "trace"] }
 rustix = { version = "1", features = ["fs", "process"] }
 schemars = "1.2"

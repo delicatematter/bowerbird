@@ -204,11 +204,7 @@ mod tests {
             ..CacheSettings::default()
         };
         let client = || {
-            let http = HttpClient::new(&HttpSettings {
-                per_host_interval_ms: 0,
-                ..HttpSettings::default()
-            })
-            .unwrap();
+            let http = HttpClient::new(&HttpSettings::default()).unwrap();
             let caches = Caches::new(settings.clone());
             MetadataClient::new(
                 MetadataSourceName::Tmdb,
@@ -257,11 +253,7 @@ mod tests {
             dir: dir.clone(),
             ..CacheSettings::default()
         });
-        let http = HttpClient::new(&HttpSettings {
-            per_host_interval_ms: 0,
-            ..HttpSettings::default()
-        })
-        .unwrap();
+        let http = HttpClient::new(&HttpSettings::default()).unwrap();
         let client = MetadataClient::new(
             MetadataSourceName::Skyhook,
             http,

@@ -54,11 +54,7 @@ impl Live {
             "path_mappings": [{"client": self.save_path, "local": self.here}],
         }))
         .unwrap();
-        let http = HttpClient::new(&HttpSettings {
-            per_host_interval_ms: 0,
-            ..HttpSettings::default()
-        })
-        .unwrap();
+        let http = HttpClient::new(&HttpSettings::default()).unwrap();
         (
             Qbittorrent::new(settings, http, secrets).unwrap().unwrap(),
             dir,

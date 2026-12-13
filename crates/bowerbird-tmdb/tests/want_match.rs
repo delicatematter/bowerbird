@@ -65,11 +65,7 @@ async fn a_pending_want_becomes_a_title_with_one_part() {
         url: fake_tmdb(Arc::clone(&hits)).await,
         ..TmdbSettings::default()
     };
-    let http = HttpClient::new(&HttpSettings {
-        per_host_interval_ms: 0,
-        ..HttpSettings::default()
-    })
-    .unwrap();
+    let http = HttpClient::new(&HttpSettings::default()).unwrap();
     let caches = Caches::new(CacheSettings {
         dir: dir.path().join("cache"),
         ..CacheSettings::default()

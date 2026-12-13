@@ -15,7 +15,6 @@ use crate::decide::{self, Judged, Wanted};
 use crate::engine::failing_cause;
 use crate::engine::{Engine, decide_inputs, missing_or_wanting_better};
 use crate::feed::{self, Cursor, Feed, Read, Worked};
-use crate::indexer_settings::IndexerSettings;
 use crate::job::{self, CollectMode, Job, JobRow, Ranking, StepOutcome};
 
 /// A Title with something a Release could bring: missing Parts, or files its Profile wants
@@ -93,8 +92,8 @@ pub struct Polls {
 }
 
 impl Engine {
-    /// Polls every Feed at `now`, Unix seconds, but one polled within its Indexer's own
-    /// least wait. The `feed_poll` Schedule's run. Errors are logged; the next run retries.
+    /// Polls every Feed at `now`, Unix seconds: the `feed_poll` Schedule's run. Errors are
+    /// logged; the next run retries.
     pub async fn follow(&self, now: i64) -> Polls {
         let indexers = (self.inner.plugins.indexers)();
         let mut polls = Polls::default();
@@ -104,9 +103,8 @@ impl Engine {
             }
             polls.feeds += 1;
             match self.follow_one(&id, indexer, now).await {
-                Ok(Some(true)) => polls.read += 1,
-                Ok(Some(false)) => polls.failed += 1,
-                Ok(None) => {}
+                Ok(true) => polls.read += 1,
+                Ok(false) => polls.failed += 1,
                 Err(error) => {
                     polls.failed += 1;
                     tracing::error!(indexer_id = %id, %error, "following a Feed");
@@ -116,15 +114,14 @@ impl Engine {
         polls
     }
 
-    /// Whether the poll read the Feed; none when its Indexer's own wait was not up.
+    /// Whether the poll read the Feed.
     async fn follow_one(
         &self,
         id: &IndexerId,
         indexer: Arc<dyn IndexerProtocol>,
         now: i64,
-    ) -> Result<Option<bool>, StoreError> {
+    ) -> Result<bool, StoreError> {
         let settings = &self.inner.indexer_settings;
-        let interval = IndexerSettings::feed_floor(indexer.feed_interval_minutes());
         let read_id = id.clone();
         let stored = self
             .inner
@@ -132,12 +129,6 @@ impl Engine {
             .call(move |c| feed::get(c, &read_id))
             .await?;
         let mut row = stored.row;
-        if row
-            .polled_at
-            .is_some_and(|at| interval > 0 && at.saturating_add(interval) > now)
-        {
-            return Ok(None);
-        }
         // A first poll has nothing to page back to.
         let max_pages = if row.cursor.is_some() {
             settings.feed_max_pages
@@ -188,7 +179,7 @@ impl Engine {
             self.inner.bus.nudge(Nudge::Feed {
                 indexer_id: id.clone(),
             });
-            return Ok(Some(false));
+            return Ok(false);
         }
         let gap = row.cursor.is_some() && !read.reached;
         if let Some(newest) = read.releases.first() {
@@ -249,7 +240,7 @@ impl Engine {
         self.inner.bus.nudge(Nudge::Feed {
             indexer_id: id.clone(),
         });
-        Ok(Some(true))
+        Ok(true)
     }
 
     /// Starts a Job for each Title the Releases bring something to, with the Releases its
@@ -484,7 +475,6 @@ impl Engine {
             feeds.push(Feed {
                 indexer_id: id,
                 has_feed,
-                interval_minutes: indexer.feed_interval_minutes().filter(|_| has_feed),
                 polled_at: row.polled_at.map(date::timestamp),
                 error: row.error,
                 failing: stored.and_then(|stored| stored.failing.clone()),

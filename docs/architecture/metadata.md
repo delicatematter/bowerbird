@@ -65,7 +65,7 @@ TMDB's terms (read once at themoviedb.org/api-terms-of-use, 2026-12-12) ask for 
 ### Shows from TMDB, numbered as TMDB numbers them
 **Chose:** one Part per TMDB episode, keyed by season and number; specials are season 0; seasons are appended to the show request.
 **Over:** TheTVDB, whose numbering indexers and scene groups follow more closely; one request per season.
-**Because:** TMDB is already configured and cached, and its numbering matches TheTVDB's for most scripted shows. Appending keeps a 30-season show to three requests under the per-host interval.
+**Because:** TMDB is already configured and cached, and its numbering matches TheTVDB's for most scripted shows. Appending keeps a 30-season show to three requests under its Rate limit.
 **Revisit if:** releases for a show stop matching its Parts.
 
 ### An episode is out the day after its air date, in UTC

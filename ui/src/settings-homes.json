@@ -6,7 +6,7 @@
   "disk": { "settings": [], "config": [] },
   "profiles": { "settings": [], "config": ["profile"] },
   "indexers": {
-    "settings": ["indexers", "http.indexer_rate_limit"],
+    "settings": ["indexers"],
     "config": ["indexer", "indexer_script"]
   },
   "downloads": {

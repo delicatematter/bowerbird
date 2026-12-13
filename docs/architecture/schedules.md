@@ -6,10 +6,10 @@
 **Because:** the Engine's loops pace each other and back off on failure; a person retiming them could only break that. The five are each one job with a clear result to show (`outcome`).
 **Revisit if:** an Engine loop gets a "run now" ask; give it a Schedule rather than a setting.
 
-### One `feed_poll` for every Indexer; an Indexer's own interval is a floor
-**Chose:** `feed_poll` polls every Indexer's Feed at each run, except one polled within its own `feed_interval_minutes`. The Indexer's rate limit still bounds the requests.
+### One `feed_poll` for every Indexer
+**Chose:** `feed_poll` polls every Indexer's Feed at each run. The Indexer's Rate limit bounds the requests.
 **Over:** a Schedule per Indexer.
-**Because:** Schedules are fixed and Indexers are Config. A slow tracker still says so in its own item.
+**Because:** Schedules are fixed and Indexers are Config. A slow tracker says so in its own Rate limit.
 
 ### `missing_search` skips when every Indexer has a Feed
 **Chose:** an on-time run that finds a usable Feed on every Indexer does nothing (`skipped: every Indexer has a Feed`); `schedule_run` always searches. With no Indexer neither runs (`no Indexer`): a search would ask nobody. A run sets a threshold in memory: a missing Part last searched before the run started is due, and the worker starts them at its own pace.

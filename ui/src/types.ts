@@ -324,8 +324,6 @@ export type Feed = {
    */
   has_feed: boolean;
   indexer_id: IndexerId;
-  /** The Indexer's own least wait between polls; absent, every `feed_poll` run polls it. */
-  interval_minutes: number | null;
   matched: number;
   /** RFC 3339, UTC. */
   polled_at: string | null;
@@ -351,7 +349,7 @@ export type Field = {
   /** For `list` and `map`. */
   item: Field | null;
   /**
-   * The YAML key, dotted from the section (`http.indexer_rate_limit.burst`) or the
+   * The YAML key, dotted from the section (`tmdb.rate_limit.burst`) or the
    * item (`naming.file`). Empty for a List's or Map's `item`.
    */
   key: string;
@@ -657,7 +655,7 @@ export type ListedIndexer = {
   id: IndexerId;
   /** Only with a `per_day`. */
   quota?: QuotaToday | null;
-  /** Its own, its script's, or `http.indexer_rate_limit`. */
+  /** Its own, else its script's, else 10 a minute, 5 at once. */
   rate_limit: RateLimit;
   /**
    * Its Rate limit refuses every call until then: a pause after a 429 or a 503's
@@ -676,7 +674,7 @@ export type ListedScript = {
   access: string[];
   id: IndexerScriptId;
   name: string | null;
-  /** What a new Indexer using it is held to: the script's, else `http.indexer_rate_limit`. */
+  /** What a new Indexer using it is held to: the script's, else 10 a minute, 5 at once. */
   rate_limit: RateLimit;
   sign_in: SignIn[];
   url: string | null;
@@ -1917,11 +1915,6 @@ export type Storage = {
    * the `zfs` order.
    */
   filesystem?: FilesystemPreset | null;
-  /**
-   * The ways to put a file here, tried in order, in place of the filesystem's order. Unset: the
-   * filesystem's order.
-   */
-  placement_methods?: PlacementMethod[] | null;
 };
 
 /** What a probe of a directory found. */

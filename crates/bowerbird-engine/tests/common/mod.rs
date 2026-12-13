@@ -319,10 +319,6 @@ impl IndexerProtocol for FakeFeed {
         self.has_feed
     }
 
-    fn feed_interval_minutes(&self) -> Option<f64> {
-        None
-    }
-
     fn priority(&self) -> Option<u32> {
         self.priority
     }

@@ -41,11 +41,6 @@ impl Default for IndexerSettings {
 }
 
 impl IndexerSettings {
-    /// An Indexer's own least time between polls, in seconds; none without one.
-    pub(crate) fn feed_floor(own: Option<f64>) -> i64 {
-        own.map_or(0, |minutes_| minutes(minutes_).max(1))
-    }
-
     /// Seconds between two comb searches, faster while catching up.
     pub(crate) fn comb_spacing(&self, catching_up: bool) -> i64 {
         let per_hour = if catching_up {

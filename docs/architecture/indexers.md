@@ -7,16 +7,16 @@
 **Revisit if:** a site's answers cannot be described by a script.
 
 ### Indexer scripts convert, Bowerbird fetches ([#327](https://github.com/delicatematter/bowerbird/issues/327))
-**Chose:** a script is pure functions: `feed_request(feed)` and `search_request(query)` describe a Site request, `parse(response)` returns a Listing page. Its header is data (`hosts`, `access`, `search`, `feed`, `categories`), checked when the Config item is written.
+**Chose:** a script is pure functions: `feed_request(feed)` and `search_request(query)` describe a Site request, `parse(response)` returns a Listing page. Its header is data (`hosts`, `access`, `search`, `categories`), checked when the Config item is written.
 **Over:** a script that fetches through a host function; a declarative Cardigann-like format.
 **Because:** a script that never sends cannot break the Rate limit, loop over a site or see a Secret, and it tests exactly from recordings. A blocking fetch inside a script would also escape the wall-time check (script.md). Pages per poll are `indexers.feed_max_pages`, per search the Indexer's `max_pages`: the script only says whether there is a `next`.
 **Revisit if:** a site needs a conversation the request/parse pair cannot describe. A form sign-in is one such conversation, and `login` describes it a request at a time (below).
 
 ### Every Site request: hosts only, no redirect, markers filled on the wire
-**Chose:** the URL's host must be in the header's `hosts` or the Indexer's `url`; the request goes out unfollowed (a 3xx reaches `parse`), under the Indexer's Rate limit; markers are filled as it leaves and every Access value, plain or percent-encoded, is marked again in the status line, headers and body before `parse` sees them. A body over the Script host's 4 MiB string limit (`ScriptLimits::max_string_size`, not #327's 8) fails the request. A Release link with no `link_request` is fetched as any Indexer's link, redirects followed by hand (below), each hop on the Hosts or a magnet. Hosts match by exact name, so a script lists a tracker's download subdomain too.
+**Chose:** the URL's host must be in the header's `hosts` or the Indexer's `url`; the request goes out unfollowed (a 3xx reaches `parse`), under the Indexer's Rate limit; markers are filled as it leaves and every Access value, plain or percent-encoded, is marked again in the status line, headers and body before `parse` sees them. A body over the Script host's 4 MiB string limit (`ScriptLimits::max_string_size`, not #327's 8) fails the request. A Release link is fetched as any Indexer's link, redirects followed by hand (below), each hop on the Hosts or a magnet. Hosts match by exact name, so a script lists a tracker's download subdomain too.
 **Over:** the shared client's redirect following; trusting the script with values.
 **Because:** a redirect could take the filled request, or a link's filled first hop, to any host. Marking the answer means a passkey the site echoes into its links is stored as a marker. A larger body would fail as script input anyway, with a worse message. A followed link redirect gets markers filled on the first hop only and headers only on its origin.
-**Revisit if:** a site transforms a secret in a way the marker transforms (below) do not cover.
+**Revisit if:** a site echoes a secret neither plain nor percent-encoded (below).
 
 ### Signing in: a pasted cookie, or a form `login` describes ([#407](https://github.com/delicatematter/bowerbird/issues/407))
 **Chose:** a header's `sign_in` lists, in order, the ways its site knows who is asking; none listed means the keys in `access` do. An Indexer uses the first whose Access it gives, and falls to the next when a form sign-in is answered with a `challenge`. Bowerbird sends every sign-in request and holds every cookie; the script sees markers only. A sign-in is spent once a request carrying a value of the Indexer's `access` has left, whatever came back or failed to: it counts against the day's sign-ins and is held like a refusal, since the site may have counted it ([#599](https://github.com/delicatematter/bowerbird/issues/599)). One that failed before then, including a connection never made, is given back.
@@ -45,7 +45,7 @@
 
 ### Tracker Three's download link from the list page's key ([#472](https://github.com/delicatematter/bowerbird/issues/472))
 **Chose:** the `tracker_three` script builds `torrents.php?action=download&id=<id>&key=⟦access:key⟧`; `key` is Link Access, read from the download template every list page's script carries.
-**Over:** the site's `ajax.php?action=torrent_drop` page, read for the link and then fetched: a two-request `link_request`.
+**Over:** the site's `ajax.php?action=torrent_drop` page, read for the link and then fetched: two Site requests per grab.
 **Because:** one Site request per grab instead of two, and no new protocol step.
 **Revisit if:** Tracker Three's list pages stop carrying the template; grabs would then fail `unavailable` after a restart, or as a site refusal while a stale key is still held.
 
@@ -62,16 +62,22 @@
 **Revisit if:** a state needs a fact only a call to the site gives.
 
 ### HTML pages read by a selector subset ([#407](https://github.com/delicatematter/bowerbird/issues/407))
-**Chose:** `response.html()` and `parse_html(text)` give a read-only tree; `select`, `first`, `text` and `attr` take tags, `*`, `.class`, `#id`, `[attr]`, `[attr=v]` (and `~=`, `^=`, `$=`, `*=`), joined by a space or `>`, listed by `,`. Parsed by html5ever (MIT or Apache-2.0) into `markup5ever_rcdom` and copied at once into a tree that can cross threads. A page nested deeper than 2000 by its tags is refused before parsing; elements deeper than 256 are left out; a selector is at most 256 characters. This lifts #327's deferral of HTML host functions.
+**Chose:** `response.html()` gives a read-only tree; `select`, `first`, `text` and `attr` take tags, `*`, `.class`, `#id`, `[attr]`, `[attr=v]` (and `~=`, `^=`, `$=`, `*=`), joined by a space or `>`, listed by `,`. Parsed by html5ever (MIT or Apache-2.0) into `markup5ever_rcdom` and copied at once into a tree that can cross threads. A page nested deeper than 2000 by its tags is refused before parsing; elements deeper than 256 are left out; a selector is at most 256 characters. This lifts #327's deferral of HTML host functions.
 **Over:** `scraper` (its `selectors` and `cssparser` are MPL-2.0, which deny.toml allows only per crate); regexes over the page; a full CSS engine.
 **Because:** private trackers that sign in with a form mostly list in HTML pages with no API, so a form sign-in is no use without them. html5ever parses as browsers do, so the sloppy HTML of such sites reads the same as in a browser. Pure Rust, no libc. Its tree builder takes time growing with the square of the nesting, and the 4 MiB body cap does not bound that; the pre-check does.
 **Revisit if:** a script needs a pseudo-class (`:nth-child`) or a sibling combinator; or rcdom, an unsupported test DOM, stops tracking html5ever's releases.
 
-### A key echoed transformed is marked by every transform Bowerbird knows ([#385](https://github.com/delicatematter/bowerbird/issues/385))
-**Chose:** marking looks for each Access value of 8 or more characters as it is, base64, base64url, hex, SHA-1 and SHA-256 (lowercase hex), each plain or percent-encoded. It looks for all of them, always, for every Indexer. The marker names the transform (`⟦access:passkey:sha1⟧`), so filling applies it again.
-**Over:** a script header that names the transforms its site uses; refusing to show bodies for such an Indexer.
-**Because:** a header is one more thing a script author must know to declare, and when it is missing the key leaks, so it is not safe by default. Refusing bodies takes `indexer_response` away from the Indexers that need repair the most. Looking for a few fixed forms costs little and needs nobody to declare anything. A hash cannot be reversed, but filling only needs the value. Short values would match unrelated text in hex or base64.
-**Revisit if:** a site echoes a key under a transform not in the list (a keyed HMAC, a salt, uppercase hex, unpadded standard base64). Markers cannot see that. The fixtures check (a token that looks like a key) is the remaining net.
+### A key is marked plain or percent-encoded, never transformed ([#748](https://github.com/delicatematter/bowerbird/issues/748))
+**Chose:** marking looks for each Access value as it is and percent-encoded once or twice (`⟦access:passkey:pct⟧`).
+**Over:** also base64, base64url, hex, SHA-1 and SHA-256 of every value of 8 or more characters (#385).
+**Because:** the recorded answers echo no key transformed, and each transform was one more marker form a stored link could carry.
+**Revisit if:** a site echoes a key transformed. The fixtures check (a token that looks like a key) is the net.
+
+### Every script has a Feed; the Indexer turns it off ([#748](https://github.com/delicatematter/bowerbird/issues/748))
+**Chose:** `feed_request` is required of every script; an Indexer's `feed: false` turns its Feed off. The `feed_poll` Schedule and the Indexer's Rate limit pace polls, with no interval per Indexer.
+**Over:** a header `feed` that excused a script from `feed_request`; an Indexer's `feed_interval_minutes`.
+**Because:** all three built-in sites list newest first, and two switches for one Feed, and a second pace beside the Rate limit, were more to keep than they bought.
+**Revisit if:** a site has no list of its newest Releases, or one tracker needs polling much less often than the rest.
 
 ### Built-in scripts are named for their site ([#434](https://github.com/delicatematter/bowerbird/issues/434))
 **Chose:** three built-in scripts, `tracker_one`, `tracker_two` and `tracker_three`, each with its site's `name`, `url`, `hosts` and, where a source states one, a `rate_limit`. Each header cites its public source, and every field, path and category comes from there; a `rate_limit` stricter than the source's names why in the script (tracker_one: #468). `tests/script_protocol.rs` configures its own scripts against a site of its own to test the protocol.
@@ -129,7 +135,7 @@
 **Revisit if:** a site's ids look like keys to the fixtures check.
 
 ### The last Site responses live in memory, for repair
-**Chose:** each script Indexer keeps its last 4 Site requests and responses, bodies cut at 256 KiB, read by `indexer_response`; `indexer_test` adds, per Listing, the fields read and for a dropped one its reason, field and value. A Listing page serde refuses, or one mostly dropped, fails naming the script, `parse`, the field and the value. `date` and `rfc2822` hand back text they cannot read, so the contract names it. A search Listing with such a date is dropped as `bad_published_at`, not kept undated.
+**Chose:** each script Indexer keeps its last 4 Site requests and responses, bodies cut at 256 KiB, read by `indexer_response`; `indexer_test` adds, per Listing, the fields read and for a dropped one its reason, field and value. A Listing page serde refuses, or one mostly dropped, fails naming the script, `parse`, the field and the value. `date` hands back text it cannot read, so the contract names it. A search Listing with such a date is dropped as `bad_published_at`, not kept undated.
 **Over:** storing responses; `date` returning `()`, which drops a Listing as `no_published_at` with no value to show.
 **Because:** repair needs the exact bytes `parse` saw, and a stored copy would outlive the reason to keep it. Responses are marked before anything sees them, so the answer holds no secret.
 **Revisit if:** repair needs a response from before a restart.

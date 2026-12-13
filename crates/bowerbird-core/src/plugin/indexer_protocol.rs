@@ -21,9 +21,6 @@ pub trait IndexerProtocol: Send + Sync {
     /// Whether the worker follows this Indexer's Feed. One without is searched by the `missing_search` Schedule.
     fn has_feed(&self) -> bool;
 
-    /// The least time between this Indexer's Feed polls, under the `feed_poll` Schedule.
-    fn feed_interval_minutes(&self) -> Option<f64>;
-
     /// Its place among Indexers when Releases are otherwise equal: lower first, unset last.
     fn priority(&self) -> Option<u32>;
 

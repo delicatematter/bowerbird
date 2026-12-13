@@ -90,11 +90,7 @@ async fn a_show_becomes_a_part_per_episode_and_refresh_adds_new_ones() {
         cache_hours: 0,
         ..TmdbSettings::default()
     };
-    let http = HttpClient::new(&HttpSettings {
-        per_host_interval_ms: 0,
-        ..HttpSettings::default()
-    })
-    .unwrap();
+    let http = HttpClient::new(&HttpSettings::default()).unwrap();
     let caches = Caches::new(CacheSettings {
         dir: dir.path().join("cache"),
         ..CacheSettings::default()

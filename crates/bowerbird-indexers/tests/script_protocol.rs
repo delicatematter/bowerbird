@@ -259,11 +259,7 @@ impl Run {
             .unwrap();
             indexers.insert(IndexerId::new(id), indexer);
         }
-        let http = HttpClient::new(&HttpSettings {
-            per_host_interval_ms: 0,
-            ..HttpSettings::default()
-        })
-        .unwrap();
+        let http = HttpClient::new(&HttpSettings::default()).unwrap();
         let indexers = Arc::new(Indexers::new(
             watch::channel(Arc::new(indexers)).1,
             scripts,
@@ -730,8 +726,7 @@ source: |
   }
 "#;
 
-/// #367's review: with no `link_request`, a link's redirects stay on the Indexer's hosts,
-/// a magnet excepted.
+/// #367's review: a link's redirects stay on the Indexer's hosts, a magnet excepted.
 #[tokio::test]
 async fn a_link_redirect_off_the_hosts_is_not_followed() {
     let run = Run::new(&[("other", HOPS)]).await;

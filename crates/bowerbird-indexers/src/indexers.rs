@@ -288,7 +288,6 @@ mod tests {
             max_pages: 1,
             rate_limit: None,
             feed: true,
-            feed_interval_minutes: None,
             priority: None,
         };
         let id = IndexerId::new("one");
@@ -343,7 +342,6 @@ mod tests {
                 max_pages: 1,
                 rate_limit,
                 feed: true,
-                feed_interval_minutes: None,
                 priority: None,
             };
             Arc::new(BTreeMap::from([(id.clone(), indexer)]))
@@ -391,7 +389,6 @@ mod tests {
             max_pages: 1,
             rate_limit: None,
             feed: true,
-            feed_interval_minutes: None,
             priority: None,
         };
         let id = IndexerId::new("one");

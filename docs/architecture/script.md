@@ -13,7 +13,7 @@
 **Revisit if:** a host function can block: the deadline cannot interrupt it, so it needs its own timeout.
 
 ### Host functions are pure and shared by every Script
-**Chose:** the Indexer script functions (JSON, XML, HTML, dates, sizes, regex with cached patterns, URLs that keep Secret markers whole, `episode_tag`, `imdb_number`, `access(name)`) are registered on the one Engine, so placement and Rule scripts and `script_check` see them too.
+**Chose:** the Indexer script functions (JSON, HTML, dates, sizes, regex with cached patterns, URLs that keep Secret markers whole, `episode_tag`, `access(name)`) are registered on the one Engine, so placement and Rule scripts and `script_check` see them too.
 **Over:** a second Engine for Indexer scripts.
 **Because:** none reads a file, the network, the clock or a secret (`access` returns a marker; the zone database is compiled in), so sharing them costs nothing and `script_check` tries an Indexer script under production's limits as is.
 **Revisit if:** a host function needs state or I/O: it then belongs to one caller, not the shared Engine.

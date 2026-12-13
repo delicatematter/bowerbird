@@ -23,11 +23,7 @@ async fn radarr() -> Running {
         dir: dir.path().join("cache"),
         ..CacheSettings::default()
     });
-    let http = HttpClient::new(&HttpSettings {
-        per_host_interval_ms: 0,
-        ..HttpSettings::default()
-    })
-    .unwrap();
+    let http = HttpClient::new(&HttpSettings::default()).unwrap();
     let settings = RadarrMetadataSettings {
         url,
         ..RadarrMetadataSettings::default()

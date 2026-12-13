@@ -17,7 +17,7 @@ mod sign_in_hold;
 mod site_request;
 mod stored_rate_limits;
 
-pub use host_functions::{XmlNode, register_host_functions};
+pub use host_functions::register_host_functions;
 pub use html::HtmlNode;
 pub use indexer::Indexer;
 pub use indexer_script::{

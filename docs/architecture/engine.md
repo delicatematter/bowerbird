@@ -84,9 +84,9 @@
 **Because:** after a restart the comb starts at once, then at its rate, which is what a restart wants; the gap that drives catch-up survives the restart because it is found by the first poll after it.
 **Revisit if:** restarts are frequent enough that their first comb search adds up.
 
-### Paced starts, not per-host limits
-**Chose:** the worker starts at most one search for a Part never searched or for the no-Feed fallback, and one match, per `start_spacing_seconds`, most overdue first. The comb has its own rate. The HttpClient's per-host interval stays as the backstop; for Indexers and TMDB the Rate limit is.
-**Over:** starting every due Part at once and letting the per-host limit queue them.
+### Paced starts, not queued requests
+**Chose:** the worker starts at most one search for a Part never searched or for the no-Feed fallback, and one match, per `start_spacing_seconds`, most overdue first. The comb has its own rate. For Indexers and TMDB the Rate limit is the backstop.
+**Over:** starting every due Part at once and letting the Rate limit queue them.
 **Because:** a library of hundreds of Wants would otherwise burst at every Indexer after a restart or an import, and queued requests hold Jobs in `searching`.
 **Revisit if:** one spacing is wrong for both Indexers and the metadata source.
 
@@ -97,7 +97,7 @@
 **Revisit if:** a deployment should refuse to run without a download client.
 
 ### A Workspace never hardlinks
-**Chose:** `hardlink` is dropped from whatever order `engine.workspace_storage` gives, and an explicit `placement_methods` that names it is refused at startup.
+**Chose:** `hardlink` is dropped from whatever order `engine.workspace_storage`'s filesystem gives.
 **Over:** letting `plain` hardlink Workspaces to save space.
 **Because:** a hardlinked Workspace file is the seeding file, so a Processor that edits in place changes the Download. A Workspace is made only when a Processor applies, and files a Processor only reads (archive volumes) stay out of it, so on a plain filesystem the copy is of the loose files beside an archive, not the Download.
 **Revisit if:** Processors only ever write new files beside the originals.

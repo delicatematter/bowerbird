@@ -8,7 +8,6 @@ use reqwest::{Certificate, Method, RequestBuilder, Response, StatusCode, redirec
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::host_interval::HostInterval;
 use crate::rate_limiter::{
     Quota, RateLimit, RateLimitError, RateLimitKey, RateLimitStore, RateLimiter, retry_after,
 };
@@ -28,11 +27,6 @@ pub struct HttpSettings {
     /// How long one request to an outside service may take in all, answer included, before it
     /// fails.
     pub timeout_seconds: u64,
-    /// The least time between two requests to the same host, whatever sends them. 0: no gap.
-    pub per_host_interval_ms: u64,
-    /// How often Bowerbird may call an Indexer that sets no Rate limit of its own and whose Indexer
-    /// script sets none.
-    pub indexer_rate_limit: RateLimit,
     /// The longest a request waits for its turn under a Rate limit; one that would wait longer
     /// fails instead.
     pub rate_limit_max_wait_seconds: u64,
@@ -43,8 +37,6 @@ impl Default for HttpSettings {
         Self {
             connect_timeout_seconds: 10,
             timeout_seconds: 30,
-            per_host_interval_ms: 500,
-            indexer_rate_limit: RateLimit::INDEXER,
             rate_limit_max_wait_seconds: 5 * 60,
         }
     }
@@ -212,19 +204,17 @@ pub fn client_builder() -> Result<reqwest::ClientBuilder, HttpError> {
         .user_agent(USER_AGENT))
 }
 
-/// Shared by everything that calls out. Cloning shares the connection pool, the per-host
-/// interval and the Rate limits.
 /// A turn [`HttpClient::turn`] gave under a Rate limit, spent by one
 /// [`HttpClient::send_in_turn`]: nothing else makes one, so no request skips the limit.
 #[must_use]
 pub struct Turn(());
 
+/// Shared by everything that calls out. Cloning shares the connection pool and the Rate limits.
 #[derive(Clone)]
 pub struct HttpClient {
     client: reqwest::Client,
     /// Follows no redirect: [`HttpClient::fetch_link`] follows them by hand.
     link_client: reqwest::Client,
-    host_interval: Arc<HostInterval>,
     rate_limiter: Arc<RateLimiter>,
 }
 
@@ -262,25 +252,16 @@ impl HttpClient {
         Ok(Self {
             client,
             link_client,
-            host_interval: Arc::new(HostInterval::new(Duration::from_millis(
-                settings.per_host_interval_ms,
-            ))),
             rate_limiter: Arc::new(RateLimiter::new(
-                settings.indexer_rate_limit,
+                RateLimit::INDEXER,
                 Duration::from_secs(settings.rate_limit_max_wait_seconds),
             )),
         })
     }
 
-    /// `None` is `http.indexer_rate_limit`. A key never set gets that too.
+    /// `None` is [`RateLimit::INDEXER`]. A key never set gets that too.
     pub fn set_rate_limit(&self, key: &RateLimitKey, limit: Option<RateLimit>) {
         self.rate_limiter.set_limit(key, limit);
-    }
-
-    /// `http.indexer_rate_limit`, what an Indexer is held to when neither it nor its script
-    /// sets one.
-    pub fn default_rate_limit(&self) -> RateLimit {
-        self.rate_limiter.default_limit()
     }
 
     /// The key's limit; the default if never set.
@@ -315,7 +296,7 @@ impl HttpClient {
     }
 
     /// Send it with [`HttpClient::send`] or [`HttpClient::send_limited`]; its own `send` skips
-    /// both the per-host interval and the Rate limit.
+    /// the Rate limit.
     pub fn request(&self, method: Method, url: &str) -> RequestBuilder {
         self.client.request(method, url)
     }
@@ -326,17 +307,14 @@ impl HttpClient {
         self.link_client.request(method, url)
     }
 
-    /// Waits for the host's turn. Any status is a success here; check it.
+    /// Under no Rate limit: for the download client, Jellyfin and webhooks. Any status is a
+    /// success here; check it.
     pub async fn send(&self, request: RequestBuilder) -> Result<Response, HttpError> {
         let (client, request) = request.build_split();
-        let request = request?;
-        let host = request.url().host_str().unwrap_or_default().to_owned();
-        self.host_interval.wait_turn(&host).await;
-        Ok(client.execute(request).await?)
+        Ok(client.execute(request?).await?)
     }
 
-    /// [`HttpClient::send`] after `key`'s turn; a service on the person's own network skips
-    /// the per-host interval. A 429, a 503 with Retry-After, or for a
+    /// [`HttpClient::send`] after `key`'s turn. A 429, a 503 with Retry-After, or for a
     /// [`RateLimitKey::Metadata`] any 5xx, pauses `key` and comes back as
     /// [`HttpError::RateLimited`].
     pub async fn send_limited(
@@ -364,16 +342,10 @@ impl HttpClient {
         request: RequestBuilder,
     ) -> Result<Response, HttpError> {
         let started = Instant::now();
-        let sent = if key.own_network() {
-            let (client, request) = request.build_split();
-            match request {
-                Ok(request) => client.execute(request).await.map_err(HttpError::from),
-                Err(error) => Err(error.into()),
-            }
-        } else {
-            self.send(request).await
-        };
-        let response = sent.inspect_err(|_| key.count_sent("failed"))?;
+        let response = self
+            .send(request)
+            .await
+            .inspect_err(|_| key.count_sent("failed"))?;
         let status = response.status();
         tracing::debug!(
             ?key,
@@ -495,7 +467,7 @@ impl HttpClient {
 
 /// The body as a torrent file, refused past [`MAX_TORRENT_BYTES`] so a misbehaving
 /// Indexer cannot fill memory.
-pub async fn read_torrent(mut response: Response) -> Result<FetchedLink, OperationError> {
+async fn read_torrent(mut response: Response) -> Result<FetchedLink, OperationError> {
     let mut bytes = Vec::new();
     while let Some(chunk) = response.chunk().await.map_err(HttpError::from)? {
         if bytes.len() + chunk.len() > MAX_TORRENT_BYTES {
@@ -516,7 +488,7 @@ pub async fn read_torrent(mut response: Response) -> Result<FetchedLink, Operati
 /// other 4xx means the link expired or was removed, and retrying it every poll would never
 /// end; 408 and 429 are transient, as in `SinkError::is_permanent`, and a 5xx is the
 /// Indexer being down. The messages name no Release: the Engine says so once per reason.
-pub fn link_refused(url: &reqwest::Url, status: StatusCode) -> OperationError {
+fn link_refused(url: &reqwest::Url, status: StatusCode) -> OperationError {
     let error = HttpError::status(url, status);
     if status == StatusCode::UNAUTHORIZED || status == StatusCode::FORBIDDEN {
         return OperationError::new(
@@ -582,16 +554,14 @@ mod tests {
     }
 
     fn link_client() -> HttpClient {
-        HttpClient::new(&HttpSettings {
-            per_host_interval_ms: 0,
-            indexer_rate_limit: RateLimit {
-                per_minute: 6000,
-                burst: 100,
-                per_day: None,
-            },
-            ..HttpSettings::default()
-        })
-        .unwrap()
+        let client = HttpClient::new(&HttpSettings::default()).unwrap();
+        let fast = RateLimit {
+            per_minute: 6000,
+            burst: 100,
+            per_day: None,
+        };
+        client.set_rate_limit(&key(), Some(fast));
+        client
     }
 
     fn key() -> RateLimitKey {

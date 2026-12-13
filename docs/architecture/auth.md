@@ -63,7 +63,7 @@
 ### OIDC on its own reqwest client
 **Chose:** a client from `bowerbird_http::client_builder` with a 15 s timeout, also for MCP login's client documents.
 **Over:** the shared `HttpClient`.
-**Because:** a person waiting to sign in should not queue behind the per-host interval.
+**Because:** a person waiting to sign in should wait 15 s at most, not the HTTP settings' timeout.
 **Revisit if:** OIDC needs the HTTP settings, such as a proxy.
 
 ### At most two password hashes at once

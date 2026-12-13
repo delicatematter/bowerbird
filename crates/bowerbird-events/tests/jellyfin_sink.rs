@@ -71,11 +71,7 @@ async fn start(sink: Value) -> Harness {
     let (_, webhook_sinks) = watch::channel(Arc::new(BTreeMap::new()));
     let store = Store::new(dir.path().join("bowerbird.db"), &[bowerbird_events::TABLES]);
     let bus = EventBus::default();
-    let http = HttpClient::new(&HttpSettings {
-        per_host_interval_ms: 0,
-        ..HttpSettings::default()
-    })
-    .unwrap();
+    let http = HttpClient::new(&HttpSettings::default()).unwrap();
     let mut registry = Registry::default();
     bowerbird_events::register(&mut registry, &store).unwrap();
     let events = Events::new(

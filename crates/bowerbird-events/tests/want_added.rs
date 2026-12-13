@@ -51,11 +51,7 @@ async fn a_new_want_reaches_the_sink_and_the_event_list() {
     let (_sinks, sinks) = watch::channel(Arc::new(sinks));
     let store = bowerbird_store::testing::store(&dir);
     let bus = EventBus::default();
-    let http = HttpClient::new(&HttpSettings {
-        per_host_interval_ms: 0,
-        ..HttpSettings::default()
-    })
-    .unwrap();
+    let http = HttpClient::new(&HttpSettings::default()).unwrap();
     let mut registry = Registry::default();
     let profiles = bowerbird_rules::Profiles::builtin();
     bowerbird_store::register(

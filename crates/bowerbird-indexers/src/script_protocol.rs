@@ -8,14 +8,14 @@ use bowerbird_core::id::IndexerId;
 use bowerbird_core::plugin::{
     Dropped, FailingCause, FeedPage, FetchedLink, IndexerProtocol, PageToken, SearchQuery,
 };
-use bowerbird_core::{Access, ErrorKind, FilledLink, Kind, OperationError, Release, SecretMarker};
-use bowerbird_http::{HttpClient, HttpError, RateLimitKey, link_refused, read_torrent};
+use bowerbird_core::{Access, ErrorKind, Kind, OperationError, Release, SecretMarker};
+use bowerbird_http::{HttpClient, HttpError, RateLimitKey};
 use bowerbird_script::{Script, ScriptError, ScriptHost};
 use bowerbird_secrets::Plaintext;
 use futures::FutureExt as _;
 use futures::future::BoxFuture;
 use reqwest::Method;
-use reqwest::header::{CONTENT_TYPE, COOKIE, HeaderMap, HeaderValue, LOCATION};
+use reqwest::header::{CONTENT_TYPE, COOKIE, HeaderMap, HeaderValue};
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use url::Url;
@@ -531,41 +531,6 @@ impl ScriptIndexer {
         Ok(builder)
     }
 
-    /// The link fetched through the script's `link_request`: one request, its 3xx to a
-    /// magnet taken, anything else not followed.
-    async fn fetch_by_script(&self, release: &Release) -> Result<FetchedLink, OperationError> {
-        let input = json!({
-            "name": release.name,
-            "link": release.link.as_str(),
-            "info_url": release.info_url,
-            "url": self.indexer.url,
-        });
-        let request: SiteRequest = self.call("link_request", input).await?;
-        let signed = self.cookies().await?;
-        let response = self
-            .send_raw(&request, signed.as_ref().map(|(_, jar)| jar))
-            .await?;
-        let status = response.status();
-        if status.is_redirection() {
-            let location = response
-                .headers()
-                .get(LOCATION)
-                .and_then(|location| location.to_str().ok())
-                .map(FilledLink::received);
-            return match location {
-                Some(magnet) if magnet.is_magnet() => Ok(FetchedLink::Magnet(magnet)),
-                _ => Err(OperationError::new(
-                    ErrorKind::InvalidInput,
-                    "the Release link redirected somewhere other than a magnet",
-                )),
-            };
-        }
-        if !status.is_success() {
-            return Err(link_refused(response.url(), status));
-        }
-        read_torrent(response).await
-    }
-
     /// The cookies a Site request carries, from the first of the Indexer's Sign-ins that
     /// gives some: the pasted cookie, or the Site session, signed in first when there is
     /// none. A form sign-in held on a Challenge falls to the next Sign-in.
@@ -953,11 +918,7 @@ impl IndexerProtocol for ScriptIndexer {
     }
 
     fn has_feed(&self) -> bool {
-        self.indexer.feed && self.script.feed
-    }
-
-    fn feed_interval_minutes(&self) -> Option<f64> {
-        self.indexer.feed_interval_minutes
+        self.indexer.feed
     }
 
     fn priority(&self) -> Option<u32> {
@@ -1016,18 +977,6 @@ impl IndexerProtocol for ScriptIndexer {
         async move {
             let access = self.access_now();
             self.link_access_known(release.link.as_str(), &access)?;
-            let by_script = !release.link.is_magnet()
-                && self
-                    .compiled
-                    .functions()
-                    .iter()
-                    .any(|function| function.name == "link_request");
-            if by_script {
-                return self
-                    .fetch_by_script(release)
-                    .await
-                    .map_err(|e| self.redacted(e));
-            }
             let within = |url: &Url| self.hosts.allow(url);
             let mut headers = HeaderMap::new();
             let signed = self.cookies().await.map_err(|e| self.redacted(e))?;

@@ -315,8 +315,8 @@ impl Oidc {
     }
 }
 
-/// Its own client, not the shared `HttpClient`: a person waiting to sign in should not queue
-/// behind the per-host interval.
+/// Its own client, not the shared `HttpClient`: a person waiting to sign in should wait 15 s at
+/// most.
 pub(crate) fn http_client(redirects: reqwest::redirect::Policy) -> Result<reqwest::Client, String> {
     bowerbird_http::client_builder()
         .and_then(|builder| {

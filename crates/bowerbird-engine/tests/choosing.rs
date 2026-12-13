@@ -1194,10 +1194,6 @@ impl IndexerProtocol for Paused {
         self.tracker.has_feed()
     }
 
-    fn feed_interval_minutes(&self) -> Option<f64> {
-        self.tracker.feed_interval_minutes()
-    }
-
     fn priority(&self) -> Option<u32> {
         if self.pauses(true) {
             self.entered.notify_one();

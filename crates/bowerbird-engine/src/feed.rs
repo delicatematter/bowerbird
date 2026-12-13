@@ -83,8 +83,6 @@ pub struct Feed {
     /// Whether the `feed_poll` Schedule follows it; an Indexer without one is searched by
     /// the `missing_search` Schedule.
     pub has_feed: bool,
-    /// The Indexer's own least wait between polls; absent, every `feed_poll` run polls it.
-    pub interval_minutes: Option<f64>,
     /// RFC 3339, UTC.
     pub polled_at: Option<String>,
     /// Why the last poll failed; the Indexer counts as having no usable Feed meanwhile.

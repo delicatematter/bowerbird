@@ -46,7 +46,7 @@ pub struct IndexerScript {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub url: Option<String>,
     /// How often Bowerbird may call an Indexer using this script that sets no Rate limit of its
-    /// own. Unset: `http.indexer_rate_limit`.
+    /// own. Unset: 10 a minute, 5 at once.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rate_limit: Option<RateLimit>,
     /// The only hosts the script's requests and links may reach, besides the host of the Indexer's
@@ -64,10 +64,6 @@ pub struct IndexerScript {
     /// The Kinds the site can be searched for. Empty: it is never searched.
     #[serde(default)]
     pub search: Vec<Kind>,
-    /// The site lists its newest releases first, as following a Feed needs. `false`: no Feed,
-    /// and the `missing_search` Schedule searches it instead.
-    #[serde(default = "default_feed")]
-    pub feed: bool,
     /// How the site knows who is asking, in order: `cookie` (a cookie from a browser) or `form`
     /// (user name and password). An Indexer uses the first whose secrets it gives; a form the site
     /// answers with a challenge falls to the next. Empty: none.
@@ -77,12 +73,8 @@ pub struct IndexerScript {
     #[serde(default)]
     pub categories: BTreeMap<String, Kind>,
     /// The script, in Rhai: it builds each request to the site (`feed_request`, `search_request`,
-    /// `login`, `link_request`) and reads each answer (`parse`).
+    /// `login`) and reads each answer (`parse`).
     pub source: String,
-}
-
-fn default_feed() -> bool {
-    true
 }
 
 impl IndexerScript {
@@ -167,21 +159,18 @@ impl ConfigKind for IndexerScript {
 }
 
 /// The functions the protocol calls, and when each is required.
-const FUNCTIONS: [(&str, Required); 5] = [
-    ("feed_request", Required::WithFeed),
+const FUNCTIONS: [(&str, Required); 4] = [
+    ("feed_request", Required::Always),
     ("search_request", Required::WithSearch),
     ("parse", Required::Always),
-    ("link_request", Required::Never),
     ("login", Required::WithForm),
 ];
 
 #[derive(Clone, Copy)]
 enum Required {
     Always,
-    WithFeed,
     WithSearch,
     WithForm,
-    Never,
 }
 
 /// The source compiles and defines each function the header calls for, with one parameter.
@@ -192,13 +181,11 @@ pub fn check_source(scripts: &ScriptHost, script: &IndexerScript) -> Vec<Validat
     };
     let defined = compiled.functions();
     let mut errors = Vec::new();
-    for (name, required) in FUNCTIONS {
-        let required = match required {
+    for (name, need) in FUNCTIONS {
+        let required = match need {
             Required::Always => true,
-            Required::WithFeed => script.feed,
             Required::WithSearch => !script.search.is_empty(),
             Required::WithForm => script.sign_in.contains(&SignIn::Form),
-            Required::Never => false,
         };
         let found: Vec<usize> = defined
             .iter()
@@ -211,9 +198,13 @@ pub fn check_source(scripts: &ScriptHost, script: &IndexerScript) -> Vec<Validat
                 format!("{name} takes exactly one parameter"),
             ));
         } else if required && found.is_empty() {
+            let reason = match need {
+                Required::Always => "",
+                Required::WithSearch | Required::WithForm => ": the header calls for it",
+            };
             errors.push(ValidationError::new(
                 "source",
-                format!("define fn {name}(input): the header calls for it"),
+                format!("define fn {name}(input){reason}"),
             ));
         }
     }
@@ -357,10 +348,9 @@ mod tests {
             access: vec!["Api-Key".to_owned()],
             link_access: Vec::new(),
             search: vec![Kind::Film],
-            feed: true,
             sign_in: vec![SignIn::Cookie, SignIn::Form],
             categories: BTreeMap::new(),
-            source: "fn parse(response) { #{ listings: [] } }\nfn link_request(a, b) { () }"
+            source: "fn parse(response) { #{ listings: [] } }\nfn feed_request(a, b) { () }"
                 .to_owned(),
         };
         let fields: Vec<String> = script
@@ -374,9 +364,8 @@ mod tests {
             [
                 "hosts.0: a host name alone, e.g. api.tracker.example: no scheme, port, path or wildcard",
                 "access.0: lowercase letters, digits and _, e.g. api_key",
-                "source: define fn feed_request(input): the header calls for it",
+                "source: feed_request takes exactly one parameter",
                 "source: define fn search_request(input): the header calls for it",
-                "source: link_request takes exactly one parameter",
                 "source: define fn login(input): the header calls for it",
             ]
         );

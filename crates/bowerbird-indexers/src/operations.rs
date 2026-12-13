@@ -51,7 +51,7 @@ pub struct ListedScript {
     pub id: IndexerScriptId,
     pub name: Option<String>,
     pub url: Option<String>,
-    /// What a new Indexer using it is held to: the script's, else `http.indexer_rate_limit`.
+    /// What a new Indexer using it is held to: the script's, else 10 a minute, 5 at once.
     pub rate_limit: RateLimit,
     pub sign_in: Vec<SignIn>,
     /// The Access names it gives with the first Sign-in.
@@ -61,7 +61,7 @@ pub struct ListedScript {
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct ListedIndexer {
     pub id: IndexerId,
-    /// Its own, its script's, or `http.indexer_rate_limit`.
+    /// Its own, else its script's, else 10 a minute, 5 at once.
     pub rate_limit: RateLimit,
     /// Only with a `per_day`.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -129,9 +129,7 @@ impl Operation for IndexerList {
                 id,
                 name: script.name,
                 url: script.url,
-                rate_limit: script
-                    .rate_limit
-                    .unwrap_or_else(|| http.default_rate_limit()),
+                rate_limit: script.rate_limit.unwrap_or(RateLimit::INDEXER),
                 sign_in: script.sign_in,
             })
             .collect();

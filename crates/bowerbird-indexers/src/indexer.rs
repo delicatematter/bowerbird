@@ -24,18 +24,14 @@ pub struct Indexer {
     /// The most result pages Bowerbird reads for one search of this Indexer.
     #[serde(default = "default_max_pages")]
     pub max_pages: u32,
-    /// How often Bowerbird may call this Indexer. Unset: its Indexer script's Rate limit, else
-    /// `http.indexer_rate_limit`.
+    /// How often Bowerbird may call this Indexer. Unset: its Indexer script's Rate limit, else 10 a
+    /// minute, 5 at once.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rate_limit: Option<RateLimit>,
     /// Whether Bowerbird polls this Indexer's Feed of newest Releases and judges each new one. Off,
     /// for one whose Feed is no use, the `missing_search` Schedule searches it instead.
     #[serde(default = "default_feed")]
     pub feed: bool,
-    /// The least time between two polls of this Indexer's Feed; the `feed_poll` Schedule decides
-    /// when. Unset: every run.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub feed_interval_minutes: Option<f64>,
     /// Among Releases equal on everything else down to seeders, Bowerbird takes the one from the
     /// Indexer with the lower number. Unset ranks after every Indexer that sets one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -71,15 +67,6 @@ impl ConfigKind for Indexer {
             errors.push(ValidationError::new(
                 "max_pages",
                 format!("must be from 1 to {MAX_PAGES}"),
-            ));
-        }
-        if self
-            .feed_interval_minutes
-            .is_some_and(|minutes| !(minutes.is_finite() && minutes > 0.0))
-        {
-            errors.push(ValidationError::new(
-                "feed_interval_minutes",
-                "must be a number above 0",
             ));
         }
         errors

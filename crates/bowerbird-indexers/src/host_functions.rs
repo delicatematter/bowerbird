@@ -6,7 +6,6 @@ use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, Mutex};
 
 use bowerbird_core::{SecretMarker, percent_encode_marked};
-use jiff::fmt::rfc2822::DateTimeParser;
 use jiff::tz::TimeZone;
 use regex::{Regex, RegexBuilder};
 use rhai::{Array, Dynamic, Engine, EvalAltResult, Map};
@@ -16,18 +15,13 @@ type Answer = Result<Dynamic, Box<EvalAltResult>>;
 /// Registers every Indexer host function on `engine`, before the host is shared.
 pub fn register_host_functions(engine: &mut Engine) {
     engine
-        .register_fn("parse_json", parse_json)
         .register_fn("json", |response: Map| parse_json(&body(&response)?))
-        .register_fn("parse_xml", parse_xml)
-        .register_fn("xml", |response: Map| parse_xml(&body(&response)?))
-        .register_fn("parse_html", |text: &str| crate::html::parse_html(text))
         .register_fn("html", |response: Map| {
             crate::html::parse_html(&body(&response)?)
         })
         .register_fn("from_unix", from_unix)
         .register_fn("date", date)
         .register_fn("date", date_in)
-        .register_fn("rfc2822", rfc2822)
         .register_fn("size", size)
         .register_fn("regex_match", regex_match)
         .register_fn("regex_captures", regex_captures)
@@ -37,13 +31,11 @@ pub fn register_host_functions(engine: &mut Engine) {
         })
         .register_fn("url_encode", |text: &str| percent_encode_marked(text))
         .register_fn("episode_tag", episode_tag)
-        .register_fn("imdb_number", imdb_number)
         .register_fn("access", |name: &str| SecretMarker::new(name).to_string())
         .register_fn("signed_out", |message: &str| failure("signed_out", message))
         .register_fn("site_said", |message: &str| failure("site_said", message))
         .register_fn("changed", |message: &str| failure("changed", message))
         .register_fn("challenge", |message: &str| failure("challenge", message));
-    register_xml(engine);
     crate::html::register_html(engine);
 }
 
@@ -100,15 +92,6 @@ fn read_date(text: &str, format: &str, zone: &TimeZone) -> Dynamic {
             .and_then(|datetime| zone.to_ambiguous_timestamp(datetime).compatible())
     });
     at.map_or_else(|_| text.into(), |at| at.to_string().into())
-}
-
-static RFC2822: DateTimeParser = DateTimeParser::new();
-
-/// As `date`, text it cannot read comes back as it is.
-fn rfc2822(text: &str) -> Dynamic {
-    RFC2822
-        .parse_timestamp(text.trim())
-        .map_or_else(|_| text.into(), |at| at.to_string().into())
 }
 
 /// Bytes in `1.4 GiB`, `700 MB`, `1,4 Go` or `123456`. KB, MB, GB, TB (and Ko, Mo...) are
@@ -234,113 +217,6 @@ fn episode_tag(query: Map) -> Dynamic {
     }
 }
 
-/// The IMDb id's digits without `tt`, as most search APIs take it; `()` when it is none.
-fn imdb_number(id: Dynamic) -> Dynamic {
-    let text = id.to_string();
-    bowerbird_core::title::imdb_id(&text).map_or(Dynamic::UNIT, |id| {
-        id.trim_start_matches("tt").to_owned().into()
-    })
-}
-
-/// An element of a parsed XML document: its local name, attributes, own text and child
-/// elements. Shared, so handing a node around copies nothing.
-#[derive(Debug, Clone)]
-pub struct XmlNode(Arc<Element>);
-
-#[derive(Debug)]
-struct Element {
-    name: String,
-    attributes: Vec<(String, String)>,
-    text: String,
-    children: Vec<XmlNode>,
-}
-
-fn parse_xml(text: &str) -> Result<XmlNode, Box<EvalAltResult>> {
-    let options = roxmltree::ParsingOptions {
-        allow_dtd: true,
-        ..roxmltree::ParsingOptions::default()
-    };
-    let document =
-        roxmltree::Document::parse_with_options(text.trim_start_matches('\u{feff}'), options)
-            .map_err(|e| error(format!("not XML: {e}")))?;
-    Ok(element(document.root_element()))
-}
-
-fn element(node: roxmltree::Node<'_, '_>) -> XmlNode {
-    let mut text = String::new();
-    let mut children = Vec::new();
-    for child in node.children() {
-        if child.is_element() {
-            children.push(element(child));
-        } else if let Some(part) = child.text() {
-            text.push_str(part);
-        }
-    }
-    XmlNode(Arc::new(Element {
-        name: node.tag_name().name().to_owned(),
-        attributes: node
-            .attributes()
-            .map(|a| (a.name().to_owned(), a.value().to_owned()))
-            .collect(),
-        text: text.trim().to_owned(),
-        children,
-    }))
-}
-
-impl XmlNode {
-    fn child(&self, name: &str) -> Option<&XmlNode> {
-        self.0.children.iter().find(|child| child.0.name == name)
-    }
-
-    fn attribute(&self, name: &str) -> Dynamic {
-        self.0
-            .attributes
-            .iter()
-            .find(|(key, _)| key == name)
-            .map_or(Dynamic::UNIT, |(_, value)| value.clone().into())
-    }
-
-    fn descendants(&self, name: &str, found: &mut Array) {
-        for child in &self.0.children {
-            if child.0.name == name {
-                found.push(Dynamic::from(child.clone()));
-            }
-            child.descendants(name, found);
-        }
-    }
-}
-
-fn text_of(node: Option<&XmlNode>) -> Dynamic {
-    node.map(|node| node.0.text.clone())
-        .filter(|text| !text.is_empty())
-        .map_or(Dynamic::UNIT, Dynamic::from)
-}
-
-fn register_xml(engine: &mut Engine) {
-    engine
-        .register_type_with_name::<XmlNode>("XmlNode")
-        .register_get("name", |node: &mut XmlNode| node.0.name.clone())
-        .register_get("children", |node: &mut XmlNode| -> Array {
-            node.0.children.iter().cloned().map(Dynamic::from).collect()
-        })
-        .register_fn("select", |node: &mut XmlNode, name: &str| -> Array {
-            let mut found = Array::new();
-            node.descendants(name, &mut found);
-            found
-        })
-        .register_fn("text", |node: &mut XmlNode| text_of(Some(node)))
-        .register_fn("text", |node: &mut XmlNode, child: &str| {
-            text_of(node.child(child))
-        })
-        .register_fn("attr", |node: &mut XmlNode, name: &str| {
-            node.attribute(name)
-        })
-        .register_fn("attr", |node: &mut XmlNode, child: &str, name: &str| {
-            node.child(child)
-                .map_or(Dynamic::UNIT, |child| child.attribute(name))
-        });
-}
-
 #[cfg(test)]
 mod tests {
     use bowerbird_script::{ScriptHost, ScriptLimits};
@@ -379,7 +255,6 @@ mod tests {
                 #{
                     at: from_unix(body.time),
                     on: date("2024-12-06 18:43", "%Y-%m-%d %H:%M"),
-                    mail: rfc2822("Fri, 06 Dec 2024 19:43:40 +0100"),
                     title: c[1], year: c[2],
                     hd: regex_match(body.name, "1080p"),
                     size: size("1.5 GB"),
@@ -394,7 +269,7 @@ mod tests {
             out,
             json!({
                 "at": "2024-12-06T18:43:40Z", "on": "2024-12-06T18:43:00Z",
-                "mail": "2024-12-06T18:43:40Z", "title": "Film.Name", "year": "2024",
+                "title": "Film.Name", "year": "2024",
                 "hd": true, "size": 1_500_000_000, "bad": "nope",
                 "winter": "2026-12-12T23:13:49Z", "summer": "2026-07-01T10:00:00Z",
             })
@@ -412,27 +287,6 @@ mod tests {
         assert!(error.unwrap_err().to_string().contains("Mars/Olympus"));
     }
 
-    #[test]
-    fn xml() {
-        let out = run(
-            r#"fn main(response) {
-                let doc = response.xml();
-                doc.select("item").map(|item| #{
-                    name: item.text("title"),
-                    link: item.attr("enclosure", "url"),
-                })
-            }"#,
-            json!({"body": r#"<rss><channel>
-                <item><title>A</title><enclosure url="http://x/1"/></item>
-                <item><title>B</title></item>
-            </channel></rss>"#}),
-        );
-        assert_eq!(
-            out,
-            json!([{"name": "A", "link": "http://x/1"}, {"name": "B", "link": null}])
-        );
-    }
-
     /// A marker in a URL stays whole, in its encoded form, so the value is filled
     /// encoded on the wire.
     #[test]
@@ -440,13 +294,13 @@ mod tests {
         let out = run(
             r#"fn main(q) {
                 url("https://site.example/", "/rss/" + access("passkey"),
-                    #{ q: q.name + " " + episode_tag(q), id: imdb_number("tt0133093"), skip: () })
+                    #{ q: q.name + " " + episode_tag(q), skip: () })
             }"#,
             json!({"name": "Severance", "season": 2, "number": 5}),
         );
         assert_eq!(
             out,
-            json!("https://site.example/rss/⟦access:passkey⟧?id=0133093&q=Severance%20S02E05")
+            json!("https://site.example/rss/⟦access:passkey⟧?q=Severance%20S02E05")
         );
     }
 }

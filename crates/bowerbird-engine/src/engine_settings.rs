@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 
+use bowerbird_core::Storage;
 use bowerbird_core::plugin::PlacementMethod;
-use bowerbird_core::{Storage, ValidationError};
 use bowerbird_settings::SettingsSection;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -92,19 +92,6 @@ impl EngineSettings {
             .filter(|m| *m != PlacementMethod::Hardlink)
             .collect()
     }
-
-    fn invalid(&self) -> Vec<ValidationError> {
-        const KEY: &str = "engine.workspace_storage";
-        let mut errors = self.workspace_storage.validate(KEY);
-        let explicit = self.workspace_storage.placement_methods.as_deref();
-        if explicit.is_some_and(|methods| methods.contains(&PlacementMethod::Hardlink)) {
-            errors.push(ValidationError::new(
-                format!("{KEY}.placement_methods"),
-                "a Workspace never hardlinks: a Processor would change the seeding file",
-            ));
-        }
-        errors
-    }
 }
 
 fn seconds(value: u64) -> i64 {
@@ -121,10 +108,6 @@ fn backoff(first_minutes: u64, max_minutes: u64) -> Backoff {
 impl SettingsSection for EngineSettings {
     const KEY: &'static str = "engine";
 
-    fn validate(&self) -> Vec<ValidationError> {
-        self.invalid()
-    }
-
     fn resolve_paths(&mut self, state: &Path) {
         self.workspace_dir = state.join(&self.workspace_dir);
     }
@@ -133,18 +116,14 @@ impl SettingsSection for EngineSettings {
 #[cfg(test)]
 mod tests {
     use bowerbird_core::FilesystemPreset;
-    use bowerbird_core::plugin::PlacementMethod::{BlockShare, Copy, Hardlink};
+    use bowerbird_core::plugin::PlacementMethod::{BlockShare, Copy};
 
     use super::*;
 
-    fn settings(
-        filesystem: FilesystemPreset,
-        explicit: Option<Vec<PlacementMethod>>,
-    ) -> EngineSettings {
+    fn settings(filesystem: FilesystemPreset) -> EngineSettings {
         EngineSettings {
             workspace_storage: Storage {
                 filesystem: Some(filesystem),
-                placement_methods: explicit,
             },
             ..EngineSettings::default()
         }
@@ -153,15 +132,12 @@ mod tests {
     #[test]
     fn a_workspace_never_hardlinks() {
         assert_eq!(
-            settings(FilesystemPreset::Plain, None).workspace_methods(),
+            settings(FilesystemPreset::Plain).workspace_methods(),
             [Copy]
         );
         assert_eq!(
-            settings(FilesystemPreset::Zfs, None).workspace_methods(),
+            settings(FilesystemPreset::Zfs).workspace_methods(),
             [BlockShare, Copy]
         );
-        let explicit = settings(FilesystemPreset::Zfs, Some(vec![Hardlink, Copy])).invalid();
-        let fields: Vec<&str> = explicit.iter().map(|e| e.field.as_str()).collect();
-        assert_eq!(fields, ["engine.workspace_storage.placement_methods"]);
     }
 }

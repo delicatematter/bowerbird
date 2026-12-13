@@ -40,7 +40,7 @@ pub struct RateLimit {
 }
 
 impl RateLimit {
-    /// What an Indexer without its own `rate_limit` gets.
+    /// What an Indexer gets when neither it nor its script sets a `rate_limit`.
     pub const INDEXER: Self = Self {
         per_minute: 10,
         burst: 5,
@@ -105,13 +105,6 @@ impl RateLimitKey {
     /// again at once.
     pub(crate) fn backs_off_on_server_error(&self) -> bool {
         matches!(self, Self::Metadata(_))
-    }
-
-    /// Radarr and Sonarr run on the person's own network: their Rate limit alone paces
-    /// them, without the per-host interval, which would hold an Import of 150 shows to a
-    /// minute.
-    pub(crate) fn own_network(&self) -> bool {
-        matches!(self, Self::Import(_))
     }
 }
 
@@ -291,10 +284,6 @@ impl RateLimiter {
             .entry(key.clone())
             .or_insert_with(|| Service::new(limit, now))
             .limit = limit;
-    }
-
-    pub(crate) fn default_limit(&self) -> RateLimit {
-        self.default
     }
 
     pub(crate) fn limit(&self, key: &RateLimitKey) -> RateLimit {

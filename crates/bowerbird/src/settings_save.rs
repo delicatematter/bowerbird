@@ -184,7 +184,6 @@ async fn a_saved_setting_restarts_serve_and_is_in_force_after() {
     assert!(!*serve.borrow());
 
     let values = json!({
-        "http.indexer_rate_limit": {"per_minute": 7, "burst": 2},
         "downloads.give_up_after_minutes": 90.0,
     });
     let answer = call(&app, "settings_save", json!({ "values": values })).await;
@@ -200,12 +199,6 @@ async fn a_saved_setting_restarts_serve_and_is_in_force_after() {
     assert_eq!(
         running["settings"]["downloads"]["give_up_after_minutes"],
         90.0
-    );
-    let indexers = call(&restarted, "indexer_list", json!({})).await;
-    assert_eq!(
-        indexers["indexers"][0]["rate_limit"],
-        json!({"per_minute": 7, "burst": 2}),
-        "{indexers}"
     );
 }
 

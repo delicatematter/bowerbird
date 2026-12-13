@@ -45,7 +45,7 @@
 ### One save for settings and Config
 **Chose:** `settings_save` in `bowerbird-config` takes setting keys, resets, Config changes and Secrets, checks all of them, then sets the Secrets, applies the Config changes and writes the saved settings inside the store's call.
 **Over:** the page calling `config_apply` and a settings operation in turn.
-**Because:** a subpage holds both (Indexers: the kind and `http.indexer_rate_limit`) and its Save is one action. A failure writing the settings file after Config applied leaves Config applied; both are checked first, so that is an I/O failure only.
+**Because:** a subpage holds both (Indexers: the kind and the `indexers` settings) and its Save is one action. A failure writing the settings file after Config applied leaves Config applied; both are checked first, so that is an I/O failure only.
 
 ### Fields come from the JSON Schema, on the server
 **Chose:** `Field`, read from the schemars schema (`$ref`s resolved, `Option` as nullable, string enums as choices), with defaults from the section's `Default`; `settings_get` and `config_schema` return them.

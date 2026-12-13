@@ -80,7 +80,7 @@ The project (#369): pages read like a control panel, not a narrator. A page show
 **Because:** #491: a Rust type name tells the operator nothing, and an agent calling `settings_save` gets the words a person sees.
 
 ### Each Root is edited in its own panel
-**Chose:** Settings > Library draws each Root of the Library item as one panel under Places on disk: its keys, the probe's filesystem beside `filesystem`, the methods in force beside `placement_methods`, its scan and Read-only in the head. The Library item's panel leaves `roots` out.
+**Chose:** Settings > Library draws each Root of the Library item as one panel under Places on disk: its keys, the probe's filesystem and the methods in force beside `filesystem`, its scan and Read-only in the head. The Library item's panel leaves `roots` out.
 **Over:** the generic map editor inside the Library item, beside read-only Root cards.
 **Because:** #491: two places showed each path and the map editor left a blank column beside each Root's keys.
 

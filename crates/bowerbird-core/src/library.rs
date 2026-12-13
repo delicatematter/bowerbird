@@ -103,7 +103,6 @@ impl ConfigKind for Library {
             if let Err(message) = ConfigItemId::try_new(id.as_str()) {
                 errors.push(ValidationError::new(field.clone(), message));
             }
-            errors.extend(root.storage.validate(&format!("{field}.storage")));
             // Relative to what would depend on the working directory of whoever applied it.
             if !root.path.is_absolute() {
                 errors.push(ValidationError::new(

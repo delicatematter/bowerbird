@@ -543,7 +543,7 @@ function RootPanel(props: {
   const held = status && status.held.files > 0 ? status.held : undefined;
   const readOnly = status ? rootReadOnly(status) : false;
   const probe = status?.probe;
-  const fromConfig = status && (status.storage.placement_methods != null || status.storage.filesystem != null);
+  const fromConfig = status?.storage.filesystem != null;
   // Without Config or a probe the methods are only a default guess: say nothing about them.
   const known = status && !readOnly && (fromConfig || probe?.found != null);
   const access: Access = {
@@ -552,26 +552,25 @@ function RootPanel(props: {
     pinned: (key) => at(value, key) !== undefined,
     errorOf: (key) => errors.find((error) => error.field === `roots.${id}.${key}`)?.message,
     note: (shown) => {
-      if (shown.key === "storage.filesystem") {
-        if (probe?.found) {
-          return (
-            <span className="muted">
-              {probe.found.filesystem} · checked <Ago at={probe.probed_at} />
-            </span>
-          );
-        }
-        if (probe?.error) {
-          return (
-            <span className="trouble">
-              Check failed <Ago at={probe.probed_at} />: {probe.error}
-            </span>
-          );
-        }
-      }
-      if (shown.key === "storage.placement_methods" && known) {
-        return <span className="muted">{status.effective_methods.map((method) => PLACEMENT_METHOD_WORDS[method]).join("; then ")}</span>;
-      }
-      return null;
+      if (shown.key !== "storage.filesystem") return null;
+      const checked = probe?.found ? (
+        <span className="muted">
+          {probe.found.filesystem} · checked <Ago at={probe.probed_at} />
+        </span>
+      ) : probe?.error ? (
+        <span className="trouble">
+          Check failed <Ago at={probe.probed_at} />: {probe.error}
+        </span>
+      ) : null;
+      const methods = known ? (
+        <span className="muted">{status.effective_methods.map((method) => PLACEMENT_METHOD_WORDS[method]).join("; then ")}</span>
+      ) : null;
+      if (!checked || !methods) return checked ?? methods;
+      return (
+        <>
+          {checked} · {methods}
+        </>
+      );
     },
   };
   return (

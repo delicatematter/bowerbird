@@ -125,10 +125,6 @@ impl IndexerProtocol for FakeIndexerProtocol {
         false
     }
 
-    fn feed_interval_minutes(&self) -> Option<f64> {
-        None
-    }
-
     fn priority(&self) -> Option<u32> {
         None
     }
