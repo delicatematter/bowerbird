@@ -19,6 +19,7 @@ use bowerbird_core::{
     RefusalCause, Release, Title, Want, WarningKind, date,
 };
 use bowerbird_library::guard::{self, Clearance, Cleared, Overwrite};
+use bowerbird_library::media_file::Header;
 use bowerbird_library::{
     FEATURE_LENGTH, LibraryPath, LibraryScan, LibraryScanInput, LibraryScanOutput, MediaFile,
     NewMediaFile, RootChoice, RootChooser, TitleRoots, gauges, media_file, naming, root_storage,
@@ -3228,8 +3229,10 @@ impl Engine {
                 running: decide::running_of(title.kind, &running, &part_ids),
             };
             let mut unchecked_why = None;
+            let mut header = Header::default();
             let checked = match plugins.container_reader.read(&path).await {
                 Ok(Some(container)) => {
+                    header = Header::from(&container);
                     verify::verify(title.kind, &container, claimed, measured, profile)
                         .map(|v| {
                             parsed.quality = v.quality;
@@ -3274,11 +3277,11 @@ impl Engine {
                     return refused(Stage::Place, &wanted, (cause, reason), steps);
                 }
             }
-            verified.push((path, parts, parsed, unchecked_why));
+            verified.push((path, parts, parsed, unchecked_why, header));
         }
         let mut media_files = Vec::new();
         let mut events = Vec::new();
-        for (path, parts, parsed, unchecked_why) in verified {
+        for (path, parts, parsed, unchecked_why, header) in verified {
             let existing = {
                 let (part, id) = (parts[0].clone(), root_id.clone());
                 self.inner
@@ -3336,6 +3339,7 @@ impl Engine {
                         quality: parsed.quality,
                         revision: parsed.revision,
                         unchecked: unchecked_why,
+                        header,
                     }));
                     events.extend(parts.iter().map(|part| Event::PartAvailable {
                         title: title.clone(),
@@ -3391,6 +3395,7 @@ impl Engine {
                     quality: parsed.quality,
                     revision: parsed.revision,
                     unchecked: unchecked_why,
+                    header,
                 });
                 events.push(Event::PartAvailable {
                     title: title.clone(),
@@ -4170,14 +4175,39 @@ fn wants_better(
     compiled: &mut HashMap<ProfileId, Option<CompiledProfile>>,
     part: &WantedPart,
 ) -> Result<bool, StoreError> {
+    Ok(judge_held(connection, profiles, compiled, part)?.wants_better)
+}
+
+/// How the Part's Profile judges its file on disk.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct HeldJudgement {
+    /// The Level it meets, 0 the best; `None` when it meets none.
+    pub level: Option<usize>,
+    pub wants_better: bool,
+}
+
+/// [`wants_better`] with the Level the file meets: the one judgement the comb and
+/// `title_get` read. The store's thread only.
+pub(crate) fn judge_held(
+    connection: &rusqlite::Connection,
+    profiles: &Profiles,
+    compiled: &mut HashMap<ProfileId, Option<CompiledProfile>>,
+    part: &WantedPart,
+) -> Result<HeldJudgement, StoreError> {
     let file = on_disk(connection, &part.part)?;
     let profile = compiled
         .entry(part.profile_id.clone())
         .or_insert_with_key(|id| profiles.compiled(id).ok());
-    Ok(profile
-        .as_ref()
-        .zip(file)
-        .is_some_and(|(profile, file)| profile.wants_better(&file.quality, file.measured)))
+    let Some((profile, file)) = profile.as_ref().zip(file) else {
+        return Ok(HeldJudgement::default());
+    };
+    Ok(HeldJudgement {
+        level: profile
+            .fit(&file.quality, file.measured)
+            .ok()
+            .map(|fit| fit.level),
+        wants_better: profile.wants_better(&file.quality, file.measured),
+    })
 }
 
 /// What searching the Title now starts, as [`missing_or_wanting_better`] judges it for the

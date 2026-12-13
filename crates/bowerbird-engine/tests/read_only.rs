@@ -400,6 +400,7 @@ async fn gone_from(world: &World, name: &str, root: &str) -> (TitleId, WarningId
                     quality: Quality::default(),
                     revision: Revision::default(),
                     unchecked: None,
+                    header: Default::default(),
                 },
             )?;
             media_file::mark_gone(c, &root, &[path])?;

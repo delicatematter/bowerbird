@@ -1,6 +1,6 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
-use bowerbird_core::id::{ProfileId, RootId, WantId, WarningId};
+use bowerbird_core::id::{PartId, ProfileId, RootId, WantId, WarningId};
 use bowerbird_core::{
     CallContext, ErrorKind, EventBus, ExternalIds, Kind, KindReceiver, Library, Limit, NoInput,
     Offset, Operation, OperationError, Page, Part, PartChange, Registry, RegistryError, Scope,
@@ -370,15 +370,20 @@ pub struct DatedPart {
     pub out_date: Option<String>,
     /// Out today.
     pub out: bool,
+    /// From the metadata source; absent when it gives none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub running_minutes: Option<u32>,
 }
 
-/// `parts` must be sorted by season, as `want::parts` returns them.
-pub fn by_season(parts: Vec<Part>, today: &str) -> Vec<PartGroup> {
+/// `parts` must be sorted by season, as `want::parts` returns them; `running` is
+/// `want::running_minutes`.
+pub fn by_season(parts: Vec<Part>, running: &HashMap<PartId, u32>, today: &str) -> Vec<PartGroup> {
     let mut groups: Vec<PartGroup> = Vec::new();
     for part in parts {
         let dated = DatedPart {
             out_date: part.release_dates.out_date(),
             out: part.release_dates.is_out(today),
+            running_minutes: running.get(&part.id).copied(),
             part,
         };
         match groups.last_mut() {
@@ -405,7 +410,8 @@ pub struct WantGet {
 impl Operation for WantGet {
     const NAME: &'static str = "want_get";
     const DESCRIPTION: &'static str = "Get one open Want: its Title, Profile, Scope and \
-        progress, with the Title's Parts. `needs_pick`: its name fits several Titles; \
+        progress, with the Title's Parts, each with its release dates, `out_date` and \
+        `running_minutes`. `needs_pick`: its name fits several Titles; \
         match_attempt_list has them, want_match with a tmdb_id picks one. \
         `read_only`: its Root (`read_only_root`) is read-only, so no Job starts for it. \
         `missed` says why the last search of a missing film or episode took nothing: \
@@ -433,10 +439,12 @@ impl Operation for WantGet {
                     &read_only_root_of,
                     std::slice::from_mut(&mut want),
                 )?;
-                let parts = want::parts(connection, &want.want.title.id)?;
+                let title_id = &want.want.title.id;
+                let parts = want::parts(connection, title_id)?;
+                let running = want::running_minutes(connection, title_id)?;
                 Ok(WantGetOutput {
                     want,
-                    seasons: by_season(parts, &date::today()),
+                    seasons: by_season(parts, &running, &date::today()),
                 })
             })
             .await?;

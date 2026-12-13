@@ -167,6 +167,8 @@ export type DatedPart = {
   /** `YYYY-MM-DD`, UTC; null with no date known. */
   out_date: string | null;
   release_dates: ReleaseDates;
+  /** From the metadata source; absent when it gives none. */
+  running_minutes?: number | null;
   /**
    * Shows numbered by season; `None` for a film, and for a show Part a scan adopted by
    * air date or Absolute number before any match.
@@ -1060,26 +1062,6 @@ export type MatchAttempt = {
   /** The pending Want; absent for a Title a scan adopted, which has none. */
   want_id: WantId | null;
   year: number | null;
-};
-
-/** A media file: one file in the Library, for one Part it holds. */
-export type MediaFile = {
-  /** RFC 3339, UTC: when it was recorded, or last recorded again at its path. */
-  added_at: string;
-  bytes: number;
-  id: MediaFileId;
-  part_id: PartId;
-  path: LibraryPath;
-  /** 1, 2, ... for a film stored in several files (cd1, cd2): together they are its file. */
-  piece: number | null;
-  quality: Quality;
-  revision: Revision;
-  root_id: RootId;
-  /**
-   * The container is one Bowerbird does not read. A placed one had only its size held
-   * to the Profile's Levels; an adopted one, like every adopted file, was not checked.
-   */
-  unchecked: Unchecked | null;
 };
 
 /** A media file's id, `media_file_` and 17 letters or digits. */
@@ -2040,6 +2022,37 @@ export type TitleFacts = {
   studios: string[];
 };
 
+/** A live media file, judged under its Title's Profile as the comb judges it. */
+export type TitleFile = {
+  /** RFC 3339, UTC: when it was recorded, or last recorded again at its path. */
+  added_at: string;
+  bytes: number;
+  height?: number | null;
+  id: MediaFileId;
+  /**
+   * The Level of the Title's Profile its Part's file meets, 1 the best; null without a
+   * Profile, or when it meets none, which is never replaced.
+   */
+  level: number | null;
+  part_id: PartId;
+  path: LibraryPath;
+  /** 1, 2, ... for a film stored in several files (cd1, cd2): together they are its file. */
+  piece: number | null;
+  quality: Quality;
+  revision: Revision;
+  root_id: RootId;
+  running_seconds?: number | null;
+  /**
+   * The container is one Bowerbird does not read. A placed one had only its size held
+   * to the Profile's Levels; an adopted one, like every adopted file, was not checked.
+   */
+  unchecked: Unchecked | null;
+  /** The Profile still looks for better than it: the comb searches for an upgrade. */
+  wants_better: boolean;
+  /** The first video track's picture size. */
+  width?: number | null;
+};
+
 /** A Title's id, `title_` and 17 letters or digits. */
 export type TitleId = string;
 
@@ -2873,7 +2886,7 @@ export type TitleGetOutput = {
   /** Its running Jobs, last changed first: an upgrade's too, which no Want shows. */
   jobs: Job[];
   /** Live media files only, by Part. */
-  media_files: MediaFile[];
+  media_files: TitleFile[];
   /** Of `parts_out`, the ones `available`. */
   parts_available: number;
   /** Parts `missing`. */

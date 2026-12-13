@@ -31,7 +31,12 @@
   },
   {
     "file": "src/pages/TitlePage.tsx",
-    "text": "x x on disk.",
+    "text": "x x on disk; scans skip x .",
+    "reason": "A destructive action's consequence, kept as a sentence (docs/architecture/ui.md)."
+  },
+  {
+    "file": "src/pages/TitlePage.tsx",
+    "text": "Its Want is cancelled.",
     "reason": "A destructive action's consequence, kept as a sentence (docs/architecture/ui.md)."
   },
   {

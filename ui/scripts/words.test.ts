@@ -1,8 +1,19 @@
 // node --test scripts/
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { Feed, ListedIndexer } from "../src/types.ts";
-import { configItemWords, inClientWords, indexerState, newestFirst, partWord, seasonWords } from "../src/words.ts";
+import type { Feed, ListedIndexer, TitleFile } from "../src/types.ts";
+import {
+  configItemWords,
+  containerLabel,
+  headerLabels,
+  inClientWords,
+  indexerState,
+  newestFirst,
+  partWord,
+  revisionWord,
+  seasonWords,
+  upgradeWord,
+} from "../src/words.ts";
 
 test("seasons newest first, an unnumbered group after them, Specials last", () => {
   const seasons = [0, 1, null, 3, 2].map((season) => ({ season }));
@@ -61,4 +72,31 @@ test("a Specials season with skipped specials that have all aired counts only th
   const counts = { parts_missing: 0, parts_needs_help: 0, parts_processing: 0, parts_unreleased: 0 };
   const parts = Array.from({ length: 30 }, () => ({ out: true }));
   assert.equal(seasonWords({ ...counts, parts_available: 2, parts_out_all: 2, parts }), "2 of 2 episodes in library");
+});
+
+test("a file's header facts: runtime, picture and overall bitrate, each absent until read", () => {
+  const file = (more: Partial<TitleFile>) => ({ bytes: 2_700_000_000, ...more }) as TitleFile;
+  assert.deepEqual(headerLabels(file({ running_seconds: 7860, width: 3840, height: 1608 })), {
+    runtime: "131\u00a0min",
+    picture: "3840\u00d71608",
+    bitrate: "2.7\u00a0Mb/s",
+  });
+  assert.deepEqual(headerLabels(file({})), { runtime: undefined, picture: undefined, bitrate: undefined });
+  assert.equal(containerLabel("National Treasure (2004)/National Treasure (2004).mkv"), "MKV");
+  assert.equal(containerLabel("README"), undefined);
+});
+
+test("Proper and Repack only for a redone release", () => {
+  assert.equal(revisionWord({ version: 1, repack: false }), undefined);
+  assert.equal(revisionWord({ version: 2, repack: false }), "Proper");
+  assert.equal(revisionWord({ version: 2, repack: true }), "Repack");
+});
+
+test("a held file's upgrade word: none without a Profile, then Upgrade, Top or Never", () => {
+  const file = (level: number | null, wants_better: boolean) => ({ level, wants_better }) as TitleFile;
+  assert.equal(upgradeWord(file(null, false), false), undefined);
+  assert.equal(upgradeWord(file(2, true), true)?.word, "Upgrade");
+  assert.equal(upgradeWord(file(1, false), true)?.word, "Top");
+  assert.equal(upgradeWord(file(null, false), true)?.word, "Never");
+  assert.equal(upgradeWord(file(null, true), true)?.word, "Upgrade", "a cam is always replaced");
 });

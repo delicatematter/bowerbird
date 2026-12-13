@@ -1,5 +1,5 @@
 // The one Profile control.
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { ErrorBox, Loading, useAction, useChoices } from "./common";
 import { Link } from "./router";
 import { profileWords } from "./words";
@@ -16,8 +16,10 @@ export function ProfileSelect(props: {
   id?: string;
   label?: string;
   describedBy?: string;
+  /** A word beside the box, such as how the Profile judges a held file. */
+  beside?: ReactNode;
 }) {
-  const { value, onChange, never, disabled, id, label = "Profile", describedBy } = props;
+  const { value, onChange, never, disabled, id, label = "Profile", describedBy, beside } = props;
   const choices = useChoices();
   if (choices.status === "loading") return <Loading />;
   if (choices.status === "failed") return <ErrorBox error={choices.error} />;
@@ -36,6 +38,7 @@ export function ProfileSelect(props: {
           ))}
           {never && <option value={NEVER}>{NEVER}</option>}
         </select>
+        {beside}
         <Link to="/settings/profiles">Profiles</Link>
       </span>
       {chosen && <span className="profile-levels muted">{profileWords(chosen)}</span>}
@@ -48,8 +51,9 @@ export function ProfileSetting(props: {
   current: string | null;
   onChoose: (profileId: string) => Promise<unknown>;
   onNever?: () => Promise<unknown>;
+  beside?: ReactNode;
 }) {
-  const { onChoose, onNever } = props;
+  const { onChoose, onNever, beside } = props;
   const current = props.current ?? (onNever ? NEVER : "");
   const action = useAction();
   const [picked, setPicked] = useState<string>();
@@ -61,7 +65,7 @@ export function ProfileSetting(props: {
   };
   return (
     <>
-      <ProfileSelect value={picked ?? current} onChange={choose} never={!!onNever} disabled={action.pending} />
+      <ProfileSelect value={picked ?? current} onChange={choose} never={!!onNever} disabled={action.pending} beside={beside} />
       {action.error && <ErrorBox error={action.error} />}
     </>
   );

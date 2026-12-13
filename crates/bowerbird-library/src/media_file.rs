@@ -6,7 +6,7 @@ use std::path::Path;
 
 use bowerbird_core::FileNumbering;
 use bowerbird_core::id::{MediaFileId, PartId, RootId, TitleId};
-use bowerbird_core::plugin::{Unchecked, unchecked};
+use bowerbird_core::plugin::{Container, Unchecked, unchecked};
 use bowerbird_core::{ExternalIds, Kind, Part, PartState, Quality, Resolution, Revision, date};
 use bowerbird_store::record::{decode, encode};
 use bowerbird_store::{StoreError, Tables, want};
@@ -171,6 +171,7 @@ pub fn adopt(
                     quality: file.film.parsed.quality,
                     revision: file.film.parsed.revision,
                     unchecked: unchecked_on_disk(&piece.path),
+                    header: Header::default(),
                 },
                 number,
             )?;
@@ -242,6 +243,7 @@ pub fn adopt(
                         quality: episode.quality,
                         revision: episode.revision,
                         unchecked: unchecked_on_disk(&episode.path),
+                        header: Header::default(),
                     },
                 )?;
                 adoption.adopted.push(Adopted {
@@ -375,21 +377,49 @@ pub fn known_paths(
     Ok(rows.collect::<Result<_, _>>()?)
 }
 
-/// Live paths of the Root whose recorded resolution is unknown: a scan opens them again for it.
-pub fn unknown_resolution(
-    connection: &Connection,
-    root_id: &RootId,
-) -> Result<HashSet<LibraryPath>, StoreError> {
+/// Live paths of the Root a scan opens again: for their unknown resolution, or for a
+/// [`Header`] they lack in a container Bowerbird reads. A file whose headers say neither
+/// length nor picture is opened at every scan: #797 marks one that will not parse.
+#[derive(Debug, Default)]
+pub struct ToReadAgain {
+    pub unknown_resolution: HashSet<LibraryPath>,
+    pub no_header: HashSet<LibraryPath>,
+}
+
+impl ToReadAgain {
+    pub fn contains(&self, path: &LibraryPath) -> bool {
+        self.unknown_resolution.contains(path) || self.no_header.contains(path)
+    }
+}
+
+pub fn to_read_again(connection: &Connection, root_id: &RootId) -> Result<ToReadAgain, StoreError> {
     let mut statement = connection.prepare(
-        "SELECT DISTINCT path FROM media_file
+        "SELECT path, json_extract(body, '$.quality.resolution') IS NULL,
+             json_extract(body, '$.running_seconds') IS NULL
+                 AND json_extract(body, '$.width') IS NULL
+                 AND json_extract(body, '$.unchecked') IS NULL
+         FROM media_file
          WHERE root_id = ?1 AND json_extract(body, '$.replaced_by') IS NULL
-             AND json_extract(body, '$.gone_at') IS NULL
-             AND json_extract(body, '$.quality.resolution') IS NULL",
+             AND json_extract(body, '$.gone_at') IS NULL",
     )?;
     let rows = statement.query_map([root_id.as_str()], |row| {
-        row.get::<_, String>(0).map(LibraryPath::new)
+        Ok((
+            LibraryPath::new(row.get::<_, String>(0)?),
+            row.get::<_, bool>(1)?,
+            row.get::<_, bool>(2)?,
+        ))
     })?;
-    Ok(rows.collect::<Result<_, _>>()?)
+    let mut to_read = ToReadAgain::default();
+    for row in rows {
+        let (path, unknown_resolution, no_header) = row?;
+        if unknown_resolution {
+            to_read.unknown_resolution.insert(path.clone());
+        }
+        if no_header {
+            to_read.no_header.insert(path);
+        }
+    }
+    Ok(to_read)
 }
 
 /// Gives the live files at `path` whose resolution is unknown `resolution`; any other is
@@ -410,6 +440,28 @@ pub fn fill_resolution(
     )? {
         file.quality.resolution = Some(resolution);
         write(connection, &file)?;
+    }
+    Ok(())
+}
+
+/// Gives the live files at `path` that have no [`Header`] `header`.
+pub fn fill_header(
+    connection: &Connection,
+    root_id: &RootId,
+    path: &LibraryPath,
+    header: Header,
+) -> Result<(), StoreError> {
+    for mut file in read(
+        connection,
+        "SELECT id, body FROM media_file
+         WHERE root_id = ?1 AND path = ?2 AND json_extract(body, '$.replaced_by') IS NULL
+             AND json_extract(body, '$.gone_at') IS NULL",
+        (root_id.as_str(), path.as_str()),
+    )? {
+        if file.header == Header::default() {
+            file.header = header;
+            write(connection, &file)?;
+        }
     }
     Ok(())
 }
@@ -481,6 +533,32 @@ pub struct NewMediaFile {
     /// The container is one Bowerbird does not read. A placed one had only its size held
     /// to the Profile's Levels; an adopted one, like every adopted file, was not checked.
     pub unchecked: Option<Unchecked>,
+    pub header: Header,
+}
+
+/// What a media file's container headers say, as Verify or a scan read them. Each is absent
+/// when unread or unsaid; a scan fills a file that has none.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct Header {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub running_seconds: Option<u32>,
+    /// The first video track's picture size.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub width: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub height: Option<u32>,
+}
+
+impl From<&Container> for Header {
+    fn from(container: &Container) -> Self {
+        Self {
+            running_seconds: container
+                .duration
+                .map(|duration| u32::try_from(duration.as_secs()).unwrap_or(u32::MAX)),
+            width: container.picture.map(|picture| picture.width),
+            height: container.picture.map(|picture| picture.height),
+        }
+    }
 }
 
 /// A media file: one file in the Library, for one Part it holds.
@@ -509,6 +587,8 @@ pub struct MediaFile {
     pub gone_at: Option<String>,
     /// 1, 2, ... for a film stored in several files (cd1, cd2): together they are its file.
     pub piece: Option<u32>,
+    #[serde(flatten)]
+    pub header: Header,
 }
 
 /// An adopted file is never verified; this records only whether its container is one
@@ -548,6 +628,7 @@ fn record_piece(
         replaced_by: None,
         gone_at: None,
         piece,
+        header: file.header,
     };
     write(connection, &recorded)?;
     Ok(recorded.id)
@@ -916,6 +997,7 @@ mod tests {
                     },
                     revision: Revision::default(),
                     unchecked: None,
+                    header: Header::default(),
                 };
                 let title = |kind, name| {
                     want::title_for(c, kind, name, None, &ExternalIds::default())
@@ -1010,6 +1092,7 @@ mod tests {
                         quality: Quality::default(),
                         revision: Revision::default(),
                         unchecked: None,
+                        header: Default::default(),
                     },
                 )?;
                 let mut second = read_one(connection, &id)?.unwrap();

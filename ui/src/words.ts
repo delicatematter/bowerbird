@@ -14,7 +14,6 @@ import type {
   Kind,
   LevelSummary,
   ListedIndexer,
-  MediaFile,
   MetadataSourceName,
   Missed,
   Part,
@@ -23,6 +22,8 @@ import type {
   PlacementMethod,
   ProfileSummary,
   Quality,
+  Revision,
+  TitleFile,
   TitleSummary,
   RuledOut,
   Scope,
@@ -229,7 +230,7 @@ const AUDIO_WORDS: Record<string, string> = {
 
 /** "Blu-ray 2160p remux, HEVC, HDR10, TrueHD, 65.8 GB": the one way a quality is written. */
 export function qualityLabel(quality: Quality): string {
-  // A scanned file's Quality comes from its name; Bowerbird never probes the video.
+  // A scanned file's Quality comes from its name; only its resolution may come from its headers.
   const words = [
     leadWords(quality) ?? "Quality unknown",
     quality.codec && (CODEC_WORDS[quality.codec] ?? quality.codec),
@@ -253,8 +254,47 @@ export function sizeLabel(bytes: number, unitOf: number = bytes): string {
   return unit ? `${(bytes / unit[0]).toFixed(1)}\u00a0${unit[1]}` : `${bytes}\u00a0B`;
 }
 
-export function fileLabel(file: MediaFile): string {
+export function fileLabel(file: TitleFile): string {
   return qualityLabel({ ...file.quality, size: file.bytes });
+}
+
+/** "Proper" or "Repack" for a redone release; nothing for a first one. */
+export function revisionWord(revision: Revision): string | undefined {
+  if (revision.version <= 1) return undefined;
+  return revision.repack ? "Repack" : "Proper";
+}
+
+/** "131 min". */
+export const minutesLabel = (minutes: number) => `${minutes}\u00a0min`;
+
+/** What the file's headers say, each absent until a scan or Verify read it. */
+export function headerLabels(file: TitleFile): { runtime?: string; picture?: string; bitrate?: string } {
+  const seconds = file.running_seconds;
+  return {
+    runtime: seconds ? minutesLabel(Math.round(seconds / 60)) : undefined,
+    picture: file.width && file.height ? `${file.width}\u00d7${file.height}` : undefined,
+    // Overall: the whole file's bytes over its length, audio and subtitles included.
+    bitrate: seconds ? `${((file.bytes * 8) / seconds / 1e6).toFixed(1)}\u00a0Mb/s` : undefined,
+  };
+}
+
+/** "MKV": the file's extension. */
+export function containerLabel(path: string): string | undefined {
+  const name = path.slice(path.lastIndexOf("/") + 1);
+  const dot = name.lastIndexOf(".");
+  return dot > 0 ? name.slice(dot + 1).toUpperCase() : undefined;
+}
+
+/**
+ * A held file as its Title's Profile judges it (`title_get`): Upgrade while a better one is searched
+ * for, Top at the Profile's best, Never when it meets no Level, which is never replaced. None
+ * without a Profile: the Profile select says never upgrade.
+ */
+export function upgradeWord(file: TitleFile, profiled: boolean): { word: string; tone: string } | undefined {
+  if (!profiled) return undefined;
+  if (file.wants_better) return { word: "Upgrade", tone: "wait" };
+  if (file.level != null) return { word: "Top", tone: "done" };
+  return { word: "Never", tone: "off" };
 }
 
 export const pad = (n: number) => String(n).padStart(2, "0");

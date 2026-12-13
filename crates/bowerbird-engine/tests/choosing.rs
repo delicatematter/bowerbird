@@ -941,6 +941,32 @@ async fn a_new_profile_wanting_better_searches_a_held_film_at_once() {
     assert_eq!(h.taken(), ["Dune.2021.1080p.BluRay.x265-A"]);
 }
 
+/// `title_get` judges a held file as the comb does (#771): at its Profile's top it wants
+/// nothing better; under a Profile with a higher Level it does; without one, never.
+#[tokio::test]
+async fn title_get_says_whether_the_profile_wants_better_than_the_held_file() {
+    let h = Harness::with_profiles(Way::Search, held_profiles()).await;
+    h.held_720p(4).await;
+    let judged = || async {
+        let got = h
+            .call("title_get", json!({ "title_id": h.title_id }))
+            .await
+            .unwrap();
+        let file = &got["media_files"][0];
+        (file["level"].clone(), file["wants_better"].clone())
+    };
+    assert_eq!(
+        judged().await,
+        (json!(1), json!(false)),
+        "p: 720p is its top"
+    );
+    h.set_title_profile("q").await;
+    assert_eq!(judged().await, (json!(2), json!(true)), "q: 1080p above it");
+    let never = json!({ "title_id": h.title_id, "never_upgrade": true });
+    h.call("title_set", never).await.unwrap();
+    assert_eq!(judged().await, (Value::Null, json!(false)), "no Profile");
+}
+
 /// The Title page reads a held film's upgrade from `title_get` (#664): collecting, then
 /// downloading with its progress and Release, while the Part stays `available`; placed,
 /// only the new file.

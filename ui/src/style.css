@@ -1765,6 +1765,16 @@ td time {
   overflow-x: auto;
 }
 
+.file-facts {
+  width: auto;
+}
+
+.file-facts .file-path td {
+  height: auto;
+  padding-top: 0;
+  border-top: 0;
+}
+
 .cell-note {
   display: block;
   color: var(--mute);
@@ -2886,6 +2896,40 @@ button.help-mark:focus-visible {
 @media (max-width: 40rem) {
   .account a {
     display: none;
+  }
+
+  /* Each value carries its unit, so a phone shows them as one wrapped line, no heads. */
+  .file-facts thead {
+    display: none;
+  }
+
+  .file-facts,
+  .file-facts tbody,
+  .file-facts .file-path,
+  .file-facts .file-path td {
+    display: block;
+  }
+
+  .file-facts .file-path td {
+    padding: 0 10px 8px;
+  }
+
+  .file-facts tr:first-child {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px 14px;
+    padding: 8px 10px 4px;
+  }
+
+  .file-facts tr:first-child td {
+    height: auto;
+    padding: 0;
+    border: 0;
+    text-align: left;
+  }
+
+  .file-facts tbody + tbody tr:first-child {
+    border-top: 1px solid var(--rule);
   }
 
   .save-bar.top {

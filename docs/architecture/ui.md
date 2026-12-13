@@ -166,6 +166,12 @@ The project (#369): pages read like a control panel, not a narrator. A page show
 **Because:** the operation that acts says what it will do, so an agent gets the same answer and the UI does not mirror what a setting means.
 **Revisit if:** removing gains choices per call (delete or keep), when the plan becomes a question.
 
+### A held film's upgrade word comes from `title_get`
+**Chose:** beside the Profile, one word from `title_get`'s `wants_better` and `level`: Upgrade, Top, or Never when the file meets no Level; none without a Profile.
+**Over:** the page judging the file against the Profile's Levels.
+**Because:** the judgement is the comb's (`CompiledProfile::wants_better`), and a page copy would drift.
+**Revisit if:** the page needs the judgement of a Profile the Title does not have.
+
 ### A Want's one state word comes from the server
 **Chose:** `WantState` on every Want, `TitleSummary` and `Known`, the first of a fixed list that holds (vocabulary.md, Want states); a show adds its counts by state. Wants sorts by it on the server.
 **Over:** each page deriving a word from `progress`, as before.

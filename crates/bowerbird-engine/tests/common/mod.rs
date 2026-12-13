@@ -244,6 +244,7 @@ pub fn hold(
             quality: serde_json::from_str(quality)?,
             revision: Revision::default(),
             unchecked: None,
+            header: Default::default(),
         },
     )
 }

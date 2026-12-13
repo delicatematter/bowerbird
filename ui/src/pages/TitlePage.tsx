@@ -28,7 +28,6 @@ import type {
   DownloadProgress,
   LibraryUnmatchedOutput,
   MatchAttemptListOutput,
-  MediaFile,
   Part,
   PartGroup,
   PartState,
@@ -37,6 +36,7 @@ import type {
   Scope,
   TagListOutput,
   Title,
+  TitleFile,
   TitleGetOutput,
   TitleSummary,
   TitleRemoveOutput,
@@ -49,7 +49,12 @@ import {
   UNCHECKED_LABEL,
   UNMATCHABLE_SHORT,
   WANT_STATE_LABEL,
+  containerLabel,
   dateLabel,
+  headerLabels,
+  minutesLabel,
+  revisionWord,
+  upgradeWord,
   downloadsLabel,
   episodeCode,
   episodesLabel,
@@ -139,7 +144,7 @@ export function TitlePage(props: { titleId: string; onTab: (lit: LitTab) => void
   const ordered = newestFirst(seasons);
   // One season opens: the newest that holds or wants an episode. Specials stay closed.
   const opened = ordered.find((group) => group.season !== 0 && group.parts.some((part) => part.state !== "skipped"));
-  const filesByPart = new Map<string, MediaFile[]>();
+  const filesByPart = new Map<string, TitleFile[]>();
   for (const file of files) {
     filesByPart.set(file.part_id, [...(filesByPart.get(file.part_id) ?? []), file]);
   }
@@ -168,7 +173,10 @@ export function TitlePage(props: { titleId: string; onTab: (lit: LitTab) => void
           <h1>{title.name}</h1>
           <p className="meta">
             <KindTag kind={title.kind} />
-            {title.year != null ? <span className="figure">{title.year}</span> : "Year unknown"}
+            {title.year != null ? <Year year={title.year} part={show ? undefined : parts[0]} /> : "Year unknown"}
+            {!show && parts[0]?.running_minutes != null && (
+              <span className="figure">{minutesLabel(parts[0].running_minutes)}</span>
+            )}
             {title.ids.tmdb_id != null && (
               <a
                 href={`https://www.themoviedb.org/${show ? "tv" : "movie"}/${title.ids.tmdb_id}`}
@@ -187,7 +195,7 @@ export function TitlePage(props: { titleId: string; onTab: (lit: LitTab) => void
           </p>
           {!want && <Unmatched title={title} />}
           <SearchBetter title={title} parts={parts} />
-          <Remove title={title} />
+          <Remove title={title} wanted={!!want} />
           <TagEditor title={title} />
         </div>
         <Facts
@@ -395,7 +403,7 @@ function Facts(props: {
   summary: TitleSummary;
   want: TitleGetOutput["want"];
   parts: DatedPart[];
-  files: MediaFile[];
+  files: TitleFile[];
   gone: Map<string, string>;
   upgrades: Map<string, Job>;
   onWant?: () => void;
@@ -404,14 +412,16 @@ function Facts(props: {
   const { title, downloads } = summary;
   const show = isShow(title.kind);
   const part = show ? undefined : parts[0];
-  const qualities = [...new Set(files.map((file) => qualityLabel({ ...file.quality, size: null })))];
+  // A film's pieces share its one Part, so one judgement.
+  const held = show ? undefined : files[0];
   return (
     <dl className="facts">
       {want ? (
         <>
           <dt>State</dt>
-          <dd>
+          <dd className="film-state">
             <WantPill state={want.state} to={`/wants/${want.id}`} />
+            {part && <ReleaseDate part={part} />}
           </dd>
         </>
       ) : show ? (
@@ -459,14 +469,6 @@ function Facts(props: {
           </dd>
         </>
       )}
-      {!show && files.length > 0 && (
-        <>
-          <dt>Quality</dt>
-          <dd>{qualities.join(" · ")}</dd>
-          <dt>Size</dt>
-          <dd>{sizeLabel(files.reduce((sum, file) => sum + file.bytes, 0))}</dd>
-        </>
-      )}
       <dt>Root</dt>
       <dd>
         <RootValue title={title} />
@@ -477,6 +479,7 @@ function Facts(props: {
           current={title.never_upgrade ? null : (title.profile_id ?? "")}
           onChoose={(profile_id) => call<Title>("title_set", { title_id: title.id, profile_id })}
           onNever={() => call<Title>("title_set", { title_id: title.id, never_upgrade: true })}
+          beside={held && <UpgradePill file={held} profiled={!title.never_upgrade && title.profile_id != null} />}
         />
       </dd>
       {show && (
@@ -568,8 +571,8 @@ function SearchBetter({ title, parts }: { title: Title; parts: Part[] }) {
   );
 }
 
-/** Says what removing does to the files, from `title_remove`'s plan, before it happens. */
-function Remove({ title }: { title: Title }) {
+/** Says what removing does to the files and its Want, from `title_remove`'s plan, before it happens. */
+function Remove({ title, wanted }: { title: Title; wanted: boolean }) {
   const confirm = useConfirm<TitleRemoveOutput>();
   const plan = confirm.asking;
   const action = useAction();
@@ -590,7 +593,8 @@ function Remove({ title }: { title: Title }) {
             ? "No files on disk."
             : plan.deletes_files
               ? `Deletes ${countOf(plan.files, "file")} from disk.`
-              : `${countOf(plan.files, "file")} ${plan.files === 1 ? "stays" : "stay"} on disk.`}{" "}
+              : `${countOf(plan.files, "file")} ${plan.files === 1 ? "stays" : "stay"} on disk; scans skip ${plan.files === 1 ? "it" : "them"}.`}{" "}
+          {wanted && "Its Want is cancelled. "}
           {plan.kept.length > 0 && (
             <>
               Kept, shared with others:
@@ -616,7 +620,7 @@ function Remove({ title }: { title: Title }) {
 }
 
 /** The film's file paths and its Download. */
-function Film({ parts, files, downloads }: { parts: Part[]; files: MediaFile[]; downloads: DownloadProgress[] }) {
+function Film({ parts, files, downloads }: { parts: Part[]; files: TitleFile[]; downloads: DownloadProgress[] }) {
   const part = parts[0];
   const download = part && downloads.find((d) => d.part_ids.includes(part.id));
   if (!download && files.length === 0) return null;
@@ -631,7 +635,7 @@ function Film({ parts, files, downloads }: { parts: Part[]; files: MediaFile[]; 
 }
 
 /** Files whose format Bowerbird cannot read: it never saw inside them (#261). */
-function Unchecked({ files }: { files: MediaFile[] }) {
+function Unchecked({ files }: { files: TitleFile[] }) {
   const unchecked = files.filter((file) => file.unchecked != null);
   if (unchecked.length === 0) return null;
   return (
@@ -654,7 +658,7 @@ function Unchecked({ files }: { files: MediaFile[] }) {
 }
 
 /** Other videos the last scan found beside the film's file and left alone. */
-function ExtraVideos({ files }: { files: MediaFile[] }) {
+function ExtraVideos({ files }: { files: TitleFile[] }) {
   // Each folder once: a film's pieces share theirs.
   const folders = new Map<string, { root_id: string; under: string }>();
   for (const file of files) {
@@ -703,7 +707,7 @@ function ShowState({ summary }: { summary: TitleSummary }) {
 
 function Season(props: {
   group: PartGroup;
-  filesByPart: Map<string, MediaFile[]>;
+  filesByPart: Map<string, TitleFile[]>;
   downloadByPart: Map<string, DownloadProgress>;
   gone: Map<string, string>;
   upgrades: Map<string, Job>;
@@ -767,7 +771,7 @@ function Season(props: {
                     <>
                       {files.map((file) => (
                         <span key={file.id} className="file">
-                          <Tooltip text={file.path} focusable>
+                          <Tooltip text={fileHover(file)} focusable>
                             {fileLabel(file)}
                           </Tooltip>
                           {file.unchecked && " · unchecked"}
@@ -867,41 +871,89 @@ function ReleaseDate({ part }: { part: DatedPart }) {
   return (
     <span className="muted">
       {" "}
-      {part.out ? "Out since" : "Out"} {dateLabel(part.out_date)}
+      {part.state === "unreleased" ? "" : part.out ? "Out since " : "Out "}
+      {dateLabel(part.out_date)}
     </span>
   );
 }
 
-/** One file is its path; several keep a quality and size each. */
-function Files({ files }: { files: MediaFile[] }) {
-  const one = files[0];
-  if (files.length === 1 && one) {
-    return (
-      <p>
-        <code>{one.path}</code>
-      </p>
-    );
-  }
+/** Each file's quality, size, what its headers say, when it came in and where it is. */
+function Files({ files }: { files: TitleFile[] }) {
   return (
-    <table className="data">
+    <table className="data file-facts">
       <thead>
         <tr>
-          <th>Path</th>
           <th>Quality</th>
-          <th>Size</th>
+          <th className="num">Size</th>
+          <th className="num">Runtime</th>
+          <th className="num">Picture</th>
+          <th className="num">Bitrate</th>
+          <th>Container</th>
+          <th>Added</th>
         </tr>
       </thead>
-      <tbody>
-        {files.map((file) => (
-          <tr key={file.id}>
-            <td>
-              <code>{file.path}</code>
-            </td>
-            <td>{qualityLabel({ ...file.quality, size: null })}</td>
-            <td className="num">{sizeLabel(file.bytes)}</td>
-          </tr>
-        ))}
-      </tbody>
+      {files.map((file) => {
+        const { runtime, picture, bitrate } = headerLabels(file);
+        const quality = [qualityLabel({ ...file.quality, size: null }), revisionWord(file.revision)];
+        return (
+          <tbody key={file.id}>
+            <tr>
+              <td>{quality.filter(Boolean).join(", ")}</td>
+              <td className="num">{sizeLabel(file.bytes)}</td>
+              <td className="num">{runtime}</td>
+              <td className="num">{picture}</td>
+              <td className="num">{bitrate}</td>
+              <td>{containerLabel(file.path)}</td>
+              <td>{dateLabel(file.added_at)}</td>
+            </tr>
+            {/* Its own row: in a column, a long path squeezes to one letter a line at 390 px. */}
+            <tr className="file-path">
+              <td colSpan={7}>
+                <code>{file.path}</code>
+              </td>
+            </tr>
+          </tbody>
+        );
+      })}
     </table>
+  );
+}
+
+/** An episode file's hover: where it is, what its headers say, when it came in, and Upgrade while one is searched for. */
+function fileHover(file: TitleFile): string {
+  const { runtime, picture } = headerLabels(file);
+  const upgrade = file.wants_better ? "Upgrade" : undefined;
+  return [file.path, runtime, picture, dateLabel(file.added_at), upgrade].filter(Boolean).join(" · ");
+}
+
+/** How the Title's Profile judges a held film; its Level on hover. */
+function UpgradePill({ file, profiled }: { file: TitleFile; profiled: boolean }) {
+  const judged = upgradeWord(file, profiled);
+  if (!judged) return null;
+  return (
+    <Tooltip text={file.level != null ? `Level ${file.level}` : "No level"} focusable>
+      <span className={`pill pill-${judged.tone}`}>{judged.word}</span>
+    </Tooltip>
+  );
+}
+
+const RELEASES: [keyof DatedPart["release_dates"], string][] = [
+  ["cinema", "Cinema"],
+  ["digital", "Digital"],
+  ["physical", "Disc"],
+];
+
+/** The year, with a film's release dates on hover. */
+function Year({ year, part }: { year: number; part?: DatedPart }) {
+  const dates = RELEASES.flatMap(([key, label]) => {
+    const date = part?.release_dates[key];
+    return date ? [`${label} ${dateLabel(date)}`] : [];
+  });
+  const figure = <span className="figure">{year}</span>;
+  if (dates.length === 0) return figure;
+  return (
+    <Tooltip text={dates.join(" · ")} focusable>
+      {figure}
+    </Tooltip>
   );
 }

@@ -25,6 +25,7 @@ import { Link, navigate } from "../router";
 import { ScopePicker, ScopePreview, type Episode } from "../scope";
 import type {
   Collecting,
+  DatedPart,
   IndexerListOutput,
   Part,
   Refusal,
@@ -124,7 +125,7 @@ export function WantPage({ wantId }: { wantId: string }) {
           </div>
           {title.tags.length > 0 && <Tags tags={title.tags} />}
         </div>
-        <Facts want={want} files={got.media_files.length}>
+        <Facts want={want} files={got.media_files.length} outDate={firstOut(parts)}>
           {show && want.matched && (
             <>
               <dt>Episodes</dt>
@@ -221,8 +222,15 @@ export function WantPage({ wantId }: { wantId: string }) {
   );
 }
 
+/** The day the first Part not out yet comes out, if the source dates it. */
+function firstOut(parts: DatedPart[]): string | undefined {
+  const dates = parts.flatMap((part) => (part.state === "unreleased" && part.out_date ? [part.out_date] : []));
+  return dates.sort()[0];
+}
+
 /** State, Root, Profile and times, as a small grid. */
-function Facts({ want, files, children }: { want: WantDetail; files: number; children: ReactNode }) {
+function Facts(props: { want: WantDetail; files: number; outDate?: string; children: ReactNode }) {
+  const { want, files, outDate, children } = props;
   const now = useNow();
   const choosing = want.collecting[0];
   return (
@@ -230,6 +238,7 @@ function Facts({ want, files, children }: { want: WantDetail; files: number; chi
       <dt>State</dt>
       <dd>
         <WantPill state={want.state} />
+        {want.state === "unreleased" && outDate && <span className="muted"> {dateLabel(outDate)}</span>}
       </dd>
       {children}
       {files > 0 && (

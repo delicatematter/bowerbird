@@ -25,7 +25,8 @@ use crate::film_matcher::{
 };
 use crate::gauges::{self, Scanned};
 use crate::media_file::{
-    self, Adopted, Adoption, FoundEpisode, FoundFilm, FoundShow, LibraryPath, Piece,
+    self, Adopted, Adoption, FoundEpisode, FoundFilm, FoundShow, Header, LibraryPath, Piece,
+    ToReadAgain,
 };
 use crate::recognise;
 use crate::root_choice::RootChooser;
@@ -370,13 +371,13 @@ impl LibraryScan {
     ) -> Result<RootScan, Stopped> {
         let started = Instant::now();
         let id = root_id.clone();
-        let (recorded, known, unknown_resolution) = self
+        let (recorded, known, to_read_again) = self
             .store
             .call(move |connection| {
                 Ok((
                     media_file::live_paths(connection, &id)?,
                     media_file::known_paths(connection, &id)?,
-                    media_file::unknown_resolution(connection, &id)?,
+                    media_file::to_read_again(connection, &id)?,
                 ))
             })
             .await?;
@@ -389,9 +390,10 @@ impl LibraryScan {
         })
         .await
         .map_err(|e| OperationError::new(ErrorKind::Internal, e.to_string()))??;
-        self.recognise(&root, &known, &unknown_resolution, &mut walked)
+        self.recognise(&root, &known, &to_read_again, &mut walked)
             .await;
         let resolutions_found = walked.resolutions_found.len();
+        let headers_read = walked.headers.len();
         let walk_ms = started.elapsed().as_millis();
         let id = root_id.clone();
         let bus = self.bus.clone();
@@ -411,6 +413,7 @@ impl LibraryScan {
             unmatched = adoption.unmatched.len(),
             gone = gone.len(),
             resolutions_found,
+            headers_read,
             walk_ms,
             total_ms = started.elapsed().as_millis(),
             "library scan finished"
@@ -419,15 +422,16 @@ impl LibraryScan {
     }
 
     /// Looks inside each new film: its ids join it to a Title the name alone would not,
-    /// and a film whose name places nothing may be placed by what it carries. A new file
-    /// whose name gives no resolution takes its picture's. Files already recorded are read
-    /// again only when their resolution is unknown, or they are in a numbered set: its
-    /// lengths decide, at every scan, whether it is one film.
+    /// and a film whose name places nothing may be placed by what it carries. Every new file
+    /// is opened for its [`Header`], and a new file whose name gives no resolution takes its
+    /// picture's. Files already recorded are read again only when `to_read_again` holds
+    /// them, or they are in a numbered set: its lengths decide, at every scan, whether it is
+    /// one film.
     async fn recognise(
         &self,
         root: &Path,
         known: &HashSet<LibraryPath>,
-        unknown_resolution: &HashSet<LibraryPath>,
+        to_read_again: &ToReadAgain,
         walked: &mut Walked,
     ) {
         let reader = self.reader.as_ref();
@@ -443,16 +447,15 @@ impl LibraryScan {
             }
         }
         walked.settle_sets(&lengths);
-        let mut found = Vec::new();
+        let mut looked = Looked::default();
         for film in &mut walked.films {
             let named = film.film.parsed.quality.resolution;
             if known.contains(&film.path) {
-                let mut paths = film_paths(&film.path, film.pieces.as_deref());
-                if paths.any(|path| unknown_resolution.contains(&path))
-                    && let Some(resolution) = self.resolution(root, &film.path, named).await
-                {
-                    let paths = film_paths(&film.path, film.pieces.as_deref());
-                    found.extend(paths.map(|path| FoundResolution { path, resolution }));
+                for path in film_paths(&film.path, film.pieces.as_deref()) {
+                    if to_read_again.contains(&path) {
+                        self.look_again(root, to_read_again, path, named, &mut looked)
+                            .await;
+                    }
                 }
                 continue;
             }
@@ -461,18 +464,21 @@ impl LibraryScan {
                 .await
                 .ids;
             film.film.parsed.quality.resolution = recognise::resolution(named, container.as_ref());
+            looked.header(&film.path, container.as_ref());
+            for piece in film.pieces.iter().flatten() {
+                self.look(root, &piece.path, None, &mut looked).await;
+            }
         }
         for unplaced in std::mem::take(&mut walked.unplaced) {
             // A file adopted on its tags or .nfo stays known even if those can no longer
             // be read.
             if known.contains(&unplaced.path) {
                 walked.known_unplaced += 1;
-                let mut paths = film_paths(&unplaced.path, unplaced.pieces.as_deref());
-                if paths.any(|path| unknown_resolution.contains(&path))
-                    && let Some(resolution) = self.resolution(root, &unplaced.path, None).await
-                {
-                    let paths = film_paths(&unplaced.path, unplaced.pieces.as_deref());
-                    found.extend(paths.map(|path| FoundResolution { path, resolution }));
+                for path in film_paths(&unplaced.path, unplaced.pieces.as_deref()) {
+                    if to_read_again.contains(&path) {
+                        self.look_again(root, to_read_again, path, None, &mut looked)
+                            .await;
+                    }
                 }
                 continue;
             }
@@ -486,6 +492,10 @@ impl LibraryScan {
                     let quality = &mut film.parsed.quality;
                     quality.resolution =
                         recognise::resolution(quality.resolution, container.as_ref());
+                    looked.header(&unplaced.path, container.as_ref());
+                    for piece in unplaced.pieces.iter().flatten() {
+                        self.look(root, &piece.path, None, &mut looked).await;
+                    }
                     walked.films.push(FoundFilm {
                         path: unplaced.path,
                         bytes: unplaced.bytes,
@@ -504,30 +514,66 @@ impl LibraryScan {
             for episode in &mut show.episodes {
                 let named = episode.quality.resolution;
                 if !known.contains(&episode.path) {
-                    episode.quality.resolution = self.resolution(root, &episode.path, named).await;
-                } else if unknown_resolution.contains(&episode.path)
-                    && let Some(resolution) = self.resolution(root, &episode.path, named).await
-                {
+                    episode.quality.resolution =
+                        self.look(root, &episode.path, named, &mut looked).await;
+                } else if to_read_again.contains(&episode.path) {
                     let path = episode.path.clone();
-                    found.push(FoundResolution { path, resolution });
+                    self.look_again(root, to_read_again, path, named, &mut looked)
+                        .await;
                 }
             }
         }
-        walked.resolutions_found = found;
+        walked.resolutions_found = looked.resolutions;
+        walked.headers = looked.headers;
     }
 
-    /// `named`, else the file's picture's: the file is opened only when its name says none.
-    async fn resolution(
+    /// Opens a new file once: `named`, else its picture's resolution; its Header goes in
+    /// `looked`.
+    async fn look(
         &self,
         root: &Path,
         path: &LibraryPath,
         named: Option<Resolution>,
+        looked: &mut Looked,
     ) -> Option<Resolution> {
-        if named.is_some() {
-            return named;
-        }
         let container = recognise::read(self.reader.as_ref(), root, path).await;
-        recognise::resolution(None, container.as_ref())
+        looked.header(path, container.as_ref());
+        recognise::resolution(named, container.as_ref())
+    }
+
+    /// [`Self::look`] for a recorded file.
+    async fn look_again(
+        &self,
+        root: &Path,
+        to_read_again: &ToReadAgain,
+        path: LibraryPath,
+        named: Option<Resolution>,
+        looked: &mut Looked,
+    ) {
+        let resolution = self.look(root, &path, named, looked).await;
+        if let Some(resolution) = resolution
+            && to_read_again.unknown_resolution.contains(&path)
+        {
+            looked
+                .resolutions
+                .push(FoundResolution { path, resolution });
+        }
+    }
+}
+
+/// What `LibraryScan::recognise` read from files' headers, for the commit to record.
+#[derive(Default)]
+struct Looked {
+    resolutions: Vec<FoundResolution>,
+    headers: Vec<(LibraryPath, Header)>,
+}
+
+impl Looked {
+    fn header(&mut self, path: &LibraryPath, container: Option<&Container>) {
+        let header = container.map(Header::from).unwrap_or_default();
+        if header != Header::default() {
+            self.headers.push((path.clone(), header));
+        }
     }
 }
 
@@ -805,6 +851,7 @@ fn record_scan(
     for found in &walked.resolutions_found {
         media_file::fill_resolution(&transaction, root_id, &found.path, found.resolution)?;
     }
+    let headers = std::mem::take(&mut walked.headers);
     let mut adoption = media_file::adopt(
         &transaction,
         root_id,
@@ -812,6 +859,10 @@ fn record_scan(
         walked.shows,
         options.auto_import,
     )?;
+    // After adopting, so a new file's rows are there to fill.
+    for (path, header) in headers {
+        media_file::fill_header(&transaction, root_id, &path, header)?;
+    }
     // Every Root's Titles, not just this one's: Titles adopted before the setting was.
     let profiled = match &options.adopted_profile {
         Some(profile_id) => {
@@ -1060,6 +1111,8 @@ struct Walked {
     unjoined: Vec<Vec<LibraryPath>>,
     /// Known files recorded with no resolution, and the one found for them now.
     resolutions_found: Vec<FoundResolution>,
+    /// What the headers of the files read say: new files and those `to_read_again` holds.
+    headers: Vec<(LibraryPath, Header)>,
 }
 
 #[derive(Debug)]
@@ -1663,6 +1716,7 @@ mod tests {
                     quality: Default::default(),
                     revision: Default::default(),
                     unchecked: None,
+                    header: Default::default(),
                 };
                 let id = media_file::record(connection, &file)?;
                 media_file::retire(connection, &part, &id)?;
@@ -2427,6 +2481,21 @@ mod tests {
             .unwrap();
         assert_eq!(resolutions(&store).await, expected(p1080.clone()));
         assert_eq!(*rescan.opened.lock().unwrap(), ["Anima (2019).mkv"]);
+        let widths: Vec<Option<u32>> = store
+            .call(|connection| {
+                let mut statement = connection.prepare(
+                    "SELECT json_extract(body, '$.width') FROM media_file ORDER BY path",
+                )?;
+                let rows = statement.query_map([], |row| row.get(0))?;
+                Ok(rows.collect::<Result<Vec<_>, _>>()?)
+            })
+            .await
+            .unwrap();
+        assert_eq!(
+            widths,
+            [Some(1920), Some(1920), Some(3840), Some(1920)],
+            "every file read records its picture; Anima's on the scan that read it"
+        );
     }
 
     /// Name, year, IMDb id, TMDB id.

@@ -9,13 +9,14 @@ use bowerbird_core::{
 };
 use bowerbird_library::media_file::{self, MediaFile};
 use bowerbird_library::root_storage::read_only_root_of;
-use bowerbird_store::want::ReadOnlyRootOf;
+use bowerbird_rules::Profiles;
+use bowerbird_store::want::{ReadOnlyRootOf, WantedPart};
 use bowerbird_store::{PartGroup, Store, StoreError, by_season, want, warning};
 use rusqlite::Connection;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::engine::Engine;
+use crate::engine::{Engine, judge_held};
 use crate::feed::Feed;
 use crate::job::{self, Job, JobState, StepResult};
 use crate::match_attempt::{self, MatchAttempt};
@@ -39,6 +40,7 @@ pub fn register(
         .register(TitleGet {
             store: store.clone(),
             read_only_root_of: read_only_root_of(engine.inner.placement.clone()),
+            profiles: engine.inner.plugins.profiles.clone(),
         })?
         .register(FeedList {
             engine: engine.clone(),
@@ -613,7 +615,7 @@ pub struct TitleGetOutput {
     /// Every Part by season, `skipped` ones too. A film's one group has no season.
     pub seasons: Vec<PartGroup>,
     /// Live media files only, by Part.
-    pub media_files: Vec<MediaFile>,
+    pub media_files: Vec<TitleFile>,
     /// Its open Want: what is still missing or on its way.
     pub want: Option<Want>,
     /// The read-only Root its Want waits on, while the Want's `state` is `read_only`.
@@ -625,16 +627,32 @@ pub struct TitleGetOutput {
     pub file_gone: Vec<Warning>,
 }
 
+/// A live media file, judged under its Title's Profile as the comb judges it.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct TitleFile {
+    #[serde(flatten)]
+    pub file: MediaFile,
+    /// The Level of the Title's Profile its Part's file meets, 1 the best; null without a
+    /// Profile, or when it meets none, which is never replaced.
+    pub level: Option<u32>,
+    /// The Profile still looks for better than it: the comb searches for an upgrade.
+    pub wants_better: bool,
+}
+
 pub struct TitleGet {
     store: Store,
     read_only_root_of: ReadOnlyRootOf,
+    profiles: Profiles,
 }
 
 impl Operation for TitleGet {
     const NAME: &'static str = "title_get";
-    const DESCRIPTION: &'static str = "Get one Title with its Parts by season, their media \
-        files, its open Want, its running Jobs, `file_gone` Warnings and the progress of its \
-        running Downloads.";
+    const DESCRIPTION: &'static str = "Get one Title with its Parts by season (release \
+        dates, `out_date`, `running_minutes`), their media files, its open Want, its running \
+        Jobs, `file_gone` Warnings and the progress of its running Downloads. Each media file \
+        has what its headers say (`running_seconds`, `width`, `height`, absent until read) \
+        and how the Title's Profile judges it: the `level` it meets and `wants_better`, true \
+        when an upgrade is searched for.";
     const READ_ONLY: bool = true;
     type Input = TitleGetInput;
     type Output = TitleGetOutput;
@@ -646,6 +664,7 @@ impl Operation for TitleGet {
     ) -> Result<TitleGetOutput, OperationError> {
         let id = input.title_id;
         let read_only_root_of = self.read_only_root_of.clone();
+        let profiles = self.profiles.clone();
         Ok(self
             .store
             .call(move |connection| {
@@ -667,6 +686,8 @@ impl Operation for TitleGet {
                     summary.want_state = summary.want_state.map(WantState::on_read_only_root);
                 }
                 let parts = want::parts(connection, &id)?;
+                let media_files = judged(connection, &profiles, &summary.title, &parts)?;
+                let running_minutes = want::running_minutes(connection, &id)?;
                 let running = job::Filter {
                     title_id: Some(id.clone()),
                     state: Some(JobState::Running),
@@ -674,8 +695,8 @@ impl Operation for TitleGet {
                     ..job::Filter::default()
                 };
                 Ok(TitleGetOutput {
-                    seasons: by_season(parts, &date::today()),
-                    media_files: media_file::live_of_title(connection, &id)?,
+                    seasons: by_season(parts, &running_minutes, &date::today()),
+                    media_files,
                     summary,
                     want,
                     read_only_root,
@@ -689,6 +710,44 @@ impl Operation for TitleGet {
             })
             .await?)
     }
+}
+
+/// The Title's live media files, each judged with its Part's file on disk.
+fn judged(
+    connection: &Connection,
+    profiles: &Profiles,
+    title: &Title,
+    parts: &[Part],
+) -> Result<Vec<TitleFile>, StoreError> {
+    let files = media_file::live_of_title(connection, &title.id)?;
+    let mut judgements = HashMap::new();
+    if let Some(profile_id) = title.profile_id.as_ref().filter(|_| !title.removed) {
+        let mut compiled = HashMap::new();
+        for part in parts {
+            if !files.iter().any(|file| file.part_id == part.id) {
+                continue;
+            }
+            let wanted = WantedPart {
+                profile_id: profile_id.clone(),
+                part: part.clone(),
+            };
+            let judgement = judge_held(connection, profiles, &mut compiled, &wanted)?;
+            judgements.insert(part.id.clone(), judgement);
+        }
+    }
+    Ok(files
+        .into_iter()
+        .map(|file| {
+            let judgement = judgements.get(&file.part_id).copied().unwrap_or_default();
+            TitleFile {
+                file,
+                level: judgement
+                    .level
+                    .map(|level| u32::try_from(level + 1).unwrap_or(u32::MAX)),
+                wants_better: judgement.wants_better,
+            }
+        })
+        .collect())
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -977,6 +1036,7 @@ mod tests {
                     quality: Quality::default(),
                     revision: Revision::default(),
                     unchecked: None,
+                    header: Default::default(),
                 };
                 media_file::record(connection, &file("old.mkv"))?;
                 let new = media_file::record(connection, &file("new.mkv"))?;
@@ -994,6 +1054,7 @@ mod tests {
         let got = TitleGet {
             store,
             read_only_root_of: std::sync::Arc::new(|_, _| Ok(None)),
+            profiles: Profiles::builtin(),
         }
         .call(context, TitleGetInput { title_id })
         .await
@@ -1005,7 +1066,11 @@ mod tests {
             .collect();
         assert_eq!(seasons, vec![(Some(1), 2), (Some(2), 1)]);
         assert_eq!(got.summary.counts.parts_out_all, 3);
-        let paths: Vec<&str> = got.media_files.iter().map(|f| f.path.as_str()).collect();
+        let paths: Vec<&str> = got
+            .media_files
+            .iter()
+            .map(|f| f.file.path.as_str())
+            .collect();
         assert_eq!(paths, vec!["new.mkv"], "the replaced file is not live");
         assert!(got.want.is_some());
         assert!(got.jobs.is_empty());
@@ -1121,6 +1186,7 @@ mod tests {
         let got = TitleGet {
             store,
             read_only_root_of: std::sync::Arc::new(|_, _| Ok(None)),
+            profiles: Profiles::builtin(),
         }
         .call(context, TitleGetInput { title_id })
         .await

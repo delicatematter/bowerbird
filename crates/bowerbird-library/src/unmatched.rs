@@ -220,6 +220,7 @@ impl Operation for LibraryAdopt {
                             quality: parsed.quality,
                             revision: parsed.revision,
                             unchecked: media_file::unchecked_on_disk(&input.path),
+                            header: Default::default(),
                         },
                     )?;
                     adopted.push(Adopted {
@@ -280,6 +281,7 @@ pub fn adopt_known(
                 quality: parsed.quality,
                 revision: parsed.revision,
                 unchecked: media_file::unchecked_on_disk(path),
+                header: Default::default(),
             },
         )?);
     }
