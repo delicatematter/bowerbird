@@ -22,7 +22,7 @@ import type { Kind, Resolution, RootListOutput, TitleListOutput, TitleSummary } 
 import { useOnDiskWaiting } from "./OnDisk";
 import { ONBOARDING_PATH, loadOnboarding, onboardingChanged } from "./Onboarding";
 import { WarningLines } from "./Warnings";
-import { PART_STATE_LABEL, WANT_STATE_LABEL, countOf, downloadsLabel, helpLabel, tone } from "../words";
+import { countOf, helpLabel, titleState } from "../words";
 import { countedFrames } from "../frames";
 
 const PAGE = 60;
@@ -378,7 +378,7 @@ function Card({ summary }: { summary: TitleSummary }) {
   const fetchingParts = running.reduce((sum, d) => sum + d.part_ids.length, processing);
   const fetched = running.reduce((sum, d) => sum + d.progress * d.part_ids.length, processing);
   const frames = countedFrames(base, available, fetchingParts, summary.want_state != null ? "wanted" : "empty");
-  const state = cardState(summary);
+  const state = titleState(summary);
   return (
     <li>
       <Link to={`/titles/${title.id}`} className="card">
@@ -462,26 +462,6 @@ function HeldOf({ held, total }: { held: number; total: number }) {
       )}
     </span>
   );
-}
-
-/** The card's one state: trouble first, then a Download, then the Want's state or what is held. */
-function cardState(summary: TitleSummary): { word: string; tone: string } {
-  const { title, parts_out: out, parts_available: available, parts_unreleased: unreleased } = summary;
-  const downloading = downloadsLabel(summary.downloads);
-  if (out === 0 && unreleased === 0) {
-    // A Want without Parts is not matched yet; the metadata source adds them.
-    return summary.want_state != null ? { word: "Not matched", tone: "wait" } : { word: "Not wanted", tone: "off" };
-  }
-  if (summary.parts_needs_help > 0 && title.kind === "film") {
-    return { word: PART_STATE_LABEL.needs_help, tone: tone("needs_help") };
-  }
-  if (downloading) return { word: downloading, tone: "busy" };
-  if (title.kind !== "film" && summary.want_state) {
-    return { word: WANT_STATE_LABEL[summary.want_state], tone: tone(summary.want_state) };
-  }
-  if (out === 0) return { word: PART_STATE_LABEL.unreleased, tone: tone("unreleased") };
-  if (available >= out) return { word: PART_STATE_LABEL.available, tone: tone("available") };
-  return { word: PART_STATE_LABEL.missing, tone: tone("missing") };
 }
 
 /** A film missing from the grid, or without a poster, may be waiting on a person. */

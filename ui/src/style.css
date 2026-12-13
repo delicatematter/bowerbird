@@ -1608,37 +1608,27 @@ main {
   width: calc(100% - 8px);
 }
 
-.episodes {
-  table-layout: fixed;
-}
-
+/* Columns as wide as their content, the value cell taking the rest. */
 .episodes td {
+  width: 1%;
   height: 48px;
+  white-space: nowrap;
 }
 
 .episodes .code {
-  width: 6rem;
   font: 500 14px var(--mono);
 }
 
-.episodes .state {
-  width: 10rem;
-}
-
-.episodes .when {
-  width: 13rem;
-  white-space: nowrap;
-}
-
-.episodes .name {
+.episodes .name span {
+  display: block;
+  max-width: 30rem;
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
-.episodes .files-cell {
-  width: 14rem;
-  text-align: right;
+.episodes .value {
+  width: auto;
+  color: var(--dim);
 }
 
 .episodes tr.off td:not(.act) {
@@ -1646,7 +1636,6 @@ main {
 }
 
 .episodes .act {
-  width: 5rem;
   text-align: right;
 }
 
@@ -2915,13 +2904,14 @@ button.help-mark:focus-visible {
     display: none;
   }
 
-  .episodes .name {
+  .episodes .name,
+  .episodes .name span {
+    max-width: none;
     white-space: normal;
   }
 
   .episodes .state,
-  .episodes .when,
-  .episodes .files-cell {
+  .episodes .value {
     grid-column: 2;
     white-space: normal;
   }

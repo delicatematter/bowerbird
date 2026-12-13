@@ -17,6 +17,7 @@ import type {
   PlacementMethod,
   ProfileSummary,
   Quality,
+  TitleSummary,
   RuledOut,
   Scope,
   PartNumber,
@@ -51,6 +52,10 @@ export const PART_STATE_LABEL: Record<PartState, string> = {
 
 /** A Part not wanted because its file went, while its `file_gone` Warning is open. */
 export const GONE_LABEL = "Gone";
+
+/** Seasons newest first, Specials (season 0) last; an unnumbered group sorts as 0, before Specials. */
+export const newestFirst = <T extends { season: number | null }>(groups: T[]) =>
+  specialsLast([...groups].sort((a, b) => (b.season ?? 0) - (a.season ?? 0)));
 
 /** Specials (season 0) after every other season. */
 export const specialsLast = <T extends { season: number | null }>(groups: T[]) => [
@@ -94,6 +99,7 @@ const COUNTED: [keyof WantProgress, string][] = [
 /**
  * "23 of 27 wanted episodes in library · 4 not out yet", the same on every page. `parts` is
  * the base `unit` names: a Want's Parts out or not, a season's episodes, a show's aired ones.
+ * An empty `unit` leaves the count bare, beside a label that names it.
  */
 export function countsWords(
   progress: Partial<WantProgress> & { parts: number; available: number },
@@ -104,7 +110,8 @@ export function countsWords(
     if (n === 0) return [];
     return [field === "needs_help" ? helpLabel(n) : `${n} ${word}`];
   });
-  return [`${progress.available} of ${countOf(progress.parts, unit)} in library`, ...rest].join(" · ");
+  const total = unit ? countOf(progress.parts, unit) : progress.parts;
+  return [`${progress.available} of ${total} in library`, ...rest].join(" · ");
 }
 
 export function tone(state: PartState | WantState): string {
@@ -466,6 +473,34 @@ export const DOWNLOAD_STATE_LABEL: Record<DownloadState, string> = {
   failed: "Failed in the download client",
   completed: "Downloaded",
 };
+
+/**
+ * A Title's one state, on its card and a show's page: trouble first, then a Download, then the
+ * Want's state or what is held.
+ */
+export function titleState(
+  summary: Pick<
+    TitleSummary,
+    "title" | "parts_out" | "parts_available" | "parts_unreleased" | "parts_needs_help" | "want_state" | "downloads"
+  >,
+): { word: string; tone: string } {
+  const { title, parts_out: out, parts_available: available, parts_unreleased: unreleased } = summary;
+  const downloading = downloadsLabel(summary.downloads);
+  if (out === 0 && unreleased === 0) {
+    // A Want without Parts is not matched yet; the metadata source adds them.
+    return summary.want_state != null ? { word: "Not matched", tone: "wait" } : { word: "Not wanted", tone: "off" };
+  }
+  if (summary.parts_needs_help > 0 && title.kind === "film") {
+    return { word: PART_STATE_LABEL.needs_help, tone: tone("needs_help") };
+  }
+  if (downloading) return { word: downloading, tone: "busy" };
+  if (title.kind !== "film" && summary.want_state) {
+    return { word: WANT_STATE_LABEL[summary.want_state], tone: tone(summary.want_state) };
+  }
+  if (out === 0) return { word: PART_STATE_LABEL.unreleased, tone: tone("unreleased") };
+  if (available >= out) return { word: PART_STATE_LABEL.available, tone: tone("available") };
+  return { word: PART_STATE_LABEL.missing, tone: tone("missing") };
+}
 
 /** "45 s", "3 min", "1 h 05 min". */
 export function durationLabel(seconds: number): string {

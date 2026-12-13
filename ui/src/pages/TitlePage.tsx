@@ -47,6 +47,7 @@ import {
   episodesLabel,
   fileLabel,
   isShow,
+  pad,
   partNumbers,
   percent,
   countOf,
@@ -55,7 +56,8 @@ import {
   qualityLabel,
   seasonLabel,
   sizeLabel,
-  specialsLast,
+  newestFirst,
+  titleState,
 } from "../words";
 import { ProfileSetting } from "../profile-select";
 import { type Frame, framesOf } from "../frames";
@@ -123,7 +125,9 @@ export function TitlePage(props: { titleId: string; onTab: (lit: LitTab) => void
   const onWant = wantable
     ? (target: { season: number; number?: number }) => setAsking({ scope: scopeAdding(seasons, target, base) })
     : undefined;
-  const ordered = specialsLast(seasons);
+  const ordered = newestFirst(seasons);
+  // One season opens: the newest that holds or wants an episode. Specials stay closed.
+  const opened = ordered.find((group) => group.season !== 0 && group.parts.some((part) => part.state !== "skipped"));
   const filesByPart = new Map<string, MediaFile[]>();
   for (const file of files) {
     filesByPart.set(file.part_id, [...(filesByPart.get(file.part_id) ?? []), file]);
@@ -235,6 +239,7 @@ export function TitlePage(props: { titleId: string; onTab: (lit: LitTab) => void
                 filesByPart={filesByPart}
                 downloadByPart={downloadByPart}
                 gone={gone}
+                open={group === opened}
                 onWant={onWant}
               />
             ))}
@@ -395,6 +400,13 @@ function Facts(props: {
             <WantPill state={want.state} to={`/wants/${want.id}`} />
           </dd>
         </>
+      ) : show ? (
+        <>
+          <dt>State</dt>
+          <dd>
+            <ShowState title={title} parts={parts} downloads={downloads} />
+          </dd>
+        </>
       ) : (
         part && (
           <>
@@ -420,7 +432,7 @@ function Facts(props: {
                 Parts and `counted_out` counts them. */}
             {countsWords(
               { ...(want?.matched ? want.progress : stateCounts(parts)), parts: outAll },
-              "episode",
+              "",
             )}
           </dd>
         </>
@@ -641,20 +653,37 @@ function stateCounts(parts: Part[]) {
 
 const episodeCounts = (parts: Part[]) => countsWords(stateCounts(parts), "episode");
 
+/** A show nobody wants as a whole: the word its Library card shows, from the same counts. */
+function ShowState(props: { title: Title; parts: Part[]; downloads: DownloadProgress[] }) {
+  const { title, parts, downloads } = props;
+  // #643: take these counts from title_get instead of recounting `title_list`'s rule here.
+  const count = (state: PartState) => parts.filter((part) => part.state === state).length;
+  const unreleased = count("unreleased");
+  const state = titleState({
+    title,
+    parts_out: parts.length - count("skipped") - unreleased,
+    parts_available: count("available"),
+    parts_unreleased: unreleased,
+    parts_needs_help: count("needs_help"),
+    want_state: null,
+    downloads,
+  });
+  return <span className={`pill pill-${state.tone}`}>{state.word}</span>;
+}
+
 function Season(props: {
   group: PartGroup;
   filesByPart: Map<string, MediaFile[]>;
   downloadByPart: Map<string, DownloadProgress>;
   gone: Map<string, string>;
+  open: boolean;
   onWant?: (target: { season: number; number?: number }) => void;
 }) {
-  const { group, filesByPart, downloadByPart, gone, onWant } = props;
+  const { group, filesByPart, downloadByPart, gone, open, onWant } = props;
   const count = (state: PartState) => group.parts.filter((part) => part.state === state).length;
   const season = group.season;
   const want = season != null && onWant ? (number?: number) => onWant({ season, number }) : undefined;
   const held = count("available");
-  // Specials, and a season nobody wants and nobody holds, stay closed: no strip of dark frames.
-  const open = season !== 0 && group.parts.some((part) => part.state !== "skipped");
   const frames = framesOf(group.parts.map((part) => FRAME_OF[part.state]));
   return (
     <details className="season" open={open}>
@@ -695,20 +724,25 @@ function Season(props: {
             return (
               <tr key={part.id} className={part.state === "skipped" ? "off" : undefined}>
                 <td className="code">{episodeCode(part.season, part.number)}</td>
-                <td className="name">{part.name}</td>
+                <td className="name">
+                  <span>{part.name}</span>
+                </td>
                 <td className="state">
                   <PartWord part={part} download={download} gone={gone} />
                 </td>
-                <td className="when muted">
-                  {download ? <InClient download={download} /> : <ReleaseDate part={part} />}
-                </td>
-                <td className="files-cell">
-                  {files.map((file) => (
-                    <span key={file.id} className="file" title={file.path}>
-                      {fileLabel(file)}
-                      {file.unchecked && " · unchecked"}
-                    </span>
-                  ))}
+                <td className="value">
+                  {download ? (
+                    <InClient download={download} />
+                  ) : files.length > 0 ? (
+                    files.map((file) => (
+                      <span key={file.id} className="file" title={file.path}>
+                        {fileLabel(file)}
+                        {file.unchecked && " · unchecked"}
+                      </span>
+                    ))
+                  ) : (
+                    <ReleaseDate part={part} />
+                  )}
                 </td>
                 <td className="act">
                   {want && part.state === "skipped" && part.number != null && (
@@ -770,10 +804,13 @@ function ReleaseDate({ part }: { part: Part }) {
   const { air, digital, physical, cinema } = part.release_dates;
   const date = air ?? digital ?? physical ?? cinema;
   if (!date || part.state === "available") return null;
+  // By the date, not the state: a `skipped` episode may not be out yet.
+  const now = new Date();
+  const today = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
   return (
     <span className="muted">
       {" "}
-      {part.state === "unreleased" ? "Out" : "Out since"} {dateLabel(date)}
+      {date.slice(0, 10) > today ? "Out" : "Out since"} {dateLabel(date)}
     </span>
   );
 }
