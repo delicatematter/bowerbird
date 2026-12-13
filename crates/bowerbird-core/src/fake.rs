@@ -323,11 +323,16 @@ impl FakeDownloadClient {
 }
 
 impl FakeDownloads {
-    /// Named after the Release added, `fake-1` first.
+    /// `fake-1` is the first Release added.
+    fn release_of(&self, id: &ClientDownloadId) -> Option<&Release> {
+        let index: usize = id.as_str().strip_prefix("fake-")?.parse().ok()?;
+        self.added.get(index.checked_sub(1)?)
+    }
+
+    /// Named after the Release added.
     fn listed(&self, id: &ClientDownloadId) -> Option<ClientDownload> {
         let download = self.statuses.get(id)?;
-        let index: usize = id.as_str().strip_prefix("fake-")?.parse().ok()?;
-        let release = self.added.get(index.checked_sub(1)?)?;
+        let release = self.release_of(id)?;
         Some(ClientDownload {
             client_download_id: id.clone(),
             name: release.name.clone(),
@@ -340,7 +345,8 @@ impl FakeDownloads {
 }
 
 impl DownloadClient for FakeDownloadClient {
-    /// Ids are `fake-1`, `fake-2`, … in order of adding; each starts `queued`.
+    /// Ids are `fake-1`, `fake-2`, … in order of adding; each starts `queued`. A Release
+    /// it still holds answers that Download's id, as a torrent client keeps one per info hash.
     fn add<'a>(
         &'a self,
         release: &'a Release,
@@ -354,6 +360,14 @@ impl DownloadClient for FakeDownloadClient {
             .or_else(|| downloads.add_errors_of.get(&release.name));
         if let Some(error) = error {
             return future::ready(Err(error.clone())).boxed();
+        }
+        let held = downloads.statuses.keys().find(|id| {
+            downloads
+                .release_of(id)
+                .is_some_and(|added| added.id == release.id)
+        });
+        if let Some(id) = held {
+            return future::ready(Ok(id.clone())).boxed();
         }
         let id = ClientDownloadId::new(format!("fake-{}", downloads.added.len()));
         if downloads.adds_unlisted {

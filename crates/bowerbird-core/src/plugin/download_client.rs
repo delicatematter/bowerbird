@@ -17,6 +17,8 @@ pub trait DownloadClient: Send + Sync {
     /// Adds what the Release's Indexer fetched; the client never reaches an Indexer.
     /// `invalid_input` refuses the Release; `unavailable` retries. The message becomes the
     /// Refusal's reason, which a person reads beside the Release's name: leave the name out.
+    /// Adding one the client already holds answers its id: a restart between the add and
+    /// saving the id adds again.
     fn add<'a>(
         &'a self,
         release: &'a Release,
