@@ -48,10 +48,12 @@ tracing.workspace = true
 [dev-dependencies]
 base64.workspace = true
 bowerbird-store = { workspace = true, features = ["testing"] }
+futures.workspace = true
 reqwest.workspace = true
 rusqlite.workspace = true
 sha2.workspace = true
 tempfile.workspace = true
+tokio = { workspace = true, features = ["test-util"] }
 tower.workspace = true
 url.workspace = true
 

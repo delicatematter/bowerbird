@@ -67,13 +67,17 @@ pub async fn serve(
     if !listen.ip().is_loopback() && auth.setup_needed().await.context("setup_needed")? {
         tracing::warn!(%listen, "no user yet: whoever reaches the UI first can set it up");
     }
-    let router = surfaces(Arc::clone(&registry), auth, events.live_router())
-        // Each Webhook checks its own secret.
-        .merge(events.router(registry))
-        // Outside auth: a scraper and the kubelet have no credentials.
-        .merge(observability.router(set_gauges(store.clone(), workers.engine.clone())))
-        .merge(probes(store))
-        .layer(middleware::from_fn(track_requests));
+    let router = surfaces(
+        Arc::clone(&registry),
+        auth.clone(),
+        events.live_router(auth),
+    )
+    // Each Webhook checks its own secret.
+    .merge(events.router(registry))
+    // Outside auth: a scraper and the kubelet have no credentials.
+    .merge(observability.router(set_gauges(store.clone(), workers.engine.clone())))
+    .merge(probes(store))
+    .layer(middleware::from_fn(track_requests));
     let listener = TcpListener::bind(listen)
         .await
         .with_context(|| format!("binding {listen}"))?;
@@ -209,6 +213,8 @@ async fn shutdown_signal() {
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use axum::body::Body;
     use axum::http::{Request, header};
     use serde_json::json;
@@ -330,7 +336,11 @@ mod tests {
         auth.load_key().await.unwrap();
         let registry = Arc::new(registry);
         (
-            surfaces(Arc::clone(&registry), auth, events.live_router()),
+            surfaces(
+                Arc::clone(&registry),
+                auth.clone(),
+                events.live_router(auth),
+            ),
             registry,
         )
     }
@@ -416,6 +426,96 @@ mod tests {
             send(&router, page).await.0,
             StatusCode::OK,
             "the UI's files need no sign-in"
+        );
+    }
+
+    async fn open_live(router: &Router, bearer: &str) -> axum::body::BodyDataStream {
+        let request = Request::get(bowerbird_events::LIVE_PATH)
+            .header(header::AUTHORIZATION, format!("Bearer {bearer}"))
+            .body(Body::empty())
+            .unwrap();
+        let response = router.clone().oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        response.into_body().into_data_stream()
+    }
+
+    /// Whether the stream ends within `wait`, the messages before then read and dropped.
+    async fn ends_within(stream: &mut axum::body::BodyDataStream, wait: Duration) -> bool {
+        use futures::StreamExt as _;
+        tokio::time::timeout(wait, async {
+            while let Some(chunk) = stream.next().await {
+                chunk.unwrap();
+            }
+        })
+        .await
+        .is_ok()
+    }
+
+    fn post(path: &str, bearer: &str, input: serde_json::Value) -> Request<Body> {
+        Request::post(path)
+            .header(header::CONTENT_TYPE, "application/json")
+            .header(header::AUTHORIZATION, format!("Bearer {bearer}"))
+            .body(Body::from(input.to_string()))
+            .unwrap()
+    }
+
+    /// An open stream re-checks its credential every 10 s tick, as a request would (#497).
+    #[tokio::test]
+    async fn a_live_stream_ends_within_a_tick_of_its_credential() {
+        // The 10 s tick, and a second for its check.
+        let tick = Duration::from_secs(11);
+        let dir = tempfile::tempdir().unwrap();
+        let (router, _) = router(&dir).await;
+        let kept = session_of(&router, "ada@example.com").await;
+        let token = token_of(&router, &kept).await;
+        let sign_in = json!({"email": "ada@example.com", "password": "root"});
+        let request = Request::post("/auth/sign-in")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(sign_in.to_string()))
+            .unwrap();
+        let (status, body) = send(&router, request).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let signed_out: serde_json::Value = serde_json::from_str(&body).unwrap();
+        let signed_out = signed_out["session"].as_str().unwrap();
+        // After MCP login, which reads a real socket that paused time would time out. Paused
+        // time does not auto-advance during Store::call's spawn_blocking; off it, the waits
+        // below would race the store.
+        tokio::time::pause();
+
+        let mut kept_stream = open_live(&router, &kept).await;
+        assert!(
+            !ends_within(&mut kept_stream, tick * 3).await,
+            "a valid Session's stream stays open across ticks"
+        );
+
+        let mut stream = open_live(&router, signed_out).await;
+        let (status, body) = send(&router, post("/auth/sign-out", signed_out, json!({}))).await;
+        assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+        assert!(ends_within(&mut stream, tick).await, "signed out");
+
+        let mut stream = open_live(&router, &token).await;
+        let (status, body) = send(&router, operation("token_list", Some(&kept))).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let tokens: serde_json::Value = serde_json::from_str(&body).unwrap();
+        let remove = post(
+            &format!("{}/token_remove", bowerbird_rest::OPERATIONS_PATH),
+            &kept,
+            json!({"token_id": tokens["tokens"][0]["id"]}),
+        );
+        let (status, body) = send(&router, remove).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert!(ends_within(&mut stream, tick).await, "Token revoked");
+
+        let password = post(
+            &format!("{}/user_set", bowerbird_rest::OPERATIONS_PATH),
+            &kept,
+            json!({"password": "new"}),
+        );
+        let (status, body) = send(&router, password).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert!(
+            ends_within(&mut kept_stream, tick).await,
+            "a new password ends every Session"
         );
     }
 

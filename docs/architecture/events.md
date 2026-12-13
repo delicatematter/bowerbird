@@ -39,6 +39,12 @@
 **Because:** the log has an order and the bus does not quite (publishers race after commit), so resuming from the log misses nothing. Replaying a scan's worth of Events costs the browser more than re-reading its pages. Progress every poll per Download would swamp the log and every Sink; nothing needs it after the fact.
 **Revisit if:** something must react to progress after a restart, or Nudges need an order.
 
+### A Live stream re-checks its credential every 10 s
+**Chose:** on its 10 s tick, a stream runs its Session or Token through `Auth::verify`, the request path's check, and ends when it fails; the Hub's reconnect then gets 401 and the tab lands on Sign-in (#497).
+**Over:** checking before each Event sent; closing a User's streams from sign-out, a new password, `user_remove` and `token_remove`.
+**Because:** one store read per stream per tick, never per Event, and one check, so a new way to end a credential cannot miss the stream. Events logged in the up to 10 s after a credential ends still reach the stream.
+**Revisit if:** that window matters, e.g. a User removed must stop seeing Events at once.
+
 ### Jellyfin hears of folders, batched, and is retried until it hears
 **Chose:** a Jellyfin sink has its own runner: it collects the folders of placed and deleted files for `batch_seconds`, sends them in one `POST /Library/Media/Updated`, keeps calls `batch_seconds` apart, and on failure keeps the batch and the cursor and tries again after 5 s, doubling to 10 min.
 **Over:** the webhook runner, which sends each Event and skips it after its tries.

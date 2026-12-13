@@ -3,6 +3,7 @@ use std::future::Future;
 use std::sync::Arc;
 
 use axum::Router;
+use bowerbird_auth::Auth;
 use bowerbird_config::KindReceiver;
 use bowerbird_core::id::{ConfigItemId, EventId};
 use bowerbird_core::{ConfigKind, EventBus, Registry};
@@ -89,9 +90,10 @@ impl Events {
         webhook::router(registry, self.webhooks.clone(), self.runner.secrets.clone())
     }
 
-    /// The Live stream; mount it behind sign-in.
-    pub fn live_router(&self) -> Router {
-        self.live.router()
+    /// The Live stream; mount it behind sign-in. `auth` ends a stream whose Session or Token
+    /// stops being valid.
+    pub fn live_router(&self, auth: Auth) -> Router {
+        self.live.router(auth)
     }
 
     /// Ends every Live stream when called, so graceful shutdown does not wait on open tabs.

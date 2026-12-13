@@ -12,13 +12,14 @@ use axum::http::HeaderMap;
 use axum::response::sse::{Event as SseEvent, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
+use bowerbird_auth::{Auth, TokenValue};
 use bowerbird_core::id::EventId;
 use bowerbird_core::{ErrorKind, EventBus, LoggedEvent, OperationError};
 use bowerbird_rest::ApiError;
 use bowerbird_store::{Store, StoreError, event_log};
 use serde::Deserialize;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc, watch};
-use tokio::time::{Instant, sleep_until};
+use tokio::time::{Instant, MissedTickBehavior, interval_at};
 
 pub const LIVE_PATH: &str = "/api/v1/live";
 
@@ -28,8 +29,9 @@ const MAX_STREAMS: usize = 64;
 const MAX_BEHIND: u32 = 200;
 /// Messages queued per stream while the socket is slow; Events wait, Nudges are dropped.
 const QUEUE: usize = 32;
-/// Catches Events another process wrote; this one's bus never hears of them.
-const POLL: Duration = Duration::from_secs(10);
+/// Catches Events another process wrote, which this one's bus never hears of, and ends a
+/// stream whose Session or Token stopped being valid.
+const TICK: Duration = Duration::from_secs(10);
 
 #[derive(Clone)]
 pub(crate) struct Live {
@@ -55,11 +57,12 @@ impl Live {
         }
     }
 
-    /// Expects the server's auth layer around it, like the REST surface.
-    pub(crate) fn router(&self) -> Router {
+    /// Expects the server's auth layer around it, like the REST surface; `auth` re-checks
+    /// the stream's credential every tick.
+    pub(crate) fn router(&self, auth: Auth) -> Router {
         Router::new()
             .route(LIVE_PATH, get(open))
-            .with_state(self.clone())
+            .with_state((self.clone(), auth))
     }
 
     /// Ends every stream, so graceful shutdown does not wait on them forever.
@@ -69,10 +72,16 @@ impl Live {
 }
 
 async fn open(
-    State(live): State<Live>,
+    State((live, auth)): State<(Live, Auth)>,
     Query(query): Query<LiveQuery>,
     headers: HeaderMap,
 ) -> Response {
+    // The auth layer already verified this bearer; the raw value is kept to re-verify it.
+    // Reached only when the router is mounted without that layer.
+    let Some(credential) = bowerbird_rest::bearer_token(&headers).map(TokenValue::new) else {
+        let error = OperationError::new(ErrorKind::Unauthenticated, "sign in first");
+        return ApiError(error).into_response();
+    };
     let Ok(permit) = Arc::clone(&live.slots).try_acquire_owned() else {
         let error = OperationError::new(ErrorKind::Unavailable, "too many live streams open")
             .with_hint("close other Bowerbird tabs; pages fall back to reading every so often");
@@ -85,7 +94,7 @@ async fn open(
             .map(str::to_owned)
     });
     let (sender, receiver) = mpsc::channel(QUEUE);
-    tokio::spawn(run(live, after, sender, permit));
+    tokio::spawn(run(live, auth, credential, after, sender, permit));
     // Ends when the task drops its sender.
     let stream = futures::stream::unfold(receiver, |mut receiver| async move {
         let message = receiver.recv().await?;
@@ -101,6 +110,8 @@ struct Gone;
 
 async fn run(
     live: Live,
+    auth: Auth,
+    credential: TokenValue,
     after: Option<String>,
     sender: mpsc::Sender<SseEvent>,
     _permit: OwnedSemaphorePermit,
@@ -111,6 +122,8 @@ async fn run(
     let Ok(mut cursor) = start(&live.store, after, &sender).await else {
         return;
     };
+    let mut tick = interval_at(Instant::now() + TICK, TICK);
+    tick.set_missed_tick_behavior(MissedTickBehavior::Delay);
     loop {
         if *closed.borrow() {
             return;
@@ -125,7 +138,6 @@ async fn run(
                 tracing::warn!(%error, "reading the event log for a live stream");
             }
         }
-        let poll = Instant::now() + POLL;
         loop {
             tokio::select! {
                 _ = events.recv() => break,
@@ -138,10 +150,28 @@ async fn run(
                         return;
                     }
                 }
-                () = sleep_until(poll) => break,
+                _ = tick.tick() => {
+                    // The browser's reconnect then gets 401 and goes to Sign-in.
+                    if !still_valid(&auth, &credential).await {
+                        return;
+                    }
+                    break;
+                }
                 _ = closed.changed() => return,
                 () = sender.closed() => return,
             }
+        }
+    }
+}
+
+/// Through the same check as every request: signed out, Sessions ended by a new password,
+/// the user removed, a Token revoked, or either expired all end the stream.
+async fn still_valid(auth: &Auth, credential: &TokenValue) -> bool {
+    match auth.verify(credential).await {
+        Ok(caller) => caller.is_some(),
+        Err(error) => {
+            tracing::warn!(%error, "re-checking a live stream's credential");
+            false
         }
     }
 }
@@ -272,18 +302,34 @@ mod tests {
         store: Store,
         bus: EventBus,
         live: Live,
+        router: Router,
+        session: TokenValue,
     }
 
-    fn fixture() -> Fixture {
+    async fn fixture() -> Fixture {
         let dir = tempfile::tempdir().unwrap();
-        let store = Store::new(dir.path().join("bowerbird.db"), &[crate::TABLES]);
+        let store = Store::new(
+            dir.path().join("bowerbird.db"),
+            &[crate::TABLES, bowerbird_auth::TABLES],
+        );
+        let (_secrets, secrets) = bowerbird_secrets::testing::secrets();
+        let auth = Auth::new(Default::default(), store.clone(), secrets).unwrap();
+        auth.load_key().await.unwrap();
+        let session = auth
+            .setup("ada@example.com".parse().unwrap(), None, "root".into())
+            .await
+            .unwrap()
+            .unwrap();
         let bus = EventBus::default();
         let live = Live::new(store.clone(), bus.clone());
+        let router = live.router(auth);
         Fixture {
             _dir: dir,
             store,
             bus,
             live,
+            router,
+            session,
         }
     }
 
@@ -318,13 +364,24 @@ mod tests {
                 Some(id) => format!("{LIVE_PATH}?after={id}"),
                 None => LIVE_PATH.to_owned(),
             };
-            let request = Request::get(uri).body(Body::empty()).unwrap();
-            let response = self.live.router().oneshot(request).await.unwrap();
+            let response = self
+                .router
+                .clone()
+                .oneshot(self.request(&uri))
+                .await
+                .unwrap();
             assert_eq!(response.status(), StatusCode::OK);
             Stream {
                 body: response.into_body().into_data_stream(),
                 buffer: String::new(),
             }
+        }
+
+        fn request(&self, uri: &str) -> Request<Body> {
+            Request::get(uri)
+                .header("authorization", format!("Bearer {}", self.session.expose()))
+                .body(Body::empty())
+                .unwrap()
         }
     }
 
@@ -386,7 +443,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_fresh_stream_says_reload_at_the_newest_event_then_follows_the_log() {
-        let fixture = fixture();
+        let fixture = fixture().await;
         let old = fixture.append(0, 2).await;
         let mut stream = fixture.open(None).await;
         let first = stream.next().await.unwrap();
@@ -403,7 +460,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_reconnect_resumes_after_the_last_event_seen_in_order() {
-        let fixture = fixture();
+        let fixture = fixture().await;
         let logged = fixture.append(0, 5).await;
         let mut stream = fixture.open(Some(&logged[1].id)).await;
         let seen: Vec<u64> = [
@@ -425,7 +482,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_browser_far_behind_is_told_to_reload_instead_of_replaying() {
-        let fixture = fixture();
+        let fixture = fixture().await;
         let logged = fixture.append(0, MAX_BEHIND + 5).await;
         let mut stream = fixture.open(Some(&logged[0].id)).await;
         let first = stream.next().await.unwrap();
@@ -437,7 +494,7 @@ mod tests {
 
     #[tokio::test]
     async fn an_unknown_cursor_reloads() {
-        let fixture = fixture();
+        let fixture = fixture().await;
         fixture.append(0, 1).await;
         let mut stream = fixture.open(Some(&EventId::generate())).await;
         assert_eq!(stream.next().await.unwrap().name, "reload");
@@ -446,7 +503,7 @@ mod tests {
     /// Retention may delete the Event a stream already stands on.
     #[tokio::test]
     async fn a_stream_whose_cursor_was_pruned_reloads_at_the_newest_event() {
-        let fixture = fixture();
+        let fixture = fixture().await;
         let logged = fixture.append(0, 2).await;
         let (sender, mut receiver) = mpsc::channel(QUEUE);
         let mut cursor = Some(EventId::generate());
@@ -460,13 +517,13 @@ mod tests {
     /// limit would fill with dead streams and refuse live tabs.
     #[tokio::test]
     async fn a_dropped_client_frees_its_slot_at_once_and_a_full_server_answers_503() {
-        let fixture = fixture();
+        let fixture = fixture().await;
         let mut streams = Vec::new();
         for _ in 0..MAX_STREAMS {
             streams.push(fixture.open(None).await);
         }
-        let request = Request::get(LIVE_PATH).body(Body::empty()).unwrap();
-        let refused = fixture.live.router().oneshot(request).await.unwrap();
+        let request = fixture.request(LIVE_PATH);
+        let refused = fixture.router.clone().oneshot(request).await.unwrap();
         assert_eq!(refused.status(), StatusCode::SERVICE_UNAVAILABLE);
 
         // Past its first message, the task waits on the bus, not on a send that would fail.
@@ -475,14 +532,14 @@ mod tests {
         drop(idle);
         let freed = tokio::time::timeout(Duration::from_secs(5), fixture.live.slots.acquire())
             .await
-            .expect("the slot is back well before the 10 s poll");
+            .expect("the slot is back well before the 10 s tick");
         drop(freed);
         fixture.open(None).await;
     }
 
     #[tokio::test]
     async fn nudges_pass_through_and_close_ends_the_stream() {
-        let fixture = fixture();
+        let fixture = fixture().await;
         let mut stream = fixture.open(None).await;
         assert_eq!(stream.next().await.unwrap().name, "reload");
         // The task subscribes before its first read, so once reload arrived it hears this.

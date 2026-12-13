@@ -441,6 +441,7 @@ dependencies = [
  "bowerbird-tmdb",
  "bowerbird-ui",
  "clap",
+ "futures",
  "metrics",
  "reqwest",
  "rusqlite",
