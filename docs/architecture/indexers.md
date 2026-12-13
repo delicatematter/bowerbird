@@ -69,7 +69,7 @@
 | Script | Sign-in | Rate limit | Proven |
 |---|---|---|---|
 | `tracker_one` | none: `api_key` in the JSON-RPC params; `authkey`, `torrent_pass` are Link Access | 1 per 10 s, 100 a day (hourly cap: #468) | recorded searches (#477), episode and season searches (#550) |
-| `tracker_two` | `[form, cookie]` | the settings' | recorded: the form, its POST answered with a cookie and a 302 to `/`, then `/t`; the signed-in page and search unproven (#469) |
+| `tracker_two` | `[form, cookie]` | the settings' | recorded sign-in (to `/t`'s sign-out link), Feed and a show search (#469); a film search by name and by IMDb id found nothing (#628); fetching a Release: #527 |
 | `tracker_three` | `[form]`; `key` is Link Access | the settings' | recorded sign-in, Feed and searches (#470); a Want to a placed file (#527) |
 
 **Revisit if:** a source changes under a script (the cited commit is where to diff from).
