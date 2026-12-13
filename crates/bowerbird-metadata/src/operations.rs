@@ -526,7 +526,7 @@ pub struct TitleRefresh {
 
 impl Operation for TitleRefresh {
     const NAME: &'static str = "title_refresh";
-    const DESCRIPTION: &'static str = "Fetch matched Titles again from the metadata source: adds newly announced episodes as Parts (skipped unless the Want's Scope takes future ones, or without a Want the show is followed, which gives them a Want) and updates changed release dates, leaving existing Parts' states alone. A Title a library scan adopted and nothing has matched yet is matched here, with tmdb_id (or tvdb_id or imdb_id) when its name fits several.";
+    const DESCRIPTION: &'static str = "Fetch matched Titles again from the metadata source: adds newly announced episodes as Parts (skipped unless the Want's Scope takes future ones, or without a Want the show is followed, which gives them a Want) and updates changed release dates, leaving existing Parts' states alone. A Title the source renamed takes the new name and keeps the old one as an alias; its folder on disk keeps the old name. A Title a library scan adopted and nothing has matched yet is matched here, with tmdb_id (or tvdb_id or imdb_id) when its name fits several.";
     type Input = TitleRefreshInput;
     type Output = TitleRefreshOutput;
 

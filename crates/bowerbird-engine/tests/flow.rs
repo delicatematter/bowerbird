@@ -1027,7 +1027,8 @@ async fn a_gone_file_placed_again_reads_gone_on_the_first_job() {
     );
 }
 
-fn severance(episodes: u32) -> Arc<dyn MetadataSource> {
+/// One season of `episodes`, all aired, under `name`.
+fn show(name: &str, episodes: u32) -> Arc<dyn MetadataSource> {
     let episode = |number| PartMetadata {
         absolute: None,
         running_minutes: None,
@@ -1043,7 +1044,7 @@ fn severance(episodes: u32) -> Arc<dyn MetadataSource> {
         titles: vec![TitleMetadata {
             kind: Kind::Show,
             status: None,
-            name: "Severance".into(),
+            name: name.into(),
             year: Some(2022),
             ids: ExternalIds {
                 tmdb_id: Some(95_396),
@@ -1089,7 +1090,7 @@ async fn a_show_episode_goes_from_want_to_its_season_folder() {
             common::placement(&[("shows", h.path("films"))]),
         )
     };
-    let engine = shows(severance(1));
+    let engine = shows(show("Severance", 1));
     let bus = h.bus.clone();
     let want = h
         .store
@@ -1139,7 +1140,7 @@ async fn a_show_episode_goes_from_want_to_its_season_folder() {
 
     // E02 announced since: the show is followed, so a title_refresh run gives it a Want and
     // the worker searches it.
-    let later = shows(severance(2));
+    let later = shows(show("Severance", 2));
     later
         .refresh_followed(bowerbird_core::date::now_seconds())
         .await
@@ -1157,6 +1158,112 @@ async fn a_show_episode_goes_from_want_to_its_season_folder() {
         [
             (Some(1), PartState::Available),
             (Some(2), PartState::Searching)
+        ]
+    );
+}
+
+/// Issue #1012: the source renames a followed show. A refresh takes the new name, a Feed
+/// upload under either name matches, and the new episodes go in the folder its files are
+/// already in.
+#[tokio::test]
+async fn a_renamed_show_matches_either_name_and_keeps_its_folder() {
+    let h = harness(false);
+    let indexer = FakeFeed::new(true);
+    indexer.find(vec![release("Night.Ferry.S01E01.1080p.WEB-DL-GROUP")]);
+    let protocol: Arc<dyn IndexerProtocol> = indexer.clone();
+    let all = BTreeMap::from([(IndexerId::new("fake"), protocol)]);
+    let shows = |metadata_source| {
+        let all = all.clone();
+        h.world.engine_in(
+            h.settings.clone(),
+            Plugins {
+                metadata_source,
+                indexers: Arc::new(move || all.clone()),
+                ..h.plugins.clone()
+            },
+            common::placement(&[("shows", h.path("films"))]),
+        )
+    };
+    let start = common::now();
+    let engine = shows(show("Night Ferry", 1));
+    engine.follow(start).await;
+    let bus = h.bus.clone();
+    let want = h
+        .store
+        .call(move |connection| {
+            let input = NewWant {
+                kind: Kind::Show,
+                name: "Night Ferry".into(),
+                year: Some(2022),
+                ids: ExternalIds::default(),
+                scope: Scope::default(),
+                profile_id: ProfileId::new("hd"),
+            };
+            want::add(connection, &bus, input, "local")
+        })
+        .await
+        .unwrap();
+    engine.pace().await;
+    engine.tick().await.unwrap();
+    let file = |path: &str| DownloadFile {
+        path: PathBuf::from(path),
+        bytes: 1000,
+    };
+    h.client.complete(
+        &ClientDownloadId::new("fake-1"),
+        vec![file("/downloads/Night.Ferry.S01E01.mkv")],
+    );
+    engine.tick().await.unwrap();
+    let folder = h.path("films/Night Ferry (2022)/Season 01");
+    assert_eq!(
+        h.placer.destinations()[0].as_path(),
+        folder.join("Night Ferry - S01E01 [WEBDL-1080p].mkv")
+    );
+
+    // The search for the new episodes finds nothing: the Feed brings them.
+    indexer.find(Vec::new());
+    let later = shows(show("The Night Ferry", 3));
+    later.refresh_followed(start).await.unwrap();
+    later.pace().await;
+    later.tick().await.unwrap();
+    let title_id = want.title.id;
+    let title = h
+        .store
+        .call(move |c| want::title(c, &title_id))
+        .await
+        .unwrap();
+    assert_eq!(title.name, "The Night Ferry");
+
+    // One upload a Feed pass: a pass starts one Job per Title (#1017).
+    for (at, name) in [
+        (15, "Night.Ferry.S01E02.1080p.WEB-DL-GROUP"),
+        (30, "The.Night.Ferry.S01E03.1080p.WEB-DL-GROUP"),
+    ] {
+        indexer.publish([release(name)]);
+        later.follow(start + at * 60).await;
+        later.tick().await.unwrap();
+        assert_eq!(h.client.added().last().unwrap().name, name);
+    }
+    h.client.complete(
+        &ClientDownloadId::new("fake-2"),
+        vec![file("/downloads/Night.Ferry.S01E02.mkv")],
+    );
+    h.client.complete(
+        &ClientDownloadId::new("fake-3"),
+        vec![file("/downloads/The.Night.Ferry.S01E03.mkv")],
+    );
+    later.tick().await.unwrap();
+    let placed: Vec<PathBuf> = h
+        .placer
+        .destinations()
+        .iter()
+        .map(|d| d.as_path().to_owned())
+        .collect();
+    assert_eq!(
+        placed[1..],
+        [
+            folder.join("The Night Ferry - S01E02 [WEBDL-1080p].mkv"),
+            folder.join("The Night Ferry - S01E03 [WEBDL-1080p].mkv"),
         ]
     );
 }
@@ -1180,7 +1287,7 @@ async fn a_season_pack_goes_from_want_to_three_placed_files() {
             ..h.settings.clone()
         },
         Plugins {
-            metadata_source: severance(3),
+            metadata_source: show("Severance", 3),
             indexers: Arc::new(move || all.clone()),
             ..h.plugins.clone()
         },

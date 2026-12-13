@@ -74,14 +74,15 @@ pub enum Event {
         by: String,
         want: Want,
     },
-    /// A Title changed outside a Want: its Profile or follow choice, or the metadata
-    /// source matched one a scan adopted, or found several it could be.
+    /// A Title changed: its Profile or follow choice, a match of one a scan adopted,
+    /// several it could be, or a refresh that renamed it.
     TitleChanged {
         /// The Caller, as `Caller` displays; none when Bowerbird did it.
         by: Option<String>,
         title: Title,
         /// What changed, in words: a new Profile and what it did, as `want_changed` says it
-        /// (`profile hd → 4k · searching 1 for better`), `follow on`, `matched`.
+        /// (`profile hd → 4k · searching 1 for better`), `follow on`, `matched`,
+        /// `renamed from <old>`.
         change: String,
         /// As `want_changed`'s.
         choose_at: Option<String>,

@@ -21,7 +21,7 @@ Columns: the term as prose uses it, the Rust type, and the `snake_case` form for
 | Dismissed | `Dismissal`, `Warning::dismissed` | `dismissed`, `warning_dismiss`, `warning_dismissed` | A Warning hidden from the top of the Library, with who and when; still open and answerable. |
 | Tag | `Tag`, `TagOrigin`, `TitleTag`, `Title::tags` | `tag`, `tags`, `origin`, `tag_list`, `tag_add`, `tag_remove`, `tag_added`, `tag_removed` | A plain lowercase word about a Title (`standup`, `1990s`), words joined by `-`; its origin is `classifier`, `added` or `removed`. Not a setting's Origin. |
 | Classifier | `bowerbird_core::tag::classify`, `TitleFacts` | `facts` | What gives a Title its Tags from its Kind, year and metadata facts. |
-| Alias | `Title::aliases`, `TitleMetadata::aliases` | `aliases` | Another name a Title is known by, in Latin script; a Release under any of them is the Title's. |
+| Alias | `Title::aliases`, `TitleMetadata::aliases` | `aliases` | Another name a Title is known by, in Latin script, including a name it had before the source renamed it; a Release under any of them is the Title's. |
 | Part | `Part`, `PartId` | `part`, `part_id` | One thing to acquire: the film itself, or one episode. |
 | Kind | `Kind` | `kind` | What sort of media a Title is; supplies parsing and naming. A show's Numbering comes from its Tags. |
 | Season | `PartGroup`, `DatedPart`, `TitleSeason` | `season`, `seasons` | A number on a Part of a show; `0` holds specials. `PartGroup` is a season in `want_get`, `TitleSeason` one in `title_get`. |
@@ -100,7 +100,7 @@ A Want has no state column: it exists while something it asked for is missing.
 | Local search | crate `bowerbird-metadata`, module `local` | `title_search` with `local: true` | What Bowerbird already knows by a name, without asking the source. |
 | Searched cache | Memory cache `searched_titles` | | The source's search answers, kept for Local search. |
 | Match attempt | `MatchAttempt` | `match_attempt`, `match_attempt_list`, `not_found`, `refused_until` | The last failed try to match a Title, with the candidates to pick from. |
-| Refresh | `want::refresh_title` | `title_refresh` | Asking the source again for a matched Title: new Parts and changed dates. |
+| Refresh | `want::refresh_title` | `title_refresh` | Asking the source again for a matched Title: new Parts, changed dates and a new name. |
 
 ## Want states
 

@@ -86,6 +86,12 @@ TMDB's terms (read once at themoviedb.org/api-terms-of-use, 2026-12-12) ask for 
 **Because:** a known Part may be mid-Job or in the Library; `mark_out` already flips `unreleased` once a date passes. A dropped episode may still have a file.
 **Revisit if:** postponed episodes sit in `missing` long enough to waste Searches, or the File cache (24 hours) makes a moved air date or new episode arrive too late.
 
+### A refresh takes a new name and keeps the old one as an alias
+**Chose:** a refresh sets the Title's name to the source's and merges the old name and old aliases into the source's aliases, so the alias list only grows. A match, by contrast, replaces the aliases, so a wrong pick's do not linger. The folder on disk keeps the old name: new files go into the folder the Title's files are already in. Searches ask with the current name only.
+**Over:** a separate list of former names; renaming the folder; a second search under the old name.
+**Because:** uploads keep the old name for a while after a rename, and matching already reads aliases. Moving a folder risks the Library for a cosmetic gain. A second search doubles Indexer calls for every renamed show.
+**Revisit if:** a source drops a wrong alias and the kept copy matches another show's uploads.
+
 ### The metadata crate writes `match_attempt`
 **Chose:** `bowerbird_metadata::record_attempt` writes the engine's `match_attempt` table, and its Record, `MatchAttemptRecord`, lives beside it; clearing, reading and the table stay in the engine.
 **Over:** keeping the writer in the engine.

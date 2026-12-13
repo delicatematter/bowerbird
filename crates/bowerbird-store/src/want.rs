@@ -568,6 +568,8 @@ pub fn match_title(
     title.name.clone_from(&metadata.name);
     title.year = metadata.year.or(title.year);
     title.needs_pick = false;
+    // A match replaces the aliases, so a wrong pick's do not linger; a refresh adds to them.
+    title.aliases.clone_from(&metadata.aliases);
     fill_in(&mut title, metadata);
     write_title(&transaction, &title)?;
     // A reused Title may hold Parts already: what a scan adopted, or an earlier Want's
@@ -927,7 +929,8 @@ pub struct Refreshed {
     pub unlisted: Vec<PartId>,
 }
 
-/// Brings a matched Title's Parts up to date with its metadata. A Part the metadata has
+/// Brings a matched Title's name and Parts up to date with its metadata. A renamed Title
+/// keeps its old name as an alias and publishes `title_changed`. A Part the metadata has
 /// and the Title lacks (by season and number) is added as [`Announced::Later`]: its Want's
 /// Scope decides, or without a Want whether the Title is followed. A followed show with no
 /// Want gets one for its new episodes, with the Title's Profile. An existing Part only
@@ -969,8 +972,30 @@ fn refresh_in(
         )));
     }
     let mut record = read_title(transaction, title_id)?;
+    let renamed_from = (record.name != metadata.name).then(|| record.name.clone());
+    // Earlier names stay aliases, so releases under them still match after a rename.
+    let earlier: Vec<String> = std::iter::once(record.name.clone())
+        .chain(record.aliases.iter().cloned())
+        .collect();
     fill_in(&mut record, metadata);
+    record.name.clone_from(&metadata.name);
+    record.aliases = bowerbird_core::title::aliases(
+        &record.name,
+        metadata.aliases.iter().cloned().chain(earlier),
+    );
     write_title(transaction, &record)?;
+    let mut logged = Vec::new();
+    if let Some(old) = renamed_from {
+        logged.push(event_log::append(
+            transaction,
+            &Event::TitleChanged {
+                by: None,
+                title: record.title(),
+                change: format!("renamed from {old}"),
+                choose_at: None,
+            },
+        )?);
+    }
     let followed = Scope {
         selection: Selection::Chosen {
             seasons: BTreeSet::new(),
@@ -982,7 +1007,12 @@ fn refresh_in(
     let scope = want.as_ref().map_or(&followed, |want| &want.scope);
     let mut refreshed = merge_parts(transaction, title_id, scope, metadata, announced, today)?;
     let want_id = want.as_ref().map(|want| &want.id);
-    let mut logged = warn_unlisted(transaction, title_id, want_id, &refreshed.unlisted)?;
+    logged.extend(warn_unlisted(
+        transaction,
+        title_id,
+        want_id,
+        &refreshed.unlisted,
+    )?);
     if want.is_none() && !title.removed {
         let new = parts(transaction, title_id)?
             .into_iter()
@@ -1065,6 +1095,8 @@ pub fn match_adopted(
     record.year = metadata.year.or(record.year);
     record.needs_pick = false;
     record.kind = metadata.kind;
+    // A match replaces the aliases; the refresh below then adds the source's.
+    record.aliases.clear();
     write_title(&transaction, &record)?;
     let (_, mut logged) = refresh_in(&transaction, title_id, metadata, Announced::Before, today)?;
     let title = title(&transaction, title_id)?;
@@ -2871,7 +2903,8 @@ fn set_missing_ids(title: &mut TitleRecord, ids: &ExternalIds) {
     title.ids.tvdb_id = title.ids.tvdb_id.or(ids.tvdb_id);
 }
 
-/// What a metadata source says of a matched Title. Ids it learns later, such as a new
+/// What a metadata source says of a matched Title, but its name and aliases, which a
+/// match and a refresh each set their own way. Ids it learns later, such as a new
 /// show's TVDB id, fill in; none is lost. The Classifier's Tags are replaced.
 fn fill_in(title: &mut TitleRecord, metadata: &TitleMetadata) {
     let ids = &metadata.ids;
@@ -2883,7 +2916,6 @@ fn fill_in(title: &mut TitleRecord, metadata: &TitleMetadata) {
     if metadata.poster.is_some() {
         title.poster.clone_from(&metadata.poster);
     }
-    title.aliases.clone_from(&metadata.aliases);
     title.show_type = metadata.facts.show_type;
     title.status = metadata.status;
     title.metadata_at = Some(date::timestamp(date::now_seconds()));
@@ -4164,6 +4196,45 @@ mod tests {
             assert_eq!(
                 part(connection, &refreshed.added[0])?.state,
                 PartState::Skipped
+            );
+            Ok(())
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    async fn a_refresh_takes_the_new_name_and_keeps_the_old_as_an_alias() {
+        with_store(|connection| {
+            let bus = EventBus::default();
+            let want = add(connection, &bus, show(chosen(&[1], &[], false)), "local")?;
+            let mut metadata = show_metadata();
+            metadata.name = "Night Ferry".into();
+            metadata.aliases = vec!["Nattfärjan".into()];
+            let want = match_title(connection, &bus, &want.id, &metadata, TODAY, None)?;
+            let title_id = want.title.id.clone();
+            assert_eq!(want.title.name, "Night Ferry");
+
+            metadata.name = "The Night Ferry".into();
+            refresh_title(connection, &bus, &title_id, &metadata, TODAY)?;
+            let renamed = title(connection, &title_id)?;
+            assert_eq!(renamed.name, "The Night Ferry");
+            assert_eq!(renamed.aliases, ["Nattfärjan", "Night Ferry"]);
+            let change: String = connection.query_row(
+                "SELECT json_extract(payload, '$.change') FROM event
+                 WHERE name = 'title_changed' ORDER BY id DESC LIMIT 1",
+                [],
+                |row| row.get(0),
+            )?;
+            assert_eq!(change, "renamed from Night Ferry");
+
+            metadata.aliases = Vec::new();
+            refresh_title(connection, &bus, &title_id, &metadata, TODAY)?;
+            let again = title(connection, &title_id)?;
+            assert_eq!(again.name, "The Night Ferry");
+            assert_eq!(
+                again.aliases,
+                ["Nattfärjan", "Night Ferry"],
+                "a later refresh keeps earlier names"
             );
             Ok(())
         })
