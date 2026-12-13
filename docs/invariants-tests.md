@@ -1,6 +1,6 @@
 # Invariants and #159 against their tests
 
-Each invariant in [`INVARIANTS.md`](../INVARIANTS.md) and each statement in [#159](https://github.com/delicatematter/bowerbird/issues/159), with the code that makes it true and the test that fails when it breaks. **Mutated** names the change made to that code to watch the test fail; a test that still passes with the behaviour removed proves nothing. Rows without one were checked by reading the test; "also N" means statement N's mutation also broke this statement's test. Audited on main at 5ae283e (#307).
+Each invariant in [`INVARIANTS.md`](../INVARIANTS.md) and each statement in [#159](https://github.com/delicatematter/bowerbird/issues/159), and the Aims, with the code that makes it true and the test that fails when it breaks. **Mutated** names the change made to that code to watch the test fail; a test that still passes with the behaviour removed proves nothing. Rows without one were checked by reading the test; "also N" means statement N's mutation also broke this statement's test. Audited on main at 5ae283e (#307).
 
 A change that moves one of these behaviours updates its row.
 
@@ -13,6 +13,12 @@ A change that moves one of these behaviours updates its row.
 | 3 Nobody is anonymous | `routes::authenticate` (`bowerbird-auth`); `live::still_valid` (`bowerbird-events`) re-checks an open Live stream | `no_operation_is_reachable_without_signing_in`; `anonymous_paths_are_fixed`; `setup_first_then_sign_in`; `forged_expired_and_revoked_sessions_get_the_same_answer`; `a_session_outlives_a_restart_and_ends_at_sign_out_or_a_new_password`; `a_new_password_ends_every_session_of_its_user_at_once`; `removing_a_user_ends_their_sessions_and_tokens_at_once`; `a_live_stream_ends_within_a_tick_of_its_credential` | no credential after setup let through |
 | 4 Every indexer call is rate limited | `HttpClient::send_limited` (`bowerbird-http`), or `send_in_turn` with the `Turn` only `HttpClient::turn` gives; `RateLimiter` | `a_hundred_searches_at_once_leave_at_the_configured_rate`; `a_pause_is_honoured_until_it_ends_and_spares_other_services`; `a_restart_mid_burst_grants_no_fresh_burst`; `a_spent_daily_quota_waits_for_the_next_day_across_a_restart` | `wait_turn` skipped; the Store not kept (`keep_rate_limits`). Partly: on the limiter alone; a 429 reaching the pause through a real Indexer is checked on a local run (#456) |
 | 6 No plaintext secrets: a Release link | `mark_unlisted` (`bowerbird-core/src/access.rs`) in the Contract check (`bowerbird-indexers/src/listing.rs`) against the script's `plain_params` | `a_key_under_an_unlisted_name_is_never_stored_and_a_path_key_is_marked`; `a_link_with_an_unlisted_key_is_dropped_naming_it`; `every_place_a_key_may_sit_is_marked_unless_listed` | the Contract's `mark_unlisted` check removed |
+
+## Aims
+
+| Aim | Code | Test | Mutated |
+|---|---|---|---|
+| Few dependencies, patched automatically: known vulnerabilities watched for | `advisories.yml` daily on main, opening or updating one `security` issue (`.github/report-advisories.sh`); ci.yml's `cargo deny` and `UI advisories` on every PR | none: CI run | slab 0.4.10 and lodash 4.17.20 pinned (#953): both checks failed in CI and in `advisories.yml`, which opened #965 and updated it on the next run instead of opening a second |
 
 ## #159
 

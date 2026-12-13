@@ -31,7 +31,7 @@ jobs:
     timeout-minutes: 30
     # ARC kubernetes mode requires a job container. This one is the CI image;
     # ci-image.yml builds it, and the PR that changes its inputs pins the new tag@digest
-    # here and in image.yml (docs/architecture/ci.md).
+    # here, in image.yml and in advisories.yml (docs/architecture/ci.md).
     container:
       image: ghcr.io/delicatematter/bowerbird-ci:63e91b65bcfd4304@sha256:ff023cf4f6752b105bcab43ccc76c8b40aefbf9e4017616829c5e3d5e65311e6
       credentials:
@@ -111,6 +111,16 @@ jobs:
         run: |
           want=$(.github/ci-image/tag.sh)
           if [ "${CI_IMAGE_TAG:-none}" != "$want" ]; then
-            echo "::error::the CI image is ${CI_IMAGE_TAG:-none}, its inputs say $want: pin the image ci-image.yml built for this PR in ci.yml and image.yml"
+            echo "::error::the CI image is ${CI_IMAGE_TAG:-none}, its inputs say $want: pin the image ci-image.yml built for this PR in every workflow"
             exit 1
           fi
+          pins=$(grep -hoE 'bowerbird-ci:[0-9a-f]+@sha256:[0-9a-f]+' .github/workflows/*.yml | sort -u)
+          if [ "$(wc -l <<<"$pins")" -ne 1 ]; then
+            echo "::error::the workflows pin different CI images:"; echo "$pins"; exit 1
+          fi
+
+      # Last: a failed step skips the unguarded fmt and cache steps.
+      - name: UI advisories
+        if: ${{ !cancelled() }}
+        working-directory: ui
+        run: pnpm audit --prod

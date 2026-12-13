@@ -13,7 +13,7 @@
 **Revisit if:** CI time is dominated by something a split job would parallelise.
 
 ### The toolchain is baked into the CI image
-**Chose:** `ghcr.io/delicatematter/bowerbird-ci`, the actions runner image plus the C toolchain, Node, pnpm, the pinned Rust toolchain, cargo-deny and crane, built by `ci-image.yml` from `.github/ci-image/install.sh`. ci.yml and image.yml pin it by tag and digest.
+**Chose:** `ghcr.io/delicatematter/bowerbird-ci`, the actions runner image plus the C toolchain, Node, pnpm, the pinned Rust toolchain, cargo-deny and crane, built by `ci-image.yml` from `.github/ci-image/install.sh`. ci.yml, image.yml and advisories.yml pin it by tag and digest; ci.yml fails if they differ.
 **Over:** installing each tool in every run (~30 s, from nodejs.org, the npm registry, apt mirrors, rustup and GitHub releases).
 **Because:** a run should not depend on five hosts being up and not rate limiting us. The base stays the runner image so ARC's kubernetes-mode hooks can drive it. The image is built without Docker: `install.sh` runs in the base image and every file it adds becomes one layer.
 **Still from the network:** the image itself (cached on the self-hosted runner after the first pull), crates from crates.io, npm packages, the advisory database cargo-deny fetches.

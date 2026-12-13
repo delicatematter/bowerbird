@@ -1,0 +1,49 @@
+name: advisories
+
+# An advisory published against an unchanged lockfile fails no PR, so main is checked daily.
+on:
+  schedule:
+    - cron: "17 5 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  advisories:
+    name: cargo deny advisories, pnpm audit
+    runs-on: ${{ vars.CI_RUNNER }}
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: read # the CI image
+      issues: write # report-advisories.sh
+    container:
+      image: ghcr.io/delicatematter/bowerbird-ci:63e91b65bcfd4304@sha256:ff023cf4f6752b105bcab43ccc76c8b40aefbf9e4017616829c5e3d5e65311e6
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # Both run whatever the other says; the token stays out of this step.
+      - name: check
+        id: check
+        run: |
+          out=$RUNNER_TEMP/advisories
+          mkdir -p "$out"
+          failed=()
+          cargo deny --color never --locked check advisories >"$out/cargo-deny.txt" 2>&1 || failed+=("$out/cargo-deny.txt")
+          (cd ui && pnpm audit --prod) >"$out/pnpm-audit.txt" 2>&1 || failed+=("$out/pnpm-audit.txt")
+          cat "$out"/*.txt
+          echo "failed=${failed[*]}" >>"$GITHUB_OUTPUT"
+          [ ${#failed[@]} -eq 0 ]
+
+      - name: open or update the issue
+        if: ${{ failure() && steps.check.outputs.failed }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          FAILED: ${{ steps.check.outputs.failed }}
+        run: .github/report-advisories.sh $FAILED
