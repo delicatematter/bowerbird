@@ -91,7 +91,7 @@ A Want has no state column: it exists while something it asked for is missing.
 
 **Lookup** (operation `title_lookup`, `MetadataSource::lookup`): fetching one Title with its Parts from the Metadata source, storing nothing, with the Tags the Classifier would give it, the Root choice with its holders and a Kind its Show type suggests: the preview before Ask. Search (`title_search`, which the UI's search bar asks) finds candidates by name; lookup reads one by id.
 
-**Known** (`Known`, `want::KnownTitle`, field `known` of `title_search` and `title_lookup`): a candidate that is already a Title, with its Want if it has one and whether it is Held (`held`). A Removed Title is not known. `title_search` returns each candidate as `Found {title, known}`.
+**Known** (`Known`, `want::KnownTitle`, field `known` of `title_search` and `title_lookup`): a candidate that is already a Title, with its Want if it has one, whether it is Held (`held`), and whether it is not Held because a file of it is Gone (`gone`, from `media_file.gone_at`; the Title page's Gone reads the open `file_gone` Warning instead, and the two agree because answering that Warning removes the Title or adds a Want, whose state shows first). A Removed Title is not known. `title_search` returns each candidate as `Found {title, known}`.
 
 **Local search** (`title_search` with `local: true`, crate `bowerbird-metadata`, module `local`): what Bowerbird already knows by a name, without asking the Metadata source: every Title row and the Searched cache, ranked by `title::comparable` (whole name, start, start of a later word), each title once, `kind` optional. The Search bar asks it at every key. The **Searched cache** (Memory cache `searched_titles`) holds the Metadata source's search answers for it.
 

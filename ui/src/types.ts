@@ -511,6 +511,8 @@ export type KindItems = {
 };
 
 export type Known = {
+  /** Not held, and a file of it went from disk (Gone). */
+  gone: boolean;
   /** In the Library: a file of it is on disk. */
   held: boolean;
   title_id: TitleId;

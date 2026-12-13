@@ -760,6 +760,11 @@ macro_rules! in_library_unwanted {
     };
 }
 
+/// A file of the Title went from disk; Gone when not also [`IN_LIBRARY`].
+const GONE_FILE: &str = "EXISTS (SELECT 1 FROM part JOIN media_file ON media_file.part_id = part.id
+     WHERE part.title_id = title.id AND media_file.replaced_by IS NULL
+     AND media_file.gone_at IS NOT NULL)";
+
 /// In the Library with a file on disk: what `title_list` and the gauges call held.
 pub const IN_LIBRARY: &str = in_library!();
 
@@ -1575,22 +1580,28 @@ pub struct KnownTitle {
     pub title: Title,
     pub want_id: Option<WantId>,
     pub held: bool,
+    /// Not held, and a file of it went from disk.
+    pub gone: bool,
 }
 
 fn known_select() -> String {
     format!(
         "SELECT {TITLE_COLUMNS},
              (SELECT want.id FROM want WHERE want.title_id = title.id LIMIT 1),
-             {IN_LIBRARY}
+             {IN_LIBRARY},
+             {GONE_FILE}
          FROM title"
     )
 }
 
 fn read_known(row: &Row<'_>) -> rusqlite::Result<KnownTitle> {
+    let held: bool = row.get(17)?;
+    let gone_file: bool = row.get(18)?;
     Ok(KnownTitle {
         title: read_title(row, 0)?,
         want_id: row.get(16)?,
-        held: row.get(17)?,
+        held,
+        gone: gone_file && !held,
     })
 }
 
@@ -3388,7 +3399,7 @@ mod tests {
 
     #[tokio::test]
     async fn titles_filter_page_and_count() {
-        let (page, article, shows, literal, held) = with_store(|connection| {
+        let (page, article, shows, literal, held, gone) = with_store(|connection| {
             for (n, kind, name) in [
                 (1, Kind::Film, "Alien"),
                 (2, Kind::Film, "Aliens"),
@@ -3420,13 +3431,14 @@ mod tests {
                  VALUES (printf('want_%017d', 1), printf('title_%017d', 3), '{}')",
                 [],
             )?;
-            // Alien has a live file beside a replaced one; Alien: Earth's is gone.
+            // Alien has a live file beside a replaced one and a gone one; Alien: Earth's is gone.
             connection.execute(
                 "INSERT INTO media_file
                      (id, part_id, root_id, path, bytes, quality, replaced_by, gone_at)
                  VALUES ('a', printf('part_%017d', 1), 'r', 'a', 1, '{}', NULL, NULL),
                         ('b', printf('part_%017d', 1), 'r', 'b', 1, '{}', 'a', NULL),
-                        ('c', printf('part_%017d', 3), 'r', 'c', 1, '{}', NULL, '2026-12-11T00:00:00Z')",
+                        ('c', printf('part_%017d', 3), 'r', 'c', 1, '{}', NULL, '2026-12-11T00:00:00Z'),
+                        ('d', printf('part_%017d', 1), 'r', 'd', 1, '{}', NULL, '2026-12-11T00:00:00Z')",
                 [],
             )?;
             let filter = |kinds: Vec<Kind>, name: &str, offset| TitleFilter {
@@ -3455,9 +3467,16 @@ mod tests {
                 })
             };
             let held = (names(true)?, names(false)?);
-            Ok((page, article, shows, literal, held))
+            let mut gone: Vec<String> = known_titles(connection)?
+                .into_iter()
+                .filter(|known| known.gone)
+                .map(|known| known.title.name)
+                .collect();
+            gone.sort();
+            Ok((page, article, shows, literal, held, gone))
         })
         .await;
+        assert_eq!(gone, ["Alien: Earth"], "gone: a file went and none is live");
         assert_eq!(
             page.total, 4,
             "case aside, every Kind, the removed one hidden"

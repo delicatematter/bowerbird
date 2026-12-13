@@ -55,6 +55,7 @@ import {
   qualityLabel,
   seasonLabel,
   sizeLabel,
+  specialsLast,
 } from "../words";
 import { ProfileSetting } from "../profile-select";
 import { type Frame, framesOf } from "../frames";
@@ -106,7 +107,7 @@ export function TitlePage({ titleId }: { titleId: string }) {
   const onWant = wantable
     ? (target: { season: number; number?: number }) => setAsking({ scope: scopeAdding(seasons, target, base) })
     : undefined;
-  const ordered = [...seasons.filter((group) => group.season !== 0), ...seasons.filter((group) => group.season === 0)];
+  const ordered = specialsLast(seasons);
   const filesByPart = new Map<string, MediaFile[]>();
   for (const file of files) {
     filesByPart.set(file.part_id, [...(filesByPart.get(file.part_id) ?? []), file]);
@@ -187,6 +188,10 @@ export function TitlePage({ titleId }: { titleId: string }) {
           pick={pick}
           scope={asking.scope}
           profileId={title.profile_id ?? undefined}
+          held={parts.flatMap(({ season, number, state }) =>
+            season != null && number != null && state === "available" ? [{ season, number }] : [],
+          )}
+          changing={!!want}
           adding={adding.pending}
           onAdd={(chosen, profileId, scope, rootId) =>
             adding.run(

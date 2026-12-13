@@ -239,12 +239,14 @@ fn found_of(known: KnownTitle) -> Found {
         title,
         want_id,
         held,
+        gone,
     } = known;
     Found {
         known: Some(Known {
             title_id: title.id,
             want_id,
             held,
+            gone,
             want_state: None,
         }),
         title: TitleMetadata {

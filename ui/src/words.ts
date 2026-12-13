@@ -53,6 +53,12 @@ export const PART_STATE_LABEL: Record<PartState, string> = {
 /** A Part not wanted because its file went, while its `file_gone` Warning is open. */
 export const GONE_LABEL = "Gone";
 
+/** Specials (season 0) after every other season. */
+export const specialsLast = <T extends { season: number | null }>(groups: T[]) => [
+  ...groups.filter((group) => group.season !== 0),
+  ...groups.filter((group) => group.season === 0),
+];
+
 /** "1 episode", "4 releases": every count says what it counts. */
 export const countOf = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 

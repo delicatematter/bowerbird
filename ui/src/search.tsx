@@ -20,9 +20,10 @@ import {
 } from "./common";
 import { ProfileSelect } from "./profile-select";
 import { navigate, useLocation } from "./router";
-import { ScopePicker, ScopePreview, inScope, type Episode } from "./scope";
+import { ScopePicker, ScopePreview, scopeCounts, type Episode } from "./scope";
 import type {
   ExternalIds,
+  PartNumber,
   Found,
   Known,
   Kind,
@@ -34,7 +35,7 @@ import type {
   Want,
   WantMatchOutput,
 } from "./types";
-import { KIND_LABEL, isShow } from "./words";
+import { GONE_LABEL, KIND_LABEL, isShow } from "./words";
 
 const FOCUS = "bowerbird:focus-search";
 /** #346: the local answer at every key, the metadata source after this pause. */
@@ -402,7 +403,13 @@ function ResultRow(props: { id: string; row: Row; active: boolean; added?: Added
   if (added?.status === "added") state = <WantPill state={added.want.state} />;
   else if (known?.want_state) state = <WantPill state={known.want_state} />;
   else if (known?.held) state = <WantPill state="available" />;
-  else state = <span className="search-add">Add</span>;
+  else
+    state = (
+      <span className="search-state">
+        {known?.gone && <span className="pill pill-trouble">{GONE_LABEL}</span>}
+        <span className="search-add">Add</span>
+      </span>
+    );
   return (
     <li
       id={props.id}
@@ -452,13 +459,18 @@ function FoundFailed(props: { error: OperationError; name: string; year?: number
 /**
  * Adding a Want: the Profile this person used last (else the Library's default), for a show its
  * episodes (`scope` when opened from a season or episode), and the Root when there is more
- * than one, picked from those holding one of its Tags. Enter adds, Escape cancels.
+ * than one, picked from those holding one of its Tags. Enter adds, Escape cancels; closing
+ * returns focus to what opened it.
  */
 export function AddDialog(props: {
   pick: Pick;
   scope?: Scope;
   /** Opened from a Title already in the Library: its own Profile, which `want_add` would otherwise replace. */
   profileId?: string;
+  /** Episodes in the Library, from the Title page. */
+  held?: PartNumber[];
+  /** The Title has a Want, which `want_add` changes. */
+  changing?: boolean;
   onAdd: (pick: Pick, profileId: string, scope?: Scope, rootId?: string) => void;
   onClose: () => void;
   adding: boolean;
@@ -487,10 +499,13 @@ export function AddDialog(props: {
   // Sent only when changed: left alone, the Root follows the Title's Tags.
   const [root, setRoot] = useState<string>();
   const looked = lookup.status === "ready" ? lookup.value : undefined;
-  const episodes: Episode[] = (looked?.title.parts ?? []).flatMap((part) =>
-    part.season != null && part.number != null ? [{ season: part.season, number: part.number, name: part.name }] : [],
+  const held = props.held ?? [];
+  const episodes: Episode[] = (looked?.title.parts ?? []).flatMap(({ season, number, name }) =>
+    season != null && number != null
+      ? [{ season, number, name, held: held.some((p) => p.season === season && p.number === number) }]
+      : [],
   );
-  const wanted = episodes.filter((episode) => inScope(scope, episode)).length;
+  const { wanted, skipped } = scopeCounts(scope, episodes);
   // Not the default while the lookup that names the last-used Profile is still out, nor one
   // since removed from config: the select could not show it.
   const last = looked?.last_profile_id;
@@ -504,8 +519,20 @@ export function AddDialog(props: {
   const manyRoots = roots.status === "ready" && Object.keys(roots.value.roots).length > 1;
   const ready = !!chosen && lookup.status !== "loading" && !adding;
   const form = useRef<HTMLFormElement>(null);
-  // The dialog holds the keys from the start, so Enter adds without a click.
-  useEffect(() => form.current?.focus(), []);
+  // The dialog holds the keys from the start, so Enter adds without a click. The page behind
+  // stays put while it is open.
+  useEffect(() => {
+    const opener = document.activeElement;
+    const root = document.documentElement;
+    const overflow = root.style.overflow;
+    root.style.overflow = "hidden";
+    form.current?.focus();
+    return () => {
+      root.style.overflow = overflow;
+      if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
+    };
+  }, []);
+  const verb = props.changing ? "Change" : "Add";
 
   // In the body: inside the header's stacking context the backdrop could not cover the page.
   return createPortal(
@@ -516,7 +543,7 @@ export function AddDialog(props: {
         className="dialog add-dialog"
         role="dialog"
         aria-modal="true"
-        aria-label={`Add ${pick.name}`}
+        aria-label={`${verb} ${pick.name}`}
         onKeyDown={(e) => {
           const target = e.target as HTMLElement;
           if (e.key === "Escape") {
@@ -573,13 +600,17 @@ export function AddDialog(props: {
         {show && (
           <>
             {lookup.status === "loading" && <Loading />}
-            {lookup.status !== "loading" && <ScopePicker episodes={episodes} scope={scope} onChange={setScope} />}
-            {episodes.length > 0 && <ScopePreview wanted={wanted} skipped={episodes.length - wanted} />}
+            {lookup.status !== "loading" && (
+              <div className="dialog-scroll">
+                <ScopePicker episodes={episodes} scope={scope} onChange={setScope} />
+              </div>
+            )}
+            {episodes.length > 0 && <ScopePreview wanted={wanted} skipped={skipped} />}
           </>
         )}
         <div className="actions">
           <button type="submit" className="primary" disabled={!ready}>
-            Add
+            {verb}
           </button>
           <button type="button" onClick={onClose}>
             Cancel

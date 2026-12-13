@@ -101,6 +101,8 @@ pub struct Known {
     pub want_id: Option<WantId>,
     /// In the Library: a file of it is on disk.
     pub held: bool,
+    /// Not held, and a file of it went from disk (Gone).
+    pub gone: bool,
     /// Its Want's `state`.
     pub want_state: Option<WantState>,
 }
@@ -203,6 +205,7 @@ fn known(connection: &Connection, title: &TitleMetadata) -> Result<Option<Known>
         title_id: known.title.id,
         want_id: known.want_id,
         held: known.held,
+        gone: known.gone,
         want_state: None,
     }))
 }

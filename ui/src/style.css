@@ -668,6 +668,12 @@ main {
   flex: 1;
 }
 
+.search-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
 .search-add {
   color: var(--ink);
   font-weight: 600;
@@ -1862,6 +1868,10 @@ tr.arrived {
   cursor: pointer;
 }
 
+.scope .held {
+  cursor: default;
+}
+
 .profile-select {
   display: inline-flex;
   flex-direction: column;
@@ -2533,7 +2543,21 @@ button.help-mark:focus-visible {
   place-items: start center;
   padding: 10vh 16px 16px;
   overflow-y: auto;
+  overscroll-behavior: contain;
   background: rgb(0 0 0 / 0.7);
+}
+
+/* Within the backdrop's padding, so the actions stay in view while the seasons scroll. */
+.dialog.add-dialog {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(90vh - 16px);
+}
+
+.dialog-scroll {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .dialog {
