@@ -2323,12 +2323,14 @@ tr.arrived {
 
 .settings-form > .panel-head,
 .config-item > .panel-head {
+  flex-wrap: wrap;
   min-height: 52px;
   margin: 0;
 }
 
+/* The side wraps under the title once both no longer fit on one line (#715). */
 .panel-head h2:has(.fold) {
-  flex: 1;
+  flex: 1 1 16rem;
   min-width: 0;
 }
 
@@ -2339,6 +2341,9 @@ button.fold {
   min-height: 52px;
   color: var(--ink);
   font: 600 14px var(--mono);
+  flex-wrap: wrap;
+  white-space: normal;
+  text-align: left;
 }
 
 button.fold:hover {
@@ -2350,6 +2355,7 @@ button.fold:hover {
 }
 
 .fold-summary {
+  flex: 1 1 10rem;
   min-width: 0;
   color: var(--mute);
   font: 400 13px var(--text);
@@ -2359,6 +2365,9 @@ button.fold:hover {
 
 .panel-head > .muted {
   display: flex;
+  margin-left: auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
   flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;

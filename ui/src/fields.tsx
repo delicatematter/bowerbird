@@ -6,31 +6,9 @@ import { ErrorBox, announceChange, toOperationError, useLoad } from "./common";
 import { ProfileSelect } from "./profile-select";
 import { setLeaveGuard } from "./router";
 import { Tooltip } from "./tooltip";
+import { at, withAt } from "./tree";
 import type { Field, SaveFieldError, SecretListOutput, SettingsGetOutput, SettingsSaveOutput } from "./types";
 import { sizeLabel } from "./words";
-
-/** The value under a dotted `key`, a list's items by index; `""` is `tree` itself. */
-export function at(tree: unknown, key: string): unknown {
-  if (key === "") return tree;
-  let value = tree;
-  for (const part of key.split(".")) {
-    if (value === null || typeof value !== "object") return undefined;
-    value = (value as Record<string, unknown>)[part];
-  }
-  return value;
-}
-
-/** `tree` with `value` under `key`, or without the key when `value` is undefined, copying only what is on the way. */
-export function withAt(tree: unknown, key: string, value: unknown): unknown {
-  if (key === "") return value;
-  const [head, ...rest] = key.split(".");
-  const inner = withAt(at(tree, head), rest.join("."), value);
-  if (Array.isArray(tree)) return tree.map((item, index) => (String(index) === head ? inner : item));
-  const map = tree !== null && typeof tree === "object" ? { ...(tree as Record<string, unknown>) } : {};
-  if (inner === undefined) delete map[head];
-  else map[head] = inner;
-  return map;
-}
 
 function canonical(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(canonical);
@@ -67,7 +45,8 @@ function invalid(field: Field, value: unknown): string | undefined {
 
 // ---- The Draft: every unsaved edit on a page.
 
-type ItemDraft = { kind: string; id: string; item: unknown };
+/** `original`: the read the Draft started from; a later re-read is a new object, and `followed` needs the one `item` was copied from. */
+type ItemDraft = { kind: string; id: string; item: unknown; original: unknown };
 
 type Draft = {
   /** Settings by dotted key; a key's draft covers every key under it. Undefined resets it. */
@@ -152,7 +131,7 @@ export function DraftProvider({ children }: { children: ReactNode }) {
       const next = { ...draft };
       const name = `${kind}/${id}`;
       if (original !== undefined && same(item, original)) delete next[name];
-      else next[name] = { kind, id, item };
+      else next[name] = { kind, id, item, original: next[name] ? next[name].original : original };
       return next;
     });
   };

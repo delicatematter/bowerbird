@@ -5,7 +5,8 @@ import { call } from "../api";
 import { Confirm, useConfirm } from "../confirm";
 import { Ago, Empty, ErrorBox, Loading, rootReadOnly, useLoad, useRoots } from "../common";
 import { useLocation } from "../router";
-import { AddBox, CLEAR, FieldEditor, SecretNamesUnder, at, defaults, useDraft, withAt, type Access } from "../fields";
+import { AddBox, CLEAR, FieldEditor, SecretNamesUnder, defaults, useDraft, type Access } from "../fields";
+import { at, followed, withAt } from "../tree";
 import type { LiveMessage } from "../live";
 import HOMES from "../settings-homes.json";
 import { ScanState, useScanning } from "./OnDisk";
@@ -410,7 +411,7 @@ function ItemPanel(props: {
           </p>
         ))}
       {!removed && file && file.unknown.length > 0 && (
-        <UnknownFields keys={file.unknown} item={item} original={original} change={(next) => draft.setItem(kind, id, next, original)} />
+        <UnknownFields keys={file.unknown} item={item} original={drafted ? drafted.original : original} change={(next) => draft.setItem(kind, id, next, original)} />
       )}
       {!removed && (file?.item !== null || drafted) && (
         <SecretNamesUnder value={`${kind}.${id}.`}>
@@ -433,15 +434,17 @@ function UnknownFields(props: { keys: string[]; item: unknown; original: unknown
       <h3>Unknown</h3>
       <UnknownTable>
         {keys.map((key) => {
+          const now = followed(original, item, key);
+          if (now === undefined) return <UnknownRow key={key} name={key} removed />;
           // No Undo once the key's parent is gone: it would rebuild half a list item.
-          const parent = at(item, key.slice(0, Math.max(key.lastIndexOf("."), 0)));
+          const parent = at(item, now.slice(0, Math.max(now.lastIndexOf("."), 0)));
           return (
             <UnknownRow
               key={key}
               name={key}
-              removed={at(item, key) === undefined}
-              onRemove={() => change(withAt(item, key, undefined))}
-              onUndo={parent !== null && typeof parent === "object" ? () => change(withAt(item, key, at(original, key))) : undefined}
+              removed={at(item, now) === undefined}
+              onRemove={() => change(withAt(item, now, undefined))}
+              onUndo={parent !== null && typeof parent === "object" ? () => change(withAt(item, now, at(original, key))) : undefined}
             />
           );
         })}

@@ -1,7 +1,7 @@
 import { call } from "../api";
 import { ErrorBox, Loading, useAction, useLoad } from "../common";
 import { Confirm, useConfirm } from "../confirm";
-import { at, useDraft } from "../fields";
+import { useDraft } from "../fields";
 import type { LiveMessage } from "../live";
 import type {
   ConfigListOutput,
@@ -17,6 +17,7 @@ import type {
 import { HOLD_WHY_WORDS, INDEXER_STATE_WORDS, indexerOn, indexerState, shortTimeLabel, type IndexerState } from "../words";
 import { ConfigKind, SettingValues } from "./SettingsBlocks";
 import { Tooltip } from "../tooltip";
+import { at } from "../tree";
 
 const configApplied = (change: LiveMessage) => change.kind === "event" && change.event.name === "config_applied";
 const indexerChanged = (change: LiveMessage) =>

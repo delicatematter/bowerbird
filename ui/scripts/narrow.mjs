@@ -1,13 +1,15 @@
 #!/usr/bin/env node
-// Loads every page outside Settings in headless Chrome at a phone's width (390 px) and fails
-// when one is wider than the window, naming the elements that stick out (#409). Pages: the
-// Library and its filters, Wants, every Want and every Title page, a fulfilled Want's old
-// address, Activity with every Job's story open, every Warning, the search panel and the add
-// dialog. It also fails when a Title card's poster does not load. `--shots <dir>` saves each
-// page at every `--widths` width. Needs a running Bowerbird with something in it, such as a
+// Loads every page in headless Chrome at a phone's width (390 px) and fails when one is wider
+// than the window, naming the elements that stick out (#409), or when a panel head's title and
+// side overlap (#715). Pages: the Library and its filters, Wants, every Want and every Title
+// page, a fulfilled Want's old address, Activity with every Job's story open, every Warning,
+// every Settings page, the search panel and the add dialog. It also fails when a Title card's
+// poster does not load. `--shots <dir>` saves each page at every `--widths` width; `--only
+// <prefix>` checks only the pages whose name starts with it, such as `settings` (the search
+// pages call the metadata services). Needs a running Bowerbird with something in it, such as a
 // Local run (local/README.md).
 import { spawn } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
@@ -21,6 +23,7 @@ const { values: opts } = parseArgs({
     "debug-port": { type: "string", default: "9336" },
     shots: { type: "string" },
     widths: { type: "string", default: "390" },
+    only: { type: "string", default: "" },
   },
 });
 if (!opts.password) throw new Error("--password: the account's password");
@@ -29,6 +32,7 @@ const NARROW = 390;
 // The UI's `SESSION_KEY` (ui/src/api.ts): pages read the Session from local storage.
 const SESSION_KEY = "bowerbird.session";
 const WITHIN_MS = 20_000;
+const SETTINGS = Object.keys(JSON.parse(readFileSync(new URL("../src/settings-homes.json", import.meta.url))));
 const widths = [...new Set([NARROW, ...opts.widths.split(",").map(Number)])];
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -157,6 +161,15 @@ const OVERFLOW = (width) => `(() => {
     \`\${el.tagName.toLowerCase()}\${el.className && typeof el.className === 'string' ? '.' + el.className.trim().split(/\\s+/).join('.') : ''} "\${(el.textContent ?? '').trim().slice(0, 40)}" right \${Math.round(el.getBoundingClientRect().right)}\`) };
 })()`;
 
+/** Panel heads whose title and side draw on each other: a long id beside a file name and pills. */
+const OVERLAPS = `[...document.querySelectorAll('.panel-head')].filter((head) => {
+  const [title, side] = head.children;
+  if (!side) return false;
+  const boxes = (el) => { const range = document.createRange(); range.selectNodeContents(el); return [...range.getClientRects()]; };
+  const sides = boxes(side);
+  return boxes(title).some((a) => sides.some((b) => a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1));
+}).map((head) => head.innerText.replace(/\\s+/g, ' ').trim().slice(0, 60))`;
+
 /** What is wrong with the add dialog at `width`, or "": past the window, something inside past its edge, or Add out of view. */
 const DIALOG = (width) => `(() => {
   const dialog = document.querySelector('.add-dialog');
@@ -204,6 +217,7 @@ async function main() {
       ...wants.items.map((want) => ({ name: `want-${want.title.name}`, path: `/wants/${want.id}` })),
       ...fulfilled.items.map((event) => ({ name: `want-fulfilled-${event.want.title.name}`, path: `/wants/${event.want.id}` })),
       ...warnings.items.map((warning) => ({ name: `warning-${warning.kind}`, path: `/settings/warnings/${warning.id}` })),
+      ...SETTINGS.map((page) => ({ name: `settings-${page}`, path: `/settings/${page}` })),
       { name: "search", path: "/", search: "severance" },
       // `add` is the result's KindTag (KIND_LABEL): a show's dialog holds the episode switch and seasons.
       { name: "add-dialog-film", path: "/", search: "breaking bad", add: "Film" },
@@ -212,7 +226,7 @@ async function main() {
       { name: "add-dialog-show-seasons", path: "/", search: "breaking bad", add: "Show", seasons: true },
     ];
 
-    for (const page of pages) {
+    for (const page of pages.filter((page) => page.name.startsWith(opts.only))) {
       for (const width of widths) {
         await tab.width(width);
         await tab.send("Page.navigate", { url: `${BASE}${page.path}` });
@@ -246,6 +260,8 @@ async function main() {
         if (width === NARROW) {
           const cut = await tab.evaluate(CUT_SELECTS);
           if (cut.length > 0) failures.push(`${page.name} (${page.path}) cuts a select to less than its choice: ${cut.join(", ")}`);
+          const overlaps = await tab.evaluate(OVERLAPS);
+          if (overlaps.length > 0) failures.push(`${page.name} (${page.path}) draws a panel head's title over its side: ${overlaps.join("; ")}`);
           const seen = await tab.evaluate(OVERFLOW(width));
           // The dialog is fixed, so the page's width never counts it.
           const dialog = page.add && (await tab.evaluate(DIALOG(width)));
