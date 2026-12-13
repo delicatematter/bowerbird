@@ -21,7 +21,7 @@ A Profile is a short list of levels, best first, each a resolution with a size r
 4. When a better release first appears, Bowerbird does not take it at once. It collects what else appears and chooses `choose_after_hours` later, counted from when that release was published.
 5. It takes the highest level on offer; within it, on target first, then closest to `target_gb_per_hour`.
 
-At equal distance the larger wins.
+At equal distance, or in a level with no target, the larger wins.
 
 ```mermaid
 flowchart TD
