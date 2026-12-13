@@ -66,7 +66,7 @@ function Users() {
       {people.status === "loading" && <Loading />}
       {people.status === "failed" && <ErrorBox error={people.error} />}
       {people.status === "ready" && (
-        <table>
+        <table className="stack">
           <thead>
             <tr>
               <th>Email</th>
@@ -79,9 +79,11 @@ function Users() {
             {people.value.users.map((person) => (
               <tr key={person.id}>
                 <td>{person.email}</td>
-                <td>{person.display_name ?? <span className="muted">–</span>}</td>
-                <td>{person.password ? "Password" : "SSO"}</td>
-                <td className="muted">{dateLabel(person.added_at)}</td>
+                <td data-label="Name">{person.display_name ?? <span className="muted">–</span>}</td>
+                <td data-label="Signs in">{person.password ? "Password" : "SSO"}</td>
+                <td className="muted" data-label="Added">
+                  {dateLabel(person.added_at)}
+                </td>
               </tr>
             ))}
           </tbody>
@@ -115,7 +117,7 @@ function Tokens() {
         (loaded.value.tokens.length === 0 ? (
           <Empty title="No Tokens" />
         ) : (
-          <table>
+          <table className="stack">
             <thead>
               <tr>
                 <th>Name</th>
@@ -129,9 +131,13 @@ function Tokens() {
               {loaded.value.tokens.map((token) => (
                 <tr key={token.id}>
                   <td>{token.name}</td>
-                  <td>{token.user}</td>
-                  <td className="muted">{dateLabel(token.added_at)}</td>
-                  <td className="muted">{dateLabel(token.expires_at)}</td>
+                  <td data-label="User">{token.user}</td>
+                  <td className="muted" data-label="Added">
+                    {dateLabel(token.added_at)}
+                  </td>
+                  <td className="muted" data-label="Ends">
+                    {dateLabel(token.expires_at)}
+                  </td>
                   <td>
                     <button type="button" className="danger" disabled={busy} onClick={() => revoke(token)}>
                       Revoke

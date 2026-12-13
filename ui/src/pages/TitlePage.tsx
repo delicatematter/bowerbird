@@ -15,6 +15,7 @@ import {
   WantPill,
   useAction,
   useLoad,
+  type Loaded,
 } from "../common";
 import { type LiveMessage, liveDownload, named, useNow } from "../live";
 import { Link, navigate } from "../router";
@@ -73,13 +74,30 @@ export function touchesTitle(change: LiveMessage, got: TitleGetOutput): boolean 
   return mine && !got.downloads.some((d) => d.client_download_id === download.client_download_id);
 }
 
+/** The header tab a Title's page lights. */
+export type TitleTab = "library" | "wants";
+
+export type LitTab = { titleId: string; tab: TitleTab };
+
+/** A wanted Title that is not Held is not in the Library (#340), so it belongs to Wants. */
+function tabOf(loaded: Loaded<TitleGetOutput>): TitleTab | undefined {
+  if (loaded.status === "loading") return undefined;
+  if (loaded.status === "ready" && loaded.value.want && loaded.value.media_files.length === 0) return "wants";
+  return "library";
+}
+
 /** A film or show: its files, Tags, Profile and where it lives. */
-export function TitlePage({ titleId }: { titleId: string }) {
+export function TitlePage(props: { titleId: string; onTab: (lit: LitTab) => void }) {
+  const { titleId, onTab } = props;
   const loaded = useLoad(
     `title_get:${titleId}`,
     () => call<TitleGetOutput>("title_get", { title_id: titleId }),
     touchesTitle,
   );
+  const tab = tabOf(loaded);
+  useEffect(() => {
+    if (tab) onTab({ titleId, tab });
+  }, [titleId, tab, onTab]);
   const [asking, setAsking] = useState<{ scope?: Scope }>();
   const adding = useAction();
   if (loaded.status === "loading") return <Loading />;

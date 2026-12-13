@@ -129,7 +129,7 @@ function Unrecognised() {
   }
   if (loaded.status === "loading") return <Loading />;
   if (loaded.status === "failed") return <ErrorBox error={loaded.error} />;
-  const { items, total, roots, reasons } = loaded.value;
+  const { items, roots, reasons } = loaded.value;
   if (Object.keys(roots).length === 0) {
     return (
       <Empty title="All recognised" />
@@ -141,33 +141,37 @@ function Unrecognised() {
   const counted = [
     ...new Set([...(Object.keys(reasons) as Unmatchable[]).filter((r) => (reasons[r] ?? 0) > 0), ...(reason ? [reason] : [])]),
   ];
+  const byPlace = places.length > 1 || !!root;
+  const byReason = counted.length > 1 || !!reason;
+  // The page head counts them; each filter's options count their own.
   return (
     <div className="panel">
-      <div className="panel-head">
-        <div className="toolbar">
-          {(places.length > 1 || root) && (
-            <select aria-label="Place" value={root} onChange={(e) => filter("root", e.target.value)}>
-              <option value="">Every place</option>
-              {places.map((id) => (
-                <option key={id} value={id}>
-                  {id} ({roots[id] ?? 0})
-                </option>
-              ))}
-            </select>
-          )}
-          {(counted.length > 1 || reason) && (
-            <select aria-label="Reason" value={reason} onChange={(e) => filter("reason", e.target.value)}>
-              <option value="">Every reason</option>
-              {counted.map((r) => (
-                <option key={r} value={r}>
-                  {UNMATCHABLE_SHORT[r]} ({reasons[r] ?? 0})
-                </option>
-              ))}
-            </select>
-          )}
+      {(byPlace || byReason) && (
+        <div className="panel-head">
+          <div className="toolbar">
+            {byPlace && (
+              <select aria-label="Place" value={root} onChange={(e) => filter("root", e.target.value)}>
+                <option value="">Every place</option>
+                {places.map((id) => (
+                  <option key={id} value={id}>
+                    {id} ({roots[id] ?? 0})
+                  </option>
+                ))}
+              </select>
+            )}
+            {byReason && (
+              <select aria-label="Reason" value={reason} onChange={(e) => filter("reason", e.target.value)}>
+                <option value="">Every reason</option>
+                {counted.map((r) => (
+                  <option key={r} value={r}>
+                    {UNMATCHABLE_SHORT[r]} ({reasons[r] ?? 0})
+                  </option>
+                ))}
+              </select>
+            )}
+          </div>
         </div>
-        <span className="muted">{total} not recognised</span>
-      </div>
+      )}
       {items.length === 0 ? (
         <p className="muted">
           None here.{" "}

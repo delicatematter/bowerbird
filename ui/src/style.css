@@ -2070,6 +2070,15 @@ tr.arrived {
   border-top: 1px solid var(--rule);
 }
 
+.panel > .disk-files:first-child {
+  margin-top: 0;
+}
+
+.panel > .disk-files:first-child > .disk-file:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+
 .disk-file-head {
   display: flex;
   align-items: center;
@@ -2896,6 +2905,15 @@ button.help-mark:focus-visible {
 
   .disk-roots li {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .disk-file-head {
+    flex-wrap: wrap;
+    gap: 8px 16px;
+  }
+
+  .disk-file-head code {
+    overflow-wrap: anywhere;
   }
 }
 

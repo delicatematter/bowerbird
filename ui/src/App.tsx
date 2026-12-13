@@ -7,7 +7,7 @@ import { Activity } from "./pages/Activity";
 import { Library } from "./pages/Library";
 import { useOnDiskWaiting } from "./pages/OnDisk";
 import { AUTHORIZE_PAGE, ChooseName, Consent, SETUP_PAGE, Setup, SignIn } from "./pages/SignIn";
-import { TitlePage } from "./pages/TitlePage";
+import { TitlePage, type LitTab } from "./pages/TitlePage";
 import { WantPage } from "./pages/WantPage";
 import { Wants } from "./pages/Wants";
 import { MOVED, RENAMED, SettingsLayout, SettingsSubpage, isSettingsPage } from "./pages/Settings";
@@ -70,6 +70,8 @@ function Shell({ user, onChanged }: { user: User; onChanged: () => void }) {
     redirect(moved + location.search);
     if (path === "/add") focusSearch();
   }, [moved]);
+  const [titleTab, setTitleTab] = useState<LitTab>();
+  const tab = titleTab !== undefined && path === `/titles/${titleTab.titleId}` ? titleTab.tab : undefined;
   const on = (prefix: string) => (path === prefix || path.startsWith(`${prefix}/`) ? "on" : undefined);
   return (
     <>
@@ -79,10 +81,10 @@ function Shell({ user, onChanged }: { user: User; onChanged: () => void }) {
           Bowerbird
         </Link>
         <nav>
-          <Link to="/" className={path === "/" || path.startsWith("/titles/") ? "on" : undefined}>
+          <Link to="/" className={path === "/" || tab === "library" ? "on" : undefined}>
             Library
           </Link>
-          <Link to="/wants" className={on("/wants")}>
+          <Link to="/wants" className={tab === "wants" ? "on" : on("/wants")}>
             Wants
           </Link>
           <Link to="/activity" className={on("/activity")}>
@@ -107,10 +109,10 @@ function Shell({ user, onChanged }: { user: User; onChanged: () => void }) {
       <main>
         {moved !== undefined ? null : path.startsWith("/settings/") ? (
           <SettingsLayout path={path}>
-            <Page path={path} user={user} onChanged={onChanged} />
+            <Page path={path} user={user} onChanged={onChanged} onTitleTab={setTitleTab} />
           </SettingsLayout>
         ) : (
-          <Page path={path} user={user} onChanged={onChanged} />
+          <Page path={path} user={user} onChanged={onChanged} onTitleTab={setTitleTab} />
         )}
       </main>
     </>
@@ -164,7 +166,13 @@ function OnDiskCount() {
   return <Waiting count={files + picks + notFound} words={`On disk: ${words.join(", ")}`} />;
 }
 
-function Page({ path, user, onChanged }: { path: string; user: User; onChanged: () => void }) {
+function Page(props: {
+  path: string;
+  user: User;
+  onChanged: () => void;
+  onTitleTab: (lit: LitTab) => void;
+}) {
+  const { path, user, onChanged, onTitleTab } = props;
   if (path === "/") return <Library />;
   if (path === ONBOARDING_PATH) return <Onboarding />;
   if (path === "/wants") return <Wants />;
@@ -174,7 +182,7 @@ function Page({ path, user, onChanged }: { path: string; user: User; onChanged: 
   const warning = /^\/settings\/warnings\/(warning_[0-9A-Za-z]+)$/.exec(path);
   if (warning?.[1]) return <WarningPage key={warning[1]} warningId={warning[1]} />;
   const title = /^\/titles\/(title_[0-9A-Za-z]+)$/.exec(path);
-  if (title?.[1]) return <TitlePage key={title[1]} titleId={title[1]} />;
+  if (title?.[1]) return <TitlePage key={title[1]} titleId={title[1]} onTab={onTitleTab} />;
   const want = /^\/wants\/(want_[0-9A-Za-z]+)$/.exec(path);
   if (want?.[1]) return <WantPage key={want[1]} wantId={want[1]} />;
   return (
