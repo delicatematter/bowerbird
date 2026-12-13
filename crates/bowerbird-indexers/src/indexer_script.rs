@@ -79,7 +79,7 @@ pub struct IndexerScript {
     /// Bowerbird reads them from the site's answers and hides them like any other Secret.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub link_access: Vec<String>,
-    /// Query parameters the site's links and pages carry that hold no secret, e.g. `id`.
+    /// Non-secret query values in links and pages, like `id`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub plain_params: Vec<String>,
     /// What the site can be searched for: films, shows or both. When empty, Bowerbird never

@@ -53,7 +53,7 @@ jobs:
           pnpm install --frozen-lockfile
           pnpm build
 
-      # No page text over twelve words outside the allow-list (docs/architecture/ui.md).
+      # Page text and tooltips (docs/architecture/ui.md, docs/conventions/writing.md).
       - name: UI copy check
         working-directory: ui
         run: node scripts/copy-check.mjs

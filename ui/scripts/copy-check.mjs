@@ -6,6 +6,7 @@
 // `--max 5 --list` prints every string of six words or more: the copy inventory.
 // A JSX run counts each `{…}` or child element as one word, so a sentence split by a <code>
 // is still one sentence. A word is a token with a letter or digit.
+// Page text and tooltips, those in tooltips.json too, also follow docs/conventions/writing.md (#974).
 import { readFileSync, readdirSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -16,11 +17,14 @@ const { values: opts } = parseArgs({
   options: {
     max: { type: "string", default: "12" },
     list: { type: "boolean", default: false },
+    // Another checkout to read, for the tests.
+    root: { type: "string" },
   },
 });
 const MAX = Number(opts.max);
 
-const ui = join(dirname(fileURLToPath(import.meta.url)), "..");
+const root = opts.root ?? join(dirname(fileURLToPath(import.meta.url)), "../..");
+const ui = join(root, "ui");
 const src = join(ui, "src");
 // Generated from the operations' schemas: its strings are type names, not page text.
 const SKIP = new Set(["types.ts"]);
@@ -31,7 +35,50 @@ for (const entry of allowed) {
   if (!entry.file || !entry.text || !entry.reason) throw new Error(`${allowPath}: each entry needs file, text and reason`);
 }
 
+// The writing guide's rules a script can see (docs/conventions/writing.md): no word from its
+// swap table, read from the guide itself, and no tooltip over TOOLTIP_MAX characters.
+const GUIDE = "docs/conventions/writing.md";
+const TOOLTIP_MAX = 60;
+const swapTable =
+  readFileSync(join(root, GUIDE), "utf8")
+    .split(/^## Use the simple word$/m)[1]
+    ?.split(/^## /m)[0] ?? "";
+const SWAPS = new Map(
+  [...swapTable.matchAll(/^\| ([^|]+?) \| ([^|]+?) \|$/gm)]
+    .filter(([, word]) => word !== "Instead of")
+    .map(([, word, say]) => [word.toLowerCase(), say]),
+);
+if (SWAPS.size < 30) throw new Error(`copy-check: read ${SWAPS.size} swaps from ${GUIDE}`);
+const escape = (word) => word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/ /g, "\\s+");
+const SWAP = new RegExp(
+  `(?<![\\p{L}\\p{N}_])(${[...SWAPS.keys()].sort((a, b) => b.length - a.length).map(escape).join("|")})s?(?![\\p{L}\\p{N}_])`,
+  "giu",
+);
+
+// Text that broke the guide before the check: debt that only shrinks (#975 empties it), unlike
+// copy-allow.json, which is permanent with a reason; never merge the two. KNOWN pins its
+// length, so adding an entry fails, and so does fixing one without lowering KNOWN.
+const KNOWN = 80;
+const offendersPath = join(ui, "scripts", "copy-offenders.json");
+const offenders = JSON.parse(readFileSync(offendersPath, "utf8"));
+
+// Tooltips written in Rust, by key; `cargo test` rewrites the file.
+const tooltipsPath = join(ui, "scripts", "tooltips.json");
+const tooltipsText = readFileSync(tooltipsPath, "utf8");
+
 const squash = (text) => text.replace(/\s+/g, " ").trim();
+
+/** What in `text` breaks the writing guide. A `code` span is shown as is and holds no words. */
+function unplain(text, tooltip) {
+  const words = text.replace(/`[^`]*`/g, " ");
+  const problems = [...new Set([...words.matchAll(SWAP)].map(([, word]) => squash(word).toLowerCase()))].map(
+    (word) => `"${word}", say "${SWAPS.get(word)}"`,
+  );
+  const shown = text.replace(/`/g, "").length;
+  if (tooltip && shown > TOOLTIP_MAX) problems.push(`a tooltip of ${shown} characters, over ${TOOLTIP_MAX}`);
+  return problems;
+}
+
 const count = (text) => text.split(/\s+/).filter((token) => /[\p{L}\p{N}]/u.test(token)).length;
 
 // Signs of prose rather than a label, a value or an action. Labels never end in a full stop,
@@ -99,9 +146,10 @@ function strings(file, code) {
   if (errors.length > 0) throw new Error(`${file}: ${errors[0].message}`);
   const found = [];
   let inCode = 0;
+  let inTooltip = 0;
   const add = (text, start) => {
     const words = count(text);
-    if (words > 0) found.push({ text: squash(text), words, start, code: inCode > 0 });
+    if (words > 0) found.push({ text: squash(text), words, start, code: inCode > 0, tooltip: inTooltip > 0 });
   };
   // An operation's name as a call's argument, a load key or a value compared is code, not page text.
   const asCode = (node) => {
@@ -124,6 +172,15 @@ function strings(file, code) {
         // A class list or style is never read.
         if (node.name?.name === "className" || node.name?.name === "style") return;
         break;
+      case "JSXOpeningElement":
+        if (node.name?.name !== "Help") break;
+        for (const attribute of node.attributes) {
+          const text = attribute.name?.name === "text";
+          if (text) inTooltip++;
+          walk(attribute);
+          if (text) inTooltip--;
+        }
+        return;
       case "CallExpression":
         walk(node.callee);
         for (const argument of node.arguments) asCode(argument);
@@ -183,6 +240,25 @@ const lineOf = (code, at) => code.slice(0, at).split("\n").length;
 
 let failed = 0;
 const used = new Set();
+const known = new Set();
+const listed = (list, file, text) => list.find((entry) => entry.file === file && squash(entry.text) === text);
+
+/** Fails on `problems`, and on `plain` (the writing guide's) unless the text is a known offender. */
+function judge(file, where, text, problems, plain) {
+  if (problems.length === 0 && plain.length === 0) return;
+  const allow = listed(allowed, file, text);
+  if (allow) {
+    used.add(allow);
+    return;
+  }
+  const offender = plain.length > 0 ? listed(offenders, file, text) : undefined;
+  if (offender) known.add(offender);
+  const left = offender ? problems : [...problems, ...plain];
+  if (left.length === 0) return;
+  failed++;
+  console.error(`${where}: ${left.join("; ")}: ${text}`);
+}
+
 for (const path of files(src).sort()) {
   const code = readFileSync(path, "utf8");
   const file = relative(ui, path);
@@ -190,7 +266,7 @@ for (const path of files(src).sort()) {
     failed++;
     console.error(`${file}:${lineOf(code, match.index)}: reads a hint, which is written for agents`);
   }
-  for (const { text, words, start, code: read } of strings(path, code)) {
+  for (const { text, words, start, code: read, tooltip } of strings(path, code)) {
     // A load key, `title_list:…`, is code wherever it is built.
     const key = /^\w+(:|$)/.test(text) && OPERATIONS.includes(text.split(":")[0]);
     const operation = read || key ? null : text.match(OPERATION);
@@ -199,35 +275,56 @@ for (const path of files(src).sort()) {
       console.error(`${file}:${lineOf(code, start)}: names the operation ${operation[1]}: ${text}`);
       continue;
     }
-    const why = words > MAX ? `${words} words` : explains(text);
-    if (!why && !opts.list) continue;
-    if (opts.list && words <= MAX) continue;
     const where = `${file}:${lineOf(code, start)}`;
     if (opts.list) {
-      console.log(`${where}\t${words}\t${text}`);
+      if (words > MAX) console.log(`${where}\t${words}\t${text}`);
       continue;
     }
-    const entry = allowed.find((a) => a.file === file && squash(a.text) === text);
-    if (entry) {
-      used.add(entry);
-      continue;
-    }
-    failed++;
-    console.error(`${where}: ${why}: ${text}`);
+    const why = words > MAX ? `${words} words` : explains(text);
+    // A name in code, not page text: one lowercase word ("display-name"), or text without a
+    // capital that code reads (a selector, "button, select, textarea").
+    const name = /^[a-z_-]+$/.test(text) || (read && !/\p{Lu}/u.test(text));
+    const plain = name ? [] : unplain(text, tooltip);
+    judge(file, where, text, why ? [why] : [], plain);
   }
 }
 if (opts.list) process.exit(0);
+
+const tooltipsFile = relative(ui, tooltipsPath);
+const tooltipLines = tooltipsText.split("\n");
+for (const [key, description] of Object.entries(JSON.parse(tooltipsText))) {
+  const line = tooltipLines.findIndex((l) => l.startsWith(`  ${JSON.stringify(key)}:`)) + 1;
+  judge(tooltipsFile, `${tooltipsFile}:${line} (${key})`, squash(description), [], unplain(description, true));
+}
+
 for (const entry of allowed) {
   if (!used.has(entry)) {
     failed++;
     console.error(`${relative(ui, allowPath)}: no longer in ${entry.file}, remove it: ${entry.text}`);
   }
 }
+const offendersFile = relative(ui, offendersPath);
+for (const entry of offenders) {
+  if (!known.has(entry)) {
+    failed++;
+    console.error(`${offendersFile}: no longer an offender in ${entry.file}, remove it: ${entry.text}`);
+  }
+}
+if (offenders.length > KNOWN) {
+  failed++;
+  console.error(`${offendersFile}: ${offenders.length} entries, over ${KNOWN}: the list only shrinks; fix the text instead`);
+} else if (offenders.length < KNOWN) {
+  failed++;
+  console.error(`${offendersFile}: ${offenders.length} entries: set KNOWN in copy-check.mjs to ${offenders.length}`);
+}
 if (failed > 0) {
   console.error(
     `\n${failed} problem(s). Pages show names, states, numbers, times and actions; ` +
-      "see docs/architecture/ui.md, 'Words on pages'. An error a person must act on may be listed in ui/scripts/copy-allow.json with a reason.",
+      "see docs/architecture/ui.md, 'Words on pages'. Write them as docs/conventions/writing.md says. " +
+      "An error a person must act on may be listed in ui/scripts/copy-allow.json with a reason.",
   );
   process.exit(1);
 }
-console.log(`copy-check: no string over ${MAX} words or explaining outside copy-allow.json (${allowed.length} allowed)`);
+console.log(
+  `copy-check: page text and tooltips pass (${allowed.length} allowed, ${offenders.length} known offenders)`,
+);

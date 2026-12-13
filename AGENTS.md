@@ -20,6 +20,7 @@ Only a human adds, changes or removes a rule here. An agent that thinks a rule i
 ## Approach
 
 - **[`INVARIANTS.md`](INVARIANTS.md) is what always holds.** Only a human changes it. Read it before designing; a pull request that breaks one is wrong. An invariant is a short rule with no setting that never changes; behaviour, which can change, is described in the pinned issue [#159](https://github.com/delicatematter/bowerbird/issues/159).
+- **Write so a person gets it on the first read.** Read [`docs/conventions/writing.md`](docs/conventions/writing.md) before you write anything a person reads: page text, tooltips, descriptions, errors, docs, issues, pull requests, commits.
 - **Write down the trade-off and the why.** Every decision that shapes the code gets its reason recorded. What and how are evident from the code; leave them out.
 - **Architecture notes stay very lean.** Agents write them for agents, to guide future changes. They never restate the code. Rules for them: [`docs/architecture/README.md`](docs/architecture/README.md).
 - **A decision and its note move together.** The pull request that makes or reverses a decision updates the note.

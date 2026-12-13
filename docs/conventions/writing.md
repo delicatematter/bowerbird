@@ -1,15 +1,72 @@
 # Writing
 
-## Explanations
+Write so a person gets it on the first read. This goes for page text, tooltips, settings and operation descriptions, error messages, docs, issues, pull requests and commit messages.
 
-An explanation (a Settings doc comment, a `Help` tooltip) is plain spoken English. A product decision.
 
-- Start with what the thing is, in the order a person would say it: subject, verb, object. No clause inside a clause ("a Title the Library holds that has none").
-- One idea per sentence. Short sentences are fine.
-- Say "if empty" or "when off", not "Unset:".
-- No comparison the reader has to resolve ("as a Want's would be"): say what happens.
-- Everyday words. If you would not say it aloud to someone, rewrite it.
+## The rules
 
-**Before:** The Profile a scan gives a Title the Library holds that has none, so its files are upgraded as a Want's would be. Unset: such Titles are never upgraded. A Profile a person, a Want or an Import gave is never replaced.
+1. **Say the one thing that matters. Cut the rest.** A tooltip is one short line, 60 characters at most. Edge cases, exceptions and how it works inside go in the docs, not the tooltip.
+2. **Use the simple word.** See the table below.
+3. **Write short sentences in the order you would say them.** Subject, verb, object. One idea per sentence. No clause inside a clause ("a Title the Library holds that has none"). No stacks of nouns. Say "if empty" or "when off", not "Unset:". No comparison the reader has to resolve ("as a Want's would be"): say what happens.
+4. **Talk to the reader.** "How long to wait…", "How many downloads to try".
+5. **Use the word the reader sees.** Use a product term (Title, Want, Release) only where the page shows it. Otherwise use the everyday word: download, file, show.
+6. **Keep it short and true.** If the short version would say something false, find another short one. Never give up truth to be short. Never give up short to be complete.
+7. **Read it aloud.** Would you say it to a friend who runs a media server? If not, rewrite it.
 
-**After:** The Profile for Titles found on disk that don't have one. Bowerbird upgrades their files to match it. If empty, those Titles are never upgraded. Titles that already have a Profile keep it.
+Short means fewer ideas, not fewer words for the same ideas. Dropping "the", "a" and verbs makes text harder to read, not shorter.
+
+Keep a precise technical term when a simple word would lose what it means, like "info hash" or "rate limit".
+
+## Before and after
+
+Two examples, from Settings:
+
+| Before | After |
+|---|---|
+| The number of days for which a Task that has ended, along with a record of every change it made, stays in the list prior to its removal by the cleanup that runs each night. | Days to keep finished tasks |
+| While a Media path has less than this amount of space left on its disk, Bowerbird refrains from adding any further Download whose files would be placed there. | Space to leave free |
+
+## Use the simple word
+
+| Instead of | Say |
+|---|---|
+| additionally | also |
+| approximately | about |
+| assist | help |
+| assist | help |
+| attempt | try |
+| commence | start |
+| determine | find or decide |
+| however | but |
+| in order to | to |
+| indicate | show |
+| modify | change |
+| numerous | many |
+| obtain | get |
+| permit | let |
+| prior to | before |
+| provide | give |
+| receive | get |
+| request | ask |
+| require | need |
+| retain | keep |
+| select | pick |
+| subsequently | then |
+| subsequently | then |
+| sufficient | enough |
+| terminate | stop |
+| terminate | stop |
+| the majority of | most |
+| therefore | so |
+| therefore | so |
+| utilise | use |
+| utilize | use |
+| verify | check |
+
+## The check
+
+`ui/scripts/copy-check.mjs` runs in CI. It fails when page text or a tooltip uses a word from the left column, or that word with an "s". A word in `code` does not count. It also fails when a tooltip is longer than 60 characters. The operator's longer example has 48.
+
+Settings, Config and Schedule descriptions are written in Rust. They reach the check through `ui/scripts/tooltips.json`, which `cargo test` rewrites.
+
+Text written before the check is listed in `ui/scripts/copy-offenders.json`. That list may only shrink, and #975 empties it. A word kept on purpose goes in `ui/scripts/copy-allow.json` with its reason.

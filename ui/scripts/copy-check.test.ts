@@ -1,0 +1,90 @@
+// node --test scripts/
+// The writing guide's check fails on what it is for (docs/conventions/writing.md), run on a copy of this checkout.
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+
+const root = join(dirname(fileURLToPath(import.meta.url)), "../..");
+const COPIED = [
+  "ui/src",
+  "ui/scripts/copy-allow.json",
+  "ui/scripts/copy-offenders.json",
+  "ui/scripts/tooltips.json",
+  "docs/conventions/writing.md",
+];
+
+/** Runs the check on a copy of the checkout after `plant` changes it. */
+function check(plant: (copy: string) => void = () => {}) {
+  const copy = mkdtempSync(join(tmpdir(), "copy-check-"));
+  try {
+    for (const path of COPIED) cpSync(join(root, path), join(copy, path), { recursive: true });
+    plant(copy);
+    const run = spawnSync(process.execPath, [join(root, "ui/scripts/copy-check.mjs"), "--root", copy], {
+      encoding: "utf8",
+    });
+    return { status: run.status, errors: run.stderr };
+  } finally {
+    rmSync(copy, { recursive: true, force: true });
+  }
+}
+
+const page = (copy: string, jsx: string) =>
+  writeFileSync(join(copy, "ui/src/planted.tsx"), `export const Planted = () => (\n  ${jsx}\n);\n`);
+
+test("the checkout as it is passes", () => {
+  const { status, errors } = check();
+  assert.equal(status, 0, errors);
+});
+
+test("a word from the swap table in page text fails, with its file and line", () => {
+  const { status, errors } = check((copy) => page(copy, "<p>Saved, therefore done</p>"));
+  assert.equal(status, 1);
+  assert.match(errors, /^src\/planted\.tsx:2: "therefore", say "so": Saved, therefore done$/m);
+});
+
+test("a plural and a phrase from the swap table fail", () => {
+  const { status, errors } = check((copy) => page(copy, "<p>Requests in order to receive</p>"));
+  assert.equal(status, 1);
+  assert.match(errors, /: "request", say "ask"; "in order to", say "to"; "receive", say "get": Requests/);
+});
+
+test("a word in a code span or inside a longer word does not count", () => {
+  const { status, errors } = check((copy) => page(copy, "<p>Selected `request` attempts</p>"));
+  assert.equal(status, 1);
+  assert.match(errors, /^src\/planted\.tsx:2: "attempt", say "try": Selected `request` attempts$/m);
+});
+
+test("a 200-character tooltip fails, on a page or from Rust", () => {
+  const long = `Wait ${"a".repeat(195)}`;
+  const { status, errors } = check((copy) => {
+    page(copy, `<Help text="${long}" about="x" />`);
+    const path = join(copy, "ui/scripts/tooltips.json");
+    const tooltips = JSON.parse(readFileSync(path, "utf8"));
+    writeFileSync(path, JSON.stringify({ ...tooltips, "settings: planted": long }, null, 2));
+  });
+  assert.equal(status, 1);
+  assert.match(errors, /^src\/planted\.tsx:2: a tooltip of 200 characters, over 60: Wait a+$/m);
+  assert.match(errors, /^scripts\/tooltips\.json:\d+ \(settings: planted\): a tooltip of 200 characters/m);
+});
+
+test("the same text outside a tooltip is no tooltip", () => {
+  const { status, errors } = check((copy) => page(copy, `<p>Wait ${"a".repeat(195)}</p>`));
+  assert.equal(status, 0, errors);
+});
+
+test("a new entry in the known offenders fails, even for a real offender", () => {
+  const { status, errors } = check((copy) => {
+    page(copy, "<p>Saved, therefore done</p>");
+    const path = join(copy, "ui/scripts/copy-offenders.json");
+    const offenders = JSON.parse(readFileSync(path, "utf8"));
+    offenders.push({ file: "src/planted.tsx", text: "Saved, therefore done" });
+    writeFileSync(path, JSON.stringify(offenders));
+  });
+  assert.equal(status, 1);
+  assert.match(errors, /copy-offenders\.json: \d+ entries, over \d+: the list only shrinks/);
+  assert.doesNotMatch(errors, /src\/planted\.tsx/);
+});
