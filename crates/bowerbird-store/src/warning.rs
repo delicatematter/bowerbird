@@ -407,14 +407,17 @@ pub fn source_available(
 
 /// Raises the Indexer's `indexer_failing`, or rewords the open one when `reason`
 /// changed: one per Indexer, raised when it started failing. Logs `warning_raised` in
-/// the caller's transaction; `None` when the open one already says so.
+/// the caller's transaction; `None` when the open one already says so. `error`, the
+/// failure that raised or reworded it, goes in the message; a new one alone rewords
+/// nothing, or every poll of a script failing differently would log a Warning.
 pub fn indexer_failing(
     connection: &Connection,
     indexer_id: &IndexerId,
     reason: &str,
+    error: &str,
 ) -> Result<Option<LoggedEvent>, StoreError> {
     let subject = Subject::Indexer(indexer_id.clone());
-    let message = format!("{indexer_id}: {reason}");
+    let message = format!("{indexer_id}: {reason}: {error}");
     raise_or_reword(
         connection,
         subject,

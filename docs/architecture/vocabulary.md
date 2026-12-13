@@ -390,7 +390,7 @@ Bringing over once what a person's Radarr and Sonarr hold. Crate `bowerbird-impo
 |---|---|---|---|
 | Event | `Event`, `EventId` | `event`, `event_id`, `name` | Something that happened, on the bus and in the event log. |
 | Release chosen, grabbed, placed | `Event::ReleaseChosen`, `ReleaseGrabbed`, `ReleasePlaced` | `release_chosen`, `release_grabbed`, `release_placed` | One Event per Job step from Decide to Place. |
-| Indexer failing | `FailingCause`, `WarningKind::IndexerFailing` | `indexer_failing`, `failing`, `failing_cause` | An Indexer that needs a person: refused, or its script out of step with its site. Not a Refusal. |
+| Indexer failing | `FailingCause`, `WarningKind::IndexerFailing` | `indexer_failing`, `failing`, `failing_cause` | An Indexer that needs a person: refused, or its script out of step with its site or failing on its own. Not a Refusal. |
 | Release refused, part needs help | `Event::ReleaseRefused`, `PartNeedsHelp` | `release_refused`, `part_needs_help` | A Refusal; a Part gone `needs_help` after too many. |
 | Event log | | `event_log` | The `event` table: append-only but for Retention. |
 | Retention | `retention`, `Retention`, `Pruned`, `RetentionSettings`, `Event::HistoryPruned` | `retention.events_days`, `retention.jobs_days`, `history_pruned`, `oldest_at` | Deleting old Events and finished Jobs. [store.md](store.md). |

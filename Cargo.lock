@@ -536,15 +536,20 @@ dependencies = [
 name = "bowerbird-engine"
 version = "0.1.0"
 dependencies = [
+ "axum",
  "bowerbird-auth",
  "bowerbird-cache",
  "bowerbird-core",
+ "bowerbird-http",
+ "bowerbird-indexers",
  "bowerbird-library",
  "bowerbird-metadata",
  "bowerbird-parser",
  "bowerbird-placer",
  "bowerbird-process",
  "bowerbird-rules",
+ "bowerbird-script",
+ "bowerbird-secrets",
  "bowerbird-settings",
  "bowerbird-store",
  "futures",

@@ -2328,7 +2328,7 @@ impl Engine {
             .call(move |c| {
                 let transaction = c.transaction()?;
                 feed::failed(&transaction, &id, cause, &reason, now)?;
-                let logged = warning::indexer_failing(&transaction, &id, cause.words())?;
+                let logged = warning::indexer_failing(&transaction, &id, cause.words(), &reason)?;
                 transaction.commit()?;
                 Ok(logged)
             })

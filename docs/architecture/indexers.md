@@ -151,17 +151,17 @@
 **Revisit if:** repair needs a response from before a restart.
 
 ### One rule for when an Indexer is failing
-**Chose:** the causes below. While failing, the Indexer has one `indexer_failing` Warning, reworded if the cause changes; `bowerbird_indexer_failing` is 1. The worker closes it with its failing once the Indexer leaves Config (#430).
+**Chose:** the causes below. While failing, the Indexer has one `indexer_failing` Warning, reworded if the cause changes, its message holding the error that raised or reworded it; `bowerbird_indexer_failing` is 1. The worker closes it with its failing once the Indexer leaves Config (#430).
 
 | Cause | When | Raised by | Jobs wait for links | Cleared by |
 |---|---|---|---|---|
 | `refused` | the script's `signed_out` or `challenge`; the day's sign-ins spent | a Feed poll or search failing `forbidden` | yes | a good poll or search, or a grab |
-| `changed` | the script's `changed` | a Feed poll or search | no | a good poll or search |
+| `changed` | the script's `changed`, or the script's own error: a Rhai error, a limit hit, a page serde refuses, a request off its hosts, a Feed not newest first | a Feed poll or search | no | a good poll or search |
 | `mostly_dropped` | more than `MOSTLY_DROPPED` (half) of a page's Listings dropped | a Feed poll or search | no | a good poll or search |
 | `link_refused` | 401, 403 on a Release link | a grab | yes | a grab |
 
 **Over:** the Feed's `error` alone; a Warning per failed poll.
-**Because:** each cause is a person's job (a key, or the script) and recurs on every call until fixed, so with no grab due nobody would hear of it. A site merely down (5xx, a timeout, 429) fixes itself: the Feed's `error` and `bowerbird_feed_poll_failing` say so, searches fail `unavailable`, no Warning. A poll asks for no link, so it cannot clear `link_refused` (#382). `changed` and `mostly_dropped` ride on `OperationError::indexer_failing` rather than new `ErrorKind`s: to every other surface they are `unavailable`, and only the Engine acts on the cause.
+**Because:** each cause is a person's job (a key, or the script) and recurs on every call until fixed, so with no grab due nobody would hear of it. A site merely down (5xx, a timeout, 429) fixes itself, even when the script cannot read its error page: the Feed's `error` and `bowerbird_feed_poll_failing` say so, searches fail `unavailable`, no Warning. A poll asks for no link, so it cannot clear `link_refused` (#382). `changed` and `mostly_dropped` ride on `OperationError::indexer_failing` rather than new `ErrorKind`s: to every other surface they are `unavailable`, and only the Engine acts on the cause.
 **Revisit if:** a script's Feed fails while its search works, which flips the Warning on each; or a site signs out its Feed while its links still work.
 
 ### Release id rule C

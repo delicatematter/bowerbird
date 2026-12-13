@@ -231,7 +231,8 @@ impl ScriptIndexer {
         // any other parse failure is the site's outage, not the script's fault.
         let page = match parsed {
             Ok(page) if ok => self.listing_page(page)?,
-            Err(error) if ok || error.thrown.is_some() => {
+            // A host function's error (`json` on a 503's page) is thrown too, but untyped.
+            Err(error) if ok || thrown(&error).is_some() => {
                 return Err(self.script_failure("parse", error, kind));
             }
             _ => {
@@ -303,6 +304,7 @@ impl ScriptIndexer {
                 ),
             )
             .with_hint(REPAIR)
+            .indexer_failing(FailingCause::Changed)
         })
     }
 
@@ -347,6 +349,7 @@ impl ScriptIndexer {
             )
             .with_hint(REPAIR)
             .indexer_failing(FailingCause::Changed),
+            // The script's own error (#922).
             _ => {
                 let hint = error.hint.clone().unwrap_or_else(|| REPAIR.to_owned());
                 OperationError::new(
@@ -354,6 +357,7 @@ impl ScriptIndexer {
                     format!("{}: {function}: {error}", self.script_name()),
                 )
                 .with_hint(hint)
+                .indexer_failing(FailingCause::Changed)
             }
         }
     }
@@ -474,6 +478,7 @@ impl ScriptIndexer {
                 "the script's request URL is not a URL",
             )
             .with_hint(REPAIR)
+            .indexer_failing(FailingCause::Changed)
         })?;
         if !self.hosts.allow(&url) {
             return Err(OperationError::new(
@@ -483,7 +488,8 @@ impl ScriptIndexer {
                     access.mark(url.host_str().unwrap_or("no host"))
                 ),
             )
-            .with_hint("add the host to the script's hosts, if it belongs to the site"));
+            .with_hint("add the host to the script's hosts, if it belongs to the site")
+            .indexer_failing(FailingCause::Changed));
         }
         if !request.query.is_empty() {
             let mut pairs = url.query_pairs_mut();
@@ -512,7 +518,8 @@ impl ScriptIndexer {
                 ErrorKind::InvalidInput,
                 "the script's request has more than one of body, json and form",
             )
-            .with_hint(REPAIR));
+            .with_hint(REPAIR)
+            .indexer_failing(FailingCause::Changed));
         }
         if let Some(body) = &request.body {
             builder = builder.body(fill(body)?);
@@ -704,10 +711,16 @@ impl ScriptIndexer {
                 refused: true,
                 challenge: true,
             },
-            _ => SignInFailed::new(
-                self.script_failure("login", error, Some(SignIn::Form)),
-                access_sent,
-            ),
+            typed => {
+                let untyped = typed.is_none();
+                let mut error = self.script_failure("login", error, Some(SignIn::Form));
+                // A sign-in reading a 503 page throws untyped too: not failing, and once
+                // the password was sent `session` makes it `refused`.
+                if untyped {
+                    error.indexer_failing = None;
+                }
+                SignInFailed::new(error, access_sent)
+            }
         }
     }
 
@@ -940,7 +953,8 @@ impl IndexerProtocol for ScriptIndexer {
                             release.name
                         ),
                     )
-                    .with_hint(REPAIR));
+                    .with_hint(REPAIR)
+                    .indexer_failing(FailingCause::Changed));
                 }
                 newer.clone_from(&release.published_at);
             }

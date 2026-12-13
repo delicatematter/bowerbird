@@ -9,7 +9,7 @@ use axum::extract::{Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::routing::get;
 use bowerbird_core::id::{IndexerId, IndexerScriptId, ReleaseId};
-use bowerbird_core::plugin::{DropReason, FetchedLink, IndexerProtocol, SearchQuery};
+use bowerbird_core::plugin::{DropReason, FailingCause, FetchedLink, IndexerProtocol, SearchQuery};
 use bowerbird_core::{Access, ErrorKind, ExternalIds, Kind};
 use bowerbird_http::HttpClient;
 use bowerbird_indexers::{
@@ -45,6 +45,7 @@ async fn site() -> (String, Asked) {
         .route("/signed", get(signed))
         .route("/token", get(token_form).post(token_sign_in))
         .route("/busy", get(busy))
+        .route("/down", get(down).post(down))
         .with_state(Arc::clone(&asked));
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}/", listener.local_addr().unwrap());
@@ -132,6 +133,10 @@ async fn signed(State(asked): State<Asked>, headers: HeaderMap) -> &'static str 
 
 async fn busy() -> (StatusCode, [(&'static str, &'static str); 1]) {
     (StatusCode::TOO_MANY_REQUESTS, [("retry-after", "120")])
+}
+
+async fn down() -> (StatusCode, &'static str) {
+    (StatusCode::SERVICE_UNAVAILABLE, "down for maintenance")
 }
 
 /// A form token the site also sets as a cookie, as Tracker Two's `fk` is.
@@ -652,6 +657,38 @@ async fn a_form_token_the_site_set_as_a_cookie_is_posted_back() {
         Some(format!("fk={TOKEN}; sid=signed-in-session").as_str()),
         "the session after it"
     );
+}
+
+/// A sign-in whose `json` throws on a 503 page: the site is down, not the script
+/// failing; once the password was sent, the sign-in is held as `refused` (#922).
+#[tokio::test]
+async fn a_sign_in_reading_a_503_page_is_not_changed() {
+    let login = |form: &str| {
+        format!(
+            r#"
+sign_in: [form]
+source: |
+  fn login(sign_in) {{
+      if sign_in.response == () {{ return #{{ method: "POST", url: url(sign_in.url, "down"), form: {form} }}; }}
+      sign_in.response.json()
+  }}
+  fn feed_request(feed) {{ #{{ url: url(feed.url, "signed") }} }}
+  fn parse(response) {{ #{{ listings: [] }} }}
+"#
+        )
+    };
+    for (form, failing) in [
+        ("#{}", None),
+        (
+            r#"#{ pass: access("password") }"#,
+            Some(FailingCause::Refused),
+        ),
+    ] {
+        let run = Run::new(&[("token", &login(form))]).await;
+        let error = run.indexer("tokened").feed_page(None).await.unwrap_err();
+        assert_eq!(error.kind, ErrorKind::Unavailable, "{form}: {error:?}");
+        assert_eq!(error.indexer_failing, failing, "{form}: {error:?}");
+    }
 }
 
 const MISSPELT: &str = r#"
