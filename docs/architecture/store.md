@@ -104,7 +104,7 @@ What goes, daily unless said; a setting of 0 keeps for ever:
 | What | Goes | Never |
 |---|---|---|
 | Events | after `retention.events_days` (365) | the newest; one naming an open Want, open Warning or a Refusal's Job; any from the lowest Sink cursor on |
-| Finished Jobs, with their Parts and steps | after `retention.jobs_days` (90) | running or seeding; of a Title with an open Want or Warning; refused; with a placing file; a Part's latest |
+| Finished Jobs, with their Parts and steps | after `retention.jobs_days` (90) | running, seeding or seeding out; of a Title with an open Want or Warning; refused; with a placing file; a Part's latest |
 | A Part's latest Job's judged-Release steps | after `retention.jobs_days` | its search, choose, download client, placer, refuse, guard and needs help steps |
 | Seen Release ids | at each Feed poll, after 14 days | |
 | Schedule runs | at each run of that Schedule, past the newest 10 | |

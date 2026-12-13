@@ -39,8 +39,8 @@ use crate::engine_settings::EngineSettings;
 use crate::feed::{self, Worked};
 use crate::indexer_settings::IndexerSettings;
 use crate::job::{
-    self, CollectMode, Job, JobRow, JobState, NewStepResult, Ranking, Stage, StepDetail,
-    StepOutcome, Transition,
+    self, CollectMode, Job, JobRow, JobState, NewSeedingOut, NewStepResult, Ranking, Stage,
+    StepDetail, StepOutcome, Transition,
 };
 use crate::live_progress::Fetching;
 use crate::match_attempt;
@@ -204,6 +204,12 @@ struct Refusing {
     steps: Vec<NewStepResult>,
     /// What Place put in the Library from it; the Job then ends with it.
     placed: Option<Transition>,
+}
+
+/// [`Engine::let_go`]'s answer: the step to record, and the Download to seed out, if kept.
+struct LetGo {
+    step: Option<NewStepResult>,
+    seed_out: Option<NewSeedingOut>,
 }
 
 /// What a `missing_search` run did.
@@ -720,24 +726,33 @@ impl Engine {
         }
     }
 
-    /// Removes each placed Download that has seeded enough, with its files. Only Downloads a
-    /// Job added are tracked, and the client removes only those in its own category.
-    /// `listed` is this round's read of the category.
+    /// Removes each Download left seeding for a Job once it has seeded enough, with its
+    /// files: a placed one as the `downloads` settings say, one seeding out its rule as soon
+    /// as the rule is met. Only Downloads a Job added are tracked, and the client removes only
+    /// those in its own category. `listed` is this round's read of the category.
     async fn end_seeding(
         &self,
         now: i64,
         listed: Option<&[ClientDownload]>,
     ) -> Result<(), StoreError> {
         let settings = &self.inner.downloads;
-        if self.inner.plugins.download_client.is_none() || !settings.removes() {
+        if self.inner.plugins.download_client.is_none() {
             return Ok(());
         }
-        let placed = self.inner.store.call(move |c| job::seeding(c, now)).await?;
-        if placed.is_empty() {
+        let removes = settings.removes();
+        let seeding: Vec<job::Seeding> = self
+            .inner
+            .store
+            .call(move |c| job::seeding(c, now))
+            .await?
+            .into_iter()
+            .filter(|seeding| removes || !seeding.placed)
+            .collect();
+        if seeding.is_empty() {
             return Ok(());
         }
         let needs_ratio = settings.remove_at_ratio.is_some()
-            || placed.iter().any(|seeding| {
+            || seeding.iter().any(|seeding| {
                 seeding
                     .seed_rule
                     .as_ref()
@@ -749,28 +764,38 @@ impl Engine {
                 .map(|download| (download.client_download_id.clone(), download.figures.ratio))
                 .collect::<HashMap<_, _>>()
         });
-        for seeding in placed {
+        for seeding in seeding {
             let job::Seeding {
                 job_id,
                 stage,
                 client_download_id: id,
                 seeded,
                 seed_rule,
+                placed,
+                ..
             } = seeding;
             let ratio = match &ratios {
                 Some(ratios) => match ratios.get(&id) {
                     Some(ratio) => *ratio,
                     // Gone from the client's category: no longer Bowerbird's to remove.
                     None => {
-                        self.stop_seeding(&job_id, None).await;
+                        self.stop_seeding(&job_id, &id, None).await;
                         continue;
                     }
                 },
                 None => None,
             };
-            let Some(reason) = seeding::removal(settings, seed_rule.as_ref(), ratio, seeded) else {
+            let reason = if placed {
+                seeding::removal(settings, seed_rule.as_ref(), ratio, seeded)
+            } else {
+                seed_rule
+                    .as_ref()
+                    .and_then(|rule| seeding::seeded_out(rule, ratio, seeded))
+            };
+            let Some(reason) = reason else {
                 continue;
             };
+            // #1044: skip this when the Job, still running, fetches the same torrent again.
             let step = match self.remove_download(&job_id, &id).await {
                 Ok(removed) => removed.map(|(outcome, detail)| {
                     NewStepResult::new(
@@ -785,21 +810,70 @@ impl Engine {
                     return Ok(());
                 }
             };
-            self.stop_seeding(&job_id, step).await;
+            self.stop_seeding(&job_id, &id, step).await;
         }
         Ok(())
     }
 
-    async fn stop_seeding(&self, job_id: &JobId, step: Option<NewStepResult>) {
-        let id = job_id.clone();
+    async fn stop_seeding(
+        &self,
+        job_id: &JobId,
+        id: &ClientDownloadId,
+        step: Option<NewStepResult>,
+    ) {
+        let (job, download) = (job_id.clone(), id.clone());
         let stopped = self
             .inner
             .store
-            .call(move |c| job::stop_seeding(c, &id, step.as_ref()))
+            .call(move |c| job::stop_seeding(c, &job, &download, step.as_ref()))
             .await;
-        if let Err(error) = stopped {
-            tracing::error!(%job_id, %error, "forgetting a placed Download");
+        match stopped {
+            // Pages showing it Seeding re-read.
+            Ok(()) => self.inner.bus.nudge(Nudge::Job {
+                job_id: job_id.clone(),
+            }),
+            Err(error) => tracing::error!(%job_id, %error, "forgetting a seeding Download"),
         }
+    }
+
+    /// What becomes of a Download its Job lets go of with nothing placed from it: the one
+    /// decision behind every refusal and cancel. A `complete` one seeds out its Release's
+    /// rule and goes in `end_seeding`; any other is removed now. `Err` while the client is
+    /// unreachable.
+    async fn let_go(
+        &self,
+        job_id: &JobId,
+        id: &ClientDownloadId,
+        release: Option<&Release>,
+        complete: bool,
+        stage: Stage,
+    ) -> Result<LetGo, OperationError> {
+        let kept = release.and_then(|release| {
+            let rule = seeding::seed_out(release.seed_rule.as_ref(), complete)?;
+            Some(NewSeedingOut {
+                client_download_id: id.clone(),
+                indexer_id: release.indexer_id.clone(),
+                seed_rule: rule.clone(),
+            })
+        });
+        if let Some(kept) = kept {
+            return Ok(LetGo {
+                step: Some(NewStepResult::new(
+                    stage,
+                    "download client",
+                    StepOutcome::Ok,
+                    "kept: seeding until its seed rule is met",
+                )),
+                seed_out: Some(kept),
+            });
+        }
+        let removed = self.remove_download(job_id, id).await?;
+        Ok(LetGo {
+            step: removed.map(|(outcome, reason)| {
+                NewStepResult::new(stage, "download client", outcome, reason)
+            }),
+            seed_out: None,
+        })
     }
 
     /// Wants a Library scan filled go, and ones long out with nothing found ask whether
@@ -1838,7 +1912,10 @@ impl Engine {
         };
         let mut profile_judged = None;
         let transition = match (stop, job.stage, &running.release, &job.client_download_id) {
-            (Some(reason), ..) => self.cancel(job, reason).await,
+            (Some(reason), ..) => {
+                self.cancel(job, running.release.as_ref(), polled, reason)
+                    .await
+            }
             (_, Stage::Search | Stage::Decide, _, _) => {
                 let choose_at = running.job.choose_at.as_deref().and_then(date::seconds);
                 let judging = match choose_at {
@@ -2718,23 +2795,25 @@ impl Engine {
         } = refusing;
         self.inner.watches.lock().await.remove(&job.id);
         let release_name = release.name.clone();
+        let mut seed_out = None;
         if placed.is_none()
             && let Some(id) = &job.client_download_id
         {
-            let removed = match self.remove_download(&job.id, id).await {
-                Ok(removed) => removed,
-                Err(error) => Some((
+            let complete = seeding::complete_when_refused(cause);
+            match self
+                .let_go(&job.id, id, Some(release), complete, stage)
+                .await
+            {
+                Ok(let_go) => {
+                    steps.extend(let_go.step);
+                    seed_out = let_go.seed_out;
+                }
+                Err(error) => steps.push(NewStepResult::new(
+                    stage,
+                    "download client",
                     StepOutcome::Failed,
                     format!("left in the client: {}", error.message),
                 )),
-            };
-            if let Some((outcome, step_reason)) = removed {
-                steps.push(NewStepResult::new(
-                    stage,
-                    "download client",
-                    outcome,
-                    step_reason,
-                ));
             }
         }
         let mut step =
@@ -2847,6 +2926,7 @@ impl Engine {
                 events,
                 refused,
                 needs_help,
+                seed_out,
                 ..ended(stage, JobState::Failed, PartState::NeedsHelp, steps)
             });
         }
@@ -2855,6 +2935,7 @@ impl Engine {
             parts: Some(next),
             refused,
             needs_help,
+            seed_out,
             ..ended(
                 Stage::Search,
                 JobState::Running,
@@ -2864,27 +2945,38 @@ impl Engine {
         })
     }
 
-    /// Ends the Job `cancelled` and deletes its Download, unless another running Job holds
-    /// it. Safe: placing ends a Job, so a running one has placed nothing,
-    /// and Fetch refuses a Download outside Bowerbird's category. `None` while the client
-    /// is unreachable.
-    async fn cancel(&self, job: &Job, reason: &str) -> Option<Transition> {
+    /// Ends the Job `cancelled` and lets go of its Download (`let_go`). Safe: placing ends a
+    /// Job, so a running one has placed nothing, and Fetch refuses a Download outside
+    /// Bowerbird's category. `None` while the client is unreachable.
+    async fn cancel(
+        &self,
+        job: &Job,
+        release: Option<&Release>,
+        polled: &Polled,
+        reason: &str,
+    ) -> Option<Transition> {
         let mut steps = Vec::new();
+        let mut seed_out = None;
         if let Some(id) = &job.client_download_id {
-            let removed = match self.remove_download(&job.id, id).await {
-                Ok(removed) => removed,
+            // Past Fetch it completed; in Fetch it may have since the last tick.
+            let complete = match job.stage {
+                Stage::Fetch => match self.download(id, polled).await {
+                    Ok(None) => return None,
+                    Ok(Some(download)) => download.state == DownloadState::Completed,
+                    Err(_) => false,
+                },
+                Stage::Process | Stage::Place => true,
+                Stage::Search | Stage::Decide => false,
+            };
+            match self.let_go(&job.id, id, release, complete, job.stage).await {
+                Ok(let_go) => {
+                    steps.extend(let_go.step);
+                    seed_out = let_go.seed_out;
+                }
                 Err(error) => {
                     tracing::warn!(%error, "download client unavailable; retrying");
                     return None;
                 }
-            };
-            if let Some((outcome, step_reason)) = removed {
-                steps.push(NewStepResult::new(
-                    job.stage,
-                    "download client",
-                    outcome,
-                    step_reason,
-                ));
             }
         }
         steps.push(NewStepResult::new(
@@ -2893,12 +2985,10 @@ impl Engine {
             StepOutcome::Failed,
             reason,
         ));
-        Some(ended(
-            job.stage,
-            JobState::Cancelled,
-            PartState::Missing,
-            steps,
-        ))
+        Some(Transition {
+            seed_out,
+            ..ended(job.stage, JobState::Cancelled, PartState::Missing, steps)
+        })
     }
 
     /// Removes the Job's Download unless another running Job holds it, its files with it
@@ -4525,6 +4615,7 @@ fn ended(
         refused: None,
         needs_help: Vec::new(),
         collect: None,
+        seed_out: None,
     }
 }
 

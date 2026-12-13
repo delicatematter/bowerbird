@@ -127,10 +127,16 @@
 **Revisit if:** a page needs, from a file, the Job that placed it.
 
 ### Cancel at a Step boundary, and remove what only the Job used
-**Chose:** before each advance, a Job whose Want is cancelled or whose every Part is `skipped` ends `cancelled` with a step result saying why. Its Download is removed with its files unless another running Job holds it. A `cancelled` Job does not count as a search.
-**Over:** stopping Jobs inside `want_rescope` or `want_cancel`; keeping the Download for seeding.
-**Because:** the worker already owns every Job transition and the client calls, and a running Job has placed nothing yet, so the partial files serve no one. A cancelled Job never searched to the end, so a Part back in its Scope is searched at once.
-**Revisit if:** private trackers need cancelled Downloads to keep seeding.
+**Chose:** before each advance, a Job whose Want is cancelled or whose every Part is `skipped` ends `cancelled` with a step result saying why. Its Download goes as a refused one does (below), unless another running Job holds it. A `cancelled` Job does not count as a search.
+**Over:** stopping Jobs inside `want_rescope` or `want_cancel`.
+**Because:** the worker already owns every Job transition and the client calls. A cancelled Job never searched to the end, so a Part back in its Scope is searched at once.
+**Revisit if:** private trackers count a partial download as a snatch (see below).
+
+### A complete Download nothing was placed from seeds out its rule ([#990](https://github.com/delicatematter/bowerbird/issues/990))
+**Chose:** when a Job lets go of its Download unplaced (refused for any reason, or cancelled), one decision (`Engine::let_go`) says what happens. A complete Download whose Release has a `seed_rule` stays in the client, listed in the Job's `seeding_out`, and the seeding sweep removes it once the rule is met; no `downloads` setting applies to it. An incomplete one, or one with no rule, is removed at once.
+**Over:** removing every unplaced Download at once; keeping incomplete ones too.
+**Because:** a full download removed early is a hit-and-run on a private tracker. Trackers count a snatch when a download completes, and an incomplete torrent cannot seed what it lacks. The client's disk holds the files until the rule is met.
+**Revisit if:** a site counts a partial download as a snatch, or a site's rule must be assumed where it states none.
 
 ### A Job takes every Part its Release holds
 **Chose:** a Job holds a set of Parts (`job_part`). A season's missing, due episodes are one Job that searches for the season when there is more than one. Decide ranks accepted Releases by Parts held, then Level and closeness to its target, then Revision; the Job keeps what the winner holds and the rest go back to `missing`. A Release holding a `skipped` Part, or another Job's, is refused; one holding an `available` Part must be an upgrade for each, and must hold every Part that Part's multi-episode file holds. A multi-episode file is one media file row per Part, removed only when no Part still lives in it.
@@ -211,7 +217,7 @@
 **Revisit if:** most Media paths copy instead of sharing blocks or hardlinking.
 
 ### A site's hit-and-run rule holds every removal ([#699](https://github.com/delicatematter/bowerbird/issues/699))
-**Chose:** the Release's `seed_rule`, kept on its Job, must be met before any `downloads` setting removes the Download: its `min_ratio` or its `min_hours`, whichever first. Hours count from placing, like `remove_after_days`.
+**Chose:** the Release's `seed_rule`, kept on its Job, must be met before any `downloads` setting removes the Download: its `min_ratio` or its `min_hours`, whichever first. Hours count from placing, like `remove_after_days`, or from the refusal or cancel for one nothing was placed from (above).
 **Over:** both terms at once; the client's own seeding time.
 **Because:** a hit-and-run costs the account, while a Download kept a little longer costs only disk. A ratio the client does not report never meets the rule, so such a Download waits for the hours. No built-in Indexer fills `seed_rule`: none of their recorded answers states a rule.
 **Revisit if:** a site states a rule that needs both terms, or counts from the download's completion rather than placing.

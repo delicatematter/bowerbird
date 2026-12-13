@@ -42,6 +42,7 @@ import type {
   WarningListOutput,
 } from "../types";
 import {
+  DOWNLOAD_WORDS,
   countOf,
   countsWords,
   dateLabel,
@@ -439,11 +440,14 @@ function NeedsHelp(props: { titleId: string; parts: Part[]; want: Want; onChange
   const ids = parts.map((part) => part.id).join(",");
   const loaded = useLoad(
     `refusal_list:${titleId}:${ids}`,
-    () => (ids ? call<RefusalListOutput>("refusal_list", { title_id: titleId }) : Promise.resolve({ refusals: [], untried: [] })),
-    (change) => change.kind === "event" && ["release_refused", "refusal_cleared"].includes(change.event.name),
+    () => (ids ? call<RefusalListOutput>("refusal_list", { title_id: titleId }) : Promise.resolve({ refusals: [], untried: [], seeding: [] })),
+    (change) =>
+      (change.kind === "event" && ["release_refused", "refusal_cleared"].includes(change.event.name)) ||
+      (change.kind === "nudge" && change.nudge.name === "job"),
   );
   if (parts.length === 0) return null;
   const refusals: Refusal[] = loaded.status === "ready" ? loaded.value.refusals : [];
+  const seeding = loaded.status === "ready" ? loaded.value.seeding : [];
   const left = (loaded.status === "ready" ? loaded.value.untried : []).filter(
     (one) => one.release_names.length > 0 && parts.some((part) => part.id === one.part_id),
   );
@@ -492,6 +496,9 @@ function NeedsHelp(props: { titleId: string; parts: Part[]; want: Want; onChange
               {parts.some((part) => part.season != null) && <td data-label="Episode">{label(refusal.part_id)}</td>}
               <td data-label="Release">
                 <code className="release">{refusal.release_name}</code>
+                {refusal.client_download_id && seeding.includes(refusal.client_download_id) && (
+                  <span className="pill">{DOWNLOAD_WORDS.seeding}</span>
+                )}
               </td>
               <td data-label="What happened">{refusal.reason}</td>
               <td data-label="When" className="when">

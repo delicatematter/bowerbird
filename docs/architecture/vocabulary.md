@@ -182,8 +182,9 @@ Rust `Stage`, column `stage`. Fixed, in this order.
 | Plugins | `Plugins` | | The plugins Jobs run over, chosen once in `main.rs`. |
 | Indexers | `Indexers` | | The Indexers in Config, asked at every Search. |
 | Stall, give up | `DownloadSettings::give_up_after_minutes`, `stall::stalled` | `downloads.give_up_after_minutes` | A Download downloading with no progress for that long is removed and its Release refused. |
-| After placing, seeding | `AfterPlacing`, `job::Seeding` | `downloads.after_placing`, `remove_at_ratio`, `remove_after_days`, `job.seeding_since` | What happens to a Download once its files are placed: kept to seed, or removed. |
+| After placing, seeding | `AfterPlacing`, `job::Seeding` (`placed: true`) | `downloads.after_placing`, `remove_at_ratio`, `remove_after_days`, `job.seeding_since` | What happens to a Download once its files are placed: kept to seed, or removed. |
 | Seed rule | `SeedRule`, `ListingSeedRule` | `seed_rule`, `min_ratio`, `min_hours` | A site's hit-and-run rule, which every removal waits for. |
+| Seeding out | `SeedingOut`, `seeding::seed_out`, `job::Seeding` (`placed: false`) | `job.seeding_out`, `refusal_list.seeding` | A complete Download refused or cancelled with nothing placed from it, kept in the client only until its seed rule is met. The Job lets go of it (`Engine::let_go`), as it lets go of a Part it gives back. |
 | Step outcome | `StepOutcome` | `outcome` | `ok`, `accepted`, `rejected` or `failed`. |
 | Refusal | `Refusal`, `RefusalId`, `Untried` | `refusal`, `refusal_id`, `refusal_list`, `refusal_clear`, `refusal_cleared`, `untried`, `keep` | A Release refused for a Part, with the reason; Decide never takes it for that Part again. Not a Rule's reject. |
 | Refusal cause | `RefusalCause` | `cause` | Why a Release was refused, in one word: `not_added`, `failed`, `stalled`, `vanished`, `short`, `processor`, `verify`, `no_video`, `unchecked`. |

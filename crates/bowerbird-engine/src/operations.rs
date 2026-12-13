@@ -118,7 +118,8 @@ pub struct DownloadSummary {
     /// The running or seeding Job that added it; none when no Job holds it any more.
     pub job_id: Option<JobId>,
     pub title: Option<Title>,
-    /// RFC 3339, UTC: when its Job placed it.
+    /// RFC 3339, UTC: when it began seeding for its Job, placed from or refused or cancelled
+    /// once complete.
     pub seeding_since: Option<String>,
     /// The site's hit-and-run rule while it holds the Download.
     pub seed_rule: Option<SeedRule>,
@@ -192,6 +193,7 @@ fn held_by(
         title_id: TitleId,
         seeding_since: Option<String>,
         seeding: Option<(SeedRule, Duration)>,
+        placed: bool,
     }
     let mut holders: HashMap<ClientDownloadId, Holder> = HashMap::new();
     for row in job::running(connection)? {
@@ -203,19 +205,20 @@ fn held_by(
                     title_id: row.job.title_id,
                     seeding_since: None,
                     seeding: None,
+                    placed: false,
                 },
             );
         }
     }
     for seeding in job::seeding(connection, date::now_seconds())? {
-        let job = job::read(connection, &seeding.job_id)?;
         holders.insert(
             seeding.client_download_id,
             Holder {
-                job_id: job.id,
-                title_id: job.title_id,
-                seeding_since: job.seeding_since,
+                job_id: seeding.job_id,
+                title_id: seeding.title_id,
+                seeding_since: Some(date::timestamp(seeding.since)),
                 seeding: seeding.seed_rule.map(|rule| (rule, seeding.seeded)),
+                placed: seeding.placed,
             },
         );
     }
@@ -232,10 +235,12 @@ fn held_by(
             });
             continue;
         };
+        // One seeding out is held by its rule alone.
         let seed_rule = holder
             .seeding
             .filter(|(rule, seeded)| {
-                seeding::held_by_rule(settings, rule, download.figures.ratio, *seeded)
+                !holder.placed
+                    || seeding::held_by_rule(settings, rule, download.figures.ratio, *seeded)
             })
             .map(|(rule, _)| rule);
         summaries.push(DownloadSummary {
@@ -266,6 +271,8 @@ pub struct RefusalListOutput {
     /// For each Part with Refusals: the acceptable Releases the Job that last refused
     /// one found and never tried. `refusal_clear` with `keep` tries them.
     pub untried: Vec<Untried>,
+    /// The `client_download_id`s of those still seeding until their site's seed rule is met.
+    pub seeding: Vec<ClientDownloadId>,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -331,11 +338,21 @@ impl Operation for RefusalList {
                     }
                 }
                 untried.sort_by(|a, b| a.part_id.cmp(&b.part_id));
-                Ok((refusals, untried))
+                let jobs: BTreeSet<JobId> = refusals
+                    .iter()
+                    .map(|refusal| refusal.job_id.clone())
+                    .collect();
+                let jobs: Vec<JobId> = jobs.into_iter().collect();
+                let seeding = job::seeding_out(c, &jobs)?;
+                Ok((refusals, untried, seeding))
             })
             .await?;
-        let (refusals, untried) = refusals;
-        Ok(RefusalListOutput { refusals, untried })
+        let (refusals, untried, seeding) = refusals;
+        Ok(RefusalListOutput {
+            refusals,
+            untried,
+            seeding,
+        })
     }
 }
 

@@ -443,10 +443,11 @@ fn not_found(id: &ClientDownloadId) -> OperationError {
 }
 
 /// Takes every file and gives the same ones back; counts its runs. Built with `failing`,
-/// it writes into the Unpack folder, as Unpack does, then fails.
+/// it writes into the Unpack folder, as Unpack does, then fails; with `refusing`, it refuses.
 #[derive(Debug, Default)]
 pub struct FakeProcessor {
     error: Option<OperationError>,
+    refusal: Option<String>,
     runs: Mutex<usize>,
 }
 
@@ -454,7 +455,14 @@ impl FakeProcessor {
     pub fn failing(error: OperationError) -> Self {
         Self {
             error: Some(error),
-            runs: Mutex::default(),
+            ..Self::default()
+        }
+    }
+
+    pub fn refusing(reason: &str) -> Self {
+        Self {
+            refusal: Some(reason.to_owned()),
+            ..Self::default()
         }
     }
 
@@ -474,12 +482,15 @@ impl Processor for FakeProcessor {
         into: &'a std::path::Path,
     ) -> BoxFuture<'a, Result<Processed, OperationError>> {
         *lock(&self.runs) += 1;
-        let result = match &self.error {
-            Some(error) => std::fs::create_dir_all(into)
+        let result = match (&self.error, &self.refusal) {
+            (Some(error), _) => std::fs::create_dir_all(into)
                 .and_then(|()| std::fs::write(into.join("partial.mkv"), b"partial"))
                 .map_err(|io| OperationError::new(ErrorKind::Internal, io.to_string()))
                 .and_then(|()| Err(error.clone())),
-            None => Ok(Processed::Done(taken.to_vec())),
+            (None, Some(reason)) => Ok(Processed::Refused {
+                reason: reason.clone(),
+            }),
+            (None, None) => Ok(Processed::Done(taken.to_vec())),
         };
         future::ready(result).boxed()
     }

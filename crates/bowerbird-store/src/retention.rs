@@ -42,6 +42,7 @@ pub fn prune_events(connection: &Connection, before: i64, limit: u32) -> Result<
 const UNNEEDED_JOB: &str = "
     json_extract(job.body, '$.state') != 'running'
     AND json_extract(job.body, '$.seeding_since') IS NULL
+    AND coalesce(json_array_length(job.body, '$.seeding_out'), 0) = 0
     AND json_extract(job.body, '$.updated_at') < strftime('%Y-%m-%dT%H:%M:%SZ', ?1, 'unixepoch')
     AND job.title_id NOT IN (SELECT title_id FROM want)
     AND job.title_id NOT IN (SELECT title_id FROM warning WHERE title_id IS NOT NULL)
@@ -398,6 +399,14 @@ mod tests {
                     "INSERT INTO placing (path, job_id) VALUES (CAST('/lib/.x' AS BLOB), 'job_7a')",
                     [],
                 )?;
+                job(c, "job_8a", "title_a", &["part_8"], "cancelled", old - DAY);
+                job(c, "job_8b", "title_a", &["part_8"], "failed", old);
+                c.execute(
+                    "UPDATE job SET body = json_set(body, '$.seeding_out',
+                         json_array(json_object('client_download_id', 'x')))
+                     WHERE id = 'job_8a'",
+                    [],
+                )?;
                 assert_eq!(prune_jobs(c, cutoff, BATCH)?, 2);
                 assert_eq!(prune_jobs(c, cutoff, BATCH)?, 0);
                 Ok((
@@ -414,7 +423,11 @@ mod tests {
         for id in ["job_1a", "job_2b"] {
             assert!(!jobs.iter().any(|job| job == id), "{id} pruned: {jobs:?}");
         }
-        assert_eq!(jobs.len(), 13, "{jobs:?}");
+        assert_eq!(jobs.len(), 15, "{jobs:?}");
+        assert!(
+            jobs.iter().any(|job| job == "job_8a"),
+            "a Download seeding out its rule keeps its Job"
+        );
         assert!(
             jobs.iter().any(|job| job == "job_7a"),
             "a placing row keeps its Job"

@@ -1,8 +1,8 @@
-//! When a placed Download leaves the client. Pure: ratio and time are passed in.
+//! When a Download leaves the client. Pure: ratio and time are passed in.
 
 use std::time::Duration;
 
-use bowerbird_core::SeedRule;
+use bowerbird_core::{RefusalCause, SeedRule};
 
 use crate::download_settings::{AfterPlacing, DownloadSettings};
 
@@ -32,6 +32,35 @@ pub(crate) fn held_by_rule(
     seeded: Duration,
 ) -> bool {
     !met(rule, ratio, seeded) && settings_said(settings, ratio, seeded).is_some()
+}
+
+/// The rule a Download its Job lets go of unplaced (refused or cancelled) seeds out before
+/// it is removed; `None` removes it now. Only a `complete` Download stays: trackers count
+/// a snatch when a download completes, and an incomplete one cannot seed what it lacks.
+/// #1018: a site that states no rule gets one here.
+pub(crate) fn seed_out(rule: Option<&SeedRule>, complete: bool) -> Option<&SeedRule> {
+    rule.filter(|rule| complete && !met(rule, None, Duration::ZERO))
+}
+
+/// Whether the Download was complete when its Release was refused for `cause`.
+pub(crate) fn complete_when_refused(cause: RefusalCause) -> bool {
+    match cause {
+        RefusalCause::NotAdded
+        | RefusalCause::Failed
+        | RefusalCause::Stalled
+        | RefusalCause::Vanished => false,
+        RefusalCause::Short
+        | RefusalCause::Processor
+        | RefusalCause::Verify
+        | RefusalCause::NoVideo
+        | RefusalCause::Unchecked => true,
+    }
+}
+
+/// Why a Download seeding out its `rule` should go now, if it should: no setting applies,
+/// as nothing was placed from it.
+pub(crate) fn seeded_out(rule: &SeedRule, ratio: Option<f64>, seeded: Duration) -> Option<String> {
+    met(rule, ratio, seeded).then(|| "seed rule met".to_owned())
 }
 
 fn settings_said(
@@ -159,6 +188,24 @@ mod tests {
         assert!(met(&either, Some(0.2), HOUR * 72));
         assert!(!met(&either, Some(0.99), HOUR * 71));
         assert!(!met(&either, None, HOUR * 71), "client never says");
+    }
+
+    #[test]
+    fn only_a_complete_download_seeds_out_an_unmet_rule() {
+        let hours = rule(None, Some(72.0));
+        assert_eq!(seed_out(Some(&hours), true), Some(&hours));
+        assert_eq!(seed_out(Some(&hours), false), None, "incomplete");
+        assert_eq!(seed_out(None, true), None, "no rule");
+        let none_needed = rule(None, Some(0.0));
+        assert_eq!(seed_out(Some(&none_needed), true), None, "already met");
+    }
+
+    #[test]
+    fn seeding_out_ignores_the_settings() {
+        let hours = rule(Some(1.0), Some(72.0));
+        assert_eq!(seeded_out(&hours, Some(0.5), HOUR * 71), None);
+        assert!(seeded_out(&hours, None, HOUR * 72).is_some());
+        assert!(seeded_out(&hours, Some(1.0), HOUR).is_some());
     }
 
     #[test]

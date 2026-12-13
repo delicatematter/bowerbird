@@ -133,6 +133,23 @@ pub(crate) struct JobRecord {
     /// its row (#893). Empty in a record from before, whose History reads `replaced`'s rows.
     #[serde(default)]
     pub replaced_files: Vec<ReplacedFile>,
+    /// Downloads it let go of complete but unplaced, each left in the client until its seed
+    /// rule is met (#990). Empty in a record from before: those were removed at once.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub seeding_out: Vec<SeedingOut>,
+}
+
+/// A Download refused or cancelled once complete: nothing is placed from it, and it stays in
+/// the client only until its site's seed rule is met.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub(crate) struct SeedingOut {
+    pub client_download_id: ClientDownloadId,
+    /// Its Release's, for the upload figures by Indexer.
+    pub indexer_id: IndexerId,
+    pub seed_rule: SeedRule,
+    /// Unix seconds: when its Job let go of it.
+    #[serde(with = "date::stored")]
+    pub since: i64,
 }
 
 impl JobRecord {
@@ -458,6 +475,16 @@ pub(crate) struct Transition {
     /// The Job collects rather than chooses. Any other transition forgets what its Parts
     /// collected: the choice is made, or the Job ends.
     pub collect: Option<Collect>,
+    /// A Download let go of unplaced that seeds out its rule, from `now`.
+    pub seed_out: Option<NewSeedingOut>,
+}
+
+/// [`SeedingOut`] before it is dated.
+#[derive(Debug, Clone)]
+pub(crate) struct NewSeedingOut {
+    pub client_download_id: ClientDownloadId,
+    pub indexer_id: IndexerId,
+    pub seed_rule: SeedRule,
 }
 
 /// The Step that names a refusal of the Guard (`bowerbird_library::guard`).
@@ -543,6 +570,7 @@ pub(crate) fn start_in(
                 choose_at: None,
                 replaced: Vec::new(),
                 replaced_files: Vec::new(),
+                seeding_out: Vec::new(),
             },
         )?;
         for (part_id, state) in parts {
@@ -629,6 +657,14 @@ pub(crate) fn apply(
     }
     if seeding {
         record.seeding_since = Some(date::timestamp(now));
+    }
+    if let Some(out) = &transition.seed_out {
+        record.seeding_out.push(SeedingOut {
+            client_download_id: out.client_download_id.clone(),
+            indexer_id: out.indexer_id.clone(),
+            seed_rule: out.seed_rule.clone(),
+            since: now,
+        });
     }
     record.updated_at = date::timestamp(now);
     if let Some(refused) = &transition.refused {
@@ -888,43 +924,84 @@ fn record_step(
     Ok(())
 }
 
-/// A Download left in the client after its Job placed files from it.
+/// A Download left in the client for its Job: placed from, or seeding out its rule.
 #[derive(Debug, Clone)]
 pub(crate) struct Seeding {
     pub job_id: JobId,
+    pub title_id: TitleId,
     /// The Stage the Job ended in, for the step result of removing it.
     pub stage: Stage,
     pub client_download_id: ClientDownloadId,
-    /// Since the Job placed.
+    /// Unix seconds: since the Job placed, or let go of it.
+    pub since: i64,
+    /// From `since`.
     pub seeded: Duration,
     /// Its Release's.
     pub seed_rule: Option<SeedRule>,
+    /// Whether files were placed from it: only then do the `downloads` settings apply.
+    pub placed: bool,
 }
 
-/// Oldest first; `seeded` runs to `now`, Unix seconds.
+/// Oldest Job first, each one's placed Download before those it seeds out; `seeded` runs to
+/// `now`, Unix seconds.
 pub(crate) fn seeding(connection: &Connection, now: i64) -> Result<Vec<Seeding>, StoreError> {
     let mut statement = connection.prepare(
-        "SELECT id, json_extract(body, '$.stage'), json_extract(body, '$.client_download_id'),
-             max(0, ?1 - unixepoch(json_extract(body, '$.seeding_since'))),
-             json_extract(body, '$.release.seed_rule')
-         FROM job WHERE json_extract(body, '$.seeding_since') IS NOT NULL
-             AND json_extract(body, '$.client_download_id') IS NOT NULL
+        "SELECT id, body FROM job WHERE json_extract(body, '$.seeding_since') IS NOT NULL
+             OR json_extract(body, '$.seeding_out') IS NOT NULL
          ORDER BY id",
     )?;
-    let rows = statement.query_map([now], |row| {
-        let client_download_id: String = row.get(2)?;
-        Ok(Seeding {
-            job_id: row.get(0)?,
-            stage: parsed(row, 1)?,
-            client_download_id: ClientDownloadId::new(client_download_id),
-            seeded: Duration::from_secs(row.get::<_, i64>(3)?.unsigned_abs()),
-            seed_rule: match row.get::<_, Option<String>>(4)? {
-                Some(rule) => Some(serde_json::from_str(&rule).map_err(|e| invalid(4, e))?),
-                None => None,
-            },
-        })
+    let bodies = statement.query_map([], |row| {
+        Ok((row.get::<_, JobId>(0)?, row.get::<_, String>(1)?))
     })?;
-    Ok(rows.collect::<Result<Vec<Seeding>, rusqlite::Error>>()?)
+    let seeded = |since: i64| Duration::from_secs(now.saturating_sub(since).max(0).unsigned_abs());
+    let mut seeding = Vec::new();
+    for body in bodies {
+        let (id, body) = body?;
+        let job: JobRecord = record::decode("job", id.as_str(), &body)?;
+        let since = job.seeding_since.as_deref().and_then(date::seconds);
+        if let (Some(since), Some(client_download_id)) = (since, &job.client_download_id) {
+            seeding.push(Seeding {
+                job_id: job.id.clone(),
+                title_id: job.title_id.clone(),
+                stage: job.stage,
+                client_download_id: client_download_id.clone(),
+                since,
+                seeded: seeded(since),
+                seed_rule: job.release.as_ref().and_then(|r| r.seed_rule.clone()),
+                placed: true,
+            });
+        }
+        for out in job.seeding_out {
+            seeding.push(Seeding {
+                job_id: job.id.clone(),
+                title_id: job.title_id.clone(),
+                stage: job.stage,
+                client_download_id: out.client_download_id,
+                since: out.since,
+                seeded: seeded(out.since),
+                seed_rule: Some(out.seed_rule),
+                placed: false,
+            });
+        }
+    }
+    Ok(seeding)
+}
+
+/// The Downloads the Jobs seed out their rule.
+pub(crate) fn seeding_out(
+    connection: &Connection,
+    job_ids: &[JobId],
+) -> Result<Vec<ClientDownloadId>, StoreError> {
+    let mut ids = Vec::new();
+    for job_id in job_ids {
+        ids.extend(
+            read(connection, job_id)?
+                .seeding_out
+                .into_iter()
+                .map(|out| out.client_download_id),
+        );
+    }
+    Ok(ids)
 }
 
 /// The Indexer of the Release behind each Download a Job holds: a running Job's, or a
@@ -945,18 +1022,41 @@ pub(crate) fn held_download_indexers(
         let indexer: String = row.get(1)?;
         Ok((ClientDownloadId::new(id), IndexerId::new(indexer)))
     })?;
-    Ok(rows.collect::<Result<_, rusqlite::Error>>()?)
+    let mut held: HashMap<ClientDownloadId, IndexerId> =
+        rows.collect::<Result<_, rusqlite::Error>>()?;
+    let mut statement = connection.prepare(
+        "SELECT json_extract(out.value, '$.client_download_id'),
+             json_extract(out.value, '$.indexer_id')
+         FROM job, json_each(job.body, '$.seeding_out') AS out",
+    )?;
+    let rows = statement.query_map([], |row| {
+        let id: String = row.get(0)?;
+        let indexer: String = row.get(1)?;
+        Ok((ClientDownloadId::new(id), IndexerId::new(indexer)))
+    })?;
+    for row in rows {
+        let (id, indexer) = row?;
+        held.insert(id, indexer);
+    }
+    Ok(held)
 }
 
-/// The Download is no longer Bowerbird's to remove; `step` says why.
+/// The Download `id` is no longer the Job's to remove, placed or seeding out; `step` says
+/// why.
 pub(crate) fn stop_seeding(
     connection: &mut Connection,
     job_id: &JobId,
+    id: &ClientDownloadId,
     step: Option<&NewStepResult>,
 ) -> Result<(), StoreError> {
     let transaction = connection.transaction()?;
     let mut record = read(&transaction, job_id)?;
-    record.seeding_since = None;
+    if record.client_download_id.as_ref() == Some(id) {
+        record.seeding_since = None;
+    }
+    record
+        .seeding_out
+        .retain(|out| out.client_download_id != *id);
     write(&transaction, &record)?;
     if let Some(step) = step {
         record_step(&transaction, job_id, step)?;
@@ -1562,6 +1662,7 @@ mod tests {
             refused: None,
             needs_help: Vec::new(),
             collect: None,
+            seed_out: None,
         }
     }
 
@@ -1592,6 +1693,39 @@ mod tests {
             .await
             .unwrap();
         assert!(record.replaced_files.is_empty());
+    }
+
+    /// What a Job seeds out is read back after a restart in the shape it is stored (#990).
+    #[tokio::test]
+    async fn a_download_seeding_out_reads_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = testing::store(&dir);
+        let record = store
+            .call(|c| {
+                let (id, _) = started(c)?;
+                c.execute(
+                    r#"UPDATE job SET body = json_set(body, '$.seeding_out', json('[{
+                         "client_download_id": "abc", "indexer_id": "tracker",
+                         "seed_rule": {"min_ratio": null, "min_hours": 72.0},
+                         "since": "2026-01-01T00:00:00Z"}]')) WHERE id = ?1"#,
+                    [&id],
+                )?;
+                read(c, &id)
+            })
+            .await
+            .unwrap();
+        assert_eq!(
+            record.seeding_out,
+            [SeedingOut {
+                client_download_id: ClientDownloadId::new("abc"),
+                indexer_id: IndexerId::new("tracker"),
+                seed_rule: SeedRule {
+                    min_ratio: None,
+                    min_hours: Some(72.0),
+                },
+                since: date::seconds("2026-01-01T00:00:00Z").unwrap(),
+            }]
+        );
     }
 
     #[tokio::test]

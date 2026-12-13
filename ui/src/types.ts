@@ -281,7 +281,10 @@ export type DownloadSummary = {
   seed_rule: SeedRule | null;
   /** Connected peers that have every piece. */
   seeders: number | null;
-  /** RFC 3339, UTC: when its Job placed it. */
+  /**
+   * RFC 3339, UTC: when it began seeding for its Job, placed from or refused or cancelled
+   * once complete.
+   */
   seeding_since: string | null;
   state: DownloadState;
   title: Title | null;
@@ -3131,6 +3134,8 @@ export type RefusalClearOutput = {
 export type RefusalListOutput = {
   /** Newest first. */
   refusals: Refusal[];
+  /** The `client_download_id`s of those still seeding until their site's seed rule is met. */
+  seeding: ClientDownloadId[];
   /**
    * For each Part with Refusals: the acceptable Releases the Job that last refused
    * one found and never tried. `refusal_clear` with `keep` tries them.
