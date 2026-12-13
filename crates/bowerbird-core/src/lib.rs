@@ -55,7 +55,7 @@ pub use release::{DownloadLink, InfoHash, Release, SeedRule};
 pub use storage::{FilesystemPreset, Storage};
 pub use tag::{Tag, TagOrigin};
 pub use text_enum::UnknownVariant;
-pub use title::{ExternalIds, Kind, Title};
+pub use title::{ExternalIds, Kind, Numbering, Title};
 pub use want::{
     Announced, CollectedRelease, Collecting, FileNumbering, NotSearched, PartActivity, PartChange,
     PartNumber, RunningJob, Scope, Selection, Want, WantDetail, WantProgress, WantState,

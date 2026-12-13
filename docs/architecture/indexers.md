@@ -104,6 +104,12 @@
 **Because:** a copy in the source drifts from the header, and the Feed would fetch categories nothing maps. `tracker_two` needs more than its Kind's: a film by IMDb id names the TV categories too, and every category is the header's plus those Prowlarr lists beyond it. A list is all either script reads.
 **Revisit if:** a script needs another Kind's categories alone.
 
+### Every show is searched as `show` ([#927](https://github.com/delicatematter/bowerbird/issues/927))
+**Chose:** a Search query's `kind` is `film` or `show`; a show tagged `daily` or `anime` says so through `air_date` or `absolute`, which a script reads (`episode_tag` does). A header's `search` lists `film` and `show`.
+**Over:** a header field naming the numberings a site can search by; keeping `daily_show` and `anime` in `search`.
+**Because:** every shipped script already turns `air_date` and `absolute` into words, and a site that cannot still finds the name. No shipped header listed `anime`, so no Indexer was ever asked for one (#465). Daily shows reach `tracker_three` and `tracker_two` too now, not only `tracker_one`.
+**Revisit if:** a site answers an air-date or Absolute number search with junk that costs its quota.
+
 ### A Release carries no category ([#583](https://github.com/delicatematter/bowerbird/issues/583))
 **Chose:** a Release carries neither the site's categories nor a Kind.
 **Over:** `kind: Option<Kind>` from the header's map.

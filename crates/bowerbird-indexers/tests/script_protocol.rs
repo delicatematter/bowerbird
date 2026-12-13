@@ -360,6 +360,42 @@ async fn a_script_that_asks_for_more_is_not_given_more() {
     assert_eq!(run.asked().len(), 3);
 }
 
+/// Lists shows only, and searches by name and `episode_tag`.
+const SHOWS: &str = r#"
+search: [show]
+source: |
+  fn feed_request(feed) { #{ url: url(feed.url, "api/latest") } }
+  fn search_request(query) {
+      #{ url: url(query.url, "torrents", #{ query: query.name + " " + episode_tag(query) }) }
+  }
+  fn parse(response) { #{ listings: [] } }
+"#;
+
+/// #465: a show tagged `anime` is asked for as a `show`, so a script listing only `show`
+/// searches it by its Absolute number; a film it does not list is never sent.
+#[tokio::test]
+async fn a_script_listing_show_is_asked_for_an_anime_part() {
+    let run = Run::new(&[("other", SHOWS)]).await;
+    let other = run.indexer("other");
+    let frieren = SearchQuery {
+        name: "Frieren".to_owned(),
+        year: Some(2023),
+        season: Some(1),
+        number: Some(13),
+        absolute: Some(13),
+        ..severance()
+    };
+    other.search(&frieren).await.unwrap();
+    assert_eq!(run.asked(), [r#"torrents {"query": "Frieren 13"}"#]);
+
+    let film = SearchQuery {
+        kind: Kind::Film,
+        ..frieren
+    };
+    other.search(&film).await.unwrap();
+    assert_eq!(run.asked().len(), 1, "a film is not in its search list");
+}
+
 /// A site paged by number, three to a page. Two Releases arrived between the requests, so
 /// page 2 starts with page 1's last two.
 const PAGED: &str = r#"

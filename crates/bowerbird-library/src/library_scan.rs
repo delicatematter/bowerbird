@@ -9,7 +9,8 @@ use bowerbird_core::id::{MediaPathId, PartId, ProfileId, TitleId};
 use bowerbird_core::plugin::{Container, ContainerReader, Parser, ReadFailure, Unchecked};
 use bowerbird_core::{
     CallContext, ConfigKind, ErrorKind, Event, EventBus, Kind, Library, Limit, LoggedEvent, Nudge,
-    Offset, Operation, OperationError, Page, ParsedRelease, PartState, Resolution, WarningKind,
+    Numbering, Offset, Operation, OperationError, Page, ParsedRelease, PartState, Resolution,
+    WarningKind,
 };
 use bowerbird_parser::ShowParser;
 use bowerbird_store::warning::{self, NewWarning, Subject};
@@ -1570,13 +1571,13 @@ fn show_folder(media_path: &Path, name: &str, inside: Vec<Entry>, walked: &mut W
         walked.unmatched(name, Unmatchable::NoVideo);
         return;
     }
-    let kind = show_kind(&files);
+    let numbering = show_numbering(&files);
     // Largest first: of two files for one episode, the larger is the episode.
     files.sort_by_key(|file| std::cmp::Reverse(file.bytes));
     let mut taken = HashSet::new();
     let mut episodes = Vec::new();
     for file in files {
-        match episode_matcher::identify(kind, file.season, &file.parsed) {
+        match episode_matcher::identify(numbering, file.season, &file.parsed) {
             Ok(mut parts) => {
                 // A multi-episode file still holds the episodes no larger file took.
                 parts.retain(|part| !taken.contains(part));
@@ -1606,24 +1607,29 @@ fn show_folder(media_path: &Path, name: &str, inside: Vec<Entry>, walked: &mut W
     };
     walked.shows.push(FoundShow {
         folder: LibraryPath::new(name),
-        kind,
+        // #928: write Kind `show` and the numbering's Tag instead.
+        kind: match numbering {
+            Numbering::AirDate => Kind::DailyShow,
+            Numbering::Absolute => Kind::Anime,
+            Numbering::Seasons => Kind::Show,
+        },
         name: show,
         year,
         episodes,
     });
 }
 
-/// Which show Kind a new Title gets, from what the names say. A wrong guess costs
-/// little: the Want and the match set the Kind.
-fn show_kind(files: &[EpisodeFile]) -> Kind {
+/// How a new Title's files are numbered, from what the names say. A wrong guess costs
+/// little: the Want and the match set the Kind and Tags.
+fn show_numbering(files: &[EpisodeFile]) -> Numbering {
     let mut unnumbered = files.iter().filter(|file| file.parsed.numbers.is_empty());
     if unnumbered.clone().any(|f| f.parsed.air_date.is_some()) {
-        return Kind::DailyShow;
+        return Numbering::AirDate;
     }
     if unnumbered.any(|f| !f.parsed.absolute_numbers.is_empty()) {
-        return Kind::Anime;
+        return Numbering::Absolute;
     }
-    Kind::Show
+    Numbering::Seasons
 }
 
 struct Entry {

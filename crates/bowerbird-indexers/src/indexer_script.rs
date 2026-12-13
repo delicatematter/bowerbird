@@ -77,7 +77,9 @@ pub struct IndexerScript {
     /// Query parameters the site's links and pages carry that hold no secret, e.g. `id`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub plain_params: Vec<String>,
-    /// The Kinds the site can be searched for. Empty: it is never searched.
+    /// `film`, `show` or both: what the site can be searched for. Empty: it is never searched.
+    /// Every show is asked for as `show`; its query's `air_date` or `absolute` says how it is
+    /// numbered, so `daily_show` and `anime` here match no query (#931 deletes them).
     #[serde(default)]
     pub search: Vec<Kind>,
     /// How the site knows who is asking, in order: `cookie` (a cookie from a browser) or `form`

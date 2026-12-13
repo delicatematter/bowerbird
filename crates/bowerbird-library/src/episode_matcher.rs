@@ -2,7 +2,7 @@
 
 use bowerbird_core::FileNumbering;
 use bowerbird_core::plugin::{DownloadFile, Parser};
-use bowerbird_core::{Kind, ParsedRelease, Part, PartNumber};
+use bowerbird_core::{Numbering, ParsedRelease, Part, PartNumber};
 use bowerbird_parser::ShowParser;
 
 use crate::FileMatch;
@@ -10,9 +10,9 @@ use crate::film_matcher::{Unmatchable, is_main_video};
 
 /// The Parts a file in a show's Library folder holds, from its parsed name. `season` is
 /// the season folder it sits in; the name's own season wins. Absolute numbers count only
-/// for anime: elsewhere a bare number is too often something else.
+/// for a show tagged `anime`: elsewhere a bare number is too often something else.
 pub(crate) fn identify(
-    kind: Kind,
+    numbering: Numbering,
     season: Option<u32>,
     parsed: &ParsedRelease,
 ) -> Result<Vec<FileNumbering>, Unmatchable> {
@@ -24,7 +24,7 @@ pub(crate) fn identify(
     if let Some(date) = &parsed.air_date {
         return Ok(vec![FileNumbering::Aired(date.clone())]);
     }
-    if kind == Kind::Anime && !parsed.absolute_numbers.is_empty() {
+    if numbering == Numbering::Absolute && !parsed.absolute_numbers.is_empty() {
         let absolute = parsed.absolute_numbers.iter().copied();
         return Ok(absolute.map(FileNumbering::Absolute).collect());
     }
@@ -73,7 +73,7 @@ mod tests {
 
     use bowerbird_core::id::{PartId, TitleId};
     use bowerbird_core::plugin::ReleaseDates;
-    use bowerbird_core::{ExternalIds, PartState, Title};
+    use bowerbird_core::{ExternalIds, Kind, PartState, Tag, Title};
 
     use super::*;
 
@@ -152,5 +152,26 @@ mod tests {
             [(2, "/dl/S01/Severance.S01E02.1080p.mkv".to_owned())]
         );
         assert_eq!(matched(&[part(3, 2, 1)], &two), [], "no file holds S02E01");
+    }
+
+    #[test]
+    fn absolute_numbers_count_only_for_a_show_tagged_anime() {
+        let parsed = ShowParser.parse("[SubsPlease] Frieren - 13 (1080p) [ABCD1234].mkv");
+        let mut show = title();
+        assert_eq!(
+            identify(show.numbering(), None, &parsed),
+            Err(Unmatchable::NoEpisode)
+        );
+        show.tags.extend(Tag::new("anime"));
+        assert_eq!(
+            identify(show.numbering(), None, &parsed),
+            Ok(vec![FileNumbering::Absolute(13)])
+        );
+        show.kind = Kind::Anime;
+        assert_eq!(
+            identify(show.numbering(), None, &parsed),
+            Ok(vec![FileNumbering::Absolute(13)]),
+            "an anime Title carries the Tag, so it matches as before"
+        );
     }
 }

@@ -163,20 +163,6 @@ impl Operation for LibraryAdopt {
             .unwrap_or_default()
             .to_owned();
         let parsed = bowerbird_parser::for_kind(input.kind).parse(&file_name);
-        let numbering = if input.kind.is_show() {
-            match input.episode {
-                Some(at) => vec![FileNumbering::Numbered(at)],
-                None => episode_matcher::identify(input.kind, None, &parsed).map_err(|_| {
-                    OperationError::new(
-                        ErrorKind::InvalidInput,
-                        format!("{file_name} names no episode"),
-                    )
-                    .with_hint("pass episode: {season, number}")
-                })?,
-            }
-        } else {
-            Vec::new()
-        };
         let by = context.caller.to_string();
         let bus = self.bus.clone();
         self.store
@@ -202,6 +188,25 @@ impl Operation for LibraryAdopt {
                         input.name
                     )));
                 };
+                let title = want::title(&transaction, &title_id)?;
+                // The Title's Tags say whether a bare number is its Absolute number, so the
+                // name is read once the Title is known; a refusal drops the transaction.
+                let numbering = match (input.kind.is_show(), input.episode) {
+                    (false, _) => Vec::new(),
+                    (true, Some(at)) => vec![FileNumbering::Numbered(at)],
+                    (true, None) => {
+                        match episode_matcher::identify(title.numbering(), None, &parsed) {
+                            Ok(numbering) => numbering,
+                            Err(_) => {
+                                return Ok(Err(OperationError::new(
+                                    ErrorKind::InvalidInput,
+                                    format!("{file_name} names no episode"),
+                                )
+                                .with_hint("pass episode: {season, number}")));
+                            }
+                        }
+                    }
+                };
                 let part_ids = if input.kind.is_show() {
                     numbering
                         .iter()
@@ -210,7 +215,6 @@ impl Operation for LibraryAdopt {
                 } else {
                     vec![want::film_part(&transaction, &title_id)?]
                 };
-                let title = want::title(&transaction, &title_id)?;
                 let mut adopted = Vec::new();
                 for part_id in part_ids {
                     want::set_part_state(&transaction, &part_id, PartState::Available)?;
@@ -249,10 +253,10 @@ impl Operation for LibraryAdopt {
                 )?;
                 transaction.commit()?;
                 bus.publish(logged);
-                Ok(LibraryAdoptOutput { title, adopted })
+                Ok(Ok(LibraryAdoptOutput { title, adopted }))
             })
             .await
-            .map_err(OperationError::from)
+            .map_err(OperationError::from)?
     }
 }
 

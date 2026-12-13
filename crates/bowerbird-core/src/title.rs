@@ -8,7 +8,7 @@ use crate::text_enum;
 
 text_enum! {
     /// A show numbered by season and episode is `show` (Sonarr's `series` is refused);
-    /// `daily_show` is numbered by air date, `anime` absolutely.
+    /// `daily_show` and `anime` are numbered by the Tag the Classifier gives them: see `Numbering`.
     pub enum Kind ("kind") {
         Film = "film",
         Show = "show" (not "series"),
@@ -21,6 +21,31 @@ impl Kind {
     /// A show: a Title whose Parts are episodes, announced over time.
     pub fn is_show(self) -> bool {
         self != Self::Film
+    }
+}
+
+/// How a show's Parts are searched and matched, from its Tags.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Numbering {
+    /// Season and number; several missing Parts of a season are searched as one pack.
+    Seasons,
+    /// Tag `daily`: each Part alone, by its air date.
+    AirDate,
+    /// Tag `anime`: a single Part's query and a file's bare number carry the Absolute number.
+    Absolute,
+}
+
+impl Numbering {
+    /// `daily` before `anime`; a film is always `Seasons`.
+    pub fn of(kind: Kind, tags: &[Tag]) -> Self {
+        let has = |tag: &str| kind.is_show() && tags.iter().any(|t| t.as_str() == tag);
+        if has("daily") {
+            Self::AirDate
+        } else if has("anime") {
+            Self::Absolute
+        } else {
+            Self::Seasons
+        }
     }
 }
 
@@ -60,6 +85,12 @@ pub struct Title {
     /// A show's, as of the last match or refresh; absent when the source does not say.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub status: Option<ShowStatus>,
+}
+
+impl Title {
+    pub fn numbering(&self) -> Numbering {
+        Numbering::of(self.kind, &self.tags)
+    }
 }
 
 /// A Title's ids in outside databases. Indexers search by them, so a match does not
@@ -179,7 +210,33 @@ fn ascii_spelling(c: char) -> Option<&'static str> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Kind, comparable};
+    use super::{Kind, Numbering, comparable};
+    use crate::plugin::TitleFacts;
+    use crate::tag::{Tag, classify};
+
+    #[test]
+    fn numbering_follows_the_tags_the_classifier_already_gives_each_kind() {
+        let classified = |kind| {
+            let tags: Vec<Tag> = classify(kind, Some(2020), &TitleFacts::default())
+                .into_iter()
+                .collect();
+            Numbering::of(kind, &tags)
+        };
+        assert_eq!(classified(Kind::DailyShow), Numbering::AirDate);
+        assert_eq!(classified(Kind::Anime), Numbering::Absolute);
+        assert_eq!(classified(Kind::Show), Numbering::Seasons);
+        assert_eq!(classified(Kind::Film), Numbering::Seasons);
+
+        let tags = |words: &[&str]| words.iter().filter_map(|w| Tag::new(w)).collect::<Vec<_>>();
+        assert_eq!(
+            Numbering::of(Kind::Show, &tags(&["anime", "daily"])),
+            Numbering::AirDate
+        );
+        assert_eq!(
+            Numbering::of(Kind::Film, &tags(&["daily", "anime"])),
+            Numbering::Seasons
+        );
+    }
 
     #[test]
     fn series_is_refused_naming_show() {

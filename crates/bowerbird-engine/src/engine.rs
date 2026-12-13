@@ -15,8 +15,8 @@ use bowerbird_core::plugin::{
     Processed, RemoveFiles, Retire, SearchQuery, SourcePath, TitleMetadata, Unchecked, unchecked,
 };
 use bowerbird_core::{
-    ErrorKind, Event, EventBus, Kind, Library, NotSearched, Nudge, OperationError, Part, PartState,
-    RefusalCause, Release, Title, Want, WarningKind, date,
+    ErrorKind, Event, EventBus, Kind, Library, NotSearched, Nudge, Numbering, OperationError, Part,
+    PartState, RefusalCause, Release, Title, Want, WarningKind, date,
 };
 use bowerbird_library::guard::{self, Clearance, Cleared, Overwrite};
 use bowerbird_library::media_file::Header;
@@ -1199,7 +1199,7 @@ impl Engine {
             .call(move |c| {
                 let missing = want::missing(c)?;
                 let parts: Vec<PartId> = missing.iter().map(|w| w.part.id.clone()).collect();
-                let titles = kinds_and_parts(c, &missing)?;
+                let titles = numbering_and_parts(c, &missing)?;
                 Ok((missing, job::history(c, &parts)?, titles))
             })
             .await?;
@@ -1249,7 +1249,7 @@ impl Engine {
             .call(move |c| {
                 let wanted = missing_or_wanting_better(c, &profiles)?;
                 let parts: Vec<PartId> = wanted.iter().map(|w| w.part.id.clone()).collect();
-                let titles = kinds_and_parts(c, &wanted)?;
+                let titles = numbering_and_parts(c, &wanted)?;
                 Ok((wanted, job::history(c, &parts)?, titles))
             })
             .await?;
@@ -4153,16 +4153,22 @@ pub(crate) fn failing_cause(error: &OperationError) -> Option<FailingCause> {
     error.indexer_failing
 }
 
-/// A show's Part by its season and number, a daily show's by its air date, an anime's
-/// by its absolute number too: what release names give for it. Several `held` Parts are
-/// one season (`pacing::search_groups`), asked for whole. `parts` are all the Title's.
+/// A show's Part as its Numbering names it in releases: season and number, air date, or
+/// the Absolute number too. Several `held` Parts are one season (`pacing::search_groups`),
+/// asked for whole. `parts` are all the Title's. Every show is asked for as `show`: the
+/// query's fields, not its Kind, say how it is numbered.
 fn search_query(title: &Title, held: &[Part], parts: &[Part]) -> SearchQuery {
     let part = held.first();
     let single = part.filter(|_| held.len() == 1);
     let air = part.and_then(|part| part.release_dates.air.clone());
-    let daily = title.kind == Kind::DailyShow && air.is_some();
+    let numbering = title.numbering();
+    let daily = numbering == Numbering::AirDate && air.is_some();
     SearchQuery {
-        kind: title.kind,
+        kind: if title.kind.is_show() {
+            Kind::Show
+        } else {
+            Kind::Film
+        },
         name: title.name.clone(),
         year: title.year,
         ids: title.ids.clone(),
@@ -4170,7 +4176,7 @@ fn search_query(title: &Title, held: &[Part], parts: &[Part]) -> SearchQuery {
         number: single.and_then(|part| part.number).filter(|_| !daily),
         air_date: air.filter(|_| daily),
         absolute: single
-            .filter(|_| title.kind == Kind::Anime)
+            .filter(|_| numbering == Numbering::Absolute)
             .and_then(|part| decide::absolute_number(part, parts)),
     }
 }
@@ -4179,7 +4185,7 @@ fn search_query(title: &Title, held: &[Part], parts: &[Part]) -> SearchQuery {
 /// `pacing::search_groups`, the rest alone.
 fn job_starts(
     due: &[WantedPart],
-    titles: &HashMap<TitleId, (Kind, Vec<Part>)>,
+    titles: &HashMap<TitleId, (Numbering, Vec<Part>)>,
 ) -> Vec<(TitleId, Vec<PartId>)> {
     type Key = (TitleId, PartState);
     let key = |wanted: &WantedPart| (wanted.part.title_id.clone(), wanted.part.state);
@@ -4194,8 +4200,8 @@ fn job_starts(
         .into_iter()
         .map(|((title_id, state), ids)| {
             let groups = match titles.get(&title_id) {
-                Some((kind, parts)) if state == PartState::Missing => {
-                    pacing::search_groups(*kind, parts, &ids)
+                Some((numbering, parts)) if state == PartState::Missing => {
+                    pacing::search_groups(*numbering, parts, &ids)
                 }
                 _ => ids.iter().map(|id| vec![id.clone()]).collect(),
             };
@@ -4291,17 +4297,17 @@ fn held_file(
     }
 }
 
-/// Each Title's Kind and Parts, for grouping a season into one search.
-fn kinds_and_parts(
+/// Each Title's Numbering and Parts, for grouping a season into one search.
+fn numbering_and_parts(
     connection: &rusqlite::Connection,
     wanted: &[WantedPart],
-) -> Result<HashMap<TitleId, (Kind, Vec<Part>)>, StoreError> {
+) -> Result<HashMap<TitleId, (Numbering, Vec<Part>)>, StoreError> {
     let mut titles = HashMap::new();
     for wanted in wanted {
         let title_id = &wanted.part.title_id;
         if let Entry::Vacant(entry) = titles.entry(title_id.clone()) {
-            let kind = want::title(connection, title_id)?.kind;
-            entry.insert((kind, want::parts(connection, title_id)?));
+            let numbering = want::title(connection, title_id)?.numbering();
+            entry.insert((numbering, want::parts(connection, title_id)?));
         }
     }
     Ok(titles)
@@ -4417,7 +4423,7 @@ fn search_now(
             _ => {}
         }
     }
-    let mut groups = pacing::search_groups(title.kind, &parts, &missing);
+    let mut groups = pacing::search_groups(title.numbering(), &parts, &missing);
     groups.extend(upgrades);
     Ok(groups)
 }
@@ -4620,6 +4626,10 @@ async fn remove_unpack_folder(media_path: PathBuf, dir: PathBuf) {
 
 #[cfg(test)]
 mod tests {
+    use bowerbird_core::plugin::{ReleaseDates, TitleFacts};
+    use bowerbird_core::tag::{Tag, classify};
+    use bowerbird_core::{ExternalIds, PartState};
+
     use super::*;
 
     #[test]
@@ -4634,5 +4644,145 @@ mod tests {
         ] {
             assert!(!is_unpack_folder_name(other.as_ref()), "{other}");
         }
+    }
+
+    /// A Title as the store hands it: the Classifier's Tags for its Kind, plus `added`.
+    fn title(kind: Kind, added: &[&str]) -> Title {
+        let mut tags: Vec<Tag> = classify(kind, Some(2015), &TitleFacts::default())
+            .into_iter()
+            .collect();
+        tags.extend(added.iter().filter_map(|tag| Tag::new(tag)));
+        Title {
+            id: TitleId::generate(),
+            kind,
+            name: "Late Night".into(),
+            year: Some(2015),
+            ids: ExternalIds::default(),
+            poster: None,
+            aliases: Vec::new(),
+            profile_id: None,
+            never_upgrade: false,
+            follow: false,
+            removed: false,
+            needs_pick: false,
+            tags,
+            show_type: None,
+            status: None,
+        }
+    }
+
+    /// Season 2's three episodes, all missing, each with its air date.
+    fn season(title: &Title) -> Vec<Part> {
+        (1..=3)
+            .map(|number| Part {
+                id: format!("part_{number:017}").parse().unwrap(),
+                title_id: title.id.clone(),
+                state: PartState::Missing,
+                season: Some(2),
+                number: Some(number),
+                name: None,
+                release_dates: ReleaseDates {
+                    air: Some(format!("2024-03-0{number}")),
+                    ..ReleaseDates::default()
+                },
+                absolute: None,
+            })
+            .collect()
+    }
+
+    /// Each Job's query: `search_groups` over the missing Parts, then `search_query`, as
+    /// the comb does.
+    fn searches(title: &Title) -> Vec<SearchQuery> {
+        let parts = season(title);
+        let due: Vec<PartId> = parts.iter().map(|part| part.id.clone()).collect();
+        pacing::search_groups(title.numbering(), &parts, &due)
+            .into_iter()
+            .map(|group| {
+                let held: Vec<Part> = parts
+                    .iter()
+                    .filter(|part| group.contains(&part.id))
+                    .cloned()
+                    .collect();
+                search_query(title, &held, &parts)
+            })
+            .collect()
+    }
+
+    /// `(season, number, air_date, absolute)` of each Job's query.
+    type Asked = (Option<u32>, Option<u32>, Option<String>, Option<u32>);
+
+    fn asked(title: &Title) -> Vec<Asked> {
+        let queries = searches(title);
+        assert!(queries.iter().all(|query| query.kind == Kind::Show));
+        queries
+            .into_iter()
+            .map(|q| (q.season, q.number, q.air_date, q.absolute))
+            .collect()
+    }
+
+    fn by_air_date() -> Vec<Asked> {
+        (1..=3)
+            .map(|day| (None, None, Some(format!("2024-03-0{day}")), None))
+            .collect()
+    }
+
+    fn as_a_season() -> Vec<Asked> {
+        vec![(Some(2), None, None, None)]
+    }
+
+    /// The searches each existing Kind got from its Kind before #927; its Classifier Tag
+    /// gives the same now.
+    #[test]
+    fn existing_titles_search_as_their_kind_did() {
+        assert_eq!(asked(&title(Kind::DailyShow, &[])), by_air_date());
+        assert_eq!(asked(&title(Kind::Anime, &[])), as_a_season());
+        assert_eq!(asked(&title(Kind::Show, &[])), as_a_season());
+
+        let anime = title(Kind::Anime, &[]);
+        let parts = season(&anime);
+        let single = search_query(&anime, &parts[1..2], &parts);
+        assert_eq!(
+            (single.season, single.number, single.absolute),
+            (Some(2), Some(2), Some(2)),
+            "one Part alone carries its Absolute number"
+        );
+        let film = title(Kind::Film, &["daily", "anime"]);
+        let query = search_query(&film, &[], &[]);
+        assert_eq!(
+            (query.kind, query.air_date, query.absolute),
+            (Kind::Film, None, None)
+        );
+    }
+
+    #[test]
+    fn a_show_tagged_daily_searches_by_air_date_until_the_tag_goes() {
+        let mut show = title(Kind::Show, &["daily"]);
+        assert_eq!(asked(&show), by_air_date(), "one Job a Part, by its day");
+        show.tags.retain(|tag| tag.as_str() != "daily");
+        assert_eq!(asked(&show), as_a_season());
+        let parts = season(&show);
+        let single = search_query(&show, &parts[..1], &parts);
+        assert_eq!(
+            (single.season, single.number, single.air_date),
+            (Some(2), Some(1), None)
+        );
+
+        let both = title(Kind::Show, &["anime", "daily"]);
+        assert_eq!(asked(&both), by_air_date(), "daily wins");
+    }
+
+    #[test]
+    fn a_show_tagged_anime_carries_its_absolute_number_until_the_tag_goes() {
+        let mut show = title(Kind::Show, &["anime"]);
+        let parts = season(&show);
+        let absolute = |show: &Title| search_query(show, &parts[..1], &parts).absolute;
+        assert_eq!(absolute(&show), Some(1));
+        assert_eq!(
+            asked(&show),
+            as_a_season(),
+            "several missing still go as a pack"
+        );
+        show.tags.retain(|tag| tag.as_str() != "anime");
+        assert_eq!(absolute(&show), None);
     }
 }

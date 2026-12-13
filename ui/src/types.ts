@@ -594,7 +594,7 @@ export type JobSummary = {
 
 /**
  * A show numbered by season and episode is `show` (Sonarr's `series` is refused);
- * `daily_show` is numbered by air date, `anime` absolutely.
+ * `daily_show` and `anime` are numbered by the Tag the Classifier gives them: see `Numbering`.
  */
 export type Kind = "film" | "show" | "daily_show" | "anime";
 

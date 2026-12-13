@@ -23,7 +23,7 @@ Columns: the term as prose uses it, the Rust type, and the `snake_case` form for
 | Classifier | `bowerbird_core::tag::classify`, `TitleFacts` | `facts` | What gives a Title its Tags from its Kind, year and metadata facts. |
 | Alias | `Title::aliases`, `TitleMetadata::aliases` | `aliases` | Another name a Title is known by, in Latin script; a Release under any of them is the Title's. |
 | Part | `Part`, `PartId` | `part`, `part_id` | One thing to acquire: the film itself, or one episode. |
-| Kind | `Kind` | `kind` | What sort of media a Title is; supplies parsing, numbering and naming. |
+| Kind | `Kind` | `kind` | What sort of media a Title is; supplies parsing and naming. A show's Numbering comes from its Tags. |
 | Season | `PartGroup`, `DatedPart`, `TitleSeason` | `season`, `seasons` | A number on a Part of a show; `0` holds specials. `PartGroup` is a season in `want_get`, `TitleSeason` one in `title_get`. |
 | Number | | `number`, `numbers` | A Part's place within its season (the `05` of `S02E05`). |
 | Part number | `PartNumber` | `{season, number}` | Where a Part of a show sits, e.g. S01E04, before the Part exists. |
@@ -67,9 +67,10 @@ Columns: the term as prose uses it, the Rust type, and the `snake_case` form for
 | Term | Rust | snake_case | Meaning |
 |---|---|---|---|
 | Film | `Kind::Film` | `film` | A Title that is one Part. |
-| Daily show | `Kind::DailyShow` | `daily_show` | A show with episodes numbered by air date. |
-| Anime | `Kind::Anime` | `anime` | A show with episodes numbered absolutely. |
-| Show | `Kind::Show`, `Kind::is_show` | `show` | Any Title but a film; as a Kind, the one numbered by season and number. Never `series`. |
+| Daily show | `Kind::DailyShow` | `daily_show` | A show whose Tag `daily` numbers it by air date. |
+| Anime | `Kind::Anime` | `anime` | A show whose Tag `anime` numbers it absolutely. |
+| Numbering | `Numbering`, `Title::numbering` | | How a show's Parts are searched and matched, from its Tags: air date (`daily`), Absolute number (`anime`), else season and number. |
+| Show | `Kind::Show`, `Kind::is_show` | `show` | Any Title but a film; as a Kind, a show with no numbering Tag. Never `series`. |
 | Episode | | `episode` | Prose for a Part of a show. |
 
 ## Want lifecycle

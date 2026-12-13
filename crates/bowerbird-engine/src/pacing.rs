@@ -3,7 +3,7 @@
 
 use bowerbird_core::id::PartId;
 use bowerbird_core::plugin::ShowStatus;
-use bowerbird_core::{Kind, Part, PartState};
+use bowerbird_core::{Numbering, Part, PartState};
 
 use crate::job::JobState;
 
@@ -154,9 +154,13 @@ pub(crate) fn due<T>(now: i64, items: impl IntoIterator<Item = (T, Option<i64>)>
 /// The Parts each Job searches for, in the order of `due`, a Title's Parts due now. A
 /// season's missing, due Parts are one Job when there is more than one, so Search asks
 /// for the season and a pack can fill them; any other Part is a Job of its own. Never
-/// specials, and never a daily show, whose releases name air dates.
-pub(crate) fn search_groups(kind: Kind, parts: &[Part], due: &[PartId]) -> Vec<Vec<PartId>> {
-    let packs = matches!(kind, Kind::Show | Kind::Anime);
+/// specials, and never a show numbered by air date, whose releases name the day.
+pub(crate) fn search_groups(
+    numbering: Numbering,
+    parts: &[Part],
+    due: &[PartId],
+) -> Vec<Vec<PartId>> {
+    let packs = numbering != Numbering::AirDate;
     let mut groups: Vec<Vec<PartId>> = Vec::new();
     for id in due {
         if groups.iter().any(|group| group.contains(id)) {
@@ -284,7 +288,6 @@ impl CallBudget {
 
 #[cfg(test)]
 mod tests {
-    use bowerbird_core::Kind;
     use bowerbird_core::id::TitleId;
 
     use super::*;
@@ -424,9 +427,9 @@ mod tests {
             .into_iter()
             .map(ids)
             .collect();
-        assert_eq!(search_groups(Kind::Show, &parts, &due), groups);
+        assert_eq!(search_groups(Numbering::Seasons, &parts, &due), groups);
         let alone: Vec<Vec<PartId>> = due.iter().map(|id| vec![id.clone()]).collect();
-        assert_eq!(search_groups(Kind::DailyShow, &parts, &due), alone);
+        assert_eq!(search_groups(Numbering::AirDate, &parts, &due), alone);
     }
 
     #[test]
