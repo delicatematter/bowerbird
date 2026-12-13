@@ -2,10 +2,10 @@ import { useState, type FormEvent } from "react";
 import { call, type OperationError } from "../api";
 import { ErrorBox, Loading, toOperationError, useAction, useChoices, useLibraryConfig, useLoad, useMediaPaths } from "../common";
 import type { LiveMessage } from "../live";
+import { MediaPathForm, type NewMediaPath } from "../media-path-form";
 import { ProfileSelect } from "../profile-select";
 import { navigate, useLocation } from "../router";
 import type {
-  FilesystemPreset,
   ImportCheckOutput,
   ImportCounts,
   ImportGetOutput,
@@ -68,39 +68,13 @@ export function Onboarding() {
   );
 }
 
-const FILESYSTEMS: FilesystemPreset[] = ["zfs", "btrfs", "xfs", "plain"];
-
 /** The import's errors lead with their field: `sonarr_api_key: …`. */
 function fieldOf(error: OperationError | undefined): [string, string] | undefined {
   const match = error && /^([a-z_.]+): (.*)$/s.exec(error.message);
   return match?.[1] && match[2] ? [match[1], match[2]] : undefined;
 }
 
-const nameOf = (path: string) =>
-  (path.split("/").filter(Boolean).pop() ?? "")
-    .toLowerCase()
-    .replace(/[^a-z0-9._-]+/g, "-")
-    .replace(/^-+|-+$/g, "");
-
-/** Any Tag will do; these are the two every Title carries one of. */
-function HoldsTags() {
-  return (
-    <datalist id="holds-tags">
-      <option value="film" />
-      <option value="show" />
-    </datalist>
-  );
-}
-
 const LIBRARY = { kind: "library", id: "library" };
-
-/** Where a refusal of the Library item shows on the form: `media_paths.<id>.path` beside Path. */
-function placeOf(error: SaveFieldError, mediaPathId: string): string | undefined {
-  const own = `media_paths.${mediaPathId}`;
-  if (error.field === own) return "media_path_id";
-  const inside = error.field.startsWith(`${own}.`) ? error.field.slice(own.length + 1).split(".")[0] : undefined;
-  return inside && ["path", "holds", "storage"].includes(inside) ? inside : undefined;
-}
 
 /** A holds clash between two Media paths is named on whichever comes later by name; here it is about the new one. */
 function aboutTheNewOne(error: SaveFieldError, mediaPathId: string): SaveFieldError {
@@ -112,48 +86,31 @@ function aboutTheNewOne(error: SaveFieldError, mediaPathId: string): SaveFieldEr
 function Paths({ onNext }: { onNext: () => void }) {
   const media_paths = useMediaPaths();
   const library = useLibraryConfig();
-  const [path, setPath] = useState("");
-  const [name, setName] = useState<string>();
-  const [filesystem, setFilesystem] = useState("");
-  const [holds, setHolds] = useState("");
-  const [isDefault, setDefault] = useState(false);
   const [refused, setRefused] = useState<SaveFieldError[]>([]);
+  // A fresh, empty form after each Media path added.
+  const [round, setRound] = useState(0);
   const { pending: busy, error, run } = useAction();
   const failed = [media_paths, library].find((load) => load.status === "failed");
   if (failed?.status === "failed") return <ErrorBox error={failed.error} />;
   if (media_paths.status !== "ready" || library.status !== "ready") return <Loading />;
   const added = Object.entries(media_paths.value.media_paths);
-  const mediaPathId = name ?? nameOf(path);
-  const beside = (key: string) => {
-    const found = refused.find((e) => placeOf(e, mediaPathId) === key);
-    return found ? <span className="field-error">{found.message}</span> : null;
-  };
-  const submit = (event: FormEvent) => {
-    event.preventDefault();
-    // #819: a Library file that does not load is replaced, not refused.
-    const item = (library.value.kinds[0]?.items.find((entry) => entry.id === LIBRARY.id)?.item ?? {}) as Record<string, unknown>;
-    const paths = { ...((item.media_paths as Record<string, unknown> | undefined) ?? {}) };
-    if (mediaPathId in paths) {
-      setRefused([{ kind: LIBRARY.kind, id: LIBRARY.id, field: `media_paths.${mediaPathId}`, message: "taken" }]);
-      return;
-    }
-    paths[mediaPathId] = { path, holds: holds.trim() || undefined, storage: filesystem ? { filesystem } : undefined };
-    const first = Object.keys(paths).length === 1 || item.default_media_path === undefined;
-    const next = { ...item, media_paths: paths, default_media_path: first || isDefault ? mediaPathId : item.default_media_path };
+  const found = library.value.kinds[0];
+  const file = found?.items.find((entry) => entry.id === LIBRARY.id);
+  const item = (file?.item ?? {}) as Record<string, unknown>;
+  const paths = (item.media_paths as Record<string, { holds?: string }> | undefined) ?? {};
+  const add = (mediaPathId: string, mediaPath: NewMediaPath, isDefault: boolean) => {
+    const next = { ...paths, [mediaPathId]: mediaPath };
+    const first = Object.keys(next).length === 1 || item.default_media_path === undefined;
+    const saved = { ...item, media_paths: next, default_media_path: first || isDefault ? mediaPathId : item.default_media_path };
     setRefused([]);
     run(
-      () => call<SettingsSaveOutput>("settings_save", { config: [{ ...LIBRARY, item: next }] }),
-      (saved) => {
-        setRefused(saved.errors.map((e) => aboutTheNewOne(e, mediaPathId)));
-        if (saved.errors.length > 0) return;
-        setPath("");
-        setName(undefined);
-        setHolds("");
-        setDefault(false);
+      () => call<SettingsSaveOutput>("settings_save", { config: [{ ...LIBRARY, item: saved }] }),
+      (answer) => {
+        setRefused(answer.errors.map((e) => aboutTheNewOne(e, mediaPathId)));
+        if (answer.errors.length === 0) setRound(round + 1);
       },
     );
   };
-  const elsewhere = refused.filter((e) => placeOf(e, mediaPathId) === undefined);
   return (
     <>
       {added.length > 0 && (
@@ -173,50 +130,36 @@ function Paths({ onNext }: { onNext: () => void }) {
           </tbody>
         </table>
       )}
-      <form className="sign-in-form" onSubmit={submit}>
-        <label>
-          Path
-          <input required autoFocus placeholder="/srv/media" value={path} onChange={(e) => setPath(e.target.value)} />
-          {beside("path")}
-        </label>
-        <label>
-          Name
-          <input required value={mediaPathId} onChange={(e) => setName(e.target.value)} />
-          {beside("media_path_id")}
-        </label>
-        <label>
-          Holds
-          <input list="holds-tags" value={holds} onChange={(e) => setHolds(e.target.value)} />
-          <HoldsTags />
-          {beside("holds")}
-        </label>
-        <label>
-          Storage
-          <select value={filesystem} onChange={(e) => setFilesystem(e.target.value)}>
-            <option value="">Probe</option>
-            {FILESYSTEMS.map((fs) => (
-              <option key={fs} value={fs}>
-                {fs}
-              </option>
-            ))}
-          </select>
-          {beside("storage")}
-        </label>
-        {added.length > 0 && (
-          <label className="check">
-            <input type="checkbox" checked={isDefault} onChange={(e) => setDefault(e.target.checked)} /> Default
-          </label>
-        )}
-        {elsewhere.map((e) => (
-          <p key={e.field} className="field-error">
-            {e.field && <code>{e.field}</code>} {e.message}
+      {file && file.item === null ? (
+        // Saving would replace the file and lose what it holds.
+        <div className="error-box" role="alert">
+          <p className="error-message">
+            <code>
+              {found?.folder}/{file.id}.yaml
+            </code>{" "}
+            does not load
           </p>
-        ))}
-        {error && <ErrorBox error={error} />}
-        <button type="submit" disabled={busy}>
-          Add
-        </button>
-      </form>
+          {file.errors.map((e) => (
+            <p key={e.field + e.message} className="error-message">
+              {e.field && <code>{e.field}</code>} {e.message}
+            </p>
+          ))}
+        </div>
+      ) : (
+        <MediaPathForm
+          key={round}
+          className="sign-in-form"
+          taken={Object.keys(paths)}
+          held={Object.values(paths).flatMap((p) => (p.holds ? [p.holds] : []))}
+          offerDefault={added.length > 0}
+          refused={refused}
+          disabled={busy}
+          autoFocus
+          onAdd={add}
+        >
+          {error && <ErrorBox error={error} />}
+        </MediaPathForm>
+      )}
       <p>
         <button type="button" className="primary" disabled={added.length === 0} onClick={onNext}>
           Next

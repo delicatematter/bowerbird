@@ -10,6 +10,11 @@
 **Over:** a validate method on `ConfigKind` that sees a context.
 **Because:** core cannot see the Rules or the Script host, and a closure carries whatever its crate needs without core naming it.
 
+### A check of the disk runs only on a save, and only on what changed
+**Chose:** `kind_checked` adds a check only a save runs, given the item it replaces: the Library's refuses a new or moved Media path whose folder is missing, not a folder, or unreadable, by its `path` (#818). A read-only folder saves; the Probe raises `read_only`.
+**Over:** the folder check in the claim-time check, which load runs too.
+**Because:** a drive not mounted at start would then drop the whole Library, and refuse every later edit of it; the scan already refuses a missing Media path (`missing`).
+
 ### The file name is the id
 **Chose:** `config/<folder>/<id>.yaml`, with no `id` field inside.
 **Over:** an `id` field, as sketched in issue #1.
@@ -27,9 +32,9 @@
 **Because:** an upgrade must not cost the operator an item, and keeping what this build cannot read is internal machinery nobody asked for (#746). The cost: a misspelt key typed into a file by hand shows only in the log.
 
 ### One write: settings_save
-**Chose:** `settings_save` is the only write for Config: it checks every change and writes nothing while any is refused, then writes each file by rename and appends `config_applied` in one store transaction while holding the store's connection.
+**Chose:** `settings_save` is the only write for Config: it checks every change and writes nothing while any is refused, then, holding the store's connection, sets the Secrets, writes each file by rename with `config_applied` in one store transaction, and commits the settings. The check under the connection is the last before any write, Secrets included (#817).
 **Over:** separate plan and apply operations beside it, with a hash of the files read (`base`), a field diff and a line diff; a staging directory swapped in whole.
-**Because:** no page called plan or apply, and `settings_save` already answers every error by key (#746). Saves run one at a time, so the check cannot go stale before the write. A failure partway leaves earlier files written and no Event; receivers still get what was written. The cost: a hand edit between an agent's `config_list` and its save is overwritten.
+**Because:** no page called plan or apply, and `settings_save` already answers every error by key (#746). Saves run one at a time, so the check cannot go stale before the write. A failure or crash partway leaves what came before it: Secrets set but the Config naming them not written (unused, listed under Settings > Advanced), or earlier files written and no Event; receivers still get what was written. The cost: a hand edit between an agent's `config_list` and its save is overwritten.
 **Revisit if:** saves across many files fail partway in practice.
 
 ### Bowerbird rewrites the whole file

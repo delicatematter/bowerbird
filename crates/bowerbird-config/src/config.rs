@@ -11,7 +11,7 @@ use bowerbird_core::{
     Caller, ConfigAction, ConfigChange, ConfigKind, ErrorKind, Event, OperationError,
     ValidationError,
 };
-use bowerbird_secrets::{Plaintext, SecretName, Secrets};
+use bowerbird_secrets::{Plaintext, SecretName, Secrets, SecretsError};
 use bowerbird_settings::{
     Field, Prepared, SaveError, SavedSettings, drop_unknown, fields_of, item_errors,
 };
@@ -47,6 +47,8 @@ pub enum ConfigError {
     Store(#[from] StoreError),
     #[error(transparent)]
     Settings(#[from] SaveError),
+    #[error(transparent)]
+    Secrets(#[from] SecretsError),
 }
 
 fn describe(errors: &[ItemError]) -> String {
@@ -68,6 +70,7 @@ impl From<ConfigError> for OperationError {
                 .with_hint("check that the state folder exists and is writable"),
             ConfigError::Store(error) => error.into(),
             ConfigError::Settings(error) => error.into(),
+            ConfigError::Secrets(error) => error.into(),
             ConfigError::Duplicate(_) | ConfigError::Serialize(_) => {
                 Self::new(ErrorKind::Internal, error.to_string())
             }
@@ -188,21 +191,6 @@ impl Config {
         &self.secrets
     }
 
-    /// Sets a Secret and logs `secret_saved`, naming `by` and never the value.
-    pub async fn set_secret(
-        &self,
-        name: SecretName,
-        value: Plaintext,
-        by: &Caller,
-    ) -> Result<(), OperationError> {
-        self.secrets.set(name.clone(), value).await?;
-        self.log(Event::SecretSaved {
-            by: by.to_string(),
-            secret: name.to_string(),
-        })
-        .await
-    }
-
     /// Deletes a Secret and logs `secret_removed`, naming `by`.
     pub async fn remove_secret(&self, name: SecretName, by: &Caller) -> Result<(), OperationError> {
         self.secrets.delete(name.clone()).await?;
@@ -265,6 +253,16 @@ impl Config {
         &mut self,
         validate: impl Fn(&K) -> Vec<ValidationError> + Send + Sync + 'static,
     ) -> Result<KindReceiver<K>, ConfigError> {
+        self.kind_checked(validate, |_: &K, _: Option<&K>| Vec::new())
+    }
+
+    /// [`Self::kind_validated`], with `on_save` run only by a save, given the item it
+    /// replaces: for what the disk says now, which must not keep a saved item from loading.
+    pub fn kind_checked<K: ConfigKind>(
+        &mut self,
+        validate: impl Fn(&K) -> Vec<ValidationError> + Send + Sync + 'static,
+        on_save: impl Fn(&K, Option<&K>) -> Vec<ValidationError> + Send + Sync + 'static,
+    ) -> Result<KindReceiver<K>, ConfigError> {
         if self.kinds.contains_key(K::KEY) {
             return Err(ConfigError::Duplicate(K::KEY));
         }
@@ -273,6 +271,7 @@ impl Config {
         let kind: Arc<dyn AnyKind> = Arc::new(TypedKind::<K> {
             sender,
             validate: Box::new(validate),
+            on_save: Box::new(on_save),
             fields: fields_of_kind(&schema),
             schema,
             secrets: self.secrets.clone(),
@@ -352,8 +351,11 @@ impl Config {
                 errors.push(error("", "changed twice in one save".to_owned()));
                 continue;
             }
+            // An unparseable file is still there to replace or delete.
+            let before = read_file(&self.path(any.as_ref(), &change.id))?
+                .map(|file| file.content.unwrap_or(Value::Null));
             if let Some(item) = &change.item {
-                for invalid in any.check(&change.id, item) {
+                for invalid in any.check_save(&change.id, item, before.as_ref()) {
                     errors.push(error(&invalid.field, invalid.message));
                 }
                 for unknown in any.drop_unknown(&mut item.clone()) {
@@ -363,9 +365,6 @@ impl Config {
                     ));
                 }
             }
-            // An unparseable file is still there to replace or delete.
-            let before = read_file(&self.path(any.as_ref(), &change.id))?
-                .map(|file| file.content.unwrap_or(Value::Null));
             let action = match (&before, &change.item) {
                 (None, None) => {
                     errors.push(error("", "no such item to delete".to_owned()));
@@ -388,18 +387,22 @@ impl Config {
         Ok((writes, errors))
     }
 
-    /// Writes `changes` and then the settings `prepared` checked, inside the store's call
-    /// so saves run one at a time. Refuses the whole save if any change has an error.
+    /// Sets `secrets`, then writes `changes`, then the settings `prepared` checked, inside
+    /// the store's call so saves run one at a time. Refuses the whole save, writing nothing,
+    /// if any change has an error.
     pub async fn save(
         &self,
         changes: Vec<Change>,
         settings: Option<(Arc<SavedSettings>, Prepared)>,
+        secrets: BTreeMap<SecretName, Plaintext>,
         by: &Caller,
     ) -> Result<Saved, ConfigError> {
         let config = self.clone();
         let by = by.to_string();
         self.store
-            .call(move |connection| Ok(config.save_blocking(connection, changes, settings, by)))
+            .call(move |connection| {
+                Ok(config.save_blocking(connection, changes, settings, secrets, by))
+            })
             .await?
     }
 
@@ -408,10 +411,10 @@ impl Config {
         connection: &mut Connection,
         changes: Vec<Change>,
         settings: Option<(Arc<SavedSettings>, Prepared)>,
+        secrets: BTreeMap<SecretName, Plaintext>,
         by: String,
     ) -> Result<Saved, ConfigError> {
-        // Both checked before either is written: Config is never written for settings
-        // that then fail.
+        // Everything checked before anything is written (#817).
         if let Some((settings, prepared)) = &settings {
             settings.can_commit(prepared)?;
         }
@@ -419,7 +422,21 @@ impl Config {
         if !errors.is_empty() {
             return Err(ConfigError::Invalid(errors));
         }
+        // Before the Config naming them, so it loads with them.
+        let refresh = !secrets.is_empty();
+        for (name, value) in secrets {
+            self.secrets.set_blocking(&name, &value)?;
+            let event = Event::SecretSaved {
+                by: by.clone(),
+                secret: name.to_string(),
+            };
+            let logged = event_log::append(connection, &event)?;
+            self.bus.publish(logged);
+        }
         self.write(connection, &writes, by.clone())?;
+        if refresh {
+            self.refresh()?;
+        }
         let Some((settings, prepared)) = settings else {
             return Ok(Saved {
                 config: writes,
@@ -527,6 +544,13 @@ trait AnyKind: Send + Sync {
     fn folder(&self) -> &'static str;
     fn schema(&self) -> Value;
     fn check(&self, id: &ConfigItemId, item: &Value) -> Vec<ValidationError>;
+    /// [`Self::check`], and the kind's save-only check against `before`, the file it replaces.
+    fn check_save(
+        &self,
+        id: &ConfigItemId,
+        item: &Value,
+        before: Option<&Value>,
+    ) -> Vec<ValidationError>;
     /// [`Self::check`], and each Secret the item names that is not set: what keeps a
     /// file out of the receivers.
     fn check_loaded(&self, id: &ConfigItemId, item: &Value) -> Vec<ValidationError>;
@@ -537,10 +561,12 @@ trait AnyKind: Send + Sync {
 }
 
 type Validate<K> = Box<dyn Fn(&K) -> Vec<ValidationError> + Send + Sync>;
+type OnSave<K> = Box<dyn Fn(&K, Option<&K>) -> Vec<ValidationError> + Send + Sync>;
 
 struct TypedKind<K: ConfigKind> {
     sender: watch::Sender<Arc<BTreeMap<K::Id, K>>>,
     validate: Validate<K>,
+    on_save: OnSave<K>,
     schema: Value,
     fields: Vec<Field>,
     secrets: Secrets,
@@ -605,6 +631,22 @@ impl<K: ConfigKind> AnyKind for TypedKind<K> {
 
     fn check(&self, id: &ConfigItemId, item: &Value) -> Vec<ValidationError> {
         self.parse(id, item).err().unwrap_or_default()
+    }
+
+    fn check_save(
+        &self,
+        id: &ConfigItemId,
+        item: &Value,
+        before: Option<&Value>,
+    ) -> Vec<ValidationError> {
+        match self.parse(id, item) {
+            // A file that does not load counts as no item before.
+            Ok(parsed) => (self.on_save)(
+                &parsed,
+                before.and_then(|b| self.parse(id, b).ok()).as_ref(),
+            ),
+            Err(errors) => errors,
+        }
     }
 
     fn check_loaded(&self, id: &ConfigItemId, item: &Value) -> Vec<ValidationError> {
@@ -845,7 +887,10 @@ mod tests {
 
     async fn save(config: &Config, changes: Vec<Change>) -> Result<Vec<Written>, ConfigError> {
         let user = Caller::User(bowerbird_core::id::UserId::generate());
-        Ok(config.save(changes, None, &user).await?.config)
+        Ok(config
+            .save(changes, None, BTreeMap::new(), &user)
+            .await?
+            .config)
     }
 
     fn errors(config: &Config, changes: Vec<Change>) -> Vec<(String, String)> {
@@ -948,7 +993,7 @@ mod tests {
         let changes = vec![change("films", Some(json!({"path": "/media/films"})))];
         let user = bowerbird_core::id::UserId::generate();
         config
-            .save(changes, None, &Caller::User(user.clone()))
+            .save(changes, None, BTreeMap::new(), &Caller::User(user.clone()))
             .await
             .unwrap();
         let events = config
@@ -961,6 +1006,46 @@ mod tests {
         };
         assert_eq!(by, user.as_str());
         assert_eq!(changes[0].id.as_str(), "films");
+    }
+
+    /// #817: the save's own check is the last before a write, so it covers the Secrets too.
+    #[tokio::test]
+    async fn a_refused_save_sets_none_of_its_secrets() {
+        let dir = TempDir::new().unwrap();
+        let (config, libraries) = config(&dir);
+        let name = SecretName::try_new("library.films.key").unwrap();
+        let secrets = BTreeMap::from([(name.clone(), Plaintext::new("hunter2".to_owned()))]);
+        let user = Caller::User(bowerbird_core::id::UserId::generate());
+        let refused = config
+            .save(
+                vec![change(
+                    "films",
+                    Some(json!({"path": "relative", "key": name})),
+                )],
+                None,
+                secrets.clone(),
+                &user,
+            )
+            .await;
+        assert!(
+            matches!(refused, Err(ConfigError::Invalid(_))),
+            "{refused:?}"
+        );
+        assert!(
+            !config.secrets().is_set(&name),
+            "a refused save set its Secret"
+        );
+
+        let item = json!({"path": "/f", "key": name});
+        config
+            .save(vec![change("films", Some(item))], None, secrets, &user)
+            .await
+            .unwrap();
+        assert!(config.secrets().is_set(&name));
+        assert!(
+            libraries.borrow().contains_key(&LibraryId::new("films")),
+            "loaded with its Secret"
+        );
     }
 
     #[tokio::test]

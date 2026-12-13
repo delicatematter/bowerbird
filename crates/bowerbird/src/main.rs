@@ -120,7 +120,10 @@ fn app(mut settings: Settings, folders: &Folders, secrets: Secrets) -> anyhow::R
     // A crate with a Config kind claims it here and hands the receiver to whatever uses it.
     let mut config =
         bowerbird_config::Config::new(config_dir, store.clone(), bus.clone(), secrets.clone());
-    let libraries = config.kind_validated(bowerbird_library::validate_library(&own_folders))?;
+    let libraries = config.kind_checked(
+        bowerbird_library::validate_library(&own_folders),
+        bowerbird_library::library_on_save,
+    )?;
     let placement =
         bowerbird_library::MediaPathChooser::new(libraries.clone()).with_own_folders(own_folders);
     bowerbird_metadata::register(

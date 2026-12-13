@@ -456,3 +456,85 @@ async fn settings_save_is_the_one_write_for_settings_config_and_secrets() {
         .collect();
     assert_eq!(refused, ["wants.typo", "levels.0.old_size"], "{answer}");
 }
+
+/// #818: a save refuses a Media path whose folder is missing or unreadable, by its `path`;
+/// a read-only one saves. One already saved that went missing does not block an edit.
+#[tokio::test]
+async fn a_media_path_folder_missing_or_unreadable_is_refused_and_a_read_only_one_saved() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let dir = tempfile::tempdir().expect("temp dir");
+    let app = start(dir.path());
+    let media = tempfile::tempdir().expect("media dir");
+    let folder = |name: &str, mode: u32| {
+        let path = media.path().join(name);
+        std::fs::create_dir(&path).expect("folder");
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(mode)).expect("mode");
+        path
+    };
+    let films = folder("films", 0o755);
+    let locked = folder("locked", 0o000);
+    let read_only = folder("read-only", 0o555);
+    let gone = media.path().join("gone");
+    let file = media.path().join("file");
+    std::fs::write(&file, "").expect("file");
+    let library = |media_paths: Value| {
+        json!({"config": [{"kind": "library", "id": "library", "item": {
+            "media_paths": media_paths, "default_media_path": "films",
+        }}]})
+    };
+    let refused = |answer: &Value| -> Vec<(String, String)> {
+        answer["errors"]
+            .as_array()
+            .expect("errors")
+            .iter()
+            .map(|e| {
+                let text = |key: &str| e[key].as_str().unwrap_or("").to_owned();
+                (text("field"), text("message"))
+            })
+            .collect()
+    };
+    let pair = |field: &str, message: &str| (field.to_owned(), message.to_owned());
+
+    let answer = call(
+        &app,
+        "settings_save",
+        library(json!({
+            "films": {"path": films}, "gone": {"path": gone},
+            "locked": {"path": locked}, "file": {"path": file},
+        })),
+    )
+    .await;
+    // Root reads any folder, as on a runner in a container.
+    let can_lock = std::fs::read_dir(&locked).is_err();
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755)).expect("unlock");
+    let mut expected = vec![
+        pair("media_paths.file.path", "not a folder"),
+        pair("media_paths.gone.path", "no such folder"),
+    ];
+    if can_lock {
+        expected.push(pair("media_paths.locked.path", "cannot be read"));
+    }
+    assert_eq!(refused(&answer), expected, "{answer}");
+
+    let answer = call(
+        &app,
+        "settings_save",
+        library(json!({"films": {"path": films}, "kept": {"path": read_only}})),
+    )
+    .await;
+    assert_eq!(refused(&answer), [], "{answer}");
+
+    bowerbird_core::confined::remove_dir_all(media.path(), &read_only).expect("unmounted");
+    let answer = call(
+        &app,
+        "settings_save",
+        library(json!({"films": {"path": films, "holds": "film"}, "kept": {"path": read_only}})),
+    )
+    .await;
+    assert_eq!(
+        refused(&answer),
+        [],
+        "an unchanged path is not checked: {answer}"
+    );
+}

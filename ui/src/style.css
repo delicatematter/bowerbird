@@ -2175,6 +2175,53 @@ tr.arrived {
   margin: 0;
 }
 
+/* Add a Media path: one row on a wide screen, wrapping as it narrows. */
+.media-path-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 10px 12px;
+  margin: 0 0 8px;
+}
+
+.media-path-form label {
+  display: flex;
+  flex: 1 1 9rem;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  color: var(--dim);
+  font-size: 13px;
+}
+
+.media-path-form label.path {
+  flex: 3 1 18rem;
+}
+
+.media-path-form label input,
+.media-path-form label select {
+  color: var(--ink);
+}
+
+.media-path-form label.check,
+.media-path-form > button {
+  flex: 0 0 auto;
+  align-self: flex-end;
+}
+
+.media-path-form label.check {
+  flex-direction: row;
+  align-items: center;
+  min-height: 40px;
+  color: var(--ink);
+  font-size: 15px;
+}
+
+.media-path-form > p {
+  flex-basis: 100%;
+  margin: 0;
+}
+
 .disk-media-paths,
 .disk-files {
   margin: 12px 0 0;

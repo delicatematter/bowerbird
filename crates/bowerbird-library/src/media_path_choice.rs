@@ -1,7 +1,8 @@
 //! Which Media path a Title's files go to: the one already holding them, the one picked, the one
 //! holding its narrowest Tag, else the default.
 
-use std::path::PathBuf;
+use std::io::ErrorKind;
+use std::path::{Path, PathBuf};
 
 use bowerbird_core::id::MediaPathId;
 use bowerbird_core::{KindReceiver, Library, Tag, Title, ValidationError};
@@ -88,14 +89,43 @@ impl MediaPathChooser {
     }
 }
 
-/// For `Config::kind_validated`: a Media path overlapping `own_folders` or another Media path is
-/// #818: refusing a folder that does not exist or cannot be read goes here.
-/// #818: a folder that does not exist or cannot be read is checked here.
+/// For `Config::kind_checked`: a Media path overlapping `own_folders` or another Media path is
+/// refused at load and save.
 pub fn validate_library(
     own_folders: &OwnFolders,
 ) -> impl Fn(&Library) -> Vec<ValidationError> + Send + Sync + 'static {
     let own_folders = own_folders.clone();
     move |library: &Library| own_folders.validate(library)
+}
+
+/// For `Config::kind_checked`: a save refuses a Media path whose folder is missing or unreadable
+/// (#818), but only one new or moved since `before`, so an unmounted drive neither keeps the
+/// Library from loading nor blocks an edit to the rest. A read-only folder saves: that is a
+/// Warning. Blocks on file I/O.
+pub fn library_on_save(library: &Library, before: Option<&Library>) -> Vec<ValidationError> {
+    library
+        .media_paths
+        .iter()
+        .filter(|(id, media_path)| {
+            before
+                .and_then(|before| before.media_path(id))
+                .is_none_or(|was| was.path != media_path.path)
+        })
+        .filter_map(|(id, media_path)| {
+            let why = unreadable(&media_path.path)?;
+            Some(ValidationError::new(format!("media_paths.{id}.path"), why))
+        })
+        .collect()
+}
+
+fn unreadable(path: &Path) -> Option<&'static str> {
+    match std::fs::metadata(path) {
+        Ok(found) if !found.is_dir() => return Some("not a folder"),
+        Ok(_) => {}
+        Err(error) if error.kind() == ErrorKind::PermissionDenied => return Some("cannot be read"),
+        Err(_) => return Some("no such folder"),
+    }
+    std::fs::read_dir(path).err().map(|_| "cannot be read")
 }
 
 /// A Title with files in a Media path stays there, so a show never splits across Media paths when its

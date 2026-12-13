@@ -177,7 +177,7 @@ pub struct SettingsSave(Uses);
 
 impl Operation for SettingsSave {
     const NAME: &'static str = "settings_save";
-    const DESCRIPTION: &'static str = "The one write for settings, Config items and Secrets, all or nothing, every refused value by its key. `values` and `reset` change settings (settings_get describes each key); they are written to settings.yaml in the state folder, under the environment (a key an environment variable sets is locked), and a running `serve` restarts itself to apply them (`restarting`). `config` creates, replaces or deletes whole Config items (config_schema describes each kind, config_list holds the items to edit); they apply at once. `secrets` sets Secrets by name, encrypted into the secrets folder and in force at once; a setting or Config field then names the Secret, never its value. secret_list lists Secrets, secret_remove removes one. A key no field names is refused.";
+    const DESCRIPTION: &'static str = "The one write for settings, Config items and Secrets, all or nothing, every refused value by its key. `values` and `reset` change settings (settings_get describes each key); they are written to settings.yaml in the state folder, under the environment (a key an environment variable sets is locked), and a running `serve` restarts itself to apply them (`restarting`). `config` creates, replaces or deletes whole Config items (config_schema describes each kind, config_list holds the items to edit); they apply at once; a new or moved Media path's folder must exist and be readable. `secrets` sets Secrets by name, encrypted into the secrets folder and in force at once; a setting or Config field then names the Secret, never its value. secret_list lists Secrets, secret_remove removes one. A key no field names is refused.";
     type Input = SettingsSaveInput;
     type Output = SettingsSaveOutput;
 
@@ -246,22 +246,14 @@ impl Operation for SettingsSave {
                 config: Vec::new(),
             });
         }
-        // First, so the Config naming them loads with them. #817: a save refused below keeps them.
-        let has_secrets = !input.secrets.is_empty();
-        for (name, value) in input.secrets {
-            config.set_secret(name, value, &context.caller).await?;
-        }
         let saved = config
             .save(
                 input.config,
                 prepared.map(|prepared| (Arc::clone(settings), prepared)),
+                input.secrets,
                 &context.caller,
             )
             .await?;
-        if has_secrets {
-            let config = config.clone();
-            blocking(move || config.refresh()).await?;
-        }
         Ok(SettingsSaveOutput {
             errors,
             settings: saved.settings,

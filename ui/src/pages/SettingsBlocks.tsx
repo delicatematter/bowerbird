@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { call } from "../api";
 import { Confirm, useConfirm } from "../confirm";
 import { Ago, Empty, ErrorBox, Loading, useLibraryConfig, useLoad, useMediaPaths } from "../common";
+import { MediaPathForm } from "../media-path-form";
 import { useLocation } from "../router";
 import { AddBox, CLEAR, FieldEditor, SecretNamesUnder, defaults, useDraft, type Access } from "../fields";
 import { at, withAt } from "../tree";
@@ -364,12 +365,17 @@ export function MediaPaths() {
     const statuses = loaded.value.media_paths;
     const ids = [...new Set([...Object.keys(statuses), ...Object.keys(was), ...Object.keys(media_paths ?? {})])];
     const errors = draft.errors.filter((error) => error.kind === LIBRARY && error.id === LIBRARY);
-    const setMediaPath = (id: string, media_path: unknown) => {
+    const setMediaPath = (id: string, media_path: unknown, isDefault = false) => {
       const next = { ...media_paths };
       if (media_path === undefined) delete next[id];
       else next[id] = media_path;
-      draft.setItem(LIBRARY, LIBRARY, { ...mapping(item), media_paths: next }, file ? original : undefined);
+      const library = { ...mapping(item), media_paths: next, ...(isDefault ? { default_media_path: id } : {}) };
+      draft.setItem(LIBRARY, LIBRARY, library, file ? original : undefined);
     };
+    const held = Object.values(media_paths ?? {}).flatMap((media_path) => {
+      const holds = at(media_path, "holds");
+      return typeof holds === "string" ? [holds] : [];
+    });
     const whole = errors.filter((error) => error.field === "media_paths");
     return (
       <>
@@ -395,7 +401,15 @@ export function MediaPaths() {
           ))}
         </div>
         {media_paths && mediaPathField && (
-          <AddBox what="Media path" label="New Media path id" placeholder="id" taken={ids} onAdd={(id) => setMediaPath(id, defaults(mediaPathField))} />
+          <MediaPathForm
+            key={ids.join(" ")}
+            className="media-path-form"
+            taken={ids}
+            held={held}
+            offerDefault={ids.length > 0}
+            refused={[]}
+            onAdd={setMediaPath}
+          />
         )}
       </>
     );

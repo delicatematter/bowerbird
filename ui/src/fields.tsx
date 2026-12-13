@@ -59,6 +59,8 @@ type Draft = {
   setItem: (kind: string, id: string, item: unknown, original: unknown) => void;
   /** `undefined` drops it. */
   setSecret: (name: string, value: string | undefined) => void;
+  /** A Secret a field stopped naming: removed after Save unless something still names it. */
+  forgetSecret: (name: string) => void;
 };
 
 const DraftContext = createContext<Draft | null>(null);
@@ -86,6 +88,7 @@ export function DraftProvider({ children }: { children: ReactNode }) {
   const [settings, setSettings] = useState<Record<string, unknown>>({});
   const [items, setItems] = useState<Record<string, ItemDraft>>({});
   const [secrets, setSecrets] = useState<Record<string, string>>({});
+  const [forgotten, setForgotten] = useState<string[]>([]);
   const [errors, setErrors] = useState<SaveFieldError[]>([]);
   const [saving, setSaving] = useState(false);
   const [failed, setFailed] = useState<OperationError>();
@@ -145,6 +148,20 @@ export function DraftProvider({ children }: { children: ReactNode }) {
     });
   };
 
+  const forgetSecret = (name: string) => setForgotten((old) => (old.includes(name) ? old : [...old, name]));
+
+  // After the save, and its restart: secret_remove reads what names a Secret from the saved settings.
+  const removeUnused = (names: string[]) =>
+    Promise.all(
+      names.map((name) =>
+        call("secret_remove", { name }).catch((error: unknown) => {
+          // Still named, or never set: nothing to remove.
+          const kind = toOperationError(error).kind;
+          if (kind !== "conflict" && kind !== "not_found") throw error;
+        }),
+      ),
+    );
+
   const save = () => {
     setSaving(true);
     setFailed(undefined);
@@ -154,19 +171,19 @@ export function DraftProvider({ children }: { children: ReactNode }) {
     call<SettingsSaveOutput>("settings_save", { values, reset, config, secrets })
       .then((saved) => {
         setErrors(saved.errors);
-        if (saved.errors.length === 0) {
-          setSettings({});
-          setItems({});
-          setSecrets({});
-          announceChange();
-        }
-        if (saved.restarting) {
-          setRestarting(true);
-          void restarted()
-            .then(announceChange)
-            .catch((error: unknown) => setFailed(toOperationError(error)))
-            .finally(() => setRestarting(false));
-        }
+        if (saved.errors.length > 0) return;
+        setSettings({});
+        setItems({});
+        setSecrets({});
+        setForgotten([]);
+        announceChange();
+        if (saved.restarting) setRestarting(true);
+        const applied = saved.restarting ? restarted().finally(() => setRestarting(false)) : Promise.resolve();
+        if (!saved.restarting && forgotten.length === 0) return;
+        void applied
+          .then(() => removeUnused(forgotten))
+          .then(announceChange)
+          .catch((error: unknown) => setFailed(toOperationError(error)));
       })
       .catch((error: unknown) => setFailed(toOperationError(error)))
       .finally(() => setSaving(false));
@@ -198,7 +215,7 @@ export function DraftProvider({ children }: { children: ReactNode }) {
   };
 
   return (
-    <DraftContext.Provider value={{ settings, items, secrets, errors, setSetting, setItem, setSecret }}>
+    <DraftContext.Provider value={{ settings, items, secrets, errors, setSetting, setItem, setSecret, forgetSecret }}>
       <div className="draft" onKeyDown={enter}>
         {bar("top")}
         {failed && <ErrorBox error={failed} />}
@@ -593,6 +610,7 @@ function SecretInput(props: {
   };
   const remove = () => {
     draft.setSecret(name, undefined);
+    if (named !== null) draft.forgetSecret(named);
     setReplacing(false);
     props.onChange(null);
   };
