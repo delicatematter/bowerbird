@@ -350,7 +350,7 @@ function MatchPicker({ want, onMatched }: { want: Want; onMatched: () => void })
             <dd>{countOf(0, isShow(title.kind) ? "show" : "film")}</dd>
           </dl>
         ) : (
-          <Candidates found={found.value.titles} onPick={pick} />
+          <Candidates found={found.value.titles} onPick={pick} ownTitleId={title.id} />
         ))}
       {error && <ErrorBox error={error} />}
     </section>

@@ -643,7 +643,22 @@ main {
   align-items: center;
 }
 
-.search-main {
+.results {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.candidate {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.search-main,
+.result {
   flex: 1;
   min-width: 0;
   justify-content: flex-start;
@@ -660,11 +675,21 @@ main {
   background: none;
 }
 
-.search-main:active {
+.result {
+  border-radius: 6px;
+}
+
+.result:hover {
+  background: var(--raised);
+}
+
+.search-main:active,
+.result:active {
   transform: none;
 }
 
-.search-main .result-words {
+.search-main .result-words,
+.result .result-words {
   flex: 1;
 }
 
@@ -1209,6 +1234,7 @@ main {
 
 .warning-line {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 12px;
   min-height: 44px;
@@ -1248,10 +1274,44 @@ main {
   color: var(--ink);
 }
 
-.line-answers {
+/* A Warning's answers as in its panel, one size down to fit the line. */
+.warning-answers .actions {
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.warning-line .warning-answers,
+.warning-line .actions,
+.warning-line .profile-pick {
   display: flex;
   flex: none;
-  gap: 12px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin: 0;
+}
+
+.warning-line .warning-answers button {
+  min-height: 32px;
+  padding: 0 12px;
+}
+
+.warning-line .warning-answers p {
+  margin: 0;
+}
+
+/* An answer that asks first, or failed, takes a row of its own under the line. */
+.warning-line .warning-answers.open {
+  flex-basis: 100%;
+  order: 1;
+  padding: 0 0 8px;
+}
+
+/* The Profile's levels wrap at a phone's width instead of running off the line. */
+.warning-line .warning-answers.open > *,
+.warning-line .profile-select {
+  flex: 0 1 auto;
+  min-width: 0;
 }
 
 /* ---- Title page */
@@ -1394,8 +1454,7 @@ main {
 }
 
 /* Sent, and waiting for the server to agree. */
-.tag.pending,
-.warning.answered {
+.tag.pending {
   opacity: 0.55;
 }
 

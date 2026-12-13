@@ -1,10 +1,22 @@
 import { useEffect, useState } from "react";
 import { call } from "../api";
-import { Ago, Empty, ErrorBox, Loading, Pager, announceChange, toOperationError, useAction, useChoices, useLoad } from "../common";
+import {
+  Ago,
+  Empty,
+  ErrorBox,
+  Loading,
+  Pager,
+  WantPill,
+  announceChange,
+  toOperationError,
+  useAction,
+  useChoices,
+  useLoad,
+} from "../common";
 import type { LiveMessage } from "../live";
 import { ProfileSelect } from "../profile-select";
 import { Link, useLocation } from "../router";
-import type { Warning, WarningAnswer, WarningKind, WarningListOutput } from "../types";
+import type { Warning, WarningAnswer, WarningDetail, WarningKind, WarningListOutput } from "../types";
 import {
   METADATA_SOURCE_LABEL,
   WARNING_ANSWER_LABEL,
@@ -17,6 +29,12 @@ import {
 export const warningsChanged = (change: LiveMessage) =>
   change.kind === "event" && change.event.name.startsWith("warning_");
 
+/** Also what moves a linked `title_want`'s state, while one is shown. */
+const shownChanged = (change: LiveMessage, warnings: WarningDetail[]) =>
+  warningsChanged(change) ||
+  (warnings.some((warning) => warning.title_want) &&
+    (change.kind === "event" ? change.event.name !== "feed_gap" : change.kind === "nudge" && change.nudge.name === "job"));
+
 const PAGE = 50;
 
 export function Warnings() {
@@ -25,7 +43,7 @@ export function Warnings() {
   const loaded = useLoad(
     `warning_list:${page}`,
     () => call<WarningListOutput>("warning_list", { offset: page * PAGE, limit: PAGE }),
-    warningsChanged,
+    (change, { items }) => shownChanged(change, items),
   );
   return (
     <section>
@@ -71,37 +89,11 @@ export function WarningPill({ kind }: { kind: WarningKind }) {
   return <span className="pill pill-trouble">{WARNING_KIND_LABEL[kind]}</span>;
 }
 
-/** One Warning and its answers. An answer shows at once; the list drops it when the server agrees. */
-export function WarningItem({ warning, compact }: { warning: Warning; compact?: boolean }) {
-  const action = useAction();
-  const [sent, setSent] = useState<WarningAnswer>();
-  // Wanting again a Title only a scan adopted needs a Profile to look for.
-  const [choosing, setChoosing] = useState(false);
-  const [removing, setRemoving] = useState(false);
-  const needsProfile = warning.title?.profile_id == null;
-  const answer = (choice: WarningAnswer, profile_id?: string) => {
-    if (choice === "want" && needsProfile && !profile_id) {
-      setChoosing(true);
-      return;
-    }
-    if (choice === "remove" && !removing) {
-      setRemoving(true);
-      return;
-    }
-    setSent(choice);
-    action.run(
-      () => call("warning_answer", { warning_id: warning.id, answer: choice, profile_id }),
-      () => {
-        setChoosing(false);
-        setRemoving(false);
-      },
-    );
-  };
-  // Failed: the answers come back, with the error beside them.
-  const answered = action.error ? undefined : sent;
+/** One Warning and its answers. */
+export function WarningItem({ warning, compact }: { warning: WarningDetail; compact?: boolean }) {
   const episodes = episodesLabel(partNumbers(warning.parts));
   return (
-    <li className={answered ? "panel warning answered" : "panel warning"}>
+    <li className="panel warning">
       <div className="panel-head">
         <h2>
           {!compact && (
@@ -141,6 +133,47 @@ export function WarningItem({ warning, compact }: { warning: Warning; compact?: 
           <Ago at={warning.raised_at} />
         </dd>
       </dl>
+      <WarningAnswers warning={warning} />
+    </li>
+  );
+}
+
+/**
+ * A Warning's answers, the same wherever it shows. One sent shows at once; the list drops
+ * the Warning when the server agrees.
+ */
+export function WarningAnswers({ warning }: { warning: WarningDetail }) {
+  const action = useAction();
+  const [sent, setSent] = useState<WarningAnswer>();
+  // Wanting again a Title only a scan adopted needs a Profile to look for.
+  const [choosing, setChoosing] = useState(false);
+  const [removing, setRemoving] = useState(false);
+  const want = warning.title_want;
+  const needsProfile = !want && warning.title?.profile_id == null;
+  const answer = (choice: WarningAnswer, profile_id?: string) => {
+    if (choice === "want" && needsProfile && !profile_id) {
+      setChoosing(true);
+      return;
+    }
+    if (choice === "remove" && !removing) {
+      setRemoving(true);
+      return;
+    }
+    setSent(choice);
+    action.run(
+      () => call("warning_answer", { warning_id: warning.id, answer: choice, profile_id }),
+      () => {
+        setChoosing(false);
+        setRemoving(false);
+      },
+    );
+  };
+  // Failed: the answers come back, with the error beside them.
+  const answered = action.error ? undefined : sent;
+  if (!want && warning.answers.length === 0) return null;
+  const episodes = episodesLabel(partNumbers(warning.parts));
+  return (
+    <div className={choosing || removing || action.error ? "warning-answers open" : "warning-answers"}>
       {answered ? (
         <p className="muted">{warningAnswerLabel(warning.kind, answered)}…</p>
       ) : choosing ? (
@@ -158,25 +191,24 @@ export function WarningItem({ warning, compact }: { warning: Warning; compact?: 
           </button>
         </p>
       ) : (
-        warning.answers.length > 0 && (
-          <div className="actions">
-            {warning.answers.map((choice) => (
-              <button
-                key={choice}
-                type="button"
-                className={choice === "cancel" ? "danger" : choice === "remove" ? undefined : "primary"}
-                disabled={action.pending}
-                onClick={() => answer(choice)}
-              >
-                {warningAnswerLabel(warning.kind, choice)}
-                {((choice === "want" && needsProfile) || choice === "remove") && "…"}
-              </button>
-            ))}
-          </div>
-        )
+        <div className="actions">
+          {want && <WantPill state={want.state} to={`/wants/${want.id}`} />}
+          {warning.answers.map((choice) => (
+            <button
+              key={choice}
+              type="button"
+              className={choice === "cancel" ? "danger" : choice === "remove" ? undefined : "primary"}
+              disabled={action.pending}
+              onClick={() => answer(choice)}
+            >
+              {warningAnswerLabel(warning.kind, choice)}
+              {choice === "remove" && "…"}
+            </button>
+          ))}
+        </div>
       )}
       {action.error && <ErrorBox error={action.error} />}
-    </li>
+    </div>
   );
 }
 
@@ -205,8 +237,8 @@ function ProfilePick({ onPick, onCancel }: { onPick: (profileId: string) => void
 export function WarningPage({ warningId }: { warningId: string }) {
   const loaded = useLoad(
     `warning_get:${warningId}`,
-    () => call<Warning>("warning_get", { warning_id: warningId }),
-    warningsChanged,
+    () => call<WarningDetail>("warning_get", { warning_id: warningId }),
+    (change, warning) => shownChanged(change, [warning]),
   );
   return (
     <section>
@@ -238,7 +270,7 @@ export function WarningLines() {
   const loaded = useLoad(
     "warning_list:lines",
     () => call<WarningListOutput>("warning_list", { dismissed: false, newest_first: true, limit: LINES }),
-    warningsChanged,
+    (change, { items }) => shownChanged(change, items),
   );
   // Hidden at the click; the stream's warning_dismissed then re-reads the list.
   const [gone, setGone] = useState<string[]>([]);
@@ -269,7 +301,7 @@ export function WarningLines() {
           <span className="muted">
             <Ago at={warning.raised_at} />
           </span>
-          <LineAnswers warning={warning} />
+          <WarningAnswers warning={warning} />
           <button
             type="button"
             className="link dismiss"
@@ -307,39 +339,4 @@ function aboutWords(warning: Warning): string {
   if (warning.title) return [titleWords(warning), episodesLabel(partNumbers(warning.parts))].filter(Boolean).join(" ");
   if (warning.metadata_source) return METADATA_SOURCE_LABEL[warning.metadata_source];
   return warning.indexer_id ?? warning.root_id ?? "";
-}
-
-/**
- * A line's answers as buttons. One that asks first (a Profile to want it with, or a confirmation
- * to remove) opens the Warning's page, where it is answered as in the list.
- */
-function LineAnswers({ warning }: { warning: Warning }) {
-  const action = useAction();
-  const asksFirst = (choice: WarningAnswer) =>
-    choice === "remove" || (choice === "want" && warning.title?.profile_id == null);
-  if (warning.answers.length === 0) return null;
-  return (
-    <span className="line-answers">
-      {warning.answers.map((choice) =>
-        asksFirst(choice) ? (
-          <Link key={choice} to={`/settings/warnings/${warning.id}`} className="line-action">
-            {warningAnswerLabel(warning.kind, choice)}
-          </Link>
-        ) : (
-          <button
-            key={choice}
-            type="button"
-            className="link line-action"
-            disabled={action.pending}
-            onClick={() =>
-              action.run(() => call("warning_answer", { warning_id: warning.id, answer: choice }))
-            }
-          >
-            {warningAnswerLabel(warning.kind, choice)}
-          </button>
-        ),
-      )}
-      {action.error && <span className="trouble">{action.error.message}</span>}
-    </span>
-  );
 }

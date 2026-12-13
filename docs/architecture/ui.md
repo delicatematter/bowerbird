@@ -121,6 +121,11 @@ The project (#369): pages read like a control panel, not a narrator. A page show
 **Because:** every other Warning change is an Event, and `warningsChanged` already re-reads on `warning_*`; an Event also leaves who dismissed it in Activity. Per browser would show it again on the next device.
 **Revisit if:** dismissals become frequent enough to crowd Activity.
 
+### A Warning's answers are one component
+**Chose:** `WarningAnswers` renders every Warning's answers, in its panel and on the Library's line alike; one that asks first (a Profile, a confirmation) opens in place. A `file_gone` whose Title has an open Want (`WarningDetail.title_want`) links that Want by its state.
+**Over:** the line linking to the Warning's page for answers that ask first.
+**Because:** the same answer took one click on some rows and two on others (#611).
+
 ### The search bar answers from what Bowerbird knows at every key, and from TMDB after 500 ms
 **Chose:** `title_search` with `local: true` at every key, never waiting on the network (about 3.5 ms from key to rows against 563 Titles); the metadata source half a second after the last key, a newer key cancelling it. One list: local rows in their order, the metadata answer filling a row it shares in place (same TMDB id, else Kind, name and year) and adding the rest below, so nothing moves under the pointer; the highlighted row is kept by key, not position. The bar never lists the Library: a result Bowerbird has carries `known` (with `held`) and opens its Title, or its Want while nothing is held.
 **Over:** `title_list` by name in an "In Bowerbird" group above TMDB's; a new operation for the local answer; merging in the browser by name alone.

@@ -2,13 +2,14 @@ use bowerbird_core::id::{ProfileId, RootId, TitleId, WantId, WarningId};
 use bowerbird_core::{
     CallContext, ErrorKind, EventBus, ExternalIds, Kind, KindReceiver, Library, Limit, NoInput,
     Offset, Operation, OperationError, Page, Part, PartChange, Registry, RegistryError, Scope,
-    Title, Want, WantDetail, Warning, WarningAnswer, date,
+    Title, Want, WantDetail, Warning, WarningAnswer, WarningDetail, WarningKind, date,
 };
 use bowerbird_rules::{ProfileSummary, Profiles};
+use rusqlite::Connection;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::store::Store;
+use crate::store::{Store, StoreError};
 use crate::{want, warning};
 
 pub fn register(
@@ -541,7 +542,7 @@ pub struct WarningListInput {
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct WarningListOutput {
     #[serde(flatten)]
-    pub page: Page<Warning>,
+    pub page: Page<WarningDetail>,
 }
 
 pub struct WarningList {
@@ -570,7 +571,13 @@ impl Operation for WarningList {
                     dismissed: input.dismissed,
                     newest_first: input.newest_first,
                 };
-                warning::list_page(connection, filter, input.offset.get(), input.limit.get())
+                let (warnings, total) =
+                    warning::list_page(connection, filter, input.offset.get(), input.limit.get())?;
+                let warnings = warnings
+                    .into_iter()
+                    .map(|warning| detail(connection, warning))
+                    .collect::<Result<_, _>>()?;
+                Ok((warnings, total))
             })
             .await?;
         Ok(WarningListOutput {
@@ -602,18 +609,33 @@ impl Operation for WarningGet {
     const DESCRIPTION: &'static str = "One open Warning. Not found once it is answered or closed.";
     const READ_ONLY: bool = true;
     type Input = WarningGetInput;
-    type Output = Warning;
+    type Output = WarningDetail;
 
     async fn call(
         &self,
         _: CallContext,
         input: WarningGetInput,
-    ) -> Result<Warning, OperationError> {
+    ) -> Result<WarningDetail, OperationError> {
         Ok(self
             .store
-            .call(move |connection| warning::get(connection, &input.warning_id))
+            .call(move |connection| {
+                detail(connection, warning::get(connection, &input.warning_id)?)
+            })
             .await?)
     }
+}
+
+fn detail(connection: &Connection, warning: Warning) -> Result<WarningDetail, StoreError> {
+    let title_want = match &warning.title {
+        Some(title) if warning.kind == WarningKind::FileGone => {
+            want::of_title(connection, &title.id)?
+        }
+        _ => None,
+    };
+    Ok(WarningDetail {
+        warning,
+        title_want,
+    })
 }
 
 pub struct WarningDismiss {
@@ -702,5 +724,112 @@ pub fn check_profile(profiles: &Profiles, profile_id: &ProfileId) -> Result<(), 
             ..error
         }),
         Err(error) => Err(error),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use bowerbird_core::{Caller, PartState};
+
+    use super::*;
+    use crate::testing;
+
+    fn context() -> CallContext {
+        CallContext {
+            caller: Caller::Local,
+        }
+    }
+
+    #[tokio::test]
+    async fn a_file_gone_warning_carries_its_titles_open_want() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = testing::store(&dir);
+        let (dune_want, heat) = store
+            .call(|connection| {
+                let bus = EventBus::default();
+                let dune = want::add(
+                    connection,
+                    &bus,
+                    want::NewWant {
+                        kind: Kind::Film,
+                        name: "Dune".into(),
+                        year: Some(2021),
+                        ids: ExternalIds::default(),
+                        scope: Scope::default(),
+                        profile_id: ProfileId::new("hd"),
+                    },
+                )?;
+                let (heat, _) = want::title_for(
+                    connection,
+                    Kind::Film,
+                    "Heat",
+                    Some(1995),
+                    &ExternalIds::default(),
+                )?
+                .unwrap();
+                for title_id in [&dune.title.id, &heat] {
+                    let part_id = want::film_part(connection, title_id)?;
+                    want::set_part_state(connection, &part_id, PartState::Skipped)?;
+                    warning::raise(
+                        connection,
+                        &warning::NewWarning {
+                            kind: WarningKind::FileGone,
+                            subject: warning::Subject::Title(title_id.clone()),
+                            want_id: None,
+                            part_ids: vec![part_id],
+                            paths: Vec::new(),
+                            reason: None,
+                            message: "gone".into(),
+                        },
+                    )?;
+                }
+                Ok((dune.id, heat))
+            })
+            .await
+            .unwrap();
+
+        let listed = WarningList {
+            store: store.clone(),
+        }
+        .call(
+            context(),
+            WarningListInput {
+                want_id: None,
+                dismissed: None,
+                newest_first: false,
+                offset: Offset::default(),
+                limit: Limit::default(),
+            },
+        )
+        .await
+        .unwrap()
+        .page
+        .items;
+        let wants: Vec<_> = listed
+            .iter()
+            .map(|w| {
+                let name = w.warning.title.as_ref().map(|t| t.name.as_str());
+                (name, w.title_want.as_ref().map(|want| want.id.clone()))
+            })
+            .collect();
+        assert_eq!(
+            wants,
+            [(Some("Dune"), Some(dune_want)), (Some("Heat"), None)]
+        );
+
+        let heat_warning = listed
+            .iter()
+            .find(|w| w.warning.title.as_ref().is_some_and(|t| t.id == heat))
+            .unwrap();
+        let got = WarningGet { store }
+            .call(
+                context(),
+                WarningGetInput {
+                    warning_id: heat_warning.warning.id.clone(),
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(&got, heat_warning);
     }
 }

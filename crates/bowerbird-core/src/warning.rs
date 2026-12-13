@@ -6,6 +6,7 @@ use crate::part::Part;
 use crate::plugin::MetadataSourceName;
 use crate::text_enum;
 use crate::title::Title;
+use crate::want::Want;
 
 /// Something a person should look at and decide on. Not a state of a Want: it stays open
 /// until answered, while everything else carries on.
@@ -44,6 +45,16 @@ pub struct Warning {
     /// Hidden from the top of the Library, still open; raising it again clears this.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dismissed: Option<Dismissal>,
+}
+
+/// A Warning as `warning_list` and `warning_get` answer it; Events carry the Warning alone.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
+pub struct WarningDetail {
+    #[serde(flatten)]
+    pub warning: Warning,
+    /// A `file_gone`'s Title's open Want, which answering `want` puts the gone Parts back
+    /// under instead of adding one.
+    pub title_want: Option<Want>,
 }
 
 /// Who hid a Warning from the top of the Library, and when. Not an answer.

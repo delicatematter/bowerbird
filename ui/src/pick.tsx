@@ -3,7 +3,8 @@ import { KindTag, Poster } from "./common";
 import { Link } from "./router";
 import type { Found, TitleMetadata } from "./types";
 
-export function Candidates({ found, onPick }: { found: Found[]; onPick: (title: TitleMetadata) => void }) {
+export function Candidates(props: { found: Found[]; onPick: (title: TitleMetadata) => void; ownTitleId?: string }) {
+  const { found, onPick, ownTitleId } = props;
   return (
     <ul className="results">
       {found.map(({ title, known }) => (
@@ -19,7 +20,7 @@ export function Candidates({ found, onPick }: { found: Found[]; onPick: (title: 
               {title.overview && <span className="overview">{title.overview}</span>}
             </span>
           </button>
-          {known && (
+          {known && known.title_id !== ownTitleId && (
             <span className="known">
               {known.want_id ? (
                 <Link to={`/wants/${known.want_id}`}>Already wanted</Link>
