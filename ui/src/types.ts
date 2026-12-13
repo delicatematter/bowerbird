@@ -309,7 +309,10 @@ export type ExplainedRelease = {
   name: string;
   on_target: boolean;
   parsed: ParsedRelease;
-  /** `17.5 GB/h`; absent when the size is unknown. */
+  /**
+   * `17.5 GB/h`, to the decimals its Level's range is saved with; absent when the size is
+   * unknown.
+   */
   per_hour: string | null;
   /** Size per Part included. */
   quality: Quality;
@@ -1978,7 +1981,10 @@ export type StepDetail = {
   on_target: boolean;
   /** How many Parts it holds: more than one is a season pack or multi-episode file. */
   parts: number;
-  /** `17.5 GB/h`; absent when the size is unknown. */
+  /**
+   * `17.5 GB/h`, to the decimals its Level's range is saved with; absent when the size
+   * is unknown.
+   */
   per_hour: string | null;
   /** 2 and up for a PROPER or REPACK. */
   revision: number;
@@ -2778,7 +2784,10 @@ export type ProfileCheckOutput = {
   /** Every Level, best first. */
   levels: LevelCheck[];
   on_target: boolean;
-  /** `17.5 GB/h`; absent when the size is unknown. */
+  /**
+   * `17.5 GB/h`, to the decimals its Level's range is saved with; absent when the size is
+   * unknown.
+   */
   per_hour: string | null;
   /** What the Levels were given, size per Part. */
   quality: Quality;

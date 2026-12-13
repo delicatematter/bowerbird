@@ -1040,7 +1040,10 @@ impl Operation for TitleGet {
     const DESCRIPTION: &'static str = "Get one Title with each season's counts, `bytes` \
         and first and last `out_date`, its open Want, its running Jobs, `file_gone` Warnings \
         and the progress of its running Downloads. A show's `title.status` is `continuing` or \
-        `ended`, absent when the metadata source does not say. A season's Parts (release \
+        `ended`, absent when the metadata source does not say. A show's episodes count as \
+        `parts_available` of `parts_out_all`: every episode out, `skipped` ones too, and a \
+        Special only once wanted or held; the seasons' `parts_out_all` add up to the \
+        Title's. A season's Parts (release \
         dates, `out_date`, `running_minutes`) and their media files are served only when \
         asked: `seasons` reads only those seasons, each with its Parts; `held_or_wanted` \
         serves the Parts of every season with one not `skipped`. A film's one Part is always \

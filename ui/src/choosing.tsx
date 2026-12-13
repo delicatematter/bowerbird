@@ -1,7 +1,7 @@
 // A collecting Job's Releases, best first: on the Want page and in an open Job's story.
 import { useChoices } from "./common";
 import type { Collecting, ProfileSummary } from "./types";
-import { levelWords, qualityLead, sizeLabel, timeLabel } from "./words";
+import { levelWords, perHourWithin, qualityLead, sizeLabel, timeLabel } from "./words";
 
 export function ChoosingTable({ collecting, profileId }: { collecting: Collecting; profileId: string | null }) {
   const choices = useChoices();
@@ -33,7 +33,9 @@ export function ChoosingTable({ collecting, profileId }: { collecting: Collectin
             </td>
             <td data-label="Quality">{seen.quality ? qualityLead(seen.quality) : ""}</td>
             <td data-label="Size">{seen.quality?.size != null ? sizeLabel(seen.quality.size) : ""}</td>
-            <td data-label="GB/h">{seen.bytes_per_hour != null ? (seen.bytes_per_hour / 1e9).toFixed(1) : ""}</td>
+            <td data-label="GB/h">
+              {seen.bytes_per_hour != null ? perHourWithin(seen.bytes_per_hour, profile?.levels[seen.level - 1]) : ""}
+            </td>
             <td data-label="Level">
               {level(seen.level)}
               {seen.on_target && ", on target"}

@@ -56,6 +56,42 @@ pub fn gb_per_hour(gb: f64) -> String {
     format!("{gb} GB/h")
 }
 
+/// Measured bytes per hour beside a Level's range: in GB/h to as many decimals as either
+/// end is saved with (at least one), rounded away from an end it misses, so `2.234` beside
+/// `max 2.23` reads `2.24 GB/h`, never `2.2` or `2.23` (#844).
+pub fn per_hour_within(bytes_per_hour: u64, (min, max): (Option<f64>, Option<f64>)) -> String {
+    // Ends to 12 significant digits, as the UI's `gb` writes them, so a filled-in end's
+    // float noise adds no decimals.
+    let decimals = [min, max]
+        .into_iter()
+        .flatten()
+        .map(|end| {
+            let end: f64 = format!("{end:.11e}").parse().unwrap_or(end);
+            end.to_string()
+                .split_once('.')
+                .map_or(0, |(_, after)| after.len())
+        })
+        .fold(1, usize::max);
+    #[allow(clippy::cast_precision_loss, reason = "bytes per hour fit an f64")]
+    let gb = bytes_per_hour as f64 / GB as f64;
+    #[allow(
+        clippy::cast_possible_truncation,
+        clippy::cast_possible_wrap,
+        reason = "12 significant digits leave under 20 decimals"
+    )]
+    let scale = 10f64.powi(decimals as i32);
+    // Judging allows the same 1e-9 slack, so a figure within it of an end is inside; the
+    // 1e-6 keeps `2.24 * 100 = 224.00000000000003` from ceiling to 225.
+    let shown = if max.is_some_and(|max| gb > max + 1e-9) {
+        (gb * scale - 1e-6).ceil()
+    } else if min.is_some_and(|min| gb < min - 1e-9) {
+        (gb * scale + 1e-6).floor()
+    } else {
+        (gb * scale).round()
+    } / scale;
+    format!("{shown:.decimals$} GB/h")
+}
+
 /// Two sizes in the unit of the larger, so they compare at a glance: `0.7 GB` and
 /// `65.8 GB`, not `658.2 MB` and `65.8 GB`.
 pub fn sizes(a: u64, b: u64) -> (String, String) {
@@ -154,6 +190,25 @@ mod tests {
     fn a_level_size_reads_as_saved() {
         assert_eq!(gb_per_hour(2.22), "2.22 GB/h");
         assert_eq!(gb_per_hour(28.0), "28 GB/h");
+    }
+
+    #[test]
+    fn a_measured_size_reads_on_the_side_of_the_range_it_is_on() {
+        let band = (Some(1.5), Some(2.23));
+        assert_eq!(per_hour_within(2_234_000_000, band), "2.24 GB/h");
+        assert_eq!(per_hour_within(2_240_000_000, band), "2.24 GB/h");
+        assert_eq!(
+            per_hour_within(1_130_000_000, (Some(1.14), None)),
+            "1.13 GB/h"
+        );
+        assert_eq!(per_hour_within(2_230_000_000, band), "2.23 GB/h");
+        assert_eq!(per_hour_within(2_226_000_000, band), "2.23 GB/h");
+        assert_eq!(per_hour_within(1_499_000_000, band), "1.49 GB/h");
+        assert_eq!(
+            per_hour_within(28_040_000_000, (None, Some(28.0))),
+            "28.1 GB/h"
+        );
+        assert_eq!(per_hour_within(525_000_000, (None, None)), "0.5 GB/h");
     }
 
     #[test]

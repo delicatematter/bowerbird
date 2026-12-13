@@ -51,6 +51,18 @@ pub enum Unmet {
     },
 }
 
+impl Unmet {
+    /// The Level it was judged against, when there is one.
+    pub fn level(self) -> Option<usize> {
+        match self {
+            Self::Over { level, .. } | Self::Under { level, .. } | Self::Unsized { level } => {
+                Some(level)
+            }
+            Self::PreRelease(_) | Self::NoLevel(_) => None,
+        }
+    }
+}
+
 /// Whether a Release replaces the file on disk, and why.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
 pub struct Upgrade {
@@ -134,6 +146,17 @@ impl CompiledProfile {
         match self.levels.get(index) {
             Some(level) => format!("level {}, {}", index + 1, level.resolution),
             None => format!("level {}", index + 1),
+        }
+    }
+
+    /// Measured bytes per hour, written to compare with `level`'s range; a Level that takes
+    /// the largest has none to compare with, as in the UI.
+    pub fn per_hour(&self, level: Option<usize>, bytes_per_hour: u64) -> String {
+        match level.and_then(|index| self.levels.get(index)) {
+            Some(level) if !level.takes_largest() => {
+                words::per_hour_within(bytes_per_hour, level.range())
+            }
+            _ => words::per_hour(bytes_per_hour),
         }
     }
 
@@ -242,7 +265,11 @@ impl CompiledProfile {
             }
         };
         let old_name = self.level_name(held.level);
-        let per_hour = |fit: &Fit| fit.bytes_per_hour.map(words::per_hour).unwrap_or_default();
+        let per_hour = |fit: &Fit| {
+            fit.bytes_per_hour
+                .map(|bytes| self.per_hour(Some(fit.level), bytes))
+                .unwrap_or_default()
+        };
         if candidate.level < held.level {
             Upgrade::yes(format!("{new_name} is above {old_name} on disk"))
         } else if candidate.level > held.level {
@@ -276,7 +303,7 @@ impl CompiledProfile {
     pub fn unmet_words(&self, unmet: Unmet, measured: Measured) -> String {
         let size = measured
             .bytes_per_hour()
-            .map(|bytes| format!("{}, ", words::per_hour(bytes)))
+            .map(|bytes| format!("{}, ", self.per_hour(unmet.level(), bytes)))
             .unwrap_or_default();
         let assumed = if measured.running.assumed {
             ", running time assumed"

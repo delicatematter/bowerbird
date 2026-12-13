@@ -4468,7 +4468,7 @@ pub(crate) fn judged_step(judged: &Judged, profile: &CompiledProfile) -> NewStep
         per_hour: judged
             .measured
             .bytes_per_hour()
-            .map(bowerbird_core::words::per_hour),
+            .map(|bytes| profile.per_hour(judged.fit.map(|fit| fit.level), bytes)),
         running_assumed: judged.measured.running.assumed,
         parts: judged.held.len(),
         revision: judged.revision,

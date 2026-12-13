@@ -207,7 +207,8 @@ pub enum StepDetail {
         level_name: Option<String>,
         #[serde(default)]
         on_target: bool,
-        /// `17.5 GB/h`; absent when the size is unknown.
+        /// `17.5 GB/h`, to the decimals its Level's range is saved with; absent when the size
+        /// is unknown.
         #[serde(default)]
         per_hour: Option<String>,
         /// `per_hour` is over a running time assumed, the metadata source giving none.

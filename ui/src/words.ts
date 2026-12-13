@@ -564,6 +564,27 @@ export function levelWords(level: LevelSummary, minutes?: number | null): string
   return `${resolution}${range}${target}`;
 }
 
+/**
+ * Measured GB/h beside `level`'s range as `levelWords` writes it: as many decimals as either end
+ * (at least one), rounded away from an end it misses, so 2.234 beside "up to 2.23" reads "2.24"
+ * (#844). `words::per_hour_within` on the server.
+ */
+export function perHourWithin(bytesPerHour: number, level?: LevelSummary): string {
+  const ends = level && !level.two_hours.largest ? [level.two_hours.min_gb, level.two_hours.max_gb] : [null, null];
+  const [min, max] = ends.map((end) => (end == null ? null : end / 2));
+  const decimals = Math.max(1, ...[min, max].map((end) => (end == null ? 0 : (gb(end).split(".")[1] ?? "").length)));
+  const value = bytesPerHour / 1e9;
+  const scale = 10 ** decimals;
+  // Judging allows the same 1e-9 slack, so a figure within it of an end is inside.
+  const round =
+    max != null && value > max + 1e-9
+      ? (n: number) => Math.ceil(n - 1e-6)
+      : min != null && value < min - 1e-9
+        ? (n: number) => Math.floor(n + 1e-6)
+        : Math.round;
+  return (round(value * scale) / scale).toFixed(decimals);
+}
+
 /** A Profile's Levels, best first, on one line; in GB for a film's `minutes` when known. */
 export function profileWords(profile: ProfileSummary, minutes?: number | null): string {
   return profile.levels.map((level) => levelWords(level, minutes)).join(" · ");

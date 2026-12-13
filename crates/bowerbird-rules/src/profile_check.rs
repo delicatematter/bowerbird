@@ -3,7 +3,7 @@ use bowerbird_core::{CallContext, ErrorKind, Kind, Operation, OperationError, Pr
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::compiled_profile::LevelCheck;
+use crate::compiled_profile::{LevelCheck, Unmet};
 use crate::profiles::Profiles;
 use crate::running::{Measured, Running};
 
@@ -41,7 +41,8 @@ pub struct ProfileCheckOutput {
     /// What the Levels were given, size per Part.
     pub quality: Quality,
     pub running: Running,
-    /// `17.5 GB/h`; absent when the size is unknown.
+    /// `17.5 GB/h`, to the decimals its Level's range is saved with; absent when the size is
+    /// unknown.
     pub per_hour: Option<String>,
     /// The Level it meets, 1 being best; absent when the Profile would refuse it.
     pub level: Option<usize>,
@@ -110,9 +111,10 @@ impl Operation for ProfileCheck {
         Ok(ProfileCheckOutput {
             quality,
             running,
-            per_hour: measured
-                .bytes_per_hour()
-                .map(bowerbird_core::words::per_hour),
+            per_hour: measured.bytes_per_hour().map(|bytes| {
+                let level = fit.map_or_else(Unmet::level, |fit| Some(fit.level));
+                compiled.per_hour(level, bytes)
+            }),
             level: fit.ok().map(|fit| fit.level + 1),
             on_target: fit.is_ok_and(|fit| fit.on_target),
             lacked: fit.err().map(|unmet| compiled.unmet_words(unmet, measured)),

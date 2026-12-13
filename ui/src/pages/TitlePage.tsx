@@ -513,7 +513,7 @@ function Facts(props: {
       {show && summary.bytes > 0 && (
         <>
           <dt>Size</dt>
-          <dd className="figure">{sizeLabel(summary.bytes)}</dd>
+          <dd>{sizeLabel(summary.bytes)}</dd>
         </>
       )}
       <dt>Media path</dt>
@@ -755,13 +755,17 @@ function ShowState({ summary }: { summary: TitleSummary }) {
 /** Seasons that hold and want nothing, as one row that opens to theirs. */
 function Folded({ seasons, children }: { seasons: TitleSeason[]; children: ReactNode }) {
   const numbers = seasons.flatMap((group) => (group.season == null ? [] : [group.season]));
-  const episodes = seasons.reduce((sum, group) => sum + group.parts_total, 0);
+  const numbered = numbers.filter((season) => season !== 0).length;
+  // The Episodes line's basis, so the folded row and the open seasons add up to it.
+  const episodes = seasons.reduce((sum, group) => sum + group.parts_out_all, 0);
   return (
     <details className="season folded">
       <summary>
         <h2>{seasonsLabel(numbers)}</h2>
         <span className="count">
-          {countOf(seasons.length, "season")} · {countOf(episodes, "episode")}
+          {[numbered > 0 && countOf(numbered, "season"), episodes > 0 && countOf(episodes, "episode")]
+            .filter(Boolean)
+            .join(" · ")}
         </span>
       </summary>
       {children}

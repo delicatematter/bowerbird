@@ -13,6 +13,7 @@ import {
   levelWords,
   newestFirst,
   partWord,
+  perHourWithin,
   revisionWord,
   seasonWords,
   scanNews,
@@ -196,6 +197,18 @@ test("a Level's GB/h read as saved, never rounded (#828)", () => {
     two_hours: { largest: false, min_gb: 2.22 * 2, max_gb: 2.31 * 2, target_gb: 2.255 * 2 },
   } as unknown as LevelSummary;
   assert.equal(levelWords(level), "1080p 2.22 to 2.31 GB/h, target 2.255");
+});
+
+test("a Release's GB/h reads on the side of its Level's range it is on (#844)", () => {
+  const level = {
+    resolution: "1080p",
+    two_hours: { largest: false, min_gb: 1.5 * 2, max_gb: 2.23 * 2, target_gb: null },
+  } as unknown as LevelSummary;
+  assert.equal(perHourWithin(2.234e9, level), "2.24");
+  assert.equal(perHourWithin(2.24e9, level), "2.24");
+  assert.equal(perHourWithin(2.226e9, level), "2.23");
+  assert.equal(perHourWithin(1.499e9, level), "1.49");
+  assert.equal(perHourWithin(2.234e9), "2.2");
 });
 
 test("a scan's time in ms below a second, then seconds, then minutes; sizes reach TB", () => {

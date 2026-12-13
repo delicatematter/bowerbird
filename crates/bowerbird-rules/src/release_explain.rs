@@ -7,7 +7,7 @@ use bowerbird_core::{
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::compiled_profile::{CompiledProfile, Fit, Upgrade};
+use crate::compiled_profile::{CompiledProfile, Fit, Unmet, Upgrade};
 use crate::profiles::Profiles;
 use crate::rank::{DecidedBy, Rank};
 use crate::rule_chain::ChainDecision;
@@ -75,7 +75,8 @@ pub struct ExplainedRelease {
     /// The Level it meets, 1 being best; absent when the Profile refuses it.
     pub level: Option<usize>,
     pub on_target: bool,
-    /// `17.5 GB/h`; absent when the size is unknown.
+    /// `17.5 GB/h`, to the decimals its Level's range is saved with; absent when the size is
+    /// unknown.
     pub per_hour: Option<String>,
     /// Size per Part included.
     pub quality: Quality,
@@ -226,9 +227,10 @@ fn explain(
             why: String::new(),
             level: fit.ok().map(|fit| fit.level + 1),
             on_target: fit.is_ok_and(|fit| fit.on_target),
-            per_hour: measured
-                .bytes_per_hour()
-                .map(bowerbird_core::words::per_hour),
+            per_hour: measured.bytes_per_hour().map(|bytes| {
+                let level = fit.map_or_else(Unmet::level, |fit| Some(fit.level));
+                profile.per_hour(level, bytes)
+            }),
             quality,
             decision,
             upgrade,

@@ -221,10 +221,10 @@ The project (#369): pages read like a control panel, not a narrator. A page show
 **Because:** the Library is what is held, so the base is what could be held now: a show held in part reads as part of the show, Want or not. Unaired episodes are not missing yet. Specials sit outside a show by default (#159 1.3), so an unwanted, unheld one is not a gap; one the project asked for is, from the day it is out. The Title page's other counts (missing, searching, not out yet) stay the Want's.
 **Revisit if:** the project wants a show's card to read against its Want's Scope.
 
-### A card's count shortens to fit its one line
-**Chose:** `HeldOf` measures the line and takes the longest of "7 of 120 episodes", "7 of 120", "7/120" that fits beside the state; with room for none, the bar alone carries it.
-**Over:** wrapping under the state; an ellipsis; one short form on every card.
-**Because:** #566: the line never wraps and a number is never cut. Most cards have room for the noun every count carries; a fixed short form would drop it on all of them for the few long shows.
+### A card's count reads one way, its size drops to fit
+**Chose:** every show card reads "7 of 120"; `HeldOf` measures the line and drops the size before the count; with room for neither, the bar alone carries it.
+**Over:** the longest of "7 of 120 episodes", "7 of 120", "7/120" that fits; wrapping under the state; an ellipsis.
+**Because:** #566: the line never wraps and a number is never cut. #890: a long show's "7/1017" beside "14 of 18" read as two kinds of count on one page.
 **Revisit if:** the measuring shows up in the Library's render time with hundreds of cards.
 
 ### Activity folds runs of Title Events, and hides none

@@ -1208,7 +1208,7 @@ main {
   color: var(--mute);
 }
 
-/* One line: `Fitted` shortens the count or size until it fits. */
+/* One line: `Fitted` drops the size until it fits. */
 .card-state {
   display: flex;
   align-items: center;

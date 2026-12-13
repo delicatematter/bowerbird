@@ -429,31 +429,14 @@ function FileLine({ summary }: { summary: TitleSummary }) {
   return <Fitted key={forms[0]} forms={forms} />;
 }
 
-/** Longest first: "7 of 120 episodes · 41.2 GB", "7 of 120 · 41.2 GB", "7/120 · 41.2 GB", "7/120". */
+/** "7 of 120 · 41.2 GB" on every card; the size drops when the line is short. */
 function HeldOf({ held, total, bytes }: { held: number; total: number; bytes: number }) {
-  const size = bytes > 0 ? ` · ${sizeLabel(bytes)}` : "";
-  const count = (joint: string, of: ReactNode) => (
+  const count = (
     <>
-      <span className="figure">{held}</span>
-      {joint}
-      {of}
+      <span className="figure">{held}</span> of {total}
     </>
   );
-  const forms = [
-    <>
-      {count(" of ", countOf(total, "episode"))}
-      {size}
-    </>,
-    <>
-      {count(" of ", total)}
-      {size}
-    </>,
-    <>
-      {count("/", total)}
-      {size}
-    </>,
-    ...(size ? [count("/", total)] : []),
-  ];
+  const forms = bytes > 0 ? [<>{count} · {sizeLabel(bytes)}</>, count] : [count];
   return <Fitted forms={forms} />;
 }
 
