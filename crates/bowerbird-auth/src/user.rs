@@ -266,8 +266,8 @@ pub fn set_display_name(
     })
 }
 
-/// Also ends every Session the user has: a new password signs them out everywhere. Call it
-/// inside a transaction.
+/// Also ends every Session the user has; `user_set` revokes their Tokens. Call it inside a
+/// transaction.
 pub fn set_password(connection: &Connection, id: &UserId, hash: &str) -> Result<(), StoreError> {
     update(connection, id, |user| {
         user.password_hash = Some(hash.to_owned());

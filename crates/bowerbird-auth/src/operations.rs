@@ -1,6 +1,7 @@
 use bowerbird_core::id::{TokenId, UserId};
 use bowerbird_core::{
-    CallContext, ErrorKind, Event, NoInput, Operation, OperationError, Registry, RegistryError,
+    CallContext, Caller, ErrorKind, Event, NoInput, Operation, OperationError, Registry,
+    RegistryError,
 };
 use bowerbird_store::{StoreError, event_log};
 use schemars::JsonSchema;
@@ -40,6 +41,19 @@ impl Subject {
             Self::Email(email) => Ok(user::get(connection, &email)?.id),
             Self::Id(user_id) => Ok(user_id),
         }
+    }
+}
+
+/// Managing users and passwords is a person's call: an agent could otherwise add a user, sign
+/// in as it and remove the owner (#856).
+fn by_a_person(context: &CallContext, what: &str) -> Result<(), OperationError> {
+    match context.caller {
+        Caller::User(_) => Ok(()),
+        Caller::Token { .. } => Err(OperationError::new(
+            ErrorKind::Forbidden,
+            format!("an agent's Token cannot {what}"),
+        )
+        .with_hint("sign in to the web UI")),
     }
 }
 
@@ -101,7 +115,8 @@ pub struct UserAdd {
 impl Operation for UserAdd {
     const NAME: &'static str = "user_add";
     const DESCRIPTION: &'static str = "Add a user who signs in with their email, and a password \
-        or OIDC. Users made by OIDC sign-in need no adding.";
+        or OIDC. Users made by OIDC sign-in need no adding. A person's Session only: an agent's \
+        Token is refused.";
     type Input = UserAddInput;
     type Output = User;
 
@@ -110,6 +125,7 @@ impl Operation for UserAdd {
         context: CallContext,
         input: UserAddInput,
     ) -> Result<User, OperationError> {
+        by_a_person(&context, "add a user")?;
         let display_name = input
             .display_name
             .map(|name| non_empty("display_name", &name))
@@ -191,7 +207,8 @@ pub struct UserSetInput {
     /// The name the web UI shows for the user.
     #[serde(default)]
     pub display_name: Option<String>,
-    /// A new password for the caller themselves, any but empty. Signs them out everywhere.
+    /// A new password for the caller themselves, any but empty. Ends their Sessions and
+    /// revokes their Tokens.
     #[serde(default)]
     #[schemars(extend("writeOnly" = true))]
     pub password: Option<String>,
@@ -208,7 +225,8 @@ pub struct UserSet {
 impl Operation for UserSet {
     const NAME: &'static str = "user_set";
     const DESCRIPTION: &'static str = "Change a user's display name, or your own password with \
-        `current_password`. A new password signs you out everywhere.";
+        `current_password`. A new password ends your Sessions and revokes your Tokens; only a \
+        person's Session may set one, never an agent's Token.";
     type Input = UserSetInput;
     type Output = User;
 
@@ -217,6 +235,9 @@ impl Operation for UserSet {
         context: CallContext,
         input: UserSetInput,
     ) -> Result<User, OperationError> {
+        if input.password.is_some() {
+            by_a_person(&context, "change a password")?;
+        }
         let subject = Subject::of(input.email, &context);
         let display_name = input
             .display_name
@@ -260,7 +281,9 @@ impl Operation for UserSet {
             }
             None => None,
         };
-        let by = context.caller.to_string();
+        let caller = context.caller.clone();
+        let by = caller.to_string();
+        let now = self.auth.now();
         let (user, logged) = self
             .auth
             .store()
@@ -283,25 +306,28 @@ impl Operation for UserSet {
                     user::set_password(&transaction, &user_id, &hash)?;
                 }
                 let user = user::by_id(&transaction, &user_id)?;
-                let logged = if display_name.is_some() || password {
-                    Some(event_log::append(
+                let mut logged = Vec::new();
+                if display_name.is_some() || password {
+                    logged.push(event_log::append(
                         &transaction,
                         &Event::UserChanged {
                             by,
-                            user_id,
+                            user_id: user_id.clone(),
                             user: user.email.to_string(),
                             display_name,
                             password,
                         },
-                    )?)
-                } else {
-                    None
-                };
+                    )?);
+                }
+                if password {
+                    // After a leak, the new password should be the only way back in.
+                    logged.extend(token::revoke_all(&transaction, &user_id, &caller, now)?);
+                }
                 transaction.commit()?;
                 Ok((user, logged))
             })
             .await?;
-        if let Some(logged) = logged {
+        for logged in logged {
             self.auth.bus().publish(logged);
         }
         Ok(user)
@@ -321,7 +347,8 @@ pub struct UserRemove {
 impl Operation for UserRemove {
     const NAME: &'static str = "user_remove";
     const DESCRIPTION: &'static str = "Remove a user with their Sessions and Tokens; never the \
-        last. Logs `user_removed`, from which `event_list` still names their earlier Events.";
+        last. A person's Session only: an agent's Token is refused. Logs `user_removed`, from \
+        which `event_list` still names their earlier Events.";
     type Input = UserRemoveInput;
     type Output = User;
 
@@ -330,6 +357,7 @@ impl Operation for UserRemove {
         context: CallContext,
         input: UserRemoveInput,
     ) -> Result<User, OperationError> {
+        by_a_person(&context, "remove a user")?;
         let (user, logged) = self
             .auth
             .store()

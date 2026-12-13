@@ -1352,8 +1352,8 @@ mod tests {
         }
         assert_eq!(
             login.mcp(Some(&token)).await.0,
-            StatusCode::OK,
-            "a Token stays"
+            StatusCode::UNAUTHORIZED,
+            "a Token ends too"
         );
         let input = json!({"email": ADA, "password": "new horse"});
         let after = send(&login.app, "POST", SIGN_IN_PATH, None, Some(input))
@@ -1580,6 +1580,60 @@ mod tests {
         let old = json!({"email": ADA, "password": "correct horse"});
         let reply = send(&login.app, "POST", SIGN_IN_PATH, None, Some(old)).await;
         assert_eq!(reply.status, StatusCode::OK, "the password is unchanged");
+    }
+
+    /// #856: an agent could add a user, sign in as it and remove the owner.
+    #[tokio::test]
+    async fn a_token_does_not_manage_users() {
+        let dir = tempfile::tempdir().unwrap();
+        let login = login(&dir).await;
+        let token = login.token().await;
+        let bob = json!({"email": "bob@example.com", "password": "bobs horse"});
+        let ada = json!({"email": ADA});
+        let new_password = json!({"password": "new horse", "current_password": "correct horse"});
+        for (name, input) in [
+            ("user_add", bob.clone()),
+            ("user_remove", ada.clone()),
+            ("user_set", new_password),
+        ] {
+            let reply = login.operation(name, &token, input).await;
+            assert_eq!(
+                reply.status,
+                StatusCode::FORBIDDEN,
+                "{name}: {}",
+                reply.body
+            );
+            assert!(reply.body.contains("agent's Token"), "{}", reply.body);
+        }
+        let users = login
+            .operation("user_list", &login.session, json!({}))
+            .await
+            .json();
+        assert_eq!(users["users"].as_array().unwrap().len(), 1, "nobody added");
+        let old = json!({"email": ADA, "password": "correct horse"});
+        let reply = send(&login.app, "POST", SIGN_IN_PATH, None, Some(old)).await;
+        assert_eq!(reply.status, StatusCode::OK, "the password is unchanged");
+        let renamed = login
+            .operation("user_set", &token, json!({"display_name": "Ada"}))
+            .await;
+        assert_eq!(renamed.status, StatusCode::OK, "{}", renamed.body);
+
+        let added = login.operation("user_add", &login.session, bob).await;
+        assert_eq!(
+            added.status,
+            StatusCode::OK,
+            "a Session adds: {}",
+            added.body
+        );
+        let refused = login.operation("user_remove", &token, ada.clone()).await;
+        assert_eq!(refused.status, StatusCode::FORBIDDEN, "{}", refused.body);
+        let removed = login.operation("user_remove", &login.session, ada).await;
+        assert_eq!(
+            removed.status,
+            StatusCode::OK,
+            "a Session removes: {}",
+            removed.body
+        );
     }
 
     #[tokio::test]

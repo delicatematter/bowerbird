@@ -3885,7 +3885,10 @@ export type UserSetInput = {
   display_name?: string | null;
   /** The user to change. Defaults to the caller. */
   email?: Email | null;
-  /** A new password for the caller themselves, any but empty. Signs them out everywhere. */
+  /**
+   * A new password for the caller themselves, any but empty. Ends their Sessions and
+   * revokes their Tokens.
+   */
   password?: string | null;
 };
 

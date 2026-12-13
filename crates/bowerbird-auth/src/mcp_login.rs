@@ -138,7 +138,8 @@ impl McpLogin {
         })
     }
 
-    /// RFC 8414. No scopes: every signed-in caller may call every operation.
+    /// RFC 8414. No scopes: every signed-in caller may call every operation but user management,
+    /// which needs a Session.
     pub fn authorization_server(&self) -> serde_json::Value {
         serde_json::json!({
             "issuer": self.issuer,

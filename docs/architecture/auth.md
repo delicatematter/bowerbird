@@ -1,10 +1,16 @@
 # Auth
 
 ### Every signed-in caller may call every operation
-**Chose:** no roles or scopes; a User or Token caller can do anything, including adding users, except change another user's password (below).
+**Chose:** no roles or scopes; a User or Token caller can do anything, except change another user's password (below) and manage users (next).
 **Over:** per-operation permissions.
 **Because:** #159 9.3, and a homelab is small: one operator and their agents.
 **Revisit if:** a less trusted person or agent needs access.
+
+### User management needs a Session
+**Chose:** `user_add`, `user_remove` and a password change need a person's Session; a Token is refused. Only a Session consents to a new Token.
+**Over:** a Token calling them like any operation.
+**Because:** a Token could add a user, sign in as it and remove the owner, and with no reset that means a wipe (#856).
+**Revisit if:** an agent must onboard people.
 
 ### Nothing over HTTP without a sign-in
 **Chose:** REST and the Live stream refuse every request without a valid Session or Token, and MCP without a Token, before setup ("set up first") and after ("sign in first"). There is no anonymous Caller and no setting for one.
@@ -13,7 +19,7 @@
 **Revisit if:** a proxy's identity should become the Caller.
 
 ### First run is the one anonymous write
-**Chose:** while no user exists, every UI address is the setup page, and `POST /auth/setup` (email and password; the display name defaults to the email's local part) creates the first user and signs them in. It is the only anonymous write besides sign-in, and refuses once any user exists. Setup shows again after a wipe.
+**Chose:** while no user exists, every UI address is the setup page, and `POST /auth/setup` (email and password; the display name defaults to the email's local part) creates the first user and signs them in. It is the only anonymous write besides sign-in, and refuses once any user exists. Setup shows again after a wipe. Setup assumes an environment nobody else can reach; nothing defends the setup step.
 **Over:** a one-time code printed to the log, or refusing a non-loopback address until a user exists.
 **Because:** the project asked for the simple path (#351) and the service is not exposed to the internet. Invariant 3 still holds for everything else: every operation, the Live stream and MCP refuse anonymous calls while setup shows. `serve` warns when it starts that way off loopback.
 **Revisit if:** an instance is reachable by people the operator does not trust.
@@ -31,7 +37,7 @@
 **Revisit if:** people mistype paths often; an operation listing folders under an allowed prefix would do.
 
 ### No lockouts, recovery, reset or email
-**Chose:** any password but an empty one, and nothing else. A signed-in user changes their own password with `user_set`, which ends their Sessions. Nobody resets another's, and no host command, operation or mail resets one: a lost password is lost, and the store is wiped.
+**Chose:** any password but an empty one, and nothing else. A signed-in user changes their own password with `user_set`, which ends their Sessions and revokes their Tokens. Nobody resets another's, and no host command, operation or mail resets one: a lost password is lost, and the store is wiped.
 **Over:** lockouts, password rules, reset mails.
 **Because:** the project's call, as above. Argon2id and the hashing limit below already make guessing slow.
 **Revisit if:** sign-in is reachable from the internet.
@@ -61,7 +67,7 @@
 **Revisit if:** a public provider is used without `allowed_domains`.
 
 ### One table of credentials
-**Chose:** every Session and Token is a JWT under the Signing key plus a `credential` row (id, user, kind, a Token's name, added, expires, revoked). It is valid while its row is there, not revoked and not expired: one lookup by id on every request. Sign-out deletes the Session's row, a password change deletes the user's Session rows, removing a user removes all theirs. Revoke marks a Token's row and keeps it, so Activity and `event_list`'s `callers` still name the Token. Retention forgets a Session's row once it expires, a Token's once it expired before the Event log's cutoff.
+**Chose:** every Session and Token is a JWT under the Signing key plus a `credential` row (id, user, kind, a Token's name, added, expires, revoked). It is valid while its row is there, not revoked and not expired: one lookup by id on every request. Sign-out deletes the Session's row, a password change deletes the user's Session rows and revokes their Tokens, removing a user removes all theirs. Revoke marks a Token's row and keeps it, so Activity and `event_list`'s `callers` still name the Token. Retention forgets a Session's row once it expires, a Token's once it expired before the Event log's cutoff.
 **Over:** a deny-list of signed-out Sessions plus a per-user cutoff on time-sorted ids, beside a `token` row deleted at Revoke, with a revoked Token's name read back from its Events.
 **Because:** the project's call (#521) for Token rows: one mechanism ends both kinds, and the row a list needs is the row that ends it.
 **Revisit if:** the lookup shows in request latency.
@@ -112,6 +118,12 @@
 **Over:** the JWT in the URL fragment of the redirect back; the pending value in a cookie.
 **Because:** only the tab that started a sign-in holds its pending value, so nobody can sign a visitor in as themselves, and the JWT never appears in a URL or the browser's history.
 **Revisit if:** a provider cannot redirect to a page that runs script.
+
+### A new password revokes the user's Tokens
+**Chose:** a password change revokes every Token of that user, each logged as `token_revoked`; agents log in again.
+**Over:** Tokens surviving it, revoked by hand under Account.
+**Because:** a person changing a password after a leak expects every way in to end, and a Token minted by whoever had the password is one.
+**Revisit if:** routine password changes make re-logging agents a chore.
 
 ### Setup refuses a body that is not JSON
 **Chose:** `/auth/setup` and the other sign-in routes refuse any body that is not `application/json`.

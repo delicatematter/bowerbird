@@ -114,19 +114,47 @@ pub fn revoke(
 ) -> Result<(Token, LoggedEvent), StoreError> {
     let transaction = connection.transaction()?;
     let token = get(&transaction, id)?;
-    transaction.execute(
+    let logged = mark_revoked(&transaction, &token, &by.to_string())?;
+    transaction.commit()?;
+    Ok((token, logged))
+}
+
+/// Revokes every Token of `user` valid at `now`, as [`revoke`] does each. Call it inside a
+/// transaction.
+pub fn revoke_all(
+    connection: &Connection,
+    user: &UserId,
+    by: &Caller,
+    now: i64,
+) -> Result<Vec<LoggedEvent>, StoreError> {
+    let mut statement = connection.prepare(&format!(
+        "{SELECT} AND credential.user_id = ?1 AND credential.expires_at > ?2"
+    ))?;
+    let tokens = statement
+        .query_map((user, now), read)?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    tokens
+        .iter()
+        .map(|token| mark_revoked(connection, token, &by.to_string()))
+        .collect()
+}
+
+fn mark_revoked(
+    connection: &Connection,
+    token: &Token,
+    by: &str,
+) -> Result<LoggedEvent, StoreError> {
+    connection.execute(
         "UPDATE credential SET revoked = 1 WHERE id = ?1 AND kind = 'token'",
-        [id],
+        [&token.id],
     )?;
-    let logged = event_log::append(
-        &transaction,
+    event_log::append(
+        connection,
         &Event::TokenRevoked {
-            by: by.to_string(),
+            by: by.to_owned(),
             token_id: token.id.clone(),
             token: token.name.clone(),
             user: token.user.to_string(),
         },
-    )?;
-    transaction.commit()?;
-    Ok((token, logged))
+    )
 }
