@@ -33,6 +33,8 @@ pub enum Subject {
     MetadataSource(MetadataSourceName),
     /// An `indexer_failing`'s.
     Indexer(IndexerId),
+    /// A `client_unavailable`'s: there is one download client.
+    DownloadClient,
 }
 
 /// A Warning to raise.
@@ -49,7 +51,8 @@ pub struct NewWarning {
 }
 
 /// A Warning as stored. [`Warning`] adds its Title, Parts and answers. One of `title_id`,
-/// `root_id`, `metadata_source` and `indexer_id` is set: its Subject.
+/// `root_id`, `metadata_source` and `indexer_id` is set: its Subject; none for the
+/// download client.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct WarningRecord {
     pub id: WarningId,
@@ -122,6 +125,7 @@ pub fn raise(connection: &Connection, new: &NewWarning) -> Result<LoggedEvent, S
         Subject::Root(id) => warning.root_id = Some(id.clone()),
         Subject::MetadataSource(source) => warning.metadata_source = Some(*source),
         Subject::Indexer(id) => warning.indexer_id = Some(id.clone()),
+        Subject::DownloadClient => {}
     }
     write(connection, &warning)?;
     let warning = get(connection, &warning.id)?;
@@ -314,6 +318,7 @@ fn open_ids(
         Subject::Root(id) => (None, Some(id.as_str()), None, None),
         Subject::MetadataSource(source) => (None, None, Some(source.as_str()), None),
         Subject::Indexer(id) => (None, None, None, Some(id.as_str())),
+        Subject::DownloadClient => (None, None, None, None),
     };
     let mut statement = connection.prepare(
         "SELECT id FROM warning WHERE json_extract(body, '$.kind') = ?1 AND title_id IS ?2
@@ -435,6 +440,38 @@ pub fn indexer_working(
     open_about(connection, &subject, WarningKind::IndexerFailing)?
         .iter()
         .map(|warning| close(connection, &warning.id))
+        .collect()
+}
+
+/// Raises the download client's `client_unavailable`, unless one is open: the first
+/// failure says why. Logs `warning_raised` in the caller's transaction.
+pub fn client_unavailable(
+    connection: &Connection,
+    reason: &str,
+) -> Result<Option<LoggedEvent>, StoreError> {
+    let (subject, kind) = (Subject::DownloadClient, WarningKind::ClientUnavailable);
+    if !open_ids(connection, &subject, kind)?.is_empty() {
+        return Ok(None);
+    }
+    let new = NewWarning {
+        kind,
+        subject,
+        want_id: None,
+        part_ids: Vec::new(),
+        paths: Vec::new(),
+        reason: Some(reason.to_owned()),
+        message: format!("download client: {reason}"),
+    };
+    raise(connection, &new).map(Some)
+}
+
+/// The download client answered: closes its `client_unavailable`, if open, logging
+/// `warning_closed` in the caller's transaction.
+pub fn client_available(connection: &Connection) -> Result<Vec<LoggedEvent>, StoreError> {
+    let kind = WarningKind::ClientUnavailable;
+    open_ids(connection, &Subject::DownloadClient, kind)?
+        .iter()
+        .map(|id| close(connection, id))
         .collect()
 }
 

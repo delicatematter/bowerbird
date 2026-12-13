@@ -457,6 +457,7 @@ export const WARNING_KIND_LABEL: Record<WarningKind, string> = {
   parts_unlisted: "Unlisted",
   indexer_failing: "Failing",
   read_only: "Read-only",
+  client_unavailable: "Not answering",
 };
 
 /** Who an Event Bowerbird caused itself is by (vocabulary.md, Caller). */
@@ -508,9 +509,11 @@ export const WARNING_ANSWER_LABEL: Record<WarningAnswer, string> = {
   remove: "Remove",
 };
 
-/** `keep` means "keep looking" only for `still_wanted`; on `videos_beside` and `parts_unlisted` it leaves the files be. */
+/** `keep` means "keep looking" only for `still_wanted`; on the others it leaves the files or the Root be. */
 export function warningAnswerLabel(kind: WarningKind, answer: WarningAnswer): string {
-  return (kind === "videos_beside" || kind === "parts_unlisted") && answer === "keep" ? "Keep them" : WARNING_ANSWER_LABEL[answer];
+  if (answer !== "keep") return WARNING_ANSWER_LABEL[answer];
+  if (kind === "read_only") return "Keep read-only";
+  return kind === "videos_beside" || kind === "parts_unlisted" ? "Keep them" : WARNING_ANSWER_LABEL.keep;
 }
 
 /** How a Job ended (vocabulary.md, Job outcome words). */

@@ -53,3 +53,9 @@ The client waits for an added torrent to be listed: qBittorrent answers before l
 **Over:** `filter=downloading`; every hash in one request; reading files with every status.
 **Because:** seen against qBittorrent 5.3.1: `filter=downloading` holds `downloading`, `stalledDL` and `stoppedDL` but not `error`, so a failed Download would read as gone. qBittorrent itself read 2,001 hashes (82 KB of URL) in one request, but a reverse proxy in front of it may refuse a request line past 8 KB, nginx's default. It refreshes these figures about every 1.5 s, so a read is never staler than that.
 **Revisit if:** a proxy refuses 4 KB of URL.
+
+### `client_unavailable` comes from the worker's own calls
+**Chose:** each call the worker makes to the client (add, the tick's `downloads`, `files`, `list`, remove) raises the Warning when it fails as unavailable and closes it on any answer; with none configured it is raised at start (#776). `download_list` reads the client and writes nothing.
+**Over:** a poll of the client just for the Warning; raising it from the Downloads page's read.
+**Because:** a Warning is raised by the state it describes, never by a read, and the worker only needs the client while a Job fetches or a Download is watched. A client that goes down while nothing is downloading raises nothing until a Job needs it; the Downloads page still says `down`.
+**Revisit if:** people miss a down client before a Want waits on it.

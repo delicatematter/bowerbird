@@ -19,9 +19,9 @@
 **Revisit if:** a filesystem exposes per-file sharing cheaply, or Workspaces on plain filesystems become common.
 
 ### Refuse placement into a read-only Root before fetching
-**Chose:** the Probe's `read_only` decides: `want_add`, `title_set` `follow` and a `file_gone`'s `want` refuse, and the worker starts no Job for, a Title whose Root choice is read-only (#773); one `read_only` Warning per Root, closed by the next Probe that writes there (#523).
-**Over:** refusing at placement, after the Download; a Warning per Want; raising it at the Probe for every read-only Root.
-**Because:** a Download that cannot be placed only costs ratio and disk. Filtering after pacing would let an unplaceable Title head the comb's queue and spend every search. A Library kept read-only on purpose (adopt and scan only) raises nothing until something is wanted there.
+**Chose:** the Probe's `read_only` decides: `want_add`, `title_set` `follow` and a `file_gone`'s `want` refuse, and the worker starts no Job for, a Title whose Root choice is read-only (#523, #773). The Probe raises one `read_only` Warning per Root when it first finds the Root read-only; `keep` closes it for good, and a Probe that writes there closes it (#776).
+**Over:** refusing at placement, after the Download; a Warning per Want; raising it when a Job or a search is refused, which made the Warnings depend on which Title pages someone had opened.
+**Because:** a Download that cannot be placed only costs ratio and disk. Filtering after pacing would let an unplaceable Title head the comb's queue and spend every search. A Warning is raised by the state it describes, never by a read. Raising only on the change to read-only lets a Library kept read-only on purpose answer `keep` once, though the Probe retries every ten minutes and at each start.
 **Revisit if:** a narrower Tag the Classifier adds at match sends an accepted Title to a read-only Root often enough to matter; the worker leaves it out, but `want_add` said yes.
 
 ### `block_share` on ZFS, `reflink` on btrfs and XFS

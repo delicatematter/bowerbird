@@ -2286,11 +2286,17 @@ export type Warning = {
   paths: string[];
   /** RFC 3339, UTC. */
   raised_at: string;
-  /** Why, for a `scan_refused`, `metadata_unavailable` or `indexer_failing`. */
+  /**
+   * Why, for a `scan_refused`, `metadata_unavailable`, `indexer_failing` or
+   * `client_unavailable`.
+   */
   reason: string | null;
   /** The Root a `scan_refused` or `read_only` is about. */
   root_id?: RootId | null;
-  /** The Title it asks about; absent for a Warning about a Root. */
+  /**
+   * The Title it asks about; absent for a Warning about a Root, a Metadata source, an
+   * Indexer or the download client.
+   */
   title?: Title | null;
   /** The Want it asks about, if any; answering may change it. */
   want_id: WantId | null;
@@ -2324,11 +2330,17 @@ export type WarningDetail = {
   paths: string[];
   /** RFC 3339, UTC. */
   raised_at: string;
-  /** Why, for a `scan_refused`, `metadata_unavailable` or `indexer_failing`. */
+  /**
+   * Why, for a `scan_refused`, `metadata_unavailable`, `indexer_failing` or
+   * `client_unavailable`.
+   */
   reason: string | null;
   /** The Root a `scan_refused` or `read_only` is about. */
   root_id?: RootId | null;
-  /** The Title it asks about; absent for a Warning about a Root. */
+  /**
+   * The Title it asks about; absent for a Warning about a Root, a Metadata source, an
+   * Indexer or the download client.
+   */
   title?: Title | null;
   /**
    * A `file_gone`'s Title's open Want, which answering `want` puts the gone Parts back
@@ -2342,7 +2354,7 @@ export type WarningDetail = {
 /** A Warning's id, `warning_` and 17 letters or digits. */
 export type WarningId = string;
 
-export type WarningKind = "still_wanted" | "file_gone" | "videos_beside" | "scan_refused" | "metadata_unavailable" | "parts_unlisted" | "indexer_failing" | "read_only";
+export type WarningKind = "still_wanted" | "file_gone" | "videos_beside" | "scan_refused" | "metadata_unavailable" | "parts_unlisted" | "indexer_failing" | "read_only" | "client_unavailable";
 
 /** When a Schedule runs: every this many units, counted from the last run's start. */
 export type When = {
@@ -3143,11 +3155,17 @@ export type WarningAnswerOutput = {
   paths: string[];
   /** RFC 3339, UTC. */
   raised_at: string;
-  /** Why, for a `scan_refused`, `metadata_unavailable` or `indexer_failing`. */
+  /**
+   * Why, for a `scan_refused`, `metadata_unavailable`, `indexer_failing` or
+   * `client_unavailable`.
+   */
   reason: string | null;
   /** The Root a `scan_refused` or `read_only` is about. */
   root_id?: RootId | null;
-  /** The Title it asks about; absent for a Warning about a Root. */
+  /**
+   * The Title it asks about; absent for a Warning about a Root, a Metadata source, an
+   * Indexer or the download client.
+   */
   title?: Title | null;
   /** The Want it asks about, if any; answering may change it. */
   want_id: WantId | null;
@@ -3178,11 +3196,17 @@ export type WarningDismissOutput = {
   paths: string[];
   /** RFC 3339, UTC. */
   raised_at: string;
-  /** Why, for a `scan_refused`, `metadata_unavailable` or `indexer_failing`. */
+  /**
+   * Why, for a `scan_refused`, `metadata_unavailable`, `indexer_failing` or
+   * `client_unavailable`.
+   */
   reason: string | null;
   /** The Root a `scan_refused` or `read_only` is about. */
   root_id?: RootId | null;
-  /** The Title it asks about; absent for a Warning about a Root. */
+  /**
+   * The Title it asks about; absent for a Warning about a Root, a Metadata source, an
+   * Indexer or the download client.
+   */
   title?: Title | null;
   /** The Want it asks about, if any; answering may change it. */
   want_id: WantId | null;
@@ -3213,11 +3237,17 @@ export type WarningGetOutput = {
   paths: string[];
   /** RFC 3339, UTC. */
   raised_at: string;
-  /** Why, for a `scan_refused`, `metadata_unavailable` or `indexer_failing`. */
+  /**
+   * Why, for a `scan_refused`, `metadata_unavailable`, `indexer_failing` or
+   * `client_unavailable`.
+   */
   reason: string | null;
   /** The Root a `scan_refused` or `read_only` is about. */
   root_id?: RootId | null;
-  /** The Title it asks about; absent for a Warning about a Root. */
+  /**
+   * The Title it asks about; absent for a Warning about a Root, a Metadata source, an
+   * Indexer or the download client.
+   */
   title?: Title | null;
   /**
    * A `file_gone`'s Title's open Want, which answering `want` puts the gone Parts back

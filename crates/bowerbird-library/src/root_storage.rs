@@ -53,7 +53,9 @@ impl RootProbe {
     }
 }
 
-/// Records a probe; one that could write in the Root closes its `read_only` Warning.
+/// Records a probe. One that finds the Root read-only where the last did not raises its
+/// `read_only` Warning, so one a person kept stays closed across retries and restarts; one
+/// that could write there closes it.
 pub fn record(
     connection: &mut Connection,
     root_id: &RootId,
@@ -72,13 +74,40 @@ pub fn record(
         probed_at: date::timestamp(date::now_seconds()),
     };
     let transaction = connection.transaction()?;
+    // #799: a probe error between two read-only probes loses this, re-raising a kept one.
+    let was_read_only = get(&transaction, root_id)?.is_some_and(|last| last.read_only_at(path));
     write(&transaction, &probe)?;
+    let subject = Subject::Root(root_id.clone());
+    let open = warning::open_about(&transaction, &subject, WarningKind::ReadOnly)?;
     let mut logged = Vec::new();
-    if probed.as_ref().is_ok_and(|found| !found.read_only) {
-        let subject = Subject::Root(root_id.clone());
-        for open in warning::open_about(&transaction, &subject, WarningKind::ReadOnly)? {
-            logged.push(warning::close(&transaction, &open.id)?);
+    match probed {
+        Ok(found) if found.read_only => {
+            if !was_read_only && open.is_empty() {
+                let root = ReadOnlyRoot {
+                    root_id: root_id.clone(),
+                    path: path.to_owned(),
+                    holds_files: false,
+                };
+                logged.push(warning::raise(
+                    &transaction,
+                    &NewWarning {
+                        kind: WarningKind::ReadOnly,
+                        subject,
+                        want_id: None,
+                        part_ids: Vec::new(),
+                        paths: Vec::new(),
+                        reason: None,
+                        message: root.fact(),
+                    },
+                )?);
+            }
         }
+        Ok(_) => {
+            for open in open {
+                logged.push(warning::close(&transaction, &open.id)?);
+            }
+        }
+        Err(_) => {}
     }
     transaction.commit()?;
     Ok(logged)
@@ -139,50 +168,25 @@ pub fn read_only_root_of(placement: RootChooser) -> ReadOnlyRootOf {
     })
 }
 
-/// The Titles among `title_ids` whose files would go to a read-only Root, with where; each
-/// such Root gets one open `read_only` Warning. No Job starts for them.
+/// The Titles among `title_ids` whose files would go to a read-only Root, with where. No
+/// Job starts for them. A read: the probe raises the Root's Warning.
 pub fn unplaceable(
-    connection: &mut Connection,
+    connection: &Connection,
     library: &Library,
     title_ids: &BTreeSet<TitleId>,
-) -> Result<(BTreeMap<TitleId, RootChoice>, Vec<LoggedEvent>), StoreError> {
+) -> Result<BTreeMap<TitleId, RootChoice>, StoreError> {
     let read_only = read_only_roots(connection, library)?;
     let mut unplaceable = BTreeMap::new();
     if read_only.is_empty() {
-        return Ok((unplaceable, Vec::new()));
+        return Ok(unplaceable);
     }
-    let transaction = connection.transaction()?;
     for title_id in title_ids {
-        let title = want::title(&transaction, title_id)?;
-        if let Some(choice) = read_only_choice(&transaction, library, &read_only, &title)? {
+        let title = want::title(connection, title_id)?;
+        if let Some(choice) = read_only_choice(connection, library, &read_only, &title)? {
             unplaceable.insert(title_id.clone(), choice);
         }
     }
-    let mut logged = Vec::new();
-    let roots: BTreeMap<&RootId, &RootChoice> = unplaceable
-        .values()
-        .map(|choice| (&choice.root_id, choice))
-        .collect();
-    for (root_id, choice) in roots {
-        let subject = Subject::Root(root_id.clone());
-        if !warning::open_about(&transaction, &subject, WarningKind::ReadOnly)?.is_empty() {
-            continue;
-        }
-        logged.push(warning::raise(
-            &transaction,
-            &NewWarning {
-                kind: WarningKind::ReadOnly,
-                subject,
-                want_id: None,
-                part_ids: Vec::new(),
-                paths: Vec::new(),
-                reason: None,
-                message: read_only_root(choice).fact(),
-            },
-        )?);
-    }
-    transaction.commit()?;
-    Ok((unplaceable, logged))
+    Ok(unplaceable)
 }
 
 /// The one write of a probe; its column is a copy from `probe`.

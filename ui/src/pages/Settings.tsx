@@ -4,7 +4,7 @@ import { MetadataNotice } from "../attribution";
 import { ErrorBox, Loading, useLoad } from "../common";
 import { DraftProvider } from "../fields";
 import { Link } from "../router";
-import type { SystemInfoOutput, User, WarningListOutput } from "../types";
+import type { SystemInfoOutput, User } from "../types";
 import { Account } from "./Account";
 import { ClientPill, Downloads } from "./Downloads";
 import { Indexers } from "./Indexers";
@@ -14,7 +14,7 @@ import { ConfigItems, Roots, SettingValues, useUnknownPages, type SettingsPage }
 import { Schedules } from "./Schedules";
 import { Secrets } from "./Secrets";
 import { IMPORT_STEP_PATH, ONBOARDING_PATH } from "./Onboarding";
-import { Warnings, warningsChanged } from "./Warnings";
+import { Warnings, useOpenWarnings } from "./Warnings";
 import { Tooltip } from "../tooltip";
 import { countOf } from "../words";
 
@@ -39,11 +39,6 @@ export const FIRST_SETTINGS = `/settings/${SETTINGS[0]?.page ?? "library"}`;
 
 export function isSettingsPage(page: string): page is SettingsPage {
   return SETTINGS.some((entry) => entry.page === page);
-}
-
-function useOpenWarnings(): number {
-  const all = useLoad("warning_list", () => call<WarningListOutput>("warning_list", { limit: 1 }), warningsChanged);
-  return all.status === "ready" ? all.value.total : 0;
 }
 
 export type Waiting = { page: SettingsPage; count: number; words: string[] };

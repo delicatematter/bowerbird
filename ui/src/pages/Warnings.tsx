@@ -12,6 +12,7 @@ import {
   useAction,
   useChoices,
   useLoad,
+  useRoots,
 } from "../common";
 import { Confirm, useConfirm } from "../confirm";
 import type { LiveMessage } from "../live";
@@ -37,6 +38,16 @@ const shownChanged = (change: LiveMessage, warnings: WarningDetail[]) =>
   (warnings.some((warning) => warning.title_want) &&
     (change.kind === "event" ? change.event.name !== "feed_gap" : change.kind === "nudge" && change.nudge.name === "job"));
 
+/** Open Warnings nobody dismissed: what the header and the side list count. */
+export function useOpenWarnings(): number {
+  const shown = useLoad(
+    "warning_list:shown",
+    () => call<WarningListOutput>("warning_list", { dismissed: false, limit: 1 }),
+    warningsChanged,
+  );
+  return shown.status === "ready" ? shown.value.total : 0;
+}
+
 const PAGE = 50;
 
 export function Warnings() {
@@ -47,11 +58,12 @@ export function Warnings() {
     () => call<WarningListOutput>("warning_list", { offset: page * PAGE, limit: PAGE }),
     (change, { items }) => shownChanged(change, items),
   );
+  const open = useOpenWarnings();
   return (
     <section>
       <div className="page-head">
         <h1>Warnings</h1>
-        {loaded.status === "ready" && <span className="count">{loaded.value.total} to answer</span>}
+        {loaded.status === "ready" && <span className="count">{open} to answer</span>}
       </div>
       {loaded.status === "loading" && <Loading />}
       {loaded.status === "failed" && <ErrorBox error={loaded.error} />}
@@ -84,7 +96,25 @@ export function WarningSubject({ warning }: { warning: Warning }) {
     return <Link to="/settings/metadata">{METADATA_SOURCE_LABEL[warning.metadata_source]}</Link>;
   }
   if (warning.indexer_id) return <Link to="/settings/indexers">{warning.indexer_id}</Link>;
+  if (warning.kind === "client_unavailable") return <Link to="/settings/downloads">{DOWNLOAD_CLIENT}</Link>;
   return <Link to="/settings/disk">{warning.root_id}</Link>;
+}
+
+const DOWNLOAD_CLIENT = "Download client";
+
+/** A Root's path as Config gives it now. */
+function RootPath({ rootId }: { rootId: string }) {
+  const roots = useRoots();
+  const path = roots.status === "ready" ? roots.value.roots[rootId]?.path : undefined;
+  if (!path) return null;
+  return (
+    <>
+      <dt>Path</dt>
+      <dd>
+        <code>{path}</code>
+      </dd>
+    </>
+  );
 }
 
 export function WarningPill({ kind }: { kind: WarningKind }) {
@@ -108,6 +138,7 @@ export function WarningItem({ warning, compact }: { warning: WarningDetail; comp
         {warning.dismissed && <span className="pill pill-wait">Dismissed</span>}
       </div>
       <dl className="facts">
+        {warning.root_id && <RootPath rootId={warning.root_id} />}
         {episodes && (
           <>
             <dt>Episodes</dt>
@@ -130,7 +161,7 @@ export function WarningItem({ warning, compact }: { warning: WarningDetail; comp
             <dd>{warning.reason}</dd>
           </>
         )}
-        <dt>{warning.kind === "indexer_failing" ? "Since" : "Raised"}</dt>
+        <dt>{warning.kind === "indexer_failing" || warning.kind === "client_unavailable" ? "Since" : "Raised"}</dt>
         <dd>
           <Ago at={warning.raised_at} />
         </dd>
@@ -340,5 +371,6 @@ function titleWords(warning: Warning): string {
 function aboutWords(warning: Warning): string {
   if (warning.title) return [titleWords(warning), episodesLabel(partNumbers(warning.parts))].filter(Boolean).join(" ");
   if (warning.metadata_source) return METADATA_SOURCE_LABEL[warning.metadata_source];
+  if (warning.kind === "client_unavailable") return DOWNLOAD_CLIENT;
   return warning.indexer_id ?? warning.root_id ?? "";
 }

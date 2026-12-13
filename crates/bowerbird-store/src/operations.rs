@@ -583,7 +583,9 @@ impl Operation for WarningList {
     const NAME: &'static str = "warning_list";
     const DESCRIPTION: &'static str = "List open Warnings, oldest first: what a person should \
         look at and decide on, with the answers each takes. A dismissed one is still open; \
-        `dismissed` filters on it.";
+        `dismissed` filters on it. `client_unavailable` says the download client is off or a \
+        call to it found it unavailable (`reason`); `read_only` names a Root the Probe found \
+        read-only.";
     const READ_ONLY: bool = true;
     type Input = WarningListInput;
     type Output = WarningListOutput;

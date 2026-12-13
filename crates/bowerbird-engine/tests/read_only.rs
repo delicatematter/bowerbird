@@ -12,7 +12,7 @@ use bowerbird_core::id::{IndexerId, ProfileId, ReleaseId, RootId, TitleId, Warni
 use bowerbird_core::plugin::{IndexerProtocol, PlacementMethod, StorageProbe};
 use bowerbird_core::{
     CallContext, Caller, DownloadLink, ErrorKind, Event, ExternalIds, Kind, OperationError,
-    PartState, Quality, Registry, Release, Revision, Want, Warning, WarningKind,
+    PartState, Quality, Registry, Release, Revision, Want, Warning, WarningAnswer, WarningKind,
 };
 use bowerbird_engine::{Engine, Plugins};
 use bowerbird_library::media_file::{self, LibraryPath, NewMediaFile};
@@ -169,6 +169,101 @@ async fn a_read_only_root_holds_back_jobs_until_a_probe_can_write() {
     engine.pace_at(common::now()).await;
     engine.tick().await.unwrap();
     assert_eq!(feed.searches(), 1, "it searches once writable");
+}
+
+#[tokio::test]
+async fn each_read_only_root_has_its_warning_from_the_probe_and_a_read_raises_none() {
+    let world = World::with_roots(|dir| {
+        ["films", "shows", "standup"]
+            .map(|root| (root, dir.join(root)))
+            .to_vec()
+    });
+    let feed = FakeFeed::new(false);
+    let engine = engine(&world, &feed);
+    let mut registry = world.registry(&hd());
+    bowerbird_engine::register(&mut registry, &engine, &world.store).unwrap();
+    let (want, _) = world
+        .matched_film("Dune", 2021, "hd", PartState::Missing, None)
+        .await;
+    for root in ["films", "shows", "standup"] {
+        let raised = probed(&world, root, true).await;
+        assert!(
+            matches!(&raised[..], [Event::WarningRaised { warning }] if warning.root_id == Some(RootId::new(root))),
+            "{raised:?}"
+        );
+    }
+    let open = read_only_warnings(&world).await;
+    assert_eq!(open.len(), 3);
+    // Kept, so a read that raised Warnings would raise it again.
+    let films = open
+        .iter()
+        .find(|w| w.root_id == Some(RootId::new("films")));
+    let (bus, id) = (world.bus.clone(), films.unwrap().id.clone());
+    world
+        .store
+        .call(move |c| {
+            warning::answer(
+                c,
+                &bus,
+                &id,
+                WarningAnswer::Keep,
+                None,
+                &want::all_writable(),
+                "someone",
+            )
+        })
+        .await
+        .unwrap();
+
+    let mut events = world.bus.subscribe();
+    let context = CallContext {
+        caller: Caller::User(bowerbird_core::id::UserId::generate()),
+    };
+    let planned = registry
+        .call(
+            context,
+            "want_search",
+            json!({"want_id": want.id, "plan": true}),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(planned.kind, ErrorKind::Conflict, "{planned:?}");
+    assert!(events.try_recv().is_err(), "a plan logs nothing");
+    assert_eq!(read_only_warnings(&world).await.len(), 2);
+}
+
+#[tokio::test]
+async fn a_kept_read_only_warning_stays_closed_until_the_root_turns_read_only_again() {
+    let world = World::new();
+    probed(&world, "films", true).await;
+    let open = read_only_warnings(&world).await;
+    assert_eq!(open[0].answers, vec![WarningAnswer::Keep]);
+    let bus = world.bus.clone();
+    let id = open[0].id.clone();
+    world
+        .store
+        .call(move |c| {
+            warning::answer(
+                c,
+                &bus,
+                &id,
+                WarningAnswer::Keep,
+                None,
+                &want::all_writable(),
+                "someone",
+            )
+        })
+        .await
+        .unwrap();
+    assert!(read_only_warnings(&world).await.is_empty());
+
+    // Probed again, as every ten minutes and at each start: still read-only, still kept.
+    assert!(probed(&world, "films", true).await.is_empty());
+    assert!(read_only_warnings(&world).await.is_empty());
+
+    probed(&world, "films", false).await;
+    probed(&world, "films", true).await;
+    assert_eq!(read_only_warnings(&world).await.len(), 1);
 }
 
 /// `(state, read_only_root)` as `want_list`, `want_get`, `title_get` and `title_list` give

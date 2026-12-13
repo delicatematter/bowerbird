@@ -14,7 +14,8 @@ use crate::want::Want;
 pub struct Warning {
     pub id: WarningId,
     pub kind: WarningKind,
-    /// The Title it asks about; absent for a Warning about a Root.
+    /// The Title it asks about; absent for a Warning about a Root, a Metadata source, an
+    /// Indexer or the download client.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<Title>,
     /// The Root a `scan_refused` or `read_only` is about.
@@ -33,7 +34,8 @@ pub struct Warning {
     /// The files it is about, relative to their Root: a `file_gone`'s gone ones, a
     /// `videos_beside`'s other videos.
     pub paths: Vec<String>,
-    /// Why, for a `scan_refused`, `metadata_unavailable` or `indexer_failing`.
+    /// Why, for a `scan_refused`, `metadata_unavailable`, `indexer_failing` or
+    /// `client_unavailable`.
     pub reason: Option<String>,
     /// The whole Warning in one phrase of values, for agents and logs; pages show the
     /// fields. Never an instruction.
@@ -91,16 +93,21 @@ text_enum! {
         /// out of step with its site: one per Indexer, since it first failed. It takes no
         /// answer: what clears the cause closes it (indexers.md).
         IndexerFailing = "indexer_failing",
-        /// A Root the probe found read-only keeps Jobs from starting: one per Root. It
-        /// takes no answer: a probe that can write there closes it.
+        /// The probe found a Root read-only, so no Job starts for a Title placed there: one
+        /// per Root, raised when a probe first finds it so. `keep` closes it; a probe that
+        /// can write there closes it too.
         ReadOnly = "read_only",
+        /// The download client is off (none configured, said at start) or a call to it
+        /// found it unavailable (`reason`): one at a time. It takes no answer: the client's next answer
+        /// closes it.
+        ClientUnavailable = "client_unavailable",
     }
 }
 
 text_enum! {
     pub enum WarningAnswer ("warning answer") {
         /// Leave things as they are; a `still_wanted` asks again after the same wait, a
-        /// `videos_beside` just closes.
+        /// `videos_beside` or `read_only` just closes.
         Keep = "keep",
         /// Cancel the Want.
         Cancel = "cancel",
@@ -117,11 +124,11 @@ impl WarningKind {
         match self {
             Self::StillWanted => &[WarningAnswer::Keep, WarningAnswer::Cancel],
             Self::FileGone => &[WarningAnswer::Want, WarningAnswer::Remove],
-            Self::VideosBeside | Self::PartsUnlisted => &[WarningAnswer::Keep],
+            Self::VideosBeside | Self::PartsUnlisted | Self::ReadOnly => &[WarningAnswer::Keep],
             Self::ScanRefused
             | Self::MetadataUnavailable
             | Self::IndexerFailing
-            | Self::ReadOnly => &[],
+            | Self::ClientUnavailable => &[],
         }
     }
 }

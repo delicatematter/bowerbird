@@ -1,0 +1,117 @@
+//! The download client's `client_unavailable`: raised by the engine's own calls to the
+//! client and at start, never by a read.
+#![allow(clippy::unwrap_used, reason = "tests")]
+
+mod common;
+
+use std::sync::Arc;
+
+use bowerbird_core::id::{IndexerId, ReleaseId};
+use bowerbird_core::plugin::IndexerProtocol;
+use bowerbird_core::{
+    DownloadLink, ErrorKind, ExternalIds, OperationError, PartState, Release, Warning, WarningKind,
+};
+use bowerbird_engine::{Engine, Plugins};
+use bowerbird_store::warning;
+use common::{FakeFeed, World};
+use serde_json::json;
+
+fn engine(world: &World, feed: &Arc<FakeFeed>, client: bool) -> Engine {
+    let indexer: Arc<dyn IndexerProtocol> = feed.clone();
+    let mut plugins = Plugins {
+        indexers: common::indexers(vec![("fake", indexer)]),
+        profiles: common::profiles(json!({"hd": {
+            "levels": [{"resolution": "1080p"}],
+            "choose_after_hours": 0,
+        }})),
+        ..world.plugins()
+    };
+    if !client {
+        plugins.download_client = None;
+    }
+    world.engine(world.settings(), plugins)
+}
+
+async fn client_warnings(world: &World) -> Vec<Warning> {
+    let open = world.store.call(|c| warning::list(c)).await.unwrap();
+    open.into_iter()
+        .filter(|w| w.kind == WarningKind::ClientUnavailable)
+        .collect()
+}
+
+fn release(name: &str) -> Release {
+    let indexer = IndexerId::new("fake");
+    Release {
+        id: ReleaseId::of(&indexer, name),
+        indexer_id: indexer,
+        name: name.into(),
+        link: DownloadLink::marked(
+            "magnet:?xt=urn:btih:abc",
+            &bowerbird_core::Access::default(),
+        ),
+        bytes: Some(1),
+        seeders: Some(5),
+        peers: None,
+        published_at: None,
+        ids: ExternalIds::default(),
+        info_url: None,
+        info_hash: None,
+    }
+}
+
+#[tokio::test]
+async fn an_unavailable_client_raises_one_warning_its_next_answer_closes() {
+    let world = World::new();
+    let feed = FakeFeed::new(false);
+    feed.find(vec![release("Dune.2021.1080p.WEB-DL.x264-GRP")]);
+    let engine = engine(&world, &feed, true);
+    let (want, _) = world
+        .matched_film("Dune", 2021, "hd", PartState::Missing, None)
+        .await;
+    world.client.fail_adds(Some(OperationError::new(
+        ErrorKind::Unavailable,
+        "connection refused",
+    )));
+    engine.search(want.id.clone()).await.unwrap();
+    engine.tick().await.unwrap();
+    engine.tick().await.unwrap();
+    let open = client_warnings(&world).await;
+    assert_eq!(open.len(), 1, "one however often it fails");
+    assert_eq!(open[0].reason.as_deref(), Some("connection refused"));
+
+    world.client.fail_adds(None);
+    engine.tick().await.unwrap();
+    assert!(client_warnings(&world).await.is_empty());
+}
+
+#[tokio::test]
+async fn a_client_that_refuses_a_release_is_not_unavailable() {
+    let world = World::new();
+    let feed = FakeFeed::new(false);
+    feed.find(vec![release("Dune.2021.1080p.WEB-DL.x264-GRP")]);
+    let engine = engine(&world, &feed, true);
+    let (want, _) = world
+        .matched_film("Dune", 2021, "hd", PartState::Missing, None)
+        .await;
+    world.client.fail_adds(Some(OperationError::new(
+        ErrorKind::InvalidInput,
+        "not a torrent",
+    )));
+    engine.search(want.id.clone()).await.unwrap();
+    engine.tick().await.unwrap();
+    assert!(client_warnings(&world).await.is_empty());
+}
+
+#[tokio::test]
+async fn no_client_configured_is_a_warning_at_start_until_one_is() {
+    let world = World::new();
+    let feed = FakeFeed::new(false);
+    engine(&world, &feed, false).check_client_configured().await;
+    engine(&world, &feed, false).check_client_configured().await;
+    let open = client_warnings(&world).await;
+    assert_eq!(open.len(), 1, "one across restarts");
+    assert!(open[0].answers.is_empty());
+
+    engine(&world, &feed, true).check_client_configured().await;
+    assert!(client_warnings(&world).await.is_empty());
+}

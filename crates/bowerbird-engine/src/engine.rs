@@ -49,6 +49,9 @@ use crate::seeding;
 use crate::stall::{self, Watch};
 use crate::verify;
 
+/// The reason of a `client_unavailable` raised at start, and of a step that needed a client.
+const NO_CLIENT: &str = "no download client configured";
+
 /// Walks Jobs through the Stages. Cheap to clone.
 #[derive(Clone)]
 pub struct Engine {
@@ -322,6 +325,7 @@ impl Engine {
         let engine = self.clone();
         tokio::spawn(async move {
             engine.remove_placing_leftovers().await;
+            engine.check_client_configured().await;
             loop {
                 engine.pace().await;
                 if let Err(error) = engine.tick().await {
@@ -627,6 +631,7 @@ impl Engine {
             return Polled::default();
         }
         let answer = client.downloads(&ids).await.map(by_id);
+        self.client_said(&answer).await;
         Polled {
             asked: ids.into_iter().collect(),
             answer: Some(answer),
@@ -649,7 +654,9 @@ impl Engine {
             return Ok(());
         }
         let ratios = if settings.remove_at_ratio.is_some() && self.ratios_due(now).await {
-            match client.list().await {
+            let listed = client.list().await;
+            self.client_said(&listed).await;
+            match listed {
                 Ok(listed) => {
                     *self.inner.ratios_read_at.lock().await = Some(now);
                     Some(
@@ -1219,8 +1226,7 @@ impl Engine {
             .min())
     }
 
-    /// [`root_storage::unplaceable`]: the Titles no Job may start for, publishing the
-    /// Warnings it raised.
+    /// [`root_storage::unplaceable`]: the Titles no Job may start for.
     async fn unplaceable(
         &self,
         title_ids: BTreeSet<TitleId>,
@@ -1228,15 +1234,10 @@ impl Engine {
         let Some(library) = self.inner.placement.library() else {
             return Ok(BTreeMap::new());
         };
-        let (unplaceable, raised) = self
-            .inner
+        self.inner
             .store
             .call(move |c| root_storage::unplaceable(c, &library, &title_ids))
-            .await?;
-        for event in raised {
-            self.inner.bus.publish(event);
-        }
-        Ok(unplaceable)
+            .await
     }
 
     /// Refuses a person's search for a Title [`Engine::unplaceable`] names.
@@ -2309,7 +2310,7 @@ impl Engine {
                     Stage::Fetch,
                     "download client",
                     StepOutcome::Failed,
-                    "no download client configured",
+                    NO_CLIENT,
                 ),
             }));
         };
@@ -2328,7 +2329,11 @@ impl Engine {
             )),
         };
         let added = match fetched {
-            Ok(fetched) => client.add(release, fetched).await,
+            Ok(fetched) => {
+                let added = client.add(release, fetched).await;
+                self.client_said(&added).await;
+                added
+            }
             Err(error) => Err(error),
         };
         match added {
@@ -2750,7 +2755,9 @@ impl Engine {
                     Some(_) => RemoveFiles::Keep,
                     None => RemoveFiles::Delete,
                 };
-                match client.remove(id, files).await {
+                let removed = client.remove(id, files).await;
+                self.client_said(&removed).await;
+                match removed {
                     Ok(()) => Some(match kept {
                         Some(reason) => (
                             StepOutcome::Ok,
@@ -2774,7 +2781,9 @@ impl Engine {
         let Some(client) = &self.inner.plugins.download_client else {
             return Ok(None);
         };
-        let files = match client.files(id).await {
+        let files = client.files(id).await;
+        self.client_said(&files).await;
+        let files = match files {
             Ok(files) => files,
             Err(error) if error.kind == ErrorKind::Unavailable => return Err(error),
             Err(error) if error.kind == ErrorKind::NotFound => return Ok(None),
@@ -2797,6 +2806,54 @@ impl Engine {
         .unwrap_or_else(|error| Some(error.to_string()))
     }
 
+    /// Keeps `client_unavailable` to what the client's last call said: raised while it is
+    /// unavailable, closed by any answer, a refusal included.
+    async fn client_said<T>(&self, result: &Result<T, OperationError>) {
+        let reason = match result {
+            Err(error) if error.kind == ErrorKind::Unavailable => Some(error.message.clone()),
+            _ => None,
+        };
+        self.client_warning(reason).await;
+    }
+
+    /// Raises `client_unavailable` with `reason`, or closes it with `None`.
+    async fn client_warning(&self, reason: Option<String>) {
+        let logged = self
+            .inner
+            .store
+            .call(move |c| {
+                let transaction = c.transaction()?;
+                let logged = match &reason {
+                    Some(reason) => warning::client_unavailable(&transaction, reason)?
+                        .into_iter()
+                        .collect(),
+                    None => warning::client_available(&transaction)?,
+                };
+                transaction.commit()?;
+                Ok(logged)
+            })
+            .await;
+        match logged {
+            Ok(logged) => {
+                for event in logged {
+                    self.inner.bus.publish(event);
+                }
+            }
+            Err(error) => tracing::error!(%error, "recording the download client's state"),
+        }
+    }
+
+    /// At start: with no download client configured, nothing is ever downloaded, so it is
+    /// a `client_unavailable`. With one configured, any open one closes: the next call
+    /// raises it again if the client is still unavailable.
+    pub async fn check_client_configured(&self) {
+        let reason = match self.inner.plugins.download_client {
+            None => Some(NO_CLIENT.to_owned()),
+            Some(_) => None,
+        };
+        self.client_warning(reason).await;
+    }
+
     /// What the client says of the Download: from the tick's poll when it asked, else
     /// asked now. `Ok(None)` while the client is unreachable: try again next tick.
     async fn download(
@@ -2813,6 +2870,7 @@ impl Engine {
             // Download's sake, which must not stop this Job.
             _ => {
                 asked_now = client.downloads(std::slice::from_ref(id)).await.map(by_id);
+                self.client_said(&asked_now).await;
                 &asked_now
             }
         };
@@ -2833,7 +2891,9 @@ impl Engine {
         stage: Stage,
         id: &ClientDownloadId,
     ) -> Result<Option<Vec<DownloadFile>>, Lost> {
-        match self.client(stage)?.files(id).await {
+        let files = self.client(stage)?.files(id).await;
+        self.client_said(&files).await;
+        match files {
             Ok(files) => Ok(Some(files)),
             Err(error) => lost_to(stage, error),
         }
@@ -2843,12 +2903,7 @@ impl Engine {
         self.inner.plugins.download_client.as_ref().ok_or_else(|| {
             Lost::Stop(Stop {
                 part_state: PartState::NeedsHelp,
-                step: NewStepResult::new(
-                    stage,
-                    "download client",
-                    StepOutcome::Failed,
-                    "no download client configured",
-                ),
+                step: NewStepResult::new(stage, "download client", StepOutcome::Failed, NO_CLIENT),
             })
         })
     }
