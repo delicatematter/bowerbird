@@ -51,47 +51,48 @@ impl SignIn {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct IndexerScript {
-    /// The site's name as Bowerbird's pages show it, e.g. `Tracker One`. A script with a name is
-    /// offered under Trackers.
+    /// The site's name as the pages show it, e.g. `Tracker One`. A script with a name is offered
+    /// under Trackers; one without is not.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
-    /// The site's address, filled in as a new Indexer's `url`.
+    /// The site's address, filled in as the `url` of each new Indexer that uses this script.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub url: Option<String>,
-    /// How often Bowerbird may call an Indexer using this script that sets no Rate limit of its
-    /// own. Unset: 10 a minute, 5 at once.
+    /// How often Bowerbird may call an Indexer that uses this script and sets no limit of its own.
+    /// If empty, 10 requests a minute with at most 5 at once.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rate_limit: Option<RateLimit>,
-    /// The only hosts the script's requests and links may reach, besides the host of the Indexer's
-    /// `url`. Exact names, e.g. `api.tracker.example`.
+    /// The only hosts the script may contact or link to, besides the host of the Indexer's `url`.
+    /// Write each name in full, e.g. `api.tracker.example`.
     #[serde(default)]
     pub hosts: Vec<String>,
-    /// The names of the secrets the script reads besides its Sign-in's; an Indexer using it gives
-    /// each.
+    /// Other keys or passwords the script needs besides those for `sign_in`, by name. Each Indexer
+    /// that uses this script fills them in.
     #[serde(default)]
     pub access: Vec<String>,
-    /// Secrets the site puts in its own links as `name=value`, such as a passkey. Bowerbird takes
-    /// them from the site's answers, not from Config, and hides them like the rest.
+    /// Secrets the site puts in its own download links as `name=value`, such as a passkey.
+    /// Bowerbird reads them from the site's answers and hides them like any other Secret.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub link_access: Vec<String>,
     /// Query parameters the site's links and pages carry that hold no secret, e.g. `id`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub plain_params: Vec<String>,
-    /// `film`, `show` or both: what the site can be searched for. Empty: it is never searched.
-    /// Every show is asked for as `show`; its query's `air_date` or `absolute` says how it is
-    /// numbered, so `daily_show` and `anime` here match no query (#931 deletes them).
+    /// What the site can be searched for: films, shows or both. When empty, Bowerbird never
+    /// searches it. Every show is asked for as `show`; its query's `air_date` or `absolute` says
+    /// how it is numbered, so `daily_show` and `anime` here match no query (#931 deletes them).
     #[serde(default)]
     pub search: Vec<Kind>,
-    /// How the site knows who is asking, in order: `cookie` (a cookie from a browser) or `form`
-    /// (user name and password). An Indexer uses the first whose secrets it gives; a form the site
-    /// answers with a challenge falls to the next. Empty: none.
+    /// The ways the script can sign in to the site, best first: `cookie`, a cookie copied from your
+    /// browser, or `form`, a user name and password. Each Indexer uses the first way it has the
+    /// Secrets for, and the next if the site answers a form with a challenge; when empty, the site
+    /// needs no sign-in.
     #[serde(default)]
     pub sign_in: Vec<SignIn>,
-    /// The site's own categories, each mapped to the Kind of what it lists.
+    /// The site's own categories, each with whether it lists films or shows.
     #[serde(default)]
     pub categories: BTreeMap<String, Kind>,
-    /// The script, in Rhai: it builds each request to the site (`feed_request`, `search_request`,
-    /// `login`) and reads each answer (`parse`).
+    /// The script itself, written in Rhai: `feed_request`, `search_request` and `login` build the
+    /// requests to the site, and `parse` reads its answers.
     pub source: String,
 }
 

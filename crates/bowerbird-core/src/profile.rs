@@ -11,20 +11,21 @@ use crate::text_enum;
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Profile {
-    /// In words, for people: what this Profile takes first and when it stops replacing. Shown with
-    /// the Profile; Bowerbird does not act on it.
+    /// A note for people on what this Profile prefers and when it stops upgrading. Bowerbird only
+    /// shows it and never acts on it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
-    /// What this Profile takes, best first. A release meets the first Level whose resolution and
-    /// size it has; one that meets none is never taken.
+    /// The releases this Profile takes, best first, each Level a resolution and a size range. A
+    /// release counts as the first Level it fits; one that fits none is never taken.
     #[serde(default)]
     pub levels: Vec<Level>,
-    /// How long after the first better release is published Bowerbird collects what else appears
-    /// before it chooses. 0 takes the first that meets a Level. Unset: 1.
+    /// How many hours Bowerbird waits after the first better release appears, to see what else
+    /// turns up before it chooses. 0 takes the first release that meets a Level; if empty, it
+    /// waits 1 hour.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub choose_after_hours: Option<f64>,
-    /// How far from a Level's target size still counts as on target; a file on target is never
-    /// replaced within its Level. Unset: 10.
+    /// How far, in percent, a file may be from `target_gb_per_hour` and still count as on target. A
+    /// file on target is never replaced by another of the same Level; if empty, 10%.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tolerance_percent: Option<f64>,
 }
@@ -36,19 +37,19 @@ pub struct Profile {
 // not the schema's alphabetical one.
 #[schemars(extend("x-order" = ["resolution", "min_gb_per_hour", "max_gb_per_hour", "target_gb_per_hour"]))]
 pub struct Level {
-    /// The resolution this Level takes: `sd` is 480p, 576p or a DVD of unknown resolution; `any` is
-    /// every resolution, unknown included.
+    /// The picture resolution this Level takes. SD covers 480p, 576p and DVDs of unknown
+    /// resolution; Any takes every resolution, unknown included.
     pub resolution: LevelResolution,
-    /// The smallest size this Level takes, in GB per hour of running time. Unset: half the target,
-    /// or no limit without one.
+    /// The smallest file this Level takes, in GB per hour of running time. If empty, half of
+    /// `target_gb_per_hour`, or no lower limit if that is empty too.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub min_gb_per_hour: Option<f64>,
-    /// The largest size this Level takes, in GB per hour of running time. Unset: double the target,
-    /// or no limit without one.
+    /// The largest file this Level takes, in GB per hour of running time. If empty, double
+    /// `target_gb_per_hour`, or no upper limit if that is empty too.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_gb_per_hour: Option<f64>,
-    /// The size this Level prefers, in GB per hour of running time: the closer the better. Unset:
-    /// no preference on size, and nothing is ever on target.
+    /// The file size this Level prefers, in GB per hour of running time; the closer a release is,
+    /// the better. If empty, size does not matter and no file counts as on target.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub target_gb_per_hour: Option<f64>,
 }

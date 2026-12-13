@@ -7,7 +7,7 @@ import { ProfileSelect } from "./profile-select";
 import { secretTyped, type SecretTyping } from "./secret-typed";
 import { Switch } from "./switch";
 import { setLeaveGuard } from "./router";
-import { Tooltip } from "./tooltip";
+import { Help } from "./help";
 import { at, withAt } from "./tree";
 import type { Field, SaveFieldError, SecretListOutput, SettingsGetOutput, SettingsSaveOutput } from "./types";
 import { choiceWords, groupWords, sizeLabel } from "./words";
@@ -261,7 +261,7 @@ export function FieldEditor({ field, access, label, lockedAbove }: { field: Fiel
   const fallback = (v: unknown) => ((v === undefined || (v === null && field.shape === "choice")) && field.default != null ? field.default : v);
   const value = fallback(read.value);
   const original = fallback(read.original);
-  const lock = field.locked && !lockedAbove && <LockedPill why={field.locked} />;
+  const lock = field.locked && !lockedAbove && <LockedPill why={field.locked} name={name} />;
   if (field.shape === "group") return <Group field={field} access={access} name={name} value={value} about={described} lock={lock} />;
   const changed = !same(value, original);
   const disabled = access.disabled || field.locked != null;
@@ -300,29 +300,19 @@ export function FieldEditor({ field, access, label, lockedAbove }: { field: Fiel
   );
 }
 
-function LockedPill({ why }: { why: string }) {
+function LockedPill({ why, name }: { why: string; name: string }) {
   return (
-    <Tooltip text={why} clear={CLEAR} focusable>
+    <>
       <span className="pill pill-off">locked</span>
-    </Tooltip>
+      <Help text={why} about={`${name} locked`} />
+    </>
   );
 }
 
-/** What a tooltip must not cover: its field's row, legend or column head. */
-export const CLEAR = ".field, legend, th";
-
-/** A small question mark after a key's name; its tooltip is the field's description. */
+/** The key's description behind a question mark after its name. */
 function HelpMark({ field, name, id }: { field: Field; name: string; id?: string }) {
-  const own = useId();
   if (!field.description) return null;
-  const tip = id ?? own;
-  return (
-    <Tooltip text={withCode(field.description)} id={tip} clear={CLEAR}>
-      <button type="button" className="help-mark" aria-label={`About ${name}`} aria-describedby={tip}>
-        ?
-      </button>
-    </Tooltip>
-  );
+  return <Help text={withCode(field.description)} about={name} id={id} />;
 }
 
 /** A doc comment's `code` spans as code. */
@@ -363,17 +353,16 @@ function ResetButton(props: { field: Field; value: unknown; disabled: boolean; p
   const fallback = props.field.default ?? null;
   const words = `Reset to: ${shownValue(props.field, fallback)}`;
   return (
-    <Tooltip text={words} clear={CLEAR}>
-      <button
-        type="button"
-        className="reset"
-        aria-label={words}
-        disabled={props.disabled || (same(props.value, fallback) && !props.pinned)}
-        onClick={props.onReset}
-      >
-        ↺
-      </button>
-    </Tooltip>
+    <button
+      type="button"
+      className="reset"
+      title={words}
+      aria-label={words}
+      disabled={props.disabled || (same(props.value, fallback) && !props.pinned)}
+      onClick={props.onReset}
+    >
+      ↺
+    </button>
   );
 }
 
@@ -881,10 +870,8 @@ function AddButton(props: { label: string; disabled: boolean; onAdd: () => void 
 
 function RemoveButton(props: { label: string; disabled: boolean; onRemove: () => void }) {
   return (
-    <Tooltip text="Remove" clear={CLEAR}>
-      <button type="button" className="remove" aria-label={`Remove ${props.label}`} disabled={props.disabled} onClick={props.onRemove}>
-        ×
-      </button>
-    </Tooltip>
+    <button type="button" className="remove" title="Remove" aria-label={`Remove ${props.label}`} disabled={props.disabled} onClick={props.onRemove}>
+      ×
+    </button>
   );
 }

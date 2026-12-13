@@ -28,13 +28,14 @@ use crate::sink_runner::{self, BATCH, POLL};
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct JellyfinSink {
-    /// Jellyfin's address, e.g. `http://jellyfin:8096`. Bowerbird tells it which folders changed
-    /// when it places, replaces or deletes files, so it rescans only those.
+    /// Jellyfin's address, e.g. `http://jellyfin:8096`. Bowerbird tells Jellyfin which folders
+    /// changed whenever it places, replaces or deletes files, so Jellyfin rescans only those.
     pub url: String,
-    /// The Secret holding a key from Jellyfin's Dashboard > API Keys.
+    /// An API key from Jellyfin's Dashboard > API Keys.
     pub api_key: SecretName,
-    /// Where Jellyfin sees Bowerbird's files when it mounts them at another path; the first match
-    /// wins. A path under none is sent as Bowerbird sees it.
+    /// Needed when Jellyfin sees your library at different paths than Bowerbird, as when each runs
+    /// in its own container. The first entry that matches turns Bowerbird's path into Jellyfin's; a
+    /// path no entry matches is sent as Bowerbird sees it.
     #[serde(default)]
     pub path_mappings: Vec<PathMapping>,
 }

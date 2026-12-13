@@ -6,13 +6,14 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct AuthSettings {
-    /// How long an agent's Token from MCP login lasts before it logs in again. At least 1.
+    /// How many days an agent stays signed in after MCP login before it must sign in again.
     pub token_days: u32,
-    /// The address people reach Bowerbird at, e.g. `https://bowerbird.example.com`. Sign-in through
-    /// an OIDC provider needs it to send people back here, and MCP login to name this server.
+    /// The address people open Bowerbird at, e.g. `https://bowerbird.example.com`. Without it,
+    /// agents cannot use MCP login and `oidc` cannot be set.
     pub public_url: Option<String>,
-    /// Sign-in through an OpenID Connect provider. Anyone it vouches for, within `allowed_domains`,
-    /// becomes a user at their first sign-in. Unset: no provider.
+    /// Lets people sign in with an account from an OpenID Connect provider, such as Google or
+    /// Authentik; anyone it signs in from `allowed_domains` gets an account here the first time.
+    /// If empty, people sign in only with their email and password.
     pub oidc: Option<OidcSettings>,
 }
 
@@ -37,18 +38,20 @@ impl SettingsSection for AuthSettings {
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct OidcSettings {
-    /// The provider's issuer URL; Bowerbird reads `<issuer>/.well-known/openid-configuration`. Must
-    /// be https unless it is on this machine.
+    /// The provider's address, which its own setup calls the issuer URL, e.g.
+    /// `https://accounts.google.com`. It must start with `https://` unless the provider runs on
+    /// this machine.
     pub issuer: String,
-    /// The client id the provider gave Bowerbird.
+    /// The client ID the provider gave you when you registered Bowerbird with it.
     pub client_id: String,
-    /// The Secret holding the client secret the provider gave Bowerbird.
+    /// The client secret the provider gave you when you registered Bowerbird with it.
     pub client_secret: SecretName,
     /// The name on the sign-in button.
     #[serde(default = "default_provider_name")]
     pub provider_name: String,
-    /// Only verified emails at these domains may sign in, e.g. `example.com`. Empty: any verified
-    /// email the provider vouches for, so set it for a public provider.
+    /// Only people whose email is at one of these domains, e.g. `example.com`, may sign in through
+    /// the provider. When empty, anyone the provider signs in may, so set it when the provider is
+    /// open to everyone, as Google is.
     #[serde(default)]
     pub allowed_domains: Vec<String>,
 }

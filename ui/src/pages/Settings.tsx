@@ -15,7 +15,6 @@ import { Schedules } from "./Schedules";
 import { Secrets } from "./Secrets";
 import { IMPORT_STEP_PATH, ONBOARDING_PATH } from "./Onboarding";
 import { Warnings, useOpenWarnings } from "./Warnings";
-import { Tooltip } from "../tooltip";
 import { countOf } from "../words";
 
 type Entry = { page: SettingsPage; label: string };
@@ -105,9 +104,7 @@ function Build() {
         {commit === "unknown" ? (
           <span className="muted">unknown</span>
         ) : (
-          <Tooltip text={commit} focusable>
-            <code>{commit.slice(0, 8)}</code>
-          </Tooltip>
+          <code title={commit}>{commit.slice(0, 8)}</code>
         )}
       </dd>
     </dl>

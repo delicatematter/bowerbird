@@ -46,11 +46,12 @@ impl ShowSource {
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct MetadataSettings {
-    /// Where Bowerbird looks films up: `tmdb`, which needs `tmdb.api_key`, or `radarr_metadata`,
-    /// Radarr's service, which needs no key.
+    /// Where Bowerbird looks up films: TMDB, which needs `tmdb.api_key`, or Radarr's metadata
+    /// service, which needs no key.
     pub films: FilmSource,
-    /// Where Bowerbird looks shows up: `tmdb`, which needs `tmdb.api_key`, or `skyhook`, Sonarr's
-    /// service, which needs no key and numbers episodes as TheTVDB does, as release names do.
+    /// Where Bowerbird looks up shows: TMDB, which needs `tmdb.api_key`, or Skyhook, Sonarr's
+    /// service, which needs no key. Skyhook numbers episodes as TheTVDB does, which is how release
+    /// names number them.
     pub shows: ShowSource,
 }
 

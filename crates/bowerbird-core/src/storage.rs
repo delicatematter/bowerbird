@@ -8,9 +8,9 @@ use crate::text_enum;
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct Storage {
-    /// The filesystem under this path, which sets the order Bowerbird tries ways to put a file
-    /// here: sharing blocks, reflink, hardlink, copy. Unset: what a probe of the path found, else
-    /// the `zfs` order.
+    /// The filesystem this path is on, which decides how Bowerbird puts files here: sharing blocks,
+    /// a reflink or a hard link where it can, which take no extra space, else a copy. If empty
+    /// (Probe), Bowerbird checks the path itself, and assumes ZFS if it cannot tell.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub filesystem: Option<FilesystemPreset>,
 }

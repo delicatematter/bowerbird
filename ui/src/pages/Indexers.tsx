@@ -27,7 +27,7 @@ import {
   type Tone,
 } from "../words";
 import { ConfigKind, SettingValues } from "./SettingsBlocks";
-import { Tooltip } from "../tooltip";
+import { Help } from "../help";
 import { at } from "../tree";
 
 const configApplied = (change: LiveMessage) => change.kind === "event" && change.event.name === "config_applied";
@@ -149,16 +149,10 @@ const TONE: Partial<Record<IndexerState, Tone>> = { off: "off", sign_in_held: "t
 function StateWords({ listed, feed }: { listed: ListedIndexer | undefined; feed: Feed | undefined }) {
   const state = indexerState(listed, feed);
   const why = state === "sign_in_held" ? listed?.sign_in_hold?.message : state === "failing" ? feed?.failing : state === "down" ? feed?.error : null;
-  const pill = <span className={pillClass(TONE[state])}>{INDEXER_STATE_WORDS[state]}</span>;
   return (
     <>
-      {why ? (
-        <Tooltip text={why} focusable>
-          {pill}
-        </Tooltip>
-      ) : (
-        pill
-      )}
+      <span className={pillClass(TONE[state])}>{INDEXER_STATE_WORDS[state]}</span>
+      <Help text={why ?? undefined} about={INDEXER_STATE_WORDS[state]} />
       {state === "sign_in_held" && listed?.sign_in_hold && <Held id={listed.id} hold={listed.sign_in_hold} />}
       {state === "paused" && listed?.refused_until && <span>until {shortTimeLabel(listed.refused_until, Date.now())}</span>}
       {listed?.quota && (

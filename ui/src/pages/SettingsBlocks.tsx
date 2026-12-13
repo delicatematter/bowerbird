@@ -6,7 +6,7 @@ import { Confirm, useConfirm } from "../confirm";
 import { Ago, Empty, ErrorBox, Loading, useLibraryConfig, useLoad, useMediaPaths } from "../common";
 import { MediaPathForm } from "../media-path-form";
 import { useLocation } from "../router";
-import { AddBox, CLEAR, FieldEditor, SecretNamesUnder, defaults, useDraft, type Access } from "../fields";
+import { AddBox, FieldEditor, SecretNamesUnder, defaults, useDraft, type Access } from "../fields";
 import { at, withAt } from "../tree";
 import type { LiveMessage } from "../live";
 import HOMES from "../settings-homes.json";
@@ -21,7 +21,7 @@ import type {
   SettingsGetOutput,
 } from "../types";
 import { CONFIG_KIND_LABEL, PLACEMENT_METHOD_LABEL, PLACEMENT_METHOD_WORDS, configKindOne, countOf, groupWords } from "../words";
-import { Tooltip } from "../tooltip";
+import { Help } from "../help";
 
 export type SettingsPage = keyof typeof HOMES;
 
@@ -503,7 +503,7 @@ function MediaPathPanel(props: {
             </span>
           )}
           {status && (
-            <Tooltip text={detail || undefined} clear=".panel-head" focusable={!filesystem || removed}>
+            <>
               {filesystem && !removed ? (
                 <button type="button" className="link placement" aria-expanded={showStorage} onClick={() => setStorageOpen(!showStorage)}>
                   {placement}
@@ -512,7 +512,8 @@ function MediaPathPanel(props: {
               ) : (
                 <span className="placement">{placement}</span>
               )}
-            </Tooltip>
+              <Help text={detail || undefined} about={`${id} placement`} />
+            </>
           )}
           {added && <span className="pill">new</span>}
           {removed && <span className="pill pill-trouble">removed</span>}
@@ -584,15 +585,13 @@ function MediaPathPanel(props: {
   );
 }
 
-/** Where a setting's value comes from, its file by name; the full path in a tooltip. */
+/** Where a setting's value comes from, its file by name; the full path on hover. */
 function Origin({ origin }: { origin: string | undefined }) {
   if (!origin) return null;
   const short = origin.replace(/\S*\/(?=[^/\s]+$)/, "");
-  const shown = <span className="muted setting-origin">{short}</span>;
-  if (short === origin) return shown;
   return (
-    <Tooltip text={origin} clear={CLEAR} focusable>
-      {shown}
-    </Tooltip>
+    <span className="muted setting-origin" title={short === origin ? undefined : origin}>
+      {short}
+    </span>
   );
 }

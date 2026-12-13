@@ -22,20 +22,22 @@ text_enum! {
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct DownloadSettings {
-    /// What happens to a Download once its files are in the Library: `keep` leaves it seeding in
-    /// the download client, `remove` removes it and its files from the client.
+    /// What happens to a download once its files are in the library. Keep leaves it seeding in
+    /// qBittorrent, which costs no extra space unless its Media path copies files; Remove deletes
+    /// it and its downloaded files from qBittorrent at once.
     pub after_placing: AfterPlacing,
-    /// While Downloads are kept: Bowerbird removes a placed one, with its files, once its share
-    /// ratio reaches this. Unset: never for its ratio.
+    /// When `after_placing` is Keep, Bowerbird deletes a download and its downloaded files once it
+    /// has uploaded this many times its own size. If empty, how much it uploaded never removes
+    /// it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub remove_at_ratio: Option<f64>,
-    /// While Downloads are kept: Bowerbird removes a placed one, with its files, after it has
-    /// seeded this long since placing. Unset: never for its age.
+    /// When `after_placing` is Keep, Bowerbird deletes a download and its downloaded files once it
+    /// has seeded this many days since its files reached the library. If empty, age never removes
+    /// it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub remove_after_days: Option<f64>,
-    /// How long a Download may make no progress while the client says it is downloading before
-    /// Bowerbird removes it, refuses its Release and tries the next. Time queued or paused in the
-    /// client does not count.
+    /// How many minutes a download may go without progress before Bowerbird removes it and tries
+    /// another release. Time it spends queued or paused in qBittorrent does not count.
     pub give_up_after_minutes: f64,
 }
 

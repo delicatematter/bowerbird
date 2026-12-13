@@ -1,7 +1,7 @@
 import { MAX_PAGE, call } from "../api";
 import { useLoad } from "../common";
+import { Help } from "../help";
 import { type LiveMessage, named } from "../live";
-import { Tooltip } from "../tooltip";
 import type { JobListOutput, JobSummary, ReplacedFile, Title } from "../types";
 import { countOf, pillClass, dateLabel, endedReason, episodesLabel, jobWord, qualityLabel, sizeLabel, timeLabel } from "../words";
 
@@ -57,9 +57,9 @@ function Row({ job }: { job: JobSummary }) {
   return (
     <tr>
       <td data-label="When">
-        <Tooltip text={timeLabel(job.updated_at)} focusable>
+        <time dateTime={job.updated_at} title={timeLabel(job.updated_at)}>
           {dateLabel(job.updated_at)}
-        </Tooltip>
+        </time>
       </td>
       <td data-label="State">
         <span className={pillClass(tone)}>{word}</span>
@@ -80,14 +80,21 @@ function Row({ job }: { job: JobSummary }) {
   );
 }
 
-/** One file as its Quality and size; several as a count, each on hover. */
+/** One file as its Quality and size; several as a count, each behind a question mark. */
 export function Replaced({ files }: { files: ReplacedFile[] }) {
   const label = (file: (typeof files)[number]) => qualityLabel({ ...file.quality, size: file.bytes });
   if (files.length === 0) return null;
   if (files.length === 1) return <>{label(files[0])}</>;
+  const count = countOf(files.length, "file");
   return (
-    <Tooltip text={files.map((file) => <span key={file.path} className="file">{`${file.path} · ${label(file)}`}</span>)} focusable>
-      {countOf(files.length, "file")}
-    </Tooltip>
+    <>
+      {count}
+      <Help
+        text={files.map((file) => (
+          <span key={file.path} className="file">{`${file.path} · ${label(file)}`}</span>
+        ))}
+        about={count}
+      />
+    </>
   );
 }

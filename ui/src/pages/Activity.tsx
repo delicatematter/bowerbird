@@ -39,7 +39,6 @@ import {
   warningAnswerLabel,
   whenLabel,
 } from "../words";
-import { Tooltip } from "../tooltip";
 
 const RECENT = 40;
 
@@ -170,9 +169,7 @@ export function Activity() {
     if (!caller) return by;
     return (
       <>
-        <Tooltip text={by} focusable>
-          {caller.name}
-        </Tooltip>
+        <span title={by}>{caller.name}</span>
         {caller.removed && (
           <>
             {" "}
@@ -461,7 +458,7 @@ function JobRow({ job }: { job: JobSummary }) {
           {job.release_name && <code className="release muted">{job.release_name}</code>}
         </span>
         <span className="muted job-when">
-          <Ago at={job.updated_at} focusable={false} />
+          <Ago at={job.updated_at} />
         </span>
       </button>
       {job.state === "running" && job.download && !queued && (

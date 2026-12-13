@@ -9,20 +9,21 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct QbittorrentSettings {
-    /// qBittorrent's Web UI address, e.g. `http://qbittorrent:8080`. Unset: no download client, so
-    /// nothing is downloaded.
+    /// The address of qBittorrent's Web UI, e.g. `http://qbittorrent:8080`. If empty, Bowerbird
+    /// has no download client and downloads nothing.
     pub url: Option<String>,
-    /// The Web UI user name and password. Unset when qBittorrent skips authentication for
-    /// Bowerbird's address.
+    /// The user name and password of qBittorrent's Web UI. Leave it empty when qBittorrent lets
+    /// Bowerbird's address in without them.
     pub login: Option<QbittorrentLogin>,
-    /// The qBittorrent category Bowerbird adds every Download under. It lists and removes only
-    /// Downloads in this category.
+    /// The qBittorrent category Bowerbird puts its downloads in. Bowerbird only sees and removes
+    /// torrents in this category, so your other torrents are left alone.
     pub category: String,
-    /// Where qBittorrent saves Bowerbird's Downloads, as qBittorrent sees the path. Unset: the
-    /// category's save path.
+    /// The folder qBittorrent saves Bowerbird's downloads in, as qBittorrent sees it. If empty,
+    /// qBittorrent uses the save folder of `category`.
     pub save_path: Option<PathBuf>,
-    /// How qBittorrent's paths become Bowerbird's where the two see one folder at different paths;
-    /// the first that matches wins. A path under none is read as qBittorrent gives it.
+    /// Needed when qBittorrent and Bowerbird see the same folder at different paths, as when each
+    /// runs in its own container. The first entry that matches turns qBittorrent's path into
+    /// Bowerbird's; a path no entry matches is used as qBittorrent gives it.
     pub path_mappings: Vec<PathMapping>,
 }
 
@@ -46,9 +47,9 @@ impl SettingsSection for QbittorrentSettings {
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct QbittorrentLogin {
-    /// The Web UI user name.
+    /// The user name of qBittorrent's Web UI.
     pub username: String,
-    /// The Secret holding the Web UI password.
+    /// The password of qBittorrent's Web UI.
     pub password: SecretName,
 }
 

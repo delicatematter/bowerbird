@@ -1,23 +1,22 @@
-// The one tooltip: text beside a control on hover, keyboard focus or a tap; Escape hides it.
+// The one explanation: a question mark whose tooltip opens on hover, keyboard focus or a tap.
 import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
 const GAP = 6;
 const MARGIN = 8;
-/** Long enough to cross the gap from the control to the tip without it closing. */
+/** Long enough to cross the gap from the mark to the tip without it closing. */
 const LINGER_MS = 120;
+/** What a tip must not cover: the row of the thing it explains. */
+const CLEAR = ".field, legend, th, tr, .panel-head";
 
 /**
- * Shows `text` next to `children`, above or below the nearest `clear` ancestor (a form row) so it
- * never covers the field it is about, and inside the window. With `id`, the tip is that element
- * and a field names it in `aria-describedby`; without, the control already says it. `focusable`
- * makes an anchor that is no control (a pill, a time) take focus, described by its tip, where the
- * tip is the only place a fact shows; never combined with `id`. No `text`, no tip.
+ * A question mark after the thing it explains, named "About `about`"; `text` shows above or below
+ * that thing's row. With `id`, a field's input names the tip in `aria-describedby` too. No `text`, no mark.
  */
-export function Tooltip(props: { text?: ReactNode; id?: string; clear?: string; focusable?: boolean; children: ReactNode }) {
+export function Help(props: { text?: ReactNode; about: string; id?: string }) {
   const own = useId();
-  const tipId = props.id ?? (props.focusable ? own : undefined);
-  const anchor = useRef<HTMLSpanElement>(null);
+  const tipId = props.id ?? own;
+  const mark = useRef<HTMLButtonElement>(null);
   const tip = useRef<HTMLSpanElement>(null);
   const linger = useRef<number | undefined>(undefined);
   const [open, setOpen] = useState(false);
@@ -38,16 +37,16 @@ export function Tooltip(props: { text?: ReactNode; id?: string; clear?: string; 
       return;
     }
     const place = () => {
-      const control = anchor.current;
+      const at = mark.current;
       const box = tip.current;
-      if (!control || !box) return;
-      const at = control.getBoundingClientRect();
-      const row = ((props.clear && control.closest(props.clear)) || control).getBoundingClientRect();
+      if (!at || !box) return;
+      const spot = at.getBoundingClientRect();
+      const row = (at.closest(CLEAR) ?? at).getBoundingClientRect();
       const { width, height } = box.getBoundingClientRect();
       const above = row.top - GAP - height;
       const below = row.bottom + GAP;
       const top = above >= MARGIN || below + height > window.innerHeight - MARGIN ? Math.max(MARGIN, above) : below;
-      const left = Math.min(Math.max(MARGIN, at.left - MARGIN), window.innerWidth - MARGIN - width);
+      const left = Math.min(Math.max(MARGIN, spot.left - MARGIN), window.innerWidth - MARGIN - width);
       setStyle({ top, left: Math.max(MARGIN, left) });
     };
     place();
@@ -57,7 +56,7 @@ export function Tooltip(props: { text?: ReactNode; id?: string; clear?: string; 
       window.removeEventListener("scroll", place, true);
       window.removeEventListener("resize", place);
     };
-  }, [open, props.clear]);
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
@@ -69,7 +68,7 @@ export function Tooltip(props: { text?: ReactNode; id?: string; clear?: string; 
     };
     const away = (event: PointerEvent) => {
       const target = event.target as Node;
-      if (!anchor.current?.contains(target) && !tip.current?.contains(target)) setOpen(false);
+      if (!mark.current?.contains(target) && !tip.current?.contains(target)) setOpen(false);
     };
     document.addEventListener("keydown", escape, true);
     document.addEventListener("pointerdown", away);
@@ -81,36 +80,30 @@ export function Tooltip(props: { text?: ReactNode; id?: string; clear?: string; 
 
   useEffect(() => () => window.clearTimeout(linger.current), []);
 
+  if (props.text == null || props.text === "") return null;
   return (
-    <span
-      ref={anchor}
-      className="tip-anchor"
-      tabIndex={props.focusable ? 0 : undefined}
-      aria-describedby={props.focusable ? tipId : undefined}
-      onMouseEnter={show}
-      onMouseLeave={hide}
-      onFocus={show}
-      onBlur={() => setOpen(false)}
-      // A tap opens it; Safari does not focus a tapped button, so a tap elsewhere closes it.
-      onClick={show}
-    >
-      {props.children}
+    <>
+      <button
+        ref={mark}
+        type="button"
+        className="help-mark"
+        aria-label={`About ${props.about}`}
+        aria-describedby={tipId}
+        onMouseEnter={show}
+        onMouseLeave={hide}
+        onFocus={show}
+        onBlur={() => setOpen(false)}
+        // Safari does not focus a tapped button, so the tap itself opens it.
+        onClick={show}
+      >
+        ?
+      </button>
       {createPortal(
-        <span
-          ref={tip}
-          id={tipId}
-          role="tooltip"
-          aria-hidden={tipId ? undefined : true}
-          className="tooltip"
-          hidden={!open || !props.text}
-          style={style}
-          onMouseEnter={show}
-          onMouseLeave={hide}
-        >
+        <span ref={tip} id={tipId} role="tooltip" className="tooltip" hidden={!open} style={style} onMouseEnter={show} onMouseLeave={hide}>
           {props.text}
         </span>,
         document.body,
       )}
-    </span>
+    </>
   );
 }

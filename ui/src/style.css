@@ -2509,8 +2509,9 @@ button.fold:hover {
   color: var(--ink);
 }
 
-/* A key's question mark: small and quiet, after its name, taking no row of its own. */
+/* The question mark: small and quiet, after what it explains, taking no row of its own. */
 button.help-mark {
+  flex: none;
   width: 15px;
   min-height: 15px;
   height: 15px;
@@ -2529,16 +2530,6 @@ button.help-mark:focus-visible {
   background: transparent;
   border-color: var(--dim);
   color: var(--ink);
-}
-
-/* A header link keeps the nav's full height inside its anchor. */
-.site-header nav > .tip-anchor {
-  display: flex;
-}
-
-/* A disabled control takes no pointer events, so hover reaches its anchor instead. */
-.tip-anchor > button:disabled {
-  pointer-events: none;
 }
 
 .tooltip {
@@ -3200,7 +3191,7 @@ button.help-mark:focus-visible {
     white-space: normal;
   }
 
-  .warning-line .tip-anchor:has(> .dismiss) {
+  .warning-line > .dismiss {
     margin-left: auto;
   }
 

@@ -25,15 +25,16 @@ pub struct EngineSettings {
     /// Wants; capped at start to the source's Rate limit.
     #[serde(skip)]
     pub adopted_calls_per_minute: u32,
-    /// After this many Releases in a row are refused for a Part, Bowerbird stops searching for it
-    /// and marks it needs help until its Refusals are cleared.
+    /// After this many releases in a row are refused for a film or episode, Bowerbird stops
+    /// searching for it and marks it Needs help. Clearing its refused releases starts the search
+    /// again.
     pub max_failures: u32,
-    /// Whether removing a Title from the Library also deletes its media files from disk; subtitles,
-    /// artwork and folders stay. Off: its files stay on disk.
+    /// When on, removing a film or show from the library also deletes its video files from disk;
+    /// subtitles, artwork and folders stay. When off, its files stay on disk.
     pub delete_removed_files: bool,
-    /// Whether to place a video whose container Bowerbird cannot read, such as a disc image or
-    /// folder (ISO, `VIDEO_TS`, `BDMV`), WMV or FLV, checking only its size against the Profile.
-    /// Off: such a Release is refused.
+    /// When on, Bowerbird also takes videos it cannot look inside, such as disc images (ISO,
+    /// `VIDEO_TS`, `BDMV`), WMV or FLV, judging them by size alone. When off, it refuses such
+    /// releases.
     pub place_unchecked: bool,
 }
 

@@ -15,31 +15,31 @@ pub struct BuiltIn {
 pub const BUILT_IN: [BuiltIn; 5] = [
     BuiltIn {
         name: ScheduleName::FeedPoll,
-        description: "Read each Indexer's Feed for new Releases.",
+        description: "Reads the newest releases on each Indexer and takes any that are wanted.",
         on: true,
         when: When::new(15, Minutes),
     },
     BuiltIn {
         name: ScheduleName::MissingSearch,
-        description: "Search every missing Part while an Indexer has no usable Feed.",
+        description: "Searches for every missing film and episode, while some Indexer has its feed off.",
         on: true,
         when: When::new(1, Days),
     },
     BuiltIn {
         name: ScheduleName::LibraryScan,
-        description: "Scan every Media path for files added or gone.",
+        description: "Checks every Media path for files added or removed outside Bowerbird.",
         on: true,
         when: When::new(6, Hours),
     },
     BuiltIn {
         name: ScheduleName::TitleRefresh,
-        description: "Ask the metadata source about every followed show again.",
+        description: "Looks up every followed show again, to learn of new episodes and changed dates.",
         on: true,
         when: When::new(1, Days),
     },
     BuiltIn {
         name: ScheduleName::Retention,
-        description: "Delete Events and finished Jobs past retention.events_days and retention.jobs_days.",
+        description: "Deletes Activity entries and finished Jobs older than the retention settings keep.",
         on: true,
         when: When::new(1, Days),
     },

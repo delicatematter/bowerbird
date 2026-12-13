@@ -18,28 +18,30 @@ pub struct Library {
     /// The Media paths, places on disk the Library spans, by id: where each is, what it holds and how
     /// files get there.
     pub media_paths: BTreeMap<MediaPathId, MediaPath>,
-    /// The Media path a Title goes to when no Media path holds one of its Tags.
+    /// The Media path a film or show goes to when no Media path's `holds` matches one of its Tags.
     pub default_media_path: MediaPathId,
     /// How Bowerbird names the folders and files it places, with the tokens `{title}`, `{year}`,
     /// `{quality}`, `{edition}`, `{season}` and `{number}`. A Title that already has a folder gets
     /// its next files there.
     #[serde(default)]
     pub naming: NamingScheme,
-    /// The most of a Media path's media files one Library scan may find missing from disk before it stops
-    /// and asks to confirm they are gone.
+    /// If one library scan finds more than this percent of a Media path's files missing, it stops
+    /// and asks you to confirm before removing them from the library. This guards against a disk
+    /// that is not mounted.
     #[serde(default = "default_max_gone_percent")]
     #[schemars(range(max = 100))]
     pub max_gone_percent: u8,
-    /// Whether a Library scan adopts files it does not know. Off: they are listed as unmatched, and
-    /// only a scan asked to adopt them does.
+    /// When on, a library scan adds files it does not know yet to the library. When off, they wait
+    /// under On disk as Unrecognised until you pick what each one is.
     #[serde(default = "default_auto_adopt")]
     pub auto_adopt: bool,
-    /// The Profile a scan gives a Title the Library holds that has none, so its files are upgraded
-    /// as a Want's would be. Unset: such Titles are never upgraded. A Profile a person, a Want or
-    /// an Import gave is never replaced.
+    /// The Profile a library scan gives each film or show it finds without one, so Bowerbird
+    /// upgrades its files as it would for a Want. If empty, they are never upgraded; a Profile
+    /// already given is never replaced.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub adopted_profile: Option<ProfileId>,
-    /// Whether a show given `adopted_profile` follows: its newly announced episodes are wanted too.
+    /// When on, a show that a library scan gives `adopted_profile` also gets each new episode as it
+    /// is announced. When off, only the episodes already there are upgraded.
     #[serde(default)]
     pub adopted_follow: bool,
 }
@@ -48,13 +50,13 @@ pub struct Library {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct MediaPath {
-    /// Where this Media path is on disk, as Bowerbird sees it. An absolute path.
+    /// Where this Media path is on disk as Bowerbird sees it, starting with `/`.
     pub path: PathBuf,
     /// How files are put in this Media path.
     #[serde(default)]
     pub storage: Storage,
     /// The Tag of the Titles placed here: `film`, `show`, or a narrower one such as `standup`. No
-    /// two Media paths hold one Tag. Unset: nothing in particular.
+    /// two Media paths hold one Tag. If empty, nothing in particular.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub holds: Option<Tag>,
 }

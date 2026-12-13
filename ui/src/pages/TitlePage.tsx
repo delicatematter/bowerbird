@@ -83,8 +83,8 @@ import { ProfileSetting } from "../profile-select";
 import { type Frame, framesOf } from "../frames";
 import { AttemptPick, picksChanged } from "./OnDisk";
 import { History } from "./TitleHistory";
+import { Help } from "../help";
 import { Switch } from "../switch";
-import { Tooltip } from "../tooltip";
 
 /** Whether a change from the Live stream touches this Title: an Event naming it, or a Nudge `rereadsTitle` takes. */
 export function touchesTitle(change: LiveMessage, got: TitleGetOutput): boolean {
@@ -337,14 +337,13 @@ function Unmatched({ title }: { title: Title }) {
   return null;
 }
 
-/** The Metadata source could not be reached: why on hover, a failed Retry's why once it has one. */
+/** The Metadata source could not be reached: why behind the question mark, a failed Retry's why once it has one. */
 function LookupFailed({ attempt }: { attempt: MatchAttempt }) {
   const action = useAction();
   return (
     <p className="want-line">
-      <Tooltip text={action.error?.message ?? attempt.reason} focusable>
-        <span className="pill pill-trouble">Lookup failed</span>
-      </Tooltip>
+      <span className="pill pill-trouble">Lookup failed</span>
+      <Help text={action.error?.message ?? attempt.reason} about="Lookup failed" />
       <button
         type="button"
         disabled={action.pending}
@@ -888,9 +887,8 @@ function Episodes(props: EpisodeProps & { parts: DatedPart[]; want?: (number?: n
                   <>
                     {files.map((file) => (
                       <span key={file.id} className="file">
-                        <Tooltip text={fileHover(file)} focusable>
-                          {fileLabel(file)}
-                        </Tooltip>
+                        {fileLabel(file)}
+                        <Help text={fileHover(file)} about={fileLabel(file)} />
                         {file.unchecked && " · unchecked"}
                       </span>
                     ))}
@@ -1035,21 +1033,22 @@ function Files({ files }: { files: TitleFile[] }) {
   );
 }
 
-/** An episode file's hover: where it is, what its headers say, when it came in, and Upgrade while one is searched for. */
+/** An episode file's facts behind its question mark: where it is, what its headers say, when it came in, and Upgrade while one is searched for. */
 function fileHover(file: TitleFile): string {
   const { runtime, picture } = headerLabels(file);
   const upgrade = file.wants_better ? "Upgrade" : undefined;
   return [file.path, runtime, picture, dateLabel(file.added_at), upgrade].filter(Boolean).join(" · ");
 }
 
-/** How the Title's Profile judges a held film; its Level on hover. */
+/** How the Title's Profile judges a held film; its Level behind a question mark. */
 function UpgradePill({ file, profiled }: { file: TitleFile; profiled: boolean }) {
   const judged = upgradeWord(file, profiled);
   if (!judged) return null;
   return (
-    <Tooltip text={file.level != null ? `Level ${file.level}` : "No level"} focusable>
+    <>
       <span className={pillClass(judged.tone)}>{judged.word}</span>
-    </Tooltip>
+      <Help text={file.level != null ? `Level ${file.level}` : "No level"} about={judged.word} />
+    </>
   );
 }
 
@@ -1059,17 +1058,16 @@ const RELEASES: [keyof DatedPart["release_dates"], string][] = [
   ["physical", "Disc"],
 ];
 
-/** The year, with a film's release dates on hover. */
+/** The year, with a film's release dates behind a question mark. */
 function Year({ year, part }: { year: number; part?: DatedPart }) {
   const dates = RELEASES.flatMap(([key, label]) => {
     const date = part?.release_dates[key];
     return date ? [`${label} ${dateLabel(date)}`] : [];
   });
-  const figure = <span className="figure">{year}</span>;
-  if (dates.length === 0) return figure;
   return (
-    <Tooltip text={dates.join(" · ")} focusable>
-      {figure}
-    </Tooltip>
+    <>
+      <span className="figure">{year}</span>
+      <Help text={dates.join(" · ")} about="Release dates" />
+    </>
   );
 }

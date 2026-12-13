@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useState } from "react";
 import { SESSION_KEY, SIGNED_OUT } from "./api";
 import { session, signOut } from "./auth";
 import { ErrorBox, Loading, NotFound, forgetLoaded, toOperationError, useLoad } from "./common";
@@ -15,7 +15,7 @@ import { Link, navigate, redirect, useLocation } from "./router";
 import { SearchBar } from "./search";
 import { ONBOARDING_PATH, Onboarding, loadOnboarding, onboardingChanged } from "./pages/Onboarding";
 import type { SessionState, User } from "./types";
-import { Tooltip } from "./tooltip";
+import { Help } from "./help";
 
 /** Setup, sign-in or the display-name prompt until someone is signed in with a name. */
 export function App() {
@@ -115,7 +115,6 @@ function Shell({ user, onChanged }: { user: User; onChanged: () => void }) {
 
 function SignOut({ onDone }: { onDone: () => void }) {
   const [failed, setFailed] = useState<string>();
-  const tip = useId();
   const run = () =>
     signOut().then(
       () => {
@@ -125,13 +124,18 @@ function SignOut({ onDone }: { onDone: () => void }) {
       },
       (e: unknown) => setFailed(toOperationError(e).message),
     );
-  // Always wrapped: the click that fails has opened the tip, so the error shows when it lands.
   return (
-    <Tooltip text={failed} id={tip}>
-      <button type="button" onClick={run} aria-describedby={failed ? tip : undefined}>
+    <>
+      <button type="button" onClick={run}>
         Sign out
       </button>
-    </Tooltip>
+      {failed && (
+        <>
+          <span className="trouble">Failed</span>
+          <Help text={failed} about="Sign out" />
+        </>
+      )}
+    </>
   );
 }
 
@@ -142,16 +146,14 @@ function SettingsLink({ className }: { className?: string }) {
   const words = count > 0 ? waiting.flatMap((w) => w.words).join(", ") : undefined;
   const first = waiting[0]?.page;
   return (
-    <Tooltip text={words}>
-      <Link to={first ? `/settings/${first}` : "/settings"} className={className}>
-        Settings
-        {words && (
-          <span className="nav-count" aria-label={words}>
-            {count}
-          </span>
-        )}
-      </Link>
-    </Tooltip>
+    <Link to={first ? `/settings/${first}` : "/settings"} className={className}>
+      Settings
+      {words && (
+        <span className="nav-count" title={words} aria-label={words}>
+          {count}
+        </span>
+      )}
+    </Link>
   );
 }
 

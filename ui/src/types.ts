@@ -636,23 +636,23 @@ export type LastScan = {
 /** One rung of a Profile. Sizes are GB per hour of running time. */
 export type Level = {
   /**
-   * The largest size this Level takes, in GB per hour of running time. Unset: double the target,
-   * or no limit without one.
+   * The largest file this Level takes, in GB per hour of running time. If empty, double
+   * `target_gb_per_hour`, or no upper limit if that is empty too.
    */
   max_gb_per_hour?: number | null;
   /**
-   * The smallest size this Level takes, in GB per hour of running time. Unset: half the target,
-   * or no limit without one.
+   * The smallest file this Level takes, in GB per hour of running time. If empty, half of
+   * `target_gb_per_hour`, or no lower limit if that is empty too.
    */
   min_gb_per_hour?: number | null;
   /**
-   * The resolution this Level takes: `sd` is 480p, 576p or a DVD of unknown resolution; `any` is
-   * every resolution, unknown included.
+   * The picture resolution this Level takes. SD covers 480p, 576p and DVDs of unknown
+   * resolution; Any takes every resolution, unknown included.
    */
   resolution: LevelResolution;
   /**
-   * The size this Level prefers, in GB per hour of running time: the closer the better. Unset:
-   * no preference on size, and nothing is ever on target.
+   * The file size this Level prefers, in GB per hour of running time; the closer a release is,
+   * the better. If empty, size does not matter and no file counts as on target.
    */
   target_gb_per_hour?: number | null;
 };
@@ -677,23 +677,23 @@ export type LevelResolution = "2160p" | "1080p" | "720p" | "sd" | "any";
 /** One rung of a Profile. Sizes are GB per hour of running time. */
 export type LevelSummary = {
   /**
-   * The largest size this Level takes, in GB per hour of running time. Unset: double the target,
-   * or no limit without one.
+   * The largest file this Level takes, in GB per hour of running time. If empty, double
+   * `target_gb_per_hour`, or no upper limit if that is empty too.
    */
   max_gb_per_hour?: number | null;
   /**
-   * The smallest size this Level takes, in GB per hour of running time. Unset: half the target,
-   * or no limit without one.
+   * The smallest file this Level takes, in GB per hour of running time. If empty, half of
+   * `target_gb_per_hour`, or no lower limit if that is empty too.
    */
   min_gb_per_hour?: number | null;
   /**
-   * The resolution this Level takes: `sd` is 480p, 576p or a DVD of unknown resolution; `any` is
-   * every resolution, unknown included.
+   * The picture resolution this Level takes. SD covers 480p, 576p and DVDs of unknown
+   * resolution; Any takes every resolution, unknown included.
    */
   resolution: LevelResolution;
   /**
-   * The size this Level prefers, in GB per hour of running time: the closer the better. Unset:
-   * no preference on size, and nothing is ever on target.
+   * The file size this Level prefers, in GB per hour of running time; the closer a release is,
+   * the better. If empty, size does not matter and no file counts as on target.
    */
   target_gb_per_hour?: number | null;
   two_hours: TwoHours;
@@ -1398,23 +1398,24 @@ export type PlacementMethod = "hardlink" | "block_share" | "reflink" | "copy" | 
  */
 export type Profile = {
   /**
-   * How long after the first better release is published Bowerbird collects what else appears
-   * before it chooses. 0 takes the first that meets a Level. Unset: 1.
+   * How many hours Bowerbird waits after the first better release appears, to see what else
+   * turns up before it chooses. 0 takes the first release that meets a Level; if empty, it
+   * waits 1 hour.
    */
   choose_after_hours?: number | null;
   /**
-   * In words, for people: what this Profile takes first and when it stops replacing. Shown with
-   * the Profile; Bowerbird does not act on it.
+   * A note for people on what this Profile prefers and when it stops upgrading. Bowerbird only
+   * shows it and never acts on it.
    */
   description?: string | null;
   /**
-   * What this Profile takes, best first. A release meets the first Level whose resolution and
-   * size it has; one that meets none is never taken.
+   * The releases this Profile takes, best first, each Level a resolution and a size range. A
+   * release counts as the first Level it fits; one that fits none is never taken.
    */
   levels?: Level[];
   /**
-   * How far from a Level's target size still counts as on target; a file on target is never
-   * replaced within its Level. Unset: 10.
+   * How far, in percent, a file may be from `target_gb_per_hour` and still count as on target. A
+   * file on target is never replaced by another of the same Level; if empty, 10%.
    */
   tolerance_percent?: number | null;
 };
@@ -1493,14 +1494,17 @@ export type QuotaToday = {
 
 /** How often one service may be called. 0 in any field counts as 1. */
 export type RateLimit = {
-  /** Requests that may go at once after a quiet spell, before the pace per minute holds. */
+  /**
+   * How many requests may go out at once after a quiet spell, before `per_minute` slows them
+   * down.
+   */
   burst: number;
   /**
-   * The most requests in one day, from 00:00 UTC; once spent, requests fail until the next day.
-   * Unset: no daily limit.
+   * The most requests in one day, counted from midnight UTC; once they are used up, requests
+   * fail until the next day. If empty, there is no daily limit.
    */
   per_day?: number | null;
-  /** Requests a minute on average; a request past it waits its turn. */
+  /** How many requests a minute, on average; any more wait their turn. */
   per_minute: number;
 };
 
@@ -2051,9 +2055,9 @@ export type StepResult = {
 /** How a storage path behaves: the Placement methods tried there, in order. */
 export type Storage = {
   /**
-   * The filesystem under this path, which sets the order Bowerbird tries ways to put a file
-   * here: sharing blocks, reflink, hardlink, copy. Unset: what a probe of the path found, else
-   * the `zfs` order.
+   * The filesystem this path is on, which decides how Bowerbird puts files here: sharing blocks,
+   * a reflink or a hard link where it can, which take no extra space, else a copy. If empty
+   * (Probe), Bowerbird checks the path itself, and assumes ZFS if it cannot tell.
    */
   filesystem?: FilesystemPreset | null;
 };
@@ -4251,13 +4255,14 @@ export type OperationError = {
  */
 export type MetadataSettings = {
   /**
-   * Where Bowerbird looks films up: `tmdb`, which needs `tmdb.api_key`, or `radarr_metadata`,
-   * Radarr's service, which needs no key.
+   * Where Bowerbird looks up films: TMDB, which needs `tmdb.api_key`, or Radarr's metadata
+   * service, which needs no key.
    */
   films: FilmSource;
   /**
-   * Where Bowerbird looks shows up: `tmdb`, which needs `tmdb.api_key`, or `skyhook`, Sonarr's
-   * service, which needs no key and numbers episodes as TheTVDB does, as release names do.
+   * Where Bowerbird looks up shows: TMDB, which needs `tmdb.api_key`, or Skyhook, Sonarr's
+   * service, which needs no key. Skyhook numbers episodes as TheTVDB does, which is how release
+   * names number them.
    */
   shows: ShowSource;
 };

@@ -4,8 +4,8 @@ import { ErrorBox, Loading, useAction, useLoad } from "../common";
 import { type LiveMessage, useNow } from "../live";
 import type { Schedule, ScheduleListOutput, TimeUnit, When } from "../types";
 import { SCHEDULE_WORDS, shortTimeLabel, timeLabel } from "../words";
+import { Help } from "../help";
 import { Switch } from "../switch";
-import { Tooltip } from "../tooltip";
 
 export const schedulesChanged = (change: LiveMessage) =>
   (change.kind === "event" && ["schedule_ran", "schedule_changed"].includes(change.event.name)) ||
@@ -60,9 +60,8 @@ function Row({ schedule }: { schedule: Schedule }) {
   return (
     <tr data-schedule={schedule.name}>
       <td>
-        <Tooltip text={schedule.description} clear="tr" focusable>
-          <span>{SCHEDULE_WORDS[schedule.name]}</span>
-        </Tooltip>
+        {SCHEDULE_WORDS[schedule.name]}
+        <Help text={schedule.description} about={SCHEDULE_WORDS[schedule.name]} />
       </td>
       <td>
         <Switch on={schedule.on} label={`${SCHEDULE_WORDS[schedule.name]} on`} onChange={(on) => change({ on })} />
@@ -143,9 +142,9 @@ export function EveryInputs(props: {
 function At({ at }: { at: string }) {
   const now = useNow();
   return (
-    <Tooltip text={timeLabel(at)} focusable>
-      <time dateTime={at}>{shortTimeLabel(at, now)}</time>
-    </Tooltip>
+    <time dateTime={at} title={timeLabel(at)}>
+      {shortTimeLabel(at, now)}
+    </time>
   );
 }
 

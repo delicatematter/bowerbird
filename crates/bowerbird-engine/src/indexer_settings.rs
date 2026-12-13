@@ -11,8 +11,9 @@ pub struct IndexerSettings {
     /// newest Release it saw last time. Not finding it opens a gap.
     #[serde(skip)]
     pub feed_max_pages: u32,
-    /// Searches an hour the comb starts over every Part missing or wanting better, oldest searched
-    /// first, so nothing depends on catching a Release in a Feed. 0 stops the comb.
+    /// How many background searches an hour Bowerbird makes for films and episodes that are missing
+    /// or could be better, the longest unsearched first. They find what the Indexers' feeds of new
+    /// releases missed; 0 turns them off.
     pub comb_per_hour: f64,
     /// Constant: searches an hour while the comb catches up after a gap in a Feed.
     #[serde(skip)]

@@ -4,8 +4,8 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct WantSettings {
-    /// How long a wanted film or episode may be out with nothing found before a Warning asks
-    /// whether it is still wanted; keeping it asks again after as long.
+    /// How many days a wanted film or episode may be out with nothing found before a Warning asks
+    /// whether you still want it. If you keep it, the Warning asks again after as many days.
     pub ask_after_days: u32,
 }
 
