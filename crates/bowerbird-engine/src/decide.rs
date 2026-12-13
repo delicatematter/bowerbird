@@ -37,8 +37,10 @@ pub(crate) struct Judged {
     pub held: Vec<PartId>,
     /// The Level it meets.
     pub fit: Option<Fit>,
-    /// Why it meets no Level, read after its Quality; `None` when it meets one or was
-    /// refused before the Profile judged it.
+    /// Why it meets no Level; `None` when it meets one or was refused before the Profile
+    /// judged it.
+    pub unmet: Option<Unmet>,
+    /// `unmet` in words, read after its Quality.
     pub lacked: Option<String>,
     /// From the name: 2 and up for a PROPER or REPACK.
     pub revision: u8,
@@ -49,6 +51,13 @@ pub(crate) struct Judged {
 }
 
 impl Judged {
+    /// The Level it was judged against: the one it meets, else the one it missed.
+    pub(crate) fn level(&self) -> Option<usize> {
+        self.fit
+            .map(|fit| fit.level)
+            .or_else(|| self.unmet.and_then(Unmet::level))
+    }
+
     fn rank(&self, priorities: &IndexerPriorities) -> Rank {
         Rank {
             parts: self.held.len(),
@@ -328,6 +337,7 @@ fn judge(
         decision: None,
         held,
         fit: None,
+        unmet: None,
         lacked: None,
         revision: parsed.revision.version,
         quality,
@@ -381,6 +391,7 @@ fn judge(
         decision,
         held,
         fit: fit.ok(),
+        unmet: fit.err(),
         lacked: fit
             .err()
             .map(|unmet: Unmet| profile.unmet_words(unmet, measured)),
@@ -1261,6 +1272,25 @@ mod tests {
             miss.best.and_then(|best| best.lacked).as_deref(),
             Some("no level for 1080p")
         );
+    }
+
+    /// #844: a Release over its Level's max reads the same figure in the Job's GB/h column
+    /// as in what it lacked.
+    #[test]
+    fn a_judged_step_over_a_level_reads_its_per_hour_as_lacked_does() {
+        let profile = builtin("4k-bluray");
+        let over = Release {
+            bytes: Some(56_080_000_000),
+            ..release("Dune.2021.2160p.BluRay.REMUX.HEVC.HDR10.TrueHD-A")
+        };
+        let (judged, _) = run_film(&profile, &HashMap::new(), &HashMap::new(), vec![over]);
+        let step = crate::engine::judged_step(&judged[0], &profile);
+        let Some(crate::job::StepDetail::Judged { per_hour, .. }) = step.detail.as_deref() else {
+            panic!("not a judged step");
+        };
+        assert_eq!(per_hour.as_deref(), Some("28.1 GB/h"));
+        let lacked = judged[0].lacked.as_deref().unwrap_or_default();
+        assert!(lacked.starts_with("28.1 GB/h, max 28 GB/h"), "{lacked}");
     }
 
     /// #476: when every Indexer asked failed, the miss names them, not "Nothing on offer".

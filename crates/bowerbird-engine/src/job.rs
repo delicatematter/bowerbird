@@ -1643,6 +1643,7 @@ mod tests {
                         decision: None,
                         held: Vec::new(),
                         fit: None,
+                        unmet: None,
                         lacked: None,
                         revision: 1,
                         quality: Quality::default(),
