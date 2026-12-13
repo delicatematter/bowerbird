@@ -1751,7 +1751,6 @@ tr.arrived {
   display: contents;
 }
 
-.facts dd.paths,
 .facts dd.lines {
   display: flex;
   flex-direction: column;

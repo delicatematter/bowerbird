@@ -123,7 +123,7 @@ export function WarningItem({ warning, compact }: { warning: Warning; compact?: 
         {warning.paths.length > 0 && (
           <>
             <dt>{warning.kind === "videos_beside" ? "Videos" : warning.paths.length === 1 ? "Path" : "Paths"}</dt>
-            <dd className="paths">
+            <dd className="lines">
               {warning.paths.map((path) => (
                 <code key={path}>{path}</code>
               ))}
