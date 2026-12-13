@@ -30,7 +30,7 @@ What has bitten us, one line each, and what to do instead. Lessons, not rules: n
 
 - Tracker Two's unasked gzip read as signed out (#602), Tracker One's empty 200 as no results (#477): compare with what the site documents and record the real answer as a fixture first.
 - A retried sign-in can lock a private tracker account (#599): once a request carrying the Access has left, the attempt is spent.
-- A passkey in a path slipped past a redactor that knew parameter names (#328): redact by the Access's values.
+- A passkey in a path slipped past a redactor that knew parameter names (#328), and a recorded Sonarr and Radarr listing is a list of what someone owns (#916): redact by the Access's values, and record answers about public titles picked for a shape, never a listing of what the operator owns.
 - reqwest sent `X-Api-Key` on across a redirect to another host (#855), and `matroska` allocated from sizes in the file, so 30 bytes aborted the process (#853): check what a crate does with hostile input before it sees an outside answer or file.
 - An unknown Config key stopped `serve` or silently dropped its item (#568, #652): drop the key, never the item, and log it by name.
 
@@ -40,4 +40,4 @@ What has bitten us, one line each, and what to do instead. Lessons, not rules: n
 - A new index made the Title page's files walk every live file (#704): SQLite picks a new index wherever it fits, so a new index is checked like a new query.
 - Two green pull requests can make main red together: rebase onto current main and run the full gate on the exact tree you push before merging.
 - A check nobody had seen fail reported wrong (#659, #697): show a new check failing on its fault before trusting it.
-- Inbound Webhooks, Profile `except`, MPEG-TS parsers and script helpers no script called took three PRs and about 3,000 lines to delete (#748, #749, #750): build only what #159 or the issue asks for, against a real answer.
+- Inbound and outbound Webhooks, Profile `except`, MPEG-TS parsers and script helpers no script called took four PRs and about 3,500 lines to delete (#748, #749, #750, #915): build only what #159 or the issue asks for, against a real answer.
