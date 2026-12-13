@@ -6,8 +6,13 @@ CREATE TABLE job (
     want_id TEXT,
     stage TEXT NOT NULL,
     state TEXT NOT NULL,
+    -- Set when the Job starts, so changing the setting never strands a Job halfway.
+    shadow INTEGER NOT NULL,
     -- The chosen Release as JSON. Its link holds Secret markers, never a key.
     release TEXT,
+    -- A shadowed Job's choice (`WouldTake`) as JSON. Kept for good, unlike the Parts' copy,
+    -- which a placed file or a cancelled Want clears: `would_take_list` reads a whole run.
+    would_take TEXT,
     -- Releases a Feed offered, as a JSON array: Search judges these instead of asking the
     -- Indexers. Cleared once a Release is chosen, so a Refusal searches for real.
     offered TEXT,

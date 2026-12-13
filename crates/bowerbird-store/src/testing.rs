@@ -12,17 +12,17 @@ use rusqlite::Connection;
 
 use crate::{Migrations, Store};
 
-/// One area's single migration, by crate.
+/// One area's migrations in order, by crate.
 macro_rules! area {
-    ($area:literal, $file:literal) => {
+    ($area:literal, $($file:literal),+) => {
         Migrations {
             area: $area,
-            steps: &[include_str!(concat!(
+            steps: &[$(include_str!(concat!(
                 "../../bowerbird-",
                 $area,
                 "/migrations/",
                 $file
-            ))],
+            ))),+],
         }
     };
 }
@@ -31,7 +31,7 @@ macro_rules! area {
 pub const OTHERS: &[Migrations] = &[
     area!("events", "0001_sink_cursor.sql"),
     area!("auth", "0001_auth.sql"),
-    area!("engine", "0001_job.sql"),
+    area!("engine", "0001_job.sql", "0002_no_shadow.sql"),
     area!("library", "0001_media_file.sql"),
     area!("schedules", "0001_schedule.sql"),
     area!("onboarding", "0001_onboarding.sql"),

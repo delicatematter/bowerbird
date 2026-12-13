@@ -28,7 +28,10 @@ use crate::refusal::{self, NewRefusal};
 
 pub const MIGRATIONS: Migrations = Migrations {
     area: "engine",
-    steps: &[include_str!("../migrations/0001_job.sql")],
+    steps: &[
+        include_str!("../migrations/0001_job.sql"),
+        include_str!("../migrations/0002_no_shadow.sql"),
+    ],
 };
 
 text_enum! {

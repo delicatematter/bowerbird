@@ -9,8 +9,8 @@ use rusqlite::trace::{TraceEvent, TraceEventCodes};
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior};
 
 /// One area's tables: migrations in order, embedded with `include_str!`. A crate with
-/// tables exports one and the binary passes it to [`Store::new`]. A schema change rewrites
-/// the area's migrations in place: there is no data to keep, so a local store is wiped.
+/// tables exports one and the binary passes it to [`Store::new`]. A schema change is a new
+/// step: a step already released never changes, because a kept store has applied it.
 #[derive(Debug)]
 pub struct Migrations {
     /// Key in `migration_version`; never rename it.
@@ -21,7 +21,10 @@ pub struct Migrations {
 /// Want, Title, Part and the event log. Applied before every other area's.
 pub const MIGRATIONS: Migrations = Migrations {
     area: "store",
-    steps: &[include_str!("../migrations/0001_model.sql")],
+    steps: &[
+        include_str!("../migrations/0001_model.sql"),
+        include_str!("../migrations/0002_no_shadow.sql"),
+    ],
 };
 
 #[derive(Debug, thiserror::Error)]
