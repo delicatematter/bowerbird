@@ -8,7 +8,7 @@ import { keepDownloads } from "./live-downloads";
 import type { LoggedEvent } from "./types";
 
 export type { LiveMessage } from "./live-hub";
-export { liveDownload, liveSummary, rereadsDownloadList, rereadsLibrary } from "./live-downloads";
+export { liveDownload, liveSummary, rereadsDownloadList, rereadsLibrary, rereadsTitle } from "./live-downloads";
 
 const listeners = new Set<(change: LiveMessage) => void>();
 

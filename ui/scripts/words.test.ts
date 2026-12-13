@@ -5,6 +5,7 @@ import type { Feed, LevelSummary, ListedIndexer, Title, TitleFile } from "../src
 import {
   configItemWords,
   containerLabel,
+  countsWords,
   headerLabels,
   inClientWords,
   indexerState,
@@ -74,11 +75,27 @@ test("an Indexer's state: off unlisted, then sign-in held, paused, failing, down
 });
 
 test("an episode row says its state once: the second column holds the client's percent, or nothing", () => {
-  assert.equal(partWord("downloading", { state: "queued" }), "Queued");
+  assert.equal(partWord({ state: "downloading", choosing: false, queued: false }, { state: "queued" }), "Queued");
   assert.equal(inClientWords({ progress: 0 }), null);
-  assert.equal(partWord("downloading", { state: "downloading" }), "Downloading");
+  assert.equal(partWord({ state: "downloading", choosing: false, queued: false }, { state: "downloading" }), "Downloading");
   assert.equal(inClientWords({ progress: 0.426 }), "42%");
-  assert.equal(partWord("available"), "In library");
+  assert.equal(partWord({ state: "available", choosing: false, queued: false }), "In library");
+});
+
+test("a Part reads as its Want counts it: Choosing while its Job collects, Queued until its Download starts (#827)", () => {
+  assert.equal(partWord({ state: "searching", choosing: true, queued: false }), "Choosing");
+  assert.equal(partWord({ state: "searching", choosing: false, queued: true }), "Queued");
+  assert.equal(partWord({ state: "downloading", choosing: false, queued: true }, { state: "downloading" }), "Downloading");
+  assert.equal(partWord({ state: "searching", choosing: false, queued: false }), "Searching");
+});
+
+test("a show's Episodes line leaves out the word its State says (#824)", () => {
+  const show = { parts: 337, available: 0, downloading: 1 };
+  assert.equal(countsWords(show, "", "Downloading"), "0 of 337 in library");
+  assert.equal(countsWords({ ...show, missing: 2 }, "", "Downloading"), "0 of 337 in library · 2 missing");
+  assert.equal(countsWords({ parts: 337, available: 1 }, "", "In library"), "1 of 337");
+  assert.equal(countsWords({ parts: 337, available: 0, queued: 1 }, "", "Queued"), "0 of 337 in library");
+  assert.equal(countsWords({ parts: 12, available: 3, missing: 9 }), "3 of 12 wanted episodes in library · 9 missing");
 });
 
 test("a season with episodes not out yet counts held and out apart from its size", () => {

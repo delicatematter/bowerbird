@@ -467,7 +467,8 @@ impl Operation for WantSet {
         and missing Parts are searched. A running download keeps going. For a Want already \
         fulfilled, its Title takes the Profile. Answers the Want with what it did as \
         want_changed says it (`change`, null when the Profile was already that), the Jobs it \
-        started, and `not_searched` (`no_indexer`, `not_placeable`) when it searched nothing.";
+        judged again or started, and `not_searched` (`no_indexer`, `not_placeable`) when it \
+        searched nothing.";
     type Input = WantSetInput;
     type Output = WantSetOutput;
 
@@ -616,7 +617,7 @@ impl Operation for TitleSet {
         for each newly announced episode; follow true is refused (a conflict, as want_add's) \
         while its Media path is read-only. Leave out what stays. Answers the Title with what \
         it did as want_changed (with a Want) or title_changed says it (`change`, null when \
-        nothing changed), the Jobs it started, and `not_searched` (`no_indexer`, \
+        nothing changed), the Jobs it judged again or started, and `not_searched` (`no_indexer`, \
         `not_placeable`) when a new Profile searched nothing.";
     type Input = TitleSetInput;
     type Output = TitleSetOutput;
@@ -951,24 +952,26 @@ impl Operation for TitleGet {
                 let parts = want::parts(connection, &id)?;
                 let files = media_file::live_of_title(connection, &id)?;
                 let running_minutes = want::running_minutes(connection, &id)?;
-                let seasons: Vec<TitleSeason> = by_season(parts, &running_minutes, &date::today())
-                    .into_iter()
-                    .filter(|group| {
-                        let asked = |season| input.seasons.contains(&season);
-                        input.seasons.is_empty() || group.season.is_none_or(asked)
-                    })
-                    .map(|group| {
-                        let served = group.season.is_none_or(|season| {
-                            input.seasons.contains(&season)
-                                || (input.held_or_wanted
-                                    && group
-                                        .parts
-                                        .iter()
-                                        .any(|dated| dated.part.state != PartState::Skipped))
-                        });
-                        TitleSeason::of(group, &files, served)
-                    })
-                    .collect();
+                let activity = want::activity(connection, &id)?;
+                let seasons: Vec<TitleSeason> =
+                    by_season(parts, &running_minutes, &activity, &date::today())
+                        .into_iter()
+                        .filter(|group| {
+                            let asked = |season| input.seasons.contains(&season);
+                            input.seasons.is_empty() || group.season.is_none_or(asked)
+                        })
+                        .map(|group| {
+                            let served = group.season.is_none_or(|season| {
+                                input.seasons.contains(&season)
+                                    || (input.held_or_wanted
+                                        && group
+                                            .parts
+                                            .iter()
+                                            .any(|dated| dated.part.state != PartState::Skipped))
+                            });
+                            TitleSeason::of(group, &files, served)
+                        })
+                        .collect();
                 let served: Vec<&DatedPart> = seasons
                     .iter()
                     .flat_map(|season| season.parts.iter().flatten())

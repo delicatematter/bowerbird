@@ -7,7 +7,7 @@ import type {
   ConfigListOutput,
   DownloadProgress,
   Kind,
-  Part,
+  DatedPart,
   PartState,
   ProfileListOutput,
   MediaPathId,
@@ -15,7 +15,6 @@ import type {
   WantState,
 } from "./types";
 import {
-  DOWNLOAD_STATE_LABEL,
   KIND_LABEL,
   partWord,
   WANT_STATE_LABEL,
@@ -245,10 +244,10 @@ export function DownloadBar(props: { download: DownloadProgress; compact?: boole
   );
 }
 
-export function PartPill({ part, download }: { part: Part; download?: DownloadProgress }) {
+export function PartPill({ part, download }: { part: DatedPart; download?: DownloadProgress }) {
   const live = download && liveDownload(download);
-  const label = partWord(part.state, live);
-  if (label === DOWNLOAD_STATE_LABEL.queued) return <span className="pill pill-wait">{label}</span>;
+  const label = partWord(part, live);
+  if (label === WANT_STATE_LABEL.queued) return <span className="pill pill-wait">{label}</span>;
   return <StatePill state={part.state} label={label} />;
 }
 

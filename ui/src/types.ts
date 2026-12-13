@@ -160,6 +160,8 @@ export type DatedPart = {
    * absent where the source gives none, and the count stands in.
    */
   absolute: number | null;
+  /** Searching, its Job collecting Releases to choose among: its Want counts it `choosing`. */
+  choosing: boolean;
   id: PartId;
   /** An episode's name from the metadata source. */
   name: string | null;
@@ -168,6 +170,8 @@ export type DatedPart = {
   out: boolean;
   /** `YYYY-MM-DD`, UTC; null with no date known. */
   out_date: string | null;
+  /** Its Release taken, its Download not started: its Want counts it `queued`. */
+  queued: boolean;
   release_dates: ReleaseDates;
   /** From the metadata source; absent when it gives none. */
   running_minutes?: number | null;
@@ -2372,7 +2376,10 @@ export type WantProgress = {
   /** Parts in scope. */
   parts: number;
   processing: number;
-  /** Downloading, its Download waiting in the client's queue. */
+  /**
+   * Its Release taken, its Download not started: not sent yet, or waiting in the client's
+   * queue.
+   */
   queued: number;
   searching: number;
   unreleased: number;
@@ -3085,7 +3092,10 @@ export type TitleSetOutput = {
    * collects.
    */
   choose_at: string | null;
-  /** The Jobs a new Profile started for missing Parts and held files it wants better than. */
+  /**
+   * The Jobs a new Profile judged again or started, for missing Parts and held files it
+   * wants better than, as they stand after.
+   */
   jobs: Job[];
   /** Why a new Profile searched nothing; null when it searched or the Profile stayed. */
   not_searched: NotSearched | null;
@@ -3227,7 +3237,10 @@ export type WantSetOutput = {
    * collects.
    */
   choose_at: string | null;
-  /** The Jobs a new Profile started for missing Parts and held files it wants better than. */
+  /**
+   * The Jobs a new Profile judged again or started, for missing Parts and held files it
+   * wants better than, as they stand after.
+   */
   jobs: Job[];
   /** Why a new Profile searched nothing; null when it searched or the Profile stayed. */
   not_searched: NotSearched | null;

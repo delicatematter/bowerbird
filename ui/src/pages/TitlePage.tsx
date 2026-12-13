@@ -19,7 +19,7 @@ import {
   type Loaded,
 } from "../common";
 import { Confirm, useConfirm } from "../confirm";
-import { type LiveMessage, liveDownload, named, useNow } from "../live";
+import { type LiveMessage, liveDownload, named, rereadsTitle, useNow } from "../live";
 import { Link, navigate } from "../router";
 import { AddDialog, SearchLink, addWant, type Pick } from "../search";
 import { scopeAdding } from "../scope-adding";
@@ -84,17 +84,10 @@ import { AttemptPick, picksChanged } from "./OnDisk";
 import { History } from "./TitleHistory";
 import { Tooltip } from "../tooltip";
 
-/** Whether a change from the Live stream touches this Title: an Event naming it, its metadata read again, a Job
- * moving, or a Download for its Parts that the page does not show yet. */
+/** Whether a change from the Live stream touches this Title: an Event naming it, or a Nudge `rereadsTitle` takes. */
 export function touchesTitle(change: LiveMessage, got: TitleGetOutput): boolean {
   if (change.kind === "event") return named(change.event).titles.includes(got.title.id);
-  if (change.kind !== "nudge") return false;
-  if (change.nudge.name === "job") return true;
-  if (change.nudge.name === "title") return change.nudge.title_id === got.title.id;
-  if (change.nudge.name !== "download") return false;
-  const { download } = change.nudge;
-  const mine = got.seasons.some((group) => group.parts?.some((part) => download.part_ids.includes(part.id)));
-  return mine && !got.downloads.some((d) => d.client_download_id === download.client_download_id);
+  return change.kind === "nudge" && rereadsTitle(change.nudge, got);
 }
 
 /** The header tab a Title's page lights. */
@@ -512,6 +505,7 @@ function Facts(props: {
                 parts: summary.parts_out_all,
               },
               "",
+              want ? WANT_STATE_LABEL[want.state] : titleState(summary).word,
             )}
           </dd>
         </>
@@ -940,7 +934,7 @@ function goneParts(warnings: Warning[]): Map<string, string> {
 
 /** Gone, opening the Warning, while its file is gone and nobody wants it again; a held Part's running upgrade
  * in its stead. */
-function PartWord(props: { part: Part; download?: DownloadProgress; gone: Map<string, string>; upgrade?: Job }) {
+function PartWord(props: { part: DatedPart; download?: DownloadProgress; gone: Map<string, string>; upgrade?: Job }) {
   const { part, download, gone, upgrade } = props;
   if (upgrade) return <UpgradeWord job={upgrade} />;
   const warning = part.state === "skipped" ? gone.get(part.id) : undefined;

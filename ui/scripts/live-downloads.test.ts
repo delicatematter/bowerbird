@@ -2,8 +2,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { LiveMessage } from "../src/live-hub.ts";
-import { keepDownloads, liveDownload, liveSummary, rereadsDownloadList, rereadsLibrary } from "../src/live-downloads.ts";
-import type { DownloadProgress, DownloadSummary } from "../src/types.ts";
+import { keepDownloads, liveDownload, liveSummary, rereadsDownloadList, rereadsLibrary, rereadsTitle } from "../src/live-downloads.ts";
+import type { DownloadProgress, DownloadSummary, Nudge, TitleGetOutput } from "../src/types.ts";
 import { downloadWords, reportAgeLabel } from "../src/words.ts";
 
 const progress = (over: Partial<DownloadProgress> = {}): DownloadProgress => ({
@@ -96,6 +96,21 @@ test("each state's bar has one state word", () => {
   assert.deepEqual(downloadWords(failed).lead, ["Failed in the download client"]);
   const missing = progress({ state: "failed", reported_state: "missingFiles", message: "files missing" });
   assert.deepEqual(downloadWords(missing).lead, ["Failed in the download client", "files missing"]);
+});
+
+test("a Title page re-reads its State and Episodes once a stored Download of its Part leaves the client's queue (#823)", () => {
+  const page = {
+    title: { id: "title_1" },
+    seasons: [{ season: 29, parts: [{ id: "part_1" }] }],
+    downloads: [progress({ state: "queued", progress: 0 })],
+  } as unknown as TitleGetOutput;
+  const stored = (download: DownloadProgress): Nudge => ({ name: "download", download });
+  assert.equal(rereadsTitle(stored(progress({ state: "queued", progress: 0.01 })), page), false, "progress alone");
+  assert.equal(rereadsTitle(stored(progress()), page), true, "queued to downloading");
+  assert.equal(rereadsTitle(stored(progress({ part_ids: ["part_9"] })), page), false, "another Title's");
+  assert.equal(rereadsTitle(stored(progress({ client_download_id: "new" })), page), true, "not shown yet");
+  assert.equal(rereadsTitle({ name: "downloads", downloads: [progress()] }, page), false, "a batch is not stored");
+  assert.equal(rereadsTitle({ name: "job", job_id: "job_1" }, page), true);
 });
 
 test("a report's age shows only once stale, to the second for its first minute", () => {

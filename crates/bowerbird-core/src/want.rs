@@ -280,27 +280,46 @@ pub struct WantProgress {
     /// Searching, its Job collecting Releases to choose among at its `choose_at`.
     pub choosing: u32,
     pub downloading: u32,
-    /// Downloading, its Download waiting in the client's queue.
+    /// Its Release taken, its Download not started: not sent yet, or waiting in the client's
+    /// queue.
     pub queued: u32,
     pub processing: u32,
     pub unreleased: u32,
     pub needs_help: u32,
 }
 
-/// A Part's state and what its running Job adds to it.
+/// A Part's state and what its running Job adds to it: the one rule pages and Wants count
+/// a Part by.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PartActivity {
     pub state: PartState,
+    /// Searching, its Job collecting Releases to choose among.
     pub choosing: bool,
+    /// Its Release taken and its Download not started.
     pub queued: bool,
 }
 
-impl From<PartState> for PartActivity {
-    fn from(state: PartState) -> Self {
+/// What a Part's running Job and stored Download show, read for [`PartActivity::new`].
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct RunningJob {
+    /// Its running Job collects (`Job::collecting`).
+    pub collecting: bool,
+    /// Its running Job holds a Release the client does not have yet.
+    pub taken: bool,
+    /// Its Download waits in the client's queue.
+    pub in_queue: bool,
+}
+
+impl PartActivity {
+    pub fn new(state: PartState, job: RunningJob) -> Self {
         Self {
             state,
-            choosing: false,
-            queued: false,
+            choosing: state == PartState::Searching && job.collecting,
+            queued: match state {
+                PartState::Searching => job.taken,
+                PartState::Downloading => job.in_queue,
+                _ => false,
+            },
         }
     }
 }
@@ -312,11 +331,11 @@ impl WantProgress {
         for part in parts {
             let count = match part.state {
                 PartState::Skipped => continue,
+                _ if part.choosing => &mut progress.choosing,
+                _ if part.queued => &mut progress.queued,
                 PartState::Available => &mut progress.available,
                 PartState::Missing => &mut progress.missing,
-                PartState::Searching if part.choosing => &mut progress.choosing,
                 PartState::Searching => &mut progress.searching,
-                PartState::Downloading if part.queued => &mut progress.queued,
                 PartState::Downloading => &mut progress.downloading,
                 PartState::Processing => &mut progress.processing,
                 PartState::Unreleased => &mut progress.unreleased,
@@ -344,7 +363,7 @@ text_enum! {
         NotMatched = "not_matched",
         NeedsHelp = "needs_help",
         Downloading = "downloading",
-        /// Downloading, but every Download waits in the client's queue.
+        /// No Part downloading, and one or more whose Release is taken and Download not started.
         Queued = "queued",
         Processing = "processing",
         /// Its Title's Media path is read-only: no Job starts for it; one started earlier waits
@@ -422,7 +441,11 @@ mod tests {
     }
 
     fn of(states: &[PartState]) -> WantProgress {
-        WantProgress::of(states.iter().map(|&state| state.into()))
+        WantProgress::of(states.iter().map(|&state| part(state)))
+    }
+
+    fn part(state: PartState) -> PartActivity {
+        PartActivity::new(state, RunningJob::default())
     }
 
     const CHOOSING: PartActivity = PartActivity {
@@ -441,7 +464,6 @@ mod tests {
         let state = |parts: &[PartActivity]| {
             WantState::of(false, true, &WantProgress::of(parts.iter().copied()))
         };
-        let part = |state: PartState| PartActivity::from(state);
         let every = [
             part(Available),
             part(Unreleased),

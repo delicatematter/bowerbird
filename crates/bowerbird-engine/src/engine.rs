@@ -77,7 +77,8 @@ pub struct Changed {
     /// What its `want_changed` or `title_changed` Event says, e.g. `profile none → hd ·
     /// not searched: no Indexer`; null when the call changed nothing.
     pub change: Option<String>,
-    /// The Jobs a new Profile started for missing Parts and held files it wants better than.
+    /// The Jobs a new Profile judged again or started, for missing Parts and held files it
+    /// wants better than, as they stand after.
     pub jobs: Vec<Job>,
     /// Why a new Profile searched nothing; null when it searched or the Profile stayed.
     pub not_searched: Option<NotSearched>,
@@ -1628,6 +1629,7 @@ impl Engine {
                     )?;
                     events.extend(applied.events);
                     nudges.extend(applied.folded);
+                    jobs.push(job::get(&transaction, &running.job.id)?.job);
                     nudges.push(running.job.id);
                 }
                 if search {
@@ -1635,7 +1637,7 @@ impl Engine {
                     let started = job::start_in(&transaction, &title_id, &groups, &[], None)?;
                     did.extend(searching_words(&parts, &started));
                     nudges.extend(started.iter().map(|job| job.id.clone()));
-                    jobs = started;
+                    jobs.extend(started);
                 }
                 did.extend(unsearched.map(|why| format!("not searched: {}", why.words())));
                 let settings = settings_words(&before, &title);

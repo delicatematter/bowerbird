@@ -700,6 +700,69 @@ async fn a_profile_change_while_collecting_judges_again_and_moves_the_choice() {
     }
 }
 
+/// A collecting Job's Part reads `choosing` in `want_get` and `title_get`, as its Want
+/// counts it (#827).
+#[tokio::test]
+async fn a_collecting_part_reads_choosing_as_its_want_counts_it() {
+    let h = Harness::new(Way::Search, profile(json!([uhd()]), 1.0)).await;
+    let start = now();
+    h.at(start, vec![offer("A", "2160p", 30, start)]).await;
+    let want_id = h.want().await.want.id;
+    let got = h
+        .call("want_get", json!({ "want_id": want_id }))
+        .await
+        .unwrap();
+    assert_eq!(got["want"]["state"], "choosing");
+    assert_eq!(got["want"]["progress"]["choosing"], 1);
+    let part = &got["seasons"][0]["parts"][0];
+    assert_eq!(
+        (&part["state"], &part["choosing"]),
+        (&json!("searching"), &json!(true))
+    );
+    let title = h
+        .call("title_get", json!({ "title_id": h.title_id }))
+        .await
+        .unwrap();
+    assert_eq!(title["seasons"][0]["parts"][0]["choosing"], true);
+}
+
+/// A new Profile that takes a collected Release at once answers `queued` with the Job that
+/// took it, before the worker sends it to the client (#827).
+#[tokio::test]
+async fn a_profile_change_that_takes_a_release_answers_queued_with_its_job() {
+    let profiles = json!({ "p": profile(json!([uhd()]), 1.0), "q": profile(json!([uhd()]), 0.0) });
+    let h = Harness::with_profiles(Way::Search, profiles).await;
+    let start = now();
+    h.at(start, vec![offer("A", "2160p", 30, start)]).await;
+    let want_id = h.want().await.want.id;
+
+    let answer = h
+        .call("want_set", json!({ "want_id": want_id, "profile_id": "q" }))
+        .await
+        .unwrap();
+    assert_eq!(
+        answer["change"],
+        "profile p → q · taking Dune.2021.2160p.BluRay.x265-A"
+    );
+    assert_eq!(answer["want"]["state"], "queued");
+    assert_eq!(answer["want"]["progress"]["queued"], 1);
+    let [job] = answer["jobs"].as_array().unwrap().as_slice() else {
+        panic!("{}", answer["jobs"]);
+    };
+    assert_eq!(
+        (&job["stage"], &job["release_name"]),
+        (&json!("fetch"), &json!("Dune.2021.2160p.BluRay.x265-A"))
+    );
+    let got = h
+        .call("want_get", json!({ "want_id": want_id }))
+        .await
+        .unwrap();
+    assert_eq!(got["seasons"][0]["parts"][0]["queued"], true);
+
+    h.tick(start).await;
+    assert_eq!(h.taken(), ["Dune.2021.2160p.BluRay.x265-A"]);
+}
+
 /// Judging what was collected, under a new Profile or at `choose_at`, asks no Indexer, so
 /// the Want's last search stays the real one (#527).
 #[tokio::test]

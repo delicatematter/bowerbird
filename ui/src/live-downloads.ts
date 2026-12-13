@@ -1,7 +1,7 @@
 // The newest progress of each Download the Live stream carried, which pages draw over their
 // own copy instead of re-reading.
 import type { LiveMessage } from "./live-hub";
-import type { DownloadProgress, DownloadSummary } from "./types";
+import type { DownloadProgress, DownloadSummary, Nudge, TitleGetOutput } from "./types";
 
 const downloads = new Map<string, DownloadProgress>();
 
@@ -44,4 +44,17 @@ export function rereadsLibrary(change: LiveMessage, shown: (clientDownloadId: st
     return true;
   }
   return !(change.kind === "event" && ["config_applied", "feed_gap", "warning_raised"].includes(change.event.name));
+}
+
+/** Whether a Nudge moves what a Title's page shows: a Job moving, its metadata read again, or a stored Download for
+ * its Parts that the page does not show or shows in another state, since its State and Episodes count a Part
+ * `queued` or `downloading` by it. A batch is not stored, so a read would not see it yet. */
+export function rereadsTitle(nudge: Nudge, got: Pick<TitleGetOutput, "title" | "seasons" | "downloads">): boolean {
+  if (nudge.name === "job") return true;
+  if (nudge.name === "title") return nudge.title_id === got.title.id;
+  if (nudge.name !== "download") return false;
+  const { download } = nudge;
+  const mine = got.seasons.some((group) => group.parts?.some((part) => download.part_ids.includes(part.id)));
+  const shown = got.downloads.find((d) => d.client_download_id === download.client_download_id);
+  return mine && shown?.state !== download.state;
 }

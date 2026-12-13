@@ -18,8 +18,8 @@ use bowerbird_core::title::comparable;
 use bowerbird_core::{
     AbsoluteNumbers, Announced, Caller, CollectedRelease, Collecting, Event, EventBus, ExternalIds,
     FileNumbering, Kind, LoggedEvent, Missed, Part, PartActivity, PartChange, PartNumber,
-    PartState, Resolution, Scope, Selection, Tag, TagOrigin, Title, Want, WantDetail, WantProgress,
-    WantState, WarningKind, date,
+    PartState, Resolution, RunningJob, Scope, Selection, Tag, TagOrigin, Title, Want, WantDetail,
+    WantProgress, WantState, WarningKind, date,
 };
 use bowerbird_rules::{Fit, IndexerPriorities, Profiles, Rank};
 use rusqlite::types::Type;
@@ -652,25 +652,39 @@ fn level_number(stored: i64) -> u32 {
     u32::try_from(stored + 1).unwrap_or(u32::MAX)
 }
 
-/// Each Part of the Title with whether its Job is collecting and its Download queued.
-fn activity(connection: &Connection, title_id: &TitleId) -> Result<Vec<PartActivity>, StoreError> {
+/// Each Part of the Title with what its running Job adds to its state.
+pub fn activity(
+    connection: &Connection,
+    title_id: &TitleId,
+) -> Result<HashMap<PartId, PartActivity>, StoreError> {
+    // A Job's `Job::collecting`, and one in Fetch that has not reached the client.
     let mut statement = connection.prepare(
-        "SELECT json_extract(part.body, '$.state'),
+        "SELECT part.id, json_extract(part.body, '$.state'),
              EXISTS (SELECT 1 FROM job_part JOIN job ON job.id = job_part.job_id
                  WHERE job_part.part_id = part.id
                  AND json_extract(job.body, '$.state') = 'running'
                  AND json_extract(job.body, '$.choose_at') IS NOT NULL
                  AND json_extract(job.body, '$.stage') IN ('search', 'decide')),
+             EXISTS (SELECT 1 FROM job_part JOIN job ON job.id = job_part.job_id
+                 WHERE job_part.part_id = part.id
+                 AND json_extract(job.body, '$.state') = 'running'
+                 AND json_extract(job.body, '$.stage') = 'fetch'
+                 AND json_extract(job.body, '$.client_download_id') IS NULL),
              coalesce(json_extract(part.body, '$.download.state') = 'queued', 0)
          FROM part WHERE title_id = ?1",
     )?;
     let rows = statement.query_map([title_id], |row| {
-        let state: String = row.get(0)?;
-        Ok(PartActivity {
-            state: state.parse().map_err(|e| invalid(0, e))?,
-            choosing: row.get(1)?,
-            queued: row.get(2)?,
-        })
+        let state: String = row.get(1)?;
+        let state = state.parse().map_err(|e| invalid(1, e))?;
+        let activity = PartActivity::new(
+            state,
+            RunningJob {
+                collecting: row.get(2)?,
+                taken: row.get(3)?,
+                in_queue: row.get(4)?,
+            },
+        );
+        Ok((row.get::<_, PartId>(0)?, activity))
     })?;
     Ok(rows.collect::<Result<_, _>>()?)
 }
@@ -693,7 +707,7 @@ pub fn want_states(
         else {
             continue;
         };
-        let progress = WantProgress::of(activity(connection, title_id)?);
+        let progress = WantProgress::of(activity(connection, title_id)?.into_values());
         states.insert(
             title_id.clone(),
             WantState::of(needs_pick, matched, &progress),
@@ -3174,7 +3188,7 @@ impl WantRecord {
     }
 
     fn into_want(self, connection: &Connection, title: &TitleRecord) -> Result<Want, StoreError> {
-        let progress = WantProgress::of(activity(connection, &title.id)?);
+        let progress = WantProgress::of(activity(connection, &title.id)?.into_values());
         let matched = self.matched_at.is_some();
         Ok(Want {
             id: self.id,

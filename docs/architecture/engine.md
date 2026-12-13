@@ -156,6 +156,12 @@
 **Because:** the Library card's read is the store's `want::titles`, which cannot reach the engine's memory or the `job` table; `title_list` and `title_get` sit in the engine only for its judgements (`wanting_better`, the `job` table). A held film's Library card reads "Downloading 42%" while its upgrade downloads. The cost is one UPDATE per poll per running Download whose figures moved; a queued, paused or stalled one writes nothing. A `queued` Part state would need every reader of Part states (Want state, Scope, the scheduler) to treat it as `downloading`.
 **Revisit if:** many Downloads at a short poll interval make the writes visible.
 
+### Choosing and Queued come from the Job at read, not from the Part state
+**Chose:** `PartActivity` reads a Part's running Job at every read: collecting is `choosing`; holding a Release the client does not have yet, or a Download in the client's queue, is `queued`. Want progress counts by it, and `want_get` and `title_get` serve it on each Part, so a Part's word and its Want's count agree. The stored Part stays `searching` until the client has the Release.
+**Over:** setting the Part `downloading` when Decide takes a Release.
+**Because:** `searching` gates the readers that ask whether a Part still waits on a search (Warnings' `still_wanted`, a pack's `searched_elsewhere`); moving it earlier changes them for a window of one tick. The cost: a Job waiting in Fetch on a read-only Media path reads `queued`, not `read_only`.
+**Revisit if:** the read-only case is seen, or the Part needs the word stored.
+
 ### A refused Release sends the Job back to Search
 **Chose:** a Refusal returns the Job to Search at once for the Parts still worth a try; Decide skips Releases refused for any Part they hold. When nothing acceptable is left the Job ends `failed`, and the Feed and the comb look again.
 **Over:** keeping the ranked Search results on the Job and taking the next one.

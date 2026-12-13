@@ -3,8 +3,9 @@ use std::collections::{BTreeMap, HashMap};
 use bowerbird_core::id::{MediaPathId, PartId, ProfileId, WantId, WarningId};
 use bowerbird_core::{
     CallContext, ErrorKind, EventBus, ExternalIds, Kind, KindReceiver, Library, Limit, NoInput,
-    Offset, Operation, OperationError, Page, Part, PartChange, Registry, RegistryError, Scope,
-    Want, WantDetail, Warning, WarningAnswer, WarningDetail, WarningKind, date,
+    Offset, Operation, OperationError, Page, Part, PartActivity, PartChange, Registry,
+    RegistryError, Scope, Want, WantDetail, Warning, WarningAnswer, WarningDetail, WarningKind,
+    date,
 };
 use bowerbird_rules::{ProfileSummary, Profiles};
 use rusqlite::Connection;
@@ -386,17 +387,29 @@ pub struct DatedPart {
     /// From the metadata source; absent when it gives none.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub running_minutes: Option<u32>,
+    /// Searching, its Job collecting Releases to choose among: its Want counts it `choosing`.
+    pub choosing: bool,
+    /// Its Release taken, its Download not started: its Want counts it `queued`.
+    pub queued: bool,
 }
 
 /// `parts` must be sorted by season, as `want::parts` returns them; `running` is
-/// `want::running_minutes`.
-pub fn by_season(parts: Vec<Part>, running: &HashMap<PartId, u32>, today: &str) -> Vec<PartGroup> {
+/// `want::running_minutes`, `activity` `want::activity`.
+pub fn by_season(
+    parts: Vec<Part>,
+    running: &HashMap<PartId, u32>,
+    activity: &HashMap<PartId, PartActivity>,
+    today: &str,
+) -> Vec<PartGroup> {
     let mut groups: Vec<PartGroup> = Vec::new();
     for part in parts {
+        let adds = activity.get(&part.id);
         let dated = DatedPart {
             out_date: part.release_dates.out_date(),
             out: part.release_dates.is_out(today),
             running_minutes: running.get(&part.id).copied(),
+            choosing: adds.is_some_and(|a| a.choosing),
+            queued: adds.is_some_and(|a| a.queued),
             part,
         };
         match groups.last_mut() {
@@ -457,9 +470,10 @@ impl Operation for WantGet {
                 let title_id = &want.want.title.id;
                 let parts = want::parts(connection, title_id)?;
                 let running = want::running_minutes(connection, title_id)?;
+                let activity = want::activity(connection, title_id)?;
                 Ok(WantGetOutput {
                     want,
-                    seasons: by_season(parts, &running, &date::today()),
+                    seasons: by_season(parts, &running, &activity, &date::today()),
                 })
             })
             .await?;

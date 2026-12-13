@@ -3,6 +3,7 @@ import type {
   When,
   ClientState,
   ConfigAction,
+  DatedPart,
   DecidedBy,
   DownloadProgress,
   DownloadState,
@@ -124,20 +125,23 @@ const COUNTED: [keyof WantProgress, string][] = [
 /**
  * "23 of 27 wanted episodes in library · 4 not out yet", the same on every page. `parts` is
  * the base `unit` names: a Want's Parts out or not, a season's episodes, a show's aired ones.
- * An empty `unit` leaves the count bare, beside a label that names it.
+ * An empty `unit` leaves the count bare, beside a label that names it. `said`, the word of a
+ * State beside it, is left out: each state is said once.
  */
 export function countsWords(
   progress: Partial<WantProgress> & { parts: number; available: number },
   unit = "wanted episode",
+  said?: string,
 ): string {
   const total = unit ? countOf(progress.parts, unit) : progress.parts;
-  return [`${progress.available} of ${total} in library`, ...restWords(progress)].join(" · ");
+  const held = said === WANT_STATE_LABEL.available ? "" : " in library";
+  return [`${progress.available} of ${total}${held}`, ...restWords(progress, said)].join(" · ");
 }
 
-function restWords(progress: Partial<WantProgress>): string[] {
+function restWords(progress: Partial<WantProgress>, said?: string): string[] {
   return COUNTED.flatMap(([field, word]) => {
     const n = progress[field] ?? 0;
-    if (n === 0) return [];
+    if (n === 0 || WANT_STATE_LABEL[field as WantState] === said) return [];
     return [field === "needs_help" ? helpLabel(n) : `${n} ${word}`];
   });
 }
@@ -169,10 +173,14 @@ export function seasonWords(
   return [`${group.parts_available} in library`, `${aired} of ${total} out`, ...rest].join(" · ");
 }
 
-/** A Part's word: Queued while its Download waits in the client's queue. */
-export function partWord(state: PartState, download?: Pick<DownloadProgress, "state">): string {
-  if (state === "downloading" && download?.state === "queued") return DOWNLOAD_STATE_LABEL.queued;
-  return PART_STATE_LABEL[state];
+/** A Part's word, as its Want counts it; the stream's `download`, when there is one, says whether it is queued. */
+export function partWord(
+  part: Pick<DatedPart, "state" | "choosing" | "queued">,
+  download?: Pick<DownloadProgress, "state">,
+): string {
+  if (part.choosing) return WANT_STATE_LABEL.choosing;
+  const queued = part.state === "downloading" && download ? download.state === "queued" : part.queued;
+  return queued ? WANT_STATE_LABEL.queued : PART_STATE_LABEL[part.state];
 }
 
 /** An episode row's second column while it downloads: the client's percent once it has reported any. */
