@@ -4,7 +4,7 @@ import { Empty, ErrorBox, Loading, useLoad } from "../common";
 import { liveSummary, rereadsDownloadList, useNow } from "../live";
 import { Link } from "../router";
 import type { ClientState, DownloadListOutput, DownloadSummary } from "../types";
-import { CLIENT_STATE_WORDS, DOWNLOAD_WORDS, percent, sizeLabel, timeLabel } from "../words";
+import { CLIENT_STATE_WORDS, DOWNLOAD_WORDS, percent, seedRuleWords, sizeLabel, timeLabel } from "../words";
 
 const CLIENT_PILL: Record<ClientState, string> = { ready: "pill-done", down: "pill-wait", off: "pill-off" };
 
@@ -86,7 +86,12 @@ function Row({ download, seeding }: { download: DownloadSummary; seeding: boolea
       <td data-label="Size" className="num">
         {download.bytes ? sizeLabel(download.bytes) : ""}
       </td>
-      {seeding && <td data-label="Seeding since">{download.seeding_since && timeLabel(download.seeding_since)}</td>}
+      {seeding && (
+        <td data-label="Seeding since">
+          {download.seeding_since && timeLabel(download.seeding_since)}
+          {download.seed_rule && <span className="cell-note">{seedRuleWords(download.seed_rule)}</span>}
+        </td>
+      )}
     </tr>
   );
 }

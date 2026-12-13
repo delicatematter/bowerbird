@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::time::Duration;
 
 use bowerbird_core::id::{
     IndexerId, JobId, MediaPathId, PartId, ProfileId, RefusalId, TitleId, WantId,
@@ -6,8 +7,8 @@ use bowerbird_core::id::{
 use bowerbird_core::plugin::{ClientDownload, ClientDownloadId};
 use bowerbird_core::{
     CallContext, ErrorKind, EventBus, Kind, Limit, NoInput, Offset, Operation, OperationError,
-    Page, Part, PartNumber, PartState, Quality, Registry, RegistryError, Resolution, Tag, Title,
-    Want, WantState, Warning, WarningKind, date, text_enum,
+    Page, Part, PartNumber, PartState, Quality, Registry, RegistryError, Resolution, SeedRule, Tag,
+    Title, Want, WantState, Warning, WarningKind, date, text_enum,
 };
 use bowerbird_library::media_file::{self, MediaFile};
 use bowerbird_library::media_path_choice::{MediaPathChooser, holds_order};
@@ -21,11 +22,13 @@ use rusqlite::Connection;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use crate::download_settings::DownloadSettings;
 use crate::engine::{Changed, Engine, NotSearched, judge_held, wanting_better};
 use crate::feed::Feed;
 use crate::job::{self, Job, JobRow, JobState, StepResult};
 use crate::match_attempt::{self, MatchAttempt};
 use crate::refusal::{self, Refusal};
+use crate::seeding;
 
 pub fn register(
     registry: &mut Registry,
@@ -111,6 +114,8 @@ pub struct DownloadSummary {
     pub title: Option<Title>,
     /// RFC 3339, UTC: when its Job placed it.
     pub seeding_since: Option<String>,
+    /// The site's hit-and-run rule while it holds the Download.
+    pub seed_rule: Option<SeedRule>,
 }
 
 pub struct DownloadList {
@@ -119,7 +124,7 @@ pub struct DownloadList {
 
 impl Operation for DownloadList {
     const NAME: &'static str = "download_list";
-    const DESCRIPTION: &'static str = "Whether the download client answers, and the Downloads in its category, each with the Job and Title that hold it. `off` until qbittorrent.url is set.";
+    const DESCRIPTION: &'static str = "Whether the download client answers, and the Downloads in its category, each with the Job and Title that hold it, and the `seed_rule` that keeps a seeding one. `off` until qbittorrent.url is set.";
     const READ_ONLY: bool = true;
     type Input = NoInput;
     type Output = DownloadListOutput;
@@ -142,11 +147,12 @@ impl Operation for DownloadList {
                 });
             }
         };
+        let settings = self.engine.inner.downloads.clone();
         let downloads = self
             .engine
             .inner
             .store
-            .call(move |connection| held_by(connection, listed))
+            .call(move |connection| held_by(connection, &settings, listed))
             .await?;
         Ok(DownloadListOutput {
             client: ClientState::Ready,
@@ -159,37 +165,66 @@ impl Operation for DownloadList {
 /// Each Download with the running Job that holds it, or the placed one it seeds for.
 fn held_by(
     connection: &Connection,
+    settings: &DownloadSettings,
     listed: Vec<ClientDownload>,
 ) -> Result<Vec<DownloadSummary>, StoreError> {
-    let mut holders: HashMap<ClientDownloadId, (JobId, TitleId, Option<String>)> = HashMap::new();
+    struct Holder {
+        job_id: JobId,
+        title_id: TitleId,
+        seeding_since: Option<String>,
+        seeding: Option<(SeedRule, Duration)>,
+    }
+    let mut holders: HashMap<ClientDownloadId, Holder> = HashMap::new();
     for row in job::running(connection)? {
         if let Some(id) = row.job.client_download_id {
-            holders.insert(id, (row.job.id, row.job.title_id, None));
+            holders.insert(
+                id,
+                Holder {
+                    job_id: row.job.id,
+                    title_id: row.job.title_id,
+                    seeding_since: None,
+                    seeding: None,
+                },
+            );
         }
     }
     for seeding in job::seeding(connection, date::now_seconds())? {
         let job = job::read(connection, &seeding.job_id)?;
         holders.insert(
             seeding.client_download_id,
-            (job.id, job.title_id, job.seeding_since),
+            Holder {
+                job_id: job.id,
+                title_id: job.title_id,
+                seeding_since: job.seeding_since,
+                seeding: seeding.seed_rule.map(|rule| (rule, seeding.seeded)),
+            },
         );
     }
     let mut titles = BTreeMap::new();
     let mut summaries = Vec::with_capacity(listed.len());
     for download in listed {
-        let (job_id, title, seeding_since) = match holders.remove(&download.client_download_id) {
-            Some((job_id, title_id, since)) => (
-                Some(job_id),
-                Some(title_of(connection, &mut titles, &title_id)?),
-                since,
-            ),
-            None => (None, None, None),
+        let Some(holder) = holders.remove(&download.client_download_id) else {
+            summaries.push(DownloadSummary {
+                download,
+                job_id: None,
+                title: None,
+                seeding_since: None,
+                seed_rule: None,
+            });
+            continue;
         };
+        let seed_rule = holder
+            .seeding
+            .filter(|(rule, seeded)| {
+                seeding::held_by_rule(settings, rule, download.figures.ratio, *seeded)
+            })
+            .map(|(rule, _)| rule);
         summaries.push(DownloadSummary {
+            title: Some(title_of(connection, &mut titles, &holder.title_id)?),
+            job_id: Some(holder.job_id),
+            seeding_since: holder.seeding_since,
+            seed_rule,
             download,
-            job_id,
-            title,
-            seeding_since,
         });
     }
     Ok(summaries)

@@ -273,6 +273,8 @@ export type DownloadSummary = {
   reported_state: string | null;
   /** `None` also when the client cannot tell, e.g. no peers. */
   seconds_left: number | null;
+  /** The site's hit-and-run rule while it holds the Download. */
+  seed_rule: SeedRule | null;
   /** Connected peers that have every piece. */
   seeders: number | null;
   /** RFC 3339, UTC: when its Job placed it. */
@@ -1576,6 +1578,8 @@ export type Release = {
   peers: number | null;
   /** RFC 3339, UTC. */
   published_at: string | null;
+  /** The site's hit-and-run rule; none where the site states none. */
+  seed_rule: SeedRule | null;
   seeders: number | null;
 };
 
@@ -1818,6 +1822,15 @@ export type SecretUse = {
   field?: string | null;
   /** The Config item. */
   id?: ConfigItemId | null;
+};
+
+/**
+ * A site's hit-and-run rule: seed to `min_ratio` or for `min_hours`, whichever comes
+ * first. A Download is removed only once it is met.
+ */
+export type SeedRule = {
+  min_hours: number | null;
+  min_ratio: number | null;
 };
 
 /**

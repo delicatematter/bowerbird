@@ -186,6 +186,7 @@ fn explain(
             ids: ExternalIds::default(),
             info_url: None,
             info_hash: None,
+            seed_rule: None,
         };
         let parsed = parser.parse(&release.name);
         // Decide counts the Parts it holds; explain has no stored Parts, so it trusts the name.

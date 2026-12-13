@@ -31,7 +31,24 @@ pub struct Release {
     /// Lowercase, when the Indexer gives it.
     #[serde(default)]
     pub info_hash: Option<InfoHash>,
+    /// The site's hit-and-run rule; none where the site states none.
+    #[serde(default)]
+    pub seed_rule: Option<SeedRule>,
 }
+
+/// A site's hit-and-run rule: seed to `min_ratio` or for `min_hours`, whichever comes
+/// first. A Download is removed only once it is met.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SeedRule {
+    #[serde(default)]
+    pub min_ratio: Option<f64>,
+    #[serde(default)]
+    pub min_hours: Option<f64>,
+}
+
+// The contract drops a Listing whose rule is not finite, so no NaN reaches a Release.
+impl Eq for SeedRule {}
 
 /// A torrent's v1 id: SHA-1 of its `info` dictionary, lowercase hex as qBittorrent
 /// reports `hash`.

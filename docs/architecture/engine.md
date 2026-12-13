@@ -210,6 +210,12 @@
 **Because:** placement shares blocks or hardlinks where the Media path allows, so seeding costs nothing there; on a Media path that copies, keeping doubles the space until removal, which the setting's note says. Days count from placing, not from the client's seeding time, so any client works, and a Download refused after placing some Parts can still be removed.
 **Revisit if:** most Media paths copy instead of sharing blocks or hardlinking.
 
+### A site's hit-and-run rule holds every removal ([#699](https://github.com/delicatematter/bowerbird/issues/699))
+**Chose:** the Release's `seed_rule`, kept on its Job, must be met before any `downloads` setting removes the Download: its `min_ratio` or its `min_hours`, whichever first. Hours count from placing, like `remove_after_days`.
+**Over:** both terms at once; the client's own seeding time.
+**Because:** a hit-and-run costs the account, while a Download kept a little longer costs only disk. A ratio the client does not report never meets the rule, so such a Download waits for the hours. No built-in Indexer fills `seed_rule`: none of their recorded answers states a rule.
+**Revisit if:** a site states a rule that needs both terms, or counts from the download's completion rather than placing.
+
 ### One list of the category every round
 **Chose:** each worker round ends with one `list` of the client's category, after the Jobs moved: it gives `/metrics` the client's answer, speeds, transferred bytes and complete Downloads (metrics.md), and the seeding sweep its ratios.
 **Over:** metrics from the running Downloads' read alone; the seeding sweep's own list every 10 minutes.

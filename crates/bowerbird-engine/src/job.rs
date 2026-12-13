@@ -11,7 +11,7 @@ use bowerbird_core::id::{
 use bowerbird_core::plugin::{ClientDownloadId, DownloadProgress, Verdict};
 use bowerbird_core::{
     ErrorKind, Event, Kind, Library, LoggedEvent, Missed, OperationError, PartState, Quality,
-    Release, date, text_enum,
+    Release, SeedRule, date, text_enum,
 };
 use bowerbird_library::NewMediaFile;
 use bowerbird_library::guard::{self, Clearance, Cleared};
@@ -857,13 +857,16 @@ pub(crate) struct Seeding {
     pub client_download_id: ClientDownloadId,
     /// Since the Job placed.
     pub seeded: Duration,
+    /// Its Release's.
+    pub seed_rule: Option<SeedRule>,
 }
 
 /// Oldest first; `seeded` runs to `now`, Unix seconds.
 pub(crate) fn seeding(connection: &Connection, now: i64) -> Result<Vec<Seeding>, StoreError> {
     let mut statement = connection.prepare(
         "SELECT id, json_extract(body, '$.stage'), json_extract(body, '$.client_download_id'),
-             max(0, ?1 - unixepoch(json_extract(body, '$.seeding_since')))
+             max(0, ?1 - unixepoch(json_extract(body, '$.seeding_since'))),
+             json_extract(body, '$.release.seed_rule')
          FROM job WHERE json_extract(body, '$.seeding_since') IS NOT NULL
              AND json_extract(body, '$.client_download_id') IS NOT NULL
          ORDER BY id",
@@ -875,6 +878,10 @@ pub(crate) fn seeding(connection: &Connection, now: i64) -> Result<Vec<Seeding>,
             stage: parsed(row, 1)?,
             client_download_id: ClientDownloadId::new(client_download_id),
             seeded: Duration::from_secs(row.get::<_, i64>(3)?.unsigned_abs()),
+            seed_rule: match row.get::<_, Option<String>>(4)? {
+                Some(rule) => Some(serde_json::from_str(&rule).map_err(|e| invalid(4, e))?),
+                None => None,
+            },
         })
     })?;
     Ok(rows.collect::<Result<Vec<Seeding>, rusqlite::Error>>()?)
@@ -1424,6 +1431,7 @@ mod tests {
             ids: ExternalIds::default(),
             info_url: None,
             info_hash: Some("0123456789abcdef0123456789abcdef01234567".parse().unwrap()),
+            seed_rule: None,
         }
     }
 

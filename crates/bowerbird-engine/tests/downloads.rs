@@ -17,8 +17,8 @@ use bowerbird_core::id::{IndexerId, ReleaseId, TitleId};
 use bowerbird_core::plugin::{
     ClientDownloadId, DownloadFigures, DownloadFile, DownloadProgress, DownloadState,
 };
-use bowerbird_core::{DownloadLink, ExternalIds, Nudge, PartState, Release, date};
-use bowerbird_engine::{DownloadSettings, Engine, Plugins};
+use bowerbird_core::{DownloadLink, ExternalIds, Nudge, PartState, Release, SeedRule, date};
+use bowerbird_engine::{AfterPlacing, DownloadSettings, Engine, Plugins};
 use bowerbird_store::WantSettings;
 use bowerbird_store::want;
 use common::World;
@@ -29,7 +29,7 @@ fn name(n: usize) -> String {
     format!("Heron{}{}", first as char, second as char)
 }
 
-fn release(n: usize) -> Release {
+fn release(n: usize, seed_rule: Option<SeedRule>) -> Release {
     let name = format!("{}.2020.1080p.WEB-DL-GROUP", name(n));
     Release {
         id: ReleaseId::of(&IndexerId::new("fake"), &name),
@@ -46,13 +46,18 @@ fn release(n: usize) -> Release {
         ids: ExternalIds::default(),
         info_url: None,
         info_hash: None,
+        seed_rule,
     }
 }
 
-/// `count` films, each with its Download added and running.
-async fn downloading(count: usize, downloads: DownloadSettings) -> (World, Engine, Vec<TitleId>) {
+/// `count` films, each with its Download added and running, its Release carrying `seed_rule`.
+async fn downloading(
+    count: usize,
+    downloads: DownloadSettings,
+    seed_rule: Option<SeedRule>,
+) -> (World, Engine, Vec<TitleId>) {
     let world = World::new();
-    let releases = (0..count).map(release).collect();
+    let releases = (0..count).map(|n| release(n, seed_rule.clone())).collect();
     let plugins = Plugins {
         indexers: common::indexers(vec![("fake", FakeFeed::finding(releases))]),
         profiles: common::profiles(serde_json::json!({"up": {
@@ -105,7 +110,7 @@ async fn reported_at(world: &World, title_id: &TitleId) -> Option<String> {
 
 #[tokio::test]
 async fn fifty_running_downloads_are_read_in_one_request_per_tick() {
-    let (world, engine, titles) = downloading(50, DownloadSettings::default()).await;
+    let (world, engine, titles) = downloading(50, DownloadSettings::default(), None).await;
     let half = |bytes_done| DownloadFigures {
         bytes: Some(100),
         bytes_done: Some(bytes_done),
@@ -149,7 +154,7 @@ async fn the_seeding_sweep_reads_every_ratio_from_the_rounds_one_list() {
         remove_at_ratio: Some(2.0),
         ..DownloadSettings::default()
     };
-    let (world, engine, _) = downloading(3, downloads).await;
+    let (world, engine, _) = downloading(3, downloads, None).await;
     for n in 0..3 {
         let path = PathBuf::from(format!("/downloads/{}.mkv", name(n)));
         world
@@ -186,6 +191,105 @@ async fn the_seeding_sweep_reads_every_ratio_from_the_rounds_one_list() {
     );
 }
 
+const HOUR: i64 = 3600;
+
+fn remove() -> DownloadSettings {
+    DownloadSettings {
+        after_placing: AfterPlacing::Remove,
+        ..DownloadSettings::default()
+    }
+}
+
+/// One film, its Download completed and placed at `start`.
+async fn placed(downloads: DownloadSettings, seed_rule: Option<SeedRule>) -> (World, Engine, i64) {
+    let (world, engine, _) = downloading(1, downloads, seed_rule).await;
+    let path = PathBuf::from(format!("/downloads/{}.mkv", name(0)));
+    world
+        .client
+        .complete(&id(0), vec![DownloadFile { path, bytes: 1 }]);
+    let start = common::now();
+    engine.tick_at(start).await.unwrap();
+    (world, engine, start)
+}
+
+async fn served_seed_rule(world: &World, engine: &Engine) -> serde_json::Value {
+    let mut registry = bowerbird_core::Registry::default();
+    bowerbird_engine::register(&mut registry, engine, &world.store).unwrap();
+    let context = bowerbird_core::CallContext {
+        caller: bowerbird_core::Caller::User(bowerbird_core::id::UserId::generate()),
+    };
+    let listed = registry
+        .call(context, "download_list", serde_json::json!({}))
+        .await
+        .unwrap();
+    listed["downloads"][0]["seed_rule"].clone()
+}
+
+#[tokio::test]
+async fn remove_waits_for_the_site_s_hours() {
+    let rule = SeedRule {
+        min_ratio: None,
+        min_hours: Some(72.0),
+    };
+    let (world, engine, start) = placed(remove(), Some(rule)).await;
+    assert_eq!(world.client.removed(), []);
+    assert_eq!(
+        served_seed_rule(&world, &engine).await,
+        serde_json::json!({"min_ratio": null, "min_hours": 72.0}),
+        "served while it waits"
+    );
+
+    engine.tick_at(start + 71 * HOUR).await.unwrap();
+    assert_eq!(world.client.removed(), [], "71 of 72 hours");
+
+    engine.tick_at(start + 72 * HOUR).await.unwrap();
+    assert_eq!(world.client.removed(), [id(0)]);
+}
+
+#[tokio::test]
+async fn remove_goes_once_the_site_s_ratio_is_met_before_its_hours() {
+    let rule = SeedRule {
+        min_ratio: Some(1.0),
+        min_hours: Some(72.0),
+    };
+    let (world, engine, start) = placed(remove(), Some(rule)).await;
+    assert_eq!(world.client.removed(), []);
+
+    let seeded = DownloadFigures {
+        ratio: Some(1.2),
+        ..DownloadFigures::default()
+    };
+    world
+        .client
+        .set_status(&id(0), DownloadState::Completed, 1.0, seeded);
+    engine.tick_at(start + HOUR).await.unwrap();
+    assert_eq!(world.client.removed(), [id(0)]);
+}
+
+#[tokio::test]
+async fn a_rule_nothing_waits_on_is_not_served() {
+    let rule = SeedRule {
+        min_ratio: None,
+        min_hours: Some(72.0),
+    };
+    let (world, engine, _) = placed(DownloadSettings::default(), Some(rule)).await;
+    assert_eq!(
+        served_seed_rule(&world, &engine).await,
+        serde_json::Value::Null,
+        "kept: no setting would remove it"
+    );
+}
+
+#[tokio::test]
+async fn remove_without_a_site_rule_goes_once_placed() {
+    let (world, engine, _) = placed(remove(), None).await;
+    assert_eq!(world.client.removed(), [id(0)]);
+    assert_eq!(
+        served_seed_rule(&world, &engine).await,
+        serde_json::Value::Null
+    );
+}
+
 /// Moves the paused clock on in steps, letting the Live read run at each.
 async fn pass(span: Duration) {
     let step = Duration::from_millis(100);
@@ -211,7 +315,7 @@ async fn writes(world: &World) -> (u64, Option<String>) {
 
 #[tokio::test]
 async fn running_downloads_are_read_every_two_seconds_only_while_a_live_stream_is_open() {
-    let (world, engine, _) = downloading(2, DownloadSettings::default()).await;
+    let (world, engine, _) = downloading(2, DownloadSettings::default(), None).await;
     let figures = |bytes_done| DownloadFigures {
         bytes: Some(100),
         bytes_done: Some(bytes_done),
@@ -314,7 +418,7 @@ async fn a_scrape_shows_what_the_category_moved() {
     let global = metrics_exporter_prometheus::PrometheusBuilder::new().build_recorder();
     let counters = global.handle();
     let _global = metrics::set_default_local_recorder(&global);
-    let (world, engine, _) = downloading(1, DownloadSettings::default()).await;
+    let (world, engine, _) = downloading(1, DownloadSettings::default(), None).await;
     let figures = |downloaded, uploaded| DownloadFigures {
         bytes_per_second: Some(300),
         upload_bytes_per_second: Some(20),

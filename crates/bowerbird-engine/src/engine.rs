@@ -108,7 +108,7 @@ impl NotSearched {
 
 pub(crate) struct Inner {
     pub(crate) settings: EngineSettings,
-    downloads: DownloadSettings,
+    pub(crate) downloads: DownloadSettings,
     wants: WantSettings,
     pub(crate) indexer_settings: IndexerSettings,
     pub(crate) store: Store,
@@ -748,20 +748,26 @@ impl Engine {
         if placed.is_empty() {
             return Ok(());
         }
-        let ratios = listed
-            .filter(|_| settings.remove_at_ratio.is_some())
-            .map(|listed| {
-                listed
-                    .iter()
-                    .map(|download| (download.client_download_id.clone(), download.figures.ratio))
-                    .collect::<HashMap<_, _>>()
+        let needs_ratio = settings.remove_at_ratio.is_some()
+            || placed.iter().any(|seeding| {
+                seeding
+                    .seed_rule
+                    .as_ref()
+                    .is_some_and(|rule| rule.min_ratio.is_some())
             });
+        let ratios = listed.filter(|_| needs_ratio).map(|listed| {
+            listed
+                .iter()
+                .map(|download| (download.client_download_id.clone(), download.figures.ratio))
+                .collect::<HashMap<_, _>>()
+        });
         for seeding in placed {
             let job::Seeding {
                 job_id,
                 stage,
                 client_download_id: id,
                 seeded,
+                seed_rule,
             } = seeding;
             let ratio = match &ratios {
                 Some(ratios) => match ratios.get(&id) {
@@ -774,7 +780,7 @@ impl Engine {
                 },
                 None => None,
             };
-            let Some(reason) = seeding::removal(settings, ratio, seeded) else {
+            let Some(reason) = seeding::removal(settings, seed_rule.as_ref(), ratio, seeded) else {
                 continue;
             };
             let step = match self.remove_download(&job_id, &id).await {

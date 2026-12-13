@@ -2,11 +2,39 @@
 
 use std::time::Duration;
 
+use bowerbird_core::SeedRule;
+
 use crate::download_settings::{AfterPlacing, DownloadSettings};
 
 /// Why the placed Download should go now, if it should. `ratio` is `None` where the client
-/// does not say; `seeded` counts from placing.
+/// does not say; `seeded` counts from placing. No setting removes it before the site's
+/// `rule` is met, so removing never earns the account a hit-and-run.
 pub(crate) fn removal(
+    settings: &DownloadSettings,
+    rule: Option<&SeedRule>,
+    ratio: Option<f64>,
+    seeded: Duration,
+) -> Option<String> {
+    match rule {
+        Some(rule) if !met(rule, ratio, seeded) => None,
+        Some(_) => {
+            settings_said(settings, ratio, seeded).map(|reason| format!("{reason}, seed rule met"))
+        }
+        None => settings_said(settings, ratio, seeded),
+    }
+}
+
+/// Whether the site's unmet `rule` is all that keeps the Download: a setting would remove it.
+pub(crate) fn held_by_rule(
+    settings: &DownloadSettings,
+    rule: &SeedRule,
+    ratio: Option<f64>,
+    seeded: Duration,
+) -> bool {
+    !met(rule, ratio, seeded) && settings_said(settings, ratio, seeded).is_some()
+}
+
+fn settings_said(
     settings: &DownloadSettings,
     ratio: Option<f64>,
     seeded: Duration,
@@ -28,11 +56,32 @@ pub(crate) fn removal(
     }
 }
 
+/// Met by its ratio or its hours, whichever comes first; a ratio the client does not say
+/// never meets it.
+fn met(rule: &SeedRule, ratio: Option<f64>, seeded: Duration) -> bool {
+    let by_ratio = rule
+        .min_ratio
+        .zip(ratio)
+        .is_some_and(|(min, ratio)| ratio >= min);
+    let by_hours = rule
+        .min_hours
+        .is_some_and(|min| seeded.as_secs_f64() / 3600.0 >= min);
+    by_ratio || by_hours
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     const DAY: Duration = Duration::from_secs(86_400);
+    const HOUR: Duration = Duration::from_secs(3600);
+
+    fn rule(min_ratio: Option<f64>, min_hours: Option<f64>) -> SeedRule {
+        SeedRule {
+            min_ratio,
+            min_hours,
+        }
+    }
 
     fn settings(
         after_placing: AfterPlacing,
@@ -50,22 +99,26 @@ mod tests {
     #[test]
     fn kept_by_default_however_long_it_seeds() {
         let keep = DownloadSettings::default();
-        assert_eq!(removal(&keep, Some(50.0), DAY * 3650), None);
+        assert_eq!(removal(&keep, None, Some(50.0), DAY * 3650), None);
     }
 
     #[test]
     fn removed_at_once_when_set_to_remove() {
         let remove = settings(AfterPlacing::Remove, None, None);
-        assert!(removal(&remove, None, Duration::ZERO).is_some());
+        assert!(removal(&remove, None, None, Duration::ZERO).is_some());
     }
 
     #[test]
     fn kept_until_the_ratio_is_reached() {
         let ratio = settings(AfterPlacing::Keep, Some(2.0), None);
-        assert_eq!(removal(&ratio, Some(1.99), DAY * 365), None);
-        assert_eq!(removal(&ratio, None, DAY * 365), None, "client never says");
+        assert_eq!(removal(&ratio, None, Some(1.99), DAY * 365), None);
         assert_eq!(
-            removal(&ratio, Some(2.0), DAY).as_deref(),
+            removal(&ratio, None, None, DAY * 365),
+            None,
+            "client never says"
+        );
+        assert_eq!(
+            removal(&ratio, None, Some(2.0), DAY).as_deref(),
             Some("seeded to ratio 2.00, the limit is 2")
         );
     }
@@ -73,9 +126,9 @@ mod tests {
     #[test]
     fn kept_until_the_days_are_up() {
         let days = settings(AfterPlacing::Keep, None, Some(14.0));
-        assert_eq!(removal(&days, Some(9.0), DAY * 13), None);
+        assert_eq!(removal(&days, None, Some(9.0), DAY * 13), None);
         assert_eq!(
-            removal(&days, None, DAY * 14).as_deref(),
+            removal(&days, None, None, DAY * 14).as_deref(),
             Some("seeded 14.0 days, the limit is 14")
         );
     }
@@ -83,8 +136,38 @@ mod tests {
     #[test]
     fn whichever_limit_comes_first() {
         let both = settings(AfterPlacing::Keep, Some(1.0), Some(7.0));
-        assert!(removal(&both, Some(1.0), DAY).is_some());
-        assert!(removal(&both, Some(0.1), DAY * 7).is_some());
-        assert_eq!(removal(&both, Some(0.1), DAY), None);
+        assert!(removal(&both, None, Some(1.0), DAY).is_some());
+        assert!(removal(&both, None, Some(0.1), DAY * 7).is_some());
+        assert_eq!(removal(&both, None, Some(0.1), DAY), None);
+    }
+
+    #[test]
+    fn the_site_s_rule_holds_any_setting_until_met() {
+        let remove = settings(AfterPlacing::Remove, None, None);
+        let hours = rule(None, Some(72.0));
+        assert_eq!(removal(&remove, Some(&hours), Some(5.0), HOUR * 71), None);
+        assert!(removal(&remove, Some(&hours), None, HOUR * 72).is_some());
+
+        let days = settings(AfterPlacing::Keep, None, Some(1.0));
+        assert_eq!(removal(&days, Some(&hours), None, DAY * 2), None);
+    }
+
+    #[test]
+    fn the_rule_is_met_by_ratio_or_hours_whichever_first() {
+        let either = rule(Some(1.0), Some(72.0));
+        assert!(met(&either, Some(1.0), HOUR));
+        assert!(met(&either, Some(0.2), HOUR * 72));
+        assert!(!met(&either, Some(0.99), HOUR * 71));
+        assert!(!met(&either, None, HOUR * 71), "client never says");
+    }
+
+    #[test]
+    fn the_rule_holds_only_what_a_setting_would_remove() {
+        let hours = rule(None, Some(72.0));
+        let keep = DownloadSettings::default();
+        assert!(!held_by_rule(&keep, &hours, None, HOUR));
+        let remove = settings(AfterPlacing::Remove, None, None);
+        assert!(held_by_rule(&remove, &hours, None, HOUR));
+        assert!(!held_by_rule(&remove, &hours, None, HOUR * 72));
     }
 }
