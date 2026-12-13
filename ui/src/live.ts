@@ -82,9 +82,14 @@ function onPageShow(event: PageTransitionEvent) {
   emit({ kind: "reload" });
 }
 
+/** This tab signed in again, which fires no storage event here. */
+export function followSession() {
+  if (sessionValue()) port?.(start());
+}
+
 // Another tab signed in: the stream follows its Session. A sign-out unmounts the Shell instead.
 function onStorage(event: StorageEvent) {
-  if ((event.key === SESSION_KEY || event.key === null) && sessionValue()) port?.(start());
+  if (event.key === SESSION_KEY || event.key === null) followSession();
 }
 
 /** Joins the stream for a signed-in Shell; the returned function leaves it. */

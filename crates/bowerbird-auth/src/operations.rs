@@ -1,8 +1,8 @@
 use bowerbird_core::id::{TokenId, UserId};
 use bowerbird_core::{
-    CallContext, ErrorKind, NoInput, Operation, OperationError, Registry, RegistryError,
+    CallContext, ErrorKind, Event, NoInput, Operation, OperationError, Registry, RegistryError,
 };
-use bowerbird_store::StoreError;
+use bowerbird_store::{StoreError, event_log};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -105,7 +105,11 @@ impl Operation for UserAdd {
     type Input = UserAddInput;
     type Output = User;
 
-    async fn call(&self, _: CallContext, input: UserAddInput) -> Result<User, OperationError> {
+    async fn call(
+        &self,
+        context: CallContext,
+        input: UserAddInput,
+    ) -> Result<User, OperationError> {
         let display_name = input
             .display_name
             .map(|name| non_empty("display_name", &name))
@@ -127,12 +131,27 @@ impl Operation for UserAdd {
             display_name,
             password_hash,
         };
-        let user = self
+        let by = context.caller.to_string();
+        let (user, logged) = self
             .auth
             .store()
-            .call(move |connection| user::add(connection, new))
+            .call(move |connection| {
+                let transaction = connection.transaction()?;
+                let user = user::add(&transaction, new)?;
+                let logged = event_log::append(
+                    &transaction,
+                    &Event::UserAdded {
+                        by,
+                        user_id: user.id.clone(),
+                        user: user.email.to_string(),
+                    },
+                )?;
+                transaction.commit()?;
+                Ok((user, logged))
+            })
             .await
             .map_err(|error| conflict(error, message))?;
+        self.auth.bus().publish(logged);
         Ok(user)
     }
 }
@@ -176,6 +195,10 @@ pub struct UserSetInput {
     #[serde(default)]
     #[schemars(extend("writeOnly" = true))]
     pub password: Option<String>,
+    /// The caller's password now, needed with `password` unless they have none yet.
+    #[serde(default)]
+    #[schemars(extend("writeOnly" = true))]
+    pub current_password: Option<String>,
 }
 
 pub struct UserSet {
@@ -184,7 +207,8 @@ pub struct UserSet {
 
 impl Operation for UserSet {
     const NAME: &'static str = "user_set";
-    const DESCRIPTION: &'static str = "Change a user's display name, or your own password.";
+    const DESCRIPTION: &'static str = "Change a user's display name, or your own password with \
+        `current_password`. A new password signs you out everywhere.";
     type Input = UserSetInput;
     type Output = User;
 
@@ -211,22 +235,76 @@ impl Operation for UserSet {
                     "only its own user changes a password",
                 ));
             }
-            Some(password) => Some(hash(&self.auth, password).await?),
+            Some(password) => {
+                let id = user_id.clone();
+                let stored = self
+                    .auth
+                    .store()
+                    .call(move |connection| user::password_hash(connection, &id))
+                    .await?;
+                if stored.is_some() {
+                    let current = input.current_password.ok_or_else(|| {
+                        OperationError::new(
+                            ErrorKind::InvalidInput,
+                            "give current_password to change a password",
+                        )
+                    })?;
+                    if !self.auth.password_matches(current, stored.clone()).await? {
+                        return Err(OperationError::new(
+                            ErrorKind::Forbidden,
+                            "the current password is wrong",
+                        ));
+                    }
+                }
+                Some((hash(&self.auth, password).await?, stored))
+            }
             None => None,
         };
-        Ok(self
+        let by = context.caller.to_string();
+        let (user, logged) = self
             .auth
             .store()
             .call(move |connection| {
-                if let Some(display_name) = display_name {
-                    user::set_display_name(connection, &user_id, &display_name)?;
+                let transaction = connection.transaction()?;
+                let before = user::by_id(&transaction, &user_id)?;
+                let display_name =
+                    display_name.filter(|name| before.display_name.as_ref() != Some(name));
+                if let Some(display_name) = &display_name {
+                    user::set_display_name(&transaction, &user_id, display_name)?;
                 }
-                if let Some(hash) = password_hash {
-                    user::set_password(connection, &user_id, &hash)?;
+                let password = password_hash.is_some();
+                if let Some((hash, checked)) = password_hash {
+                    // The check above awaited: a change since then wins.
+                    if user::password_hash(&transaction, &user_id)? != checked {
+                        return Err(StoreError::Conflict(
+                            "the password changed meanwhile".into(),
+                        ));
+                    }
+                    user::set_password(&transaction, &user_id, &hash)?;
                 }
-                user::by_id(connection, &user_id)
+                let user = user::by_id(&transaction, &user_id)?;
+                let logged = if display_name.is_some() || password {
+                    Some(event_log::append(
+                        &transaction,
+                        &Event::UserChanged {
+                            by,
+                            user_id,
+                            user: user.email.to_string(),
+                            display_name,
+                            password,
+                        },
+                    )?)
+                } else {
+                    None
+                };
+                transaction.commit()?;
+                Ok((user, logged))
             })
-            .await?)
+            .await?;
+        if let Some(logged) = logged {
+            self.auth.bus().publish(logged);
+        }
+        Ok(user)
     }
 }
 
@@ -242,8 +320,8 @@ pub struct UserRemove {
 
 impl Operation for UserRemove {
     const NAME: &'static str = "user_remove";
-    const DESCRIPTION: &'static str = "Remove a user with their Sessions and Tokens. Logs \
-        `user_removed`, from which `event_list` still names their earlier Events.";
+    const DESCRIPTION: &'static str = "Remove a user with their Sessions and Tokens; never the \
+        last. Logs `user_removed`, from which `event_list` still names their earlier Events.";
     type Input = UserRemoveInput;
     type Output = User;
 
@@ -265,6 +343,8 @@ impl Operation for UserRemove {
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct TokenListOutput {
     pub tokens: Vec<Token>,
+    /// The MCP address an agent connects to; none without `auth.public_url`.
+    pub mcp_url: Option<String>,
 }
 
 pub struct TokenList {
@@ -274,7 +354,8 @@ pub struct TokenList {
 impl Operation for TokenList {
     const NAME: &'static str = "token_list";
     const DESCRIPTION: &'static str = "List every valid Token: the agent it was made for, the \
-        user it signs in as, and when it ends. Agents get Tokens through MCP login only.";
+        user it signs in as, and when it ends; and `mcp_url`, the MCP address. Agents get Tokens \
+        through MCP login only.";
     const READ_ONLY: bool = true;
     type Input = NoInput;
     type Output = TokenListOutput;
@@ -286,7 +367,11 @@ impl Operation for TokenList {
             .store()
             .call(move |connection| token::list(connection, now))
             .await?;
-        Ok(TokenListOutput { tokens })
+        let mcp_url = self
+            .auth
+            .mcp_login()
+            .map(|login| login.resource().to_owned());
+        Ok(TokenListOutput { tokens, mcp_url })
     }
 }
 

@@ -266,19 +266,20 @@ pub fn set_display_name(
     })
 }
 
-/// Also ends every Session the user has: a new password signs them out everywhere.
-pub fn set_password(
-    connection: &mut Connection,
-    id: &UserId,
-    hash: &str,
-) -> Result<(), StoreError> {
-    let transaction = connection.transaction()?;
-    update(&transaction, id, |user| {
+/// Also ends every Session the user has: a new password signs them out everywhere. Call it
+/// inside a transaction.
+pub fn set_password(connection: &Connection, id: &UserId, hash: &str) -> Result<(), StoreError> {
+    update(connection, id, |user| {
         user.password_hash = Some(hash.to_owned());
     })?;
-    credential::end_sessions(&transaction, id)?;
-    transaction.commit()?;
-    Ok(())
+    credential::end_sessions(connection, id)
+}
+
+/// `None` for a user who signs in through OIDC only.
+pub fn password_hash(connection: &Connection, id: &UserId) -> Result<Option<String>, StoreError> {
+    read(connection, id)?
+        .map(|user| user.password_hash)
+        .ok_or_else(|| StoreError::NotFound(format!("user {id}")))
 }
 
 /// The Profile the user's last want_add named; `None` for a user no longer there.
@@ -319,7 +320,8 @@ pub const NEW_WANT_PROFILES: NewWantProfiles = NewWantProfiles {
 };
 
 /// Its Sessions and Tokens go with it. Logs `user_removed`, naming `by`: once the row is
-/// gone, that Event is where their name is kept.
+/// gone, that Event is where their name is kept. The last user stays: with none left, setup
+/// lets anyone on the network take the instance.
 pub fn remove(
     connection: &mut Connection,
     email: &Email,
@@ -328,6 +330,12 @@ pub fn remove(
     let transaction = connection.transaction()?;
     let user = read_by_email(&transaction, email)?
         .ok_or_else(|| StoreError::NotFound(format!("user {email}")))?;
+    let users: i64 = transaction.query_row("SELECT COUNT(*) FROM user", [], |row| row.get(0))?;
+    if users == 1 {
+        return Err(StoreError::Conflict(
+            "the last user cannot be removed".into(),
+        ));
+    }
     transaction.execute("DELETE FROM user WHERE id = ?1", [&user.id])?;
     let logged = event_log::append(
         &transaction,

@@ -560,7 +560,7 @@ mod tests {
         let password = post(
             &format!("{}/user_set", bowerbird_rest::OPERATIONS_PATH),
             &kept,
-            json!({"password": "new"}),
+            json!({"password": "new", "current_password": "media_path"}),
         );
         let (status, body) = send(&router, password).await;
         assert_eq!(status, StatusCode::OK, "{body}");

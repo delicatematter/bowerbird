@@ -121,6 +121,10 @@ impl McpLogin {
         })
     }
 
+    pub fn resource(&self) -> &str {
+        &self.resource
+    }
+
     pub fn resource_metadata_url(&self) -> String {
         format!("{}{PROTECTED_RESOURCE_PATH}", self.issuer)
     }

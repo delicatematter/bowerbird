@@ -253,9 +253,7 @@ impl Auth {
             Some(stored) => (Some(stored.user_id), stored.hash),
             None => (None, None),
         };
-        let matches = self
-            .hashing(move || password::verify(&password, hash.as_deref()))
-            .await?;
+        let matches = self.password_matches(password, hash).await?;
         match user_id {
             Some(user_id) if matches => Ok(Some(self.start_session(user_id).await?)),
             _ => Ok(None),
@@ -324,6 +322,15 @@ impl Auth {
         self.hashing(move || password::hash(&password))
             .await?
             .map_err(|error| AuthError::Hash(error.to_string()))
+    }
+
+    pub(crate) async fn password_matches(
+        &self,
+        password: String,
+        hash: Option<String>,
+    ) -> Result<bool, AuthError> {
+        self.hashing(move || password::verify(&password, hash.as_deref()))
+            .await
     }
 
     async fn hashing<T: Send + 'static>(

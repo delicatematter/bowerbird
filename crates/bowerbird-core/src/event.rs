@@ -174,6 +174,26 @@ pub enum Event {
         /// What Activity called them: their display name, else their email.
         user_name: String,
     },
+    /// `user_add` added a User.
+    UserAdded {
+        /// The Caller, as `Caller` displays.
+        by: String,
+        user_id: UserId,
+        /// The User's email.
+        user: String,
+    },
+    /// `user_set` changed a User; the Event never holds a password.
+    UserChanged {
+        /// The Caller, as `Caller` displays.
+        by: String,
+        user_id: UserId,
+        /// The User's email.
+        user: String,
+        /// The new display name, when it changed.
+        display_name: Option<String>,
+        /// The password changed.
+        password: bool,
+    },
     /// Decide chose the Release a Job grabs.
     ReleaseChosen {
         job_id: JobId,
@@ -397,6 +417,8 @@ impl Event {
             Self::TokenAdded { .. } => "token_added",
             Self::TokenRevoked { .. } => "token_revoked",
             Self::UserRemoved { .. } => "user_removed",
+            Self::UserAdded { .. } => "user_added",
+            Self::UserChanged { .. } => "user_changed",
         }
     }
 
@@ -413,6 +435,8 @@ impl Event {
             | Self::TokenAdded { by, .. }
             | Self::TokenRevoked { by, .. }
             | Self::UserRemoved { by, .. }
+            | Self::UserAdded { by, .. }
+            | Self::UserChanged { by, .. }
             | Self::RefusalCleared { by, .. }
             | Self::SignInHoldCleared { by, .. }
             | Self::LibraryAdopted { by, .. }

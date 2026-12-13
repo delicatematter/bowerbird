@@ -872,6 +872,24 @@ export type LoggedEvent = {
   /** What Activity called them: their display name, else their email. */
   user_name: string;
 } | {
+  /** The Caller, as `Caller` displays. */
+  by: string;
+  name: "user_added";
+  /** The User's email. */
+  user: string;
+  user_id: UserId;
+} | {
+  /** The Caller, as `Caller` displays. */
+  by: string;
+  /** The new display name, when it changed. */
+  display_name: string | null;
+  name: "user_changed";
+  /** The password changed. */
+  password: boolean;
+  /** The User's email. */
+  user: string;
+  user_id: UserId;
+} | {
   job_id: JobId;
   name: "release_chosen";
   /** Every Part the Release holds that the Job takes. */
@@ -3062,6 +3080,8 @@ export type TitleSetOutput = {
 };
 
 export type TokenListOutput = {
+  /** The MCP address an agent connects to; none without `auth.public_url`. */
+  mcp_url: string | null;
   tokens: Token[];
 };
 
@@ -3805,6 +3825,8 @@ export type UserRemoveInput = {
 };
 
 export type UserSetInput = {
+  /** The caller's password now, needed with `password` unless they have none yet. */
+  current_password?: string | null;
   /** The name the web UI shows for the user. */
   display_name?: string | null;
   /** The user to change. Defaults to the caller. */

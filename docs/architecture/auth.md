@@ -13,7 +13,7 @@
 **Revisit if:** a proxy's identity should become the Caller.
 
 ### First run is the one anonymous write
-**Chose:** while no user exists, every UI address is the setup page, and `POST /auth/setup` (email and password; the display name defaults to the email's local part) creates the first user and signs them in. It is the only anonymous write besides sign-in, and refuses once any user exists. Setup shows again whenever no user is left, after a wipe or removing the last one.
+**Chose:** while no user exists, every UI address is the setup page, and `POST /auth/setup` (email and password; the display name defaults to the email's local part) creates the first user and signs them in. It is the only anonymous write besides sign-in, and refuses once any user exists. Setup shows again after a wipe.
 **Over:** a one-time code printed to the log, or refusing a non-loopback address until a user exists.
 **Because:** the project asked for the simple path (#351) and the service is not exposed to the internet. Invariant 3 still holds for everything else: every operation, the Live stream and MCP refuse anonymous calls while setup shows. `serve` warns when it starts that way off loopback.
 **Revisit if:** an instance is reachable by people the operator does not trust.
@@ -35,6 +35,18 @@
 **Over:** lockouts, password rules, reset mails.
 **Because:** the project's call, as above. Argon2id and the hashing limit below already make guessing slow.
 **Revisit if:** sign-in is reachable from the internet.
+
+### The last User stays
+**Chose:** `user_remove` refuses the last User.
+**Over:** letting it go, so setup shows again.
+**Because:** with no User, setup is an anonymous write: anyone on the network could take the instance. A wipe still empties it on purpose.
+**Revisit if:** an operator needs to hand an instance over without wiping it.
+
+### A new password needs the current one
+**Chose:** `user_set`'s `password` needs `current_password` unless the User has no password yet (OIDC only). The page signs in again with the new password, since the change ends this Session too.
+**Over:** the Session alone being enough.
+**Because:** a Session left open in a browser, or a Token, should not be able to lock its owner out: a lost password means a wipe. A wrong `current_password` is throttled like sign-in, by the hashing limit only (no lockouts, above).
+**Revisit if:** sign-in gains a lockout; this check should share it.
 
 ### Users are emails; the display name comes later
 **Chose:** a user is an email, trimmed, lowercased and checked loosely (one `@`, no spaces). The display name is chosen at the first sign-in, when the UI asks for it, and changed with `user_set`.

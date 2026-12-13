@@ -3196,3 +3196,16 @@ button.help-mark:focus-visible {
 .recipient code {
   overflow-wrap: anywhere;
 }
+
+/* Sign-in and Tokens: Display name and Password line up. */
+.account-rows {
+  margin-bottom: 20px;
+}
+
+.account-rows .toolbar {
+  margin-bottom: 10px;
+}
+
+.account-rows label {
+  min-width: 7rem;
+}

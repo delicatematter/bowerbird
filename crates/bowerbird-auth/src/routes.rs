@@ -1339,7 +1339,11 @@ mod tests {
         let token = login.token().await;
         let other = sign_in(&login.app).await;
         let changed = login
-            .operation("user_set", &login.session, json!({"password": "new horse"}))
+            .operation(
+                "user_set",
+                &login.session,
+                json!({"password": "new horse", "current_password": "correct horse"}),
+            )
             .await;
         assert_eq!(changed.status, StatusCode::OK, "{}", changed.body);
         for session in [&login.session, &other] {
@@ -1544,8 +1548,106 @@ mod tests {
         let renamed = json!({"email": "bob@example.com", "display_name": "Bob"});
         let renamed = login.operation("user_set", &login.session, renamed).await;
         assert_eq!(renamed.status, StatusCode::OK, "{}", renamed.body);
-        let own = json!({"email": ADA, "password": "new horse"});
+        let own =
+            json!({"email": ADA, "password": "new horse", "current_password": "correct horse"});
         let own = login.operation("user_set", &login.session, own).await;
         assert_eq!(own.status, StatusCode::OK, "{}", own.body);
+    }
+
+    #[tokio::test]
+    async fn a_new_password_needs_the_current_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let login = login(&dir).await;
+        for (what, input, status) in [
+            (
+                "missing",
+                json!({"password": "new horse"}),
+                StatusCode::UNPROCESSABLE_ENTITY,
+            ),
+            (
+                "wrong",
+                json!({"password": "new horse", "current_password": "wrong horse"}),
+                StatusCode::FORBIDDEN,
+            ),
+        ] {
+            let reply = login.operation("user_set", &login.session, input).await;
+            assert_eq!(reply.status, status, "{what}: {}", reply.body);
+        }
+        let reply = login
+            .operation("user_list", &login.session, json!({}))
+            .await;
+        assert_eq!(reply.status, StatusCode::OK, "still signed in");
+        let old = json!({"email": ADA, "password": "correct horse"});
+        let reply = send(&login.app, "POST", SIGN_IN_PATH, None, Some(old)).await;
+        assert_eq!(reply.status, StatusCode::OK, "the password is unchanged");
+    }
+
+    #[tokio::test]
+    async fn the_last_user_cannot_be_removed() {
+        let dir = tempfile::tempdir().unwrap();
+        let login = login(&dir).await;
+        let ada = json!({"email": ADA});
+        let reply = login
+            .operation("user_remove", &login.session, ada.clone())
+            .await;
+        assert_eq!(reply.status, StatusCode::CONFLICT, "{}", reply.body);
+        let bob = json!({"email": "bob@example.com", "password": "bobs horse"});
+        let added = login.operation("user_add", &login.session, bob).await;
+        assert_eq!(added.status, StatusCode::OK, "{}", added.body);
+        let reply = login.operation("user_remove", &login.session, ada).await;
+        assert_eq!(reply.status, StatusCode::OK, "one of two: {}", reply.body);
+    }
+
+    /// The history names who added or changed a user, never a password.
+    #[tokio::test]
+    async fn adding_or_changing_a_user_logs_who_did_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let login = login(&dir).await;
+        let ada = send(&login.app, "GET", SESSION_PATH, Some(&login.session), None)
+            .await
+            .json()["user"]["id"]
+            .clone();
+        let bob = json!({"email": "bob@example.com", "password": "bobs horse"});
+        let bob = login
+            .operation("user_add", &login.session, bob)
+            .await
+            .json()["id"]
+            .clone();
+        for input in [
+            json!({"email": "bob@example.com", "display_name": "Bob"}),
+            json!({"password": "new horse", "current_password": "correct horse"}),
+        ] {
+            let reply = login.operation("user_set", &login.session, input).await;
+            assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+        }
+
+        let query = event_log::Recent {
+            limit: 10,
+            ..event_log::Recent::default()
+        };
+        let events = store(&dir)
+            .call(move |connection| event_log::recent(connection, &query))
+            .await
+            .unwrap()
+            .items;
+        let logged: Vec<Value> = events
+            .iter()
+            .rev()
+            .map(|event| serde_json::to_value(&event.event).unwrap())
+            .collect();
+        assert_eq!(
+            logged,
+            [
+                json!({"name": "user_added", "by": ada, "user_id": bob, "user": "bob@example.com"}),
+                json!({"name": "user_changed", "by": ada, "user_id": bob, "user": "bob@example.com",
+                    "display_name": "Bob", "password": false}),
+                json!({"name": "user_changed", "by": ada, "user_id": ada, "user": ADA,
+                    "display_name": null, "password": true}),
+            ]
+        );
+        let bodies = serde_json::to_string(&logged).unwrap();
+        for password in ["bobs horse", "new horse", "correct horse"] {
+            assert!(!bodies.contains(password), "no password logged");
+        }
     }
 }

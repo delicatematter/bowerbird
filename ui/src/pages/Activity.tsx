@@ -300,6 +300,8 @@ const NAME_LABEL: Record<EventName, string> = {
   secret_removed: "Secret removed",
   token_added: "Token allowed",
   token_revoked: "Token revoked",
+  user_added: "User added",
+  user_changed: "User changed",
   user_removed: "User removed",
 };
 
@@ -774,6 +776,27 @@ function describe(event: LoggedEvent, who: Who) {
           {who(event.by)} removed User <b>{event.user_name}</b>
         </>
       );
+    case "user_added":
+      return (
+        <>
+          {who(event.by)} added user <b>{event.user}</b>
+        </>
+      );
+    case "user_changed": {
+      const what = [event.password && "password", event.display_name !== null && "name"].filter(Boolean).join(" and ");
+      const whose = event.by === event.user_id ? "their" : <><b>{event.user}</b>'s</>;
+      return (
+        <>
+          {who(event.by)} changed {whose} {what}
+          {event.display_name !== null && (
+            <>
+              {" "}
+              to <b>{event.display_name}</b>
+            </>
+          )}
+        </>
+      );
+    }
     default: {
       // A new Event fails the typecheck here until it gets words.
       const unknown: never = event;
