@@ -16,14 +16,13 @@ use bowerbird_core::{
 use bowerbird_library::NewMediaFile;
 use bowerbird_library::guard::{self, Clearance, Cleared};
 use bowerbird_library::media_file;
-use bowerbird_rules::{DecidedBy, Fit, Rank, RuleDecision};
+use bowerbird_rules::{DecidedBy, Fit, IndexerPriorities, Rank, RuleDecision};
 use bowerbird_store::{StoreError, Tables, event_log, record, want};
 use rusqlite::types::Type;
 use rusqlite::{Connection, OptionalExtension, Row, params, params_from_iter};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::decide::IndexerPriorities;
 use crate::pacing::PastJob;
 use crate::refusal::{self, NewRefusal};
 

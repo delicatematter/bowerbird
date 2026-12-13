@@ -108,7 +108,7 @@
 ### The New Want Profile goes through auth's user record
 **Chose:** `want_add` and `profile_list` read and set it through `want::NewWantProfiles`, two functions the binary passes in from `bowerbird_auth::NEW_WANT_PROFILES`, which read and write the whole `UserRecord`.
 **Over:** SQL on `user` from the store crate, or moving `UserRecord` into it.
-**Because:** a Document has one write function, and the store crate cannot name the auth crate, which depends on it. `ReadOnlyRootOf` crosses the same way.
+**Because:** a Document has one write function, and the store crate cannot name the auth crate, which depends on it. `ReadOnlyRootOf` and `IndexerPrioritiesOf` cross the same way.
 **Revisit if:** Wants move out of the store crate (#445) into one that can depend on auth.
 
 ### Read-only is a Want state served, never logged

@@ -19,7 +19,7 @@ use bowerbird_core::{
     PartState, Resolution, Scope, Selection, Tag, TagOrigin, Title, Want, WantDetail, WantProgress,
     WantState, WarningKind, date,
 };
-use bowerbird_rules::{Fit, Profiles, Rank};
+use bowerbird_rules::{Fit, IndexerPriorities, Profiles, Rank};
 use rusqlite::types::Type;
 use rusqlite::{Connection, OptionalExtension, Params, ToSql, params};
 use schemars::JsonSchema;
@@ -74,6 +74,9 @@ impl ReadOnlyRoot {
         )
     }
 }
+
+/// The Indexers' priorities now. The engine area gives it: Indexers live in Config.
+pub type IndexerPrioritiesOf = Arc<dyn Fn() -> IndexerPriorities + Send + Sync>;
 
 /// Finds a Title's read-only Root. The library area gives it: only it knows the Roots and
 /// their probes.
@@ -498,9 +501,11 @@ pub fn with_missed(connection: &Connection, wants: &mut [WantDetail]) -> Result<
     Ok(())
 }
 
-/// Fills `collecting` from the engine's collecting Jobs for each Want's Title.
+/// Fills `collecting` from the engine's collecting Jobs for each Want's Title, ranked as
+/// the Job ranks them.
 pub fn with_collecting(
     connection: &Connection,
+    priorities: &IndexerPriorities,
     wants: &mut [WantDetail],
 ) -> Result<(), StoreError> {
     let mut jobs = connection.prepare(
@@ -510,6 +515,7 @@ pub fn with_collecting(
          ORDER BY id DESC",
     )?;
     // One row per name: two Indexers offering the same file are one Release to a person.
+    // #731: rank each (Indexer, name) row as the Job does, then keep the best per name.
     let mut kept = connection.prepare(
         "SELECT json_extract(body, '$.release.name') AS name,
              group_concat(DISTINCT json_extract(body, '$.release.indexer_id')),
@@ -555,22 +561,24 @@ pub fn with_collecting(
                         bytes_per_hour: bytes_per_hour.and_then(|b| u64::try_from(b).ok()),
                     };
                     let seeders: Option<i64> = row.get(9)?;
-                    // #707: Indexer priority lives in Config, out of the store's reach.
+                    let indexers: Vec<IndexerId> = indexers
+                        .iter()
+                        .flat_map(|ids| ids.split(','))
+                        .map(IndexerId::new)
+                        .collect();
+                    // The Job takes this name from whichever offering Indexer ranks first.
+                    let priority = indexers.iter().filter_map(|id| priorities.get(id)).min();
                     let rank = Rank::collected(
                         want.want.title.kind,
                         &name,
                         fit,
                         seeders.and_then(|s| u32::try_from(s).ok()),
-                        None,
+                        priority.copied(),
                         row.get(10)?,
                     );
                     let release = CollectedRelease {
                         name,
-                        indexers: indexers
-                            .iter()
-                            .flat_map(|ids| ids.split(','))
-                            .map(IndexerId::new)
-                            .collect(),
+                        indexers,
                         published_at: row.get(2)?,
                         level: level_number(level),
                         on_target,

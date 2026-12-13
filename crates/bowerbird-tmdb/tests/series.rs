@@ -112,6 +112,7 @@ async fn a_show_becomes_a_part_per_episode_and_refresh_adds_new_ones() {
         &bowerbird_library::root_storage::read_only_root_of(bowerbird_library::RootChooser::new(
             tokio::sync::watch::channel(Arc::new(std::collections::BTreeMap::new())).1,
         )),
+        &(Arc::new(Default::default) as bowerbird_store::want::IndexerPrioritiesOf),
         bowerbird_auth::NEW_WANT_PROFILES,
     )
     .unwrap();

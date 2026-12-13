@@ -3,6 +3,7 @@
 //! media file on disk is accepted only when it is better than that file.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use bowerbird_core::id::{IndexerId, JobId, PartId};
 use bowerbird_core::plugin::{Candidate, Parser, Verdict};
@@ -11,8 +12,10 @@ use bowerbird_core::{
     Release, Title, words,
 };
 use bowerbird_rules::{
-    ChainDecision, CompiledProfile, DecidedBy, Fit, Measured, Rank, Running, Unmet,
+    ChainDecision, CompiledProfile, DecidedBy, Fit, IndexerPriorities, Measured, Rank, Running,
+    Unmet,
 };
+use bowerbird_store::want::IndexerPrioritiesOf;
 
 use crate::job::{Collect, CollectMode, Collected, Ranking, RuledOut, StepOutcome};
 use crate::plugins::Indexers;
@@ -110,9 +113,6 @@ pub(crate) fn running_of(kind: Kind, running: &HashMap<PartId, u32>, parts: &[Pa
     Running::of(kind, parts.iter().map(|part| running.get(part).copied()))
 }
 
-/// Each Indexer's `priority`, where it set one.
-pub(crate) type IndexerPriorities = HashMap<IndexerId, u32>;
-
 /// Read from the Indexers in Config even when a Feed offered the Releases, so a Feed's
 /// pick and a search's agree.
 pub(crate) fn priorities(indexers: &Indexers) -> IndexerPriorities {
@@ -123,6 +123,11 @@ pub(crate) fn priorities(indexers: &Indexers) -> IndexerPriorities {
         }
     }
     priorities
+}
+
+/// Indexer priorities for the store's Want reads, read from Config on each call.
+pub fn indexer_priorities_of(indexers: Arc<Indexers>) -> IndexerPrioritiesOf {
+    Arc::new(move || priorities(indexers.as_ref()))
 }
 
 /// Judges every Release and returns the index of the best accepted by `Rank`, which does

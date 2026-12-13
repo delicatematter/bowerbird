@@ -19,7 +19,7 @@ use bowerbird_core::plugin::{
 use bowerbird_core::{
     DownloadLink, ExternalIds, OperationError, PartState, Release, Want, WantDetail, date,
 };
-use bowerbird_engine::{Engine, EngineSettings, Plugins};
+use bowerbird_engine::{Engine, EngineSettings, Indexers, Plugins};
 use bowerbird_library::media_file;
 use bowerbird_store::want;
 use common::{FakeFeed, PAGE, World, now};
@@ -77,6 +77,8 @@ struct Harness {
     world: World,
     /// Its Feed is everything published so far, and every search finds all of it.
     tracker: Arc<FakeFeed>,
+    /// The tracker alone unless a test sets others, then [`Harness::restart`]s.
+    indexers: Arc<Indexers>,
     /// Profiles by id; Dune has `p`.
     profiles: Value,
     engine: Engine,
@@ -100,7 +102,8 @@ impl Harness {
     async fn with_profiles(way: Way, profiles: Value) -> Self {
         let world = World::new();
         let tracker = FakeFeed::new(true);
-        let engine = engine(&world, &tracker, &profiles);
+        let indexers = common::indexers(vec![("tracker", tracker.clone())]);
+        let engine = engine(&world, &indexers, &profiles);
         // Dune (2021), of two hours.
         let (want, _) = world
             .matched_film("Dune", 2021, "p", PartState::Missing, Some(120))
@@ -108,6 +111,7 @@ impl Harness {
         Self {
             world,
             tracker,
+            indexers,
             profiles,
             engine,
             title_id: want.title.id,
@@ -117,7 +121,7 @@ impl Harness {
 
     /// A fresh Engine over the same store: a restart.
     fn restart(&mut self) {
-        self.engine = engine(&self.world, &self.tracker, &self.profiles);
+        self.engine = engine(&self.world, &self.indexers, &self.profiles);
     }
 
     /// The film's file on disk: `gb` GB of `resolution`.
@@ -258,6 +262,17 @@ impl Harness {
     ) -> Result<Value, bowerbird_core::OperationError> {
         let mut registry = bowerbird_core::Registry::default();
         bowerbird_engine::register(&mut registry, &self.engine, &self.store).unwrap();
+        bowerbird_store::register(
+            &mut registry,
+            &self.store,
+            &self.bus,
+            &common::profiles(self.profiles.clone()),
+            self.placement.config(),
+            &bowerbird_library::root_storage::read_only_root_of(self.placement.clone()),
+            &bowerbird_engine::indexer_priorities_of(self.indexers.clone()),
+            bowerbird_auth::NEW_WANT_PROFILES,
+        )
+        .unwrap();
         let context = bowerbird_core::CallContext {
             caller: bowerbird_core::Caller::Local,
         };
@@ -330,10 +345,11 @@ impl Harness {
     /// The Want as its page shows it.
     async fn want(&self) -> WantDetail {
         let title_id = self.title_id.clone();
+        let priorities = bowerbird_engine::indexer_priorities_of(self.indexers.clone())();
         self.store
             .call(move |c| {
                 let mut want = WantDetail::from(want::of_title(c, &title_id)?.unwrap());
-                want::with_collecting(c, std::slice::from_mut(&mut want))?;
+                want::with_collecting(c, &priorities, std::slice::from_mut(&mut want))?;
                 Ok(want)
             })
             .await
@@ -353,9 +369,9 @@ impl Harness {
     }
 }
 
-fn engine(world: &World, tracker: &Arc<FakeFeed>, profiles: &Value) -> Engine {
+fn engine(world: &World, indexers: &Arc<Indexers>, profiles: &Value) -> Engine {
     let plugins = Plugins {
-        indexers: common::indexers(vec![("tracker", tracker.clone())]),
+        indexers: indexers.clone(),
         profiles: common::profiles(profiles.clone()),
         ..world.plugins()
     };
@@ -754,6 +770,50 @@ async fn the_want_page_ranks_collected_releases_as_the_job_does() {
     }
 }
 
+/// Tied on every rung above Indexer, `want_get`'s best is the Release from the Indexer
+/// with the lower `priority`: the one the Job takes (#707).
+#[tokio::test]
+async fn the_want_page_ranks_by_indexer_priority_as_the_job_does() {
+    for way in [Way::Feed, Way::Search] {
+        let mut h = Harness::new(way, profile(json!([uhd()]), 1.0)).await;
+        let first = Arc::new(FakeFeed {
+            has_feed: true,
+            priority: Some(1),
+            ..FakeFeed::default()
+        });
+        h.indexers = common::indexers(vec![
+            ("tracker", h.tracker.clone()),
+            ("first", first.clone()),
+        ]);
+        h.restart();
+        let start = now();
+        let other = offer("B", "2160p", 40, start);
+        let mut preferred = offer("A", "2160p", 40, start);
+        preferred.indexer_id = IndexerId::new("first");
+        preferred.id = ReleaseId::of(&preferred.indexer_id, &preferred.name);
+        assert!(
+            preferred.id > other.id,
+            "the last rung alone picks the other"
+        );
+        first.find(vec![preferred.clone()]);
+        h.at(start, vec![other]).await;
+        // #726: in the same poll pass it would miss the Job.
+        first.publish([preferred.clone()]);
+        h.at(start + 30 * MINUTE, Vec::new()).await;
+
+        let want_id = h.want().await.want.id;
+        let got = h
+            .call("want_get", json!({ "want_id": want_id }))
+            .await
+            .unwrap();
+        let collecting = &got["want"]["collecting"][0];
+        assert_eq!(collecting["releases"], 2, "{way:?}");
+        assert_eq!(collecting["best"], json!(preferred.name), "{way:?}");
+        h.tick(start + HOUR).await;
+        assert_eq!(h.taken(), [preferred.name.clone()], "{way:?}");
+    }
+}
+
 /// Decide choosing at once, the Job choosing what it collected and the Want page's order
 /// agree where a PROPER and then seeders break the tie (#678).
 #[tokio::test]
@@ -1026,16 +1086,8 @@ async fn title_set_on_a_wanted_title_is_want_set() {
 async fn without_an_indexer_nothing_is_searched_for_better() {
     let mut h = Harness::with_profiles(Way::Search, held_profiles()).await;
     h.held_720p(4).await;
-    h.engine = h.world.engine(
-        EngineSettings {
-            start_spacing_seconds: 0,
-            ..h.world.settings()
-        },
-        Plugins {
-            profiles: common::profiles(h.profiles.clone()),
-            ..h.world.plugins()
-        },
-    );
+    h.indexers = h.world.plugins().indexers;
+    h.restart();
     h.set_title_profile("q").await;
     assert_eq!(
         h.last_title_change().await.as_deref(),
@@ -1093,17 +1145,8 @@ impl Paused {
             entered: Notify::new(),
             open: Notify::new(),
         });
-        h.engine = h.world.engine(
-            EngineSettings {
-                start_spacing_seconds: 0,
-                ..h.world.settings()
-            },
-            Plugins {
-                indexers: common::indexers(vec![("tracker", paused.clone())]),
-                profiles: common::profiles(h.profiles.clone()),
-                ..h.world.plugins()
-            },
-        );
+        h.indexers = common::indexers(vec![("tracker", paused.clone())]);
+        h.restart();
         paused
     }
 

@@ -152,15 +152,6 @@ fn app(mut settings: Settings, folders: &Folders, secrets: Secrets) -> anyhow::R
     engine_settings.adopted_calls_per_minute =
         engine_settings.adopted_calls_per_minute.min(metadata_limit);
     let indexer_settings: bowerbird_engine::IndexerSettings = settings.section()?;
-    bowerbird_store::register(
-        &mut registry,
-        &store,
-        &bus,
-        &profiles,
-        &libraries,
-        &bowerbird_library::root_storage::read_only_root_of(placement.clone()),
-        bowerbird_auth::NEW_WANT_PROFILES,
-    )?;
     bowerbird_import::register(&mut registry, &http, &store, &bus, &profiles, &placement)?;
     let indexer_scripts = bowerbird_indexers::IndexerScripts::new(
         config.kind_validated(bowerbird_indexers::validate_indexer_script(&scripts))?,
@@ -178,6 +169,16 @@ fn app(mut settings: Settings, folders: &Folders, secrets: Secrets) -> anyhow::R
     ));
     bowerbird_indexers::register(&mut registry, &built, &bus)?;
     let indexers: Arc<Indexers> = Arc::new(move || built.indexers());
+    bowerbird_store::register(
+        &mut registry,
+        &store,
+        &bus,
+        &profiles,
+        &libraries,
+        &bowerbird_library::root_storage::read_only_root_of(placement.clone()),
+        &bowerbird_engine::indexer_priorities_of(Arc::clone(&indexers)),
+        bowerbird_auth::NEW_WANT_PROFILES,
+    )?;
     bowerbird_library::register(
         &mut registry,
         &store,

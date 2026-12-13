@@ -79,6 +79,7 @@ fn registry(world: &World) -> Registry {
         &hd(),
         world.placement.config(),
         &root_storage::read_only_root_of(world.placement.clone()),
+        &(Arc::new(Default::default) as bowerbird_store::want::IndexerPrioritiesOf),
         bowerbird_auth::NEW_WANT_PROFILES,
     )
     .unwrap();

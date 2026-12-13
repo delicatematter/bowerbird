@@ -3,8 +3,9 @@
 //! a file; every rung here only picks among Releases.
 
 use std::cmp::{Ordering, Reverse};
+use std::collections::HashMap;
 
-use bowerbird_core::id::ReleaseId;
+use bowerbird_core::id::{IndexerId, ReleaseId};
 use bowerbird_core::{Kind, text_enum};
 
 use crate::compiled_profile::Fit;
@@ -34,6 +35,9 @@ text_enum! {
         Tie = "tie",
     }
 }
+
+/// Each Indexer's `priority`, where it set one.
+pub type IndexerPriorities = HashMap<IndexerId, u32>;
 
 /// What a Release is ranked on. `Ord`: greater is better.
 #[derive(Debug, Clone, PartialEq, Eq)]

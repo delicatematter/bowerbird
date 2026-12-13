@@ -15,6 +15,10 @@ use crate::store::{Store, StoreError};
 use crate::want::PartCounts;
 use crate::{want, warning};
 
+#[allow(
+    clippy::too_many_arguments,
+    reason = "what other areas give the Want operations; main.rs calls it once"
+)]
 pub fn register(
     registry: &mut Registry,
     store: &Store,
@@ -22,6 +26,7 @@ pub fn register(
     profiles: &Profiles,
     libraries: &KindReceiver<Library>,
     read_only_root_of: &want::ReadOnlyRootOf,
+    priorities_of: &want::IndexerPrioritiesOf,
     new_want_profiles: want::NewWantProfiles,
 ) -> Result<(), RegistryError> {
     registry
@@ -41,10 +46,12 @@ pub fn register(
         .register(WantList {
             store: store.clone(),
             read_only_root_of: read_only_root_of.clone(),
+            priorities_of: priorities_of.clone(),
         })?
         .register(WantGet {
             store: store.clone(),
             read_only_root_of: read_only_root_of.clone(),
+            priorities_of: priorities_of.clone(),
         })?
         .register(WantRescope {
             store: store.clone(),
@@ -284,6 +291,7 @@ pub struct WantListOutput {
 pub struct WantList {
     store: Store,
     read_only_root_of: want::ReadOnlyRootOf,
+    priorities_of: want::IndexerPrioritiesOf,
 }
 
 impl Operation for WantList {
@@ -306,6 +314,7 @@ impl Operation for WantList {
         let (offset, limit) = (input.offset, input.limit.get());
         let name = input.name.filter(|name| !name.trim().is_empty());
         let read_only_root_of = self.read_only_root_of.clone();
+        let priorities = (self.priorities_of)();
         let (wants, total) = self
             .store
             .call(move |connection| {
@@ -315,7 +324,7 @@ impl Operation for WantList {
                     want::with_searched_at(connection, want)?;
                 }
                 want::with_missed(connection, &mut wants)?;
-                want::with_collecting(connection, &mut wants)?;
+                want::with_collecting(connection, &priorities, &mut wants)?;
                 want::with_read_only_root(connection, &read_only_root_of, &mut wants)?;
                 Ok((wants, total))
             })
@@ -390,6 +399,7 @@ pub fn by_season(parts: Vec<Part>, today: &str) -> Vec<PartGroup> {
 pub struct WantGet {
     store: Store,
     read_only_root_of: want::ReadOnlyRootOf,
+    priorities_of: want::IndexerPrioritiesOf,
 }
 
 impl Operation for WantGet {
@@ -410,13 +420,14 @@ impl Operation for WantGet {
         input: WantGetInput,
     ) -> Result<WantGetOutput, OperationError> {
         let read_only_root_of = self.read_only_root_of.clone();
+        let priorities = (self.priorities_of)();
         let output = self
             .store
             .call(move |connection| {
                 let mut want = WantDetail::from(want::get(connection, &input.want_id)?);
                 want::with_searched_at(connection, &mut want)?;
                 want::with_missed(connection, std::slice::from_mut(&mut want))?;
-                want::with_collecting(connection, std::slice::from_mut(&mut want))?;
+                want::with_collecting(connection, &priorities, std::slice::from_mut(&mut want))?;
                 want::with_read_only_root(
                     connection,
                     &read_only_root_of,
