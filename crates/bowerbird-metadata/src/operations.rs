@@ -554,7 +554,8 @@ impl TitleRefresh {
                     );
                     self.store
                         .call(move |connection| {
-                            leave_adopted_unmatched(connection, &bus, &id, &miss, Some(&by))
+                            let now = bowerbird_core::date::now_seconds();
+                            leave_adopted_unmatched(connection, &bus, &id, &miss, now, Some(&by))
                         })
                         .await?;
                     return Err(OperationError::new(

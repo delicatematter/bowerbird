@@ -705,16 +705,16 @@ impl Engine {
         let due = pacing::due(
             now,
             pending.into_iter().map(|want| {
-                let at = tried.get(&want.title.id).map_or(0, |tried| {
-                    pacing::match_due_at(tried.attempted_at, tried.attempts, backoff)
-                });
+                let at = tried
+                    .get(&want.title.id)
+                    .map_or(0, |tried| tried.due_at(backoff));
                 (want, Some(at))
             }),
         );
         let taken = pacer.take(now, due.len());
         drop(pacer);
         for want in due.into_iter().take(taken) {
-            self.match_want(want).await?;
+            self.match_want(want, now).await?;
         }
         Ok(())
     }
@@ -722,7 +722,7 @@ impl Engine {
     /// Only what [`bowerbird_metadata::find`] takes; the rest is left for `want_match` with
     /// the candidates recorded. Several fitting results mark the Title as needing a pick,
     /// and it is not tried again.
-    async fn match_want(&self, want: Want) -> Result<(), StoreError> {
+    async fn match_want(&self, want: Want, now: i64) -> Result<(), StoreError> {
         let source = self.inner.plugins.metadata_source.as_ref();
         let found = bowerbird_metadata::find(source, &want.title).await;
         let (want_id, title_id) = (want.id, want.title.id);
@@ -752,13 +752,14 @@ impl Engine {
                         needs_pick: false,
                         kind: ErrorKind::Conflict,
                         hint: None,
+                        retry_after: None,
                     },
                     Err(error) => return Err(error),
                 }
             }
             Err(unmatched) => unmatched,
         };
-        let not_found = unmatched.not_found();
+        let (not_found, refused_until) = (unmatched.not_found(), unmatched.refused_until(now));
         let NoMatch {
             reason,
             candidates,
@@ -770,7 +771,15 @@ impl Engine {
         self.inner
             .store
             .call(move |c| {
-                bowerbird_metadata::record_attempt(c, &title_id, &reason, &candidates, not_found)?;
+                bowerbird_metadata::record_attempt(
+                    c,
+                    &title_id,
+                    &reason,
+                    &candidates,
+                    not_found,
+                    now,
+                    refused_until,
+                )?;
                 if needs_pick {
                     want::mark_needs_pick(c, &bus, &want_id, None)?;
                 }
@@ -782,8 +791,9 @@ impl Engine {
     /// Titles a scan adopted get their metadata as a Want's would, oldest first, as fast as
     /// their own call budget allows, at `now`, Unix seconds. The budget stays below the
     /// source's rate limit, so Wants and show refreshes are never queued behind a library.
-    /// A Title that failed waits out its own backoff; the rest go on. Who still waits is in
-    /// the store, so a restart resumes where it stopped.
+    /// A Title that failed waits out its own backoff, one the Rate limit refused only until
+    /// the refusal ends; the rest go on. Who still waits is in the store, so a restart
+    /// resumes where it stopped.
     pub async fn match_adopted_at(&self, now: i64) -> Result<(), StoreError> {
         let mut budget = self.inner.adopted_budget.lock().await;
         if !budget.has_room(now) {
@@ -800,9 +810,9 @@ impl Engine {
         // Oldest adopted first rather than most overdue: a library fills in the order it
         // was taken in.
         let due = adopted.into_iter().filter(|title| {
-            tried.get(&title.id).is_none_or(|tried| {
-                pacing::match_due_at(tried.attempted_at, tried.attempts, backoff) <= now
-            })
+            tried
+                .get(&title.id)
+                .is_none_or(|tried| tried.due_at(backoff) <= now)
         });
         for title in due {
             if !budget.has_room(now) {
@@ -810,7 +820,7 @@ impl Engine {
             }
             // Charged whatever the outcome: a failure retried every second would spend the
             // source's whole rate limit.
-            let (calls, result) = self.match_one_adopted(title).await;
+            let (calls, result) = self.match_one_adopted(title, now).await;
             budget.spend(calls);
             result?;
         }
@@ -818,20 +828,21 @@ impl Engine {
     }
 
     /// The metadata source calls it took, and how matching went.
-    async fn match_one_adopted(&self, title: Title) -> (u32, Result<(), StoreError>) {
+    async fn match_one_adopted(&self, title: Title, now: i64) -> (u32, Result<(), StoreError>) {
         let source = self.inner.plugins.metadata_source.as_ref();
         // Other callers' requests meanwhile count too: on the safe side.
         let before = source.requests_sent();
         let found = bowerbird_metadata::find(source, &title).await;
         let calls = source.requests_sent().saturating_sub(before);
         let calls = u32::try_from(calls).unwrap_or(u32::MAX);
-        (calls, self.settle_adopted(title.id, found).await)
+        (calls, self.settle_adopted(title.id, found, now).await)
     }
 
     async fn settle_adopted(
         &self,
         title_id: TitleId,
         found: Result<TitleMetadata, NoMatch>,
+        now: i64,
     ) -> Result<(), StoreError> {
         let unmatched = match found {
             Ok(metadata) => {
@@ -860,6 +871,7 @@ impl Engine {
                         needs_pick: false,
                         kind: ErrorKind::Conflict,
                         hint: None,
+                        retry_after: None,
                     },
                     // Backs off like a miss, so the Titles behind it go on.
                     Err(error) => {
@@ -873,6 +885,8 @@ impl Engine {
                                     &reason,
                                     &[],
                                     false,
+                                    now,
+                                    None,
                                 )
                             })
                             .await?;
@@ -888,7 +902,9 @@ impl Engine {
         self.inner
             .store
             .call(move |c| {
-                bowerbird_metadata::leave_adopted_unmatched(c, &bus, &title_id, &unmatched, None)
+                bowerbird_metadata::leave_adopted_unmatched(
+                    c, &bus, &title_id, &unmatched, now, None,
+                )
             })
             .await
     }

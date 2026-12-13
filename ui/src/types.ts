@@ -947,7 +947,10 @@ export type LoggedEvent = {
 export type MatchAttempt = {
   /** RFC 3339, UTC. */
   attempted_at: string;
-  /** Tries in a row; the wait before the next grows with it. */
+  /**
+   * Tries in a row; the wait before the next grows with it. A try the Rate limit
+   * refused does not count.
+   */
   attempts: number;
   /**
    * Best first. Pass one's `tmdb_id` to want_match, or for a Title with no Want to

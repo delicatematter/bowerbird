@@ -236,4 +236,52 @@ mod tests {
         assert_eq!(hits.load(Ordering::SeqCst), 1, "one network hit in total");
         let _ = std::fs::remove_dir_all(&dir);
     }
+
+    /// #573: the worker retries a Title when the pause ends, so the error says when.
+    #[tokio::test]
+    async fn a_429_and_the_refusals_after_it_say_how_long_to_wait() {
+        let app = Router::new().route(
+            "/busy",
+            get(|| async {
+                (
+                    axum::http::StatusCode::TOO_MANY_REQUESTS,
+                    [(axum::http::header::RETRY_AFTER, "60")],
+                )
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, app).await });
+        let dir = std::env::temp_dir().join(format!("bowerbird-http-busy-{}", std::process::id()));
+        let caches = Caches::new(CacheSettings {
+            dir: dir.clone(),
+            ..CacheSettings::default()
+        });
+        let http = HttpClient::new(&HttpSettings {
+            per_host_interval_ms: 0,
+            ..HttpSettings::default()
+        })
+        .unwrap();
+        let client = MetadataClient::new(
+            MetadataSourceName::Skyhook,
+            http,
+            &caches,
+            &url,
+            1,
+            RateLimit::INDEXER,
+        )
+        .unwrap();
+
+        let answered = client.get::<String>("/busy", &[], None).await.unwrap_err();
+        assert_eq!(answered.kind, ErrorKind::Unavailable);
+        assert_eq!(answered.retry_after, Some(Duration::from_secs(60)));
+        let refused = client.get::<String>("/busy", &[], None).await.unwrap_err();
+        let wait = refused.retry_after.unwrap();
+        assert!(
+            wait > Duration::from_secs(58) && wait <= Duration::from_secs(60),
+            "{wait:?}"
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

@@ -13,6 +13,8 @@ use rusqlite::Connection;
 use schemars::JsonSchema;
 use serde::Serialize;
 
+use crate::pacing::{self, Backoff};
+
 #[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
 pub struct MatchAttempt {
     pub title_id: TitleId,
@@ -24,7 +26,8 @@ pub struct MatchAttempt {
     pub year: Option<u16>,
     /// One of its files on disk, for a Title a scan adopted.
     pub file: Option<AttemptFile>,
-    /// Tries in a row; the wait before the next grows with it.
+    /// Tries in a row; the wait before the next grows with it. A try the Rate limit
+    /// refused does not count.
     pub attempts: u32,
     pub reason: String,
     /// The metadata source answered and nothing fits its name and year; otherwise the
@@ -61,6 +64,16 @@ pub(crate) struct Tried {
     pub attempts: u32,
     /// Unix seconds.
     pub attempted_at: i64,
+    /// Unix seconds; see `MatchAttemptRecord::refused_until`.
+    pub refused_until: Option<i64>,
+}
+
+impl Tried {
+    /// When the Title is due again: when the pause ends, else after the backoff.
+    pub fn due_at(self, backoff: Backoff) -> i64 {
+        self.refused_until
+            .unwrap_or_else(|| pacing::match_due_at(self.attempted_at, self.attempts, backoff))
+    }
 }
 
 pub(crate) fn clear(connection: &Connection, title_id: &TitleId) -> Result<(), StoreError> {
@@ -94,12 +107,14 @@ pub(crate) fn sweep(connection: &Connection) -> Result<(), StoreError> {
 pub(crate) fn tried(connection: &Connection) -> Result<HashMap<TitleId, Tried>, StoreError> {
     let mut statement = connection.prepare(
         "SELECT title_id, json_extract(body, '$.attempts'),
-            unixepoch(json_extract(body, '$.attempted_at')) FROM match_attempt",
+            unixepoch(json_extract(body, '$.attempted_at')),
+            unixepoch(json_extract(body, '$.refused_until')) FROM match_attempt",
     )?;
     let rows = statement.query_map([], |row| {
         let tried = Tried {
             attempts: row.get(1)?,
             attempted_at: row.get(2)?,
+            refused_until: row.get(3)?,
         };
         Ok((row.get::<_, TitleId>(0)?, tried))
     })?;

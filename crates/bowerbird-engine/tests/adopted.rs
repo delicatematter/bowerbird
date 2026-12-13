@@ -7,7 +7,8 @@
 mod common;
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
+use std::time::Duration;
 
 use bowerbird_core::fake::FakeMetadataSource;
 use bowerbird_core::id::{ProfileId, TitleId};
@@ -15,7 +16,7 @@ use bowerbird_core::plugin::{
     MetadataSource, PartMetadata, ReleaseDates, TitleFacts, TitleMetadata, TitleQuery,
 };
 use bowerbird_core::{
-    CallContext, Caller, ExternalIds, Kind, OperationError, Registry, Scope, Tag, Title,
+    CallContext, Caller, ErrorKind, ExternalIds, Kind, OperationError, Registry, Scope, Tag, Title,
 };
 use bowerbird_engine::{Engine, EngineSettings, Plugins};
 use bowerbird_library::media_file;
@@ -446,6 +447,138 @@ async fn a_large_library_fills_in_within_minutes_and_wants_still_go_first() {
     assert!((12 * 60..=14 * 60).contains(&done), "matched at {done} s");
     let first = h.title(&ids[0]).await;
     assert_eq!(first.ids.tmdb_id, Some(1_000_000), "{first:?}");
+}
+
+/// #573: a source that pauses mid-library holds the rest only until the pause ends, spaced
+/// by the budget, each asked once meanwhile; a name it does not know still backs off.
+#[tokio::test]
+async fn a_pause_holds_adopted_titles_until_it_ends_not_an_hour() {
+    let mut h = Harness::new(60);
+    let titles = (0..30)
+        .map(|n| {
+            film(
+                &format!("Show {n}"),
+                2000,
+                2_000_000 + n,
+                &format!("tt{}", 8_000_000 + n),
+            )
+        })
+        .collect();
+    let clock = Arc::new(AtomicI64::new(now()));
+    let source = Arc::new(Pausing {
+        source: FakeMetadataSource { titles },
+        clock: clock.clone(),
+        sent: AtomicU64::new(0),
+        refused: AtomicU64::new(0),
+        paused_until: AtomicI64::new(0),
+    });
+    h.catalogue = source.clone();
+    let mut ids = Vec::new();
+    for n in 0..30 {
+        ids.push(
+            h.adopt(&format!("Show {n}"), 2000, ExternalIds::default())
+                .await,
+        );
+    }
+    let unknown = h.adopt("Home Video", 2019, ExternalIds::default()).await;
+    let waiting = || async {
+        let progress = h.store.call(|c| want::adopted_progress(c)).await.unwrap();
+        progress.waiting
+    };
+    let engine = h.engine();
+    let at = now();
+
+    let mut done = None;
+    for second in 0..=10 * 60 {
+        clock.store(at + second, Ordering::Relaxed);
+        engine.match_adopted_at(at + second).await.unwrap();
+        if done.is_none() && waiting().await == 1 {
+            done = Some(second);
+        }
+    }
+    let paused_at = source.paused_until.load(Ordering::Relaxed) - 60 - at;
+    assert!((0..=5).contains(&paused_at), "paused at {paused_at} s");
+    let done = done.expect("every show matched");
+    // 25 shows of two calls each after the pause: a burst of 10, then 100 a minute.
+    assert!(
+        (paused_at + 60..=paused_at + 60 + 40).contains(&done),
+        "matched at {done} s"
+    );
+    let refused = source.refused.load(Ordering::Relaxed);
+    assert!(
+        refused <= 26,
+        "each held show asked once in the pause: {refused}"
+    );
+    for id in &ids {
+        assert!(h.title(id).await.poster.is_some(), "{id} matched");
+    }
+    let listed = call(&h.registry(&engine), "match_attempt_list", json!({}))
+        .await
+        .unwrap();
+    let attempt = &listed["items"][0];
+    assert_eq!(attempt["title_id"], unknown.as_str(), "{listed:#}");
+    assert_eq!(
+        (&attempt["attempts"], &attempt["not_found"]),
+        (&json!(1), &json!(true)),
+        "a name the source does not know backs off: {listed:#}"
+    );
+}
+
+/// Answers ten calls, then pauses for a minute and refuses as the HTTP client does, saying
+/// how long is left. A refused call counts as sent, as `MetadataClient` counts it.
+struct Pausing {
+    source: FakeMetadataSource,
+    /// The test's Unix seconds.
+    clock: Arc<AtomicI64>,
+    sent: AtomicU64,
+    refused: AtomicU64,
+    paused_until: AtomicI64,
+}
+
+impl Pausing {
+    fn refused(&self) -> Option<OperationError> {
+        let sent = self.sent.fetch_add(1, Ordering::Relaxed) + 1;
+        let now = self.clock.load(Ordering::Relaxed);
+        if sent == 11 {
+            self.paused_until.store(now + 60, Ordering::Relaxed);
+        }
+        let left = self.paused_until.load(Ordering::Relaxed) - now;
+        if left <= 0 {
+            return None;
+        }
+        self.refused.fetch_add(1, Ordering::Relaxed);
+        let mut error =
+            OperationError::new(ErrorKind::Unavailable, "Skyhook asked Bowerbird to wait");
+        error.retry_after = Some(Duration::from_secs(left.unsigned_abs()));
+        Some(error)
+    }
+}
+
+impl MetadataSource for Pausing {
+    fn search<'a>(
+        &'a self,
+        query: &'a TitleQuery,
+    ) -> BoxFuture<'a, Result<Vec<TitleMetadata>, OperationError>> {
+        match self.refused() {
+            Some(error) => Box::pin(std::future::ready(Err(error))),
+            None => self.source.search(query),
+        }
+    }
+
+    fn lookup<'a>(
+        &'a self,
+        kind: Kind,
+        ids: &'a ExternalIds,
+    ) -> BoxFuture<'a, Result<TitleMetadata, OperationError>> {
+        match self.refused() {
+            Some(error) => Box::pin(std::future::ready(Err(error))),
+            None => self.source.lookup(kind, ids),
+        }
+    }
+
+    fn requests_sent(&self) -> u64 {
+        self.sent.load(Ordering::Relaxed)
+    }
 }
 
 /// A source with no File cache: every answer is a request.

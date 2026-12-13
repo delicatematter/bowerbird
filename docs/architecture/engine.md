@@ -48,6 +48,12 @@
 **Because:** matching writes Titles and Parts, not one Part's attempt. One writer of Parts keeps the two paths from disagreeing.
 **Revisit if:** agents keep calling `want_search` on unmatched Wants.
 
+### A refused match is not a failed try
+**Chose:** a match the Metadata source's Rate limit refused (a pause from a 429, Retry-After or 5xx, a queue too long, a spent quota) records `refused_until` and is tried again when that ends, without adding to the backoff; any answer from the source backs off as before. The Call budget spaces the Titles a refusal held.
+**Over:** the match backoff for every failure, which left a first scan's shows blank for an hour after a one-minute pause (#573).
+**Because:** a refused call asked the source nothing, and the source said when it can be asked. A 5xx counts as a pause because the HTTP client already pauses a Metadata source on one, so a source that stays down is asked once per pause, not per Title.
+**Revisit if:** a source down for days keeps hundreds of attempts rewriting every pause.
+
 ### Follow Feeds; search on add, without a Feed, and in the comb
 **Chose:** a Part is searched once when it becomes missing (a new Want, a Part just out) or its Title takes a Profile that wants better than its file, then only by the comb (`indexers.comb_per_hour`, oldest searched first, a Part at most once per `comb_min_interval_hours`) and by Feeds. While any Indexer has no usable Feed (none configured, or its last poll failed), every missing Part last searched before a `missing_search` run is searched again ([schedules.md](schedules.md)). Release dates no longer schedule anything. The job table still says when each Part was last searched.
 **Over:** the back-off by age and the fresh window (#168), and a separate upgrade timer.

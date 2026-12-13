@@ -163,7 +163,16 @@ impl From<HttpError> for OperationError {
                 ErrorKind::Unavailable
             }
         };
-        let operation_error = OperationError::new(kind, error.to_string());
+        let mut operation_error = OperationError::new(kind, error.to_string());
+        operation_error.retry_after = match &error {
+            HttpError::RateLimited(
+                RateLimitError::Paused { wait, .. } | RateLimitError::QueueTooLong { wait, .. },
+            ) => Some(*wait),
+            HttpError::RateLimited(RateLimitError::QuotaSpent { resets_in, .. }) => {
+                Some(*resets_in)
+            }
+            _ => None,
+        };
         match error.hint() {
             Some(hint) => operation_error.with_hint(hint),
             None => operation_error,

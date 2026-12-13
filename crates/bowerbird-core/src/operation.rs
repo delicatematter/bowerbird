@@ -87,6 +87,10 @@ pub struct OperationError {
     /// always does. Never shown: the message says it.
     #[serde(skip)]
     pub indexer_failing: Option<FailingCause>,
+    /// Set when a pause or the Rate limit kept the call from an answer: asking again
+    /// sooner is refused too. Never shown: the message says it.
+    #[serde(skip)]
+    pub retry_after: Option<Duration>,
 }
 
 impl OperationError {
@@ -96,6 +100,7 @@ impl OperationError {
             message: message.into(),
             hint: None,
             indexer_failing: None,
+            retry_after: None,
         }
     }
 

@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use bowerbird_core::plugin::{MetadataSource, TitleMetadata, TitleQuery};
 use bowerbird_core::title::comparable;
 use bowerbird_core::{ErrorKind, OperationError, Title};
@@ -61,11 +63,21 @@ pub struct NoMatch {
     pub kind: ErrorKind,
     /// The source's own hint when its call failed, as "check tmdb.api_key".
     pub hint: Option<String>,
+    /// The failed call's `OperationError::retry_after`.
+    pub retry_after: Option<Duration>,
 }
 
 impl NoMatch {
     pub fn not_found(&self) -> bool {
         self.kind == ErrorKind::NotFound
+    }
+
+    /// Unix seconds, on the clock of `now`, until which asking again is refused.
+    pub fn refused_until(&self, now: i64) -> Option<i64> {
+        self.retry_after.map(|wait| {
+            let wait = i64::try_from(wait.as_secs()).unwrap_or(i64::MAX);
+            now.saturating_add(wait.max(1))
+        })
     }
 }
 
@@ -75,6 +87,7 @@ pub async fn find(source: &dyn MetadataSource, title: &Title) -> Result<TitleMet
     let failed = |error: OperationError, candidates: Vec<TitleMetadata>| NoMatch {
         kind: error.kind,
         hint: error.hint.clone(),
+        retry_after: error.retry_after,
         reason: error.to_string(),
         candidates,
         needs_pick: false,
@@ -110,6 +123,7 @@ pub async fn find(source: &dyn MetadataSource, title: &Title) -> Result<TitleMet
             needs_pick: true,
             kind: ErrorKind::Conflict,
             hint: None,
+            retry_after: None,
         }),
         Pick::Nothing(reason) => Err(NoMatch {
             reason,
@@ -117,6 +131,7 @@ pub async fn find(source: &dyn MetadataSource, title: &Title) -> Result<TitleMet
             needs_pick: false,
             kind: ErrorKind::NotFound,
             hint: None,
+            retry_after: None,
         }),
     }
 }
