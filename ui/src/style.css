@@ -798,25 +798,6 @@ main {
   font-size: 14px;
 }
 
-.token-created {
-  margin-bottom: 12px;
-  padding: 12px 16px;
-  border-radius: var(--radius);
-  background: var(--graphite);
-  box-shadow:
-    inset 2px 0 0 var(--ink),
-    0 0 0 1px var(--edge);
-}
-
-.token-created p {
-  margin: 0 0 6px;
-}
-
-.token-created code {
-  user-select: all;
-  word-break: break-all;
-}
-
 .more {
   display: flex;
   justify-content: center;
@@ -2619,6 +2600,16 @@ button.help-mark:focus-visible {
 .sign-in-card .or {
   margin: 0 0 14px;
   text-align: center;
+}
+
+.consent-actions {
+  display: flex;
+  gap: 12px;
+  margin-top: 16px;
+}
+
+.consent-actions button {
+  flex: 1;
 }
 
 .onboarding .sign-in-form {

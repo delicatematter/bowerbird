@@ -25,11 +25,6 @@
     "reason": "Settings, Metadata: which source answers which kind; #389's lane."
   },
   {
-    "file": "src/pages/Account.tsx",
-    "text": ": copy it now, it is shown once.",
-    "reason": "An instruction a person must act on: the Token is shown once."
-  },
-  {
     "file": "src/pages/OnDisk.tsx",
     "text": "Mark x files gone? Each raises a File gone Warning.",
     "reason": "A destructive action's consequence, kept as a sentence (docs/architecture/ui.md)."

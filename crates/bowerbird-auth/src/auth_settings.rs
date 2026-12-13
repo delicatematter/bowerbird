@@ -7,8 +7,10 @@ use serde::{Deserialize, Serialize};
 pub struct AuthSettings {
     /// How long a sign-in to Bowerbird lasts before the person signs in again. At least 1.
     pub session_days: u32,
+    /// How long an agent's Token from MCP login lasts before it logs in again. At least 1.
+    pub token_days: u32,
     /// The address people reach Bowerbird at, e.g. `https://bowerbird.example.com`. Sign-in through
-    /// an OIDC provider needs it to send people back here.
+    /// an OIDC provider needs it to send people back here, and MCP login to name this server.
     pub public_url: Option<String>,
     /// Whether people can sign in with an email and password. Off, only the OIDC provider signs
     /// people in, so `oidc` must be set.
@@ -22,6 +24,7 @@ impl Default for AuthSettings {
     fn default() -> Self {
         Self {
             session_days: 30,
+            token_days: 90,
             public_url: None,
             password: true,
             oidc: None,

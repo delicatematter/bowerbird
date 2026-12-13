@@ -47,8 +47,8 @@ mod tests {
     use bowerbird_store::Store;
 
     use super::*;
+    use crate::token::TokenClaims;
     use crate::user::{self, NewUser};
-    use crate::value::TokenValue;
     use crate::{MIGRATIONS, token};
 
     fn person(connection: &Connection, email: &str, display_name: Option<&str>) -> UserId {
@@ -73,14 +73,21 @@ mod tests {
                 let ada = person(connection, "ada@example.com", Some("Ada"));
                 let bob = person(connection, "bob@example.com", None);
                 let blank = person(connection, "cy@example.com", Some("  "));
-                let agent =
-                    token::add(connection, &ada, "claude", &TokenValue::new("bbt_x").hash())
-                        .unwrap();
+                let agent = TokenClaims {
+                    iss: "https://bowerbird.example.com".into(),
+                    aud: "https://bowerbird.example.com/mcp".into(),
+                    sub: ada.clone(),
+                    jti: TokenId::generate(),
+                    iat: 0,
+                    exp: 86_400,
+                };
+                token::add(connection, &agent, "claude").unwrap();
+                let agent_id = agent.jti;
                 let bys = [
                     ada.as_str(),
                     bob.as_str(),
                     blank.as_str(),
-                    agent.id.as_str(),
+                    agent_id.as_str(),
                     "user_00000000000000000",
                     "local",
                     "webhook radarr",
@@ -96,7 +103,7 @@ mod tests {
                     Some("cy@example.com")
                 );
                 assert_eq!(
-                    names.get(agent.id.as_str()).map(String::as_str),
+                    names.get(agent_id.as_str()).map(String::as_str),
                     Some("claude")
                 );
                 assert_eq!(names.len(), 4, "removed ids and plain Callers: {names:?}");

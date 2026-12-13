@@ -2,10 +2,10 @@ import { useState, type FormEvent } from "react";
 import { call, type OperationError } from "../api";
 import { Empty, ErrorBox, Loading, announceChange, toOperationError, useLoad } from "../common";
 import { session } from "../auth";
-import type { Token, TokenAddOutput, TokenListOutput, User, UserListOutput } from "../types";
+import type { Token, TokenListOutput, User, UserListOutput } from "../types";
 import { dateLabel } from "../words";
 
-/** Your display name, how people sign in and who can, and your Tokens: create, revoke, the value shown once. */
+/** Your display name, how people sign in and who can, and the Tokens agents got through MCP login. */
 export function Account({ user, onChanged }: { user: User; onChanged: () => void }) {
   return (
     <section>
@@ -94,63 +94,34 @@ function Users() {
 function Tokens() {
   // A function, not `false`: no Event touches Tokens, but `reload` (sent by every action) still re-reads.
   const loaded = useLoad("token_list", () => call<TokenListOutput>("token_list", {}), () => false);
-  const [name, setName] = useState("");
-  const [created, setCreated] = useState<TokenAddOutput>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<OperationError>();
-
-  const run = (action: Promise<unknown>) => {
+  const revoke = (token: Token) => {
     setBusy(true);
     setError(undefined);
-    return action
+    call("token_remove", { token_id: token.id })
       .then(announceChange)
       .catch((e: unknown) => setError(toOperationError(e)))
       .finally(() => setBusy(false));
-  };
-  const add = (event: FormEvent) => {
-    event.preventDefault();
-    setCreated(undefined);
-    run(
-      call<TokenAddOutput>("token_add", { name: name.trim() }).then((output) => {
-        setCreated(output);
-        setName("");
-      }),
-    );
-  };
-  const revoke = (token: Token) => {
-    setCreated(undefined);
-    run(call("token_remove", { token_id: token.id }));
   };
 
   return (
     <>
       <h2 className="section-head">Tokens</h2>
-      <form className="toolbar" onSubmit={add}>
-        <input placeholder="Name" aria-label="Token name" required value={name} onChange={(e) => setName(e.target.value)} />
-        <button type="submit" className="primary" disabled={busy || !name.trim()}>
-          Create a Token
-        </button>
-      </form>
-      {created && (
-        <div className="token-created" role="status">
-          <p>
-            <strong>{created.token.name}</strong>: copy it now, it is shown once.
-          </p>
-          <code>{created.value}</code>
-        </div>
-      )}
       {error && <ErrorBox error={error} />}
       {loaded.status === "loading" && <Loading />}
       {loaded.status === "failed" && <ErrorBox error={loaded.error} />}
       {loaded.status === "ready" &&
         (loaded.value.tokens.length === 0 ? (
-          <Empty title="No Tokens yet" />
+          <Empty title="No Tokens" />
         ) : (
           <table>
             <thead>
               <tr>
                 <th>Name</th>
-                <th>Created</th>
+                <th>User</th>
+                <th>Added</th>
+                <th>Ends</th>
                 <th />
               </tr>
             </thead>
@@ -158,7 +129,9 @@ function Tokens() {
               {loaded.value.tokens.map((token) => (
                 <tr key={token.id}>
                   <td>{token.name}</td>
+                  <td>{token.user}</td>
                   <td className="muted">{dateLabel(token.added_at)}</td>
+                  <td className="muted">{dateLabel(token.expires_at)}</td>
                   <td>
                     <button type="button" className="danger" disabled={busy} onClick={() => revoke(token)}>
                       Revoke

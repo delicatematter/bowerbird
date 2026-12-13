@@ -11,12 +11,13 @@ use serde_json::Value;
 
 const WITHIN: Duration = Duration::from_secs(20);
 
-/// A `settings.yaml` in `dir` keeping the data there, served on a port the system picks.
-pub fn write_settings(dir: &Path) {
+/// A `settings.yaml` in `dir` keeping the data there, served on a port the system picks,
+/// plus the `more` lines.
+pub fn write_settings(dir: &Path, more: &str) {
     std::fs::write(
         dir.join("settings.yaml"),
         format!(
-            "paths: {{data_dir: '{}'}}\nserve: {{listen: '127.0.0.1:0'}}\n",
+            "paths: {{data_dir: '{}'}}\nserve: {{listen: '127.0.0.1:0'}}\n{more}",
             dir.display()
         ),
     )

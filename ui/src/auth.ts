@@ -18,6 +18,8 @@ const OIDC = "/auth/oidc";
 const OIDC_CALLBACK = "/auth/oidc/callback";
 /** The OIDC sign-in under way; session storage, so only this tab can finish it. */
 const OIDC_PENDING = "bowerbird.oidc";
+/** Where a sign-in started, when it was not the home page. */
+const OIDC_RETURN = "bowerbird.oidc.return";
 
 export async function session(): Promise<SessionState> {
   await finishOidc().catch((e: unknown) => {
@@ -66,6 +68,7 @@ export async function startOidc(): Promise<void> {
   if (!started.ok) throw new ApiError({ kind: "unavailable", message: started.statusText });
   const { url, pending } = (await started.json()) as { url: string; pending: string };
   sessionStorage.setItem(OIDC_PENDING, pending);
+  sessionStorage.setItem(OIDC_RETURN, location.pathname + location.search);
   location.assign(url);
 }
 
@@ -76,8 +79,34 @@ async function finishOidc(): Promise<void> {
   const state = query.get("state");
   if (location.pathname !== "/sign-in" || !code || !state) return;
   const pending = sessionStorage.getItem(OIDC_PENDING) ?? "";
+  const back = sessionStorage.getItem(OIDC_RETURN) ?? "/";
   sessionStorage.removeItem(OIDC_PENDING);
+  sessionStorage.removeItem(OIDC_RETURN);
   // The code is single use: a reload must not send it again.
-  redirect("/");
+  const local = back.startsWith("/") && !back.startsWith("//") && !back.startsWith("/sign-in");
+  redirect(local ? back : "/");
   await signedIn(OIDC_CALLBACK, { code, state, pending });
+}
+
+/** Who asks to log in through MCP; mirrors `Client` in crates/bowerbird-auth/src/mcp_login.rs. */
+export type Agent = {
+  name: string;
+  /** The host of its metadata document: who vouches for the name. */
+  host: string;
+  /** Where the browser goes back to. */
+  redirect_host: string;
+};
+
+/** The agent an MCP login request (`/authorize`'s query string) is for. */
+export async function agent(request: string): Promise<Agent> {
+  const answer = await post<Agent>("/auth/authorize", { request });
+  if (!answer) throw new ApiError({ kind: "internal", message: "no agent" });
+  return answer;
+}
+
+/** Allow or Deny; then the browser goes back to the agent. */
+export async function consent(request: string, allow: boolean): Promise<void> {
+  const answer = await post<{ redirect: string }>("/auth/consent", { request, allow });
+  if (!answer) throw new ApiError({ kind: "internal", message: "no redirect" });
+  location.assign(answer.redirect);
 }

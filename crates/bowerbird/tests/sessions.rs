@@ -1,4 +1,4 @@
-//! Sessions through the built binary: what a restart keeps, and what ends one.
+//! Sessions and Tokens through the built binary: what a restart keeps, and what ends one.
 #![allow(
     clippy::disallowed_methods,
     reason = "tests set up and read their own files"
@@ -18,6 +18,8 @@ use common::{serve, write_settings};
 const EMAIL: &str = "test@example.com";
 /// The Session signing key, beside the database.
 const KEY_FILE: &str = "bowerbird.db-session.key";
+/// MCP login's issuer; the test reaches the server at its real address.
+const PUBLIC_URL: &str = "http://bowerbird.test";
 
 struct Bowerbird {
     child: Child,
@@ -38,7 +40,7 @@ impl Drop for Bowerbird {
 
 impl Bowerbird {
     async fn start(dir: &Path) -> Self {
-        write_settings(dir);
+        write_settings(dir, &format!("auth: {{public_url: '{PUBLIC_URL}'}}\n"));
         let log: Arc<Mutex<Vec<String>>> = Arc::default();
         let (child, url) = serve(dir, &[], &log).await;
         Self {
@@ -210,4 +212,146 @@ async fn a_session_outlives_a_restart_and_ends_at_sign_out_or_a_new_password() {
     bowerbird
         .assert_nowhere(&three, &[&base64, &hex, &three])
         .await;
+}
+
+/// Gets an agent a Token through MCP login: the test serves the agent's metadata document
+/// on loopback and allows it as the person signed in with `session`.
+async fn mcp_login(bowerbird: &Bowerbird, session: &str) -> String {
+    use base64::Engine as _;
+    use sha2::Digest as _;
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let client_id = format!("http://{}/client.json", listener.local_addr().unwrap());
+    let document = json!({
+        "client_id": client_id,
+        "client_name": "agent",
+        "redirect_uris": ["http://127.0.0.1/callback"],
+    });
+    let routes = axum::Router::new().route(
+        "/client.json",
+        axum::routing::get(move || async move { axum::Json(document) }),
+    );
+    tokio::spawn(async move { axum::serve(listener, routes).await });
+    let verifier = "a-verifier-of-forty-three-or-more-characters-long";
+    let challenge = base64::engine::general_purpose::URL_SAFE_NO_PAD
+        .encode(sha2::Sha256::digest(verifier.as_bytes()));
+    let redirect = "http://127.0.0.1:4567/callback";
+    let query = url::form_urlencoded::Serializer::new(String::new())
+        .append_pair("response_type", "code")
+        .append_pair("client_id", &client_id)
+        .append_pair("redirect_uri", redirect)
+        .append_pair("code_challenge", &challenge)
+        .append_pair("code_challenge_method", "S256")
+        .append_pair("resource", &format!("{PUBLIC_URL}/mcp"))
+        .finish();
+    let consent = json!({"request": query, "allow": true});
+    let (status, body) = bowerbird
+        .post("/auth/consent", Some(session), consent)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let answer: Value = serde_json::from_str(&body).unwrap();
+    let back = url::Url::parse(answer["redirect"].as_str().unwrap()).unwrap();
+    let code = back
+        .query_pairs()
+        .find(|(name, _)| name == "code")
+        .unwrap()
+        .1;
+    let form = url::form_urlencoded::Serializer::new(String::new())
+        .append_pair("grant_type", "authorization_code")
+        .append_pair("code", &code)
+        .append_pair("client_id", &client_id)
+        .append_pair("redirect_uri", redirect)
+        .append_pair("code_verifier", verifier)
+        .finish();
+    let response = bowerbird
+        .http
+        .post(format!("{}/auth/token", bowerbird.url))
+        .header("content-type", "application/x-www-form-urlencoded")
+        .body(form)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK, "the token endpoint");
+    let issued: Value = response.json().await.unwrap();
+    issued["access_token"].as_str().unwrap().to_owned()
+}
+
+/// A `tools/call` of `system_info` over MCP: its status and `WWW-Authenticate`.
+async fn mcp_call(bowerbird: &Bowerbird, token: &str) -> (StatusCode, String) {
+    let call = json!({
+        "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+        "params": {"name": "system_info", "arguments": {}, "_meta": {
+            "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+            "io.modelcontextprotocol/clientCapabilities": {},
+        }},
+    });
+    let response = bowerbird
+        .http
+        .post(format!("{}/mcp", bowerbird.url))
+        .bearer_auth(token)
+        .header("accept", "application/json, text/event-stream")
+        .header("mcp-protocol-version", "2026-07-28")
+        .header("mcp-method", "tools/call")
+        .header("mcp-name", "system_info")
+        .json(&call)
+        .send()
+        .await
+        .unwrap();
+    let status = response.status();
+    let challenge = response
+        .headers()
+        .get(reqwest::header::WWW_AUTHENTICATE)
+        .map(|value| value.to_str().unwrap().to_owned())
+        .unwrap_or_default();
+    let body = response.text().await.unwrap();
+    if status == StatusCode::OK {
+        assert!(body.contains(r#""isError":false"#), "{body}");
+    }
+    (status, challenge)
+}
+
+#[tokio::test]
+async fn a_token_from_mcp_login_outlives_a_restart_and_ends_at_revoke() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut bowerbird = Bowerbird::start(dir.path()).await;
+    let session = bowerbird.session("/auth/setup", "first horse").await;
+    let (status, challenge) = mcp_call(&bowerbird, "").await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    assert!(
+        challenge.contains(&format!(
+            r#"resource_metadata="{PUBLIC_URL}/.well-known/oauth-protected-resource/mcp""#
+        )),
+        "{challenge}"
+    );
+    let token = mcp_login(&bowerbird, &session).await;
+    assert_eq!(mcp_call(&bowerbird, &token).await.0, StatusCode::OK);
+
+    bowerbird.restart().await;
+    assert_eq!(
+        mcp_call(&bowerbird, &token).await.0,
+        StatusCode::OK,
+        "restarted"
+    );
+    assert_eq!(
+        bowerbird.as_session(&token).await,
+        StatusCode::OK,
+        "REST too"
+    );
+
+    let (status, body) = bowerbird
+        .post("/api/v1/operations/token_list", Some(&session), json!({}))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let listed: Value = serde_json::from_str(&body).unwrap();
+    let id = listed["tokens"][0]["id"].clone();
+    let path = "/api/v1/operations/token_remove";
+    let (status, body) = bowerbird
+        .post(path, Some(&session), json!({"token_id": id}))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(
+        mcp_call(&bowerbird, &token).await.0,
+        StatusCode::UNAUTHORIZED,
+        "revoked"
+    );
+    bowerbird.assert_nowhere(&session, &[&token]).await;
 }

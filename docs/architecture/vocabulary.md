@@ -364,13 +364,13 @@ Bringing over once what a person's Radarr and Sonarr hold, at setup or by operat
 |---|---|---|---|
 | User | `User`, `UserId`, `Email` | `user`, `user_id`, `email`, `user_add`, `user_list`, `user_set`, `user_remove` | Someone who signs in, by password, OIDC or both. A user is their email, lowercased; there are no roles. |
 | Display name | | `display_name` | What the UI calls a User, chosen at their first sign-in and changed with `user_set`. |
-| Sign-in method | | `auth.password`, `auth.oidc` | How people sign in: email and password, OIDC, or both. An OIDC sign-in adds its User from the verified email. |
+| Sign-in method | | `auth.password`, `auth.oidc` | How people sign in: email and password, OIDC, or both. An OIDC sign-in finds its User by the verified email, or adds one named by the provider's `name` claim. |
 | Setup | `SETUP_PATH`, `ANONYMOUS_PATHS` | `/auth/setup`, `/setup` | Creating the first User, by email and password or a first OIDC sign-in, whenever no User exists. The one write without a Session or Token; until it is done every UI address is the setup page (`/setup`) and nothing else works over HTTP. |
-| Session | `SessionId`, `SessionClaims` | `session`, `revoked_session`, `sessions_ended_through` | One sign-in to the UI: a JWT under the Signing key, kept in the browser's local storage and sent as `Authorization: Bearer`. Its id is the `jti`. Sign-out revokes one; a password reset ends all of a User's so far. |
-| Signing key | `SigningKey` | `<database>-session.key` | The 256-bit HMAC key every Session is signed with, a file beside the database made at the first `serve` start. |
-| Token | `Token`, `TokenId` | `token`, `token_id`, `token_add`, `token_list`, `token_remove` | A bearer credential for REST and MCP that signs in as its User; agents use these. Its value is shown once and stored hashed. |
-| Token value | `TokenValue`, `ValueHash` | `value`, `value_hash` | The random secret behind a Token, starting with `bbt_`. `TokenValue` also carries a presented Session's JWT, so neither is logged. |
-| Credential | `Credential` | | A bearer value as presented on a request, before it is verified: a Token by its prefix, else a Session. |
+| Session | `SessionId`, `SessionClaims` | `session`, `revoked_session`, `sessions_ended_through` | One sign-in to the UI: a JWT under the Signing key, kept in the browser's local storage and sent as `Authorization: Bearer`. Its id is the `jti`. Sign-out revokes one; changing one's password with `user_set` ends all of that User's so far. |
+| Signing key | `SigningKey` | `<database>-session.key` | The 256-bit HMAC key every Session and Token is signed with, a file beside the database made at the first `serve` start. |
+| Token | `Token`, `TokenId`, `TokenClaims` | `token`, `token_id`, `token_list`, `token_remove` | An agent's sign-in: a JWT under the Signing key, made only by MCP login, named for the agent, signing in as the User who allowed it, for `auth.token_days`. Its `aud` is the MCP endpoint, so a Session is never one. REST and MCP take it; the store keeps its record (name, User, made, ends), and it is live while the record is: `token_remove` (Revoke) deletes it. |
+| Token value | `TokenValue` | | A presented bearer JWT, a Session's or a Token's, before it is verified. Never logged. |
+| MCP login | `McpLogin`, `authenticate_agent` | `auth.public_url`, `auth.token_days`, `/authorize`, `/auth/consent`, `/auth/token` | How an agent gets a Token: the MCP authorization flow of revision 2026-07-28, Bowerbird its own authorization server. An MCP request without a live Token gets 401 pointing at the metadata; the person signs in on `/authorize` and allows the agent there; the agent redeems the code for a Token. Agents are named by their Client ID Metadata Document. Needs `auth.public_url`. |
 
 ## Cross-cutting
 

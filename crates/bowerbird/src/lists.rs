@@ -42,7 +42,7 @@ const UNPAGED: &[(&str, &str)] = &[
         "title_search",
         "the metadata source's first page, or the 8 best `local` answers",
     ),
-    ("token_list", "one User's"),
+    ("token_list", "a household's agents"),
     ("user_list", "a household"),
     ("want_get", "one Want"),
     ("warning_get", "one Warning"),

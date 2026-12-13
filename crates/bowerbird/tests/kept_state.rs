@@ -71,7 +71,7 @@ async fn a_newer_build_keeps_the_stored_state() {
     let dir = tempfile::tempdir().unwrap();
     let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/kept_state/data");
     copy(&fixture, dir.path());
-    write_settings(dir.path());
+    write_settings(dir.path(), "");
     let _log = Arc::new(Mutex::new(Vec::new()));
     let (child, url) = serve(dir.path(), &[SECRET], &_log).await;
     let http = reqwest::Client::new();

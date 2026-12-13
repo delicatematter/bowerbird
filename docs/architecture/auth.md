@@ -1,13 +1,13 @@
 # Auth
 
 ### Every signed-in caller may call every operation
-**Chose:** no roles or scopes; a User or Token caller can do anything, including adding users and resetting another's password.
+**Chose:** no roles or scopes; a User or Token caller can do anything, including adding users, except change another user's password (below).
 **Over:** per-operation permissions.
 **Because:** #159 9.3, and a homelab is small: one operator and their agents.
 **Revisit if:** a less trusted person or agent needs access.
 
 ### Nothing over HTTP without a sign-in
-**Chose:** REST and MCP refuse every request without a valid Session or Token, before setup ("set up first") and after ("sign in first"). There is no anonymous Caller and no setting for one. No request is ever `Local`; only tests build it (#530).
+**Chose:** REST and the Live stream refuse every request without a valid Session or Token, and MCP without a Token, before setup ("set up first") and after ("sign in first"). There is no anonymous Caller and no setting for one. No request is ever `Local`; only tests build it (#530).
 **Over:** anonymous access on loopback until the first user, or behind an SSO proxy (the removed `auth.allow_anonymous`).
 **Because:** the project wants nobody anonymous.
 **Revisit if:** a proxy's identity should become the Caller.
@@ -30,8 +30,8 @@
 **Because:** adding a Root writes Config; only a signed-in caller may (invariant 3). A path is typed, not browsed: a folder picker would list the server's disk to the browser.
 **Revisit if:** people mistype paths often; an operation listing folders under an allowed prefix would do.
 
-### No lockouts, recovery or email
-**Chose:** any password but an empty one, and nothing else. A signed-in user changes a password with `user_set`, which ends that user's Sessions. A forgotten password of the only account cannot be reset: the store is wiped.
+### No lockouts, recovery, reset or email
+**Chose:** any password but an empty one, and nothing else. A signed-in user changes their own password with `user_set`, which ends their Sessions. Nobody resets another's, and no host command, operation or mail resets one: a lost password is lost, and the store is wiped.
 **Over:** lockouts, password rules, reset mails.
 **Because:** the project's call, as above. Argon2id and the hashing limit below already make guessing slow.
 **Revisit if:** sign-in is reachable from the internet.
@@ -43,24 +43,25 @@
 **Revisit if:** a provider gives users no stable verified email.
 
 ### OIDC adds its users, by verified email
-**Chose:** an OIDC sign-in needs `email` with `email_verified: true`. It signs in the user with that email, adding them if missing. `auth.oidc.allowed_domains` limits which emails may.
+**Chose:** an OIDC sign-in needs `email` with `email_verified: true`. It signs in the user with that email, adding them if missing with the `name` claim as display name. `auth.oidc.allowed_domains` limits which emails may.
 **Over:** linking each `sub` to a user by hand first.
 **Because:** the project wants OIDC users added automatically. The cost: with a public provider such as Google and no allowed domains, anyone with an account gets in; the provider's own access policy, or `allowed_domains`, is the gate.
 **Revisit if:** a public provider is used without `allowed_domains`.
 
-### Tokens stored as SHA-256
-**Chose:** 256 random bits per value, stored as SHA-256. Argon2id only for passwords.
-**Over:** Argon2 for Tokens too.
-**Because:** a slow hash defends guessable secrets; a random 256-bit value is not guessable, and verifying runs on every request.
+### Tokens are JWTs with a record
+**Chose:** a Token is a JWT under the Signing key, as a Session is, plus a `token` row (id, user, name, made, ends). A Token is live while its row is: Revoke deletes the row, and so does removing its user. Expired rows go when the next Token is made.
+**Over:** an opaque value stored hashed; a JWT with no row, revoked through `revoked_session`.
+**Because:** the project's call (#521). Without a row nothing could list Tokens, and with one a second revocation list would only repeat it. The check costs one indexed lookup per request, as a Session's does.
+**Revisit if:** Tokens must be listed without the store.
 
-### OIDC by hand, ID token unsigned
-**Chose:** our own authorization code flow with PKCE (`oidc.rs`). We read the ID token's claims without checking its signature, then check issuer, audience, `azp`, expiry and nonce. The issuer must be https unless it is on loopback.
-**Over:** the `openidconnect` crate.
-**Because:** OIDC Core 3.1.3.7 lets a client skip the signature when it gets the ID token straight from the token endpoint over TLS. That leaves about 200 lines, with no second HTTP stack and no JOSE crypto for `cargo deny` to vet.
-**Revisit if:** a provider needs `private_key_jwt`, or ID tokens arrive any other way.
+### OIDC by hand, RS256 on aws-lc-rs
+**Chose:** our own authorization code flow with PKCE (`oidc.rs`). The ID token must be RS256, signed by a key from the provider's `jwks_uri`, fetched at each sign-in; then issuer, audience, `azp`, expiry and nonce are checked. The issuer must be https unless it is on loopback.
+**Over:** the `openidconnect` crate; trusting TLS to the token endpoint instead of the signature (OIDC Core 3.1.3.7 allows it).
+**Because:** the project asked for the signature check. RS256 is the one algorithm every provider must offer, Google's included. `aws-lc-rs` is already linked as rustls's provider, so verifying adds no crate; a JOSE crate would bring algorithm choice and a second crypto stack.
+**Revisit if:** a provider signs only with ES256 or EdDSA, or needs `private_key_jwt`.
 
 ### OIDC on its own reqwest client
-**Chose:** a client from `bowerbird_http::client_builder` with a 15 s timeout.
+**Chose:** a client from `bowerbird_http::client_builder` with a 15 s timeout, also for MCP login's client documents.
 **Over:** the shared `HttpClient`.
 **Because:** a person waiting to sign in should not queue behind the per-host interval.
 **Revisit if:** OIDC needs the HTTP settings, such as a proxy.
@@ -72,21 +73,21 @@
 **Revisit if:** sign-ins queue noticeably with several real users.
 
 ### Sign-in is plain routes; the UI draws the pages
-**Chose:** `/auth/session`, `/auth/setup`, `/auth/sign-in`, `/auth/sign-out` and the OIDC redirects, outside the auth layer; the UI's files are served to anyone, and the app shows setup, sign-in or the display-name prompt from `/auth/session`.
+**Chose:** `/auth/session`, `/auth/setup`, `/auth/sign-in`, `/auth/sign-out`, the OIDC redirects, and MCP login's metadata, `/auth/authorize`, `/auth/consent` and `/auth/token`, outside the auth layer; the UI's files are served to anyone, and the app shows setup, sign-in or the display-name prompt from `/auth/session`.
 **Over:** operations for them, or server-rendered pages.
 **Because:** they must work without a Caller, and OIDC needs browser redirects, which no operation can answer. The files hold no data.
 
 ### Sessions are JWTs in local storage
-**Chose:** sign-in answers a JWT; the UI keeps it under one local-storage key and sends it as `Authorization: Bearer`, as agents send Tokens. Every request checks its signature, its expiry and the revocation list. A bearer value with the `bbt_` prefix is a Token, anything else a Session. No cookie is set anywhere.
+**Chose:** sign-in answers a JWT; the UI keeps it under one local-storage key and sends it as `Authorization: Bearer`, as agents send Tokens. Every request checks its signature, its expiry and the revocation list. No cookie is set anywhere.
 **Over:** a random value in an HttpOnly cookie, stored hashed.
 **Because:** the project's call (#417). Its costs: a script running in the page can read the Session; nothing but the revocation list ends one before it expires.
 **Revisit if:** the UI ever renders content it did not write, such as HTML from a metadata source.
 
 ### HS256 by hand on `hmac` and `sha2`
-**Chose:** one 256-bit key, HMAC-SHA256 over the compact form, about 40 lines. The verifier accepts exactly the header `{"alg":"HS256","typ":"JWT"}`, compared byte for byte before the payload is read, and checks the signature in constant time. Claims are `sub`, `jti` (a Session id), `iat`, `exp`, and nothing else.
+**Chose:** one 256-bit key, HMAC-SHA256 over the compact form, about 40 lines. The verifier accepts exactly the header `{"alg":"HS256","typ":"JWT"}`, compared byte for byte before the payload is read, and checks the signature in constant time. A Session's claims are `sub`, `jti` (a Session id), `iat`, `exp`; a Token's add `iss` (`public_url`) and `aud` (its MCP endpoint), and its `jti` is a Token id. Unknown claims are refused, so neither reads as the other, and a Token must name this `public_url`.
 **Over:** a JWT crate.
 **Because:** only Bowerbird mints and verifies, so a shared key is enough, and both crates are already vetted. A crate brings algorithm choice, which is the classic JWT hole, and more for `cargo deny` to vet.
-**Revisit if:** something other than Bowerbird must verify a Session.
+**Revisit if:** something other than Bowerbird must verify a Session or a Token.
 
 ### The signing key is a file beside the database
 **Chose:** `<database>-session.key`, 32 random bytes, made at the first `serve` start and read at every start. It is written whole, mode 600, under a temporary name and hard-linked into place, which fails if the key exists: a crash leaves no short file, and of two starts at once one key wins. A wrong size or an unreadable file stops the start. No setting names it; only `serve` loads it.
@@ -95,9 +96,9 @@
 **Revisit if:** two instances must accept each other's Sessions.
 
 ### Revocation is a query on every request
-**Chose:** `revoked_session` holds a signed-out Session's id until its expiry; `user.sessions_ended_through` holds a Session id at a password reset, and every Session whose id sorts at or before it is refused. A removed user's Sessions name a user that no longer exists. Sign-in drops the expired rows.
+**Chose:** `revoked_session` holds a signed-out Session's id until its expiry; `user.sessions_ended_through` holds a Session id at a password change, and every Session whose id sorts at or before it is refused. A removed user's Sessions name a user that no longer exists. Sign-in drops the expired rows.
 **Over:** a copy in memory; a not-before time.
-**Because:** a revocation must outlive a restart, so it is in the store anyway. Ids sort by creation to the millisecond, so a sign-in right after a reset survives it, where `iat` is whole seconds.
+**Because:** a revocation must outlive a restart, so it is in the store anyway. Ids sort by creation to the millisecond, so a sign-in right after a password change survives it, where `iat` is whole seconds.
 **Revisit if:** the query shows in request latency.
 
 ### OIDC finishes in the page that started it
@@ -126,3 +127,28 @@
 **Over:** loopback, `public_url`'s host and a list.
 **Because:** the check stopped DNS rebinding from riding a browser's Session cookie into MCP. A rebound page has no bearer value to send.
 **Revisit if:** a browser ever sends a credential on its own again.
+
+### MCP login: Bowerbird is its own authorization server
+**Chose:** the 2026-07-28 Authorization spec's required parts: protected resource metadata at `/.well-known/oauth-protected-resource/mcp`, a 401 naming it in `WWW-Authenticate`, authorization server metadata, the authorization code grant with S256 PKCE, `iss` on the redirect back, and `resource` checked when sent. The person signs in on the UI's `/authorize` page with a password or OIDC, then allows or denies the agent there. Only a Session can consent, and MCP takes only a Token.
+**Over:** a Token made on a page; refresh tokens; scopes.
+**Because:** the project's call (#521): agents log in like people, every `auth.token_days` (90). When a Token ends the client gets the 401 again and repeats the flow, so there is nothing to refresh. Every caller may call everything, so there is no scope to ask for.
+**Revisit if:** an agent needs less than everything.
+
+### Agents named by Client ID Metadata Documents alone
+**Chose:** `client_id` is the https address of the agent's metadata document, fetched (5 KiB at most) at each authorization; `client_name` names the Token, and `redirect_uri` must be in `redirect_uris`, exactly, except a loopback address may use any port (RFC 8252 7.3). Public clients only. Plain http is accepted for a document on loopback, as for the OIDC issuer.
+**Over:** Dynamic Client Registration; caching documents.
+**Because:** 2026-07-28 deprecates registration, and Claude Code and the Claude apps both publish documents. With documents there is no client to store. Only a signed-in person's request makes Bowerbird fetch one, which bounds the fetches an outsider could cause; a login every 90 days does not need a cache.
+**Revisit if:** a client we need only registers.
+
+### Codes live in memory for a minute
+**Chose:** a code is 256 random bits held in memory for 60 seconds, bound to the client, the exact `redirect_uri`, the PKCE challenge and the user; the first redemption, right or wrong, uses it up. A bad authorization request is shown on the page rather than redirected with an error.
+**Over:** codes in the store; OAuth's error redirect.
+**Because:** a restart mid-login only makes the agent start again. Showing the error never sends the browser to an address that failed the check.
+**Revisit if:** two instances serve one `public_url`.
+
+### MCP login needs `public_url`
+**Chose:** without `auth.public_url` there is no metadata, MCP answers a bare 401, and no Token can be made or read.
+**Over:** deriving addresses from the request's `Host`.
+**Because:** the issuer and resource must be stable and absolute, and `Host` is the client's to choose.
+**Revisit if:** operators often leave it unset.
+

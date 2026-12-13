@@ -1,7 +1,7 @@
 import { useState, type FormEvent, type ReactNode } from "react";
 import { call, type OperationError } from "../api";
-import { setup, signIn, startOidc, type SessionState } from "../auth";
-import { ErrorBox, toOperationError } from "../common";
+import { agent, consent, setup, signIn, startOidc, type SessionState } from "../auth";
+import { ErrorBox, Loading, toOperationError, useLoad } from "../common";
 import type { User } from "../types";
 
 /** A small centred card: the pages shown before the app. */
@@ -145,6 +145,50 @@ export function ChooseName({ user, onDone }: { user: User; onDone: () => void })
           Continue
         </button>
       </form>
+    </Card>
+  );
+}
+
+/** MCP login's authorization page: the agent asking, then Allow or Deny. */
+export const AUTHORIZE_PAGE = "/authorize";
+
+export function Consent({ user }: { user: User }) {
+  const request = location.search.slice(1);
+  const asking = useLoad(`authorize:${request}`, () => agent(request), false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<OperationError>();
+  const answer = (allow: boolean) => {
+    setBusy(true);
+    setError(undefined);
+    consent(request, allow).catch((e: unknown) => {
+      setError(toOperationError(e));
+      setBusy(false);
+    });
+  };
+  if (asking.status === "loading") return <Loading />;
+  if (asking.status === "failed") {
+    return <ErrorBox error={asking.error} />;
+  }
+  const { name, host, redirect_host } = asking.value;
+  return (
+    <Card title={name}>
+      <dl className="fields">
+        <dt>From</dt>
+        <dd>{host}</dd>
+        <dt>Returns to</dt>
+        <dd>{redirect_host}</dd>
+        <dt>As</dt>
+        <dd>{user.email}</dd>
+      </dl>
+      {error && <ErrorBox error={error} />}
+      <div className="consent-actions">
+        <button type="button" className="primary" disabled={busy} onClick={() => answer(true)}>
+          Allow
+        </button>
+        <button type="button" disabled={busy} onClick={() => answer(false)}>
+          Deny
+        </button>
+      </div>
     </Card>
   );
 }

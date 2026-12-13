@@ -1893,13 +1893,16 @@ export type TitleTag = {
   tag: Tag;
 };
 
-/** A Token without its value, which only `token_add` ever shows. */
+/** A Token as the list shows it. */
 export type Token = {
   /** RFC 3339, UTC. */
   added_at: string;
+  /** RFC 3339, UTC. MCP login runs again after it. */
+  expires_at: string;
   id: TokenId;
+  /** The agent's name, from its client metadata. */
   name: string;
-  /** The user it signs in as. */
+  /** The user it signs in as, who allowed it. */
   user: Email;
 };
 
@@ -2651,15 +2654,6 @@ export type TitleSetOutput = {
   year: number | null;
 };
 
-export type TokenAddOutput = {
-  token: Token;
-  /**
-   * Send as `Authorization: Bearer <value>`. Shown only this once; it cannot be
-   * recovered, only revoked and replaced.
-   */
-  value: string;
-};
-
 export type TokenListOutput = {
   tokens: Token[];
 };
@@ -2667,9 +2661,12 @@ export type TokenListOutput = {
 export type TokenRemoveOutput = {
   /** RFC 3339, UTC. */
   added_at: string;
+  /** RFC 3339, UTC. MCP login runs again after it. */
+  expires_at: string;
   id: TokenId;
+  /** The agent's name, from its client metadata. */
   name: string;
-  /** The user it signs in as. */
+  /** The user it signs in as, who allowed it. */
   user: Email;
 };
 
@@ -3344,17 +3341,7 @@ export type TitleSetInput = {
   title_id: TitleId;
 };
 
-export type TokenAddInput = {
-  /** What the Token is for, e.g. the agent's name. Unique per user. */
-  name: string;
-  /** The user it signs in as. Defaults to the caller. */
-  user?: Email | null;
-};
-
-export type TokenListInput = {
-  /** Whose Tokens. Defaults to the caller's own. */
-  user?: Email | null;
-};
+export type TokenListInput = Record<string, never>;
 
 export type TokenRemoveInput = {
   token_id: TokenId;
@@ -3379,7 +3366,7 @@ export type UserSetInput = {
   display_name?: string | null;
   /** The user to change. Defaults to the caller. */
   email?: Email | null;
-  /** A new password, any but empty. Signs the user out everywhere. */
+  /** A new password for the caller themselves, any but empty. Signs them out everywhere. */
   password?: string | null;
 };
 

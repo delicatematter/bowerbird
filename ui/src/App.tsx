@@ -6,7 +6,7 @@ import { startLive, useLiveDown } from "./live";
 import { Activity } from "./pages/Activity";
 import { Library } from "./pages/Library";
 import { useOnDiskWaiting } from "./pages/OnDisk";
-import { ChooseName, SETUP_PAGE, Setup, SignIn } from "./pages/SignIn";
+import { AUTHORIZE_PAGE, ChooseName, Consent, SETUP_PAGE, Setup, SignIn } from "./pages/SignIn";
 import { TitlePage } from "./pages/TitlePage";
 import { WantPage } from "./pages/WantPage";
 import { Wants } from "./pages/Wants";
@@ -51,6 +51,7 @@ export function App() {
   if (state.setup) return <Setup state={state} onDone={recheck} />;
   if (!state.user) return <SignIn state={state} onDone={signedIn} />;
   if (!state.user.display_name) return <ChooseName user={state.user} onDone={recheck} />;
+  if (path === AUTHORIZE_PAGE) return <Consent user={state.user} />;
   return <Shell user={state.user} onChanged={recheck} />;
 }
 

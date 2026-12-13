@@ -6,10 +6,9 @@ use bowerbird_store::StoreError;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::auth::{Auth, AuthError};
+use crate::auth::Auth;
 use crate::token::{self, Token};
 use crate::user::{self, Email, NewUser, User};
-use crate::value::TokenValue;
 
 pub fn register(registry: &mut Registry, auth: &Auth) -> Result<(), RegistryError> {
     registry
@@ -17,7 +16,6 @@ pub fn register(registry: &mut Registry, auth: &Auth) -> Result<(), RegistryErro
         .register(UserList { auth: auth.clone() })?
         .register(UserSet { auth: auth.clone() })?
         .register(UserRemove { auth: auth.clone() })?
-        .register(TokenAdd { auth: auth.clone() })?
         .register(TokenList { auth: auth.clone() })?
         .register(TokenRemove { auth: auth.clone() })?;
     Ok(())
@@ -201,7 +199,7 @@ pub struct UserSetInput {
     /// The name the web UI shows for the user.
     #[serde(default)]
     pub display_name: Option<String>,
-    /// A new password, any but empty. Signs the user out everywhere.
+    /// A new password for the caller themselves, any but empty. Signs them out everywhere.
     #[serde(default)]
     #[schemars(extend("writeOnly" = true))]
     pub password: Option<String>,
@@ -213,7 +211,7 @@ pub struct UserSet {
 
 impl Operation for UserSet {
     const NAME: &'static str = "user_set";
-    const DESCRIPTION: &'static str = "Change a user's display name or password.";
+    const DESCRIPTION: &'static str = "Change a user's display name, or your own password.";
     type Input = UserSetInput;
     type Output = User;
 
@@ -228,7 +226,19 @@ impl Operation for UserSet {
             .display_name
             .map(|name| non_empty("display_name", &name))
             .transpose()?;
+        let user_id = self
+            .auth
+            .store()
+            .call(move |connection| subject.user_id(connection))
+            .await?;
         let password_hash = match input.password {
+            // No reset of any kind: a lost password means wiping the store.
+            Some(_) if context.caller.user_id() != Some(&user_id) => {
+                return Err(OperationError::new(
+                    ErrorKind::Forbidden,
+                    "only its own user changes a password",
+                ));
+            }
             Some(password) => Some(hash(&self.auth, password).await?),
             None => None,
         };
@@ -236,7 +246,6 @@ impl Operation for UserSet {
             .auth
             .store()
             .call(move |connection| {
-                let user_id = subject.user_id(connection)?;
                 if let Some(display_name) = display_name {
                     user::set_display_name(connection, &user_id, &display_name)?;
                 }
@@ -279,71 +288,6 @@ impl Operation for UserRemove {
     }
 }
 
-#[derive(Debug, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct TokenAddInput {
-    /// What the Token is for, e.g. the agent's name. Unique per user.
-    pub name: String,
-    /// The user it signs in as. Defaults to the caller.
-    #[serde(default)]
-    pub user: Option<Email>,
-}
-
-#[derive(Debug, Serialize, JsonSchema)]
-pub struct TokenAddOutput {
-    pub token: Token,
-    /// Send as `Authorization: Bearer <value>`. Shown only this once; it cannot be
-    /// recovered, only revoked and replaced.
-    pub value: String,
-}
-
-pub struct TokenAdd {
-    auth: Auth,
-}
-
-impl Operation for TokenAdd {
-    const NAME: &'static str = "token_add";
-    const DESCRIPTION: &'static str = "Create a Token, for an agent to call REST and MCP \
-        as a user. Its value is in the output once and never again.";
-    type Input = TokenAddInput;
-    type Output = TokenAddOutput;
-
-    async fn call(
-        &self,
-        context: CallContext,
-        input: TokenAddInput,
-    ) -> Result<TokenAddOutput, OperationError> {
-        require_signed_in(&context)?;
-        let name = non_empty("name", &input.name)?;
-        let owner =
-            Subject::of(input.user, &context).map_err(|error| error.with_hint("pass user"))?;
-        let value = TokenValue::token().map_err(AuthError::from)?;
-        let hash = value.hash();
-        let message = format!("that user already has a Token named {name}");
-        let token = self
-            .auth
-            .store()
-            .call(move |connection| {
-                let user_id = owner.user_id(connection)?;
-                token::add(connection, &user_id, &name, &hash)
-            })
-            .await
-            .map_err(|error| conflict(error, message))?;
-        Ok(TokenAddOutput {
-            token,
-            value: value.into_exposed(),
-        })
-    }
-}
-
-#[derive(Debug, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct TokenListInput {
-    /// Whose Tokens. Defaults to the caller's own.
-    #[serde(default)]
-    pub user: Option<Email>,
-}
-
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct TokenListOutput {
     pub tokens: Vec<Token>,
@@ -355,25 +299,23 @@ pub struct TokenList {
 
 impl Operation for TokenList {
     const NAME: &'static str = "token_list";
-    const DESCRIPTION: &'static str = "List Tokens, without their values.";
+    const DESCRIPTION: &'static str = "List every live Token: the agent it was made for, the \
+        user it signs in as, and when it ends. Agents get Tokens through MCP login only.";
     const READ_ONLY: bool = true;
-    type Input = TokenListInput;
+    type Input = NoInput;
     type Output = TokenListOutput;
 
     async fn call(
         &self,
         context: CallContext,
-        input: TokenListInput,
+        _: NoInput,
     ) -> Result<TokenListOutput, OperationError> {
         require_signed_in(&context)?;
-        let subject = Subject::of(input.user, &context)?;
+        let now = self.auth.now();
         let tokens = self
             .auth
             .store()
-            .call(move |connection| {
-                let user_id = subject.user_id(connection)?;
-                token::list(connection, &user_id)
-            })
+            .call(move |connection| token::list(connection, now))
             .await?;
         Ok(TokenListOutput { tokens })
     }

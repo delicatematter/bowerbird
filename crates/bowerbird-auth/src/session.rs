@@ -1,16 +1,17 @@
-//! A Session is a JWT, HS256 under the signing key; the store keeps only what ends one early.
+//! A Session is a JWT, HS256 under the signing key, which also signs Tokens; the store keeps
+//! only what ends a Session early.
 
 use std::fmt;
 use std::io::{ErrorKind, Write as _};
 use std::os::unix::fs::OpenOptionsExt as _;
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use bowerbird_core::confined;
 use bowerbird_core::id::{SessionId, UserId};
 use bowerbird_store::StoreError;
 use hmac::{Hmac, KeyInit as _, Mac as _};
 use rusqlite::Connection;
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use sha2::Sha256;
 
@@ -21,7 +22,7 @@ use crate::value::{base64url, from_base64url, random};
 const HEADER: &str = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9";
 const KEY_BYTES: usize = 32;
 
-/// Signs and checks Sessions. Never logged.
+/// Signs and checks Sessions and Tokens. Never logged.
 pub struct SigningKey([u8; KEY_BYTES]);
 
 impl fmt::Debug for SigningKey {
@@ -98,26 +99,39 @@ impl SigningKey {
             .chain_update(signed.as_bytes())
     }
 
-    pub fn mint(&self, claims: &SessionClaims) -> Result<String, serde_json::Error> {
+    pub fn mint(&self, claims: &impl Serialize) -> Result<String, serde_json::Error> {
         let signed = format!("{HEADER}.{}", base64url(&serde_json::to_vec(claims)?));
         let signature = base64url(&self.mac(&signed).finalize().into_bytes());
         Ok(format!("{signed}.{signature}"))
     }
 
-    /// The claims of a Session this key signed that has not expired at `now`. Says nothing
-    /// of revocation: see [`ended`].
-    pub fn read(&self, jwt: &str, now: i64) -> Option<SessionClaims> {
+    /// The claims of a JWT this key signed that has not expired at `now`, if they are a `C`.
+    /// Says nothing of revocation.
+    pub fn read<C: DeserializeOwned + Expires>(&self, jwt: &str, now: i64) -> Option<C> {
         let rest = jwt.strip_prefix(HEADER)?.strip_prefix('.')?;
         let (payload, signature) = rest.rsplit_once('.')?;
         let signature = from_base64url(signature).ok()?;
         self.mac(&format!("{HEADER}.{payload}"))
             .verify_slice(&signature)
             .ok()?;
-        let claims: SessionClaims = serde_json::from_slice(&from_base64url(payload).ok()?).ok()?;
-        (now < claims.exp).then_some(claims)
+        let claims: C = serde_json::from_slice(&from_base64url(payload).ok()?).ok()?;
+        (now < claims.exp()).then_some(claims)
     }
 }
 
+/// Unix seconds after which a JWT is refused.
+pub trait Expires {
+    fn exp(&self) -> i64;
+}
+
+impl Expires for SessionClaims {
+    fn exp(&self) -> i64 {
+        self.exp
+    }
+}
+
+/// Unknown fields are refused, so a Token's claims, which add `iss` and `aud`, never read as
+/// a Session's.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SessionClaims {
@@ -164,15 +178,6 @@ pub fn revoke(connection: &Connection, claims: &SessionClaims) -> Result<(), Sto
 pub fn forget_expired(connection: &Connection, now: i64) -> Result<(), StoreError> {
     connection.execute("DELETE FROM revoked_session WHERE expires_at <= ?1", [now])?;
     Ok(())
-}
-
-/// Unix seconds.
-pub fn now() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |since| {
-            i64::try_from(since.as_secs()).unwrap_or(i64::MAX)
-        })
 }
 
 #[cfg(test)]

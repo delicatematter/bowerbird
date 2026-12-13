@@ -3,7 +3,6 @@
 
 use std::path::Path;
 
-use bowerbird_auth::Credential;
 use bowerbird_core::id::UserId;
 use bowerbird_core::{CallContext, Caller};
 use bowerbird_settings::Settings;
@@ -39,7 +38,7 @@ async fn first_user(app: &crate::App) -> Caller {
         .expect("setup")
         .expect("no user yet");
     app.auth
-        .verify(&Credential::Session(session))
+        .verify(&session)
         .await
         .expect("verify")
         .expect("signed in")

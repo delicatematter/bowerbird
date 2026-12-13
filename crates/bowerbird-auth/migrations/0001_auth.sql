@@ -19,12 +19,12 @@ CREATE TABLE revoked_session (
     expires_at INTEGER NOT NULL
 ) STRICT;
 
--- Values are stored as their SHA-256 only: they are random, so a slow hash adds nothing.
+-- A Token is a JWT; this keeps what the list shows. A Token is live while its row is:
+-- Revoke deletes it.
 CREATE TABLE token (
     id TEXT PRIMARY KEY,
     user_id TEXT NOT NULL REFERENCES user (id) ON DELETE CASCADE,
     name TEXT NOT NULL,
-    value_hash TEXT NOT NULL UNIQUE,
-    added_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
-    UNIQUE (user_id, name)
+    added_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL
 ) STRICT;

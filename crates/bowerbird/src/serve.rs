@@ -111,18 +111,27 @@ pub async fn serve(
     })
 }
 
-/// REST, MCP and the Live stream behind sign-in, the sign-in routes, and the UI. The UI's
-/// files are served to anyone: they hold no data, and the app shows setup or sign-in until
-/// it may call.
+/// REST and the Live stream behind a Session or Token, MCP behind a Token, the sign-in
+/// routes, and the UI. The UI's files are served to anyone: they hold no data, and the app
+/// shows setup or sign-in until it may call.
 fn surfaces(registry: Arc<Registry>, auth: Auth, live: Router) -> Router {
+    let mcp = Router::new()
+        .nest_service(
+            bowerbird_auth::MCP_PATH,
+            McpServer::new(Arc::clone(&registry)).http_service(),
+        )
+        .layer(middleware::from_fn_with_state(
+            auth.clone(),
+            bowerbird_auth::authenticate_agent,
+        ));
     Router::new()
-        .merge(bowerbird_rest::router(Arc::clone(&registry)))
+        .merge(bowerbird_rest::router(registry))
         .merge(live)
-        .nest_service("/mcp", McpServer::new(registry).http_service())
         .layer(middleware::from_fn_with_state(
             auth.clone(),
             bowerbird_auth::authenticate,
         ))
+        .merge(mcp)
         .merge(bowerbird_auth::router(auth))
         .fallback(bowerbird_ui::serve)
 }
@@ -226,34 +235,107 @@ mod tests {
         request.body(Body::from("{}")).unwrap()
     }
 
-    fn mcp_call(name: &str) -> Request<Body> {
+    fn mcp_call(name: &str, bearer: Option<&str>) -> Request<Body> {
         let call = json!({
             "jsonrpc": "2.0", "id": 1, "method": "tools/call",
             "params": {"name": name, "arguments": {}},
         });
-        Request::post("/mcp")
+        let mut request = Request::post("/mcp")
             .header(header::HOST, "localhost")
             .header(header::CONTENT_TYPE, "application/json")
-            .header(header::ACCEPT, "application/json, text/event-stream")
-            .body(Body::from(call.to_string()))
-            .unwrap()
+            .header(header::ACCEPT, "application/json, text/event-stream");
+        if let Some(bearer) = bearer {
+            request = request.header(header::AUTHORIZATION, format!("Bearer {bearer}"));
+        }
+        request.body(Body::from(call.to_string())).unwrap()
     }
 
-    /// Sets up `email` and returns a Token of theirs, added over REST.
-    async fn token_of(router: &Router, email: &str) -> String {
+    /// Sets up `email` and returns their Session.
+    async fn session_of(router: &Router, email: &str) -> String {
         let (status, body) = send(router, setup(email)).await;
         assert_eq!(status, StatusCode::OK, "{body}");
         let session: serde_json::Value = serde_json::from_str(&body).unwrap();
-        let session = session["session"].as_str().unwrap();
-        let request = Request::post(format!("{}/token_add", bowerbird_rest::OPERATIONS_PATH))
+        session["session"].as_str().unwrap().to_owned()
+    }
+
+    /// A Token through MCP login: the test plays the agent, serving its metadata document
+    /// on loopback, and the person, allowing it with `session`.
+    async fn token_of(router: &Router, session: &str) -> String {
+        use base64::Engine as _;
+        use sha2::Digest as _;
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let client_id = format!("http://{}/client.json", listener.local_addr().unwrap());
+        let document = json!({
+            "client_id": client_id,
+            "client_name": "agent",
+            "redirect_uris": ["http://127.0.0.1/callback"],
+        });
+        let routes = Router::new().route(
+            "/client.json",
+            get(move || async move { axum::Json(document) }),
+        );
+        tokio::spawn(async move { axum::serve(listener, routes).await });
+        let verifier = "a-verifier-of-forty-three-or-more-characters-long";
+        let challenge = base64::engine::general_purpose::URL_SAFE_NO_PAD
+            .encode(sha2::Sha256::digest(verifier.as_bytes()));
+        let redirect = "http://127.0.0.1:4567/callback";
+        let query = url::form_urlencoded::Serializer::new(String::new())
+            .append_pair("response_type", "code")
+            .append_pair("client_id", &client_id)
+            .append_pair("redirect_uri", redirect)
+            .append_pair("code_challenge", &challenge)
+            .append_pair("code_challenge_method", "S256")
+            .finish();
+        let consent = Request::post("/auth/consent")
             .header(header::CONTENT_TYPE, "application/json")
             .header(header::AUTHORIZATION, format!("Bearer {session}"))
-            .body(Body::from(json!({"name": "agent"}).to_string()))
+            .body(Body::from(
+                json!({"request": query, "allow": true}).to_string(),
+            ))
             .unwrap();
-        let (status, body) = send(router, request).await;
+        let (status, body) = send(router, consent).await;
         assert_eq!(status, StatusCode::OK, "{body}");
-        let added: serde_json::Value = serde_json::from_str(&body).unwrap();
-        added["value"].as_str().unwrap().to_owned()
+        let answer: serde_json::Value = serde_json::from_str(&body).unwrap();
+        let back = url::Url::parse(answer["redirect"].as_str().unwrap()).unwrap();
+        let code = back
+            .query_pairs()
+            .find(|(name, _)| name == "code")
+            .unwrap()
+            .1;
+        let form = url::form_urlencoded::Serializer::new(String::new())
+            .append_pair("grant_type", "authorization_code")
+            .append_pair("code", &code)
+            .append_pair("client_id", &client_id)
+            .append_pair("redirect_uri", redirect)
+            .append_pair("code_verifier", verifier)
+            .finish();
+        let exchange = Request::post("/auth/token")
+            .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+            .body(Body::from(form))
+            .unwrap();
+        let (status, body) = send(router, exchange).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let issued: serde_json::Value = serde_json::from_str(&body).unwrap();
+        issued["access_token"].as_str().unwrap().to_owned()
+    }
+
+    /// A router as `serve` builds it, with MCP login at `http://bowerbird.test`.
+    async fn router(dir: &tempfile::TempDir) -> (Router, Arc<Registry>) {
+        let data_dir = format!("paths.data_dir={}", dir.path().display());
+        let public_url = "auth.public_url=http://bowerbird.test".to_owned();
+        let settings = Settings::from_sources(None, [], &[data_dir, public_url]).unwrap();
+        let crate::App {
+            registry,
+            auth,
+            events,
+            ..
+        } = crate::app(settings).unwrap();
+        auth.load_key().await.unwrap();
+        let registry = Arc::new(registry);
+        (
+            surfaces(Arc::clone(&registry), auth, events.live_router()),
+            registry,
+        )
     }
 
     fn setup(email: &str) -> Request<Body> {
@@ -277,29 +359,24 @@ mod tests {
                 "/auth/sign-out",
                 "/auth/oidc",
                 "/auth/oidc/callback",
+                "/.well-known/oauth-protected-resource/mcp",
+                "/.well-known/oauth-authorization-server",
+                "/auth/authorize",
+                "/auth/consent",
+                "/auth/token",
             ]
         );
     }
 
     /// Every operation over REST and MCP refuses a caller without credentials, before setup
-    /// and after; setup works once.
+    /// and after; setup works once. REST takes a Session or a Token, MCP a Token only.
     #[tokio::test]
     async fn no_operation_is_reachable_without_signing_in() {
         let dir = tempfile::tempdir().unwrap();
-        let data_dir = format!("paths.data_dir={}", dir.path().display());
-        let settings = Settings::from_sources(None, [], &[data_dir]).unwrap();
-        let crate::App {
-            registry,
-            auth,
-            events,
-            ..
-        } = crate::app(settings).unwrap();
-        auth.load_key().await.unwrap();
-        let registry = Arc::new(registry);
-        let router = surfaces(Arc::clone(&registry), auth, events.live_router());
+        let (router, registry) = router(&dir).await;
         let names: Vec<&str> = registry.iter().map(|spec| spec.name).collect();
         assert!(names.len() > 20, "the registry is empty: {names:?}");
-        let mut token = String::new();
+        let mut session = String::new();
 
         for (stage, expected) in [("before setup", "set up first"), ("after", "sign in first")] {
             let refused = |what: &str, (status, body): (StatusCode, String)| {
@@ -316,17 +393,27 @@ mod tests {
             refused("the live stream", send(&router, live).await);
             for name in &names {
                 refused(name, send(&router, operation(name, None)).await);
-                refused(name, send(&router, mcp_call(name)).await);
+                let (status, body) = send(&router, mcp_call(name, None)).await;
+                assert_eq!(
+                    status,
+                    StatusCode::UNAUTHORIZED,
+                    "{stage}, MCP {name}: {body}"
+                );
             }
             if stage == "before setup" {
-                token = token_of(&router, "ada@example.com").await;
+                session = session_of(&router, "ada@example.com").await;
             }
         }
         let (status, body) = send(&router, setup("eve@example.com")).await;
         assert_eq!(status, StatusCode::CONFLICT, "setup works once: {body}");
 
+        let (status, body) = send(&router, operation("system_info", Some(&session))).await;
+        assert_eq!(status, StatusCode::OK, "a Session calls REST: {body}");
+        let (status, body) = send(&router, mcp_call("system_info", Some(&session))).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED, "but not MCP: {body}");
+        let token = token_of(&router, &session).await;
         let (status, body) = send(&router, operation("system_info", Some(&token))).await;
-        assert_eq!(status, StatusCode::OK, "a Token signs in: {body}");
+        assert_eq!(status, StatusCode::OK, "a Token calls REST: {body}");
         let page = Request::get("/").body(Body::empty()).unwrap();
         assert_eq!(
             send(&router, page).await.0,
@@ -338,18 +425,9 @@ mod tests {
     #[tokio::test]
     async fn mcp_serves_one_revision_and_names_it_to_others() {
         let dir = tempfile::tempdir().unwrap();
-        let data_dir = format!("paths.data_dir={}", dir.path().display());
-        let settings = Settings::from_sources(None, [], &[data_dir]).unwrap();
-        let crate::App {
-            registry,
-            auth,
-            events,
-            ..
-        } = crate::app(settings).unwrap();
-        auth.load_key().await.unwrap();
-        let registry = Arc::new(registry);
-        let router = surfaces(Arc::clone(&registry), auth, events.live_router());
-        let token = token_of(&router, "ada@example.com").await;
+        let (router, _) = router(&dir).await;
+        let session = session_of(&router, "ada@example.com").await;
+        let token = token_of(&router, &session).await;
         let served = bowerbird_mcp::SERVED.to_string();
         let mcp = |body: serde_json::Value, headers: &[(&str, &str)]| {
             let mut request = Request::post("/mcp")

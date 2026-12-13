@@ -41,6 +41,8 @@ bowerbird-ui = { path = "crates/bowerbird-ui" }
 
 anyhow = "1"
 argon2 = "0.6"
+# Already linked as rustls's provider; here it checks OIDC ID tokens' RS256 signatures.
+aws-lc-rs = { version = "1.19", default-features = false, features = ["aws-lc-sys", "prebuilt-nasm"] }
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "json", "query", "form"] }
 base64 = "0.23"
 clap = { version = "4.6", features = ["string", "env"] }

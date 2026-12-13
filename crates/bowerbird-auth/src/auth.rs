@@ -1,18 +1,20 @@
 use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
 
-use bowerbird_core::id::UserId;
+use bowerbird_core::id::{TokenId, UserId};
 use bowerbird_core::{Caller, ErrorKind, OperationError};
 use bowerbird_store::{Store, StoreError};
 use tokio::sync::Semaphore;
 use url::Url;
 
 use crate::auth_settings::AuthSettings;
-use crate::oidc::Oidc;
+use crate::mcp_login::McpLogin;
+use crate::oidc::{Oidc, Vouched};
+use crate::password;
 use crate::session::{self, KeyError, SessionClaims, SigningKey};
+use crate::token::{self, TokenClaims};
 use crate::user::{self, Email, NewUser, User};
 use crate::value::TokenValue;
-use crate::{password, token};
 
 #[derive(Debug, thiserror::Error)]
 pub enum AuthError {
@@ -20,7 +22,7 @@ pub enum AuthError {
     Store(#[from] StoreError),
     #[error("auth settings: {0}")]
     Settings(String),
-    #[error("generating a token: {0}")]
+    #[error("generating a random value: {0}")]
     Random(#[from] getrandom::Error),
     #[error("hashing a password: {0}")]
     Hash(String),
@@ -35,7 +37,7 @@ pub enum AuthError {
     Key(#[from] KeyError),
     #[error("the signing key is not loaded")]
     NoKey,
-    #[error("minting a Session: {0}")]
+    #[error("minting a JWT: {0}")]
     Mint(#[from] serde_json::Error),
 }
 
@@ -50,40 +52,32 @@ impl From<AuthError> for OperationError {
     }
 }
 
-/// A presented credential, before it is verified.
-#[derive(Debug, Clone)]
-pub enum Credential {
-    /// A JWT.
-    Session(TokenValue),
-    Token(TokenValue),
-}
-
-impl Credential {
-    /// A Token's value carries its prefix; anything else is taken for a Session.
-    pub fn bearer(value: &str) -> Self {
-        let value = TokenValue::new(value);
-        if value.is_token() {
-            Self::Token(value)
-        } else {
-            Self::Session(value)
-        }
-    }
-}
+/// Unix seconds now. A test's clock moves on its own.
+pub(crate) type Clock = Arc<dyn Fn() -> i64 + Send + Sync>;
 
 /// Users, Sessions and Tokens over the store. Cheap to clone.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct Auth {
     inner: Arc<Inner>,
 }
 
-#[derive(Debug)]
+impl std::fmt::Debug for Auth {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Auth").finish_non_exhaustive()
+    }
+}
+
 struct Inner {
     store: Store,
     session_days: u32,
-    /// Loaded by `serve` alone: no other command mints or checks a Session.
+    token_days: u32,
+    /// Loaded by `serve` alone: no other command mints or checks a JWT.
     key: OnceLock<SigningKey>,
     password: bool,
     oidc: Option<Oidc>,
+    /// Set exactly when `public_url` is: the metadata names absolute addresses.
+    mcp_login: Option<McpLogin>,
+    clock: Clock,
     // Each Argon2 run holds 19 MiB and a blocking thread, and sign-in is unauthenticated: a
     // burst would exhaust memory and starve the store's blocking calls. Excess waits here.
     hashing: Semaphore,
@@ -96,12 +90,21 @@ pub const MIGRATIONS: bowerbird_store::Migrations = bowerbird_store::Migrations 
 };
 
 const CONCURRENT_HASHES: usize = 2;
+const DAY: i64 = 86_400;
 
 impl Auth {
     pub fn new(settings: AuthSettings, store: Store) -> Result<Self, AuthError> {
-        if settings.session_days == 0 {
+        Self::with_clock(settings, store, Arc::new(bowerbird_core::date::now_seconds))
+    }
+
+    pub(crate) fn with_clock(
+        settings: AuthSettings,
+        store: Store,
+        clock: Clock,
+    ) -> Result<Self, AuthError> {
+        if settings.session_days == 0 || settings.token_days == 0 {
             return Err(AuthError::Settings(
-                "session_days must be at least 1".into(),
+                "session_days and token_days must be at least 1".into(),
             ));
         }
         if !settings.password && settings.oidc.is_none() {
@@ -124,13 +127,17 @@ impl Auth {
                 ));
             }
         };
+        let mcp_login = public_url.as_ref().map(McpLogin::new).transpose()?;
         Ok(Self {
             inner: Arc::new(Inner {
                 store,
                 session_days: settings.session_days,
+                token_days: settings.token_days,
                 key: OnceLock::new(),
                 password: settings.password,
                 oidc,
+                mcp_login,
+                clock,
                 hashing: Semaphore::new(CONCURRENT_HASHES),
             }),
         })
@@ -142,6 +149,14 @@ impl Auth {
 
     pub(crate) fn oidc(&self) -> Option<&Oidc> {
         self.inner.oidc.as_ref()
+    }
+
+    pub(crate) fn mcp_login(&self) -> Option<&McpLogin> {
+        self.inner.mcp_login.as_ref()
+    }
+
+    pub(crate) fn now(&self) -> i64 {
+        (self.inner.clock)()
     }
 
     /// Whether email and password sign-in is on.
@@ -178,26 +193,27 @@ impl Auth {
         Ok(!any)
     }
 
-    /// Who the credential signs in as; `None` if it is unknown, revoked or expired.
-    pub async fn verify(&self, credential: &Credential) -> Result<Option<Caller>, AuthError> {
-        Ok(match credential {
-            Credential::Session(value) => self
-                .session(value)
-                .await?
-                .map(|claims| Caller::User(claims.sub)),
-            Credential::Token(value) => {
-                let hash = value.hash();
-                self.store()
-                    .call(move |connection| token::verify(connection, &hash))
-                    .await?
-                    .map(|(user, token)| Caller::Token { user, token })
-            }
-        })
+    /// Who a bearer Session or Token signs in as; `None` if it is neither, or revoked or
+    /// expired.
+    pub async fn verify(&self, value: &TokenValue) -> Result<Option<Caller>, AuthError> {
+        if let Some(claims) = self.session(value).await? {
+            return Ok(Some(Caller::User(claims.sub)));
+        }
+        Ok(self.token(value).await?.map(|claims| Caller::Token {
+            user: claims.sub,
+            token: claims.jti,
+        }))
     }
 
-    /// A Session's claims, unless it is forged, expired or ended early.
-    async fn session(&self, value: &TokenValue) -> Result<Option<SessionClaims>, AuthError> {
-        let Some(claims) = self.key()?.read(value.expose(), session::now()) else {
+    /// A Session's claims, unless it is forged, expired or ended early. A Token is not one.
+    pub(crate) async fn session(
+        &self,
+        value: &TokenValue,
+    ) -> Result<Option<SessionClaims>, AuthError> {
+        let Some(claims) = self
+            .key()?
+            .read::<SessionClaims>(value.expose(), self.now())
+        else {
             return Ok(None);
         };
         let live = self
@@ -207,18 +223,34 @@ impl Auth {
         Ok(live)
     }
 
-    /// The user a credential signs in as, if it is a User's.
-    pub(crate) async fn user(&self, credential: &Credential) -> Result<Option<User>, AuthError> {
-        let Some(user_id) = self
-            .verify(credential)
-            .await?
-            .and_then(|caller| caller.user_id().cloned())
+    /// A Token's claims, if it was issued here for the MCP endpoint at `public_url` and is
+    /// still recorded. A Session is not one.
+    pub(crate) async fn token(&self, value: &TokenValue) -> Result<Option<TokenClaims>, AuthError> {
+        let Some(login) = self.mcp_login() else {
+            return Ok(None);
+        };
+        let Some(claims) = self
+            .key()?
+            .read::<TokenClaims>(value.expose(), self.now())
+            .filter(|claims| claims.iss == login.issuer() && claims.aud == login.resource())
         else {
+            return Ok(None);
+        };
+        let live = self
+            .store()
+            .call(move |connection| Ok(token::live(connection, &claims)?.then_some(claims)))
+            .await?;
+        Ok(live)
+    }
+
+    /// The user a Session signs in as.
+    pub(crate) async fn session_user(&self, value: &TokenValue) -> Result<Option<User>, AuthError> {
+        let Some(claims) = self.session(value).await? else {
             return Ok(None);
         };
         Ok(Some(
             self.store()
-                .call(move |connection| user::by_id(connection, &user_id))
+                .call(move |connection| user::by_id(connection, &claims.sub))
                 .await?,
         ))
     }
@@ -290,19 +322,20 @@ impl Auth {
         Ok(Some(self.start_session(user.id).await?))
     }
 
-    /// The OIDC user with this email, added on their first sign-in.
-    pub(crate) async fn oidc_user(&self, email: Email) -> Result<UserId, AuthError> {
+    /// The OIDC user with this email, added on their first sign-in with the provider's name
+    /// for them.
+    pub(crate) async fn oidc_user(&self, vouched: Vouched) -> Result<UserId, AuthError> {
         let user = self
             .store()
-            .call(move |connection| match user::find(connection, &email)? {
+            .call(move |connection| match user::find(connection, &vouched.email)? {
                 Some(user) => Ok(user),
                 None => {
-                    tracing::info!(%email, "adding a user at their first OIDC sign-in");
+                    tracing::info!(email = %vouched.email, "adding a user at their first OIDC sign-in");
                     user::add(
                         connection,
                         NewUser {
-                            email,
-                            display_name: None,
+                            email: vouched.email,
+                            display_name: vouched.name,
                             password_hash: None,
                         },
                     )
@@ -333,7 +366,7 @@ impl Auth {
 
     /// A new Session's JWT. Revocations past their expiry go here, at sign-in.
     pub async fn start_session(&self, user_id: UserId) -> Result<TokenValue, AuthError> {
-        let now = session::now();
+        let now = self.now();
         let jwt = self
             .key()?
             .mint(&SessionClaims::new(user_id, now, self.inner.session_days))?;
@@ -341,6 +374,32 @@ impl Auth {
             .call(move |connection| session::forget_expired(connection, now))
             .await?;
         Ok(TokenValue::new(jwt))
+    }
+
+    /// A new Token's JWT for `user`, named for the agent, and its lifetime in seconds.
+    pub(crate) async fn start_token(
+        &self,
+        user: UserId,
+        name: String,
+    ) -> Result<(TokenValue, i64), AuthError> {
+        let login = self
+            .mcp_login()
+            .ok_or_else(|| AuthError::Settings("MCP login needs public_url".into()))?;
+        let now = self.now();
+        let lifetime = i64::from(self.inner.token_days) * DAY;
+        let claims = TokenClaims {
+            iss: login.issuer().to_owned(),
+            aud: login.resource().to_owned(),
+            sub: user,
+            jti: TokenId::generate(),
+            iat: now,
+            exp: now + lifetime,
+        };
+        let jwt = self.key()?.mint(&claims)?;
+        self.store()
+            .call(move |connection| token::add(connection, &claims, &name))
+            .await?;
+        Ok((TokenValue::new(jwt), lifetime))
     }
 
     /// Only a valid Session is recorded, so an anonymous caller cannot grow the list.
@@ -378,7 +437,7 @@ mod tests {
             .await
             .unwrap()
             .unwrap();
-        let caller = auth.verify(&Credential::Session(value)).await.unwrap();
+        let caller = auth.verify(&value).await.unwrap();
         let Some(Caller::User(user)) = caller else {
             panic!("setup signs in a user: {caller:?}");
         };
@@ -449,7 +508,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn sign_in_needs_the_right_password_and_a_session_is_no_token() {
+    async fn sign_in_needs_the_right_password() {
         let dir = tempfile::tempdir().unwrap();
         let (auth, ada) = auth(&dir).await;
         let wrong = auth
@@ -466,61 +525,6 @@ mod tests {
             .await
             .unwrap()
             .unwrap();
-        let session = Credential::Session(value);
-        assert_eq!(auth.verify(&session).await.unwrap(), signed_in(&ada));
-    }
-
-    #[tokio::test]
-    async fn tokens_verify_until_removed() {
-        let dir = tempfile::tempdir().unwrap();
-        let (auth, ada) = auth(&dir).await;
-        let value = TokenValue::token().unwrap();
-        let hash = value.hash();
-        let user_id = ada.clone();
-        let added = auth
-            .store()
-            .call(move |connection| token::add(connection, &user_id, "agent", &hash))
-            .await
-            .unwrap();
-        let credential = Credential::Token(value.clone());
-        assert_eq!(
-            auth.verify(&credential).await.unwrap(),
-            Some(Caller::Token {
-                user: ada.clone(),
-                token: added.id.clone(),
-            }),
-            "an agent, named by its Token"
-        );
-        let as_session = Credential::Session(value);
-        assert_eq!(auth.verify(&as_session).await.unwrap(), None);
-
-        auth.store()
-            .call(move |connection| token::remove(connection, &added.id))
-            .await
-            .unwrap();
-        assert_eq!(auth.verify(&credential).await.unwrap(), None);
-    }
-
-    #[tokio::test]
-    async fn removing_a_user_revokes_its_credentials() {
-        let dir = tempfile::tempdir().unwrap();
-        let (auth, ada) = auth(&dir).await;
-        let session = Credential::Session(auth.start_session(ada.clone()).await.unwrap());
-        let value = TokenValue::token().unwrap();
-        let hash = value.hash();
-        auth.store()
-            .call(move |connection| {
-                token::add(connection, &ada, "agent", &hash)?;
-                user::remove(connection, &"ada@example.com".parse().unwrap())
-            })
-            .await
-            .unwrap();
-        assert_eq!(auth.verify(&session).await.unwrap(), None);
-        let token = Credential::Token(value);
-        assert_eq!(auth.verify(&token).await.unwrap(), None);
-        assert!(
-            auth.setup_needed().await.unwrap(),
-            "with no user left, setup shows again"
-        );
+        assert_eq!(auth.verify(&value).await.unwrap(), signed_in(&ada));
     }
 }

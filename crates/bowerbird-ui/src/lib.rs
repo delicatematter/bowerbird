@@ -14,8 +14,8 @@ static ASSETS: &[Asset] = include!(concat!(env!("OUT_DIR"), "/assets.rs"));
 const INDEX: &str = "index.html";
 /// First path segments the server owns and does not answer whole; the app never claims
 /// them. `/api` and `/mcp` answer every path under them, so none reaches here. Keep in
-/// step with `bowerbird_auth::AUTH_PATH`.
-const SERVER_PREFIXES: &[&str] = &["auth"];
+/// step with `bowerbird_auth::AUTH_PATH`; `.well-known` holds MCP login's metadata.
+const SERVER_PREFIXES: &[&str] = &["auth", ".well-known"];
 
 /// Serves an embedded file, or `index.html` for any path that could be a client-side route.
 /// Mount as the router's fallback so the API routes win.
@@ -39,6 +39,8 @@ pub async fn serve(uri: Uri) -> Response {
                         header::X_CONTENT_TYPE_OPTIONS,
                         HeaderValue::from_static("nosniff"),
                     ),
+                    // No page is framed, so MCP login's Allow cannot be clickjacked.
+                    (header::X_FRAME_OPTIONS, HeaderValue::from_static("DENY")),
                 ],
                 asset.body,
             )
@@ -86,6 +88,11 @@ mod tests {
     #[test]
     fn auth_and_missing_files_are_not_found() {
         assert_eq!(resolved("/auth/nope"), None, "unknown auth route");
+        assert_eq!(
+            resolved("/.well-known/oauth-protected-resource"),
+            None,
+            "metadata MCP login does not serve"
+        );
         assert_eq!(resolved("/assets/gone-1234.js"), None, "missing asset");
     }
 }

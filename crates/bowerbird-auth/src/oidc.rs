@@ -1,8 +1,9 @@
 //! OpenID Connect sign-in: authorization code with PKCE, written by hand
 //! (docs/architecture/auth.md).
 
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
+use aws_lc_rs::signature::{RSA_PKCS1_2048_8192_SHA256, RsaPublicKeyComponents};
 use bowerbird_settings::Secret;
 use serde::Deserialize;
 use sha2::{Digest as _, Sha256};
@@ -35,6 +36,30 @@ struct Discovery {
     issuer: String,
     authorization_endpoint: Url,
     token_endpoint: Url,
+    jwks_uri: Url,
+}
+
+/// The provider's signing keys. Only RSA keys are read: RS256 is the one algorithm every
+/// provider must offer (OIDC Core 15.1).
+#[derive(Debug, Deserialize)]
+struct Jwks {
+    keys: Vec<Jwk>,
+}
+
+#[derive(Debug, Deserialize)]
+struct Jwk {
+    kty: String,
+    kid: Option<String>,
+    #[serde(rename = "use")]
+    usage: Option<String>,
+    n: Option<String>,
+    e: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct Header {
+    alg: String,
+    kid: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -46,12 +71,13 @@ struct TokenResponse {
 struct Claims {
     iss: String,
     aud: Audience,
-    exp: u64,
+    exp: i64,
     nonce: Option<String>,
     azp: Option<String>,
     email: Option<String>,
     #[serde(default, deserialize_with = "bool_or_string")]
     email_verified: bool,
+    name: Option<String>,
 }
 
 /// Cognito and some Keycloak mappers send `"true"`.
@@ -86,6 +112,14 @@ impl Audience {
             Self::Many(audiences) => audiences.iter().any(|audience| audience == client_id),
         }
     }
+}
+
+/// Who the provider vouched for.
+#[derive(Debug)]
+pub struct Vouched {
+    pub email: Email,
+    /// The `name` claim: a new user's display name.
+    pub name: Option<String>,
 }
 
 /// What the page keeps in its session storage between the redirect out and the callback,
@@ -134,11 +168,9 @@ pub struct Started {
 
 impl Oidc {
     pub fn new(settings: OidcSettings, public_url: &Url) -> Result<Self, AuthError> {
-        // Skipping the ID token's signature rests on TLS to the provider.
         let issuer = Url::parse(&settings.issuer)
             .map_err(|error| AuthError::Settings(format!("oidc.issuer: {error}")))?;
-        let loopback = matches!(issuer.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"));
-        if issuer.scheme() != "https" && !loopback {
+        if issuer.scheme() != "https" && !crate::mcp_login::loopback(&issuer) {
             return Err(AuthError::Settings(
                 "oidc.issuer must be https unless it is on loopback".into(),
             ));
@@ -149,14 +181,6 @@ impl Oidc {
         );
         let redirect_url = Url::parse(&redirect)
             .map_err(|error| AuthError::Settings(format!("public_url: {error}")))?;
-        let client = bowerbird_http::client_builder()
-            .and_then(|builder| {
-                builder
-                    .timeout(Duration::from_secs(15))
-                    .build()
-                    .map_err(bowerbird_http::HttpError::Build)
-            })
-            .map_err(|error| AuthError::Oidc(error.to_string()))?;
         Ok(Self {
             issuer: settings.issuer,
             client_id: settings.client_id,
@@ -168,7 +192,7 @@ impl Oidc {
                 .map(|domain| domain.trim().trim_start_matches('@').to_lowercase())
                 .collect(),
             redirect_url,
-            client,
+            client: http_client(reqwest::redirect::Policy::default()).map_err(AuthError::Oidc)?,
         })
     }
 
@@ -176,23 +200,14 @@ impl Oidc {
         &self.provider_name
     }
 
-    // Fetched on every sign-in rather than cached: two requests per sign-in cost nothing,
-    // and a provider that rotates endpoints keeps working.
+    // Fetched on every sign-in rather than cached: three requests per sign-in cost nothing,
+    // and a provider that rotates endpoints or keys keeps working.
     async fn discover(&self) -> Result<Discovery, AuthError> {
         let url = format!(
             "{}/.well-known/openid-configuration",
             self.issuer.trim_end_matches('/')
         );
-        let discovery: Discovery = self
-            .client
-            .get(&url)
-            .send()
-            .await
-            .and_then(reqwest::Response::error_for_status)
-            .map_err(|error| AuthError::Oidc(format!("discovery: {}", error.without_url())))?
-            .json()
-            .await
-            .map_err(|error| AuthError::Oidc(format!("discovery: {error}")))?;
+        let discovery: Discovery = get_json(&self.client, &url, "discovery").await?;
         if discovery.issuer != self.issuer {
             return Err(AuthError::Oidc(format!(
                 "the provider calls itself {}, settings say {}",
@@ -219,8 +234,13 @@ impl Oidc {
         Ok(Started { url, pending })
     }
 
-    /// Redeems the code and returns the verified email, if its domain is allowed.
-    pub async fn finish(&self, pending: &Pending, code: &str) -> Result<Email, AuthError> {
+    /// Redeems the code and returns who the provider vouched for, if their domain is allowed.
+    pub async fn finish(
+        &self,
+        pending: &Pending,
+        code: &str,
+        now: i64,
+    ) -> Result<Vouched, AuthError> {
         let discovery = self.discover().await?;
         let body = form_urlencoded::Serializer::new(String::new())
             .append_pair("grant_type", "authorization_code")
@@ -248,12 +268,13 @@ impl Oidc {
             .json()
             .await
             .map_err(|error| AuthError::Oidc(format!("token: {error}")))?;
-        let claims = claims(&response.id_token)?;
-        self.check(&claims, pending)?;
-        self.email(claims)
+        let jwks: Jwks = get_json(&self.client, discovery.jwks_uri.as_str(), "keys").await?;
+        let claims = verified_claims(&response.id_token, &jwks)?;
+        self.check(&claims, pending, now)?;
+        self.vouched(claims)
     }
 
-    fn email(&self, claims: Claims) -> Result<Email, AuthError> {
+    fn vouched(&self, claims: Claims) -> Result<Vouched, AuthError> {
         let email = match claims.email {
             Some(email) if claims.email_verified => email,
             _ => {
@@ -273,14 +294,14 @@ impl Oidc {
         if !allowed {
             return Err(AuthError::Refused(format!("{email} may not sign in here.")));
         }
-        Ok(email)
+        let name = claims
+            .name
+            .map(|name| name.trim().to_owned())
+            .filter(|name| !name.is_empty());
+        Ok(Vouched { email, name })
     }
 
-    fn check(&self, claims: &Claims, pending: &Pending) -> Result<(), AuthError> {
-        let now = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_secs();
+    fn check(&self, claims: &Claims, pending: &Pending, now: i64) -> Result<(), AuthError> {
         let problem = if claims.iss != self.issuer {
             "issuer"
         } else if !claims.aud.contains(&self.client_id) {
@@ -298,16 +319,85 @@ impl Oidc {
     }
 }
 
-/// The ID token's claims, signature unchecked: OIDC Core 3.1.3.7 lets a client trust the
-/// TLS connection to the token endpoint instead (docs/architecture/auth.md).
-fn claims(id_token: &str) -> Result<Claims, AuthError> {
-    let payload = id_token
-        .split('.')
-        .nth(1)
-        .ok_or_else(|| AuthError::Oidc("ID token is not a JWT".into()))?;
-    let json =
-        from_base64url(payload).map_err(|error| AuthError::Oidc(format!("ID token: {error}")))?;
-    serde_json::from_slice(&json).map_err(|error| AuthError::Oidc(format!("ID token: {error}")))
+/// Its own client, not the shared `HttpClient`: a person waiting to sign in should not queue
+/// behind the per-host interval.
+pub(crate) fn http_client(redirects: reqwest::redirect::Policy) -> Result<reqwest::Client, String> {
+    bowerbird_http::client_builder()
+        .and_then(|builder| {
+            builder
+                .timeout(Duration::from_secs(15))
+                .redirect(redirects)
+                .build()
+                .map_err(bowerbird_http::HttpError::Build)
+        })
+        .map_err(|error| error.to_string())
+}
+
+async fn get_json<T: serde::de::DeserializeOwned>(
+    client: &reqwest::Client,
+    url: &str,
+    what: &str,
+) -> Result<T, AuthError> {
+    client
+        .get(url)
+        .send()
+        .await
+        .and_then(reqwest::Response::error_for_status)
+        .map_err(|error| AuthError::Oidc(format!("{what}: {}", error.without_url())))?
+        .json()
+        .await
+        .map_err(|error| AuthError::Oidc(format!("{what}: {error}")))
+}
+
+/// The ID token's claims, once an RS256 signature by one of the provider's keys checks out.
+/// Any other `alg` is refused: the token never chooses how it is checked.
+fn verified_claims(id_token: &str, jwks: &Jwks) -> Result<Claims, AuthError> {
+    let invalid = |what: String| AuthError::Oidc(format!("ID token: {what}"));
+    let decode = |part: &str| from_base64url(part).map_err(|error| invalid(error.to_string()));
+    let Some((signed, signature)) = id_token.rsplit_once('.') else {
+        return Err(invalid("not a JWT".into()));
+    };
+    let Some((header, payload)) = signed.split_once('.') else {
+        return Err(invalid("not a JWT".into()));
+    };
+    let header: Header =
+        serde_json::from_slice(&decode(header)?).map_err(|error| invalid(error.to_string()))?;
+    if header.alg != "RS256" {
+        return Err(invalid(format!("signed with {}, not RS256", header.alg)));
+    }
+    let signature = decode(signature)?;
+    let verified = jwks
+        .keys
+        .iter()
+        .filter(|key| key.kty == "RSA" && key.usage.as_deref().is_none_or(|usage| usage == "sig"))
+        .filter(|key| header.kid.is_none() || key.kid == header.kid)
+        .filter_map(|key| {
+            Some((
+                from_base64url(key.n.as_deref()?).ok()?,
+                from_base64url(key.e.as_deref()?).ok()?,
+            ))
+        })
+        .any(|(n, e)| {
+            RsaPublicKeyComponents {
+                n: without_leading_zeros(&n),
+                e: without_leading_zeros(&e),
+            }
+            .verify(&RSA_PKCS1_2048_8192_SHA256, signed.as_bytes(), &signature)
+            .is_ok()
+        });
+    if !verified {
+        return Err(invalid("no key of the provider's signed it".into()));
+    }
+    serde_json::from_slice(&decode(payload)?).map_err(|error| invalid(error.to_string()))
+}
+
+/// A JWK's integers carry no leading zeros, but some encoders add one.
+fn without_leading_zeros(bytes: &[u8]) -> &[u8] {
+    let start = bytes
+        .iter()
+        .position(|byte| *byte != 0)
+        .unwrap_or(bytes.len());
+    &bytes[start..]
 }
 
 #[cfg(test)]
@@ -345,37 +435,47 @@ mod tests {
         Claims {
             iss: "https://id.example.com".into(),
             aud: Audience::One("bowerbird".into()),
-            exp: u64::MAX,
+            exp: i64::MAX,
             nonce: Some("nonce".into()),
             azp: None,
             email: Some("Ada@example.com".into()),
             email_verified: true,
+            name: Some(" Ada Lovelace ".into()),
         }
     }
 
-    fn jwt(payload: &str) -> String {
-        format!("e30.{}.sig", base64url(payload.as_bytes()))
-    }
-
     #[test]
-    fn claims_decode_the_payload_only() {
-        let token = jwt(
-            r#"{"iss":"https://id.example.com","sub":"ada","aud":["a","b"],"exp":1,"nonce":"n"}"#,
-        );
-        let decoded = claims(&token).unwrap();
-        assert!(decoded.aud.contains("b"));
-        assert!(claims("not-a-jwt").is_err(), "no payload part");
-        assert!(claims("e30.!!!.sig").is_err(), "bad base64");
-        assert!(claims(&jwt("[]")).is_err(), "not claims");
+    fn email_verified_may_be_a_string() {
         for (flag, verified) in [("true", true), ("\"true\"", true), ("\"false\"", false)] {
             let payload = format!(
                 r#"{{"iss":"i","aud":"a","exp":1,"email":"a@b.c","email_verified":{flag}}}"#
             );
-            assert_eq!(
-                claims(&jwt(&payload)).unwrap().email_verified,
-                verified,
-                "{flag}"
-            );
+            let claims: Claims = serde_json::from_str(&payload).unwrap();
+            assert_eq!(claims.email_verified, verified, "{flag}");
+        }
+    }
+
+    #[test]
+    fn only_an_rs256_jwt_signed_by_a_listed_key_is_read() {
+        let none = Jwks { keys: Vec::new() };
+        let header = |json: &str| base64url(json.as_bytes());
+        let payload = base64url(br#"{"iss":"i","aud":"a","exp":1}"#);
+        for (what, token) in [
+            ("not a JWT", "abc".to_owned()),
+            (
+                "alg none",
+                format!("{}.{payload}.", header(r#"{"alg":"none"}"#)),
+            ),
+            (
+                "HS256",
+                format!("{}.{payload}.c2ln", header(r#"{"alg":"HS256"}"#)),
+            ),
+            (
+                "no key",
+                format!("{}.{payload}.c2ln", header(r#"{"alg":"RS256"}"#)),
+            ),
+        ] {
+            assert!(verified_claims(&token, &none).is_err(), "{what}");
         }
     }
 
@@ -383,7 +483,8 @@ mod tests {
     fn check_accepts_only_matching_claims() {
         let oidc = oidc();
         let pending = pending();
-        assert!(oidc.check(&good(), &pending).is_ok());
+        let now = 1_000;
+        assert!(oidc.check(&good(), &pending, now).is_ok());
         let wrong: Vec<(&str, Claims)> = vec![
             (
                 "issuer",
@@ -406,7 +507,7 @@ mod tests {
                     ..good()
                 },
             ),
-            ("expiry", Claims { exp: 1, ..good() }),
+            ("expiry", Claims { exp: now, ..good() }),
             (
                 "no nonce",
                 Claims {
@@ -432,7 +533,7 @@ mod tests {
         ];
         for (what, claims) in wrong {
             assert!(
-                oidc.check(&claims, &pending).is_err(),
+                oidc.check(&claims, &pending, now).is_err(),
                 "accepted wrong {what}"
             );
         }
@@ -441,28 +542,30 @@ mod tests {
             azp: Some("bowerbird".into()),
             ..good()
         };
-        assert!(oidc.check(&shared, &pending).is_ok(), "azp names us");
+        assert!(oidc.check(&shared, &pending, now).is_ok(), "azp names us");
     }
 
     #[test]
     fn email_must_be_verified_and_allowed() {
         let oidc = oidc();
-        assert_eq!(oidc.email(good()).unwrap().as_str(), "ada@example.com");
+        let vouched = oidc.vouched(good()).unwrap();
+        assert_eq!(vouched.email.as_str(), "ada@example.com");
+        assert_eq!(vouched.name.as_deref(), Some("Ada Lovelace"));
         let unverified = Claims {
             email_verified: false,
             ..good()
         };
-        assert!(oidc.email(unverified).is_err(), "unverified");
+        assert!(oidc.vouched(unverified).is_err(), "unverified");
         let missing = Claims {
             email: None,
             ..good()
         };
-        assert!(oidc.email(missing).is_err(), "no email");
+        assert!(oidc.vouched(missing).is_err(), "no email");
         let elsewhere = Claims {
             email: Some("ada@example.org".into()),
             ..good()
         };
-        assert!(oidc.email(elsewhere).is_err(), "domain not allowed");
+        assert!(oidc.vouched(elsewhere).is_err(), "domain not allowed");
     }
 
     #[test]

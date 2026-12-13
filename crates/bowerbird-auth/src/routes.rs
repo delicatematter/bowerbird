@@ -1,4 +1,5 @@
-//! The HTTP side: the layer that resolves a Caller, and the routes the UI signs in with.
+//! The HTTP side: the layers that resolve a Caller, and the routes people and agents sign in
+//! with.
 
 use axum::body::Bytes;
 use axum::extract::{Request, State};
@@ -8,12 +9,13 @@ use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use bowerbird_core::{ErrorKind, OperationError};
+use bowerbird_core::{Caller, ErrorKind, OperationError};
 use bowerbird_rest::ApiError;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
-use crate::auth::{Auth, AuthError, Credential};
+use crate::auth::{Auth, AuthError};
+use crate::mcp_login::{self, Client, McpLogin};
 use crate::oidc::{self, Pending};
 use crate::operations;
 use crate::user::{Email, User};
@@ -28,8 +30,8 @@ pub const SETUP_PATH: &str = "/auth/setup";
 const SIGN_IN_PATH: &str = "/auth/sign-in";
 const SIGN_OUT_PATH: &str = "/auth/sign-out";
 
-/// Every route that answers without a Session or Token. Only [`SETUP_PATH`] adds anything
-/// but a Session; a test in `bowerbird::serve` holds this list fixed.
+/// Every route outside [`authenticate`]. Only [`SETUP_PATH`] adds anything but a Session or
+/// a Token; a test in `bowerbird::serve` holds this list fixed.
 pub const ANONYMOUS_PATHS: &[&str] = &[
     SESSION_PATH,
     SETUP_PATH,
@@ -37,10 +39,15 @@ pub const ANONYMOUS_PATHS: &[&str] = &[
     SIGN_OUT_PATH,
     oidc::START_PATH,
     oidc::CALLBACK_PATH,
+    mcp_login::PROTECTED_RESOURCE_PATH,
+    mcp_login::AUTHORIZATION_SERVER_PATH,
+    mcp_login::AUTHORIZE_PATH,
+    mcp_login::CONSENT_PATH,
+    mcp_login::TOKEN_PATH,
 ];
 
-/// Signing in, out and setting up. Mount outside [`authenticate`], or nobody could reach
-/// them.
+/// Signing in, out, setting up, and MCP login. Mount outside [`authenticate`], or nobody
+/// could reach them.
 pub fn router(auth: Auth) -> Router {
     Router::new()
         .route(SESSION_PATH, get(session))
@@ -49,26 +56,35 @@ pub fn router(auth: Auth) -> Router {
         .route(SIGN_OUT_PATH, post(sign_out))
         .route(oidc::START_PATH, get(oidc_start))
         .route(oidc::CALLBACK_PATH, post(oidc_finish))
+        .route(mcp_login::PROTECTED_RESOURCE_PATH, get(protected_resource))
+        .route(
+            mcp_login::AUTHORIZATION_SERVER_PATH,
+            get(authorization_server),
+        )
+        .route(mcp_login::AUTHORIZE_PATH, post(authorize))
+        .route(mcp_login::CONSENT_PATH, post(consent))
+        .route(mcp_login::TOKEN_PATH, post(token))
         .with_state(auth)
 }
 
 /// Puts the [`Caller`] in the request extensions: a bearer Session or Token signs in.
 /// Without one, or with one that fails, the request is refused.
 pub async fn authenticate(State(auth): State<Auth>, mut request: Request, next: Next) -> Response {
-    let caller = match credential(request.headers()) {
-        Some(credential) => match auth.verify(&credential).await {
+    let caller = match bearer(request.headers()) {
+        Some(value) => match auth.verify(&value).await {
             Ok(Some(caller)) => caller,
             Ok(None) => {
                 return refuse(
                     "the credential is unknown, revoked or expired",
                     SIGN_IN_HINT,
+                    "Bearer".into(),
                 );
             }
             Err(error) => return failure(error.into()),
         },
         None => match auth.setup_needed().await {
-            Ok(true) => return refuse("set up first", SETUP_HINT),
-            Ok(false) => return refuse("sign in first", SIGN_IN_HINT),
+            Ok(true) => return refuse("set up first", SETUP_HINT, "Bearer".into()),
+            Ok(false) => return refuse("sign in first", SIGN_IN_HINT, "Bearer".into()),
             Err(error) => return failure(error.into()),
         },
     };
@@ -76,19 +92,66 @@ pub async fn authenticate(State(auth): State<Auth>, mut request: Request, next: 
     next.run(request).await
 }
 
-fn credential(headers: &HeaderMap) -> Option<Credential> {
-    bowerbird_rest::bearer_token(headers).map(Credential::bearer)
+/// [`authenticate`] for the MCP endpoint, which takes a Token only: a Session was not issued
+/// for it. A refusal points the client at MCP login.
+pub async fn authenticate_agent(
+    State(auth): State<Auth>,
+    mut request: Request,
+    next: Next,
+) -> Response {
+    let given = bearer(request.headers());
+    let claims = match &given {
+        Some(value) => match auth.token(value).await {
+            Ok(claims) => claims,
+            Err(error) => return failure(error.into()),
+        },
+        None => None,
+    };
+    let Some(claims) = claims else {
+        let challenge = match auth.mcp_login() {
+            Some(login) => {
+                let error = if given.is_some() {
+                    r#"error="invalid_token", "#
+                } else {
+                    ""
+                };
+                format!(
+                    r#"Bearer {error}resource_metadata="{}""#,
+                    login.resource_metadata_url()
+                )
+            }
+            None => "Bearer".into(),
+        };
+        let hint = if auth.mcp_login().is_some() {
+            "log in through MCP login"
+        } else {
+            "MCP login needs auth.public_url set"
+        };
+        return refuse("MCP needs a Token", hint, challenge);
+    };
+    request.extensions_mut().insert(Caller::Token {
+        user: claims.sub,
+        token: claims.jti,
+    });
+    next.run(request).await
 }
 
-const SIGN_IN_HINT: &str = "send Authorization: Bearer <Token>; token_add creates one";
+fn bearer(headers: &HeaderMap) -> Option<TokenValue> {
+    bowerbird_rest::bearer_token(headers).map(TokenValue::new)
+}
+
+const SIGN_IN_HINT: &str = "send Authorization: Bearer with a Session from /auth/sign-in, or an \
+    agent's Token from MCP login";
 const SETUP_HINT: &str = "open the setup page, /setup in a browser, to create the first user";
 
-fn refuse(message: &str, hint: &str) -> Response {
+fn refuse(message: &str, hint: &str, challenge: String) -> Response {
     let error = OperationError::new(ErrorKind::Unauthenticated, message).with_hint(hint);
     let mut response = ApiError(error).into_response();
-    response
-        .headers_mut()
-        .insert(header::WWW_AUTHENTICATE, HeaderValue::from_static("Bearer"));
+    if let Ok(challenge) = HeaderValue::from_str(&challenge) {
+        response
+            .headers_mut()
+            .insert(header::WWW_AUTHENTICATE, challenge);
+    }
     response
 }
 
@@ -116,8 +179,8 @@ async fn session(State(auth): State<Auth>, headers: HeaderMap) -> Response {
         Ok(setup) => setup,
         Err(error) => return failure(error.into()),
     };
-    let user = match credential(&headers) {
-        Some(credential) => match auth.user(&credential).await {
+    let user = match bearer(&headers) {
+        Some(value) => match auth.session_user(&value).await {
             Ok(user) => user,
             Err(error) => return failure(error.into()),
         },
@@ -232,7 +295,7 @@ fn fail(error: AuthError) -> ApiError {
 }
 
 async fn sign_out(State(auth): State<Auth>, headers: HeaderMap) -> Response {
-    if let Some(Credential::Session(value)) = credential(&headers)
+    if let Some(value) = bearer(&headers)
         && let Err(error) = auth.end_session(&value).await
     {
         return failure(error.into());
@@ -285,11 +348,12 @@ async fn oidc_finish(
         .with_hint("try again")
         .into());
     };
-    let email = oidc
-        .finish(&pending, &input.code)
+    let vouched = oidc
+        .finish(&pending, &input.code, auth.now())
         .await
         .map_err(oidc_failed)?;
-    let user_id = auth.oidc_user(email.clone()).await.map_err(oidc_failed)?;
+    let email = vouched.email.clone();
+    let user_id = auth.oidc_user(vouched).await.map_err(oidc_failed)?;
     tracing::info!(%email, "signed in through OIDC");
     Ok(signed_in(auth.start_session(user_id).await.map_err(fail)?))
 }
@@ -306,43 +370,157 @@ fn oidc_failed(error: AuthError) -> ApiError {
         .into()
 }
 
+fn metadata(auth: &Auth, document: impl Fn(&McpLogin) -> serde_json::Value) -> Response {
+    match auth.mcp_login() {
+        Some(login) => Json(document(login)).into_response(),
+        None => StatusCode::NOT_FOUND.into_response(),
+    }
+}
+
+async fn protected_resource(State(auth): State<Auth>) -> Response {
+    metadata(&auth, McpLogin::protected_resource)
+}
+
+async fn authorization_server(State(auth): State<Auth>) -> Response {
+    metadata(&auth, McpLogin::authorization_server)
+}
+
+/// The authorization request's query string, as the UI's `/authorize` page got it.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AuthorizeInput {
+    request: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ConsentInput {
+    request: String,
+    allow: bool,
+}
+
+#[derive(Serialize)]
+struct Consented {
+    /// Where the browser goes next: back to the agent.
+    redirect: String,
+}
+
+/// MCP login and the Session of the person consenting. A Token cannot consent: an agent
+/// must not grant itself another.
+async fn consenting<'a>(
+    auth: &'a Auth,
+    headers: &HeaderMap,
+) -> Result<(&'a McpLogin, bowerbird_core::id::UserId), ApiError> {
+    let login = auth.mcp_login().ok_or_else(|| {
+        OperationError::new(ErrorKind::NotFound, "MCP login is off")
+            .with_hint("set auth.public_url")
+    })?;
+    let claims = match bearer(headers) {
+        Some(value) => auth.session(&value).await.map_err(fail)?,
+        None => None,
+    };
+    let claims =
+        claims.ok_or_else(|| OperationError::new(ErrorKind::Unauthenticated, "sign in first"))?;
+    Ok((login, claims.sub))
+}
+
+fn login_refused(error: AuthError) -> ApiError {
+    if let AuthError::Refused(message) = &error {
+        tracing::warn!(message, "MCP login refused");
+        return OperationError::new(ErrorKind::InvalidInput, message.clone()).into();
+    }
+    fail(error)
+}
+
+async fn authorize(
+    State(auth): State<Auth>,
+    headers: HeaderMap,
+    bytes: Bytes,
+) -> Result<Json<Client>, ApiError> {
+    let input: AuthorizeInput = body(&headers, &bytes)?;
+    let (login, _) = consenting(&auth, &headers).await?;
+    Ok(Json(
+        login.client(&input.request).await.map_err(login_refused)?,
+    ))
+}
+
+async fn consent(
+    State(auth): State<Auth>,
+    headers: HeaderMap,
+    bytes: Bytes,
+) -> Result<Json<Consented>, ApiError> {
+    let input: ConsentInput = body(&headers, &bytes)?;
+    let (login, user) = consenting(&auth, &headers).await?;
+    let redirect = login
+        .consent(&input.request, user, input.allow, auth.now())
+        .await
+        .map_err(login_refused)?;
+    Ok(Json(Consented { redirect }))
+}
+
+/// RFC 6749 5.1, without a refresh token: when a Token ends, the agent logs in again.
+#[derive(Serialize)]
+struct Issued {
+    access_token: String,
+    token_type: &'static str,
+    expires_in: i64,
+}
+
+async fn token(State(auth): State<Auth>, bytes: Bytes) -> Response {
+    let no_store = [(header::CACHE_CONTROL, "no-store")];
+    let Some(login) = auth.mcp_login() else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let grant = match login.exchange(&bytes, auth.now()) {
+        Ok(grant) => grant,
+        Err(error) => {
+            tracing::warn!(
+                error = error.error,
+                description = error.error_description,
+                "MCP login token request refused"
+            );
+            return (StatusCode::BAD_REQUEST, no_store, Json(error)).into_response();
+        }
+    };
+    let name = grant.name.clone();
+    match auth.start_token(grant.user, grant.name).await {
+        Ok((value, expires_in)) => {
+            tracing::info!(name, "MCP login issued a Token");
+            let issued = Issued {
+                access_token: value.into_exposed(),
+                token_type: "Bearer",
+                expires_in,
+            };
+            (no_store, Json(issued)).into_response()
+        }
+        Err(error) => failure(error.into()),
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    use std::sync::atomic::{AtomicI64, Ordering};
     use std::sync::{Arc, Mutex};
 
+    use aws_lc_rs::rand::SystemRandom;
+    use aws_lc_rs::rsa::{KeyPair as RsaKey, KeySize};
+    use aws_lc_rs::signature::{KeyPair as _, RSA_PKCS1_SHA256};
     use axum::body::Body;
     use axum::extract::Extension;
     use axum::middleware;
     use bowerbird_core::Caller;
+    use bowerbird_core::Registry;
+    use bowerbird_core::date::now_seconds;
     use bowerbird_core::id::UserId;
     use bowerbird_store::Store;
     use serde_json::{Value, json};
+    use sha2::{Digest as _, Sha256};
     use tower::ServiceExt as _;
 
     use super::*;
     use crate::auth_settings::{AuthSettings, OidcSettings};
-    use crate::session::{SessionClaims, SigningKey, now};
+    use crate::session::{SessionClaims, SigningKey};
     use crate::value::base64url;
-
-    #[test]
-    fn a_token_is_told_from_a_session_by_its_prefix() {
-        let headers = |value: &str| {
-            let mut headers = HeaderMap::new();
-            headers.insert(header::AUTHORIZATION, HeaderValue::from_str(value).unwrap());
-            headers
-        };
-        let token = credential(&headers("bearer bbt_x"));
-        assert!(
-            matches!(token, Some(Credential::Token(t)) if t.expose() == "bbt_x"),
-            "any case"
-        );
-        let session = credential(&headers("Bearer a.b.c"));
-        assert!(
-            matches!(session, Some(Credential::Session(t)) if t.expose() == "a.b.c"),
-            "a JWT"
-        );
-        assert!(credential(&headers("Basic YTpi")).is_none(), "not a bearer");
-    }
 
     async fn whoami(Extension(caller): Extension<Caller>) -> String {
         format!("{caller:?}")
@@ -452,7 +630,7 @@ mod tests {
         let refused = send(&app, "GET", "/api/x", None, None).await;
         assert_eq!(refused.status, StatusCode::UNAUTHORIZED);
         assert!(refused.body.contains("set up first"), "{}", refused.body);
-        let forged = send(&app, "GET", "/api/x", Some("bbt_forged"), None).await;
+        let forged = send(&app, "GET", "/api/x", Some("forged"), None).await;
         assert_eq!(forged.status, StatusCode::UNAUTHORIZED);
 
         let empty = json!({"email": ADA, "password": ""});
@@ -587,17 +765,21 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let (auth, app, session) = ada(&dir).await;
         let key = SigningKey::load_or_create(&auth.key_path()).unwrap();
-        let user_id = match auth.verify(&Credential::bearer(&session)).await.unwrap() {
+        let user_id = match auth
+            .verify(&TokenValue::new(session.clone()))
+            .await
+            .unwrap()
+        {
             Some(Caller::User(user_id)) => user_id,
             other => panic!("{other:?}"),
         };
         let mint = |claims: &SessionClaims| key.mint(claims).unwrap();
         let expired = mint(&SessionClaims {
-            exp: now() - 1,
-            ..SessionClaims::new(user_id.clone(), now() - 100, 1)
+            exp: now_seconds() - 1,
+            ..SessionClaims::new(user_id.clone(), now_seconds() - 100, 1)
         });
         let parts: Vec<&str> = session.split('.').collect();
-        let other_user = mint(&SessionClaims::new(UserId::generate(), now(), 1));
+        let other_user = mint(&SessionClaims::new(UserId::generate(), now_seconds(), 1));
         let other_payload = other_user.split('.').nth(1).unwrap();
         let tampered_payload = format!("{}.{other_payload}.{}", parts[0], parts[2]);
         let flipped = if parts[2].starts_with('A') { "B" } else { "A" };
@@ -666,23 +848,93 @@ mod tests {
         assert_eq!(status(&app, &session).await, StatusCode::UNAUTHORIZED);
     }
 
-    #[derive(Default)]
+    /// A test's OIDC provider: discovery, a token endpoint whose ID token it signs with its
+    /// own RSA key, and that key's JWKS. The browser's visit to its authorization endpoint is
+    /// skipped by calling the callback directly.
     struct Issuer {
         url: String,
+        key: RsaKey,
         /// The nonce of the sign-in under way, echoed into the ID token.
         nonce: Option<String>,
         email: String,
+        /// What goes wrong in the next ID token, if anything.
+        wrong: Option<&'static str>,
     }
 
-    /// A provider with discovery and a token endpoint; the browser's visit to its
-    /// authorization endpoint is skipped by calling the callback directly.
+    impl Issuer {
+        fn id_token(&self) -> String {
+            let mut claims = json!({
+                "iss": self.url,
+                "sub": "provider-subject",
+                "aud": "bowerbird",
+                "exp": now_seconds() + 300,
+                "nonce": self.nonce,
+                "email": self.email,
+                "email_verified": true,
+                "name": "Ada Lovelace",
+            });
+            let mut key = &self.key;
+            let other = RsaKey::generate(KeySize::Rsa2048).unwrap();
+            match self.wrong {
+                Some("audience") => claims["aud"] = json!("someone-else"),
+                Some("issuer") => claims["iss"] = json!("https://evil.example.com"),
+                Some("nonce") => claims["nonce"] = json!("replayed"),
+                Some("signature") => key = &other,
+                _ => {}
+            }
+            let header = base64url(br#"{"alg":"RS256","typ":"JWT","kid":"one"}"#);
+            let signed = format!("{header}.{}", base64url(claims.to_string().as_bytes()));
+            let mut signature = vec![0; key.public_modulus_len()];
+            key.sign(
+                &RSA_PKCS1_SHA256,
+                &SystemRandom::new(),
+                signed.as_bytes(),
+                &mut signature,
+            )
+            .unwrap();
+            format!("{signed}.{}", base64url(&signature))
+        }
+
+        fn jwks(&self) -> Value {
+            let (n, e) = modulus_and_exponent(self.key.public_key().as_ref());
+            json!({"keys": [{
+                "kty": "RSA", "kid": "one", "use": "sig", "alg": "RS256",
+                "n": base64url(n), "e": base64url(e),
+            }]})
+        }
+    }
+
+    /// The two INTEGERs of a DER `RSAPublicKey` (RFC 8017 A.1.1), leading zero dropped.
+    fn modulus_and_exponent(der: &[u8]) -> (&[u8], &[u8]) {
+        fn element(der: &[u8]) -> (&[u8], &[u8]) {
+            let (length, header) = match der[1] {
+                short @ 0..0x80 => (usize::from(short), 2),
+                long => {
+                    let bytes = usize::from(long - 0x80);
+                    let length = der[2..2 + bytes]
+                        .iter()
+                        .fold(0, |length, byte| length << 8 | usize::from(*byte));
+                    (length, 2 + bytes)
+                }
+            };
+            (&der[header..header + length], &der[header + length..])
+        }
+        let (sequence, _) = element(der);
+        let (n, rest) = element(sequence);
+        let (e, _) = element(rest);
+        let n = n.strip_prefix(&[0]).unwrap_or(n);
+        (n, e)
+    }
+
     async fn issuer(email: &str) -> Arc<Mutex<Issuer>> {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
         let issuer = Arc::new(Mutex::new(Issuer {
             url,
+            key: RsaKey::generate(KeySize::Rsa2048).unwrap(),
             nonce: None,
             email: email.to_owned(),
+            wrong: None,
         }));
         let discovery = {
             let issuer = Arc::clone(&issuer);
@@ -692,29 +944,25 @@ mod tests {
                     "issuer": url,
                     "authorization_endpoint": format!("{url}/authorize"),
                     "token_endpoint": format!("{url}/token"),
+                    "jwks_uri": format!("{url}/jwks"),
                 }))
             }
         };
         let token = {
             let issuer = Arc::clone(&issuer);
             move || async move {
-                let issuer = issuer.lock().unwrap();
-                let claims = json!({
-                    "iss": issuer.url,
-                    "sub": "provider-subject",
-                    "aud": "bowerbird",
-                    "exp": u64::MAX / 2,
-                    "nonce": issuer.nonce,
-                    "email": issuer.email,
-                    "email_verified": true,
-                });
-                let jwt = format!("e30.{}.sig", base64url(claims.to_string().as_bytes()));
-                Json(json!({"id_token": jwt, "token_type": "Bearer"}))
+                let id_token = issuer.lock().unwrap().id_token();
+                Json(json!({"id_token": id_token, "token_type": "Bearer"}))
             }
+        };
+        let jwks = {
+            let issuer = Arc::clone(&issuer);
+            move || async move { Json(issuer.lock().unwrap().jwks()) }
         };
         let routes = Router::new()
             .route("/.well-known/openid-configuration", get(discovery))
-            .route("/token", post(token));
+            .route("/token", post(token))
+            .route("/jwks", get(jwks));
         tokio::spawn(async move { axum::serve(listener, routes).await });
         issuer
     }
@@ -728,7 +976,7 @@ mod tests {
                 client_id: "bowerbird".into(),
                 // Secret has no constructor outside settings loading; PATH is always set.
                 client_secret: serde_json::from_str(r#"{"env":"PATH"}"#).unwrap(),
-                provider_name: "Stub".into(),
+                provider_name: "Example".into(),
                 allowed_domains: vec!["example.com".into()],
             }),
             ..AuthSettings::default()
@@ -756,7 +1004,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_first_oidc_sign_in_adds_its_user_and_ends_setup() {
+    async fn an_oidc_sign_in_adds_its_user_once_and_checks_the_id_token() {
         let issuer = issuer("Ada@Example.com").await;
         let url = issuer.lock().unwrap().url.clone();
         let dir = tempfile::tempdir().unwrap();
@@ -766,7 +1014,7 @@ mod tests {
         let state = send(&app, "GET", SESSION_PATH, None, None).await.json();
         assert_eq!(state["setup"], json!(true), "no user yet");
         assert_eq!(state["password"], json!(false));
-        assert_eq!(state["oidc"], json!("Stub"));
+        assert_eq!(state["oidc"], json!("Example"));
         let password = json!({"email": ADA, "password": "correct horse"});
         let password = send(&app, "POST", SIGN_IN_PATH, None, Some(password)).await;
         assert_eq!(password.status, StatusCode::UNAUTHORIZED, "password is off");
@@ -774,13 +1022,19 @@ mod tests {
         let setup = send(&app, "POST", SETUP_PATH, None, Some(setup)).await;
         assert_eq!(setup.status, StatusCode::FORBIDDEN, "so is setting one up");
 
-        let session = oidc_sign_in(&app, &issuer).await.session();
-        let state = send(&app, "GET", SESSION_PATH, Some(&session), None)
+        let first = oidc_sign_in(&app, &issuer).await.session();
+        let state = send(&app, "GET", SESSION_PATH, Some(&first), None)
             .await
             .json();
         assert_eq!(state["user"]["email"], json!(ADA));
-        assert_eq!(state["user"]["display_name"], Value::Null, "asked next");
+        assert_eq!(state["user"]["display_name"], json!("Ada Lovelace"));
         assert_eq!(state["setup"], json!(false));
+        let second = oidc_sign_in(&app, &issuer).await.session();
+        assert_ne!(first, second, "a Session each");
+        let again = send(&app, "GET", SESSION_PATH, Some(&second), None)
+            .await
+            .json();
+        assert_eq!(again["user"]["id"], state["user"]["id"], "the same user");
 
         let elsewhere = json!({"code": "c", "state": "s", "pending": "a.b.c"});
         let elsewhere = send(&app, "POST", oidc::CALLBACK_PATH, None, Some(elsewhere)).await;
@@ -790,8 +1044,431 @@ mod tests {
             "another browser's state"
         );
 
+        for wrong in ["audience", "issuer", "nonce", "signature"] {
+            issuer.lock().unwrap().wrong = Some(wrong);
+            let refused = oidc_sign_in(&app, &issuer).await;
+            assert_eq!(refused.status, StatusCode::SERVICE_UNAVAILABLE, "{wrong}");
+            assert!(refused.json()["session"].is_null(), "{wrong}");
+        }
+        issuer.lock().unwrap().wrong = None;
         issuer.lock().unwrap().email = "eve@example.org".into();
         let refused = oidc_sign_in(&app, &issuer).await;
         assert_eq!(refused.status, StatusCode::FORBIDDEN, "domain not allowed");
+    }
+
+    const PUBLIC_URL: &str = "http://bowerbird.test";
+    const RESOURCE: &str = "http://bowerbird.test/mcp";
+    const REDIRECT: &str = "http://127.0.0.1:4567/callback";
+    const VERIFIER: &str = "a-verifier-of-forty-three-or-more-characters-long";
+
+    /// Serves a Client ID Metadata Document, as an agent's publisher does. Its address is the
+    /// client id.
+    async fn agent() -> String {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let client_id = format!("http://{}/client.json", listener.local_addr().unwrap());
+        let document = json!({
+            "client_id": client_id,
+            "client_name": "Test agent",
+            "redirect_uris": ["http://127.0.0.1/callback"],
+            "grant_types": ["authorization_code"],
+            "token_endpoint_auth_method": "none",
+        });
+        let routes = Router::new().route(
+            "/client.json",
+            get(move || {
+                let document = document.clone();
+                async move { Json(document) }
+            }),
+        );
+        tokio::spawn(async move { axum::serve(listener, routes).await });
+        client_id
+    }
+
+    /// Ada set up with MCP login on, a clock the test moves, and the agent's client id.
+    struct Login {
+        app: Router,
+        session: String,
+        clock: Arc<AtomicI64>,
+        client_id: String,
+    }
+
+    async fn login(dir: &tempfile::TempDir) -> Login {
+        let clock = Arc::new(AtomicI64::new(now_seconds()));
+        let ticks = Arc::clone(&clock);
+        let settings = AuthSettings {
+            public_url: Some(PUBLIC_URL.into()),
+            ..AuthSettings::default()
+        };
+        let auth = Auth::with_clock(
+            settings,
+            store(dir),
+            Arc::new(move || ticks.load(Ordering::Relaxed)),
+        )
+        .unwrap();
+        auth.load_key().await.unwrap();
+        let mut registry = Registry::default();
+        crate::register(&mut registry, &auth).unwrap();
+        // As `serve` mounts them: REST takes a Session or a Token, MCP a Token only.
+        let app = Router::new()
+            .merge(bowerbird_rest::router(Arc::new(registry)))
+            .layer(middleware::from_fn_with_state(auth.clone(), authenticate))
+            .merge(
+                Router::new()
+                    .route(mcp_login::MCP_PATH, post(whoami))
+                    .layer(middleware::from_fn_with_state(
+                        auth.clone(),
+                        authenticate_agent,
+                    )),
+            )
+            .merge(router(auth.clone()));
+        let input = json!({"email": ADA, "password": "correct horse"});
+        let session = send(&app, "POST", SETUP_PATH, None, Some(input))
+            .await
+            .session();
+        Login {
+            app,
+            session,
+            clock,
+            client_id: agent().await,
+        }
+    }
+
+    impl Login {
+        fn request(&self, redirect: &str) -> String {
+            let challenge = base64url(&Sha256::digest(VERIFIER.as_bytes()));
+            url::form_urlencoded::Serializer::new(String::new())
+                .append_pair("response_type", "code")
+                .append_pair("client_id", &self.client_id)
+                .append_pair("redirect_uri", redirect)
+                .append_pair("code_challenge", &challenge)
+                .append_pair("code_challenge_method", "S256")
+                .append_pair("state", "the-agents-state")
+                .append_pair("resource", RESOURCE)
+                .finish()
+        }
+
+        /// The person allows (or denies) the agent; the query string the browser is sent
+        /// back with.
+        async fn consent(&self, redirect: &str, allow: bool) -> Vec<(String, String)> {
+            let input = json!({"request": self.request(redirect), "allow": allow});
+            let reply = send(
+                &self.app,
+                "POST",
+                mcp_login::CONSENT_PATH,
+                Some(&self.session),
+                Some(input),
+            )
+            .await;
+            assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+            let back = url::Url::parse(reply.json()["redirect"].as_str().unwrap()).unwrap();
+            assert_eq!(&back[..url::Position::AfterPath], redirect);
+            back.query_pairs()
+                .map(|(k, v)| (k.into_owned(), v.into_owned()))
+                .collect()
+        }
+
+        async fn code(&self) -> String {
+            let answer = self.consent(REDIRECT, true).await;
+            let get = |name: &str| {
+                answer
+                    .iter()
+                    .find(|(key, _)| key == name)
+                    .map(|(_, value)| value.clone())
+            };
+            assert_eq!(get("state").as_deref(), Some("the-agents-state"));
+            assert_eq!(get("iss").as_deref(), Some(PUBLIC_URL));
+            get("code").unwrap()
+        }
+
+        async fn exchange(&self, code: &str, verifier: &str, redirect: &str) -> Reply {
+            let form = url::form_urlencoded::Serializer::new(String::new())
+                .append_pair("grant_type", "authorization_code")
+                .append_pair("code", code)
+                .append_pair("client_id", &self.client_id)
+                .append_pair("redirect_uri", redirect)
+                .append_pair("code_verifier", verifier)
+                .append_pair("resource", RESOURCE)
+                .finish();
+            let request = Request::post(mcp_login::TOKEN_PATH)
+                .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+                .body(Body::from(form))
+                .unwrap();
+            let response = self.app.clone().oneshot(request).await.unwrap();
+            let status = response.status();
+            let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+                .await
+                .unwrap();
+            Reply {
+                status,
+                body: String::from_utf8(body.to_vec()).unwrap(),
+            }
+        }
+
+        async fn token(&self) -> String {
+            let reply = self.exchange(&self.code().await, VERIFIER, REDIRECT).await;
+            assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+            let issued = reply.json();
+            assert_eq!(issued["token_type"], json!("Bearer"));
+            assert_eq!(issued["expires_in"], json!(90 * 86_400), "token_days");
+            assert!(issued["refresh_token"].is_null(), "no refresh tokens");
+            issued["access_token"].as_str().unwrap().to_owned()
+        }
+
+        /// An MCP request: its status and `WWW-Authenticate`.
+        async fn mcp(&self, bearer: Option<&str>) -> (StatusCode, String) {
+            let mut request = Request::post(mcp_login::MCP_PATH);
+            if let Some(bearer) = bearer {
+                request = request.header(header::AUTHORIZATION, format!("Bearer {bearer}"));
+            }
+            let response = self
+                .app
+                .clone()
+                .oneshot(request.body(Body::empty()).unwrap())
+                .await
+                .unwrap();
+            let challenge = response
+                .headers()
+                .get(header::WWW_AUTHENTICATE)
+                .map(|value| value.to_str().unwrap().to_owned())
+                .unwrap_or_default();
+            (response.status(), challenge)
+        }
+
+        async fn operation(&self, name: &str, bearer: &str, input: Value) -> Reply {
+            let path = format!("{}/{name}", bowerbird_rest::OPERATIONS_PATH);
+            send(&self.app, "POST", &path, Some(bearer), Some(input)).await
+        }
+    }
+
+    #[tokio::test]
+    async fn an_agent_logs_in_calls_and_is_refused_after_revoke_or_its_days() {
+        let dir = tempfile::tempdir().unwrap();
+        let login = login(&dir).await;
+        let pointer =
+            format!(r#"resource_metadata="{PUBLIC_URL}/.well-known/oauth-protected-resource/mcp""#);
+        let (status, challenge) = login.mcp(None).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+        assert_eq!(challenge, format!("Bearer {pointer}"));
+        let (status, challenge) = login.mcp(Some(&login.session)).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED, "a Session is not for MCP");
+        assert!(
+            challenge.contains(r#"error="invalid_token""#),
+            "{challenge}"
+        );
+
+        let resource = send(
+            &login.app,
+            "GET",
+            mcp_login::PROTECTED_RESOURCE_PATH,
+            None,
+            None,
+        )
+        .await
+        .json();
+        assert_eq!(resource["resource"], json!(RESOURCE));
+        assert_eq!(resource["authorization_servers"], json!([PUBLIC_URL]));
+        let server = send(
+            &login.app,
+            "GET",
+            mcp_login::AUTHORIZATION_SERVER_PATH,
+            None,
+            None,
+        )
+        .await
+        .json();
+        assert_eq!(server["issuer"], json!(PUBLIC_URL));
+        assert_eq!(
+            server["authorization_endpoint"],
+            json!(format!("{PUBLIC_URL}/authorize"))
+        );
+        assert_eq!(
+            server["token_endpoint"],
+            json!(format!("{PUBLIC_URL}/auth/token"))
+        );
+        assert_eq!(server["code_challenge_methods_supported"], json!(["S256"]));
+        assert_eq!(server["client_id_metadata_document_supported"], json!(true));
+
+        let asking = json!({"request": login.request(REDIRECT)});
+        let anonymous = send(
+            &login.app,
+            "POST",
+            mcp_login::AUTHORIZE_PATH,
+            None,
+            Some(asking.clone()),
+        )
+        .await;
+        assert_eq!(
+            anonymous.status,
+            StatusCode::UNAUTHORIZED,
+            "the person signs in first"
+        );
+        let client = send(
+            &login.app,
+            "POST",
+            mcp_login::AUTHORIZE_PATH,
+            Some(&login.session),
+            Some(asking.clone()),
+        )
+        .await;
+        assert_eq!(client.status, StatusCode::OK, "{}", client.body);
+        assert_eq!(
+            client.json(),
+            json!({"name": "Test agent", "host": "127.0.0.1", "redirect_host": "127.0.0.1"})
+        );
+
+        let token = login.token().await;
+        let (status, _) = login.mcp(Some(&token)).await;
+        assert_eq!(status, StatusCode::OK, "the agent calls MCP");
+        let rest = login.operation("token_list", &token, json!({})).await;
+        assert_eq!(rest.status, StatusCode::OK, "and REST: {}", rest.body);
+        let listed = rest.json()["tokens"].clone();
+        assert_eq!(listed[0]["name"], json!("Test agent"));
+        assert_eq!(listed[0]["user"], json!(ADA));
+
+        let as_person = send(
+            &login.app,
+            "POST",
+            mcp_login::AUTHORIZE_PATH,
+            Some(&token),
+            Some(asking),
+        )
+        .await;
+        assert_eq!(
+            as_person.status,
+            StatusCode::UNAUTHORIZED,
+            "a Token cannot consent"
+        );
+        let state = send(&login.app, "GET", SESSION_PATH, Some(&token), None)
+            .await
+            .json();
+        assert_eq!(state["user"], Value::Null, "a Token is no Session");
+
+        let revoked = login
+            .operation(
+                "token_remove",
+                &login.session,
+                json!({"token_id": listed[0]["id"]}),
+            )
+            .await;
+        assert_eq!(revoked.status, StatusCode::OK, "{}", revoked.body);
+        let (status, challenge) = login.mcp(Some(&token)).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED, "revoked");
+        assert!(
+            challenge.contains(&pointer),
+            "back to MCP login: {challenge}"
+        );
+
+        let token = login.token().await;
+        login.clock.fetch_add(90 * 86_400 - 1, Ordering::Relaxed);
+        assert_eq!(
+            login.mcp(Some(&token)).await.0,
+            StatusCode::OK,
+            "within token_days"
+        );
+        login.clock.fetch_add(1, Ordering::Relaxed);
+        assert_eq!(
+            login.mcp(Some(&token)).await.0,
+            StatusCode::UNAUTHORIZED,
+            "token_days passed"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_code_is_single_use_short_lived_and_bound_to_its_verifier_and_redirect() {
+        let dir = tempfile::tempdir().unwrap();
+        let login = login(&dir).await;
+        let refused = |reply: Reply, what: &str| {
+            assert_eq!(
+                reply.status,
+                StatusCode::BAD_REQUEST,
+                "{what}: {}",
+                reply.body
+            );
+            assert_eq!(reply.json()["error"], json!("invalid_grant"), "{what}");
+        };
+
+        let code = login.code().await;
+        refused(
+            login
+                .exchange(
+                    &code,
+                    "another-verifier-of-forty-three-characters!!",
+                    REDIRECT,
+                )
+                .await,
+            "wrong verifier",
+        );
+        refused(
+            login.exchange(&code, VERIFIER, REDIRECT).await,
+            "used by the failed try",
+        );
+
+        let code = login.code().await;
+        refused(
+            login
+                .exchange(&code, VERIFIER, "http://127.0.0.1:9999/callback")
+                .await,
+            "another redirect",
+        );
+
+        let code = login.code().await;
+        assert_eq!(
+            login.exchange(&code, VERIFIER, REDIRECT).await.status,
+            StatusCode::OK
+        );
+        refused(
+            login.exchange(&code, VERIFIER, REDIRECT).await,
+            "used twice",
+        );
+
+        let code = login.code().await;
+        login.clock.fetch_add(61, Ordering::Relaxed);
+        refused(login.exchange(&code, VERIFIER, REDIRECT).await, "expired");
+
+        let denied = login.consent(REDIRECT, false).await;
+        assert!(
+            denied.contains(&("error".into(), "access_denied".into())),
+            "{denied:?}"
+        );
+        assert!(!denied.iter().any(|(key, _)| key == "code"), "{denied:?}");
+
+        for (what, redirect) in [
+            ("not in the document", "http://127.0.0.1:4567/elsewhere"),
+            ("not loopback", "http://evil.example.com/callback"),
+        ] {
+            let input = json!({"request": login.request(redirect), "allow": true});
+            let reply = send(
+                &login.app,
+                "POST",
+                mcp_login::CONSENT_PATH,
+                Some(&login.session),
+                Some(input),
+            )
+            .await;
+            assert_eq!(
+                reply.status,
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "{what}: {}",
+                reply.body
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn nobody_resets_another_users_password() {
+        let dir = tempfile::tempdir().unwrap();
+        let login = login(&dir).await;
+        let bob = json!({"email": "bob@example.com", "password": "bobs horse"});
+        let added = login.operation("user_add", &login.session, bob).await;
+        assert_eq!(added.status, StatusCode::OK, "{}", added.body);
+        let reset = json!({"email": "bob@example.com", "password": "mine now"});
+        let reset = login.operation("user_set", &login.session, reset).await;
+        assert_eq!(reset.status, StatusCode::FORBIDDEN, "{}", reset.body);
+        let renamed = json!({"email": "bob@example.com", "display_name": "Bob"});
+        let renamed = login.operation("user_set", &login.session, renamed).await;
+        assert_eq!(renamed.status, StatusCode::OK, "{}", renamed.body);
+        let own = json!({"email": ADA, "password": "new horse"});
+        let own = login.operation("user_set", &login.session, own).await;
+        assert_eq!(own.status, StatusCode::OK, "{}", own.body);
     }
 }
