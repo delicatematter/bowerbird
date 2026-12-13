@@ -140,6 +140,36 @@ export type ConfigChange = {
  */
 export type ConfigItemId = string;
 
+/**
+ * A Part with the day it is out by [`ReleaseDates::out_date`], so no page keeps a date
+ * rule of its own.
+ * 
+ * [`ReleaseDates::out_date`]: bowerbird_core::plugin::ReleaseDates::out_date
+ */
+export type DatedPart = {
+  /**
+   * The episode's number across seasons as the metadata source gives it (Skyhook);
+   * absent where the source gives none, and the count stands in.
+   */
+  absolute: number | null;
+  id: PartId;
+  /** An episode's name from the metadata source. */
+  name: string | null;
+  number: number | null;
+  /** Out today. */
+  out: boolean;
+  /** `YYYY-MM-DD`, UTC; null with no date known. */
+  out_date: string | null;
+  release_dates: ReleaseDates;
+  /**
+   * Shows numbered by season; `None` for a film, and for a show Part a scan adopted by
+   * air date or Absolute number before any match.
+   */
+  season: number | null;
+  state: PartState;
+  title_id: TitleId;
+};
+
 /** The first rung of the ranking on which the chosen Release beat the next best. */
 export type DecidedBy = "only" | "parts" | "level" | "on_target" | "distance" | "size" | "revision" | "seeders" | "indexer" | "tie";
 
@@ -1040,8 +1070,26 @@ export type PartChange = {
   to: PartState;
 };
 
+/** One season's Parts, counted as `title_list` counts a Title. */
 export type PartGroup = {
-  parts: Part[];
+  parts: DatedPart[];
+  /** Of `parts_out`, the ones `available`. */
+  parts_available: number;
+  /** Parts `missing`. */
+  parts_missing: number;
+  /** Of `parts_out`, the ones in `needs_help`. */
+  parts_needs_help: number;
+  /**
+   * Parts out and not `skipped`, whether a Want covers them or they are already in the
+   * Library.
+   */
+  parts_out: number;
+  /** What a show's held episodes count against: its Parts [`counted_out`]. */
+  parts_out_all: number;
+  /** Parts `processing`: fetched, their files being put in place. */
+  parts_processing: number;
+  /** Parts not out yet and not `skipped`; not in `parts_out`. */
+  parts_unreleased: number;
   season: number | null;
 };
 
@@ -1895,7 +1943,7 @@ export type TitleMetadata = {
   year: number | null;
 };
 
-/** A Title with counts of its Parts and Wants, as `title_list` shows it. */
+/** A Title with counts of its Parts and Wants, as `title_list` and `title_get` give it. */
 export type TitleSummary = {
   /** Its running Downloads, one each. */
   downloads: DownloadProgress[];
@@ -1904,8 +1952,10 @@ export type TitleSummary = {
    * held yet is only a Want.
    */
   held: boolean;
-  /** Of those, the ones `available`. */
+  /** Of `parts_out`, the ones `available`. */
   parts_available: number;
+  /** Parts `missing`. */
+  parts_missing: number;
   /** Of `parts_out`, the ones in `needs_help`. */
   parts_needs_help: number;
   /**
@@ -2649,21 +2699,43 @@ export type TagRemoveOutput = {
 };
 
 export type TitleGetOutput = {
-  /** Its running Downloads, one each, with the Parts they are for. */
+  /** Its running Downloads, one each. */
   downloads: DownloadProgress[];
   /** Its open `file_gone` Warnings: the Parts whose file went, until someone answers. */
   file_gone: Warning[];
+  /**
+   * In the Library: at least one of its files is on disk. A Title wanted with nothing
+   * held yet is only a Want.
+   */
+  held: boolean;
   /** Its running Jobs, last changed first: an upgrade's too, which no Want shows. */
   jobs: Job[];
   /** Live media files only, by Part. */
   media_files: MediaFile[];
-  /** What its held episodes count against, as `title_list`'s `parts_out_all`. */
+  /** Of `parts_out`, the ones `available`. */
+  parts_available: number;
+  /** Parts `missing`. */
+  parts_missing: number;
+  /** Of `parts_out`, the ones in `needs_help`. */
+  parts_needs_help: number;
+  /**
+   * Parts out and not `skipped`, whether a Want covers them or they are already in the
+   * Library.
+   */
+  parts_out: number;
+  /** What a show's held episodes count against: its Parts [`counted_out`]. */
   parts_out_all: number;
+  /** Parts `processing`: fetched, their files being put in place. */
+  parts_processing: number;
+  /** Parts not out yet and not `skipped`; not in `parts_out`. */
+  parts_unreleased: number;
   /** Every Part by season, `skipped` ones too. A film's one group has no season. */
   seasons: PartGroup[];
   title: Title;
   /** Its open Want: what is still missing or on its way. */
   want: Want | null;
+  /** Its open Want's `state`. */
+  want_state: WantState | null;
 };
 
 export type TitleListOutput = {

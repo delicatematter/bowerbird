@@ -1704,14 +1704,14 @@ pub struct TitleFilter {
     pub limit: u32,
 }
 
-/// A Title with counts of its Parts and Wants, as `title_list` shows it.
-#[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
-pub struct TitleSummary {
-    pub title: Title,
+/// A Title's Parts counted by the one rule `title_list`, `title_get` and each season on
+/// the Title page share.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, JsonSchema)]
+pub struct PartCounts {
     /// Parts out and not `skipped`, whether a Want covers them or they are already in the
     /// Library.
     pub parts_out: u32,
-    /// Of those, the ones `available`.
+    /// Of `parts_out`, the ones `available`.
     pub parts_available: u32,
     /// Parts not out yet and not `skipped`; not in `parts_out`.
     pub parts_unreleased: u32,
@@ -1721,6 +1721,40 @@ pub struct TitleSummary {
     pub parts_out_all: u32,
     /// Parts `processing`: fetched, their files being put in place.
     pub parts_processing: u32,
+    /// Parts `missing`.
+    pub parts_missing: u32,
+}
+
+impl PartCounts {
+    pub fn of<'a>(parts: impl IntoIterator<Item = &'a Part>, today: &str) -> Self {
+        let mut counts = Self::default();
+        for part in parts {
+            counts.add(part, today);
+        }
+        counts
+    }
+
+    fn add(&mut self, part: &Part, today: &str) {
+        let one = |yes: bool| u32::from(yes);
+        self.parts_out += one(!matches!(
+            part.state,
+            PartState::Skipped | PartState::Unreleased
+        ));
+        self.parts_available += one(part.state == PartState::Available);
+        self.parts_unreleased += one(part.state == PartState::Unreleased);
+        self.parts_needs_help += one(part.state == PartState::NeedsHelp);
+        self.parts_out_all += one(counted_out(part, today));
+        self.parts_processing += one(part.state == PartState::Processing);
+        self.parts_missing += one(part.state == PartState::Missing);
+    }
+}
+
+/// A Title with counts of its Parts and Wants, as `title_list` and `title_get` give it.
+#[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
+pub struct TitleSummary {
+    pub title: Title,
+    #[serde(flatten)]
+    pub counts: PartCounts,
     /// Its open Want's `state`.
     pub want_state: Option<WantState>,
     /// In the Library: at least one of its files is on disk. A Title wanted with nothing
@@ -1818,90 +1852,85 @@ pub fn titles(connection: &Connection, filter: &TitleFilter) -> Result<TitleList
         |row| row.get(0),
     )?;
     let mut statement = connection.prepare(&format!(
-        "SELECT title.id, title.body,
-             (SELECT count(*) FROM part WHERE part.title_id = title.id
-                 AND json_extract(part.body, '$.state') NOT IN (:skipped, :unreleased)),
-             (SELECT count(*) FROM part WHERE part.title_id = title.id
-                 AND json_extract(part.body, '$.state') = :available),
-             (SELECT count(*) FROM part WHERE part.title_id = title.id
-                 AND json_extract(part.body, '$.state') = :unreleased),
-             (SELECT count(*) FROM part WHERE part.title_id = title.id
-                 AND json_extract(part.body, '$.state') = :needs_help),
-             {IN_LIBRARY}
+        "SELECT title.id, title.body, {IN_LIBRARY}
          FROM (SELECT title.id AS page_id FROM title WHERE {condition}
              ORDER BY {SORT_NAME}, json_extract(title.body, '$.year'), title.id
              LIMIT :limit OFFSET :offset) AS page
          JOIN title ON title.id = page.page_id
          ORDER BY {SORT_NAME}, json_extract(title.body, '$.year'), title.id"
     ))?;
-    let states: [(&str, &dyn ToSql); 6] = [
-        (":skipped", &PartState::Skipped.as_str()),
-        (":available", &PartState::Available.as_str()),
-        (":unreleased", &PartState::Unreleased.as_str()),
-        (":needs_help", &PartState::NeedsHelp.as_str()),
-        (":limit", &filter.limit),
-        (":offset", &filter.offset),
-    ];
-    let params: Vec<(&str, &dyn ToSql)> = filtered.into_iter().chain(states).collect();
+    let paging: [(&str, &dyn ToSql); 2] = [(":limit", &filter.limit), (":offset", &filter.offset)];
+    let params: Vec<(&str, &dyn ToSql)> = filtered.into_iter().chain(paging).collect();
     let rows = statement.query_map(&params[..], |row| {
-        let counts: [u32; 4] = [row.get(2)?, row.get(3)?, row.get(4)?, row.get(5)?];
         Ok((
             row.get::<_, String>(0)?,
             row.get::<_, String>(1)?,
-            counts,
-            row.get::<_, bool>(6)?,
+            row.get::<_, bool>(2)?,
         ))
     })?;
     let mut titles = Vec::new();
     for row in rows {
-        let (id, body, [out, available, unreleased, needs_help], held) = row?;
+        let (id, body, in_library) = row?;
         let record: TitleRecord = record::decode("title", &id, &body)?;
-        titles.push(TitleSummary {
-            title: record.title(),
-            parts_out: out,
-            parts_available: available,
-            parts_unreleased: unreleased,
-            parts_needs_help: needs_help,
-            parts_out_all: 0,
-            parts_processing: 0,
-            want_state: None,
-            held,
-            downloads: Vec::new(),
-        });
+        titles.push((record.title(), in_library));
     }
-    let ids: Vec<TitleId> = titles
-        .iter()
-        .map(|summary| summary.title.id.clone())
-        .collect();
+    Ok(TitleListPage {
+        titles: summaries(connection, titles)?,
+        total,
+    })
+}
+
+/// One Title as `title_list` would list it.
+pub fn summary(connection: &Connection, id: &TitleId) -> Result<TitleSummary, StoreError> {
+    let title = title(connection, id)?;
+    let held: bool = connection.query_row(
+        &format!("SELECT {IN_LIBRARY} FROM title WHERE title.id = ?1"),
+        [id],
+        |row| row.get(0),
+    )?;
+    let mut summaries = summaries(connection, vec![(title, held)])?;
+    summaries
+        .pop()
+        .ok_or_else(|| StoreError::NotFound(format!("title {id}")))
+}
+
+/// Each Title, with whether it is held, counted.
+fn summaries(
+    connection: &Connection,
+    titles: Vec<(Title, bool)>,
+) -> Result<Vec<TitleSummary>, StoreError> {
+    let ids: Vec<TitleId> = titles.iter().map(|(title, _)| title.id.clone()).collect();
     let mut downloads = downloads(connection, &ids)?;
     let mut states = want_states(connection, &ids)?;
     let mut counts = part_counts(connection, &ids)?;
-    for summary in &mut titles {
-        summary.downloads = downloads.remove(&summary.title.id).unwrap_or_default();
-        summary.want_state = states.remove(&summary.title.id);
-        let (out_all, processing) = counts.remove(&summary.title.id).unwrap_or_default();
-        summary.parts_out_all = out_all;
-        summary.parts_processing = processing;
-    }
-    Ok(TitleListPage { titles, total })
+    let summaries: Vec<TitleSummary> = titles
+        .into_iter()
+        .map(|(title, held)| TitleSummary {
+            downloads: downloads.remove(&title.id).unwrap_or_default(),
+            want_state: states.remove(&title.id),
+            counts: counts.remove(&title.id).unwrap_or_default(),
+            title,
+            held,
+        })
+        .collect();
+    Ok(summaries)
 }
 
-/// Counted against a show's held episodes: Out by its state or by `ReleaseDates::is_out`
-/// (so it agrees with the worker), `skipped` ones too; a special only once `available`,
-/// as a show is wanted without its specials unless asked.
+/// Counted against a show's held episodes: out by its state or by `ReleaseDates::is_out`
+/// (so it agrees with the worker), `skipped` ones too. A special counts only out and not
+/// `skipped`: a show is wanted without its specials unless asked, so one nobody wanted is
+/// no gap.
 pub fn counted_out(part: &Part, today: &str) -> bool {
-    if part.season == Some(0) {
-        return part.state == PartState::Available;
-    }
-    !matches!(part.state, PartState::Skipped | PartState::Unreleased)
-        || part.release_dates.is_out(today)
+    let out = !matches!(part.state, PartState::Skipped | PartState::Unreleased)
+        || part.release_dates.is_out(today);
+    out && (part.season != Some(0) || part.state != PartState::Skipped)
 }
 
-/// Each Title's `parts_out_all` and `parts_processing`.
+/// Each Title's [`PartCounts`].
 fn part_counts(
     connection: &Connection,
     title_ids: &[TitleId],
-) -> Result<HashMap<TitleId, (u32, u32)>, StoreError> {
+) -> Result<HashMap<TitleId, PartCounts>, StoreError> {
     let ids: Vec<&str> = title_ids.iter().map(|id| id.as_str()).collect();
     let parts = parts_where(
         connection,
@@ -1909,11 +1938,12 @@ fn part_counts(
         [serde_json::to_string(&ids)?],
     )?;
     let today = date::today();
-    let mut counts: HashMap<TitleId, (u32, u32)> = HashMap::new();
-    for part in parts {
-        let (out_all, processing) = counts.entry(part.title_id.clone()).or_default();
-        *out_all += u32::from(counted_out(&part, &today));
-        *processing += u32::from(part.state == PartState::Processing);
+    let mut counts: HashMap<TitleId, PartCounts> = HashMap::new();
+    for part in &parts {
+        counts
+            .entry(part.title_id.clone())
+            .or_default()
+            .add(part, &today);
     }
     Ok(counts)
 }
@@ -3197,7 +3227,10 @@ mod tests {
                 ..TitleFilter::default()
             };
             let listed = &titles(connection, &filter)?.titles[0];
-            assert_eq!((listed.parts_out, listed.parts_out_all), (1, 3));
+            assert_eq!(
+                (listed.counts.parts_out, listed.counts.parts_out_all),
+                (1, 3)
+            );
             Ok(())
         })
         .await;
@@ -3228,7 +3261,10 @@ mod tests {
             };
             let listed = &titles(connection, &filter)?.titles[0];
             // Three aired episodes and the held special; the unheld special and S3 are out.
-            assert_eq!((listed.parts_out_all, listed.parts_processing), (4, 1));
+            assert_eq!(
+                (listed.counts.parts_out_all, listed.counts.parts_processing),
+                (4, 1)
+            );
             Ok(())
         })
         .await;
@@ -3844,10 +3880,10 @@ mod tests {
         let show = &shows.titles[0];
         assert_eq!(
             (
-                show.parts_out,
-                show.parts_available,
-                show.parts_unreleased,
-                show.parts_needs_help,
+                show.counts.parts_out,
+                show.counts.parts_available,
+                show.counts.parts_unreleased,
+                show.counts.parts_needs_help,
                 show.want_state.is_some(),
             ),
             (3, 0, 1, 2, true),

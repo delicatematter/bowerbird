@@ -12,6 +12,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::store::{Store, StoreError};
+use crate::want::PartCounts;
 use crate::{want, warning};
 
 pub fn register(
@@ -321,23 +322,49 @@ pub struct WantGetOutput {
     pub seasons: Vec<PartGroup>,
 }
 
+/// One season's Parts, counted as `title_list` counts a Title.
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct PartGroup {
     pub season: Option<u32>,
-    pub parts: Vec<Part>,
+    #[serde(flatten)]
+    pub counts: PartCounts,
+    pub parts: Vec<DatedPart>,
+}
+
+/// A Part with the day it is out by [`ReleaseDates::out_date`], so no page keeps a date
+/// rule of its own.
+///
+/// [`ReleaseDates::out_date`]: bowerbird_core::plugin::ReleaseDates::out_date
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct DatedPart {
+    #[serde(flatten)]
+    pub part: Part,
+    /// `YYYY-MM-DD`, UTC; null with no date known.
+    pub out_date: Option<String>,
+    /// Out today.
+    pub out: bool,
 }
 
 /// `parts` must be sorted by season, as `want::parts` returns them.
-pub fn by_season(parts: Vec<Part>) -> Vec<PartGroup> {
+pub fn by_season(parts: Vec<Part>, today: &str) -> Vec<PartGroup> {
     let mut groups: Vec<PartGroup> = Vec::new();
     for part in parts {
+        let dated = DatedPart {
+            out_date: part.release_dates.out_date(),
+            out: part.release_dates.is_out(today),
+            part,
+        };
         match groups.last_mut() {
-            Some(group) if group.season == part.season => group.parts.push(part),
+            Some(group) if group.season == dated.part.season => group.parts.push(dated),
             _ => groups.push(PartGroup {
-                season: part.season,
-                parts: vec![part],
+                season: dated.part.season,
+                counts: PartCounts::default(),
+                parts: vec![dated],
             }),
         }
+    }
+    for group in &mut groups {
+        group.counts = PartCounts::of(group.parts.iter().map(|dated| &dated.part), today);
     }
     groups
 }
@@ -372,7 +399,7 @@ impl Operation for WantGet {
                 let parts = want::parts(connection, &want.want.title.id)?;
                 Ok(WantGetOutput {
                     want,
-                    seasons: by_season(parts),
+                    seasons: by_season(parts, &date::today()),
                 })
             })
             .await?;

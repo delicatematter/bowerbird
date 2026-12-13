@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, HashMap};
 
 use bowerbird_core::id::{JobId, PartId, ProfileId, RefusalId, TitleId, WantId};
-use bowerbird_core::plugin::{ClientDownload, ClientDownloadId, DownloadProgress};
+use bowerbird_core::plugin::{ClientDownload, ClientDownloadId};
 use bowerbird_core::{
     CallContext, ErrorKind, EventBus, Limit, NoInput, Offset, Operation, OperationError, Page,
     Part, PartNumber, Registry, RegistryError, Title, Want, Warning, WarningKind, date, text_enum,
@@ -592,17 +592,15 @@ pub struct TitleGetInput {
 
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct TitleGetOutput {
-    pub title: Title,
+    /// As `title_list` gives it, counts and Downloads included.
+    #[serde(flatten)]
+    pub summary: want::TitleSummary,
     /// Every Part by season, `skipped` ones too. A film's one group has no season.
     pub seasons: Vec<PartGroup>,
-    /// What its held episodes count against, as `title_list`'s `parts_out_all`.
-    pub parts_out_all: u32,
     /// Live media files only, by Part.
     pub media_files: Vec<MediaFile>,
     /// Its open Want: what is still missing or on its way.
     pub want: Option<Want>,
-    /// Its running Downloads, one each, with the Parts they are for.
-    pub downloads: Vec<DownloadProgress>,
     /// Its running Jobs, last changed first: an upgrade's too, which no Want shows.
     pub jobs: Vec<Job>,
     /// Its open `file_gone` Warnings: the Parts whose file went, until someone answers.
@@ -632,11 +630,6 @@ impl Operation for TitleGet {
             .store
             .call(move |connection| {
                 let parts = want::parts(connection, &id)?;
-                let today = date::today();
-                let parts_out_all = parts
-                    .iter()
-                    .map(|part| u32::from(want::counted_out(part, &today)))
-                    .sum();
                 let running = job::Filter {
                     title_id: Some(id.clone()),
                     state: Some(JobState::Running),
@@ -644,14 +637,10 @@ impl Operation for TitleGet {
                     ..job::Filter::default()
                 };
                 Ok(TitleGetOutput {
-                    title: want::title(connection, &id)?,
-                    parts_out_all,
-                    seasons: by_season(parts),
+                    summary: want::summary(connection, &id)?,
+                    seasons: by_season(parts, &date::today()),
                     media_files: media_file::live_of_title(connection, &id)?,
                     want: want::of_title(connection, &id)?,
-                    downloads: want::downloads(connection, std::slice::from_ref(&id))?
-                        .remove(&id)
-                        .unwrap_or_default(),
                     jobs: job::list(connection, &running)?.0,
                     file_gone: warning::open_about(
                         connection,
@@ -896,7 +885,10 @@ impl Operation for TitleRemove {
 #[cfg(test)]
 mod tests {
     use bowerbird_core::id::RootId;
-    use bowerbird_core::{Caller, FileNumbering, Kind, PartState, Quality, Revision, Scope};
+    use bowerbird_core::plugin::{PartMetadata, ReleaseDates, TitleMetadata};
+    use bowerbird_core::{
+        Caller, ExternalIds, FileNumbering, Kind, PartState, Quality, Revision, Scope, Selection,
+    };
     use bowerbird_library::media_file::{LibraryPath, NewMediaFile};
     use bowerbird_store::want::NewWant;
 
@@ -967,10 +959,162 @@ mod tests {
             .map(|group| (group.season, group.parts.len()))
             .collect();
         assert_eq!(seasons, vec![(Some(1), 2), (Some(2), 1)]);
-        assert_eq!(got.parts_out_all, 3);
+        assert_eq!(got.summary.counts.parts_out_all, 3);
         let paths: Vec<&str> = got.media_files.iter().map(|f| f.path.as_str()).collect();
         assert_eq!(paths, vec!["new.mkv"], "the replaced file is not live");
         assert!(got.want.is_some());
         assert!(got.jobs.is_empty());
+    }
+
+    /// The Library card (`title_list`), the Title page's head and its season rows count
+    /// one way: unaired episodes left out, a wanted special counted once out, held or not,
+    /// an unwanted special only once held.
+    #[tokio::test]
+    async fn title_get_counts_as_title_list_and_its_seasons_add_up() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = bowerbird_store::testing::store(&dir);
+        // A run across UTC midnight can fail: TitleGet reads today() again.
+        let now = date::now_seconds();
+        let day = |seconds: i64| date::timestamp(seconds)[..10].to_owned();
+        let today = day(now);
+        let yesterday = day(now - 86_400);
+        let tomorrow = day(now + 86_400);
+        let aired = move |season: u32, number: u32, air: &str| PartMetadata {
+            season: Some(season),
+            number: Some(number),
+            name: None,
+            release_dates: ReleaseDates {
+                air: Some(air.to_owned()),
+                ..ReleaseDates::default()
+            },
+            running_minutes: None,
+            absolute: None,
+        };
+        let metadata = TitleMetadata {
+            kind: Kind::Show,
+            name: "Severance".into(),
+            year: Some(2022),
+            ids: ExternalIds {
+                tmdb_id: Some(95396),
+                ..ExternalIds::default()
+            },
+            parts: vec![
+                aired(1, 1, "2022-02-18"),
+                aired(1, 2, &yesterday),
+                aired(1, 3, &today),
+                aired(1, 4, "2099-01-01"),
+                aired(0, 1, "2021-12-01"),
+                aired(0, 2, "2021-12-02"),
+                aired(0, 3, "2021-12-03"),
+                aired(0, 4, "2099-01-01"),
+            ],
+            poster: None,
+            aliases: Vec::new(),
+            original_name: None,
+            overview: None,
+            status: None,
+            facts: Default::default(),
+        };
+        let at = |season, number| PartNumber { season, number };
+        let scope = Scope {
+            selection: Selection::Chosen {
+                seasons: [1].into(),
+                parts: [at(0, 1), at(0, 4)].into(),
+            },
+            future: false,
+            specials: false,
+        };
+        let match_today = today.clone();
+        let (title_id, listed) = store
+            .call(move |connection| {
+                let bus = EventBus::default();
+                let want = want::add(
+                    connection,
+                    &bus,
+                    NewWant {
+                        kind: Kind::Show,
+                        name: "Severance".into(),
+                        year: Some(2022),
+                        ids: metadata.ids.clone(),
+                        scope,
+                        profile_id: ProfileId::new("hd"),
+                    },
+                )?;
+                let want = want::match_title(connection, &bus, &want.id, &metadata, &match_today)?;
+                for part in want::parts(connection, &want.title.id)? {
+                    // S1E1 held as wanted; S0E2 held though nobody wanted it.
+                    if matches!(
+                        (part.season, part.number),
+                        (Some(1), Some(1)) | (Some(0), Some(2))
+                    ) {
+                        want::set_part_state(connection, &part.id, PartState::Available)?;
+                    }
+                }
+                let every = want::TitleFilter {
+                    kinds: Vec::new(),
+                    name: None,
+                    held: None,
+                    tags: Vec::new(),
+                    root_id: None,
+                    min_resolution: None,
+                    offset: 0,
+                    limit: 10,
+                };
+                Ok((want.title.id, want::titles(connection, &every)?.titles))
+            })
+            .await
+            .unwrap();
+
+        let context = CallContext {
+            caller: Caller::Local,
+        };
+        let got = TitleGet { store }
+            .call(context, TitleGetInput { title_id })
+            .await
+            .unwrap();
+        assert_eq!(listed, vec![got.summary.clone()], "card and page agree");
+
+        // S1E1, S1E2 aired yesterday, the wanted S0E1 and the held S0E2; not S1E3 airing
+        // today, the unwanted S0E3 or anything in 2099.
+        assert_eq!(
+            (
+                got.summary.counts.parts_out_all,
+                got.summary.counts.parts_available
+            ),
+            (4, 2)
+        );
+        let seasons: Vec<(Option<u32>, u32, u32)> = got
+            .seasons
+            .iter()
+            .map(|group| {
+                (
+                    group.season,
+                    group.counts.parts_available,
+                    group.counts.parts_out_all,
+                )
+            })
+            .collect();
+        assert_eq!(seasons, vec![(Some(0), 1, 2), (Some(1), 1, 2)]);
+
+        let s1 = got
+            .seasons
+            .iter()
+            .find(|group| group.season == Some(1))
+            .unwrap();
+        let dated: Vec<(bool, Option<&str>)> = s1
+            .parts
+            .iter()
+            .map(|dated| (dated.out, dated.out_date.as_deref()))
+            .collect();
+        assert_eq!(
+            dated,
+            vec![
+                (true, Some("2022-02-19")),
+                (true, Some(today.as_str())),
+                (false, Some(tomorrow.as_str())),
+                (false, Some("2099-01-02")),
+            ],
+            "out the day after it airs"
+        );
     }
 }

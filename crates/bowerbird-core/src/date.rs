@@ -74,7 +74,7 @@ pub fn days(date: &str) -> Option<i64> {
 }
 
 /// `days` since 1970 as `YYYY-MM-DD`.
-fn date(days: i64) -> String {
+pub(crate) fn date(days: i64) -> String {
     let (year, month, day) = civil(days);
     format!("{year:04}-{month:02}-{day:02}")
 }

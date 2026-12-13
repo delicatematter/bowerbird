@@ -22,6 +22,7 @@ import { Link, navigate } from "../router";
 import { AddDialog, SearchLink, addWant, type Pick } from "../search";
 import { scopeAdding } from "../scope-adding";
 import type {
+  DatedPart,
   DownloadProgress,
   LibraryUnmatchedOutput,
   MatchAttemptListOutput,
@@ -35,6 +36,7 @@ import type {
   TagListOutput,
   Title,
   TitleGetOutput,
+  TitleSummary,
   TitleRemoveOutput,
   IndexerListOutput,
   Job,
@@ -52,7 +54,6 @@ import {
   fileLabel,
   jobWord,
   isShow,
-  pad,
   partNumbers,
   percent,
   countOf,
@@ -185,12 +186,10 @@ export function TitlePage(props: { titleId: string; onTab: (lit: LitTab) => void
           <TagEditor title={title} />
         </div>
         <Facts
-          title={title}
+          summary={loaded.value}
           want={want}
           parts={parts}
-          outAll={loaded.value.parts_out_all}
           files={files}
-          downloads={downloads}
           gone={gone}
           upgrades={upgrades}
           onWant={wantable && !want ? () => setAsking({}) : undefined}
@@ -388,17 +387,16 @@ function TagEditor({ title }: { title: Title }) {
 
 /** Every fact beside the poster, as on the Want page. */
 function Facts(props: {
-  title: Title;
+  summary: TitleSummary;
   want: TitleGetOutput["want"];
-  parts: Part[];
-  outAll: number;
+  parts: DatedPart[];
   files: MediaFile[];
-  downloads: DownloadProgress[];
   gone: Map<string, string>;
   upgrades: Map<string, Job>;
   onWant?: () => void;
 }) {
-  const { title, want, parts, outAll, files, downloads, gone, upgrades, onWant } = props;
+  const { summary, want, parts, files, gone, upgrades, onWant } = props;
+  const { title, downloads } = summary;
   const show = isShow(title.kind);
   const part = show ? undefined : parts[0];
   const qualities = [...new Set(files.map((file) => qualityLabel({ ...file.quality, size: null })))];
@@ -415,7 +413,7 @@ function Facts(props: {
         <>
           <dt>State</dt>
           <dd>
-            <ShowState title={title} parts={parts} downloads={downloads} />
+            <ShowState summary={summary} />
           </dd>
         </>
       ) : (
@@ -444,11 +442,13 @@ function Facts(props: {
         <>
           <dt>Episodes</dt>
           <dd>
-            {/* The total is every episode out, as on the Library card; the other counts stay the
-                Want's. Its `available` matches the card's while held specials stay in the Want's
-                Parts and `counted_out` counts them. */}
+            {/* Held of out as on the Library card; what is on its way stays the Want's. */}
             {countsWords(
-              { ...(want?.matched ? want.progress : stateCounts(parts)), parts: outAll },
+              {
+                ...(want?.matched ? want.progress : restOf(summary)),
+                available: summary.parts_available,
+                parts: summary.parts_out_all,
+              },
               "",
             )}
           </dd>
@@ -692,34 +692,35 @@ function ExtraVideos({ files }: { files: MediaFile[] }) {
   );
 }
 
-function stateCounts(parts: Part[]) {
-  const count = (state: PartState) => parts.filter((part) => part.state === state).length;
+/** What `countsWords` lists after held of out, from the server's counts. */
+function restOf(counts: {
+  parts_missing: number;
+  parts_needs_help: number;
+  parts_processing: number;
+  parts_unreleased: number;
+}) {
   return {
-    parts: parts.length,
-    available: count("available"),
-    needs_help: count("needs_help"),
-    missing: count("missing"),
-    unreleased: count("unreleased"),
+    missing: counts.parts_missing,
+    needs_help: counts.parts_needs_help,
+    processing: counts.parts_processing,
+    unreleased: counts.parts_unreleased,
   };
 }
 
-const episodeCounts = (parts: Part[]) => countsWords(stateCounts(parts), "episode");
+/** A season counted as the head counts the show; one with none out says what is coming. */
+function seasonWords(group: PartGroup): string {
+  if (group.parts_out_all > 0) {
+    return countsWords(
+      { ...restOf(group), available: group.parts_available, parts: group.parts_out_all },
+      "episode",
+    );
+  }
+  return group.parts_unreleased > 0 ? `${group.parts_unreleased} not out yet` : countOf(group.parts.length, "episode");
+}
 
 /** A show nobody wants as a whole: the word its Library card shows, from the same counts. */
-function ShowState(props: { title: Title; parts: Part[]; downloads: DownloadProgress[] }) {
-  const { title, parts, downloads } = props;
-  // #643: take these counts from title_get instead of recounting `title_list`'s rule here.
-  const count = (state: PartState) => parts.filter((part) => part.state === state).length;
-  const unreleased = count("unreleased");
-  const state = titleState({
-    title,
-    parts_out: parts.length - count("skipped") - unreleased,
-    parts_available: count("available"),
-    parts_unreleased: unreleased,
-    parts_needs_help: count("needs_help"),
-    want_state: null,
-    downloads,
-  });
+function ShowState({ summary }: { summary: TitleSummary }) {
+  const state = titleState(summary);
   return <span className={`pill pill-${state.tone}`}>{state.word}</span>;
 }
 
@@ -736,13 +737,12 @@ function Season(props: {
   const count = (state: PartState) => group.parts.filter((part) => part.state === state).length;
   const season = group.season;
   const want = season != null && onWant ? (number?: number) => onWant({ season, number }) : undefined;
-  const held = count("available");
   const frames = framesOf(group.parts.map((part) => FRAME_OF[part.state]));
   return (
     <details className="season" open={open}>
       <summary>
         <h2>{seasonLabel(season)}</h2>
-        <span className="count">{episodeCounts(group.parts)}</span>
+        <span className="count">{seasonWords(group)}</span>
         {want && group.parts.some((part) => part.state === "skipped") && (
           <button
             type="button"
@@ -764,8 +764,8 @@ function Season(props: {
           </span>
         ) : (
           <Bar
-            held={held / group.parts.length}
-            fetching={(count("downloading") + count("processing")) / group.parts.length}
+            held={group.parts_out_all > 0 ? group.parts_available / group.parts_out_all : 0}
+            fetching={group.parts_out_all > 0 ? (count("downloading") + count("processing")) / group.parts_out_all : 0}
           />
         )}
       </summary>
@@ -886,17 +886,13 @@ function InClient({ download }: { download: DownloadProgress }) {
   return <span>{percent(live.progress)}</span>;
 }
 
-function ReleaseDate({ part }: { part: Part }) {
-  const { air, digital, physical, cinema } = part.release_dates;
-  const date = air ?? digital ?? physical ?? cinema;
-  if (!date || part.state === "available") return null;
-  // By the date, not the state: a `skipped` episode may not be out yet.
-  const now = new Date();
-  const today = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+/** When it is out, by the server's day: an episode the day after it airs. */
+function ReleaseDate({ part }: { part: DatedPart }) {
+  if (!part.out_date || part.state === "available") return null;
   return (
     <span className="muted">
       {" "}
-      {date.slice(0, 10) > today ? "Out" : "Out since"} {dateLabel(date)}
+      {part.out ? "Out since" : "Out"} {dateLabel(part.out_date)}
     </span>
   );
 }

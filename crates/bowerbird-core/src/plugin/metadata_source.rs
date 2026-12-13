@@ -207,6 +207,11 @@ impl ReleaseDates {
         }
         day(&self.cinema).map(|day| day + CINEMA_ONLY_OUT_AFTER_DAYS)
     }
+
+    /// [`Self::out_day`] as `YYYY-MM-DD`.
+    pub fn out_date(&self) -> Option<String> {
+        self.out_day().map(date::date)
+    }
 }
 
 #[cfg(test)]
@@ -264,6 +269,7 @@ mod tests {
         assert!(!episode.is_out("2025-01-17"), "airs this evening");
         assert!(episode.is_out("2025-01-18"));
         assert_eq!(episode.out_day(), date::days("2025-01-18"));
+        assert_eq!(episode.out_date().as_deref(), Some("2025-01-18"));
     }
 
     #[test]

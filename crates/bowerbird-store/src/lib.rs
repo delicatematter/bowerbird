@@ -15,7 +15,7 @@ pub mod want;
 mod want_settings;
 pub mod warning;
 
-pub use operations::{PartGroup, by_season, check_profile, register};
+pub use operations::{DatedPart, PartGroup, by_season, check_profile, register};
 pub use retention::{Pruned, Retention};
 pub use retention_settings::{EventLogSettings, JobHistorySettings};
 pub use store::{OpenError, Store, StoreError, TABLES, Tables};
