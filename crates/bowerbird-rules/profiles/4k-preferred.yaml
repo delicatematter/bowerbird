@@ -1,6 +1,7 @@
 # 4K web runs about 9 GB/h (Apple TV about 11, Amazon about 7) and a 4K remux about 32;
-# 1080p web about 4. Measured in #329; the 1080p target leans past web, toward a Blu-ray encode.
+# measured in #329. 1080p web episodes run 1.8 to 6 GB/h (#951); the 1080p target leans past
+# web, toward a Blu-ray encode.
 description: Takes 4K, on target near 9 GB/h (a web release; a remux up to 45 GB/h if that is all there is), and 1080p near 5 GB/h until 4K is out. A 4K release replaces a 1080p file.
 levels:
   - {resolution: 2160p, min_gb_per_hour: 4, max_gb_per_hour: 45, target_gb_per_hour: 9}
-  - {resolution: 1080p, min_gb_per_hour: 2.5, max_gb_per_hour: 10, target_gb_per_hour: 5}
+  - {resolution: 1080p, min_gb_per_hour: 1.8, max_gb_per_hour: 10, target_gb_per_hour: 5}

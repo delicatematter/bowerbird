@@ -66,8 +66,8 @@
 **Revisit if:** people expect `any` to upgrade, or Releases without a size are common.
 
 ### The built-in Levels
-**Chose:** `4k-preferred`: 2160p 4 to 45 GB/h aimed at 9, then 1080p 2.5 to 10 aimed at 5. `4k-bluray`: 2160p 11 to 28 aimed at 16. `1080p`: 1080p 2.5 to 10 aimed at 5, then 720p 0.7 to 8 aimed at 2.
-**Because:** 4K web is about 9 GB/h and a 4K remux about 32 (#329), so `4k-preferred` aims at web and still takes a remux when that is all there is; `4k-bluray` keeps about its old range, 22 to 56 GB for a two-hour film. 1080p web is about 4: a target of 5 leans toward a Blu-ray encode where both are out.
+**Chose:** `4k-preferred`: 2160p 4 to 45 GB/h aimed at 9, then 1080p 1.8 to 10 aimed at 5. `4k-bluray`: 2160p 11 to 28 aimed at 16. `1080p`: 1080p 1.8 to 10 aimed at 5, then 720p 0.7 to 8 aimed at 2.
+**Because:** 4K web is about 9 GB/h and a 4K remux about 32 (#329), so `4k-preferred` aims at web and still takes a remux when that is all there is; `4k-bluray` keeps about its old range, 22 to 56 GB for a two-hour film. 1080p web episodes run 1.8 to 6 GB/h (5th to 95th percentile): a floor of 2.5 refuses a third of them, leaving `1080p` to take 720p and `4k-preferred` to wait for 4K. A target of 5 leans toward a Blu-ray encode where both are out.
 **Revisit if:** the sizes of releases taken drift from these.
 
 ### A Level an earlier one covers is warned of
