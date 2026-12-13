@@ -81,7 +81,7 @@ async fn every_key_the_settings_form_shows_is_described() {
     use serde_json::json;
 
     let settings = Settings::defaults().expect("defaults load");
-    let app = crate::cli::Loaded::new(settings).expect("app builds").app;
+    let app = crate::Loaded::new(settings).expect("app builds").app;
     let call = |name: &'static str| {
         let context = CallContext {
             caller: Caller::Local,
