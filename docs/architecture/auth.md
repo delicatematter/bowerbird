@@ -126,9 +126,15 @@
 **Revisit if:** routine password changes make re-logging agents a chore.
 
 ### Setup refuses a body that is not JSON
-**Chose:** `/auth/setup` and the other sign-in routes refuse any body that is not `application/json`.
+**Chose:** `/auth/setup` and the other sign-in routes that take a body answer any other body with 415, and any other method than POST with 405, each with a hint naming the method, content type and body keys.
 **Over:** taking any body.
-**Because:** setup is the one anonymous write. A JSON body forces a CORS preflight, so a page a LAN user visits cannot claim a fresh instance. Sign-in shares the parser; with no cookie, it has nothing else to guard.
+**Because:** setup is the one anonymous write. A JSON body forces a CORS preflight, so a page a LAN user visits cannot claim a fresh instance. Sign-in shares the check; with no cookie, it has nothing else to guard.
+
+### Refusals name the next call
+**Chose:** REST's and MCP's 401 hints name the exact call: before setup `POST /auth/setup` with its body; after, a Session from `POST /auth/sign-in`, which REST takes, or a Token from MCP login. A page called with any method but GET answers 405 with the same calls, not the page.
+**Over:** pointing at the setup page in a browser; serving the page to every method.
+**Because:** an agent with no browser and no docs needed about fifteen wrong turns to reach `tools/list` (#867); a POST that answered the page with 200 looked like success.
+**Revisit if:** a page needs a form post.
 
 ### The Live stream is a streamed fetch
 **Chose:** the UI reads `/api/v1/live` with `fetch` and parses the server-sent events itself; the SharedWorker gets the Session from the tab that joins.

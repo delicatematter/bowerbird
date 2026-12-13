@@ -40,8 +40,9 @@ impl ShowSource {
     }
 }
 
-/// Which source serves each. Switching keeps every Title: a refresh reads its episodes
-/// again from the new source by number (docs/architecture/metadata.md).
+/// Which source serves each; by default the two that need no key, so a fresh instance can
+/// look Titles up. Switching keeps every Title: a refresh reads its episodes again from the
+/// new source by number (docs/architecture/metadata.md).
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct MetadataSettings {
@@ -56,8 +57,8 @@ pub struct MetadataSettings {
 impl Default for MetadataSettings {
     fn default() -> Self {
         Self {
-            films: FilmSource::Tmdb,
-            shows: ShowSource::Tmdb,
+            films: FilmSource::RadarrMetadata,
+            shows: ShowSource::Skyhook,
         }
     }
 }

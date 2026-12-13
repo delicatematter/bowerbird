@@ -12,11 +12,11 @@ const SONARR = "https://sonarr.tv/";
 const RADARR = "https://radarr.video/";
 const NOTICE = "This product uses the TMDB API but is not endorsed or certified by TMDB.";
 
-/** `metadata.films` and `metadata.shows`; TMDB for both until the settings are read. */
+/** `metadata.films` and `metadata.shows`; their defaults until the settings are read. */
 export function useSources(): MetadataSettings {
   const loaded = useLoad("settings_get", () => call<SettingsGetOutput>("settings_get", {}), false);
   const metadata = loaded.status === "ready" ? (loaded.value.values.metadata as Partial<MetadataSettings> | undefined) : undefined;
-  return { films: metadata?.films ?? "tmdb", shows: metadata?.shows ?? "tmdb" };
+  return { films: metadata?.films ?? "radarr_metadata", shows: metadata?.shows ?? "skyhook" };
 }
 
 const usesTmdb = (sources: MetadataSettings) => sources.films === "tmdb" || sources.shows === "tmdb";

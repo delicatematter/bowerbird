@@ -4,6 +4,8 @@ mod caller_events;
 mod described;
 mod folders;
 #[cfg(test)]
+mod fresh_metadata;
+#[cfg(test)]
 mod lists;
 #[cfg(test)]
 mod new_want_profile;
@@ -100,8 +102,15 @@ fn app(mut settings: Settings, folders: &Folders, secrets: Secrets) -> anyhow::R
         store.clone(),
     )));
     bowerbird_events::register(&mut registry, &store)?;
-    let (metadata_source, metadata_keys) =
-        metadata_source(&mut settings, &http, &caches, &store, &bus, &secrets)?;
+    let (metadata_source, metadata_keys) = metadata_source(
+        &mut settings,
+        &http,
+        &caches,
+        &store,
+        &bus,
+        &secrets,
+        Keyless::default(),
+    )?;
     let auth = Auth::new(
         settings.section()?,
         store.clone(),
@@ -186,7 +195,7 @@ fn app(mut settings: Settings, folders: &Folders, secrets: Secrets) -> anyhow::R
     )?;
     let webhook_sinks = config.kind::<bowerbird_events::WebhookSink>()?;
     let jellyfin_sinks = config.kind::<bowerbird_events::JellyfinSink>()?;
-    bowerbird_onboarding::register(&mut registry, &store, &bus, &config)?;
+    bowerbird_onboarding::register(&mut registry, &store, &bus, &config, &metadata_source)?;
     bowerbird_config::register(&mut registry, &config)?;
     let download_settings: bowerbird_engine::DownloadSettings = settings.section()?;
     let engine = Engine::new(
@@ -244,12 +253,12 @@ fn metadata_source(
     store: &Store,
     bus: &EventBus,
     secrets: &Secrets,
+    keyless: Keyless,
 ) -> anyhow::Result<(Arc<dyn MetadataSource>, Vec<RateLimitKey>)> {
     use bowerbird_metadata::{FilmSource, MetadataSettings, ShowSource, Sources, Watched};
     let chosen: MetadataSettings = settings.section()?;
     let tmdb: bowerbird_tmdb::TmdbSettings = settings.section()?;
-    let skyhook = bowerbird_skyhook::SkyhookSettings::default();
-    let radarr = bowerbird_radarr_metadata::RadarrMetadataSettings::default();
+    let Keyless { radarr, skyhook } = keyless;
     let tmdb: Arc<dyn MetadataSource> = Arc::new(bowerbird_tmdb::Tmdb::new(
         tmdb,
         http.clone(),
@@ -286,6 +295,13 @@ fn metadata_source(
         RateLimitKey::Metadata(chosen.shows.name()),
     ];
     Ok((Arc::new(Sources { films, shows }), keys))
+}
+
+/// The keyless sources' constants, which a test points at recorded answers.
+#[derive(Default)]
+struct Keyless {
+    radarr: bowerbird_radarr_metadata::RadarrMetadataSettings,
+    skyhook: bowerbird_skyhook::SkyhookSettings,
 }
 
 /// The one place plugins are chosen.

@@ -3,11 +3,12 @@
 
 use axum::body::Bytes;
 use axum::extract::{Request, State};
-use axum::http::StatusCode;
+use axum::handler::Handler;
 use axum::http::header::{self, HeaderMap, HeaderValue};
-use axum::middleware::Next;
+use axum::http::{Method, StatusCode};
+use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post};
+use axum::routing::{MethodRouter, get, post};
 use axum::{Json, Router};
 use bowerbird_core::{ErrorKind, OperationError};
 use bowerbird_rest::ApiError;
@@ -52,20 +53,102 @@ pub const ANONYMOUS_PATHS: &[&str] = &[
 pub fn router(auth: Auth) -> Router {
     Router::new()
         .route(SESSION_PATH, get(session))
-        .route(SETUP_PATH, post(setup))
-        .route(SIGN_IN_PATH, post(sign_in))
+        .route(
+            SETUP_PATH,
+            json_post(setup, r#"{"email", "password", "display_name"?}"#),
+        )
+        .route(SIGN_IN_PATH, json_post(sign_in, SIGN_IN_BODY))
         .route(SIGN_OUT_PATH, post(sign_out))
         .route(oidc::START_PATH, get(oidc_start))
-        .route(oidc::CALLBACK_PATH, post(oidc_finish))
+        .route(
+            oidc::CALLBACK_PATH,
+            json_post(oidc_finish, r#"{"code", "state", "pending"}"#),
+        )
         .route(mcp_login::PROTECTED_RESOURCE_PATH, get(protected_resource))
         .route(
             mcp_login::AUTHORIZATION_SERVER_PATH,
             get(authorization_server),
         )
-        .route(mcp_login::AUTHORIZE_PATH, post(authorize))
-        .route(mcp_login::CONSENT_PATH, post(consent))
+        .route(
+            mcp_login::AUTHORIZE_PATH,
+            json_post(authorize, r#"{"request"}"#),
+        )
+        .route(
+            mcp_login::CONSENT_PATH,
+            json_post(consent, r#"{"request", "allow"}"#),
+        )
         .route(mcp_login::TOKEN_PATH, post(token))
         .with_state(auth)
+}
+
+const SIGN_IN_BODY: &str = r#"{"email", "password"}"#;
+
+/// A route that takes a JSON body: another method answers 405 and another body 415, each
+/// naming what the route takes. Requiring `application/json` forces a CORS preflight, so no
+/// page a LAN user visits can set up a fresh instance with a text/plain post.
+fn json_post<H, T>(handler: H, takes: &'static str) -> MethodRouter<Auth>
+where
+    H: Handler<T, Auth>,
+    T: 'static,
+{
+    post(handler).layer(middleware::from_fn(
+        move |request: Request, next: Next| async move {
+            let path = request.uri().path().to_owned();
+            let hint =
+                || format!("send POST {path} with Content-Type: application/json and {takes}");
+            if request.method() != Method::POST {
+                let mut refused = refused(
+                    StatusCode::METHOD_NOT_ALLOWED,
+                    format!("{path} takes POST only"),
+                    hint(),
+                );
+                refused
+                    .headers_mut()
+                    .insert(header::ALLOW, HeaderValue::from_static("POST"));
+                return refused;
+            }
+            let json = request
+                .headers()
+                .get(header::CONTENT_TYPE)
+                .and_then(|value| value.to_str().ok())
+                .and_then(|value| value.split(';').next())
+                .is_some_and(|value| value.trim().eq_ignore_ascii_case("application/json"));
+            if !json {
+                return refused(
+                    StatusCode::UNSUPPORTED_MEDIA_TYPE,
+                    format!("{path} takes a JSON body only"),
+                    hint(),
+                );
+            }
+            next.run(request).await
+        },
+    ))
+}
+
+/// The error envelope under a status no [`ErrorKind`] maps to.
+fn refused(status: StatusCode, message: String, hint: String) -> Response {
+    let error = OperationError::new(ErrorKind::InvalidInput, message).with_hint(hint);
+    let mut response = ApiError(error).into_response();
+    *response.status_mut() = status;
+    response
+}
+
+/// The answer to a UI page called with any method but GET: what an agent calls instead.
+/// Lives here, not in the UI crate, because the hint names the auth routes.
+pub fn page_takes_get(path: &str) -> Response {
+    let mut response = refused(
+        StatusCode::METHOD_NOT_ALLOWED,
+        format!("{path} is a page and takes GET only"),
+        format!(
+            "set up with POST {SETUP_PATH}, sign in with POST {SIGN_IN_PATH}, then call POST \
+            {}/<name> with the Session",
+            bowerbird_rest::OPERATIONS_PATH
+        ),
+    );
+    response
+        .headers_mut()
+        .insert(header::ALLOW, HeaderValue::from_static("GET, HEAD"));
+    response
 }
 
 /// Puts the [`Caller`] in the request extensions: a bearer Session or Token signs in.
@@ -77,15 +160,15 @@ pub async fn authenticate(State(auth): State<Auth>, mut request: Request, next: 
             Ok(None) => {
                 return refuse(
                     "the credential is unknown, revoked or expired",
-                    SIGN_IN_HINT,
+                    &sign_in_hint(),
                     "Bearer".into(),
                 );
             }
             Err(error) => return failure(error.into()),
         },
         None => match auth.setup_needed().await {
-            Ok(true) => return refuse("set up first", SETUP_HINT, "Bearer".into()),
-            Ok(false) => return refuse("sign in first", SIGN_IN_HINT, "Bearer".into()),
+            Ok(true) => return refuse("set up first", &setup_hint(), "Bearer".into()),
+            Ok(false) => return refuse("sign in first", &sign_in_hint(), "Bearer".into()),
             Err(error) => return failure(error.into()),
         },
     };
@@ -123,12 +206,19 @@ pub async fn authenticate_agent(
             }
             None => "Bearer".into(),
         };
-        let hint = if auth.mcp_login().is_some() {
-            "log in through MCP login"
-        } else {
-            "MCP login needs auth.public_url set"
+        let rest = format!(
+            "POST {}/<name> takes a Session from POST {SIGN_IN_PATH} instead",
+            bowerbird_rest::OPERATIONS_PATH
+        );
+        let hint = match (auth.setup_needed().await, auth.mcp_login()) {
+            (Ok(true), _) => setup_hint(),
+            (_, Some(_)) => format!(
+                "get a Token through MCP login: OAuth from WWW-Authenticate's \
+                resource_metadata, which a signed-in person allows in a browser. {rest}"
+            ),
+            (_, None) => format!("MCP login is off without auth.public_url. {rest}"),
         };
-        return refuse("MCP needs a Token", hint, challenge);
+        return refuse("MCP needs a Token", &hint, challenge);
     };
     request.extensions_mut().insert(caller);
     next.run(request).await
@@ -138,9 +228,19 @@ fn bearer(headers: &HeaderMap) -> Option<TokenValue> {
     bowerbird_rest::bearer_token(headers).map(TokenValue::new)
 }
 
-const SIGN_IN_HINT: &str = "send Authorization: Bearer with a Session from /auth/sign-in, or an \
-    agent's Token from MCP login";
-const SETUP_HINT: &str = "open the setup page, /setup in a browser, to create the first user";
+fn sign_in_hint() -> String {
+    format!(
+        "send Authorization: Bearer with a Session, which POST {SIGN_IN_PATH} with \
+        Content-Type: application/json and {SIGN_IN_BODY} answers, or a Token from MCP login"
+    )
+}
+
+fn setup_hint() -> String {
+    format!(
+        "create the first user with POST {SETUP_PATH}, Content-Type: application/json and \
+        {SIGN_IN_BODY}; it answers a Session to send as Authorization: Bearer"
+    )
+}
 
 fn refuse(message: &str, hint: &str, challenge: String) -> Response {
     let error = OperationError::new(ErrorKind::Unauthenticated, message).with_hint(hint);
@@ -190,22 +290,9 @@ async fn session(State(auth): State<Auth>, headers: HeaderMap) -> Response {
     ([(header::CACHE_CONTROL, "no-store")], Json(state)).into_response()
 }
 
-/// Parsed here rather than by axum's `Json`, so a bad body gets the error envelope.
-/// Requiring `application/json` forces a CORS preflight, so no page a LAN user visits can
-/// set up a fresh instance with a text/plain post.
-fn body<T: DeserializeOwned>(headers: &HeaderMap, body: &Bytes) -> Result<T, ApiError> {
-    let json = headers
-        .get(header::CONTENT_TYPE)
-        .and_then(|value| value.to_str().ok())
-        .and_then(|value| value.split(';').next())
-        .is_some_and(|value| value.trim().eq_ignore_ascii_case("application/json"));
-    if !json {
-        return Err(OperationError::new(
-            ErrorKind::InvalidInput,
-            "send the body as Content-Type: application/json",
-        )
-        .into());
-    }
+/// Parsed here rather than by axum's `Json`, so a bad body gets the error envelope. The
+/// content type is [`json_post`]'s check.
+fn body<T: DeserializeOwned>(body: &Bytes) -> Result<T, ApiError> {
     serde_json::from_slice(body)
         .map_err(|error| OperationError::new(ErrorKind::InvalidInput, error.to_string()).into())
 }
@@ -232,12 +319,8 @@ struct SetupInput {
     password: String,
 }
 
-async fn setup(
-    State(auth): State<Auth>,
-    headers: HeaderMap,
-    bytes: Bytes,
-) -> Result<Response, ApiError> {
-    let input: SetupInput = body(&headers, &bytes)?;
+async fn setup(State(auth): State<Auth>, bytes: Bytes) -> Result<Response, ApiError> {
+    let input: SetupInput = body(&bytes)?;
     let display_name = input
         .display_name
         .map(|name| operations::non_empty("display_name", &name))
@@ -263,12 +346,8 @@ struct SignInInput {
     password: String,
 }
 
-async fn sign_in(
-    State(auth): State<Auth>,
-    headers: HeaderMap,
-    bytes: Bytes,
-) -> Result<Response, ApiError> {
-    let input: SignInInput = body(&headers, &bytes)?;
+async fn sign_in(State(auth): State<Auth>, bytes: Bytes) -> Result<Response, ApiError> {
+    let input: SignInInput = body(&bytes)?;
     let email = input.email.clone();
     match auth.sign_in(input.email, input.password).await {
         Ok(Some(value)) => {
@@ -325,15 +404,11 @@ struct OidcFinish {
     pending: String,
 }
 
-async fn oidc_finish(
-    State(auth): State<Auth>,
-    headers: HeaderMap,
-    bytes: Bytes,
-) -> Result<Response, ApiError> {
+async fn oidc_finish(State(auth): State<Auth>, bytes: Bytes) -> Result<Response, ApiError> {
     let Some(oidc) = auth.oidc() else {
         return Ok(StatusCode::NOT_FOUND.into_response());
     };
-    let input: OidcFinish = body(&headers, &bytes)?;
+    let input: OidcFinish = body(&bytes)?;
     let pending = Pending::decode(&input.pending).filter(|pending| pending.state() == input.state);
     let Some(pending) = pending else {
         return Err(OperationError::new(
@@ -432,7 +507,7 @@ async fn authorize(
     headers: HeaderMap,
     bytes: Bytes,
 ) -> Result<Json<Agent>, ApiError> {
-    let input: AuthorizeInput = body(&headers, &bytes)?;
+    let input: AuthorizeInput = body(&bytes)?;
     let (login, _) = consenting(&auth, &headers).await?;
     Ok(Json(
         login.agent(&input.request).await.map_err(login_refused)?,
@@ -444,7 +519,7 @@ async fn consent(
     headers: HeaderMap,
     bytes: Bytes,
 ) -> Result<Json<Consented>, ApiError> {
-    let input: ConsentInput = body(&headers, &bytes)?;
+    let input: ConsentInput = body(&bytes)?;
     let (login, user) = consenting(&auth, &headers).await?;
     let redirect = login
         .consent(&input.request, user, input.allow, auth.now())
@@ -655,7 +730,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             plain.status(),
-            StatusCode::UNPROCESSABLE_ENTITY,
+            StatusCode::UNSUPPORTED_MEDIA_TYPE,
             "a cross-site simple request cannot set up"
         );
         let session = send(&app, "POST", SETUP_PATH, None, Some(input.clone()))
@@ -681,6 +756,58 @@ mod tests {
         assert_eq!(wrong.status, StatusCode::UNAUTHORIZED);
         let second = sign_in(&app).await;
         assert_eq!(status(&app, &second).await, StatusCode::OK);
+    }
+
+    /// #867: an agent finds setup and sign-in from the answers alone.
+    #[tokio::test]
+    async fn refusals_name_the_call_that_sets_up_or_signs_in() {
+        let dir = tempfile::tempdir().unwrap();
+        let auth = started(AuthSettings::default(), &dir).await;
+        let app = app(&auth);
+        let hint = |reply: &Reply| reply.json()["error"]["hint"].as_str().unwrap().to_owned();
+
+        let refused = send(&app, "GET", "/api/x", None, None).await;
+        assert!(
+            hint(&refused).contains("POST /auth/setup"),
+            "{}",
+            refused.body
+        );
+        let get = send(&app, "GET", SETUP_PATH, None, None).await;
+        assert_eq!(get.status, StatusCode::METHOD_NOT_ALLOWED, "{}", get.body);
+        assert!(
+            hint(&get).contains(
+                r#"POST /auth/setup with Content-Type: application/json and {"email", "password""#
+            ),
+            "{}",
+            get.body
+        );
+        let form = app
+            .clone()
+            .oneshot(
+                Request::post(SIGN_IN_PATH)
+                    .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+                    .body(Body::from("email=ada%40example.com&password=x"))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(form.status(), StatusCode::UNSUPPORTED_MEDIA_TYPE);
+        let body = axum::body::to_bytes(form.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let body = String::from_utf8_lossy(&body);
+        assert!(body.contains("application/json"), "{body}");
+
+        let input = json!({"email": ADA, "password": "correct horse"});
+        send(&app, "POST", SETUP_PATH, None, Some(input))
+            .await
+            .session();
+        let refused = send(&app, "GET", "/api/x", None, None).await;
+        assert!(
+            hint(&refused).contains("POST /auth/sign-in"),
+            "{}",
+            refused.body
+        );
     }
 
     #[tokio::test]

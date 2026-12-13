@@ -4,7 +4,7 @@ use bowerbird_cache::{CacheError, Caches};
 use bowerbird_core::plugin::{MetadataSource, MetadataSourceName, TitleMetadata, TitleQuery};
 use bowerbird_core::{ErrorKind, ExternalIds, Kind, OperationError};
 use bowerbird_http::{HttpClient, MetadataClient, SourceKey};
-use bowerbird_secrets::{SecretName, Secrets};
+use bowerbird_secrets::{Plaintext, SecretName, Secrets};
 use futures::FutureExt as _;
 use futures::future::BoxFuture;
 use serde::de::DeserializeOwned;
@@ -167,6 +167,19 @@ impl Tmdb {
         })
     }
 
+    fn api_key(&self) -> Result<Plaintext, OperationError> {
+        let Some(name) = &self.api_key else {
+            return Err(
+                OperationError::new(ErrorKind::Unavailable, "no TMDB API key is set")
+                    .with_hint("set it on Settings > Metadata"),
+            );
+        };
+        self.secrets.get(name).ok_or_else(|| {
+            OperationError::new(ErrorKind::Unavailable, format!("Secret {name} is not set"))
+                .with_hint("set it on Settings > Metadata")
+        })
+    }
+
     /// TMDB's poster path, on TMDB's image host.
     fn full_poster_url(&self, title: &mut TitleMetadata) {
         if let Some(path) = title.poster.take() {
@@ -179,19 +192,7 @@ impl Tmdb {
         path: &str,
         params: &[(&str, String)],
     ) -> Result<T, OperationError> {
-        let Some(name) = &self.api_key else {
-            return Err(
-                OperationError::new(ErrorKind::Unavailable, "no TMDB API key is set")
-                    .with_hint("set it on Settings > Metadata"),
-            );
-        };
-        let Some(api_key) = self.secrets.get(name) else {
-            return Err(OperationError::new(
-                ErrorKind::Unavailable,
-                format!("Secret {name} is not set"),
-            )
-            .with_hint("set it on Settings > Metadata"));
-        };
+        let api_key = self.api_key()?;
         let key = api_key.expose();
         let credential = if is_read_access_token(key) {
             SourceKey::Bearer(key)
@@ -246,6 +247,10 @@ impl MetadataSource for Tmdb {
 
     fn requests_sent(&self) -> u64 {
         self.client.requests_sent()
+    }
+
+    fn unusable(&self) -> Option<OperationError> {
+        self.api_key().err()
     }
 }
 

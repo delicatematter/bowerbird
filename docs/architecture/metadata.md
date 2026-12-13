@@ -106,7 +106,7 @@ TMDB's terms (read once at themoviedb.org/api-terms-of-use, 2026-12-12) ask for 
 
 ## Sources
 
-Films come from `metadata.films` (`tmdb` or `radarr_metadata`), shows from `metadata.shows` (`tmdb` or `skyhook`); both default to `tmdb`. Bowerbird needs a TMDB key only while either choice is `tmdb`.
+Films come from `metadata.films` (`tmdb` or `radarr_metadata`), shows from `metadata.shows` (`tmdb` or `skyhook`); they default to the keyless `radarr_metadata` and `skyhook`. Bowerbird needs a TMDB key only while either choice is `tmdb`, and `onboarding_get`'s `metadata` says so while it is missing.
 
 | Field | TMDB | Skyhook (shows) | Radarr's metadata service (films) |
 | --- | --- | --- | --- |
@@ -132,7 +132,13 @@ Neither Skyhook nor Radarr's metadata service publishes terms for other apps. Us
 **Chose:** two more `MetadataSource`s behind one dispatcher (`Sources`), chosen per Kind group in settings, mapped onto the same `TitleMetadata`; a field a source lacks stays absent. Each is wrapped in `Watched`, which raises one `metadata_unavailable` Warning when the source refuses or is down and closes it on its next answer.
 **Over:** a TMDB key for every install; one source for both Kinds; filling missing fields from the other source.
 **Because:** shows numbered as TheTVDB numbers them match most release names (Friends: 236 episodes to TMDB's 228), and neither source needs a key. Absent beats guessed: a Tag or a date from the wrong source misleads Decide.
-**Revisit if:** either service asks apps other than Sonarr and Radarr to stop, or the metadata approach is decided. Making Skyhook and Radarr the defaults would take: a default change in `MetadataSettings`, the credit line made the only one, and a test pass over TheTVDB genre Tags.
+**Revisit if:** either service asks apps other than Sonarr and Radarr to stop, or the metadata approach is decided.
+
+### The keyless sources are the default
+**Chose:** `radarr_metadata` for films and `skyhook` for shows when settings name none,; `tmdb` stays a choice.
+**Over:** `tmdb` by default, which refused every lookup on a fresh instance with no key (#866); and keyless only when no TMDB key is set, which keeps the source depending on whether a secret happens to exist. An instance with a TMDB key and no `metadata` section moves to the keyless sources too.
+**Because:** a fresh instance should match its first Title without a key nobody has saved yet. The credit follows the sources in use, and TheTVDB's `Anime` genre already becomes the `animation` Tag.
+**Revisit if:** the interim sources above go.
 
 ### Interim sources' dates and genres taken as given
 **Chose:** Radarr's metadata service dates are used as the service gives them, with no special case for a digital date equal to a TV date; Skyhook's TheTVDB genre names become genre Tags unmapped.

@@ -50,6 +50,10 @@ impl MetadataSource for Sources {
     fn searches_whole(&self, kind: Kind) -> bool {
         self.of(kind).searches_whole(kind)
     }
+
+    fn unusable(&self) -> Option<OperationError> {
+        self.films.unusable().or_else(|| self.shows.unusable())
+    }
 }
 
 /// A source whose refusal or outage raises a `metadata_unavailable` Warning, closed by
@@ -144,5 +148,9 @@ impl MetadataSource for Watched {
 
     fn searches_whole(&self, kind: Kind) -> bool {
         self.source.searches_whole(kind)
+    }
+
+    fn unusable(&self) -> Option<OperationError> {
+        self.source.unusable()
     }
 }

@@ -1,7 +1,10 @@
 //! Onboarding, after the first person: the Library's Media paths and the first Library scan. The person
 //! is made by `bowerbird-auth`'s anonymous setup route; everything here needs sign-in.
 
+use std::sync::Arc;
+
 use bowerbird_config::{Config, ConfigError};
+use bowerbird_core::plugin::MetadataSource;
 use bowerbird_core::{
     CallContext, ConfigKind, ErrorKind, Event, EventBus, Library, NoInput, Operation,
     OperationError, Registry, RegistryError,
@@ -21,11 +24,13 @@ pub fn register(
     store: &Store,
     bus: &EventBus,
     config: &Config,
+    metadata_source: &Arc<dyn MetadataSource>,
 ) -> Result<(), RegistryError> {
     let onboarding = Onboarding {
         store: store.clone(),
         bus: bus.clone(),
         config: config.clone(),
+        metadata_source: Arc::clone(metadata_source),
     };
     registry
         .register(OnboardingGet(onboarding.clone()))?
@@ -38,6 +43,7 @@ struct Onboarding {
     store: Store,
     bus: EventBus,
     config: Config,
+    metadata_source: Arc<dyn MetadataSource>,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -47,6 +53,8 @@ pub struct OnboardingState {
     pub skipped: bool,
     /// No Media path and not skipped: the onboarding page asks for media paths next.
     pub unfinished: bool,
+    /// Why no Title can be looked up yet, such as a missing key; none when one can.
+    pub metadata: Option<String>,
 }
 
 impl Onboarding {
@@ -73,6 +81,7 @@ impl Onboarding {
             media_paths,
             skipped,
             unfinished: media_paths == 0 && !skipped,
+            metadata: self.metadata_source.unusable().map(|error| error.message),
         })
     }
 
@@ -99,7 +108,9 @@ impl Operation for OnboardingGet {
     const DESCRIPTION: &'static str = "Whether Onboarding is unfinished: the \
         Library has no Media path and nobody skipped it. Then add Media paths to the library \
         Config item with settings_save, and time the first Library scan with schedule_set or \
-        schedule_run on library_scan.";
+        schedule_run on library_scan. `metadata` says why no Title can be looked up yet, such \
+        as no TMDB key while metadata.films or metadata.shows is tmdb: save tmdb.api_key and \
+        its Secret with settings_save, or a keyless source.";
     const READ_ONLY: bool = true;
     type Input = NoInput;
     type Output = OnboardingState;

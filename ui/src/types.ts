@@ -2709,6 +2709,8 @@ export type MediaPathListOutput = {
 export type OnboardingGetOutput = {
   /** Media paths the Library has in Config. */
   media_paths: number;
+  /** Why no Title can be looked up yet, such as a missing key; none when one can. */
+  metadata: string | null;
   skipped: boolean;
   /** No Media path and not skipped: the onboarding page asks for media paths next. */
   unfinished: boolean;
@@ -2717,6 +2719,8 @@ export type OnboardingGetOutput = {
 export type OnboardingSkipOutput = {
   /** Media paths the Library has in Config. */
   media_paths: number;
+  /** Why no Title can be looked up yet, such as a missing key; none when one can. */
+  metadata: string | null;
   skipped: boolean;
   /** No Media path and not skipped: the onboarding page asks for media paths next. */
   unfinished: boolean;
@@ -4105,8 +4109,9 @@ export type OperationError = {
 };
 
 /**
- * Which source serves each. Switching keeps every Title: a refresh reads its episodes
- * again from the new source by number (docs/architecture/metadata.md).
+ * Which source serves each; by default the two that need no key, so a fresh instance can
+ * look Titles up. Switching keeps every Title: a refresh reads its episodes again from the
+ * new source by number (docs/architecture/metadata.md).
  */
 export type MetadataSettings = {
   /**

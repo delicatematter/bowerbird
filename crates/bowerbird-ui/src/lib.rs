@@ -50,6 +50,11 @@ pub async fn serve(uri: Uri) -> Response {
     }
 }
 
+/// Whether [`serve`] answers `path` with a file or the app.
+pub fn serves(path: &str) -> bool {
+    resolve(path).is_some()
+}
+
 fn resolve(path: &str) -> Option<&'static Asset> {
     let path = path.trim_start_matches('/');
     if let Some(asset) = find(path) {

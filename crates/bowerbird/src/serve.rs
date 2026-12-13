@@ -5,8 +5,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use anyhow::Context as _;
 use axum::Router;
 use axum::extract::State;
-use axum::http::StatusCode;
+use axum::http::{Method, StatusCode, Uri};
 use axum::middleware;
+use axum::response::Response;
 use axum::routing::get;
 use bowerbird_auth::Auth;
 use bowerbird_core::Registry;
@@ -146,7 +147,16 @@ fn surfaces(registry: Arc<Registry>, auth: Auth, live: Router) -> Router {
         ))
         .merge(mcp)
         .merge(bowerbird_auth::router(auth))
-        .fallback(bowerbird_ui::serve)
+        .fallback(ui)
+}
+
+/// The UI's files and pages, which take GET only: a POST to `/setup` gets what an agent
+/// calls instead, not the page with 200.
+async fn ui(method: Method, uri: Uri) -> Response {
+    if method != Method::GET && method != Method::HEAD && bowerbird_ui::serves(uri.path()) {
+        return bowerbird_auth::page_takes_get(uri.path());
+    }
+    bowerbird_ui::serve(uri).await
 }
 
 /// What a scrape reads its gauges from.
@@ -580,6 +590,32 @@ mod tests {
         assert!(
             ends_within(&mut kept_stream, tick).await,
             "a new password ends every Session"
+        );
+    }
+
+    /// #867: a page posted to answers what to call instead, and MCP without a Token names
+    /// MCP login and REST with a Session.
+    #[tokio::test]
+    async fn a_page_or_mcp_refusal_names_the_next_call() {
+        let dir = tempfile::tempdir().unwrap();
+        let (router, _) = router(&dir).await;
+        let page = Request::post("/setup")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from("{}"))
+            .unwrap();
+        let (status, body) = send(&router, page).await;
+        assert_eq!(status, StatusCode::METHOD_NOT_ALLOWED, "{body}");
+        assert!(body.contains("POST /auth/setup"), "{body}");
+        let (status, body) = send(&router, mcp_call("system_info", None)).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED, "{body}");
+        assert!(body.contains("POST /auth/setup"), "before setup: {body}");
+
+        session_of(&router, "ada@example.com").await;
+        let (_, body) = send(&router, mcp_call("system_info", None)).await;
+        assert!(body.contains("MCP login"), "{body}");
+        assert!(
+            body.contains("POST /api/v1/operations/<name> takes a Session from POST /auth/sign-in"),
+            "{body}"
         );
     }
 

@@ -31,6 +31,11 @@ pub trait MetadataSource: Send + Sync {
     fn searches_whole(&self, _kind: Kind) -> bool {
         false
     }
+
+    /// The refusal every call would get before asking anyone, such as a missing key.
+    fn unusable(&self) -> Option<OperationError> {
+        None
+    }
 }
 
 text_enum! {

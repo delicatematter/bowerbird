@@ -382,8 +382,9 @@ pub struct TokenList {
 impl Operation for TokenList {
     const NAME: &'static str = "token_list";
     const DESCRIPTION: &'static str = "List every valid Token: the agent it was made for, the \
-        user it signs in as, and when it ends; and `mcp_url`, the MCP address. Agents get Tokens \
-        through MCP login only.";
+        user it signs in as, and when it ends; and `mcp_url`, the MCP address. A Token comes only \
+        from MCP login, which a signed-in person allows in a browser; REST also takes a Session \
+        from POST /auth/sign-in.";
     const READ_ONLY: bool = true;
     type Input = NoInput;
     type Output = TokenListOutput;

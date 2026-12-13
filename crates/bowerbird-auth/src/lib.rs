@@ -24,7 +24,7 @@ pub use mcp_login::{Agent, MCP_PATH};
 pub use operations::register;
 pub use routes::{
     ANONYMOUS_PATHS, AUTH_PATH, Consented, OidcStarted, SETUP_PATH, SessionState, SignedIn,
-    authenticate, authenticate_agent, router,
+    authenticate, authenticate_agent, page_takes_get, router,
 };
 pub use session::session_key;
 pub use token::Token;

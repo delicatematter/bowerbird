@@ -82,9 +82,14 @@ async fn a_newer_build_keeps_the_stored_state() {
         .unwrap();
     std::fs::create_dir_all(dir.path().join("cache")).unwrap();
     let _log = Arc::new(Mutex::new(Vec::new()));
-    // Port 0: the fixture's settings.yaml sets no listen address.
-    let listen = [("BOWERBIRD_SERVE__LISTEN", "127.0.0.1:0")];
-    let (child, url) = serve(dir.path(), &listen, &_log).await;
+    // Port 0: the fixture's settings.yaml sets no listen address. TMDB with no key refuses
+    // before calling, so matching the fixture's Titles reaches no real metadata service.
+    let envs = [
+        ("BOWERBIRD_SERVE__LISTEN", "127.0.0.1:0"),
+        ("BOWERBIRD_METADATA__FILMS", "tmdb"),
+        ("BOWERBIRD_METADATA__SHOWS", "tmdb"),
+    ];
+    let (child, url) = serve(dir.path(), &envs, &_log).await;
     let http = reqwest::Client::new();
     let response = http
         .post(format!("{url}/auth/sign-in"))
