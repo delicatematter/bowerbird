@@ -1835,6 +1835,12 @@ tr.arrived {
   font: 400 12.5px var(--mono);
 }
 
+/* A dotted key breaks anywhere, so Remove stays in a 390 px window. */
+.unknown-settings code,
+.unknown-settings .setting-origin {
+  overflow-wrap: anywhere;
+}
+
 /* ---- Want page, Choosing, Activity */
 
 .actions {

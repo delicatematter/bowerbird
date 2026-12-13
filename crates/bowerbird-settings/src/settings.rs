@@ -11,6 +11,8 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
 
+use crate::field::{Field, Shape, fields_of};
+
 /// In the state folder; read when it exists.
 pub const DEFAULT_FILE: &str = "settings.yaml";
 const ENV_PREFIX: &str = "BOWERBIRD_";
@@ -98,6 +100,7 @@ pub struct Settings {
     sources: Sources,
     generator: SchemaGenerator,
     claimed: BTreeMap<&'static str, Claimed>,
+    unknown: BTreeMap<String, Origin>,
 }
 
 /// What a section is built from, kept so a save can build every section again.
@@ -214,6 +217,7 @@ impl Settings {
             sources,
             generator: SchemaGenerator::default(),
             claimed: BTreeMap::new(),
+            unknown: BTreeMap::new(),
         }
     }
 
@@ -259,22 +263,33 @@ impl Settings {
         self.sources.claims.push(claim::<S>);
         let schema = self.generator.subschema_for::<S>().to_value();
         let definitions = self.generator.definitions().clone();
+        let fields = fields_of(&schema, &definitions, S::KEY, None);
         let mut tree = self
             .sources
             .file
             .get(S::KEY)
             .cloned()
             .unwrap_or_else(|| json!({}));
+        if let Some(origin) = &self.sources.file_origin {
+            for key in drop_unknown(&mut tree, &fields, S::KEY) {
+                self.unknown.insert(key, origin.clone());
+            }
+        }
         // A key set inside a section the file leaves out starts from the default around it,
         // so `limit.burst` alone does not lose `limit.per_minute`.
         let default = serde_json::to_value(S::default()).unwrap_or(Value::Null);
         if let Some(saved) = self.sources.saved.get(S::KEY) {
+            let mut saved = saved.clone();
+            let origin = Origin::Saved(self.sources.saved_path());
+            for key in drop_unknown(&mut saved, &fields, S::KEY) {
+                self.unknown.insert(key, origin.clone());
+            }
             let mut paths = Vec::new();
-            leaf_paths(saved, &mut Vec::new(), &mut paths);
+            leaf_paths(&saved, &mut Vec::new(), &mut paths);
             for path in &paths {
                 fill_parents(&mut tree, &default, path);
             }
-            merge(&mut tree, saved.clone());
+            merge(&mut tree, saved);
         }
         let overrides = self
             .sources
@@ -343,15 +358,10 @@ impl Settings {
         Ok(section)
     }
 
-    /// Fails on any section no crate claimed, then fixes the effective settings.
+    /// Fails on any section no crate claimed that the environment or a flag sets, then
+    /// fixes the effective settings. One the files set is unknown instead.
     pub fn finish(mut self) -> Result<Effective, SettingsError> {
-        let given = self
-            .sources
-            .file
-            .keys()
-            .chain(self.sources.saved.keys())
-            .chain(self.sources.overrides.iter().map(|o| &o.path[0]));
-        for key in given {
+        for key in self.sources.overrides.iter().map(|o| &o.path[0]) {
             if !self.claimed.contains_key(key.as_str()) {
                 let known: Vec<&str> = self.claimed.keys().copied().collect();
                 return Err(SettingsError::Invalid {
@@ -361,7 +371,24 @@ impl Settings {
                 });
             }
         }
-        let origins = self.origins();
+        let file = self.sources.file_origin.iter().flat_map(|origin| {
+            self.sources
+                .file
+                .keys()
+                .map(move |key| (key.clone(), origin.clone()))
+        });
+        let saved = self
+            .sources
+            .saved
+            .keys()
+            .map(|key| (key.clone(), Origin::Saved(self.sources.saved_path())));
+        let unclaimed: Vec<(String, Origin)> = file
+            .chain(saved)
+            .filter(|(key, _)| !self.claimed.contains_key(key.as_str()))
+            .collect();
+        self.unknown.extend(unclaimed);
+        let mut origins = self.origins();
+        origins.retain(|key, _| !under_any(key, &self.unknown));
         let mut settings = Map::new();
         let mut configured = Map::new();
         let mut defaults = Map::new();
@@ -400,6 +427,7 @@ impl Settings {
             configured,
             defaults,
             locked,
+            unknown: self.unknown,
             sources: self.sources,
         })
     }
@@ -449,6 +477,42 @@ impl Settings {
             .find(|(k, _)| k.starts_with(&inside))
             .map_or(Origin::Default, |(_, origin)| origin.clone())
     }
+}
+
+/// Removes from `tree` every key no Field in `fields` names, and answers their dotted
+/// keys. A Group's keys are checked inside it; a Map, List or Any holds what it likes.
+fn drop_unknown(tree: &mut Value, fields: &[Field], prefix: &str) -> Vec<String> {
+    let mut dropped = Vec::new();
+    if let Value::Object(map) = tree {
+        map.retain(|name, value| {
+            let key = format!("{prefix}.{name}");
+            match fields.iter().find(|field| field.key == key) {
+                None => {
+                    dropped.push(key);
+                    false
+                }
+                Some(field) if field.shape == Shape::Group => {
+                    let inside = drop_unknown(value, &field.fields, &key);
+                    // Left empty, it would replace the default around it instead of
+                    // filling in from it.
+                    let emptied =
+                        !inside.is_empty() && value.as_object().is_some_and(Map::is_empty);
+                    dropped.extend(inside);
+                    !emptied
+                }
+                Some(_) => true,
+            }
+        });
+    }
+    dropped
+}
+
+/// Whether `key` is one of `keys` or under one.
+fn under_any<V>(key: &str, keys: &BTreeMap<String, V>) -> bool {
+    keys.keys().any(|k| {
+        key.strip_prefix(k.as_str())
+            .is_some_and(|r| r.is_empty() || r.starts_with('.'))
+    })
 }
 
 fn parse_map(path: &Path, text: &str) -> Result<Map<String, Value>, SettingsError> {
@@ -521,6 +585,10 @@ pub struct Effective {
     pub defaults: Map<String, Value>,
     /// Dotted key to why no operation may change it or anything under it.
     pub locked: BTreeMap<String, String>,
+    /// Keys `settings.yaml` or the saved settings set that no Field names, as after an
+    /// upgrade removed or renamed one, and where each is. Left out of every section, and
+    /// kept in its file.
+    pub unknown: BTreeMap<String, Origin>,
     sources: Sources,
 }
 
@@ -730,11 +798,22 @@ mod tests {
     }
 
     #[test]
-    fn unclaimed_sections_fail() {
+    fn an_unclaimed_section_is_unknown_in_the_file_and_fails_from_the_environment() {
         let mut s = settings("serve: {}\nstore: {}\n", &[], &[]);
         s.section::<ServeSettings>().unwrap();
+        let effective = s.finish().unwrap();
+        assert_eq!(
+            effective.unknown["store"],
+            Origin::File(PathBuf::from("s.yaml"))
+        );
+
+        let mut s = settings("", &[("BOWERBIRD_STORE__PATH", "x")], &[]);
+        s.section::<ServeSettings>().unwrap();
         let message = s.finish().unwrap_err().to_string();
-        assert!(message.starts_with("store (from file s.yaml)"), "{message}");
+        assert!(
+            message.starts_with("store (from environment BOWERBIRD_STORE__PATH)"),
+            "{message}"
+        );
     }
 
     #[test]

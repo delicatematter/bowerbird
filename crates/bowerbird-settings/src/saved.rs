@@ -11,7 +11,7 @@ use serde_json::{Map, Value};
 use tokio::sync::watch;
 
 use crate::field::{Field, Shape, fields_of};
-use crate::settings::{Effective, SettingsError};
+use crate::settings::{Effective, Origin, SettingsError};
 
 /// The running settings and the saved layer over the file: what the next start reads.
 pub struct SavedSettings {
@@ -48,6 +48,10 @@ pub struct SettingsView {
     pub values: Map<String, Value>,
     /// Where each value that is not a default came from, by dotted key.
     pub origins: BTreeMap<String, String>,
+    /// Keys the files set that this build does not know, by dotted key, with where each
+    /// is. A start ignores them; a save keeps them. One in the saved settings is removed
+    /// by resetting it.
+    pub unknown: BTreeMap<String, String>,
     /// A save changed a value this process runs with, and `serve` is restarting to apply
     /// it.
     pub restarting: bool,
@@ -87,6 +91,11 @@ impl SavedSettings {
                 .iter()
                 .map(|(key, origin)| (key.clone(), origin.to_string()))
                 .collect(),
+            unknown: next
+                .unknown
+                .iter()
+                .map(|(key, origin)| (key.clone(), origin.to_string()))
+                .collect(),
             restarting: self.restarting(),
         })
     }
@@ -109,7 +118,16 @@ impl SavedSettings {
         let mut errors = Vec::new();
         for key in &keys {
             if find(&all, key).is_none() {
-                errors.push(ValidationError::new(key, "no such setting"));
+                let message = match next.unknown.get(key) {
+                    Some(Origin::Saved(_)) if reset.contains(key) && !set.contains_key(key) => {
+                        continue;
+                    }
+                    Some(origin) if !matches!(origin, Origin::Saved(_)) => {
+                        format!("no such setting; remove it from {origin}")
+                    }
+                    _ => "no such setting".to_owned(),
+                };
+                errors.push(ValidationError::new(key, message));
                 continue;
             }
             // A key above a locked one would replace it with its parent.
@@ -354,12 +372,19 @@ mod tests {
 
     /// As a start reads them: the file, `BOWERBIRD_RADARR__LIMIT__BURST`, then the saved file.
     fn start(dir: &Path) -> SavedSettings {
+        start_with(dir, FILE).unwrap()
+    }
+
+    fn start_with(dir: &Path, file: &str) -> Result<SavedSettings, SettingsError> {
         let environment = [("BOWERBIRD_RADARR__LIMIT__BURST".to_owned(), "7".to_owned())];
         let mut settings =
-            Settings::from_sources(dir, Some((Path::new("s.yaml"), FILE)), environment, &[])
-                .unwrap();
-        settings.section::<Radarr>().unwrap();
-        SavedSettings::new(settings.finish().unwrap())
+            Settings::from_sources(dir, Some((Path::new("s.yaml"), file)), environment, &[])?;
+        settings.section::<Radarr>()?;
+        Ok(SavedSettings::new(settings.finish()?))
+    }
+
+    fn saved_text(dir: &Path) -> String {
+        fs::read_to_string(dir.join(crate::SAVED_FILE)).unwrap()
     }
 
     fn save(saved: &SavedSettings, set: Value, reset: &[&str]) -> Result<(), Vec<ValidationError>> {
@@ -484,5 +509,83 @@ mod tests {
             !dir.path().join(crate::SAVED_FILE).exists(),
             "nothing written"
         );
+    }
+
+    /// What an upgrade that removed or renamed a key leaves behind.
+    const UNKNOWN: &str =
+        "gone_section:\n  key: 1\nradarr:\n  renamed_key: 2\n  limit:\n    old: 3\n";
+
+    #[test]
+    fn an_unknown_key_is_left_out_kept_and_reported() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join(crate::SAVED_FILE), UNKNOWN).unwrap();
+        let saved = start_with(dir.path(), "radarr:\n  url: http://file\n  typo: 4\n").unwrap();
+        let view = saved.view().unwrap();
+        let keys: Vec<&str> = view.unknown.keys().map(String::as_str).collect();
+        assert_eq!(
+            keys,
+            [
+                "gone_section",
+                "radarr.limit.old",
+                "radarr.renamed_key",
+                "radarr.typo"
+            ]
+        );
+        assert!(view.unknown["gone_section"].starts_with("saved "));
+        assert_eq!(view.unknown["radarr.typo"], "file s.yaml");
+        assert!(
+            !view.origins.contains_key("radarr.renamed_key"),
+            "{:?}",
+            view.origins
+        );
+        assert_eq!(view.values["radarr"]["url"], "http://file");
+        assert_eq!(view.values["radarr"]["limit"]["per_minute"], 60);
+        assert!(view.values.get("gone_section").is_none());
+        assert_eq!(saved_text(dir.path()), UNKNOWN, "the file is untouched");
+    }
+
+    #[test]
+    fn a_known_key_of_the_wrong_type_still_refuses_to_start() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(
+            dir.path().join(crate::SAVED_FILE),
+            "gone_section: 1\nradarr:\n  workers: many\n",
+        )
+        .unwrap();
+        let Err(error) = start_with(dir.path(), FILE) else {
+            panic!("started");
+        };
+        let message = error.to_string();
+        assert!(
+            message.starts_with("radarr.workers (from saved "),
+            "{message}"
+        );
+    }
+
+    #[test]
+    fn a_save_keeps_unknown_keys_and_a_reset_removes_a_saved_one() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join(crate::SAVED_FILE), UNKNOWN).unwrap();
+        let saved = start_with(dir.path(), "radarr:\n  typo: 4\n").unwrap();
+        let restart = saved.restart();
+        save(&saved, json!({"radarr.workers": 5}), &[]).unwrap();
+        let text = saved_text(dir.path());
+        for kept in ["gone_section:", "renamed_key: 2", "old: 3", "workers: 5"] {
+            assert!(text.contains(kept), "{kept} in {text}");
+        }
+
+        let errors = save(&saved, json!({}), &["radarr.typo"]).unwrap_err();
+        assert_eq!(fields_with_errors(errors), ["radarr.typo"]);
+        let errors = save(&saved, json!({"gone_section": 1}), &[]).unwrap_err();
+        assert_eq!(fields_with_errors(errors), ["gone_section"]);
+
+        save(&saved, json!({}), &["gone_section", "radarr.limit.old"]).unwrap();
+        let text = saved_text(dir.path());
+        assert!(!text.contains("gone_section"), "{text}");
+        assert!(!text.contains("old:"), "{text}");
+        assert!(text.contains("renamed_key: 2"), "{text}");
+        let keys: Vec<String> = saved.view().unwrap().unknown.into_keys().collect();
+        assert_eq!(keys, ["radarr.renamed_key", "radarr.typo"]);
+        drop(restart);
     }
 }

@@ -1,7 +1,7 @@
 # Settings
 
 ### Each crate claims its own section
-**Chose:** a crate defines `<Area>Settings: SettingsSection` and the binary passes `settings.section()?` to its `register`; `Settings::finish` rejects top-level keys nobody claimed and composes the schema.
+**Chose:** a crate defines `<Area>Settings: SettingsSection` and the binary passes `settings.section()?` to its `register`; `Settings::finish` composes the schema, and rejects a top-level key nobody claimed that the environment or a flag sets.
 **Over:** one `Settings` struct with a field per crate.
 **Because:** the same reasons as [explicit registration](operations.md#explicit-registration-one-line-per-crate). The cost: the schema exists only after the registry is built. A file that fails to load is repaired from its error alone: `settings_schema` answers only once Bowerbird runs.
 
@@ -20,6 +20,11 @@
 **Over:** rewriting `settings.yaml`; a table in the store.
 **Because:** `settings.yaml` is the deployment's, often mounted read-only (a ConfigMap, a compose bind mount) and full of comments a rewrite would drop. The state folder is always writable. The cost: an operator editing `settings.yaml` does not see a saved value override it unless they read the Origin.
 **Revisit if:** operators keep editing `settings.yaml` under a saved value; then the save could fold its keys back into the file it came from.
+
+### A key no Field names is left out, not refused
+**Chose:** a key in `settings.yaml` or the saved settings that no Field names (the walk `settings_get` serves) is left out of its section, kept in its file and listed in `settings_get`'s `unknown`; a saved one is removed by a reset. The environment and flags stay strict, and a known key of the wrong type still stops the start.
+**Over:** `deny_unknown_fields` refusing the start; deleting it with a Warning; a migration per rename.
+**Because:** an upgrade that removes or renames a key must not cost a start of an instance whose state is kept (#561), and a misspelt hand-typed key must still be seen. A Warning is about a stored thing; this is a file key. The page never removes one from `settings.yaml`, which it never rewrites.
 
 ### A save checks by building every section again
 **Chose:** a claim records its section's type, so a save rebuilds every section from the same sources plus the new saved layer: the same deserialize and `SettingsSection::validate` as a start, every error by key. Nothing is written while any fails.

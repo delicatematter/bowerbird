@@ -2504,6 +2504,12 @@ export type SettingsGetOutput = {
    * it.
    */
   restarting: boolean;
+  /**
+   * Keys the files set that this build does not know, by dotted key, with where each
+   * is. A start ignores them; a save keeps them. One in the saved settings is removed
+   * by resetting it.
+   */
+  unknown: Record<string, string>;
   /** Every section as the next start reads it, before paths resolve. */
   values: Record<string, unknown>;
 };
@@ -3311,7 +3317,10 @@ export type SettingsGetInput = Record<string, never>;
 export type SettingsSaveInput = {
   /** Config items to create, replace or delete, as config_plan takes them. */
   config?: Change[];
-  /** Dotted keys set back to their default. */
+  /**
+   * Dotted keys set back to their default; an `unknown` key of the saved settings
+   * (settings_get) is removed.
+   */
   reset?: string[];
   /** Secrets to set, by name, as secret_set does, once everything else is checked. */
   secrets?: Record<string, string>;

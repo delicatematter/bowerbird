@@ -227,7 +227,8 @@ pub struct SettingsSaveInput {
     /// takes its name; its value goes in `secrets`.
     #[serde(default)]
     pub values: BTreeMap<String, Value>,
-    /// Dotted keys set back to their default.
+    /// Dotted keys set back to their default; an `unknown` key of the saved settings
+    /// (settings_get) is removed.
     #[serde(default)]
     pub reset: Vec<String>,
     /// Config items to create, replace or delete, as config_plan takes them.

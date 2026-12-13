@@ -10,7 +10,7 @@ import { ClientPill, Downloads } from "./Downloads";
 import { Indexers } from "./Indexers";
 import { OnDisk, useOnDiskWaiting } from "./OnDisk";
 import { Profiles } from "./Profiles";
-import { ConfigItems, Roots, SettingValues, type SettingsPage } from "./SettingsBlocks";
+import { ConfigItems, Roots, SettingValues, useUnknownCount, type SettingsPage } from "./SettingsBlocks";
 import { Schedules } from "./Schedules";
 import { Secrets } from "./Secrets";
 import { IMPORT_STEP_PATH, ONBOARDING_PATH } from "./Onboarding";
@@ -71,7 +71,8 @@ export function useOpenWarnings(): { open: number; dismissed: number } {
 function Count({ page }: { page: SettingsPage }) {
   const disk = useOnDiskWaiting();
   const warnings = useOpenWarnings();
-  const count = page === "disk" ? disk.files + disk.picks + disk.notFound : page === "warnings" ? warnings.open : 0;
+  const unknown = useUnknownCount(page);
+  const count = unknown + (page === "disk" ? disk.files + disk.picks + disk.notFound : page === "warnings" ? warnings.open : 0);
   return count > 0 ? <span className="nav-count">{count}</span> : null;
 }
 

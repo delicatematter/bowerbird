@@ -49,17 +49,30 @@ function homedOn(field: Field, page: SettingsPage): boolean {
   return homeOf(field.key) === page;
 }
 
+const useSettings = () => useLoad("settings_get", () => call<SettingsGetOutput>("settings_get", {}), saved);
+
+/** The keys of `unknown` homed on `page`; one under no page's prefix is Advanced's. */
+function unknownOn(unknown: Record<string, string>, page: SettingsPage): string[] {
+  return Object.keys(unknown).filter((key) => (homeOf(key) ?? "advanced") === page);
+}
+
+/** How many keys this build does not know are homed on `page`. */
+export function useUnknownCount(page: SettingsPage): number {
+  const loaded = useSettings();
+  return loaded.status === "ready" ? unknownOn(loaded.value.unknown, page).length : 0;
+}
+
 /** Every setting homed on `page`, by section, as fields. */
 export function SettingValues({ page }: { page: SettingsPage }) {
   return HOMES[page].settings.length === 0 ? null : <Values page={page} />;
 }
 
 function Values({ page }: { page: SettingsPage }) {
-  const loaded = useLoad("settings_get", () => call<SettingsGetOutput>("settings_get", {}), saved);
+  const loaded = useSettings();
   const draft = useDraft();
   if (loaded.status === "loading") return <Loading />;
   if (loaded.status === "failed") return <ErrorBox error={loaded.error} />;
-  const { fields, values, origins } = loaded.value;
+  const { fields, values, origins, unknown } = loaded.value;
   const read = (key: string) => {
     const original = at(values, key);
     const above = Object.keys(draft.settings).find((k) => key === k || key.startsWith(`${k}.`));
@@ -88,6 +101,55 @@ function Values({ page }: { page: SettingsPage }) {
           ))}
         </Fold>
       ))}
+      <Unknown keys={unknownOn(unknown, page)} unknown={unknown} />
+    </>
+  );
+}
+
+/** Keys the files set that this build does not know; one in the saved settings is removed by a reset. */
+function Unknown({ keys, unknown }: { keys: string[]; unknown: Record<string, string> }) {
+  const draft = useDraft();
+  if (keys.length === 0) return null;
+  return (
+    <>
+      <h2 className="section-title">Unknown</h2>
+      <div className="panel">
+        <div className="table-scroll">
+          <table className="unknown-settings">
+            <tbody>
+              {keys.map((key) => {
+                const removed = key in draft.settings;
+                const error = draft.errors.find((e) => e.kind == null && e.field === key)?.message;
+                return (
+                  <tr key={key} data-key={key}>
+                    <td>
+                      <code>{key}</code>
+                      {error && <span className="field-error">{error}</span>}
+                    </td>
+                    <td>
+                      <Origin origin={unknown[key]} />
+                    </td>
+                    <td>
+                      {removed && <span className="pill pill-trouble">removed</span>}{" "}
+                      {removed ? (
+                        <button type="button" className="link" onClick={() => draft.setSetting(key, undefined, undefined)}>
+                          Undo
+                        </button>
+                      ) : (
+                        unknown[key].startsWith("saved ") && (
+                          <button type="button" className="link" aria-label={`Remove ${key}`} onClick={() => draft.setSetting(key, undefined, null)}>
+                            Remove
+                          </button>
+                        )
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </div>
     </>
   );
 }

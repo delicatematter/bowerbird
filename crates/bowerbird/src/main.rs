@@ -386,6 +386,9 @@ async fn run() -> anyhow::Result<Exit> {
     // Lives until `run` returns: dropping it flushes pending error reports.
     let observability = Observability::init(&observability, &secrets)?;
     secrets.log_opened();
+    for (key, origin) in &saved.running().unknown {
+        tracing::warn!(key, %origin, "not a setting; left out");
+    }
     serve::serve(
         Arc::new(registry),
         auth,
