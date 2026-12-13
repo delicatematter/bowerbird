@@ -36,7 +36,7 @@ pub struct Run {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Outcome {
     pub said: String,
-    /// It changed nothing: the run keeps its `schedule_run` row but logs no `schedule_ran`.
+    /// Log no `schedule_ran`, only the `schedule_run` row.
     pub nothing: bool,
 }
 

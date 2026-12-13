@@ -18,6 +18,7 @@ import {
 type Judged = Extract<StepDetail, { name: "judged" }>;
 type Chosen = Extract<StepDetail, { name: "chosen" }>;
 type CollectingStep = Extract<StepDetail, { name: "collecting" }>;
+type MissedStep = Extract<StepDetail, { name: "missed" }>;
 
 /** An open Job collecting, with its Want's Profile for the Level words. */
 export type Choosing = { collecting: Collecting; profileId: string | null };
@@ -66,6 +67,7 @@ function AttemptStory({ steps, choosing }: { steps: StepResult[]; choosing?: Cho
   const chosenStep = steps.find((step) => step.detail?.name === "chosen");
   const chosen = chosenStep?.detail as Chosen | undefined;
   const collecting = steps.find((step) => step.detail?.name === "collecting")?.detail as CollectingStep | undefined;
+  const missed = steps.find((step) => step.detail?.name === "missed")?.detail as MissedStep | undefined;
   const picked = chosenStep && offered.find((o) => same(o.name, chosenStep.release_name));
   const ruledOut = offered.filter((o) => o.step.outcome !== "accepted");
   // Decide's own failures, then Fetch, Process and Place.
@@ -74,7 +76,13 @@ function AttemptStory({ steps, choosing }: { steps: StepResult[]; choosing?: Cho
   );
   return (
     <>
-      <Seen steps={steps} offered={offered} picked={picked} distinct={chosen?.distinct || offered.length} />
+      {/* Retention drops an old Job's judged Releases; its choose step still counts them. */}
+      <Seen
+        steps={steps}
+        offered={offered}
+        picked={picked}
+        distinct={chosen?.distinct || missed?.missed.releases || offered.length}
+      />
       {ruledOut.length > 0 && (
         <>
           <h4>Ruled out</h4>
@@ -136,7 +144,7 @@ function AttemptStory({ steps, choosing }: { steps: StepResult[]; choosing?: Cho
           </>
         )
       )}
-      {picked && chosen && (
+      {chosenStep?.release_name && chosen && (
         <>
           <h4>Picked</h4>
           <div className="table-scroll">
@@ -154,15 +162,15 @@ function AttemptStory({ steps, choosing }: { steps: StepResult[]; choosing?: Cho
               <tbody>
                 <tr>
                   <td data-label="Release">
-                    <code className="release">{picked.name}</code>
+                    <code className="release">{chosenStep.release_name}</code>
                   </td>
-                  <td data-label="Size" className="num">{sizeWords(picked.judged)}</td>
-                  <td data-label="GB/h" className="num">{perHourWords(picked.judged)}</td>
+                  <td data-label="Size" className="num">{picked ? sizeWords(picked.judged) : "–"}</td>
+                  <td data-label="GB/h" className="num">{picked ? perHourWords(picked.judged) : "–"}</td>
                   <td data-label="Level">
                     level {chosen.level} of {chosen.levels}
                     {chosen.largest ? ", largest" : chosen.on_target ? ", on target" : ", off target"}
                   </td>
-                  <td data-label="Seeders" className="num">{picked.judged.seeders ?? "–"}</td>
+                  <td data-label="Seeders" className="num">{picked?.judged.seeders ?? "–"}</td>
                   <td data-label="Won on">{wonWords(chosen)}</td>
                 </tr>
               </tbody>

@@ -39,8 +39,8 @@ pub const BUILT_IN: [BuiltIn; 5] = [
     },
     BuiltIn {
         name: ScheduleName::Retention,
-        description: "Delete Events and finished Jobs past events.keep_days and jobs.keep_days.",
+        description: "Delete Events and finished Jobs past retention.events_days and retention.jobs_days.",
         on: true,
-        when: When::new(1, Hours),
+        when: When::new(1, Days),
     },
 ];

@@ -74,7 +74,7 @@
 ### Append-only enforced by triggers
 **Chose:** `BEFORE UPDATE` and `BEFORE DELETE` triggers on `event` that abort; the delete one only for Events less than a day old.
 **Over:** a convention, or dropping the delete trigger for Retention.
-**Because:** costs nothing and catches the mistake in the crate that makes it, while Retention (at least a day, `events.keep_days`) can still delete.
+**Because:** costs nothing and catches the mistake in the crate that makes it, while Retention (at least a day, `retention.events_days`) can still delete.
 
 ### Retention reads other areas' tables
 **Chose:** `retention` deletes from `job`, `job_part`, `step_result` and checks `refusal` and `sink_cursor` directly. A Sink cursor's Event cannot go, since only Events before the lowest one do, so no foreign key is needed.
@@ -86,6 +86,28 @@
 **Chose:** `Retention::prune`, run by the `retention` Schedule ([schedules.md](schedules.md)) in its own task.
 **Over:** a step in the Engine's worker.
 **Because:** a long prune never holds up Jobs.
+
+What goes, daily unless said; a setting of 0 keeps for ever:
+
+| What | Goes | Never |
+|---|---|---|
+| Events | after `retention.events_days` (365) | the newest; one naming an open Want, open Warning or a Refusal's Job; any from the lowest Sink cursor on |
+| Finished Jobs, with their Parts and steps | after `retention.jobs_days` (90) | running or seeding; of a Title with an open Want or Warning; refused; with a placing file; a Part's latest |
+| A Part's latest Job's judged-Release steps | after `retention.jobs_days` | its search, choose, download client, placer, refuse, guard and needs help steps |
+| Seen Release ids | at each Feed poll, after 14 days | |
+| Schedule runs | at each run of that Schedule, past the newest 10 | |
+
+### A Part's latest Job loses its judged Releases
+**Chose:** past `retention.jobs_days`, a Job kept as a Part's latest loses its `rule chain` step per Release and Indexer; the other steps stay.
+**Over:** keeping them, about 50 MB a year at 5,000 Titles that no age ever pruned; deleting the Job, which the worker's search schedule reads.
+**Because:** only the Job story's Seen and Ruled out tables read them once a Job ended. The choose step still names the Release taken and counts those judged; `missed` reads that step, `release_explain` judges the Releases it is given, and `refusal::untried` reads a refused Job, which stays whole. At 50,000 Jobs of 17 steps and 200,000 Events, the first run took 6.7 s in batches of 500, a day's run after it 150 ms.
+**Revisit if:** something needs an old Job's judgments.
+
+### Retention logs one Event a day at most
+**Chose:** the Schedule runs daily and logs `history_pruned` only when an Event or a Job went, never `schedule_ran`. Trimming alone logs nothing; the run's outcome counts it and names a Sink holding Events past `retention.events_days`.
+**Over:** hourly, logging both Events each run that pruned.
+**Because:** two Events an hour to say a handful went filled the log they pruned. A Sink that never catches up keeps the whole log, and its outcome is where someone looking at the Schedule sees it.
+**Revisit if:** a Sink holding the log needs a Warning.
 
 ### No Backups of its own
 **Chose:** Bowerbird makes no backups; whatever backs up the machine backs up the state and secrets folders, and the key apart from them. The state is `bowerbird.db` with its `bowerbird.db-wal` and `bowerbird.db-shm`, `config/` and the settings files; the cache folder and `workspaces/` can be lost. Copy them with Bowerbird stopped, or from a filesystem snapshot (ZFS, btrfs, LVM) that takes all three database files at one instant.

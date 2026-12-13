@@ -1411,6 +1411,77 @@ mod tests {
         assert_eq!(steps_after[2].error_kind, Some(ErrorKind::Unavailable));
     }
 
+    /// Retention's `trim_jobs`, which cannot see `StepDetail`, on the steps Decide writes.
+    #[tokio::test]
+    async fn a_trimmed_job_keeps_its_story_without_the_judged_releases() {
+        let dir = tempfile::tempdir().unwrap();
+        let ended_at = 1_781_258_115;
+        let (job, steps) = testing::store(&dir)
+            .call(move |c| {
+                let (id, _) = started(c)?;
+                let job = get(c, &id)?.job;
+                let search =
+                    NewStepResult::new(Stage::Search, "indexer tracker", StepOutcome::Ok, "2");
+                let (profile_id, profile) = bowerbird_rules::builtin_profiles()
+                    .into_iter()
+                    .next()
+                    .unwrap();
+                let scripts =
+                    std::sync::Arc::new(bowerbird_script::ScriptHost::new(Default::default()));
+                let profile =
+                    bowerbird_rules::CompiledProfile::new(&profile_id, &profile, &scripts).unwrap();
+                let judged = |name: &str, outcome| {
+                    let judged = crate::decide::Judged {
+                        release: release(name),
+                        outcome,
+                        reason: String::new(),
+                        ruled_out: None,
+                        decision: None,
+                        held: Vec::new(),
+                        fit: None,
+                        lacked: None,
+                        revision: 1,
+                        quality: Quality::default(),
+                        measured: bowerbird_rules::Measured {
+                            bytes: None,
+                            running: bowerbird_rules::Running::known(120),
+                        },
+                    };
+                    crate::engine::judged_step(&judged, &profile)
+                };
+                let mut choose =
+                    NewStepResult::new(Stage::Decide, "choose", StepOutcome::Ok, "best of 2");
+                choose.release_name = Some("Dune.Chosen".into());
+                let placed = NewStepResult::new(Stage::Place, "placer", StepOutcome::Ok, "placed");
+                let ended = Transition {
+                    state: JobState::Succeeded,
+                    steps: vec![
+                        search,
+                        judged("Dune.Chosen", StepOutcome::Accepted),
+                        judged("Dune.Other", StepOutcome::Rejected),
+                        choose,
+                        placed,
+                    ],
+                    ..transition(Stage::Place)
+                };
+                apply(c, &job, ended, None, ended_at)?;
+                let trimmed = bowerbird_store::retention::trim_jobs(c, ended_at + 1, 500)?;
+                assert_eq!(trimmed, 1);
+                assert_eq!(
+                    bowerbird_store::retention::trim_jobs(c, ended_at + 1, 500)?,
+                    0,
+                    "nothing left to trim"
+                );
+                Ok((get(c, &id)?.job, super::steps(c, &id)?))
+            })
+            .await
+            .unwrap();
+        assert_eq!(job.state, JobState::Succeeded);
+        let names: Vec<&str> = steps.iter().map(|step| step.step.as_str()).collect();
+        assert_eq!(names, ["indexer tracker", "choose", "placer"]);
+        assert_eq!(steps[1].release_name.as_deref(), Some("Dune.Chosen"));
+    }
+
     #[tokio::test]
     async fn a_collecting_jobs_releases_survive_a_restart() {
         let dir = tempfile::tempdir().unwrap();

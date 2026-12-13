@@ -213,7 +213,7 @@ impl Engine {
             });
         }
         let (seen_count, matched_count) = (u64::from(row.seen), u64::from(row.matched));
-        let forget_before = now.saturating_sub(settings.seen_for());
+        let forget_before = now.saturating_sub(feed::SEEN_FOR);
         let put_id = id.clone();
         let logged = self
             .inner

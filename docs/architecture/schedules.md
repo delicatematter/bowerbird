@@ -40,7 +40,7 @@
 **Revisit if:** the database moves to a filesystem without working locks; SQLite breaks there too.
 
 ### An Event only for a run that did something
-**Chose:** a run that failed or changed something logs `schedule_ran` with its `outcome`; one whose `Outcome` says `nothing` only writes its `schedule_run` row, which the Schedules page shows as its last run, and sends a `schedule` Nudge so an open page re-reads. A `feed_poll` match starts a Job, which logs its own. `schedule_set` logs `schedule_changed`.
+**Chose:** a run that failed or changed something logs `schedule_ran` with its `outcome`, except `retention`, which logs `history_pruned` when it pruned and nothing otherwise ([store.md](store.md)); one whose `Outcome` says `nothing` only writes its `schedule_run` row, which the Schedules page shows as its last run, and sends a `schedule` Nudge so an open page re-reads. A `feed_poll` match starts a Job, which logs its own. `schedule_set` logs `schedule_changed`.
 **Over:** an Event for every run.
 **Because:** `feed_poll` alone ran 96 times a day, burying Activity in runs that changed nothing. The table keeps the last 10 runs, so the history of a Schedule that mostly does nothing is short but its last run is always there.
 **Revisit if:** someone needs proof such a Schedule ran on a given day.

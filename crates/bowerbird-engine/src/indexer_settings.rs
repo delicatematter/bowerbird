@@ -22,9 +22,6 @@ pub struct IndexerSettings {
     /// How long the comb leaves a Part alone after its last search, unless a gap in a Feed opened
     /// since.
     pub comb_min_interval_hours: f64,
-    /// How long Bowerbird remembers a Release a Feed showed, so a later poll does not judge it
-    /// again.
-    pub seen_days: u32,
 }
 
 impl Default for IndexerSettings {
@@ -35,7 +32,6 @@ impl Default for IndexerSettings {
             comb_catch_up_per_hour: 30.0,
             comb_catch_up_hours: 12.0,
             comb_min_interval_hours: 24.0,
-            seen_days: 90,
         }
     }
 }
@@ -61,10 +57,6 @@ impl IndexerSettings {
     /// Seconds.
     pub fn comb_min_interval(&self) -> i64 {
         minutes(self.comb_min_interval_hours * 60.0)
-    }
-
-    pub(crate) fn seen_for(&self) -> i64 {
-        i64::from(self.seen_days) * 86_400
     }
 
     fn invalid(&self) -> Vec<ValidationError> {

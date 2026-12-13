@@ -60,6 +60,13 @@ pub fn recent(
     Ok((rows.collect::<Result<_, _>>()?, total))
 }
 
+/// When the oldest Event kept was logged; `None` while the log is empty.
+pub fn oldest_at(connection: &Connection) -> Result<Option<String>, StoreError> {
+    let oldest =
+        connection.query_row("SELECT min(happened_at) FROM event", [], |row| row.get(0))?;
+    Ok(oldest)
+}
+
 /// Oldest first: what a Sink reads to catch up. `None` reads from the start; an id the log
 /// does not hold reads nothing.
 pub fn after(

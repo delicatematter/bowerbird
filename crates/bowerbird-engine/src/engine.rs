@@ -4072,7 +4072,7 @@ fn rejudged_words(transition: &Transition) -> String {
     }
 }
 
-fn judged_step(judged: &Judged, profile: &CompiledProfile) -> NewStepResult {
+pub(crate) fn judged_step(judged: &Judged, profile: &CompiledProfile) -> NewStepResult {
     let mut step = NewStepResult::new(
         Stage::Decide,
         "rule chain",

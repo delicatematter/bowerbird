@@ -156,7 +156,7 @@
 
 ### Release id rule C
 **Chose:** `ReleaseId::with_site_id` hashes the Indexer, the name and, when the Listing has one, its `site_id`; without one the bytes hashed are exactly `ReleaseId::of`'s.
-**Over:** `(indexer, name)` alone, which takes a same-name re-upload as seen; `(indexer, site_id)`, where a renamed torrent keeps the old judgment and a reused id hides a new one for `seen_days`.
+**Over:** `(indexer, name)` alone, which takes a same-name re-upload as seen; `(indexer, site_id)`, where a renamed torrent keeps the old judgment and a reused id hides a new one for 14 days.
 **Because:** every distinct torrent gets its own id.
 **Revisit if:** a site changes its ids for the same torrent.
 
@@ -184,8 +184,8 @@
 **Because:** stopping at the Cursor makes a quiet poll one request. The publish date also stops a poll whose Cursor the Indexer has since deleted, which would otherwise read every page and open a false Gap. Polls run in a loop of their own, so one waiting on the Rate limit never holds up Jobs.
 **Revisit if:** a site's newest list skips Releases its search has.
 
-### Seen Release ids are forgotten after `indexers.seen_days`
-**Chose:** a table of every Release id a Feed showed, pruned at each poll to the last 90 days.
+### Seen Release ids are forgotten after 14 days
+**Chose:** a table of every Release id a Feed showed, pruned at each poll to the last 14 days (`feed::SEEN_FOR`), not a setting.
 **Over:** keeping them forever; judging only what is newer than the Cursor.
 **Because:** a busy Indexer shows thousands a day, and a Release older than a Cursor never comes back through a Feed. Pages after a Gap overlap what an earlier poll read, which the table filters.
 **Revisit if:** Feeds resurface old Releases under their old names.

@@ -6,7 +6,7 @@ use bowerbird_core::{Event, EventBus};
 use rusqlite::Connection;
 
 use crate::event_log;
-use crate::retention_settings::{EventLogSettings, JobHistorySettings};
+use crate::retention_settings::RetentionSettings;
 use crate::store::{Store, StoreError};
 
 /// Rows one batch deletes at most.
@@ -38,6 +38,23 @@ pub fn prune_events(connection: &Connection, before: i64, limit: u32) -> Result<
     Ok(deleted as u64)
 }
 
+/// A finished Job nothing still needs, ended before `?1` (Unix seconds).
+const UNNEEDED_JOB: &str = "
+    json_extract(job.body, '$.state') != 'running'
+    AND json_extract(job.body, '$.seeding_since') IS NULL
+    AND json_extract(job.body, '$.updated_at') < strftime('%Y-%m-%dT%H:%M:%SZ', ?1, 'unixepoch')
+    AND job.title_id NOT IN (SELECT title_id FROM want)
+    AND job.title_id NOT IN (SELECT title_id FROM warning WHERE title_id IS NOT NULL)
+    -- `refusal::untried` reads a refused Job's judged steps.
+    AND job.id NOT IN (SELECT job_id FROM refusal)
+    -- Its placing file may still be on disk; the row goes once the file does.
+    AND job.id NOT IN (SELECT job_id FROM placing)";
+
+/// A step judging one Release from one Indexer: most of a Job's rows. The engine's
+/// `judged_step` writes it; this crate cannot see that.
+const JUDGED_STEP: &str = "json_extract(step_result.body, '$.step') = 'rule chain'
+    AND json_extract(step_result.body, '$.release_name') IS NOT NULL";
+
 /// Deletes up to `limit` Jobs that ended before `before` (Unix seconds), with their Parts
 /// and step results; returns how many. Each Part's latest Job stays: the worker's search
 /// schedule reads when a Part was last searched from it.
@@ -48,24 +65,18 @@ pub fn prune_jobs(connection: &mut Connection, before: i64, limit: u32) -> Resul
          DELETE FROM temp.pruned_job;",
     )?;
     transaction.execute(
-        "INSERT INTO temp.pruned_job (id)
-         SELECT job.id FROM job
-         WHERE json_extract(job.body, '$.state') != 'running'
-           AND json_extract(job.body, '$.seeding_since') IS NULL
-           AND json_extract(job.body, '$.updated_at')
-               < strftime('%Y-%m-%dT%H:%M:%SZ', ?1, 'unixepoch')
-           AND job.title_id NOT IN (SELECT title_id FROM want)
-           AND job.title_id NOT IN (SELECT title_id FROM warning WHERE title_id IS NOT NULL)
-           AND job.id NOT IN (SELECT job_id FROM refusal)
-           -- Its placing file may still be on disk; the row goes once the file does.
-           AND job.id NOT IN (SELECT job_id FROM placing)
-           AND NOT EXISTS (
-               SELECT 1 FROM job_part AS mine
-               WHERE mine.job_id = job.id AND NOT EXISTS (
-                   -- Latest by id: Job ids are time-ordered (#193).
-                   SELECT 1 FROM job_part AS later
-                   WHERE later.part_id = mine.part_id AND later.job_id > mine.job_id))
-         ORDER BY json_extract(job.body, '$.updated_at') LIMIT ?2",
+        &format!(
+            "INSERT INTO temp.pruned_job (id)
+             SELECT job.id FROM job
+             WHERE {UNNEEDED_JOB}
+               AND NOT EXISTS (
+                   SELECT 1 FROM job_part AS mine
+                   WHERE mine.job_id = job.id AND NOT EXISTS (
+                       -- Latest by id: Job ids are time-ordered (#193).
+                       SELECT 1 FROM job_part AS later
+                       WHERE later.part_id = mine.part_id AND later.job_id > mine.job_id))
+             ORDER BY json_extract(job.body, '$.updated_at') LIMIT ?2"
+        ),
         (before, limit),
     )?;
     transaction.execute(
@@ -84,14 +95,62 @@ pub fn prune_jobs(connection: &mut Connection, before: i64, limit: u32) -> Resul
     Ok(deleted as u64)
 }
 
+/// Deletes the judged-Release steps of up to `limit` Jobs `prune_jobs` would delete;
+/// returns how many Jobs. Run once `prune_jobs` is done, those left are Parts' latest.
+/// Their search, choose, download client, placer, refuse and guard steps stay: what was
+/// searched, how many judged and what was taken.
+pub fn trim_jobs(connection: &mut Connection, before: i64, limit: u32) -> Result<u64, StoreError> {
+    let transaction = connection.transaction()?;
+    transaction.execute_batch(
+        "CREATE TEMP TABLE IF NOT EXISTS trimmed_job (id TEXT PRIMARY KEY);
+         DELETE FROM temp.trimmed_job;",
+    )?;
+    let trimmed = transaction.execute(
+        &format!(
+            "INSERT INTO temp.trimmed_job (id)
+             SELECT job.id FROM job
+             WHERE {UNNEEDED_JOB}
+               AND EXISTS (SELECT 1 FROM step_result
+                           WHERE step_result.job_id = job.id AND {JUDGED_STEP})
+             LIMIT ?2"
+        ),
+        (before, limit),
+    )?;
+    transaction.execute(
+        &format!(
+            "DELETE FROM step_result
+             WHERE job_id IN (SELECT id FROM temp.trimmed_job) AND {JUDGED_STEP}"
+        ),
+        [],
+    )?;
+    transaction.commit()?;
+    Ok(trimmed as u64)
+}
+
+/// Sinks, as `kind/id` (`SinkName`'s spelling), whose next Event was logged before
+/// `before` (Unix seconds): `prune_events` keeps it and everything after for them. A Sink
+/// whose cursor is null or names a gone Event holds nothing, here as in `prune_events`.
+pub fn holding_sinks(connection: &Connection, before: i64) -> Result<Vec<String>, StoreError> {
+    let mut statement = connection.prepare(
+        "SELECT sink_cursor.kind || '/' || sink_cursor.id FROM sink_cursor
+         JOIN event AS cursor ON cursor.id = json_extract(sink_cursor.body, '$.cursor')
+         WHERE (SELECT happened_at FROM event WHERE seq > cursor.seq ORDER BY seq LIMIT 1)
+               < strftime('%Y-%m-%dT%H:%M:%SZ', ?1, 'unixepoch')
+         ORDER BY 1",
+    )?;
+    let sinks = statement
+        .query_map([before], |row| row.get(0))?
+        .collect::<Result<_, _>>()?;
+    Ok(sinks)
+}
+
 /// What the `retention` Schedule runs. Apart from the Engine, since it never touches a
 /// Job's progress.
 #[derive(Debug, Clone)]
 pub struct Retention {
     store: Store,
     bus: EventBus,
-    events: EventLogSettings,
-    jobs: JobHistorySettings,
+    settings: RetentionSettings,
 }
 
 /// What a `retention` run deleted.
@@ -99,25 +158,23 @@ pub struct Retention {
 pub struct Pruned {
     pub events: u64,
     pub jobs: u64,
+    /// Jobs kept as a Part's latest that lost their judged-Release steps.
+    pub trimmed: u64,
+    /// Sinks, as `kind/id`, holding Events past `retention.events_days`.
+    pub held_by: Vec<String>,
 }
 
 impl Retention {
-    pub fn new(
-        store: Store,
-        bus: EventBus,
-        events: EventLogSettings,
-        jobs: JobHistorySettings,
-    ) -> Self {
+    pub fn new(store: Store, bus: EventBus, settings: RetentionSettings) -> Self {
         Self {
             store,
             bus,
-            events,
-            jobs,
+            settings,
         }
     }
 
-    /// Deletes what `events.keep_days` and `jobs.keep_days` let go, and logs
-    /// `history_pruned` when anything went.
+    /// Deletes what `retention.events_days` and `retention.jobs_days` let go, and logs
+    /// `history_pruned` when an Event or a Job went.
     pub async fn prune(&self, now: i64) -> Result<Pruned, StoreError> {
         let pruned = self.prune_batches(now).await?;
         if pruned.events + pruned.jobs > 0 {
@@ -134,34 +191,35 @@ impl Retention {
         Ok(pruned)
     }
 
-    /// Batch by batch, each its own store call, so Jobs and requests get the lock between.
     async fn prune_batches(&self, now: i64) -> Result<Pruned, StoreError> {
         let mut pruned = Pruned::default();
-        if let Some(before) = cutoff(now, self.jobs.keep_days) {
-            loop {
-                let deleted = self
-                    .store
-                    .call(move |c| prune_jobs(c, before, BATCH))
-                    .await?;
-                pruned.jobs += deleted;
-                if deleted < u64::from(BATCH) {
-                    break;
-                }
-            }
+        if let Some(before) = cutoff(now, self.settings.jobs_days) {
+            pruned.jobs = self.batches(move |c| prune_jobs(c, before, BATCH)).await?;
+            pruned.trimmed = self.batches(move |c| trim_jobs(c, before, BATCH)).await?;
         }
-        if let Some(before) = cutoff(now, self.events.keep_days) {
-            loop {
-                let deleted = self
-                    .store
-                    .call(move |c| prune_events(c, before, BATCH))
-                    .await?;
-                pruned.events += deleted;
-                if deleted < u64::from(BATCH) {
-                    break;
-                }
-            }
+        if let Some(before) = cutoff(now, self.settings.events_days) {
+            pruned.events = self
+                .batches(move |c| prune_events(c, before, BATCH))
+                .await?;
+            pruned.held_by = self.store.call(move |c| holding_sinks(c, before)).await?;
         }
         Ok(pruned)
+    }
+
+    /// Each batch its own store call, so Jobs and requests get the lock between; answers
+    /// the sum.
+    async fn batches<F>(&self, batch: F) -> Result<u64, StoreError>
+    where
+        F: Fn(&mut Connection) -> Result<u64, StoreError> + Clone + Send + 'static,
+    {
+        let mut total = 0;
+        loop {
+            let done = self.store.call(batch.clone()).await?;
+            total += done;
+            if done < u64::from(BATCH) {
+                return Ok(total);
+            }
+        }
     }
 }
 
@@ -227,11 +285,14 @@ mod tests {
                 )?;
                 prune_events(c, old + DAY, BATCH)?;
                 let count: i64 = c.query_row("SELECT count(*) FROM event", [], |r| r.get(0))?;
-                Ok(count)
+                Ok((count, holding_sinks(c, old + DAY)?, holding_sinks(c, old)?))
             })
             .await
             .unwrap();
-        assert_eq!(left, 3, "the cursor's Event and those after it stay");
+        let (count, holding, not_yet) = left;
+        assert_eq!(count, 3, "the cursor's Event and those after it stay");
+        assert_eq!(holding, ["webhook_sink/hook"]);
+        assert!(not_yet.is_empty(), "{not_yet:?}");
     }
 
     #[tokio::test]
@@ -343,33 +404,109 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn retention_logs_what_it_pruned() {
+    async fn a_kept_latest_job_past_the_cutoff_loses_only_its_judged_steps() {
+        let dir = tempfile::tempdir().unwrap();
+        let cutoff = date::now_seconds() - 90 * DAY;
+        let left = store(&dir)
+            .call(move |c| {
+                title(c, "title_a");
+                title(c, "title_wanted");
+                job(
+                    c,
+                    "job_old",
+                    "title_a",
+                    &["part_1"],
+                    "succeeded",
+                    cutoff - DAY,
+                );
+                job(
+                    c,
+                    "job_new",
+                    "title_a",
+                    &["part_2"],
+                    "succeeded",
+                    cutoff + DAY,
+                );
+                job(
+                    c,
+                    "job_wanted",
+                    "title_wanted",
+                    &["part_3"],
+                    "failed",
+                    cutoff - DAY,
+                );
+                c.execute(
+                    "INSERT INTO want (id, title_id, body) VALUES ('want_1', 'title_wanted', '{}')",
+                    [],
+                )?;
+                for job_id in ["job_old", "job_new", "job_wanted"] {
+                    for (n, release) in [(1, Some("Release.A")), (2, None)] {
+                        c.execute(
+                            "INSERT INTO step_result (id, job_id, body) VALUES (?1, ?2,
+                                 json_object('step', 'rule chain', 'release_name', ?3))",
+                            (format!("{job_id}_judged_{n}"), job_id, release),
+                        )?;
+                    }
+                }
+                assert_eq!(trim_jobs(c, cutoff, BATCH)?, 1);
+                assert_eq!(trim_jobs(c, cutoff, BATCH)?, 0);
+                Ok(ids(c, "SELECT id FROM step_result ORDER BY id"))
+            })
+            .await
+            .unwrap();
+        assert_eq!(
+            left,
+            [
+                "job_new_judged_1",
+                "job_new_judged_2",
+                "job_new_step",
+                // A rule chain that failed outright judged no Release.
+                "job_old_judged_2",
+                "job_old_step",
+                "job_wanted_judged_1",
+                "job_wanted_judged_2",
+                "job_wanted_step",
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn retention_logs_what_it_pruned_and_a_day_with_nothing_to_prune_adds_nothing() {
         let dir = tempfile::tempdir().unwrap();
         let retention = Retention::new(
             store(&dir),
             EventBus::default(),
-            EventLogSettings::default(),
-            JobHistorySettings::default(),
+            RetentionSettings::default(),
         );
         let now = date::now_seconds();
         retention
             .store
             .call(move |c| {
-                event_at(c, now - 400 * 86_400, &[]);
-                event_at(c, now - 2 * 86_400, &[]);
+                event_at(c, now - 400 * DAY, &[]);
+                event_at(c, now - 2 * DAY, &[]);
                 Ok(())
             })
             .await
             .unwrap();
         let pruned = retention.prune(now).await.unwrap();
-        assert_eq!(pruned, Pruned { events: 1, jobs: 0 });
-        let again = retention.prune(now + 60).await.unwrap();
+        assert_eq!(
+            pruned,
+            Pruned {
+                events: 1,
+                ..Pruned::default()
+            }
+        );
+        let again = retention.prune(now + DAY).await.unwrap();
         assert_eq!(again, Pruned::default(), "nothing more to prune");
-        let names = retention
+        let (names, oldest) = retention
             .store
-            .call(|c| Ok(ids(c, "SELECT name FROM event ORDER BY seq")))
+            .call(|c| {
+                let names = ids(c, "SELECT name FROM event ORDER BY seq");
+                Ok((names, event_log::oldest_at(c)?))
+            })
             .await
             .unwrap();
         assert_eq!(names, ["feed_gap", "history_pruned"]);
+        assert_eq!(oldest, Some(date::timestamp(now - 2 * DAY)));
     }
 }

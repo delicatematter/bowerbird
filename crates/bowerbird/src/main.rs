@@ -113,12 +113,7 @@ fn app(mut settings: Settings, folders: &Folders, secrets: Secrets) -> anyhow::R
         secrets.clone(),
     )?;
     bowerbird_auth::register(&mut registry, &auth)?;
-    let retention = Retention::new(
-        store.clone(),
-        bus.clone(),
-        settings.section()?,
-        settings.section()?,
-    );
+    let retention = Retention::new(store.clone(), bus.clone(), settings.section()?);
     let mut engine_settings: bowerbird_engine::EngineSettings = settings.section()?;
     let own_folders = own_folders
         .with("the Config folder", config_dir.clone())

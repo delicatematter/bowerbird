@@ -3,36 +3,25 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
-pub struct EventLogSettings {
+pub struct RetentionSettings {
     /// How long the event log keeps an Event. Events an open Want, open Warning, Refusal or
     /// unfinished Sink still needs stay longer. 0: kept forever.
-    pub keep_days: u32,
-}
-
-impl Default for EventLogSettings {
-    fn default() -> Self {
-        Self { keep_days: 365 }
-    }
-}
-
-impl bowerbird_settings::SettingsSection for EventLogSettings {
-    const KEY: &'static str = "events";
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(default, deny_unknown_fields)]
-pub struct JobHistorySettings {
+    pub events_days: u32,
     /// How long a finished Job and its steps are kept after it ended. A Job still seeding, one an
-    /// open Want, Warning or Refusal needs, and each Part's latest Job stay. 0: kept forever.
-    pub keep_days: u32,
+    /// open Want, Warning or Refusal needs, and each Part's latest Job stay; the latest loses the
+    /// judgment of each Release it saw. 0: kept forever.
+    pub jobs_days: u32,
 }
 
-impl Default for JobHistorySettings {
+impl Default for RetentionSettings {
     fn default() -> Self {
-        Self { keep_days: 90 }
+        Self {
+            events_days: 365,
+            jobs_days: 90,
+        }
     }
 }
 
-impl bowerbird_settings::SettingsSection for JobHistorySettings {
-    const KEY: &'static str = "jobs";
+impl bowerbird_settings::SettingsSection for RetentionSettings {
+    const KEY: &'static str = "retention";
 }

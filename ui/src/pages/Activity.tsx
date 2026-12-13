@@ -24,6 +24,7 @@ import {
   WANT_STATE_LABEL,
   configItemWords,
   countOf,
+  dateLabel,
   missedLead,
   episodeCode,
   episodesLabel,
@@ -134,6 +135,7 @@ export function Activity() {
           </tbody>
         </table>
       )}
+      {logged.value.oldest_at && <p className="muted">since {dateLabel(logged.value.oldest_at)}</p>}
     </section>
   );
 }

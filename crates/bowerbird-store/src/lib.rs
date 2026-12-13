@@ -19,6 +19,6 @@ pub mod warning;
 
 pub use operations::{DatedPart, PartGroup, by_season, check_profile, register};
 pub use retention::{Pruned, Retention};
-pub use retention_settings::{EventLogSettings, JobHistorySettings};
+pub use retention_settings::RetentionSettings;
 pub use store::{OpenError, Store, StoreError, TABLES, Tables};
 pub use want_settings::WantSettings;

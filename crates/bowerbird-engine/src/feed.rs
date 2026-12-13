@@ -260,6 +260,9 @@ pub(crate) fn unseen(
     Ok(new)
 }
 
+/// Seconds a Release a Feed showed is remembered, so a later poll does not judge it again.
+pub(crate) const SEEN_FOR: i64 = 14 * 86_400;
+
 /// Remembers `releases` as seen at `now`, and forgets what was seen before `forget_before`.
 pub(crate) fn see(
     connection: &Connection,

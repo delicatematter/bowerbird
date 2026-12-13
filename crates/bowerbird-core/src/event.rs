@@ -293,8 +293,8 @@ pub enum Event {
         id: ConfigItemId,
         reason: String,
     },
-    /// Retention deleted Events and finished Jobs older than `events.keep_days` and
-    /// `jobs.keep_days`.
+    /// Retention deleted Events and finished Jobs older than `retention.events_days` and
+    /// `retention.jobs_days`.
     HistoryPruned {
         events: u64,
         jobs: u64,

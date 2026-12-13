@@ -41,6 +41,8 @@ pub struct EventListOutput {
     /// The name of each User and Token an Event's `by` holds: a User's display name, else
     /// their email; a Token's name, kept once it is revoked. A removed User is absent (#725).
     pub callers: BTreeMap<String, CallerName>,
+    /// RFC 3339, UTC: when the oldest Event kept was logged. Absent while the log is empty.
+    pub oldest_at: Option<String>,
 }
 
 pub struct EventList {
@@ -64,17 +66,18 @@ impl Operation for EventList {
             offset: input.offset.get(),
             limit: input.limit.get(),
         };
-        let (events, total, callers) = self
+        let (events, total, callers, oldest_at) = self
             .store
             .call(move |connection| {
                 let (events, total) = event_log::recent(connection, &query)?;
                 let callers = caller_names(connection, events.iter().filter_map(|e| e.event.by()))?;
-                Ok((events, total, callers))
+                Ok((events, total, callers, event_log::oldest_at(connection)?))
             })
             .await?;
         Ok(EventListOutput {
             page: Page::new(events, total, input.offset),
             callers,
+            oldest_at,
         })
     }
 }

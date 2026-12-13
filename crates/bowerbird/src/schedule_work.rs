@@ -96,15 +96,20 @@ fn prune(r: Retention) -> Work {
                 .prune(run.started_at)
                 .await
                 .map_err(|e| e.to_string())?;
-            let said = format!(
+            let n = |n: u64| usize::try_from(n).unwrap_or(usize::MAX);
+            let mut said = format!(
                 "{} and {} pruned",
-                count(
-                    usize::try_from(pruned.events).unwrap_or(usize::MAX),
-                    "Event"
-                ),
-                count(usize::try_from(pruned.jobs).unwrap_or(usize::MAX), "Job")
+                count(n(pruned.events), "Event"),
+                count(n(pruned.jobs), "Job")
             );
-            Ok(Outcome::nothing_if(pruned.events + pruned.jobs == 0, said))
+            if pruned.trimmed > 0 {
+                said.push_str(&format!(", {} trimmed", count(n(pruned.trimmed), "Job")));
+            }
+            if !pruned.held_by.is_empty() {
+                said.push_str(&format!(", held by {}", pruned.held_by.join(", ")));
+            }
+            // `history_pruned` is its record: a `schedule_ran` beside it would say it twice.
+            Ok(Outcome::nothing_if(true, said))
         }
     })
 }
