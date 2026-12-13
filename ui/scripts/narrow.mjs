@@ -157,6 +157,18 @@ const OVERFLOW = (width) => `(() => {
     \`\${el.tagName.toLowerCase()}\${el.className && typeof el.className === 'string' ? '.' + el.className.trim().split(/\\s+/).join('.') : ''} "\${(el.textContent ?? '').trim().slice(0, 40)}" right \${Math.round(el.getBoundingClientRect().right)}\`) };
 })()`;
 
+/** What is wrong with the add dialog at `width`, or "": past the window, something inside past its edge, or Add out of view. */
+const DIALOG = (width) => `(() => {
+  const dialog = document.querySelector('.add-dialog');
+  const box = dialog.getBoundingClientRect();
+  if (box.left < -1 || box.right > ${width} + 1) return \`the dialog is \${Math.round(box.width)} px wide, from \${Math.round(box.left)} to \${Math.round(box.right)}\`;
+  const out = [...dialog.querySelectorAll('*')].filter((el) => el.getBoundingClientRect().right > box.right + 1);
+  if (out.length > 0) return \`past the dialog's edge: \${out.slice(0, 3).map((el) => el.tagName.toLowerCase() + ' "' + (el.textContent ?? '').trim().slice(0, 30) + '"').join('; ')}\`;
+  const add = dialog.querySelector('button[type=submit]')?.getBoundingClientRect();
+  if (!add) return 'no Add button in the dialog';
+  return add.bottom > innerHeight ? \`Add is below the window (\${Math.round(add.bottom)} of \${innerHeight})\` : '';
+})()`;
+
 async function main() {
   const { chrome, profile, cdp } = await launch();
   const failures = [];
@@ -193,7 +205,11 @@ async function main() {
       ...fulfilled.items.map((event) => ({ name: `want-fulfilled-${event.want.title.name}`, path: `/wants/${event.want.id}` })),
       ...warnings.items.map((warning) => ({ name: `warning-${warning.kind}`, path: `/settings/warnings/${warning.id}` })),
       { name: "search", path: "/", search: "severance" },
-      { name: "add-dialog", path: "/", search: "breaking bad", add: true },
+      // `add` is the result's KindTag (KIND_LABEL): a show's dialog holds the episode switch and seasons.
+      { name: "add-dialog-film", path: "/", search: "breaking bad", add: "Film" },
+      { name: "add-dialog-show", path: "/", search: "breaking bad", add: "Show" },
+      // Every season listed: the list scrolls inside the dialog and Add stays in view.
+      { name: "add-dialog-show-seasons", path: "/", search: "breaking bad", add: "Show", seasons: true },
     ];
 
     for (const page of pages) {
@@ -212,8 +228,18 @@ async function main() {
             throw new Error(`${error.message}; the panel: ${await tab.evaluate("document.querySelector('.search-panel')?.innerText ?? 'no panel'")}`);
           });
           if (page.add) {
-            await tab.evaluate("[...document.querySelectorAll('.search-panel .search-row')].find((row) => !row.querySelector('.pill'))?.querySelector('.search-main')?.click()");
+            const chose = await tab.evaluate(`(() => {
+              const row = [...document.querySelectorAll('.search-panel .search-row')]
+                .find((row) => !row.querySelector('.pill') && row.querySelector('.kind')?.textContent === ${JSON.stringify(page.add)});
+              row?.querySelector('.search-main')?.click();
+              return !!row;
+            })()`);
+            if (!chose) throw new Error(`${page.name}: no ${page.add} to add among the results for "${page.search}"`);
             await tab.until("the add dialog", "!!document.querySelector('.add-dialog') && !document.querySelector('.add-dialog .loading')");
+            if (page.seasons) {
+              await tab.evaluate("document.querySelector('.add-dialog .segmented button:last-child')?.click()");
+              await tab.until("the season list", "!!document.querySelector('.add-dialog .scope-seasons')");
+            }
           }
           await tab.settled(page.path);
         }
@@ -221,8 +247,12 @@ async function main() {
           const cut = await tab.evaluate(CUT_SELECTS);
           if (cut.length > 0) failures.push(`${page.name} (${page.path}) cuts a select to less than its choice: ${cut.join(", ")}`);
           const seen = await tab.evaluate(OVERFLOW(width));
+          // The dialog is fixed, so the page's width never counts it.
+          const dialog = page.add && (await tab.evaluate(DIALOG(width)));
           if (seen.width > width) {
             failures.push(`${page.name} (${page.path}) is ${seen.width} px wide at ${width}: ${seen.culprits.join("; ")}`);
+          } else if (dialog) {
+            failures.push(`${page.name} (${page.path}): ${dialog}`);
           } else console.log(`ok: ${page.name} fits ${width} px`);
         }
         const posters = page.name === "library" && width === NARROW;

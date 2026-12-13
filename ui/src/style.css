@@ -1861,6 +1861,16 @@ tr.arrived {
   gap: 10px;
 }
 
+/* On a phone the two choices are wider than the dialog: a label wraps rather than cut it. */
+.scope .segmented {
+  max-width: 100%;
+}
+
+.scope .segmented button {
+  padding-block: 4px;
+  white-space: normal;
+}
+
 .scope-seasons,
 .scope-episodes {
   display: grid;
@@ -2561,10 +2571,6 @@ button.help-mark:focus-visible {
   margin-left: 16px;
 }
 
-.field-group > .muted {
-  padding-left: 16px;
-}
-
 .attribution p {
   margin: 4px 0;
 }
@@ -2587,6 +2593,8 @@ button.help-mark:focus-visible {
   inset: 0;
   z-index: 50;
   display: grid;
+  /* An auto column grows to the dialog's content and carries the dialog past the window. */
+  grid-template-columns: minmax(0, 1fr);
   place-items: start center;
   padding: 10vh 16px 16px;
   overflow-y: auto;

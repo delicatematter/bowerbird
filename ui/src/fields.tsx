@@ -324,6 +324,31 @@ function Group(props: { field: Field; access: Access; name: string; value: unkno
   const { field, access, name, value, about } = props;
   const unset = value === null || value === undefined;
   const disabled = access.disabled || field.locked != null;
+  const locked = field.locked && (
+    <Tooltip text={field.locked} clear={CLEAR} focusable>
+      <span className="pill pill-off">locked</span>
+    </Tooltip>
+  );
+  // Unset: one row like any key.
+  if (unset) {
+    return (
+      <div className="field" data-key={field.key}>
+        <span className="field-key">
+          <code>{name}</code>
+          <HelpMark field={field} name={name} id={about} />
+        </span>
+        <div className="field-value">
+          {access.inForce?.(field) ?? <span className="pill pill-off">Unset</span>}
+          {field.nullable && (
+            <button type="button" className="link" aria-label={`Set ${name}`} disabled={disabled} onClick={() => access.write(field.key, defaults(field))}>
+              Set
+            </button>
+          )}
+          {locked}
+        </div>
+      </div>
+    );
+  }
   return (
     <fieldset className="field-group" data-key={field.key}>
       <legend>
@@ -332,26 +357,15 @@ function Group(props: { field: Field; access: Access; name: string; value: unkno
           <HelpMark field={field} name={name} id={about} />
         </span>
         {field.nullable && (
-          <button
-            type="button"
-            className="link"
-            disabled={disabled}
-            onClick={() => access.write(field.key, unset ? defaults(field) : null)}
-          >
-            {unset ? "Set" : "Unset"}
+          <button type="button" className="link" aria-label={`Remove ${name}`} disabled={disabled} onClick={() => access.write(field.key, null)}>
+            Remove
           </button>
         )}
-        {field.locked && (
-          <Tooltip text={field.locked} clear={CLEAR} focusable>
-            <span className="pill pill-off">locked</span>
-          </Tooltip>
-        )}
+        {locked}
       </legend>
-      {unset ? (
-        <span className="muted">{access.inForce?.(field) ?? "not set"}</span>
-      ) : (
-        field.fields.map((child) => <FieldEditor key={child.key} field={child} access={access} />)
-      )}
+      {field.fields.map((child) => (
+        <FieldEditor key={child.key} field={child} access={access} />
+      ))}
     </fieldset>
   );
 }
