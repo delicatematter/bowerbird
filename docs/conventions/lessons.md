@@ -16,6 +16,7 @@ What has bitten us, one line each, and what to do instead. Lessons, not rules: n
 - A Live stream outlived its Session (#683): a long-lived connection checks its credential again every tick.
 - A worker wrote a choice judged under the old Profile (#679, #674): a write resting on a read made before an await reads it again in its transaction and starts over if it moved.
 - A row keyed by its list index showed the next item's key as removed once an earlier item went (#709): follow a list item by identity, never by its index.
+- `read_only` Warnings were raised by the reads that met the Root, so which ones showed depended on the pages someone had opened (#776): the change of state raises a Warning; a read writes nothing.
 - A Root's last scan lived in statics, so a restart showed an older one (#682): what a page shows after a restart lives in the store.
 - Splitting `send_limited` left a public half that skipped the limit (#696): let the type carry the proof.
 - A wall-clock read where the caller passed `now` turned main red (#510): use the `now` you were handed, in every helper too.

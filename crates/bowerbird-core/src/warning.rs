@@ -98,8 +98,8 @@ text_enum! {
         /// can write there closes it too.
         ReadOnly = "read_only",
         /// The download client is off (none configured, said at start) or a call to it
-        /// found it unavailable (`reason`): one at a time. It takes no answer: the client's next answer
-        /// closes it.
+        /// found it unavailable (`reason`): one at a time. It takes no answer: the client's
+        /// next answer closes it.
         ClientUnavailable = "client_unavailable",
     }
 }
