@@ -73,6 +73,11 @@ fn screens(title_id: &str, event_id: &str) -> Vec<Screen> {
             walks: &["job"],
         },
         Screen {
+            name: "A Title's Jobs",
+            run: Run::Operation("job_list", json!({"title_id": title_id})),
+            walks: &[],
+        },
+        Screen {
             name: "Events",
             run: Run::Operation("event_list", json!({})),
             // Counted, and read newest first by `seq` up to the page's limit.
@@ -285,7 +290,8 @@ async fn every_page_finds_its_rows_through_an_index() {
                      'state', 'running', 'release', NULL, 'offered', json_array(),
                      'take', NULL, 'client_download_id', NULL, 'seeding_since', NULL,
                      'searches', 1, 'started_at', '2026-01-01T00:00:00Z',
-                     'updated_at', '2026-01-01T00:00:00Z', 'choose_at', NULL))",
+                     'updated_at', '2026-01-01T00:00:00Z', 'choose_at', NULL,
+                     'replaced', json_array()))",
                 (title_id.as_str(), JobId::generate().as_str()),
             )?;
             let event_id =

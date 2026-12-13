@@ -77,6 +77,7 @@ import {
 import { ProfileSetting } from "../profile-select";
 import { type Frame, framesOf } from "../frames";
 import { AttemptPick, picksChanged } from "./OnDisk";
+import { History } from "./TitleHistory";
 import { Tooltip } from "../tooltip";
 
 /** Whether a change from the Live stream touches this Title: an Event naming it, its metadata read again, a Job
@@ -272,6 +273,7 @@ export function TitlePage(props: { titleId: string; onTab: (lit: LitTab) => void
       )}
 
       <Unchecked files={files} />
+      <History title={title} />
     </article>
   );
 }

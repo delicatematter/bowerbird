@@ -1,11 +1,13 @@
 use std::collections::{BTreeMap, HashMap};
 
-use bowerbird_core::id::{JobId, MediaPathId, PartId, ProfileId, RefusalId, TitleId, WantId};
+use bowerbird_core::id::{
+    IndexerId, JobId, MediaPathId, PartId, ProfileId, RefusalId, TitleId, WantId,
+};
 use bowerbird_core::plugin::{ClientDownload, ClientDownloadId};
 use bowerbird_core::{
     CallContext, ErrorKind, EventBus, Limit, NoInput, Offset, Operation, OperationError, Page,
-    Part, PartNumber, Registry, RegistryError, Title, Want, WantState, Warning, WarningKind, date,
-    text_enum,
+    Part, PartNumber, Quality, Registry, RegistryError, Title, Want, WantState, Warning,
+    WarningKind, date, text_enum,
 };
 use bowerbird_library::media_file::{self, MediaFile};
 use bowerbird_library::media_path_storage::read_only_media_path_of;
@@ -18,7 +20,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::engine::{Engine, judge_held};
 use crate::feed::Feed;
-use crate::job::{self, Job, JobState, StepResult};
+use crate::job::{self, Job, JobRow, JobState, StepResult};
 use crate::match_attempt::{self, MatchAttempt};
 use crate::refusal::{self, Refusal};
 
@@ -700,7 +702,11 @@ impl Operation for TitleGet {
                     summary,
                     want,
                     read_only_media_path,
-                    jobs: job::list(connection, &running)?.0,
+                    jobs: job::list(connection, &running)?
+                        .0
+                        .into_iter()
+                        .map(|row| row.job)
+                        .collect(),
                     file_gone: warning::open_about(
                         connection,
                         &warning::Subject::Title(id.clone()),
@@ -790,6 +796,14 @@ pub struct JobSummary {
     pub last_step: Option<StepResult>,
     /// `want_id` is still a Want: one fulfilled or cancelled since is gone.
     pub want_open: bool,
+    /// The chosen Release's Indexer.
+    pub indexer_id: Option<IndexerId>,
+    /// The chosen Release's whole size, when the Indexer said.
+    pub release_bytes: Option<u64>,
+    /// The chosen Release's Quality, as its name says.
+    pub release_quality: Option<Quality>,
+    /// The media files its placements replaced: what an upgrade took the place of.
+    pub replaced: Vec<MediaFile>,
 }
 
 /// The Title, read once per list.
@@ -806,26 +820,34 @@ fn title_of(
     Ok(title)
 }
 
-fn summarize(connection: &Connection, jobs: Vec<Job>) -> Result<Vec<JobSummary>, StoreError> {
+fn summarize(connection: &Connection, rows: Vec<JobRow>) -> Result<Vec<JobSummary>, StoreError> {
     let mut titles = BTreeMap::new();
-    let mut summaries = Vec::with_capacity(jobs.len());
-    for job in jobs {
+    let mut summaries = Vec::with_capacity(rows.len());
+    for JobRow {
+        job,
+        release,
+        replaced,
+        ..
+    } in rows
+    {
         let title = title_of(connection, &mut titles, &job.title_id)?;
         let want_open = match &job.want_id {
             Some(id) => want::exists(connection, id)?,
             None => false,
         };
-        let refusals = job::refusals(connection, &job.id)?;
-        let needs_help = job::left_needs_help(connection, &job.id)?;
-        let last_step = job::last_step(connection, &job.id)?;
+        let parser = bowerbird_parser::for_kind(title.kind);
         summaries.push(JobSummary {
+            indexer_id: release.as_ref().map(|release| release.indexer_id.clone()),
+            release_bytes: release.as_ref().and_then(|release| release.bytes),
+            release_quality: release.map(|release| parser.parse(&release.name).quality),
+            replaced: media_file::of_ids(connection, &replaced)?,
+            refusals: job::refusals(connection, &job.id)?,
+            needs_help: job::left_needs_help(connection, &job.id)?,
+            last_step: job::last_step(connection, &job.id)?,
             part_numbers: part_numbers(connection, &job.part_ids)?,
             want_open,
             job,
             title,
-            refusals,
-            needs_help,
-            last_step,
         });
     }
     Ok(summaries)
@@ -837,8 +859,9 @@ pub struct JobList {
 
 impl Operation for JobList {
     const NAME: &'static str = "job_list";
-    const DESCRIPTION: &'static str =
-        "List Jobs, last changed first, each with its Title and its Parts' season and number.";
+    const DESCRIPTION: &'static str = "List Jobs, last changed first, each with its Title, its Parts' season and number, \
+        its chosen Release's Indexer, size and Quality, and the media files it replaced \
+        (`replaced`: an upgrade's old files, with their Quality and size).";
     const READ_ONLY: bool = true;
     type Input = JobListInput;
     type Output = JobListOutput;

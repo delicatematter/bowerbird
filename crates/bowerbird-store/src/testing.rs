@@ -94,7 +94,8 @@ pub(crate) fn job(
                  'title_id', ?2, 'want_id', NULL, 'stage', 'decide', 'state', ?3,
                  'release', NULL, 'offered', json_array(), 'take', NULL,
                  'client_download_id', NULL, 'seeding_since', NULL, 'searches', 1,
-                 'started_at', ?4, 'updated_at', ?4, 'choose_at', NULL))",
+                 'started_at', ?4, 'updated_at', ?4, 'choose_at', NULL,
+                 'replaced', json_array()))",
             (id, title_id, state, date::timestamp(at)),
         )
         .unwrap();

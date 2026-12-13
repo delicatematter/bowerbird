@@ -1622,6 +1622,10 @@ main {
   color: var(--mute);
 }
 
+.history .table-scroll {
+  margin: 0 6px 6px;
+}
+
 .season .episodes {
   margin: 0 4px 6px;
   width: calc(100% - 8px);

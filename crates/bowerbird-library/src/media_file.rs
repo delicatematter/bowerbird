@@ -579,8 +579,8 @@ pub struct MediaFile {
     pub unchecked: Option<Unchecked>,
     /// RFC 3339, UTC: when it was recorded, or last recorded again at its path.
     pub added_at: String,
-    /// The file an upgrade put in its place; its own is gone from the Library. Stored, not
-    /// served: every served file is live.
+    /// The file an upgrade put in its place; its own is gone from the Library. Left out of
+    /// the schema: only `job_list`'s `replaced` serves a replaced file.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(skip)]
     pub replaced_by: Option<MediaFileId>,
@@ -682,6 +682,15 @@ fn read_one(connection: &Connection, id: &MediaFileId) -> Result<Option<MediaFil
         [id],
     )?
     .pop())
+}
+
+/// The rows of `ids`, in that order: live, replaced or gone.
+pub fn of_ids(connection: &Connection, ids: &[MediaFileId]) -> Result<Vec<MediaFile>, StoreError> {
+    let mut files = Vec::with_capacity(ids.len());
+    for id in ids {
+        files.extend(read_one(connection, id)?);
+    }
+    Ok(files)
 }
 
 /// The Part's media files that nothing replaced, newest first. More than one only when a

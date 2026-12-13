@@ -26,7 +26,7 @@ import {
   configItemWords,
   countOf,
   dateLabel,
-  missedLead,
+  endedReason,
   episodeCode,
   episodesLabel,
   jobWord,
@@ -323,10 +323,7 @@ function jobPhrase(job: JobSummary): string {
     return collecting && job.choose_at ? `chooses ${timeLabel(job.choose_at)}` : "";
   }
   const last = job.last_step;
-  if (job.state === "failed" && last) {
-    // A miss's reason also names the closest Release and the unsearched; its Steps show those.
-    return last.detail?.name === "missed" ? missedLead(last.detail.missed) : last.reason;
-  }
+  if (job.state === "failed" && last) return endedReason(last);
   if (job.state === "succeeded" && refused > 0) return `try ${refused + 1}`;
   return "";
 }

@@ -715,7 +715,8 @@ async fn the_worker_matches_and_searches_on_its_own() {
 }
 
 /// Issue #80: with a 720p file on disk, a 1080p release short of the target is taken, then
-/// one on target, and nothing after that is: an on-target file is never replaced.
+/// one on target, and nothing after that is: an on-target file is never replaced. Each
+/// Job's `job_list` row names what it took and the file it replaced (#775).
 #[tokio::test]
 async fn upgrades_climb_the_levels_to_the_target_and_retire_the_old_file() {
     let h = harness(false);
@@ -817,8 +818,73 @@ async fn upgrades_climb_the_levels_to_the_target_and_retire_the_old_file() {
 
     *offered.lock().unwrap() = vec![sized("Dune.2021.1080p.BluRay.REMUX-GROUP", 8 * GB)];
     assert!(
-        engine.search_title(title_id).await.unwrap().is_empty(),
+        engine
+            .search_title(title_id.clone())
+            .await
+            .unwrap()
+            .is_empty(),
         "searched past a file on target"
+    );
+
+    // #775: the Title page's History, from `job_list`, newest first; it reads no step
+    // result, so Retention's trim changes nothing.
+    h.store
+        .call(|c| Ok(c.execute("DELETE FROM step_result", [])?))
+        .await
+        .unwrap();
+    let mut registry = bowerbird_core::Registry::default();
+    bowerbird_engine::register(&mut registry, &engine, &h.store).unwrap();
+    let context = bowerbird_core::CallContext {
+        caller: bowerbird_core::Caller::User(bowerbird_core::id::UserId::generate()),
+    };
+    let listed = registry
+        .call(
+            context,
+            "job_list",
+            serde_json::json!({"title_id": title_id}),
+        )
+        .await
+        .unwrap();
+    let rows: Vec<_> = listed["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|job| {
+            let replaced = &job["replaced"][0];
+            (
+                job["state"].as_str().unwrap().to_owned(),
+                job["release_name"].as_str().unwrap().to_owned(),
+                job["release_quality"]["resolution"].clone(),
+                job["release_bytes"].as_u64(),
+                job["indexer_id"].as_str().unwrap().to_owned(),
+                replaced["quality"]["resolution"].clone(),
+                replaced["bytes"].as_u64(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            (
+                "succeeded".to_owned(),
+                "Dune.2021.1080p.BluRay-GROUP".to_owned(),
+                serde_json::json!("1080p"),
+                Some(8 * GB),
+                "fake".to_owned(),
+                serde_json::json!("1080p"),
+                Some(6 * GB),
+            ),
+            (
+                "succeeded".to_owned(),
+                "Dune.2021.1080p.WEB-DL-GROUP".to_owned(),
+                serde_json::json!("1080p"),
+                Some(6 * GB),
+                "fake".to_owned(),
+                serde_json::json!("720p"),
+                Some(4),
+            ),
+        ],
+        "{listed}"
     );
 }
 

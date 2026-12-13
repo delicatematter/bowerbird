@@ -126,6 +126,8 @@ pub(crate) struct JobRecord {
     pub started_at: String,
     pub updated_at: String,
     pub choose_at: Option<String>,
+    /// The media files its placements replaced: what an upgrade took the place of.
+    pub replaced: Vec<MediaFileId>,
 }
 
 impl JobRecord {
@@ -150,6 +152,7 @@ impl JobRecord {
             release: self.release,
             offered: self.offered,
             take: self.take,
+            replaced: self.replaced,
         }
     }
 }
@@ -309,6 +312,8 @@ pub(crate) struct JobRow {
     pub offered: Vec<Release>,
     /// The one Release a person asked for by name.
     pub take: Option<String>,
+    /// The media files its placements replaced.
+    pub replaced: Vec<MediaFileId>,
 }
 
 /// A Release a collecting Job keeps for one of its Parts until it chooses.
@@ -494,6 +499,7 @@ pub(crate) fn start_in(
                 started_at: now.clone(),
                 updated_at: now,
                 choose_at: None,
+                replaced: Vec::new(),
             },
         )?;
         for (part_id, state) in parts {
@@ -582,11 +588,6 @@ pub(crate) fn apply(
         record.seeding_since = Some(date::timestamp(now));
     }
     record.updated_at = date::timestamp(now);
-    write(transaction, &record)?;
-    match &transition.collect {
-        Some(collect) => self::collect(transaction, &job.id, &job.part_ids, collect)?,
-        None => forget_collected(transaction, &job.part_ids)?,
-    }
     if let Some(refused) = &transition.refused {
         refusal::record(transaction, &job.id, refused)?;
     }
@@ -636,7 +637,14 @@ pub(crate) fn apply(
                 }
             }
             media_file::replace(transaction, &old.id, &id)?;
+            record.replaced.push(old.id);
         }
+    }
+    write(transaction, &record)?;
+    // After the write: `collect` reads the record again to set `choose_at`.
+    match &transition.collect {
+        Some(collect) => self::collect(transaction, &job.id, &job.part_ids, collect)?,
+        None => forget_collected(transaction, &job.part_ids)?,
     }
     let upgraded = if transition.retire {
         transition.media_files.clone()
@@ -1047,7 +1055,7 @@ pub(crate) struct Filter {
 pub(crate) fn list(
     connection: &Connection,
     filter: &Filter,
-) -> Result<(Vec<Job>, u32), StoreError> {
+) -> Result<(Vec<JobRow>, u32), StoreError> {
     let mut sql = String::from("WHERE 1 = 1");
     let mut params: Vec<rusqlite::types::Value> = Vec::new();
     if let Some(want_id) = &filter.want_id {
@@ -1072,10 +1080,9 @@ pub(crate) fn list(
     let page =
         format!("{sql} ORDER BY json_extract(body, '$.updated_at') DESC, id DESC LIMIT ? OFFSET ?");
     let mut jobs = Vec::new();
-    for row in rows(connection, &page, params_from_iter(params))? {
-        let mut job = row.job;
-        with_download(connection, &mut job)?;
-        jobs.push(job);
+    for mut row in rows(connection, &page, params_from_iter(params))? {
+        with_download(connection, &mut row.job)?;
+        jobs.push(row);
     }
     Ok((jobs, total))
 }

@@ -1,0 +1,93 @@
+import { MAX_PAGE, call } from "../api";
+import { useLoad } from "../common";
+import { type LiveMessage, named } from "../live";
+import { Tooltip } from "../tooltip";
+import type { JobListOutput, JobSummary, MediaFile, Title } from "../types";
+import { countOf, dateLabel, endedReason, episodesLabel, jobWord, qualityLabel, sizeLabel, timeLabel } from "../words";
+
+function refreshes(title: Title) {
+  return (change: LiveMessage) =>
+    change.kind === "event"
+      ? named(change.event).titles.includes(title.id)
+      : change.kind === "nudge" && change.nudge.name === "job";
+}
+
+/** The Title's ended Jobs, newest first, folded at the page's foot; absent while it has none. */
+export function History({ title }: { title: Title }) {
+  const loaded = useLoad(
+    `job_list:title:${title.id}`,
+    () => call<JobListOutput>("job_list", { title_id: title.id, limit: MAX_PAGE }),
+    refreshes(title),
+  );
+  if (loaded.status !== "ready") return null;
+  const jobs = loaded.value.items.filter((job) => job.state !== "running");
+  if (jobs.length === 0) return null;
+  return (
+    <details className="season history">
+      <summary>
+        <h2>History</h2>
+        <span className="count">{countOf(jobs.length, "Job")}</span>
+      </summary>
+      <div className="table-scroll">
+        <table className="data stack">
+          <thead>
+            <tr>
+              <th>When</th>
+              <th>State</th>
+              <th>Release</th>
+              <th>Quality</th>
+              <th className="num">Size</th>
+              <th>Indexer</th>
+              <th>Replaced</th>
+            </tr>
+          </thead>
+          <tbody>
+            {jobs.map((job) => (
+              <Row key={job.id} job={job} />
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </details>
+  );
+}
+
+function Row({ job }: { job: JobSummary }) {
+  const { word, tone } = jobWord(job, false);
+  return (
+    <tr>
+      <td data-label="When">
+        <Tooltip text={timeLabel(job.updated_at)} focusable>
+          {dateLabel(job.updated_at)}
+        </Tooltip>
+      </td>
+      <td data-label="State">
+        <span className={`pill pill-${tone}`}>{word}</span>
+      </td>
+      <td data-label="Release">
+        {job.part_numbers.length > 0 && <b>{episodesLabel(job.part_numbers)} </b>}
+        {job.release_name ? <code className="release">{job.release_name}</code> : <span className="muted">{job.last_step && endedReason(job.last_step)}</span>}
+      </td>
+      <td data-label="Quality">{job.release_quality && qualityLabel(job.release_quality)}</td>
+      <td data-label="Size" className="num">
+        {job.release_bytes != null && sizeLabel(job.release_bytes)}
+      </td>
+      <td data-label="Indexer">{job.indexer_id}</td>
+      <td data-label="Replaced">
+        <Replaced files={job.replaced} />
+      </td>
+    </tr>
+  );
+}
+
+/** One file as its Quality and size; several as a count, each on hover. */
+function Replaced({ files }: { files: MediaFile[] }) {
+  const label = (file: MediaFile) => qualityLabel({ ...file.quality, size: file.bytes });
+  if (files.length === 0) return null;
+  if (files.length === 1) return <>{label(files[0])}</>;
+  return (
+    <Tooltip text={files.map((file) => <span key={file.id} className="file">{`${file.path} · ${label(file)}`}</span>)} focusable>
+      {countOf(files.length, "file")}
+    </Tooltip>
+  );
+}

@@ -29,6 +29,7 @@ import type {
   Scope,
   PartNumber,
   Stage,
+  StepResult,
   Unchecked,
   Unmatchable,
   WantProgress,
@@ -796,6 +797,12 @@ export function missedLead(missed: Missed): string {
       return `${cause.releases} ${why ?? RULED_OUT_WORDS[cause.ruled_out]}`;
     })
     .join(", ");
+}
+
+/** Why a failed Job ended: a miss's lead, else its last step's reason. A miss's reason also names
+ * the closest Release and the unsearched; its Steps show those. */
+export function endedReason(step: StepResult): string {
+  return step.detail?.name === "missed" ? missedLead(step.detail.missed) : step.reason;
 }
 
 export function missedWords(missed: Missed): string {
