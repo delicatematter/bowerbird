@@ -1,0 +1,5 @@
+access:
+  password: indexer.example.access.password
+  username: indexer.example.access.username
+script: example
+url: http://127.0.0.1:9/

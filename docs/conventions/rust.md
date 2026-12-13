@@ -63,6 +63,9 @@ A time in a body is UTC RFC 3339 to the second, `2026-12-13T03:43:47Z` (`date::t
 | Table | `tables.sql` only adds: a table (read sensibly empty on an older store) or an index. |
 | Anything else: a rename, a reshape, a removed variant, a fixed column or id format | ask in the issue first. |
 
+A stored field keeps its default forever: installed stores still hold rows written before it.
+`crates/bowerbird/tests/kept_state.rs` checks it, reading a row of every table and Event kind that an older build wrote ([fixture](../../crates/bowerbird/tests/fixtures/kept_state/README.md)); a new table or Event kind adds its row.
+
 Where a missing field would read as permission (a pause, a spent quota), refuse it instead: `RateLimitState.paused_until` uses `date::stored_option`, which refuses a missing field; elsewhere, `deserialize_with = "Option::deserialize"`.
 
 ## Code shape

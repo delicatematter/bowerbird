@@ -1,13 +1,14 @@
 //! A newer build keeps the stored state: this binary starts on the folders an older one wrote
-//! (`fixtures/kept_state`) and answers with it. Only through REST, so the test holds whatever
-//! the Store's layout.
+//! (`fixtures/kept_state`) and reads every row back through the operations pages use. Only
+//! through REST, so the test holds whatever the Store's layout.
 #![allow(
     clippy::disallowed_methods,
     reason = "the test copies its fixture into place"
 )]
 #![allow(clippy::unwrap_used, reason = "a failure should be loud")]
 
-use std::path::Path;
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
 use std::process::Child;
 use std::sync::{Arc, Mutex};
 
@@ -23,6 +24,81 @@ use common::serve;
 
 const EMAIL: &str = "kept-state@example.com";
 const PASSWORD: &str = "kept across builds";
+
+fn fixture() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/kept_state")
+}
+
+fn fixture_store() -> rusqlite::Connection {
+    let dump = std::fs::read_to_string(fixture().join("store.sql")).unwrap();
+    let connection = rusqlite::Connection::open_in_memory().unwrap();
+    connection.execute_batch(&dump).unwrap();
+    connection
+}
+
+/// Every table some area's `tables.sql` makes.
+fn tables() -> BTreeSet<String> {
+    let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let mut tables = BTreeSet::new();
+    for entry in std::fs::read_dir(crates).unwrap() {
+        let Ok(sql) = std::fs::read_to_string(entry.unwrap().path().join("tables.sql")) else {
+            continue;
+        };
+        for line in sql.lines() {
+            if let Some(rest) = line.strip_prefix("CREATE TABLE IF NOT EXISTS ") {
+                tables.insert(rest.split_whitespace().next().unwrap().to_owned());
+            }
+        }
+    }
+    assert!(tables.contains("event"), "no tables.sql found: {tables:?}");
+    tables
+}
+
+/// Every Event kind, from `Event`'s schema: each variant's `name` constant.
+fn event_kinds() -> BTreeSet<String> {
+    let schema = serde_json::to_value(schemars::schema_for!(bowerbird_core::Event)).unwrap();
+    let kinds: BTreeSet<String> = schema["oneOf"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|variant| {
+            let name = variant["properties"]["name"]["const"].as_str();
+            name.unwrap_or_else(|| panic!("an Event variant without a name const: {variant}"))
+                .to_owned()
+        })
+        .collect();
+    assert!(kinds.contains("want_added"), "Event kinds: {kinds:?}");
+    kinds
+}
+
+#[test]
+fn the_fixture_holds_every_table_and_event_kind() {
+    let store = fixture_store();
+    let empty: Vec<String> = tables()
+        .into_iter()
+        .filter(|table| {
+            let rows: i64 = store
+                .query_row(&format!("SELECT count(*) FROM \"{table}\""), [], |row| {
+                    row.get(0)
+                })
+                .unwrap_or_else(|error| panic!("table {table}: {error}"));
+            rows == 0
+        })
+        .collect();
+    let logged: BTreeSet<String> = store
+        .prepare("SELECT DISTINCT name FROM event")
+        .unwrap()
+        .query_map([], |row| row.get(0))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    let missing: Vec<String> = event_kinds().difference(&logged).cloned().collect();
+    assert!(
+        empty.is_empty() && missing.is_empty(),
+        "the kept-state fixture has no row of tables {empty:?} and no Event of kinds \
+         {missing:?}: add one, written by the build that adds it (fixtures/kept_state/README.md)"
+    );
+}
 
 fn copy(from: &Path, to: &Path) {
     std::fs::create_dir_all(to).unwrap();
@@ -63,25 +139,36 @@ impl Bowerbird {
             .unwrap();
         let status = response.status();
         let body = response.text().await.unwrap();
-        assert_eq!(status, StatusCode::OK, "{operation}: {body}");
+        assert_eq!(status, StatusCode::OK, "{operation} {input}: {body}");
         serde_json::from_str(&body).unwrap()
     }
 }
 
+fn count(store: &rusqlite::Connection, table: &str) -> usize {
+    let sql = format!("SELECT count(*) FROM {table}");
+    let rows: i64 = store.query_row(&sql, [], |row| row.get(0)).unwrap();
+    usize::try_from(rows).unwrap()
+}
+
 #[tokio::test]
-async fn a_newer_build_keeps_the_stored_state() {
+async fn a_newer_build_reads_every_kept_row() {
     let dir = tempfile::tempdir().unwrap();
-    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/kept_state");
     for folder in ["state", "secrets", "key"] {
-        copy(&fixture.join(folder), &dir.path().join(folder));
+        copy(&fixture().join(folder), &dir.path().join(folder));
     }
-    let dump = std::fs::read_to_string(fixture.join("store.sql")).unwrap();
-    rusqlite::Connection::open(dir.path().join("state/bowerbird.db"))
-        .unwrap()
-        .execute_batch(&dump)
-        .unwrap();
+    let dump = std::fs::read_to_string(fixture().join("store.sql")).unwrap();
+    let db = rusqlite::Connection::open(dir.path().join("state/bowerbird.db")).unwrap();
+    db.execute_batch(&dump).unwrap();
+    // Overdue Schedules run at start and would add Jobs, Warnings and Events, or prune them,
+    // as the fixture ages; this copy's never come due.
+    db.execute(
+        "UPDATE schedule SET body = json_set(body, '$.next_run_at', '2999-01-01T00:00:00Z')",
+        [],
+    )
+    .unwrap();
+    drop(db);
     std::fs::create_dir_all(dir.path().join("cache")).unwrap();
-    let _log = Arc::new(Mutex::new(Vec::new()));
+    let log = Arc::new(Mutex::new(Vec::new()));
     // Port 0: the fixture's settings.yaml sets no listen address. TMDB with no key refuses
     // before calling, so matching the fixture's Titles reaches no real metadata service.
     let envs = [
@@ -89,7 +176,7 @@ async fn a_newer_build_keeps_the_stored_state() {
         ("BOWERBIRD_METADATA__FILMS", "tmdb"),
         ("BOWERBIRD_METADATA__SHOWS", "tmdb"),
     ];
-    let (child, url) = serve(dir.path(), &envs, &_log).await;
+    let (child, url) = serve(dir.path(), &envs, &log).await;
     let http = reqwest::Client::new();
     let response = http
         .post(format!("{url}/auth/sign-in"))
@@ -106,6 +193,7 @@ async fn a_newer_build_keeps_the_stored_state() {
         url,
         session,
     };
+    let store = fixture_store();
 
     // The fixture's library.yaml holds `holds` and `default_media_path`, which start rewrites.
     let media_paths = bowerbird.call("media_path_list", json!({})).await;
@@ -141,6 +229,11 @@ async fn a_newer_build_keeps_the_stored_state() {
         ],
         "Media paths, in the order the old file chose them"
     );
+    for media_path in ["movies", "series", "standup"] {
+        bowerbird
+            .call("library_unmatched", json!({"media_path_id": media_path}))
+            .await;
+    }
 
     let titles = bowerbird.call("title_list", json!({"held": null})).await;
     let (mut held, mut placed) = (Vec::new(), Vec::new());
@@ -168,29 +261,39 @@ async fn a_newer_build_keeps_the_stored_state() {
             choice["media_path_id"],
             choice["reason"]
         ]));
+        bowerbird.call("tag_list", json!({"title_id": id})).await;
+        bowerbird
+            .call("refusal_list", json!({"title_id": id}))
+            .await;
+        bowerbird
+            .call("match_attempt_list", json!({"title_id": id}))
+            .await;
+        bowerbird.call("job_list", json!({"title_id": id})).await;
     }
     // Where the old file chose: films to movies, the show to series.
     assert_eq!(
         placed,
         [
-            json!(["Arrival", "movies", "already_there"]),
-            json!(["Dune", "movies", "rule"]),
-            json!(["Heat", "movies", "already_there"]),
-            json!(["Severance", "series", "already_there"]),
+            json!(["Copper Fields", "movies", "rule"]),
+            json!(["Glass Harbour", "series", "already_there"]),
+            json!(["Harbour Lights", "movies", "already_there"]),
+            json!(["Paper Lanterns", "movies", "already_there"]),
+            json!(["The Quiet Orchard", "movies", "already_there"]),
+            json!(["Salt Meridian", "movies", "rule"]),
         ],
         "every Title goes where it went"
     );
-    let dune = titles["items"]
+    let salt_meridian = titles["items"]
         .as_array()
         .unwrap()
         .iter()
-        .find(|item| item["title"]["name"] == "Dune")
+        .find(|item| item["title"]["name"] == "Salt Meridian")
         .map(|item| item["title"]["id"].clone())
         .unwrap();
-    let tag = json!({"title_id": dune, "tag": "standup"});
+    let tag = json!({"title_id": salt_meridian, "tag": "standup"});
     bowerbird.call("tag_add", tag).await;
     let explained = bowerbird
-        .call("placement_explain", json!({"title_id": dune}))
+        .call("placement_explain", json!({"title_id": salt_meridian}))
         .await;
     assert_eq!(
         explained["choice"]["media_path_id"], "standup",
@@ -199,34 +302,66 @@ async fn a_newer_build_keeps_the_stored_state() {
     assert_eq!(
         held,
         [
+            json!(["Copper Fields", []]),
             json!([
-                "Arrival",
-                ["movies/Arrival (2016)/Arrival.2016.2160p.WEB-DL.DDP5.1.HDR.H.265-GRP.mkv"]
-            ]),
-            json!(["Dune", []]),
-            json!([
-                "Heat",
-                ["movies/Heat (1995)/Heat.1995.1080p.BluRay.x264-GRP.mkv"]
-            ]),
-            json!([
-                "Severance",
+                "Glass Harbour",
                 [
-                    "series/Severance/Season 01/Severance.S01E01.1080p.WEB-DL.DDP5.1.H.264-GRP.mkv",
-                    "series/Severance/Season 01/Severance.S01E02.1080p.WEB-DL.DDP5.1.H.264-GRP.mkv",
+                    "series/Glass Harbour/Season 01/Glass.Harbour.S01E01.1080p.WEB-DL.DDP5.1.H.264-GRP.mkv",
+                    "series/Glass Harbour/Season 01/Glass.Harbour.S01E02.1080p.WEB-DL.DDP5.1.H.264-GRP.mkv",
                 ]
             ]),
+            json!(["Harbour Lights", ["movies/clip.mkv"]]),
+            json!([
+                "Paper Lanterns",
+                [
+                    "movies/Paper Lanterns (2016)/Paper.Lanterns.2016.2160p.WEB-DL.DDP5.1.HDR.H.265-GRP.mkv"
+                ]
+            ]),
+            json!([
+                "The Quiet Orchard",
+                [
+                    "movies/The Quiet Orchard (1995)/The.Quiet.Orchard.1995.1080p.BluRay.x264-GRP.mkv"
+                ]
+            ]),
+            json!(["Salt Meridian", []]),
         ],
         "Titles and their files"
     );
 
     let wants = bowerbird.call("want_list", json!({})).await;
-    let wants: Vec<&str> = wants["items"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|want| want["title"]["name"].as_str().unwrap())
-        .collect();
-    assert_eq!(wants, ["Dune"], "Wants");
+    let mut wanted = Vec::new();
+    for item in wants["items"].as_array().unwrap() {
+        wanted.push(item["title"]["name"].as_str().unwrap().to_owned());
+        bowerbird
+            .call("want_get", json!({"want_id": item["id"]}))
+            .await;
+    }
+    assert_eq!(wanted, ["Salt Meridian"], "Wants");
+
+    let jobs = bowerbird.call("job_list", json!({})).await;
+    let jobs = jobs["items"].as_array().unwrap();
+    assert_eq!(jobs.len(), count(&store, "job"), "every Job: {jobs:?}");
+    for job in jobs {
+        bowerbird
+            .call("job_get", json!({"job_id": job["id"]}))
+            .await;
+    }
+    bowerbird
+        .call("job_list", json!({"state": "running"}))
+        .await;
+
+    let warnings = bowerbird.call("warning_list", json!({})).await;
+    let warnings = warnings["items"].as_array().unwrap();
+    assert_eq!(
+        warnings.len(),
+        count(&store, "warning"),
+        "every Warning: {warnings:?}"
+    );
+    for warning in warnings {
+        bowerbird
+            .call("warning_get", json!({"warning_id": warning["id"]}))
+            .await;
+    }
 
     let schedules = bowerbird.call("schedule_list", json!({})).await;
     let scan = schedules["schedules"]
@@ -241,18 +376,60 @@ async fn a_newer_build_keeps_the_stored_state() {
         "Schedule"
     );
 
-    let indexers = bowerbird
-        .call("config_list", json!({"kind": "indexer"}))
-        .await;
-    let indexer = &indexers["kinds"][0]["items"][0];
-    assert_eq!(indexer["id"], "one", "Indexer: {indexers}");
-    assert_eq!(indexer["errors"], json!([]), "Indexer: {indexer}");
-    assert_eq!(indexer["item"]["script"], "tracker_one", "Indexer");
-    assert_eq!(indexer["item"]["feed"], false, "Indexer");
+    let config = bowerbird.call("config_list", json!({})).await;
+    let mut items = Vec::new();
+    for kind in config["kinds"].as_array().unwrap() {
+        for item in kind["items"].as_array().unwrap() {
+            assert_eq!(item["errors"], json!([]), "Config: {item}");
+            items.push(format!(
+                "{}/{}",
+                kind["kind"].as_str().unwrap(),
+                item["id"].as_str().unwrap()
+            ));
+        }
+    }
+    items.sort();
+    assert_eq!(
+        items,
+        [
+            "indexer/one",
+            "indexer/example",
+            "indexer_script/example",
+            "jellyfin_sink/home",
+            "library/library",
+            "profile/kept-hd",
+        ],
+        "Config items; the old build's webhook_sinks/hook.yaml is dropped at load (#915)"
+    );
 
     let settings = bowerbird.call("settings_get", json!({})).await;
     let kept = &settings["values"]["downloads"]["give_up_after_minutes"];
     assert_eq!(kept, &json!(90.0), "saved settings");
+
+    let users = bowerbird.call("user_list", json!({})).await;
+    assert_eq!(
+        users["users"].as_array().unwrap().len(),
+        2,
+        "Users: {users}"
+    );
+    let tokens = bowerbird.call("token_list", json!({})).await;
+    assert_eq!(
+        tokens["tokens"].as_array().unwrap().len(),
+        1,
+        "Tokens: {tokens}"
+    );
+    for (operation, input) in [
+        ("feed_list", json!({})),
+        ("indexer_list", json!({})),
+        ("sink_list", json!({})),
+        ("secret_list", json!({})),
+        ("profile_list", json!({})),
+        ("onboarding_get", json!({})),
+        ("match_attempt_list", json!({"needs_pick": true})),
+        ("match_attempt_list", json!({"not_found": true})),
+    ] {
+        bowerbird.call(operation, input).await;
+    }
 
     let (mut offset, mut read, mut total) = (json!(0), 0, 0);
     while !offset.is_null() {
@@ -264,4 +441,24 @@ async fn a_newer_build_keeps_the_stored_state() {
     }
     assert!(read > 0, "Events");
     assert_eq!(read as u64, total, "every Event decodes");
+
+    let log = log.lock().unwrap();
+    let unread: Vec<&String> = log
+        .iter()
+        // The Store's (store.rs), the Event log's (event_log.rs) and a Rate limit's
+        // (rate_limiter.rs) messages for a row they cannot read.
+        .filter(|line| {
+            [
+                "the store needs a wipe",
+                "does not decode",
+                "stored Rate limit cannot be read",
+            ]
+            .iter()
+            .any(|message| line.contains(message))
+        })
+        .collect();
+    assert!(
+        unread.is_empty(),
+        "rows this build cannot read: {unread:#?}"
+    );
 }

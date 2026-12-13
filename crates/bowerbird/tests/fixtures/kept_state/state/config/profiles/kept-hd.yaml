@@ -1,0 +1,6 @@
+description: 1080p near 5 GB/h.
+levels:
+- max_gb_per_hour: 10
+  min_gb_per_hour: 2.5
+  resolution: 1080p
+  target_gb_per_hour: 5

@@ -1,15 +1,14 @@
 # Kept-state fixture
 
-`store.sql` (a `sqlite3 .dump` of `bowerbird.db`), `state/`, `secrets/` and `key/` are what `serve` wrote with #747 (13 Dec 2026), captured by `capture.sh`; `tests/kept_state.rs` loads the dump into a copy of the folders and starts the current binary on them. Synthetic: one user, three Media paths, Titles adopted from empty files, one Want, a retimed Schedule, an Indexer pointed at `127.0.0.1:9` with a dummy Secret, and one saved setting. `key/` is a throwaway key made at the capture. No session signing key: `serve` makes a new one and the user signs in again.
+`store.sql` (a `sqlite3 .dump` of `bowerbird.db`), `state/`, `secrets/` and `key/` are what 28a893cc (#816, where the store is frozen) wrote, with made-up data. `tests/kept_state.rs` checks the fixture holds a row of every table and every Event kind, then starts the current binary on a copy and reads every row back through the operations pages use.
 
-The Media paths name `/tmp/bowerbird-kept-state`, which only exists during a capture; the test checks them as stored. Its Schedules fall due a few hours after the capture: `library_scan` then finds the Media paths missing and `missing_search` asks `127.0.0.1:9`, which refuses. Neither changes what the test checks.
+`capture/capture.sh` makes them in two parts, both 28a893cc's own code:
 
-Frozen at #747; that capture added the Media paths by three `media_path_add` calls, which `capture.sh` now makes one `settings_save`, so a re-capture stores different Events. A failing `kept_state` test means the reader is wrong, not the fixture: fix it by the reader rules ([rust.md](../../../../../docs/conventions/rust.md#stored-records)).
+- Its binary, driven through its operations: one user and a second, three Media paths (`standup` is never made), Titles adopted from empty files, a Want, Tags, an ignore, every Config kind, Secrets, a retimed Schedule and one saved setting. Every url is `127.0.0.1`, where nothing answers.
+- What no operation writes without a download client or a site that answers: Jobs with their steps, Refusal, collected Releases and placing file, a seen Release, a Sign-in hold, a refused scan, Tokens, and the Event kinds left. Each `capture/<area>.rs` joins its crate at 28a893cc as a test module and calls that crate's own writes, so serde writes each row as that build does.
 
-The one stored-state fixture, re-captured only at a planned reset ([store.md](../../../../../docs/architecture/store.md)). From the repo root (needs `curl`, `jq` and `sqlite3`):
+Run it from the root of a checkout of 28a893cc (needs `curl`, `jq` and `sqlite3`): `sh <this folder>/capture/capture.sh`. `key/` is a throwaway key made then. No session signing key: `serve` makes a new one and the user signs in again.
 
-```sh
-cargo build -p bowerbird && sh crates/bowerbird/tests/fixtures/kept_state/capture.sh target/debug/bowerbird
-```
+A kind made after 28a893cc gets its row from the build that adds it: `capture/extend.sh <that build's binary> <kind> <operation> '<input>' ...` starts it on the fixture, makes the calls and appends only that kind's new rows. `user_added`, `user_changed`, `user_removed` and `library_unignored` were written so by 7acc85cb.
 
-then update the build named above.
+A failing `kept_state` test means the reader is wrong, not the fixture: fix it by the reader rules ([rust.md](../../../../../docs/conventions/rust.md#stored-records)). Re-capture only at a planned reset ([store.md](../../../../../docs/architecture/store.md)).
