@@ -48,6 +48,8 @@ aws-lc-rs = { version = "1.19", default-features = false, features = ["aws-lc-sy
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "json", "query", "form"] }
 base64 = "0.23"
 clap = { version = "4.6", features = ["string", "env"] }
+# Tests only: gzip-encoded replay answers.
+flate2 = "1"
 futures = "0.3"
 getrandom = "0.4"
 hmac = "0.13"
@@ -67,7 +69,8 @@ rar-reader = "0.1"
 # Header parsing only, pure Rust (no ffmpeg: hard rule 1).
 re_mp4 = "0.6"
 regex = "1"
-reqwest = { version = "0.13", default-features = false, features = ["rustls", "http2", "json"] }
+# gzip: Tracker Two answers gzip even to a request that never offered it (#469).
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "http2", "json", "gzip"] }
 # Pure Rust. Never enable `unchecked`: it compiles the limits out.
 rhai = { version = "1.27", default-features = false, features = ["std", "sync", "serde"] }
 rmcp = { version = "3.13", default-features = false, features = ["server", "transport-streamable-http-server"] }

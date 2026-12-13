@@ -585,12 +585,16 @@ impl ScriptIndexer {
     async fn sign_in(&self) -> Result<Jar, SignInFailed> {
         let mut jar = Jar::default();
         let mut response = Value::Null;
-        for _ in 0..SIGN_IN_STEPS {
+        // One more `login` than requests: it reads the last request's answer.
+        for step in 0..=SIGN_IN_STEPS {
             let input = json!({ "url": self.indexer.url, "response": response });
             let next = match self.call_raw::<Option<SiteRequest>>("login", input).await? {
                 Ok(next) => next,
                 Err(error) => return Err(self.sign_in_failure(error)),
             };
+            if step == SIGN_IN_STEPS && next.is_some() {
+                break;
+            }
             let Some(request) = next else {
                 if jar.is_empty() {
                     return Err(SignInFailed::changed(

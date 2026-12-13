@@ -15,6 +15,7 @@ use crate::link_access::LinkAccess;
 pub const SIGN_INS_PER_DAY: u32 = 3;
 
 /// Requests one sign-in may take: a form token, the form, a redirect or two.
+/// `login` runs once more to read the last request's answer.
 pub(crate) const SIGN_IN_STEPS: usize = 4;
 
 /// Each Indexer's Site session and Link Access, shared by every build of it so a Config
