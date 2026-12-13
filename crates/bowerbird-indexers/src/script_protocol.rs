@@ -435,19 +435,23 @@ impl ScriptIndexer {
         let builder = self
             .site_request(request, jar)
             .map_err(SendFailed::unsent)?;
-        (self.http.turn(&self.rate_limit_key).await)
+        let turn = (self.http.turn(&self.rate_limit_key).await)
             .map_err(|error| SendFailed::unsent(error.into()))?;
-        (self.http.send_in_turn(&self.rate_limit_key, builder).await).map_err(|error| {
-            let left = match &error {
-                HttpError::Build(_) => false,
-                HttpError::Request { error, .. } => !error.is_connect() && !error.is_builder(),
-                _ => true,
-            };
-            SendFailed {
-                error: error.into(),
-                left,
-            }
-        })
+        (self
+            .http
+            .send_in_turn(turn, &self.rate_limit_key, builder)
+            .await)
+            .map_err(|error| {
+                let left = match &error {
+                    HttpError::Build(_) => false,
+                    HttpError::Request { error, .. } => !error.is_connect() && !error.is_builder(),
+                    _ => true,
+                };
+                SendFailed {
+                    error: error.into(),
+                    left,
+                }
+            })
     }
 
     fn site_request(

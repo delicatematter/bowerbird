@@ -31,7 +31,7 @@
 **Revisit if:** a served type stops computing anything.
 
 ### A newer build keeps the stored state
-**Chose:** a stored-shape change follows the reader rules in [rust.md](../conventions/rust.md#stored-records); a `tables.sql` changes only by adding an index. A change Rust cannot read is agreed first. `crates/bowerbird/tests/kept_state.rs` is the guard: it starts the current binary on folders captured at #649 ([fixture](../../crates/bowerbird/tests/fixtures/kept_state/README.md)) and checks it through REST. The fixture is frozen: when the test fails, the reader is wrong, not the fixture; re-capturing it needs the director's word. A removed or renamed key in a stored Config item or `settings.saved.yaml` must not stop a start (#568).
+**Chose:** a stored-shape change follows the reader rules in [rust.md](../conventions/rust.md#stored-records); a `tables.sql` changes only by adding a table, which must read sensibly empty on an older store, or an index. A change to an existing table's columns or keys, or one Rust cannot read, is agreed first. `crates/bowerbird/tests/kept_state.rs` is the guard: it starts the current binary on folders captured at #649 ([fixture](../../crates/bowerbird/tests/fixtures/kept_state/README.md)) and checks it through REST. The fixture is frozen: when the test fails, the reader is wrong, not the fixture; re-capturing it needs the director's word. A removed or renamed key in a stored Config item or `settings.saved.yaml` must not stop a start (#568).
 **Over:** numbered migrations, a wipe on each shape change, or no upgrade test.
 **Because:** a product decision. The fixture stands in for people's stores: re-capturing it hides the change that would refuse theirs.
 

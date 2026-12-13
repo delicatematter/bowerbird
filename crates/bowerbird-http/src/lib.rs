@@ -9,7 +9,8 @@ mod redact;
 use std::sync::{Mutex, MutexGuard};
 
 pub use http_client::{
-    HttpClient, HttpError, HttpSettings, USER_AGENT, client_builder, link_refused, read_torrent,
+    HttpClient, HttpError, HttpSettings, Turn, USER_AGENT, client_builder, link_refused,
+    read_torrent,
 };
 pub use metadata_client::{MetadataClient, SourceKey};
 pub use rate_limiter::{

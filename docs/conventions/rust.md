@@ -63,7 +63,7 @@ A time in a body is UTC RFC 3339 to the second, `2026-12-13T03:43:47Z` (`date::t
 | Field reshaped, beyond what a default, alias or `Option` reads | ask in the issue first; no rewrite passes. |
 | Enum gains a variant | nothing; no downgrades. |
 | Enum loses a variant | keep it `#[deprecated]`, Event payloads too (the log keeps 365 days). |
-| Fixed column or id format changed | ask in the issue first: the open-time check refuses the old store. A `tables.sql` changes only by adding an index. |
+| Fixed column or id format changed | ask in the issue first: the open-time check refuses the old store. A `tables.sql` changes only by adding a table (read sensibly empty on an older store) or an index. |
 
 Defaults, aliases and deprecated variants stay: a kept store still holds the older shape. Where a missing field would read as permission (a pause, a spent quota), refuse it instead: `RateLimitState.paused_until` uses `date::stored_option`, which refuses a missing field; elsewhere, `deserialize_with = "Option::deserialize"`.
 

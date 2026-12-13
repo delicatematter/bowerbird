@@ -214,6 +214,11 @@ pub fn client_builder() -> Result<reqwest::ClientBuilder, HttpError> {
 
 /// Shared by everything that calls out. Cloning shares the connection pool, the per-host
 /// interval and the Rate limits.
+/// A turn [`HttpClient::turn`] gave under a Rate limit, spent by one
+/// [`HttpClient::send_in_turn`]: nothing else makes one, so no request skips the limit.
+#[must_use]
+pub struct Turn(());
+
 #[derive(Clone)]
 pub struct HttpClient {
     client: reqwest::Client,
@@ -329,21 +334,22 @@ impl HttpClient {
         key: &RateLimitKey,
         request: RequestBuilder,
     ) -> Result<Response, HttpError> {
-        self.turn(key).await?;
-        self.send_in_turn(key, request).await
+        let turn = self.turn(key).await?;
+        self.send_in_turn(turn, key, request).await
     }
 
     /// Waits for `key`'s turn under its Rate limit. A refusal here sent nothing.
-    pub async fn turn(&self, key: &RateLimitKey) -> Result<(), HttpError> {
+    pub async fn turn(&self, key: &RateLimitKey) -> Result<Turn, HttpError> {
         let started = Instant::now();
         self.rate_limiter.wait_turn(key).await?;
         tracing::debug!(?key, rate_limit_ms = started.elapsed().as_millis(), "turn");
-        Ok(())
+        Ok(Turn(()))
     }
 
-    /// [`HttpClient::send_limited`] once [`HttpClient::turn`] gave the turn.
+    /// [`HttpClient::send_limited`] with the `turn` [`HttpClient::turn`] gave.
     pub async fn send_in_turn(
         &self,
+        _turn: Turn,
         key: &RateLimitKey,
         request: RequestBuilder,
     ) -> Result<Response, HttpError> {
