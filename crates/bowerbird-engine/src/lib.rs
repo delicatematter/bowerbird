@@ -19,6 +19,7 @@ mod plugins;
 mod refusal;
 mod seeding;
 mod stall;
+mod transfer;
 mod verify;
 
 pub use decide::indexer_priorities_of;

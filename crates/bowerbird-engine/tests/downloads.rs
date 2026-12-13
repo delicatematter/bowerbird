@@ -1,6 +1,6 @@
 //! What the engine asks the download client, and how often: one request per tick for
-//! every running Download, one more every 2 s while a page is open, one list call per
-//! seeding sweep.
+//! every running Download and one list of its category, one more every 2 s while a page
+//! is open.
 #![allow(
     clippy::unwrap_used,
     reason = "test helpers, outside #[test] functions"
@@ -143,7 +143,7 @@ async fn fifty_running_downloads_are_read_in_one_request_per_tick() {
 }
 
 #[tokio::test]
-async fn the_seeding_sweep_reads_every_ratio_in_one_call_every_ten_minutes() {
+async fn the_seeding_sweep_reads_every_ratio_from_the_rounds_one_list() {
     let downloads = DownloadSettings {
         remove_at_ratio: Some(2.0),
         ..DownloadSettings::default()
@@ -156,8 +156,14 @@ async fn the_seeding_sweep_reads_every_ratio_in_one_call_every_ten_minutes() {
             .complete(&id(n), vec![DownloadFile { path, bytes: 1 }]);
     }
     let start = common::now();
+    let before = world.client.list_calls();
     engine.tick_at(start).await.unwrap();
-    assert_eq!(world.client.list_calls(), 1, "placed, then one sweep");
+    assert_eq!(
+        world.client.list_calls(),
+        before + 1,
+        "placed, then one list"
+    );
+    assert_eq!(world.client.removed(), []);
 
     let seeded = DownloadFigures {
         ratio: Some(2.5),
@@ -166,12 +172,12 @@ async fn the_seeding_sweep_reads_every_ratio_in_one_call_every_ten_minutes() {
     world
         .client
         .set_status(&id(0), DownloadState::Completed, 1.0, seeded);
-    engine.tick_at(start + 60).await.unwrap();
-    assert_eq!(world.client.list_calls(), 1, "not yet ten minutes");
-    assert_eq!(world.client.removed(), []);
-
-    engine.tick_at(start + 600).await.unwrap();
-    assert_eq!(world.client.list_calls(), 2, "one call for all three");
+    engine.tick_at(start + 30).await.unwrap();
+    assert_eq!(
+        world.client.list_calls(),
+        before + 2,
+        "one call for all three"
+    );
     assert_eq!(
         world.client.removed(),
         [id(0)],
@@ -290,4 +296,86 @@ async fn with_nothing_in_fetch_an_open_page_asks_nothing() {
     pass(Duration::from_secs(60)).await;
     assert_eq!(world.client.downloads_calls(), 0);
     reading.abort();
+}
+
+/// The sample of `series` exactly, e.g. `bowerbird_download_client_failing`.
+fn sample(rendered: &str, series: &str) -> Option<f64> {
+    rendered
+        .lines()
+        .find_map(|line| line.strip_prefix(series)?.strip_prefix(' ')?.parse().ok())
+}
+
+/// #745: each round's list of the category feeds every transfer name: the counter on the
+/// recorder the round runs under, the gauges into each scrape's.
+#[tokio::test]
+async fn a_scrape_shows_what_the_category_moved() {
+    let global = metrics_exporter_prometheus::PrometheusBuilder::new().build_recorder();
+    let counters = global.handle();
+    let _global = metrics::set_default_local_recorder(&global);
+    let (world, engine, _) = downloading(1, DownloadSettings::default()).await;
+    let figures = |downloaded, uploaded| DownloadFigures {
+        bytes_per_second: Some(300),
+        upload_bytes_per_second: Some(20),
+        bytes_downloaded: Some(downloaded),
+        bytes_uploaded: Some(uploaded),
+        ..DownloadFigures::default()
+    };
+    let scrape = || async {
+        let recorder = metrics_exporter_prometheus::PrometheusBuilder::new().build_recorder();
+        let handle = recorder.handle();
+        engine.set_gauges(Arc::new(recorder)).await.unwrap();
+        format!("{}{}", counters.render(), handle.render())
+    };
+    let start = common::now();
+    world
+        .client
+        .set_status(&id(0), DownloadState::Downloading, 0.5, figures(1_000, 10));
+    engine.tick_at(start).await.unwrap();
+    world
+        .client
+        .set_status(&id(0), DownloadState::Downloading, 0.6, figures(4_000, 30));
+    engine.tick_at(start + 30).await.unwrap();
+
+    let rendered = scrape().await;
+    for (series, value) in [
+        ("bowerbird_download_client_failing", 0.0),
+        (
+            r#"bowerbird_downloads_speed_bytes{direction="down"}"#,
+            300.0,
+        ),
+        (r#"bowerbird_downloads_speed_bytes{direction="up"}"#, 20.0),
+        (
+            r#"bowerbird_transferred_bytes_total{direction="down",indexer="fake"}"#,
+            3_000.0,
+        ),
+        (
+            r#"bowerbird_transferred_bytes_total{direction="up",indexer="fake"}"#,
+            20.0,
+        ),
+        (r#"bowerbird_downloads_complete{indexer="fake"}"#, 0.0),
+    ] {
+        assert_eq!(
+            sample(&rendered, series),
+            Some(value),
+            "{series}\n{rendered}"
+        );
+    }
+
+    world
+        .client
+        .fail_lists(Some(bowerbird_core::OperationError::new(
+            bowerbird_core::ErrorKind::Unavailable,
+            "connection refused",
+        )));
+    engine.tick_at(start + 60).await.unwrap();
+    let rendered = scrape().await;
+    assert_eq!(
+        sample(&rendered, "bowerbird_download_client_failing"),
+        Some(1.0),
+        "{rendered}"
+    );
+    assert!(
+        !rendered.contains("bowerbird_downloads_speed_bytes{"),
+        "{rendered}"
+    );
 }

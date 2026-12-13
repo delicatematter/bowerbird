@@ -838,6 +838,27 @@ pub(crate) fn seeding(connection: &Connection, now: i64) -> Result<Vec<Seeding>,
     Ok(rows.collect::<Result<Vec<Seeding>, rusqlite::Error>>()?)
 }
 
+/// The Indexer of the Release behind each Download a Job holds: a running Job's, or a
+/// placed one's while it seeds.
+pub(crate) fn held_download_indexers(
+    connection: &Connection,
+) -> Result<HashMap<ClientDownloadId, IndexerId>, StoreError> {
+    let mut statement = connection.prepare(
+        "SELECT json_extract(body, '$.client_download_id'),
+             json_extract(body, '$.release.indexer_id')
+         FROM job WHERE json_extract(body, '$.client_download_id') IS NOT NULL
+             AND json_extract(body, '$.release.indexer_id') IS NOT NULL
+             AND (json_extract(body, '$.state') = ?1
+                 OR json_extract(body, '$.seeding_since') IS NOT NULL)",
+    )?;
+    let rows = statement.query_map([JobState::Running.as_str()], |row| {
+        let id: String = row.get(0)?;
+        let indexer: String = row.get(1)?;
+        Ok((ClientDownloadId::new(id), IndexerId::new(indexer)))
+    })?;
+    Ok(rows.collect::<Result<_, rusqlite::Error>>()?)
+}
+
 /// The Download is no longer Bowerbird's to remove; `step` says why.
 pub(crate) fn stop_seeding(
     connection: &mut Connection,

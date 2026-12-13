@@ -51,7 +51,9 @@ impl Engine {
                 Ok((running_by_stage(c)?, downloads(c)?, feed::all(c)?))
             })
             .await?;
+        let transfer = self.inner.transfer.lock().await;
         metrics::with_local_recorder(&*recorder, || {
+            transfer.set_gauges();
             bowerbird_library::gauges::set_free_bytes(free);
             self.set(&stages, &downloads, &feeds, indexers.into_keys(), now);
         });

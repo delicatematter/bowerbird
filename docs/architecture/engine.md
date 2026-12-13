@@ -193,10 +193,16 @@
 **Revisit if:** another client charges per request, or the open stream stops meaning someone is watching (a stream is open while any tab is, hidden ones too).
 
 ### Keep a placed Download by default
-**Chose:** a placed Download stays in the client to seed (`downloads.after_placing: keep`); `remove`, `remove_at_ratio` or `remove_after_days` take it and its files out, checked at every poll. Ratios are read with one `list` call of the client's category every 10 minutes; one missing from it is no longer Bowerbird's and stops seeding.
+**Chose:** a placed Download stays in the client to seed (`downloads.after_placing: keep`); `remove`, `remove_at_ratio` or `remove_after_days` take it and its files out, checked at every poll. Ratios come from the round's list of the client's category (below); one missing from it is no longer Bowerbird's and stops seeding.
 **Over:** removing at once, or a ratio limit by default.
 **Because:** placement shares blocks or hardlinks where the Root allows, so seeding costs nothing there; on a Root that copies, keeping doubles the space until removal, which the setting's note says. Days count from placing, not from the client's seeding time, so any client works, and a Download refused after placing some Parts can still be removed.
-**Revisit if:** a ratio limit must act within less than 10 minutes.
+**Revisit if:** most Roots copy instead of sharing blocks or hardlinking.
+
+### One list of the category every round
+**Chose:** each worker round ends with one `list` of the client's category, after the Jobs moved: it gives `/metrics` the client's answer, speeds, transferred bytes and complete Downloads (metrics.md), and the seeding sweep its ratios.
+**Over:** metrics from the running Downloads' read alone; the seeding sweep's own list every 10 minutes.
+**Because:** seeding Downloads are most of the upload and are not in the running read, and a round with nothing running asks the client nothing, so nothing would say it is down. One request to a local client every 30 s is cheap, and a second list on the sweep's own clock would be the same call twice. Read after the Jobs, a Download added and placed in the same round is in it.
+**Revisit if:** a category holds enough Downloads that its list is slow.
 
 ### Refuse only what the Release is to blame for
 **Chose:** a Release the download client would not add (or already holds outside the category), a Download that failed, stalled or vanished, came out under a quarter of the Release's size, held no video the Matcher took for a Part, or that a Processor or Verify refused, refuses the Release. Naming, Placer and Processor errors still send the Part `needs_help`. A Download is removed only when nothing was placed from it; a Release placed for some Parts ends the Job, and the comb searches the rest.

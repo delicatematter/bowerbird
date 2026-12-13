@@ -22,6 +22,10 @@
 | `bowerbird_worker_rounds_total` | | Is the worker still going round (match, search, advance Jobs)? |
 | `bowerbird_downloads` | `state`: `queued`, `downloading`, `paused` | What is the download client doing for us? |
 | `bowerbird_downloads_remaining_bytes` | | How much is left to download? |
+| `bowerbird_download_client_failing` | | Did the download client fail to answer the worker's last round (1), or answer (0)? No series without a client or before the first round. |
+| `bowerbird_downloads_speed_bytes` | `direction`: `down`, `up` | How fast do Bowerbird's Downloads (its category in the client, downloading and seeding) move, in bytes a second, as of the worker's last round? |
+| `bowerbird_transferred_bytes_total` | `direction`, `indexer` | How many bytes did Bowerbird's Downloads download and upload, by the Indexer of the Release a Job holds them for (`none` when no Job does)? The growth in each Download's all-time totals between rounds; a Download's first sighting only notes them. |
+| `bowerbird_downloads_complete` | `indexer` | How many of Bowerbird's Downloads are complete in the client (uploading or stopped there, held by a Job or not), by Indexer as above? |
 | `bowerbird_refusals_total` | `cause` | Why are Releases refused? |
 | `bowerbird_events_total` | `event` | What is happening (grabs, placements, Warnings)? |
 | `bowerbird_indexer_last_read_age_seconds` | `indexer` | When did each Feed last read? |
@@ -76,4 +80,14 @@ Alerts:
 - alert: SinkBehind
   expr: bowerbird_sink_behind_seconds > 1800
   for: 10m
+- alert: DownloadClientDown
+  expr: bowerbird_download_client_failing == 1
+  for: 10m
+```
+
+Uploaded against downloaded, per Indexer, over a week:
+
+```promql
+sum by (indexer) (increase(bowerbird_transferred_bytes_total{direction="up"}[7d]))
+  / sum by (indexer) (increase(bowerbird_transferred_bytes_total{direction="down"}[7d]))
 ```

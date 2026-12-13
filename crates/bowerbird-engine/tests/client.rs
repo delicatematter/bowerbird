@@ -68,10 +68,10 @@ async fn an_unavailable_client_raises_one_warning_its_next_answer_closes() {
     let (want, _) = world
         .matched_film("Dune", 2021, "hd", PartState::Missing, None)
         .await;
-    world.client.fail_adds(Some(OperationError::new(
-        ErrorKind::Unavailable,
-        "connection refused",
-    )));
+    let refused = OperationError::new(ErrorKind::Unavailable, "connection refused");
+    // A down client fails the round's list of its category too.
+    world.client.fail_adds(Some(refused.clone()));
+    world.client.fail_lists(Some(refused));
     engine.search(want.id.clone()).await.unwrap();
     engine.tick().await.unwrap();
     engine.tick().await.unwrap();
@@ -80,6 +80,7 @@ async fn an_unavailable_client_raises_one_warning_its_next_answer_closes() {
     assert_eq!(open[0].reason.as_deref(), Some("connection refused"));
 
     world.client.fail_adds(None);
+    world.client.fail_lists(None);
     engine.tick().await.unwrap();
     assert!(client_warnings(&world).await.is_empty());
 }

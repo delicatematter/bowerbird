@@ -49,6 +49,7 @@ use crate::plugins::Plugins;
 use crate::refusal::{self, NewRefusal, Refused};
 use crate::seeding;
 use crate::stall::{self, Watch};
+use crate::transfer::{self, Transfer};
 use crate::verify;
 
 /// The reason of a `client_unavailable` raised at start, and of a step that needed a client.
@@ -99,12 +100,9 @@ pub(crate) struct Inner {
     pub(crate) fetching: watch::Sender<Fetching>,
     /// The media paths whose free space a scrape is reading now.
     pub(crate) statting: Arc<std::sync::Mutex<HashSet<PathBuf>>>,
-    /// When the seeding sweep last read ratios from the client, Unix seconds.
-    ratios_read_at: Mutex<Option<i64>>,
+    /// The client's category as `/metrics` shows it.
+    pub(crate) transfer: Mutex<Transfer>,
 }
-
-/// How often the seeding sweep reads ratios: one list call each time.
-const READ_RATIOS_EVERY: i64 = 10 * 60;
 
 /// What the client said, in one call at the start of a tick, of the Downloads its Jobs
 /// watch.
@@ -268,7 +266,7 @@ impl Engine {
                 watches: Mutex::default(),
                 fetching: watch::Sender::default(),
                 statting: Arc::default(),
-                ratios_read_at: Mutex::default(),
+                transfer: Mutex::default(),
                 settings,
                 downloads,
                 wants,
@@ -618,7 +616,10 @@ impl Engine {
         }
         self.settle_wants().await;
         self.forget_removed_indexers().await;
-        if let Err(error) = self.end_seeding(now).await {
+        let listed = self.read_category().await;
+        // The sweep reads Jobs after the list. Safe while only this tick sets seeding_since:
+        // a Job placed between the two would be missing from the list and stop seeding.
+        if let Err(error) = self.end_seeding(now, listed.as_deref()).await {
             tracing::error!(%error, "removing placed Downloads");
         }
         Ok(())
@@ -654,42 +655,64 @@ impl Engine {
         }
     }
 
-    /// Removes each placed Download that `downloads` says has seeded enough, with its
-    /// files. Only Downloads a Job added are tracked, and the client removes only those in
-    /// its own category.
-    async fn end_seeding(&self, now: i64) -> Result<(), StoreError> {
+    /// The client's category, read once a round after the Jobs moved, so a Download added
+    /// and placed in this round is in it. `None` without a client or when it did not answer.
+    /// A store error skips this round's metrics but still hands the list to the seeding sweep.
+    async fn read_category(&self) -> Option<Vec<ClientDownload>> {
+        let client = self.inner.plugins.download_client.as_ref()?;
+        let listed = client.list().await;
+        self.client_said(&listed).await;
+        match listed {
+            Ok(listed) => {
+                match self
+                    .inner
+                    .store
+                    .call(|c| job::held_download_indexers(c))
+                    .await
+                {
+                    Ok(indexers) => {
+                        let moved = self.inner.transfer.lock().await.read(&listed, &indexers);
+                        transfer::count(moved);
+                    }
+                    Err(error) => tracing::error!(%error, "reading held Downloads' Indexers"),
+                }
+                Some(listed)
+            }
+            Err(error) => {
+                let mut transfer = self.inner.transfer.lock().await;
+                if !transfer.failing() {
+                    tracing::warn!(%error, "reading the download client's category");
+                }
+                transfer.failed();
+                None
+            }
+        }
+    }
+
+    /// Removes each placed Download that has seeded enough, with its files. Only Downloads a
+    /// Job added are tracked, and the client removes only those in its own category.
+    /// `listed` is this round's read of the category.
+    async fn end_seeding(
+        &self,
+        now: i64,
+        listed: Option<&[ClientDownload]>,
+    ) -> Result<(), StoreError> {
         let settings = &self.inner.downloads;
-        let Some(client) = &self.inner.plugins.download_client else {
-            return Ok(());
-        };
-        if !settings.removes() {
+        if self.inner.plugins.download_client.is_none() || !settings.removes() {
             return Ok(());
         }
         let placed = self.inner.store.call(move |c| job::seeding(c, now)).await?;
         if placed.is_empty() {
             return Ok(());
         }
-        let ratios = if settings.remove_at_ratio.is_some() && self.ratios_due(now).await {
-            let listed = client.list().await;
-            self.client_said(&listed).await;
-            match listed {
-                Ok(listed) => {
-                    *self.inner.ratios_read_at.lock().await = Some(now);
-                    Some(
-                        listed
-                            .into_iter()
-                            .map(|download| (download.client_download_id, download.figures.ratio))
-                            .collect::<HashMap<_, _>>(),
-                    )
-                }
-                Err(error) => {
-                    tracing::warn!(%error, "reading seeding ratios; retrying");
-                    None
-                }
-            }
-        } else {
-            None
-        };
+        let ratios = listed
+            .filter(|_| settings.remove_at_ratio.is_some())
+            .map(|listed| {
+                listed
+                    .iter()
+                    .map(|download| (download.client_download_id.clone(), download.figures.ratio))
+                    .collect::<HashMap<_, _>>()
+            });
         for seeding in placed {
             let job::Seeding {
                 job_id,
@@ -728,16 +751,6 @@ impl Engine {
             self.stop_seeding(&job_id, step).await;
         }
         Ok(())
-    }
-
-    /// Whether [`READ_RATIOS_EVERY`] passed since the last successful read.
-    async fn ratios_due(&self, now: i64) -> bool {
-        !self
-            .inner
-            .ratios_read_at
-            .lock()
-            .await
-            .is_some_and(|at| now - at < READ_RATIOS_EVERY)
     }
 
     async fn stop_seeding(&self, job_id: &JobId, step: Option<NewStepResult>) {
