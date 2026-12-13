@@ -3126,7 +3126,7 @@ impl Engine {
                         release_name: release.name.clone(),
                         files,
                         // Filled in by the transaction that replaces them.
-                        replaced: Vec::new(),
+                        replaced: Some(Vec::new()),
                     },
                 );
             }

@@ -630,7 +630,7 @@ function describe(event: LoggedEvent, who: Who) {
         <>
           Placed <TitleName title={event.title} />
           {partsOf(event.parts)}
-          {event.replaced.length > 0 && (
+          {event.replaced && event.replaced.length > 0 && (
             <>
               {" "}
               · replaced <Replaced files={event.replaced} />

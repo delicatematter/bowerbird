@@ -771,7 +771,7 @@ pub(crate) fn apply(
             replaced: files, ..
         } = &mut event
         {
-            files.append(&mut replaced);
+            *files = Some(std::mem::take(&mut replaced));
         }
         events.push(event_log::append(transaction, &event)?);
     }

@@ -931,8 +931,11 @@ export type LoggedEvent = {
   parts: Part[];
   release_id: ReleaseId;
   release_name: string;
-  /** The Library files an upgrade's placement replaced. */
-  replaced: ReplacedFile[];
+  /**
+   * The Library files an upgrade's placement replaced. None: logged before #874,
+   * when a placement did not name them.
+   */
+  replaced: ReplacedFile[] | null;
   title: Title;
   /** The Want the Job is for; none for an upgrade. */
   want_id: WantId | null;

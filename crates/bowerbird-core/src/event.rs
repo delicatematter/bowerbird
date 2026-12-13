@@ -238,8 +238,9 @@ pub enum Event {
         release_name: String,
         /// The files placed, absolute, as Bowerbird sees them.
         files: Vec<PathBuf>,
-        /// The Library files an upgrade's placement replaced.
-        replaced: Vec<ReplacedFile>,
+        /// The Library files an upgrade's placement replaced. None: logged before #874,
+        /// when a placement did not name them.
+        replaced: Option<Vec<ReplacedFile>>,
     },
     /// The Release is refused for these Parts: its Download failed, stalled or vanished,
     /// or held no video for them. Decide skips it for them from now on.
@@ -537,5 +538,26 @@ mod tests {
             want: want(),
         };
         assert_eq!(serde_json::json!(event)["name"], event.name());
+    }
+
+    /// A `release_placed` logged before #874 has no `replaced` key and still decodes.
+    #[test]
+    fn an_older_release_placed_decodes() {
+        let event = Event::ReleasePlaced {
+            job_id: JobId::generate(),
+            title: dune(),
+            want_id: None,
+            parts: Vec::new(),
+            release_id: ReleaseId::of(&IndexerId::new("test"), "Dune.2021.1080p.WEB-DL"),
+            release_name: "Dune.2021.1080p.WEB-DL".into(),
+            files: Vec::new(),
+            replaced: Some(Vec::new()),
+        };
+        let mut body = serde_json::json!(event);
+        body.as_object_mut().unwrap().remove("replaced");
+        let Event::ReleasePlaced { replaced, .. } = serde_json::from_value(body).unwrap() else {
+            panic!("not a release_placed");
+        };
+        assert_eq!(replaced, None);
     }
 }

@@ -380,7 +380,7 @@ mod tests {
                 ),
                 release_name: "Dune.2021".into(),
                 files: files.iter().map(PathBuf::from).collect(),
-                replaced: Vec::new(),
+                replaced: Some(Vec::new()),
             },
         }
     }
