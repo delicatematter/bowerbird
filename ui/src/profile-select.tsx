@@ -1,4 +1,4 @@
-// The one Profile control: adding a Want, a Want's page, a Title's page.
+// The one Profile control.
 import { useEffect, useState } from "react";
 import { ErrorBox, Loading, useAction, useChoices } from "./common";
 import { Link } from "./router";
@@ -14,8 +14,10 @@ export function ProfileSelect(props: {
   never?: boolean;
   disabled?: boolean;
   id?: string;
+  label?: string;
+  describedBy?: string;
 }) {
-  const { value, onChange, never, disabled, id } = props;
+  const { value, onChange, never, disabled, id, label = "Profile", describedBy } = props;
   const choices = useChoices();
   if (choices.status === "loading") return <Loading />;
   if (choices.status === "failed") return <ErrorBox error={choices.error} />;
@@ -25,7 +27,7 @@ export function ProfileSelect(props: {
   return (
     <span className="profile-select">
       <span className="profile-pick-line">
-        <select id={id} aria-label="Profile" value={value} disabled={disabled} onChange={(e) => onChange(e.target.value)}>
+        <select id={id} aria-label={label} aria-describedby={describedBy} value={value} disabled={disabled} onChange={(e) => onChange(e.target.value)}>
           {value === "" && <option value="">No Profile</option>}
           {profiles.map((p) => (
             <option key={p.id} value={p.id}>

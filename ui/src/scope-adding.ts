@@ -3,6 +3,27 @@
 import type { Part, PartGroup, PartNumber, Scope } from "./types";
 
 /**
+ * Whether a known episode is in the Scope's Selection; `future` only reaches later ones. The
+ * server's `Scope::includes` for a Part known now: both are tested on
+ * crates/bowerbird-core/src/scope-includes.cases.json.
+ */
+export function inScope(scope: Scope, episode: PartNumber): boolean {
+  const selection = scope.selection;
+  if (selection === "all") return !!scope.specials || episode.season !== 0;
+  return (
+    selection.seasons.includes(episode.season) ||
+    selection.parts.some((p) => p.season === episode.season && p.number === episode.number)
+  );
+}
+
+/** Episodes not held, by whether the Scope wants them. */
+export function scopeCounts(scope: Scope, episodes: (PartNumber & { held?: boolean })[]): { wanted: number; skipped: number } {
+  const open = episodes.filter((episode) => !episode.held);
+  const wanted = open.filter((episode) => inScope(scope, episode)).length;
+  return { wanted, skipped: open.length - wanted };
+}
+
+/**
  * The Scope that adds `target` (a season, or one episode of it) to a show's Parts not
  * skipped. want_add replaces the Scope and skips every Part outside it, files or not, so
  * what is held or wanted must be named too. A season goes whole, which takes its later

@@ -1668,7 +1668,7 @@ export type SecretUse = {
 export type Selection = AllWord | Chosen;
 
 /** What a Field holds, and so which input edits it. */
-export type Shape = "text" | "integer" | "number" | "switch" | "choice" | "secret" | "list" | "map" | "group" | "any";
+export type Shape = "text" | "integer" | "number" | "switch" | "choice" | "secret" | "profile" | "list" | "map" | "group" | "any";
 
 /** Whether a show may still announce episodes. */
 export type ShowStatus = "continuing" | "ended";

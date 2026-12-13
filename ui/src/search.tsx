@@ -22,7 +22,8 @@ import {
 } from "./common";
 import { ProfileSelect } from "./profile-select";
 import { navigate, useLocation } from "./router";
-import { ScopePicker, ScopePreview, scopeCounts, type Episode } from "./scope";
+import { ScopePicker, ScopePreview, type Episode } from "./scope";
+import { scopeCounts } from "./scope-adding";
 import type {
   ExternalIds,
   PartNumber,
@@ -587,19 +588,26 @@ export function AddDialog(props: {
               <dd>
                 {looked.root_choice.reason !== "already_there" && looked.root_choice.holders.length > 1 ? (
                   <select id="add-root" value={root ?? looked.root_choice.root_id} onChange={(e) => setRoot(e.target.value)}>
-                    {looked.root_choice.holders.map((id) => (
-                      <option key={id} value={id}>
-                        {id}
-                      </option>
-                    ))}
+                    {looked.root_choice.holders.map((id) => {
+                      // want_add refuses a read-only Root (#620).
+                      const status = roots.status === "ready" ? roots.value.roots[id] : undefined;
+                      const locked = !!status && rootReadOnly(status);
+                      return (
+                        <option key={id} value={id} disabled={locked}>
+                          {locked ? `${id} · Read-only` : id}
+                        </option>
+                      );
+                    })}
                   </select>
                 ) : (
-                  looked.root_choice.root_id
-                )}
-                {readOnly && (
                   <>
-                    {" "}
-                    <span className="pill pill-trouble">Read-only</span>
+                    {looked.root_choice.root_id}
+                    {readOnly && (
+                      <>
+                        {" "}
+                        <span className="pill pill-trouble">Read-only</span>
+                      </>
+                    )}
                   </>
                 )}
               </dd>

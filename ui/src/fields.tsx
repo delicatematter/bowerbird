@@ -3,6 +3,7 @@
 import { createContext, useContext, useEffect, useId, useState, type ReactNode } from "react";
 import { call, type OperationError } from "./api";
 import { ErrorBox, announceChange, toOperationError, useLoad } from "./common";
+import { ProfileSelect } from "./profile-select";
 import { setLeaveGuard } from "./router";
 import { Tooltip } from "./tooltip";
 import type { Field, SaveFieldError, SecretListOutput, SettingsGetOutput, SettingsSaveOutput } from "./types";
@@ -291,7 +292,7 @@ function withCode(text: string): ReactNode {
   return text.split("`").map((part, index) => (index % 2 === 1 ? <code key={index}>{part}</code> : part));
 }
 
-const simple = (field: Field) => ["text", "integer", "number", "choice", "switch"].includes(field.shape);
+const simple = (field: Field) => ["text", "integer", "number", "choice", "switch", "profile"].includes(field.shape);
 
 /** A value as its input shows it, with the unit beside the input: "10 per minute", "on", "unset". */
 function shownValue(field: Field, value: unknown): string {
@@ -460,6 +461,8 @@ function Input(props: {
           ))}
         </select>
       );
+    case "profile":
+      return <ProfileSelect label={label} describedBy={describedBy} value={typeof value === "string" ? value : ""} disabled={disabled} onChange={onChange} />;
     case "secret":
       return <SecretInput field={field} value={value} disabled={disabled} label={label} describedBy={describedBy} onChange={onChange} />;
     case "list":
@@ -580,7 +583,7 @@ function SecretInput(props: {
   );
 }
 
-const scalar = (field: Field) => ["text", "integer", "number", "choice", "switch", "secret"].includes(field.shape);
+const scalar = (field: Field) => ["text", "integer", "number", "choice", "switch", "secret", "profile"].includes(field.shape);
 
 function ListInput(props: {
   field: Field;

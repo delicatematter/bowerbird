@@ -534,6 +534,31 @@ mod tests {
         }
     }
 
+    /// The add dialog counts episodes with `inScope` in ui/src/scope-adding.ts; its test
+    /// reads the same cases, so the two rules cannot drift apart.
+    #[test]
+    fn includes_matches_the_shared_cases() {
+        #[derive(Deserialize)]
+        struct Case {
+            scope: Scope,
+            part: PartNumber,
+            #[serde(rename = "in")]
+            included: bool,
+        }
+        let cases: Vec<Case> =
+            serde_json::from_str(include_str!("scope-includes.cases.json")).unwrap();
+        for case in cases {
+            let part = episode(case.part.season, case.part.number, Missing);
+            assert_eq!(
+                case.scope.includes(&part, Before),
+                case.included,
+                "{:?} {:?}",
+                case.scope,
+                case.part
+            );
+        }
+    }
+
     #[test]
     fn scope_reads_from_words_and_objects() {
         assert_eq!(scope("{}"), Scope::default());

@@ -1,0 +1,11 @@
+[
+  { "scope": { "selection": "all", "future": true }, "part": { "season": 1, "number": 1 }, "in": true },
+  { "scope": { "selection": "all", "future": true }, "part": { "season": 0, "number": 1 }, "in": false },
+  { "scope": { "selection": "all", "future": false, "specials": true }, "part": { "season": 0, "number": 1 }, "in": true },
+  { "scope": { "selection": { "seasons": [2], "parts": [] }, "future": true }, "part": { "season": 2, "number": 5 }, "in": true },
+  { "scope": { "selection": { "seasons": [2], "parts": [] }, "future": true }, "part": { "season": 1, "number": 5 }, "in": false },
+  { "scope": { "selection": { "seasons": [0], "parts": [] }, "future": false }, "part": { "season": 0, "number": 2 }, "in": true },
+  { "scope": { "selection": { "seasons": [], "parts": [{ "season": 0, "number": 3 }] }, "future": true }, "part": { "season": 0, "number": 3 }, "in": true },
+  { "scope": { "selection": { "seasons": [], "parts": [{ "season": 1, "number": 3 }] }, "future": true }, "part": { "season": 1, "number": 4 }, "in": false },
+  { "scope": { "selection": { "seasons": [], "parts": [] }, "future": true, "specials": true }, "part": { "season": 1, "number": 1 }, "in": false }
+]

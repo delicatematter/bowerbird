@@ -13,6 +13,8 @@ bowerbird_core::text_enum! {
         Choice = "choice",
         /// A Secret's name; never its value.
         Secret = "secret",
+        /// A Profile's id, one of profile_list's.
+        Profile = "profile",
         /// Items shaped as `item`.
         List = "list",
         /// Keys of the person's choosing, each value shaped as `item`.
@@ -163,6 +165,10 @@ impl Walker<'_> {
             field.shape = Shape::Secret;
             return field;
         }
+        if name == Some("ProfileId") {
+            field.shape = Shape::Profile;
+            return field;
+        }
         let mut types: Vec<&str> = match schema.get("type") {
             Some(Value::String(t)) => vec![t.as_str()],
             Some(Value::Array(t)) => t.iter().filter_map(Value::as_str).collect(),
@@ -275,6 +281,7 @@ mod tests {
                 "on": {"type": "boolean"},
                 "mode": {"oneOf": [{"const": "a"}, {"enum": ["b", "c"]}]},
                 "key": {"anyOf": [{"$ref": "#/$defs/SecretName"}, {"type": "null"}]},
+                "profile": {"anyOf": [{"$ref": "#/$defs/ProfileId"}, {"type": "null"}]},
                 "hosts": {"type": "array", "items": {"type": "string"}},
                 "access": {"type": "object", "additionalProperties": {"$ref": "#/$defs/SecretName"}},
                 "limit": {"$ref": "#/$defs/Limit", "default": {"burst": 5}},
@@ -284,6 +291,7 @@ mod tests {
         });
         let definitions = json!({
             "SecretName": {"type": "string"},
+            "ProfileId": {"type": "string"},
             "Limit": {"type": "object", "properties": {"burst": {"type": "integer"}}}
         });
         let definitions = definitions.as_object().unwrap();
@@ -303,6 +311,8 @@ mod tests {
         assert_eq!(by_key("s.mode").choices, ["a", "b", "c"]);
         assert_eq!(by_key("s.key").shape, Shape::Secret);
         assert!(by_key("s.key").nullable, "Option<Secret>");
+        assert_eq!(by_key("s.profile").shape, Shape::Profile);
+        assert!(by_key("s.profile").nullable, "Option<ProfileId>");
         assert_eq!(by_key("s.hosts").item.as_ref().unwrap().shape, Shape::Text);
         assert_eq!(by_key("s.access").shape, Shape::Map);
         let limit = by_key("s.limit");

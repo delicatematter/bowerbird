@@ -1,8 +1,9 @@
 // node --test scripts/
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { scopeAdding } from "../src/scope-adding.ts";
-import type { Part, PartGroup, PartState, Scope } from "../src/types.ts";
+import { inScope, scopeAdding } from "../src/scope-adding.ts";
+import type { Part, PartGroup, PartNumber, PartState, Scope } from "../src/types.ts";
 
 const season = (n: number, states: PartState[]): PartGroup => ({
   season: n,
@@ -39,4 +40,16 @@ test("a season part held, part wanted stays whole", () => {
     seasons: [1],
     parts: [{ season: 2, number: 1 }],
   });
+});
+
+// The cases the server's `Scope::includes` is tested on.
+const includesCases: { scope: Scope; part: PartNumber; in: boolean }[] = JSON.parse(
+  readFileSync(new URL("../../crates/bowerbird-core/src/scope-includes.cases.json", import.meta.url), "utf8"),
+);
+
+test("inScope agrees with the server's Scope::includes", () => {
+  assert.ok(includesCases.length > 0);
+  for (const { scope, part, in: included } of includesCases) {
+    assert.equal(inScope(scope, part), included, JSON.stringify({ scope, part }));
+  }
 });
