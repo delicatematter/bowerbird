@@ -785,6 +785,7 @@ fn a_renamed_torrent_and_a_re_upload_get_new_ids() {
         indexer_id: &indexer,
         access: &Access::default(),
         hosts: &Hosts::default(),
+        plain_params: &[],
         feed: false,
     };
     let ids: Vec<ReleaseId> = contract
@@ -815,6 +816,7 @@ fn a_link_off_the_hosts_is_dropped() {
         indexer_id: &indexer,
         access: &Access::default(),
         hosts: &hosts,
+        plain_params: &[],
         feed: false,
     };
     let checked = contract.check(vec![
@@ -833,6 +835,44 @@ fn a_link_off_the_hosts_is_dropped() {
     assert_eq!(checked.dropped, BTreeMap::from([(DropReason::BadLink, 1)]));
 }
 
+/// #936: a key under a name the script's `plain_params` lacks is never stored; the drop
+/// shows it as a marker of its name.
+#[test]
+fn a_link_with_an_unlisted_key_is_dropped_naming_it() {
+    let indexer = IndexerId::new("x");
+    let hosts = Hosts::new(["tracker.example".to_owned()]);
+    let plain = ["id".to_owned()];
+    let contract = Contract {
+        indexer_id: &indexer,
+        access: &Access::default().with("api_key", "made-up-api-key"),
+        hosts: &hosts,
+        plain_params: &plain,
+        feed: false,
+    };
+    let listing = |link: &str| Listing {
+        name: Some("A".to_owned()),
+        link: Some(link.to_owned()),
+        ..Listing::default()
+    };
+    let checked = contract.check(vec![
+        listing("https://tracker.example/dl?id=1&apikey=made-up-api-key"),
+        listing("https://tracker.example/dl?id=1&passkey=made-up-passkey"),
+        listing("https://ada:made-up-password@tracker.example/dl?id=1"),
+    ]);
+    assert_eq!(checked.releases.len(), 1);
+    let drops: Vec<Option<String>> = (checked.listings.iter())
+        .filter_map(|listing| listing.dropped.as_ref())
+        .map(|dropped| dropped.value.clone())
+        .collect();
+    assert_eq!(
+        drops,
+        [
+            Some("https://tracker.example/dl?id=1&passkey=⟦access:passkey⟧".to_owned()),
+            Some("https://⟦access:userinfo⟧@tracker.example/dl?id=1".to_owned()),
+        ]
+    );
+}
+
 /// A magnet's markers are filled before qBittorrent announces it, so one may only go to a
 /// tracker on the Hosts.
 #[test]
@@ -844,6 +884,7 @@ fn a_magnet_sending_a_marker_off_the_hosts_is_dropped() {
         indexer_id: &indexer,
         access: &access,
         hosts: &hosts,
+        plain_params: &[],
         feed: false,
     };
     let magnet = |rest: &str| Listing {

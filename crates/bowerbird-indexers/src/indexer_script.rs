@@ -74,6 +74,9 @@ pub struct IndexerScript {
     /// them from the site's answers, not from Config, and hides them like the rest.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub link_access: Vec<String>,
+    /// Query parameters the site's links and pages carry that hold no secret, e.g. `id`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub plain_params: Vec<String>,
     /// The Kinds the site can be searched for. Empty: it is never searched.
     #[serde(default)]
     pub search: Vec<Kind>,
@@ -164,6 +167,15 @@ impl ConfigKind for IndexerScript {
                 errors.push(ValidationError::new(
                     field,
                     "lowercase letters, digits and _, e.g. api_key",
+                ));
+            }
+        }
+        // Looser than the names above: a site's query names may be mixed case.
+        for (index, name) in self.plain_params.iter().enumerate() {
+            if name.is_empty() || name.contains(['=', '&', ';', '?', '#']) {
+                errors.push(ValidationError::new(
+                    format!("plain_params.{index}"),
+                    "a query parameter's name, e.g. id",
                 ));
             }
         }
@@ -367,6 +379,7 @@ mod tests {
             hosts: vec!["https://x".to_owned()],
             access: vec!["Api-Key".to_owned()],
             link_access: Vec::new(),
+            plain_params: Vec::new(),
             search: vec![Kind::Film],
             sign_in: vec![SignIn::Cookie, SignIn::Form],
             categories: BTreeMap::new(),

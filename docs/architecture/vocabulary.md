@@ -275,12 +275,13 @@ The data the plugin-point traits take and return. `Release`, `ParsedRelease`, `P
 | Download link | `DownloadLink` | `link` | Where a Release is fetched from, secrets as markers. Its Indexer fetches it. |
 | Access | `Access` | `access` | An Indexer's named secret values, resolved from its Config. |
 | Link Access | `LinkAccess` | `link_access` | Secret values a site puts in its own links, taken from its answers and kept in memory. |
+| Plain parameter | `IndexerScript::plain_params`, `Contract::plain_params` | `plain_params` | A query parameter an Indexer script names as no secret (`id`); a link's other query values must be Secret markers. |
 | Listing, Listing page | `Listing`, `ListingPage` | `listings`, `next` | The contract: one release as a site reports it, and what one Site response yields. |
 | Recent Site responses | `RecentResponses`, `RecentResponse` | `indexer_response`, `responses` | A script Indexer's last 4 Site requests and responses, in memory, for repair. |
 | Listing report | `ListingReport`, `ListingDrop` | `listings`, `read`, `dropped` | What the Contract check made of one Listing in `indexer_test`. |
 | Site id | `Listing::site_id` | `site_id` | The site's own torrent id. |
 | Contract check | `Contract`, `Checked`, `DropReason`, `Dropped` | `dropped`, `bowerbird_indexer_listings_dropped_total` | Turns Listings into Releases, dropping and counting those that break the contract. |
-| Secret marker | `SecretMarker` | | What stands for an Indexer's secret value at rest and in logs: `⟦access:api_key⟧`. |
+| Secret marker | `SecretMarker` | | What stands for an Indexer's secret value at rest and in logs (`⟦access:api_key⟧`), or for a value a link may not carry, named by where it sat (`⟦access:query⟧`). |
 | Filled link | `FilledLink` | | A Download link with its markers filled: what goes in a request and nowhere else. |
 | Fetched link | `FetchedLink`, `TorrentFile` | | What the Indexer's fetch gives the download client: a torrent file or a magnet. |
 | Candidate | `Candidate` | | What a Rule reads: the Release, its Parsed release and the Title. |

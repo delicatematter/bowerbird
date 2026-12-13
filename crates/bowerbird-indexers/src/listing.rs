@@ -4,7 +4,7 @@ use bowerbird_core::id::{IndexerId, ReleaseId};
 use bowerbird_core::plugin::{DropReason, Dropped};
 use bowerbird_core::title::imdb_id;
 use bowerbird_core::{
-    Access, DownloadLink, ExternalIds, InfoHash, Release, SecretMarker, SeedRule,
+    Access, DownloadLink, ExternalIds, InfoHash, Release, SecretMarker, SeedRule, mark_unlisted,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -121,6 +121,8 @@ pub struct Contract<'a> {
     pub indexer_id: &'a IndexerId,
     pub access: &'a Access,
     pub hosts: &'a Hosts,
+    /// The script's `plain_params`: query parameters its links may carry as they came.
+    pub plain_params: &'a [String],
     /// A Feed page, whose Listings must carry `published_at`.
     pub feed: bool,
 }
@@ -279,6 +281,15 @@ impl Contract<'_> {
             .map(|link| link.trim().to_owned())
             .filter(|link| !link.is_empty())
             .ok_or_else(|| ListingDrop::new(DropReason::NoLink, "link", None))?;
+        let link = self.access.mark(&link);
+        let (unlisted, names) = mark_unlisted(&link, self.plain_params);
+        if !names.is_empty() {
+            return Err(ListingDrop::new(
+                DropReason::BadLink,
+                "link",
+                Some(unlisted),
+            ));
+        }
         let magnet = link
             .get(..7)
             .is_some_and(|scheme| scheme.eq_ignore_ascii_case("magnet:"));
@@ -331,14 +342,17 @@ impl Contract<'_> {
         };
         let seeders = count("seeders", listing.seeders)?;
         let leechers = count("leechers", listing.leechers)?;
-        let info_url = match listing.info_url {
-            Some(url) if is_http(&url) => Some(self.access.mark(&url)),
+        let info_url = match listing.info_url.map(|url| self.access.mark(&url)) {
             Some(url) => {
-                return Err(ListingDrop::new(
-                    DropReason::BadInfoUrl,
-                    "info_url",
-                    marked(&url),
-                ));
+                let (unlisted, names) = mark_unlisted(&url, self.plain_params);
+                if !names.is_empty() || !is_http(&url) {
+                    return Err(ListingDrop::new(
+                        DropReason::BadInfoUrl,
+                        "info_url",
+                        Some(unlisted),
+                    ));
+                }
+                Some(url)
             }
             None => None,
         };
@@ -415,6 +429,7 @@ mod tests {
             indexer_id: &IndexerId::new("site"),
             access: &Access::default(),
             hosts: &Hosts::default(),
+            plain_params: &[],
             feed: false,
         };
         let mut checked = contract.check(vec![listing]);

@@ -32,7 +32,7 @@ pub mod want;
 pub mod warning;
 pub mod words;
 
-pub use access::{Access, FilledLink, SecretMarker, percent_encode_marked};
+pub use access::{Access, FilledLink, SecretMarker, mark_unlisted, percent_encode_marked};
 pub use config::{ConfigAction, ConfigChange, ConfigKind, KindReceiver, ValidationError};
 pub use event::{Event, ReplacedFile};
 pub use event_bus::{EventBus, LiveStreamOpen, LoggedEvent, Nudge};

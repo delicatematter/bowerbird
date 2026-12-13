@@ -160,6 +160,114 @@ pub fn percent_encode_marked(text: &str) -> String {
     out
 }
 
+/// Magnet parameters that never hold a key: the info hash, name and length.
+const MAGNET_PLAIN: [&str; 3] = ["xt", "dn", "xl"];
+
+/// `link` with every place a key may sit and no marker stands for, other than a query
+/// parameter named in `plain`, replaced by a marker of its name: each query value, a
+/// query part with no name (`query`) and a userinfo (`userinfo`); in a magnet, a `tr`
+/// tracker holding such a place is replaced whole. Also the names replaced, so a caller
+/// can say which without the value. Marking twice is marking once.
+pub fn mark_unlisted(link: &str, plain: &[String]) -> (String, Vec<String>) {
+    let mut names = Vec::new();
+    let magnet = is_magnet(link);
+    let (rest, fragment) = link.split_at(link.find('#').unwrap_or(link.len()));
+    let (head, query) = match rest.split_once('?') {
+        Some((head, query)) => (head, Some(query)),
+        None => (rest, None),
+    };
+    let mut out = String::with_capacity(link.len());
+    match userinfo_span(head) {
+        Some((start, end)) if !only_markers(&head[start..end]) => {
+            out.push_str(&head[..start]);
+            out.push_str(&SecretMarker::new("userinfo").to_string());
+            out.push_str(&head[end..]);
+            names.push("userinfo".to_owned());
+        }
+        _ => out.push_str(head),
+    }
+    if let Some(query) = query {
+        out.push('?');
+        let listed = |name: &str| {
+            plain.iter().any(|known| known == name) || (magnet && MAGNET_PLAIN.contains(&name))
+        };
+        for part in query.split_inclusive(['&', ';']) {
+            let (part, separator) = match part.char_indices().next_back() {
+                Some((at, '&' | ';')) => part.split_at(at),
+                _ => (part, ""),
+            };
+            let replaced = match part.split_once('=') {
+                Some((name, value))
+                    if listed(name) || (!value.is_empty() && only_markers(value)) =>
+                {
+                    None
+                }
+                Some(("tr", value))
+                    if magnet && mark_unlisted(&decode(value), plain).1.is_empty() =>
+                {
+                    None
+                }
+                // An unlisted name with no value may be the key itself.
+                Some((_, "")) => Some((String::new(), "query")),
+                Some((name, _)) => Some((format!("{name}="), name)),
+                None if part.is_empty() || listed(part) || only_markers(part) => None,
+                None => Some((String::new(), "query")),
+            };
+            match replaced {
+                Some((kept, name)) => {
+                    out.push_str(&kept);
+                    out.push_str(&SecretMarker::new(name).to_string());
+                    names.push(name.to_owned());
+                }
+                None => out.push_str(part),
+            }
+            out.push_str(separator);
+        }
+    }
+    out.push_str(fragment);
+    (out, names)
+}
+
+/// Where `head`'s userinfo lies: between `://` and the authority's last `@`.
+fn userinfo_span(head: &str) -> Option<(usize, usize)> {
+    let start = head.find("://")? + 3;
+    let authority = &head[start..];
+    let authority = &authority[..authority.find('/').unwrap_or(authority.len())];
+    authority.rfind('@').map(|at| (start, start + at))
+}
+
+/// Nothing but markers, or nothing at all.
+fn only_markers(text: &str) -> bool {
+    let mut rest = text;
+    while let Some(marker) = marker_at(rest) {
+        rest = &rest[marker.len()..];
+    }
+    rest.is_empty()
+}
+
+/// `text` with each `%XX` read as its byte; what is not UTF-8 is replaced.
+fn decode(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut at = 0;
+    while at < bytes.len() {
+        let hex = (bytes.get(at + 1..at + 3))
+            .and_then(|hex| std::str::from_utf8(hex).ok())
+            .and_then(|hex| u8::from_str_radix(hex, 16).ok());
+        match (bytes[at], hex) {
+            (b'%', Some(byte)) => {
+                out.push(byte);
+                at += 3;
+            }
+            (byte, _) => {
+                out.push(byte);
+                at += 1;
+            }
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
 impl fmt::Debug for Access {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let names: Vec<&str> = self.values.iter().map(|(name, _)| name.as_str()).collect();
@@ -318,6 +426,64 @@ mod tests {
             assert_eq!(link.as_str(), marked, "{raw}");
             assert_eq!(access.mark(marked), marked, "marking twice: {raw}");
             assert_eq!(access.fill(&link).unwrap().expose(), raw, "{raw}");
+        }
+    }
+
+    #[test]
+    fn every_place_a_key_may_sit_is_marked_unless_listed() {
+        let plain = ["action".to_owned(), "id".to_owned()];
+        let cases: [(&str, &str, &[&str]); 9] = [
+            (
+                "https://t/dl.php?action=download&id=1&key=⟦access:key:pct⟧",
+                "https://t/dl.php?action=download&id=1&key=⟦access:key:pct⟧",
+                &[],
+            ),
+            (
+                "https://t/dl.php?id=1&x_zz9=f00dfeed;h=⟦access:h⟧#top",
+                "https://t/dl.php?id=1&x_zz9=⟦access:x_zz9⟧;h=⟦access:h⟧#top",
+                &["x_zz9"],
+            ),
+            (
+                "https://u:f00dfeed@t/dl?f00dfeed&id=",
+                "https://⟦access:userinfo⟧@t/dl?⟦access:query⟧&id=",
+                &["userinfo", "query"],
+            ),
+            (
+                "https://t/download.php/1/1.torrent",
+                "https://t/download.php/1/1.torrent",
+                &[],
+            ),
+            ("https://t/dl?&", "https://t/dl?&", &[]),
+            (
+                "https://t/dl?f00dfeed=",
+                "https://t/dl?⟦access:query⟧",
+                &["query"],
+            ),
+            (
+                "magnet:?xt=urn:btih:0&dn=a+b",
+                "magnet:?xt=urn:btih:0&dn=a+b",
+                &[],
+            ),
+            (
+                "magnet:?xt=urn:btih:0&tr=http%3A%2F%2Ft%2Fa%3Fpk%3D⟦access:pk:pct⟧",
+                "magnet:?xt=urn:btih:0&tr=http%3A%2F%2Ft%2Fa%3Fpk%3D⟦access:pk:pct⟧",
+                &[],
+            ),
+            (
+                "magnet:?xt=urn:btih:0&tr=http%3A%2F%2Ft%2Fa%3Fsecret%3Df00dfeed",
+                "magnet:?xt=urn:btih:0&tr=⟦access:tr⟧",
+                &["tr"],
+            ),
+        ];
+        for (link, marked, names) in cases {
+            let (out, found) = mark_unlisted(link, &plain);
+            assert_eq!(out, marked, "{link}");
+            assert_eq!(found, names, "{link}");
+            assert_eq!(
+                mark_unlisted(&out, &plain),
+                (out.clone(), Vec::new()),
+                "twice: {link}"
+            );
         }
     }
 

@@ -118,7 +118,8 @@ crate::text_enum! {
         NoName = "no_name",
         /// No `link`.
         NoLink = "no_link",
-        /// A `link` that is neither a magnet nor an http(s) URL on the Indexer's hosts.
+        /// A `link` that is neither a magnet nor an http(s) URL on the Indexer's hosts, or
+        /// holds a key no marker stands for under a name its script's `plain_params` lacks.
         BadLink = "bad_link",
         /// A Feed Listing with no `published_at`: the Cursor cannot stop on it.
         NoPublishedAt = "no_published_at",
@@ -128,7 +129,7 @@ crate::text_enum! {
         BadBytes = "bad_bytes",
         /// Negative `seeders` or `leechers`.
         BadPeers = "bad_peers",
-        /// An `info_url` that is not an http(s) URL.
+        /// An `info_url` that is not an http(s) URL, or holds a key as a `link` may not.
         BadInfoUrl = "bad_info_url",
         /// An `info_hash` that is not 40 hex digits.
         BadInfoHash = "bad_info_hash",

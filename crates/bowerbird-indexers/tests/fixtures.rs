@@ -82,6 +82,7 @@ fn yields(host: &ScriptHost, id: &str, script: &IndexerScript, fixture: &Value) 
         indexer_id: &indexer_id,
         access: &access,
         hosts: &hosts,
+        plain_params: &script.plain_params,
         feed: fixture["function"] == "feed_request",
     };
     let checked = contract.check(page.listings.clone());

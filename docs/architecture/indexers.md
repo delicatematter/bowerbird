@@ -218,6 +218,12 @@
 **Because:** a passkey can sit in a path, a `;tp=` parameter or a magnet's `tr=`, where no name gives it away, and a marker is reversible where `REDACTED` is not. With `DownloadLink` holding only the marked form, a new place that stores or shows a link cannot leak. A marker for a value the Config no longer gives is `forbidden`, so its Jobs wait for the key, not refuse.
 **Revisit if:** a site transforms the key before putting it in links in a way the marker transforms do not cover.
 
+### A link's query value is a key unless the script says it is not ([#936](https://github.com/delicatematter/bowerbird/issues/936))
+**Chose:** a header's `plain_params` names the query parameters a site's links and info URLs carry that are no secret (`id`, `action`). Every other query value, a nameless query part, a userinfo and a magnet's `tr` must be markers, or the Listing is dropped (`bad_link`, `bad_info_url`) with those places shown as markers of their names. A script that declares nothing keeps only links whose query is all markers. Names match exactly as the link spells them. A magnet's `xt`, `dn` and `xl` are always plain; any other magnet parameter (`ws`, `xs`, `tr.1`) must be listed. Stored Releases are not rewritten: the only scripts that ever stored any are the built-in ones, whose links were already all markers or plain.
+**Over:** a list of secret names (`passkey`, `torrent_pass`), which misses the one a site invents; storing only the site's id and having the script rebuild the link at fetch, which adds a script function per site; marking the unknown value and learning it in memory, which fills a per-link value such as `id` with another link's after a restart.
+**Because:** invariant 6: the safe default is the one that stores nothing an author forgot. Dropping tells the author at `indexer_test`, and fetching needs no new step. A key in a path segment cannot be told from a torrent's name, so only the Indexer's own values and Link Access are found there.
+**Revisit if:** a site puts a key it never gives Bowerbird in a link's path.
+
 ### The Indexer fetches its own link
 **Chose:** `IndexerProtocol::fetch_link` gives the Download client a torrent file or a magnet; the HTTP client follows redirects by hand, every hop under the Indexer's Rate limit, the Indexer's headers only to the link's own origin, and no `Referer` anywhere. A Release whose Indexer left Config is refused.
 **Over:** the Download client GETting the link itself; reqwest's own redirects.

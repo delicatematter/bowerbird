@@ -246,6 +246,7 @@ impl ScriptIndexer {
             indexer_id: &self.indexer_id,
             access: &access,
             hosts: &self.hosts,
+            plain_params: &self.script.plain_params,
             feed,
         };
         let checked = contract.check(page.listings);
