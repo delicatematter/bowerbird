@@ -50,6 +50,12 @@ CREATE TABLE IF NOT EXISTS event (
 
 CREATE INDEX IF NOT EXISTS event_name ON event (name);
 CREATE INDEX IF NOT EXISTS event_happened_at ON event (happened_at);
+-- `event_list`'s Title filter; event_log.rs's `TITLE_ID` must spell the expression the same.
+CREATE INDEX IF NOT EXISTS event_title ON event (
+    coalesce(json_extract(payload, '$.title.id'), json_extract(payload, '$.want.title.id'),
+        json_extract(payload, '$.warning.title.id')),
+    seq
+);
 
 CREATE TRIGGER IF NOT EXISTS event_no_update BEFORE UPDATE ON event
 BEGIN

@@ -183,6 +183,7 @@ export function TitlePage(props: { titleId: string; onTab: (lit: LitTab) => void
                 IMDb
               </a>
             )}
+            <Link to={`/activity?title=${title.id}`}>Activity</Link>
           </p>
           {!want && <Unmatched title={title} />}
           <SearchBetter title={title} parts={parts} />

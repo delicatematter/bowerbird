@@ -3305,12 +3305,24 @@ export type ConfigSchemaInput = {
 export type DownloadListInput = Record<string, never>;
 
 export type EventListInput = {
+  /**
+   * Only Events logged after this one, oldest first: what happened since an Event
+   * already read. Pass the last Event of a page to read on.
+   */
+  after?: EventId | null;
+  /**
+   * Only Events logged before this one. To page back, pass the last Event of a page;
+   * unlike `offset`, Events logged meanwhile do not shift it.
+   */
+  before?: EventId | null;
   /** At most this many, 1 to 500. Default 100. */
   limit?: number;
   /** Only Events with this name, e.g. `want_added`. */
   name?: string | null;
   /** Skip this many. A page's `next_offset` reads the next. */
   offset?: number;
+  /** Only Events about this Title: its Wants, Jobs, Warnings, Tags and changes. */
+  title_id?: TitleId | null;
 };
 
 export type FeedListInput = Record<string, never>;

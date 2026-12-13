@@ -24,6 +24,12 @@
 **Because:** at 5,000 Titles, 50,000 Parts and 60,000 files (release build, median of 9) `held` took 64 ms: neither index has both `root_id` and `part_id`, so every live file's row was read. With the index it takes 36 ms, the Part join and the distinct pairs being the rest. The cost: one more index entry per file written.
 **Revisit if:** `held` passes 50 ms.
 
+### An Event's Title is read from an expression index
+**Chose:** `event_title`, on the Title id wherever an Event keeps it (`title`, `want.title` or `warning.title`) and `seq`, for `event_list`'s `title_id` (#778).
+**Over:** a `title_id` column on `event`, or no index.
+**Because:** a column changes a kept table and would be null on every older row; the expression covers them from the first open. At 200,000 Events of 0.7 KB (5,000 Titles) one Title's page took 340 ms walking the log, 0.1 ms with the index; building it on that store took 0.2 s and 4.6 MB. The cost: the three paths are spelled out in `event_log::TITLE_ID`, in tables.sql and in Activity.tsx's `titleIdOf`, and an Event kind keeping its Title elsewhere is not found by it.
+**Revisit if:** an Event names a Title under another key.
+
 ### The name, year and added sorts use no index
 **Chose:** `title_list` sorts by `year` on `json_extract` like the name order, and by `added` on the Title's first media file id, which sorts by creation.
 **Over:** an expression index for the year; an `added_at` in the body; the Title's own id, which dates a wanted Title from its Want, not its first file.

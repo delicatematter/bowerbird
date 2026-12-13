@@ -35,7 +35,7 @@ struct Screen {
     walks: &'static [&'static str],
 }
 
-fn screens(title_id: &str) -> Vec<Screen> {
+fn screens(title_id: &str, event_id: &str) -> Vec<Screen> {
     // Parameters are planned unbound, so every filter's subquery is in each sort's plan.
     // These filters list nothing; the unfiltered page lists Dune, so the per-Title reads run.
     let library = |name, sort| Screen {
@@ -77,6 +77,24 @@ fn screens(title_id: &str) -> Vec<Screen> {
             run: Run::Operation("event_list", json!({})),
             // Counted, and read newest first by `seq` up to the page's limit.
             walks: &["event"],
+        },
+        Screen {
+            name: "Older Events",
+            run: Run::Operation("event_list", json!({"before": event_id})),
+            walks: &[],
+        },
+        Screen {
+            name: "A Title's Events",
+            run: Run::Operation("event_list", json!({"title_id": title_id})),
+            walks: &[],
+        },
+        Screen {
+            name: "A Title's older Events",
+            run: Run::Operation(
+                "event_list",
+                json!({"title_id": title_id, "before": event_id}),
+            ),
+            walks: &[],
         },
         Screen {
             name: "Title",
@@ -246,7 +264,7 @@ fn walk(screen: &Screen, lines: &[PlanLine], line: &PlanLine) -> Option<String> 
 #[tokio::test]
 async fn every_page_finds_its_rows_through_an_index() {
     let (_dir, app) = crate::test_app();
-    let title_id = app
+    let (title_id, event_id) = app
         .store
         .call(|connection| {
             let dune = NewWant {
@@ -270,12 +288,14 @@ async fn every_page_finds_its_rows_through_an_index() {
                      'updated_at', '2026-01-01T00:00:00Z', 'choose_at', NULL))",
                 (title_id.as_str(), JobId::generate().as_str()),
             )?;
-            Ok(title_id)
+            let event_id =
+                bowerbird_store::event_log::last_id(connection)?.expect("want_added is logged");
+            Ok((title_id, event_id))
         })
         .await
         .expect("a Want and a Job add");
     let mut faults = Vec::new();
-    for screen in screens(title_id.as_str()) {
+    for screen in screens(title_id.as_str(), event_id.as_str()) {
         let seen = app
             .store
             .call(|connection| Ok(record(connection)))

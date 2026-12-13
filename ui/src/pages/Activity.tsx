@@ -1,8 +1,8 @@
 import { type ReactNode, useEffect, useState } from "react";
-import { MAX_PAGE, call } from "../api";
-import { Ago, DownloadBar, Empty, ErrorBox, Loading, useLoad } from "../common";
+import { MAX_PAGE, type OperationError, call } from "../api";
+import { Ago, DownloadBar, Empty, ErrorBox, Loading, toOperationError, useLoad } from "../common";
 import { liveDownload, named, onChange, useNow } from "../live";
-import { Link } from "../router";
+import { Link, useLocation } from "../router";
 import { loadSchedules, schedulesChanged } from "./Schedules";
 import type {
   EventListOutput,
@@ -13,6 +13,7 @@ import type {
   LoggedEvent,
   Part,
   Title,
+  TitleGetOutput,
   WantGetOutput,
 } from "../types";
 import { JobStory } from "../job-story";
@@ -41,12 +42,14 @@ import { Tooltip } from "../tooltip";
 const RECENT = 40;
 
 export function Activity() {
+  const { query } = useLocation();
+  const titleId = query.get("title") ?? undefined;
   const jobs = useLoad(
-    "activity:jobs",
+    `activity:jobs:${titleId ?? ""}`,
     async () => {
       const [running, recent] = await Promise.all([
-        call<JobListOutput>("job_list", { state: "running", limit: MAX_PAGE }),
-        call<JobListOutput>("job_list", { limit: RECENT }),
+        call<JobListOutput>("job_list", { state: "running", title_id: titleId, limit: MAX_PAGE }),
+        call<JobListOutput>("job_list", { title_id: titleId, limit: RECENT }),
       ]);
       return { running: running.items, ended: recent.items.filter((job) => job.state !== "running") };
     },
@@ -60,9 +63,16 @@ export function Activity() {
     },
   );
   // The stream's Events are prepended as they come; the list is re-read only to name a new `by`.
+  const eventsKey = `activity:events:${titleId ?? ""}`;
   const logged = useLoad(
-    "activity:events",
-    () => call<EventListOutput>("event_list", { limit: RECENT }),
+    eventsKey,
+    async () => {
+      const [page, title] = await Promise.all([
+        call<EventListOutput>("event_list", { limit: RECENT, title_id: titleId }),
+        titleId ? call<TitleGetOutput>("title_get", { title_id: titleId }).then((got) => got.title) : undefined,
+      ]);
+      return { ...page, title };
+    },
     (change, { callers }) => {
       if (change.kind !== "event") return false;
       const by = byOf(change.event);
@@ -70,23 +80,56 @@ export function Activity() {
     },
   );
   const [arrived, setArrived] = useState<LoggedEvent[]>([]);
-  useEffect(
-    () =>
-      onChange((change) => {
-        if (change.kind === "event") setArrived((before) => [change.event, ...before].slice(0, RECENT));
-      }),
-    [],
-  );
+  useEffect(() => {
+    setArrived([]);
+    return onChange((change) => {
+      if (change.kind !== "event" || (titleId && titleIdOf(change.event) !== titleId)) return;
+      setArrived((before) => [change.event, ...before].slice(0, RECENT));
+    });
+  }, [titleId]);
+  const [older, setOlder] = useState<Older>();
+  const [reading, setReading] = useState(false);
+  const [readError, setReadError] = useState<OperationError>();
   if (jobs.status === "loading" || logged.status === "loading") return <Loading />;
   if (jobs.status === "failed") return <ErrorBox error={jobs.error} />;
   if (logged.status === "failed") return <ErrorBox error={logged.error} />;
   const fetched = logged.value.items;
-  const known = new Set(fetched.map((event) => event.id));
+  const oldestFetched = fetched[fetched.length - 1];
+  // Older pages hang off the list as it stood when they were read. A re-read first page that
+  // no longer reaches them (more Events arrived than it holds) would leave a gap: drop them.
+  const below =
+    older?.key === eventsKey && (!oldestFetched || older.events.some((event) => event.id === oldestFetched.id))
+      ? older
+      : undefined;
   const fresh = new Set(arrived.map((event) => event.id));
-  const events = [...arrived.filter((event) => !known.has(event.id)), ...fetched];
+  const seen = new Set<string>();
+  const events = [...arrived, ...fetched, ...(below?.events ?? [])].filter((event) => {
+    if (seen.has(event.id)) return false;
+    seen.add(event.id);
+    return true;
+  });
+  const left = below ? below.left : logged.value.total - fetched.length;
+  const callers = { ...below?.callers, ...logged.value.callers };
+  const readOlder = () => {
+    const last = events[events.length - 1];
+    if (!last) return;
+    setReading(true);
+    setReadError(undefined);
+    call<EventListOutput>("event_list", { limit: RECENT, title_id: titleId, before: last.id })
+      .then((page) =>
+        setOlder({
+          key: eventsKey,
+          events: [...events, ...page.items],
+          callers: { ...callers, ...page.callers },
+          left: page.total - page.items.length,
+        }),
+      )
+      .catch((error: unknown) => setReadError(toOperationError(error)))
+      .finally(() => setReading(false));
+  };
   const who = (by: string | null | undefined): ReactNode => {
     if (!by) return BOWERBIRD;
-    const caller = logged.value.callers[by];
+    const caller = callers[by];
     if (!caller) return by;
     return (
       <>
@@ -102,13 +145,22 @@ export function Activity() {
       </>
     );
   };
+  const title = logged.value.title;
 
   return (
     <section>
       <div className="page-head">
         <h1>Activity</h1>
+        {title && (
+          <span>
+            <TitleName title={title} />{" "}
+            <Link to="/activity" className="clear-filters">
+              Clear
+            </Link>
+          </span>
+        )}
       </div>
-      <Feeds />
+      {!titleId && <Feeds />}
       <h2 className="section-title">
         Jobs running {jobs.value.running.length === 0 && <span className="muted">none</span>}
       </h2>
@@ -135,9 +187,28 @@ export function Activity() {
           </tbody>
         </table>
       )}
+      {readError && <ErrorBox error={readError} />}
+      {left > 0 && events.length > 0 && (
+        <div className="more">
+          <button onClick={readOlder} disabled={reading}>
+            Older ({left} left)
+          </button>
+        </div>
+      )}
       {logged.value.oldest_at && <p className="muted">since {dateLabel(logged.value.oldest_at)}</p>}
     </section>
   );
+}
+
+/** Events read past the first page, after the list as it stood when they were read. */
+type Older = { key: string; events: LoggedEvent[]; callers: EventListOutput["callers"]; left: number };
+
+/** Where `event_list`'s `title_id` finds an Event's Title: `event_log::TITLE_ID` and tables.sql's `event_title` read the same paths. */
+function titleIdOf(event: LoggedEvent): string | undefined {
+  if ("title" in event) return event.title.id;
+  if ("want" in event) return event.want.title.id;
+  if ("warning" in event) return event.warning.title?.id;
+  return undefined;
 }
 
 type Line = { event: LoggedEvent; fulfilled: boolean };

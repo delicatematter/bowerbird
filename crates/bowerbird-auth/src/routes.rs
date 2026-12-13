@@ -1393,9 +1393,8 @@ mod tests {
         assert_eq!(by_token.status, StatusCode::OK, "{}", by_token.body);
 
         let query = event_log::Recent {
-            name: None,
-            offset: 0,
             limit: 10,
+            ..event_log::Recent::default()
         };
         let (events, _) = store(&dir)
             .call(move |connection| event_log::recent(connection, &query))

@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use bowerbird_auth::{CallerName, caller_names};
-use bowerbird_core::id::{ConfigItemId, EventId};
+use bowerbird_core::id::{ConfigItemId, EventId, TitleId};
 use bowerbird_core::{
     CallContext, Limit, LoggedEvent, NoInput, Offset, Operation, OperationError, Page, Registry,
     RegistryError,
@@ -28,6 +28,17 @@ pub struct EventListInput {
     /// Only Events with this name, e.g. `want_added`.
     #[serde(default)]
     pub name: Option<String>,
+    /// Only Events about this Title: its Wants, Jobs, Warnings, Tags and changes.
+    #[serde(default)]
+    pub title_id: Option<TitleId>,
+    /// Only Events logged before this one. To page back, pass the last Event of a page;
+    /// unlike `offset`, Events logged meanwhile do not shift it.
+    #[serde(default)]
+    pub before: Option<EventId>,
+    /// Only Events logged after this one, oldest first: what happened since an Event
+    /// already read. Pass the last Event of a page to read on.
+    #[serde(default)]
+    pub after: Option<EventId>,
     #[serde(default)]
     pub offset: Offset,
     #[serde(default)]
@@ -51,7 +62,10 @@ pub struct EventList {
 
 impl Operation for EventList {
     const NAME: &'static str = "event_list";
-    const DESCRIPTION: &'static str = "List recent Events from the event log, newest first.";
+    const DESCRIPTION: &'static str = "List Events from the event log, newest first, or \
+        oldest first `after` an Event. Filter by name and Title (`title_id`); page back with \
+        `before`, the last Event read. An Event id the log no \
+        longer holds is not_found.";
     const READ_ONLY: bool = true;
     type Input = EventListInput;
     type Output = EventListOutput;
@@ -63,6 +77,9 @@ impl Operation for EventList {
     ) -> Result<EventListOutput, OperationError> {
         let query = event_log::Recent {
             name: input.name,
+            title_id: input.title_id,
+            before: input.before,
+            after: input.after,
             offset: input.offset.get(),
             limit: input.limit.get(),
         };
