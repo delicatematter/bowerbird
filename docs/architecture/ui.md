@@ -166,7 +166,7 @@ The project (#369): pages read like a control panel, not a narrator. A page show
 ### The New Want Profile is on the user row, read through `profile_list`
 **Chose:** a `user` column the store's `want_add` sets and reads, resolved on the server (deleted means `4k-preferred`) and named by `profile_list`, which every Profile picker already loads.
 **Over:** a store table keyed by user (one more place a user's data lives); a field on `/auth/session`'s `user` (read once at sign-in, so stale after the first add, and auth cannot see Profiles to resolve a deleted one); browser storage (per browser, not per person).
-**Because:** one value, one row, one resolver. The cost: the store's SQL reaches the auth area's table, which `testing::store` already migrates.
+**Because:** one value, one row, one resolver. The cost: the store's SQL reaches the auth area's table, whose tables `testing::store` already creates.
 **Revisit if:** a second per-user preference appears; then auth should own a preferences read.
 
 ### Want on the Title page sends the whole Scope it means
