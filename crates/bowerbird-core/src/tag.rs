@@ -40,7 +40,12 @@ impl Tag {
     /// `film` or `show`: the Classifier gives every Title one of them, so any other Tag is
     /// narrower.
     pub fn is_broad(&self) -> bool {
-        matches!(self.0.as_str(), "film" | "show")
+        Self::broad().contains(self)
+    }
+
+    /// `film` and `show`, the broad Tags.
+    pub fn broad() -> [Self; 2] {
+        [Self("film".into()), Self("show".into())]
     }
 }
 

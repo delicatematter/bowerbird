@@ -952,6 +952,18 @@ macro_rules! in_library_unwanted {
     };
 }
 
+/// The first Tag of `:holds_order` the Title carries: the Media path choice's rule, by Tag.
+/// None for a Title whose `film`/`show` a person removed and that has no narrower held Tag:
+/// it lists under no tab, as `choose` sends it to the default Media path.
+macro_rules! first_held_tag {
+    () => {
+        "(SELECT held_tag.value FROM json_each(:holds_order) AS held_tag
+             WHERE coalesce(json_extract(title.body, '$.tags.' || json_quote(held_tag.value)),
+                 'removed') <> 'removed'
+             ORDER BY held_tag.key LIMIT 1)"
+    };
+}
+
 /// A file of the Title went from disk; Gone when not also [`IN_LIBRARY`].
 const GONE_FILE: &str =
     "EXISTS (SELECT 1 FROM part CROSS JOIN media_file ON media_file.part_id = part.id
@@ -1842,6 +1854,10 @@ pub struct TitleFilter {
     pub held: Option<bool>,
     /// Titles with every one of these Tags.
     pub tags: Vec<Tag>,
+    /// The Tags Media paths hold, in the order the Media path choice tries them.
+    pub holds_order: Vec<Tag>,
+    /// Titles whose first Tag of `holds_order` is this one.
+    pub holds: Option<Tag>,
     /// Titles whose every live file is at least this resolution, and that have one.
     pub min_resolution: Option<Resolution>,
     /// Titles with a live file below this resolution: the held Titles `min_resolution`
@@ -2021,6 +2037,9 @@ pub fn titles(connection: &Connection, filter: &TitleFilter) -> Result<TitleList
          AND (:tags IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(:tags) AS wanted_tag
              WHERE coalesce(json_extract(title.body, '$.tags.' || json_quote(wanted_tag.value)),
                  'removed') = 'removed'))
+         AND (:holds IS NULL OR :holds = ",
+        first_held_tag!(),
+        ")
          AND (:resolutions IS NULL OR (",
         in_library!(),
         " AND NOT EXISTS (SELECT 1 FROM part CROSS JOIN media_file ON media_file.part_id = part.id
@@ -2043,11 +2062,15 @@ pub fn titles(connection: &Connection, filter: &TitleFilter) -> Result<TitleList
              AND json_extract(media_file.body, '$.gone_at') IS NULL
              AND json_extract(media_file.body, '$.quality.resolution') IS NULL))"
     );
-    let filtered: [(&str, &dyn ToSql); 7] = [
+    let holds_order = serde_json::to_string(&filter.holds_order)?;
+    let holds = filter.holds.as_ref().map(Tag::as_str);
+    let filtered: [(&str, &dyn ToSql); 9] = [
         (":kinds", &kinds),
         (":name", &name),
         (":held", &filter.held),
         (":tags", &tags),
+        (":holds_order", &holds_order),
+        (":holds", &holds),
         (":resolutions", &resolutions),
         (":below", &below),
         (":unknown", &filter.resolution_unknown),
@@ -2085,6 +2108,35 @@ pub fn titles(connection: &Connection, filter: &TitleFilter) -> Result<TitleList
         titles: summaries(connection, titles)?,
         total,
     })
+}
+
+/// The Tags of `order` some Title, held as `held` says, carries before every other of
+/// `order`, in `order`.
+pub fn holds_claimed(
+    connection: &Connection,
+    held: Option<bool>,
+    order: &[Tag],
+) -> Result<Vec<Tag>, StoreError> {
+    let mut statement = connection.prepare(concat!(
+        "SELECT DISTINCT ",
+        first_held_tag!(),
+        " FROM title WHERE json_extract(title.body, '$.removed_at') IS NULL
+         AND (:held IS NULL OR :held = (",
+        in_library!(),
+        "))"
+    ))?;
+    let holds_order = serde_json::to_string(order)?;
+    let claimed = statement
+        .query_map(
+            rusqlite::named_params! {":held": held, ":holds_order": holds_order},
+            |row| row.get::<_, Option<String>>(0),
+        )?
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(order
+        .iter()
+        .filter(|tag| claimed.iter().flatten().any(|said| said == tag.as_str()))
+        .cloned()
+        .collect())
 }
 
 /// One Title as `title_list` would list it.
@@ -3485,6 +3537,55 @@ mod tests {
             };
             let listed = titles(connection, &filter)?;
             assert_eq!(listed.titles[0].want_state, Some(WantState::NeedsHelp));
+            Ok(())
+        })
+        .await;
+    }
+
+    /// A Title is under the first Tag of `holds_order` it carries, so a `standup` special
+    /// is not under `film`; a Tag no Title is first under is not claimed.
+    #[tokio::test]
+    async fn holds_takes_the_first_held_tag_a_title_carries() {
+        with_store(|connection| {
+            let bus = EventBus::default();
+            let named = |name: &str| NewWant {
+                name: name.into(),
+                ..input()
+            };
+            add(connection, &bus, named("Dune"), "local")?;
+            let special = add(connection, &bus, named("Animals"), "local")?.title.id;
+            tag::set(
+                connection,
+                &special,
+                &Tag::new("standup").unwrap(),
+                TagOrigin::Added,
+            )?;
+            add(connection, &bus, show(Scope::default()), "local")?;
+            let order: Vec<Tag> = ["standup", "documentary", "film", "show"]
+                .into_iter()
+                .filter_map(Tag::new)
+                .collect();
+            let under = |holds: &str| -> Result<Vec<String>, StoreError> {
+                let filter = TitleFilter {
+                    held: None,
+                    holds_order: order.clone(),
+                    holds: Tag::new(holds),
+                    limit: 10,
+                    ..TitleFilter::default()
+                };
+                Ok(titles(connection, &filter)?
+                    .titles
+                    .into_iter()
+                    .map(|summary| summary.title.name)
+                    .collect())
+            };
+            assert_eq!(under("film")?, ["Dune"]);
+            assert_eq!(under("standup")?, ["Animals"]);
+            assert_eq!(under("show")?, ["Severance"]);
+            assert_eq!(
+                holds_claimed(connection, None, &order)?,
+                ["standup", "film", "show"].map(|tag| Tag::new(tag).unwrap())
+            );
             Ok(())
         })
         .await;

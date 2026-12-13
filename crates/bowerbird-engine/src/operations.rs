@@ -1163,16 +1163,9 @@ mod tests {
                     }
                 }
                 let every = want::TitleFilter {
-                    kinds: Vec::new(),
-                    name: None,
                     held: None,
-                    tags: Vec::new(),
-                    min_resolution: None,
-                    below_resolution: None,
-                    resolution_unknown: false,
-                    sort: want::TitleSort::Name,
-                    offset: 0,
                     limit: 10,
+                    ..want::TitleFilter::default()
                 };
                 Ok((want.title.id, want::titles(connection, &every)?.titles))
             })

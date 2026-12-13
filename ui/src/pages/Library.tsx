@@ -18,20 +18,15 @@ import {
 import { liveDownload, onChange, rereadsLibrary, useNow } from "../live";
 import type { OperationError } from "../api";
 import { Link, redirect, useLocation } from "../router";
-import type { Kind, Resolution, TitleListOutput, TitleSort, TitleSummary } from "../types";
+import type { Resolution, TitleListOutput, TitleSort, TitleSummary } from "../types";
 import { useOnDiskWaiting } from "./OnDisk";
 import { ONBOARDING_PATH, loadOnboarding, onboardingChanged } from "./Onboarding";
 import { WarningLines } from "./Warnings";
-import { countOf, helpLabel, sizeLabel, titleState } from "../words";
+import { countOf, helpLabel, holdsLabel, sizeLabel, titleState } from "../words";
 import { countedFrames } from "../frames";
 
 const PAGE = 60;
-
-const KINDS: { label: string; value: string; kinds: Kind[] }[] = [
-  { label: "Everything", value: "", kinds: [] },
-  { label: "Films", value: "film", kinds: ["film"] },
-  { label: "Shows", value: "show", kinds: ["show", "daily_show", "anime"] },
-];
+const HOLDS = "title_list:holds";
 
 /** The address's `quality`, and what it asks `title_list` for. */
 const QUALITIES: {
@@ -55,14 +50,14 @@ const SORTS: { label: string; value: TitleSort }[] = [
   { label: "Largest", value: "size" },
 ];
 
-/** The Library's filters and sort, as its address holds them (`/?kind=film&sort=added`). */
-type Filters = { name: string; kind: string; tags: string[]; quality: string; sort: TitleSort };
+/** The Library's filters and sort, as its address holds them (`/?holds=film&sort=added`). */
+type Filters = { name: string; holds: string; tags: string[]; quality: string; sort: TitleSort };
 
 function filtersOf(query: URLSearchParams): Filters {
   const quality = query.get("quality") ?? "";
   return {
     name: query.get("name") ?? "",
-    kind: KINDS.some((k) => k.value === query.get("kind")) ? (query.get("kind") ?? "") : "",
+    holds: query.get("holds") ?? "",
     tags: query.getAll("tag"),
     quality: QUALITIES.some((q) => q.value === quality) ? quality : "",
     sort: SORTS.find((s) => s.value === query.get("sort"))?.value ?? "name",
@@ -72,7 +67,7 @@ function filtersOf(query: URLSearchParams): Filters {
 function addressOf(filters: Filters): string {
   const query = new URLSearchParams();
   if (filters.name) query.set("name", filters.name);
-  if (filters.kind) query.set("kind", filters.kind);
+  if (filters.holds) query.set("holds", filters.holds);
   for (const tag of filters.tags) query.append("tag", tag);
   if (filters.quality) query.set("quality", filters.quality);
   if (filters.sort !== "name") query.set("sort", filters.sort);
@@ -95,7 +90,7 @@ export function Library() {
   const { query } = useLocation();
   const filters = filtersOf(query);
   const address = addressOf(filters);
-  const filtered = Boolean(filters.name || filters.kind || filters.tags.length || filters.quality);
+  const filtered = Boolean(filters.name || filters.holds || filters.tags.length || filters.quality);
   const setFilters = (next: Partial<Filters>) => redirect(addressOf({ ...filters, ...next }));
   const [typed, setTyped] = useState(filters.name);
   // The name this page last wrote: any other change to the address (Back, Clear) is typed over.
@@ -131,7 +126,7 @@ export function Library() {
   const page = (offset: number, limit: number) =>
     call<TitleListOutput>("title_list", {
       held: true,
-      kinds: KINDS.find((k) => k.value === filters.kind)?.kinds ?? [],
+      holds: filters.holds || undefined,
       name: filters.name || undefined,
       tags: filters.tags,
       ...QUALITIES.find((q) => q.value === filters.quality)?.ask,
@@ -159,6 +154,7 @@ export function Library() {
           // Keep what lies past MAX_PAGE; a short answer means the list ended, so no stale tail.
           const tail = fresh.items.length === limit ? (before?.titles ?? []).slice(limit) : [];
           const next = { titles: [...fresh.items, ...tail], total: fresh.total, all };
+          remember(HOLDS, fresh.holds);
           remember(key, next);
           return next;
         });
@@ -206,6 +202,8 @@ export function Library() {
 
   const onboarding = useLoad("onboarding_get", loadOnboarding, onboardingChanged);
   const titles = list?.titles ?? [];
+  // The last tabs served, so they hold still while another filter's list loads.
+  const holds = remembered<string[]>(HOLDS) ?? [];
   const total = list?.total;
   const all = list?.all;
   const noMediaPath = onboarding.status === "ready" && onboarding.value.media_paths === 0 && total === 0 && !filtered;
@@ -228,15 +226,15 @@ export function Library() {
       <WarningLines />
       <UnmatchedPanel />
       <div className="toolbar library-filters">
-        <div className="segmented" role="group" aria-label="Kind">
-          {KINDS.map((option) => (
+        <div className="segmented" role="group" aria-label="Holds">
+          {["", ...holds].map((tag) => (
             <button
-              key={option.label}
-              className={option.value === filters.kind ? "on" : undefined}
-              aria-pressed={option.value === filters.kind}
-              onClick={() => setFilters({ kind: option.value })}
+              key={tag}
+              className={tag === filters.holds ? "on" : undefined}
+              aria-pressed={tag === filters.holds}
+              onClick={() => setFilters({ holds: tag })}
             >
-              {option.label}
+              {tag ? holdsLabel(tag) : "Everything"}
             </button>
           ))}
         </div>

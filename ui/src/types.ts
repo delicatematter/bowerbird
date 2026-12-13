@@ -2915,6 +2915,11 @@ export type TitleGetOutput = {
 };
 
 export type TitleListOutput = {
+  /**
+   * The Tags some listed Title is first under, in the Media path choice's order; what
+   * the input `holds` takes. `film` and `show` first.
+   */
+  holds: Tag[];
   items: TitleSummary[];
   /** The `offset` of the next page; null on the last. */
   next_offset: number | null;
@@ -3690,6 +3695,11 @@ export type TitleListInput = {
    * a Want nothing has arrived for yet; null: both. Default true.
    */
   held?: boolean | null;
+  /**
+   * Only Titles whose first Tag, in the Media path choice's order, is this one: one of
+   * the output's `holds`.
+   */
+  holds?: Tag | null;
   /** Only Titles of these Kinds. Default: every Kind. */
   kinds?: Kind[];
   /** At most this many, 1 to 500. Default 100. */

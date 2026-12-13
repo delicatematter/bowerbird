@@ -42,7 +42,7 @@ fn screens(title_id: &str, event_id: &str) -> Vec<Screen> {
         name,
         run: Run::Operation(
             "title_list",
-            json!({"kinds": ["film"], "name": "a", "held": null, "tags": ["x"],
+            json!({"kinds": ["film"], "name": "a", "held": null, "tags": ["x"], "holds": "film",
                 "min_resolution": "1080p", "below_resolution": "1080p",
                 "resolution_unknown": true, "sort": sort}),
         ),

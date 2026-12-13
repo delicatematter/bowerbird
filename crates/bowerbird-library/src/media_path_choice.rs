@@ -4,7 +4,7 @@
 use std::path::PathBuf;
 
 use bowerbird_core::id::MediaPathId;
-use bowerbird_core::{KindReceiver, Library, Title, ValidationError};
+use bowerbird_core::{KindReceiver, Library, Tag, Title, ValidationError};
 use schemars::JsonSchema;
 use serde::Serialize;
 
@@ -100,19 +100,11 @@ pub fn validate_library(
 /// A Title with files in a Media path stays there, so a show never splits across Media paths when its
 /// Tags or the Media paths change. A Media path no longer in Config is passed over.
 pub fn choose(library: &Library, title: &Title, placed: &TitleMediaPaths) -> MediaPathChoice {
-    let mut holders: Vec<(bool, &MediaPathId)> = library
-        .media_paths
-        .iter()
-        .filter_map(|(id, media_path)| {
-            let tag = media_path
-                .holds
-                .as_ref()
-                .filter(|tag| title.tags.contains(tag))?;
-            Some((tag.is_broad(), id))
-        })
+    let holders: Vec<MediaPathId> = held(library)
+        .into_iter()
+        .filter(|(tag, _)| title.tags.contains(tag))
+        .map(|(_, id)| id.clone())
         .collect();
-    holders.sort();
-    let holders: Vec<MediaPathId> = holders.into_iter().map(|(_, id)| id.clone()).collect();
     let known = |id: &Option<MediaPathId>| id.clone().filter(|id| library.media_path(id).is_some());
     let (media_path_id, reason) = if let Some(current) = known(&placed.current) {
         (current, MediaPathReason::AlreadyThere)
@@ -132,6 +124,33 @@ pub fn choose(library: &Library, title: &Title, placed: &TitleMediaPaths) -> Med
         reason,
         holders,
     }
+}
+
+/// Each Tag a Media path holds, with it, in the order `choose` tries them: a narrower Tag
+/// before `film` or `show`, then by Media path.
+fn held(library: &Library) -> Vec<(&Tag, &MediaPathId)> {
+    let mut held: Vec<(&Tag, &MediaPathId)> = library
+        .media_paths
+        .iter()
+        .filter_map(|(id, media_path)| Some((media_path.holds.as_ref()?, id)))
+        .collect();
+    held.sort_by_key(|(tag, id)| (tag.is_broad(), *id));
+    held
+}
+
+/// The Tags `title_list`'s `holds` sorts Titles by, in `choose`'s order: those Media paths
+/// hold, then `film` and `show` where none does, one of which the Classifier gives every Title.
+pub fn holds_order(library: &Library) -> Vec<Tag> {
+    let mut order: Vec<Tag> = held(library)
+        .into_iter()
+        .map(|(tag, _)| tag.clone())
+        .collect();
+    for broad in Tag::broad() {
+        if !order.contains(&broad) {
+            order.push(broad);
+        }
+    }
+    order
 }
 
 #[cfg(test)]
