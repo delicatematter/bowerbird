@@ -3,7 +3,7 @@ import { useLoad } from "../common";
 import { type LiveMessage, named } from "../live";
 import { Tooltip } from "../tooltip";
 import type { JobListOutput, JobSummary, ReplacedFile, Title } from "../types";
-import { PLACED_LABEL, countOf, dateLabel, endedReason, episodesLabel, jobWord, qualityLabel, sizeLabel, timeLabel } from "../words";
+import { PLACED_LABEL, countOf, pillClass, dateLabel, endedReason, episodesLabel, jobWord, qualityLabel, sizeLabel, timeLabel } from "../words";
 
 function refreshes(title: Title) {
   return (change: LiveMessage) =>
@@ -62,7 +62,7 @@ function Row({ job }: { job: JobSummary }) {
         </Tooltip>
       </td>
       <td data-label="State">
-        <span className={`pill pill-${tone}`}>{word}</span>
+        <span className={pillClass(tone)}>{word}</span>
       </td>
       <td data-label="Release">
         {job.part_numbers.length > 0 && <b>{episodesLabel(job.part_numbers)} </b>}

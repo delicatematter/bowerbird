@@ -1,5 +1,6 @@
 // The Scope picker, shared by adding a Want and changing one on the show page.
 import { inScope } from "./scope-adding";
+import { Switch } from "./switch";
 import type { PartNumber, Scope } from "./types";
 import { PART_STATE_LABEL, countOf, episodeCode, pad, seasonLabel, specialsLast } from "./words";
 
@@ -89,7 +90,7 @@ export function ScopePicker(props: {
               return (
                 <li key={season.season}>
                   <span className="check held">
-                    <span className="pill pill-done">{PART_STATE_LABEL.available}</span>
+                    <span className="pill">{PART_STATE_LABEL.available}</span>
                     <span>
                       {seasonLabel(season.season)} <span className="muted">{countOf(held, "episode")}</span>
                     </span>
@@ -100,7 +101,7 @@ export function ScopePicker(props: {
             return (
               <li key={season.season}>
                 <label className="check">
-                  <input type="checkbox" checked={whole} onChange={(e) => toggleSeason(season, e.target.checked)} />
+                  <Switch on={whole} label={seasonLabel(season.season)} onChange={(on) => toggleSeason(season, on)} />
                   <span>
                     {seasonLabel(season.season)}{" "}
                     <span className="muted">
@@ -121,15 +122,15 @@ export function ScopePicker(props: {
                         <li key={episode.number}>
                           {episode.held ? (
                             <span className="check held">
-                              <span className="pill pill-done">{PART_STATE_LABEL.available}</span>
+                              <span className="pill">{PART_STATE_LABEL.available}</span>
                               <EpisodeName episode={episode} />
                             </span>
                           ) : (
                             <label className="check">
-                              <input
-                                type="checkbox"
-                                checked={inScope(scope, episode)}
-                                onChange={(e) => toggleEpisode(episode, e.target.checked)}
+                              <Switch
+                                on={inScope(scope, episode)}
+                                label={episodeCode(episode.season, episode.number) || pad(episode.number)}
+                                onChange={(on) => toggleEpisode(episode, on)}
                               />
                               <EpisodeName episode={episode} />
                             </label>
@@ -145,7 +146,7 @@ export function ScopePicker(props: {
         </ul>
       )}
       <label className="check future">
-        <input type="checkbox" checked={scope.future} onChange={(e) => onChange({ ...scope, future: e.target.checked })} />
+        <Switch on={scope.future} label="New episodes" onChange={(future) => onChange({ ...scope, future })} />
         <span>New episodes</span>
       </label>
     </div>

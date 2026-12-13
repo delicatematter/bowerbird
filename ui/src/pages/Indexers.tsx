@@ -22,7 +22,9 @@ import {
   SCRIPT_ORIGIN_WORDS,
   scriptSavedWords,
   shortTimeLabel,
+  pillClass,
   type IndexerState,
+  type Tone,
 } from "../words";
 import { ConfigKind, SettingValues } from "./SettingsBlocks";
 import { Tooltip } from "../tooltip";
@@ -112,7 +114,7 @@ export function Indexers() {
 }
 
 function Origin({ script }: { script: ListedScript }) {
-  return <span className="pill pill-done">{SCRIPT_ORIGIN_WORDS[script.origin]}</span>;
+  return <span className="pill">{SCRIPT_ORIGIN_WORDS[script.origin]}</span>;
 }
 
 /** A Config script's origin, and who saved it when. */
@@ -141,21 +143,13 @@ function rateLimitWords(limit: RateLimit): string {
   return words.join(" · ");
 }
 
-const PILL: Record<IndexerState, string> = {
-  off: "pill-off",
-  sign_in_held: "pill-trouble",
-  paused: "pill-wait",
-  failing: "pill-trouble",
-  down: "pill-wait",
-  signed_in: "pill-done",
-  ready: "pill-done",
-};
+const TONE: Partial<Record<IndexerState, Tone>> = { off: "off", sign_in_held: "trouble", failing: "trouble" };
 
 /** The state word, why and since when a sign-in is held, until when a pause lasts, and today's quota. */
 function StateWords({ listed, feed }: { listed: ListedIndexer | undefined; feed: Feed | undefined }) {
   const state = indexerState(listed, feed);
   const why = state === "sign_in_held" ? listed?.sign_in_hold?.message : state === "failing" ? feed?.failing : state === "down" ? feed?.error : null;
-  const pill = <span className={`pill ${PILL[state]}`}>{INDEXER_STATE_WORDS[state]}</span>;
+  const pill = <span className={pillClass(TONE[state])}>{INDEXER_STATE_WORDS[state]}</span>;
   return (
     <>
       {why ? (

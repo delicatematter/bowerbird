@@ -4,14 +4,9 @@ import { Empty, ErrorBox, Loading, Pager, useLoad } from "../common";
 import { liveSummary, rereadsDownloadList, useNow } from "../live";
 import { Link, useLocation } from "../router";
 import type { ClientState, DownloadListOutput, DownloadSummary } from "../types";
-import { CLIENT_STATE_WORDS, DOWNLOAD_WORDS, percent, seedRuleWords, sizeLabel, timeLabel } from "../words";
+import { CLIENT_STATE_WORDS, DOWNLOAD_WORDS, type Tone, percent, pillClass, seedRuleWords, sizeLabel, timeLabel } from "../words";
 
-const CLIENT_PILL: Record<ClientState, string> = {
-  off: "pill-off",
-  down: "pill-wait",
-  refused: "pill-trouble",
-  ready: "pill-done",
-};
+const CLIENT_TONE: Partial<Record<ClientState, Tone>> = { off: "off", refused: "trouble" };
 
 const PAGE = 100;
 
@@ -33,7 +28,7 @@ export function ClientPill() {
   const loaded = useDownloads(usePage());
   if (loaded.status !== "ready") return null;
   const { client } = loaded.value;
-  return <span className={`pill ${CLIENT_PILL[client]}`}>{CLIENT_STATE_WORDS[client]}</span>;
+  return <span className={pillClass(CLIENT_TONE[client])}>{CLIENT_STATE_WORDS[client]}</span>;
 }
 
 export function Downloads() {
@@ -92,7 +87,7 @@ function Row({ download, seeding }: { download: DownloadSummary; seeding: boolea
         )}
       </td>
       <td data-label="State">
-        <span className={`pill ${DOWNLOAD_PILL[word]}`}>{DOWNLOAD_WORDS[word]}</span>
+        <span className={pillClass(DOWNLOAD_TONE[word])}>{DOWNLOAD_WORDS[word]}</span>
         {download.message && <span className="cell-note">{download.message}</span>}
       </td>
       <td data-label="Progress" className="num">
@@ -111,11 +106,4 @@ function Row({ download, seeding }: { download: DownloadSummary; seeding: boolea
   );
 }
 
-const DOWNLOAD_PILL: Record<keyof typeof DOWNLOAD_WORDS, string> = {
-  queued: "pill-wait",
-  downloading: "pill-busy",
-  paused: "pill-off",
-  completed: "pill-done",
-  seeding: "pill-done",
-  failed: "pill-trouble",
-};
+const DOWNLOAD_TONE: Partial<Record<keyof typeof DOWNLOAD_WORDS, Tone>> = { paused: "off", failed: "trouble" };

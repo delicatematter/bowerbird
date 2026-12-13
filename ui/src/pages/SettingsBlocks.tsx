@@ -514,7 +514,7 @@ function MediaPathPanel(props: {
               )}
             </Tooltip>
           )}
-          {added && <span className="pill pill-wait">new</span>}
+          {added && <span className="pill">new</span>}
           {removed && <span className="pill pill-trouble">removed</span>}
           {field &&
             (removed ? (

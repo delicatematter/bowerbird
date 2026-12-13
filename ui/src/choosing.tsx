@@ -29,7 +29,7 @@ export function ChoosingTable({ collecting, profileId }: { collecting: Collectin
           <tr key={seen.name}>
             <td className="release-name" data-label="Release">
               <code className="release">{seen.name}</code>
-              {at === 0 && <span className="pill pill-done best">Best</span>}
+              {at === 0 && <span className="pill best">Best</span>}
             </td>
             <td data-label="Quality">{seen.quality ? qualityLead(seen.quality) : ""}</td>
             <td data-label="Size">{seen.quality?.size != null ? sizeLabel(seen.quality.size) : ""}</td>

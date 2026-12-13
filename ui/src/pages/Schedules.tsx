@@ -4,6 +4,7 @@ import { ErrorBox, Loading, useAction, useLoad } from "../common";
 import { type LiveMessage, useNow } from "../live";
 import type { Schedule, ScheduleListOutput, TimeUnit, When } from "../types";
 import { SCHEDULE_WORDS, shortTimeLabel, timeLabel } from "../words";
+import { Switch } from "../switch";
 import { Tooltip } from "../tooltip";
 
 export const schedulesChanged = (change: LiveMessage) =>
@@ -64,12 +65,7 @@ function Row({ schedule }: { schedule: Schedule }) {
         </Tooltip>
       </td>
       <td>
-        <input
-          type="checkbox"
-          aria-label={`${SCHEDULE_WORDS[schedule.name]} on`}
-          checked={schedule.on}
-          onChange={(event) => change({ on: event.target.checked })}
-        />
+        <Switch on={schedule.on} label={`${SCHEDULE_WORDS[schedule.name]} on`} onChange={(on) => change({ on })} />
       </td>
       <td>
         <WhenEditor when={schedule.when} pending={set.pending} onSave={(when) => change({ when })}>

@@ -23,6 +23,7 @@ import {
   errorWords,
   reportAgeLabel,
   timeLabel,
+  pillClass,
   tone,
 } from "./words";
 import { Tooltip } from "./tooltip";
@@ -246,9 +247,7 @@ export function DownloadBar(props: { download: DownloadProgress; compact?: boole
 
 export function PartPill({ part, download }: { part: DatedPart; download?: DownloadProgress }) {
   const live = download && liveDownload(download);
-  const label = partWord(part, live);
-  if (label === WANT_STATE_LABEL.queued) return <span className="pill pill-wait">{label}</span>;
-  return <StatePill state={part.state} label={label} />;
+  return <StatePill state={part.state} label={partWord(part, live)} />;
 }
 
 /** What changes a Profile or which Titles have it. */
@@ -319,7 +318,7 @@ export function Loading() {
 }
 
 export function StatePill({ state, label, to }: { state: PartState | WantState; label: string; to?: string }) {
-  const className = `pill pill-${tone(state)}`;
+  const className = pillClass(tone(state));
   return to ? (
     <Link to={to} className={className}>
       {label}

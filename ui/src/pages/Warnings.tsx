@@ -136,7 +136,7 @@ export function WarningItem({ warning, compact }: { warning: WarningDetail; comp
           )}
           <WarningPill warning={warning} />
         </h2>
-        {warning.dismissed && <span className="pill pill-wait">Dismissed</span>}
+        {warning.dismissed && <span className="pill">Dismissed</span>}
       </div>
       <dl className="facts">
         {warning.media_path_id && <MediaPathPath mediaPathId={warning.media_path_id} />}

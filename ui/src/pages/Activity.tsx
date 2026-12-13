@@ -32,6 +32,7 @@ import {
   episodeCode,
   episodesLabel,
   jobWord,
+  pillClass,
   partNumbers,
   scanWords,
   shortTimeLabel,
@@ -452,7 +453,7 @@ function JobRow({ job }: { job: JobSummary }) {
   return (
     <li className="panel job">
       <button type="button" className="job-head" onClick={() => setOpen(!open)} aria-expanded={open}>
-        <span className={`pill pill-${tone}`}>{word}</span>
+        <span className={pillClass(tone)}>{word}</span>
         <span className="job-name">
           <TitleName title={job.title} to={job.want_open && job.want_id ? `/wants/${job.want_id}` : undefined} />
           {job.part_numbers.length > 0 && <b> {episodesLabel(job.part_numbers)}</b>}

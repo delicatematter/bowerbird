@@ -1,4 +1,5 @@
 import { useState, type FormEvent, type ReactNode } from "react";
+import { Switch } from "./switch";
 import type { FilesystemPreset, SaveFieldError } from "./types";
 
 const FILESYSTEMS: FilesystemPreset[] = ["zfs", "btrfs", "xfs", "plain"];
@@ -102,7 +103,7 @@ export function MediaPathForm(props: {
       </label>
       {props.offerDefault && (
         <label className="check">
-          <input type="checkbox" checked={isDefault} onChange={(e) => setDefault(e.target.checked)} /> Default
+          <Switch on={isDefault} label="Default" onChange={setDefault} /> Default
         </label>
       )}
       {elsewhere.map((e) => (

@@ -387,7 +387,7 @@ export function useScanning(): Running {
 /** A Media path's scan: running, refused, or what the last one found. */
 export function ScanState({ media_path, running }: { media_path: MediaPathStatus; running: boolean }) {
   const last = media_path.last_scan;
-  if (running) return <span className="pill pill-busy">Scanning…</span>;
+  if (running) return <span className="pill">Scanning…</span>;
   if (media_path.refused) {
     return (
       <span className="trouble">

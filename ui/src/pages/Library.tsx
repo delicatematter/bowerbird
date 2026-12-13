@@ -22,7 +22,7 @@ import type { Resolution, TitleListOutput, TitleSort, TitleSummary } from "../ty
 import { useOnDiskWaiting } from "./OnDisk";
 import { ONBOARDING_PATH, loadOnboarding, onboardingChanged } from "./Onboarding";
 import { WarningLines } from "./Warnings";
-import { countOf, helpLabel, holdsLabel, sizeLabel, titleState } from "../words";
+import { PART_STATE_LABEL, countOf, helpLabel, holdsLabel, pillClass, sizeLabel, titleState } from "../words";
 import { countedFrames } from "../frames";
 
 const PAGE = 60;
@@ -382,7 +382,7 @@ function Card({ summary }: { summary: TitleSummary }) {
   const frames = countedFrames(base, available, fetchingParts, summary.want_state != null ? "wanted" : "empty");
   const state = titleState(summary);
   // A held film's "In library" says nothing its file does not.
-  const pill = !(film && state.tone === "done");
+  const pill = !(film && state.word === PART_STATE_LABEL.available);
   return (
     <li>
       <Link to={`/titles/${title.id}`} className="card">
@@ -396,7 +396,7 @@ function Card({ summary }: { summary: TitleSummary }) {
             {title.year != null ? <span className="figure">{title.year}</span> : "Year unknown"}
           </span>
           <span className="card-state">
-            {pill && <span className={`pill pill-${state.tone}`}>{state.word}</span>}
+            {pill && <span className={pillClass(state.tone)}>{state.word}</span>}
             {film
               ? summary.bytes > 0 && <FileLine summary={summary} />
               : base > 0 && (

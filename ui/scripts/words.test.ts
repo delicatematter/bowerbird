@@ -61,8 +61,8 @@ test("a held film shows Upgrading while a Job upgrades it, a Download's percent 
     downloads: [],
     upgrading: false,
   };
-  assert.deepEqual(titleState(film), { word: "In library", tone: "done" });
-  assert.deepEqual(titleState({ ...film, upgrading: true }), { word: "Upgrading", tone: "busy" });
+  assert.deepEqual(titleState(film), { word: "In library", tone: undefined });
+  assert.deepEqual(titleState({ ...film, upgrading: true }), { word: "Upgrading" });
   const download = { state: "downloading", progress: 0.4, bytes: null } as Parameters<typeof titleState>[0]["downloads"][number];
   assert.equal(titleState({ ...film, upgrading: true, downloads: [download] }).word, "Downloading 40%");
 });

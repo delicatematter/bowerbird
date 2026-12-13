@@ -74,7 +74,7 @@ export const PART_STATE_LABEL: Record<PartState, string> = {
 export const GONE_LABEL = "Gone";
 
 /** A succeeded Job reads In library only while its file is held. */
-export const PLACED_LABEL: Record<Placed, { word: string; tone: string } | undefined> = {
+export const PLACED_LABEL: Record<Placed, { word: string; tone?: Tone } | undefined> = {
   held: undefined,
   replaced: { word: "Replaced", tone: "off" },
   gone: { word: GONE_LABEL, tone: "off" },
@@ -193,16 +193,13 @@ export function inClientWords(download: Pick<DownloadProgress, "progress">): str
   return download.progress > 0 ? percent(download.progress) : null;
 }
 
-export function tone(state: PartState | WantState): string {
+/** A state word is its own signal; only trouble and off colour its pill. */
+export type Tone = "trouble" | "off" | undefined;
+
+export const pillClass = (tone: Tone): string => (tone ? `pill pill-${tone}` : "pill");
+
+export function tone(state: PartState | WantState): Tone {
   switch (state) {
-    case "available":
-      return "done";
-    case "searching":
-    case "choosing":
-    case "downloading":
-    case "queued":
-    case "processing":
-      return "busy";
     case "needs_help":
     case "needs_pick":
     case "read_only":
@@ -210,7 +207,7 @@ export function tone(state: PartState | WantState): string {
     case "skipped":
       return "off";
     default:
-      return "wait";
+      return undefined;
   }
 }
 
@@ -328,10 +325,10 @@ export function containerLabel(path: string): string | undefined {
  * for, Top at the Profile's best, Never when it meets no Level, which is never replaced. None
  * without a Profile: the Profile select says never upgrade.
  */
-export function upgradeWord(file: TitleFile, profiled: boolean): { word: string; tone: string } | undefined {
+export function upgradeWord(file: TitleFile, profiled: boolean): { word: string; tone?: Tone } | undefined {
   if (!profiled) return undefined;
-  if (file.wants_better) return { word: "Upgrade", tone: "wait" };
-  if (file.level != null) return { word: "Top", tone: "done" };
+  if (file.wants_better) return { word: "Upgrade" };
+  if (file.level != null) return { word: "Top" };
   return { word: "Never", tone: "off" };
 }
 
@@ -747,16 +744,16 @@ const JOB_STATE_LABEL: Record<Exclude<JobState, "running">, string> = {
 export function jobWord(
   job: Pick<JobSummary, "state" | "stage"> & Partial<Pick<JobSummary, "needs_help">>,
   queued: boolean,
-): { word: string; tone: string } {
+): { word: string; tone?: Tone } {
   if (job.state === "running") {
-    if (queued) return { word: DOWNLOAD_STATE_LABEL.queued, tone: "wait" };
-    return { word: STAGE_LABEL[job.stage], tone: "busy" };
+    if (queued) return { word: DOWNLOAD_STATE_LABEL.queued };
+    return { word: STAGE_LABEL[job.stage] };
   }
   if (job.state === "failed") {
     if (job.needs_help) return { word: WANT_STATE_LABEL.needs_help, tone: tone("needs_help") };
     return { word: JOB_STATE_LABEL.failed, tone: tone("missing") };
   }
-  if (job.state === "succeeded") return { word: JOB_STATE_LABEL.succeeded, tone: "done" };
+  if (job.state === "succeeded") return { word: JOB_STATE_LABEL.succeeded };
   return { word: JOB_STATE_LABEL[job.state], tone: "off" };
 }
 
@@ -786,23 +783,23 @@ export function titleState(
     TitleSummary,
     "title" | "parts_out" | "parts_available" | "parts_unreleased" | "parts_needs_help" | "want_state" | "downloads" | "upgrading"
   >,
-): { word: string; tone: string } {
+): { word: string; tone?: Tone } {
   const { title, parts_out: out, parts_available: available, parts_unreleased: unreleased } = summary;
   const downloading = downloadsLabel(summary.downloads);
   if (out === 0 && unreleased === 0) {
     // A Want without Parts is not matched yet; the metadata source adds them.
-    return summary.want_state != null ? { word: "Not matched", tone: "wait" } : { word: "Not wanted", tone: "off" };
+    return summary.want_state != null ? { word: "Not matched" } : { word: "Not wanted", tone: "off" };
   }
   if (summary.parts_needs_help > 0 && title.kind === "film") {
     return { word: PART_STATE_LABEL.needs_help, tone: tone("needs_help") };
   }
-  if (downloading) return { word: downloading, tone: "busy" };
+  if (downloading) return { word: downloading };
   if (title.kind !== "film" && summary.want_state) {
     return { word: WANT_STATE_LABEL[summary.want_state], tone: tone(summary.want_state) };
   }
   if (out === 0) return { word: PART_STATE_LABEL.unreleased, tone: tone("unreleased") };
   if (available >= out) {
-    return summary.upgrading ? { word: UPGRADING, tone: "busy" } : { word: PART_STATE_LABEL.available, tone: tone("available") };
+    return summary.upgrading ? { word: UPGRADING } : { word: PART_STATE_LABEL.available, tone: tone("available") };
   }
   return { word: PART_STATE_LABEL.missing, tone: tone("missing") };
 }

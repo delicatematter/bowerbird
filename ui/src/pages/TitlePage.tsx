@@ -62,6 +62,7 @@ import {
   episodesLabel,
   fileLabel,
   jobWord,
+  pillClass,
   isShow,
   partNumbers,
   countOf,
@@ -82,6 +83,7 @@ import { ProfileSetting } from "../profile-select";
 import { type Frame, framesOf } from "../frames";
 import { AttemptPick, picksChanged } from "./OnDisk";
 import { History } from "./TitleHistory";
+import { Switch } from "../switch";
 import { Tooltip } from "../tooltip";
 
 /** Whether a change from the Live stream touches this Title: an Event naming it, or a Nudge `rereadsTitle` takes. */
@@ -576,12 +578,7 @@ function Follow({ title }: { title: Title }) {
   return (
     <>
       <label className="check">
-        <input
-          type="checkbox"
-          checked={wanted ?? title.follow}
-          disabled={action.pending}
-          onChange={(event) => toggle(event.target.checked)}
-        />
+        <Switch on={wanted ?? title.follow} label="Get new episodes" disabled={action.pending} onChange={toggle} />
         <span>Get new episodes</span>
       </label>
       {action.error && <ErrorBox error={action.error} />}
@@ -749,7 +746,7 @@ function ExtraVideos({ files }: { files: TitleFile[] }) {
 /** A show nobody wants as a whole: the word its Library card shows, from the same counts. */
 function ShowState({ summary }: { summary: TitleSummary }) {
   const state = titleState(summary);
-  return <span className={`pill pill-${state.tone}`}>{state.word}</span>;
+  return <span className={pillClass(state.tone)}>{state.word}</span>;
 }
 
 /** Seasons that hold and want nothing, as one row that opens to theirs. */
@@ -959,7 +956,7 @@ function UpgradeWord({ job }: { job: Job }) {
   const queued = download?.state === "queued";
   const { word, tone } = jobWord(job, queued);
   const label = job.stage === "fetch" && download && !queued ? downloadsLabel([download]) : word;
-  return <span className={`pill pill-${tone}`}>{label}</span>;
+  return <span className={pillClass(tone)}>{label}</span>;
 }
 
 function UpgradeRelease({ upgrade }: { upgrade?: Job }) {
@@ -1051,7 +1048,7 @@ function UpgradePill({ file, profiled }: { file: TitleFile; profiled: boolean })
   if (!judged) return null;
   return (
     <Tooltip text={file.level != null ? `Level ${file.level}` : "No level"} focusable>
-      <span className={`pill pill-${judged.tone}`}>{judged.word}</span>
+      <span className={pillClass(judged.tone)}>{judged.word}</span>
     </Tooltip>
   );
 }

@@ -5,6 +5,7 @@ import type { LiveMessage } from "../live";
 import { MediaPathForm, type NewMediaPath } from "../media-path-form";
 import { ProfileSelect } from "../profile-select";
 import { navigate, useLocation } from "../router";
+import { Switch } from "../switch";
 import type {
   ImportCheckOutput,
   ImportCounts,
@@ -170,11 +171,9 @@ function Paths({ onNext }: { onNext: () => void }) {
   );
 }
 
-type First = "now" | "later";
-
 function FirstScan() {
   const loaded = useLoad("schedule_list", loadSchedules, false);
-  const [first, setFirst] = useState<First>("now");
+  const [now, setNow] = useState(true);
   const [typed, setTyped] = useState<string | null>(null);
   const [unit, setUnit] = useState<TimeUnit | null>(null);
   const save = useAction();
@@ -190,7 +189,7 @@ function FirstScan() {
       async () => {
         await call("schedule_set", { schedule_id: scan.id, on: true, when });
         // Not awaited: the scan can outlast the page, and the Library fills as it goes.
-        if (first === "now") void call("schedule_run", { schedule_id: scan.id });
+        if (now) void call("schedule_run", { schedule_id: scan.id });
       },
       () => navigate("/"),
     );
@@ -199,12 +198,9 @@ function FirstScan() {
     <form className="sign-in-form" onSubmit={submit}>
       <fieldset>
         <legend>First scan</legend>
-        {(["now", "later"] as First[]).map((value) => (
-          <label key={value} className="check">
-            <input type="radio" name="first" checked={first === value} onChange={() => setFirst(value)} />{" "}
-            {value === "now" ? "Now" : "Not yet"}
-          </label>
-        ))}
+        <label className="check">
+          <Switch on={now} label="Now" onChange={setNow} /> Now
+        </label>
       </fieldset>
       <fieldset>
         <legend>Every</legend>

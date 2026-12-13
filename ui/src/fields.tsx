@@ -5,6 +5,7 @@ import { call, type OperationError } from "./api";
 import { ErrorBox, announceChange, toOperationError, useLoad } from "./common";
 import { ProfileSelect } from "./profile-select";
 import { secretTyped, type SecretTyping } from "./secret-typed";
+import { Switch } from "./switch";
 import { setLeaveGuard } from "./router";
 import { Tooltip } from "./tooltip";
 import { at, withAt } from "./tree";
@@ -193,7 +194,7 @@ export function DraftProvider({ children }: { children: ReactNode }) {
   const bar = (where: string) =>
     restarting ? (
       <div className={`save-bar ${where}`}>
-        <span className="pill pill-busy">Restarting…</span>
+        <span className="pill">Restarting…</span>
       </div>
     ) : (
       changes > 0 && (
@@ -270,7 +271,7 @@ export function FieldEditor({ field, access, label, lockedAbove }: { field: Fiel
       <span className="field-key">
         <code>{name}</code>
         <HelpMark field={field} name={name} id={described} />
-        {changed && <ChangedMark />}
+        {changed && <span className="visually-hidden"> changed</span>}
       </span>
       <div className="field-value">
         {/* A locked value reads whole: an input would clip it. Unset, its own pill is all. */}
@@ -303,16 +304,6 @@ function LockedPill({ why }: { why: string }) {
   return (
     <Tooltip text={why} clear={CLEAR} focusable>
       <span className="pill pill-off">locked</span>
-    </Tooltip>
-  );
-}
-
-function ChangedMark() {
-  return (
-    <Tooltip text="changed" clear={CLEAR}>
-      <span className="changed-mark">
-        ●<span className="visually-hidden"> changed</span>
-      </span>
     </Tooltip>
   );
 }
@@ -358,8 +349,9 @@ function shownValue(field: Field, value: unknown): string {
   return String(value);
 }
 
-/** A locked value as text, where it has one: a plain value, or a list of them. */
+/** A locked value as text, where it has one: a plain value, or a list of them. A switch stays a switch, disabled. */
 function lockedText(field: Field, value: unknown): string | undefined {
+  if (field.shape === "switch") return undefined;
   if (simple(field)) return shownValue(field, value);
   if (field.shape !== "list" || !field.item || !simple(field.item)) return undefined;
   const items = Array.isArray(value) ? value : [];
@@ -504,12 +496,7 @@ function Input(props: {
     case "number":
       return <NumberInput field={field} value={value} disabled={disabled} label={label} describedBy={describedBy} onChange={onChange} />;
     case "switch":
-      return (
-        <label className="switch">
-          <input type="checkbox" role="switch" aria-label={label} aria-describedby={describedBy} checked={value === true} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
-          <span>{value === true ? "on" : value === false ? "off" : "unset"}</span>
-        </label>
-      );
+      return <Switch on={value === true} label={label} describedBy={describedBy} disabled={disabled} onChange={onChange} />;
     case "choice":
       return (
         <select aria-label={label} aria-describedby={describedBy} value={typeof value === "string" ? value : ""} disabled={disabled} onChange={(e) => onChange(e.target.value === "" ? null : e.target.value)}>
@@ -643,7 +630,7 @@ function SecretInput(props: {
     setBefore(undefined);
     props.onChange(null);
   };
-  const pill = <span className={`pill ${isSet ? "pill-done" : "pill-off"}`}>{isSet ? "Set" : "Unset"}</span>;
+  const pill = <span className={isSet ? "pill" : "pill pill-off"}>{isSet ? "Set" : "Unset"}</span>;
   if (props.field.locked) return pill;
   return (
     <span className="secret">

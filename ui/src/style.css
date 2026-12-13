@@ -280,7 +280,7 @@ td button,
   padding: 0 12px;
 }
 
-input:not([type="checkbox"], [type="radio"]),
+input,
 select,
 textarea {
   min-height: 40px;
@@ -296,13 +296,13 @@ textarea::placeholder {
   color: #6c6e76;
 }
 
-input:not([type="checkbox"], [type="radio"]):hover,
+input:hover,
 select:hover,
 textarea:hover {
   border-color: var(--seam);
 }
 
-input:not([type="checkbox"], [type="radio"]):focus,
+input:focus,
 select:focus,
 textarea:focus {
   outline: none;
@@ -331,43 +331,68 @@ textarea {
   font-size: 13px;
 }
 
-input[type="checkbox"],
-input[type="radio"] {
-  appearance: none;
-  display: inline-grid;
-  place-items: center;
+/* The one on/off control (#959): the button is the tap target, the track and knob are drawn inside it. */
+button.switch {
+  position: relative;
   flex: none;
-  width: 18px;
-  height: 18px;
-  margin: 0;
-  border-radius: 4px;
-  background: var(--field);
-  box-shadow: inset 0 0 0 1px var(--bezel);
-  cursor: pointer;
-  vertical-align: -3px;
+  width: 44px;
+  min-height: 0;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  background: none;
+  vertical-align: middle;
 }
 
-input[type="radio"] {
-  border-radius: 50%;
-}
-
-input[type="checkbox"]::after,
-input[type="radio"]::after {
+button.switch::before,
+button.switch::after {
   content: "";
-  width: 8px;
-  height: 8px;
+  position: absolute;
+  top: 50%;
+  transition:
+    background-color 0.15s,
+    transform 0.15s;
+}
+
+button.switch::before {
+  left: 0;
+  width: 44px;
+  height: 26px;
+  margin-top: -13px;
+  border-radius: 13px;
+  background: var(--seam);
+}
+
+button.switch::after {
+  left: 3px;
+  width: 20px;
+  height: 20px;
+  margin-top: -10px;
   border-radius: 50%;
-  background: var(--raised);
+  background: var(--ink);
 }
 
-input[type="checkbox"]:checked::after,
-input[type="radio"]:checked::after {
-  background: radial-gradient(circle at 35% 30%, var(--white), var(--ink) 60%);
+button.switch[aria-checked="true"]::before {
+  background: var(--red);
 }
 
-input[type="checkbox"]:hover,
-input[type="radio"]:hover {
-  box-shadow: inset 0 0 0 1px #55575e;
+button.switch[aria-checked="true"]::after {
+  transform: translateX(18px);
+}
+
+button.switch:hover,
+button.switch:active,
+button.switch:disabled:hover {
+  background: none;
+  transform: none;
+}
+
+button.switch:hover:not(:disabled)::before {
+  background: var(--rim);
+}
+
+button.switch[aria-checked="true"]:hover:not(:disabled)::before {
+  background: var(--redhi);
 }
 
 /* ---- Header and page shell */
@@ -846,54 +871,21 @@ main {
   margin: 24px 0;
 }
 
-/* ---- Lamps: a small bulb behind a bezel and the state's one word. */
+/* ---- A state's one word; trouble and off in the word's own colour. */
 
 .pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
   color: var(--ink);
   font-size: 14px;
   font-weight: 500;
   white-space: nowrap;
 }
 
-.pill::before {
-  content: "";
-  flex: none;
-  width: 7px;
-  height: 7px;
-  margin-left: 3px;
-  border-radius: 50%;
-  background: radial-gradient(circle at 35% 30%, rgb(255 255 255 / 0.55), transparent 50%) var(--bulb, var(--unlit));
-  box-shadow:
-    0 0 0 2px var(--black),
-    0 0 0 3px var(--bezel);
-}
-
-.pill-done {
-  --bulb: var(--ink);
-}
-
-.pill-wait {
-  --bulb: var(--red);
-}
-
-.pill-busy {
-  --bulb: var(--redhi);
-}
-
 .pill-trouble {
-  --bulb: var(--red);
   color: var(--redhi);
 }
 
 .pill-off {
   color: var(--dim);
-}
-
-.pill-off::before {
-  background: var(--unlit);
 }
 
 /* The reel glyph marks a kind; plain text beside it, never a box that could pass for a link. */
@@ -2381,14 +2373,8 @@ button.placement {
   margin-top: 16px;
 }
 
-.changed-count,
-.changed-mark {
+.changed-count {
   color: var(--redhi);
-}
-
-.changed-mark {
-  margin-left: 6px;
-  font-size: 10px;
 }
 
 .toolbar.add-item {
@@ -2657,12 +2643,6 @@ button.help-mark:focus-visible {
 
 .item-editor .field:first-child {
   border-top: 0;
-}
-
-.switch {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
 }
 
 .list.rows {
@@ -3009,6 +2989,10 @@ button.help-mark:focus-visible {
 }
 
 @media (max-width: 40rem) {
+  button.switch {
+    height: 44px;
+  }
+
   .account a {
     display: none;
   }
@@ -3249,7 +3233,9 @@ button.help-mark:focus-visible {
   }
 
   .season > summary::before,
-  .fold .caret {
+  .fold .caret,
+  button.switch::before,
+  button.switch::after {
     transition: none;
   }
 }

@@ -73,7 +73,7 @@ export function Secrets() {
                       <code>{secret.name}</code>
                     </td>
                     <td>
-                      <span className={`pill ${secret.set ? "pill-done" : "pill-off"}`}>{secret.set ? "Set" : "Unset"}</span>
+                      <span className={secret.set ? "pill" : "pill pill-off"}>{secret.set ? "Set" : "Unset"}</span>
                     </td>
                     <td>{secret.used_by.length === 0 ? <span className="muted">unused</span> : <UsedBy uses={secret.used_by} />}</td>
                     <td>
