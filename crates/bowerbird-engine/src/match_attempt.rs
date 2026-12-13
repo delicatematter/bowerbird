@@ -1,4 +1,4 @@
-//! Match attempt rows: the last failed try to match a Title, by the worker or
+//! Match attempts: the last failed try to match a Title, by the worker or
 //! `title_refresh`, a pending Want's or one a scan adopted, for an agent.
 
 use std::collections::HashMap;
@@ -7,7 +7,8 @@ use bowerbird_core::Kind;
 use bowerbird_core::id::{RootId, TitleId, WantId};
 use bowerbird_core::plugin::TitleMetadata;
 use bowerbird_library::LibraryPath;
-use bowerbird_store::{StoreError, want};
+use bowerbird_metadata::MatchAttemptRecord;
+use bowerbird_store::{StoreError, record, want};
 use rusqlite::Connection;
 use schemars::JsonSchema;
 use serde::Serialize;
@@ -82,7 +83,7 @@ pub(crate) fn sweep(connection: &Connection) -> Result<(), StoreError> {
             "DELETE FROM match_attempt WHERE title_id NOT IN (SELECT title.id FROM title
                  LEFT JOIN want ON want.title_id = title.id WHERE {UNMATCHED})
              OR EXISTS (SELECT 1 FROM want WHERE want.title_id = match_attempt.title_id
-                 AND want.added_at >= match_attempt.attempted_at)"
+                 AND want.added_at >= json_extract(match_attempt.body, '$.attempted_at'))"
         ),
         [],
     )?;
@@ -90,8 +91,10 @@ pub(crate) fn sweep(connection: &Connection) -> Result<(), StoreError> {
 }
 
 pub(crate) fn tried(connection: &Connection) -> Result<HashMap<TitleId, Tried>, StoreError> {
-    let mut statement = connection
-        .prepare("SELECT title_id, attempts, unixepoch(attempted_at) FROM match_attempt")?;
+    let mut statement = connection.prepare(
+        "SELECT title_id, json_extract(body, '$.attempts'),
+            unixepoch(json_extract(body, '$.attempted_at')) FROM match_attempt",
+    )?;
     let rows = statement.query_map([], |row| {
         let tried = Tried {
             attempts: row.get(1)?,
@@ -118,7 +121,8 @@ pub(crate) fn list(
     }
     if filter.not_found {
         only.push_str(
-            " AND want.id IS NULL AND title.needs_pick = 0 AND match_attempt.not_found = 1",
+            " AND want.id IS NULL AND title.needs_pick = 0
+                AND json_extract(match_attempt.body, '$.not_found') = 1",
         );
         only.push_str(" AND ");
         only.push_str(want::IN_LIBRARY);
@@ -135,8 +139,8 @@ pub(crate) fn list(
     )?;
     // The first live file by path: for a show, any episode names the show's folder.
     let mut statement = connection.prepare(&format!(
-        "SELECT title.id, want.id, title.kind, title.name, title.year, attempts, reason,
-             candidates, attempted_at, file.root_id, file.path, match_attempt.not_found
+        "SELECT title.id, want.id, title.kind, title.name, title.year, match_attempt.body,
+             file.root_id, file.path
          {from}
          LEFT JOIN media_file AS file ON file.id = (SELECT media_file.id FROM part
              JOIN media_file ON media_file.part_id = part.id
@@ -150,8 +154,8 @@ pub(crate) fn list(
     let rows = statement.query_map(params, |row| {
         let kind: Kind = crate::job::parsed(row, 2)?;
         let file = match (
-            row.get::<_, Option<String>>(9)?,
-            row.get::<_, Option<String>>(10)?,
+            row.get::<_, Option<String>>(6)?,
+            row.get::<_, Option<String>>(7)?,
         ) {
             (Some(root), Some(path)) => Some(AttemptFile {
                 root_id: RootId::new(root),
@@ -160,27 +164,33 @@ pub(crate) fn list(
             _ => None,
         };
         Ok((
-            MatchAttempt {
-                title_id: row.get(0)?,
-                want_id: row.get(1)?,
-                kind,
-                name: row.get(3)?,
-                year: row.get(4)?,
-                file,
-                attempts: row.get(5)?,
-                reason: row.get(6)?,
-                not_found: row.get(11)?,
-                candidates: Vec::new(),
-                attempted_at: row.get(8)?,
-            },
-            row.get::<_, String>(7)?,
+            row.get::<_, TitleId>(0)?,
+            row.get::<_, Option<WantId>>(1)?,
+            kind,
+            row.get::<_, String>(3)?,
+            row.get::<_, Option<u16>>(4)?,
+            row.get::<_, String>(5)?,
+            file,
         ))
     })?;
     let mut attempts = Vec::new();
     for row in rows {
-        let (mut attempt, candidates) = row?;
-        attempt.candidates = serde_json::from_str(&candidates)?;
-        attempts.push(attempt);
+        let (title_id, want_id, kind, name, year, body, file) = row?;
+        let attempt: MatchAttemptRecord =
+            record::decode("match_attempt", title_id.as_str(), &body)?;
+        attempts.push(MatchAttempt {
+            title_id,
+            want_id,
+            kind,
+            name,
+            year,
+            file,
+            attempts: attempt.attempts,
+            reason: attempt.reason,
+            not_found: attempt.not_found,
+            candidates: attempt.candidates,
+            attempted_at: attempt.attempted_at,
+        });
     }
     Ok((attempts, total))
 }

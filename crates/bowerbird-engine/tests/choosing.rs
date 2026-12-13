@@ -183,11 +183,11 @@ impl Harness {
         let state = state.to_owned();
         self.store
             .call(move |c| {
-                Ok(
-                    c.query_row("SELECT count(*) FROM job WHERE state = ?1", [state], |r| {
-                        r.get(0)
-                    })?,
-                )
+                Ok(c.query_row(
+                    "SELECT count(*) FROM job WHERE json_extract(body, '$.state') = ?1",
+                    [state],
+                    |r| r.get(0),
+                )?)
             })
             .await
             .unwrap()
@@ -198,7 +198,8 @@ impl Harness {
         self.store
             .call(|c| {
                 Ok(c.query_row(
-                    "SELECT max(unixepoch(choose_at)) FROM job WHERE state = 'running'",
+                    "SELECT max(unixepoch(json_extract(body, '$.choose_at'))) FROM job
+                     WHERE json_extract(body, '$.state') = 'running'",
                     [],
                     |r| r.get(0),
                 )?)

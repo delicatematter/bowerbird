@@ -50,9 +50,10 @@ pub fn prune_jobs(connection: &mut Connection, before: i64, limit: u32) -> Resul
     transaction.execute(
         "INSERT INTO temp.pruned_job (id)
          SELECT job.id FROM job
-         WHERE job.state != 'running'
-           AND job.seeding_since IS NULL
-           AND job.updated_at < strftime('%Y-%m-%dT%H:%M:%SZ', ?1, 'unixepoch')
+         WHERE json_extract(job.body, '$.state') != 'running'
+           AND json_extract(job.body, '$.seeding_since') IS NULL
+           AND json_extract(job.body, '$.updated_at')
+               < strftime('%Y-%m-%dT%H:%M:%SZ', ?1, 'unixepoch')
            AND job.title_id NOT IN (SELECT title_id FROM want)
            AND job.title_id NOT IN (SELECT title_id FROM warning WHERE title_id IS NOT NULL)
            AND job.id NOT IN (SELECT job_id FROM refusal)
@@ -64,7 +65,7 @@ pub fn prune_jobs(connection: &mut Connection, before: i64, limit: u32) -> Resul
                    -- Latest by id: Job ids are time-ordered (#193).
                    SELECT 1 FROM job_part AS later
                    WHERE later.part_id = mine.part_id AND later.job_id > mine.job_id))
-         ORDER BY job.updated_at LIMIT ?2",
+         ORDER BY json_extract(job.body, '$.updated_at') LIMIT ?2",
         (before, limit),
     )?;
     transaction.execute(
@@ -266,14 +267,15 @@ mod tests {
                 job(c, "job_3a", "title_a", &["part_3"], "failed", old - DAY);
                 job(c, "job_3b", "title_a", &["part_3"], "failed", old);
                 c.execute(
-                    "INSERT INTO refusal (id, part_id, job_id, release_id, release_name, reason)
-                     VALUES ('refusal_1', 'part_3', 'job_3a', 'r', 'r', 'stalled')",
+                    "INSERT INTO refusal (id, part_id, job_id, body)
+                     VALUES ('refusal_1', 'part_3', 'job_3a', '{}')",
                     [],
                 )?;
                 job(c, "job_4a", "title_a", &["part_4"], "succeeded", old - DAY);
                 job(c, "job_4b", "title_a", &["part_4"], "succeeded", old);
                 c.execute(
-                    "UPDATE job SET seeding_since = updated_at WHERE id = 'job_4a'",
+                    "UPDATE job SET body = json_set(body, '$.seeding_since',
+                         json_extract(body, '$.updated_at')) WHERE id = 'job_4a'",
                     [],
                 )?;
                 job(c, "job_5a", "title_wanted", &["part_5"], "failed", old - DAY);

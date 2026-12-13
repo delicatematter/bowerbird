@@ -72,7 +72,8 @@ pub(crate) fn title(connection: &Connection, id: &str) {
 }
 
 #[cfg(test)]
-/// A Job for `parts` (created as needed) ended at `at`.
+/// A Job for `parts` (created as needed) ended at `at`. Its bodies copy the engine's
+/// `JobRecord` and `StepRecord`, which this crate cannot see: keep them in step.
 pub(crate) fn job(
     connection: &Connection,
     id: &str,
@@ -83,8 +84,11 @@ pub(crate) fn job(
 ) {
     connection
         .execute(
-            "INSERT INTO job (id, title_id, stage, state, started_at, updated_at)
-             VALUES (?1, ?2, 'decide', ?3, ?4, ?4)",
+            "INSERT INTO job (id, title_id, body) VALUES (?1, ?2, json_object('id', ?1,
+                 'title_id', ?2, 'want_id', NULL, 'stage', 'decide', 'state', ?3,
+                 'release', NULL, 'offered', json_array(), 'take', NULL,
+                 'client_download_id', NULL, 'seeding_since', NULL, 'searches', 1,
+                 'started_at', ?4, 'updated_at', ?4, 'choose_at', NULL))",
             (id, title_id, state, date::timestamp(at)),
         )
         .unwrap();
@@ -104,9 +108,10 @@ pub(crate) fn job(
     }
     connection
         .execute(
-            "INSERT INTO step_result (id, job_id, stage, step, outcome, reason)
-             VALUES (?1 || '_step', ?1, 'decide', 'judge', 'passed', '')",
-            [id],
+            "INSERT INTO step_result (id, job_id, body) VALUES (?1 || '_step', ?1,
+                 json_object('id', ?1 || '_step', 'job_id', ?1, 'stage', 'decide', 'step', 'judge',
+                     'outcome', 'accepted', 'reason', '', 'happened_at', ?2))",
+            (id, date::timestamp(at)),
         )
         .unwrap();
 }

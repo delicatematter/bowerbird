@@ -1,17 +1,35 @@
 //! Recording a match attempt, here so `title_refresh` and the worker record alike. The
 //! `match_attempt` table is the engine area's, which the binary always creates.
 
-use bowerbird_core::EventBus;
 use bowerbird_core::id::TitleId;
 use bowerbird_core::plugin::TitleMetadata;
-use bowerbird_store::{StoreError, want};
-use rusqlite::Connection;
+use bowerbird_core::{EventBus, date};
+use bowerbird_store::{StoreError, record, want};
+use rusqlite::{Connection, OptionalExtension};
+use serde::{Deserialize, Serialize};
 
 use crate::pick::NoMatch;
 
 /// Enough for an agent to pick from; more is noise.
 const MAX_CANDIDATES: usize = 5;
 
+/// Why a Title could not be matched to metadata yet, as stored; the engine's
+/// `MatchAttempt` adds the Title and its Want.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MatchAttemptRecord {
+    pub title_id: TitleId,
+    /// In a row; the wait before the next try grows with it.
+    pub attempts: u32,
+    pub reason: String,
+    /// Best first, for an agent to pick from with want_match.
+    pub candidates: Vec<TitleMetadata>,
+    /// The source answered and nothing fits; otherwise the call failed.
+    pub not_found: bool,
+    /// RFC 3339, UTC.
+    pub attempted_at: String,
+}
+
+/// The one write of a match attempt: one more try in a row.
 pub fn record_attempt(
     connection: &Connection,
     title_id: &TitleId,
@@ -20,18 +38,33 @@ pub fn record_attempt(
     not_found: bool,
 ) -> Result<(), StoreError> {
     let candidates = &candidates[..candidates.len().min(MAX_CANDIDATES)];
+    let before: Option<String> = connection
+        .query_row(
+            "SELECT body FROM match_attempt WHERE title_id = ?1",
+            [title_id],
+            |row| row.get(0),
+        )
+        .optional()?;
+    let attempts = match before {
+        Some(body) => {
+            let before: MatchAttemptRecord =
+                record::decode("match_attempt", title_id.as_str(), &body)?;
+            before.attempts.saturating_add(1)
+        }
+        None => 1,
+    };
+    let attempt = MatchAttemptRecord {
+        title_id: title_id.clone(),
+        attempts,
+        reason: reason.to_owned(),
+        candidates: candidates.to_vec(),
+        not_found,
+        attempted_at: date::timestamp(date::now_seconds()),
+    };
     connection.execute(
-        "INSERT INTO match_attempt (title_id, attempts, reason, candidates, not_found)
-         VALUES (?1, 1, ?2, ?3, ?4)
-         ON CONFLICT (title_id) DO UPDATE SET attempts = attempts + 1,
-             reason = excluded.reason, candidates = excluded.candidates,
-             not_found = excluded.not_found, attempted_at = excluded.attempted_at",
-        (
-            &title_id,
-            reason,
-            serde_json::to_string(candidates)?,
-            not_found,
-        ),
+        "INSERT INTO match_attempt (title_id, body) VALUES (?1, ?2)
+         ON CONFLICT (title_id) DO UPDATE SET body = excluded.body",
+        (title_id, record::encode(&attempt)?),
     )?;
     Ok(())
 }

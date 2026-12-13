@@ -5,20 +5,20 @@ use std::collections::HashSet;
 use bowerbird_core::Release;
 use bowerbird_core::id::{IndexerId, ReleaseId};
 use bowerbird_core::plugin::{Dropped, FailingCause};
-use bowerbird_store::StoreError;
+use bowerbird_store::{StoreError, record};
 use rusqlite::{Connection, OptionalExtension};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// The newest Release a complete poll processed: the next poll pages back to it.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Cursor {
     pub release_id: ReleaseId,
     pub published_at: Option<String>,
 }
 
 /// One Indexer's Feed as the worker left it; Unix seconds.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct FeedRow {
     pub cursor: Option<Cursor>,
     pub polled_at: Option<i64>,
@@ -30,9 +30,9 @@ pub(crate) struct FeedRow {
     pub gap_opened_at: Option<i64>,
 }
 
-/// A stored Feed.
-#[derive(Debug, Clone)]
-pub(crate) struct Stored {
+/// A Feed as stored; [`Feed`] adds what Config says of its Indexer.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(crate) struct FeedRecord {
     pub indexer_id: IndexerId,
     pub row: FeedRow,
     /// Why the Indexer is failing, the last time it failed, and what made it: kept by
@@ -42,7 +42,7 @@ pub(crate) struct Stored {
     pub failing_cause: Option<FailingCause>,
 }
 
-impl Stored {
+impl FeedRecord {
     /// Whether its Jobs wait rather than ask for links: it refused its key.
     pub fn turning_down_links(&self) -> bool {
         matches!(
@@ -134,64 +134,40 @@ impl Read {
     }
 }
 
-const COLUMNS: &str = "indexer_id, cursor, cursor_published_at, unixepoch(polled_at), error,
-    unixepoch(succeeded_at), seen, matched, unixepoch(gap_opened_at), failing,
-    unixepoch(failed_at), dropped, failing_cause";
-
 const TEXT_TIME: &str = "strftime('%Y-%m-%dT%H:%M:%SZ', ?, 'unixepoch')";
 
-fn stored(row: &rusqlite::Row<'_>) -> rusqlite::Result<Stored> {
-    let cursor: Option<ReleaseId> = row.get(1)?;
-    let published_at: Option<String> = row.get(2)?;
-    let dropped: Option<String> = row.get(11)?;
-    let dropped = dropped
-        .map(|json| serde_json::from_str(&json).map_err(|e| invalid(11, e)))
-        .transpose()?
-        .unwrap_or_default();
-    let cause: Option<String> = row.get(12)?;
-    let failing_cause = cause
-        .map(|cause| cause.parse::<FailingCause>().map_err(|e| invalid(12, e)))
-        .transpose()?;
-    Ok(Stored {
-        indexer_id: IndexerId::new(row.get::<_, String>(0)?),
-        row: FeedRow {
-            cursor: cursor.map(|release_id| Cursor {
-                release_id,
-                published_at,
-            }),
-            polled_at: row.get(3)?,
-            error: row.get(4)?,
-            succeeded_at: row.get(5)?,
-            seen: row.get(6)?,
-            matched: row.get(7)?,
-            dropped,
-            gap_opened_at: row.get(8)?,
-        },
-        failing: row.get(9)?,
-        failed_at: row.get(10)?,
-        failing_cause,
-    })
+/// The one write of a Feed. Callers read, change and write the body outside a
+/// transaction: safe only while the store runs calls one at a time on one connection.
+fn write(connection: &Connection, feed: &FeedRecord) -> Result<(), StoreError> {
+    connection.execute(
+        "INSERT INTO feed (indexer_id, body) VALUES (?1, ?2)
+         ON CONFLICT (indexer_id) DO UPDATE SET body = excluded.body",
+        (feed.indexer_id.as_str(), record::encode(feed)?),
+    )?;
+    Ok(())
 }
 
-fn invalid(index: usize, error: impl std::error::Error + Send + Sync + 'static) -> rusqlite::Error {
-    rusqlite::Error::FromSqlConversionFailure(index, rusqlite::types::Type::Text, Box::new(error))
-}
-
-pub(crate) fn get(connection: &Connection, indexer_id: &IndexerId) -> Result<Stored, StoreError> {
-    let found = connection
+pub(crate) fn get(
+    connection: &Connection,
+    indexer_id: &IndexerId,
+) -> Result<FeedRecord, StoreError> {
+    let body: Option<String> = connection
         .query_row(
-            &format!("SELECT {COLUMNS} FROM feed WHERE indexer_id = ?1"),
+            "SELECT body FROM feed WHERE indexer_id = ?1",
             [indexer_id.as_str()],
-            stored,
+            |row| row.get(0),
         )
         .optional()?;
-    Ok(found.unwrap_or_else(|| Stored {
-        indexer_id: indexer_id.clone(),
-        row: FeedRow::default(),
-        failing: None,
-        failed_at: None,
-        failing_cause: None,
-    }))
+    match body {
+        Some(body) => record::decode("feed", indexer_id.as_str(), &body),
+        None => Ok(FeedRecord {
+            indexer_id: indexer_id.clone(),
+            row: FeedRow::default(),
+            failing: None,
+            failed_at: None,
+            failing_cause: None,
+        }),
+    }
 }
 
 /// Records that the Indexer is failing for `cause` at `now`.
@@ -202,16 +178,11 @@ pub(crate) fn failed(
     reason: &str,
     now: i64,
 ) -> Result<(), StoreError> {
-    connection.execute(
-        &format!(
-            "INSERT INTO feed (indexer_id, failing, failed_at, failing_cause)
-             VALUES (?, ?, {TEXT_TIME}, ?)
-             ON CONFLICT (indexer_id) DO UPDATE SET failing = excluded.failing,
-                 failed_at = excluded.failed_at, failing_cause = excluded.failing_cause"
-        ),
-        rusqlite::params![indexer_id.as_str(), reason, now, cause.as_str()],
-    )?;
-    Ok(())
+    let mut stored = get(connection, indexer_id)?;
+    stored.failing = Some(reason.to_owned());
+    stored.failed_at = Some(now);
+    stored.failing_cause = Some(cause);
+    write(connection, &stored)
 }
 
 /// Clears whatever [`failed`] recorded, if `worked` disproves its cause. Returns whether
@@ -221,17 +192,17 @@ pub(crate) fn worked(
     indexer_id: &IndexerId,
     worked: Worked,
 ) -> Result<bool, StoreError> {
-    let Some(cause) = get(connection, indexer_id)?.failing_cause else {
+    let mut stored = get(connection, indexer_id)?;
+    let Some(cause) = stored.failing_cause else {
         return Ok(false);
     };
     if !worked.clears(cause) {
         return Ok(false);
     }
-    connection.execute(
-        "UPDATE feed SET failing = NULL, failed_at = NULL, failing_cause = NULL
-         WHERE indexer_id = ?1",
-        [indexer_id.as_str()],
-    )?;
+    stored.failing = None;
+    stored.failed_at = None;
+    stored.failing_cause = None;
+    write(connection, &stored)?;
     Ok(true)
 }
 
@@ -240,45 +211,25 @@ pub(crate) fn put(
     indexer_id: &IndexerId,
     feed: &FeedRow,
 ) -> Result<(), StoreError> {
-    let cursor = feed.cursor.as_ref();
-    // A map of words to counts always serializes.
-    let dropped = (!feed.dropped.is_empty())
-        .then(|| serde_json::to_string(&feed.dropped).ok())
-        .flatten();
-    connection.execute(
-        &format!(
-            "INSERT INTO feed (indexer_id, cursor, cursor_published_at, polled_at, error,
-                 succeeded_at, seen, matched, gap_opened_at, dropped)
-             VALUES (?, ?, ?, {TEXT_TIME}, ?, {TEXT_TIME}, ?, ?, {TEXT_TIME}, ?)
-             ON CONFLICT (indexer_id) DO UPDATE SET cursor = excluded.cursor,
-                 cursor_published_at = excluded.cursor_published_at,
-                 polled_at = excluded.polled_at, error = excluded.error,
-                 succeeded_at = excluded.succeeded_at, seen = excluded.seen,
-                 matched = excluded.matched, gap_opened_at = excluded.gap_opened_at,
-                 dropped = excluded.dropped"
-        ),
-        rusqlite::params![
-            indexer_id.as_str(),
-            cursor.map(|c| c.release_id.as_str()),
-            cursor.and_then(|c| c.published_at.as_deref()),
-            feed.polled_at,
-            feed.error,
-            feed.succeeded_at,
-            feed.seen,
-            feed.matched,
-            feed.gap_opened_at,
-            dropped,
-        ],
-    )?;
-    Ok(())
+    let mut stored = get(connection, indexer_id)?;
+    stored.row = feed.clone();
+    write(connection, &stored)
 }
 
 /// Every Feed the worker has polled, by Indexer.
-pub(crate) fn all(connection: &Connection) -> Result<Vec<Stored>, StoreError> {
+pub(crate) fn all(connection: &Connection) -> Result<Vec<FeedRecord>, StoreError> {
     let mut statement =
-        connection.prepare(&format!("SELECT {COLUMNS} FROM feed ORDER BY indexer_id"))?;
-    let rows = statement.query_map([], stored)?;
-    Ok(rows.collect::<Result<Vec<_>, rusqlite::Error>>()?)
+        connection.prepare("SELECT indexer_id, body FROM feed ORDER BY indexer_id")?;
+    let found = statement
+        .query_map([], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+    let mut feeds = Vec::new();
+    for (id, body) in found {
+        feeds.push(record::decode("feed", &id, &body)?);
+    }
+    Ok(feeds)
 }
 
 /// Of `releases`, those no Feed showed before, once each.

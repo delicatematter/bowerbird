@@ -407,7 +407,10 @@ async fn a_month_of_finding_nothing_keeps_one_job_per_part() {
     let jobs: Vec<(String, u32)> = h
         .store
         .call(|c| {
-            let mut statement = c.prepare("SELECT state, searches FROM job ORDER BY id")?;
+            let mut statement = c.prepare(
+                "SELECT json_extract(body, '$.state'), json_extract(body, '$.searches')
+                 FROM job ORDER BY id",
+            )?;
             let rows = statement.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
             Ok(rows.collect::<Result<Vec<_>, _>>()?)
         })

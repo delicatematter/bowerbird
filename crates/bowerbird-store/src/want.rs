@@ -405,10 +405,11 @@ pub fn with_searched_at(connection: &Connection, want: &mut WantDetail) -> Resul
 /// keeps only its latest search's steps, so this is always the last look.
 pub fn with_missed(connection: &Connection, wants: &mut [WantDetail]) -> Result<(), StoreError> {
     let mut statement = connection.prepare(
-        "SELECT (SELECT detail FROM step_result
-                 WHERE job_id = job.id AND step = 'choose' ORDER BY id DESC LIMIT 1)
+        "SELECT (SELECT json_extract(body, '$.detail') FROM step_result
+                 WHERE job_id = job.id AND json_extract(body, '$.step') = 'choose'
+                 ORDER BY id DESC LIMIT 1)
          FROM job
-         WHERE job.state = 'failed' AND job.id IN (
+         WHERE json_extract(job.body, '$.state') = 'failed' AND job.id IN (
              SELECT (SELECT max(job_id) FROM job_part WHERE part_id = part.id)
              FROM part WHERE part.title_id = ?1 AND part.state = ?2)
          ORDER BY job.id DESC",
@@ -437,16 +438,22 @@ pub fn with_collecting(
     wants: &mut [WantDetail],
 ) -> Result<(), StoreError> {
     let mut jobs = connection.prepare(
-        "SELECT id, choose_at FROM job
-         WHERE title_id = ?1 AND state = 'running' AND choose_at IS NOT NULL
+        "SELECT id, json_extract(body, '$.choose_at') FROM job
+         WHERE title_id = ?1 AND json_extract(body, '$.state') = 'running'
+             AND json_extract(body, '$.choose_at') IS NOT NULL
          ORDER BY id DESC",
     )?;
     // One row per name: two Indexers offering the same file are one Release to a person.
     let mut kept = connection.prepare(
-        "SELECT json_extract(release, '$.name') AS name, group_concat(DISTINCT indexer_id),
-             min(published_at), min(level), max(on_target), max(quality), max(bytes_per_hour),
-             group_concat(DISTINCT json_extract(release, '$.info_hash')), min(distance),
-             max(json_extract(release, '$.seeders')), min(release_id)
+        "SELECT json_extract(body, '$.release.name') AS name,
+             group_concat(DISTINCT json_extract(body, '$.release.indexer_id')),
+             strftime('%Y-%m-%dT%H:%M:%SZ', min(json_extract(body, '$.published_at')),
+                 'unixepoch'),
+             min(json_extract(body, '$.level')), max(json_extract(body, '$.on_target')),
+             max(json_extract(body, '$.quality')), max(json_extract(body, '$.bytes_per_hour')),
+             group_concat(DISTINCT json_extract(body, '$.release.info_hash')),
+             min(json_extract(body, '$.distance')),
+             max(json_extract(body, '$.release.seeders')), min(release_id)
          FROM collected_release
          WHERE part_id IN (SELECT part_id FROM job_part WHERE job_id = ?1)
          GROUP BY name",
@@ -542,8 +549,10 @@ fn activity(connection: &Connection, title_id: &TitleId) -> Result<Vec<PartActiv
     let mut statement = connection.prepare(
         "SELECT state,
              EXISTS (SELECT 1 FROM job_part JOIN job ON job.id = job_part.job_id
-                 WHERE job_part.part_id = part.id AND job.state = 'running'
-                 AND job.choose_at IS NOT NULL AND job.stage IN ('search', 'decide')),
+                 WHERE job_part.part_id = part.id
+                 AND json_extract(job.body, '$.state') = 'running'
+                 AND json_extract(job.body, '$.choose_at') IS NOT NULL
+                 AND json_extract(job.body, '$.stage') IN ('search', 'decide')),
              coalesce(json_extract(download, '$.state') = 'queued', 0)
          FROM part WHERE title_id = ?1",
     )?;
@@ -2860,15 +2869,17 @@ mod tests {
 
             set_part_state(connection, &p[0].id, PartState::Searching)?;
             assert_eq!(read(connection).state, WantState::Searching);
+            testing::job(
+                connection,
+                "job_1",
+                want.title.id.as_str(),
+                &[p[0].id.as_str()],
+                "running",
+                0,
+            );
             connection.execute(
-                "INSERT INTO job (id, title_id, stage, state, started_at, updated_at,
-                     choose_at)
-                 VALUES ('job_1', ?1, 'decide', 'running', '', '', '2026-12-12T17:33:00Z')",
-                [&want.title.id],
-            )?;
-            connection.execute(
-                "INSERT INTO job_part (job_id, part_id) VALUES ('job_1', ?1)",
-                [&p[0].id],
+                "UPDATE job SET body = json_set(body, '$.choose_at', '2026-12-12T17:33:00Z')",
+                [],
             )?;
             assert_eq!(read(connection).state, WantState::Choosing);
 

@@ -173,3 +173,9 @@
 **Over:** refusing on every failure after Fetch.
 **Because:** another Release cannot fix a broken naming template or a full disk, and refusing on those would burn through every Release before anyone looks. A placed file may share blocks with the Download, which keeps seeding.
 **Revisit if:** a failure that goes `needs_help` turns out to be the Release's fault often enough to refuse.
+
+### Job history filters read the body, unindexed
+**Chose:** the worker tick, pacing (`history`, `last_success`, `held_elsewhere`), `job_list`, Retention and the gauges filter Jobs with `json_extract` on their `body`; no expression index.
+**Over:** expression indexes on `state`, `want_id`, `seeding_since`, `updated_at`.
+**Because:** at 10,000 Jobs and 100,000 step results the slowest shape, a `job_list` page, takes 21 ms and a worker tick's `running` 8 ms (#616), under the 50 ms that would earn an index.
+**Revisit if:** a Job query passes 50 ms; then `CREATE INDEX IF NOT EXISTS` on the same `json_extract` expression the query uses.

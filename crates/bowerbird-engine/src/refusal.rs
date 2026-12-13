@@ -1,18 +1,20 @@
-//! Refusal rows: a Release refused for a Part, and when a Part has had enough.
+//! Refusals: a Release refused for a Part, and when a Part has had enough.
 
 use std::collections::HashMap;
 
 use bowerbird_core::id::{JobId, PartId, RefusalId, ReleaseId};
 use bowerbird_core::plugin::ClientDownloadId;
-use bowerbird_core::{Event, LoggedEvent, Part, PartState};
-use bowerbird_store::{StoreError, event_log, want};
-use rusqlite::Connection;
+use bowerbird_core::{Event, LoggedEvent, Part, PartState, date};
+use bowerbird_store::{StoreError, event_log, record, want};
+use rusqlite::{Connection, params};
 use schemars::JsonSchema;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::job::{self, JobState};
 
-#[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
+// Decide matches it by name, not `release_id`: every Indexer that lists the same upload
+// names it alike.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Refusal {
     pub id: RefusalId,
     pub part_id: PartId,
@@ -102,24 +104,34 @@ pub(crate) fn record(
     refusal: &NewRefusal,
 ) -> Result<(), StoreError> {
     for part_id in &refusal.parts {
-        connection.execute(
-            "INSERT INTO refusal
-                 (id, part_id, job_id, release_id, release_name, client_download_id, reason)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-            (
-                RefusalId::generate(),
-                part_id,
-                job_id,
-                &refusal.release_id,
-                &refusal.release_name,
-                refusal
-                    .client_download_id
-                    .as_ref()
-                    .map(ClientDownloadId::as_str),
-                &refusal.reason,
-            ),
+        write(
+            connection,
+            &Refusal {
+                id: RefusalId::generate(),
+                part_id: part_id.clone(),
+                job_id: job_id.clone(),
+                release_id: refusal.release_id.clone(),
+                release_name: refusal.release_name.clone(),
+                client_download_id: refusal.client_download_id.clone(),
+                reason: refusal.reason.clone(),
+                refused_at: date::timestamp(date::now_seconds()),
+            },
         )?;
     }
+    Ok(())
+}
+
+/// The one write of a Refusal: `part_id` and `job_id` are copied from it.
+fn write(connection: &Connection, refusal: &Refusal) -> Result<(), StoreError> {
+    connection.execute(
+        "INSERT INTO refusal (id, part_id, job_id, body) VALUES (?1, ?2, ?3, ?4)",
+        params![
+            refusal.id.as_str(),
+            refusal.part_id.as_str(),
+            refusal.job_id.as_str(),
+            record::encode(refusal)?
+        ],
+    )?;
     Ok(())
 }
 
@@ -146,7 +158,7 @@ pub(crate) fn last_success(
 ) -> Result<Option<JobId>, StoreError> {
     Ok(connection.query_row(
         "SELECT max(job.id) FROM job JOIN job_part ON job_part.job_id = job.id
-         WHERE job_part.part_id = ?1 AND job.state = ?2",
+         WHERE job_part.part_id = ?1 AND json_extract(job.body, '$.state') = ?2",
         (part_id, JobState::Succeeded.as_str()),
         |row| row.get(0),
     )?)
@@ -160,10 +172,10 @@ pub(crate) fn untried(
     refused: &[Refused],
 ) -> Result<Vec<String>, StoreError> {
     let mut statement = connection.prepare(
-        "SELECT release_name FROM step_result
-         WHERE job_id = ?1 AND step = 'rule chain' AND outcome = 'accepted'
-             AND release_name IS NOT NULL
-         GROUP BY release_name ORDER BY min(id)",
+        "SELECT json_extract(body, '$.release_name') AS name FROM step_result
+         WHERE job_id = ?1 AND json_extract(body, '$.step') = 'rule chain'
+             AND json_extract(body, '$.outcome') = 'accepted' AND name IS NOT NULL
+         GROUP BY name ORDER BY min(id)",
     )?;
     let names = statement.query_map([job_id], |row| row.get::<_, String>(0))?;
     let mut untried: Vec<String> = Vec::new();
@@ -181,24 +193,19 @@ pub(crate) fn untried(
 pub(crate) fn list(connection: &Connection, parts: &[PartId]) -> Result<Vec<Refusal>, StoreError> {
     let ids: Vec<&str> = parts.iter().map(|id| id.as_str()).collect();
     let mut statement = connection.prepare(
-        "SELECT id, part_id, job_id, release_id, release_name, client_download_id, reason,
-             refused_at
-         FROM refusal WHERE part_id IN (SELECT value FROM json_each(?1)) ORDER BY id DESC",
+        "SELECT id, body FROM refusal WHERE part_id IN (SELECT value FROM json_each(?1))
+         ORDER BY id DESC",
     )?;
-    let rows = statement.query_map([serde_json::to_string(&ids)?], |row| {
-        let client_download_id: Option<String> = row.get(5)?;
-        Ok(Refusal {
-            id: row.get(0)?,
-            part_id: row.get(1)?,
-            job_id: row.get(2)?,
-            release_id: row.get(3)?,
-            release_name: row.get(4)?,
-            client_download_id: client_download_id.map(ClientDownloadId::new),
-            reason: row.get(6)?,
-            refused_at: row.get(7)?,
-        })
-    })?;
-    Ok(rows.collect::<Result<Vec<Refusal>, rusqlite::Error>>()?)
+    let found = statement
+        .query_map([serde_json::to_string(&ids)?], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+    let mut refusals = Vec::new();
+    for (id, body) in found {
+        refusals.push(record::decode("refusal", &id, &body)?);
+    }
+    Ok(refusals)
 }
 
 /// Deletes one of the Part's Refusals, or all of them, and takes the Part out of

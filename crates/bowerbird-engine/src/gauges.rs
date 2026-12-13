@@ -51,7 +51,7 @@ impl Engine {
         &self,
         stages: &HashMap<String, i64>,
         downloads: &[Download],
-        feeds: &[feed::Stored],
+        feeds: &[feed::FeedRecord],
         indexers: impl Iterator<Item = IndexerId>,
         now: i64,
     ) {
@@ -94,8 +94,10 @@ impl Engine {
 }
 
 fn running_by_stage(connection: &Connection) -> Result<HashMap<String, i64>, StoreError> {
-    let mut statement =
-        connection.prepare("SELECT stage, count(*) FROM job WHERE state = ?1 GROUP BY stage")?;
+    let mut statement = connection.prepare(
+        "SELECT json_extract(body, '$.stage') AS stage, count(*) FROM job
+            WHERE json_extract(body, '$.state') = ?1 GROUP BY stage",
+    )?;
     let rows = statement.query_map([JobState::Running.as_str()], |row| {
         Ok((row.get(0)?, row.get(1)?))
     })?;

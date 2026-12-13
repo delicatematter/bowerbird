@@ -1,4 +1,4 @@
-//! Job and step-result rows.
+//! Jobs and their step results, stored as records (`JobRecord`, `StepRecord`).
 
 use std::collections::HashMap;
 use std::str::FromStr;
@@ -11,15 +11,15 @@ use bowerbird_core::id::{
 use bowerbird_core::plugin::{ClientDownloadId, DownloadProgress};
 use bowerbird_core::{
     ErrorKind, Event, Library, LoggedEvent, Missed, OperationError, PartState, Quality, Release,
-    text_enum,
+    date, text_enum,
 };
 use bowerbird_library::NewMediaFile;
 use bowerbird_library::guard::{self, Clearance, Cleared};
 use bowerbird_library::media_file;
 use bowerbird_rules::{DecidedBy, RuleDecision};
-use bowerbird_store::{StoreError, Tables, event_log, want};
+use bowerbird_store::{StoreError, Tables, event_log, record, want};
 use rusqlite::types::Type;
-use rusqlite::{Connection, OptionalExtension, Row, params_from_iter};
+use rusqlite::{Connection, OptionalExtension, Row, params, params_from_iter};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -100,6 +100,60 @@ impl Job {
     }
 }
 
+/// A Job as stored. [`Job`] adds its Parts (`job_part`) and Download, and names the
+/// Release it holds.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub(crate) struct JobRecord {
+    pub id: JobId,
+    pub title_id: TitleId,
+    pub want_id: Option<WantId>,
+    pub stage: Stage,
+    pub state: JobState,
+    /// The chosen Release. Its link holds Secret markers, never a key.
+    pub release: Option<Release>,
+    /// Releases a Feed offered: Search judges these instead of asking the Indexers.
+    /// Emptied once a Release is chosen, so a Refusal searches for real.
+    pub offered: Vec<Release>,
+    /// The name of the one Release a person asked for (`want_search` with `release_name`):
+    /// Search judges only that, and a season pack is taken even for one missing episode.
+    /// Kept after a choice: if that Release is refused, the Job ends rather than search wider.
+    pub take: Option<String>,
+    pub client_download_id: Option<ClientDownloadId>,
+    /// RFC 3339, UTC. Set when the Job ends with files placed from a Download left in the
+    /// client; cleared once Bowerbird removes it or the client no longer has it.
+    pub seeding_since: Option<String>,
+    pub searches: u32,
+    pub started_at: String,
+    pub updated_at: String,
+    pub choose_at: Option<String>,
+}
+
+impl JobRecord {
+    fn into_row(self, part_ids: Vec<PartId>) -> JobRow {
+        JobRow {
+            job: Job {
+                id: self.id,
+                title_id: self.title_id,
+                want_id: self.want_id,
+                part_ids,
+                stage: self.stage,
+                state: self.state,
+                release_id: self.release.as_ref().map(|release| release.id.clone()),
+                release_name: self.release.as_ref().map(|release| release.name.clone()),
+                client_download_id: self.client_download_id,
+                download: None,
+                searches: self.searches,
+                started_at: self.started_at,
+                updated_at: self.updated_at,
+                choose_at: self.choose_at,
+            },
+            release: self.release,
+            offered: self.offered,
+            take: self.take,
+        }
+    }
+}
+
 /// The recorded outcome and reason of one Step.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct StepResult {
@@ -119,6 +173,15 @@ pub struct StepResult {
     pub detail: Option<StepDetail>,
     /// RFC 3339, UTC.
     pub happened_at: String,
+}
+
+/// A step result as stored: [`StepResult`] with its ids.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub(crate) struct StepRecord {
+    pub id: StepResultId,
+    pub job_id: JobId,
+    #[serde(flatten)]
+    pub step: StepResult,
 }
 
 /// The facts of a Search or Decide Step, so a reader can group Releases and say why one
@@ -249,7 +312,7 @@ pub(crate) struct JobRow {
 }
 
 /// A Release a collecting Job keeps for one of its Parts until it chooses.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub(crate) struct Collected {
     pub release: Release,
     /// Unix seconds: the Release's publish time, else when it was first seen.
@@ -262,6 +325,14 @@ pub(crate) struct Collected {
     pub bytes_per_hour: Option<u64>,
     /// Size per Part.
     pub quality: Quality,
+}
+
+/// A [`Collected`] as stored, one per Part.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub(crate) struct CollectedRecord {
+    pub part_id: PartId,
+    #[serde(flatten)]
+    pub collected: Collected,
 }
 
 /// Start or go on collecting: keep these and choose at `choose_at`, Unix seconds.
@@ -357,9 +428,6 @@ pub(crate) fn start_in(
     offered: &[Release],
     take: Option<&str>,
 ) -> Result<Vec<Job>, StoreError> {
-    let offered = (!offered.is_empty())
-        .then(|| serde_json::to_string(offered))
-        .transpose()?;
     let want_id = want::of_title(transaction, title_id)?.map(|want| want.id);
     let mut ids = Vec::new();
     for group in groups {
@@ -376,18 +444,25 @@ pub(crate) fn start_in(
             continue;
         }
         let id = JobId::generate();
-        transaction.execute(
-            "INSERT INTO job (id, title_id, want_id, stage, state, offered, take)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-            (
-                &id,
-                title_id,
-                want_id.as_ref().map(WantId::as_str),
-                Stage::Search.as_str(),
-                JobState::Running.as_str(),
-                &offered,
-                take,
-            ),
+        let now = date::timestamp(date::now_seconds());
+        write(
+            transaction,
+            &JobRecord {
+                id: id.clone(),
+                title_id: title_id.clone(),
+                want_id: want_id.clone(),
+                stage: Stage::Search,
+                state: JobState::Running,
+                release: None,
+                offered: offered.to_vec(),
+                take: take.map(str::to_owned),
+                client_download_id: None,
+                seeding_since: None,
+                searches: 1,
+                started_at: now.clone(),
+                updated_at: now,
+                choose_at: None,
+            },
         )?;
         for (part_id, state) in parts {
             hold(transaction, &id, part_id)?;
@@ -422,7 +497,8 @@ fn held_elsewhere(
     Ok(connection
         .query_row(
             "SELECT job.id FROM job_part JOIN job ON job.id = job_part.job_id
-             WHERE job_part.part_id = ?1 AND job.state = ?2 AND job.id IS NOT ?3",
+             WHERE job_part.part_id = ?1 AND json_extract(job.body, '$.state') = ?2
+                 AND job.id IS NOT ?3",
             (
                 &part_id,
                 JobState::Running.as_str(),
@@ -456,11 +532,6 @@ pub(crate) fn apply_in(
     library: Option<&Library>,
     now: i64,
 ) -> Result<Applied, StoreError> {
-    let release = transition
-        .release
-        .as_ref()
-        .map(serde_json::to_string)
-        .transpose()?;
     let ended = transition.state != JobState::Running;
     let searched = transition
         .steps
@@ -475,32 +546,25 @@ pub(crate) fn apply_in(
     let seeding = ended
         && !transition.media_files.is_empty()
         && (transition.client_download_id.is_some() || job.client_download_id.is_some());
+    let mut record = read(transaction, &job.id)?;
+    record.stage = transition.stage;
+    record.state = transition.state;
+    if let Some(release) = &transition.release {
+        record.release = Some(release.clone());
+        record.offered.clear();
+    }
     // An ended Job keeps its Download's id even when refused: one it placed from may
     // still be removed later.
-    transaction.execute(
-        "UPDATE job SET stage = ?2, state = ?3, release = coalesce(?4, release),
-             offered = CASE WHEN ?4 IS NULL THEN offered END,
-             client_download_id = CASE WHEN ?6 AND NOT ?7 THEN NULL
-                 ELSE coalesce(?5, client_download_id) END,
-             seeding_since = CASE WHEN ?8 THEN strftime('%Y-%m-%dT%H:%M:%SZ', ?9, 'unixepoch')
-                 ELSE seeding_since END,
-             updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', ?9, 'unixepoch')
-         WHERE id = ?1",
-        (
-            &job.id,
-            transition.stage.as_str(),
-            transition.state.as_str(),
-            release,
-            transition
-                .client_download_id
-                .as_ref()
-                .map(ClientDownloadId::as_str),
-            transition.refused.is_some(),
-            ended,
-            seeding,
-            now,
-        ),
-    )?;
+    if transition.refused.is_some() && !ended {
+        record.client_download_id = None;
+    } else if let Some(id) = &transition.client_download_id {
+        record.client_download_id = Some(id.clone());
+    }
+    if seeding {
+        record.seeding_since = Some(date::timestamp(now));
+    }
+    record.updated_at = date::timestamp(now);
+    write(transaction, &record)?;
     match &transition.collect {
         Some(collect) => self::collect(transaction, &job.id, &job.part_ids, collect)?,
         None => forget_collected(transaction, &job.part_ids)?,
@@ -642,37 +706,39 @@ pub(crate) fn apply_in(
 fn fold(connection: &Connection, job: &Job) -> Result<Option<JobId>, StoreError> {
     let mut parts: Vec<&str> = job.part_ids.iter().map(PartId::as_str).collect();
     parts.sort_unstable();
-    let previous: Option<(JobId, bool)> = connection
+    let found: Option<(JobId, String, String, bool)> = connection
         .query_row(
-            "SELECT id, state = ?2 AND release IS NULL AND client_download_id IS NULL
-                 AND want_id IS ?3
-                 AND (SELECT group_concat(part_id) FROM (SELECT part_id FROM job_part
-                     WHERE job_id = job.id ORDER BY part_id)) = ?4
-                 AND NOT EXISTS (SELECT 1 FROM refusal WHERE refusal.job_id = job.id)
+            "SELECT id, body,
+                 (SELECT json_group_array(part_id) FROM (SELECT part_id FROM job_part
+                     WHERE job_id = job.id ORDER BY part_id)),
+                 EXISTS (SELECT 1 FROM refusal WHERE refusal.job_id = job.id)
              FROM job
              -- Ids sort by creation: they start with milliseconds in an ASCII-ordered base62.
              WHERE id < ?1 AND id IN (SELECT job_id FROM job_part
-                 WHERE part_id IN (SELECT value FROM json_each(?5)))
+                 WHERE part_id IN (SELECT value FROM json_each(?2)))
              ORDER BY id DESC LIMIT 1",
-            (
-                &job.id,
-                JobState::Failed.as_str(),
-                job.want_id.as_ref().map(WantId::as_str),
-                parts.join(","),
-                serde_json::to_string(&parts)?,
-            ),
-            |row| Ok((row.get(0)?, row.get(1)?)),
+            (&job.id, serde_json::to_string(&parts)?),
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
         )
         .optional()?;
-    let Some((previous, true)) = previous else {
+    let Some((previous, body, previous_parts, refused)) = found else {
         return Ok(None);
     };
-    connection.execute(
-        "UPDATE job SET searches = searches + (SELECT searches FROM job WHERE id = ?2),
-             started_at = (SELECT started_at FROM job WHERE id = ?2)
-         WHERE id = ?1",
-        (&job.id, &previous),
-    )?;
+    let earlier: JobRecord = record::decode("job", previous.as_str(), &body)?;
+    let previous_parts: Vec<String> = serde_json::from_str(&previous_parts)?;
+    let same = earlier.state == JobState::Failed
+        && earlier.release.is_none()
+        && earlier.client_download_id.is_none()
+        && earlier.want_id == job.want_id
+        && previous_parts == parts
+        && !refused;
+    if !same {
+        return Ok(None);
+    }
+    let mut record = read(connection, &job.id)?;
+    record.searches = record.searches.saturating_add(earlier.searches);
+    record.started_at = earlier.started_at;
+    write(connection, &record)?;
     connection.execute("DELETE FROM step_result WHERE job_id = ?1", [&previous])?;
     connection.execute("DELETE FROM job_part WHERE job_id = ?1", [&previous])?;
     connection.execute("DELETE FROM job WHERE id = ?1", [&previous])?;
@@ -684,24 +750,27 @@ fn record_step(
     job_id: &JobId,
     step: &NewStepResult,
 ) -> Result<(), StoreError> {
+    let step = StepRecord {
+        id: StepResultId::generate(),
+        job_id: job_id.clone(),
+        step: StepResult {
+            stage: step.stage,
+            step: step.step.clone(),
+            outcome: step.outcome,
+            reason: step.reason.clone(),
+            error_kind: step.error_kind,
+            release_name: step.release_name.clone(),
+            detail: step.detail.as_deref().cloned(),
+            happened_at: date::timestamp(date::now_seconds()),
+        },
+    };
     connection.execute(
-        "INSERT INTO step_result
-             (id, job_id, stage, step, outcome, reason, error_kind, release_name, detail)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
-        (
-            StepResultId::generate(),
-            job_id,
-            step.stage.as_str(),
-            &step.step,
-            step.outcome.as_str(),
-            &step.reason,
-            step.error_kind.map(ErrorKind::as_str),
-            &step.release_name,
-            step.detail
-                .as_ref()
-                .map(serde_json::to_string)
-                .transpose()?,
-        ),
+        "INSERT INTO step_result (id, job_id, body) VALUES (?1, ?2, ?3)",
+        params![
+            step.id.as_str(),
+            step.job_id.as_str(),
+            record::encode(&step)?
+        ],
     )?;
     Ok(())
 }
@@ -720,9 +789,10 @@ pub(crate) struct Seeding {
 /// Oldest first; `seeded` runs to `now`, Unix seconds.
 pub(crate) fn seeding(connection: &Connection, now: i64) -> Result<Vec<Seeding>, StoreError> {
     let mut statement = connection.prepare(
-        "SELECT id, stage, client_download_id,
-             max(0, ?1 - unixepoch(seeding_since))
-         FROM job WHERE seeding_since IS NOT NULL AND client_download_id IS NOT NULL
+        "SELECT id, json_extract(body, '$.stage'), json_extract(body, '$.client_download_id'),
+             max(0, ?1 - unixepoch(json_extract(body, '$.seeding_since')))
+         FROM job WHERE json_extract(body, '$.seeding_since') IS NOT NULL
+             AND json_extract(body, '$.client_download_id') IS NOT NULL
          ORDER BY id",
     )?;
     let rows = statement.query_map([now], |row| {
@@ -744,10 +814,9 @@ pub(crate) fn stop_seeding(
     step: Option<&NewStepResult>,
 ) -> Result<(), StoreError> {
     let transaction = connection.transaction()?;
-    transaction.execute(
-        "UPDATE job SET seeding_since = NULL WHERE id = ?1",
-        [job_id],
-    )?;
+    let mut record = read(&transaction, job_id)?;
+    record.seeding_since = None;
+    write(&transaction, &record)?;
     if let Some(step) = step {
         record_step(&transaction, job_id, step)?;
     }
@@ -792,7 +861,8 @@ pub(crate) fn download_shared(
 ) -> Result<bool, StoreError> {
     let found = connection
         .query_row(
-            "SELECT 1 FROM job WHERE id != ?1 AND state = ?2 AND client_download_id = ?3",
+            "SELECT 1 FROM job WHERE id != ?1 AND json_extract(body, '$.state') = ?2
+                 AND json_extract(body, '$.client_download_id') = ?3",
             (
                 &job_id,
                 JobState::Running.as_str(),
@@ -804,16 +874,57 @@ pub(crate) fn download_shared(
     Ok(found.is_some())
 }
 
-const SELECT: &str = "SELECT id, want_id, stage, state, release, client_download_id,
-        started_at, updated_at,
-        (SELECT json_group_array(part_id) FROM job_part WHERE job_id = job.id), title_id,
-        offered, searches, take, choose_at
+/// The one write of a Job: `title_id` is copied from the record.
+fn write(connection: &Connection, job: &JobRecord) -> Result<(), StoreError> {
+    connection.execute(
+        "INSERT INTO job (id, title_id, body) VALUES (?1, ?2, ?3)
+         ON CONFLICT (id) DO UPDATE SET body = excluded.body",
+        params![job.id.as_str(), job.title_id.as_str(), record::encode(job)?],
+    )?;
+    Ok(())
+}
+
+fn read(connection: &Connection, id: &JobId) -> Result<JobRecord, StoreError> {
+    let body: String = connection
+        .query_row("SELECT body FROM job WHERE id = ?1", [id], |row| row.get(0))
+        .optional()?
+        .ok_or_else(|| StoreError::NotFound(format!("job {id}")))?;
+    record::decode("job", id.as_str(), &body)
+}
+
+/// A Job's id, body and Parts, for [`rows`].
+const SELECT: &str = "SELECT id, body,
+        (SELECT json_group_array(part_id) FROM job_part WHERE job_id = job.id)
     FROM job";
 
+fn rows(
+    connection: &Connection,
+    sql: &str,
+    params: impl rusqlite::Params,
+) -> Result<Vec<JobRow>, StoreError> {
+    let mut statement = connection.prepare(&format!("{SELECT} {sql}"))?;
+    let found = statement
+        .query_map(params, |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+            ))
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+    let mut jobs = Vec::new();
+    for (id, body, parts) in found {
+        let job: JobRecord = record::decode("job", &id, &body)?;
+        let mut part_ids: Vec<PartId> = serde_json::from_str(&parts)?;
+        part_ids.sort_unstable();
+        jobs.push(job.into_row(part_ids));
+    }
+    Ok(jobs)
+}
+
 pub(crate) fn get(connection: &Connection, id: &JobId) -> Result<JobRow, StoreError> {
-    let mut row = connection
-        .query_row(&format!("{SELECT} WHERE id = ?1"), [&id], read)
-        .optional()?
+    let mut row = rows(connection, "WHERE id = ?1", [id])?
+        .pop()
         .ok_or_else(|| StoreError::NotFound(format!("job {id}")))?;
     with_download(connection, &mut row.job)?;
     Ok(row)
@@ -829,9 +940,11 @@ fn with_download(connection: &Connection, job: &mut Job) -> Result<(), StoreErro
 
 /// Oldest first, so the worker takes Jobs in the order they started.
 pub(crate) fn running(connection: &Connection) -> Result<Vec<JobRow>, StoreError> {
-    let mut statement = connection.prepare(&format!("{SELECT} WHERE state = ?1 ORDER BY id"))?;
-    let rows = statement.query_map([JobState::Running.as_str()], read)?;
-    Ok(rows.collect::<Result<Vec<JobRow>, rusqlite::Error>>()?)
+    rows(
+        connection,
+        "WHERE json_extract(body, '$.state') = ?1 ORDER BY id",
+        [JobState::Running.as_str()],
+    )
 }
 
 /// A Part's latest Jobs that pacing reads: enough to find its last search behind cancelled
@@ -846,7 +959,8 @@ pub(crate) fn history(
     let ids: Vec<&str> = parts.iter().map(|id| id.as_str()).collect();
     let mut statement = connection.prepare(
         "SELECT part_id, state, unixepoch(updated_at) FROM (
-             SELECT job_part.part_id, job.state, job.updated_at, job.id,
+             SELECT job_part.part_id, json_extract(job.body, '$.state') AS state,
+                 json_extract(job.body, '$.updated_at') AS updated_at, job.id,
                  row_number() OVER (PARTITION BY job_part.part_id ORDER BY job.id DESC) AS n
              FROM job_part JOIN job ON job.id = job_part.job_id
              WHERE job_part.part_id IN (SELECT value FROM json_each(?1)))
@@ -882,10 +996,10 @@ pub(crate) fn list(
     connection: &Connection,
     filter: &Filter,
 ) -> Result<(Vec<Job>, u32), StoreError> {
-    let mut sql = String::from(" WHERE 1 = 1");
+    let mut sql = String::from("WHERE 1 = 1");
     let mut params: Vec<rusqlite::types::Value> = Vec::new();
     if let Some(want_id) = &filter.want_id {
-        sql.push_str(" AND want_id = ?");
+        sql.push_str(" AND json_extract(body, '$.want_id') = ?");
         params.push(want_id.as_str().to_owned().into());
     }
     if let Some(title_id) = &filter.title_id {
@@ -893,23 +1007,23 @@ pub(crate) fn list(
         params.push(title_id.as_str().to_owned().into());
     }
     if let Some(state) = filter.state {
-        sql.push_str(" AND state = ?");
+        sql.push_str(" AND json_extract(body, '$.state') = ?");
         params.push(state.as_str().to_owned().into());
     }
     let total = connection.query_row(
-        &format!("SELECT count(*) FROM job{sql}"),
+        &format!("SELECT count(*) FROM job {sql}"),
         params_from_iter(&params),
         |row| row.get(0),
     )?;
     params.push(i64::from(filter.limit).into());
     params.push(i64::from(filter.offset).into());
-    let mut statement = connection.prepare(&format!(
-        "{SELECT}{sql} ORDER BY updated_at DESC, id DESC LIMIT ? OFFSET ?"
-    ))?;
-    let rows = statement.query_map(params_from_iter(params), |row| Ok(read(row)?.job))?;
-    let mut jobs = rows.collect::<Result<Vec<Job>, rusqlite::Error>>()?;
-    for job in &mut jobs {
-        with_download(connection, job)?;
+    let page =
+        format!("{sql} ORDER BY json_extract(body, '$.updated_at') DESC, id DESC LIMIT ? OFFSET ?");
+    let mut jobs = Vec::new();
+    for row in rows(connection, &page, params_from_iter(params))? {
+        let mut job = row.job;
+        with_download(connection, &mut job)?;
+        jobs.push(job);
     }
     Ok((jobs, total))
 }
@@ -923,23 +1037,21 @@ pub struct JobRefusal {
 
 /// Oldest first.
 pub(crate) fn refusals(connection: &Connection, id: &JobId) -> Result<Vec<JobRefusal>, StoreError> {
-    let mut statement = connection.prepare(
-        "SELECT release_name, reason FROM step_result
-         WHERE job_id = ?1 AND step = ?2 ORDER BY id",
-    )?;
-    let rows = statement.query_map((id, REFUSE_STEP), |row| {
-        Ok(JobRefusal {
-            release_name: row.get::<_, Option<String>>(0)?.unwrap_or_default(),
-            reason: row.get(1)?,
+    let refusals = steps_of(connection, id, Some(REFUSE_STEP))?
+        .into_iter()
+        .map(|step| JobRefusal {
+            release_name: step.release_name.unwrap_or_default(),
+            reason: step.reason,
         })
-    })?;
-    Ok(rows.collect::<Result<Vec<JobRefusal>, rusqlite::Error>>()?)
+        .collect();
+    Ok(refusals)
 }
 
 /// Whether the Job left a Part `needs_help`.
 pub(crate) fn left_needs_help(connection: &Connection, id: &JobId) -> Result<bool, StoreError> {
     let found = connection.query_row(
-        "SELECT EXISTS (SELECT 1 FROM step_result WHERE job_id = ?1 AND step = ?2)",
+        "SELECT EXISTS (SELECT 1 FROM step_result
+             WHERE job_id = ?1 AND json_extract(body, '$.step') = ?2)",
         (id, NEEDS_HELP_STEP),
         |row| row.get(0),
     )?;
@@ -948,70 +1060,30 @@ pub(crate) fn left_needs_help(connection: &Connection, id: &JobId) -> Result<boo
 
 /// In the order they were recorded.
 pub(crate) fn steps(connection: &Connection, id: &JobId) -> Result<Vec<StepResult>, StoreError> {
-    let mut statement = connection.prepare(
-        "SELECT stage, step, outcome, reason, release_name, detail, happened_at, error_kind
-         FROM step_result WHERE job_id = ?1 ORDER BY id",
-    )?;
-    let rows = statement.query_map([&id], |row| {
-        let detail: Option<String> = row.get(5)?;
-        let error_kind: Option<String> = row.get(7)?;
-        Ok(StepResult {
-            stage: parsed(row, 0)?,
-            step: row.get(1)?,
-            outcome: parsed(row, 2)?,
-            reason: row.get(3)?,
-            error_kind: error_kind
-                .map(|kind| kind.parse::<ErrorKind>())
-                .transpose()
-                .map_err(|e| invalid(7, e))?,
-            release_name: row.get(4)?,
-            detail: detail
-                .map(|text| serde_json::from_str::<StepDetail>(&text))
-                .transpose()
-                .map_err(|e| invalid(5, e))?,
-            happened_at: row.get(6)?,
-        })
-    })?;
-    Ok(rows.collect::<Result<Vec<StepResult>, rusqlite::Error>>()?)
+    steps_of(connection, id, None)
 }
 
-fn read(row: &Row<'_>) -> rusqlite::Result<JobRow> {
-    let release: Option<String> = row.get(4)?;
-    let release = release
-        .map(|text| serde_json::from_str::<Release>(&text))
-        .transpose()
-        .map_err(|e| invalid(4, e))?;
-    let client_download_id: Option<String> = row.get(5)?;
-    let parts: String = row.get(8)?;
-    let mut part_ids: Vec<PartId> = serde_json::from_str(&parts).map_err(|e| invalid(8, e))?;
-    part_ids.sort_unstable();
-    let offered: Option<String> = row.get(10)?;
-    let offered = offered
-        .map(|text| serde_json::from_str::<Vec<Release>>(&text))
-        .transpose()
-        .map_err(|e| invalid(10, e))?
-        .unwrap_or_default();
-    Ok(JobRow {
-        job: Job {
-            id: row.get(0)?,
-            title_id: row.get(9)?,
-            want_id: row.get(1)?,
-            part_ids,
-            stage: parsed(row, 2)?,
-            state: parsed(row, 3)?,
-            release_id: release.as_ref().map(|release| release.id.clone()),
-            release_name: release.as_ref().map(|release| release.name.clone()),
-            client_download_id: client_download_id.map(ClientDownloadId::new),
-            download: None,
-            searches: row.get(11)?,
-            started_at: row.get(6)?,
-            updated_at: row.get(7)?,
-            choose_at: row.get(13)?,
-        },
-        release,
-        offered,
-        take: row.get(12)?,
-    })
+/// In the order they were recorded; only those of `step` when given.
+fn steps_of(
+    connection: &Connection,
+    id: &JobId,
+    step: Option<&str>,
+) -> Result<Vec<StepResult>, StoreError> {
+    let mut statement = connection.prepare(
+        "SELECT id, body FROM step_result
+         WHERE job_id = ?1 AND (?2 IS NULL OR json_extract(body, '$.step') = ?2) ORDER BY id",
+    )?;
+    let found = statement
+        .query_map((id, step), |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+    let mut steps = Vec::new();
+    for (id, body) in found {
+        let step: StepRecord = record::decode("step_result", &id, &body)?;
+        steps.push(step.step);
+    }
+    Ok(steps)
 }
 
 pub(crate) fn parsed<T>(row: &Row<'_>, index: usize) -> rusqlite::Result<T>
@@ -1043,44 +1115,37 @@ pub(crate) fn collect(
     if replace {
         forget_collected(connection, parts)?;
     }
-    connection.execute(
-        "UPDATE job SET choose_at = CASE
-             WHEN ?3 OR choose_at IS NULL OR unixepoch(choose_at) > ?2
-             THEN strftime('%Y-%m-%dT%H:%M:%SZ', ?2, 'unixepoch') ELSE choose_at END
-         WHERE id = ?1",
-        (job_id, collect.choose_at, replace),
-    )?;
+    let mut job = read(connection, job_id)?;
+    let later = match job.choose_at.as_deref() {
+        None => true,
+        Some(at) => date::seconds(at).is_some_and(|at| at > collect.choose_at),
+    };
+    if replace || later {
+        job.choose_at = Some(date::timestamp(collect.choose_at));
+        write(connection, &job)?;
+    }
     let mut insert = connection.prepare(
-        "INSERT INTO collected_release (part_id, release_id, release, indexer_id, published_at,
-             level, on_target, distance, bytes_per_hour, quality)
-         VALUES (?1, ?2, ?3, ?4, strftime('%Y-%m-%dT%H:%M:%SZ', ?5, 'unixepoch'), ?6, ?7, ?8,
-             ?9, ?10)
+        "INSERT INTO collected_release (part_id, release_id, body) VALUES (?1, ?2, ?3)
          ON CONFLICT DO NOTHING",
     )?;
     for part_id in parts {
         for collected in &collect.releases {
-            let release = &collected.release;
-            insert.execute(rusqlite::params![
-                part_id,
-                release.id.as_str(),
-                serde_json::to_string(release)?,
-                release.indexer_id.as_str(),
-                collected.published_at,
-                i64::try_from(collected.level).unwrap_or(i64::MAX),
-                collected.on_target,
-                collected
-                    .distance
-                    .map(|distance| i64::try_from(distance).unwrap_or(i64::MAX)),
-                collected
-                    .bytes_per_hour
-                    .map(|bytes| i64::try_from(bytes).unwrap_or(i64::MAX)),
-                serde_json::to_string(&collected.quality)?,
+            let kept = CollectedRecord {
+                part_id: part_id.clone(),
+                collected: collected.clone(),
+            };
+            insert.execute(params![
+                kept.part_id.as_str(),
+                kept.collected.release.id.as_str(),
+                record::encode(&kept)?,
             ])?;
         }
         connection.execute(
             "DELETE FROM collected_release WHERE part_id = ?1 AND release_id NOT IN (
                  SELECT release_id FROM collected_release WHERE part_id = ?1
-                 ORDER BY level, on_target DESC, distance IS NULL, distance, published_at
+                 ORDER BY json_extract(body, '$.level'), json_extract(body, '$.on_target') DESC,
+                     json_extract(body, '$.distance') IS NULL, json_extract(body, '$.distance'),
+                     json_extract(body, '$.published_at')
                  LIMIT ?2)",
             (part_id, COLLECTED_PER_PART),
         )?;
@@ -1095,11 +1160,14 @@ pub(crate) fn collected(
 ) -> Result<Vec<Collected>, StoreError> {
     let ids: Vec<&str> = parts.iter().map(PartId::as_str).collect();
     let mut statement = connection.prepare(
-        "SELECT release, unixepoch(min(published_at)), min(level), max(on_target), min(distance),
-             max(bytes_per_hour), max(quality)
+        "SELECT json_extract(body, '$.release'), min(json_extract(body, '$.published_at')),
+             min(json_extract(body, '$.level')) AS level,
+             max(json_extract(body, '$.on_target')) AS on_target,
+             min(json_extract(body, '$.distance')) AS distance,
+             max(json_extract(body, '$.bytes_per_hour')), max(json_extract(body, '$.quality'))
          FROM collected_release WHERE part_id IN (SELECT value FROM json_each(?1))
          GROUP BY release_id
-         ORDER BY min(level), max(on_target) DESC, min(distance) IS NULL, min(distance), release_id",
+         ORDER BY level, on_target DESC, distance IS NULL, distance, release_id",
     )?;
     let rows = statement.query_map([serde_json::to_string(&ids)?], |row| {
         let release: String = row.get(0)?;
@@ -1131,32 +1199,184 @@ pub(crate) fn forget_collected(
     Ok(())
 }
 
+/// Running, in Search or Decide, with a choice set: `Job::collecting`, in SQL over `job`.
+const COLLECTING: &str = "json_extract(job.body, '$.state') = 'running'
+    AND json_extract(job.body, '$.choose_at') IS NOT NULL
+    AND json_extract(job.body, '$.stage') IN ('search', 'decide')";
+
 /// Forgets what no collecting Job holds any more, as when a Job ended outside `apply`.
 pub(crate) fn forget_stale_collected(connection: &Connection) -> Result<usize, StoreError> {
     Ok(connection.execute(
-        "DELETE FROM collected_release WHERE part_id NOT IN (
-             SELECT job_part.part_id FROM job_part JOIN job ON job.id = job_part.job_id
-             WHERE job.state = ?1 AND job.choose_at IS NOT NULL AND job.stage IN (?2, ?3))",
-        (
-            JobState::Running.as_str(),
-            Stage::Search.as_str(),
-            Stage::Decide.as_str(),
+        &format!(
+            "DELETE FROM collected_release WHERE part_id NOT IN (
+                 SELECT job_part.part_id FROM job_part JOIN job ON job.id = job_part.job_id
+                 WHERE {COLLECTING})"
         ),
+        [],
     )?)
 }
 
 /// Running Jobs that are collecting.
 pub(crate) fn collecting(connection: &Connection) -> Result<Vec<JobRow>, StoreError> {
-    let mut statement = connection.prepare(&format!(
-        "{SELECT} WHERE state = ?1 AND choose_at IS NOT NULL AND stage IN (?2, ?3) ORDER BY id"
-    ))?;
-    let rows = statement.query_map(
-        (
-            JobState::Running.as_str(),
-            Stage::Search.as_str(),
-            Stage::Decide.as_str(),
-        ),
-        read,
-    )?;
-    Ok(rows.collect::<Result<Vec<JobRow>, rusqlite::Error>>()?)
+    rows(connection, &format!("WHERE {COLLECTING} ORDER BY id"), [])
+}
+
+#[cfg(test)]
+mod tests {
+    use bowerbird_core::{DownloadLink, ExternalIds, Kind};
+    use bowerbird_store::testing;
+
+    use super::*;
+
+    fn release(name: &str) -> Release {
+        let indexer = IndexerId::new("tracker");
+        Release {
+            id: ReleaseId::of(&indexer, name),
+            indexer_id: indexer,
+            name: name.into(),
+            link: DownloadLink::marked("magnet:?", &bowerbird_core::Access::default()),
+            bytes: Some(8_000_000_000),
+            seeders: Some(12),
+            peers: Some(15),
+            published_at: Some("2026-12-11T10:00:00Z".into()),
+            categories: vec![2000],
+            ids: ExternalIds::default(),
+            info_url: None,
+            info_hash: Some("0123456789abcdef0123456789abcdef01234567".parse().unwrap()),
+        }
+    }
+
+    fn transition(stage: Stage) -> Transition {
+        Transition {
+            stage,
+            state: JobState::Running,
+            part_state: PartState::Searching,
+            release: None,
+            client_download_id: None,
+            steps: Vec::new(),
+            events: Vec::new(),
+            parts: None,
+            media_files: Vec::new(),
+            retire: false,
+            refused: None,
+            needs_help: Vec::new(),
+            collect: None,
+        }
+    }
+
+    /// A running Job for a new film's one Part, offered one Release.
+    fn started(c: &mut Connection) -> Result<(JobId, PartId), StoreError> {
+        let ids = ExternalIds::default();
+        let (title_id, _) = want::title_for(c, Kind::Film, "Dune", Some(2021), &ids)?.unwrap();
+        let part_id = want::film_part(c, &title_id)?;
+        let parts = [vec![part_id.clone()]];
+        let jobs = start(c, &title_id, &parts, &[release("Dune.Offered")], None)?;
+        Ok((jobs[0].id.clone(), part_id))
+    }
+
+    #[tokio::test]
+    async fn a_job_reads_back_after_a_restart_with_its_release_and_steps_in_order() {
+        let dir = tempfile::tempdir().unwrap();
+        let chosen = release("Dune.2021.2160p.WEB-DL-GRP");
+        let store = testing::store(&dir);
+        let (job, steps_written) = store
+            .call(move |c| {
+                let (id, _) = started(c)?;
+                let job = get(c, &id)?.job;
+                let mut search =
+                    NewStepResult::new(Stage::Search, "indexer tracker", StepOutcome::Ok, "1");
+                search.detail = Some(Box::new(StepDetail::Searched {
+                    indexer_ids: vec![IndexerId::new("tracker")],
+                    releases: 1,
+                    feed: false,
+                }));
+                let mut choose =
+                    NewStepResult::new(Stage::Decide, "choose", StepOutcome::Accepted, "best");
+                choose.release_name = Some(chosen.name.clone());
+                let error = OperationError::new(ErrorKind::Unavailable, "connection refused");
+                let failed = NewStepResult::failed(Stage::Fetch, "client", error);
+                let fetching = Transition {
+                    release: Some(chosen),
+                    client_download_id: Some(ClientDownloadId::new("abc")),
+                    steps: vec![search, choose, failed],
+                    ..transition(Stage::Fetch)
+                };
+                apply(c, &job, fetching, None, 1_781_258_115)?;
+                Ok((read(c, &id)?, steps(c, &id)?))
+            })
+            .await
+            .unwrap();
+        drop(store);
+
+        let id = job.id.clone();
+        let (after, steps_after) = testing::store(&dir)
+            .call(move |c| Ok((read(c, &id)?, steps(c, &id)?)))
+            .await
+            .unwrap();
+        assert_eq!(after, job);
+        assert_eq!(after.release, Some(release("Dune.2021.2160p.WEB-DL-GRP")));
+        assert!(
+            after.offered.is_empty(),
+            "a choice forgets what was offered"
+        );
+        assert_eq!(after.client_download_id, Some(ClientDownloadId::new("abc")));
+        assert_eq!(after.updated_at, "2026-06-12T09:55:15Z");
+        assert_eq!(steps_after, steps_written);
+        let names: Vec<&str> = steps_after.iter().map(|step| step.step.as_str()).collect();
+        assert_eq!(names, ["indexer tracker", "choose", "client"]);
+        assert_eq!(steps_after[2].error_kind, Some(ErrorKind::Unavailable));
+    }
+
+    #[tokio::test]
+    async fn a_collecting_jobs_releases_survive_a_restart() {
+        let dir = tempfile::tempdir().unwrap();
+        let kept = |name: &str, level: usize, distance: Option<u64>| Collected {
+            release: release(name),
+            published_at: 1_781_258_115,
+            level,
+            on_target: level == 0,
+            distance,
+            bytes_per_hour: Some(4_000_000_000),
+            quality: Quality::default(),
+        };
+        let releases = vec![
+            kept("Dune.2021.1080p-B", 1, Some(10)),
+            kept("Dune.2021.2160p-A", 0, None),
+        ];
+        let store = testing::store(&dir);
+        let written = releases.clone();
+        let part_id = store
+            .call(move |c| {
+                let (id, part_id) = started(c)?;
+                let job = get(c, &id)?.job;
+                let collecting = Transition {
+                    collect: Some(Collect {
+                        choose_at: 1_781_300_000,
+                        releases: written,
+                        mode: CollectMode::Add,
+                    }),
+                    ..transition(Stage::Decide)
+                };
+                apply(c, &job, collecting, None, 1_781_258_115)?;
+                Ok(part_id)
+            })
+            .await
+            .unwrap();
+        drop(store);
+
+        let (jobs, collected) = testing::store(&dir)
+            .call(move |c| Ok((collecting(c)?, collected(c, &[part_id])?)))
+            .await
+            .unwrap();
+        assert_eq!(jobs.len(), 1);
+        assert_eq!(
+            jobs[0].job.choose_at.as_deref(),
+            Some("2026-06-12T21:33:20Z")
+        );
+        assert_eq!(
+            collected,
+            [releases[1].clone(), releases[0].clone()],
+            "best first"
+        );
+    }
 }

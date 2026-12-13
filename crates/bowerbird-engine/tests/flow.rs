@@ -601,12 +601,12 @@ async fn nothing_acceptable_sends_the_part_back_to_missing() {
     let running: Option<i64> = h
         .store
         .call(|c| {
-            Ok(
-                c.query_row("SELECT id FROM job WHERE state = 'running'", [], |r| {
-                    r.get(0)
-                })
-                .optional()?,
+            Ok(c.query_row(
+                "SELECT id FROM job WHERE json_extract(body, '$.state') = 'running'",
+                [],
+                |r| r.get(0),
             )
+            .optional()?)
         })
         .await
         .unwrap();
