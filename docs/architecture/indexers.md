@@ -62,11 +62,17 @@
 
 | Script | Sign-in | Rate limit | Proven |
 |---|---|---|---|
-| `tracker_one` | none: `api_key` in the JSON-RPC params; `authkey`, `torrent_pass` are Link Access | 1 per 10 s, 100 a day (hourly cap: #468) | recorded searches (#477) |
+| `tracker_one` | none: `api_key` in the JSON-RPC params; `authkey`, `torrent_pass` are Link Access | 1 per 10 s, 100 a day (hourly cap: #468) | recorded searches (#477), episode and season searches (#550) |
 | `tracker_two` | `[form, cookie]` | the settings' | recorded: the form, its POST answered with a cookie and a 302 to `/`, then `/t`; the signed-in page and search unproven (#469) |
 | `tracker_three` | `[form]` | the settings' | recorded sign-in, Feed and searches (#470); fetching a Release: #472 |
 
 **Revisit if:** a source changes under a script (the cited commit is where to diff from).
+
+### A Tracker One season search asks for packs, then episodes ([#550](https://github.com/delicatematter/bowerbird/issues/550))
+**Chose:** category `Season` with `Season 2%`, and once its pages run out, category `Episode` with `S02E%`, as Sonarr@5c6c271 does.
+**Over:** packs alone, one call.
+**Because:** measured: `name` matches the torrent's GroupName, `Season 2` under `Season` (packs alone) and `S01E01` under `Episode`, so packs alone find nothing for a season not yet packed. The cost is one more call of 100 a day. An Indexer with `max_pages: 1` never reaches the episodes.
+**Revisit if:** the site takes an array or OR in `name`.
 
 ### Fixtures are Site responses with the Listings they yield
 **Chose:** `scripts/<id>/fixtures/<case>.json` holds a Site response as `indexer_response` gives it and the Listings, `next` and drops (or typed failure) `parse` must yield; `tests/fixtures.rs` fails on a script with none, a different yield, or a token that looks like a key (16+ letters and digits, not a 40-digit info hash). How to add one: [`tests/fixtures.rs`](../../crates/bowerbird-indexers/tests/fixtures.rs).

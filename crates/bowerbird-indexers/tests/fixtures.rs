@@ -21,7 +21,7 @@ use std::path::{Path, PathBuf};
 use bowerbird_core::Access;
 use bowerbird_core::id::{IndexerId, IndexerScriptId};
 use bowerbird_indexers::{Contract, Hosts, IndexerScript, ListingPage, built_in};
-use bowerbird_script::{ScriptHost, ScriptLimits};
+use bowerbird_script::{Script, ScriptHost, ScriptLimits};
 use regex::Regex;
 use serde_json::{Value, json};
 use url::Url;
@@ -188,4 +188,63 @@ fn tracker_three_asks_for_the_next_page_by_number() {
         url.query_pairs().any(|(k, v)| k == "page_no" && v == "2"),
         "{url}"
     );
+}
+
+/// The filter tracker_one's `search_request` sends for Ludwig, and the request's state.
+fn ludwig_filter(
+    host: &ScriptHost,
+    script: &Script,
+    season: u32,
+    number: Option<u32>,
+    next: Value,
+) -> (Value, Value) {
+    let query = json!({
+        "kind": "show", "name": "Ludwig", "ids": { "tvdb_id": 435298 },
+        "season": season, "number": number, "url": "https://tracker-one.example/", "next": next,
+    });
+    let request: Value = host.call(script, "search_request", &query).unwrap();
+    (
+        request["json"]["params"][1].clone(),
+        request["state"].clone(),
+    )
+}
+
+fn tracker_one(host: &ScriptHost) -> Script {
+    let script = &built_in()[&IndexerScriptId::new("tracker_one")];
+    host.compile(&script.source).unwrap()
+}
+
+#[test]
+fn tracker_one_finds_an_episode_by_its_own_torrents() {
+    let host = host();
+    let script = tracker_one(&host);
+    let (filter, _) = ludwig_filter(&host, &script, 1, Some(1), Value::Null);
+    assert_eq!(
+        filter,
+        json!({ "tvdb": "435298", "category": "Episode", "name": "S01E%01%" })
+    );
+}
+
+#[test]
+fn tracker_one_searches_a_season_s_packs_then_its_episodes() {
+    let host = host();
+    let script = tracker_one(&host);
+    let (filter, _) = ludwig_filter(&host, &script, 2, None, Value::Null);
+    assert_eq!(
+        filter,
+        json!({ "tvdb": "435298", "category": "Season", "name": "Season 2%" })
+    );
+    // {episodes: 0} is recorded-season's `next`.
+    let (filter, state) = ludwig_filter(&host, &script, 2, None, json!({ "episodes": 0 }));
+    assert_eq!(
+        filter,
+        json!({ "tvdb": "435298", "category": "Episode", "name": "S02E%" })
+    );
+    // A borrowed empty answer (Severance's): `parse` ignores the query.
+    let path = folder("tracker_one").join("recorded-episode-nothing.json");
+    let fixture: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    let mut response = fixture["response"].clone();
+    response["state"] = state;
+    let page: Value = host.call(&script, "parse", &response).unwrap();
+    assert_eq!(page["next"], Value::Null);
 }
