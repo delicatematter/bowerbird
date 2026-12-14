@@ -48,8 +48,8 @@ pub enum Event {
     },
     /// The Want's Scope changed and Parts moved into or out of `skipped`.
     WantRescoped {
-        /// The Caller, as `Caller` displays.
-        by: String,
+        /// The Caller, as `Caller` displays; none when Bowerbird did it.
+        by: Option<String>,
         want: Want,
         unskipped: Vec<PartChange>,
         skipped: Vec<PartChange>,
@@ -418,8 +418,8 @@ pub enum Event {
     /// An import from Radarr or Sonarr ended having changed something: one Event per run,
     /// with counts.
     ImportFinished {
-        /// The Caller, as `Caller` displays.
-        by: String,
+        /// The Caller, as `Caller` displays; none when Bowerbird did it.
+        by: Option<String>,
         films: u32,
         shows: u32,
         titles_added: u32,
@@ -506,8 +506,6 @@ impl Event {
             | Self::LibraryUnignored { by, .. }
             | Self::ScheduleChanged { by, .. }
             | Self::OnboardingSkipped { by }
-            | Self::ImportFinished { by, .. }
-            | Self::WantRescoped { by, .. }
             | Self::WantCancelled { by, .. }
             | Self::TitleRemoved { by, .. }
             | Self::WarningAnswered { by, .. } => Some(by),
@@ -515,6 +513,8 @@ impl Event {
             | Self::WantAdded { by, .. }
             | Self::WantMatched { by, .. }
             | Self::WantChanged { by, .. }
+            | Self::WantRescoped { by, .. }
+            | Self::ImportFinished { by, .. }
             | Self::TitleChanged { by, .. } => by.as_deref(),
             Self::WantFulfilled { .. }
             | Self::WarningRaised { .. }

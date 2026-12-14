@@ -884,7 +884,7 @@ fn want_again(
         // `want::remove_title` closes a Title's `file_gone` Warnings, so no answer brings a
         // removed Title back: nothing kept to adopt.
         &want::adopts_nothing(),
-        by,
+        Some(by),
     )
 }
 

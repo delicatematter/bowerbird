@@ -867,8 +867,8 @@ export type LoggedEvent = {
   name: "want_matched";
   want: Want;
 } | {
-  /** The Caller, as `Caller` displays. */
-  by: string;
+  /** The Caller, as `Caller` displays; none when Bowerbird did it. */
+  by: string | null;
   name: "want_rescoped";
   skipped: PartChange[];
   unskipped: PartChange[];
@@ -1190,8 +1190,8 @@ export type LoggedEvent = {
   by: string;
   name: "onboarding_skipped";
 } | {
-  /** The Caller, as `Caller` displays. */
-  by: string;
+  /** The Caller, as `Caller` displays; none when Bowerbird did it. */
+  by: string | null;
   files_adopted: number;
   files_outside: number;
   films: number;

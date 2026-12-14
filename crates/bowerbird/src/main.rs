@@ -66,6 +66,7 @@ const AREAS: &[Tables] = &[
     bowerbird_schedules::TABLES,
     bowerbird_onboarding::TABLES,
     bowerbird_indexers::TABLES,
+    bowerbird_compare::TABLES,
 ];
 
 /// The registry, and what `serve` runs beside it.
@@ -78,6 +79,8 @@ struct App {
     schedules: Schedules,
     store: Store,
     saved: Arc<bowerbird_settings::SavedSettings>,
+    /// Shadow's poller; none in Active.
+    compare: Option<bowerbird_compare::Poller>,
 }
 
 /// Every crate with operations exposes `register`; add one line here per crate, passing
@@ -180,15 +183,10 @@ fn app(
     engine_settings.adopted_calls_per_minute =
         engine_settings.adopted_calls_per_minute.min(metadata_limit);
     let indexer_settings: bowerbird_engine::TrackerSettings = settings.section()?;
-    bowerbird_import::register(
-        &mut registry,
-        &http,
-        &store,
-        &bus,
-        &profiles,
-        &library_config,
-    )?;
-    bowerbird_compare::register(&mut registry, settings.section()?, &http, &secrets)?;
+    let importer = bowerbird_import::Importer::new(&http, &store, &bus, &profiles, &library_config);
+    bowerbird_import::register(&mut registry, &importer)?;
+    let compare: bowerbird_compare::CompareSettings = settings.section()?;
+    bowerbird_compare::register(&mut registry, compare.clone(), &http, &secrets)?;
     let indexer_scripts = bowerbird_indexers::IndexerScripts::new(
         config.kind_validated(bowerbird_indexers::validate_indexer_script(&scripts))?,
     );
@@ -214,6 +212,9 @@ fn app(
     let indexers: Arc<Indexers> = Arc::new(move || built.indexers());
     let download_settings: bowerbird_engine::DownloadSettings = settings.section()?;
     let statting = bowerbird_library::gauges::Statting::default();
+    let compare = mode
+        .is_shadow()
+        .then(|| bowerbird_compare::Poller::new(compare, &http, &secrets, &store, importer));
     // Before the store area's operations: a repeated want_add changes a Profile through it.
     let engine = Engine::new(
         engine_settings,
@@ -291,6 +292,7 @@ fn app(
         schedules,
         store,
         saved,
+        compare,
     })
 }
 
@@ -454,12 +456,16 @@ async fn run() -> anyhow::Result<Exit> {
         schedules,
         store,
         saved,
+        compare,
     } = tokio::task::spawn_blocking({
         let mode = serve.mode;
         move || app(settings, &folders, with, Keyless::default(), mode)
     })
     .await??;
     warn_left_out(saved.running());
+    if let Some(poller) = compare {
+        poller.start();
+    }
     serve::serve(
         Arc::new(registry),
         auth,
@@ -573,6 +579,21 @@ mod tests {
     use serde_json::Value;
 
     use super::*;
+
+    #[test]
+    fn the_compare_poller_runs_only_in_shadow() {
+        let polled = |mode: &str| {
+            let dir = tempfile::tempdir().expect("a temporary directory");
+            let state = Folders::under(dir.path()).state;
+            std::fs::create_dir_all(&state).expect("state folder");
+            let compare = "compare:\n  sonarr:\n    url: http://127.0.0.1:1\n    \
+                           api_key: compare.sonarr.api_key\n";
+            let settings = format!("serve:\n  mode: {mode}\n{compare}");
+            std::fs::write(state.join("settings.yaml"), settings).expect("settings.yaml");
+            app_in(dir.path()).compare.is_some()
+        };
+        assert_eq!((polled("active"), polled("shadow")), (false, true));
+    }
 
     /// The store can't depend on the area crates, so its test copy is checked here.
     #[test]

@@ -247,7 +247,14 @@ pub fn add_picked(
     by: &str,
 ) -> Result<Want, StoreError> {
     let transaction = connection.transaction()?;
-    let (id, logged) = add_in(&transaction, input, None, &picked.tags, adopt_kept_of, by)?;
+    let (id, logged) = add_in(
+        &transaction,
+        input,
+        None,
+        &picked.tags,
+        adopt_kept_of,
+        Some(by),
+    )?;
     let want = snapshot(&transaction, &id, &logged)?;
     if let Some(media_path_id) = &picked.media_path_id {
         pick_media_path(&transaction, &want.title.id, media_path_id)?;
@@ -356,7 +363,7 @@ pub fn add_in(
     title_id: Option<TitleId>,
     tags: &[Tag],
     adopt_kept_of: &AdoptKeptOf,
-    by: &str,
+    by: Option<&str>,
 ) -> Result<(WantId, Vec<LoggedEvent>), StoreError> {
     let asked = ask_in(transaction, input, title_id, adopt_kept_of)?;
     let title_id = read_want(transaction, &asked.want_id)?.title_id;
@@ -365,7 +372,7 @@ pub fn add_in(
     }
     let want = get(transaction, &asked.want_id)?;
     let title_id = want.title.id.clone();
-    let by = Some(by.to_owned());
+    let by = by.map(str::to_owned);
     let event = if asked.created {
         Event::WantAdded { by, want }
     } else {
@@ -1956,7 +1963,7 @@ fn change_scope(
     by: &str,
 ) -> Result<Rescoped, StoreError> {
     let transaction = connection.transaction()?;
-    let (rescoped, logged) = change_scope_in(&transaction, id, scope_of, today, moves, by)?;
+    let (rescoped, logged) = change_scope_in(&transaction, id, scope_of, today, moves, Some(by))?;
     if !rescoped.changed || commit == Commit::Plan {
         // Dropping the transaction rolls it back.
         return Ok(rescoped);
@@ -1973,7 +1980,7 @@ pub fn widen_in(
     id: &WantId,
     asked: &Scope,
     today: &str,
-    by: &str,
+    by: Option<&str>,
 ) -> Result<Vec<LoggedEvent>, StoreError> {
     let widened = |before: &Scope| before.widened(asked);
     let (_, logged) = change_scope_in(transaction, id, widened, today, Moves::Unskip, by)?;
@@ -1986,7 +1993,7 @@ fn change_scope_in(
     scope_of: impl FnOnce(&Scope) -> Scope,
     today: &str,
     moves: Moves,
-    by: &str,
+    by: Option<&str>,
 ) -> Result<(Rescoped, Vec<LoggedEvent>), StoreError> {
     let before = get(transaction, id)?;
     let scope = fitted(before.title.kind, &scope_of(&before.scope))?;
@@ -2005,7 +2012,7 @@ fn change_scope_in(
     let mut logged = vec![event_log::append(
         transaction,
         &Event::WantRescoped {
-            by: by.to_owned(),
+            by: by.map(str::to_owned),
             want,
             unskipped: unskipped.clone(),
             skipped: skipped.clone(),

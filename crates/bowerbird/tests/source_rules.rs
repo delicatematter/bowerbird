@@ -258,6 +258,11 @@ const MODE_ASKED: &[(&str, usize, &str)] = &[
         1,
         "setup's Start in Shadow saves serve.mode",
     ),
+    (
+        "crates/bowerbird/src/main.rs",
+        1,
+        "the Compare poller runs only in Shadow",
+    ),
 ];
 
 /// How often `code` asks the mode, in Rust or, for `ui/`, as the word `"shadow"`.

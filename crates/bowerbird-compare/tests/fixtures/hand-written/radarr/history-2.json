@@ -1,0 +1,52 @@
+[
+  {
+    "movieId": 31,
+    "sourceTitle": "Paper.Lanterns.2025.2160p.WEB-DL.DDP5.1.HDR.H.265-GRP",
+    "quality": {
+      "quality": {"id": 18, "name": "WEBDL-2160p", "source": "webdl", "resolution": 2160, "modifier": "none"},
+      "revision": {"version": 1, "real": 0, "isRepack": false}
+    },
+    "date": "2026-12-12T11:05:00Z",
+    "downloadId": "DOWNLOAD000000000000000000000000000000B1",
+    "eventType": "downloadFolderImported",
+    "data": {
+      "droppedPath": "/downloads/Paper.Lanterns.2025.mkv",
+      "importedPath": "/movies/Paper Lanterns (2025)/Paper.Lanterns.2025.mkv",
+      "downloadClient": "qBittorrent"
+    },
+    "movie": {"title": "Paper Lanterns", "year": 2025, "tmdbId": 910101, "id": 31},
+    "id": 202
+  },
+  {
+    "movieId": 32,
+    "sourceTitle": "Copper.Fields.2024.1080p.BluRay.x264-GRP",
+    "quality": {
+      "quality": {"id": 7, "name": "Bluray-1080p", "source": "bluray", "resolution": 1080, "modifier": "none"},
+      "revision": {"version": 1, "real": 0, "isRepack": false}
+    },
+    "date": "2026-12-13T19:00:00Z",
+    "downloadId": "DOWNLOAD000000000000000000000000000000B2",
+    "eventType": "grabbed",
+    "data": {
+      "indexer": "Other Tracker",
+      "downloadUrl": "https://other.example/download.php?id=778&passkey=made-up-passkey",
+      "guid": "https://other.example/details.php?id=778",
+      "protocol": "2"
+    },
+    "movie": {"title": "Copper Fields", "year": 2024, "tmdbId": 910102, "id": 32},
+    "id": 203
+  },
+  {
+    "movieId": 32,
+    "sourceTitle": "Copper.Fields.2024.720p.WEB.x264-OLD",
+    "quality": {
+      "quality": {"id": 5, "name": "WEBDL-720p", "source": "webdl", "resolution": 720, "modifier": "none"},
+      "revision": {"version": 1, "real": 0, "isRepack": false}
+    },
+    "date": "2026-12-13T19:30:00Z",
+    "eventType": "movieFileDeleted",
+    "data": {"reason": "Upgrade", "size": "2000000000"},
+    "movie": {"title": "Copper Fields", "year": 2024, "tmdbId": 910102, "id": 32},
+    "id": 204
+  }
+]

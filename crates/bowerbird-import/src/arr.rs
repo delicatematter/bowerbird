@@ -42,6 +42,7 @@ impl fmt::Debug for ApiKey {
 }
 
 /// Where a Radarr or Sonarr is and its key.
+#[derive(Clone)]
 pub struct ArrAccess {
     pub url: String,
     pub api_key: ApiKey,
@@ -199,19 +200,31 @@ impl Arr {
 
     /// One call to `/api/v3/system/status`, for a Test of the connection.
     pub async fn reach(&self) -> Reached {
-        let body = match self.body("/api/v3/system/status", &[]).await {
-            Ok(body) => body,
-            Err(HttpError::Status { status, .. })
+        match self
+            .read::<SystemStatus>("/api/v3/system/status", &[])
+            .await
+        {
+            Ok(status) if status.app_name == self.source.display_name() => Reached::Ready,
+            Ok(_) => Reached::WrongApp,
+            Err(failed) => failed,
+        }
+    }
+
+    /// One GET whose error, in `Reached`'s words, names no address.
+    pub async fn read<T: DeserializeOwned>(
+        &self,
+        path: &str,
+        params: &[(&str, String)],
+    ) -> Result<T, Reached> {
+        let body = self.body(path, params).await.map_err(|error| match error {
+            HttpError::Status { status, .. }
                 if status == StatusCode::UNAUTHORIZED || status == StatusCode::FORBIDDEN =>
             {
-                return Reached::Refused;
+                Reached::Refused
             }
-            Err(_) => return Reached::Down,
-        };
-        match serde_json::from_slice::<SystemStatus>(&body) {
-            Ok(status) if status.app_name == self.source.display_name() => Reached::Ready,
-            _ => Reached::WrongApp,
-        }
+            _ => Reached::Down,
+        })?;
+        serde_json::from_slice(&body).map_err(|_| Reached::WrongApp)
     }
 
     async fn get<T: DeserializeOwned>(
@@ -677,7 +690,7 @@ mod tests {
                         &[],
                         &[],
                         &profile,
-                        "local",
+                        Some("local"),
                     )?;
                     transaction.commit()?;
                     let title =
@@ -882,7 +895,7 @@ mod tests {
                 &found,
                 &outside,
                 &profile,
-                "local",
+                Some("local"),
             )?;
             transaction.commit()?;
             counts.add(&brought.counts);

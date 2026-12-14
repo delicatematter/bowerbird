@@ -386,11 +386,11 @@ What the Parser reads from a Release name.
 
 ## Import
 
-Bringing over once what a person's Radarr and Sonarr hold. Crate `bowerbird-import`. Not the Library scan.
+Bringing over what a person's Radarr and Sonarr hold: once, or every hour in Shadow (Compare poller). Crate `bowerbird-import`. Not the Library scan.
 
 | Term | Rust | snake_case | Meaning |
 |---|---|---|---|
-| Import | `import_item`, `ImportCounts`, `ImportState`, `Event::ImportFinished`, `Nudge::Import` | `import_check`, `import_run`, `import_get`, `counts`, `files_moved`, `import_finished` | Reading a Radarr, a Sonarr or both once into the Library, never writing to them. [import.md](import.md). |
+| Import | `Importer`, `import_item`, `ImportCounts`, `ImportState`, `Event::ImportFinished`, `Nudge::Import` | `import_check`, `import_run`, `import_get`, `counts`, `files_moved`, `import_finished` | Reading a Radarr, a Sonarr or both into the Library, once or every hour in Shadow (Compare poller), never writing to them. [import.md](import.md). |
 | Import source | `ImportSource`, `ApiKey` | `radarr`, `sonarr`, `radarr_url`, `radarr_api_key`, `sonarr_url`, `sonarr_api_key` | Radarr (films) or Sonarr (shows), read over its v3 API; the key the Import is given is never stored. |
 | Source item | `SourceItem`, `SourceFile`, `ShowMonitoring` | `monitored` | A film or show as its source holds it. |
 | Skip reason | `SkipReason`, `SkippedItem` | `skipped`, `skipped_by`, `no_ids`, `removed`, `files_elsewhere`, `unmonitored`, `nothing_wanted` | Why a run left a film or show out, kept per item in `import_get`. Not the Part state `skipped`. |
@@ -406,6 +406,9 @@ The Sonarr and Radarr Shadow runs beside. Crate `bowerbird-compare`; the engine 
 |---|---|---|---|
 | Compare connection | `CompareSettings`, `Connection` | `compare.sonarr.url`, `compare.sonarr.api_key`, `compare.radarr.url`, `compare.radarr.api_key` | A stored Sonarr or Radarr: its address in settings, its key a Secret under `compare.`. On Settings > Connections; setup's Start in Shadow saves it with `serve.mode`. |
 | Compare test | `Arr::reach`, `Reached` | `compare_test`, `ready`, `down`, `refused`, `wrong_app` | One call to a stored connection's `/api/v3/system/status`, answered in the Client state's words; `wrong_app`: something else answered. |
+| Compare poller | `Poller`, `POLL_EVERY`, `IMPORT_EVERY` | | Shadow's own loop: reads each stored connection's history every 15 minutes and runs the Import again every hour. Not a Schedule. |
+| Compare record | `CompareRecord`, `RecordKind`, `ComparedPart` | `compare_record`, `grabbed`, `imported`, `failed`, `deleted` | One record of their history the comparison reads, keyed by source and their record id; `deleted`: their file replaced by an upgrade. |
+| Read point | `compare_record::read_to` | `compare_read`, `read_to` | How far a source's history is read: its newest record, or when reading began. |
 
 ## Operations and surfaces
 
@@ -490,7 +493,7 @@ The Sonarr and Radarr Shadow runs beside. Crate `bowerbird-compare`; the engine 
 | Store | `Store` | `store` | The one SQLite file holding state and the event log. |
 | Tables | `Tables`, `TABLES` | `tables.sql` | One area's `CREATE ... IF NOT EXISTS` statements, run at every open. |
 | Document | | `body` | A table whose row is an id, a few fixed columns and `body`, its Record as JSON. |
-| Record | `record::encode`, `record::decode`, `ScheduleRecord`, `UserRecord`, `RateLimitRecord`, `JobRecord`, `StepRecord`, `CollectedRecord`, `MatchAttemptRecord`, `FeedRecord`, `TitleRecord`, `PartRecord`, `WantRecord`, `WarningRecord`, `SignInHoldRecord` | | The struct a Document's `body` holds. |
+| Record | `record::encode`, `record::decode`, `ScheduleRecord`, `UserRecord`, `RateLimitRecord`, `JobRecord`, `StepRecord`, `CollectedRecord`, `MatchAttemptRecord`, `FeedRecord`, `TitleRecord`, `PartRecord`, `WantRecord`, `WarningRecord`, `SignInHoldRecord`, `CompareRecord` | | The struct a Document's `body` holds. |
 | Config | `Config` | `config` | The declarative files agents manage through `settings_save`. Crate `bowerbird-config`. |
 | Config kind | `ConfigKind`, `KindItems` | `kind` | One sort of Config item, e.g. `library`. Not a media Kind. |
 | Config item | `Item`, `ConfigItemId` | `item`, `id` | One file in a Config kind's folder; its id is the file name. |

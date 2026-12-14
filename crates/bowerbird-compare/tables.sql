@@ -1,0 +1,14 @@
+-- One row per record of a Sonarr's or Radarr's history, keyed by the source and its own
+-- record id; `body` is its `CompareRecord`.
+CREATE TABLE IF NOT EXISTS compare_record (
+    source TEXT NOT NULL,
+    id INTEGER NOT NULL,
+    body TEXT NOT NULL CHECK (json_valid(body)),
+    PRIMARY KEY (source, id)
+) STRICT;
+
+-- How far each source's history is read: the newest record kept, or when reading began.
+CREATE TABLE IF NOT EXISTS compare_read (
+    source TEXT PRIMARY KEY,
+    read_to TEXT NOT NULL
+) STRICT;

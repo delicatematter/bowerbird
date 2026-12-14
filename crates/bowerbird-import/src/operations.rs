@@ -40,33 +40,48 @@ const LISTED: usize = 20;
 /// A Nudge after this many items, so a page shows progress without a call per item.
 const NUDGE_EVERY: u32 = 10;
 
-pub fn register(
-    registry: &mut Registry,
-    http: &HttpClient,
-    store: &Store,
-    bus: &EventBus,
-    profiles: &Profiles,
-    library_config: &LibraryConfig,
-) -> Result<(), RegistryError> {
-    for source in [ImportSource::Radarr, ImportSource::Sonarr] {
-        http.set_rate_limit(
-            &RateLimitKey::Import(source.display_name()),
-            Some(RATE_LIMIT),
-        );
-    }
-    let shared = Arc::new(Shared {
-        http: http.clone(),
-        store: store.clone(),
-        bus: bus.clone(),
-        profiles: profiles.clone(),
-        library_config: library_config.clone(),
-        state: Mutex::default(),
-    });
+pub fn register(registry: &mut Registry, importer: &Importer) -> Result<(), RegistryError> {
     registry
-        .register(ImportCheck(Arc::clone(&shared)))?
-        .register(ImportRun(Arc::clone(&shared)))?
-        .register(ImportGet(shared))?;
+        .register(ImportCheck(Arc::clone(&importer.0)))?
+        .register(ImportRun(Arc::clone(&importer.0)))?
+        .register(ImportGet(Arc::clone(&importer.0)))?;
     Ok(())
+}
+
+/// The Import, shared by its operations and Shadow's Compare poller.
+#[derive(Clone)]
+pub struct Importer(Arc<Shared>);
+
+impl Importer {
+    pub fn new(
+        http: &HttpClient,
+        store: &Store,
+        bus: &EventBus,
+        profiles: &Profiles,
+        library_config: &LibraryConfig,
+    ) -> Self {
+        for source in [ImportSource::Radarr, ImportSource::Sonarr] {
+            http.set_rate_limit(
+                &RateLimitKey::Import(source.display_name()),
+                Some(RATE_LIMIT),
+            );
+        }
+        Self(Arc::new(Shared {
+            http: http.clone(),
+            store: store.clone(),
+            bus: bus.clone(),
+            profiles: profiles.clone(),
+            library_config: library_config.clone(),
+            state: Mutex::default(),
+        }))
+    }
+
+    /// Runs it to the end as Bowerbird, naming no one; refused while one runs.
+    pub async fn run(&self, input: ImportInput) -> Result<ImportState, OperationError> {
+        let (arrs, profile_id, _) = self.0.claim(input).await?;
+        Arc::clone(&self.0).run(arrs, profile_id, None).await;
+        Ok(self.0.state.lock().await.clone())
+    }
 }
 
 struct Shared {
@@ -78,7 +93,7 @@ struct Shared {
     state: Mutex<ImportState>,
 }
 
-#[derive(Debug, Deserialize, JsonSchema)]
+#[derive(Debug, Default, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ImportInput {
     /// Radarr's web address, e.g. `http://radarr:7878`: read for films.
@@ -199,6 +214,30 @@ impl Shared {
         Ok((arrs, profile_id))
     }
 
+    /// Marks a run started, refused while one runs.
+    async fn claim(
+        &self,
+        input: ImportInput,
+    ) -> Result<(Vec<(Arr, RootFolders)>, ProfileId, ImportState), OperationError> {
+        let (arrs, profile_id) = self.arrs(input)?;
+        let mut state = self.state.lock().await;
+        if state.running {
+            return Err(
+                OperationError::new(ErrorKind::Conflict, "an import is running")
+                    .with_hint("import_get shows how far it is"),
+            );
+        }
+        *state = ImportState {
+            running: true,
+            started_at: Some(date::timestamp(date::now_seconds())),
+            ..ImportState::default()
+        };
+        let started = state.clone();
+        drop(state);
+        self.bus.nudge(Nudge::Import { running: true });
+        Ok((arrs, profile_id, started))
+    }
+
     fn media_paths(&self) -> MediaPaths {
         MediaPaths::of(self.library_config.library().as_ref())
     }
@@ -209,12 +248,12 @@ impl Shared {
         self: Arc<Self>,
         arrs: Vec<(Arr, RootFolders)>,
         profile_id: ProfileId,
-        by: String,
+        by: Option<String>,
     ) {
         let media_paths = self.media_paths();
         let error = match self.list(arrs).await {
             Ok(sources) => {
-                self.bring_all(sources, &media_paths, &profile_id, &by)
+                self.bring_all(sources, &media_paths, &profile_id, by.as_deref())
                     .await
             }
             Err(failed) => Some(failed.message),
@@ -283,7 +322,7 @@ impl Shared {
         sources: Vec<(Arr, RootFolders, Listed)>,
         media_paths: &MediaPaths,
         profile_id: &ProfileId,
-        by: &str,
+        by: Option<&str>,
     ) -> Option<String> {
         for (arr, root_folders, listed) in sources {
             let profiles = listed.profiles();
@@ -313,14 +352,14 @@ impl Shared {
         item: SourceItem,
         media_paths: &MediaPaths,
         profile_id: &ProfileId,
-        by: &str,
+        by: Option<&str>,
     ) -> Result<(), OperationError> {
         let (media_paths, files) = (media_paths.clone(), item.files.clone());
         let (found, outside, not_found) =
             tokio::task::spawn_blocking(move || find_files(&media_paths, &files))
                 .await
                 .map_err(|e| OperationError::new(ErrorKind::Internal, e.to_string()))?;
-        let (profile_id, by) = (profile_id.clone(), by.to_owned());
+        let (profile_id, by) = (profile_id.clone(), by.map(str::to_owned));
         let (kind, name, year) = (item.kind, item.name.clone(), item.year);
         let paths = outside.iter().take(LISTED);
         let paths: Vec<String> = paths.map(|f| f.path.display().to_string()).collect();
@@ -329,7 +368,14 @@ impl Shared {
             .store
             .call(move |connection| {
                 let transaction = connection.transaction()?;
-                let brought = import_item(&transaction, &item, &found, &outside, &profile_id, &by)?;
+                let brought = import_item(
+                    &transaction,
+                    &item,
+                    &found,
+                    &outside,
+                    &profile_id,
+                    by.as_deref(),
+                )?;
                 transaction.commit()?;
                 Ok(brought)
             })
@@ -451,26 +497,10 @@ impl Operation for ImportRun {
         context: CallContext,
         input: ImportInput,
     ) -> Result<ImportState, OperationError> {
-        let (arrs, profile_id) = self.0.arrs(input)?;
-        // Nothing is awaited between setting `running` and the spawn: a dropped call would
-        // otherwise leave it set with no run behind it.
-        let state = {
-            let mut state = self.0.state.lock().await;
-            if state.running {
-                return Err(
-                    OperationError::new(ErrorKind::Conflict, "an import is running")
-                        .with_hint("import_get shows how far it is"),
-                );
-            }
-            *state = ImportState {
-                running: true,
-                started_at: Some(date::timestamp(date::now_seconds())),
-                ..ImportState::default()
-            };
-            state.clone()
-        };
-        self.0.bus.nudge(Nudge::Import { running: true });
-        let by = context.caller.to_string();
+        let (arrs, profile_id, state) = self.0.claim(input).await?;
+        // Nothing is awaited between `claim` and the spawn: a dropped call would otherwise
+        // leave `running` set with no run behind it.
+        let by = Some(context.caller.to_string());
         tokio::spawn(Arc::clone(&self.0).run(arrs, profile_id, by));
         Ok(state)
     }

@@ -11,17 +11,24 @@ bowerbird-http.workspace = true
 bowerbird-import.workspace = true
 bowerbird-secrets.workspace = true
 bowerbird-settings.workspace = true
+bowerbird-store.workspace = true
 futures.workspace = true
+rusqlite.workspace = true
 schemars.workspace = true
 serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
 axum.workspace = true
 bowerbird-http = { workspace = true, features = ["testing"] }
+bowerbird-library.workspace = true
+bowerbird-rules.workspace = true
 bowerbird-secrets = { workspace = true, features = ["testing"] }
-serde_json.workspace = true
-tokio.workspace = true
+bowerbird-store = { workspace = true, features = ["testing"] }
+tempfile.workspace = true
+tracing-subscriber.workspace = true
 
 [lints]
 workspace = true

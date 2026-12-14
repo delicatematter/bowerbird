@@ -1,0 +1,225 @@
+use std::collections::HashMap;
+
+use bowerbird_core::date;
+use bowerbird_import::ImportSource;
+use bowerbird_store::{StoreError, record};
+use rusqlite::Connection;
+use serde::{Deserialize, Serialize};
+
+/// What a Sonarr or Radarr did, from one record of its history: the least the comparison
+/// needs.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CompareRecord {
+    pub kind: RecordKind,
+    #[serde(with = "date::stored")]
+    pub at: i64,
+    /// Their `sourceTitle`.
+    pub release_name: String,
+    /// Their Quality's name, e.g. `WEBDL-1080p`.
+    pub quality: Option<String>,
+    pub part: ComparedPart,
+    /// Their indexer's name, as they call it.
+    pub indexer: Option<String>,
+    /// The site's own id or link, for matching a Release Bowerbird stored; secret
+    /// parameters redacted.
+    pub guid: Option<String>,
+    pub download_url: Option<String>,
+    pub info_url: Option<String>,
+    /// Their download client's id for the download.
+    pub download_id: Option<String>,
+}
+
+bowerbird_core::text_enum! {
+    pub enum RecordKind ("record kind") {
+        Grabbed = "grabbed",
+        Imported = "imported",
+        Failed = "failed",
+        /// Their file deleted for an upgrade.
+        Deleted = "deleted",
+    }
+}
+
+/// The ids both sides hold for a film or an episode.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum ComparedPart {
+    Film {
+        tmdb_id: u64,
+    },
+    Episode {
+        tvdb_id: u64,
+        season: u32,
+        number: u32,
+    },
+}
+
+/// One record of `/api/v3/history/since`, only the fields read.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct TheirRecord {
+    pub(crate) id: i64,
+    event_type: String,
+    date: String,
+    source_title: String,
+    #[serde(default)]
+    quality: Option<TheirQuality>,
+    #[serde(default)]
+    download_id: Option<String>,
+    #[serde(default)]
+    data: HashMap<String, serde_json::Value>,
+    #[serde(default)]
+    series: Option<TheirSeries>,
+    #[serde(default)]
+    episode: Option<TheirEpisode>,
+    #[serde(default)]
+    movie: Option<TheirMovie>,
+}
+
+#[derive(Debug, Deserialize)]
+struct TheirQuality {
+    quality: TheirQualityName,
+}
+
+#[derive(Debug, Deserialize)]
+struct TheirQualityName {
+    name: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct TheirSeries {
+    tvdb_id: Option<u64>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct TheirEpisode {
+    season_number: u32,
+    episode_number: u32,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct TheirMovie {
+    tmdb_id: Option<u64>,
+}
+
+impl TheirRecord {
+    pub(crate) fn at(&self) -> Option<i64> {
+        // They write whole seconds in UTC, as the store does (`STJUtcConverter`).
+        date::seconds(&self.date)
+    }
+
+    /// None for what the comparison reads nothing from: a rename, an ignored download, a
+    /// folder imported by hand, a file deleted for another reason, or a record whose film or
+    /// show they no longer know.
+    pub(crate) fn kept(self) -> Option<CompareRecord> {
+        let data = |key: &str| {
+            let value = self.data.get(key)?.as_str()?.trim();
+            (!value.is_empty()).then(|| value.to_owned())
+        };
+        let kind = match self.event_type.as_str() {
+            "grabbed" => RecordKind::Grabbed,
+            "downloadFolderImported" => RecordKind::Imported,
+            "downloadFailed" => RecordKind::Failed,
+            "episodeFileDeleted" | "movieFileDeleted" if data("reason")? == "Upgrade" => {
+                RecordKind::Deleted
+            }
+            _ => return None,
+        };
+        let part = match (&self.movie, &self.series, &self.episode) {
+            (Some(movie), _, _) => ComparedPart::Film {
+                tmdb_id: movie.tmdb_id.filter(|id| *id > 0)?,
+            },
+            (None, Some(series), Some(episode)) => ComparedPart::Episode {
+                tvdb_id: series.tvdb_id.filter(|id| *id > 0)?,
+                season: episode.season_number,
+                number: episode.episode_number,
+            },
+            _ => return None,
+        };
+        let link = |key: &str| data(key).map(|link| bowerbird_http::redact_names(&link));
+        Some(CompareRecord {
+            kind,
+            at: self.at()?,
+            quality: self.quality.as_ref().map(|q| q.quality.name.clone()),
+            part,
+            indexer: data("indexer"),
+            guid: link("guid"),
+            download_url: link("downloadUrl"),
+            info_url: link("nzbInfoUrl"),
+            download_id: self.download_id.clone().filter(|id| !id.is_empty()),
+            release_name: self.source_title,
+        })
+    }
+}
+
+/// Where `source`'s next read starts from, first set to `now`.
+pub(crate) fn read_to(
+    connection: &Connection,
+    source: ImportSource,
+    now: i64,
+) -> Result<i64, StoreError> {
+    connection.execute(
+        "INSERT INTO compare_read (source, read_to) VALUES (?1, ?2) ON CONFLICT DO NOTHING",
+        (source.as_str(), date::timestamp(now)),
+    )?;
+    let read_to: String = connection.query_row(
+        "SELECT read_to FROM compare_read WHERE source = ?1",
+        [source.as_str()],
+        |row| row.get(0),
+    )?;
+    Ok(date::seconds(&read_to).unwrap_or(now))
+}
+
+/// Keeps the records not kept before and moves the read point to `newest`, the newest
+/// record read, kept or not; in one transaction, so a stop between the two never happens.
+/// How many were new.
+pub(crate) fn keep(
+    connection: &mut Connection,
+    source: ImportSource,
+    records: &[(i64, CompareRecord)],
+    newest: Option<i64>,
+) -> Result<usize, StoreError> {
+    let transaction = connection.transaction()?;
+    let mut new = 0;
+    {
+        let mut insert = transaction.prepare(
+            "INSERT INTO compare_record (source, id, body) VALUES (?1, ?2, ?3)
+             ON CONFLICT DO NOTHING",
+        )?;
+        for (id, kept) in records {
+            new += insert.execute((source.as_str(), id, record::encode(kept)?))?;
+        }
+    }
+    if let Some(newest) = newest {
+        transaction.execute(
+            "UPDATE compare_read SET read_to = ?2 WHERE source = ?1",
+            (source.as_str(), date::timestamp(newest)),
+        )?;
+    }
+    transaction.commit()?;
+    Ok(new)
+}
+
+/// Every record kept of `source`, by id.
+pub fn list(
+    connection: &Connection,
+    source: ImportSource,
+) -> Result<Vec<(i64, CompareRecord)>, StoreError> {
+    let mut statement =
+        connection.prepare("SELECT id, body FROM compare_record WHERE source = ?1 ORDER BY id")?;
+    let rows = statement
+        .query_map([source.as_str()], |row| {
+            Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+    rows.into_iter()
+        .map(|(id, body)| {
+            Ok((
+                id,
+                record::decode("compare_record", &id.to_string(), &body)?,
+            ))
+        })
+        .collect()
+}

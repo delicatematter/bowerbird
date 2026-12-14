@@ -1,7 +1,7 @@
 # Schedules
 
 ### Five built-in Schedules; the Engine's pacing is not one
-**Chose:** a Schedule is work a person would time, switch off or run now: `feed_poll`, `missing_search`, `library_scan`, `title_refresh`, `retention`. The list is fixed (`BUILT_IN` in bowerbird-schedules); nobody adds one. The worker round, Media path probes, adopted and pending-Want matching with their back-off, the comb's rate and catch-up, seeding ends, sink and download-client polls, and Indexer rate limits stay inside the Engine.
+**Chose:** a Schedule is work a person would time, switch off or run now: `feed_poll`, `missing_search`, `library_scan`, `title_refresh`, `retention`. The list is fixed (`BUILT_IN` in bowerbird-schedules); nobody adds one. The worker round, Media path probes, adopted and pending-Want matching with their back-off, the comb's rate and catch-up, seeding ends, sink and download-client polls, and Indexer rate limits stay inside the Engine; Shadow's Compare poller, outside the Engine, is its own loop too.
 **Over:** every timer loop a Schedule, or a cron-like list anyone can add to.
 **Because:** the Engine's loops pace each other and back off on failure; a person retiming them could only break that. The five are each one job with a clear result to show (`outcome`).
 **Revisit if:** an Engine loop gets a "run now" ask; give it a Schedule rather than a setting.

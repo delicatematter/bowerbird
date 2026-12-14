@@ -257,6 +257,9 @@ A pull request that changes a behaviour edits its statement here. Under each sta
   - Tests: `a_matched_show_is_matched_again_and_keeps_its_files_and_want`; `ui/scripts/rematch.test.ts`
   - Code: `offersRematch`, `rematchInput` (`ui/src/rematch.ts`)
   - Mutated: Change match offered while a Want is still matching
+- **8.15** In Shadow, Bowerbird reads the stored Sonarr's and Radarr's history every 15 minutes and keeps what each grabbed, imported, failed and deleted for an upgrade, each record once, going on after a restart or a new build from where it was; every hour, and as soon as each first answers, it imports from them again, so a film or show they start monitoring is asked for, and a profile you changed or a request you cancelled stays. A source that stops answering is logged once, without its address or key. In Active it asks them nothing.
+  - Tests: `a_first_poll_keeps_every_record_once_and_a_second_keeps_no_duplicate`; `a_restart_mid_read_goes_on_from_where_each_source_was`; `the_hourly_import_gives_a_new_film_its_want_and_keeps_a_persons_changes`; `a_source_that_answers_late_is_imported_at_once`; `a_refused_key_warns_once_and_the_next_poll_that_works_logs_nothing`; `the_compare_poller_runs_only_in_shadow`; `every_kept_compare_record_decodes`
+  - Mutated: no overlap before the newest record (the read point tests fail); a WARN on every failing poll (the refused test fails)
 
 ## 9. Safety and access
 

@@ -101,6 +101,19 @@ fn the_fixture_holds_every_table_and_event_kind() {
     );
 }
 
+/// #1241: through `compare_list` once it exists; no operation reads them yet.
+#[test]
+fn every_kept_compare_record_decodes() {
+    let store = fixture_store();
+    for source in [
+        bowerbird_import::ImportSource::Sonarr,
+        bowerbird_import::ImportSource::Radarr,
+    ] {
+        let kept = bowerbird_compare::list(&store, source).unwrap();
+        assert_eq!(kept.len(), 1, "{source:?}: {kept:?}");
+    }
+}
+
 fn copy(from: &Path, to: &Path) {
     std::fs::create_dir_all(to).unwrap();
     for entry in std::fs::read_dir(from).unwrap() {

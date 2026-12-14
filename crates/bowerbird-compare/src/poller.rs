@@ -1,0 +1,218 @@
+use std::collections::{HashMap, HashSet};
+use std::time::Duration;
+
+use bowerbird_core::{ErrorKind, date};
+use bowerbird_http::HttpClient;
+use bowerbird_import::{ApiKey, Arr, ArrAccess, ImportInput, ImportSource, Importer, Reached};
+use bowerbird_secrets::Secrets;
+use bowerbird_store::Store;
+
+use crate::CompareSettings;
+use crate::compare_record::{self, CompareRecord, TheirRecord};
+
+pub const POLL_EVERY: Duration = Duration::from_secs(15 * 60);
+
+/// Polls between Import runs: an hour, unless a run outlasts a poll and a tick is skipped.
+pub const IMPORT_EVERY: u64 = 4;
+
+/// Seconds before the newest record kept that a read starts: a record they write late in
+/// the same second is not missed, and the overlap is kept once.
+const OVERLAP: i64 = 60;
+
+/// Shadow's loop: every `POLL_EVERY` it keeps what each stored Sonarr and Radarr's history
+/// gained, and every `IMPORT_EVERY` polls runs the Import over them, so what they started
+/// monitoring gets its Want.
+pub struct Poller {
+    settings: CompareSettings,
+    http: HttpClient,
+    secrets: Secrets,
+    store: Store,
+    importer: Importer,
+    /// Each failing source's cause, so a WARN is logged only when it starts or changes.
+    failing: HashMap<ImportSource, Reached>,
+    /// Sources the Import ran over since start: one that first answers late is imported then, not at the next hour (#1240).
+    imported: HashSet<ImportSource>,
+    /// The last Import was refused or stopped short: its WARN is logged once.
+    import_failing: bool,
+}
+
+impl Poller {
+    pub fn new(
+        settings: CompareSettings,
+        http: &HttpClient,
+        secrets: &Secrets,
+        store: &Store,
+        importer: Importer,
+    ) -> Self {
+        Self {
+            settings,
+            http: http.clone(),
+            secrets: secrets.clone(),
+            store: store.clone(),
+            importer,
+            failing: HashMap::new(),
+            imported: HashSet::new(),
+            import_failing: false,
+        }
+    }
+
+    pub fn start(mut self) {
+        tokio::spawn(async move {
+            let mut tick = tokio::time::interval(POLL_EVERY);
+            tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+            let mut round = 0;
+            loop {
+                tick.tick().await;
+                self.round(round).await;
+                round = round.wrapping_add(1);
+            }
+        });
+    }
+
+    /// Poll `round`, counted from 0 at start.
+    pub async fn round(&mut self, round: u64) {
+        let mut read = Vec::new();
+        for source in [ImportSource::Sonarr, ImportSource::Radarr] {
+            let Some(access) = self.access(source) else {
+                continue;
+            };
+            match self.read(source, &access).await {
+                Ok(true) => {
+                    self.failing.remove(&source);
+                    read.push((source, access));
+                }
+                // The store failed, and said so.
+                Ok(false) => {}
+                Err(cause) => {
+                    if self.failing.insert(source, cause) != Some(cause) {
+                        tracing::warn!(
+                            source = source.as_str(),
+                            cause = cause.as_str(),
+                            "compare history unreadable"
+                        );
+                    }
+                }
+            }
+        }
+        let new = read
+            .iter()
+            .any(|(source, _)| !self.imported.contains(source));
+        if !read.is_empty() && (round.is_multiple_of(IMPORT_EVERY) || new) {
+            self.import(read).await;
+        }
+    }
+
+    /// A stored connection's address and key; none for one not stored, or whose key Secret
+    /// only a hand edit left unset.
+    fn access(&self, source: ImportSource) -> Option<ArrAccess> {
+        let (url, name) = self.settings.of(source).given()?;
+        let key = self.secrets.get(name)?;
+        Some(ArrAccess {
+            url: url.to_owned(),
+            api_key: ApiKey::new(key.expose().to_owned()),
+        })
+    }
+
+    /// False when the store failed.
+    async fn read(&self, source: ImportSource, access: &ArrAccess) -> Result<bool, Reached> {
+        let arr = Arr::new(source, access.clone(), self.http.clone()).map_err(|_| Reached::Down)?;
+        let now = date::now_seconds();
+        let read_to = self
+            .store
+            .call(move |connection| compare_record::read_to(connection, source, now))
+            .await;
+        let read_to = match read_to {
+            Ok(read_to) => read_to,
+            Err(error) => {
+                tracing::error!(%error, source = source.as_str(), "reading the compare read point");
+                return Ok(false);
+            }
+        };
+        let mut params = vec![("date", date::timestamp(read_to - OVERLAP))];
+        match source {
+            ImportSource::Sonarr => {
+                params.push(("includeSeries", "true".to_owned()));
+                params.push(("includeEpisode", "true".to_owned()));
+            }
+            ImportSource::Radarr => params.push(("includeMovie", "true".to_owned())),
+        }
+        let answer: Vec<serde_json::Value> = arr.read("/api/v3/history/since", &params).await?;
+        // One record of a shape this build cannot read must not stop the others.
+        let read: Vec<TheirRecord> = answer
+            .into_iter()
+            .filter_map(|record| serde_json::from_value(record).ok())
+            .collect();
+        let newest = read.iter().filter_map(TheirRecord::at).max();
+        let records: Vec<(i64, CompareRecord)> = read
+            .into_iter()
+            .filter_map(|record| Some((record.id, record.kept()?)))
+            .collect();
+        let kept = self
+            .store
+            .call(move |connection| compare_record::keep(connection, source, &records, newest))
+            .await;
+        match kept {
+            Ok(0) => Ok(true),
+            Ok(new) => {
+                tracing::info!(
+                    source = source.as_str(),
+                    records = new,
+                    "compare history read"
+                );
+                Ok(true)
+            }
+            Err(error) => {
+                tracing::error!(%error, source = source.as_str(), "keeping compare history");
+                Ok(false)
+            }
+        }
+    }
+
+    /// The Import over the sources just read, with its defaults. One already running, a
+    /// person's, is left alone until the next round.
+    async fn import(&mut self, sources: Vec<(ImportSource, ArrAccess)>) {
+        let mut input = ImportInput::default();
+        let names: Vec<ImportSource> = sources.iter().map(|(source, _)| *source).collect();
+        for (source, access) in sources {
+            match source {
+                ImportSource::Radarr => {
+                    input.radarr_url = Some(access.url);
+                    input.radarr_api_key = Some(access.api_key);
+                }
+                ImportSource::Sonarr => {
+                    input.sonarr_url = Some(access.url);
+                    input.sonarr_api_key = Some(access.api_key);
+                }
+            }
+        }
+        let ran = self.importer.run(input).await;
+        if matches!(&ran, Err(refused) if refused.kind == ErrorKind::Conflict) {
+            return;
+        }
+        self.imported.extend(names);
+        let failing = !matches!(&ran, Ok(ran) if ran.error.is_none());
+        let warn = failing && !self.import_failing;
+        self.import_failing = failing;
+        let ran = match ran {
+            Ok(ran) => ran,
+            Err(refused) => {
+                if warn {
+                    // Its message may hold the address.
+                    tracing::warn!(kind = ?refused.kind, "compare import refused");
+                }
+                return;
+            }
+        };
+        if warn {
+            tracing::warn!("compare import stopped short");
+        }
+        let counts = ran.counts;
+        if counts.titles_added + counts.wants_added > 0 {
+            tracing::info!(
+                titles_added = counts.titles_added,
+                wants_added = counts.wants_added,
+                "compare import ran"
+            );
+        }
+    }
+}

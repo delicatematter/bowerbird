@@ -1,7 +1,7 @@
 # Import
 
-### Radarr and Sonarr are read once, at setup, not followed
-**Chose:** an Import (`import_check`, `import_run`, and the setup step after media paths) reads them once. Address and API key come in the call's input and live in memory for that call or run; no setting, table, Event or answer holds them. The keys are secret inputs (`writeOnly`). Only Shadow stores a connection: settings `compare`, the key a Secret (`bowerbird-compare`).
+### Radarr and Sonarr are read once, at setup; only Shadow follows them
+**Chose:** an Import (`import_check`, `import_run`, and the setup step after media paths) reads them once. In Shadow, the Compare poller runs it again at start and every hour over the stored connections. Address and API key come in the call's input and live in memory for that call or run; no setting, table, Event or answer holds them. The keys are secret inputs (`writeOnly`). Only Shadow stores a connection: settings `compare`, the key a Secret (`bowerbird-compare`).
 **Over:** Takeover's `takeover.radarr`/`takeover.sonarr` settings with a key Secret, run any number of times as a plan and an apply; storing the Import's own key for every setup.
 **Because:** a product decision. Bowerbird replaces them, so the link matters once; a stored key is a secret kept for nothing. Shadow (#1234) runs beside them for a while and reads them every few minutes, so there the key earns its keep.
 **Revisit if:** people keep Radarr or Sonarr running beside Bowerbird for long outside Shadow.
@@ -66,3 +66,13 @@
 **Over:** scanning first.
 **Because:** the import adopts what Radarr and Sonarr know with their ids; the scan then finds those files known and adopts the rest by name. The other way round, each such Title is matched by name first, at the metadata source's pace, some waiting for a pick.
 **Revisit if:** the scan learns to read Radarr's and Sonarr's own files (`.nfo`) as well as the import does.
+
+### Shadow reads their history by time, not by page
+**Chose:** every 15 minutes the Compare poller asks `/api/v3/history/since` from a minute before the newest record it read (or, the first time, when it began), keeps each record once by source and id, and moves `compare_read` in the same transaction. It also runs the Import (see the first decision).
+**Over:** the paged `/api/v3/history`, resumed by page number.
+**Because:** a restart or a new build must neither read a record twice nor skip one. Pages are offsets: deleting a series deletes its history and shifts every later page, so a resumed read skips records. A time is a key, and the minute's overlap covers a record written late in the same second. A quarter hour of history is a small answer.
+**Revisit if:** a poller is down for long enough that one answer gets large (it is read whole, up to 256 MiB).
+
+### What Shadow keeps of a history record
+**Chose:** `grabbed`, `downloadFolderImported` (`imported`), `downloadFailed` (`failed`) and a file deleted for `Upgrade` (`deleted`), each with the ids that join it, the release name, Quality, indexer name, `guid`, `downloadUrl`, info URL and download id; links with their secret parameters redacted. Renames, ignored downloads, folder imports and other deletes are left out.
+**Because:** Missed must say whether Bowerbird saw their Release (#1234), matched by the site's own id where they give one, else by name. A Prowlarr or tracker link carries a key or passkey, which the store must not hold.

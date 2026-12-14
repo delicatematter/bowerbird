@@ -166,7 +166,7 @@ pub(crate) mod tests {
                 for mut item in items {
                     folders.pick_for(&mut item);
                     let profile_id = ProfileId::new("1080p");
-                    import_item(connection, &item, &[], &[], &profile_id, "local")?;
+                    import_item(connection, &item, &[], &[], &profile_id, Some("local"))?;
                     let ids = &item.ids;
                     let title = want::find(connection, item.kind, &item.name, item.year, ids)?
                         .expect("imported");

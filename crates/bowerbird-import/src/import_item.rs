@@ -201,7 +201,7 @@ pub fn import_item(
     files: &[FoundFile],
     outside: &[SourceFile],
     profile_id: &ProfileId,
-    by: &str,
+    by: Option<&str>,
 ) -> Result<Brought, StoreError> {
     let ids = &item.ids;
     if ids.is_empty() {
@@ -253,7 +253,7 @@ pub fn import_item(
         brought.logged.push(event_log::append(
             connection,
             &Event::TitleChanged {
-                by: Some(by.to_owned()),
+                by: by.map(str::to_owned),
                 title: want::title(connection, &title_id)?,
                 change,
                 choose_at: None,
@@ -556,7 +556,7 @@ mod tests {
             let transaction = connection.transaction().unwrap();
             let profile_id = ProfileId::new("1080p");
             let brought =
-                import_item(&transaction, item, files, &[], &profile_id, "local").unwrap();
+                import_item(&transaction, item, files, &[], &profile_id, Some("local")).unwrap();
             transaction.commit().unwrap();
             total.add(&brought.counts);
         }

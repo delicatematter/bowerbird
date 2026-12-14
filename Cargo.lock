@@ -502,14 +502,20 @@ dependencies = [
  "bowerbird-core",
  "bowerbird-http",
  "bowerbird-import",
+ "bowerbird-library",
+ "bowerbird-rules",
  "bowerbird-secrets",
  "bowerbird-settings",
+ "bowerbird-store",
  "futures",
+ "rusqlite",
  "schemars",
  "serde",
  "serde_json",
+ "tempfile",
  "tokio",
  "tracing",
+ "tracing-subscriber",
 ]
 
 [[package]]

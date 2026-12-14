@@ -1,8 +1,17 @@
 //! Compare: everything about the Sonarr and Radarr that Shadow runs beside. The engine never
 //! calls this crate.
 
+mod compare_record;
 mod compare_settings;
 mod operations;
+mod poller;
 
+pub use compare_record::{CompareRecord, ComparedPart, RecordKind, list};
 pub use compare_settings::{CompareSettings, Connection};
 pub use operations::{CompareTestOutput, register};
+pub use poller::{IMPORT_EVERY, POLL_EVERY, Poller};
+
+pub const TABLES: bowerbird_store::Tables = bowerbird_store::Tables {
+    area: "compare",
+    sql: include_str!("../tables.sql"),
+};

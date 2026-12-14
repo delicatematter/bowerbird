@@ -1,0 +1,160 @@
+//! A stand-in Sonarr and Radarr serving hand-written answers, and a store to poll into.
+#![allow(dead_code, reason = "each test binary uses its part")]
+
+use std::collections::BTreeMap;
+use std::path::Path;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+
+use axum::http::StatusCode;
+use axum::response::IntoResponse as _;
+use bowerbird_compare::{CompareRecord, CompareSettings, Connection, Poller};
+use bowerbird_core::{EventBus, date};
+use bowerbird_http::HttpClient;
+use bowerbird_http::testing::{Answer, Call, replay};
+use bowerbird_import::ImportSource;
+use bowerbird_secrets::{SecretName, Secrets};
+use bowerbird_store::Store;
+
+pub const KEY: &str = "hand-written-key";
+
+/// The stand-in: which numbered answer it gives, and each history call's `date`.
+#[derive(Clone, Default)]
+pub struct StandIn {
+    answer: Arc<AtomicUsize>,
+    asked: Arc<Mutex<Vec<(String, String)>>>,
+}
+
+impl StandIn {
+    pub async fn serve(&self) -> String {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/hand-written");
+        let this = self.clone();
+        replay(dir, move |call| this.answer(call)).await.unwrap()
+    }
+
+    /// `/<source>/api/v3/<endpoint>` is `<source>/<endpoint>.json`; history and the film
+    /// list are numbered.
+    fn answer(&self, call: &Call) -> Answer {
+        let key = call.headers.get("x-api-key").and_then(|k| k.to_str().ok());
+        if key != Some(KEY) {
+            return Answer::Made(StatusCode::UNAUTHORIZED.into_response());
+        }
+        let n = self.answer.load(Ordering::SeqCst);
+        let name = match call.path.split('/').collect::<Vec<_>>().as_slice() {
+            ["", source, "api", "v3", "history", "since"] => {
+                let asked = call.query.get("date").cloned().unwrap_or_default();
+                self.asked.lock().unwrap().push((source.to_string(), asked));
+                format!("{source}/history-{n}.json")
+            }
+            ["", "radarr", "api", "v3", "movie"] => format!("radarr/movie-{n}.json"),
+            ["", source, "api", "v3", endpoint] => format!("{source}/{endpoint}.json"),
+            _ => return Answer::Made(StatusCode::NOT_FOUND.into_response()),
+        };
+        Answer::Recorded(name, StatusCode::OK)
+    }
+
+    pub fn set(&self, n: usize) {
+        self.answer.store(n, Ordering::SeqCst);
+    }
+
+    pub fn asked(&self) -> Vec<(String, String)> {
+        std::mem::take(&mut self.asked.lock().unwrap())
+    }
+}
+
+pub struct World {
+    _dirs: (tempfile::TempDir, tempfile::TempDir),
+    pub store: Store,
+    pub secrets: Secrets,
+    pub bus: EventBus,
+    importer: bowerbird_import::Importer,
+    http: HttpClient,
+}
+
+impl World {
+    pub fn new() -> Self {
+        let store_dir = tempfile::tempdir().unwrap();
+        let store = bowerbird_store::testing::store(&store_dir);
+        let (secrets_dir, secrets) = bowerbird_secrets::testing::secrets_with(&[
+            ("compare.sonarr.api_key", KEY),
+            ("compare.radarr.api_key", KEY),
+        ]);
+        let http = HttpClient::new().unwrap();
+        let bus = EventBus::default();
+        let libraries = tokio::sync::watch::channel(Arc::new(BTreeMap::new())).1;
+        let importer = bowerbird_import::Importer::new(
+            &http,
+            &store,
+            &bus,
+            &bowerbird_rules::Profiles::builtin(),
+            &bowerbird_library::LibraryConfig::new(libraries),
+        );
+        Self {
+            _dirs: (store_dir, secrets_dir),
+            store,
+            secrets,
+            bus,
+            importer,
+            http,
+        }
+    }
+
+    /// A poller over `sonarr` and `radarr`, either left out when `None`: a new build
+    /// started on the same store.
+    pub fn poller(&self, sonarr: Option<String>, radarr: Option<String>) -> Poller {
+        let connection = |url: Option<String>, source: &str| Connection {
+            api_key: url
+                .as_ref()
+                .map(|_| SecretName::try_new(format!("compare.{source}.api_key")).unwrap()),
+            url,
+        };
+        let settings = CompareSettings {
+            sonarr: connection(sonarr, "sonarr"),
+            radarr: connection(radarr, "radarr"),
+        };
+        Poller::new(
+            settings,
+            &self.http,
+            &self.secrets,
+            &self.store,
+            self.importer.clone(),
+        )
+    }
+
+    pub async fn kept(&self, source: ImportSource) -> Vec<(i64, CompareRecord)> {
+        let store = self.store.clone();
+        let call = move |c: &mut rusqlite::Connection| bowerbird_compare::list(c, source);
+        store.call(call).await.unwrap()
+    }
+
+    pub async fn ids(&self, source: ImportSource) -> Vec<i64> {
+        self.kept(source)
+            .await
+            .into_iter()
+            .map(|(id, _)| id)
+            .collect()
+    }
+
+    pub async fn read_to(&self, source: ImportSource) -> i64 {
+        let store = self.store.clone();
+        let read_to: String = store
+            .call(move |c| {
+                Ok(c.query_row(
+                    "SELECT read_to FROM compare_read WHERE source = ?1",
+                    [source.as_str()],
+                    |row| row.get(0),
+                )?)
+            })
+            .await
+            .unwrap();
+        date::seconds(&read_to).unwrap()
+    }
+}
+
+pub fn at(timestamp: &str) -> i64 {
+    date::seconds(timestamp).unwrap()
+}
+
+pub fn since(timestamp: &str) -> String {
+    date::timestamp(at(timestamp) - 60)
+}

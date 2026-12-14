@@ -115,7 +115,7 @@ async fn an_imported_ended_complete_show_reads_done_after_its_match() {
                 &found,
                 &[],
                 &profile_id,
-                "local",
+                Some("local"),
             )?;
             transaction.commit()?;
             Ok(brought)

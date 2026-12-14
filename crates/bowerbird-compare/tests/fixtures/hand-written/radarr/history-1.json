@@ -1,0 +1,52 @@
+[
+  {
+    "movieId": 31,
+    "sourceTitle": "Paper.Lanterns.2025.2160p.WEB-DL.DDP5.1.HDR.H.265-GRP",
+    "languages": [{"id": 1, "name": "English"}],
+    "quality": {
+      "quality": {"id": 18, "name": "WEBDL-2160p", "source": "webdl", "resolution": 2160, "modifier": "none"},
+      "revision": {"version": 1, "real": 0, "isRepack": false}
+    },
+    "customFormats": [],
+    "customFormatScore": 0,
+    "qualityCutoffNotMet": false,
+    "date": "2026-12-12T10:40:00Z",
+    "downloadId": "DOWNLOAD000000000000000000000000000000B1",
+    "eventType": "grabbed",
+    "data": {
+      "indexer": "Other Tracker",
+      "releaseGroup": "GRP",
+      "age": "0",
+      "publishedDate": "2026-12-12T10:02:00Z",
+      "downloadClient": "qBittorrent",
+      "downloadClientName": "qBittorrent",
+      "size": "14000000000",
+      "downloadUrl": "https://other.example/download.php?id=777&passkey=made-up-passkey",
+      "guid": "https://other.example/details.php?id=777",
+      "tmdbId": "910101",
+      "imdbId": "tt9101010",
+      "protocol": "2",
+      "nzbInfoUrl": "https://other.example/details.php?id=777"
+    },
+    "movie": {"title": "Paper Lanterns", "year": 2025, "tmdbId": 910101, "id": 31},
+    "id": 201
+  },
+  {
+    "movieId": 31,
+    "sourceTitle": "Paper.Lanterns.2025.2160p.WEB-DL.DDP5.1.HDR.H.265-GRP",
+    "quality": {
+      "quality": {"id": 18, "name": "WEBDL-2160p", "source": "webdl", "resolution": 2160, "modifier": "none"},
+      "revision": {"version": 1, "real": 0, "isRepack": false}
+    },
+    "date": "2026-12-12T11:05:00Z",
+    "downloadId": "DOWNLOAD000000000000000000000000000000B1",
+    "eventType": "downloadFolderImported",
+    "data": {
+      "droppedPath": "/downloads/Paper.Lanterns.2025.mkv",
+      "importedPath": "/movies/Paper Lanterns (2025)/Paper.Lanterns.2025.mkv",
+      "downloadClient": "qBittorrent"
+    },
+    "movie": {"title": "Paper Lanterns", "year": 2025, "tmdbId": 910101, "id": 31},
+    "id": 202
+  }
+]

@@ -72,6 +72,7 @@ pub const OTHERS: &[Tables] = &[
     area!("schedules"),
     area!("onboarding"),
     area!("indexers"),
+    area!("compare"),
 ];
 
 /// `bowerbird.db` in `dir`.
