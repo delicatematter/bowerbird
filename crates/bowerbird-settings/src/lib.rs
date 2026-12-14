@@ -2,6 +2,7 @@
 //! `BOWERBIRD_<SECTION>__<KEY>` environment variables, which win and lock their keys. Each
 //! crate owns a [`SettingsSection`] and claims it with [`Settings::section`].
 
+mod deserialize_error;
 mod field;
 mod operations;
 mod saved;
@@ -9,6 +10,7 @@ mod settings;
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
 
+pub use deserialize_error::message_without_value;
 pub use field::{Field, Shape, drop_secret_values, drop_unknown, fields_of, item_errors};
 pub use operations::{SettingsGet, register};
 pub use saved::{

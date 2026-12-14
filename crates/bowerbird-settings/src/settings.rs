@@ -16,6 +16,7 @@ use tokio::sync::watch;
 
 use bowerbird_secrets::SecretName;
 
+use crate::deserialize_error::message_without_value;
 use crate::field::{drop_secret_values, drop_unknown, fields_of};
 
 /// In the state folder: the one settings file, read at start and rewritten by `settings_save`.
@@ -355,7 +356,7 @@ impl Settings {
             self.not_secret_names
                 .insert(key.clone(), self.origin_of(key));
         }
-        let mut section: S = serde_path_to_error::deserialize(tree).map_err(|error| {
+        let mut section: S = serde_path_to_error::deserialize(&tree).map_err(|error| {
             let mut key = S::KEY.to_owned();
             for segment in error.path().iter() {
                 if !matches!(segment, serde_path_to_error::Segment::Unknown) {
@@ -372,7 +373,7 @@ impl Settings {
                 .collect();
             errors.push(SettingsError::Invalid {
                 origin: self.origin_of(&key),
-                message: error.into_inner().to_string(),
+                message: message_without_value(error, &tree),
                 key,
             });
             errors
@@ -808,6 +809,60 @@ mod tests {
             message.starts_with("serve.listen (from environment BOWERBIRD_SERVE__LISTEN)"),
             "{message}"
         );
+    }
+
+    #[test]
+    fn a_refused_value_is_not_in_the_error_from_a_file_variable_or_flag() {
+        #[derive(Debug, Default, Serialize, Deserialize, JsonSchema)]
+        #[serde(rename_all = "lowercase")]
+        enum Level {
+            #[default]
+            Info,
+            Debug,
+            Warn,
+        }
+        #[derive(Debug, Default, Serialize, Deserialize, JsonSchema)]
+        #[serde(default, deny_unknown_fields)]
+        struct LogSettings {
+            level: Level,
+            lines: u32,
+        }
+        impl SettingsSection for LogSettings {
+            const KEY: &'static str = "log";
+        }
+        const VALUE: &str = "hunter2-token";
+        let refused = |file: &str, env: &[(&str, &str)]| {
+            let error = settings(file, env).section::<LogSettings>().unwrap_err();
+            let shown = format!("{error} {error:?}");
+            assert!(!shown.contains(VALUE), "{shown}");
+            error.to_string()
+        };
+        let from_file = format!("log:\n  level: {VALUE}\n");
+        assert_eq!(
+            refused(&from_file, &[]),
+            format!("log.level (from file {FILE}): expected one of `info`, `debug`, `warn`")
+        );
+        let from_file = format!("log:\n  lines: {VALUE}\n");
+        assert_eq!(
+            refused(&from_file, &[]),
+            format!("log.lines (from file {FILE}): expected u32")
+        );
+        assert_eq!(
+            refused("", &[("BOWERBIRD_LOG__LEVEL", VALUE)]),
+            "log.level (from environment BOWERBIRD_LOG__LEVEL): expected one of `info`, `debug`, `warn`"
+        );
+        assert_eq!(
+            refused("", &[("BOWERBIRD_LOG__LINES", VALUE)]),
+            "log.lines (from environment BOWERBIRD_LOG__LINES): expected u32"
+        );
+        let mut s = settings("", &[]);
+        s.set_by_flag("--log-level", "log.level", VALUE.to_owned());
+        let error = s.section::<LogSettings>().unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            "log.level (from flag --log-level): expected one of `info`, `debug`, `warn`"
+        );
+        assert!(!format!("{error:?}").contains(VALUE));
     }
 
     #[test]

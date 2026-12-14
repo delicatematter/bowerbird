@@ -16,7 +16,7 @@ use bowerbird_core::{
 use bowerbird_secrets::{Plaintext, SecretName, Secrets, SecretsError};
 use bowerbird_settings::{
     Field, Prepared, SaveError, SavedSettings, drop_secret_values, drop_unknown, fields_of,
-    item_errors,
+    item_errors, message_without_value,
 };
 use bowerbird_store::{Store, StoreError, event_log};
 use rusqlite::Connection;
@@ -745,12 +745,11 @@ impl<K: ConfigKind> TypedKind<K> {
         let mut known = item.clone();
         drop_unknown(&self.fields, "", &mut known);
         let parsed: K = serde_path_to_error::deserialize(known.clone()).map_err(|error| {
-            let typed = value_at(&known, error.path());
             let field = match error.path().to_string() {
                 root if root == "." => String::new(),
                 field => field,
             };
-            let message = without_value(error.into_inner().to_string(), typed);
+            let message = message_without_value(error, &known);
             vec![ValidationError::new(field, message)]
         })?;
         let mut errors = parsed.validate();
@@ -764,43 +763,6 @@ impl<K: ConfigKind> TypedKind<K> {
             Err(errors)
         }
     }
-}
-
-/// A deserialize error's message without the value it refused, which may be a secret typed
-/// into the wrong field (invariant 6). serde's own forms quote it before `, expected`; a
-/// type's own message (a `FromStr` error) that quotes `typed` gives way to a plain one.
-fn without_value(message: String, typed: Option<&Value>) -> String {
-    let serde_form = ["invalid type: ", "invalid value: ", "unknown variant "]
-        .iter()
-        .any(|form| message.starts_with(form));
-    if serde_form {
-        return match message.rfind(", expected ") {
-            Some(at) => message[at + 2..].to_owned(),
-            None => NOT_VALID.to_owned(),
-        };
-    }
-    let quoted = typed.and_then(Value::as_str).is_some_and(|text| {
-        let escaped = format!("{text:?}");
-        let escaped = escaped.trim_matches('"');
-        !text.is_empty() && (message.contains(text) || message.contains(escaped))
-    });
-    if quoted {
-        NOT_VALID.to_owned()
-    } else {
-        message
-    }
-}
-
-const NOT_VALID: &str = "not a valid value";
-
-/// The value at `path` in `item`, as serde_path_to_error names it.
-fn value_at<'a>(item: &'a Value, path: &serde_path_to_error::Path) -> Option<&'a Value> {
-    path.iter().try_fold(item, |value, segment| match segment {
-        serde_path_to_error::Segment::Seq { index } => value.get(index),
-        serde_path_to_error::Segment::Map { key } => value.get(key),
-        serde_path_to_error::Segment::Enum { variant } => value.get(variant),
-        serde_path_to_error::Segment::Unknown => None,
-    })
 }
 
 impl<K: ConfigKind> AnyKind for TypedKind<K> {
