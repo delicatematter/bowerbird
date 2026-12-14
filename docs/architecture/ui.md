@@ -96,6 +96,12 @@ A list of things (Media paths, Profiles, Jellyfin servers, Schedules, users) is 
 **Because:** a product decision. Named sections keep the sign-in, the script, the Rate limit and seeding apart as more settings arrive. The comb paces every search, not one Tracker, and the list holds no inputs.
 **Revisit if:** one section grows taller than the rest of the page together; then it gets a page of its own.
 
+### A seeding condition is turned on with a Switch
+**Chose:** in a Tracker's Seeding section, `seeding.ratio` and `seeding.seed_time` each have a Switch before their value.
+**Over:** a checkbox per condition.
+**Because:** every on/off on every page is the one `Switch` (#959), and `switch.test.ts` fails on a checkbox. A Switch reads the same as `seeding.managed` above it.
+**Revisit if:** the project asks for checkboxes here by name.
+
 ### The scan lives in the Library
 **Chose:** no Settings page of its own for the scan and what no Title holds. The scan sits in the Library head, per Media path tab; what waits for a person is the Library's Unmatched tab, whose head has Scan for all. `/settings/disk` is an unknown address. A Media path's row in Settings > Library shows no scan.
 **Over:** Settings > On disk beside the Library; a redirect from its old address.

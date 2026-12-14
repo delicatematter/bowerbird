@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use crate::{Span, ValidationError};
 
 // In core so the engine reads it without depending on the Indexers crate.
-// The field docs are the Seeding section's tooltips; the type has none, to keep `tools/list` small.
+// The type has no doc, to keep `tools/list` small; the field docs are for agents.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SeedingRule {

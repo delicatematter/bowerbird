@@ -3,13 +3,14 @@ import { useState, type ReactNode } from "react";
 import { call } from "../api";
 import { ErrorBox, Loading, NotFound, useAction, useLoad } from "../common";
 import { Confirm, useConfirm } from "../confirm";
-import { DraftProvider, FieldEditor, SecretNamesUnder, useDraft } from "../fields";
+import { type Access, DraftProvider, FieldEditor, HelpMark, SecretNamesUnder, useDraft } from "../fields";
 import { DraftPage } from "../form";
 import { redirect } from "../router";
+import { CONDITIONS, type Condition, checked, managed, needsCondition, withChecked, withManaged } from "../seeding-rule";
 import { newTracker, offeredScripts } from "../tracker-add";
 import SECTIONS from "../tracker-sections.json";
 import { at } from "../tree";
-import type { ConfigSchemaOutput, ListedScript, RateLimit, SignInHold } from "../types";
+import type { ConfigSchemaOutput, Field, ListedScript, RateLimit, SignInHold } from "../types";
 import { HOLD_WHY_WORDS, SCRIPT_ORIGIN_WORDS, scriptSavedWords, shortTimeLabel } from "../words";
 import { ItemErrors, saveItems, useItemAccess } from "./SettingsBlocks";
 import { NEW_TRACKER, StateWord, trackerName, trackerPage, useConfigList, useFeeds, useTrackerList } from "./Trackers";
@@ -20,7 +21,6 @@ const TITLES: Record<Section, string> = {
   site: "Site",
   script: "Script",
   rate_limit: "Rate limit",
-  // #1230: the Seeding section's own controls replace its Field's editor.
   seeding: "Seeding",
   searching: "Searching",
 };
@@ -71,6 +71,7 @@ function TrackerForm({ id: address, picked, setPicked }: { id: string; picked?: 
   const fields = schema.value.fields.tracker ?? [];
   const fieldsOf = (section: Section) =>
     (SECTIONS[section] as string[]).flatMap((key) => fields.find((field) => field.key === key) ?? []);
+  const seedingField = fields.find((field) => field.key === "seeding");
   const script = scripts.find((s) => s.id === at(item, "script"));
   const feed = feeds.status === "ready" ? feeds.value.feeds.find((f) => f.indexer_id === id) : undefined;
   const pick = (next: ListedScript) => {
@@ -113,6 +114,13 @@ function TrackerForm({ id: address, picked, setPicked }: { id: string; picked?: 
                     <SitePick scripts={offeredScripts(scripts, saved)} picked={picked} onPick={pick} />
                     {picked && fieldsOf(section).map((field) => <FieldEditor key={field.key} field={field} access={access} />)}
                   </Panel>
+                ) : section === "seeding" ? (
+                  id !== "" &&
+                  seedingField && (
+                    <Panel key={section} section={section} help={<HelpMark field={seedingField} name="seeding" />}>
+                      <Seeding field={seedingField} access={access} />
+                    </Panel>
+                  )
                 ) : (
                   id !== "" && (
                     <Panel key={section} section={section}>
@@ -133,12 +141,60 @@ function TrackerForm({ id: address, picked, setPicked }: { id: string; picked?: 
   );
 }
 
-function Panel({ section, children }: { section: Section; children: ReactNode }) {
+function Panel({ section, help, children }: { section: Section; help?: ReactNode; children: ReactNode }) {
   return (
     <div className="panel tracker-section" data-section={section}>
-      <h2>{TITLES[section]}</h2>
+      <h2>
+        {TITLES[section]}
+        {help}
+      </h2>
       {children}
     </div>
+  );
+}
+
+/**
+ * `seeding.managed`, then each condition behind its own Switch, then `seeding.when` once both are on. The group's
+ * question mark on the heading is the section's only one.
+ */
+function Seeding({ field, access }: { field: Field; access: Access }) {
+  const seeding = access.read("seeding").value;
+  const child = (key: string) => field.fields.find((f) => f.key === `seeding.${key}`);
+  // A condition that is on needs a value, so its input never offers unset.
+  const quiet = (f: Field, needed = false): Field => ({ ...f, description: null, nullable: f.nullable && !needed });
+  const own: Access = {
+    ...access,
+    write: (key, value) => (key === "seeding.managed" ? access.write("seeding", withManaged(seeding, value === true)) : access.write(key, value)),
+    // The save's refusal stands until a condition has a value, not only until the Switch changes.
+    errorOf: (key) => (key === "seeding.managed" && !needsCondition(seeding) ? undefined : access.errorOf(key)),
+  };
+  const managedField = child("managed");
+  const when = child("when");
+  const shown = (key: Condition) => {
+    const f = child(key);
+    return (
+      f && (
+        <FieldEditor
+          key={key}
+          field={quiet(f, true)}
+          access={own}
+          label={f.key}
+          check={{ on: checked(seeding, key), onChange: (on) => access.write("seeding", withChecked(seeding, key, on)) }}
+        />
+      )
+    );
+  };
+  const error = access.errorOf("seeding");
+  return (
+    <>
+      {managedField && <FieldEditor field={quiet(managedField)} access={own} label={managedField.key} />}
+      {managed(seeding) && CONDITIONS.map(shown)}
+      {managed(seeding) && when && CONDITIONS.every((key) => checked(seeding, key)) && (
+        // The schema leaves the default out, as the file does: `any` is never written.
+        <FieldEditor field={{ ...quiet(when), default: "any" }} access={own} label={when.key} />
+      )}
+      {error && <p className="field-error">{error}</p>}
+    </>
   );
 }
 

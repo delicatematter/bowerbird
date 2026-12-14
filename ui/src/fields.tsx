@@ -260,8 +260,12 @@ export type Access = {
   media_paths?: string[];
 };
 
+/** A condition's Switch before its value; off, the value is hidden. */
+type Check = { on: boolean; onChange: (on: boolean) => void };
+
 /** A Field and everything under it, labeled with its YAML key. `lockedAbove`: its group says locked, so it does not. */
-export function FieldEditor({ field, access, label, lockedAbove }: { field: Field; access: Access; label?: string; lockedAbove?: boolean }) {
+export function FieldEditor(props: { field: Field; access: Access; label?: string; lockedAbove?: boolean; check?: Check }) {
+  const { field, access, label, lockedAbove, check } = props;
   const about = useId();
   if (access.shows && !access.shows(field)) return null;
   const name = label ?? lastKey(field.key);
@@ -275,7 +279,8 @@ export function FieldEditor({ field, access, label, lockedAbove }: { field: Fiel
   if (field.shape === "group") return <Group field={field} access={access} name={name} value={value} about={described} lock={lock} />;
   const changed = !same(value, original);
   const disabled = access.disabled || field.locked != null;
-  const error = (changed ? invalid(field, value) : undefined) ?? access.errorOf(field.key);
+  const off = check && !check.on;
+  const error = off ? undefined : ((changed ? invalid(field, value) : undefined) ?? access.errorOf(field.key));
   return (
     <div className={`field${changed ? " changed" : ""}${error ? " invalid" : ""}`} data-key={field.key}>
       <span className="field-key">
@@ -284,8 +289,9 @@ export function FieldEditor({ field, access, label, lockedAbove }: { field: Fiel
         {changed && <span className="visually-hidden"> changed</span>}
       </span>
       <div className="field-value">
+        {check && <Switch on={check.on} label={`Use ${name}`} disabled={disabled} onChange={check.onChange} />}
         {/* A locked value reads whole: an input would clip it. Unset, its own pill is all. */}
-        {lock && (value === null || value === undefined) ? null : field.locked && lockedText(field, value) !== undefined ? (
+        {off || (lock && (value === null || value === undefined)) ? null : field.locked && lockedText(field, value) !== undefined ? (
           <span className="locked-value">{lockedText(field, value)}</span>
         ) : (
           <Input
@@ -299,7 +305,7 @@ export function FieldEditor({ field, access, label, lockedAbove }: { field: Fiel
             onChange={(v) => access.write(field.key, v)}
           />
         )}
-        {simple(field) && !field.locked && (!field.required || field.default != null) && (
+        {!check && simple(field) && !field.locked && (!field.required || field.default != null) && (
           <ResetButton field={field} value={value} disabled={disabled} pinned={!!access.pinned?.(field.key)} onReset={() => access.write(field.key, undefined)} />
         )}
         {lock}
