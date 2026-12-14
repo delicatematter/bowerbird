@@ -38,7 +38,7 @@ use tokio::sync::Notify;
 const CHOSEN: &str = "Gravel.Harbor.S01E01.1080p.WEB-DL-GROUP";
 const PLACED: &str = "Gravel Harbor (2024)/Season 01/Gravel Harbor - S01E01 [WEBDL-1080p].avi";
 /// An AVI header, 1h 52m at 1920x800: HeaderReader passes it as an episode.
-const VIDEO: &[u8] = include_bytes!("fixtures/synthetic/film-1h52m-1920x800.avi");
+const VIDEO: &[u8] = include_bytes!("fixtures/ffmpeg/film-1h52m-1920x800.avi");
 
 /// `Moving` is between the move's two renames, the video at its placing name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

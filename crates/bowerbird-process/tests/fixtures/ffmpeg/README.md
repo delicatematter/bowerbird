@@ -4,6 +4,7 @@ Synthetic input through a real muxer: container heads written by ffmpeg from gen
 |---|---|
 | `hevc-3840x1608-head.mkv` | Everything before the first Cluster: EBML header, SeekHead, Void, Info, Tracks (HEVC 10-bit 3840x1608; AC-3 5.1 "Surround"; four ASS subtitles), Tags |
 | `hevc-1920x1080-head.mp4` | `ftyp` and `moov` (HEVC 10-bit `hev1` 1920x1080, then AAC), without `free` and `mdat` |
+| `tagged-1280x720-head.mkv` | Not generated: the first 2.2 s of the recorded episode's video (`../recorded/`), remuxed with tags. Everything before the first Cluster: Info (title `Die Hard`, 2.211 s), Tracks (H.264 1280x720), Tags (`DATE_RELEASED` 1988, `IMDB`, `TMDB` `movie/562`). The SeekHead's Cues entry points past the cut. |
 
 Rebuilt with ffmpeg 9.1, x265 4.4 (build 224) and bash, from this directory:
 
@@ -28,3 +29,13 @@ head -c "$(grep -obUa $'\x1f\x43\xb6\x75' film.mkv | head -1 | cut -d: -f1)" fil
 head -c "$(($(grep -obUa free film.mp4 | head -1 | cut -d: -f1) - 4))" film.mp4 > hevc-1920x1080-head.mp4
 rm sub.srt film.mkv film.mp4
 ```
+
+`tagged-1280x720-head.mkv`, from the downloaded episode (not kept):
+
+```bash
+ffmpeg -i episode.mkv -map 0:v -c copy -t 2 -map_metadata -1 -metadata 'title=Die Hard' \
+  -metadata DATE_RELEASED=1988 -metadata IMDB=tt0095016 -metadata TMDB=movie/562 \
+  -fflags +bitexact tagged.mkv
+```
+
+Then it is cut before the first Cluster and its Segment size rewritten to the cut length, as the recorded heads are (`../recorded/README.md`).

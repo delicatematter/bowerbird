@@ -35,8 +35,8 @@ use common::{World, read, release_from};
 use futures::future::BoxFuture;
 
 const OLD: &[u8] = b"the 720p copy, on disk before the upgrade";
-const SAMPLE: &[u8] = include_bytes!("fixtures/synthetic/sample-1m30s-1920x1080.mkv");
-const FILM: &[u8] = include_bytes!("fixtures/synthetic/film-1h52m-1920x800.avi");
+const SAMPLE: &[u8] = include_bytes!("fixtures/recorded/sample-1m00s-1280x720.mkv");
+const FILM: &[u8] = include_bytes!("fixtures/ffmpeg/film-1h52m-1920x800.avi");
 /// A setting's shortest Span.
 const STALL_LIMIT: std::time::Duration = std::time::Duration::from_secs(1);
 

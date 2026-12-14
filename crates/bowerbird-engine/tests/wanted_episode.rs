@@ -24,18 +24,18 @@ use serde_json::{Value, json};
 
 const MB: u64 = 1_000_000;
 
-/// A Matroska header running `seconds`, its picture `width`x`height`: the synthetic
+/// A Matroska header running `seconds`, its picture `width`x`height`: the recorded
 /// sample with its Duration and PixelWidth/PixelHeight rewritten.
 fn mkv(seconds: u32, width: u16, height: u16) -> Vec<u8> {
-    let mut bytes = include_bytes!("fixtures/synthetic/sample-1m30s-1920x1080.mkv").to_vec();
+    let mut bytes = include_bytes!("fixtures/recorded/sample-1m00s-1280x720.mkv").to_vec();
     let mut write = |id: &[u8], value: &[u8]| {
         let at = bytes.windows(id.len()).position(|w| w == id).unwrap() + id.len();
         bytes[at..at + value.len()].copy_from_slice(value);
     };
-    // Duration (0x4489, an 8-byte float) in milliseconds: TimecodeScale is 1 ms.
+    // Duration (0x4489, a 4-byte float) in milliseconds: TimecodeScale is 1 ms.
     write(
-        &[0x44, 0x89, 0x88],
-        &(f64::from(seconds) * 1000.0).to_be_bytes(),
+        &[0x44, 0x89, 0x84],
+        &(seconds as f32 * 1000.0).to_be_bytes(),
     );
     write(&[0xb0, 0x82], &width.to_be_bytes());
     write(&[0xba, 0x82], &height.to_be_bytes());

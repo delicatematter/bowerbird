@@ -48,18 +48,18 @@ impl Video {
         }
     }
 
-    /// The synthetic sample with its duration set to 45 minutes and its picture to the size.
+    /// The recorded sample with its duration set to 45 minutes and its picture to the size.
     fn bytes(self) -> Vec<u8> {
         let (width, height): (u16, u16) = match self {
             Video::Hd => (1280, 720),
             Video::FullHd => (1920, 1080),
         };
-        let mut bytes = include_bytes!("fixtures/synthetic/sample-1m30s-1920x1080.mkv").to_vec();
-        // Duration (0x4489, 8-byte float, milliseconds), PixelWidth (0xB0), PixelHeight (0xBA).
+        let mut bytes = include_bytes!("fixtures/recorded/sample-1m00s-1280x720.mkv").to_vec();
+        // Duration (0x4489, 4-byte float, milliseconds), PixelWidth (0xB0), PixelHeight (0xBA).
         patch(
             &mut bytes,
-            &[0x44, 0x89, 0x88],
-            &(45.0 * 60_000.0_f64).to_be_bytes(),
+            &[0x44, 0x89, 0x84],
+            &(45.0 * 60_000.0_f32).to_be_bytes(),
         );
         patch(&mut bytes, &[0xB0, 0x82], &width.to_be_bytes());
         patch(&mut bytes, &[0xBA, 0x82], &height.to_be_bytes());

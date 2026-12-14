@@ -2149,27 +2149,29 @@ async fn an_avi_sample_is_refused_like_a_matroska_one() {
     let samples = [
         (
             "dune.mkv",
-            include_bytes!("fixtures/synthetic/sample-1m30s-1920x1080.mkv").to_vec(),
+            include_bytes!("fixtures/recorded/sample-1m00s-1280x720.mkv").to_vec(),
+            "1m 0s",
         ),
         (
             "dune.avi",
-            include_bytes!("fixtures/synthetic/sample-1m30s-1920x1080.avi").to_vec(),
+            include_bytes!("fixtures/recorded/sample-1m04s-576x432.avi").to_vec(),
+            "1m 4s",
         ),
     ];
-    for (name, bytes) in samples {
+    for (name, bytes, runs) in samples {
         let (steps, cause, placed) = read_and_place(&[(name, bytes)], false).await;
         assert_eq!(
             verify_step(&steps),
             (
                 StepOutcome::Rejected,
-                format!("{name}: runs 1m 30s, too short for a film: a sample").as_str()
+                format!("{name}: runs {runs}, too short for a film: a sample").as_str()
             ),
             "{steps:#?}"
         );
         assert_eq!(cause.as_deref(), Some("verify"), "{name}");
         assert!(placed.is_empty(), "{name} was placed");
     }
-    let film = include_bytes!("fixtures/synthetic/film-1h52m-1920x800.avi").to_vec();
+    let film = include_bytes!("fixtures/ffmpeg/film-1h52m-1920x800.avi").to_vec();
     let (steps, cause, placed) = read_and_place(&[("Dune/dune.avi", film)], false).await;
     assert_eq!(
         verify_step(&steps),

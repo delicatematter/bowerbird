@@ -379,12 +379,12 @@ mod tests {
     use super::*;
 
     /// The video member of every RAR fixture.
-    const VIDEO: &[u8] = b"a video's bytes, split across volumes by a tiny volume size";
-    const RAR: &[u8] = include_bytes!("../tests/fixtures/synthetic/film.rar");
+    const VIDEO: &[u8] = &[0; 2048];
+    const RAR: &[u8] = include_bytes!("../tests/fixtures/rar/film.rar");
     const VOLUMES: [&[u8]; 3] = [
-        include_bytes!("../tests/fixtures/synthetic/volumes/00.rar"),
-        include_bytes!("../tests/fixtures/synthetic/volumes/01.rar"),
-        include_bytes!("../tests/fixtures/synthetic/volumes/02.rar"),
+        include_bytes!("../tests/fixtures/rar/volumes/1.rar"),
+        include_bytes!("../tests/fixtures/rar/volumes/2.rar"),
+        include_bytes!("../tests/fixtures/rar/volumes/3.rar"),
     ];
 
     fn write(dir: &Path, name: &str, bytes: &[u8]) -> PathBuf {
@@ -459,12 +459,12 @@ mod tests {
             .enumerate()
             .map(|(i, bytes)| (format!("film.part{}.rar", i + 1), bytes.to_vec()))
             .collect();
-        let sample_and_nfo =
-            include_bytes!("../tests/fixtures/synthetic/film-sample-nfo.rar").to_vec();
-        let encrypted = include_bytes!("../tests/fixtures/synthetic/film-encrypted.rar").to_vec();
+        let sample_and_nfo = include_bytes!("../tests/fixtures/rar/film-sample-nfo.rar").to_vec();
+        let encrypted = include_bytes!("../tests/fixtures/rar/film-encrypted.rar").to_vec();
         let mut corrupt = RAR.to_vec();
-        let last = corrupt.len() - 1;
-        corrupt[last] ^= 0xff;
+        // Inside the stored video, past the headers.
+        let middle = corrupt.len() / 2;
+        corrupt[middle] ^= 0xff;
         let nested = zip_of(&[("inner/film.rar", RAR)]);
         let missing: Vec<(String, Vec<u8>)> = old_naming
             .iter()

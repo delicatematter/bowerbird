@@ -230,7 +230,7 @@ async fn a_disc_image_not_placed_seeds_out_its_tracker_s_seed_time() {
 #[tokio::test]
 async fn a_sample_verify_reads_seeds_out_its_tracker_s_seed_time() {
     let world = World::new();
-    let sample = include_bytes!("fixtures/synthetic/sample-1m30s-1920x1080.mkv");
+    let sample = include_bytes!("fixtures/recorded/sample-1m00s-1280x720.mkv");
     let files = vec![on_disk(&world, "heron.mkv", sample)];
     let setup = Setup {
         place_unchecked: false,
@@ -243,7 +243,7 @@ async fn a_sample_verify_reads_seeds_out_its_tracker_s_seed_time() {
 #[tokio::test]
 async fn the_wrong_resolution_seeds_out_its_tracker_s_seed_time() {
     let world = World::new();
-    let film = include_bytes!("fixtures/synthetic/film-1h52m-1920x800.avi");
+    let film = include_bytes!("fixtures/ffmpeg/film-1h52m-1920x800.avi");
     let files = vec![on_disk(&world, "Heron/heron.avi", film)];
     let setup = Setup {
         release: release("Heron.2020.2160p.WEB-DL-GROUP", film.len() as u64),

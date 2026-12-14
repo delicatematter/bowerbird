@@ -29,7 +29,7 @@ use common::World;
 use serde_json::json;
 use tokio::sync::watch;
 
-const SAMPLE: &[u8] = include_bytes!("fixtures/synthetic/sample-1m30s-1920x1080.mkv");
+const SAMPLE: &[u8] = include_bytes!("fixtures/recorded/sample-1m00s-1280x720.mkv");
 
 const PLACED_FILM: &str = "Arrow.Lake.2019.1080p.WEB-DL.DDP5.1.H.265-GROUP";
 const PLACED_EPISODE: &str = "Glass.Harbour.S01E01.1080p.WEB-DL.DDP5.1.H.265-GROUP";
@@ -38,16 +38,21 @@ const ADOPTED_EPISODE: &str = "Copper Fields/Season 01/Copper.Fields.S01E01.720p
 /// Never moved: a Media path left empty is refused, whatever moved out of it.
 const STAYS: &str = "Dim Lantern (2001)/Dim.Lantern.2001.720p.BluRay.x264-OLD.mkv";
 
-/// The sample running `minutes`, 1920x1080, `padding` bytes longer: each file its own size.
+/// The sample running `minutes`, 1280x720, `padding` bytes longer: each file its own size.
 fn video(minutes: f64, padding: usize) -> Vec<u8> {
     let mut bytes = SAMPLE.to_vec();
-    // Duration: element 0x4489, an 8-byte float, in milliseconds.
+    // Duration: element 0x4489, a 4-byte float as mkvmerge writes it, in milliseconds.
     let at = bytes
         .windows(3)
-        .position(|window| window == [0x44, 0x89, 0x88])
+        .position(|window| window == [0x44, 0x89, 0x84])
         .unwrap()
         + 3;
-    bytes[at..at + 8].copy_from_slice(&(minutes * 60_000.0).to_be_bytes());
+    bytes[at..at + 4].copy_from_slice(&((minutes * 60_000.0) as f32).to_be_bytes());
+    // PixelWidth (0xB0) and PixelHeight (0xBA): the recorded sample is 1280x720.
+    for (id, value) in [(0xB0, 1920_u16), (0xBA, 1080)] {
+        let at = bytes.windows(2).position(|w| w == [id, 0x82]).unwrap() + 2;
+        bytes[at..at + 2].copy_from_slice(&value.to_be_bytes());
+    }
     bytes.extend(std::iter::repeat_n(0, padding));
     bytes
 }

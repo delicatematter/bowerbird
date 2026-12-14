@@ -28,13 +28,21 @@ use serde_json::json;
 
 const GB: u64 = 1_000_000_000;
 
-/// A Matroska header running `seconds`: the synthetic sample with its Duration rewritten.
+/// A 1920x1080 Matroska header running `seconds`: the recorded sample with its Duration and
+/// picture rewritten.
 fn mkv(seconds: u32) -> Vec<u8> {
-    let mut bytes = include_bytes!("fixtures/synthetic/sample-1m30s-1920x1080.mkv").to_vec();
-    let id = [0x44, 0x89, 0x88];
-    let at = bytes.windows(id.len()).position(|w| w == id).unwrap() + id.len();
-    // In milliseconds: TimecodeScale is 1 ms.
-    bytes[at..at + 8].copy_from_slice(&(f64::from(seconds) * 1000.0).to_be_bytes());
+    let mut bytes = include_bytes!("fixtures/recorded/sample-1m00s-1280x720.mkv").to_vec();
+    let mut write = |id: &[u8], value: &[u8]| {
+        let at = bytes.windows(id.len()).position(|w| w == id).unwrap() + id.len();
+        bytes[at..at + value.len()].copy_from_slice(value);
+    };
+    // Duration (0x4489, a 4-byte float) in milliseconds: TimecodeScale is 1 ms.
+    write(
+        &[0x44, 0x89, 0x84],
+        &(seconds as f32 * 1000.0).to_be_bytes(),
+    );
+    write(&[0xb0, 0x82], &1920_u16.to_be_bytes());
+    write(&[0xba, 0x82], &1080_u16.to_be_bytes());
     bytes
 }
 
@@ -207,7 +215,7 @@ async fn a_truncated_file_is_refused_with_a_warning() {
         ran.refused,
         [(
             "verify".to_owned(),
-            format!("{}: cut short: 49 B of 148 B", ran.files[0])
+            format!("{}: cut short: 1.9 KB of 5.6 KB", ran.files[0])
         )]
     );
     assert_eq!(ran.placed, Vec::<String>::new());
@@ -215,7 +223,7 @@ async fn a_truncated_file_is_refused_with_a_warning() {
         said(&ran.open),
         [(
             ran.files[0].clone(),
-            "148 B expected, 49 B found".to_owned(),
+            "5.6 KB expected, 1.9 KB found".to_owned(),
             ran.taken[0].clone()
         )],
         "open until a file is placed"

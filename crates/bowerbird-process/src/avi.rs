@@ -169,17 +169,21 @@ fn le32(data: &[u8], at: usize) -> Option<u32> {
 mod tests {
     use super::*;
 
-    const FILM: &[u8] = include_bytes!("../tests/fixtures/synthetic/film-1h52m-720x304.avi");
+    const FILM: &[u8] = include_bytes!("../tests/fixtures/recorded/film-10m20s-576x432.avi");
 
     #[test]
     fn reads_duration_and_picture() {
         let container = read(FILM).unwrap();
-        assert_eq!(container.duration, Some(Duration::from_secs(6720)));
+        // 11165 frames at 18000/1001 a second.
+        assert_eq!(
+            container.duration,
+            Duration::try_from_secs_f64(11165.0 * 1001.0 / 18000.0).ok()
+        );
         assert_eq!(
             container.picture,
             Some(Picture {
-                width: 720,
-                height: 304
+                width: 576,
+                height: 432
             })
         );
     }

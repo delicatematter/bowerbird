@@ -30,7 +30,7 @@ use common::{World, release_from};
 use tokio::sync::watch;
 
 /// Verify reads 1h52m and a 1920x800 picture.
-const FILM: &[u8] = include_bytes!("fixtures/synthetic/film-1h52m-1920x800.avi");
+const FILM: &[u8] = include_bytes!("fixtures/ffmpeg/film-1h52m-1920x800.avi");
 
 /// The Library before Bowerbird saw it, under the Media path: each file and its bytes.
 /// Nothing follows Bowerbird's naming.

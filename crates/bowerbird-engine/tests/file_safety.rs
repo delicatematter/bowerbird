@@ -1475,11 +1475,11 @@ async fn a_scan_while_a_file_is_placed_leaves_it_to_the_placement() {
 }
 
 /// The video every RAR fixture holds, split across three volumes.
-const VIDEO: &[u8] = b"a video's bytes, split across volumes by a tiny volume size";
+const VIDEO: &[u8] = &[0; 2048];
 const VOLUMES: [&[u8]; 3] = [
-    include_bytes!("../../bowerbird-process/tests/fixtures/synthetic/volumes/00.rar"),
-    include_bytes!("../../bowerbird-process/tests/fixtures/synthetic/volumes/01.rar"),
-    include_bytes!("../../bowerbird-process/tests/fixtures/synthetic/volumes/02.rar"),
+    include_bytes!("../../bowerbird-process/tests/fixtures/rar/volumes/1.rar"),
+    include_bytes!("../../bowerbird-process/tests/fixtures/rar/volumes/2.rar"),
+    include_bytes!("../../bowerbird-process/tests/fixtures/rar/volumes/3.rar"),
 ];
 const NFO: &[u8] = b"Dune.2021.1080p.WEB-DL-GROUP nfo";
 const UNPACKED_PATH: &str = "Dune (2021)/Dune (2021) [WEBDL-1080p].mkv";

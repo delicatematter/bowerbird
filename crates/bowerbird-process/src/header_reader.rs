@@ -125,19 +125,19 @@ mod tests {
 
     use super::*;
 
-    const SYNTHETIC: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/synthetic");
+    const RECORDED: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/recorded");
 
     #[tokio::test]
     async fn reads_a_tiny_matroska_file() {
-        let path = Path::new(SYNTHETIC).join("film-1h52m-1920x800.mkv");
+        let path = Path::new(RECORDED).join("episode-21m14s-1280x720.mkv");
         let container = HeaderReader.read(&path).await.unwrap().unwrap();
         assert_eq!(
             container,
             Container {
-                duration: Some(Duration::from_secs(6720)),
+                duration: Some(Duration::from_millis(1_274_496)),
                 picture: Some(Picture {
-                    width: 1920,
-                    height: 800
+                    width: 1280,
+                    height: 720
                 }),
                 ..Container::default()
             }
@@ -180,16 +180,16 @@ mod tests {
     #[tokio::test]
     async fn says_a_file_is_empty_or_cut_short() {
         let dir = tempfile::tempdir().unwrap();
-        let mkv = std::fs::read(Path::new(SYNTHETIC).join("film-1h52m-1920x800.mkv")).unwrap();
+        let mkv = std::fs::read(Path::new(RECORDED).join("episode-21m14s-1280x720.mkv")).unwrap();
         // ftyp, then an mdat that claims 3000 bytes where 100 are.
         let mut mp4 = b"\0\0\0\x14ftypisom\0\0\x02\0isom".to_vec();
         mp4.extend(b"\0\0\x0b\xb8mdat");
         mp4.resize(100, 0);
-        let avi = std::fs::read(Path::new(SYNTHETIC).join("film-1h52m-720x304.avi")).unwrap();
+        let avi = std::fs::read(Path::new(RECORDED).join("film-10m20s-576x432.avi")).unwrap();
         let cases = [
-            ("third.mkv", &mkv[..mkv.len() / 3], Some(148)),
+            ("third.mkv", &mkv[..mkv.len() / 3], Some(5562)),
             ("cut.mp4", &mp4[..], Some(3020)),
-            ("cut.avi", &avi[..200], Some(300)),
+            ("cut.avi", &avi[..200], Some(10240)),
             ("empty.mkv", &[][..], None),
             ("empty.mp4", &[][..], None),
             ("empty.m2ts", &[][..], None),
@@ -207,7 +207,7 @@ mod tests {
         }
         let path = dir.path().join("third.mkv");
         let failure = HeaderReader.read(&path).await.unwrap_err();
-        assert_eq!(failure.to_string(), "49 B of 148 B");
+        assert_eq!(failure.to_string(), "1.9 KB of 5.6 KB");
         // A muxer-written head is cut short too; before its Segment it is unreadable.
         let head = std::fs::read(Path::new(FFMPEG).join("hevc-3840x1608-head.mkv")).unwrap();
         for (keep, why) in [
@@ -280,7 +280,7 @@ mod tests {
     #[tokio::test]
     async fn says_why_a_file_was_not_read() {
         let dir = tempfile::tempdir().unwrap();
-        let avi = std::fs::read(Path::new(SYNTHETIC).join("film-1h52m-720x304.avi")).unwrap();
+        let avi = std::fs::read(Path::new(RECORDED).join("film-10m20s-576x432.avi")).unwrap();
         let mkv = std::fs::read(Path::new(FFMPEG).join("hevc-3840x1608-head.mkv")).unwrap();
         let mp4 = std::fs::read(Path::new(FFMPEG).join("hevc-1920x1080-head.mp4")).unwrap();
         for (name, bytes) in [("film.mkv", &mp4), ("film.mp4", &avi), ("film.avi", &mkv)] {
@@ -299,13 +299,13 @@ mod tests {
 
     #[tokio::test]
     async fn reads_the_title_and_ids_written_into_a_matroska_file() {
-        let path = Path::new(SYNTHETIC).join("die-hard-tagged.mkv");
+        let path = Path::new(FFMPEG).join("tagged-1280x720-head.mkv");
         let container = HeaderReader.read(&path).await.unwrap().unwrap();
         assert_eq!(container.title.as_deref(), Some("Die Hard"));
         assert_eq!(container.year, Some(1988));
         assert_eq!(container.ids.imdb_id.as_deref(), Some("tt0095016"));
         assert_eq!(container.ids.tmdb_id, Some(562));
-        assert_eq!(container.duration, Some(Duration::from_secs(7920)));
+        assert_eq!(container.duration, Some(Duration::from_millis(2211)));
     }
 
     #[tokio::test]
@@ -334,9 +334,9 @@ mod tests {
 
     #[tokio::test]
     async fn reads_avi_from_disk() {
-        let avi = Path::new(SYNTHETIC).join("film-1h52m-720x304.avi");
+        let avi = Path::new(RECORDED).join("film-10m20s-576x432.avi");
         let container = HeaderReader.read(&avi).await.unwrap().unwrap();
-        assert_eq!(container.duration, Some(Duration::from_secs(6720)));
+        assert_eq!(container.duration.map(|d| d.as_secs()), Some(620));
     }
 
     /// An EBML element header with an 8-byte size.
@@ -404,8 +404,8 @@ mod tests {
         let fixtures: [(&str, Reader); 4] = [
             ("ffmpeg/hevc-3840x1608-head.mkv", matroska::read),
             ("ffmpeg/hevc-1920x1080-head.mp4", mp4::read),
-            ("synthetic/die-hard-tagged.mkv", matroska::read),
-            ("synthetic/film-1h52m-1920x800.mkv", matroska::read),
+            ("ffmpeg/tagged-1280x720-head.mkv", matroska::read),
+            ("recorded/episode-21m14s-1280x720.mkv", matroska::read),
         ];
         let mut state = 0x9E37_79B9_7F4A_7C15_u64;
         let mut random = move || {
