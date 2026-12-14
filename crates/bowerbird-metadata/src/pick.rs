@@ -4,6 +4,7 @@ use std::time::Duration;
 use bowerbird_core::plugin::{MetadataSource, TitleMetadata, TitleQuery};
 use bowerbird_core::title::comparable;
 use bowerbird_core::{ErrorKind, OperationError, Title};
+use bowerbird_library::FilesName;
 
 /// What a search for a Want's Title by name comes to.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -217,10 +218,67 @@ pub async fn find(
     }
 }
 
+/// When [`find`] found nothing for an adopted Title's name (`Night Raid 2 ()` holding
+/// `Night Raid Second Strike (2024).mkv`), [`find`] once more by the name its files give;
+/// not when that is the Title's own. Files giving different names make it a question:
+/// guessing one would put the other's files on the wrong Title. The caller checks first
+/// that `miss` found nothing and the Title holds no ids.
+pub async fn find_by_files(
+    source: &dyn MetadataSource,
+    title: &Title,
+    on_disk: &[(u32, u32)],
+    files: FilesName,
+    miss: NoMatch,
+) -> Result<TitleMetadata, NoMatch> {
+    let (name, year) = match files {
+        FilesName::One { name, year } => (name, year.or(title.year)),
+        FilesName::Several(names) => {
+            return Err(NoMatch {
+                reason: format!(
+                    "{}; its files name {} Titles: {}",
+                    miss.reason,
+                    names.len(),
+                    names.join(", ")
+                ),
+                needs_pick: true,
+                kind: ErrorKind::Conflict,
+                ..miss
+            });
+        }
+        FilesName::Nothing => return Err(miss),
+    };
+    if comparable(&name) == comparable(&title.name) && year == title.year {
+        return Err(miss);
+    }
+    let by_files = Title {
+        name,
+        year,
+        ..title.clone()
+    };
+    match find(source, &by_files, on_disk).await {
+        Err(second) if second.not_found() => Err(NoMatch {
+            reason: format!(
+                "{}; by its files' name {}: {}",
+                miss.reason, by_files.name, second.reason
+            ),
+            candidates: if second.candidates.is_empty() {
+                miss.candidates
+            } else {
+                second.candidates
+            },
+            ..second
+        }),
+        found => found,
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    use std::sync::atomic::{AtomicU64, Ordering};
+
     use bowerbird_core::id::TitleId;
     use bowerbird_core::{ExternalIds, Kind};
+    use futures::future::BoxFuture;
 
     use super::*;
 
@@ -547,5 +605,163 @@ mod tests {
             0,
             "nothing on disk, nothing looked up"
         );
+    }
+
+    /// Finds a title whose name contains the query, and counts every call.
+    struct Counting {
+        titles: Vec<TitleMetadata>,
+        calls: AtomicU64,
+    }
+
+    impl MetadataSource for Counting {
+        fn search<'a>(
+            &'a self,
+            query: &'a TitleQuery,
+        ) -> BoxFuture<'a, Result<Vec<TitleMetadata>, OperationError>> {
+            self.calls.fetch_add(1, Ordering::Relaxed);
+            let asked = comparable(&query.name);
+            let found = (self.titles.iter())
+                .filter(|t| t.kind.is_show() == query.kind.is_show())
+                .filter(|t| comparable(&t.name).contains(&asked))
+                .filter(|t| query.year.is_none_or(|year| t.year == Some(year)))
+                .cloned()
+                .collect();
+            Box::pin(std::future::ready(Ok(found)))
+        }
+
+        fn lookup<'a>(
+            &'a self,
+            _kind: Kind,
+            ids: &'a ExternalIds,
+        ) -> BoxFuture<'a, Result<TitleMetadata, OperationError>> {
+            self.calls.fetch_add(1, Ordering::Relaxed);
+            let found = (self.titles.iter())
+                .find(|t| t.ids.tmdb_id == ids.tmdb_id)
+                .cloned()
+                .ok_or_else(|| OperationError::new(ErrorKind::NotFound, "no such id"));
+            Box::pin(std::future::ready(found))
+        }
+
+        fn requests_sent(&self) -> u64 {
+            self.calls.load(Ordering::Relaxed)
+        }
+    }
+
+    fn tmdb_show(name: &str, year: u16, tmdb_id: u64) -> TitleMetadata {
+        TitleMetadata {
+            kind: Kind::Show,
+            ..found(name, year, tmdb_id)
+        }
+    }
+
+    fn catalogue() -> Counting {
+        Counting {
+            titles: vec![
+                found("Night Raid", 2019, 1),
+                found("Night Raid: Second Strike", 2024, 2),
+                tmdb_show("The Lantern Files", 2016, 3),
+                tmdb_show("The Depot", 2015, 4),
+                tmdb_show("The Depot", 1987, 5),
+                tmdb_show("Harbour Lights", 2011, 6),
+            ],
+            calls: AtomicU64::new(0),
+        }
+    }
+
+    fn files(name: &str, year: Option<u16>) -> FilesName {
+        FilesName::One {
+            name: name.into(),
+            year,
+        }
+    }
+
+    /// As the worker matches an adopted Title: its own name, then its files'. The Title's
+    /// tmdb id, or why not, and the calls it took.
+    async fn adopted(
+        name: &str,
+        year: Option<u16>,
+        kind: Kind,
+        by_files: FilesName,
+    ) -> (Result<u64, NoMatch>, u64) {
+        let source = catalogue();
+        let title = Title {
+            kind,
+            ..title(name, year)
+        };
+        let found = match find(&source, &title, &[]).await {
+            Err(miss) if miss.not_found() => {
+                find_by_files(&source, &title, &[], by_files, miss).await
+            }
+            found => found,
+        };
+        let id = found.map(|t| t.ids.tmdb_id.unwrap_or_default());
+        (id, source.requests_sent())
+    }
+
+    #[tokio::test]
+    async fn the_files_name_is_asked_when_the_folders_finds_nothing() {
+        let night_raid = files("Night Raid Second Strike", Some(2024));
+        let (found, calls) = adopted("Night Raid 2", Some(2024), Kind::Film, night_raid).await;
+        assert_eq!((found.unwrap(), calls), (2, 3), "search, search, lookup");
+
+        let lantern = files("The Lantern Files", None);
+        let (found, calls) = adopted("Lantern Files", None, Kind::Show, lantern).await;
+        assert_eq!((found.unwrap(), calls), (3, 3));
+
+        // The folder lacks "The"; the year the scan took from the files tells the two apart.
+        let depot = files("The Depot", Some(2015));
+        let (found, calls) = adopted("Depot", Some(2015), Kind::Show, depot).await;
+        assert_eq!((found.unwrap(), calls), (4, 3));
+    }
+
+    #[tokio::test]
+    async fn a_folder_that_finds_its_title_wins_over_its_files() {
+        let night_raid = files("Night Raid Second Strike", Some(2024));
+        let (found, calls) = adopted("Night Raid", Some(2019), Kind::Film, night_raid).await;
+        assert_eq!((found.unwrap(), calls), (1, 2), "search, lookup");
+
+        // Several fit: a question, never the files' name.
+        let other = files("Harbour Lights", Some(2011));
+        let (found, calls) = adopted("The Depot", None, Kind::Show, other).await;
+        let miss = found.unwrap_err();
+        assert!(miss.needs_pick, "{miss:?}");
+        assert_eq!(calls, 1);
+    }
+
+    #[tokio::test]
+    async fn files_naming_the_title_or_nothing_cost_no_call() {
+        for by_files in [files("Copper Street", Some(2005)), FilesName::Nothing] {
+            let (found, calls) = adopted("Copper Street", Some(2005), Kind::Show, by_files).await;
+            let miss = found.unwrap_err();
+            assert!(miss.not_found() && !miss.needs_pick, "{miss:?}");
+            assert_eq!(calls, 1);
+        }
+    }
+
+    #[tokio::test]
+    async fn files_naming_two_titles_are_a_question_with_the_reason() {
+        let two = FilesName::Several(vec!["Harbour Lights".into(), "Copper Street".into()]);
+        let (found, calls) = adopted("Mixed", None, Kind::Show, two).await;
+        let miss = found.unwrap_err();
+        assert!(miss.needs_pick, "{miss:?}");
+        assert_eq!(
+            miss.reason,
+            "the metadata source found nothing; its files name 2 Titles: Harbour Lights, Copper Street"
+        );
+        assert_eq!(calls, 1, "no call to guess");
+    }
+
+    #[tokio::test]
+    async fn a_files_name_that_finds_nothing_says_both() {
+        let other = files("Nacht Angriff", Some(2024));
+        let (found, calls) = adopted("Night Raid 2", Some(2024), Kind::Film, other).await;
+        let miss = found.unwrap_err();
+        assert!(miss.not_found(), "{miss:?}");
+        assert_eq!(
+            miss.reason,
+            "the metadata source found nothing; by its files' name Nacht Angriff: \
+             the metadata source found nothing"
+        );
+        assert_eq!(calls, 2);
     }
 }

@@ -37,7 +37,7 @@
 **Revisit if:** off-by-one years (cinema versus digital release) leave duplicate Titles, or a Want added without a year (never reused, since its year is NULL) gets downloaded again over the adopted file.
 
 ### The folder decides film or show
-**Chose:** a folder is a show's when it holds a season folder (`Season 01`, `Specials`) or a video named `S01E02`, `1x02` or by air date; the folder names the show (`Show (Year)` or `Show`), the season folder fills in a season the file name lacks. A show's Kind is a guess from the names (air dates: daily show; bare numbers: anime; else show).
+**Chose:** a folder is a show's when it holds a season folder (`Season 01`, `Specials`) or a video named `S01E02`, `1x02` or by air date; the folder names the show (`Show (Year)` or `Show`), the season folder fills in a season the file name lacks. A folder without a year takes the year every episode that gives one agrees on, which tells two shows of one name apart. A show's Kind is a guess from the names (air dates: daily show; bare numbers: anime; else show).
 **Over:** a Kind per Media path, or asking TMDB.
 **Because:** a Media path may hold films and shows alike, and Sonarr and Radarr layouts differ in exactly this. A wrong Kind costs nothing: the Want and the match set it.
 **Revisit if:** films ship with `S01E01`-like names, or show folders without season folders hold films' extras.

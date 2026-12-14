@@ -21,6 +21,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::episode_matcher;
+use crate::files_name::{self, FilesName};
 use crate::film_matcher::{
     self, Clues, Unmatchable, is_disc_file, is_disc_folder, is_main_video, named_folder, regex,
 };
@@ -1567,6 +1568,29 @@ fn show_folder(media_path: &Path, name: &str, inside: Vec<Entry>, walked: &mut W
         walked.unmatched(name, Unmatchable::NoVideo);
         return;
     }
+    let (show, year) = match named_folder(name) {
+        Some((show, year)) => (show, Some(year)),
+        // A folder without a year takes the one its files agree on: it tells apart two
+        // shows of one name.
+        None => {
+            let (files_name, files_year) =
+                match files_name::of_parsed(files.iter().map(|f| &f.parsed)) {
+                    FilesName::One { name, year } => (Some(name), year),
+                    FilesName::Several(_) | FilesName::Nothing => (None, None),
+                };
+            let show = name.trim().trim_end_matches("()").trim_end();
+            // A folder named `()` names nothing: the files' name, or unmatched.
+            let show = match (show.is_empty(), files_name) {
+                (false, _) => show.to_owned(),
+                (true, Some(files_name)) => files_name,
+                (true, None) => {
+                    walked.unmatched(name, Unmatchable::NoShowFolder);
+                    return;
+                }
+            };
+            (show, files_year)
+        }
+    };
     let numbering = show_numbering(&files);
     // Largest first: of two files for one episode, the larger is the episode.
     files.sort_by_key(|file| std::cmp::Reverse(file.bytes));
@@ -1597,10 +1621,6 @@ fn show_folder(media_path: &Path, name: &str, inside: Vec<Entry>, walked: &mut W
         return;
     }
     episodes.sort_by(|a, b| a.path.cmp(&b.path));
-    let (show, year) = match named_folder(name) {
-        Some((show, year)) => (show, Some(year)),
-        None => (name.trim().to_owned(), None),
-    };
     walked.shows.push(FoundShow {
         folder: LibraryPath::new(name),
         // #928: write Kind `show` and the numbering's Tag instead.
@@ -3204,6 +3224,28 @@ mod tests {
                 Err(Unmatchable::NoEpisode),
             ),
             ("Loose.Show.S01E01.720p.mkv", Err(Unmatchable::NoShowFolder)),
+            // A folder without a year takes the one its files agree on.
+            (
+                "Copper Street/Season 01/Copper.Street.2005.S01E01.720p.HDTV.x264-GRP.mkv",
+                Ok(("Copper Street", Some(2005), vec![numbered(1, 1)])),
+            ),
+            (
+                "Copper Street/Season 01/Copper.Street.2005.S01E02.720p.HDTV.x264-GRP.mkv",
+                Ok(("Copper Street", Some(2005), vec![numbered(1, 2)])),
+            ),
+            (
+                "Harbour Lights ()/Harbour.Lights.S01E01.mkv",
+                Ok(("Harbour Lights", None, vec![numbered(1, 1)])),
+            ),
+            // Two shows in one folder: neither's year.
+            (
+                "Mixed/Harbour.Lights.2011.S01E01.mkv",
+                Ok(("Mixed", None, vec![numbered(1, 1)])),
+            ),
+            (
+                "Mixed/Copper.Street.2005.S01E02.mkv",
+                Ok(("Mixed", None, vec![numbered(1, 2)])),
+            ),
         ];
         let dir = tempfile::tempdir().unwrap();
         for (i, (path, _)) in cases.iter().enumerate() {
@@ -3242,8 +3284,11 @@ mod tests {
         assert_eq!(
             kinds,
             [
+                ("Copper Street", Kind::Show),
                 ("Fargo", Kind::Show),
                 ("Frieren", Kind::Anime),
+                ("Harbour Lights", Kind::Show),
+                ("Mixed", Kind::Show),
                 ("Severance", Kind::Show),
                 ("The Daily Show", Kind::DailyShow),
                 ("The Office (US)", Kind::Show),

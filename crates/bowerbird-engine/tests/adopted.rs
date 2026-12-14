@@ -65,6 +65,7 @@ fn catalogue() -> Arc<dyn MetadataSource> {
             film("Halloween", 2007, 2082, "tt0373883"),
             film("Halloween", 2007, 900_001, "tt9000001"),
             film("Die Hard", 1988, 562, "tt0095016"),
+            film("Night Raid Second Strike", 2024, 900_002, "tt9000002"),
         ],
     })
 }
@@ -125,7 +126,12 @@ impl Harness {
 
     /// As a scan adopts a film: a Title by name and year, its Part, a file on disk.
     async fn adopt(&self, name: &str, year: u16, ids: ExternalIds) -> TitleId {
-        let name = name.to_owned();
+        let path = format!("{name} ({year})/{name}.mkv");
+        self.adopt_at(name, year, ids, &path).await
+    }
+
+    async fn adopt_at(&self, name: &str, year: u16, ids: ExternalIds, path: &str) -> TitleId {
+        let (name, path) = (name.to_owned(), path.to_owned());
         self.store
             .call(move |c| {
                 let (title_id, _) =
@@ -139,7 +145,7 @@ impl Harness {
                     c,
                     &part_id,
                     "films",
-                    &format!("{name} ({year})/{name}.mkv"),
+                    &path,
                     4,
                     r#"{"source":"web_dl","resolution":"1080p","modifier":null}"#,
                 )?;
@@ -200,6 +206,23 @@ async fn one_fit_by_name_and_year_gets_its_ids_poster_and_tags() {
         .await
         .unwrap();
     assert_eq!(listed["adopted_waiting"], 0, "{listed:#}");
+}
+
+/// #1032: the folder's name finds nothing; the file's finds the film.
+#[tokio::test]
+async fn a_folder_name_that_finds_nothing_tries_the_files() {
+    let h = Harness::new(1);
+    let engine = h.engine();
+    let path = "Night Raid 2 ()/Night Raid Second Strike (2024).mkv";
+    let id = h
+        .adopt_at("Night Raid 2", 2024, ExternalIds::default(), path)
+        .await;
+
+    engine.match_adopted_at(now()).await.unwrap();
+
+    let title = h.title(&id).await;
+    assert_eq!(title.name, "Night Raid Second Strike");
+    assert_eq!(title.ids.tmdb_id, Some(900_002), "{title:?}");
 }
 
 #[tokio::test]

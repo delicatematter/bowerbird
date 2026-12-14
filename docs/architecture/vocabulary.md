@@ -217,6 +217,7 @@ Rust `Stage`, column `stage`. Fixed, in this order.
 | Library scan | `LibraryScan`, `MediaPathScan` | `library_scan`, `library_scanned`, `first_adopted`, `first_unmatched`, `first_gone` | Walking the Media paths: adopt what is new, mark what is gone. |
 | Clues | `Clues`, `recognise` | | What a film file says about itself beyond its name: container tags or an `.nfo`. |
 | Season folder | | `season_folder` | A show folder's subfolder holding one season. |
+| Files' name | `FilesName`, `files_name`, `find_by_files` | | The name and year a Title's video file names give, tried when its own name finds nothing. |
 | File numbering | `FileNumbering` | | Which Part of a show a file names: a Part number, an Air date or an Absolute number. |
 | Scan refusal | `ScanRefusal`, `ScanRefusalCause` | `refused`, `scan_refused`, `too_many_gone`, `empty`, `missing`, `unreadable`, `overlap`, `failed` | Why a scan changed nothing in a Media path. Not a Refusal. |
 | Unmatchable | `Unmatchable`, `Unmatched`, `MediaPathUnmatched` | `unmatched`, `reason`, `library_unmatched`, `under`, `waiting` | Why a scan left a file alone. |

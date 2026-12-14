@@ -1122,7 +1122,29 @@ impl Engine {
         let source = self.inner.plugins.metadata_source.as_ref();
         // Other callers' requests meanwhile count too: on the safe side.
         let before = source.requests_sent();
-        let found = bowerbird_metadata::find(source, &title, &on_disk).await;
+        let found = match bowerbird_metadata::find(source, &title, &on_disk).await {
+            Err(miss) if miss.not_found() && title.ids.is_empty() => {
+                let id = title.id.clone();
+                let files = self
+                    .inner
+                    .store
+                    .call(move |c| bowerbird_library::media_file::live_of_title(c, &id))
+                    .await;
+                match files {
+                    Ok(files) => {
+                        let paths = files.iter().map(|file| file.path.as_str());
+                        let files = bowerbird_library::files_name(title.kind, paths);
+                        bowerbird_metadata::find_by_files(source, &title, &on_disk, files, miss)
+                            .await
+                    }
+                    Err(error) => {
+                        let calls = source.requests_sent().saturating_sub(before);
+                        return (u32::try_from(calls).unwrap_or(u32::MAX), Err(error));
+                    }
+                }
+            }
+            found => found,
+        };
         let calls = source.requests_sent().saturating_sub(before);
         let calls = u32::try_from(calls).unwrap_or(u32::MAX);
         (calls, self.settle_adopted(title.id, found, now).await)

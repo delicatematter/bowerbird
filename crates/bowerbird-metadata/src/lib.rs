@@ -17,5 +17,5 @@ pub use operations::{
     TitleSearchInput, TitleSearchOutput, WantMatch, WantMatchInput, WantMatchOutput, refresh,
     register,
 };
-pub use pick::{NoMatch, Pick, find, pick};
+pub use pick::{NoMatch, Pick, find, find_by_files, pick};
 pub use sources::{Sources, Watched};

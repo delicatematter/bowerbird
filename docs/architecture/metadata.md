@@ -38,6 +38,12 @@ TMDB's terms (read once at themoviedb.org/api-terms-of-use, 2026-12-12) ask for 
 **Because:** a person's films should get Tags, ids and posters without asking (#159 8.6), but hundreds at once must not hammer the source (#159 7.4). Keeping the queue in the store resumes it after a restart. A match that names a Title already held under another row is left with that reason: merging two rows that may both hold files is a person's call.
 **Revisit if:** many adopted Titles need a pick: the list becomes a queue for a person.
 
+### A folder name that finds nothing tries the files' name
+**Chose:** when the search for an adopted Title's name finds nothing, the worker searches once more by the name its video files give (`files_name`), only if that differs from the Title's. When files give different names, the Title needs a pick, and the reason lists the names (#1032).
+**Over:** the files' name first; the most common name among files that disagree; searching every name the files give.
+**Because:** Sonarr and Radarr named most folders from the source, so the folder is right far more often. But a working name (`Night Raid 2 ()`) or a dropped "The" left whole shows unmatched. A folder holding two shows puts one show's files on the wrong Title whichever name wins. The extra search is spent only on a Title that found nothing.
+**Revisit if:** many Titles need a pick because one stray file disagrees.
+
 ### Adopted Titles have their own budget, counted in requests
 **Chose:** a token bucket of 100 calls a minute (capped at the lowest `rate_limit.per_minute` of the chosen Metadata sources; burst 10), spent by the requests each match sent past the File cache (`MetadataSource::requests_sent`, counted by each source's own client), run by its own worker loop every second. Wants and show refreshes keep the one-a-minute match pacer and go first in `Engine::pace_at`.
 **Over:** the shared match pacer (a thousand Titles would take most of a day); one budget per Title; the HTTP rate limiter alone; an estimate of TMDB's request shape, which charged Skyhook and Radarr's metadata service for calls they never make.

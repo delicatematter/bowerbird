@@ -3,6 +3,7 @@
 //! Title and Tag operations.
 
 mod episode_matcher;
+mod files_name;
 mod film_matcher;
 pub mod gauges;
 pub mod guard;
@@ -19,6 +20,7 @@ mod scan_refusal;
 mod unmatched;
 
 pub use bowerbird_store::want::TitleSummary;
+pub use files_name::{FilesName, files_name};
 pub use film_matcher::{Unmatchable, is_main_video, is_sample};
 pub use library_scan::{
     FEATURE_LENGTH, LibraryScan, LibraryScanInput, LibraryScanOutput, LibraryUnmatched,
