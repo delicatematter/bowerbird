@@ -16,11 +16,11 @@ use bowerbird_core::fake::{FakeFeed, FakeMetadataSource};
 use bowerbird_core::id::{IndexerId, ProfileId, ReleaseId, TitleId, UserId};
 use bowerbird_core::plugin::{
     ClientDownloadId, DownloadFigures, DownloadFile, DownloadState, PartMetadata, ReleaseDates,
-    TitleMetadata,
+    TitleMetadata, TorrentFile,
 };
 use bowerbird_core::{
-    CallContext, Caller, DownloadLink, ErrorKind, Event, ExternalIds, Kind, OperationError,
-    PartState, RefusalCause, Registry, Release, Scope,
+    CallContext, Caller, DownloadLink, ErrorKind, Event, ExternalIds, InfoHash, Kind,
+    OperationError, PartState, RefusalCause, Registry, Release, Scope, TorrentHashes,
 };
 use bowerbird_engine::{Engine, Plugins};
 use bowerbird_store::want::{self, NewWant};
@@ -49,7 +49,7 @@ fn names(of: Of) -> [&'static str; 2] {
     }
 }
 
-fn release(name: &str) -> Release {
+fn release(name: &str, info_hash: Option<&InfoHash>) -> Release {
     Release {
         id: ReleaseId::of(&IndexerId::new("fake"), name),
         indexer_id: IndexerId::new("fake"),
@@ -64,7 +64,7 @@ fn release(name: &str) -> Release {
         published_at: None,
         ids: ExternalIds::default(),
         info_url: None,
-        info_hash: None,
+        info_hash: info_hash.cloned(),
         seed_rule: None,
     }
 }
@@ -105,18 +105,18 @@ struct Offered {
     engine: Engine,
     title_id: TitleId,
     names: [&'static str; 2],
+    feed: Arc<FakeFeed>,
     events: broadcast::Receiver<bowerbird_core::LoggedEvent>,
 }
 
-/// A missing film or episode offered both of [`names`]; nothing added yet.
-async fn offered(of: Of, world: World) -> Offered {
+/// A missing film or episode offered both of [`names`], each listed with `info_hash`;
+/// nothing added yet.
+async fn offered(of: Of, world: World, info_hash: Option<&InfoHash>) -> Offered {
     let names = names(of);
+    let feed = FakeFeed::finding(names.iter().map(|name| release(name, info_hash)).collect());
     let plugins = Plugins {
         metadata_source: ferrowind(),
-        indexers: common::indexers(vec![(
-            "fake",
-            FakeFeed::finding(names.iter().map(|name| release(name)).collect()),
-        )]),
+        indexers: common::indexers(vec![("fake", feed.clone())]),
         profiles: common::profiles(serde_json::json!({"up": {
             "levels": [{ "resolution": "1080p" }, { "resolution": "720p" }],
             "choose_after_hours": 0,
@@ -159,6 +159,7 @@ async fn offered(of: Of, world: World) -> Offered {
         engine,
         title_id,
         names,
+        feed,
         events,
     }
 }
@@ -275,7 +276,7 @@ const BOTH: [Of; 2] = [Of::Film, Of::Episode];
 #[tokio::test]
 async fn an_add_the_client_refuses_tries_the_next() {
     for of in BOTH {
-        let mut offered = offered(of, World::new()).await;
+        let mut offered = offered(of, World::new(), None).await;
         offered.world.client.fail_adds_of(
             offered.names[0],
             OperationError::new(
@@ -297,7 +298,7 @@ async fn an_add_the_client_refuses_tries_the_next() {
 #[tokio::test]
 async fn a_download_the_client_reports_failed_tries_the_next() {
     for of in BOTH {
-        let mut offered = offered(of, World::new()).await;
+        let mut offered = offered(of, World::new(), None).await;
         offered.tick().await;
         offered.world.client.set_status(
             &id(1),
@@ -316,7 +317,7 @@ async fn a_download_the_client_reports_failed_tries_the_next() {
 #[tokio::test]
 async fn a_download_vanished_from_the_client_tries_the_next() {
     for of in BOTH {
-        let mut offered = offered(of, World::new()).await;
+        let mut offered = offered(of, World::new(), None).await;
         offered.tick().await;
         offered.world.client.forget(&id(1));
         offered.tick().await;
@@ -332,7 +333,7 @@ async fn a_download_vanished_from_the_client_tries_the_next() {
 #[tokio::test]
 async fn a_download_far_smaller_than_promised_tries_the_next() {
     for of in BOTH {
-        let mut offered = offered(of, World::new()).await;
+        let mut offered = offered(of, World::new(), None).await;
         offered.tick().await;
         // Under a quarter of the 4 GB promised.
         let file = DownloadFile {
@@ -351,7 +352,7 @@ async fn a_download_far_smaller_than_promised_tries_the_next() {
 #[tokio::test]
 async fn a_download_without_progress_past_the_give_up_time_tries_the_next() {
     for of in BOTH {
-        let mut offered = offered(of, World::new()).await;
+        let mut offered = offered(of, World::new(), None).await;
         tokio::time::pause();
         offered.tick().await;
         let status = |state, bytes_done| {
@@ -392,7 +393,7 @@ async fn a_download_without_progress_past_the_give_up_time_tries_the_next() {
 #[tokio::test]
 async fn a_download_not_yet_listed_after_its_add_has_not_vanished() {
     for of in BOTH {
-        let mut offered = offered(of, World::new()).await;
+        let mut offered = offered(of, World::new(), None).await;
         tokio::time::pause();
         offered.world.client.add_unlisted(true);
         offered.tick().await;
@@ -429,7 +430,7 @@ async fn a_download_not_yet_listed_after_its_add_has_not_vanished() {
 #[tokio::test]
 async fn a_download_never_listed_for_a_minute_has_vanished() {
     for of in BOTH {
-        let mut offered = offered(of, World::new()).await;
+        let mut offered = offered(of, World::new(), None).await;
         tokio::time::pause();
         offered.world.client.add_unlisted(true);
         offered.tick().await;
@@ -447,5 +448,64 @@ async fn a_download_never_listed_for_a_minute_has_vanished() {
             )
             .await;
         tokio::time::resume();
+    }
+}
+
+/// A v1 torrent file with one made-up file in it.
+fn torrent_file() -> TorrentFile {
+    let mut file = b"d4:infod6:lengthi12e4:name5:a.mkv12:piece lengthi16384e6:pieces20:".to_vec();
+    file.extend_from_slice(&[7; 20]);
+    file.extend_from_slice(b"ee");
+    TorrentFile(file)
+}
+
+#[tokio::test]
+async fn a_torrent_file_other_than_the_listed_one_tries_the_next() {
+    let other: InfoHash = "000102030405060708090a0b0c0d0e0f10111213".parse().unwrap();
+    for of in BOTH {
+        let mut offered = offered(of, World::new(), Some(&other)).await;
+        let [first, second] = offered.names;
+        offered
+            .feed
+            .torrents
+            .lock()
+            .unwrap()
+            .insert(first.to_owned(), torrent_file());
+        offered.tick().await;
+        let reason = "the file is not the torrent that was listed";
+        assert_eq!(
+            offered.refused(),
+            [(
+                first.to_owned(),
+                RefusalCause::WrongTorrent,
+                reason.to_owned()
+            )],
+            "{of:?}: one release_refused"
+        );
+        assert_eq!(
+            offered.added(),
+            [second],
+            "{of:?}: never sent, the next tried"
+        );
+        assert_eq!(offered.part_state().await, PartState::Downloading, "{of:?}");
+    }
+}
+
+#[tokio::test]
+async fn a_torrent_file_matching_the_listed_hash_is_added() {
+    let file = torrent_file();
+    let listed = TorrentHashes::of(&file.0).unwrap().best().clone();
+    for of in BOTH {
+        let mut offered = offered(of, World::new(), Some(&listed)).await;
+        let first = offered.names[0];
+        offered
+            .feed
+            .torrents
+            .lock()
+            .unwrap()
+            .insert(first.to_owned(), file.clone());
+        offered.tick().await;
+        assert_eq!(offered.refused(), [], "{of:?}");
+        assert_eq!(offered.added(), [first], "{of:?}");
     }
 }

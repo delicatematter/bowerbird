@@ -15,8 +15,6 @@ reqwest = { workspace = true, features = ["form", "query", "multipart"] }
 schemars.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-sha1.workspace = true
-sha2.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
 tracing.workspace = true
@@ -25,6 +23,8 @@ url.workspace = true
 [dev-dependencies]
 bowerbird-secrets = { workspace = true, features = ["testing"] }
 axum.workspace = true
+sha1.workspace = true
+sha2.workspace = true
 tempfile.workspace = true
 
 [lints]

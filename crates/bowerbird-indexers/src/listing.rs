@@ -38,6 +38,8 @@ pub struct Listing {
     pub ids: Option<ListingIds>,
     #[serde(default)]
     pub info_url: Option<String>,
+    /// 40 hex digits: the v1 info hash, or the v2 one cut to 20 bytes. A fetched torrent
+    /// file whose hash differs refuses the Release.
     #[serde(default)]
     pub info_hash: Option<String>,
     /// The site's hit-and-run rule; seeding waits for it.

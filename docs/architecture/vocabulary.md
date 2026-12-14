@@ -203,7 +203,7 @@ Rust `Stage`, column `stage`. Fixed, in this order.
 | Seeding out | `SeedingOut`, `seeding::seed_out`, `job::Seeding` (`placed: false`) | `job.seeding_out`, `refusal_list.seeding` | A complete Download refused or cancelled with nothing placed from it, kept in the client only until its seed rule is met. The Job lets go of it (`Engine::let_go`), as it lets go of a Part it gives back. |
 | Step outcome | `StepOutcome` | `outcome` | `ok`, `accepted`, `rejected` or `failed`. |
 | Refusal | `Refusal`, `RefusalId`, `Untried` | `refusal`, `refusal_id`, `refusal_list`, `refusal_clear`, `refusal_cleared`, `untried`, `keep` | A Release refused for a Part, with the reason; Decide never takes it for that Part again. Not a Rule's reject. |
-| Refusal cause | `RefusalCause` | `cause` | Why a Release was refused, in one word: `not_added`, `failed`, `stalled`, `vanished`, `short`, `processor`, `verify`, `no_video`, `wrong_video`, `unchecked`. |
+| Refusal cause | `RefusalCause` | `cause` | Why a Release was refused, in one word: `not_added`, `failed`, `stalled`, `vanished`, `short`, `processor`, `verify`, `no_video`, `wrong_video`, `unchecked`, `wrong_torrent`. |
 
 ## Placement
 
@@ -317,7 +317,7 @@ The data the plugin-point traits take and return. `Release`, `ParsedRelease`, `P
 | Profile check | `ProfileCheck`, `LevelCheck` | `profile_check`, `release_name`, `part_count`, `lacked`, `why` | Judging a release name or Quality against a Profile, Level by Level. |
 | Upgrade | `CompiledProfile::upgrade`, `Upgrade` | `upgrade`, `is_upgrade`, `upgrading`, `wants_better`, `kept` | A Release that replaces a media file: a higher Level, or on target where the file is not. |
 | Client download id | `ClientDownloadId` | `client_download_id` | A download client's own id for a Download. |
-| Info hash | `InfoHash`, `Release::info_hash` | `info_hash`, `info_hashes` | A torrent's v1 id, lowercase hex; for v2 or hybrid, the SHA-256 one cut to 20 bytes (#457). |
+| Info hash | `InfoHash`, `Release::info_hash`, `TorrentHashes` | `info_hash`, `info_hashes` | A torrent's v1 id, lowercase hex; for v2 or hybrid, the SHA-256 one cut to 20 bytes (#457). A hybrid has both; `TorrentHashes` is the hashes a torrent file carries. |
 | Download figures | `DownloadFigures` | `reported_state`, `bytes`, `bytes_done`, `bytes_per_second`, `upload_bytes_per_second`, `seconds_left`, `seeders`, `leechers`, `bytes_downloaded`, `bytes_uploaded`, `ratio` | What a client reports of a Download beyond state and progress. |
 | Download state | `DownloadState` | `state` | `queued`, `downloading`, `paused`, `completed`, `failed`. |
 | Download progress | `DownloadProgress` | `Job::download`, `downloads`, `reported_at` | A running Download as its client last reported it, with its Parts. |

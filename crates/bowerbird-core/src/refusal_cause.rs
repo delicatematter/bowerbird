@@ -25,5 +25,7 @@ text_enum! {
         /// Its video's container is not read (a disc image, WMV, …) and
         /// `engine.place_unchecked` is off.
         Unchecked = "unchecked",
+        /// The fetched torrent file's info hash is not the one its Indexer listed.
+        WrongTorrent = "wrong_torrent",
     }
 }

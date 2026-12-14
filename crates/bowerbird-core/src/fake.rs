@@ -13,7 +13,7 @@ use crate::plugin::{
     ClientDownload, ClientDownloadId, Container, ContainerReader, DestinationPath, DownloadClient,
     DownloadFigures, DownloadFile, DownloadState, FeedPage, FetchedLink, IndexerProtocol,
     MetadataSource, PageToken, Placed, PlacementMethod, Placer, Processed, Processor, ReadFailure,
-    RemoveFiles, SearchQuery, SourcePath, TitleMetadata, TitleQuery,
+    RemoveFiles, SearchQuery, SourcePath, TitleMetadata, TitleQuery, TorrentFile,
 };
 use crate::release::Release;
 use crate::title::{ExternalIds, Kind};
@@ -79,6 +79,7 @@ pub const PAGE: usize = 10;
 
 /// An Indexer as the engine sees it: a Feed newest first in pages of [`PAGE`], and
 /// searches that find `found` whatever the query, or fail while `down`. Records both.
+/// A Release named in `torrents` is fetched as that file, any other as its magnet.
 #[derive(Debug, Default)]
 pub struct FakeFeed {
     pub has_feed: bool,
@@ -88,6 +89,7 @@ pub struct FakeFeed {
     pub found: Mutex<Vec<Release>>,
     pub down: Mutex<bool>,
     pub priority: Option<u32>,
+    pub torrents: Mutex<HashMap<String, TorrentFile>>,
 }
 
 impl FakeFeed {
@@ -188,7 +190,10 @@ impl IndexerProtocol for FakeFeed {
         &'a self,
         release: &'a Release,
     ) -> BoxFuture<'a, Result<FetchedLink, OperationError>> {
-        magnet_link(release)
+        match lock(&self.torrents).get(&release.name) {
+            Some(file) => future::ready(Ok(FetchedLink::Torrent(file.clone()))).boxed(),
+            None => magnet_link(release),
+        }
     }
 }
 

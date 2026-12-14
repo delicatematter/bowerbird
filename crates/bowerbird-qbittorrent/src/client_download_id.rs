@@ -3,10 +3,8 @@
 //! v2 or hybrid torrent's is its SHA-256 info hash cut to 20 bytes (libtorrent's
 //! `get_best`), and `torrents/info?hashes=` finds it by nothing else: seen on 5.3.1, #457.
 
-use bowerbird_core::InfoHash;
 use bowerbird_core::plugin::ClientDownloadId;
-use sha1::{Digest, Sha1};
-use sha2::Sha256;
+use bowerbird_core::{InfoHash, TorrentHashes};
 
 /// From `xt=urn:btmh:1220…` (v2) before `xt=urn:btih:` (v1, hex or base32), as a hybrid
 /// magnet carries both. `None` when it has neither.
@@ -41,15 +39,8 @@ pub(crate) fn from_magnet(magnet: &str) -> Option<ClientDownloadId> {
     })
 }
 
-/// Hashes the bencoded `info` dictionary exactly as the file holds it.
 pub(crate) fn from_torrent(torrent: &[u8]) -> Option<ClientDownloadId> {
-    let info = dict_value(torrent, b"info")?;
-    if dict_value(info, b"meta version") == Some(b"i2e") {
-        let id: [u8; 20] = Sha256::digest(info)[..20].try_into().ok()?;
-        return Some(InfoHash::from(id).into());
-    }
-    dict_value(info, b"pieces")?;
-    Some(InfoHash::from(<[u8; 20]>::from(Sha1::digest(info))).into())
+    TorrentHashes::of(torrent).map(|hashes| hashes.best().clone().into())
 }
 
 /// RFC 4648 base32, upper or lower case, no padding: 32 characters to 20 bytes.
@@ -71,54 +62,6 @@ fn base32(text: &str) -> Option<Vec<u8>> {
         }
     }
     Some(bytes)
-}
-
-/// Deep enough for any real torrent, shallow enough that a hostile file cannot overflow
-/// the stack.
-const MAX_DEPTH: usize = 32;
-
-/// The raw bytes of `wanted`'s value in the dictionary `dict`.
-fn dict_value<'a>(dict: &'a [u8], wanted: &[u8]) -> Option<&'a [u8]> {
-    if dict.first() != Some(&b'd') {
-        return None;
-    }
-    let mut at = 1;
-    while dict.get(at) != Some(&b'e') {
-        let (key, value_start) = string(dict, at)?;
-        let value_end = skip(dict, value_start, 0)?;
-        if key == wanted {
-            return dict.get(value_start..value_end);
-        }
-        at = value_end;
-    }
-    None
-}
-
-/// A byte string at `at`: its contents and the index after it.
-fn string(data: &[u8], at: usize) -> Option<(&[u8], usize)> {
-    let colon = at + data.get(at..)?.iter().position(|&b| b == b':')?;
-    let len: usize = std::str::from_utf8(&data[at..colon]).ok()?.parse().ok()?;
-    let end = colon.checked_add(1)?.checked_add(len)?;
-    Some((data.get(colon + 1..end)?, end))
-}
-
-/// The index after the value at `at`.
-fn skip(data: &[u8], at: usize, depth: usize) -> Option<usize> {
-    if depth > MAX_DEPTH {
-        return None;
-    }
-    match data.get(at)? {
-        b'i' => Some(at + data.get(at..)?.iter().position(|&b| b == b'e')? + 1),
-        b'l' | b'd' => {
-            let mut next = at + 1;
-            while *data.get(next)? != b'e' {
-                next = skip(data, next, depth + 1)?;
-            }
-            Some(next + 1)
-        }
-        b'0'..=b'9' => string(data, at).map(|(_, end)| end),
-        _ => None,
-    }
 }
 
 #[cfg(test)]
@@ -174,41 +117,16 @@ mod tests {
         let listed: serde_json::Value =
             serde_json::from_slice(&recorded("torrents_info_hybrid.json")).unwrap();
         assert_eq!(listed[0]["hash"], HYBRID_ID, "the id qBittorrent lists");
-        assert_eq!(from_torrent(&recorded("hybrid.torrent")), id(HYBRID_ID));
-    }
-
-    #[test]
-    fn a_v2_only_torrent_is_known_by_its_truncated_v2_hash() {
-        let info = b"d12:meta versioni2e4:name5:a.mkv12:piece lengthi16384ee";
-        let mut torrent = b"d4:info".to_vec();
-        torrent.extend_from_slice(info);
-        torrent.push(b'e');
-        let full = Sha256::digest(info);
-        let expected: String = full[..20].iter().map(|b| format!("{b:02x}")).collect();
-        assert_eq!(from_torrent(&torrent), id(&expected));
-    }
-
-    #[test]
-    fn torrent_hashes_the_info_bytes_as_written() {
-        let mut info = b"d6:lengthi12e4:name5:a.mkv12:piece lengthi16384e6:pieces20:".to_vec();
-        info.extend_from_slice(&[0; 20]);
-        info.push(b'e');
-        let mut torrent = b"d8:announce14:http://t.local7:comment3:hi!4:info".to_vec();
-        torrent.extend_from_slice(&info);
-        torrent.extend_from_slice(b"3:zzzli1eee");
-        let hash = from_torrent(&torrent).unwrap();
-        // Computed independently with Python's hashlib over `info`.
-        assert_eq!(hash.as_str(), "1a3c30ac00d8304cde81bb6bdc5679b22ccfd8c8");
-    }
-
-    #[test]
-    fn rejects_broken_or_hostile_torrents() {
-        assert_eq!(from_torrent(b"<html>not a torrent</html>"), None);
-        assert_eq!(from_torrent(b"d4:infod4:name"), None);
-        assert_eq!(from_torrent(b"d4:info99999999999999999999999:x"), None);
-        let v1_without_pieces = b"d4:infod4:name5:a.mkvee";
-        assert_eq!(from_torrent(v1_without_pieces), None);
-        let deep = format!("d4:info{}", "l".repeat(10_000));
-        assert_eq!(from_torrent(deep.as_bytes()), None);
+        let hybrid = recorded("hybrid.torrent");
+        assert_eq!(from_torrent(&hybrid), id(HYBRID_ID));
+        let hashes = TorrentHashes::of(&hybrid).unwrap();
+        assert!(
+            hashes.matches(&HYBRID_V1.parse().unwrap()),
+            "listed by its v1 hash"
+        );
+        assert!(
+            hashes.matches(&HYBRID_ID.parse().unwrap()),
+            "listed by its cut v2 hash"
+        );
     }
 }

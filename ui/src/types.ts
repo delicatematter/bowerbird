@@ -804,6 +804,10 @@ export type ListedScript = {
 export type Listing = {
   bytes: number | null;
   ids: ListingIds | null;
+  /**
+   * 40 hex digits: the v1 info hash, or the v2 one cut to 20 bytes. A fetched torrent
+   * file whose hash differs refuses the Release.
+   */
   info_hash: string | null;
   info_url: string | null;
   leechers: number | null;
@@ -1690,7 +1694,7 @@ export type Refusal = {
  * Why a Release was refused, as one word: what `bowerbird_refusals_total` counts by.
  * The Refusal's reason says the rest.
  */
-export type RefusalCause = "stalled" | "not_added" | "failed" | "vanished" | "short" | "processor" | "verify" | "no_video" | "wrong_video" | "unchecked";
+export type RefusalCause = "stalled" | "not_added" | "failed" | "vanished" | "short" | "processor" | "verify" | "no_video" | "wrong_video" | "unchecked" | "wrong_torrent";
 
 /** A Refusal's id, `refusal_` and 17 letters or digits. */
 export type RefusalId = string;

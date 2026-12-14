@@ -10,12 +10,13 @@ use bowerbird_core::id::{
 };
 use bowerbird_core::plugin::{
     ClientDownload, ClientDownloadId, ClientState, Container, DestinationPath, DownloadClient,
-    DownloadFile, DownloadProgress, DownloadState, FailingCause, Placed, PlacementMethod,
-    Processed, RemoveFiles, Retire, SearchQuery, SourcePath, TitleMetadata, Unchecked, unchecked,
+    DownloadFile, DownloadProgress, DownloadState, FailingCause, FetchedLink, Placed,
+    PlacementMethod, Processed, RemoveFiles, Retire, SearchQuery, SourcePath, TitleMetadata,
+    Unchecked, unchecked,
 };
 use bowerbird_core::{
     ErrorKind, Event, EventBus, Kind, Library, NotSearched, Nudge, Numbering, OperationError, Part,
-    PartState, RefusalCause, Release, Title, Want, WarningKind, date,
+    PartState, RefusalCause, Release, Title, TorrentHashes, Want, WarningKind, date,
 };
 use bowerbird_library::guard::{self, Clearance, Cleared, Guard, Overwrite};
 use bowerbird_library::media_file::Header;
@@ -2596,6 +2597,24 @@ impl Engine {
                 format!("its Indexer {indexer_id} is no longer in Config"),
             )),
         };
+        if let (Some(listed), Ok(FetchedLink::Torrent(file))) = (&release.info_hash, &fetched)
+            && TorrentHashes::of(&file.0).is_some_and(|hashes| !hashes.matches(listed))
+        {
+            self.indexer_worked(indexer_id, Worked::Link).await;
+            return self
+                .refuse_all(
+                    job,
+                    title,
+                    held,
+                    release,
+                    Stage::Fetch,
+                    (
+                        RefusalCause::WrongTorrent,
+                        "the file is not the torrent that was listed".to_owned(),
+                    ),
+                )
+                .await;
+        }
         let added = match fetched {
             Ok(fetched) => {
                 let added = client.add(release, fetched).await;

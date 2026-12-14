@@ -247,3 +247,9 @@
 **Over:** the Download client GETting the link itself; reqwest's own redirects.
 **Because:** a site that wants its cookie or a header on the download only works this way, and the secrets stay with the Indexer. reqwest keeps custom headers across hosts and sends the previous address, key and all, as `Referer`. Without its Indexer a marked link cannot be filled, and a Job waiting for a removed Indexer would wait for good.
 **Revisit if:** removing and re-adding an Indexer while its Jobs are mid-grab turns out common.
+
+### A fetched torrent file is checked against the listed hash
+**Chose:** when a Listing gives `info_hash` and the fetched torrent file's hash differs, the Release is refused (`wrong_torrent`) before the client sees it. The hashes are compared by `TorrentHashes::matches`. A magnet and a file that is no torrent are not checked.
+**Over:** comparing only v1 hashes; also checking a magnet's `xt`.
+**Because:** a site may list a hybrid or v2 torrent by either hash, and a cut v2 hash is how libtorrent and qBittorrent show one. A magnet is the Listing's own link or one the site redirected to, never a file served in place of another; a non-torrent the client refuses already.
+**Revisit if:** a site redirects a link to a magnet of another torrent.

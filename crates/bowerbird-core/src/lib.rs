@@ -28,6 +28,7 @@ pub mod storage;
 pub mod tag;
 mod text_enum;
 pub mod title;
+mod torrent_hashes;
 pub mod url_field;
 pub mod want;
 pub mod warning;
@@ -57,6 +58,7 @@ pub use storage::{FilesystemPreset, Storage};
 pub use tag::{Tag, TagOrigin};
 pub use text_enum::UnknownVariant;
 pub use title::{ExternalIds, Kind, Numbering, Title};
+pub use torrent_hashes::TorrentHashes;
 pub use want::{
     Announced, CollectedRelease, Collecting, FileNumbering, Judged, NotSearched, PartActivity,
     PartChange, PartNumber, RunningJob, Scope, Selection, Want, WantDetail, WantFacts,
