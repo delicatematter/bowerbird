@@ -7,7 +7,10 @@ use bowerbird_secrets::Secrets;
 use schemars::JsonSchema;
 use serde::Serialize;
 
+use bowerbird_store::Store;
+
 use crate::CompareSettings;
+use crate::compare_list::CompareList;
 
 /// `settings` as this start read them: a save restarts `serve`.
 pub fn register(
@@ -15,7 +18,12 @@ pub fn register(
     settings: CompareSettings,
     http: &HttpClient,
     secrets: &Secrets,
+    store: &Store,
 ) -> Result<(), RegistryError> {
+    registry.register(CompareList {
+        settings: settings.clone(),
+        store: store.clone(),
+    })?;
     registry.register(CompareTest(Arc::new(Shared {
         settings,
         http: http.clone(),
@@ -126,7 +134,9 @@ mod tests {
         assert_eq!(settings.validate(), Vec::new());
         let mut registry = Registry::default();
         let http = HttpClient::new().expect("client");
-        register(&mut registry, settings, &http, &secrets).expect("registers");
+        let store_dir = tempfile::tempdir().expect("dir");
+        let store = bowerbird_wants::testing::store(&store_dir);
+        register(&mut registry, settings, &http, &secrets, &store).expect("registers");
         let context = CallContext {
             caller: Caller::User(UserId::generate()),
         };

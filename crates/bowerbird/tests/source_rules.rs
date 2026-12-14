@@ -481,6 +481,11 @@ const SECTION_COPIED: &[(&str, &str)] = &[
     // #1305
     ("crates/bowerbird-compare/src/operations.rs", "Shared"),
     // #1305
+    (
+        "crates/bowerbird-compare/src/compare_list.rs",
+        "CompareList",
+    ),
+    // #1305
     ("crates/bowerbird-compare/src/poller.rs", "Poller"),
     // Built from one value and rebuilt at the first use after a save (#1307, settings.md).
     (

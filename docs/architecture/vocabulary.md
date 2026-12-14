@@ -410,6 +410,8 @@ The Sonarr and Radarr Shadow runs beside. Crate `bowerbird-compare`; the engine 
 | Compare poller | `Poller`, `POLL_EVERY`, `IMPORT_EVERY` | | Shadow's own loop: reads each stored connection's history every 15 minutes and runs the Import again every hour. Not a Schedule. |
 | Compare record | `CompareRecord`, `RecordKind`, `ComparedPart` | `compare_record`, `grabbed`, `imported`, `failed`, `deleted` | One record of their history the comparison reads, keyed by source and their record id; `deleted`: their file replaced by an upgrade. |
 | Read point | `compare_record::read_to` | `compare_read`, `read_to` | How far a source's history is read: its newest record, or when reading began. |
+| Compare row | `CompareRow`, `CompareOutcome`, `CompareMissCause`, `CompareFirst`, `OurLine`, `TheirLine` | `compare_list`, `same`, `different`, `missed`, `ours`, `first` | One film, or a run of episodes, joined by TMDB id or by TVDB id with season and episode. Its word says how the two sides' latest picks compare. `missed` is not Decide's Missed. |
+| Why missed | `WhyMissed`, `MissedCounts` | `missed_by`, `not_wanted`, `not_matched`, `refused`, `ruled_out`, `choosing`, `not_seen` | Why Bowerbird picked nothing where they grabbed, read at the time of the call. |
 
 ## Operations and surfaces
 

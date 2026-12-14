@@ -1,0 +1,628 @@
+//! `compare_list` over made-up picks and records, one case per word and cause.
+#![allow(clippy::unwrap_used, reason = "a failure should be loud")]
+
+use bowerbird_compare::{CompareRecord, CompareSettings, ComparedPart, Connection, RecordKind};
+use bowerbird_core::id::{EventId, IndexerId, JobId, ProfileId, ReleaseId, StepResultId};
+use bowerbird_core::plugin::PartMetadata;
+use bowerbird_core::want::Announced;
+use bowerbird_core::{
+    CallContext, Caller, Event, EventBus, ExternalIds, Kind, Part, Quality, Registry, Scope, Title,
+    date,
+};
+use bowerbird_http::HttpClient;
+use bowerbird_import::ImportSource;
+use bowerbird_secrets::SecretName;
+use bowerbird_store::Store;
+use bowerbird_wants::want::{self, NewWant};
+use serde_json::{Value, json};
+
+const HOUR: i64 = 3600;
+
+struct World {
+    _dirs: (tempfile::TempDir, tempfile::TempDir),
+    store: Store,
+    registry: Registry,
+    now: i64,
+}
+
+impl World {
+    /// With both Sonarr and Radarr stored, or neither.
+    fn new(connected: bool) -> Self {
+        let store_dir = tempfile::tempdir().unwrap();
+        let store = bowerbird_wants::testing::store(&store_dir);
+        let (secrets_dir, secrets) = bowerbird_secrets::testing::secrets_with(&[]);
+        let connection = |source: &str| Connection {
+            url: connected.then(|| "http://127.0.0.1:1".to_owned()),
+            api_key: connected
+                .then(|| SecretName::try_new(format!("compare.{source}.api_key")).unwrap()),
+        };
+        let settings = CompareSettings {
+            sonarr: connection("sonarr"),
+            radarr: connection("radarr"),
+        };
+        let mut registry = Registry::default();
+        let http = HttpClient::new().unwrap();
+        bowerbird_compare::register(&mut registry, settings, &http, &secrets, &store).unwrap();
+        Self {
+            _dirs: (store_dir, secrets_dir),
+            store,
+            registry,
+            now: date::now_seconds(),
+        }
+    }
+
+    async fn list(&self, input: Value) -> Value {
+        let context = CallContext {
+            caller: Caller::User(bowerbird_core::id::UserId::generate()),
+        };
+        self.registry
+            .call(context, "compare_list", input)
+            .await
+            .unwrap()
+    }
+
+    async fn with<T: Send + 'static>(
+        &self,
+        f: impl FnOnce(&mut rusqlite::Connection) -> T + Send + 'static,
+    ) -> T {
+        self.store.call(move |c| Ok(f(c))).await.unwrap()
+    }
+
+    /// A film Bowerbird wants, matched, with its one Part.
+    async fn film(&self, name: &str, tmdb_id: u64) -> (Title, Part) {
+        let name = name.to_owned();
+        self.with(move |c| {
+            let title = add(
+                c,
+                Kind::Film,
+                &name,
+                ExternalIds {
+                    tmdb_id: Some(tmdb_id),
+                    ..ExternalIds::default()
+                },
+            );
+            want::film_part(c, &title.id).unwrap();
+            matched(c, &title);
+            let part = want::parts(c, &title.id).unwrap().remove(0);
+            (title, part)
+        })
+        .await
+    }
+
+    /// A show Bowerbird wants, matched, with `episodes` of season 2.
+    async fn show(&self, name: &str, tvdb_id: u64, episodes: u32) -> (Title, Vec<Part>) {
+        let name = name.to_owned();
+        self.with(move |c| {
+            let title = add(
+                c,
+                Kind::Show,
+                &name,
+                ExternalIds {
+                    tvdb_id: Some(tvdb_id),
+                    ..ExternalIds::default()
+                },
+            );
+            for number in 1..=episodes {
+                let metadata = PartMetadata {
+                    season: Some(2),
+                    number: Some(number),
+                    name: None,
+                    release_dates: Default::default(),
+                    running_minutes: None,
+                    absolute: None,
+                };
+                let today = date::today();
+                want::add_part(
+                    c,
+                    &title.id,
+                    &Scope::default(),
+                    &metadata,
+                    Announced::Before,
+                    &today,
+                )
+                .unwrap();
+            }
+            matched(c, &title);
+            (title.clone(), want::parts(c, &title.id).unwrap())
+        })
+        .await
+    }
+
+    /// Bowerbird's `release_shadowed` `hours` ago.
+    async fn pick(&self, hours: f64, title: &Title, parts: &[Part], release: &str) -> JobId {
+        let job_id = JobId::generate();
+        let indexer_id = IndexerId::new("tracker");
+        let event = Event::ReleaseShadowed {
+            job_id: job_id.clone(),
+            title: title.clone(),
+            want_id: None,
+            parts: parts.to_vec(),
+            release_id: ReleaseId::of(&indexer_id, release),
+            release_name: release.to_owned(),
+            indexer_id,
+            level_name: Some("level 1, 1080p".into()),
+            quality: Quality::default(),
+            size: None,
+            replaces: None,
+        };
+        let at = self.ago(hours);
+        self.with(move |c| {
+            c.execute(
+                "INSERT INTO event (id, seq, happened_at, name, payload)
+                 VALUES (?1, (SELECT coalesce(max(seq), 0) + 1 FROM event), ?2, ?3, ?4)",
+                (
+                    EventId::generate(),
+                    date::timestamp(at),
+                    event.name(),
+                    serde_json::to_string(&event).unwrap(),
+                ),
+            )
+            .unwrap();
+        })
+        .await;
+        job_id
+    }
+
+    /// One record of `source`'s history `hours` ago.
+    async fn theirs(
+        &self,
+        source: ImportSource,
+        hours: f64,
+        kind: RecordKind,
+        part: ComparedPart,
+        release: &str,
+    ) {
+        let record = CompareRecord {
+            kind,
+            at: self.ago(hours),
+            release_name: release.to_owned(),
+            quality: Some("WEBDL-1080p".into()),
+            part,
+            indexer: Some("Their Indexer".into()),
+            guid: None,
+            download_url: None,
+            info_url: None,
+            download_id: None,
+        };
+        self.with(move |c| {
+            c.execute(
+                "INSERT INTO compare_record (source, id, body)
+                 VALUES (?1, (SELECT coalesce(max(id), 0) + 1 FROM compare_record), ?2)",
+                (source.as_str(), serde_json::to_string(&record).unwrap()),
+            )
+            .unwrap();
+        })
+        .await;
+    }
+
+    async fn grab(&self, hours: f64, part: ComparedPart, release: &str) {
+        let source = match part {
+            ComparedPart::Film { .. } => ImportSource::Radarr,
+            ComparedPart::Episode { .. } => ImportSource::Sonarr,
+        };
+        self.theirs(source, hours, RecordKind::Grabbed, part, release)
+            .await;
+    }
+
+    /// A Job for `part` that judged `release` (`outcome` `accepted` or `rejected`) and ended
+    /// `state`, having taken `took`.
+    async fn judged(&self, part: &Part, release: &str, outcome: &str, judged: Judged) -> JobId {
+        let job_id = JobId::generate();
+        let (job, part, release, outcome) = (
+            job_id.clone(),
+            part.clone(),
+            release.to_owned(),
+            outcome.to_owned(),
+        );
+        self.with(move |c| {
+            let took = judged.took.map(|name| json!({"name": name}));
+            c.execute(
+                "INSERT INTO job (id, title_id, body) VALUES (?1, ?2, json_object(
+                     'id', ?1, 'title_id', ?2, 'state', ?3, 'stage', ?4, 'choose_at', ?5, 'release', json(?6)))",
+                (
+                    &job,
+                    &part.title_id,
+                    judged.state,
+                    judged.stage,
+                    judged.choose_at,
+                    took.map(|took| took.to_string()),
+                ),
+            )
+            .unwrap();
+            c.execute(
+                "INSERT INTO job_part (job_id, part_id) VALUES (?1, ?2)",
+                (&job, &part.id),
+            )
+            .unwrap();
+            let step = json!({
+                "stage": "decide", "step": "rule chain", "outcome": outcome,
+                "reason": "too few seeders", "release_name": release,
+                "happened_at": "2026-12-10T08:00:00Z",
+            });
+            c.execute(
+                "INSERT INTO step_result (id, job_id, body) VALUES (?1, ?2, ?3)",
+                (StepResultId::generate(), &job, step.to_string()),
+            )
+            .unwrap();
+        })
+        .await;
+        job_id
+    }
+
+    async fn refuse(&self, part: &Part, release: &str) {
+        let job = self.judged(part, "Other", "accepted", Judged::ENDED).await;
+        let (part, release) = (part.clone(), release.to_owned());
+        self.with(move |c| {
+            c.execute(
+                "INSERT INTO refusal (id, part_id, job_id, body)
+                 VALUES ('refusal_1', ?1, ?2, json_object('release_name', ?3))",
+                (&part.id, &job, release),
+            )
+            .unwrap();
+        })
+        .await;
+    }
+
+    fn ago(&self, hours: f64) -> i64 {
+        #[allow(clippy::cast_possible_truncation, reason = "a test's few hours")]
+        let seconds = (hours * HOUR as f64) as i64;
+        self.now - seconds
+    }
+}
+
+struct Judged {
+    state: &'static str,
+    stage: &'static str,
+    choose_at: Option<&'static str>,
+    took: Option<&'static str>,
+}
+
+impl Judged {
+    const ENDED: Self = Self {
+        state: "failed",
+        stage: "decide",
+        choose_at: None,
+        took: None,
+    };
+}
+
+fn add(c: &mut rusqlite::Connection, kind: Kind, name: &str, ids: ExternalIds) -> Title {
+    let input = NewWant {
+        kind,
+        name: name.to_owned(),
+        year: Some(2024),
+        ids,
+        scope: Scope::default(),
+        profile_id: ProfileId::new("1080p"),
+    };
+    want::add(c, &EventBus::default(), input, "test")
+        .unwrap()
+        .title
+}
+
+fn matched(c: &mut rusqlite::Connection, title: &Title) {
+    c.execute(
+        "UPDATE want SET body = json_set(body, '$.matched_at', '2026-01-01T00:00:00Z')
+         WHERE title_id = ?1",
+        [&title.id],
+    )
+    .unwrap();
+}
+
+fn film(tmdb_id: u64) -> ComparedPart {
+    ComparedPart::Film { tmdb_id }
+}
+
+fn episode(tvdb_id: u64, number: u32) -> ComparedPart {
+    ComparedPart::Episode {
+        tvdb_id,
+        season: 2,
+        number,
+    }
+}
+
+/// Each row's name and word.
+fn words(list: &Value) -> Vec<(String, String)> {
+    let items = list["items"].as_array().unwrap();
+    (items.iter())
+        .map(|row| {
+            let name = row["name"].as_str().unwrap_or("-").to_owned();
+            (name, row["outcome"].as_str().unwrap().to_owned())
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn each_word_is_counted_newest_first() {
+    let world = World::new(true);
+    let (same, part) = world.film("Paper Lanterns", 1).await;
+    world
+        .pick(4.0, &same, &[part], "Paper.Lanterns.2024.1080p-GRP")
+        .await;
+    world
+        .grab(4.0, film(1), "paper.lanterns.2024.1080p-grp")
+        .await;
+    let (different, part) = world.film("Copper Fields", 2).await;
+    world
+        .pick(3.0, &different, &[part], "Copper.Fields.2024.2160p-GRP")
+        .await;
+    world
+        .grab(3.0, film(2), "Copper.Fields.2024.1080p-OTHER")
+        .await;
+    world.grab(2.0, film(3), "Long.Tide.2024.720p-GRP").await;
+    let (ours, part) = world.film("Quiet Harbor", 4).await;
+    world
+        .pick(1.0, &ours, &[part], "Quiet.Harbor.2024.1080p-GRP")
+        .await;
+    world
+        .with(|c| {
+            c.execute(
+                "INSERT INTO warning (id, body) VALUES ('warning_1', '{}')",
+                [],
+            )
+            .unwrap();
+        })
+        .await;
+
+    let list = world.list(json!({})).await;
+
+    assert_eq!(
+        words(&list),
+        [
+            ("Quiet Harbor".into(), "ours".into()),
+            ("-".into(), "missed".into()),
+            ("Copper Fields".into(), "different".into()),
+            ("Paper Lanterns".into(), "same".into()),
+        ]
+    );
+    let counts = &list["counts"];
+    assert_eq!(
+        [
+            &counts["same"],
+            &counts["different"],
+            &counts["missed"],
+            &counts["ours"]
+        ],
+        [1, 1, 1, 1]
+    );
+    assert_eq!(list["connected"], json!({"sonarr": true, "radarr": true}));
+    assert_eq!(list["warnings"], 1);
+    let different = &list["items"][2];
+    assert_eq!(
+        different["ours"][0]["release"],
+        "Copper.Fields.2024.2160p-GRP"
+    );
+    assert_eq!(different["ours"][0]["level"], "level 1, 1080p");
+    assert_eq!(different["theirs"][0]["event"], "grabbed");
+    assert_eq!(different["theirs"][0]["quality"], "WEBDL-1080p");
+    assert_eq!(different["ids"], json!({"kind": "film", "tmdb_id": 2}));
+}
+
+#[tokio::test]
+async fn first_says_bowerbird_by_38m_when_its_pick_came_38_minutes_before_the_grab() {
+    let world = World::new(true);
+    let (title, part) = world.film("Paper Lanterns", 1).await;
+    let job_id = world
+        .pick(2.0, &title, &[part], "Paper.Lanterns.2024.1080p-GRP")
+        .await;
+    world
+        .grab(2.0 - 38.0 / 60.0, film(1), "Paper.Lanterns.2024.1080p-GRP")
+        .await;
+    world
+        .theirs(
+            ImportSource::Radarr,
+            1.0,
+            RecordKind::Imported,
+            film(1),
+            "Paper.Lanterns.2024.1080p-GRP",
+        )
+        .await;
+
+    let list = world.list(json!({})).await;
+
+    let row = &list["items"][0];
+    assert_eq!(row["first"], json!({"side": "bowerbird", "by": "38m"}));
+    assert_eq!(row["ours"][0]["job_id"], json!(job_id));
+    let events: Vec<&Value> = (row["theirs"].as_array().unwrap().iter())
+        .map(|line| &line["event"])
+        .collect();
+    assert_eq!(events, ["grabbed", "imported"]);
+}
+
+#[tokio::test]
+async fn a_season_pick_against_ten_single_grabs_of_the_same_pack_is_one_row() {
+    let world = World::new(true);
+    let (show, parts) = world.show("Quiet Harbor", 70, 10).await;
+    world
+        .pick(5.0, &show, &parts, "Quiet.Harbor.S02.1080p-GRP")
+        .await;
+    for number in 1..=10 {
+        world
+            .grab(4.0, episode(70, number), "Quiet.Harbor.S02.1080p-GRP")
+            .await;
+    }
+
+    let list = world.list(json!({})).await;
+
+    assert_eq!(list["total"], 1, "{list}");
+    let row = &list["items"][0];
+    assert_eq!(row["parts"], "S02E01–E10");
+    assert_eq!(row["outcome"], "same");
+    assert_eq!(row["ours"].as_array().unwrap().len(), 1);
+    assert_eq!(row["theirs"].as_array().unwrap().len(), 1);
+    assert_eq!(row["first"], json!({"side": "bowerbird", "by": "1h"}));
+}
+
+#[tokio::test]
+async fn missed_says_why_and_each_cause_is_counted() {
+    let world = World::new(true);
+    // Not wanted: no Title has the id.
+    world
+        .grab(9.0, film(10), "Salt.Meridian.2024.1080p-GRP")
+        .await;
+    // Not matched.
+    let (unmatched, _) = world.film("Copper Fields", 11).await;
+    let id = unmatched.id.clone();
+    world
+        .with(move |c| {
+            c.execute(
+                "UPDATE want SET body = json_set(body, '$.matched_at', NULL) WHERE title_id = ?1",
+                [&id],
+            )
+            .unwrap();
+        })
+        .await;
+    world
+        .grab(8.0, film(11), "Copper.Fields.2024.1080p-GRP")
+        .await;
+    // Refused.
+    let (_, part) = world.film("Paper Lanterns", 12).await;
+    world.refuse(&part, "paper.lanterns.2024.1080p-grp").await;
+    world
+        .grab(7.0, film(12), "Paper.Lanterns.2024.1080p-GRP")
+        .await;
+    // Ruled out by a Rule.
+    let (_, part) = world.film("Long Tide", 13).await;
+    let rejected = world
+        .judged(&part, "Long.Tide.2024.720p-GRP", "rejected", Judged::ENDED)
+        .await;
+    world.grab(6.0, film(13), "Long.Tide.2024.720p-GRP").await;
+    // Ruled out by a better one.
+    let (_, part) = world.film("Brass Avenue", 14).await;
+    let beaten = world
+        .judged(
+            &part,
+            "Brass.Avenue.2024.720p-GRP",
+            "accepted",
+            Judged {
+                state: "running",
+                stage: "fetch",
+                choose_at: None,
+                took: Some("Brass.Avenue.2024.1080p-BEST"),
+            },
+        )
+        .await;
+    world
+        .grab(5.0, film(14), "Brass.Avenue.2024.720p-GRP")
+        .await;
+    // Choosing.
+    let (_, part) = world.film("Glass Orchard", 15).await;
+    let choosing = world
+        .judged(
+            &part,
+            "Glass.Orchard.2024.1080p-GRP",
+            "accepted",
+            Judged {
+                state: "running",
+                stage: "decide",
+                choose_at: Some("2026-12-20T00:00:00Z"),
+                took: None,
+            },
+        )
+        .await;
+    world
+        .grab(4.0, film(15), "Glass.Orchard.2024.1080p-GRP")
+        .await;
+    // Ruled out: a Shadow pick held at Fetch keeps its `choose_at`.
+    let (_, part) = world.film("Amber Coast", 17).await;
+    let held = world
+        .judged(
+            &part,
+            "Amber.Coast.2024.720p-GRP",
+            "accepted",
+            Judged {
+                state: "running",
+                stage: "fetch",
+                choose_at: Some("2026-12-10T08:00:00Z"),
+                took: Some("Amber.Coast.2024.1080p-BEST"),
+            },
+        )
+        .await;
+    world.grab(2.0, film(17), "Amber.Coast.2024.720p-GRP").await;
+    // Not seen: Bowerbird judged only another Release.
+    let (_, part) = world.film("Iron Lake", 16).await;
+    world
+        .judged(&part, "Iron.Lake.2024.2160p-GRP", "rejected", Judged::ENDED)
+        .await;
+    world.grab(3.0, film(16), "Iron.Lake.2024.1080p-GRP").await;
+
+    let list = world.list(json!({"outcome": "missed"})).await;
+
+    let missed: Vec<&Value> = (list["items"].as_array().unwrap().iter())
+        .map(|row| &row["missed"])
+        .collect();
+    assert_eq!(
+        missed,
+        [
+            &json!({"cause": "ruled_out", "job_id": held, "judged_at": "2026-12-10T08:00:00Z",
+                "reason": null, "beaten_by": "Amber.Coast.2024.1080p-BEST"}),
+            &json!({"cause": "not_seen"}),
+            &json!({"cause": "choosing", "job_id": choosing}),
+            &json!({"cause": "ruled_out", "job_id": beaten, "judged_at": "2026-12-10T08:00:00Z",
+                "reason": null, "beaten_by": "Brass.Avenue.2024.1080p-BEST"}),
+            &json!({"cause": "ruled_out", "job_id": rejected, "judged_at": "2026-12-10T08:00:00Z",
+                "reason": "too few seeders", "beaten_by": null}),
+            &json!({"cause": "refused"}),
+            &json!({"cause": "not_matched"}),
+            &json!({"cause": "not_wanted"}),
+        ]
+    );
+    assert_eq!(
+        list["counts"]["missed_by"],
+        json!({"not_wanted": 1, "not_matched": 1, "refused": 1, "ruled_out": 3,
+            "choosing": 1, "not_seen": 1})
+    );
+    assert_eq!(list["items"][0]["theirs"][0]["indexer"], "Their Indexer");
+}
+
+#[tokio::test]
+async fn outcome_and_since_leave_rows_out() {
+    let world = World::new(true);
+    let (title, part) = world.film("Paper Lanterns", 1).await;
+    world
+        .pick(1.0, &title, &[part], "Paper.Lanterns.2024.1080p-GRP")
+        .await;
+    world
+        .grab(2.0, film(2), "Copper.Fields.2024.1080p-GRP")
+        .await;
+    world
+        .grab(24.0 * 10.0, film(3), "Long.Tide.2024.1080p-GRP")
+        .await;
+
+    let week = world.list(json!({})).await;
+    let missed = world.list(json!({"outcome": "missed"})).await;
+    let since = date::timestamp(world.ago(1.5));
+    let recent = world.list(json!({"since": since})).await;
+
+    assert_eq!(
+        words(&week),
+        [
+            ("Paper Lanterns".into(), "ours".into()),
+            ("-".into(), "missed".into())
+        ]
+    );
+    assert_eq!(words(&missed), [("-".into(), "missed".into())]);
+    assert_eq!(missed["counts"]["ours"], 1, "counts ignore the filter");
+    assert_eq!(words(&recent), [("Paper Lanterns".into(), "ours".into())]);
+}
+
+#[tokio::test]
+async fn with_no_connection_stored_every_row_is_ours() {
+    let world = World::new(false);
+    let (title, part) = world.film("Paper Lanterns", 1).await;
+    world
+        .pick(1.0, &title, &[part], "Paper.Lanterns.2024.1080p-GRP")
+        .await;
+    world
+        .grab(1.0, film(1), "Paper.Lanterns.2024.1080p-GRP")
+        .await;
+    world
+        .grab(1.0, film(2), "Copper.Fields.2024.1080p-GRP")
+        .await;
+
+    let list = world.list(json!({})).await;
+
+    assert_eq!(list["connected"], json!({"sonarr": false, "radarr": false}));
+    assert_eq!(words(&list), [("Paper Lanterns".into(), "ours".into())]);
+    assert_eq!(list["items"][0]["theirs"], json!([]));
+}

@@ -54,6 +54,12 @@
 **Because:** what may go depends on Wants, Warnings, Refusals and Sinks together; one place keeps the rules side by side. Each Part's latest Job stays, since the worker's search schedule reads it. Tests create the other areas' tables from their SQL by path.
 **Revisit if:** an area's tables change shape often; then each area exports its own prune, as the engine already does for `release_seen` (feed.rs).
 
+### Compare reads other areas' tables
+**Chose:** `compare_list` reads `want`, `part`, `title`, `refusal`, `job`, `job_part` and `step_result` directly. It depends on these engine fields: a Job's `state`, `stage`, `choose_at` and `release.name`, and a step's `step = 'rule chain'`, `outcome`, `reason` and `release_name`.
+**Over:** a reader exported by the engine or by this crate.
+**Because:** it reads each table once for all rows, and `bowerbird-compare` does not depend on the engine.
+**Revisit if:** those Job or step fields change shape.
+
 ### Retention runs apart from the Engine
 **Chose:** `Retention::prune`, run by the `retention` Schedule ([schedules.md](schedules.md)) in its own task.
 **Over:** a step in the Engine's worker.
@@ -73,7 +79,7 @@ What goes, daily unless said; a setting of `0s` keeps for ever:
 ### A Part's latest Job loses its judged Releases
 **Chose:** past `retention.jobs`, a Job kept as a Part's latest loses its `rule chain` step per Release and Tracker; the other steps stay.
 **Over:** keeping them, about 50 MB a year at 5,000 Titles that no age ever pruned; deleting the Job, which the worker's search schedule reads.
-**Because:** only the Job story's Seen and Ruled out tables read them once a Job ended. The choose step still names the Release taken and counts those judged; `missed` reads that step, `release_explain` judges the Releases it is given, and `refusal::back_to_work` reads a stopped Job, which stays whole. At 50,000 Jobs of 17 steps and 200,000 Events, the first run took 6.7 s in batches of 500, a day's run after it 150 ms.
+**Because:** only the Job story's Seen and Ruled out tables and `compare_list` read them once a Job ended. The choose step still names the Release taken and counts those judged; `missed` reads that step, `release_explain` judges the Releases it is given, and `refusal::back_to_work` reads a stopped Job, which stays whole. At 50,000 Jobs of 17 steps and 200,000 Events, the first run took 6.7 s in batches of 500, a day's run after it 150 ms.
 **Revisit if:** something needs an old Job's judgments.
 
 ### A Feed reject keeps the Release, not its verdict

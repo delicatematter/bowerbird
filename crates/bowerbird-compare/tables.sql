@@ -12,3 +12,6 @@ CREATE TABLE IF NOT EXISTS compare_read (
     source TEXT PRIMARY KEY,
     read_to TEXT NOT NULL
 ) STRICT;
+
+-- `compare_list` reads a window of records by time without walking the history.
+CREATE INDEX IF NOT EXISTS compare_record_at ON compare_record (json_extract(body, '$.at'));

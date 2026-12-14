@@ -196,7 +196,7 @@ fn app(
     let importer = bowerbird_import::Importer::new(&http, &store, &bus, &profiles, &library_config);
     bowerbird_import::register(&mut registry, &importer)?;
     let compare: bowerbird_compare::CompareSettings = at_start(&mut settings)?;
-    bowerbird_compare::register(&mut registry, compare.clone(), &http, &secrets)?;
+    bowerbird_compare::register(&mut registry, compare.clone(), &http, &secrets, &store)?;
     let indexer_scripts = bowerbird_indexers::IndexerScripts::new(
         config.kind_validated(bowerbird_indexers::validate_indexer_script(&scripts))?,
     );

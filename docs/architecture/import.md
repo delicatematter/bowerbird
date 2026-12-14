@@ -76,3 +76,15 @@
 ### What Shadow keeps of a history record
 **Chose:** `grabbed`, `downloadFolderImported` (`imported`), `downloadFailed` (`failed`) and a file deleted for `Upgrade` (`deleted`), each with the ids that join it, the release name, Quality, indexer name, `guid`, `downloadUrl`, info URL and download id; links with their secret parameters redacted. Renames, ignored downloads, folder imports and other deletes are left out.
 **Because:** Missed must say whether Bowerbird saw their Release (#1234), matched by the site's own id where they give one, else by name. A Prowlarr or tracker link carries a key or passkey, which the store must not hold.
+
+### Why a grab was missed, from what Bowerbird stores
+**Chose:** `compare_list` looks up their grabbed Release by name, case aside, in the Part's Refusals and in its Jobs' `rule chain` steps. A match reads Refused, Ruled out or Choosing. No match reads Not seen.
+**Over:** also looking it up in `release_seen`; asking `release_explain` now, as #1234 first had it.
+**Because:** `release_explain` judges with today's Rules, and the stored step says why it lost when it was judged. The `release_seen` ids hash our Tracker id and the site's torrent id, and their history gives neither. A Feed's rejected Releases are kept since #1297, and [#1383](https://github.com/delicatematter/bowerbird/issues/1383) reads them; until it lands, such a Release reads Not seen.
+**Revisit if:** #1383 lands.
+
+### A pick just before the window still counts
+**Chose:** `compare_list` reads both sides from a day before `since`. A row needs a pick inside the window.
+**Over:** reading only the window.
+**Because:** a Bowerbird pick at 23:50 and a grab at 00:10 would read Missed in a window that starts at midnight.
+**Revisit if:** the two sides often pick more than a day apart.

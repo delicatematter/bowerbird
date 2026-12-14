@@ -188,6 +188,10 @@ A pull request that changes a behavior edits its statement here. Under each stat
 - **5.11** What Shadow recorded survives a restart and an upgrade. Every pick still waits. None is recorded twice, even when Bowerbird stops in the middle of choosing. A better release found after the restart is still a new pick. Switching to Active and back to Shadow keeps every pick recorded before. A download added while Active still finishes.
   - Tests: `waiting_picks_survive_a_restart_once_each_and_a_better_one_is_still_a_pick`; `a_restart_mid_round_records_the_pick_exactly_once`; `shadow_then_active_then_shadow_leaves_what_the_switch_table_says`; `shadow_picks_wait_across_restarts_and_active_decides_afresh` (`crates/bowerbird/tests/kept_state.rs`); `a_shadow_pick_reads_back_and_an_older_record_has_none`
   - Mutated: a start that forgets each Job's `shadowed_at`; `shadowed_at` stored under another key; also 5.10's Shadow check made false
+- **5.12** In Shadow, Bowerbird compares its picks with what Sonarr and Radarr grabbed. Each film or episode gets one word: Same, Different, Missed or Ours. A Missed one also says why Bowerbird took nothing: not wanted, not matched, refused, ruled out, still choosing, or not seen. Episodes that both sides took from one season pack show as one row.
+  - Tests: `each_word_is_counted_newest_first`; `first_says_bowerbird_by_38m_when_its_pick_came_38_minutes_before_the_grab`; `a_season_pick_against_ten_single_grabs_of_the_same_pack_is_one_row`; `missed_says_why_and_each_cause_is_counted`; `outcome_and_since_leave_rows_out`; `with_no_connection_stored_every_row_is_ours`
+  - Code: `compare_list` (`bowerbird-compare/src/compare_list.rs`)
+  - Mutated: the next episode counted two ahead; a Refusal never matched
 
 ## 6. When things come out
 

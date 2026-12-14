@@ -138,6 +138,96 @@ export type CollectedRelease = {
   quality: Quality | null;
 };
 
+/** Each source, true when its connection is stored. */
+export type CompareConnected = {
+  radarr: boolean;
+  sonarr: boolean;
+};
+
+export type CompareCounts = {
+  different: number;
+  missed: number;
+  /** `missed` by cause. */
+  missed_by: CompareMissCounts;
+  ours: number;
+  same: number;
+};
+
+export type CompareFirst = {
+  /** How long before the other side's first pick. */
+  by: Span;
+  side: CompareSide;
+};
+
+/** Why Bowerbird picked nothing where they grabbed: the first that holds, read now. */
+export type CompareMissCause = {
+  cause: "not_wanted";
+} | {
+  cause: "not_matched";
+} | {
+  cause: "refused";
+} | {
+  /** The Release the Job took instead. */
+  beaten_by: string | null;
+  cause: "ruled_out";
+  job_id: JobId;
+  /** When the Job judged it, RFC 3339. */
+  judged_at: string;
+  /** Why a Rule rejected it; absent when it was accepted. */
+  reason: string | null;
+} | {
+  cause: "choosing";
+  job_id: JobId;
+} | {
+  cause: "not_seen";
+};
+
+export type CompareMissCounts = {
+  choosing: number;
+  not_matched: number;
+  not_seen: number;
+  not_wanted: number;
+  refused: number;
+  ruled_out: number;
+};
+
+/** How the two sides' picks compare. */
+export type CompareOutcome = "same" | "different" | "missed" | "ours";
+
+export type CompareRow = {
+  /** Who picked first and by how long; only when both picked. */
+  first: CompareFirst | null;
+  /** The film's or first episode's ids; absent for a Title Bowerbird has no such ids for. */
+  ids: ComparedPart | null;
+  /** Only for `missed`. */
+  missed: CompareMissCause | null;
+  /** Bowerbird's name for it; absent when it has no Title. */
+  name: string | null;
+  /** Bowerbird's picks, oldest first. */
+  ours: OurLine[];
+  outcome: CompareOutcome;
+  /** The episodes it covers, `S02E01–E10`; absent for a film. */
+  parts: string | null;
+  /** Their records, oldest first. */
+  theirs: TheirLine[];
+  /** Bowerbird's Title; absent when it has none with these ids. */
+  title_id: TitleId | null;
+  year: number | null;
+};
+
+export type CompareSide = "bowerbird" | "sonarr" | "radarr";
+
+/** The ids both sides hold for a film or an episode. */
+export type ComparedPart = {
+  kind: "film";
+  tmdb_id: number;
+} | {
+  kind: "episode";
+  number: number;
+  season: number;
+  tvdb_id: number;
+};
+
 export type ConfigAction = "create" | "update" | "delete";
 
 /** One item changed by a save, with its new content (`None` once deleted). */
@@ -498,6 +588,9 @@ export type ImportCounts = {
   titles_added: number;
   wants_added: number;
 };
+
+/** A service an Import reads. */
+export type ImportSource = "radarr" | "sonarr";
 
 /** A Tracker's id: its Config item's name. */
 export type IndexerId = string;
@@ -1433,6 +1526,16 @@ export type Namesakes = {
 /** Why no Job searches for a Title. */
 export type NotSearched = "no_tracker" | "not_placeable";
 
+/** One pick of Bowerbird's, from its `release_shadowed`. */
+export type OurLine = {
+  /** RFC 3339. */
+  at: string;
+  job_id: JobId;
+  /** `level 1, 2160p`; absent when no step of the Job judged it. */
+  level: string | null;
+  release: string;
+};
+
 /** What the Parser reads from a Release name. */
 export type ParsedRelease = {
   /** A Part's place counting across all seasons, as anime names it. */
@@ -1754,6 +1857,8 @@ export type RecentResponse = {
   request: SiteRequest;
   response: SiteResponse;
 };
+
+export type RecordKind = "grabbed" | "imported" | "failed" | "deleted";
 
 /**
  * A Site response and the function whose request it answered, as `indexer_response`
@@ -2488,6 +2593,19 @@ export type TestedResponse = {
   yields: Yield;
 };
 
+/** One record of their history. */
+export type TheirLine = {
+  /** RFC 3339. */
+  at: string;
+  event: RecordKind;
+  /** Their indexer's name. */
+  indexer: string | null;
+  /** Their Quality's name, e.g. `WEBDL-1080p`. */
+  quality: string | null;
+  release: string;
+  source: ImportSource;
+};
+
 export type Title = {
   /**
    * Other names the metadata source knows it by: the original title and alternative
@@ -3136,6 +3254,19 @@ export type CacheClearOutput = {
 
 export type CacheStatsOutput = {
   caches: CacheUsage[];
+};
+
+export type CompareListOutput = {
+  connected: CompareConnected;
+  /** Rows in the window by word, before `outcome` filters them. */
+  counts: CompareCounts;
+  items: CompareRow[];
+  /** The `offset` of the next page; null on the last. */
+  next_offset: number | null;
+  /** Across every page. */
+  total: number;
+  /** Open Warnings now. */
+  warnings: number;
 };
 
 export type CompareTestOutput = {
@@ -4156,6 +4287,17 @@ export type CacheClearInput = {
 };
 
 export type CacheStatsInput = Record<string, never>;
+
+export type CompareListInput = {
+  /** At most this many, 1 to 500. Default 100. */
+  limit?: number;
+  /** Skip this many. A page's `next_offset` reads the next. */
+  offset?: number;
+  /** Only rows with this word. */
+  outcome?: CompareOutcome | null;
+  /** UTC, like `2026-12-07T00:00:00Z`. Default: 7 days ago. */
+  since?: string | null;
+};
 
 export type CompareTestInput = Record<string, never>;
 

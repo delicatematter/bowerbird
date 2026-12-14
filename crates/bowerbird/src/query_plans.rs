@@ -121,6 +121,16 @@ const SCRAPE: &[Walk] = &[
     walk_of("schedule", "LIMIT 1) FROM schedule"),
 ];
 
+/// Titles have no index by external id, so the Titles both sides name are found in one walk;
+/// the open Warnings are counted whole, as for a scrape.
+const COMPARE: &[Walk] = &[
+    walk_of(
+        "title",
+        "FROM title WHERE json_extract(body, '$.removed_at') IS NULL AND",
+    ),
+    walk_of("warning", "SELECT count(*) FROM warning"),
+];
+
 fn screens(title_id: &str, event_id: &str) -> Vec<Screen> {
     // Parameters are planned unbound, so every filter's subquery is in each sort's plan.
     // These filters list nothing; the unfiltered page lists Dune, so the per-Title reads run.
@@ -218,6 +228,11 @@ fn screens(title_id: &str, event_id: &str) -> Vec<Screen> {
             name: "Trackers",
             run: Run::Operation("tracker_list", json!({})),
             walks: &[],
+        },
+        Screen {
+            name: "Compare",
+            run: Run::Operation("compare_list", json!({"outcome": "missed"})),
+            walks: COMPARE,
         },
         Screen {
             name: "Scrape",
