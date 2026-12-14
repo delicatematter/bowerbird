@@ -350,7 +350,7 @@ const AUDIO_WORDS: Record<string, string> = {
   mp3: "MP3",
 };
 
-/** "Blu-ray 2160p remux, HEVC, HDR10, TrueHD, 65.8 GB": the one way a quality is written. */
+/** "Blu-ray 2160p remux, HEVC, HDR10, TrueHD, 65.8GB": the one way a quality is written. */
 export function qualityLabel(quality: Quality): string {
   // A scanned file's Quality comes from its name; only its resolution may come from its headers.
   const words = [
@@ -363,18 +363,25 @@ export function qualityLabel(quality: Quality): string {
   return words.join(", ");
 }
 
-const UNITS: [number, string][] = [
-  [1e12, "TB"],
-  [1e9, "GB"],
-  [1e6, "MB"],
-  [1e3, "KB"],
-];
+/** A measured size as `Size::measured` writes it, to three significant digits: "1.37GB", "658MB". */
+export function sizeLabel(bytes: number): string {
+  const whole = Math.round(bytes);
+  const step = thirdDigit(whole);
+  return sizeText(Math.floor((whole + Math.floor(step / 2)) / step) * step);
+}
 
-/** Decimal, as disks are sold: "1.2 TB" from 1 TB up, "65.8 GB" from 1 GB, "658.2 MB" below. */
-export function sizeLabel(bytes: number, unitOf: number = bytes): string {
-  const unit = UNITS.find(([scale]) => unitOf >= scale);
-  // A no-break space: a size never splits from its unit.
-  return unit ? `${(bytes / unit[0]).toFixed(1)}\u00a0${unit[1]}` : `${bytes}\u00a0B`;
+/** The place of the third significant digit of `bytes`: 1 below 1,000. */
+function thirdDigit(bytes: number): number {
+  let step = 1;
+  while (Math.floor(bytes / step) >= 1000) step *= 10;
+  return step;
+}
+
+/** Bytes as `Size` writes itself, in the largest unit it fills: "700MB", "1.5TB". */
+function sizeText(bytes: number): string {
+  if (bytes === 0) return "0GB";
+  const [unit, power] = Object.entries(SIZE_POWERS).find(([, power]) => bytes >= 10 ** power) ?? ["B", 0];
+  return `${Number((bytes / 10 ** power).toFixed(power))}${unit}`;
 }
 
 export function fileLabel(file: TitleFile): string {
@@ -719,24 +726,18 @@ export const UNCHECKED_WORD: Record<Unchecked, string> = {
   cut_short: "cut short",
 };
 
-/** "Cut short: 0.8 GB of 6.2 GB", as Verify says it; the label alone for any other reason. */
+/** "Cut short: 800MB of 6.2GB", as Verify says it; the label alone for any other reason. */
 export function uncheckedLabel(file: TitleFile): string | undefined {
   if (!file.unchecked) return undefined;
   const label = UNCHECKED_LABEL[file.unchecked];
   const whole = file.declared_bytes;
   if (file.unchecked !== "cut_short" || whole == null) return label;
-  return `${label}: ${sizeLabel(file.bytes, whole)} of ${sizeLabel(whole)}`;
+  return `${label}: ${sizeLabel(file.bytes)} of ${sizeLabel(whole)}`;
 }
-
-/** A film's size in GB, trailing zeros dropped: "2.22", "28". */
-const gb = (n: number) => String(Number(n.toPrecision(12)));
 
 /** Bytes per hour as `Rate` writes itself, in the largest unit it fills: "700MB/h", "2.22GB/h". */
 export function rateLabel(bytesPerHour: number): string {
-  const bytes = Math.round(bytesPerHour);
-  if (bytes === 0) return "0GB/h";
-  const [unit, power] = Object.entries(SIZE_POWERS).find(([, power]) => bytes >= 10 ** power) ?? ["B", 0];
-  return `${Number((bytes / 10 ** power).toFixed(power))}${unit}/h`;
+  return `${sizeText(Math.round(bytesPerHour))}/h`;
 }
 
 /** A Level's ends in bytes per hour, defaults filled in. */
@@ -747,7 +748,7 @@ function levelEnds(level?: LevelSummary): [number | null, number | null] {
 
 /**
  * "2160p 4GB/h to 45GB/h, target 9GB/h", or without a target "2160p 4GB/h to 45GB/h"; for a
- * running time, sizes: "2160p 10 to 113 GB, target 23 GB".
+ * running time, sizes: "2160p 10.1GB to 113GB, target 22.7GB".
  */
 export function levelWords(level: LevelSummary, minutes?: number | null): string {
   const resolution = level.resolution === "any" ? "" : `${level.resolution} `;
@@ -755,36 +756,32 @@ export function levelWords(level: LevelSummary, minutes?: number | null): string
     const [min, max] = levelEnds(level);
     const target = level.two_hours.target_gb;
     const targetWords = target == null ? "" : `, target ${rateLabel((target / 2) * 1e9)}`;
-    return `${resolution}${range(min, max, rateLabel, "")}${targetWords}`;
+    return `${resolution}${range(min, max, rateLabel)}${targetWords}`;
   }
   const { min_gb, max_gb, target_gb } = level.two_hours;
-  // The server's two hours' worth, defaults filled in, scaled. A film's sizes are worked out,
-  // not saved: whole from 10 GB, else one decimal.
-  const at = (n: number) => {
-    const film = (n * minutes) / 120;
-    return film >= 10 ? Math.round(film) : Math.round(film * 10) / 10;
-  };
-  const sizes = range(min_gb == null ? null : at(min_gb), max_gb == null ? null : at(max_gb), gb, " GB");
-  const target = target_gb == null ? "" : `, target ${gb(at(target_gb))} GB`;
+  // The server's two hours' worth, defaults filled in, scaled.
+  const at = (gb: number | null | undefined) => (gb == null ? null : (gb * 1e9 * minutes) / 120);
+  const sizes = range(at(min_gb), at(max_gb), sizeLabel);
+  const film = at(target_gb);
+  const target = film == null ? "" : `, target ${sizeLabel(film)}`;
   return `${resolution}${sizes}${target}`;
 }
 
 /**
- * Measured bytes per hour beside `level`'s ends as `words::per_hour` on the server writes it: one
- * decimal in its own unit, or as many places as the ends have, rounded away from an end it misses,
+ * Measured bytes per hour beside `level`'s ends as `words::per_hour` on the server writes it: as
+ * `sizeLabel` rounds, or to as many places as the ends have, rounded away from an end it misses,
  * so 2.234GB/h beside "to 2.23GB/h" reads "2.24GB/h" (#844).
  */
 export function perHourWithin(bytesPerHour: number, level?: LevelSummary): string {
   const bytes = Math.round(bytesPerHour);
   const [min, max] = levelEnds(level);
-  const own = ([1e9, 1e6, 1e3].find((unit) => bytes >= unit) ?? 1) / 10;
   const place = (end: number) => {
     let place = 1;
     while (place < 1e15 && end % (place * 10) === 0) place *= 10;
     return place;
   };
   const ends = [min, max].filter((end): end is number => end != null && end > 0);
-  const step = Math.max(1, Math.min(own, ...ends.map(place)));
+  const step = Math.max(1, Math.min(thirdDigit(bytes), ...ends.map(place)));
   // Judging allows one byte of slack, so a figure within it of an end is inside.
   let shown: number;
   if (max != null && bytes > max + 1) shown = Math.ceil(bytes / step) * step;
@@ -798,11 +795,11 @@ export function profileWords(profile: ProfileSummary, minutes?: number | null): 
   return profile.levels.map((level) => levelWords(level, minutes)).join(" · ");
 }
 
-/** "10 to 30 GB", "from 10 GB", "up to 30 GB", or "any size". */
-function range(min: number | null, max: number | null, write: (n: number) => string, unit: string): string {
-  if (min != null && max != null && min > 0) return `${write(min)} to ${write(max)}${unit}`;
-  if (min != null && min > 0) return `from ${write(min)}${unit}`;
-  if (max != null) return `up to ${write(max)}${unit}`;
+/** "10GB to 30GB", "from 10GB", "up to 30GB", or "any size". */
+function range(min: number | null, max: number | null, write: (n: number) => string): string {
+  if (min != null && max != null && min > 0) return `${write(min)} to ${write(max)}`;
+  if (min != null && min > 0) return `from ${write(min)}`;
+  if (max != null) return `up to ${write(max)}`;
   return "any size";
 }
 
@@ -1081,7 +1078,7 @@ export function downloadWords(d: DownloadProgress, now: number): { lead: string[
     downloading && d.upload_bytes_per_second != null ? `↑ ${sizeLabel(d.upload_bytes_per_second)}/s` : null,
     downloading && d.seeders != null ? countOf(d.seeders, "seeder") : null,
     downloading && d.leechers != null ? countOf(d.leechers, "leecher") : null,
-    d.bytes && d.bytes_done != null ? `${sizeLabel(d.bytes_done, d.bytes)} of ${sizeLabel(d.bytes)}` : d.bytes ? sizeLabel(d.bytes) : null,
+    d.bytes && d.bytes_done != null ? `${sizeLabel(d.bytes_done)} of ${sizeLabel(d.bytes)}` : d.bytes ? sizeLabel(d.bytes) : null,
   ];
   const given = (word: string | null): word is string => !!word;
   return { lead: lead.filter(given), rest: rest.filter(given) };

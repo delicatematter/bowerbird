@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use bowerbird_core::confined;
 use bowerbird_core::plugin::{DownloadFile, Processed, Processor};
-use bowerbird_core::{ErrorKind, OperationError};
+use bowerbird_core::{ErrorKind, OperationError, Size};
 use futures::FutureExt as _;
 use futures::future::BoxFuture;
 
@@ -158,9 +158,9 @@ fn unpack_level(dir: &Path, archives: &[PathBuf]) -> Unpacked {
             format!(
                 "{} has {} free; unpacking needs {} and leaves {} spare",
                 dir.display(),
-                gib(free),
-                gib(needed),
-                gib(HEADROOM)
+                Size::measured(free),
+                Size::measured(needed),
+                Size::measured(HEADROOM)
             ),
         )
         .with_hint("free space on the Media path's disk, then search again"));
@@ -368,10 +368,6 @@ fn file_name(path: &Path) -> String {
         .unwrap_or_default()
         .to_string_lossy()
         .into_owned()
-}
-
-fn gib(bytes: u64) -> String {
-    format!("{:.1} GiB", bytes as f64 / f64::from(1 << 30))
 }
 
 #[cfg(test)]

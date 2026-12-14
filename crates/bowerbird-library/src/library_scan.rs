@@ -3395,7 +3395,7 @@ mod tests {
         let both = [
             (
                 "Paper Lantern".to_owned(),
-                Some("6.0 KB expected, 2.0 KB found".to_owned()),
+                Some("6KB expected, 2KB found".to_owned()),
                 vec!["Paper Lantern (2011)/Paper Lantern (2011).mkv".to_owned()],
             ),
             (

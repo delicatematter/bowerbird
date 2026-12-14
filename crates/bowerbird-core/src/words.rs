@@ -1,8 +1,8 @@
-//! How a Quality and a size are written for people, in every reason the engine stores
+//! How a Quality and a measured Rate are written for people, in every reason the engine stores
 //! and answers. `ui/src/words.ts` writes the typed data the same way.
 
 use crate::parsed_release::{Audio, Codec, Hdr, Modifier, Quality, Source};
-use crate::size::{Rate, Size};
+use crate::size::{Rate, Size, third_digit};
 
 /// `Blu-ray 2160p remux`, or `quality unknown` without a source, resolution or modifier.
 pub fn quality_lead(quality: &Quality) -> String {
@@ -21,7 +21,7 @@ pub fn quality_lead(quality: &Quality) -> String {
     }
 }
 
-/// `Blu-ray 2160p remux, HEVC, HDR10, TrueHD, 65.8 GB`; `quality unknown, 12.0 GB` without
+/// `Blu-ray 2160p remux, HEVC, HDR10, TrueHD, 65.8GB`; `quality unknown, 12GB` without
 /// a source, resolution or modifier.
 pub fn quality(quality: &Quality) -> String {
     let words: Vec<String> = [
@@ -29,7 +29,7 @@ pub fn quality(quality: &Quality) -> String {
         quality.codec.map(|c| codec(c).to_owned()),
         quality.hdr.map(|h| hdr(h).to_owned()),
         quality.audio.map(|a| audio(a).to_owned()),
-        quality.size.map(size),
+        quality.size.map(|bytes| Size::measured(bytes).to_string()),
     ]
     .into_iter()
     .flatten()
@@ -37,17 +37,8 @@ pub fn quality(quality: &Quality) -> String {
     words.join(", ")
 }
 
-const GB: u64 = 1_000_000_000;
-const MB: u64 = 1_000_000;
-const KB: u64 = 1_000;
-
-/// Decimal, as disks are sold: `65.8 GB` from 1 GB up, `658.2 MB` below.
-pub fn size(bytes: u64) -> String {
-    in_unit(bytes, unit(bytes))
-}
-
-/// Measured bytes per hour, rounded to write beside a Level's ends: one decimal in its own
-/// unit, or as many places as an end has, and away from an end it misses, so `2.234GB/h`
+/// Measured bytes per hour, rounded to write beside a Level's ends: as a measured Size
+/// is, or to as many places as an end has, and away from an end it misses, so `2.234GB/h`
 /// beside `max 2.23GB/h` reads `2.24GB/h`, never `2.23GB/h` (#844).
 pub fn per_hour(bytes: u64, (min, max): (Option<Rate>, Option<Rate>)) -> Rate {
     let (min, max) = (min.map(Rate::bytes), max.map(Rate::bytes));
@@ -56,7 +47,7 @@ pub fn per_hour(bytes: u64, (min, max): (Option<Rate>, Option<Rate>)) -> Rate {
         .flatten()
         .filter(|&end| end > 0)
         .map(place)
-        .fold(unit(bytes).0 / 10, u64::min)
+        .fold(third_digit(bytes), u64::min)
         .max(1);
     // Judging allows one byte of slack, so a figure within it of an end is inside.
     let shown = if max.is_some_and(|max| bytes > max.saturating_add(1)) {
@@ -80,34 +71,6 @@ fn place(bytes: u64) -> u64 {
         place = next;
     }
     place
-}
-
-/// Two sizes in the unit of the larger, so they compare at a glance: `0.7 GB` and
-/// `65.8 GB`, not `658.2 MB` and `65.8 GB`.
-pub fn sizes(a: u64, b: u64) -> (String, String) {
-    let unit = unit(a.max(b));
-    (in_unit(a, unit), in_unit(b, unit))
-}
-
-fn unit(bytes: u64) -> (u64, &'static str) {
-    match bytes {
-        GB.. => (GB, "GB"),
-        MB.. => (MB, "MB"),
-        KB.. => (KB, "KB"),
-        _ => (1, "B"),
-    }
-}
-
-fn in_unit(bytes: u64, (scale, name): (u64, &str)) -> String {
-    if scale == 1 {
-        return format!("{bytes} B");
-    }
-    #[allow(
-        clippy::cast_precision_loss,
-        reason = "one decimal of a size is all a person reads"
-    )]
-    let value = bytes as f64 / scale as f64;
-    format!("{value:.1} {name}")
 }
 
 fn source(source: Source) -> &'static str {
@@ -189,7 +152,7 @@ mod tests {
         assert_eq!(shown(2_226_000_000, band), "2.23GB/h");
         assert_eq!(shown(1_499_000_000, band), "1.49GB/h");
         assert_eq!(shown(28_040_000_000, (None, rate("28GB/h"))), "28.1GB/h");
-        assert_eq!(shown(699_950_000, (rate("700MB/h"), None)), "699.9MB/h");
+        assert_eq!(shown(699_950_000, (rate("700MB/h"), None)), "699MB/h");
         assert_eq!(shown(17_530_000_000, (None, None)), "17.5GB/h");
         assert_eq!(shown(525_040_000, (None, None)), "525MB/h");
         assert_eq!(shown(512, (None, None)), "512B/h");
@@ -208,7 +171,7 @@ mod tests {
         };
         assert_eq!(
             quality(&remux),
-            "Blu-ray 2160p remux, HEVC, HDR10, TrueHD, 65.8 GB"
+            "Blu-ray 2160p remux, HEVC, HDR10, TrueHD, 65.8GB"
         );
         let web = Quality {
             source: Some(Source::WebDl),
@@ -216,23 +179,12 @@ mod tests {
             size: Some(658_200_000),
             ..Quality::default()
         };
-        assert_eq!(quality(&web), "WEB-DL 1080p, 658.2 MB");
+        assert_eq!(quality(&web), "WEB-DL 1080p, 658MB");
         assert_eq!(quality(&Quality::default()), "quality unknown");
         let unknown = Quality {
             size: Some(12_000_000_000),
             ..Quality::default()
         };
-        assert_eq!(quality(&unknown), "quality unknown, 12.0 GB");
-    }
-
-    #[test]
-    fn sizes_compared_share_a_unit() {
-        assert_eq!(size(65_820_373_811), "65.8 GB");
-        assert_eq!(size(1_000_000_000), "1.0 GB");
-        assert_eq!(size(512), "512 B");
-        assert_eq!(
-            sizes(658_200_000, 65_820_400_000),
-            ("0.7 GB".to_owned(), "65.8 GB".to_owned())
-        );
+        assert_eq!(quality(&unknown), "quality unknown, 12GB");
     }
 }

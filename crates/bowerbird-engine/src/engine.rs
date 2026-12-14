@@ -18,7 +18,7 @@ use bowerbird_core::plugin::{
 };
 use bowerbird_core::{
     ErrorKind, Event, EventBus, Incomplete, Kind, Library, LibraryPath, Mode, NotSearched, Nudge,
-    Numbering, OperationError, Part, PartState, Quality, RefusalCause, Release, Title,
+    Numbering, OperationError, Part, PartState, Quality, RefusalCause, Release, Size, Title,
     TorrentHashes, Want, WarningKind, date,
 };
 use bowerbird_library::guard::{self, Clearance, Cleared, Guard, Overwrite};
@@ -6117,8 +6117,8 @@ fn stopped(stop: Stop) -> Transition {
 fn short_of(release: &Release, files: &[DownloadFile]) -> Option<String> {
     let said = release.bytes?;
     let got: u64 = files.iter().map(|file| file.bytes).sum();
-    let (got_words, said_words) = bowerbird_core::words::sizes(got, said);
-    (got.saturating_mul(4) < said).then(|| format!("{got_words} of {said_words}"))
+    (got.saturating_mul(4) < said)
+        .then(|| format!("{} of {}", Size::measured(got), Size::measured(said)))
 }
 
 /// The row already says replaced or gone; a file left behind is logged, not retried.

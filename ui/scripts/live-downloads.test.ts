@@ -74,8 +74,8 @@ test("the newest copy in a batch is drawn over a page's own, until a reload", ()
 
 test("a downloading bar leads with percent, speed and time left; never 'downloading' beside Downloading", () => {
   assert.deepEqual(downloadWords(progress(), NOW), {
-    lead: ["25%", "↓ 512.0 KB/s", "3 min left"],
-    rest: ["↑ 0 B/s", "1 seeder", "0 leechers", "25.0 MB of 100.0 MB"],
+    lead: ["25%", "↓ 512KB/s", "3 min left"],
+    rest: ["↑ 0GB/s", "1 seeder", "0 leechers", "25MB of 100MB"],
   });
   const bare = progress({ bytes_per_second: null, upload_bytes_per_second: null, seconds_left: null, seeders: null, leechers: null, bytes: null, reported_state: null });
   assert.deepEqual(downloadWords(bare, NOW), { lead: ["25%"], rest: [] });
@@ -99,9 +99,9 @@ test("each state's bar has one state word", () => {
   // #810: the page's State says Queued beside the bar, so the client's word leads alone.
   assert.deepEqual(downloadWords(checking, NOW).lead, ["checking"]);
   const stalled = progress({ reported_state: "stalledDL", bytes_per_second: 0, seconds_left: null, message: "stalled" });
-  assert.deepEqual(downloadWords(stalled, NOW).lead, ["25%", "↓ 0 B/s", "stalled"]);
+  assert.deepEqual(downloadWords(stalled, NOW).lead, ["25%", "↓ 0GB/s", "stalled"]);
   const completed = progress({ state: "completed", progress: 1, bytes_done: 100_000_000, reported_state: "uploading" });
-  assert.deepEqual(downloadWords(completed, NOW), { lead: ["Downloaded"], rest: ["100.0 MB of 100.0 MB"] });
+  assert.deepEqual(downloadWords(completed, NOW), { lead: ["Downloaded"], rest: ["100MB of 100MB"] });
   const paused = progress({ state: "paused", reported_state: "stoppedDL" });
   assert.deepEqual(downloadWords(paused, NOW).lead, ["Paused in the download client"]);
   const stopped = progress({ state: "error", reported_state: "error" });

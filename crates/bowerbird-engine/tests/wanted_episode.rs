@@ -275,8 +275,8 @@ async fn a_video_named_for_another_show_is_refused() {
     );
 }
 
-/// 600 MB over the 22 minutes Decide measured is 1.6 GB/h, above 1080p's 1.5 GB/h
-/// floor; over the 44 minutes the file runs it is 818.1 MB/h.
+/// 600MB over the 22 minutes Decide measured is 1.64GB/h, above 1080p's 1.5GB/h
+/// floor; over the 44 minutes the file runs it is 818MB/h.
 #[tokio::test]
 async fn a_video_under_the_levels_size_over_its_real_running_time_is_refused() {
     let levels = json!([{ "resolution": "1080p", "min": "1.5GB/h" }, { "resolution": "720p" }]);
@@ -292,7 +292,7 @@ async fn a_video_under_the_levels_size_over_its_real_running_time_is_refused() {
     assert_eq!(
         refusal.1,
         "Quiet.Acre.S01E03.1080p.WEB-DL-A.mkv: 44m 0s, 1920x1080: \
-         WEB-DL 1080p, 600.0 MB meets no level of hd: 818.1MB/h, min 1.5GB/h"
+         WEB-DL 1080p, 600MB meets no level of hd: 818MB/h, min 1.5GB/h"
     );
 }
 

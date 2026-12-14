@@ -80,7 +80,7 @@ impl Quality {
     }
 }
 
-/// For people: `Blu-ray 2160p remux, HEVC, HDR10, TrueHD, 65.8 GB` (`words::quality`).
+/// For people: `Blu-ray 2160p remux, HEVC, HDR10, TrueHD, 65.8GB` (`words::quality`).
 impl fmt::Display for Quality {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(&crate::words::quality(self))

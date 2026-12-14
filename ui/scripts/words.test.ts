@@ -344,8 +344,8 @@ test("a Level reads in Rates, or in GB for a film's running time", () => {
     two_hours: { min_gb: 8, max_gb: 90, target_gb: 18 },
   } as unknown as LevelSummary;
   assert.equal(levelWords(level), "2160p 4GB/h to 45GB/h, target 9GB/h");
-  assert.equal(levelWords(level, 151), "2160p 10 to 113 GB, target 23 GB");
-  assert.equal(levelWords(level, 60), "2160p 4 to 45 GB, target 9 GB");
+  assert.equal(levelWords(level, 151), "2160p 10.1GB to 113GB, target 22.7GB");
+  assert.equal(levelWords(level, 60), "2160p 4GB to 45GB, target 9GB");
 });
 
 test("a Level without a target reads its range, the same way (#1009)", () => {
@@ -354,7 +354,7 @@ test("a Level without a target reads its range, the same way (#1009)", () => {
     two_hours: { min_gb: 1.8, max_gb: 20, target_gb: null },
   } as unknown as LevelSummary;
   assert.equal(levelWords(level), "1080p 900MB/h to 10GB/h");
-  assert.equal(levelWords(level, 120), "1080p 1.8 to 20 GB");
+  assert.equal(levelWords(level, 120), "1080p 1.8GB to 20GB");
   assert.equal(perHourWithin(10.04e9, level), "10.1GB/h");
   const any = {
     resolution: "any",
@@ -391,12 +391,19 @@ test("a Release's Rate reads on the side of its Level's range it is on (#844)", 
   assert.equal(perHourWithin(1.499e9, level), "1.49GB/h");
   assert.equal(perHourWithin(2.230000001e9, level), "2.23GB/h");
   assert.equal(perHourWithin(525.04e6), "525MB/h");
-  assert.equal(perHourWithin(2.234e9), "2.2GB/h");
+  assert.equal(perHourWithin(2.234e9), "2.23GB/h");
 });
 
-test("sizes reach TB", () => {
-  assert.equal(sizeLabel(1.2e12), "1.2\u00a0TB");
-  assert.equal(sizeLabel(43.1e9), "43.1\u00a0GB");
+test("a measured size reads as `Size::measured` writes it, to three significant digits", () => {
+  // The same values as size.rs's a_measured_size_reads_to_three_significant_digits.
+  assert.equal(sizeLabel(1_374_191_851), "1.37GB");
+  assert.equal(sizeLabel(65_820_373_811), "65.8GB");
+  assert.equal(sizeLabel(658_249_999), "658MB");
+  assert.equal(sizeLabel(999_500_000), "1GB");
+  assert.equal(sizeLabel(1_234_567_890_123), "1.23TB");
+  assert.equal(sizeLabel(12_000_000_000), "12GB");
+  assert.equal(sizeLabel(512), "512B");
+  assert.equal(sizeLabel(0), "0GB");
 });
 
 test("a scan's news names only what is not zero", () => {

@@ -392,7 +392,7 @@ mod tests {
         );
         assert_eq!(
             ranked[3].why,
-            "meets no level: WEB-DL 720p, H.264, 4.0 GB, no level for 720p"
+            "meets no level: WEB-DL 720p, H.264, 4GB, no level for 720p"
         );
     }
 

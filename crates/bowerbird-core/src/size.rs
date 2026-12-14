@@ -28,6 +28,22 @@ impl Size {
     pub const fn bytes(self) -> u64 {
         self.bytes
     }
+
+    /// A measured size, rounded half up to three significant digits: 1,374,191,851 bytes is
+    /// `1.37GB`. Near `u64::MAX` the half step saturates, so it rounds down: `18400000TB`.
+    pub const fn measured(bytes: u64) -> Self {
+        let step = third_digit(bytes);
+        Self::from_bytes(bytes.saturating_add(step / 2) / step * step)
+    }
+}
+
+/// The place of the third significant digit of `bytes`: 1 below 1,000.
+pub(crate) const fn third_digit(bytes: u64) -> u64 {
+    let mut step = 1;
+    while bytes / step >= 1000 {
+        step *= 10;
+    }
+    step
 }
 
 impl fmt::Display for Size {
@@ -279,6 +295,20 @@ mod tests {
         assert_eq!(size("0.7GB").to_string(), "700MB");
         assert_eq!(size("1.50GB").to_string(), "1.5GB");
         assert_eq!(size("0B"), size("0TB"));
+    }
+
+    #[test]
+    fn a_measured_size_reads_to_three_significant_digits() {
+        let measured = |bytes| Size::measured(bytes).to_string();
+        assert_eq!(measured(1_374_191_851), "1.37GB");
+        assert_eq!(measured(65_820_373_811), "65.8GB");
+        assert_eq!(measured(658_249_999), "658MB");
+        assert_eq!(measured(999_500_000), "1GB");
+        assert_eq!(measured(1_234_567_890_123), "1.23TB");
+        assert_eq!(measured(12_000_000_000), "12GB");
+        assert_eq!(measured(512), "512B");
+        assert_eq!(measured(0), "0GB");
+        assert_eq!(measured(u64::MAX), "18400000TB");
     }
 
     #[test]

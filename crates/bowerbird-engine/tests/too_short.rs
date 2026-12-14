@@ -215,7 +215,7 @@ async fn a_truncated_file_is_refused_with_a_warning() {
         ran.refused,
         [(
             "verify".to_owned(),
-            format!("{}: cut short: 1.9 KB of 5.6 KB", ran.files[0])
+            format!("{}: cut short: 1.85KB of 5.56KB", ran.files[0])
         )]
     );
     assert_eq!(ran.placed, Vec::<String>::new());
@@ -223,7 +223,7 @@ async fn a_truncated_file_is_refused_with_a_warning() {
         said(&ran.open),
         [(
             ran.files[0].clone(),
-            "5.6 KB expected, 1.9 KB found".to_owned(),
+            "5.56KB expected, 1.85KB found".to_owned(),
             ran.taken[0].clone()
         )],
         "open until a file is placed"

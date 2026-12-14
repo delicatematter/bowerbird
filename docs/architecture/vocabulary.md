@@ -373,7 +373,7 @@ What the Parser reads from a Release name.
 | Batch | | | An anime Release of a range of Absolute numbers, `(01-12)`; not a Season pack. |
 | Season part | | `season_part` | The `2` of `S03 Part 2`: some of a season's Parts, not saying which. |
 | Quality | `Quality` | `quality` | What a Release or media file has: source, resolution, modifier, codec, HDR, audio, and size per Part. No ranking in it. |
-| Quality words | `bowerbird_core::words`, `qualityLabel` (UI) | | The one way a Quality and a size are written for people: `Blu-ray 2160p remux, HEVC, HDR10, TrueHD, 65.8 GB`. |
+| Quality words | `bowerbird_core::words`, `qualityLabel` (UI) | | The one way a Quality is written for people: `Blu-ray 2160p remux, HEVC, HDR10, TrueHD, 65.8GB`. |
 | Source | `Source` | `source` | Where the video came from: `cam` … `blu_ray`. |
 | Resolution | `Resolution` | `resolution` | `480p` (all SD below 576), `576p`, `720p`, `1080p`, `2160p`. |
 | Modifier | `Modifier` | `modifier` | What was done to the source: `remux`, `disc`, `raw`, `screener`, `regional`. |
@@ -481,7 +481,7 @@ Compare: in Shadow, Bowerbird's picks set against what Sonarr and Radarr grabbed
 | Schedule | `Schedule`, `ScheduleId`, `ScheduleName`, `Schedules`, `BuiltIn`, `BUILT_IN`, `ScheduleRef` | `schedule`, `schedule_list`, `schedule_set`, `schedule_run`, `schedule_changed` | One of five fixed timed jobs: `feed_poll`, `missing_search`, `library_scan`, `title_refresh`, `retention`. [schedules.md](schedules.md). |
 | When | `Schedule::when`, `schedule::read_when` | `when` | How often a Schedule runs: a Span of at least `1m`. |
 | Span | `Span`, `NotASpan` | `span` | A length of time as people write it, whole-number parts largest first: `1w2d`, `6h`, `90s`. Every setting and Config field that is a length of time is one, and its key names no unit. Not a tracing span. |
-| Size | `Size`, `NotASize` | | A number of bytes as people write it, in powers of 1,000: `700MB`, `40GB`, `1.5TB`. |
+| Size | `Size`, `NotASize` | | A number of bytes as people write it, in powers of 1,000: `700MB`, `40GB`, `1.5TB`. A measured one (`Size::measured`, `sizeLabel` in the UI) is rounded to three significant digits: `1.37GB`. |
 | Rate | `Rate`, `NotARate` | `rate` | A Size per hour of running time, `1.8GB/h`: what a Level measures. Not a Rate limit. |
 | Percent | `Percent`, `NotAPercent` | `percent` | A number with `%`, `10%`: every setting and Config field that is a share. |
 | Frequency | `Frequency`, `NotAFrequency` | `frequency` | A count per Span, `4/h`, `10/m`, `1000/d`, `1/2h`: every setting and Config field that is a count per time. Not a Rate. |

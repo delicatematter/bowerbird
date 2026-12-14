@@ -1,7 +1,7 @@
 use bowerbird_core::id::ProfileId;
 use bowerbird_core::words;
 use bowerbird_core::{
-    Level, LevelResolution, Profile, Quality, Rate, Resolution, Source, Span, ValidationError,
+    Level, LevelResolution, Profile, Quality, Rate, Resolution, Size, Source, Span, ValidationError,
 };
 use schemars::JsonSchema;
 use serde::Serialize;
@@ -369,7 +369,7 @@ impl CompiledProfile {
                     format!(
                         "meets it, {} target ({target}, {} for {running})",
                         if on_target { "on" } else { "off" },
-                        words::size(bytes(target.gb_per_hour() * hours))
+                        Size::measured(bytes(target.gb_per_hour() * hours))
                     )
                 } else if fit.is_ok_and(|fit| fit.level < index) {
                     "a better level is met first".to_owned()
@@ -385,14 +385,14 @@ impl CompiledProfile {
                 {
                     format!(
                         "over its max of {max} ({} for {running})",
-                        words::size(bytes(max.gb_per_hour() * hours))
+                        Size::measured(bytes(max.gb_per_hour() * hours))
                     )
                 } else if let (Some(size), Some(min)) = (per_hour, min)
                     && size < min.gb_per_hour()
                 {
                     format!(
                         "under its min of {min} ({} for {running})",
-                        words::size(bytes(min.gb_per_hour() * hours))
+                        Size::measured(bytes(min.gb_per_hour() * hours))
                     )
                 } else {
                     "not met".to_owned()
@@ -765,11 +765,11 @@ mod tests {
         ] }));
         assert_eq!(
             why(&aimed, 5.0),
-            "meets it, on target (5GB/h, 10.0 GB for 2 h)"
+            "meets it, on target (5GB/h, 10GB for 2 h)"
         );
         assert_eq!(
             why(&aimed, 8.0),
-            "meets it, off target (5GB/h, 10.0 GB for 2 h)"
+            "meets it, off target (5GB/h, 10GB for 2 h)"
         );
     }
 
@@ -786,7 +786,7 @@ mod tests {
         let unmet = profile.fit(&hd(), assumed).unwrap_err();
         assert_eq!(
             profile.unmet_words(unmet, assumed),
-            "1.3GB/h, min 2.5GB/h, running time assumed"
+            "1.33GB/h, min 2.5GB/h, running time assumed"
         );
         let unmet = profile
             .fit(

@@ -459,7 +459,7 @@ function Card({ summary }: { summary: TitleSummary }) {
 }
 
 /**
- * "2160p · 2.7 GB", or "cut short · 2.7 GB"; the size alone when the line is short or the
+ * "2160p · 2.7GB", or "cut short · 2.7GB"; the size alone when the line is short or the
  * resolution unknown.
  */
 function FileLine({ summary }: { summary: TitleSummary }) {
@@ -469,7 +469,7 @@ function FileLine({ summary }: { summary: TitleSummary }) {
   return <Fitted key={forms[0]} forms={forms} />;
 }
 
-/** "7 of 120 · 41.2 GB" on every card; the size drops when the line is short. */
+/** "7 of 120 · 41.2GB" on every card; the size drops when the line is short. */
 function HeldOf({ held, total, bytes }: { held: number; total: number; bytes: number }) {
   const count = (
     <>

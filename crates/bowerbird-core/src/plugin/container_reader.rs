@@ -5,6 +5,7 @@ use futures::future::BoxFuture;
 
 use crate::ExternalIds;
 use crate::parsed_release::Resolution;
+use crate::size::Size;
 use crate::text_enum;
 
 text_enum! {
@@ -50,9 +51,9 @@ impl ReadFailure {
         Self::new(Unchecked::Empty, "0 bytes")
     }
 
-    /// `bytes` on disk of the `declared` its container says: "0.8 GB of 6.2 GB".
+    /// `bytes` on disk of the `declared` its container says: "800MB of 6.2GB".
     pub fn cut_short(bytes: u64, declared: u64) -> Self {
-        let (have, whole) = crate::words::sizes(bytes, declared);
+        let (have, whole) = (Size::measured(bytes), Size::measured(declared));
         Self {
             declared_bytes: Some(declared),
             ..Self::new(Unchecked::CutShort, format!("{have} of {whole}"))

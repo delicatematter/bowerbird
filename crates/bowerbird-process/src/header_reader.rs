@@ -207,7 +207,7 @@ mod tests {
         }
         let path = dir.path().join("third.mkv");
         let failure = HeaderReader.read(&path).await.unwrap_err();
-        assert_eq!(failure.to_string(), "1.9 KB of 5.6 KB");
+        assert_eq!(failure.to_string(), "1.85KB of 5.56KB");
         // A muxer-written head is cut short too; before its Segment it is unreadable.
         let head = std::fs::read(Path::new(FFMPEG).join("hevc-3840x1608-head.mkv")).unwrap();
         for (keep, why) in [

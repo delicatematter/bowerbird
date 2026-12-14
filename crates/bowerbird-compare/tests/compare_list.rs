@@ -679,7 +679,7 @@ async fn a_grab_a_feed_turned_down_reads_ruled_out_with_release_explains_answer(
         missed[1],
         &json!({"cause": "ruled_out",
             "by": {"kind": "feed", "indexer_id": "tracker", "seen_at": seen_at(20.0)},
-            "judged_at": missed[1]["judged_at"], "reason": "meets no level: 2160p, 4.0 GB, no level for 2160p",
+            "judged_at": missed[1]["judged_at"], "reason": "meets no level: 2160p, 4GB, no level for 2160p",
             "beaten_by": null}),
     );
     assert_eq!(
@@ -710,7 +710,7 @@ async fn a_feed_reject_todays_rules_take_has_no_reason_and_a_pack_is_one_row() {
         .grab(2.0, film(30), "Quiet.Harbor.2024.1080p.WEB-DL-GRP")
         .await;
     // Sonarr records the pack once per episode; the episodes run 40 and 60 minutes. Its
-    // 4 GB is sized as two episodes: 2.0 GB each.
+    // 4GB is sized as two episodes: 2GB each.
     let (show, _) = world.show("Iron Lake", 71, 2).await;
     let id = show.id.clone();
     world
@@ -737,7 +737,7 @@ async fn a_feed_reject_todays_rules_take_has_no_reason_and_a_pack_is_one_row() {
     let row = &list["items"][0];
     assert_eq!(row["parts"], "S02E01–E02", "{list}");
     assert_eq!(
-        row["missed"]["reason"], "meets no level: WEB-DL 2160p, 2.0 GB, no level for 2160p",
+        row["missed"]["reason"], "meets no level: WEB-DL 2160p, 2GB, no level for 2160p",
         "{list}"
     );
     let row = &list["items"][1];

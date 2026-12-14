@@ -66,9 +66,14 @@ No settings key held a size or a share. A Profile or `library.yaml` written with
 **Because:** a product decision. No SQL reads a refusal's limit, so rewriting it as it is read is enough. Bytes, not a float of GB, keep a Rate exact; writing it in the largest unit means no second form of the same value to keep.
 
 ### A reason writes a Rate as the Rate writes itself
-**Chose:** a reason or a Job step writes a Level's end and a measured size per hour as a `Rate`: `818.1MB/h, min 1.5GB/h` (#1322).
+**Chose:** a reason or a Job step writes a Level's end and a measured size per hour as a `Rate`: `818MB/h, min 1.5GB/h` (#1322).
 **Over:** a float of GB with its own writer, which put `0.7 GB/h` in a reason beside `700MB/h` in the Profile editor; rewriting stored reasons.
 **Because:** one form for one value.
+
+### A measured size is a Size to three significant digits
+**Chose:** a measured size is written as a `Size`, rounded half up to three significant digits: 1,374,191,851 bytes is `1.37GB` (#1398). A measured Rate rounds the same way, unless an end of its Level has more places. Text already stored in Events and Jobs keeps its old form (`65.8 GB`).
+**Over:** one decimal in the unit, which writes `658.2MB` but `1.4GB`; two sizes in the unit of the larger (`0.7 GB of 65.8 GB`); rewriting stored reasons.
+**Because:** a measured size is never a round number. Three digits are as close in every unit, and the form is the one a setting uses.
 
 ### A count per time is a Frequency, and a quota counts a day
 **Chose:** a count per length of time is a `Frequency`, a whole count, `/` and a Span, the `1` of a one-unit Span left out: `4/h`, `10/m`, `1/2h` (#1281). Renamed, with no alias:

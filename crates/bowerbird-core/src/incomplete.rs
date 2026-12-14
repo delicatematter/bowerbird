@@ -3,6 +3,7 @@
 use std::time::Duration;
 
 use crate::plugin::Unchecked;
+use crate::size::Size;
 
 /// Too short, with no doubt in it: the container says more bytes should be there, or the
 /// video runs under half of what the Metadata source lists. Cuts, editions and intros left
@@ -52,8 +53,11 @@ impl Incomplete {
                 found.as_secs() / 60
             ),
             Self::CutShort { bytes, declared } => {
-                let (found, expected) = crate::words::sizes(bytes, declared);
-                format!("{expected} expected, {found} found")
+                format!(
+                    "{} expected, {} found",
+                    Size::measured(declared),
+                    Size::measured(bytes)
+                )
             }
             Self::Empty => "0 bytes".to_owned(),
             Self::UnpackFailed => "unpack failed: 0 bytes".to_owned(),
@@ -84,7 +88,7 @@ mod tests {
             bytes: 800_000_000,
             declared: 6_200_000_000,
         };
-        assert_eq!(cut.words(), "6.2 GB expected, 0.8 GB found");
+        assert_eq!(cut.words(), "6.2GB expected, 800MB found");
         assert_eq!(Incomplete::UnpackFailed.words(), "unpack failed: 0 bytes");
     }
 }
