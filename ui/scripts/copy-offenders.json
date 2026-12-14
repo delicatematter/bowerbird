@@ -81,10 +81,6 @@
   },
   {
     "file": "scripts/tooltips.json",
-    "text": "The ways the script can sign in to the site, best first: `cookie`, a cookie copied from your browser, or `form`, a user name and password. Each Indexer uses the first way it has the Secrets for, and the next if the site answers a form with a challenge; when empty, the site needs no sign-in."
-  },
-  {
-    "file": "scripts/tooltips.json",
     "text": "The script itself, written in Rhai: `feed_request`, `search_request` and `login` build the requests to the site, and `parse` reads its answers."
   },
   {

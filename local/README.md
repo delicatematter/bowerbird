@@ -46,7 +46,7 @@ Settings > Indexers > Trackers: Add, the key in its field, Save. Or copy the tra
 | Tracker | Secrets | Example |
 |---|---|---|
 | Tracker One | `indexer.tracker_one.access.api_key` | [`indexers/tracker_one.yaml.example`](indexers/tracker_one.yaml.example) |
-| Tracker Two | `indexer.tracker_two.access.username`, `.password`; or `.cookie` | [`indexers/tracker_two.yaml.example`](indexers/tracker_two.yaml.example) |
+| Tracker Two | `indexer.tracker_two.access.username`, `.password` | [`indexers/tracker_two.yaml.example`](indexers/tracker_two.yaml.example) |
 | Tracker Three | `indexer.tracker_three.access.username`, `.password` | [`indexers/tracker_three.yaml.example`](indexers/tracker_three.yaml.example) |
 
 Prowlarr and Bowerbird behind one public address count together against a tracker's limits.

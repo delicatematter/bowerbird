@@ -17,9 +17,6 @@ bowerbird_core::text_enum! {
     /// How a script's site knows who is asking, besides a key its requests carry as a
     /// marker.
     pub enum SignIn ("sign-in") {
-        /// A cookie pasted from a browser into the Indexer's `access.cookie`, sent as the
-        /// Cookie header on every Site request.
-        Cookie = "cookie",
         /// User name and password (`access.username`, `access.password`) on the site's
         /// form, which the script's `login` describes; Bowerbird sends it and keeps the Site
         /// session.
@@ -44,7 +41,6 @@ impl SignIn {
     /// The Access names an Indexer gives to sign in this way.
     pub const fn access(self) -> &'static [&'static str] {
         match self {
-            Self::Cookie => &[COOKIE],
             Self::Form => &["username", "password"],
         }
     }
@@ -87,12 +83,12 @@ pub struct IndexerScript {
     /// how it is numbered, so `daily_show` and `anime` here match no query (#931 deletes them).
     #[serde(default)]
     pub search: Vec<Kind>,
-    /// The ways the script can sign in to the site, best first: `cookie`, a cookie copied from your
-    /// browser, or `form`, a user name and password. Each Indexer uses the first way it has the
-    /// Secrets for, and the next if the site answers a form with a challenge; when empty, the site
-    /// needs no sign-in.
+    /// `[form]` when the site wants a user name and password.
     #[serde(default)]
     pub sign_in: Vec<SignIn>,
+    /// The cookie a working sign-in sets, like `session`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session_cookie: Option<String>,
     /// The site's own categories, each with whether it lists films or shows.
     #[serde(default)]
     pub categories: BTreeMap<String, Kind>,
@@ -102,41 +98,26 @@ pub struct IndexerScript {
 }
 
 impl IndexerScript {
-    /// The Sign-ins an Indexer that gives the Access names `given` can use, in order.
-    pub fn usable_sign_ins(&self, given: impl Fn(&str) -> bool) -> Vec<SignIn> {
-        self.sign_in
-            .iter()
-            .copied()
-            .filter(|kind| kind.access().iter().all(|name| given(name)))
+    /// Whether an Indexer using it signs in with the site's form.
+    pub fn signs_in(&self) -> bool {
+        self.sign_in.contains(&SignIn::Form)
+    }
+
+    /// The Access names an Indexer using it gives: its own, then its Sign-in's.
+    pub fn access_names(&self) -> Vec<&str> {
+        let sign_in = self.sign_in.iter().flat_map(|kind| kind.access());
+        (self.access.iter().map(String::as_str))
+            .chain(sign_in.copied())
             .collect()
     }
 
-    /// The Access names an Indexer giving `given` lacks: the script's own, and with no
-    /// Sign-in it can use, the first Sign-in's.
+    /// The Access names an Indexer giving `given` lacks.
     pub fn missing_access(&self, given: impl Fn(&str) -> bool) -> Vec<&str> {
-        let sign_in = match self.sign_in.first() {
-            Some(first) if self.usable_sign_ins(&given).is_empty() => first.access(),
-            _ => &[],
-        };
-        self.access
-            .iter()
-            .map(String::as_str)
-            .chain(sign_in.iter().copied())
-            .filter(|name| !given(name))
-            .collect()
-    }
-
-    /// The Access names a new Indexer using it gives: its own and its first Sign-in's.
-    pub fn first_access(&self) -> Vec<String> {
-        let sign_in = self.sign_in.first().map_or(&[][..], |kind| kind.access());
-        let mut names = self.access.clone();
-        names.extend(sign_in.iter().map(|name| (*name).to_owned()));
+        let mut names = self.access_names();
+        names.retain(|name| !given(name));
         names
     }
 }
-
-/// The Access name a cookie sign-in reads.
-pub const COOKIE: &str = "cookie";
 
 impl ConfigKind for IndexerScript {
     const KEY: &'static str = "indexer_script";
@@ -178,6 +159,21 @@ impl ConfigKind for IndexerScript {
                 errors.push(ValidationError::new(
                     field,
                     "lowercase letters, digits and _, e.g. api_key",
+                ));
+            }
+        }
+        if let Some(cookie) = &self.session_cookie {
+            let plain = !cookie.is_empty()
+                && !cookie.contains(|c: char| c.is_whitespace() || "=;,\"".contains(c));
+            if !plain {
+                errors.push(ValidationError::new(
+                    "session_cookie",
+                    "a cookie's name, e.g. session",
+                ));
+            } else if !self.signs_in() {
+                errors.push(ValidationError::new(
+                    "session_cookie",
+                    "only with sign_in: [form]",
                 ));
             }
         }
@@ -229,7 +225,7 @@ pub(crate) const FUNCTIONS: [ProtocolFunction; 4] = [
     ProtocolFunction {
         name: "login",
         required: Required::WithForm,
-        called: "When a form Sign-in has no Site session: returns one Site request at a time, `()` once signed in. Bowerbird keeps the cookies set; the script never sees them.",
+        called: "When a form Sign-in has no Site session: returns one Site request at a time, `()` once signed in. Bowerbird keeps the cookies set; the script never sees them. With the header's `session_cookie`, `()` signs in only if the site set that cookie.",
         input: sent_schema::<LoginInput>,
         output: read_schema::<Option<SiteRequest>>,
     },
@@ -412,25 +408,16 @@ mod tests {
     }
 
     #[test]
-    fn an_indexer_gives_the_scripts_access_and_one_sign_ins() {
+    fn an_indexer_gives_the_scripts_access_and_its_sign_ins() {
         let tracker_two = &built_in()[&IndexerScriptId::new("tracker_two")];
         let given = |names: &'static [&'static str]| move |name: &str| names.contains(&name);
-        let cases: [(&[&str], &[SignIn], &[&str]); 4] = [
-            (
-                &["username", "password", "cookie"],
-                &[SignIn::Form, SignIn::Cookie],
-                &[],
-            ),
-            (&["cookie"], &[SignIn::Cookie], &[]),
-            (&["username"], &[], &["password"]),
-            (&[], &[], &["username", "password"]),
+        let cases: [(&[&str], &[&str]); 4] = [
+            (&["username", "password", "cookie"], &[]),
+            (&["cookie"], &["username", "password"]),
+            (&["username"], &["password"]),
+            (&[], &["username", "password"]),
         ];
-        for (names, usable, missing) in cases {
-            assert_eq!(
-                tracker_two.usable_sign_ins(given(names)),
-                usable,
-                "{names:?}"
-            );
+        for (names, missing) in cases {
             assert_eq!(
                 tracker_two.missing_access(given(names)),
                 missing,
@@ -458,7 +445,8 @@ mod tests {
             link_access: Vec::new(),
             plain_params: Vec::new(),
             search: vec![Kind::Film],
-            sign_in: vec![SignIn::Cookie, SignIn::Form],
+            sign_in: vec![SignIn::Form],
+            session_cookie: Some("a=b".to_owned()),
             categories: BTreeMap::new(),
             source: "fn parse(response) { #{ listings: [] } }\nfn feed_request(a, b) { () }"
                 .to_owned(),
@@ -474,10 +462,21 @@ mod tests {
             [
                 "hosts.0: a host name alone, e.g. api.tracker.example: no scheme, port, path or wildcard",
                 "access.0: lowercase letters, digits and _, e.g. api_key",
+                "session_cookie: a cookie's name, e.g. session",
                 "source: feed_request takes exactly one parameter",
                 "source: define fn search_request(input): the header calls for it",
                 "source: define fn login(input): the header calls for it",
             ]
         );
+        let no_form = IndexerScript {
+            sign_in: Vec::new(),
+            session_cookie: Some("session".to_owned()),
+            ..script
+        };
+        let errors: Vec<String> = (no_form.validate().into_iter())
+            .map(|error| format!("{}: {}", error.field, error.message))
+            .filter(|error| error.starts_with("session_cookie"))
+            .collect();
+        assert_eq!(errors, ["session_cookie: only with sign_in: [form]"]);
     }
 }

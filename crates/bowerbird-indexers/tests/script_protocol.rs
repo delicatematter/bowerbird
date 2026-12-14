@@ -27,8 +27,6 @@ use tempfile::TempDir;
 use tokio::sync::watch;
 
 const KEY: &str = "s3cret+key/=";
-/// By name, as Bowerbird sends it.
-const COOKIE: &str = "pass=0123456789abcdef; uid=4096";
 
 /// A script for a public JSON site, configured in every [`Run`].
 const PUBLIC_JSON: &str = include_str!("public-json.script.yaml");
@@ -241,7 +239,6 @@ impl Run {
             ("key", KEY),
             ("username", "ada"),
             ("password", "correct horse"),
-            ("cookie", COOKIE),
         ] {
             let name = SecretName::try_new(name).unwrap();
             let value = Plaintext::new(value.to_owned());
@@ -264,15 +261,11 @@ impl Run {
         let mut indexers = BTreeMap::new();
         let keyed = json!({ "api_key": secret("key") });
         let form = json!({ "username": secret("username"), "password": secret("password") });
-        let both = json!({
-            "username": secret("username"), "password": secret("password"), "cookie": secret("cookie"),
-        });
         for (id, script, access) in [
             ("public", "public-json", &keyed),
             ("keyed", "keyed", &keyed),
             ("other", "other", &keyed),
             ("challenged", "other", &form),
-            ("signed", "other", &both),
             ("tokened", "token", &form),
         ] {
             let indexer: Indexer = serde_json::from_value(json!({
@@ -542,9 +535,9 @@ async fn a_script_never_sees_a_secret_value() {
     );
 }
 
-/// A form sign-in whose site always answers with a CAPTCHA, and a pasted cookie after it.
+/// A form sign-in whose site always answers with a CAPTCHA.
 const CHALLENGED: &str = r#"
-sign_in: [form, cookie]
+sign_in: [form]
 source: |
   fn login(sign_in) {
       if sign_in.response == () { return #{ url: url(sign_in.url, "signed") }; }
@@ -555,26 +548,41 @@ source: |
 "#;
 
 #[tokio::test]
-async fn a_form_sign_in_answered_with_a_challenge_falls_to_the_pasted_cookie() {
+async fn a_form_sign_in_answered_with_a_challenge_is_held() {
     let run = Run::new(&[("other", CHALLENGED)]).await;
-    let signed = run.indexer("signed");
-    signed.feed_page(None).await.unwrap();
-    signed.feed_page(None).await.unwrap();
-    let cookies: Vec<Option<String>> = (run.asked.lock().unwrap().iter())
-        .map(|(_, _, cookie)| cookie.clone())
-        .collect();
-    assert_eq!(
-        cookies,
-        [None, Some(COOKIE.to_owned()), Some(COOKIE.to_owned())],
-        "one sign-in, held: then the cookie each time"
-    );
+    for _ in 0..2 {
+        let refused = run.indexer("challenged").feed_page(None).await.unwrap_err();
+        assert_eq!(refused.kind, ErrorKind::Forbidden, "{refused:?}");
+        assert_eq!(refused.message, "signed out: the site asks for a CAPTCHA");
+    }
+    assert_eq!(run.asked().len(), 1, "one sign-in, then held");
+}
 
-    let refused = run.indexer("challenged").feed_page(None).await.unwrap_err();
-    assert_eq!(refused.kind, ErrorKind::Forbidden, "{refused:?}");
-    assert!(
-        refused.message.contains("the site asks for a CAPTCHA"),
-        "{refused:?}"
-    );
+/// "Signed in" is the named `session_cookie` coming back; the site sets `sid`.
+#[tokio::test]
+async fn a_sign_in_counts_only_once_its_session_cookie_came_back() {
+    for (cookie, signs_in) in [("sid", true), ("pass", false)] {
+        let script = TOKENED.replace(
+            "sign_in: [form]",
+            &format!("sign_in: [form]\nsession_cookie: {cookie}"),
+        );
+        let run = Run::new(&[("token", &script)]).await;
+        for _ in 0..2 {
+            let page = run.indexer("tokened").feed_page(None).await;
+            match page {
+                Ok(_) => assert!(signs_in, "{cookie}"),
+                Err(error) => {
+                    assert!(!signs_in, "{cookie}: {error:?}");
+                    assert_eq!(error.kind, ErrorKind::Forbidden);
+                    assert_eq!(error.message, "signed out: the site set no pass cookie");
+                }
+            }
+        }
+        let posts = (run.asked().iter())
+            .filter(|asked| asked.starts_with("token"))
+            .count();
+        assert_eq!(posts, 1, "{cookie}: one sign-in, kept or held");
+    }
 }
 
 /// A site answering every request with a 429.
@@ -585,8 +593,7 @@ source: |
 "#;
 
 /// `indexer_list` says what Bowerbird holds of each Indexer without calling the site: a
-/// session from a form sign-in, a refused sign-in (but not a challenge a pasted cookie takes
-/// over from), and a pause the site asked for.
+/// session from a form sign-in, a refused sign-in, and a pause the site asked for.
 #[tokio::test]
 async fn indexer_list_says_signed_in_refused_and_paused() {
     let run = Run::new(&[("other", CHALLENGED), ("token", TOKENED), ("keyed", BUSY)]).await;
@@ -612,7 +619,7 @@ async fn indexer_list_says_signed_in_refused_and_paused() {
             .collect::<BTreeMap<String, Value>>()
     };
     let before = list().await;
-    for id in ["public", "challenged", "signed", "tokened", "keyed"] {
+    for id in ["public", "challenged", "tokened", "keyed"] {
         assert_eq!(before[id]["signed_in"], false, "{id}: {before:?}");
         assert!(before[id].get("sign_in_hold").is_none(), "{id}: {before:?}");
         assert!(
@@ -621,7 +628,7 @@ async fn indexer_list_says_signed_in_refused_and_paused() {
         );
     }
 
-    for id in ["challenged", "signed", "tokened", "keyed"] {
+    for id in ["challenged", "tokened", "keyed"] {
         let _ = run.indexer(id).feed_page(None).await;
     }
     let after = list().await;
@@ -632,10 +639,6 @@ async fn indexer_list_says_signed_in_refused_and_paused() {
             .unwrap())
         .contains("a CAPTCHA"),
         "{after:?}"
-    );
-    assert!(
-        after["signed"].get("sign_in_hold").is_none(),
-        "the pasted cookie took over"
     );
     let paused = after["keyed"]["refused_until"].as_str().unwrap();
     let wait = (paused.parse::<jiff::Timestamp>().unwrap())

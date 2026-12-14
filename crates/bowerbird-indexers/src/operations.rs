@@ -65,7 +65,7 @@ pub struct ListedScript {
     /// What a new Indexer using it is held to: the script's, else 10 a minute, 5 at once.
     pub rate_limit: RateLimit,
     pub sign_in: Vec<SignIn>,
-    /// The Access names it gives with the first Sign-in.
+    /// The Access names an Indexer using it gives.
     pub access: Vec<String>,
     pub origin: ScriptOrigin,
     /// Who saved the Config item: the Caller of the newest `config_applied` that wrote it.
@@ -162,7 +162,9 @@ impl Operation for IndexerList {
                     .then(|| saved.get(id.as_str()))
                     .flatten();
                 ListedScript {
-                    access: script.first_access(),
+                    access: (script.access_names().into_iter())
+                        .map(str::to_owned)
+                        .collect(),
                     name: script.name,
                     url: script.url,
                     rate_limit: script.rate_limit.unwrap_or(RateLimit::INDEXER),

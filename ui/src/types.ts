@@ -521,12 +521,9 @@ export type IndexerScript = {
    * how it is numbered, so `daily_show` and `anime` here match no query (#931 deletes them).
    */
   search?: Kind[];
-  /**
-   * The ways the script can sign in to the site, best first: `cookie`, a cookie copied from your
-   * browser, or `form`, a user name and password. Each Indexer uses the first way it has the
-   * Secrets for, and the next if the site answers a form with a challenge; when empty, the site
-   * needs no sign-in.
-   */
+  /** The cookie a working sign-in sets, like `session`. */
+  session_cookie?: string | null;
+  /** `[form]` when the site wants a user name and password. */
   sign_in?: SignIn[];
   /**
    * The script itself, written in Rhai: `feed_request`, `search_request` and `login` build the
@@ -778,7 +775,7 @@ export type ListedIndexer = {
 
 /** What a new Indexer using the script starts from. */
 export type ListedScript = {
-  /** The Access names it gives with the first Sign-in. */
+  /** The Access names an Indexer using it gives. */
   access: string[];
   /**
    * Who saved the Config item: the Caller of the newest `config_applied` that wrote it.
@@ -2121,7 +2118,7 @@ export type ShowType = "scripted" | "miniseries" | "talk_show" | "news" | "reali
  * How a script's site knows who is asking, besides a key its requests carry as a
  * marker.
  */
-export type SignIn = "cookie" | "form";
+export type SignIn = "form";
 
 /** A Sign-in hold: why no form sign-in is tried, and since when. */
 export type SignInHold = {

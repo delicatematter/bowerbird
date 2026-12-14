@@ -252,8 +252,8 @@ Rust `Stage`, column `stage`. Fixed, in this order.
 | Script origin | `ScriptOrigin` | `origin`: `builtin`, `added`, `replaces_builtin` | Whether an Indexer script is shipped, a Config item with a new id, or a Config item run in place of the built-in of its id. Not a setting's Origin. |
 | Script contract | `IndexerScriptContract`, `ScriptContractFunction`, `ScriptContractHostFunction`, `ScriptContractFailure`, `ScriptContractLimits`, `ScriptContractBuiltIn` | `indexer_script_contract` | What an Indexer script is written against, served from the tables the host registers and enforces. Not the Contract check. |
 | Tracker | | | Settings > Indexers' word for a named Indexer script no Indexer uses yet. |
-| Sign-in | `SignIn` | `sign_in`, `cookie`, `form` | How an Indexer script's site knows who is asking. Not a Sign-in method. |
-| Site session | `SiteSessions`, `SiteSession`, `SIGN_INS_PER_DAY` | `⟦access:session.<cookie>⟧` | The cookies a form Sign-in got, kept in memory per Indexer. Not a Session. |
+| Sign-in | `SignIn` | `sign_in`, `form` | How an Indexer script's site knows who is asking: the form `login` posts. Not a Sign-in method. |
+| Site session | `SiteSessions`, `SiteSession`, `SIGN_INS_PER_DAY` | `⟦access:session.<cookie>⟧`, `session_cookie` | The cookies a form Sign-in got, kept in memory per Indexer; the script's `session_cookie` is the one that proves it worked. Not a Session. |
 | Sign-in hold | `SignInHold`, `HoldWhy`, `SignInHoldRecord` | `sign_in_hold`, `sign_in_hold_clear`, `sign_in_hold_cleared`, `since`, `why` | No form Sign-in is tried for an Indexer until a person clears it. |
 | HTML node | `HtmlNode` | `html()` | A parsed HTML page in an Indexer script, read with a selector subset. |
 | Hosts | `Hosts` | `hosts` | The only hosts an Indexer script's requests and links may reach. |

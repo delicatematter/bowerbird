@@ -34,8 +34,6 @@ pub struct SignInHold {
 #[derive(Clone)]
 pub(crate) struct Hold {
     pub(crate) error: OperationError,
-    /// A Challenge, which a later Sign-in of the script may get past.
-    pub(crate) challenge: bool,
     pub(crate) since: i64,
     pub(crate) why: HoldWhy,
 }
@@ -57,7 +55,6 @@ pub(crate) struct SignInHoldRecord {
     #[serde(with = "date::stored")]
     since: i64,
     why: HoldWhy,
-    challenge: bool,
     kind: ErrorKind,
     message: String,
     hint: Option<String>,
@@ -81,7 +78,6 @@ impl SignInHoldRecord {
             indexer_id: indexer_id.clone(),
             since: hold.since,
             why: hold.why,
-            challenge: hold.challenge,
             kind: hold.error.kind,
             message: hold.error.message.clone(),
             hint: hold.error.hint.clone(),
@@ -101,7 +97,6 @@ impl SignInHoldRecord {
         error.indexer_failing = self.failing;
         Hold {
             error,
-            challenge: self.challenge,
             since: self.since,
             why: self.why,
         }

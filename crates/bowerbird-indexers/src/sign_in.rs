@@ -194,23 +194,6 @@ pub(crate) struct SiteSession {
     pub(crate) held: Option<Hold>,
 }
 
-/// Why no form sign-in was made: a Sign-in hold, or the day's sign-ins spent.
-#[derive(Clone)]
-pub(crate) struct Refused {
-    pub(crate) error: OperationError,
-    /// A Challenge, which a later Sign-in of the script may get past.
-    pub(crate) challenge: bool,
-}
-
-impl From<&Hold> for Refused {
-    fn from(hold: &Hold) -> Self {
-        Self {
-            error: hold.error.clone(),
-            challenge: hold.challenge,
-        }
-    }
-}
-
 impl SiteSession {
     /// Counts a sign-in against `day` (days since the epoch, UTC), or `false` when the
     /// day's are spent.
@@ -247,8 +230,9 @@ impl std::fmt::Debug for Jar {
 }
 
 impl Jar {
-    /// `a=1; b=2`, as a browser's Cookie header and a pasted cookie read.
-    pub(crate) fn pasted(text: &str) -> Self {
+    /// `a=1; b=2`, as a Cookie header reads.
+    #[cfg(test)]
+    fn from_header(text: &str) -> Self {
         Self(
             text.split(';')
                 .filter_map(|pair| {
@@ -284,6 +268,10 @@ impl Jar {
         self.0.is_empty()
     }
 
+    pub(crate) fn has(&self, name: &str) -> bool {
+        self.0.contains_key(name)
+    }
+
     pub(crate) fn header(&self) -> Option<String> {
         let pairs: Vec<String> = self.0.iter().map(|(n, v)| format!("{n}={v}")).collect();
         (!pairs.is_empty()).then(|| pairs.join("; "))
@@ -317,7 +305,7 @@ mod tests {
 
     #[test]
     fn a_jar_takes_set_cookies_and_drops_cleared_ones() {
-        let mut jar = Jar::pasted("uid=12; pass=abcdef0123456789");
+        let mut jar = Jar::from_header("uid=12; pass=abcdef0123456789");
         let mut headers = HeaderMap::new();
         for cookie in [
             "sid=0123456789abcdef; Path=/; HttpOnly; Max-Age=3600",
@@ -356,7 +344,7 @@ mod tests {
         let access = Access::default().with("password", "one");
         let mut session = SiteSession::default();
         sessions.settle(&id, &mut session, &access).await.unwrap();
-        session.cookies = Jar::pasted("sid=x");
+        session.cookies = Jar::from_header("sid=x");
         sessions.settle(&id, &mut session, &access).await.unwrap();
         assert!(!session.cookies.is_empty(), "the same access keeps it");
         let two = Access::default().with("password", "two");

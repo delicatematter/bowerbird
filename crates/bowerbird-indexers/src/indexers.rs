@@ -11,7 +11,7 @@ use bowerbird_secrets::{Plaintext, SecretName, Secrets};
 use bowerbird_store::Store;
 
 use crate::indexer::Indexer;
-use crate::indexer_script::{IndexerScript, IndexerScripts, SignIn};
+use crate::indexer_script::{IndexerScript, IndexerScripts};
 use crate::recent_responses::RecentResponses;
 use crate::script_protocol::{ScriptIndexer, WithAccess, config_access};
 use crate::sign_in::{SiteSessions, Standing};
@@ -155,29 +155,18 @@ impl Indexers {
     }
 
     /// Its Site session, without calling the site. Settles it as a poll would, which may
-    /// delete a stored hold made with another Access. A refused form sign-in is held unless
-    /// a pasted cookie, the next Sign-in, takes over from a challenge.
+    /// delete a stored hold made with another Access.
     pub(crate) async fn standing(&self, id: &IndexerId, indexer: &Indexer) -> Standing {
-        let Some(script) = self.scripts.get(&indexer.script) else {
+        if self.scripts.get(&indexer.script).is_none() {
             return Standing::NoSession;
-        };
+        }
         let Some(values) = (indexer.access.iter())
             .map(|(access, name)| Some((access.clone(), self.secrets.get(name)?)))
             .collect::<Option<BTreeMap<String, Plaintext>>>()
         else {
             return Standing::NoSession;
         };
-        let access = config_access(&script, &values);
-        match self.sessions.standing(id, &access).await {
-            Standing::Held(hold)
-                if hold.challenge
-                    && (script.usable_sign_ins(|name| values.contains_key(name)))
-                        .contains(&SignIn::Cookie) =>
-            {
-                Standing::NoSession
-            }
-            standing => standing,
-        }
+        self.sessions.standing(id, &config_access(&values)).await
     }
 
     pub(crate) fn sessions(&self) -> &SiteSessions {

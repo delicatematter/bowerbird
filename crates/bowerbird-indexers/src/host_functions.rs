@@ -147,7 +147,7 @@ pub(crate) const UNTYPED_ERROR: &str = "Any other error (a Rhai error, a limit h
 pub(crate) const FAILURES: &[Failure] = &[
     Failure {
         name: "signed_out",
-        when: "The site does not know who is asking: a key or cookie it refuses, a sign-in page, or from `login` a wrong user name or password.",
+        when: "The site does not know who is asking: a key it refuses, a sign-in page, or from `login` a wrong user name or password.",
         reads: "From `parse` with a form Sign-in, Bowerbird signs in again once and asks again; otherwise the call fails `forbidden` and the Indexer is failing (`refused`). From `login`, the form sign-in is held (a Sign-in hold) until `sign_in_hold_clear` or the Indexer's Access changes.",
     },
     Failure {
@@ -163,7 +163,7 @@ pub(crate) const FAILURES: &[Failure] = &[
     Failure {
         name: "challenge",
         when: "The site asks for a second factor, a CAPTCHA or a browser check.",
-        reads: "Bowerbird never answers one. The call fails `forbidden` and the Indexer is failing (`refused`). From `login`, the form sign-in is held and the Indexer's next Sign-in (a pasted cookie) is used.",
+        reads: "Bowerbird never answers one. The call fails `forbidden` and the Indexer is failing (`refused`). From `login`, the form sign-in is held (a Sign-in hold).",
     },
 ];
 
