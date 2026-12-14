@@ -13,7 +13,7 @@ use bowerbird_core::id::{IndexerId, MediaPathId, ProfileId, ReleaseId, TitleId, 
 use bowerbird_core::plugin::{IndexerProtocol, PlacementMethod, StorageProbe};
 use bowerbird_core::{
     CallContext, Caller, DownloadLink, ErrorKind, Event, ExternalIds, Kind, OperationError,
-    PartState, Quality, Registry, Release, Revision, Want, Warning, WarningAnswer, WarningKind,
+    PartState, Quality, Registry, Release, Revision, Want, WarningAnswer, WarningKind,
 };
 use bowerbird_engine::{Engine, Plugins};
 use bowerbird_library::media_file::{self, LibraryPath, NewMediaFile};
@@ -45,13 +45,6 @@ async fn probed(world: &World, media_path: &str, read_only: bool) -> Vec<Event> 
         .unwrap()
         .into_iter()
         .map(|logged| logged.event)
-        .collect()
-}
-
-async fn read_only_warnings(world: &World) -> Vec<Warning> {
-    let open = world.store.call(|c| warning::list(c)).await.unwrap();
-    open.into_iter()
-        .filter(|w| w.kind == WarningKind::ReadOnly)
         .collect()
 }
 
@@ -154,7 +147,7 @@ async fn a_read_only_media_path_holds_back_jobs_until_a_probe_can_write() {
         .await
         .unwrap();
     assert_eq!(jobs, 0);
-    let raised = read_only_warnings(&world).await;
+    let raised = world.open_warnings(WarningKind::ReadOnly).await;
     assert_eq!(
         raised.len(),
         1,
@@ -164,14 +157,14 @@ async fn a_read_only_media_path_holds_back_jobs_until_a_probe_can_write() {
 
     // Still read-only at the next probe: the Warning stays as it is.
     assert!(probed(&world, "films", true).await.is_empty());
-    assert_eq!(read_only_warnings(&world).await.len(), 1);
+    assert_eq!(world.open_warnings(WarningKind::ReadOnly).await.len(), 1);
 
     let closed = probed(&world, "films", false).await;
     assert!(
         matches!(&closed[..], [Event::WarningClosed { warning }] if warning.kind == WarningKind::ReadOnly),
         "{closed:?}"
     );
-    assert!(read_only_warnings(&world).await.is_empty());
+    assert!(world.open_warnings(WarningKind::ReadOnly).await.is_empty());
     engine.pace_at(common::now()).await;
     engine.tick().await.unwrap();
     assert_eq!(feed.searches(), 1, "it searches once writable");
@@ -198,7 +191,7 @@ async fn each_read_only_media_path_has_its_warning_from_the_probe_and_a_read_rai
             "{raised:?}"
         );
     }
-    let open = read_only_warnings(&world).await;
+    let open = world.open_warnings(WarningKind::ReadOnly).await;
     assert_eq!(open.len(), 3);
     // Kept, so a read that raised Warnings would raise it again.
     let films = open
@@ -241,14 +234,14 @@ async fn each_read_only_media_path_has_its_warning_from_the_probe_and_a_read_rai
         "{planned}"
     );
     assert!(events.try_recv().is_err(), "a plan logs nothing");
-    assert_eq!(read_only_warnings(&world).await.len(), 2);
+    assert_eq!(world.open_warnings(WarningKind::ReadOnly).await.len(), 2);
 }
 
 #[tokio::test]
 async fn a_kept_read_only_warning_stays_closed_until_the_root_turns_read_only_again() {
     let world = World::new();
     probed(&world, "films", true).await;
-    let open = read_only_warnings(&world).await;
+    let open = world.open_warnings(WarningKind::ReadOnly).await;
     assert_eq!(open[0].answers, vec![WarningAnswer::Keep]);
     let bus = world.bus.clone();
     let id = open[0].id.clone();
@@ -268,19 +261,19 @@ async fn a_kept_read_only_warning_stays_closed_until_the_root_turns_read_only_ag
         })
         .await
         .unwrap();
-    assert!(read_only_warnings(&world).await.is_empty());
+    assert!(world.open_warnings(WarningKind::ReadOnly).await.is_empty());
 
     // Probed again, as every ten minutes and at each start: still read-only, still kept.
     assert!(probed(&world, "films", true).await.is_empty());
-    assert!(read_only_warnings(&world).await.is_empty());
+    assert!(world.open_warnings(WarningKind::ReadOnly).await.is_empty());
 
     probed(&world, "films", false).await;
     probed(&world, "films", true).await;
-    assert_eq!(read_only_warnings(&world).await.len(), 1);
+    assert_eq!(world.open_warnings(WarningKind::ReadOnly).await.len(), 1);
 }
 
 async fn keep(world: &World) {
-    let open = read_only_warnings(world).await;
+    let open = world.open_warnings(WarningKind::ReadOnly).await;
     let (bus, id) = (world.bus.clone(), open[0].id.clone());
     world
         .store
@@ -314,7 +307,7 @@ async fn a_kept_read_only_warning_stays_closed_across_a_probe_error() {
         .unwrap();
     assert!(failed.is_empty(), "{failed:?}");
     assert!(probed(&world, "films", true).await.is_empty());
-    assert!(read_only_warnings(&world).await.is_empty());
+    assert!(world.open_warnings(WarningKind::ReadOnly).await.is_empty());
 }
 
 /// A store from before #793 holds a read-only probe and no Warning; so does a Media path

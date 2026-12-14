@@ -13,11 +13,10 @@ use bowerbird_core::id::{IndexerId, LibraryId, ReleaseId};
 use bowerbird_core::plugin::{ClientDownloadId, DownloadFile, IndexerProtocol};
 use bowerbird_core::{
     CallContext, Caller, DownloadLink, ErrorKind, Event, ExternalIds, Kind, Library, PartState,
-    PlacementRule, Release, Warning, WarningKind,
+    PlacementRule, Release, WarningKind,
 };
 use bowerbird_engine::{Engine, Plugins};
 use bowerbird_library::MediaPathChooser;
-use bowerbird_store::warning;
 use common::World;
 use serde_json::json;
 use tokio::sync::watch;
@@ -84,13 +83,6 @@ fn hd() -> bowerbird_rules::Profiles {
     }}))
 }
 
-async fn no_media_path_warnings(world: &World) -> Vec<Warning> {
-    let open = world.store.call(|c| warning::list(c)).await.unwrap();
-    open.into_iter()
-        .filter(|w| w.kind == WarningKind::NoMediaPath)
-        .collect()
-}
-
 async fn jobs(world: &World) -> i64 {
     world
         .store
@@ -150,7 +142,7 @@ async fn a_film_whose_rule_is_removed_is_not_searched_and_warned_once_until_the_
     engine.tick().await.unwrap();
     assert_eq!(feed.searches(), 0, "nothing searched");
     assert_eq!(jobs(&world).await, 0, "no Job");
-    let raised = no_media_path_warnings(&world).await;
+    let raised = world.open_warnings(WarningKind::NoMediaPath).await;
     assert_eq!(raised.len(), 1, "one per cause, not per Title: {raised:?}");
     assert_eq!(
         raised[0].message,
@@ -163,12 +155,17 @@ async fn a_film_whose_rule_is_removed_is_not_searched_and_warned_once_until_the_
     // A second pass raises no second one and logs nothing.
     while events.try_recv().is_ok() {}
     engine.pace_at(common::now()).await;
-    assert_eq!(no_media_path_warnings(&world).await.len(), 1);
+    assert_eq!(world.open_warnings(WarningKind::NoMediaPath).await.len(), 1);
     assert!(events.try_recv().is_err(), "nothing logged again");
 
     config.send_replace(taking(&world, &[Kind::Film, Kind::Show]));
     engine.pace_at(common::now()).await;
-    assert!(no_media_path_warnings(&world).await.is_empty());
+    assert!(
+        world
+            .open_warnings(WarningKind::NoMediaPath)
+            .await
+            .is_empty()
+    );
     let closed = std::iter::from_fn(|| events.try_recv().ok())
         .filter(|logged| {
             matches!(&logged.event, Event::WarningClosed { warning } if warning.kind == WarningKind::NoMediaPath)
@@ -204,7 +201,12 @@ async fn a_film_with_files_in_a_media_path_raises_no_warning_whatever_the_rules_
     config.send_replace(taking(&world, &[]));
 
     engine.pace_at(common::now()).await;
-    assert!(no_media_path_warnings(&world).await.is_empty());
+    assert!(
+        world
+            .open_warnings(WarningKind::NoMediaPath)
+            .await
+            .is_empty()
+    );
 }
 
 #[tokio::test(start_paused = true)]

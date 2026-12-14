@@ -27,7 +27,6 @@ use bowerbird_core::{
 };
 use bowerbird_engine::{Engine, Plugins};
 use bowerbird_store::want::{self, NewWant};
-use bowerbird_store::warning;
 use common::World;
 use tokio::sync::broadcast;
 
@@ -837,10 +836,11 @@ async fn a_stuck_pack_is_replaced_once_singles_cover_every_episode() {
 impl Offered {
     /// The open `client_unavailable`: its id, Client state and reason.
     async fn client_warning(&self) -> Option<(WarningId, Option<ClientState>, String)> {
-        let open = self.world.store.call(|c| warning::list(c)).await.unwrap();
-        let mut open = open
-            .into_iter()
-            .filter(|w| w.kind == WarningKind::ClientUnavailable);
+        let mut open = self
+            .world
+            .open_warnings(WarningKind::ClientUnavailable)
+            .await
+            .into_iter();
         let found = open.next();
         assert!(open.next().is_none(), "one at most");
         found.map(|w| (w.id, w.client, w.reason.unwrap_or_default()))
