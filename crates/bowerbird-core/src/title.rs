@@ -12,19 +12,13 @@ text_enum! {
     pub enum Kind ("kind") {
         Film = "film",
         Show = "show" (not "series"),
-        // #931 deletes these two. Until then a stored record may hold one; no schema, page or
-        // operation offers them.
-        #[schemars(skip)]
-        DailyShow = "daily_show",
-        #[schemars(skip)]
-        Anime = "anime",
     }
 }
 
 impl Kind {
     /// A show: a Title whose Parts are episodes, announced over time.
     pub fn is_show(self) -> bool {
-        self != Self::Film
+        self == Self::Show
     }
 }
 
@@ -308,15 +302,13 @@ mod tests {
     use crate::tag::{Tag, classify};
 
     #[test]
-    fn numbering_follows_the_tags_the_classifier_already_gives_each_kind() {
+    fn numbering_follows_the_tags_not_the_kind() {
         let classified = |kind| {
             let tags: Vec<Tag> = classify(kind, Some(2020), &TitleFacts::default())
                 .into_iter()
                 .collect();
             Numbering::of(kind, &tags)
         };
-        assert_eq!(classified(Kind::DailyShow), Numbering::AirDate);
-        assert_eq!(classified(Kind::Anime), Numbering::Absolute);
         assert_eq!(classified(Kind::Show), Numbering::Seasons);
         assert_eq!(classified(Kind::Film), Numbering::Seasons);
 
@@ -339,10 +331,13 @@ mod tests {
             r#"unknown kind "series"; the word here is "show""#
         );
         let error = serde_json::from_str::<Kind>(r#""tv""#).unwrap_err();
-        assert_eq!(
-            error.to_string(),
-            r#"unknown kind "tv"; one of film, show, daily_show, anime"#
-        );
+        assert_eq!(error.to_string(), r#"unknown kind "tv"; one of film, show"#);
+    }
+
+    #[test]
+    fn the_removed_kinds_are_refused() {
+        assert!(serde_json::from_str::<Kind>(r#""daily_show""#).is_err());
+        assert!("anime".parse::<Kind>().is_err());
     }
 
     #[test]

@@ -21,6 +21,6 @@ use bowerbird_core::plugin::Parser;
 pub fn for_kind(kind: Kind) -> &'static dyn Parser {
     match kind {
         Kind::Film => &FilmParser,
-        Kind::Show | Kind::DailyShow | Kind::Anime => &ShowParser,
+        Kind::Show => &ShowParser,
     }
 }

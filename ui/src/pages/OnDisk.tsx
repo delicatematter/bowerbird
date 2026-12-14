@@ -20,7 +20,7 @@ import type {
   Unmatchable,
   Unmatched,
 } from "../types";
-import { kindWord, offeredKind, UNMATCHABLE_SHORT, isShow, scanNews, scanWords, sizeLabel, timeLabel, tookLabel, whenLabel } from "../words";
+import { kindWord, UNMATCHABLE_SHORT, isShow, scanNews, scanWords, sizeLabel, timeLabel, tookLabel, whenLabel } from "../words";
 import { loadSchedules, schedulesChanged } from "./Schedules";
 
 const KINDS: Kind[] = ["film", "show"];
@@ -348,8 +348,8 @@ export function AttemptPick({ attempt, head }: { attempt: MatchAttempt; head: Re
         </p>
       ) : searching ? (
         <TitleSearch
-          kinds={[offeredKind(attempt.kind)]}
-          first={{ kind: offeredKind(attempt.kind), name: attempt.name, year: attempt.year?.toString() ?? "" }}
+          kinds={[attempt.kind]}
+          first={{ kind: attempt.kind, name: attempt.name, year: attempt.year?.toString() ?? "" }}
           onPick={choose}
           onBack={() => setSearching(false)}
         />
@@ -767,7 +767,7 @@ function Identify({ mediaPathId, file, onBack }: { mediaPathId: string; file: Un
     call<LibraryAdoptOutput>("library_adopt", {
       media_path_id: mediaPathId,
       path: file.path,
-      kind: offeredKind(title.kind),
+      kind: title.kind,
       name: title.name,
       year: title.year ?? undefined,
       ids: title.ids,

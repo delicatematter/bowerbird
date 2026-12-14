@@ -80,11 +80,9 @@ pub struct PlacementRule {
 }
 
 impl PlacementRule {
-    /// Whether `title` is this rule's Kind and has every one of its Tags. A show of any Kind
-    /// matches `show`.
+    /// Whether `title` is this rule's Kind and has every one of its Tags.
     pub fn matches(&self, title: &Title) -> bool {
-        self.kind.is_show() == title.kind.is_show()
-            && self.tags.iter().all(|tag| title.tags.contains(tag))
+        self.kind == title.kind && self.tags.iter().all(|tag| title.tags.contains(tag))
     }
 }
 
@@ -173,15 +171,6 @@ impl ConfigKind for Library {
                     "must be absolute",
                 ));
             }
-            // #931 deletes `daily_show` and `anime`; a rule's `show` matches every show.
-            for (index, rule) in media_path.placement.iter().enumerate() {
-                if rule.kind != Kind::Film && rule.kind != Kind::Show {
-                    errors.push(ValidationError::new(
-                        format!("{field}.placement.{index}.kind"),
-                        "film or show",
-                    ));
-                }
-            }
         }
         if self.adopted_follow && self.adopted_profile.is_none() {
             errors.push(ValidationError::new(
@@ -214,8 +203,6 @@ mod tests {
             .push(media_path("Standup", "standup", Kind::Film));
         bad.media_paths
             .push(media_path("films", "/movies", Kind::Film));
-        bad.media_paths
-            .push(media_path("anime", "/anime", Kind::Anime));
         let errors = bad.validate();
         let fields: Vec<&str> = errors.iter().map(|e| e.field.as_str()).collect();
         assert_eq!(
@@ -224,7 +211,6 @@ mod tests {
                 "media_paths.1.id",
                 "media_paths.1.path",
                 "media_paths.films",
-                "media_paths.anime.placement.0.kind",
             ]
         );
         assert_eq!(errors[2].message, "taken");
@@ -267,7 +253,6 @@ mod tests {
             namesakes: None,
         };
         assert!(rule.matches(&title(Kind::Show, &["show", "anime"])));
-        assert!(rule.matches(&title(Kind::Anime, &["anime"])), "any show");
         assert!(!rule.matches(&title(Kind::Film, &["anime"])));
         assert!(!rule.matches(&title(Kind::Show, &["show"])));
     }

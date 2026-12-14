@@ -321,7 +321,7 @@ fn show(
             })
         })
         .collect();
-    // Sonarr's series type becomes the numbering Tag.
+    // Sonarr's series type becomes the Numbering Tag.
     let numbering = match series.series_type.as_deref() {
         Some("daily") => Numbering::AirDate.tag(),
         Some("anime") => Numbering::Absolute.tag(),

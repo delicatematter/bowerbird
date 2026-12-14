@@ -181,7 +181,7 @@ mod tests {
         };
         let none = ExternalIds::default();
         let show = title(
-            Kind::Anime,
+            Kind::Show,
             "Attack on Titan",
             2013,
             &["Shingeki no Kyojin"],

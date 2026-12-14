@@ -117,7 +117,7 @@
 
 ### Every show is searched as `show` ([#927](https://github.com/delicatematter/bowerbird/issues/927))
 **Chose:** a Search query's `kind` is `film` or `show`; a show tagged `daily` or `anime` says so through `air_date` or `absolute`, which a script reads (`episode_tag` does). A header's `search` lists `film` and `show`.
-**Over:** a header field naming the numberings a site can search by; keeping `daily_show` and `anime` in `search`.
+**Over:** a header field naming the numberings a site can search by; Kinds for daily shows and anime in `search`.
 **Because:** every shipped script already turns `air_date` and `absolute` into words, and a site that cannot still finds the name. No shipped header listed `anime`, so no Indexer was ever asked for one (#465). Daily shows reach `tracker_three` and `tracker_two` too now, not only `tracker_one`.
 **Revisit if:** a site answers an air-date or Absolute number search with junk that costs its quota.
 

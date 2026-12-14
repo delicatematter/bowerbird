@@ -48,19 +48,15 @@ import type {
   WarningKind,
 } from "./types";
 
-/** "Film" or "Show": a Title stored with an older Kind is a show. */
 export const kindWord = (kind: Kind) => (isShow(kind) ? "Show" : "Film");
 
-/** The Kind to send for a stored one, which may still be `daily_show` or `anime` until #931. */
-export const offeredKind = (kind: Kind): Kind => (isShow(kind) ? "show" : "film");
-
-/** What a numbering Tag does to a show, behind its question mark. */
+/** What a Numbering Tag does to a show, behind its question mark. */
 export const NUMBERING_TAG_HELP: Record<string, string> = {
   daily: "Searched by air date, one episode at a time",
   anime: "Also searched by its number across all seasons",
 };
 
-export const isShow = (kind: Kind) => kind !== "film";
+export const isShow = (kind: Kind) => kind === "show";
 
 export const PART_STATE_LABEL: Record<PartState, string> = {
   unreleased: "Not out yet",

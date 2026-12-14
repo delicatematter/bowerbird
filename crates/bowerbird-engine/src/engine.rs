@@ -5333,15 +5333,13 @@ mod tests {
         vec![(None, None, None, None)]
     }
 
-    /// The searches each existing Kind got from its Kind before #927; its Classifier Tag
-    /// gives the same now, but for an anime season, asked by name since #961.
     #[test]
-    fn existing_titles_search_as_their_kind_did() {
-        assert_eq!(asked(&title(Kind::DailyShow, &[])), by_air_date());
-        assert_eq!(asked(&title(Kind::Anime, &[])), by_name());
+    fn a_numbering_tag_sets_how_a_show_is_searched_and_a_film_ignores_it() {
+        assert_eq!(asked(&title(Kind::Show, &["daily"])), by_air_date());
+        assert_eq!(asked(&title(Kind::Show, &["anime"])), by_name());
         assert_eq!(asked(&title(Kind::Show, &[])), as_a_season());
 
-        let anime = title(Kind::Anime, &[]);
+        let anime = title(Kind::Show, &["anime"]);
         let parts = season(&anime);
         let single = search_query(&anime, &parts[1..2], &parts);
         assert_eq!(

@@ -37,7 +37,7 @@ import type {
   Want,
   WantMatchOutput,
 } from "./types";
-import { GONE_LABEL, kindWord, errorWords, isShow, offeredKind } from "./words";
+import { GONE_LABEL, kindWord, errorWords, isShow } from "./words";
 
 const FOCUS = "bowerbird:focus-search";
 /** #346: the local answer at every key, the metadata source after this pause. */
@@ -67,7 +67,7 @@ function parse(text: string): { name: string; year?: number } {
 export type Pick = { kind: Kind; name: string; year?: number; ids?: ExternalIds; poster?: string | null };
 
 const pickOf = (title: TitleMetadata): Pick => ({
-  kind: offeredKind(title.kind),
+  kind: title.kind,
   name: title.name,
   year: title.year ?? undefined,
   ids: title.ids,
@@ -81,7 +81,7 @@ const idsOf = (pick: Pick) => {
 };
 
 const keyOf = (pick: Pick) =>
-  `${isShow(pick.kind) ? "show" : "film"}:${pick.ids?.tmdb_id ?? pick.ids?.tvdb_id ?? pick.ids?.imdb_id ?? pick.name}`;
+  `${pick.kind}:${pick.ids?.tmdb_id ?? pick.ids?.tvdb_id ?? pick.ids?.imdb_id ?? pick.name}`;
 
 type Added = { status: "adding" } | { status: "added"; want: Want } | { status: "failed"; error: OperationError };
 
@@ -122,14 +122,13 @@ function comparable(name: string): string {
     .replace(/[^\p{L}\p{N}]/gu, "");
 }
 
-const group = (kind: Kind) => (isShow(kind) ? "show" : "film");
 const idKey = (title: TitleMetadata) =>
   title.ids.tmdb_id != null
-    ? `tmdb:${group(title.kind)}:${title.ids.tmdb_id}`
+    ? `tmdb:${title.kind}:${title.ids.tmdb_id}`
     : title.ids.tvdb_id != null
-      ? `tvdb:${group(title.kind)}:${title.ids.tvdb_id}`
+      ? `tvdb:${title.kind}:${title.ids.tvdb_id}`
       : undefined;
-const nameKey = (title: TitleMetadata) => `name:${group(title.kind)}:${comparable(title.name)}:${title.year ?? ""}`;
+const nameKey = (title: TitleMetadata) => `name:${title.kind}:${comparable(title.name)}:${title.year ?? ""}`;
 
 /** A result, under the key it first showed with, and which answers listed it. */
 type Row = { key: string; result: Found; from: "local" | "metadata" | "both" };

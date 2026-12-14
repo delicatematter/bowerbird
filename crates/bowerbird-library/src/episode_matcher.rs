@@ -310,12 +310,6 @@ mod tests {
             identify(show.numbering(), None, &parsed),
             Ok(vec![FileNumbering::Absolute(13)])
         );
-        show.kind = Kind::Anime;
-        assert_eq!(
-            identify(show.numbering(), None, &parsed),
-            Ok(vec![FileNumbering::Absolute(13)]),
-            "an anime Title carries the Tag, so it matches as before"
-        );
     }
 
     #[test]

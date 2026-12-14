@@ -207,8 +207,8 @@ fn old_title(id: &str, kind: &str, name: &str, tags: &str) -> String {
     )
 }
 
-/// #930: a Title of Kind `daily_show` or `anime` starts as `show` with the Tag, numbered and
-/// placed as its Kind had it.
+/// #930, #931: a Title of the removed Kind `daily_show` or `anime` starts as `show` with the
+/// Tag, numbered and placed as its Kind had it; a logged Event of one reads the same.
 #[tokio::test]
 async fn old_kinds_start_as_show_with_the_tag() {
     let dir = fixture_copy();
@@ -235,6 +235,25 @@ async fn old_kinds_start_as_show_with_the_tag() {
             )
             .unwrap();
     }
+    // The fixture's first `want_added`, made a daily show's.
+    let logged: String = store
+        .query_row(
+            "SELECT payload FROM event WHERE name = 'want_added' ORDER BY seq LIMIT 1",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    let mut logged: Value = serde_json::from_str(&logged).unwrap();
+    logged["want"]["title"]["id"] = json!("title_0Vdgmkd00000Daily");
+    logged["want"]["title"]["kind"] = json!("daily_show");
+    logged["want"]["title"]["tags"] = json!(["show"]);
+    store
+        .execute(
+            "INSERT INTO event (id, seq, happened_at, name, payload)
+             VALUES ('event_0Vdgmkd00000Daily', 10000, '2026-12-13T21:00:00Z', 'want_added', ?1)",
+            [logged.to_string()],
+        )
+        .unwrap();
     drop(store);
     let library = dir.path().join("state/config/library/library.yaml");
     let mut yaml = std::fs::read_to_string(&library).unwrap();
@@ -260,6 +279,16 @@ async fn old_kinds_start_as_show_with_the_tag() {
         (&line["fields"]["daily"], &line["fields"]["anime"]),
         (&json!(1), &json!(1)),
         "{line}"
+    );
+
+    let events = bowerbird
+        .call("event_list", json!({"title_id": "title_0Vdgmkd00000Daily"}))
+        .await;
+    let title = &events["items"][0]["want"]["title"];
+    assert_eq!(
+        (&title["kind"], &title["tags"]),
+        (&json!("show"), &json!(["daily", "show"])),
+        "{events}"
     );
 
     let mut found = Vec::new();

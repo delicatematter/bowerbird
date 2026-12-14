@@ -225,7 +225,7 @@ struct Read {
 fn read(row: &Row<'_>) -> rusqlite::Result<Read> {
     let id: EventId = row.get(0)?;
     let payload: String = row.get(2)?;
-    let event = match serde_json::from_str(&payload) {
+    let event = match crate::old_kinds::event(&payload) {
         Ok(event) => event,
         Err(error) => {
             let name: String = row.get(3)?;

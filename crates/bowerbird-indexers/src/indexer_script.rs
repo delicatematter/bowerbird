@@ -89,9 +89,7 @@ pub struct IndexerScript {
     pub plain_params: Vec<String>,
     /// What the site can be searched for: films, shows or both.
     ///
-    /// When empty, it is never searched. Every show is asked for as `show`. Its query's `air_date`
-    /// or `absolute` says how it is numbered, so `daily_show` and `anime` here match no query (#931
-    /// deletes them).
+    /// If empty, it is never searched.
     #[serde(default)]
     pub search: Vec<Kind>,
     /// `[form]` when the site wants a user name and password.
@@ -418,6 +416,14 @@ mod tests {
             errors.extend(check_source(&host, &script));
             assert!(errors.is_empty(), "{id}: {errors:?}");
         }
+    }
+
+    #[test]
+    fn a_header_naming_a_removed_kind_is_refused() {
+        assert!(
+            serde_saphyr::from_str::<IndexerScript>("search: [show, daily_show]\nsource: ''")
+                .is_err()
+        );
     }
 
     #[test]

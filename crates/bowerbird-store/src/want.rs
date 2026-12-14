@@ -507,18 +507,6 @@ pub fn ask_again(
     let mut said = Vec::new();
     if title.kind != again.kind {
         said.push(format!("kind {} → {}", title.kind, again.kind));
-        // #930 rewrites the old Kinds the same way: the numbering their Classifier Tag gave
-        // stays as the person's.
-        let numbering = match title.kind {
-            Kind::DailyShow => Tag::new("daily"),
-            Kind::Anime => Tag::new("anime"),
-            Kind::Film | Kind::Show => None,
-        };
-        if let Some(tag) = numbering.filter(|tag| {
-            again.kind == Kind::Show && title.tags.get(tag) != Some(&TagOrigin::Removed)
-        }) {
-            title.tags.insert(tag, TagOrigin::Added);
-        }
         tag::set_kind(&mut title, again.kind);
     }
     let ids = title.ids.clone();
@@ -2115,7 +2103,7 @@ pub fn fulfilled(connection: &Connection, id: &WantId) -> Result<Want, StoreErro
         )
         .optional()?
         .ok_or_else(|| StoreError::NotFound(format!("want {id}")))?;
-    let Event::WantFulfilled { want, .. } = serde_json::from_str(&payload)? else {
+    let Event::WantFulfilled { want, .. } = crate::old_kinds::event(&payload)? else {
         return Err(StoreError::NotFound(format!("want {id}")));
     };
     Ok(want)
@@ -4067,7 +4055,7 @@ pub(crate) fn invalid(
 
 #[cfg(test)]
 mod tests {
-    use bowerbird_core::{Numbering, PartNumber, WarningAnswer, WarningKind};
+    use bowerbird_core::{PartNumber, WarningAnswer, WarningKind};
 
     use super::*;
     use crate::{testing, warning};
@@ -4404,33 +4392,6 @@ mod tests {
         .await;
         let expected: Vec<Where> = steps.iter().map(|(_, at)| *at).collect();
         assert_eq!(seen, expected, "{steps:?}");
-    }
-
-    #[tokio::test]
-    async fn a_pick_corrects_the_show_kind_a_scan_guessed() {
-        with_store(|connection| {
-            let Some((scanned, true)) = title_for(
-                connection,
-                Kind::Show,
-                "Frieren",
-                None,
-                &ExternalIds::default(),
-            )?
-            else {
-                panic!("the scan creates the Title");
-            };
-            let ids = ExternalIds {
-                tmdb_id: Some(209_867),
-                ..ExternalIds::default()
-            };
-            let picked = picked_title(connection, Kind::Anime, "Frieren", None, &ids)?;
-            assert_eq!(picked, Some((scanned.clone(), false)));
-            let picked = title(connection, &scanned)?;
-            assert_eq!(picked.kind, Kind::Anime);
-            assert_eq!(picked.ids.tmdb_id, Some(209_867));
-            Ok(())
-        })
-        .await;
     }
 
     /// #368: a show with Parts in mixed states reads as the first that holds, a collecting
@@ -5028,57 +4989,6 @@ mod tests {
                 "{refused:?}"
             );
             assert!(!get(connection, &typo.id)?.matched);
-            Ok(())
-        })
-        .await;
-    }
-
-    /// A Title stored as `daily_show`, asked for again as `show`, keeps its air-date numbering.
-    #[tokio::test]
-    async fn an_old_daily_show_asked_again_as_a_show_keeps_its_numbering() {
-        with_store(|connection| {
-            let bus = EventBus::default();
-            let want = add(
-                connection,
-                &bus,
-                NewWant {
-                    kind: Kind::DailyShow,
-                    ..show(Scope::default())
-                },
-                "local",
-            )?;
-            assert_eq!(want.title.numbering(), Numbering::AirDate);
-            let again = AskAgain {
-                kind: Kind::Show,
-                ids: ExternalIds::default(),
-                media_path_id: None,
-                tags: Vec::new(),
-            };
-            let (asked, change) = ask_again(
-                connection,
-                &bus,
-                &want.id,
-                &again,
-                &all_placeable(),
-                "local",
-            )?;
-            assert_eq!(asked.title.kind, Kind::Show);
-            assert_eq!(asked.title.numbering(), Numbering::AirDate);
-            assert_eq!(change.as_deref(), Some("kind daily_show → show"));
-            let matched = match_title(
-                connection,
-                &bus,
-                &want.id,
-                &show_metadata(),
-                None,
-                TODAY,
-                None,
-            )?;
-            assert_eq!(
-                matched.title.numbering(),
-                Numbering::AirDate,
-                "past the Classifier"
-            );
             Ok(())
         })
         .await;
@@ -5804,19 +5714,19 @@ mod tests {
         let mut show = existing("Dune", Some(2021), none.clone());
         show.kind = Kind::Show;
         assert!(!is_same(&show, &named("Dune", Some(2021), &none)));
-        let anime = |name, year| Named {
-            kind: Kind::Anime,
+        let shown = |name, year| Named {
+            kind: Kind::Show,
             name,
             year,
             ids: &none,
         };
-        assert!(is_same(&show, &anime("Dune", None)), "show Kinds are one");
+        assert!(is_same(&show, &shown("Dune", None)));
         show.year = None;
         assert!(
-            is_same(&show, &anime("Dune", Some(2021))),
+            is_same(&show, &shown("Dune", Some(2021))),
             "a folder without a year"
         );
-        assert!(!is_same(&show, &anime("Dune Prophecy", Some(2024))));
+        assert!(!is_same(&show, &shown("Dune Prophecy", Some(2024))));
         assert!(!is_same(
             &existing("!!", None, none.clone()),
             &named("?", None, &none)

@@ -575,9 +575,7 @@ export type IndexerScript = {
   /**
    * What the site can be searched for: films, shows or both.
    * 
-   * When empty, it is never searched. Every show is asked for as `show`. Its query's `air_date`
-   * or `absolute` says how it is numbered, so `daily_show` and `anime` here match no query (#931
-   * deletes them).
+   * If empty, it is never searched.
    */
   search?: Kind[];
   /** The cookie a working sign-in sets, like `session`. */

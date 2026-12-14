@@ -73,7 +73,6 @@ import {
   seasonWords,
   GONE_LABEL,
   NUMBERING_TAG_HELP,
-  offeredKind,
   SHOW_STATUS_LABEL,
   qualityLabel,
   seasonLabel,
@@ -137,7 +136,7 @@ export function TitlePage(props: { titleId: string; onTab: (lit: LitTab) => void
   const show = isShow(title.kind);
   const gone = goneParts(fileGone);
   const parts = seasons.flatMap((group) => group.parts ?? []);
-  const pick: Pick = { kind: offeredKind(title.kind), name: title.name, year: title.year ?? undefined, ids: title.ids, poster: title.poster };
+  const pick: Pick = { kind: title.kind, name: title.name, year: title.year ?? undefined, ids: title.ids, poster: title.poster };
   // want_add finds the Title by its ids; without them it is the Match panel's to settle.
   const { tmdb_id, tvdb_id, imdb_id } = title.ids;
   const wantable = !title.needs_pick && (tmdb_id != null || tvdb_id != null || imdb_id != null);
@@ -385,8 +384,8 @@ function Rematch({ title, onDone }: { title: Title; onDone: () => void }) {
     <section className="panel">
       <h2>Change match</h2>
       <TitleSearch
-        kinds={[offeredKind(title.kind)]}
-        first={{ kind: offeredKind(title.kind), name: title.name, year: "" }}
+        kinds={[title.kind]}
+        first={{ kind: title.kind, name: title.name, year: "" }}
         onPick={choose}
         onBack={onDone}
         busy={pick.pending}
@@ -442,7 +441,7 @@ function TagEditor({ title }: { title: Title }) {
   // The kind badge says it already; removed, it would stay gone through every refresh
   // and the Media path holding it would lose the Title.
   const known = origins.status === "ready";
-  const fixed = [isShow(title.kind) ? "show" : "film"].filter((tag) => !known || derived.has(tag));
+  const fixed = [title.kind].filter((tag) => !known || derived.has(tag));
   const help = isShow(title.kind) ? NUMBERING_TAG_HELP : undefined;
   const remove = (tag: string) => {
     setRemoving((before) => [...before, tag]);

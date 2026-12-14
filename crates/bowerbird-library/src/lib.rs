@@ -67,7 +67,7 @@ pub fn match_files(
 ) -> Vec<FileMatch> {
     match title.kind {
         Kind::Film => film_matcher::match_files(parts, files),
-        Kind::Show | Kind::DailyShow | Kind::Anime => {
+        Kind::Show => {
             let absolutes = (title.numbering() == Numbering::Absolute)
                 .then(|| AbsoluteNumbers::from_parts(all_parts));
             episode_matcher::match_files(absolutes.as_ref(), parts, files)
@@ -85,8 +85,6 @@ pub fn names_another(
 ) -> Option<String> {
     match title.kind {
         Kind::Film => None,
-        Kind::Show | Kind::DailyShow | Kind::Anime => {
-            episode_matcher::names_another(title, parts, release, file_name)
-        }
+        Kind::Show => episode_matcher::names_another(title, parts, release, file_name),
     }
 }

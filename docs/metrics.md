@@ -11,7 +11,7 @@
 | `bowerbird_adopted_titles` | `state`: `unmatched`, `needs_pick`, `matched` | How far has the worker come filling in metadata for what the Library held (no Want)? `matched` counts every Title in the Library with metadata and no Want, a fulfilled Want's too. |
 | `bowerbird_parts` | `state`: every Part state | How much is missing, not out yet, needs help, available? |
 | `bowerbird_warnings` | `kind` | How many questions wait for a person? |
-| `bowerbird_library_titles` | `kind`: film, show, daily_show, anime | How big is the Library (Titles Held: a file on disk)? A Want with nothing arrived is not counted. |
+| `bowerbird_library_titles` | `kind`: film, show | How big is the Library (Titles Held: a file on disk)? A Want with nothing arrived is not counted. |
 | `bowerbird_library_episodes` | | How many episodes are in the Library? |
 | `bowerbird_library_bytes` | | How many bytes does the Library hold on disk? |
 | `bowerbird_media_path_free_bytes` | `media_path` | How much room is left where each media path is, as an unprivileged writer sees it? A media path that cannot be read, or does not answer in 2 s, has no series. |

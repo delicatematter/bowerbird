@@ -80,15 +80,7 @@ text_enum! {
 pub fn classify(kind: Kind, year: Option<u16>, facts: &TitleFacts) -> BTreeSet<Tag> {
     let mut tags = BTreeSet::new();
     let mut add = |raw: &str| tags.extend(Tag::new(raw));
-    add(match kind {
-        Kind::Film => "film",
-        Kind::Show => "show",
-        Kind::DailyShow => "daily",
-        Kind::Anime => "anime",
-    });
-    if kind.is_show() {
-        add("show");
-    }
+    add(kind.as_str());
     if let Some(year) = year {
         add(&format!("{}s", year / 10 * 10));
     }
@@ -120,7 +112,7 @@ pub fn classify(kind: Kind, year: Option<u16>, facts: &TitleFacts) -> BTreeSet<T
     if named(&["documentary", "docuseries"]) {
         add("documentary");
     }
-    if kind == Kind::Anime || named(&["animation", "anime", "animated"]) {
+    if named(&["animation", "anime", "animated"]) {
         add("animation");
     }
     if named(&["kids", "family", "children", "children-s"]) {
@@ -248,11 +240,11 @@ mod tests {
                 &["2000s", "kids", "show"],
             ),
             (
-                Kind::Anime,
+                Kind::Show,
                 Some(2013),
                 TitleFacts {
                     original_language: Some("ja".into()),
-                    ..facts(&["Action & Adventure"], &[])
+                    ..facts(&["Action & Adventure", "Anime"], &[])
                 },
                 &[
                     "2010s",
@@ -264,13 +256,13 @@ mod tests {
                 ],
             ),
             (
-                Kind::DailyShow,
+                Kind::Show,
                 None,
                 TitleFacts {
                     original_language: Some("xx".into()),
                     ..facts(&["Talk"], &[])
                 },
-                &["daily", "show", "talk", "xx"],
+                &["show", "talk", "xx"],
             ),
             (
                 Kind::Show,

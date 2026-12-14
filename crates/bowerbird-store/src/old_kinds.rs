@@ -1,7 +1,10 @@
-//! A Title of Kind `daily_show` or `anime` becomes `show` with the Tag, so #931 can delete
-//! those Kinds; why in SQL: [store.md](../../../docs/architecture/store.md).
+//! A Title of the removed Kind `daily_show` or `anime` becomes `show` with the Tag: stored
+//! rows at open, logged Events as they are read.
+//! Why: [store.md](../../../docs/architecture/store.md).
 
+use bowerbird_core::Event;
 use rusqlite::Connection;
+use serde_json::Value;
 
 use crate::store::StoreError;
 
@@ -59,6 +62,37 @@ pub(crate) fn rewrite(connection: &Connection) -> Result<Rewritten, StoreError> 
         anime,
         match_attempts,
     })
+}
+
+/// A logged Event as written. The log is never rewritten, so a Title in it of a removed Kind
+/// is read here as `show` with the Tag.
+pub(crate) fn event(payload: &str) -> serde_json::Result<Event> {
+    // Payloads are written compact, so the plain spelling finds them.
+    let removed = [r#""kind":"daily_show""#, r#""kind":"anime""#];
+    if !removed.iter().any(|kind| payload.contains(kind)) {
+        return serde_json::from_str(payload);
+    }
+    let mut value: Value = serde_json::from_str(payload)?;
+    for at in ["/title", "/want/title", "/warning/title"] {
+        if let Some(title) = value.pointer_mut(at).and_then(Value::as_object_mut) {
+            let tag = match title.get("kind").and_then(Value::as_str) {
+                Some("daily_show") => "daily",
+                Some("anime") => "anime",
+                _ => continue,
+            };
+            title.insert("kind".into(), "show".into());
+            if let Some(tags) = title
+                .entry("tags")
+                .or_insert_with(|| Value::Array(Vec::new()))
+                .as_array_mut()
+                && !tags.iter().any(|said| said == tag)
+            {
+                tags.push(tag.into());
+                tags.sort_by(|a, b| a.as_str().cmp(&b.as_str()));
+            }
+        }
+    }
+    serde_json::from_value(value)
 }
 
 #[cfg(test)]
@@ -138,10 +172,10 @@ mod tests {
                 )
                 .unwrap();
         }
-        // Through today's writer: the type keeps the old Kind until #931 deletes it.
+        // Every field today's writer writes, with the old Kind set in the body.
         let today = TitleRecord {
             id: "title_0Vdgmkd00000Today".parse().unwrap(),
-            kind: Kind::DailyShow,
+            kind: Kind::Show,
             name: "Late Hours".into(),
             year: Some(2019),
             ids: ExternalIds::default(),
@@ -161,6 +195,12 @@ mod tests {
             named_by_folder: false,
         };
         want::write_title(&connection, &today).unwrap();
+        connection
+            .execute(
+                "UPDATE title SET body = json_set(body, '$.kind', 'daily_show') WHERE id = ?1",
+                [today.id.as_str()],
+            )
+            .unwrap();
         let attempt = r#"{"title_id":"title_0Vdgmkd00000Daily","attempts":1,"reason":"several fit","candidates":[{"kind":"daily_show","name":"The Nightly Desk"},{"kind":"film","name":"Desk"}],"not_found":false,"attempted_at":"2026-12-13T03:43:47Z","refused_until":null}"#;
         connection
             .execute(
@@ -194,7 +234,6 @@ mod tests {
         assert_eq!(today_after.tags[&tag("daily")], TagOrigin::Added);
         assert_eq!(
             TitleRecord {
-                kind: Kind::Show,
                 tags: today_after.tags.clone(),
                 ..today
             },
@@ -224,6 +263,35 @@ mod tests {
         );
         assert_eq!(bodies(&connection, "match_attempt"), attempts);
         assert_eq!(rewrite(&connection).unwrap(), Rewritten::default());
+    }
+
+    /// The fixture's `want_added` and `title_changed`, edited to hold a removed Kind.
+    #[test]
+    fn a_logged_title_of_a_removed_kind_reads_as_show_with_the_tag() {
+        let added = r#"{"name":"want_added","by":"user_0VdiXxBmOlyfS6ISf","want":{"id":"want_0VdiXxYJJoSKKTmfL","title":{"id":"title_0VdiXxYJJoSKKTmfK","kind":"daily_show","name":"The Nightly Desk","year":2021,"ids":{"tmdb_id":null,"imdb_id":null,"tvdb_id":null},"profile_id":"4k-preferred","never_upgrade":false,"follow":false,"removed":false,"needs_pick":false,"tags":["2020s","show"]},"scope":{"selection":"all","future":false},"matched":false,"progress":{"parts":0,"available":0,"missing":0,"searching":0,"choosing":0,"downloading":0,"queued":0,"processing":0,"unreleased":0,"needs_help":0},"state":"not_matched","added_at":"2026-12-13T20:45:36Z"}}"#;
+        let Event::WantAdded { want, .. } = event(added).unwrap() else {
+            panic!("want_added");
+        };
+        assert_eq!(want.title.kind, Kind::Show);
+        assert_eq!(want.title.tags, [tag("2020s"), tag("daily"), tag("show")]);
+        assert_eq!(want.title.numbering(), Numbering::AirDate);
+
+        let changed = r#"{"name":"title_changed","by":"user_0VdiXxBmOlyfS6ISf","title":{"id":"title_0VdiXxLs7yxtqtXi1","kind":"anime","name":"Ember Blade","year":null,"ids":{"tmdb_id":null,"imdb_id":null,"tvdb_id":null},"profile_id":"1080p","never_upgrade":false,"follow":true,"removed":false,"needs_pick":false,"tags":["anime","show"]},"change":"kind show → anime","choose_at":null}"#;
+        let Event::TitleChanged { title, change, .. } = event(changed).unwrap() else {
+            panic!("title_changed");
+        };
+        assert_eq!(title.kind, Kind::Show);
+        assert_eq!(title.tags, [tag("anime"), tag("show")], "no second anime");
+        assert_eq!(change, "kind show → anime", "the log stays as written");
+
+        // No `tags` at all: the Tag still numbers it.
+        let raised = r#"{"name":"warning_raised","warning":{"id":"warning_0VdiXwsSBSxprRjSC","kind":"still_wanted","title":{"id":"title_0VdiXxLs7yxtqtXi1","kind":"anime","name":"Ember Blade","year":null,"ids":{"tmdb_id":null,"imdb_id":null,"tvdb_id":null},"profile_id":"1080p","never_upgrade":false,"follow":true,"removed":false,"needs_pick":false},"want_id":null,"parts":[],"paths":[],"reason":null,"message":"Ember Blade: still wanted","answers":["keep","cancel"],"raised_at":"2026-12-13T20:45:33Z"}}"#;
+        let Event::WarningRaised { warning } = event(raised).unwrap() else {
+            panic!("warning_raised");
+        };
+        let title = warning.title.unwrap();
+        assert_eq!(title.kind, Kind::Show);
+        assert_eq!(title.tags, [tag("anime")]);
     }
 
     #[test]

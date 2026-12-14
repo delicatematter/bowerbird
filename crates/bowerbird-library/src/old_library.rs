@@ -200,7 +200,7 @@ mod tests {
             Some("misc")
         );
         assert_eq!(
-            chosen(&library, Kind::Anime, &["show", "anime"]).as_deref(),
+            chosen(&library, Kind::Show, &["show", "anime"]).as_deref(),
             Some("anime")
         );
         assert_eq!(

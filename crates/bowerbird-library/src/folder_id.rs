@@ -187,7 +187,7 @@ mod tests {
             (Kind::Film, all.clone(), second, Some(" [tmdbid-2]")),
             (Kind::Show, all.clone(), second, Some(" [tvdbid-4]")),
             (
-                Kind::Anime,
+                Kind::Show,
                 tmdb(2).unwrap_or_default(),
                 second,
                 Some(" [tmdbid-2]"),

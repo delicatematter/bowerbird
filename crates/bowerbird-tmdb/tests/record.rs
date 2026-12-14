@@ -59,11 +59,11 @@ const CALLS: &[Call] = &[
     Call::Search(Kind::Show, "Sherlock", None),
     Call::Lookup(Kind::Show, 19885),
     // Anime, numbered by season on TMDB; its original name is Japanese.
-    Call::Search(Kind::Anime, "Attack on Titan", None),
-    Call::Lookup(Kind::Anime, 1429),
+    Call::Search(Kind::Show, "Attack on Titan", None),
+    Call::Lookup(Kind::Show, 1429),
     // Daily, numbered by season like any show; a short one, as most run to thousands.
-    Call::Search(Kind::DailyShow, "The Opposition with Jordan Klepper", None),
-    Call::Lookup(Kind::DailyShow, 973606),
+    Call::Search(Kind::Show, "The Opposition with Jordan Klepper", None),
+    Call::Lookup(Kind::Show, 973606),
     // What series.rs had by hand.
     Call::Search(Kind::Show, "Severance", None),
     Call::Lookup(Kind::Show, 95396),

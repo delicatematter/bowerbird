@@ -503,7 +503,7 @@ mod tests {
         }))
         .unwrap();
         assert_eq!(
-            show.into_metadata(Kind::Anime, Vec::new()).aliases,
+            show.into_metadata(Kind::Show, Vec::new()).aliases,
             ["Shingeki no Kyojin"]
         );
     }

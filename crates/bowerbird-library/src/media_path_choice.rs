@@ -462,7 +462,7 @@ media_paths:
             ["standup", "movies", "comedy-horror"],
             "no show's Media path for a film"
         );
-        let show = title(Kind::Anime, &["anime", "show"]);
+        let show = title(Kind::Show, &["anime", "show"]);
         assert_eq!(
             offered(&show, TitleMediaPaths::default()),
             ["anime", "series"]

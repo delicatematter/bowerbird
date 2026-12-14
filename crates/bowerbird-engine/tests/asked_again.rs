@@ -118,3 +118,17 @@ async fn asking_again_keeps_a_shows_scope_unless_it_names_another() {
     );
     assert_eq!(events(&world).await, logged, "no Event");
 }
+
+#[tokio::test]
+async fn a_removed_kind_is_refused() {
+    let world = World::new();
+    let engine = world.engine(world.settings(), world.plugins());
+    let registry = world.registry_with(&profiles(), &engine);
+    let caller = Caller::User(bowerbird_core::id::UserId::generate());
+    let input = json!({"kind": "anime", "name": "Ember Blade", "profile_id": "hd"});
+    let error = registry
+        .call(CallContext { caller }, "want_add", input)
+        .await
+        .unwrap_err();
+    assert_eq!(error.kind, bowerbird_core::ErrorKind::InvalidInput);
+}

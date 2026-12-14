@@ -228,7 +228,7 @@ mod tests {
 
     #[test]
     fn an_anime_keeps_its_absolute_numbers() {
-        let titan = recorded("show_267440.json").into_metadata(Kind::Anime);
+        let titan = recorded("show_267440.json").into_metadata(Kind::Show);
         let last = titan.parts.last().unwrap();
         assert_eq!((last.season, last.number), (Some(4), Some(30)));
         assert_eq!(last.absolute, Some(89));
@@ -238,7 +238,7 @@ mod tests {
 
     #[test]
     fn genres_tell_a_talk_show_and_nothing_else_is_guessed() {
-        let daily = recorded("show_71256.json").into_metadata(Kind::DailyShow);
+        let daily = recorded("show_71256.json").into_metadata(Kind::Show);
         assert_eq!(daily.facts.show_type, Some(ShowType::TalkShow));
         let severance = recorded("show_371980.json").into_metadata(Kind::Show);
         assert_eq!(severance.facts.show_type, None, "scripted is not told");

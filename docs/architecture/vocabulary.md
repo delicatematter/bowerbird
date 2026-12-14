@@ -21,11 +21,11 @@ Columns: the term as prose uses it, the Rust type, and the `snake_case` form for
 | Warning | `Warning`, `WarningId`, `WarningKind`, `WarningAnswer`, `WarningDetail`, `warning::Subject`, `warning::Answered` | `warning`, `warning_list`, `warning_get`, `warning_answer`, `warning_raised`, `warning_answered`, `warning_closed` | Something a person should decide about one Title, Media path, Metadata source, Indexer, the download client, or the Library's placement rules for films or shows; open until answered or settled, while work carries on. Kinds: `still_wanted`, `file_gone`, `videos_beside`, `scan_refused`, `metadata_unavailable`, `indexer_failing`, `read_only`, `client_unavailable`, `parts_unlisted`, `no_media_path`. |
 | Dismissed | `Dismissal`, `Warning::dismissed` | `dismissed`, `warning_dismiss`, `warning_dismissed` | A Warning hidden from the top of the Library, with who and when; still open and answerable. |
 | Tag | `Tag`, `TagOrigin`, `TitleTag`, `Title::tags` | `tag`, `tags`, `origin`, `tag_list`, `tag_add`, `tag_remove`, `tag_added`, `tag_removed` | A plain lowercase word about a Title (`standup`, `1990s`), words joined by `-`; its origin is `classifier`, `added` (by a person, an agent, an Import or a scan) or `removed`. Not a setting's Origin. |
-| Classifier | `bowerbird_core::tag::classify`, `TitleFacts` | `facts` | What gives a Title its Tags from its Kind, year and metadata facts. |
+| Classifier | `bowerbird_core::tag::classify`, `TitleFacts` | `facts` | What gives a Title its Tags from its Kind, year and metadata facts. The Kind gives only `film` or `show`. |
 | Alias | `Title::aliases`, `TitleMetadata::aliases` | `aliases` | Another name a Title is known by, in Latin script, including a name it had before the source renamed it; a Release under any of them is the Title's. |
 | Qualifier | `title::split_qualifier` | | The year or country in brackets a source adds to tell same-named Titles apart ("Copper Street (US)"); optional in a release name, which must not give another. |
 | Part | `Part`, `PartId` | `part`, `part_id` | One thing to acquire: the film itself, or one episode. |
-| Kind | `Kind` | `kind` | What sort of media a Title is; supplies parsing and naming. A show's Numbering comes from its Tags. |
+| Kind | `Kind` | `kind` | What sort of media a Title is, `film` or `show`; supplies parsing and naming. A show's Numbering comes from its Tags. |
 | Season | `PartGroup`, `DatedPart`, `TitleSeason` | `season`, `seasons` | A number on a Part of a show; `0` holds specials. `PartGroup` is a season in `want_get`, `TitleSeason` one in `title_get`. |
 | Number | | `number`, `numbers` | A Part's place within its season (the `05` of `S02E05`). |
 | Part number | `PartNumber` | `{season, number}` | Where a Part of a show sits, e.g. S01E04, before the Part exists. |
@@ -71,10 +71,9 @@ Columns: the term as prose uses it, the Rust type, and the `snake_case` form for
 | Term | Rust | snake_case | Meaning |
 |---|---|---|---|
 | Film | `Kind::Film` | `film` | A Title that is one Part. |
-| Daily show | | | A show tagged `daily`: numbered by air date. Not a Kind: no operation or page offers `Kind::DailyShow`; #931 deletes it. |
-| Anime | | | A show tagged `anime`: numbered absolutely too. Not a Kind: no operation or page offers `Kind::Anime`; #931 deletes it. |
+| Numbering Tag | `Numbering::tag` | `daily`, `anime` | A Tag that sets a show's Numbering: `daily` by air date, `anime` by Absolute number too. Does nothing on a film. |
 | Numbering | `Numbering`, `Title::numbering` | | How a show's Parts are searched and matched, from its Tags: air date (`daily`), Absolute number (`anime`), else season and number. |
-| Show | `Kind::Show`, `Kind::is_show` | `show` | Any Title but a film; as a Kind, every show, its Numbering from its Tags. Never `series`. |
+| Show | `Kind::Show`, `Kind::is_show` | `show` | A Title whose Parts are episodes; its Numbering from its Tags. Never `series`. |
 | Episode | | `episode` | Prose for a Part of a show. |
 
 ## Want lifecycle
@@ -296,7 +295,7 @@ The data the plugin-point traits take and return. `Release`, `ParsedRelease`, `P
 | Show status | `ShowStatus`, `Title::status` | `status` | Whether a show is `continuing` or `ended`. |
 | Show type | `ShowType`, `TitleFacts::show_type`, `Title::show_type` | `show_type`, `suggested_tags` | What sort of show the source says it is (`scripted`, `talk_show`, …); a Tag and a suggested Tag, nothing more. |
 | Release dates | `ReleaseDates` | `release_dates` | When a Part comes out: `cinema`, `digital`, `physical`, or `air`. Not a Release. |
-| Search query | `SearchQuery` | | What the Search stage asks every Indexer. |
+| Search query | `SearchQuery` | | What the Search stage asks every Indexer: `film` or `show`, a show's Numbering Tag as `air_date` or `absolute`. |
 | Download link | `DownloadLink` | `link` | Where a Release is fetched from, secrets as markers. Its Indexer fetches it. |
 | Access | `Access` | `access` | An Indexer's named secret values, resolved from its Config. |
 | Link Access | `LinkAccess` | `link_access` | Secret values a site puts in its own links, taken from its answers and kept in memory. |
