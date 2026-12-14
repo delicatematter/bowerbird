@@ -1834,7 +1834,7 @@ pub fn widen(
 
 /// Which way [`apply_scope`] may move a Part.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Moves {
+pub(crate) enum Moves {
     Both,
     Unskip,
 }
@@ -1925,7 +1925,7 @@ fn set_scope(
 
 /// Moves the Title's Parts into or out of `skipped` under `scope`, every Part counting as
 /// [`Announced::Before`]. Returns the moves: unskipped, then skipped.
-fn apply_scope(
+pub(crate) fn apply_scope(
     connection: &Connection,
     title_id: &TitleId,
     scope: &Scope,
@@ -1951,7 +1951,7 @@ fn apply_scope(
 }
 
 /// The Title's Want, if it has one other than `except`.
-fn held_by(
+pub(crate) fn held_by(
     connection: &Connection,
     title_id: &TitleId,
     except: Option<&WantId>,
@@ -2054,7 +2054,7 @@ pub fn fulfil_all(connection: &mut Connection, bus: &EventBus) -> Result<u32, St
 /// Narrows the Want's Scope to nothing. A Part with a live file is `available`, whatever
 /// the Scope said, as for a Title nobody asked for; any other Part is `skipped`, and a
 /// running Job for it stops at its next Step. Its open Warnings close.
-fn let_go(
+pub(crate) fn let_go(
     connection: &Connection,
     id: &WantId,
     title_id: &TitleId,
@@ -2198,7 +2198,7 @@ pub fn remove_title(
 
 /// Reads the library area's `media_file` table, which the binary always creates. Only
 /// live rows count, as in `media_file::live`: a replaced row's file is gone.
-fn has_file(connection: &Connection, id: &PartId) -> Result<bool, StoreError> {
+pub(crate) fn has_file(connection: &Connection, id: &PartId) -> Result<bool, StoreError> {
     Ok(connection.query_row(
         "SELECT EXISTS (SELECT 1 FROM media_file WHERE part_id = ?1
              AND json_extract(body, '$.replaced_by') IS NULL
@@ -3508,7 +3508,6 @@ fn insert_title(connection: &Connection, named: &Named<'_>) -> Result<TitleId, S
         tags: BTreeMap::new(),
         namesakes: None,
         named_by_folder: false,
-        follow: None,
     };
     // What the Classifier can say from Kind and year alone, before any metadata.
     tag::replace_classified(
@@ -3863,9 +3862,6 @@ pub(crate) struct TitleRecord {
     /// Created from an id in a folder's name ([`title_for_folder_id`]).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub named_by_folder: bool,
-    /// The removed `follow` setting, kept unread so #1062 can move it onto the Want.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub follow: Option<bool>,
 }
 
 impl TitleRecord {
@@ -4062,7 +4058,7 @@ pub(crate) struct WantRecord {
     pub selection: Selection,
     pub specials: bool,
     /// The Scope's `future`. `None` in a record written while it lived on the Title as
-    /// `follow`; read as false (#1062: the first start fills it in).
+    /// `follow`, until the first start ([`crate::first_start`]) fills it in.
     #[serde(default)]
     pub future: Option<bool>,
     /// `None` until a metadata source matches the Title.
@@ -4077,7 +4073,7 @@ pub(crate) struct WantRecord {
 }
 
 impl WantRecord {
-    fn new(title_id: TitleId, scope: &Scope, matched_at: Option<String>) -> Self {
+    pub(crate) fn new(title_id: TitleId, scope: &Scope, matched_at: Option<String>) -> Self {
         Self {
             id: WantId::generate(),
             title_id,
@@ -4263,7 +4259,6 @@ mod tests {
             tags: BTreeMap::new(),
             namesakes: None,
             named_by_folder: false,
-            follow: None,
         }
     }
 
@@ -4869,10 +4864,10 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_title_body_with_follow_and_a_want_body_without_future_still_read() {
+    async fn the_first_start_moves_follow_onto_the_want_once() {
         with_store(|connection| {
             let bus = EventBus::default();
-            let want = add(connection, &bus, show(chosen(&[1], &[], true)), "local")?;
+            let want = add(connection, &bus, show(chosen(&[1], &[], false)), "local")?;
             let title_id = want.title.id.clone();
             connection.execute(
                 "UPDATE title SET body = json_set(body, '$.follow', json('true')) WHERE id = ?1",
@@ -4882,17 +4877,34 @@ mod tests {
                 "UPDATE want SET body = json_remove(body, '$.future') WHERE id = ?1",
                 [&want.id],
             )?;
-
             assert_eq!(read_want(connection, &want.id)?.future, None);
             assert!(!get(connection, &want.id)?.scope.future, "read as off");
-            let record = read_title(connection, &title_id)?;
-            write_title(connection, &record)?;
-            let follow: String = connection.query_row(
+
+            use crate::first_start::first_start;
+            assert_eq!(first_start(connection)?.kept, 1);
+            assert_eq!(read_want(connection, &want.id)?.future, Some(true));
+            let follow: Option<String> = connection.query_row(
                 "SELECT json_type(body, '$.follow') FROM title WHERE id = ?1",
                 [&title_id],
                 |row| row.get(0),
             )?;
-            assert_eq!(follow, "true", "a write keeps the key for #1062");
+            assert_eq!(follow, None, "the key is gone");
+
+            let stored = |connection: &Connection| -> Result<Vec<String>, StoreError> {
+                let mut statement = connection.prepare(
+                    "SELECT body FROM title UNION ALL SELECT body FROM want
+                     UNION ALL SELECT payload FROM event",
+                )?;
+                let rows = statement.query_map([], |row| row.get(0))?;
+                Ok(rows.collect::<Result<_, _>>()?)
+            };
+            let before = stored(connection)?;
+            assert!(!first_start(connection)?.any());
+            assert_eq!(
+                stored(connection)?,
+                before,
+                "a second start changes nothing"
+            );
             Ok(())
         })
         .await;
@@ -5882,7 +5894,6 @@ mod tests {
             tags: BTreeMap::new(),
             namesakes: None,
             named_by_folder: false,
-            follow: None,
         };
         let named = |name, year, ids| Named {
             kind: Kind::Film,

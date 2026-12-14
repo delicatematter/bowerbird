@@ -2,6 +2,7 @@
 //! tables as [`Tables`] and run SQL through [`Store::call`].
 
 pub mod event_log;
+mod first_start;
 pub mod gauges;
 mod old_kinds;
 mod operations;
@@ -16,6 +17,7 @@ pub mod want;
 mod want_settings;
 pub mod warning;
 
+pub use first_start::{FirstStart, first_start};
 pub use operations::{DatedPart, PartGroup, by_season, check_profile, register};
 pub use retention::{Pruned, Retention};
 pub use retention_settings::RetentionSettings;

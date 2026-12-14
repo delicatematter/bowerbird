@@ -1613,6 +1613,56 @@ async fn a_cancel_stops_the_download_and_keeps_the_held_files() {
     assert_eq!(life.events("want_cancelled").await, 1);
 }
 
+/// #1062: a followed show an older store left held with no Want gets its one Want at the
+/// first start, and the episode a refresh finds later joins it and is fetched.
+#[tokio::test(start_paused = true)]
+async fn the_first_start_gives_a_followed_show_its_want_and_new_episodes_join_it() {
+    let one = [(1, 1, AIRED)];
+    let life = ShowLife::new(
+        &[
+            "Night.Ferry.S01E01.720p.WEB-DL-GROUP",
+            "Night.Ferry.S02E01.720p.WEB-DL-GROUP",
+        ],
+        show_source(NIGHT_FERRY, ShowStatus::Continuing, &one),
+    )
+    .await;
+    let engine = life.engine(show_source(NIGHT_FERRY, ShowStatus::Continuing, &one));
+    life.place_all(&engine).await;
+    // As an older store left it: the Want deleted once fulfilled, `follow` on the Title.
+    let title_id = life.want.title.id.clone();
+    let want = life
+        .h
+        .store
+        .call(move |c| {
+            c.execute("DELETE FROM want WHERE title_id = ?1", [&title_id])?;
+            c.execute(
+                "UPDATE title SET body = json_set(body, '$.follow', json('true')) WHERE id = ?1",
+                [&title_id],
+            )?;
+            let transaction = c.transaction()?;
+            let started = bowerbird_store::first_start(&transaction)?;
+            transaction.commit()?;
+            assert_eq!(started.made, 1);
+            Ok(want::of_title(c, &title_id)?.unwrap())
+        })
+        .await
+        .unwrap();
+    assert_eq!(want.state, WantState::MayReturn);
+    assert!(want.scope.future);
+
+    let two = [(1, 1, AIRED), (2, 1, AIRED)];
+    let engine = life
+        .refresh(show_source(NIGHT_FERRY, ShowStatus::Continuing, &two))
+        .await;
+    life.place_all(&engine).await;
+    assert_eq!(
+        life.parts().await,
+        [(1, 1, PartState::Available), (2, 1, PartState::Available)]
+    );
+    let again = life.h.want(want.id.clone()).await.unwrap();
+    assert_eq!((again.id, again.state), (want.id, WantState::MayReturn));
+}
+
 /// #1045: an ended show whose source drops an episode with no file, and lists one with no
 /// date, is Done once every other episode is held; the dropped one is not searched again.
 #[tokio::test(start_paused = true)]

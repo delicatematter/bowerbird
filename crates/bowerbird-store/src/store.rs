@@ -9,6 +9,7 @@ use bowerbird_core::{ErrorKind, OperationError};
 use rusqlite::Connection;
 use rusqlite::trace::{TraceEvent, TraceEventCodes};
 
+use crate::first_start;
 use crate::old_kinds;
 
 /// One area's tables: `CREATE ... IF NOT EXISTS` statements, embedded with `include_str!`
@@ -228,7 +229,16 @@ fn open(path: &Path, areas: &[Tables]) -> Result<Connection, StoreError> {
     }
     run(&transaction, &areas)?;
     let rewritten = old_kinds::rewrite(&transaction)?;
+    let started = first_start::first_start(&transaction)?;
     transaction.commit()?;
+    if started.any() {
+        tracing::info!(
+            kept = started.kept,
+            made = started.made,
+            cancelled = started.cancelled,
+            "older Titles given their one Want"
+        );
+    }
     if rewritten.any() {
         tracing::info!(
             daily = rewritten.daily,

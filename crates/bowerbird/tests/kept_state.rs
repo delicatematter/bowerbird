@@ -327,6 +327,188 @@ async fn old_kinds_start_as_show_with_the_tag() {
     );
 }
 
+/// Each Title's Want id and stored body, by Title name.
+fn stored_wants(store: &rusqlite::Connection) -> Vec<(String, String, Value)> {
+    let mut statement = store
+        .prepare(
+            "SELECT json_extract(title.body, '$.name'), want.id, want.body
+             FROM want JOIN title ON title.id = want.title_id ORDER BY 1",
+        )
+        .unwrap();
+    let rows = statement.query_map([], |row| {
+        let body: String = row.get(2)?;
+        Ok((
+            row.get(0)?,
+            row.get(1)?,
+            serde_json::from_str(&body).unwrap(),
+        ))
+    });
+    rows.unwrap().map(Result::unwrap).collect()
+}
+
+/// #1062: the first start gives each Title of the older store its one Want or none, by the
+/// table in #1057, and a second start changes nothing.
+#[tokio::test]
+async fn the_first_start_gives_each_title_one_want_or_none() {
+    let dir = fixture_copy();
+    let store = rusqlite::Connection::open(dir.path().join("state/bowerbird.db")).unwrap();
+    // A matched, held film a fulfilled Want left with a Profile, which the fixture lacks.
+    store
+        .execute(
+            "UPDATE title SET body = json_set(body, '$.profile_id', '1080p',
+                 '$.metadata_at', '2026-12-13T20:46:00Z')
+             WHERE json_extract(body, '$.name') = 'Paper Lanterns'",
+            [],
+        )
+        .unwrap();
+    // A followed show with an open Want, written before `future` moved onto the Want.
+    let lantern_row = "title_0Vdgmkd0000Follow";
+    let mut body: Value =
+        serde_json::from_str(&old_title(lantern_row, "show", "Lantern Row", "{}")).unwrap();
+    body["follow"] = json!(true);
+    body["profile_id"] = json!("1080p");
+    store
+        .execute(
+            "INSERT INTO title (id, body) VALUES (?1, ?2)",
+            [lantern_row, &body.to_string()],
+        )
+        .unwrap();
+    store
+        .execute(
+            "INSERT INTO want (id, title_id, body) VALUES ('want_0Vdgmkd0000Follow', ?1, ?2)",
+            [
+                lantern_row,
+                &json!({"id": "want_0Vdgmkd0000Follow", "title_id": lantern_row,
+                    "selection": "all", "specials": false, "matched_at": null,
+                    "kept_at": null, "added_at": "2026-12-13T21:00:00Z"})
+                .to_string(),
+            ],
+        )
+        .unwrap();
+    let before = stored_wants(&store);
+    let last_seq: i64 = store
+        .query_row("SELECT max(seq) FROM event", [], |row| row.get(0))
+        .unwrap();
+    let log = Arc::new(Mutex::new(Vec::new()));
+    let bowerbird = started(dir.path(), &log).await;
+
+    let wants = stored_wants(&store);
+    let mut found = Vec::new();
+    for (name, id, body) in &wants {
+        let got = bowerbird.call("want_get", json!({"want_id": id})).await;
+        let want = &got["want"];
+        found.push(json!([
+            name,
+            want["state"],
+            want["scope"],
+            body["done_at"].is_string()
+        ]));
+    }
+    let parts = json!([{"season": 1, "number": 1}, {"season": 1, "number": 2}]);
+    let nothing = json!({"selection": {"seasons": [], "parts": []}, "future": false});
+    assert_eq!(
+        found,
+        [
+            // No Want, a Profile, its last Want cancelled: cancelled.
+            json!(["Copper Fields", "cancelled", nothing, false]),
+            // No Want, a Profile, followed: its held episodes and new ones.
+            json!([
+                "Glass Harbour",
+                "not_matched",
+                {"selection": {"seasons": [], "parts": parts}, "future": true},
+                false
+            ]),
+            // A Want: `future` from `follow`.
+            json!([
+                "Lantern Row",
+                "not_matched",
+                {"selection": "all", "future": true},
+                false
+            ]),
+            // No Want, a Profile, held: done at once.
+            json!([
+                "Paper Lanterns",
+                "available",
+                {"selection": "all", "future": false},
+                true
+            ]),
+            json!([
+                "Salt Meridian",
+                "needs_help",
+                {"selection": "all", "future": false},
+                false
+            ]),
+        ],
+        "no Profile (Harbour Lights, The Quiet Orchard) or removed (Night Ferry): no Want"
+    );
+    let kept: Vec<(&String, &String)> = before.iter().map(|(name, id, _)| (name, id)).collect();
+    for (name, id) in kept {
+        assert!(
+            wants.iter().any(|(n, i, _)| n == name && i == id),
+            "{name} keeps its Want"
+        );
+    }
+
+    let added: Vec<(String, Value)> = {
+        let mut statement = store
+            .prepare(
+                "SELECT json_extract(payload, '$.want.title.name'), payload FROM event
+                 WHERE name = 'want_added' AND seq > ?1 ORDER BY seq",
+            )
+            .unwrap();
+        let rows = statement.query_map([last_seq], |row| {
+            let payload: String = row.get(1)?;
+            Ok((row.get(0)?, serde_json::from_str(&payload).unwrap()))
+        });
+        rows.unwrap().map(Result::unwrap).collect()
+    };
+    let added: Vec<(&str, &Value)> = added
+        .iter()
+        .map(|(name, payload)| (name.as_str(), &payload["by"]))
+        .collect();
+    assert_eq!(
+        added,
+        [
+            ("Paper Lanterns", &Value::Null),
+            ("Glass Harbour", &Value::Null),
+            ("Copper Fields", &Value::Null),
+        ],
+        "want_added with no by, in Title id order"
+    );
+    let fulfilled: i64 = store
+        .query_row(
+            "SELECT count(*) FROM event WHERE name = 'want_fulfilled' AND seq > ?1",
+            [last_seq],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(fulfilled, 0, "a Want done at once logs no want_fulfilled");
+    let follow: i64 = store
+        .query_row(
+            "SELECT count(*) FROM title WHERE json_type(body, '$.follow') IS NOT NULL",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(follow, 0, "every Title's follow is gone");
+
+    drop(bowerbird);
+    let events: i64 = store
+        .query_row("SELECT count(*) FROM event", [], |row| row.get(0))
+        .unwrap();
+    let again = started(dir.path(), &log).await;
+    assert_eq!(
+        stored_wants(&store),
+        wants,
+        "a second start changes no Want"
+    );
+    let after: i64 = store
+        .query_row("SELECT count(*) FROM event", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(after, events, "and logs nothing");
+    drop(again);
+}
+
 #[tokio::test]
 async fn a_newer_build_reads_every_kept_row() {
     let dir = fixture_copy();
@@ -475,7 +657,8 @@ async fn a_newer_build_reads_every_kept_row() {
             .call("want_get", json!({"want_id": item["id"]}))
             .await;
     }
-    assert_eq!(wanted, ["Salt Meridian"], "Wants");
+    // Glass Harbour: the first start gave the followed show its Want (#1062).
+    assert_eq!(wanted, ["Glass Harbour", "Salt Meridian"], "Wants");
 
     let jobs = bowerbird.call("job_list", json!({})).await;
     let jobs = jobs["items"].as_array().unwrap();
