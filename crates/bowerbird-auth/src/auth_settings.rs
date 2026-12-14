@@ -33,8 +33,6 @@ impl Default for AuthSettings {
 
 impl SettingsSection for AuthSettings {
     const KEY: &'static str = "auth";
-    const RESTART: &'static [(&'static str, &'static str)] =
-        &[("token_lifetime", "Read once at start (#1305)")];
     const LOCKED: &'static [(&'static str, &'static str)] = &[
         ("oidc", "could lock everyone out"),
         ("public_url", "could lock everyone out"),
@@ -50,7 +48,11 @@ impl SettingsSection for AuthSettings {
                 Some("auth.oidc.client_secret"),
             )
         });
-        public.into_iter().chain(issuer).collect()
+        let lifetime = self
+            .token_lifetime
+            .is_zero()
+            .then(|| ValidationError::new("auth.token_lifetime", "must be longer than 0s"));
+        lifetime.into_iter().chain(public).chain(issuer).collect()
     }
 }
 
@@ -78,4 +80,19 @@ pub struct OidcSettings {
 
 fn default_provider_name() -> String {
     "single sign-on".to_owned()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_token_lifetime_of_0s_is_refused_by_its_key() {
+        let settings = AuthSettings {
+            token_lifetime: Span::ZERO,
+            ..AuthSettings::default()
+        };
+        let fields: Vec<String> = settings.validate().into_iter().map(|e| e.field).collect();
+        assert_eq!(fields, ["auth.token_lifetime"]);
+    }
 }

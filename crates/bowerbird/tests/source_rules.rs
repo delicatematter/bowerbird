@@ -469,22 +469,11 @@ fn qbittorrent_is_the_only_download_client() {
 /// start, which a save that applies at once cannot reach.
 ///
 /// Copies of single fields out of a section are not seen here:
-/// `crates/bowerbird-auth/src/auth.rs` Inner's `token_lifetime` (#1305) and
 /// `crates/bowerbird-tmdb/src/tmdb.rs` Tmdb's `api_key` and rate limit (#1306).
+/// A `Live<S>` field is no copy.
 const SECTION_COPIED: &[(&str, &str)] = &[
     // Serve and observability restart.
     ("crates/bowerbird/src/main.rs", "Loaded"),
-    // #1305
-    ("crates/bowerbird-wants/src/retention.rs", "Retention"),
-    // #1305
-    ("crates/bowerbird-compare/src/operations.rs", "Shared"),
-    // #1305
-    (
-        "crates/bowerbird-compare/src/compare_list.rs",
-        "CompareList",
-    ),
-    // #1305
-    ("crates/bowerbird-compare/src/poller.rs", "Poller"),
     // Built from one value and rebuilt at the first use after a save (#1307, settings.md).
     (
         "crates/bowerbird-qbittorrent/src/qbittorrent.rs",

@@ -100,13 +100,6 @@ Every key below needs a restart or is locked. "Read once at start (#n)" names th
 |---|---|---|
 | `serve.mode` | restart | Shadow is read once at start |
 | `serve.listen` | next start; locked | could leave no way in |
-| `retention.events` | restart | Read once at start (#1305) |
-| `retention.jobs` | restart | Read once at start (#1305) |
-| `compare.sonarr.url` | restart | Read once at start (#1305) |
-| `compare.sonarr.api_key` | restart | Read once at start (#1305) |
-| `compare.radarr.url` | restart | Read once at start (#1305) |
-| `compare.radarr.api_key` | restart | Read once at start (#1305) |
-| `auth.token_lifetime` | restart | Read once at start (#1305) |
 | `auth.oidc` | next start; locked | could lock everyone out |
 | `auth.public_url` | next start; locked | could lock everyone out |
 | `metadata.films` | restart | Read once at start (#1306) |

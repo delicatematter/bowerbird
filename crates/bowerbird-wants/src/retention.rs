@@ -3,6 +3,7 @@
 //! tables (`job`, `refusal`, `sink_cursor`, `credential`): the binary always creates them.
 
 use bowerbird_core::{Event, EventBus, Span};
+use bowerbird_settings::Live;
 use rusqlite::Connection;
 
 use crate::retention_settings::RetentionSettings;
@@ -175,7 +176,7 @@ pub fn forget_credentials(
 pub struct Retention {
     store: Store,
     bus: EventBus,
-    settings: RetentionSettings,
+    settings: Live<RetentionSettings>,
 }
 
 /// What a `retention` run deleted.
@@ -190,7 +191,7 @@ pub struct Pruned {
 }
 
 impl Retention {
-    pub fn new(store: Store, bus: EventBus, settings: RetentionSettings) -> Self {
+    pub fn new(store: Store, bus: EventBus, settings: Live<RetentionSettings>) -> Self {
         Self {
             store,
             bus,
@@ -218,14 +219,15 @@ impl Retention {
 
     async fn prune_batches(&self, now: i64) -> Result<Pruned, StoreError> {
         let mut pruned = Pruned::default();
-        let events_before = cutoff(now, self.settings.events);
+        let settings = self.settings.get();
+        let events_before = cutoff(now, settings.events);
         self.store
             .call(move |c| forget_credentials(c, now, events_before))
             .await?;
         let rejects_before = now.saturating_sub(feed_reject::KEPT_FOR);
         self.batches(move |c| feed_reject::prune(c, rejects_before, BATCH))
             .await?;
-        if let Some(before) = cutoff(now, self.settings.jobs) {
+        if let Some(before) = cutoff(now, settings.jobs) {
             pruned.jobs = self.batches(move |c| prune_jobs(c, before, BATCH)).await?;
             pruned.trimmed = self.batches(move |c| trim_jobs(c, before, BATCH)).await?;
         }
@@ -263,6 +265,8 @@ fn cutoff(now: i64, keep: Span) -> Option<i64> {
 #[cfg(test)]
 mod tests {
     use bowerbird_core::date;
+    use bowerbird_settings::testing::{save, started};
+    use serde_json::json;
 
     use super::*;
     use crate::testing::{event_at, ids, job, store, title};
@@ -605,11 +609,8 @@ mod tests {
     #[tokio::test]
     async fn retention_logs_what_it_pruned_and_a_day_with_nothing_to_prune_adds_nothing() {
         let dir = tempfile::tempdir().unwrap();
-        let retention = Retention::new(
-            store(&dir),
-            EventBus::default(),
-            RetentionSettings::default(),
-        );
+        let (_settings, _saved, live) = started(&RetentionSettings::default());
+        let retention = Retention::new(store(&dir), EventBus::default(), live);
         let now = date::now_seconds();
         retention
             .store
@@ -649,7 +650,8 @@ mod tests {
             events: Span::ZERO,
             jobs: Span::ZERO,
         };
-        let retention = Retention::new(store(&dir), EventBus::default(), forever);
+        let (_settings, _saved, live) = started(&forever);
+        let retention = Retention::new(store(&dir), EventBus::default(), live);
         let now = date::now_seconds();
         let title = bowerbird_core::id::TitleId::generate();
         let seen = |name: &str, at: i64| {
@@ -680,5 +682,26 @@ mod tests {
             .unwrap();
         let names: Vec<_> = left.into_iter().map(|reject| reject.name).collect();
         assert_eq!(names, ["Recent"]);
+    }
+
+    #[tokio::test]
+    async fn a_saved_jobs_length_applies_at_the_next_run() {
+        let dir = tempfile::tempdir().unwrap();
+        let (_settings, saved, live) = started(&RetentionSettings::default());
+        let retention = Retention::new(store(&dir), EventBus::default(), live);
+        let now = date::now_seconds();
+        retention
+            .store
+            .call(move |c| {
+                title(c, "title_a");
+                job(c, "job_a", "title_a", &["part_a"], "failed", now - 10 * DAY);
+                job(c, "job_b", "title_a", &["part_a"], "failed", now - 9 * DAY);
+                Ok(())
+            })
+            .await
+            .unwrap();
+        assert_eq!(retention.prune(now).await.unwrap().jobs, 0, "90d keeps it");
+        save(&saved, "retention.jobs", json!("5d"));
+        assert_eq!(retention.prune(now).await.unwrap().jobs, 1);
     }
 }

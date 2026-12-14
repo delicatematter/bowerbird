@@ -104,6 +104,22 @@ async fn a_first_poll_keeps_every_record_once_and_a_second_keeps_no_duplicate() 
     );
 }
 
+#[tokio::test]
+async fn a_saved_address_is_read_at_the_next_round() {
+    let stand_in = StandIn::default();
+    let url = stand_in.serve().await;
+    let world = World::new();
+    stand_in.set(1);
+    let down = Some("http://127.0.0.1:1".to_owned());
+    let (_dir, saved, mut poller) = world.saved_poller(None, down);
+    poller.round(1).await;
+    assert_eq!(world.ids(ImportSource::Radarr).await, Vec::<i64>::new());
+    let address = serde_json::json!(format!("{url}/radarr"));
+    bowerbird_settings::testing::save(&saved, "compare.radarr.url", address);
+    poller.round(2).await;
+    assert_eq!(world.ids(ImportSource::Radarr).await, [201, 202]);
+}
+
 /// A build stopped after reading Sonarr and before Radarr answered; the next goes on from
 /// where each was.
 #[tokio::test]

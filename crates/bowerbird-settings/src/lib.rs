@@ -6,6 +6,8 @@ mod field;
 mod operations;
 mod saved;
 mod settings;
+#[cfg(any(test, feature = "testing"))]
+pub mod testing;
 
 pub use field::{Field, Shape, drop_secret_values, drop_unknown, fields_of, item_errors};
 pub use operations::{SettingsGet, register};

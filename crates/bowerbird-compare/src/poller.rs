@@ -5,6 +5,7 @@ use bowerbird_core::{ErrorKind, date};
 use bowerbird_http::HttpClient;
 use bowerbird_import::{ApiKey, Arr, ArrAccess, ImportInput, ImportSource, Importer, Reached};
 use bowerbird_secrets::Secrets;
+use bowerbird_settings::Live;
 use bowerbird_store::Store;
 
 use crate::CompareSettings;
@@ -23,7 +24,7 @@ const OVERLAP: i64 = 60;
 /// gained, and every `IMPORT_EVERY` polls runs the Import over them, so what they started
 /// monitoring gets its Want.
 pub struct Poller {
-    settings: CompareSettings,
+    settings: Live<CompareSettings>,
     http: HttpClient,
     secrets: Secrets,
     store: Store,
@@ -38,7 +39,7 @@ pub struct Poller {
 
 impl Poller {
     pub fn new(
-        settings: CompareSettings,
+        settings: Live<CompareSettings>,
         http: &HttpClient,
         secrets: &Secrets,
         store: &Store,
@@ -105,7 +106,8 @@ impl Poller {
     /// A stored connection's address and key; none for one not stored, or whose key Secret
     /// only a hand edit left unset.
     fn access(&self, source: ImportSource) -> Option<ArrAccess> {
-        let (url, name) = self.settings.of(source).given()?;
+        let settings = self.settings.get();
+        let (url, name) = settings.of(source).given()?;
         let key = self.secrets.get(name)?;
         Some(ArrAccess {
             url: url.to_owned(),

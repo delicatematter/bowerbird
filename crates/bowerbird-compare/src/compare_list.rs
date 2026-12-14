@@ -9,6 +9,7 @@ use bowerbird_core::{
     Span, date,
 };
 use bowerbird_import::ImportSource;
+use bowerbird_settings::Live;
 use bowerbird_store::{Store, StoreError, record};
 use rusqlite::Connection;
 use schemars::JsonSchema;
@@ -179,7 +180,7 @@ pub struct CompareListOutput {
 }
 
 pub(crate) struct CompareList {
-    pub(crate) settings: CompareSettings,
+    pub(crate) settings: Live<CompareSettings>,
     pub(crate) store: Store,
 }
 
@@ -205,9 +206,10 @@ impl Operation for CompareList {
                 )
             })?,
         };
+        let settings = self.settings.get();
         let connected = CompareConnected {
-            sonarr: self.settings.sonarr.given().is_some(),
-            radarr: self.settings.radarr.given().is_some(),
+            sonarr: settings.sonarr.given().is_some(),
+            radarr: settings.radarr.given().is_some(),
         };
         let sources: Vec<ImportSource> = [
             (connected.sonarr, ImportSource::Sonarr),

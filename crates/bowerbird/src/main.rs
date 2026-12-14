@@ -91,8 +91,7 @@ struct App {
     config_pointers: bowerbird_mcp::ConfigPointers,
 }
 
-/// Every crate with operations exposes `register`; add one line here per crate, passing
-/// `at_start(&mut settings)?` when it has a settings section.
+/// Every crate with operations exposes `register`; add one line here per crate.
 fn app(
     mut settings: Settings,
     folders: &Folders,
@@ -141,13 +140,13 @@ fn app(
         keyless,
     )?;
     let auth = Auth::new(
-        at_start(&mut settings)?,
+        settings.section()?,
         store.clone(),
         bus.clone(),
         secrets.clone(),
     )?;
     bowerbird_auth::register(&mut registry, &auth)?;
-    let retention = Retention::new(store.clone(), bus.clone(), at_start(&mut settings)?);
+    let retention = Retention::new(store.clone(), bus.clone(), settings.section()?);
     let engine_settings = settings.section::<bowerbird_engine::EngineSettings>()?;
     let own_folders = own_folders.with("the Config folder", config_dir.clone());
     if bowerbird_config::rewrite_before_load::<bowerbird_core::Library>(
@@ -195,7 +194,7 @@ fn app(
     let indexer_settings = settings.section::<bowerbird_engine::TrackerSettings>()?;
     let importer = bowerbird_import::Importer::new(&http, &store, &bus, &profiles, &library_config);
     bowerbird_import::register(&mut registry, &importer)?;
-    let compare: bowerbird_compare::CompareSettings = at_start(&mut settings)?;
+    let compare = settings.section::<bowerbird_compare::CompareSettings>()?;
     bowerbird_compare::register(&mut registry, compare.clone(), &http, &secrets, &store)?;
     let indexer_scripts = bowerbird_indexers::IndexerScripts::new(
         config.kind_validated(bowerbird_indexers::validate_indexer_script(&scripts))?,

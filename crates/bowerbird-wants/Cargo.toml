@@ -25,6 +25,7 @@ tracing.workspace = true
 testing = []
 
 [dev-dependencies]
+bowerbird-settings = { workspace = true, features = ["testing"] }
 metrics-exporter-prometheus.workspace = true
 tempfile.workspace = true
 

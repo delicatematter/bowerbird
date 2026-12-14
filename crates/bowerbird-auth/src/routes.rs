@@ -599,6 +599,7 @@ mod tests {
     use crate::credential::Claims;
     use crate::session::{SigningKey, session_key};
     use crate::value::{base64url, from_base64url};
+    use bowerbird_settings::SavedSettings;
 
     async fn whoami(Extension(caller): Extension<Caller>) -> String {
         format!("{caller:?}")
@@ -618,7 +619,8 @@ mod tests {
     }
 
     async fn started(settings: AuthSettings, dir: &tempfile::TempDir) -> Auth {
-        Auth::new(settings, store(dir), EventBus::default(), secrets(dir)).unwrap()
+        let (_settings, _saved, live) = bowerbird_settings::testing::started(&settings);
+        Auth::new(live, store(dir), EventBus::default(), secrets(dir)).unwrap()
     }
 
     /// The sign-in routes beside one protected route, as `serve` mounts them.
@@ -867,14 +869,11 @@ mod tests {
         let secrets = secrets(&dir);
         let short = Plaintext::new(base64url(b"short"));
         secrets.set(session_key(), short).await.unwrap();
-        let error = Auth::new(
-            AuthSettings::default(),
-            store(&dir),
-            EventBus::default(),
-            secrets,
-        )
-        .unwrap_err()
-        .to_string();
+        let (_settings, _saved, live) =
+            bowerbird_settings::testing::started(&AuthSettings::default());
+        let error = Auth::new(live, store(&dir), EventBus::default(), secrets)
+            .unwrap_err()
+            .to_string();
         assert!(error.contains("session-signing-key"), "names it: {error}");
     }
 
@@ -1190,6 +1189,8 @@ mod tests {
         session: String,
         clock: Arc<AtomicI64>,
         client_id: String,
+        _settings_dir: tempfile::TempDir,
+        saved: SavedSettings,
     }
 
     async fn login(dir: &tempfile::TempDir) -> Login {
@@ -1199,8 +1200,9 @@ mod tests {
             public_url: Some(PUBLIC_URL.into()),
             ..AuthSettings::default()
         };
+        let (settings_dir, saved, live) = bowerbird_settings::testing::started(&settings);
         let auth = Auth::with_clock(
-            settings,
+            live,
             store(dir),
             EventBus::default(),
             secrets(dir),
@@ -1231,6 +1233,8 @@ mod tests {
             session,
             clock,
             client_id: agent().await,
+            _settings_dir: settings_dir,
+            saved,
         }
     }
 
@@ -1472,6 +1476,27 @@ mod tests {
             StatusCode::UNAUTHORIZED,
             "token_lifetime passed"
         );
+    }
+
+    #[tokio::test]
+    async fn a_saved_token_lifetime_applies_to_the_next_token_only() {
+        let dir = tempfile::tempdir().unwrap();
+        let login = login(&dir).await;
+        let before = login.token().await;
+        bowerbird_settings::testing::save(&login.saved, "auth.token_lifetime", json!("1d"));
+        let reply = login
+            .exchange(&login.code().await, VERIFIER, REDIRECT)
+            .await;
+        let issued = reply.json();
+        assert_eq!(issued["expires_in"], json!(86_400), "{}", reply.body);
+        let after = issued["access_token"].as_str().unwrap();
+        login.clock.fetch_add(86_400, Ordering::Relaxed);
+        assert_eq!(
+            login.mcp(Some(&before)).await.0,
+            StatusCode::OK,
+            "keeps 90d"
+        );
+        assert_eq!(login.mcp(Some(after)).await.0, StatusCode::UNAUTHORIZED);
     }
 
     #[tokio::test]

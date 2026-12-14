@@ -48,12 +48,6 @@ impl CompareSettings {
 
 impl SettingsSection for CompareSettings {
     const KEY: &'static str = "compare";
-    const RESTART: &'static [(&'static str, &'static str)] = &[
-        ("sonarr.url", "Read once at start (#1305)"),
-        ("sonarr.api_key", "Read once at start (#1305)"),
-        ("radarr.url", "Read once at start (#1305)"),
-        ("radarr.api_key", "Read once at start (#1305)"),
-    ];
 
     fn validate(&self) -> Vec<ValidationError> {
         let mut errors = Vec::new();

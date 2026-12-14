@@ -19,7 +19,7 @@ use serde_json::{Value, json};
 const HOUR: i64 = 3600;
 
 struct World {
-    _dirs: (tempfile::TempDir, tempfile::TempDir),
+    _dirs: (tempfile::TempDir, tempfile::TempDir, tempfile::TempDir),
     store: Store,
     registry: Registry,
     now: i64,
@@ -40,11 +40,12 @@ impl World {
             sonarr: connection("sonarr"),
             radarr: connection("radarr"),
         };
+        let (settings_dir, _saved, live) = bowerbird_settings::testing::started(&settings);
         let mut registry = Registry::default();
         let http = HttpClient::new().unwrap();
-        bowerbird_compare::register(&mut registry, settings, &http, &secrets, &store).unwrap();
+        bowerbird_compare::register(&mut registry, live, &http, &secrets, &store).unwrap();
         Self {
-            _dirs: (store_dir, secrets_dir),
+            _dirs: (store_dir, secrets_dir, settings_dir),
             store,
             registry,
             now: date::now_seconds(),

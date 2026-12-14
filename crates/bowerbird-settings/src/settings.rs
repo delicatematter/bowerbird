@@ -56,6 +56,12 @@ pub trait SettingsSection:
 #[derive(Debug)]
 pub struct Live<S>(watch::Receiver<Arc<S>>);
 
+impl<S> Clone for Live<S> {
+    fn clone(&self) -> Self {
+        Self(self.0.clone())
+    }
+}
+
 impl<S> Live<S> {
     pub fn get(&self) -> Arc<S> {
         Arc::clone(&self.0.borrow())
@@ -219,7 +225,7 @@ impl Settings {
     }
 
     /// [`Self::load`] from given sources: `file` is the text of [`SETTINGS_FILE`].
-    #[cfg(test)]
+    #[cfg(any(test, feature = "testing"))]
     pub(crate) fn from_sources(
         state: &Path,
         file: Option<&str>,

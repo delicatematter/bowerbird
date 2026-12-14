@@ -14,6 +14,7 @@ use bowerbird_http::HttpClient;
 use bowerbird_http::testing::{Answer, Call, replay};
 use bowerbird_import::ImportSource;
 use bowerbird_secrets::{SecretName, Secrets};
+use bowerbird_settings::SavedSettings;
 use bowerbird_store::Store;
 
 pub const KEY: &str = "hand-written-key";
@@ -102,6 +103,15 @@ impl World {
     /// A poller over `sonarr` and `radarr`, either left out when `None`: a new build
     /// started on the same store.
     pub fn poller(&self, sonarr: Option<String>, radarr: Option<String>) -> Poller {
+        self.saved_poller(sonarr, radarr).2
+    }
+
+    /// [`Self::poller`], and the settings a save changes under it.
+    pub fn saved_poller(
+        &self,
+        sonarr: Option<String>,
+        radarr: Option<String>,
+    ) -> (tempfile::TempDir, SavedSettings, Poller) {
         let connection = |url: Option<String>, source: &str| Connection {
             api_key: url
                 .as_ref()
@@ -112,13 +122,15 @@ impl World {
             sonarr: connection(sonarr, "sonarr"),
             radarr: connection(radarr, "radarr"),
         };
-        Poller::new(
-            settings,
+        let (dir, saved, live) = bowerbird_settings::testing::started(&settings);
+        let poller = Poller::new(
+            live,
             &self.http,
             &self.secrets,
             &self.store,
             self.importer.clone(),
-        )
+        );
+        (dir, saved, poller)
     }
 
     pub async fn kept(&self, source: ImportSource) -> Vec<(i64, CompareRecord)> {

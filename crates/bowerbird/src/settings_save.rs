@@ -1467,9 +1467,29 @@ async fn a_live_key_saved_restarts_nothing() {
         ("downloads.replace_stalled_after", json!("1d")),
         ("trackers.comb", json!("60/h")),
         ("wants.ask_after", json!("7d")),
+        ("retention.events", json!("30d")),
+        ("retention.jobs", json!("30d")),
+        ("compare.sonarr.url", json!("http://sonarr:8990")),
+        // A key's value names a Secret; swapping the two names is a change that needs no new one.
+        ("compare.sonarr.api_key", json!("compare.radarr.api_key")),
+        ("compare.radarr.url", json!("http://radarr:7879")),
+        ("compare.radarr.api_key", json!("compare.sonarr.api_key")),
+        ("auth.token_lifetime", json!("30d")),
     ];
     let dir = tempfile::tempdir().expect("temp dir");
     let app = start(dir.path());
+    // A connection is saved whole, so the rows above change one half of a stored one.
+    let compare = json!({
+        "values": {
+            "compare.sonarr.url": "http://sonarr:8989",
+            "compare.sonarr.api_key": "compare.sonarr.api_key",
+            "compare.radarr.url": "http://radarr:7878",
+            "compare.radarr.api_key": "compare.radarr.api_key",
+        },
+        "secrets": {"compare.sonarr.api_key": "x", "compare.radarr.api_key": "x"},
+    });
+    let answer = call(&app, "settings_save", compare).await;
+    assert_eq!(answer["errors"], json!([]), "{answer}");
     let serve = app.saved.restart();
     let mut saveable = Vec::new();
     saveable_leaves(&app.saved.view().expect("view").fields, &mut saveable);

@@ -432,6 +432,7 @@ dependencies = [
  "bowerbird-http",
  "bowerbird-rest",
  "bowerbird-secrets",
+ "bowerbird-settings",
  "bowerbird-store",
  "futures",
  "metrics",

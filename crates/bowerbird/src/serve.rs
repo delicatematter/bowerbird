@@ -971,7 +971,7 @@ mod tests {
         assert_eq!(countdown_within(&mut stream, wait).await, [], "no restart");
         assert!(!until.is_finished());
 
-        let restart = json!({"values": {"retention.jobs": "5d"}});
+        let restart = json!({"values": {"serve.mode": "shadow"}});
         let (status, body) = send(&router, save(restart)).await;
         assert_eq!(status, StatusCode::OK, "{body}");
         let answer: serde_json::Value = serde_json::from_str(&body).unwrap();
@@ -981,7 +981,7 @@ mod tests {
         let early = countdown_within(&mut stream, second + second / 2).await;
         assert_eq!(early, [(3, 0), (2, 10)]);
 
-        let again = json!({"values": {"retention.jobs": "6d"}});
+        let again = json!({"values": {"serve.mode": "active"}});
         let (status, body) = send(&router, save(again)).await;
         assert_eq!(status, StatusCode::OK, "{body}");
         let answer: serde_json::Value = serde_json::from_str(&body).unwrap();

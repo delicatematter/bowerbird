@@ -460,7 +460,7 @@ async fn a_saved_setting_restarts_the_binary_in_place() {
     assert_eq!(status, StatusCode::OK, "{body}");
     let before: Value = serde_json::from_str(&body).unwrap();
 
-    let set = json!({"values": {"retention.jobs": "5d"}});
+    let set = json!({"values": {"serve.mode": "shadow"}});
     let (status, body) = bowerbird
         .post("/api/v1/operations/settings_save", Some(&session), set)
         .await;

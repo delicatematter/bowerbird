@@ -4,6 +4,7 @@ use bowerbird_core::{CallContext, NoInput, Operation, OperationError, Registry, 
 use bowerbird_http::HttpClient;
 use bowerbird_import::{ApiKey, Arr, ArrAccess, ImportSource, Reached};
 use bowerbird_secrets::Secrets;
+use bowerbird_settings::Live;
 use schemars::JsonSchema;
 use serde::Serialize;
 
@@ -12,10 +13,9 @@ use bowerbird_store::Store;
 use crate::CompareSettings;
 use crate::compare_list::CompareList;
 
-/// `settings` as this start read them: a save restarts `serve`.
 pub fn register(
     registry: &mut Registry,
-    settings: CompareSettings,
+    settings: Live<CompareSettings>,
     http: &HttpClient,
     secrets: &Secrets,
     store: &Store,
@@ -33,7 +33,7 @@ pub fn register(
 }
 
 struct Shared {
-    settings: CompareSettings,
+    settings: Live<CompareSettings>,
     http: HttpClient,
     secrets: Secrets,
 }
@@ -65,7 +65,8 @@ impl Operation for CompareTest {
 
 impl Shared {
     async fn reach(&self, source: ImportSource) -> Option<Reached> {
-        let (url, name) = self.settings.of(source).given()?;
+        let settings = self.settings.get();
+        let (url, name) = settings.of(source).given()?;
         // Only a hand edit leaves the Secret unset (a save refuses it): nothing to ask with.
         let key = self.secrets.get(name)?;
         let access = ArrAccess {
@@ -93,6 +94,7 @@ mod tests {
     use bowerbird_http::testing::{Answer, Call, replay};
     use bowerbird_secrets::SecretName;
     use bowerbird_settings::SettingsSection as _;
+    use bowerbird_settings::testing::{save, started};
     use serde_json::{Value, json};
 
     use super::*;
@@ -132,15 +134,39 @@ mod tests {
             radarr: connection(radarr),
         };
         assert_eq!(settings.validate(), Vec::new());
+        let (_settings, _saved, live) = started(&settings);
+        call(&registered(live, &secrets)).await
+    }
+
+    fn registered(settings: Live<CompareSettings>, secrets: &Secrets) -> Registry {
         let mut registry = Registry::default();
         let http = HttpClient::new().expect("client");
         let store_dir = tempfile::tempdir().expect("dir");
         let store = bowerbird_wants::testing::store(&store_dir);
-        register(&mut registry, settings, &http, &secrets, &store).expect("registers");
+        register(&mut registry, settings, &http, secrets, &store).expect("registers");
+        registry
+    }
+
+    async fn call(registry: &Registry) -> Value {
         let context = CallContext {
             caller: Caller::User(UserId::generate()),
         };
         (registry.call(context, "compare_test", json!({})).await).expect("answers")
+    }
+
+    #[tokio::test]
+    async fn a_saved_address_is_the_one_the_next_test_asks() {
+        let url = stand_in().await;
+        let (_dir, secrets) = bowerbird_secrets::testing::secrets_with(&[("compare.key", KEY)]);
+        let settings = CompareSettings {
+            sonarr: connection(None),
+            radarr: connection(Some(format!("{url}/sonarr"))),
+        };
+        let (_settings, saved, live) = started(&settings);
+        let registry = registered(live, &secrets);
+        assert_eq!(call(&registry).await["radarr"], "wrong_app");
+        save(&saved, "compare.radarr.url", json!(format!("{url}/radarr")));
+        assert_eq!(call(&registry).await["radarr"], "ready");
     }
 
     #[tokio::test]

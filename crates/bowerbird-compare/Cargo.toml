@@ -26,6 +26,7 @@ bowerbird-http = { workspace = true, features = ["testing"] }
 bowerbird-library.workspace = true
 bowerbird-rules.workspace = true
 bowerbird-secrets = { workspace = true, features = ["testing"] }
+bowerbird-settings = { workspace = true, features = ["testing"] }
 bowerbird-wants = { workspace = true, features = ["testing"] }
 tempfile.workspace = true
 tracing-subscriber.workspace = true

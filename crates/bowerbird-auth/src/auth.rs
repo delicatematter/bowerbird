@@ -1,8 +1,9 @@
 use std::sync::Arc;
 
 use bowerbird_core::id::{SessionId, TokenId, UserId};
-use bowerbird_core::{Caller, ErrorKind, EventBus, OperationError, Span};
+use bowerbird_core::{Caller, ErrorKind, EventBus, OperationError};
 use bowerbird_secrets::Secrets;
+use bowerbird_settings::Live;
 use bowerbird_store::{Store, StoreError};
 use tokio::sync::Semaphore;
 use url::Url;
@@ -69,7 +70,9 @@ impl std::fmt::Debug for Auth {
 struct Inner {
     store: Store,
     bus: EventBus,
-    token_lifetime: Span,
+    /// Only `token_lifetime` is read from it: `public_url` and `oidc` are locked, and
+    /// built into `oidc` and `mcp_login` at start.
+    settings: Live<AuthSettings>,
     key: SigningKey,
     oidc: Option<Oidc>,
     /// Set exactly when `public_url` is: the metadata names absolute addresses.
@@ -94,7 +97,7 @@ const SESSION_DAYS: i64 = 30;
 impl Auth {
     /// Reads the signing key, or makes it at the first start. Blocks on file I/O.
     pub fn new(
-        settings: AuthSettings,
+        settings: Live<AuthSettings>,
         store: Store,
         bus: EventBus,
         secrets: Secrets,
@@ -109,26 +112,24 @@ impl Auth {
     }
 
     pub(crate) fn with_clock(
-        settings: AuthSettings,
+        settings: Live<AuthSettings>,
         store: Store,
         bus: EventBus,
         secrets: Secrets,
         clock: Clock,
     ) -> Result<Self, AuthError> {
-        if settings.token_lifetime.is_zero() {
-            return Err(AuthError::Settings(
-                "token_lifetime must be longer than 0s".into(),
-            ));
-        }
-        let public_url = settings
+        let start = settings.get();
+        let public_url = start
             .public_url
             .as_deref()
             .map(Url::parse)
             .transpose()
             .map_err(|error| AuthError::Settings(format!("public_url: {error}")))?;
-        let oidc = match (settings.oidc, &public_url) {
+        let oidc = match (&start.oidc, &public_url) {
             (None, _) => None,
-            (Some(oidc), Some(public_url)) => Some(Oidc::new(oidc, public_url, secrets.clone())?),
+            (Some(oidc), Some(public_url)) => {
+                Some(Oidc::new(oidc.clone(), public_url, secrets.clone())?)
+            }
             (Some(_), None) => {
                 return Err(AuthError::Settings(
                     "oidc needs public_url, to build its redirect URL".into(),
@@ -141,7 +142,7 @@ impl Auth {
             inner: Arc::new(Inner {
                 store,
                 bus,
-                token_lifetime: settings.token_lifetime,
+                settings,
                 key,
                 oidc,
                 mcp_login,
@@ -374,7 +375,7 @@ impl Auth {
             return Err(AuthError::Settings("MCP login needs public_url".into()));
         }
         let now = self.now();
-        let lifetime = self.inner.token_lifetime.as_i64();
+        let lifetime = self.inner.settings.get().token_lifetime.as_i64();
         let id = TokenId::generate();
         let expires_at = now + lifetime;
         let jwt = self.key().mint(&Claims::Mcp {
@@ -414,7 +415,9 @@ mod tests {
     async fn fresh(dir: &tempfile::TempDir) -> Auth {
         let store = Store::open(dir.path().join("test.db"), &[TABLES]).unwrap();
         let (_secrets, secrets) = bowerbird_secrets::testing::secrets();
-        Auth::new(AuthSettings::default(), store, EventBus::default(), secrets).unwrap()
+        let (_settings, _saved, live) =
+            bowerbird_settings::testing::started(&AuthSettings::default());
+        Auth::new(live, store, EventBus::default(), secrets).unwrap()
     }
 
     async fn auth(dir: &tempfile::TempDir) -> (Auth, UserId) {

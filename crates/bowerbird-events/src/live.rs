@@ -321,13 +321,9 @@ mod tests {
         )
         .unwrap();
         let (_secrets, secrets) = bowerbird_secrets::testing::secrets();
-        let auth = Auth::new(
-            Default::default(),
-            store.clone(),
-            EventBus::default(),
-            secrets,
-        )
-        .unwrap();
+        let (_settings, _saved, live) =
+            bowerbird_settings::testing::started(&bowerbird_auth::AuthSettings::default());
+        let auth = Auth::new(live, store.clone(), EventBus::default(), secrets).unwrap();
         let session = auth
             .setup("ada@example.com".parse().unwrap(), None, "root".into())
             .await
