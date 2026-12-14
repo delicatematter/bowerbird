@@ -420,7 +420,7 @@ impl ScriptIndexer {
             jar.take(response.headers());
             jars.push(jar.clone());
         }
-        let body = read_body(response, self.host.limits().max_string_size)
+        let body = read_body(response, self.host.limits().string_bytes())
             .await
             .map_err(|error| SendFailed::sent(error.into()))?;
         let body = String::from_utf8_lossy(&body);

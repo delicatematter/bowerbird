@@ -107,7 +107,7 @@ pub struct ScriptContractBuiltIn {
     pub id: TrackerScriptId,
     pub name: Option<String>,
     /// Of `yaml`.
-    pub bytes: usize,
+    pub size: Size,
     /// As shipped, a `tracker_script` Config item; only for the one asked for in
     /// `built_in`.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -173,7 +173,7 @@ impl TrackerScriptContract {
                 .collect(),
             other_errors: UNTYPED_ERROR.to_owned(),
             limits: ScriptContractLimits {
-                response_body: bytes(script.max_string_size),
+                response_body: script.max_string_size,
                 per_call: script,
                 feed_pages: self.feed_pages,
                 search_pages: default_max_pages(),
@@ -214,7 +214,7 @@ fn built_in_scripts(
     let scripts = BUILT_IN.iter().map(|&(id, yaml)| ScriptContractBuiltIn {
         id: TrackerScriptId::new(id),
         name: (built_in.get(&TrackerScriptId::new(id))).and_then(|script| script.name.clone()),
-        bytes: yaml.len(),
+        size: bytes(yaml.len()),
         yaml: asked
             .is_some_and(|asked| asked.as_str() == id)
             .then_some(yaml),
@@ -350,11 +350,21 @@ mod tests {
                     continue;
                 };
                 assert_eq!(script.id.as_str(), id, "only the one asked for");
-                assert_eq!(script.bytes, yaml.len());
+                assert_eq!(script.size, bytes(yaml.len()));
             }
         }
         let unknown = contract(Some("nosuch")).err().unwrap();
         assert_eq!(unknown.kind, ErrorKind::NotFound);
+    }
+
+    /// A time or a size is served in its written form, under a key that names no unit.
+    #[test]
+    fn served_limits_carry_their_unit_in_the_value() {
+        let served = serde_json::to_value(contract(None).unwrap()).unwrap();
+        let per_call = &served["limits"]["per_call"];
+        assert_eq!(per_call["max_wall_time"], "2s");
+        assert_eq!(per_call["max_string_size"], "4.194304MB");
+        assert_eq!(served["limits"]["response_body"], "4.194304MB");
     }
 
     /// An agent reads the whole answer in one call.

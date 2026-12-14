@@ -1,6 +1,6 @@
 use std::time::{Duration, Instant};
 
-use bowerbird_core::{CallContext, Caller, Operation, Registry};
+use bowerbird_core::{CallContext, Caller, Operation, Registry, Size, Span};
 use bowerbird_script::{ScriptCheck, ScriptError, ScriptErrorKind, ScriptHost, ScriptLimits};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -83,7 +83,7 @@ fn runaway_loop_hits_the_operation_limit() {
     let error = limit_error(&host, "fn main(x) { loop {} }");
     assert!(error.hint.is_some(), "an agent needs a hint: {error:?}");
     assert!(
-        !error.message.contains(" ms"),
+        !error.message.contains("ran longer"),
         "not the wall-time limit: {error:?}"
     );
 }
@@ -92,14 +92,14 @@ fn runaway_loop_hits_the_operation_limit() {
 fn wall_time_stops_a_script_under_the_operation_limit() {
     let host = ScriptHost::new(ScriptLimits {
         max_operations: u64::MAX,
-        max_wall_time_ms: 50,
+        max_wall_time: Span::from_seconds(1),
         ..ScriptLimits::default()
     });
     let started = Instant::now();
     let error = limit_error(&host, "fn main(x) { loop {} }");
-    assert!(error.message.contains("50 ms"), "{error:?}");
+    assert_eq!(error.message, "ran longer than 1s", "{error:?}");
     assert!(
-        started.elapsed() < Duration::from_secs(2),
+        started.elapsed() < Duration::from_secs(3),
         "the deadline must stop the loop promptly"
     );
 }
@@ -112,7 +112,7 @@ fn deep_recursion_hits_the_call_depth_limit() {
 #[test]
 fn growing_a_string_hits_the_size_limit() {
     let host = ScriptHost::new(ScriptLimits {
-        max_string_size: 100,
+        max_string_size: Size::from_bytes(100),
         ..ScriptLimits::default()
     });
     limit_error(

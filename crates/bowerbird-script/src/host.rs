@@ -1,5 +1,5 @@
 use std::cell::Cell;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use rhai::module_resolvers::DummyModuleResolver;
 use rhai::{AST, CallFnOptions, Dynamic, Engine, Scope};
@@ -78,7 +78,7 @@ impl ScriptHost {
                 limits.max_expression_depth.max(1),
                 limits.max_expression_depth.max(1),
             )
-            .set_max_string_size(limits.max_string_size.max(1))
+            .set_max_string_size(limits.string_bytes().max(1))
             .set_max_array_size(limits.max_array_size.max(1))
             .set_max_map_size(limits.max_map_size.max(1))
             .set_max_modules(0)
@@ -132,7 +132,7 @@ impl ScriptHost {
                 format!("input: {error}"),
             ));
         }
-        let deadline = Instant::now() + Duration::from_millis(self.limits.max_wall_time_ms);
+        let deadline = Instant::now() + self.limits.max_wall_time.to_std();
         let guard = DeadlineGuard::set(deadline);
         // Top-level statements are not re-run per call: the entry function is the contract.
         let options = CallFnOptions::new().eval_ast(false);
@@ -145,12 +145,12 @@ impl ScriptHost {
         );
         drop(guard);
         let output =
-            result.map_err(|error| ScriptError::from_eval(*error, self.limits.max_wall_time_ms))?;
+            result.map_err(|error| ScriptError::from_eval(*error, self.limits.max_wall_time))?;
         // Rhai skips the size check on `map[key] = value` and on return values, so a map can
         // outgrow its limit inside a call; this keeps it from reaching the host.
         self.engine
             .ensure_data_size_within_limits(&output)
-            .map_err(|error| ScriptError::from_eval(*error, self.limits.max_wall_time_ms))?;
+            .map_err(|error| ScriptError::from_eval(*error, self.limits.max_wall_time))?;
         rhai::serde::from_dynamic(&output).map_err(|error| {
             ScriptError::new(
                 ScriptErrorKind::Output,

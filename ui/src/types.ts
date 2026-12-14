@@ -2139,10 +2139,10 @@ export type ScriptCheckCall = {
 };
 
 export type ScriptContractBuiltIn = {
-  /** Of `yaml`. */
-  bytes: number;
   id: TrackerScriptId;
   name: string | null;
+  /** Of `yaml`. */
+  size: Size;
   /**
    * As shipped, a `tracker_script` Config item; only for the one asked for in
    * `built_in`.
@@ -2246,13 +2246,13 @@ export type ScriptLimits = {
    * a map grown by `map[key] = value` until it is returned or assigned.
    */
   max_operations: number;
-  /** Bytes of string in one value, nested strings included. */
-  max_string_size: number;
+  /** Of one string value, nested strings included. */
+  max_string_size: Size;
   /**
-   * Wall-clock time per call, in milliseconds. Checked between operations, so it cannot cut
-   * short a host function that blocks.
+   * Wall-clock time per call. Checked between operations, so it cannot cut short a host
+   * function that blocks.
    */
-  max_wall_time_ms: number;
+  max_wall_time: Span;
 };
 
 /**
