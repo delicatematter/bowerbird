@@ -14,11 +14,12 @@ import {
   useChoices,
   useLoad,
   useMediaPaths,
+  usePage,
 } from "../common";
 import { Confirm, useConfirm } from "../confirm";
 import type { LiveMessage } from "../live";
 import { ProfileSelect } from "../profile-select";
-import { Link, useLocation } from "../router";
+import { Link } from "../router";
 import type { Warning, WarningAnswer, WarningDetail, WarningListOutput } from "../types";
 import {
   METADATA_SOURCE_LABEL,
@@ -52,8 +53,7 @@ export function useOpenWarnings(): number {
 const PAGE = 50;
 
 export function Warnings() {
-  const { query } = useLocation();
-  const page = Math.max(0, Number(query.get("page") ?? 1) - 1) || 0;
+  const page = usePage();
   const loaded = useLoad(
     `warning_list:${page}`,
     () => call<WarningListOutput>("warning_list", { offset: page * PAGE, limit: PAGE }),

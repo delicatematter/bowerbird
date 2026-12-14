@@ -21,7 +21,7 @@ import { named, useNow } from "../live";
 import { Candidates } from "../pick";
 import { ProfileSetting } from "../profile-select";
 import { Link, navigate } from "../router";
-import { ScopePicker, ScopePreview, type Episode } from "../scope";
+import { ScopePicker, ScopePreview, episodesOf, type Episode } from "../scope";
 import type {
   Collecting,
   Part,
@@ -90,9 +90,7 @@ export function WantPage({ wantId }: { wantId: string }) {
   const noIndexer = want.not_searched === "no_indexer";
   const { title } = want;
   const parts = seasons.flatMap((group) => group.parts);
-  const episodes: Episode[] = parts.flatMap((part) =>
-    part.season != null && part.number != null ? [{ season: part.season, number: part.number }] : [],
-  );
+  const episodes = episodesOf(parts);
   const show = isShow(title.kind);
   const refresh = (said?: string) => {
     setNotice(said);

@@ -38,24 +38,7 @@ export function Profiles() {
   );
 }
 
-/** A built-in Profile as a Config item would hold it. */
-function seed(profile: ProfileSummary): Seed {
-  return {
-    id: profile.id,
-    label: "Built in",
-    item: {
-      description: profile.description,
-      choose_after_hours: profile.choose_after_hours,
-      tolerance_percent: profile.tolerance_percent,
-      levels: profile.levels.map((level) => ({
-        resolution: level.resolution,
-        min_gb_per_hour: level.min_gb_per_hour ?? null,
-        target_gb_per_hour: level.target_gb_per_hour ?? null,
-        max_gb_per_hour: level.max_gb_per_hour ?? null,
-      })),
-    },
-  };
-}
+const seed = (profile: ProfileSummary): Seed => ({ id: profile.id, label: "Built in", item: profile.item });
 
 function Check({ profile }: { profile: string }) {
   const [name, setName] = useState("");

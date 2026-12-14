@@ -14,16 +14,16 @@ import {
   rereader,
   toOperationError,
   useLoad,
+  useNameFilter,
 } from "../common";
 import { liveDownload, onChange, rereadsLibrary, useNow } from "../live";
 import type { OperationError } from "../api";
 import { Link, redirect, useLocation } from "../router";
 import type { MediaPathTitles, Resolution, TitleListOutput, TitleSort, TitleSummary } from "../types";
 import { UnmatchedTab, useUnmatched } from "../unmatched";
-import { unmatchedWords } from "../unmatched-tab";
 import { ONBOARDING_PATH, loadOnboarding, onboardingChanged } from "./Onboarding";
 import { WarningLines } from "./Warnings";
-import { PART_STATE_LABEL, UNCHECKED_WORD, countOf, helpLabel, pillClass, sizeLabel, titleState } from "../words";
+import { PART_STATE_LABEL, UNCHECKED_WORD, countOf, helpLabel, pillClass, sizeLabel, titleState, unmatchedWords } from "../words";
 import { countedFrames } from "../frames";
 import { tagOf } from "../placement-rules";
 import { ScanHead } from "../scan";
@@ -95,27 +95,7 @@ export function Library() {
   const address = addressOf(filters);
   const filtered = Boolean(filters.name || filters.mediaPath || filters.tags.length || filters.quality);
   const setFilters = (next: Partial<Filters>) => redirect(addressOf({ ...filters, ...next }));
-  const [typed, setTyped] = useState(filters.name);
-  // The name this page last wrote: any other change to the address (Back, Clear) is typed over.
-  const written = useRef(filters.name);
-  useEffect(() => {
-    if (filters.name === written.current) return;
-    written.current = filters.name;
-    setTyped(filters.name);
-  }, [filters.name]);
-  // The timer reads the filters live, so a filter changed while it waits is kept.
-  const live = useRef(filters);
-  live.current = filters;
-  // Wait for a pause in typing so every keystroke is not a request.
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      const name = typed.trim();
-      if (name === live.current.name) return;
-      written.current = name;
-      redirect(addressOf({ ...live.current, name }));
-    }, 250);
-    return () => clearTimeout(timer);
-  }, [typed]);
+  const { typed, setTyped, clear: clearName } = useNameFilter(filters.name, (name) => setFilters({ name }));
 
   const key = `title_list:${address}`;
   const [list, setList] = useState<Window | undefined>(() => remembered<Window>(key));
@@ -212,8 +192,7 @@ export function Library() {
   const all = list?.all;
   const noMediaPath = onboarding.status === "ready" && onboarding.value.media_paths === 0 && total === 0 && !filtered;
   const clear = () => {
-    written.current = "";
-    setTyped("");
+    clearName();
     redirect(addressOf({ ...filtersOf(new URLSearchParams()), sort: filters.sort }));
   };
 

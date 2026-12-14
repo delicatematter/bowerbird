@@ -17,7 +17,7 @@ import { ONBOARDING_PATH, Onboarding, loadOnboarding, onboardingChanged } from "
 import type { SessionState, User } from "./types";
 import { Help } from "./help";
 import { useUnmatched } from "./unmatched";
-import { unmatchedWords } from "./unmatched-tab";
+import { unmatchedWords } from "./words";
 
 /** Setup, sign-in or the display-name prompt until someone is signed in with a name. */
 export function App() {

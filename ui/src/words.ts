@@ -47,6 +47,7 @@ import type {
   WarningAnswer,
   WarningKind,
 } from "./types";
+import type { UnmatchedCounts } from "./unmatched-tab";
 
 export const kindWord = (kind: Kind) => (isShow(kind) ? "Show" : "Film");
 
@@ -486,6 +487,15 @@ export const UNMATCHABLE_SHORT: Record<Unmatchable, string> = {
   removed: "Title removed",
 };
 
+const notRecognised = (files: number) => `${files} not recognised`;
+
+/** `1 to pick · 1 not found · 7 not recognised`, zeros left out. */
+export function unmatchedWords({ files, picks, notFound }: UnmatchedCounts): string[] {
+  return [picks > 0 && `${picks} to pick`, notFound > 0 && `${notFound} not found`, files > 0 && notRecognised(files)].filter(
+    (words): words is string => !!words,
+  );
+}
+
 /** "120 known, 3 new, 2 not recognised": what one Media path's scan found. */
 export function scanWords(scan: { adopted: number; known: number; unmatched: number; gone: number }): string {
   return [`${scan.known} known`, scanNews(scan)].filter(Boolean).join(", ");
@@ -495,7 +505,7 @@ export function scanWords(scan: { adopted: number; known: number; unmatched: num
 export function scanNews(scan: { adopted: number; unmatched: number; gone: number }): string {
   const words = [];
   if (scan.adopted > 0) words.push(`${scan.adopted} new`);
-  if (scan.unmatched > 0) words.push(`${scan.unmatched} not recognised`);
+  if (scan.unmatched > 0) words.push(notRecognised(scan.unmatched));
   if (scan.gone > 0) words.push(`${scan.gone} gone from disk`);
   return words.join(", ");
 }
@@ -546,24 +556,18 @@ export const SCHEDULE_WORDS: Record<ScheduleName, string> = {
   retention: "Retention",
 };
 
-/** The vocabulary's names, plural. */
-export const CONFIG_KIND_LABEL: Record<string, string> = {
-  indexer: "Indexers",
-  indexer_script: "Indexer scripts",
-  profile: "Profiles",
-  library: "Library",
-  jellyfin_sink: "Jellyfin sinks",
+/** `many`: the vocabulary's name, plural. `one`: one item, as in "the Jellyfin server jellyfin". */
+const CONFIG_KIND_WORDS: Record<string, { many: string; one: string }> = {
+  indexer: { many: "Indexers", one: "indexer" },
+  indexer_script: { many: "Indexer scripts", one: "indexer script" },
+  profile: { many: "Profiles", one: "Profile" },
+  library: { many: "Library", one: "Library" },
+  jellyfin_sink: { many: "Jellyfin sinks", one: "Jellyfin server" },
 };
 
-/** One Config item of a kind: "the Jellyfin server jellyfin". */
-const CONFIG_KIND_ONE: Record<string, string> = {
-  indexer: "indexer",
-  profile: "Profile",
-  library: "Library",
-  jellyfin_sink: "Jellyfin server",
-};
+export const configKindMany = (kind: string) => CONFIG_KIND_WORDS[kind]?.many;
 
-export const configKindOne = (kind: string) => CONFIG_KIND_ONE[kind] ?? kind.replaceAll("_", " ");
+export const configKindOne = (kind: string) => CONFIG_KIND_WORDS[kind]?.one;
 
 /** An id equal to its kind (`library`) reads as the kind alone: "Library". */
 export const configItemWords = (kind: string, id: string) => {

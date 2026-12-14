@@ -1653,7 +1653,7 @@ export type Profile = {
    * Each Level is a resolution and a size range. A release counts as the first Level it fits.
    * One that fits none is never taken.
    */
-  levels?: Level[];
+  levels: Level[];
   /**
    * How far off target a file may be, in percent.
    * 
@@ -1665,6 +1665,40 @@ export type Profile = {
 
 /** A Profile's id: its Config item's name, or a built-in Profile's. */
 export type ProfileId = string;
+
+/**
+ * What we look for: Levels best first, and how long to collect releases before choosing.
+ * No id field: as a Config item its id is the file name.
+ */
+export type ProfileInput = {
+  /**
+   * Hours to wait for better releases before choosing.
+   * 
+   * Counted from the first better release. 0 takes the first release that meets a Level. If
+   * empty, 1 hour.
+   */
+  choose_after_hours?: number | null;
+  /**
+   * A note for people, shown but never acted on.
+   * 
+   * It says what this Profile prefers and when it stops upgrading.
+   */
+  description?: string | null;
+  /**
+   * The releases to take, best first.
+   * 
+   * Each Level is a resolution and a size range. A release counts as the first Level it fits.
+   * One that fits none is never taken.
+   */
+  levels?: Level[];
+  /**
+   * How far off target a file may be, in percent.
+   * 
+   * Measured from `target_gb_per_hour`. A file on target is never replaced by another of the
+   * same Level. If empty, 10%.
+   */
+  tolerance_percent?: number | null;
+};
 
 /** A source profile and the Profile its items take, as `import_check` shows it. */
 export type ProfileMapped = {
@@ -1686,6 +1720,8 @@ export type ProfileSummary = {
   /** In words: what it takes first and when it stops replacing. */
   description: string | null;
   id: ProfileId;
+  /** As its Config item holds it. */
+  item: Profile;
   /** Best first, as written, each with what it comes to for a two-hour film. */
   levels: LevelSummary[];
   origin: ProfileOrigin;
@@ -4245,7 +4281,7 @@ export type ProfileCheckInput = {
   /** The release's whole size. */
   bytes?: number | null;
   /** A Profile written out, to try before saving it. */
-  draft?: Profile | null;
+  draft?: ProfileInput | null;
   /** How to read `release_name`; `film` when absent. */
   kind?: Kind | null;
   /** How many films or episodes the release holds; 1 when absent. */

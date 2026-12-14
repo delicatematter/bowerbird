@@ -1,5 +1,5 @@
 // The server's sign-in routes, outside the operations: they work before anyone signs in.
-import { ApiError, authorization, forgetSession, keepSession, sessionValue } from "./api";
+import { ApiError, authorization, forgetSession, keepSession, refused, sessionValue } from "./api";
 import { redirect } from "./router";
 import type { Agent, Consented, OidcStarted, SessionState, SignedIn } from "./types";
 
@@ -30,9 +30,9 @@ async function post<T>(path: string, body?: object): Promise<T | undefined> {
     headers: { "content-type": "application/json", ...authorization() },
     body: body && JSON.stringify(body),
   });
-  const parsed = await response.json().catch(() => undefined);
-  if (!response.ok) throw new ApiError(parsed?.error ?? { kind: "internal", message: response.statusText });
-  return parsed as T | undefined;
+  if (!response.ok) await refused(response);
+  // Sign-out answers with no body.
+  return (await response.json().catch(() => undefined)) as T | undefined;
 }
 
 async function signedIn(path: string, body: object): Promise<void> {

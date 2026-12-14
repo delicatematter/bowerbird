@@ -423,6 +423,43 @@ export function Frames({ frames, labels, done }: { frames: Frame[]; labels?: str
 }
 
 /**
+ * A name filter the address holds. Typing reaches the address after a pause, so not every keystroke
+ * is a request; any other change to the address (Back, a link) types over it. The latest `write` is
+ * called, so a filter changed during the pause is kept. `clear` empties the box without writing.
+ */
+export function useNameFilter(name: string, write: (name: string) => void) {
+  const [typed, setTyped] = useState(name);
+  const written = useRef(name);
+  useEffect(() => {
+    if (name === written.current) return;
+    written.current = name;
+    setTyped(name);
+  }, [name]);
+  const live = useRef({ name, write });
+  live.current = { name, write };
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      const next = typed.trim();
+      if (next === live.current.name) return;
+      written.current = next;
+      live.current.write(next);
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [typed]);
+  const clear = () => {
+    written.current = "";
+    setTyped("");
+  };
+  return { typed, setTyped, clear };
+}
+
+/** The page the address names under `param`, counted from 0; a missing or bad one is the first. */
+export function usePage(param = "page"): number {
+  const { query } = useLocation();
+  return Math.max(0, Number(query.get(param) ?? 1) - 1) || 0;
+}
+
+/**
  * Previous and next for a list read a page at a time; `page` counts from 0, the URL's from 1.
  * `param` names the page in the query, so two lists on one page page apart; the rest of the
  * query (a list's filters) is kept.

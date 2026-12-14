@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { call, type OperationError } from "./api";
-import { ErrorBox, Loading, Pager, announceChange, toOperationError, useAction, useLoad } from "./common";
+import { ErrorBox, Loading, Pager, announceChange, toOperationError, useAction, useLoad, usePage } from "./common";
 import { Confirm, useConfirm } from "./confirm";
 import { type LiveMessage } from "./live";
 import { Candidates } from "./pick";
@@ -148,7 +148,7 @@ function Unrecognised() {
   const filter = useFilter();
   const place = query.get("place") ?? "";
   const reason = (query.get("reason") ?? "") as Unmatchable | "";
-  const page = Math.max(0, Number(query.get("files") ?? 1) - 1) || 0;
+  const page = usePage("files");
   const loaded = useLoad(
     `library_unmatched:${place}:${reason}:${page}`,
     () =>
@@ -199,7 +199,7 @@ function Unrecognised() {
 /** Films and shows taken in from disk whose name fits several in the catalogue. */
 function Picks() {
   const { query } = useLocation();
-  const page = Math.max(0, Number(query.get("page") ?? 1) - 1) || 0;
+  const page = usePage();
   const loaded = useLoad(`match_attempt_list:${page}`, () => loadPicks(page), picksChanged);
   // Picking the last row of a later page empties it: go to the page that is now last.
   const pages = loaded.status === "ready" ? Math.ceil(loaded.value.total / PICKS_PAGE) : 0;

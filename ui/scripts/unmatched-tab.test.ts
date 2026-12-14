@@ -1,7 +1,8 @@
 // node --test scripts/
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { unmatchedAddress, unmatchedWords } from "../src/unmatched-tab.ts";
+import { unmatchedAddress } from "../src/unmatched-tab.ts";
+import { unmatchedWords } from "../src/words.ts";
 
 test("the head counts only what is there", () => {
   assert.deepEqual(unmatchedWords({ files: 7, picks: 1, notFound: 0 }), ["1 to pick", "7 not recognised"]);

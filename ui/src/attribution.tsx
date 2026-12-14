@@ -12,11 +12,10 @@ const SONARR = "https://sonarr.tv/";
 const RADARR = "https://radarr.video/";
 const NOTICE = "This product uses the TMDB API but is not endorsed or certified by TMDB.";
 
-/** `metadata.films` and `metadata.shows`; their defaults until the settings are read. */
-function useSources(): MetadataSettings {
+/** `metadata.films` and `metadata.shows`, once the settings are read: no credit is better than a wrong one. */
+function useSources(): MetadataSettings | undefined {
   const loaded = useLoad("settings_get", () => call<SettingsGetOutput>("settings_get", {}), false);
-  const metadata = loaded.status === "ready" ? (loaded.value.values.metadata as Partial<MetadataSettings> | undefined) : undefined;
-  return { films: metadata?.films ?? "radarr_metadata", shows: metadata?.shows ?? "skyhook" };
+  return loaded.status === "ready" ? (loaded.value.values.metadata as MetadataSettings) : undefined;
 }
 
 const usesTmdb = (sources: MetadataSettings) => sources.films === "tmdb" || sources.shows === "tmdb";
@@ -46,6 +45,7 @@ function Source({ sources, which }: { sources: MetadataSettings; which: "films" 
 /** Each source as a labelled value, and TMDB's notice: the Metadata subpage's credit. */
 export function MetadataNotice() {
   const sources = useSources();
+  if (!sources) return null;
   return (
     <div className="panel attribution">
       <dl className="fields">
@@ -66,6 +66,7 @@ export function MetadataNotice() {
 /** One quiet line under metadata results: each source as a labelled value, and TMDB's notice. */
 export function MetadataLine() {
   const sources = useSources();
+  if (!sources) return null;
   return (
     <p className="attribution-line muted">
       Films: <Source sources={sources} which="films" /> · Shows: <Source sources={sources} which="shows" />

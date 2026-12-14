@@ -22,7 +22,7 @@ import {
 import { mediaPathPick } from "./media-path-pick";
 import { ProfileSelect } from "./profile-select";
 import { navigate, useLocation } from "./router";
-import { ScopePicker, ScopePreview, type Episode } from "./scope";
+import { ScopePicker, ScopePreview, episodesOf } from "./scope";
 import { scopeCounts } from "./scope-adding";
 import type {
   ExternalIds,
@@ -504,11 +504,7 @@ export function AddDialog(props: {
   const [media_path, setMediaPath] = useState<string>();
   const looked = lookup.status === "ready" ? lookup.value : undefined;
   const held = props.held ?? [];
-  const episodes: Episode[] = (looked?.title.parts ?? []).flatMap(({ season, number, name }) =>
-    season != null && number != null
-      ? [{ season, number, name, held: held.some((p) => p.season === season && p.number === number) }]
-      : [],
-  );
+  const episodes = episodesOf(looked?.title.parts ?? [], held);
   const { wanted, skipped } = scopeCounts(scope, episodes);
   const chosen = profile ?? (choices.status === "ready" ? choices.value.new_want_profile_id : undefined);
   const choice = looked?.media_path_choice;

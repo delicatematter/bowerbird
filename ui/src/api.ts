@@ -43,13 +43,15 @@ export function sessionEnded() {
   window.dispatchEvent(new Event(SIGNED_OUT));
 }
 
+/** Throws a failed answer's error. Its body may not be JSON (an empty 404, a proxy page). */
+export async function refused(response: Response): Promise<never> {
+  const body = await response.json().catch(() => undefined);
+  throw new ApiError(body?.error ?? { kind: "internal", message: response.statusText });
+}
+
 async function parse<T>(response: Response): Promise<T> {
   if (response.status === 401) sessionEnded();
-  if (!response.ok) {
-    // An error body may not be JSON (an empty 404, a proxy page).
-    const body = await response.json().catch(() => undefined);
-    throw new ApiError(body?.error ?? { kind: "internal", message: response.statusText });
-  }
+  if (!response.ok) await refused(response);
   return (await response.json()) as T;
 }
 

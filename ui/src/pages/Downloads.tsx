@@ -1,19 +1,14 @@
 // Settings > Downloads: whether the download client answers, and what Bowerbird holds in it.
 import { call } from "../api";
-import { Empty, ErrorBox, Loading, Pager, useLoad } from "../common";
+import { Empty, ErrorBox, Loading, Pager, useLoad, usePage } from "../common";
 import { liveSummary, rereadsDownloadList, useNow } from "../live";
-import { Link, useLocation } from "../router";
+import { Link } from "../router";
 import type { ClientState, DownloadListOutput, DownloadSummary } from "../types";
 import { CLIENT_STATE_WORDS, DOWNLOAD_WORDS, type Tone, percent, pillClass, seedRuleWords, sizeLabel, timeLabel } from "../words";
 
 const CLIENT_TONE: Partial<Record<ClientState, Tone>> = { off: "off", refused: "trouble" };
 
 const PAGE = 100;
-
-function usePage(): number {
-  const { query } = useLocation();
-  return Math.max(0, Number(query.get("page") ?? 1) - 1) || 0;
-}
 
 function useDownloads(page: number) {
   return useLoad(

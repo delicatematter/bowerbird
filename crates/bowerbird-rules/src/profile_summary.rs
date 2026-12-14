@@ -1,5 +1,5 @@
-use bowerbird_core::Level;
 use bowerbird_core::id::ProfileId;
+use bowerbird_core::{Level, Profile};
 use schemars::JsonSchema;
 use serde::Serialize;
 
@@ -17,6 +17,8 @@ pub struct ProfileSummary {
     pub choose_after_hours: f64,
     /// With the default filled in.
     pub tolerance_percent: f64,
+    /// As its Config item holds it.
+    pub item: Profile,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -74,7 +76,8 @@ impl ProfileSummary {
                             two_hours: TwoHours::of(level, tolerance),
                         })
                         .collect(),
-                    description: profile.description,
+                    description: profile.description.clone(),
+                    item: profile,
                 }
             })
             .collect()

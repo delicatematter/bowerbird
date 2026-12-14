@@ -1,6 +1,5 @@
 import { MAX_PAGE, call } from "../api";
-import { Ago, DownloadBar, Empty, ErrorBox, KindTag, Loading, Pager, ReadOnlyMediaPathLink, WantPill, useLoad } from "../common";
-import { useEffect, useRef, useState } from "react";
+import { Ago, DownloadBar, Empty, ErrorBox, KindTag, Loading, Pager, ReadOnlyMediaPathLink, WantPill, useLoad, useNameFilter, usePage } from "../common";
 import { Link, redirect, useLocation } from "../router";
 import { SearchLink } from "../search";
 import type { DownloadProgress, JobListOutput, WantDetail, WantListOutput, WantSort } from "../types";
@@ -25,29 +24,10 @@ function addressOf(name: string, sort: WantSort): string {
 
 export function Wants() {
   const { query } = useLocation();
-  const page = Math.max(0, Number(query.get("page") ?? 1) - 1) || 0;
+  const page = usePage();
   const name = query.get("name") ?? "";
   const sort = SORTS.find((s) => s.value === query.get("sort"))?.value ?? "state";
-  const [typed, setTyped] = useState(name);
-  // As the Library's name filter: the address holds it, and Back or a link types over it.
-  const written = useRef(name);
-  useEffect(() => {
-    if (name === written.current) return;
-    written.current = name;
-    setTyped(name);
-  }, [name]);
-  // The timer reads the address live, so a sort changed while it waits is kept.
-  const live = useRef({ name, sort });
-  live.current = { name, sort };
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      const next = typed.trim();
-      if (next === live.current.name) return;
-      written.current = next;
-      redirect(addressOf(next, live.current.sort));
-    }, 250);
-    return () => clearTimeout(timer);
-  }, [typed]);
+  const { typed, setTyped } = useNameFilter(name, (next) => redirect(addressOf(next, sort)));
   const loaded = useLoad(
     `wants:${name}:${sort}:${page}`,
     async () => {

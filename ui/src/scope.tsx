@@ -1,11 +1,20 @@
 // The Scope picker, shared by adding a Want and changing one on the show page.
 import { inScope } from "./scope-adding";
 import { Switch } from "./switch";
-import type { PartNumber, Scope } from "./types";
+import type { Part, PartNumber, Scope } from "./types";
 import { PART_STATE_LABEL, countOf, episodeCode, pad, seasonLabel, specialsLast } from "./words";
 
 /** `held`: in the Library; kept in the Scope, else its Part goes `skipped`. */
 export type Episode = PartNumber & { name?: string | null; held?: boolean };
+
+/** The Parts the picker lists: those with a season and number. */
+export function episodesOf(parts: Pick<Part, "season" | "number" | "name">[], held: PartNumber[] = []): Episode[] {
+  return parts.flatMap(({ season, number, name }) =>
+    season != null && number != null
+      ? [{ season, number, name, held: held.some((p) => p.season === season && p.number === number) }]
+      : [],
+  );
+}
 
 type Season = { season: number; episodes: Episode[] };
 

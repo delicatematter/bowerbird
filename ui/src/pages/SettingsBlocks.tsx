@@ -23,7 +23,7 @@ import type {
   SaveFieldError,
   SettingsGetOutput,
 } from "../types";
-import { CONFIG_KIND_LABEL, PLACEMENT_METHOD_LABEL, PLACEMENT_METHOD_WORDS, configKindOne, countOf, groupWords, kindWord } from "../words";
+import { PLACEMENT_METHOD_LABEL, PLACEMENT_METHOD_WORDS, configKindMany, configKindOne, countOf, groupWords, kindWord } from "../words";
 import { Help } from "../help";
 
 export type SettingsPage = keyof typeof HOMES;
@@ -152,7 +152,7 @@ export function ConfigKind(props: {
     return props.page ? (
       <>
         <div className="page-head">
-          <h1>{CONFIG_KIND_LABEL[kind]}</h1>
+          <h1>{configKindMany(kind)}</h1>
         </div>
         {body}
       </>
@@ -194,13 +194,13 @@ export function ConfigKind(props: {
     <>
       {props.page ? (
         <div className="page-head">
-          <h1>{CONFIG_KIND_LABEL[kind]}</h1>
+          <h1>{configKindMany(kind)}</h1>
           {props.count}
           {add}
         </div>
       ) : (
         <h2 className="section-title">
-          {CONFIG_KIND_LABEL[kind]} <span className="muted">· config/{folder}/</span>
+          {configKindMany(kind)} <span className="muted">· config/{folder}/</span>
         </h2>
       )}
       {ids.length === 0 && <Empty title="None set up" />}
