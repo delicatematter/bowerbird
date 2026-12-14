@@ -71,7 +71,11 @@ impl Harness {
         let plugins = Plugins {
             indexers: common::indexers(vec![("tracker", self.tracker.clone())]),
             profiles: common::profiles(self.profiles.clone()),
-            download_client: client.then(|| self.world.client.clone() as _),
+            download_client: if client {
+                common::always(self.world.client.clone())
+            } else {
+                Arc::new(|| None)
+            },
             ..self.world.plugins()
         };
         let library = self.world.library_config.clone();

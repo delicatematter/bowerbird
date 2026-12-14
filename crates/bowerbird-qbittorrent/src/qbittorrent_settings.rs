@@ -48,14 +48,6 @@ impl Default for QbittorrentSettings {
 // No `resolve_paths`: these are qBittorrent's paths, not under Bowerbird's state folder.
 impl SettingsSection for QbittorrentSettings {
     const KEY: &'static str = "qbittorrent";
-    const RESTART: &'static [(&'static str, &'static str)] = &[
-        ("url", "Read once at start (#1307)"),
-        ("login.username", "Read once at start (#1307)"),
-        ("login.password", "Read once at start (#1307)"),
-        ("category", "Read once at start (#1307)"),
-        ("save_path", "Read once at start (#1307)"),
-        ("path_mappings", "Read once at start (#1307)"),
-    ];
 
     fn validate(&self) -> Vec<ValidationError> {
         (self.url.as_deref())

@@ -27,7 +27,7 @@ fn engine(world: &World, feed: &Arc<FakeFeed>, client: bool) -> Engine {
         ..world.plugins()
     };
     if !client {
-        plugins.download_client = None;
+        plugins.download_client = Arc::new(|| None);
     }
     world.engine(world.settings(), plugins)
 }

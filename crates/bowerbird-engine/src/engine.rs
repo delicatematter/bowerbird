@@ -767,7 +767,7 @@ impl Engine {
 
     /// Every Download the running Jobs watch in Fetch, in one call to the client.
     async fn poll(&self, running: &[JobRow]) -> Polled {
-        let Some(client) = &self.inner.plugins.download_client else {
+        let Some(client) = (self.inner.plugins.download_client)() else {
             return Polled::default();
         };
         let fetching: Fetching = running
@@ -799,7 +799,14 @@ impl Engine {
     /// and placed in this round is in it. `None` without a client or when it did not answer.
     /// A store error skips this round's metrics but still hands the list to the seeding sweep.
     async fn read_category(&self) -> Option<Vec<ClientDownload>> {
-        let client = self.inner.plugins.download_client.as_ref()?;
+        let Some(client) = (self.inner.plugins.download_client)() else {
+            self.client_warning(ClientSaid::Unavailable(
+                ClientState::Off,
+                NO_CLIENT.to_owned(),
+            ))
+            .await;
+            return None;
+        };
         let listed = client.list().await;
         let not_added = {
             let mut turned_down = self.inner.adds_turned_down.lock().await;
@@ -855,7 +862,7 @@ impl Engine {
         now: i64,
         listed: Option<&[ClientDownload]>,
     ) -> Result<(), StoreError> {
-        if self.inner.plugins.download_client.is_none() {
+        if (self.inner.plugins.download_client)().is_none() {
             return Ok(());
         }
         let seeding = self.inner.store.call(move |c| job::seeding(c, now)).await?;
@@ -2836,7 +2843,7 @@ impl Engine {
         release: &Release,
         now: i64,
     ) -> Option<Transition> {
-        let Some(client) = &self.inner.plugins.download_client else {
+        let Some(client) = (self.inner.plugins.download_client)() else {
             return Some(stopped(Stop {
                 part_state: PartState::NeedsHelp,
                 step: NewStepResult::new(
@@ -3686,7 +3693,7 @@ impl Engine {
             .store
             .call(move |c| job::download_held(c, &held_id, except.as_ref()))
             .await;
-        Ok(match (held, &self.inner.plugins.download_client) {
+        Ok(match (held, (self.inner.plugins.download_client)()) {
             (Ok(true), _) => Some((StepOutcome::Ok, "kept: a Job still holds it".into())),
             (Ok(false), Some(client)) => {
                 let kept = self.keep_files(client.as_ref(), id).await?;
@@ -3818,12 +3825,12 @@ impl Engine {
         }
     }
 
-    /// At start: with no download client configured, nothing is ever downloaded, so it is
-    /// a `client_unavailable`. With one configured, an open one stays as it is: a
-    /// restart is no change of state, and the first round's `read_category` closes or
+    /// At start and each round: with no download client configured, nothing is ever
+    /// downloaded, so it is a `client_unavailable`. With one configured, an open one stays as
+    /// it is: a restart is no change of state, and the round's `read_category` closes or
     /// rewords it.
     pub async fn check_client_configured(&self) {
-        if self.inner.plugins.download_client.is_none() {
+        if (self.inner.plugins.download_client)().is_none() {
             self.client_warning(ClientSaid::Unavailable(
                 ClientState::Off,
                 NO_CLIENT.to_owned(),
@@ -3877,8 +3884,8 @@ impl Engine {
         }
     }
 
-    fn client(&self, stage: Stage) -> Result<&Arc<dyn DownloadClient>, Lost> {
-        self.inner.plugins.download_client.as_ref().ok_or_else(|| {
+    fn client(&self, stage: Stage) -> Result<Arc<dyn DownloadClient>, Lost> {
+        (self.inner.plugins.download_client)().ok_or_else(|| {
             Lost::Stop(Stop {
                 part_state: PartState::NeedsHelp,
                 step: NewStepResult::new(stage, "download client", StepOutcome::Failed, NO_CLIENT),

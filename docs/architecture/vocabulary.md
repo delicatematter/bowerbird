@@ -284,7 +284,7 @@ Rust `Stage`, column `stage`. Fixed, in this order.
 | Challenge | | `challenge` | A second factor, CAPTCHA or browser check a site puts in front; Bowerbird never answers one. |
 | Parser | `Parser` | `parser` | Release name to fields: `FilmParser`, `ShowParser`. |
 | Rule | `RULE_CHAIN` entries | `rule` | Accept or reject a Release, whatever its Profile. |
-| Download client | `DownloadClient`, `ClientDownload`, `DownloadSummary` | `download_client`, `download_list`, `client`, `seeding_since` | Adds, reads and removes Downloads in its category. |
+| Download client | `DownloadClient`, `DownloadClientNow`, `ClientDownload`, `DownloadSummary` | `download_client`, `download_list`, `client`, `seeding_since` | Adds, reads and removes Downloads in its category. |
 | Client state | `ClientState`, `OperationError.client_state` | `off`, `down`, `refused`, `error`, `ready` | Where the download client stands. `error`: it answers but would not add, or stopped a Download on its own error. |
 | Processor | `Processor` | `processor` | Makes new files from a Download's into the Unpack folder, never changing the Download. The one is Unpack. |
 | Container reader | `ContainerReader`, `HeaderReader`, `Container`, `Picture` | `container_reader` | Reads a video's container headers without decoding: Matroska, MP4, AVI and MPEG-TS (M2TS too). |

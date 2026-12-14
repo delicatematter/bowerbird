@@ -17,14 +17,15 @@ use bowerbird_core::id::{
     IndexerId, LibraryId, MediaFileId, MediaPathId, PartId, ProfileId, ReleaseId,
 };
 use bowerbird_core::plugin::{
-    IndexerProtocol, PartMetadata, ReleaseDates, TitleFacts, TitleMetadata,
+    DownloadClient, IndexerProtocol, PartMetadata, ReleaseDates, TitleFacts, TitleMetadata,
 };
 use bowerbird_core::{
     DownloadLink, EventBus, ExternalIds, Kind, Library, MediaPath, Mode, PartState, PlacementRule,
     Profile, Registry, Release, Revision, Scope, Storage, Want, Warning, WarningKind,
 };
 use bowerbird_engine::{
-    DownloadSettings, Engine, EngineSettings, Indexers, Job, Plugins, StepResult, TrackerSettings,
+    DownloadClientNow, DownloadSettings, Engine, EngineSettings, Indexers, Job, Plugins,
+    StepResult, TrackerSettings,
 };
 use bowerbird_library::media_file::{self, NewMediaFile};
 use bowerbird_library::{LibraryConfig, media_path_storage};
@@ -106,7 +107,7 @@ impl World {
             metadata_source: Arc::new(FakeMetadataSource::default()),
             indexers: Arc::new(BTreeMap::new),
             profiles: profiles(serde_json::json!({})),
-            download_client: Some(self.client.clone()),
+            download_client: always(self.client.clone()),
             processor: None,
             container_reader: Arc::new(FakeContainerReader),
             placer: self.placer.clone(),
@@ -491,4 +492,9 @@ impl Saved {
             (saved.0.lock().unwrap().clone()).unwrap_or(bowerbird_core::SeedingRule::UNMANAGED)
         })
     }
+}
+
+/// `client` as the download client at every use.
+pub fn always(client: Arc<dyn DownloadClient>) -> Arc<DownloadClientNow> {
+    Arc::new(move || Some(Arc::clone(&client)))
 }

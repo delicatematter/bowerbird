@@ -268,7 +268,7 @@ fn show() -> Show {
             "levels": [{ "resolution": "any" }],
             "choose_after": "0s",
         }})),
-        download_client: Some(Arc::new(Client(world.client.clone(), crash.clone()))),
+        download_client: common::always(Arc::new(Client(world.client.clone(), crash.clone()))),
         processor: Some(Arc::new(Unpacking(crash.clone()))),
         container_reader: Arc::new(Reading(crash.clone())),
         placer: Arc::new(Placing {

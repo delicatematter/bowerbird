@@ -151,7 +151,7 @@ impl Operation for DownloadList {
             total: 0,
             next_offset: None,
         };
-        let Some(client) = &self.engine.inner.plugins.download_client else {
+        let Some(client) = (self.engine.inner.plugins.download_client)() else {
             return Ok(none(ClientState::Off, None));
         };
         let mut listed = match client.list().await {

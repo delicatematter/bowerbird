@@ -18,11 +18,8 @@ const READ_EVERY: Duration = Duration::from_secs(2);
 
 impl Engine {
     /// Runs for the life of the process; `start` spawns it. Asks nothing while no Live stream
-    /// is open or nothing is in Fetch.
+    /// is open, nothing is in Fetch or there is no client.
     pub async fn read_live_progress(&self) {
-        let Some(client) = self.inner.plugins.download_client.clone() else {
-            return;
-        };
         let mut streams = self.inner.bus.live_streams();
         let mut fetching = self.inner.fetching.subscribe();
         loop {
@@ -41,6 +38,10 @@ impl Engine {
             }
             let running = fetching.borrow().clone();
             let ids: Vec<ClientDownloadId> = running.keys().cloned().collect();
+            let Some(client) = (self.inner.plugins.download_client)() else {
+                tokio::time::sleep(READ_EVERY).await;
+                continue;
+            };
             match client.downloads(&ids).await {
                 Ok(read) => {
                     let reported_at = date::timestamp(date::now_seconds());

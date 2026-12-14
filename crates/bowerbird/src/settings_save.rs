@@ -1,9 +1,15 @@
 //! `settings_save` through the registry: settings and Config in one call, all or nothing.
 
+use std::collections::HashMap;
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 
+use axum::extract::{Query, State};
+use axum::routing::{get, post};
 use bowerbird_core::{CallContext, Caller};
 use serde_json::{Value, json};
+use tokio::sync::Notify;
 
 fn start(dir: &Path) -> crate::App {
     crate::app_in(dir)
@@ -1442,7 +1448,25 @@ fn saveable_leaves(fields: &[bowerbird_settings::Field], out: &mut Vec<String>) 
 #[tokio::test]
 async fn a_live_key_saved_restarts_nothing() {
     // #1304 to #1308 add a row for each key they take off the restart list.
-    let live: Vec<(&str, Value)> = Vec::new();
+    let live: Vec<(&str, Value)> = vec![
+        ("qbittorrent.url", json!("http://127.0.0.1:1/")),
+        // A login needs both fields before either changes alone.
+        (
+            "qbittorrent.login",
+            json!({"username": "admin", "password": "qbittorrent.password"}),
+        ),
+        ("qbittorrent.login.username", json!("operator")),
+        (
+            "qbittorrent.login.password",
+            json!("qbittorrent.login.password"),
+        ),
+        ("qbittorrent.category", json!("films")),
+        ("qbittorrent.save_path", json!("/downloads")),
+        (
+            "qbittorrent.path_mappings",
+            json!([{"client": "/downloads", "local": "/data"}]),
+        ),
+    ];
     let dir = tempfile::tempdir().expect("temp dir");
     let app = start(dir.path());
     let serve = app.saved.restart();
@@ -1452,6 +1476,9 @@ async fn a_live_key_saved_restarts_nothing() {
         .filter(|key| !live.iter().any(|(listed, _)| listed == key))
         .collect();
     assert!(unlisted.is_empty(), "no row in `live`: {unlisted:?}");
+    // Rows may name only a Secret that is set.
+    let secrets = json!({"qbittorrent.password": "x", "qbittorrent.login.password": "y"});
+    call(&app, "settings_save", json!({"secrets": secrets})).await;
 
     for (key, value) in live {
         let answer = call(&app, "settings_save", json!({"values": {key: value}})).await;
@@ -1462,4 +1489,112 @@ async fn a_live_key_saved_restarts_nothing() {
         let pointer = format!("/values/{}", key.replace('.', "/"));
         assert_eq!(view.pointer(&pointer), Some(&value), "{key}");
     }
+}
+
+/// A stand-in qBittorrent: counts logins, records each list's category, and holds a list
+/// open while `held` is set until `release` fires.
+#[derive(Default)]
+struct StandIn {
+    logins: AtomicUsize,
+    categories: Mutex<Vec<String>>,
+    held: AtomicBool,
+    entered: Notify,
+    release: Notify,
+}
+
+async fn stand_in() -> (Arc<StandIn>, String) {
+    let state = Arc::new(StandIn::default());
+    let router =
+        axum::Router::new()
+            .route(
+                "/api/v2/auth/login",
+                post(|State(s): State<Arc<StandIn>>| async move {
+                    s.logins.fetch_add(1, Ordering::SeqCst);
+                    ([(axum::http::header::SET_COOKIE, "SID=1; path=/")], "Ok.")
+                }),
+            )
+            .route(
+                "/api/v2/torrents/info",
+                get(
+                    |State(s): State<Arc<StandIn>>,
+                     Query(query): Query<HashMap<String, String>>| async move {
+                        let category = query.get("category").cloned().unwrap_or_default();
+                        s.categories.lock().expect("lock").push(category);
+                        if s.held.load(Ordering::SeqCst) {
+                            s.entered.notify_one();
+                            s.release.notified().await;
+                        }
+                        "[]"
+                    },
+                ),
+            )
+            .with_state(Arc::clone(&state));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind");
+    let url = format!("http://{}/", listener.local_addr().expect("address"));
+    tokio::spawn(async move { axum::serve(listener, router).await });
+    (state, url)
+}
+
+fn categories(server: &StandIn) -> Vec<String> {
+    server.categories.lock().expect("lock").clone()
+}
+
+/// The download client follows `qbittorrent.*` as saved: the next call takes the new value, a
+/// call already on the old server finishes there, and nothing restarts.
+#[tokio::test]
+async fn the_download_client_follows_its_saved_settings() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let app = start(dir.path());
+    let serve = app.saved.restart();
+    let (a, a_url) = stand_in().await;
+    let (b, b_url) = stand_in().await;
+    let save = |values: Value| {
+        let app = &app;
+        async move {
+            let answer = call(app, "settings_save", values).await;
+            assert_eq!(answer["errors"], json!([]), "{answer}");
+            assert_eq!(answer["restarting"], false, "{answer}");
+        }
+    };
+    let list = || call(&app, "download_list", json!({}));
+
+    assert_eq!(list().await["client"], "off");
+    save(json!({
+        "values": {"qbittorrent.url": a_url, "qbittorrent.login": {"username": "admin", "password": "qbittorrent.password"}},
+        "secrets": {"qbittorrent.password": "hunter2"},
+    }))
+    .await;
+    assert_eq!(list().await["client"], "ready");
+    assert_eq!(a.logins.load(Ordering::SeqCst), 1);
+
+    // A list held open on A when B is saved finishes on A; the next goes to B and logs in.
+    a.held.store(true, Ordering::SeqCst);
+    let (held, ()) = tokio::join!(list(), async {
+        a.entered.notified().await;
+        save(json!({"values": {"qbittorrent.url": b_url}})).await;
+        a.release.notify_one();
+    });
+    assert_eq!(held["client"], "ready", "{held}");
+    assert_eq!(categories(&a).len(), 2);
+    assert!(categories(&b).is_empty());
+    assert_eq!(list().await["client"], "ready");
+    assert_eq!(b.logins.load(Ordering::SeqCst), 1);
+    assert_eq!(categories(&b), ["bowerbird"]);
+
+    save(json!({"values": {"qbittorrent.category": "films"}})).await;
+    list().await;
+    assert_eq!(categories(&b), ["bowerbird", "films"]);
+
+    // Emptied: no client, as at a start without one, and the round says so.
+    save(json!({"reset": ["qbittorrent.url"]})).await;
+    assert_eq!(list().await["client"], "off");
+    app.engine.tick().await.expect("round");
+    let warnings = call(&app, "warning_list", json!({})).await;
+    let kinds: Vec<&Value> = (warnings["items"].as_array().expect("items").iter())
+        .map(|warning| &warning["kind"])
+        .collect();
+    assert_eq!(kinds, [&json!("client_unavailable")], "{warnings}");
+    assert!(serve.borrow().is_none());
 }

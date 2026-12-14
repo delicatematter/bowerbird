@@ -40,9 +40,9 @@ use std::sync::Arc;
 
 use anyhow::Context as _;
 use bowerbird_auth::Auth;
-use bowerbird_core::plugin::{DownloadClient, MetadataSource, MetadataSourceName};
+use bowerbird_core::plugin::{MetadataSource, MetadataSourceName};
 use bowerbird_core::{EventBus, Mode, Registry};
-use bowerbird_engine::{Engine, Indexers, Plugins, SeedingRules};
+use bowerbird_engine::{DownloadClientNow, Engine, Indexers, Plugins, SeedingRules};
 use bowerbird_events::Outlets;
 use bowerbird_http::{HttpClient, RateLimitKey};
 use bowerbird_observability::{Observability, ObservabilitySettings};
@@ -114,12 +114,12 @@ fn app(
     // Built once: clones share the connection pool and the Rate limits. Plugin
     // crates take a clone at registration.
     let http = HttpClient::new()?;
-    let download_client = bowerbird_qbittorrent::Qbittorrent::new(
-        at_start(&mut settings)?,
-        http.clone(),
-        secrets.clone(),
-    )?
-    .map(|client| Arc::new(client) as Arc<dyn DownloadClient>);
+    let download_client: Arc<DownloadClientNow> =
+        Arc::new(bowerbird_qbittorrent::Qbittorrent::following(
+            settings.section()?,
+            http.clone(),
+            secrets.clone(),
+        )?);
     let bus = EventBus::default();
     let store = Store::open(database, AREAS)?;
     http.keep_rate_limits(Arc::new(bowerbird_indexers::StoredRateLimits::new(
@@ -366,7 +366,7 @@ fn plugins(
     metadata_source: Arc<dyn MetadataSource>,
     indexers: Arc<Indexers>,
     profiles: Profiles,
-    download_client: Option<Arc<dyn DownloadClient>>,
+    download_client: Arc<DownloadClientNow>,
     seeding_rules: Arc<SeedingRules>,
 ) -> Plugins {
     Plugins {

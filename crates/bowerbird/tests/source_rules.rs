@@ -482,11 +482,12 @@ const SECTION_COPIED: &[(&str, &str)] = &[
     ("crates/bowerbird-compare/src/operations.rs", "Shared"),
     // #1305
     ("crates/bowerbird-compare/src/poller.rs", "Poller"),
-    // #1307
+    // Built from one value and rebuilt at the first use after a save (#1307, settings.md).
     (
         "crates/bowerbird-qbittorrent/src/qbittorrent.rs",
         "Qbittorrent",
     ),
+    ("crates/bowerbird-qbittorrent/src/qbittorrent.rs", "Built"),
 ];
 
 /// Whether `line` names `word` whole, not inside a longer name.

@@ -95,7 +95,7 @@ fn engine(world: &World, feed: &Arc<FakeFeed>, settings: EngineSettings) -> Engi
     let plugins = Plugins {
         indexers: common::indexers(vec![("fake", indexer)]),
         profiles: hd(),
-        download_client: None,
+        download_client: Arc::new(|| None),
         placer: Arc::new(FilePlacer),
         ..world.plugins()
     };

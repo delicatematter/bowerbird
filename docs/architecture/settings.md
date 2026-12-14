@@ -108,12 +108,6 @@ Every key below needs a restart or is locked. "Read once at start (#n)" names th
 | `tmdb.rate_limit.per_minute` | restart | Read once at start (#1306) |
 | `tmdb.rate_limit.burst` | restart | Read once at start (#1306) |
 | `tmdb.rate_limit.per_day` | restart | Read once at start (#1306) |
-| `qbittorrent.url` | restart | Read once at start (#1307) |
-| `qbittorrent.login.username` | restart | Read once at start (#1307) |
-| `qbittorrent.login.password` | restart | Read once at start (#1307) |
-| `qbittorrent.category` | restart | Read once at start (#1307) |
-| `qbittorrent.save_path` | restart | Read once at start (#1307) |
-| `qbittorrent.path_mappings` | restart | Read once at start (#1307) |
 | `observability.log_level` | restart | Read once at start (#1308) |
 
 ### A restart waits 3 seconds and the server counts it
@@ -147,3 +141,8 @@ Every key below needs a restart or is locked. "Read once at start (#n)" names th
 **Over:** `serde_yaml` (deprecated), `serde_yml` (unsound, abandoned), `serde_yaml_ng` and `serde_norway` (forks still on `unsafe-libyaml`, a C-to-Rust translation).
 **Because:** pure safe Rust, actively maintained, and its syntax errors carry line and column.
 **Revisit if:** it stops being maintained.
+
+### The download client is rebuilt at its first use after a save
+**Chose:** each use asks for the client the `qbittorrent` section names now. A section changed since the last build builds a new client, which logs in again; a call holding the old one finishes on it. Downloads already added under the old `url` or `category` stay there, as after a restart; a Fetch running across the save adds under the new values.
+**Over:** a task that waits on `changed()` and swaps the client in.
+**Because:** a task would leave a moment after the save when the next call still reaches the old address. Building is cheap: no call goes out until the client is used.

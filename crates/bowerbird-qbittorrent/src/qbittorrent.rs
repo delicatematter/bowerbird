@@ -1,4 +1,5 @@
 use std::path::{Component, Path, PathBuf};
+use std::sync::Arc;
 use std::time::Duration;
 
 use bowerbird_core::plugin::{
@@ -8,6 +9,7 @@ use bowerbird_core::plugin::{
 use bowerbird_core::{ErrorKind, OperationError, Release};
 use bowerbird_http::{HttpClient, HttpError, MAX_BODY_BYTES, MAX_LIST_BYTES, read_body};
 use bowerbird_secrets::{Plaintext, Secrets};
+use bowerbird_settings::Live;
 use futures::FutureExt;
 use futures::future::BoxFuture;
 use reqwest::header::{COOKIE, SET_COOKIE};
@@ -47,6 +49,12 @@ pub struct Qbittorrent {
     session: Mutex<LoginState>,
 }
 
+/// The client `following` hands out and the settings it was built from.
+struct Built {
+    settings: Arc<QbittorrentSettings>,
+    client: Option<Arc<dyn DownloadClient>>,
+}
+
 #[derive(Default)]
 struct LoginState {
     /// `name=value` as qBittorrent set it: qBittorrent 5 lets the cookie be renamed.
@@ -82,6 +90,43 @@ impl Qbittorrent {
             secrets,
             session: Mutex::default(),
         }))
+    }
+
+    /// The client `live` names now, `None` while `url` is unset. A changed value builds a new
+    /// client, which logs in again; a call holding the old one finishes on it. Fails only on
+    /// the start's value: `validate` keeps an unparsable `url` from being saved.
+    pub fn following(
+        live: Live<QbittorrentSettings>,
+        http: HttpClient,
+        secrets: Secrets,
+    ) -> Result<impl Fn() -> Option<Arc<dyn DownloadClient>> + Send + Sync, QbittorrentError> {
+        let build = move |settings: &QbittorrentSettings| {
+            let client = Self::new(settings.clone(), http.clone(), secrets.clone())?;
+            Ok::<_, QbittorrentError>(
+                client.map(|client| Arc::new(client) as Arc<dyn DownloadClient>),
+            )
+        };
+        let settings = live.get();
+        let client = build(&settings)?;
+        let built = std::sync::Mutex::new(Built { settings, client });
+        let rebuild = move |settings: &QbittorrentSettings| {
+            build(settings).unwrap_or_else(|error| {
+                tracing::warn!(%error, "building the download client");
+                None
+            })
+        };
+        Ok(move || {
+            let now = live.get();
+            // A poisoned lock only loses the cache: build afresh and leave it.
+            let Ok(mut built) = built.lock() else {
+                return rebuild(&now);
+            };
+            if !Arc::ptr_eq(&built.settings, &now) {
+                built.client = rebuild(&now);
+                built.settings = now;
+            }
+            built.client.clone()
+        })
     }
 
     /// Every torrent in Bowerbird's category.

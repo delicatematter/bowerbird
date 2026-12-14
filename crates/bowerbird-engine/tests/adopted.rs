@@ -143,7 +143,7 @@ impl Harness {
     fn engine(&self) -> Engine {
         let plugins = Plugins {
             metadata_source: self.catalog.clone(),
-            download_client: None,
+            download_client: Arc::new(|| None),
             ..self.world.plugins()
         };
         self.world.engine(self.settings.clone(), plugins)

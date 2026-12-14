@@ -256,7 +256,7 @@ async fn every_folder_of_the_library_matches_as_its_case_says() {
     }
     let plugins = Plugins {
         metadata_source: Arc::new(catalog()),
-        download_client: None,
+        download_client: Arc::new(|| None),
         ..world.plugins()
     };
     let engine = world.engine(world.settings(), plugins);

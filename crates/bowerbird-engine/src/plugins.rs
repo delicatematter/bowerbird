@@ -17,7 +17,7 @@ pub struct Plugins {
     pub metadata_source: Arc<dyn MetadataSource>,
     pub indexers: Arc<Indexers>,
     pub profiles: Profiles,
-    pub download_client: Option<Arc<dyn DownloadClient>>,
+    pub download_client: Arc<DownloadClientNow>,
     /// Makes new files from the Download's before Place, in the Unpack folder.
     pub processor: Option<Arc<dyn Processor>>,
     /// Verify reads each matched video's container before Place.
@@ -29,6 +29,10 @@ pub struct Plugins {
 /// The seeding rule a Tracker in Config states now, Unmanaged for an id it lacks. Asked at
 /// every round, so a saved rule applies to its downloads from the next one.
 pub type SeedingRules = dyn Fn(&IndexerId) -> SeedingRule + Send + Sync;
+
+/// The download client the settings name now, `None` when there is none. Asked at each use,
+/// so a saved change reaches the next call; a call in flight finishes on the client it got.
+pub type DownloadClientNow = dyn Fn() -> Option<Arc<dyn DownloadClient>> + Send + Sync;
 
 /// The Indexers in Config, built for their protocol. Asked at every Search, so an applied
 /// Indexer change reaches the next Job without a restart.

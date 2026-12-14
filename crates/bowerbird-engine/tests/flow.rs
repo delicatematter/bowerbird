@@ -2596,7 +2596,7 @@ async fn download_list_is_off_without_a_download_client() {
     let engine = h.engine_with(
         h.settings.clone(),
         Plugins {
-            download_client: None,
+            download_client: Arc::new(|| None),
             ..h.plugins.clone()
         },
     );
