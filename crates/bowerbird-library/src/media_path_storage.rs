@@ -106,6 +106,8 @@ pub fn record(
                         paths: Vec::new(),
                         reason: None,
                         client: None,
+                        release_id: None,
+                        release_name: None,
                         message: media_path.fact(),
                     },
                 )?);

@@ -17,9 +17,9 @@ use bowerbird_core::plugin::{
     Unchecked, unchecked,
 };
 use bowerbird_core::{
-    ErrorKind, Event, EventBus, Kind, Library, LibraryPath, Mode, NotSearched, Nudge, Numbering,
-    OperationError, Part, PartState, Quality, RefusalCause, Release, Title, TorrentHashes, Want,
-    WarningKind, date,
+    ErrorKind, Event, EventBus, Incomplete, Kind, Library, LibraryPath, Mode, NotSearched, Nudge,
+    Numbering, OperationError, Part, PartState, Quality, RefusalCause, Release, Title,
+    TorrentHashes, Want, WarningKind, date,
 };
 use bowerbird_library::guard::{self, Clearance, Cleared, Guard, Overwrite};
 use bowerbird_library::media_file::Header;
@@ -233,6 +233,8 @@ struct Refusing {
     steps: Vec<NewStepResult>,
     /// What Place put in the Library from it; the Job then ends with it.
     placed: Option<Transition>,
+    /// The video too short or empty, by its name in the Download: a `file_incomplete`.
+    incomplete: Option<(String, Incomplete)>,
 }
 
 /// [`Engine::let_go`]'s answer: the step to record, and the Download to seed out, if kept.
@@ -3285,6 +3287,7 @@ impl Engine {
             cause,
             steps: Vec::new(),
             placed: None,
+            incomplete: None,
         };
         self.refuse(job, title, held, release, refusing).await
     }
@@ -3308,7 +3311,26 @@ impl Engine {
             cause,
             mut steps,
             placed,
+            incomplete,
         } = refusing;
+        let warning = incomplete.map(|(file, why)| {
+            let found = why.words();
+            NewWarning {
+                kind: WarningKind::FileIncomplete,
+                subject: Subject::Title(title.id.clone()),
+                want_id: job.want_id.clone(),
+                part_ids: parts.clone(),
+                message: format!(
+                    "{}: {file} refused · {found} · {}",
+                    title.name, release.name
+                ),
+                paths: vec![file],
+                reason: Some(found),
+                client: None,
+                release_id: Some(release.id.clone()),
+                release_name: Some(release.name.clone()),
+            }
+        });
         let mut seed_out = None;
         if placed.is_none() {
             let let_go = self.let_go_refused(job, release, cause, stage).await;
@@ -3343,13 +3365,18 @@ impl Engine {
         if let Some(mut placed) = placed {
             placed.steps.extend(steps);
             placed.events.extend(events);
-            return Some(Transition { refused, ..placed });
+            return Some(Transition {
+                refused,
+                warning,
+                ..placed
+            });
         }
         if parts.is_empty() {
             return Some(Transition {
                 events,
                 refused,
                 seed_out,
+                warning,
                 ..ended(stage, JobState::Failed, PartState::Missing, steps)
             });
         }
@@ -3358,6 +3385,7 @@ impl Engine {
             parts: Some(parts),
             refused,
             seed_out,
+            warning,
             alternatives: Alternatives::Set(Vec::new()),
             ..ended(
                 Stage::Search,
@@ -3893,6 +3921,27 @@ impl Engine {
             let step = "processor";
             match processor.process(&taken, dir).await {
                 Ok(Processed::Done(made)) => {
+                    if let Some(empty) = unpacked_empty(&made).await {
+                        let name = empty.path.file_name().unwrap_or_default().to_string_lossy();
+                        let why = Incomplete::UnpackFailed;
+                        let reason = format!("{name}: {}", why.words());
+                        steps.push(NewStepResult::new(
+                            Stage::Process,
+                            step,
+                            StepOutcome::Rejected,
+                            reason.clone(),
+                        ));
+                        let mut refusing = refused(
+                            Stage::Process,
+                            &held,
+                            (RefusalCause::Processor, reason),
+                            steps,
+                        );
+                        if let Placing::Refuse(refusing) = &mut refusing {
+                            refusing.incomplete = Some((name.into_owned(), why));
+                        }
+                        return refusing;
+                    }
                     steps.push(NewStepResult::new(
                         Stage::Process,
                         step,
@@ -4045,7 +4094,9 @@ impl Engine {
                             parsed.quality = v.quality;
                             (v.reason, v.quality, v.measured)
                         })
-                        .map_err(|reason| (RefusalCause::Verify, reason))
+                        .map_err(|refused| {
+                            (RefusalCause::Verify, refused.reason, refused.incomplete)
+                        })
                 }
                 Ok(None) => {
                     let why = unchecked(&path).unwrap_or(Unchecked::Container);
@@ -4057,23 +4108,30 @@ impl Engine {
                         claim = (claimed, measured);
                         verify::size_only(why, claimed, measured, profile)
                             .map(|reason| (reason, claimed, measured))
-                            .map_err(|reason| (RefusalCause::Verify, reason))
+                            .map_err(|reason| (RefusalCause::Verify, reason, None))
                     } else {
                         let reason = verify::unchecked_reason(why).to_owned();
-                        Err((RefusalCause::Unchecked, reason))
+                        Err((RefusalCause::Unchecked, reason, None))
                     }
                 }
-                Err(error) => Err((
-                    RefusalCause::Verify,
-                    format!("{}: {error}", verify::unchecked_reason(error.why)),
-                )),
+                Err(error) => {
+                    // On disk: the client lists the size the file should have.
+                    let size = tokio::fs::metadata(&path)
+                        .await
+                        .map_or(0, |metadata| metadata.len());
+                    Err((
+                        RefusalCause::Verify,
+                        format!("{}: {error}", verify::unchecked_reason(error.why)),
+                        Incomplete::of_unchecked(error.why, size, error.declared_bytes),
+                    ))
+                }
             };
             let checked = checked.and_then(|(reason, quality, measured)| {
                 let short = profile.and_then(|profile| {
                     falls_short(profile, &inputs, &part_ids, claim, &quality, measured)
                 });
                 match short {
-                    Some(why) => Err((RefusalCause::Verify, why)),
+                    Some(why) => Err((RefusalCause::Verify, why, None)),
                     None => Ok(reason),
                 }
             });
@@ -4086,7 +4144,7 @@ impl Engine {
                         format!("{file_name}: {reason}"),
                     ));
                 }
-                Err((cause, reason)) => {
+                Err((cause, reason, incomplete)) => {
                     let reason = format!("{file_name}: {reason}");
                     steps.push(NewStepResult::new(
                         Stage::Place,
@@ -4094,7 +4152,11 @@ impl Engine {
                         StepOutcome::Rejected,
                         reason.clone(),
                     ));
-                    return refused(Stage::Place, &wanted, (cause, reason), steps);
+                    let mut refusing = refused(Stage::Place, &wanted, (cause, reason), steps);
+                    if let Placing::Refuse(refusing) = &mut refusing {
+                        refusing.incomplete = incomplete.map(|why| (file_name.to_string(), why));
+                    }
+                    return refusing;
                 }
             }
             verified.push((path, parts, parsed, unchecked_why, header, judged_bytes));
@@ -4271,6 +4333,7 @@ impl Engine {
                         cause: RefusalCause::NoVideo,
                         steps,
                         placed: None,
+                        incomplete: None,
                     })
                 } else {
                     Placing::NeedsHelp(steps)
@@ -4297,6 +4360,7 @@ impl Engine {
                 cause: RefusalCause::NoVideo,
                 steps: Vec::new(),
                 placed: Some(placed),
+                incomplete: None,
             });
         }
         Placing::Done(Transition {
@@ -4811,6 +4875,8 @@ impl Engine {
                 .collect(),
             reason: None,
             client: None,
+            release_id: None,
+            release_name: None,
             message,
         };
         let logged = self
@@ -5047,6 +5113,10 @@ pub(crate) fn decide_inputs(
         let Some(file) = media_file::on_disk(connection, &part.id)? else {
             continue;
         };
+        // A file too short is no copy to better: any Release that fits replaces it.
+        if media_file::part_incomplete(connection, &part.id)? {
+            continue;
+        }
         let others = media_file::sharing(connection, &file)?;
         files.insert(
             part.id.clone(),
@@ -5461,7 +5531,24 @@ fn ended(
         seed_out: None,
         alternatives: Alternatives::Keep,
         starts: None,
+        warning: None,
     }
+}
+
+/// A video an unpack made that holds nothing on disk, whatever size the archive listed.
+async fn unpacked_empty(made: &[DownloadFile]) -> Option<&DownloadFile> {
+    for file in made {
+        if !bowerbird_library::is_main_video(&file.path) {
+            continue;
+        }
+        if tokio::fs::metadata(&file.path)
+            .await
+            .is_ok_and(|metadata| metadata.len() == 0)
+        {
+            return Some(file);
+        }
+    }
+    None
 }
 
 /// The Release cannot give its Parts what it claimed: refused for every Part still wanted.
@@ -5482,6 +5569,7 @@ fn refused(
         reason,
         steps,
         placed: None,
+        incomplete: None,
     })
 }
 

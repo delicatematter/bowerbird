@@ -1049,6 +1049,8 @@ mod tests {
                             paths: Vec::new(),
                             reason: None,
                             client: None,
+                            release_id: None,
+                            release_name: None,
                             message: "gone".into(),
                         },
                     )?;

@@ -18,6 +18,7 @@ use bowerbird_library::NewMediaFile;
 use bowerbird_library::guard::{self, Clearance, Cleared, Guard};
 use bowerbird_library::media_file;
 use bowerbird_rules::{DecidedBy, Fit, IndexerPriorities, Rank, RuleDecision};
+use bowerbird_store::warning::{self, NewWarning};
 use bowerbird_store::{StoreError, Tables, event_log, record, want};
 use rusqlite::types::Type;
 use rusqlite::{Connection, OptionalExtension, Row, params, params_from_iter};
@@ -486,6 +487,8 @@ pub(crate) struct Transition {
     pub alternatives: Alternatives,
     /// Jobs to start, after the rest is written, for Parts this one let go.
     pub starts: Option<Starts>,
+    /// Raised with the rest: a `file_incomplete` for the refused Release.
+    pub warning: Option<NewWarning>,
 }
 
 /// [`SeedingOut`] before it is dated.
@@ -856,6 +859,18 @@ pub(crate) fn apply(
             *files = Some(std::mem::take(&mut replaced));
         }
         events.push(event_log::append(transaction, &event)?);
+    }
+    let placed: Vec<PartId> = transition
+        .media_files
+        .iter()
+        .map(|file| file.part_id.clone())
+        .collect();
+    if !placed.is_empty() {
+        events.extend(warning::close_placed(transaction, &job.title_id, &placed)?);
+    }
+    // After closing: what this Job placed never answers the Warning it raises.
+    if let Some(new) = &transition.warning {
+        events.push(warning::raise(transaction, new)?);
     }
     events.extend(want::fulfil(transaction, &job.title_id)?);
     if ended {
@@ -1781,6 +1796,7 @@ mod tests {
             seed_out: None,
             alternatives: Alternatives::Keep,
             starts: None,
+            warning: None,
         }
     }
 

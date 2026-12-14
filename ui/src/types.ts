@@ -2987,16 +2987,20 @@ export type Warning = {
   parts: Part[];
   /**
    * The files it is about, relative to their Media path: a `file_gone`'s gone ones, a
-   * `videos_beside`'s other videos.
+   * `videos_beside`'s other videos, a `file_incomplete`'s file, in its Download when
+   * `release_name` is set.
    */
   paths: string[];
   /** RFC 3339, UTC. */
   raised_at: string;
   /**
    * Why, for a `scan_refused`, `metadata_unavailable`, `indexer_failing` or
-   * `client_unavailable`.
+   * `client_unavailable`; a `file_incomplete`'s expected and found.
    */
   reason: string | null;
+  /** The Release a `file_incomplete` refused; absent for a file a scan found. */
+  release_id?: ReleaseId | null;
+  release_name?: string | null;
   /**
    * The Title it asks about; absent for a Warning about a Media path, a Metadata source, an
    * Indexer or the download client.
@@ -3035,16 +3039,20 @@ export type WarningDetail = {
   parts: Part[];
   /**
    * The files it is about, relative to their Media path: a `file_gone`'s gone ones, a
-   * `videos_beside`'s other videos.
+   * `videos_beside`'s other videos, a `file_incomplete`'s file, in its Download when
+   * `release_name` is set.
    */
   paths: string[];
   /** RFC 3339, UTC. */
   raised_at: string;
   /**
    * Why, for a `scan_refused`, `metadata_unavailable`, `indexer_failing` or
-   * `client_unavailable`.
+   * `client_unavailable`; a `file_incomplete`'s expected and found.
    */
   reason: string | null;
+  /** The Release a `file_incomplete` refused; absent for a file a scan found. */
+  release_id?: ReleaseId | null;
+  release_name?: string | null;
   /**
    * The Title it asks about; absent for a Warning about a Media path, a Metadata source, an
    * Indexer or the download client.
@@ -3064,7 +3072,7 @@ export type WarningDetail = {
 /** A Warning's id, `warning_` and 17 letters or digits. */
 export type WarningId = string;
 
-export type WarningKind = "still_wanted" | "file_gone" | "videos_beside" | "scan_refused" | "metadata_unavailable" | "parts_unlisted" | "indexer_failing" | "read_only" | "client_unavailable" | "no_media_path";
+export type WarningKind = "still_wanted" | "file_gone" | "videos_beside" | "scan_refused" | "metadata_unavailable" | "parts_unlisted" | "indexer_failing" | "read_only" | "client_unavailable" | "no_media_path" | "file_incomplete";
 
 /** An item a save wrote. */
 export type Written = {
@@ -4006,16 +4014,20 @@ export type WarningDismissOutput = {
   parts: Part[];
   /**
    * The files it is about, relative to their Media path: a `file_gone`'s gone ones, a
-   * `videos_beside`'s other videos.
+   * `videos_beside`'s other videos, a `file_incomplete`'s file, in its Download when
+   * `release_name` is set.
    */
   paths: string[];
   /** RFC 3339, UTC. */
   raised_at: string;
   /**
    * Why, for a `scan_refused`, `metadata_unavailable`, `indexer_failing` or
-   * `client_unavailable`.
+   * `client_unavailable`; a `file_incomplete`'s expected and found.
    */
   reason: string | null;
+  /** The Release a `file_incomplete` refused; absent for a file a scan found. */
+  release_id?: ReleaseId | null;
+  release_name?: string | null;
   /**
    * The Title it asks about; absent for a Warning about a Media path, a Metadata source, an
    * Indexer or the download client.
@@ -4051,16 +4063,20 @@ export type WarningGetOutput = {
   parts: Part[];
   /**
    * The files it is about, relative to their Media path: a `file_gone`'s gone ones, a
-   * `videos_beside`'s other videos.
+   * `videos_beside`'s other videos, a `file_incomplete`'s file, in its Download when
+   * `release_name` is set.
    */
   paths: string[];
   /** RFC 3339, UTC. */
   raised_at: string;
   /**
    * Why, for a `scan_refused`, `metadata_unavailable`, `indexer_failing` or
-   * `client_unavailable`.
+   * `client_unavailable`; a `file_incomplete`'s expected and found.
    */
   reason: string | null;
+  /** The Release a `file_incomplete` refused; absent for a file a scan found. */
+  release_id?: ReleaseId | null;
+  release_name?: string | null;
   /**
    * The Title it asks about; absent for a Warning about a Media path, a Metadata source, an
    * Indexer or the download client.

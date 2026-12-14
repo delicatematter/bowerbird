@@ -467,6 +467,8 @@ async fn gone_from(world: &World, name: &str, media_path: &str) -> (TitleId, War
                     paths: Vec::new(),
                     reason: None,
                     client: None,
+                    release_id: None,
+                    release_name: None,
                     message: "gone".into(),
                 },
             )?;

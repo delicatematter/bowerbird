@@ -1,0 +1,90 @@
+//! A video that is not the whole film or episode, by the one rule Verify and the scan share.
+
+use std::time::Duration;
+
+use crate::plugin::Unchecked;
+
+/// Too short, with no doubt in it: the container says more bytes should be there, or the
+/// video runs under half of what the Metadata source lists. Cuts, editions and intros left
+/// out run between half and full, so nothing there is ever short; with no listed running
+/// time only the container can say. An empty file out of an unpack is a failed unpack.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Incomplete {
+    UnderHalf {
+        listed_minutes: u32,
+        found: Duration,
+    },
+    CutShort {
+        bytes: u64,
+        declared: u64,
+    },
+    Empty,
+    UnpackFailed,
+}
+
+impl Incomplete {
+    /// `found` against the minutes listed for every Part the video holds.
+    pub fn of_running(found: Duration, listed_minutes: u32) -> Option<Self> {
+        (found.as_secs() * 2 < u64::from(listed_minutes) * 60).then_some(Self::UnderHalf {
+            listed_minutes,
+            found,
+        })
+    }
+
+    /// A file's `unchecked`, its size and the size its container declared: a reader's
+    /// `cut_short` or `empty`.
+    pub fn of_unchecked(why: Unchecked, bytes: u64, declared: Option<u64>) -> Option<Self> {
+        match (why, declared) {
+            (Unchecked::Empty, _) => Some(Self::Empty),
+            (Unchecked::CutShort, Some(declared)) => Some(Self::CutShort { bytes, declared }),
+            _ => None,
+        }
+    }
+
+    /// What was expected and what was found: "42 min listed, 9 min found".
+    pub fn words(self) -> String {
+        match self {
+            Self::UnderHalf {
+                listed_minutes,
+                found,
+            } => format!(
+                "{listed_minutes} min listed, {} min found",
+                found.as_secs() / 60
+            ),
+            Self::CutShort { bytes, declared } => {
+                let (found, expected) = crate::words::sizes(bytes, declared);
+                format!("{expected} expected, {found} found")
+            }
+            Self::Empty => "0 bytes".to_owned(),
+            Self::UnpackFailed => "unpack failed: 0 bytes".to_owned(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_under_half_is_short() {
+        let minutes = |m: u64| Duration::from_secs(m * 60);
+        let short = |found, listed| Incomplete::of_running(found, listed).map(Incomplete::words);
+        assert_eq!(
+            short(minutes(9), 42),
+            Some("42 min listed, 9 min found".to_owned())
+        );
+        assert_eq!(short(minutes(21), 42), None, "half is not short");
+        assert_eq!(short(minutes(34), 42), None, "a cut or no intro");
+        assert_eq!(short(minutes(240), 150), None, "an extended edition");
+    }
+
+    #[test]
+    fn says_what_was_expected_and_found() {
+        let cut = Incomplete::CutShort {
+            bytes: 800_000_000,
+            declared: 6_200_000_000,
+        };
+        assert_eq!(cut.words(), "6.2 GB expected, 0.8 GB found");
+        assert_eq!(Incomplete::UnpackFailed.words(), "unpack failed: 0 bytes");
+    }
+}

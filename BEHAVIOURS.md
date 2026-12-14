@@ -141,8 +141,8 @@ A pull request that changes a behaviour edits its statement here. Under each sta
   - Tests: `a_fresh_stream_says_reload_at_the_newest_event_then_follows_the_log`; `a_reconnect_resumes_after_the_last_event_seen_in_order`; `running_downloads_are_read_every_two_seconds_only_while_a_live_stream_is_open`
   - Code: `live::run` (`bowerbird-events/src/live.rs`); `Engine::read_live_progress` (`bowerbird-engine/src/live_progress.rs`)
   - Mutated: Events no longer wake the stream; reads with no stream open, every 1 s, one Nudge per Download
-- **5.4** Archives are unpacked where they seed, never copied or changed, and the video is written once and moved into the library; videos are checked before they go in the library, so samples, unreadable files, a video under half the film or episode's running time, and one whose name says another episode or show are refused; a video in a format Bowerbird cannot check, such as a disc image, is refused unless you allow it.
-  - Tests: `verify_table`; `an_avi_sample_is_refused_like_a_matroska_one`; `a_disc_image_is_placed_only_when_the_setting_allows`
+- **5.4** Archives are unpacked where they seed, never copied or changed, and the video is written once and moved into the library; videos are checked before they go in the library, so samples, unreadable files, a video under half the film or episode's listed running time or shorter than its own file says, and one whose name says another episode or show are refused; anything between half and the full time is placed, as cuts and editions differ; an empty video after unpacking is refused as a failed unpack; a refused short or empty video is named in a warning with what was expected, what was found and the release, until a good file is placed; a video in a format Bowerbird cannot check, such as a disc image, is refused unless you allow it.
+  - Tests: `verify_table`; `an_avi_sample_is_refused_like_a_matroska_one`; `a_disc_image_is_placed_only_when_the_setting_allows`; `only_under_half_is_short`; `under_half_the_listed_time_is_refused_with_a_warning_and_most_of_it_is_placed`; `a_longer_edition_and_an_unlisted_whole_film_are_placed`; `a_truncated_file_is_refused_with_a_warning`; `an_empty_video_out_of_an_unpack_is_a_failed_unpack`
   - Code: `verify::verify` (`bowerbird-engine/src/verify.rs`), `Unpack`
   - Mutated: sample length check removed
 - **5.5** Films are named and foldered the way Radarr does it and episodes go in season folders under the show, with the quality in every name, so new files sit beside the ones already there.
@@ -203,8 +203,9 @@ A pull request that changes a behaviour edits its statement here. Under each sta
 
 ## 8. Your existing library
 
-- **8.1** A scan reads what is already on disk and records every film and show it can recognise, each file with the quality its name gives, or the resolution of its picture when the name gives none, so asking for one later does not download it again; a file that is empty or a download that never finished is shown as such.
-  - Tests: `adopts_film_folders_and_lists_the_rest`; `a_want_reuses_the_title_a_scan_adopted`
+- **8.1** A scan reads what is already on disk and records every film and show it can recognise, each file with the quality its name gives, or the resolution of its picture when the name gives none, so asking for one later does not download it again; a file that is empty, a download that never finished, or one under half its listed running time is shown as such and named in a warning; while the film or show is wanted, that episode or film is searched for again and the file is replaced only once the new one is in place.
+  - Tests: `adopts_film_folders_and_lists_the_rest`; `a_want_reuses_the_title_a_scan_adopted`; `an_incomplete_file_raises_one_warning_until_it_is_gone`; `a_short_file_in_the_library_is_wanted_again_and_replaced_once_placed`
+  - Mutated: a covered Part left available (the Part reads Available); closing on placement removed (also 5.4: both Warnings stay open)
 - **8.2** Scans run on their schedule, when asked for, and on a library folder as soon as it is added after setup; they take in new files unless that is turned off, and never write to the library.
   - Tests: `auto_adopt_off_lists_new_files_and_keeps_known_ones`
   - Waits on #456: the rest

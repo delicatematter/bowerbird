@@ -54,6 +54,12 @@
 **Because:** most unreadable files are empty or unfinished downloads (12%, 36%, 66% of their size); that is what the operator needs to see. A cut file's Header gives the whole film's length, which would hide the cut.
 **Revisit if:** a muxer writes a Segment or box size larger than a whole file, which would read healthy files as cut short.
 
+### Too short only with no doubt in it, and a Warning when it is
+**Chose:** `Incomplete`, one rule for Verify and the scan: the container says more bytes should be there, or the video runs under half the minutes the Metadata source lists for every Part it holds; with no listed time only the container decides. An empty video out of an unpack refuses the Release at Process as a failed unpack. A refusal, or such a file a scan finds, raises a `file_incomplete` Warning; a scan's makes a Part a Want covers `missing`, and the file goes only when Place retires it for the new one.
+**Over:** a shortfall that scales with the listing; a separate check for each place; deleting the short file at once.
+**Because:** an extended edition doubles a film and a missing intro cuts an episode by a fifth, so only under half is beyond doubt. A file of 0 bytes is a failed unpack, not a cut. Deleting first would leave nothing while a search may find nothing.
+**Revisit if:** a real listing is off by more than half, as for a multi-part special listed as one Part.
+
 ### A Processor or Verify refusal is a Refusal
 **Chose:** a `rejected` step result, then the Refusal path: the Release is recorded as refused and the Job searches again at once.
 **Over:** `needs_help` on the first one.

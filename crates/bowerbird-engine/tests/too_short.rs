@@ -1,0 +1,360 @@
+//! #1214: a video is too short only with no doubt in it: its container says more bytes
+//! should be there, or it runs under half of what the Metadata source lists. An empty one out
+//! of an unpack is a failed unpack. A refused one raises a `file_incomplete` Warning, and so
+//! does one a scan finds in the Library, where a Part a Want covers is searched again.
+//! Videos are real Matroska headers read by `HeaderReader`.
+#![allow(
+    clippy::unwrap_used,
+    reason = "test helpers, outside #[test] functions"
+)]
+#![allow(
+    clippy::disallowed_methods,
+    reason = "tests lay out their own Download and Library files"
+)]
+
+mod common;
+
+use std::sync::Arc;
+
+use bowerbird_core::fake::{FakeFeed, FakeProcessor};
+use bowerbird_core::id::MediaPathId;
+use bowerbird_core::plugin::{ClientDownloadId, DownloadFile, Processor};
+use bowerbird_core::{PartState, Release, WantState, Warning, WarningKind};
+use bowerbird_engine::{Engine, Plugins};
+use bowerbird_placer::FilePlacer;
+use bowerbird_store::want;
+use common::World;
+use serde_json::json;
+
+const GB: u64 = 1_000_000_000;
+
+/// A Matroska header running `seconds`: the synthetic sample with its Duration rewritten.
+fn mkv(seconds: u32) -> Vec<u8> {
+    let mut bytes = include_bytes!("fixtures/synthetic/sample-1m30s-1920x1080.mkv").to_vec();
+    let id = [0x44, 0x89, 0x88];
+    let at = bytes.windows(id.len()).position(|w| w == id).unwrap() + id.len();
+    // In milliseconds: TimecodeScale is 1 ms.
+    bytes[at..at + 8].copy_from_slice(&(f64::from(seconds) * 1000.0).to_be_bytes());
+    bytes
+}
+
+const MINUTE: u32 = 60;
+
+fn release(name: &str) -> Release {
+    Release {
+        bytes: Some(4 * GB),
+        ..common::release_from("tracker", name)
+    }
+}
+
+/// What a run left: the Releases taken and their videos' names, the refusals `(cause,
+/// reason)`, the placed paths, every `file_incomplete` raised and those still open.
+struct Ran {
+    taken: Vec<String>,
+    files: Vec<String>,
+    refused: Vec<(String, String)>,
+    placed: Vec<String>,
+    raised: Vec<Warning>,
+    open: Vec<Warning>,
+}
+
+/// Paper Lantern (2011), `running` minutes by the Metadata source when listed. Each
+/// Download brings the next of `videos`, named for its Release.
+async fn run(
+    running: Option<u32>,
+    videos: Vec<Vec<u8>>,
+    processor: Option<Arc<dyn Processor>>,
+) -> Ran {
+    let world = World::new();
+    let releases = (0..videos.len())
+        .map(|n| release(&format!("Paper.Lantern.2011.1080p.WEB-DL-{n}")))
+        .collect();
+    let plugins = Plugins {
+        indexers: common::indexers(vec![("tracker", FakeFeed::finding(releases))]),
+        profiles: common::profiles(json!({"hd": {
+            "levels": [{ "resolution": "1080p" }],
+            "choose_after": "0s",
+        }})),
+        container_reader: Arc::new(bowerbird_process::HeaderReader),
+        processor,
+        ..world.plugins()
+    };
+    let engine = world.engine(world.settings(), plugins);
+    let (want, _) = world
+        .matched_film("Paper Lantern", 2011, "hd", PartState::Missing, running)
+        .await;
+    engine.search(want.id).await.unwrap();
+    let (mut taken_names, mut files) = (Vec::new(), Vec::new());
+    for (index, bytes) in videos.iter().enumerate() {
+        tick(&engine).await;
+        let Some(taken) = world.client.added().get(index).cloned() else {
+            break;
+        };
+        let name = format!("{}.mkv", taken.name);
+        let path = world.path("downloads").join(&taken.name).join(&name);
+        taken_names.push(taken.name.clone());
+        files.push(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, bytes).unwrap();
+        let id = ClientDownloadId::new(format!("fake-{}", index + 1));
+        let bytes = taken.bytes.unwrap();
+        world
+            .client
+            .complete(&id, vec![DownloadFile { path, bytes }]);
+        tick(&engine).await;
+    }
+    let (refused, placed, raised) = world
+        .store
+        .call(|c| {
+            let rows = |sql: &str| -> Result<Vec<(String, String)>, rusqlite::Error> {
+                let mut statement = c.prepare(sql)?;
+                let rows = statement.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+                rows.collect()
+            };
+            let refused = rows(
+                "SELECT json_extract(payload, '$.cause'), json_extract(payload, '$.reason')
+                 FROM event WHERE name = 'release_refused' ORDER BY seq",
+            )?;
+            let placed = rows("SELECT path, '' FROM media_file ORDER BY path")?;
+            let raised = rows(
+                "SELECT json_extract(payload, '$.warning'), '' FROM event
+                 WHERE name = 'warning_raised' ORDER BY seq",
+            )?;
+            Ok((refused, placed, raised))
+        })
+        .await
+        .unwrap();
+    Ran {
+        taken: taken_names,
+        files,
+        refused,
+        placed: placed.into_iter().map(|(path, _)| path).collect(),
+        raised: raised
+            .iter()
+            .map(|(warning, _)| serde_json::from_str::<Warning>(warning).unwrap())
+            .filter(|warning| warning.kind == WarningKind::FileIncomplete)
+            .collect(),
+        open: world.open_warnings(WarningKind::FileIncomplete).await,
+    }
+}
+
+async fn tick(engine: &Engine) {
+    for _ in 0..3 {
+        engine.tick().await.unwrap();
+    }
+}
+
+/// `(file, expected and found, Release)` of each Warning.
+fn said(warnings: &[Warning]) -> Vec<(String, String, String)> {
+    warnings
+        .iter()
+        .map(|w| {
+            assert_eq!(
+                w.title.as_ref().unwrap().name,
+                "Paper Lantern",
+                "names the Title"
+            );
+            (
+                w.paths.join(", "),
+                w.reason.clone().unwrap_or_default(),
+                w.release_name.clone().unwrap_or_default(),
+            )
+        })
+        .collect()
+}
+
+#[tokio::test(start_paused = true)]
+async fn under_half_the_listed_time_is_refused_with_a_warning_and_most_of_it_is_placed() {
+    let ran = run(Some(100), vec![mkv(45 * MINUTE), mkv(80 * MINUTE)], None).await;
+    assert_eq!(
+        ran.refused,
+        [(
+            "verify".to_owned(),
+            format!(
+                "{}: runs 45m 0s, under half the film's 1 h 40 min",
+                ran.files[0]
+            )
+        )]
+    );
+    assert_eq!(ran.placed.len(), 1, "80% is placed");
+    assert_eq!(
+        said(&ran.raised),
+        [(
+            ran.files[0].clone(),
+            "100 min listed, 45 min found".to_owned(),
+            ran.taken[0].clone()
+        )]
+    );
+    assert!(ran.open.is_empty(), "the good file placed closes it");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_longer_edition_and_an_unlisted_whole_film_are_placed() {
+    for (running, seconds) in [(Some(100), 240 * MINUTE), (None, 112 * MINUTE)] {
+        let ran = run(running, vec![mkv(seconds)], None).await;
+        assert_eq!(ran.refused, [], "{running:?}");
+        assert_eq!(ran.placed.len(), 1, "{running:?}");
+        assert!(ran.raised.is_empty(), "{running:?}");
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_truncated_file_is_refused_with_a_warning() {
+    let mut cut = mkv(100 * MINUTE);
+    cut.truncate(cut.len() / 3);
+    let ran = run(Some(100), vec![cut], None).await;
+    assert_eq!(
+        ran.refused,
+        [(
+            "verify".to_owned(),
+            format!("{}: cut short: 49 B of 148 B", ran.files[0])
+        )]
+    );
+    assert_eq!(ran.placed, Vec::<String>::new());
+    assert_eq!(
+        said(&ran.open),
+        [(
+            ran.files[0].clone(),
+            "148 B expected, 49 B found".to_owned(),
+            ran.taken[0].clone()
+        )],
+        "open until a file is placed"
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_empty_video_out_of_an_unpack_is_a_failed_unpack() {
+    let ran = run(
+        Some(100),
+        vec![Vec::new()],
+        Some(Arc::new(FakeProcessor::default())),
+    )
+    .await;
+    assert_eq!(
+        ran.refused,
+        [(
+            "processor".to_owned(),
+            format!("{}: unpack failed: 0 bytes", ran.files[0])
+        )]
+    );
+    assert_eq!(
+        said(&ran.open),
+        [(
+            ran.files[0].clone(),
+            "unpack failed: 0 bytes".to_owned(),
+            ran.taken[0].clone()
+        )]
+    );
+}
+
+/// A Done film whose held file the source now lists at more than twice its length: the
+/// scan warns, the Part counts as missing and is searched, and the short file stays until
+/// the new one is placed.
+#[tokio::test(start_paused = true)]
+async fn a_short_file_in_the_library_is_wanted_again_and_replaced_once_placed() {
+    let world = World::new();
+    let indexer = FakeFeed::finding(vec![release("Arrow.Lake.2019.1080p.WEB-DL-GROUP")]);
+    let plugins = Plugins {
+        indexers: common::indexers(vec![("tracker", indexer)]),
+        profiles: common::profiles(json!({"hd": {
+            "levels": [{ "resolution": "1080p" }],
+            "choose_after": "0s",
+        }})),
+        container_reader: Arc::new(bowerbird_process::HeaderReader),
+        placer: Arc::new(FilePlacer),
+        ..world.plugins()
+    };
+    let engine = world.engine(world.settings(), plugins);
+    let (want, part_id) = world
+        .matched_film("Arrow Lake", 2019, "hd", PartState::Missing, None)
+        .await;
+    let short = world.path("films/Arrow Lake (2019)/Arrow Lake (2019) 1080p WEB-DL.mkv");
+    std::fs::create_dir_all(short.parent().unwrap()).unwrap();
+    std::fs::write(&short, mkv(40 * MINUTE)).unwrap();
+    let scan = || async {
+        let scanned = engine.scan_library().await.unwrap().unwrap();
+        let films = &scanned.media_paths[&MediaPathId::new("films")];
+        assert_eq!(films.refused, None, "{scanned:#?}");
+    };
+    let state = || {
+        let title_id = want.title.id.clone();
+        let part_id = part_id.clone();
+        world.store.call(move |c| {
+            let state = want::of_title(c, &title_id)?.unwrap().state;
+            Ok((state, want::part(c, &part_id)?.state))
+        })
+    };
+    scan().await;
+    let (title_id, done) = (want.title.id.clone(), part_id.clone());
+    world
+        .store
+        .call(move |c| {
+            want::fulfil(c, &title_id)?;
+            c.execute(
+                "UPDATE part SET body = json_set(body, '$.running_minutes', 100) WHERE id = ?1",
+                [&done],
+            )?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+    assert!(
+        world
+            .open_warnings(WarningKind::FileIncomplete)
+            .await
+            .is_empty(),
+        "unlisted: no doubt"
+    );
+
+    // The source now lists 100 minutes.
+    scan().await;
+    let open = world.open_warnings(WarningKind::FileIncomplete).await;
+    assert_eq!(
+        open.iter()
+            .map(|w| (w.paths.clone(), w.reason.clone(), w.want_id.clone()))
+            .collect::<Vec<_>>(),
+        [(
+            vec!["Arrow Lake (2019)/Arrow Lake (2019) 1080p WEB-DL.mkv".to_owned()],
+            Some("100 min listed, 40 min found".to_owned()),
+            Some(want.id.clone())
+        )]
+    );
+    let (want_state, part_state) = state().await.unwrap();
+    assert_eq!(part_state, PartState::Missing);
+    assert_ne!(want_state, WantState::Available, "the Done Want reopened");
+    scan().await;
+    assert_eq!(
+        world.open_warnings(WarningKind::FileIncomplete).await.len(),
+        1,
+        "raised once"
+    );
+    assert!(short.exists(), "kept until a new file is placed");
+
+    engine.search(want.id.clone()).await.unwrap();
+    tick(&engine).await;
+    let taken = world.client.added()[0].clone();
+    let path = world
+        .path("downloads")
+        .join(&taken.name)
+        .join("Arrow.Lake.2019.1080p.WEB-DL-GROUP.mkv");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, mkv(98 * MINUTE)).unwrap();
+    let bytes = taken.bytes.unwrap();
+    world.client.complete(
+        &ClientDownloadId::new("fake-1"),
+        vec![DownloadFile { path, bytes }],
+    );
+    tick(&engine).await;
+    assert_eq!(
+        world.live().await,
+        ["films:Arrow Lake (2019)/Arrow Lake (2019) [WEBDL-1080p].mkv"]
+    );
+    assert!(!short.exists(), "replaced once the new file was placed");
+    assert!(
+        world
+            .open_warnings(WarningKind::FileIncomplete)
+            .await
+            .is_empty()
+    );
+    assert_eq!(state().await.unwrap().1, PartState::Available);
+}

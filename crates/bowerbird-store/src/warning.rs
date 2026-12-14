@@ -11,7 +11,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use bowerbird_core::id::{IndexerId, MediaPathId, PartId, ProfileId, TitleId, WantId, WarningId};
+use bowerbird_core::id::{
+    IndexerId, MediaPathId, PartId, ProfileId, ReleaseId, TitleId, WantId, WarningId,
+};
 use bowerbird_core::plugin::{ClientState, MetadataSourceName};
 use bowerbird_core::{
     Dismissal, Event, EventBus, LoggedEvent, Part, PartNumber, PartState, Scope, Selection, Title,
@@ -55,6 +57,9 @@ pub struct NewWarning {
     pub reason: Option<String>,
     /// A `client_unavailable`'s.
     pub client: Option<ClientState>,
+    /// A `file_incomplete`'s refused Release.
+    pub release_id: Option<ReleaseId>,
+    pub release_name: Option<String>,
     pub message: String,
 }
 
@@ -80,6 +85,10 @@ pub(crate) struct WarningRecord {
     /// A `no_media_path`'s Titles.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub title_ids: Vec<TitleId>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub release_id: Option<ReleaseId>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub release_name: Option<String>,
 }
 
 /// The one write of a Warning.
@@ -142,6 +151,8 @@ fn insert(
         raised_at: date::timestamp(date::now_seconds()),
         dismissed: None,
         title_ids,
+        release_id: new.release_id.clone(),
+        release_name: new.release_name.clone(),
     };
     match &new.subject {
         Subject::Title(id) => warning.title_id = Some(id.clone()),
@@ -235,6 +246,8 @@ pub fn get(connection: &Connection, id: &WarningId) -> Result<Warning, StoreErro
         parts,
         paths: warning.paths,
         reason: warning.reason,
+        release_id: warning.release_id,
+        release_name: warning.release_name,
         message: warning.message,
         answers: warning.kind.answers().to_vec(),
         raised_at: warning.raised_at,
@@ -356,6 +369,23 @@ pub fn close_back(
     Ok(logged)
 }
 
+/// Closes each `file_incomplete` about the Title all of whose Parts are among `placed`,
+/// which just got a file.
+pub fn close_placed(
+    connection: &Connection,
+    title_id: &TitleId,
+    placed: &[PartId],
+) -> Result<Vec<LoggedEvent>, StoreError> {
+    let subject = Subject::Title(title_id.clone());
+    let mut logged = Vec::new();
+    for open in open_about(connection, &subject, WarningKind::FileIncomplete)? {
+        if open.parts.iter().all(|part| placed.contains(&part.id)) {
+            logged.push(close(connection, &open.id)?);
+        }
+    }
+    Ok(logged)
+}
+
 /// A Part `still_wanted` asks about: wanted, nothing found for it yet, and not dropped,
 /// since a dropped Part is not searched.
 fn waiting(connection: &Connection, part: &Part) -> Result<bool, StoreError> {
@@ -435,6 +465,8 @@ pub fn source_unavailable(
             paths: Vec::new(),
             reason: Some(reason),
             client: None,
+            release_id: None,
+            release_name: None,
             message,
         },
     )?;
@@ -508,6 +540,8 @@ fn raise_or_reword(
             paths: Vec::new(),
             reason: Some(reason.to_owned()),
             client,
+            release_id: None,
+            release_name: None,
             message,
         };
         return raise(connection, &new).map(Some);
@@ -624,6 +658,8 @@ pub fn no_media_path(
             paths: Vec::new(),
             reason: Some(cause.clone()),
             client: None,
+            release_id: None,
+            release_name: None,
             message: message(cause, titles),
         };
         logged.push(insert(connection, &new, ids(titles))?);
@@ -941,6 +977,8 @@ pub fn ask_still_wanted(
                 paths: Vec::new(),
                 reason: None,
                 client: None,
+                release_id: None,
+                release_name: None,
                 message,
             },
         )?);
@@ -958,7 +996,7 @@ mod tests {
     #![allow(clippy::unwrap_used, reason = "tests")]
     use super::*;
 
-    /// A row stored before `title_ids` existed still reads: the store is frozen at 4ae39ba5.
+    /// A row stored before `title_ids` and the Release existed still reads: the store is frozen at 4ae39ba5.
     #[test]
     fn a_warning_stored_without_title_ids_decodes() {
         let body = r#"{"id":"warning_0VdityugBYurizRqt","kind":"read_only","title_id":null,
@@ -967,5 +1005,7 @@ mod tests {
             "raised_at":"2026-12-11T00:00:00Z","dismissed":null}"#;
         let record: WarningRecord = record::decode("warning", "warning_a", body).unwrap();
         assert!(record.title_ids.is_empty());
+        assert_eq!(record.release_id, None);
+        assert_eq!(record.release_name, None);
     }
 }

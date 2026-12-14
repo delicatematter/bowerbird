@@ -8,9 +8,9 @@ use std::time::{Duration, Instant};
 use bowerbird_core::id::{MediaPathId, PartId, ProfileId, TitleId};
 use bowerbird_core::plugin::{Container, ContainerReader, Parser, ReadFailure};
 use bowerbird_core::{
-    CallContext, ConfigKind, ErrorKind, Event, EventBus, ExternalIds, Library, LibraryPath, Limit,
-    LoggedEvent, MediaPath, Nudge, Numbering, Offset, Operation, OperationError, Page,
-    ParsedRelease, PartState, Resolution, WarningKind,
+    Announced, CallContext, ConfigKind, ErrorKind, Event, EventBus, ExternalIds, Library,
+    LibraryPath, Limit, LoggedEvent, MediaPath, Nudge, Numbering, Offset, Operation,
+    OperationError, Page, ParsedRelease, PartState, Resolution, WantState, WarningKind,
 };
 use bowerbird_parser::ShowParser;
 use bowerbird_store::warning::{self, NewWarning, Subject};
@@ -999,6 +999,7 @@ fn record_scan(
     let lost = media_file::mark_gone(&transaction, media_path_id, gone)?;
     let mut logged = warn_gone(&transaction, lost)?;
     logged.extend(warning::close_back(&transaction, None)?);
+    logged.extend(warn_incomplete(&transaction, media_path_id)?);
     logged.extend(scan_refusal::close(&transaction, media_path_id)?);
     let profiled_count = count(profiled.len());
     logged.extend(profiled);
@@ -1184,6 +1185,8 @@ fn warn_gone(
                 paths,
                 reason: None,
                 client: None,
+                release_id: None,
+                release_name: None,
                 message,
             },
         )?);
@@ -1191,6 +1194,90 @@ fn warn_gone(
     Ok(logged)
 }
 
+/// One `file_incomplete` per incomplete file of the Media path while it stays, and a scan's
+/// one closed once its file is no longer here or no longer incomplete. A Part a Want covers
+/// counts as missing, so a Done Want reopens and the Part is searched; its file goes only
+/// when a new one replaces it.
+fn warn_incomplete(
+    connection: &Connection,
+    media_path_id: &MediaPathId,
+) -> Result<Vec<LoggedEvent>, StoreError> {
+    let found = media_file::incomplete(connection, media_path_id)?;
+    let is_found = |title_id: &TitleId, path: &str| {
+        found
+            .iter()
+            .any(|file| file.title_id == *title_id && file.path.as_str() == path)
+    };
+    let mut logged = Vec::new();
+    let mut open = Vec::new();
+    // A refused Release's closes on placement instead.
+    for warning in warning::list(connection)? {
+        let Some(title) = &warning.title else {
+            continue;
+        };
+        if warning.kind != WarningKind::FileIncomplete || warning.release_id.is_some() {
+            continue;
+        }
+        let part_ids: Vec<PartId> = warning.parts.iter().map(|part| part.id.clone()).collect();
+        let mut here = false;
+        for path in &warning.paths {
+            here |= media_file::ever_at(connection, media_path_id, path, &part_ids)?;
+        }
+        if here && !warning.paths.iter().any(|path| is_found(&title.id, path)) {
+            logged.push(warning::close(connection, &warning.id)?);
+        } else {
+            open.push((title.id.clone(), warning.paths));
+        }
+    }
+    let mut reopened = BTreeSet::new();
+    for file in found {
+        let title = want::title(connection, &file.title_id)?;
+        if title.removed {
+            continue;
+        }
+        let want = want::of_title(connection, &title.id)?
+            .filter(|want| want.matched && want.state != WantState::Cancelled);
+        if let Some(want) = &want {
+            for part_id in &file.part_ids {
+                let part = want::part(connection, part_id)?;
+                let covered = want.scope.includes(&part, Announced::Before)
+                    || want.scope.includes(&part, Announced::Later);
+                if part.state == PartState::Available && covered {
+                    want::set_part_state(connection, part_id, PartState::Missing)?;
+                    reopened.insert(title.id.clone());
+                }
+            }
+        }
+        let path = file.path.as_str().to_owned();
+        let warned = open
+            .iter()
+            .any(|(title_id, paths)| *title_id == title.id && paths.contains(&path));
+        if warned {
+            continue;
+        }
+        let found = file.why.words();
+        logged.push(warning::raise(
+            connection,
+            &NewWarning {
+                kind: WarningKind::FileIncomplete,
+                subject: Subject::Title(title.id.clone()),
+                want_id: want.map(|want| want.id),
+                part_ids: file.part_ids,
+                paths: vec![path.clone()],
+                reason: Some(found.clone()),
+                client: None,
+                release_id: None,
+                release_name: None,
+                message: format!("{}: {path} · {found}", title.name),
+            },
+        )?);
+        open.push((title.id, vec![path]));
+    }
+    for title_id in reopened {
+        logged.extend(want::fulfil(connection, &title_id)?);
+    }
+    Ok(logged)
+}
 #[derive(Debug, Default)]
 struct Walked {
     films: Vec<FoundFilm>,
@@ -2860,6 +2947,74 @@ mod tests {
         let mut expected = vec![(None, None)];
         expected.extend(rest);
         assert_eq!(unchecked().await.unwrap(), expected);
+    }
+
+    /// #1214: a cut-short and an empty file each raise one `file_incomplete`, at every scan
+    /// still one, and with no Want nothing else; a gone one's closes.
+    #[tokio::test]
+    async fn an_incomplete_file_raises_one_warning_until_it_is_gone() {
+        let dir = tempfile::tempdir().unwrap();
+        let media_path = dir.path().join("media");
+        for film in [
+            "Anima (2019)",
+            "Paper Lantern (2011)",
+            "Quiet Harbour (2003)",
+        ] {
+            touch(&media_path, &format!("{film}/{film}.mkv"), 2000);
+        }
+        let mut pictures = Pictures::default();
+        pictures.sizes.insert("Anima (2019).mkv", (1920, 1080));
+        pictures.failures.extend([
+            ("Paper Lantern (2011).mkv", Unchecked::CutShort),
+            ("Quiet Harbour (2003).mkv", Unchecked::Empty),
+        ]);
+        let store = store_in(dir.path());
+        let scanning = scanner(&store, &[("media", media_path.clone())], pictures);
+        let scan = || scanning.scan(LibraryScanInput::default());
+        let incomplete = || async {
+            let mut said: Vec<(String, Option<String>, Vec<String>)> = open_warnings(&store)
+                .await
+                .into_iter()
+                .filter(|w| w.kind == WarningKind::FileIncomplete)
+                .map(|w| (w.title.unwrap().name, w.reason, w.paths))
+                .collect();
+            said.sort();
+            said
+        };
+        let both = [
+            (
+                "Paper Lantern".to_owned(),
+                Some("6.0 KB expected, 2.0 KB found".to_owned()),
+                vec!["Paper Lantern (2011)/Paper Lantern (2011).mkv".to_owned()],
+            ),
+            (
+                "Quiet Harbour".to_owned(),
+                Some("0 bytes".to_owned()),
+                vec!["Quiet Harbour (2003)/Quiet Harbour (2003).mkv".to_owned()],
+            ),
+        ];
+        scan().await.unwrap();
+        assert_eq!(incomplete().await, both);
+        scan().await.unwrap();
+        assert_eq!(incomplete().await, both, "raised once");
+        let states = store
+            .call(|connection| {
+                let mut statement = connection
+                    .prepare("SELECT DISTINCT json_extract(body, '$.state') FROM part")?;
+                let rows = statement.query_map([], |row| row.get::<_, String>(0))?;
+                Ok(rows.collect::<Result<Vec<_>, _>>()?)
+            })
+            .await
+            .unwrap();
+        assert_eq!(states, ["available"], "no Want: the Warning is all");
+
+        fs::remove_file(media_path.join("Paper Lantern (2011)/Paper Lantern (2011).mkv")).unwrap();
+        let confirmed = LibraryScanInput {
+            confirm_gone: true,
+            ..LibraryScanInput::default()
+        };
+        scanning.scan(confirmed).await.unwrap();
+        assert_eq!(incomplete().await, both[1..], "a gone file's closes");
     }
 
     /// #1036, #1037: a file stored as `unreadable`, or as a `container` Bowerbird now reads,

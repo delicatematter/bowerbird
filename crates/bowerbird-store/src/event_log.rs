@@ -355,6 +355,8 @@ mod tests {
             parts: Vec::new(),
             paths: Vec::new(),
             reason: None,
+            release_id: None,
+            release_name: None,
             message: String::new(),
             answers: Vec::new(),
             raised_at: "2026-12-11T00:00:00Z".into(),

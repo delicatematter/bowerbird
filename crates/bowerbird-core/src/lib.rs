@@ -11,6 +11,7 @@ mod event_bus;
 #[cfg(feature = "fake")]
 pub mod fake;
 pub mod id;
+mod incomplete;
 pub mod language;
 pub mod library;
 pub mod missed;
@@ -43,6 +44,7 @@ pub use config::{
 };
 pub use event::{Event, ReplacedFile};
 pub use event_bus::{EventBus, LiveStreamOpen, LoggedEvent, Nudge};
+pub use incomplete::Incomplete;
 pub use language::Language;
 pub use library::{Library, LibraryPath, MediaPath, PlacementRule};
 pub use missed::{BestMissed, MissCause, Missed, RuledOut};

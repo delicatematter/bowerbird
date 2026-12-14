@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use bowerbird_core::plugin::{Container, Unchecked};
-use bowerbird_core::{Kind, Quality};
+use bowerbird_core::{Incomplete, Kind, Quality};
 use bowerbird_rules::{CompiledProfile, Measured, Running};
 
 /// The Quality to record, what it was measured at, and why it passed.
@@ -12,6 +12,22 @@ pub(crate) struct Verified {
     pub quality: Quality,
     pub measured: Measured,
     pub reason: String,
+}
+
+/// Why Verify refused a video; `incomplete` when it is too short.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct Refused {
+    pub reason: String,
+    pub incomplete: Option<Incomplete>,
+}
+
+impl From<String> for Refused {
+    fn from(reason: String) -> Self {
+        Self {
+            reason,
+            incomplete: None,
+        }
+    }
 }
 
 /// Shorter is a sample. Low enough for short films and anime shorts, well above the
@@ -24,8 +40,8 @@ fn shortest(kind: Kind) -> Duration {
 }
 
 /// `Err` is why the Release is refused. `measured` is the file's bytes over the running
-/// time of the Parts it holds. A known running time replaces the sample floor: the file
-/// must run at least half of it. Nothing caps the length: extended cuts and double
+/// time of the Parts it holds. A listed running time replaces the sample floor: under half
+/// of it is [`Incomplete`]. Nothing caps the length: extended cuts and double
 /// episodes run long. The container's resolution replaces the claimed one, and the file
 /// must meet a Level of the Profile over the container's running time.
 pub(crate) fn verify(
@@ -34,26 +50,29 @@ pub(crate) fn verify(
     claimed: Quality,
     measured: Measured,
     profile: Option<&CompiledProfile>,
-) -> Result<Verified, String> {
+) -> Result<Verified, Refused> {
     let (what, noun) = match kind {
         Kind::Film => ("a film", "film"),
         Kind::Show => ("an episode", "episode"),
     };
     let Some(duration) = container.duration else {
-        return Err("the container gives no duration".to_owned());
+        return Err("the container gives no duration".to_owned().into());
     };
     let runs = runtime(duration);
     let should = measured.running;
     if !should.assumed {
-        if duration.as_secs() * 2 < u64::from(should.minutes) * 60 {
+        if let Some(incomplete) = Incomplete::of_running(duration, should.minutes) {
             let should = should.words();
-            return Err(format!("runs {runs}, under half the {noun}'s {should}"));
+            return Err(Refused {
+                reason: format!("runs {runs}, under half the {noun}'s {should}"),
+                incomplete: Some(incomplete),
+            });
         }
     } else if duration < shortest(kind) {
-        return Err(format!("runs {runs}, too short for {what}: a sample"));
+        return Err(format!("runs {runs}, too short for {what}: a sample").into());
     }
     let Some(picture) = container.picture else {
-        return Err("the container has no video track".to_owned());
+        return Err("the container has no video track".to_owned().into());
     };
     let found = picture.resolution();
     let size = format!("{}x{}", picture.width, picture.height);
@@ -71,7 +90,8 @@ pub(crate) fn verify(
             Some(said) if said == found => format!("{runs}, {size}: {out}"),
             Some(said) => format!("{size} is {found}, not the {said} the Release claimed: {out}"),
             None => format!("{size} is {found}: {out}"),
-        });
+        }
+        .into());
     }
     let reason = match claimed.resolution {
         Some(said) if said != found => {
@@ -251,7 +271,7 @@ mod tests {
             let got = got
                 .as_ref()
                 .map(|v| v.reason.as_str())
-                .map_err(String::as_str);
+                .map_err(|refused| refused.reason.as_str());
             assert_eq!(got, want, "{name}");
         }
         let upscale = verify(
@@ -278,7 +298,8 @@ mod tests {
                 unclaimed,
                 unsized_(),
                 Some(&minimum_1080)
-            ),
+            )
+            .map_err(|refused| refused.reason),
             Err(
                 "1280x720 is 720p: Blu-ray 720p meets no level of hd: no level for 720p".to_owned()
             ),
@@ -303,10 +324,24 @@ mod tests {
                 profile,
             )
             .map(|v| v.reason)
+            .map_err(|refused| refused.reason)
         };
         assert_eq!(
             verified(10 * 60 + 59, known, None),
             Err("runs 10m 59s, under half the episode's 22 min".to_owned())
+        );
+        assert_eq!(
+            verify(
+                Kind::Show,
+                &container(10 * 60 + 59, 1920, 1080),
+                claimed,
+                known,
+                None
+            )
+            .map(|v| v.reason)
+            .map_err(|refused| refused.incomplete.map(Incomplete::words)),
+            Err(Some("22 min listed, 10 min found".to_owned())),
+            "too short, for a Warning"
         );
         assert_eq!(
             verified(11 * 60, known, None),

@@ -155,7 +155,7 @@ export function WarningItem({ warning, compact }: { warning: WarningDetail; comp
         )}
         {warning.paths.length > 0 && (
           <>
-            <dt>{warning.kind === "videos_beside" ? "Videos" : warning.paths.length === 1 ? "Path" : "Paths"}</dt>
+            <dt>{warning.kind === "videos_beside" ? "Videos" : warning.kind === "file_incomplete" ? "File" : warning.paths.length === 1 ? "Path" : "Paths"}</dt>
             <dd className="lines">
               {warning.paths.map((path) => (
                 <code key={path}>{path}</code>
@@ -173,6 +173,14 @@ export function WarningItem({ warning, compact }: { warning: WarningDetail; comp
                   <Link to={`/titles/${title.id}`}>{title.name}</Link>
                 </span>
               ))}
+            </dd>
+          </>
+        )}
+        {warning.release_name && (
+          <>
+            <dt>Release</dt>
+            <dd>
+              <code>{warning.release_name}</code>
             </dd>
           </>
         )}

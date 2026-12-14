@@ -1,7 +1,7 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::id::{IndexerId, MediaPathId, WantId, WarningId};
+use crate::id::{IndexerId, MediaPathId, ReleaseId, WantId, WarningId};
 use crate::part::Part;
 use crate::plugin::{ClientState, MetadataSourceName};
 use crate::text_enum;
@@ -35,11 +35,17 @@ pub struct Warning {
     /// The Parts it is about; empty for the whole Title.
     pub parts: Vec<Part>,
     /// The files it is about, relative to their Media path: a `file_gone`'s gone ones, a
-    /// `videos_beside`'s other videos.
+    /// `videos_beside`'s other videos, a `file_incomplete`'s file, in its Download when
+    /// `release_name` is set.
     pub paths: Vec<String>,
     /// Why, for a `scan_refused`, `metadata_unavailable`, `indexer_failing` or
-    /// `client_unavailable`.
+    /// `client_unavailable`; a `file_incomplete`'s expected and found.
     pub reason: Option<String>,
+    /// The Release a `file_incomplete` refused; absent for a file a scan found.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub release_id: Option<ReleaseId>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub release_name: Option<String>,
     /// The whole Warning in one phrase of values, for agents and logs; pages show the
     /// fields. Never an instruction.
     pub message: String,
@@ -112,6 +118,10 @@ text_enum! {
         /// for them: one for films and one for shows, naming the Titles. It takes no answer: a
         /// rule, Tag or pick that places them, or their Wants ending, closes it.
         NoMediaPath = "no_media_path",
+        /// A video too short or empty (`Incomplete`): a Release refused for it, or a file a
+        /// scan found in the Library. It takes no answer: a file placed for its Parts closes
+        /// it, or for a scan's, the file gone or no longer incomplete.
+        FileIncomplete = "file_incomplete",
     }
 }
 
@@ -140,7 +150,8 @@ impl WarningKind {
             | Self::MetadataUnavailable
             | Self::IndexerFailing
             | Self::ClientUnavailable
-            | Self::NoMediaPath => &[],
+            | Self::NoMediaPath
+            | Self::FileIncomplete => &[],
         }
     }
 }

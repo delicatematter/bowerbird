@@ -1,16 +1,18 @@
 //! Media files, and adopting a file found on disk as one.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::btree_map::Entry;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
 use std::sync::Arc;
+use std::time::Duration;
 
 use bowerbird_core::FileNumbering;
 use bowerbird_core::id::{MediaFileId, MediaPathId, PartId, TitleId};
 use bowerbird_core::plugin::{Container, ReadFailure, Unchecked, unchecked};
 use bowerbird_core::title::comparable;
 use bowerbird_core::{
-    ExternalIds, Kind, LibraryPath, Numbering, Part, PartState, Quality, Resolution, Revision,
-    TagOrigin, date,
+    ExternalIds, Incomplete, Kind, LibraryPath, Numbering, Part, PartState, Quality, Resolution,
+    Revision, TagOrigin, date,
 };
 use bowerbird_store::record::{decode, encode};
 use bowerbird_store::{StoreError, Tables, tag, want};
@@ -424,6 +426,132 @@ pub fn live_paths(
         row.get::<_, String>(0).map(LibraryPath::new)
     })?;
     Ok(rows.collect::<Result<_, _>>()?)
+}
+
+/// A live file of the Media path that is [`Incomplete`], with the Parts it holds.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IncompleteFile {
+    pub title_id: TitleId,
+    pub part_ids: Vec<PartId>,
+    pub path: LibraryPath,
+    pub why: Incomplete,
+}
+
+/// The Media path's live files that are [`Incomplete`]: by what their container said when
+/// read, or by their running time against the minutes listed for every Part they hold. A
+/// film in pieces runs as its pieces together.
+pub fn incomplete(
+    connection: &Connection,
+    media_path_id: &MediaPathId,
+) -> Result<Vec<IncompleteFile>, StoreError> {
+    let files = read(
+        connection,
+        "SELECT id, body FROM media_file
+         WHERE media_path_id = ?1 AND json_extract(body, '$.replaced_by') IS NULL
+             AND json_extract(body, '$.gone_at') IS NULL
+         ORDER BY path, part_id",
+        [media_path_id.as_str()],
+    )?;
+    incomplete_among(connection, &files)
+}
+
+/// Whether the Part's live file is [`Incomplete`], by [`incomplete`]'s rule.
+pub fn part_incomplete(connection: &Connection, part_id: &PartId) -> Result<bool, StoreError> {
+    // Every live row at the Part's paths: a multi-episode file runs for all its Parts.
+    let files = read(
+        connection,
+        "SELECT f.id, f.body FROM media_file f
+         WHERE json_extract(f.body, '$.replaced_by') IS NULL
+             AND json_extract(f.body, '$.gone_at') IS NULL
+             AND EXISTS (SELECT 1 FROM media_file o
+                 WHERE o.part_id = ?1 AND o.media_path_id = f.media_path_id AND o.path = f.path
+                     AND json_extract(o.body, '$.replaced_by') IS NULL
+                     AND json_extract(o.body, '$.gone_at') IS NULL)
+         ORDER BY f.path, f.part_id",
+        [part_id.as_str()],
+    )?;
+    Ok(incomplete_among(connection, &files)?
+        .iter()
+        .any(|file| file.part_ids.contains(part_id)))
+}
+
+/// [`incomplete`] over `files`, ordered by path.
+fn incomplete_among(
+    connection: &Connection,
+    files: &[MediaFile],
+) -> Result<Vec<IncompleteFile>, StoreError> {
+    let mut by_path: BTreeMap<&LibraryPath, Vec<&MediaFile>> = BTreeMap::new();
+    for file in files {
+        by_path.entry(&file.path).or_default().push(file);
+    }
+    // None when a piece is unread.
+    let mut pieces_seconds: BTreeMap<&PartId, Option<u32>> = BTreeMap::new();
+    for file in files.iter().filter(|file| file.piece.is_some()) {
+        let sum = pieces_seconds.entry(&file.part_id).or_insert(Some(0));
+        *sum = sum
+            .zip(file.header.running_seconds)
+            .map(|(a, b)| a.saturating_add(b));
+    }
+    let mut listed_of: BTreeMap<TitleId, HashMap<PartId, u32>> = BTreeMap::new();
+    let mut found = Vec::new();
+    for (path, rows) in by_path {
+        let Some(first) = rows.first() else {
+            continue;
+        };
+        // The first piece runs for them all.
+        if first.piece.is_some_and(|piece| piece > 1) && first.unchecked.is_none() {
+            continue;
+        }
+        let title_id = want::part(connection, &first.part_id)?.title_id;
+        let why = match first.unchecked {
+            Some(why) => Incomplete::of_unchecked(why, first.bytes, first.declared_bytes),
+            None => {
+                let seconds = match first.piece {
+                    Some(_) => pieces_seconds.get(&first.part_id).copied().flatten(),
+                    None => first.header.running_seconds,
+                };
+                let listed = match listed_of.entry(title_id.clone()) {
+                    Entry::Occupied(entry) => entry.into_mut(),
+                    Entry::Vacant(entry) => {
+                        entry.insert(want::running_minutes(connection, &title_id)?)
+                    }
+                };
+                // Listed for every Part, or the source does not say.
+                let minutes = rows.iter().try_fold(0u32, |sum, row| {
+                    listed.get(&row.part_id).map(|m| sum.saturating_add(*m))
+                });
+                seconds.zip(minutes).and_then(|(seconds, minutes)| {
+                    let seconds = Duration::from_secs(u64::from(seconds));
+                    Incomplete::of_running(seconds, minutes)
+                })
+            }
+        };
+        if let Some(why) = why {
+            found.push(IncompleteFile {
+                title_id,
+                part_ids: rows.iter().map(|row| row.part_id.clone()).collect(),
+                path: path.clone(),
+                why,
+            });
+        }
+    }
+    Ok(found)
+}
+
+/// Whether a row of any of `part_ids`, live or not, was ever at `path` in the Media path.
+pub fn ever_at(
+    connection: &Connection,
+    media_path_id: &MediaPathId,
+    path: &str,
+    part_ids: &[PartId],
+) -> Result<bool, StoreError> {
+    let part_ids = serde_json::to_string(part_ids)?;
+    Ok(connection.query_row(
+        "SELECT EXISTS (SELECT 1 FROM media_file WHERE media_path_id = ?1 AND path = ?2
+             AND part_id IN (SELECT value FROM json_each(?3)))",
+        (media_path_id.as_str(), path, part_ids),
+        |row| row.get(0),
+    )?)
 }
 
 /// The live rows at `path`, one per Part the file holds.

@@ -1688,6 +1688,8 @@ fn warn_unlisted(
             paths: Vec::new(),
             reason: None,
             client: None,
+            release_id: None,
+            release_name: None,
             message,
         },
     )?);
@@ -5473,6 +5475,8 @@ mod tests {
                         paths: Vec::new(),
                         reason: None,
                         client: None,
+                        release_id: None,
+                        release_name: None,
                         message: "gone".into(),
                     },
                 )?;
@@ -6458,6 +6462,8 @@ mod tests {
                         paths: vec!["Severance/S01E01.mkv".into()],
                         reason: None,
                         client: None,
+                        release_id: None,
+                        release_name: None,
                         message: "Severance: 1 episode out 180+ days, nothing found".into(),
                     },
                 )?;
@@ -6585,6 +6591,8 @@ mod tests {
                     paths: Vec::new(),
                     reason: None,
                     client: None,
+                    release_id: None,
+                    release_name: None,
                     message: "Dune out 180+ days, nothing found".into(),
                 },
             )?;

@@ -429,6 +429,8 @@ async fn every_operation_serving_a_want_gives_it_the_same_word() {
                     paths: Vec::new(),
                     reason: None,
                     client: None,
+                    release_id: None,
+                    release_name: None,
                     message: "gone".into(),
                 };
                 warning::raise(c, &gone)?;
