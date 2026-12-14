@@ -16,9 +16,10 @@ use rusqlite::Connection;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use crate::adopted::find_for_adopted;
 use crate::attempt::leave_adopted_unmatched;
 use crate::local::{Query, SearchedCache, local, remember, searched_cache};
-use crate::pick::{Matched, find, find_for_want, with_namesakes};
+use crate::pick::{Matched, find_for_want, with_namesakes};
 
 #[derive(Debug, thiserror::Error)]
 pub enum RegisterError {
@@ -627,18 +628,22 @@ impl TitleRefresh {
         by: String,
     ) -> Result<TitleRefreshOutput, OperationError> {
         let id = title_id.clone();
-        let (title, needs_place) = self
-            .store
-            .call(move |c| Ok((want::title(c, &id)?, want::needs_place(c, &id)?)))
-            .await?;
+        let title = self.store.call(move |c| want::title(c, &id)).await?;
         let source = self.source.as_ref();
         let found = match picked_ids {
-            Some(ids) => Matched {
-                metadata: source.lookup(title.kind, &ids).await?,
-                namesakes: None,
-            },
-            // #1186: `find_adopted`, with the files and episodes on disk, goes here.
-            None => match find(source, &title, &[]).await {
+            Some(ids) => {
+                let metadata = source.lookup(title.kind, &ids).await?;
+                let id = title_id.clone();
+                if self.store.call(move |c| want::needs_place(c, &id)).await? {
+                    with_namesakes(source, metadata).await?
+                } else {
+                    Matched {
+                        metadata,
+                        namesakes: None,
+                    }
+                }
+            }
+            None => match find_for_adopted(source, &self.store, &title).await? {
                 Ok(found) => found,
                 Err(unmatched) => {
                     let (bus, id, miss, by) = (
@@ -664,13 +669,6 @@ impl TitleRefresh {
                     ));
                 }
             },
-        };
-        let found = match found {
-            Matched {
-                metadata,
-                namesakes: None,
-            } if needs_place => with_namesakes(source, metadata).await?,
-            found => found,
         };
         let today = bowerbird_core::date::today();
         let (bus, id) = (self.bus.clone(), title_id.clone());

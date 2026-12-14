@@ -23,9 +23,8 @@ use bowerbird_core::{
 use bowerbird_library::guard::{self, Clearance, Cleared, Guard, Overwrite};
 use bowerbird_library::media_file::Header;
 use bowerbird_library::{
-    FEATURE_LENGTH, FilesName, LibraryConfig, LibraryScan, LibraryScanInput, LibraryScanOutput,
-    MediaFile, MediaPathChoice, NewMediaFile, TitleMediaPaths, gauges, media_file,
-    media_path_storage, naming,
+    FEATURE_LENGTH, LibraryConfig, LibraryScan, LibraryScanInput, LibraryScanOutput, MediaFile,
+    MediaPathChoice, NewMediaFile, TitleMediaPaths, gauges, media_file, media_path_storage, naming,
 };
 use bowerbird_metadata::{Matched, NoMatch};
 use bowerbird_rules::{CompiledProfile, Measured, Profiles};
@@ -1222,62 +1221,16 @@ impl Engine {
 
     /// The metadata source calls it took, and how matching went.
     async fn match_one_adopted(&self, title: Title, now: i64) -> (u32, Result<(), StoreError>) {
-        let on_disk = if title.kind.is_show() {
-            let id = title.id.clone();
-            let parts = self.inner.store.call(move |c| want::parts(c, &id)).await;
-            match parts {
-                // Specials are numbered too differently between sources to rule a show out.
-                Ok(parts) => (parts.iter())
-                    .filter_map(|p| Some((p.season.filter(|s| *s > 0)?, p.number?)))
-                    .collect(),
-                Err(error) => return (0, Err(error)),
-            }
-        } else {
-            Vec::new()
-        };
-        let id = title.id.clone();
-        let needs_place = match self
-            .inner
-            .store
-            .call(move |c| want::needs_place(c, &id))
-            .await
-        {
-            Ok(needs_place) => needs_place,
-            Err(error) => return (0, Err(error)),
-        };
-        let files = if title.ids.is_empty() {
-            let id = title.id.clone();
-            let files = self
-                .inner
-                .store
-                .call(move |c| bowerbird_library::media_file::live_of_title(c, &id))
-                .await;
-            match files {
-                Ok(files) => {
-                    let paths = files.iter().map(|file| file.path.as_str());
-                    bowerbird_library::files_name(title.kind, paths)
-                }
-                Err(error) => return (0, Err(error)),
-            }
-        } else {
-            FilesName::Nothing
-        };
         let source = self.inner.plugins.metadata_source.as_ref();
         // Other callers' requests meanwhile count too: on the safe side.
         let before = source.requests_sent();
-        let found = match bowerbird_metadata::find_adopted(source, &title, &on_disk, files).await {
-            // A Title from a folder id is placed, so a plain folder never joins a namesake.
-            Ok(Matched {
-                metadata,
-                namesakes: None,
-            }) if needs_place => bowerbird_metadata::with_namesakes(source, metadata)
-                .await
-                .map_err(NoMatch::from),
-            found => found,
-        };
+        let found = bowerbird_metadata::find_for_adopted(source, &self.inner.store, &title).await;
         let calls = source.requests_sent().saturating_sub(before);
         let calls = u32::try_from(calls).unwrap_or(u32::MAX);
-        (calls, self.settle_adopted(title.id, found, now).await)
+        match found {
+            Ok(found) => (calls, self.settle_adopted(title.id, found, now).await),
+            Err(error) => (calls, Err(error)),
+        }
     }
 
     async fn settle_adopted(

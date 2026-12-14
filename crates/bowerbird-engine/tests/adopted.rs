@@ -912,3 +912,99 @@ async fn a_matched_show_is_matched_again_and_keeps_its_files_and_want() {
     let refused = call(&registry, "title_refresh", back).await.unwrap_err();
     assert!(refused.contains("download under way"), "{refused}");
 }
+
+/// #1186: `title_refresh` without an id matches an adopted show as the worker does, by the
+/// episodes it holds: only the second Copper Street the source lists has S02E01.
+#[tokio::test]
+async fn title_refresh_matches_an_adopted_show_by_its_episodes_on_disk() {
+    let h = Harness::new(1);
+    let engine = h.engine();
+    let registry = h.registry(&engine);
+    let held = [(1, 1), (2, 1)];
+    let (id, parts) = h
+        .store
+        .call(move |c| {
+            let (id, _) = want::title_for(
+                c,
+                Kind::Show,
+                "Copper Street",
+                None,
+                &ExternalIds::default(),
+            )?
+            .unwrap();
+            let mut parts = Vec::new();
+            for (season, number) in held {
+                let at = FileNumbering::Numbered(PartNumber { season, number });
+                let part_id = want::show_part(c, &id, &at)?;
+                c.execute(
+                    "UPDATE part SET body = json_set(body, '$.state', 'available') WHERE id = ?1",
+                    [&part_id],
+                )?;
+                common::hold(
+                    c,
+                    &part_id,
+                    "tv",
+                    &format!("Copper Street/Season {season}/S{season:02}E{number:02}.mkv"),
+                    4,
+                    r#"{"source":"web_dl","resolution":"1080p","modifier":null}"#,
+                )?;
+                parts.push(part_id);
+            }
+            Ok((id, parts))
+        })
+        .await
+        .unwrap();
+
+    let answer = call(&registry, "title_refresh", json!({"title_id": id}))
+        .await
+        .unwrap();
+
+    let title = h.title(&id).await;
+    assert_eq!(
+        (title.year, title.ids.tmdb_id, title.needs_pick),
+        (Some(2005), Some(7_002), false)
+    );
+    assert_eq!(answer["refreshed"][0]["title_id"], json!(id));
+    let title_id = id.clone();
+    let after = h
+        .store
+        .call(move |c| want::parts(c, &title_id))
+        .await
+        .unwrap();
+    let at = |season, number| {
+        after
+            .iter()
+            .find(|part| (part.season, part.number) == (Some(season), Some(number)))
+            .unwrap()
+    };
+    assert_eq!((&at(1, 1).id, &at(2, 1).id), (&parts[0], &parts[1]));
+    assert_eq!(at(2, 1).state.as_str(), "available");
+    assert_eq!(at(1, 2).state.as_str(), "skipped", "not on disk");
+}
+
+/// #1186: the folder's name finds nothing, so `title_refresh` without an id tries the
+/// files' name, as the worker does.
+#[tokio::test]
+async fn title_refresh_tries_an_adopted_titles_files() {
+    let h = Harness::new(1);
+    let engine = h.engine();
+    let registry = h.registry(&engine);
+    let path = "Night Raid 2 ()/Night Raid Second Strike (2024).mkv";
+    let id = h
+        .adopt_at(
+            "Night Raid 2",
+            Some(2024),
+            ExternalIds::default(),
+            false,
+            path,
+        )
+        .await;
+
+    call(&registry, "title_refresh", json!({"title_id": id}))
+        .await
+        .unwrap();
+
+    let title = h.title(&id).await;
+    assert_eq!(title.name, "Night Raid Second Strike");
+    assert_eq!(title.ids.tmdb_id, Some(900_002), "{title:?}");
+}
