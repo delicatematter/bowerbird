@@ -510,7 +510,7 @@ impl Operation for WantList {
                 }
                 want::with_missed(connection, &mut wants)?;
                 want::with_refusals(connection, &mut wants)?;
-                want::with_collecting(connection, &priorities, &mut wants)?;
+                want::with_choosing(connection, &priorities, &mut wants)?;
                 Ok((wants, total))
             })
             .await?;
@@ -562,7 +562,7 @@ pub struct DatedPart {
     /// From the metadata source; absent when it gives none.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub running_minutes: Option<u32>,
-    /// Searching, its Job collecting Releases to choose among: its Want counts it `choosing`.
+    /// Searching, its Job choosing among Releases: its Want counts it `choosing`.
     pub choosing: bool,
     /// Its Release taken, its Download not started: its Want counts it `queued`.
     pub queued: bool,
@@ -651,7 +651,7 @@ impl Operation for WantGet {
                 want::with_searched_at(connection, &mut want)?;
                 want::with_missed(connection, std::slice::from_mut(&mut want))?;
                 want::with_refusals(connection, std::slice::from_mut(&mut want))?;
-                want::with_collecting(connection, &priorities, std::slice::from_mut(&mut want))?;
+                want::with_choosing(connection, &priorities, std::slice::from_mut(&mut want))?;
                 want::with_out_date(connection, std::slice::from_mut(&mut want))?;
                 let title_id = &want.want.title.id;
                 let mut parts = want::parts(connection, title_id)?;

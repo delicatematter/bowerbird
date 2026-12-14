@@ -251,7 +251,7 @@ impl Harness {
         (file["level"].clone(), file["wants_better"].clone())
     }
 
-    /// When the collecting Job chooses, Unix seconds.
+    /// When the choosing Job chooses, Unix seconds.
     async fn choose_at(&self) -> Option<i64> {
         self.store
             .call(|c| {
@@ -424,7 +424,7 @@ impl Harness {
         self.store
             .call(move |c| {
                 let mut want = WantDetail::from(want::of_title(c, &title_id)?.unwrap());
-                want::with_collecting(c, &priorities, std::slice::from_mut(&mut want))?;
+                want::with_choosing(c, &priorities, std::slice::from_mut(&mut want))?;
                 Ok(want)
             })
             .await
@@ -725,20 +725,16 @@ async fn it_collects_until_choose_after_from_the_first_better_release() {
             "{way:?}: not moved later"
         );
         let want = h.want().await;
-        let [collecting] = want.collecting.as_slice() else {
-            panic!("{way:?}: {:?}", want.collecting);
+        let [choosing] = want.choosing.as_slice() else {
+            panic!("{way:?}: {:?}", want.choosing);
         };
-        assert_eq!(collecting.choose_at, date::timestamp(start + HOUR));
+        assert_eq!(choosing.choose_at, date::timestamp(start + HOUR));
         let (releases, best) = match way {
             Way::Feed => (2, "Dune.S01E01.2160p.BluRay.x265-B"),
             Way::Search => (1, "Dune.S01E01.2160p.BluRay.x265-A"),
         };
         assert_eq!(
-            (
-                collecting.releases,
-                collecting.best.as_str(),
-                collecting.level
-            ),
+            (choosing.releases, choosing.best.as_str(), choosing.level),
             (releases, best, 1),
             "{way:?}: what the Want page shows"
         );
@@ -746,7 +742,7 @@ async fn it_collects_until_choose_after_from_the_first_better_release() {
         assert_eq!(h.taken(), Vec::<String>::new(), "{way:?}");
         h.at(start + HOUR, Vec::new()).await;
         match way {
-            // The Feed hands B to the collecting Job.
+            // The Feed hands B to the choosing Job.
             Way::Feed => assert_eq!(h.taken(), ["Dune.S01E01.2160p.BluRay.x265-B"]),
             // A search is not run again while collecting: only A was found.
             Way::Search => assert_eq!(h.taken(), ["Dune.S01E01.2160p.BluRay.x265-A"]),
@@ -853,14 +849,14 @@ async fn a_profile_change_while_collecting_judges_again_and_moves_the_choice() {
         let start = now();
         h.at(start, vec![offer("A", "2160p", 30, start)]).await;
         assert_eq!(h.choose_at().await, Some(start + HOUR), "{way:?}");
-        let [before] = h.want().await.collecting.try_into().unwrap();
+        let [before] = h.want().await.choosing.try_into().unwrap();
         assert!(!before.on_target, "{way:?}: 15 GB/h is off p's target");
 
         let want = h.set_profile("q").await;
         assert_eq!(want.title.profile_id, Some(ProfileId::new("q")), "{way:?}");
         let choose_at = start + 30 * MINUTE;
         assert_eq!(h.choose_at().await, Some(choose_at), "{way:?}");
-        let [after] = h.want().await.collecting.try_into().unwrap();
+        let [after] = h.want().await.choosing.try_into().unwrap();
         assert!(after.on_target, "{way:?}: on q's target");
         assert_eq!(after.choose_at, date::timestamp(choose_at), "{way:?}");
         assert_eq!(h.last_change().await, "profile p → q · choosing", "{way:?}");
@@ -877,10 +873,10 @@ async fn a_profile_change_while_collecting_judges_again_and_moves_the_choice() {
     }
 }
 
-/// A collecting Job's Part reads `choosing` in `want_get` and `title_get`, as its Want
+/// A choosing Job's Part reads `choosing` in `want_get` and `title_get`, as its Want
 /// counts it (#827).
 #[tokio::test]
-async fn a_collecting_part_reads_choosing_as_its_want_counts_it() {
+async fn a_choosing_part_reads_choosing_as_its_want_counts_it() {
     let h = Harness::new(Way::Search, profile(json!([uhd()]), "1h")).await;
     let start = now();
     h.at(start, vec![offer("A", "2160p", 30, start)]).await;
@@ -1017,11 +1013,8 @@ async fn the_want_page_ranks_collected_releases_as_the_job_does() {
         let mut seeded = offer("B", "1080p", 10, start);
         seeded.seeders = Some(150);
         h.at(start, vec![large, seeded]).await;
-        let [collecting] = h.want().await.collecting.try_into().unwrap();
-        assert_eq!(
-            collecting.best, "Dune.S01E01.2160p.BluRay.x265-A",
-            "{way:?}"
-        );
+        let [choosing] = h.want().await.choosing.try_into().unwrap();
+        assert_eq!(choosing.best, "Dune.S01E01.2160p.BluRay.x265-A", "{way:?}");
         h.tick(start + HOUR).await;
         assert_eq!(h.taken(), ["Dune.S01E01.2160p.BluRay.x265-A"], "{way:?}");
     }
@@ -1074,9 +1067,9 @@ async fn the_want_page_ranks_by_indexer_priority_as_the_job_does() {
             .call("want_get", json!({ "want_id": want_id }))
             .await
             .unwrap();
-        let collecting = &got["want"]["collecting"][0];
-        assert_eq!(collecting["releases"], 2, "{case}");
-        assert_eq!(collecting["best"], json!(preferred.name), "{case}");
+        let choosing = &got["want"]["choosing"][0];
+        assert_eq!(choosing["releases"], 2, "{case}");
+        assert_eq!(choosing["best"], json!(preferred.name), "{case}");
         h.tick(start + HOUR).await;
         assert_eq!(h.taken(), [preferred.name.clone()], "{case}");
     }
@@ -1120,9 +1113,9 @@ async fn the_want_page_ranks_each_indexers_copy_as_the_job_does() {
         second.publish([rival.clone()]);
         h.at(start, vec![seeded]).await;
 
-        let [collecting] = h.want().await.collecting.try_into().unwrap();
-        assert_eq!(collecting.releases, 2, "{way:?}");
-        assert_eq!(collecting.best, rival.name, "{way:?}");
+        let [choosing] = h.want().await.choosing.try_into().unwrap();
+        assert_eq!(choosing.releases, 2, "{way:?}");
+        assert_eq!(choosing.best, rival.name, "{way:?}");
         h.tick(start + HOUR).await;
         assert_eq!(h.taken(), std::slice::from_ref(&rival.name), "{way:?}");
     }
@@ -1150,8 +1143,8 @@ async fn decide_the_job_and_the_want_page_rank_alike() {
         let h = Harness::new(way, profile(json!([{"resolution": "any"}]), "1h")).await;
         let start = now();
         h.at(start, releases.clone()).await;
-        let [collecting] = h.want().await.collecting.try_into().unwrap();
-        let shown: Vec<&String> = collecting.collected.iter().map(|r| &r.name).collect();
+        let [choosing] = h.want().await.choosing.try_into().unwrap();
+        let shown: Vec<&String> = choosing.collected.iter().map(|r| &r.name).collect();
         assert_eq!(shown, order, "the Want page, {way:?}");
         h.tick(start + HOUR).await;
         assert_eq!(
@@ -1198,7 +1191,7 @@ async fn keeping_the_best_hundred_keeps_the_release_the_job_would_take() {
                     h.at(at, page.to_vec()).await;
                 }
             }
-            // A collecting Job searches no more.
+            // A choosing Job searches no more.
             Way::Search => h.at(last, offers).await,
         }
         assert_eq!(h.collected().await, 100, "{way:?}");
@@ -1327,14 +1320,14 @@ async fn title_get_serves_a_held_episodes_running_upgrade() {
 
     h.set_title_profile("q").await;
     h.tick(start).await;
-    let collecting = get().await;
-    let jobs = collecting["jobs"].as_array().unwrap();
+    let choosing = get().await;
+    let jobs = choosing["jobs"].as_array().unwrap();
     assert_eq!(jobs.len(), 1);
-    assert_eq!(jobs[0]["want_id"], collecting["want"]["id"]);
+    assert_eq!(jobs[0]["want_id"], choosing["want"]["id"]);
     assert_eq!(jobs[0]["choose_at"], json!(date::timestamp(start + HOUR)));
-    assert_eq!(collecting["want"]["state"], "may_return");
+    assert_eq!(choosing["want"]["state"], "may_return");
     assert_eq!(
-        collecting["upgrading"], true,
+        choosing["upgrading"], true,
         "the Library card says Upgrading"
     );
     let plan = json!({ "title_id": h.title_id, "plan": true });
@@ -1619,7 +1612,7 @@ async fn a_profile_changed_mid_search_is_judged_again_before_anything_is_taken()
 }
 
 /// A Profile change that commits while a Feed poll judges under the old one: what the Feed
-/// brought the collecting Job is judged again under the new Profile, so the old
+/// brought the choosing Job is judged again under the new Profile, so the old
 /// `choose_after` cannot pull the choice earlier (#674).
 /// `Paused` blocks the poll's worker thread, so the Profile change needs the second one:
 /// with one worker this test hangs.

@@ -430,8 +430,8 @@ function collapse(events: LoggedEvent[]): LoggedEvent[] {
 function jobPhrase(job: JobSummary): string {
   const refused = job.refusals.length;
   if (job.state === "running") {
-    const collecting = job.choose_at && (job.stage === "search" || job.stage === "decide");
-    return collecting && job.choose_at ? `chooses ${shortTimeLabel(job.choose_at, Date.now())}` : "";
+    const choosing = job.choose_at && (job.stage === "search" || job.stage === "decide");
+    return choosing && job.choose_at ? `chooses ${shortTimeLabel(job.choose_at, Date.now())}` : "";
   }
   const last = job.last_step;
   if (job.state === "failed" && last) return endedReason(last);
@@ -495,11 +495,11 @@ function Steps({ job }: { job: JobSummary }) {
     `job_get:${job.id}:${job.updated_at}`,
     async () => {
       const { steps } = await call<JobGetOutput>("job_get", { job_id: job.id });
-      // An open Job collecting: its Releases as the Want page lists them.
+      // An open Job choosing: its Releases as the Want page lists them.
       if (job.state !== "running" || !job.choose_at || !job.want_id) return { steps };
       const { want } = await call<WantGetOutput>("want_get", { want_id: job.want_id }).catch(() => ({ want: undefined }));
-      const collecting = want?.collecting.find((one) => one.job_id === job.id);
-      return { steps, choosing: collecting && want ? { collecting, profileId: want.title.profile_id } : undefined };
+      const found = want?.choosing.find((one) => one.job_id === job.id);
+      return { steps, choosing: found && want ? { ...found, profileId: want.title.profile_id } : undefined };
     },
     false,
   );

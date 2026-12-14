@@ -40,7 +40,7 @@ pub struct WantDetail {
     /// first.
     pub missed: Vec<Missed>,
     /// Jobs collecting Releases better than what is held, to choose among at `choose_at`.
-    pub collecting: Vec<Collecting>,
+    pub choosing: Vec<Choosing>,
     /// The read-only Media path it waits on, while its `state` is `read_only`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub read_only_media_path: Option<MediaPathId>,
@@ -64,7 +64,7 @@ impl From<Want> for WantDetail {
             want,
             searched_at: None,
             missed: Vec::new(),
-            collecting: Vec::new(),
+            choosing: Vec::new(),
             read_only_media_path: None,
             out_date: None,
             not_searched: None,
@@ -101,9 +101,9 @@ impl NotSearched {
     }
 }
 
-/// A Job collecting for some of a Want's Parts: what it has seen and when it chooses.
+/// A Job choosing for some of a Want's Parts: what it has seen and when it chooses.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-pub struct Collecting {
+pub struct Choosing {
     pub job_id: JobId,
     /// RFC 3339, UTC.
     pub choose_at: String,
@@ -119,7 +119,7 @@ pub struct Collecting {
     pub collected: Vec<CollectedRelease>,
 }
 
-/// One Release a collecting Job has kept: one row per name, however many Indexers offer it.
+/// One Release a choosing Job has kept: one row per name, however many Indexers offer it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct CollectedRelease {
     pub name: String,
@@ -436,7 +436,7 @@ pub struct WantProgress {
     /// Out, and nothing running for it.
     pub missing: u32,
     pub searching: u32,
-    /// Searching, its Job collecting Releases to choose among at its `choose_at`.
+    /// Searching, its Job choosing among Releases at its `choose_at`.
     pub choosing: u32,
     pub downloading: u32,
     /// Its Release taken, its Download not started: not sent yet, or waiting in the client's
@@ -468,7 +468,7 @@ pub enum Judged {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PartActivity {
     pub state: PartState,
-    /// Searching, its Job collecting Releases to choose among.
+    /// Searching, its Job choosing among Releases.
     pub choosing: bool,
     /// Its Release taken and its Download not started.
     pub queued: bool,
@@ -486,8 +486,8 @@ pub struct PartActivity {
 /// What a Part's running Job and stored Download show, read for [`PartActivity::new`].
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct RunningJob {
-    /// Its running Job collects (`Job::collecting`).
-    pub collecting: bool,
+    /// Its running Job is choosing (`Job::choosing`).
+    pub choosing: bool,
     /// Its running Job holds a Release the client does not have yet.
     pub taken: bool,
     /// Its Download waits in the client's queue.
@@ -501,7 +501,7 @@ impl PartActivity {
         let shadowed = state == PartState::Searching && job.shadowed;
         Self {
             state,
-            choosing: state == PartState::Searching && job.collecting,
+            choosing: state == PartState::Searching && job.choosing,
             shadowed,
             queued: match state {
                 PartState::Searching => job.taken && !shadowed,

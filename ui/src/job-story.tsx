@@ -1,7 +1,7 @@
 // A Job's step results as tables: what was seen, ruled out and picked, then the steps after.
 // Ids and Step names stay in `job_get` for agents.
 import { ChoosingTable } from "./choosing";
-import type { Collecting, StepDetail, StepResult } from "./types";
+import type { Choosing, StepDetail, StepResult } from "./types";
 import {
   DECIDED_BY_WORDS,
   WANT_STATE_LABEL,
@@ -15,11 +15,12 @@ import {
 
 type Judged = Extract<StepDetail, { name: "judged" }>;
 type Chosen = Extract<StepDetail, { name: "chosen" }>;
-type CollectingStep = Extract<StepDetail, { name: "collecting" }>;
+// The stored step keeps its old name.
+type ChoosingStep = Extract<StepDetail, { name: "collecting" }>;
 type MissedStep = Extract<StepDetail, { name: "missed" }>;
 
-/** An open Job collecting, with its Want's Profile for the Level words. */
-export type Choosing = { collecting: Collecting; profileId: string | null };
+/** An open Job choosing, with its Want's Profile for the Level words. */
+export type ChoosingStory = Choosing & { profileId: string | null };
 
 /** One Release however many Trackers offered it: Decide judges each sighting alike. */
 type Offered = { name: string; trackers: string[]; step: StepResult; judged: Judged };
@@ -30,7 +31,7 @@ type Attempt = { steps: StepResult[] };
 /** Past this many rows, Seen starts folded. */
 const SEEN_OPEN = 12;
 
-export function JobStory({ steps, choosing }: { steps: StepResult[]; choosing?: Choosing }) {
+export function JobStory({ steps, choosing }: { steps: StepResult[]; choosing?: ChoosingStory }) {
   if (steps.length === 0) return <p className="muted story">No steps yet</p>;
   const attempts = split(steps);
   return (
@@ -60,11 +61,11 @@ function split(steps: StepResult[]): Attempt[] {
   return attempts;
 }
 
-function AttemptStory({ steps, choosing }: { steps: StepResult[]; choosing?: Choosing }) {
+function AttemptStory({ steps, choosing }: { steps: StepResult[]; choosing?: ChoosingStory }) {
   const offered = gather(steps);
   const chosenStep = steps.find((step) => step.detail?.name === "chosen");
   const chosen = chosenStep?.detail as Chosen | undefined;
-  const collecting = steps.find((step) => step.detail?.name === "collecting")?.detail as CollectingStep | undefined;
+  const choosingStep = steps.find((step) => step.detail?.name === "collecting")?.detail as ChoosingStep | undefined;
   const missed = steps.find((step) => step.detail?.name === "missed")?.detail as MissedStep | undefined;
   const picked = chosenStep && offered.find((o) => same(o.name, chosenStep.release_name));
   const ruledOut = offered.filter((o) => o.step.outcome !== "accepted");
@@ -109,12 +110,12 @@ function AttemptStory({ steps, choosing }: { steps: StepResult[]; choosing?: Cho
       {choosing ? (
         <>
           <h4>
-            Choosing <span className="muted">{shortTimeLabel(choosing.collecting.choose_at, Date.now())}</span>
+            Choosing <span className="muted">{shortTimeLabel(choosing.choose_at, Date.now())}</span>
           </h4>
-          <ChoosingTable collecting={choosing.collecting} profileId={choosing.profileId} />
+          <ChoosingTable choosing={choosing} profileId={choosing.profileId} />
         </>
       ) : (
-        collecting && (
+        choosingStep && (
           <>
             <h4>Choosing</h4>
             <table className="data stack">
@@ -129,13 +130,13 @@ function AttemptStory({ steps, choosing }: { steps: StepResult[]; choosing?: Cho
               <tbody>
                 <tr>
                   <td data-label="Best">
-                    <code className="release">{collecting.best}</code>
+                    <code className="release">{choosingStep.best}</code>
                   </td>
-                  <td data-label="Level">{collecting.level_name}</td>
+                  <td data-label="Level">{choosingStep.level_name}</td>
                   <td data-label="Releases" className="num">
-                    {collecting.releases}
+                    {choosingStep.releases}
                   </td>
-                  <td data-label="Chooses">{shortTimeLabel(collecting.choose_at, Date.now())}</td>
+                  <td data-label="Chooses">{shortTimeLabel(choosingStep.choose_at, Date.now())}</td>
                 </tr>
               </tbody>
             </table>

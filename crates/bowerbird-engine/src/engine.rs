@@ -304,7 +304,7 @@ pub enum MissingSearch {
     Due { missing: usize },
 }
 
-/// What [`Engine::search_and_decide`] judges and whether it may go on collecting.
+/// What [`Engine::search_and_decide`] judges and whether it may go on choosing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Judging {
     /// The Indexers' or the Feed's Releases with what was collected; collects when
@@ -312,7 +312,7 @@ enum Judging {
     Search,
     /// `choose_at` has come: chooses from what was collected.
     Choose,
-    /// The Profile changed while collecting: judges what was collected under the new one
+    /// The Profile changed while choosing: judges what was collected under the new one
     /// and chooses, or collects on with `choose_at` from its `choose_after`.
     NewProfile,
 }
@@ -696,7 +696,7 @@ impl Engine {
         self.tick_at(date::now_seconds()).await
     }
 
-    /// [`Engine::tick`] at `now`, Unix seconds: when a collecting Job chooses is measured
+    /// [`Engine::tick`] at `now`, Unix seconds: when a choosing Job chooses is measured
     /// against it.
     pub async fn tick_at(&self, now: i64) -> Result<(), StoreError> {
         if !self.inner.put_back.load(Ordering::Relaxed) {
@@ -1755,7 +1755,7 @@ impl Engine {
     }
 
     /// `title_set`, and `want_set` through [`Engine::set_profile`]. A new Profile is in effect
-    /// at once (BEHAVIORS.md 2.8): a Job collecting for the Title is judged again under it, which
+    /// at once (BEHAVIORS.md 2.8): a Job choosing for the Title is judged again under it, which
     /// chooses now or moves `choose_at`, and what [`search_now`] gives is searched like any
     /// search, through the Indexers' rate limits, not when the comb reaches it. `want_changed`
     /// says what it did when the Title has a Want, `title_changed` otherwise; a call that
@@ -1790,7 +1790,7 @@ impl Engine {
         }
     }
 
-    /// [`Engine::set_title`], or `None` with nothing written when a collecting Job it judged
+    /// [`Engine::set_title`], or `None` with nothing written when a choosing Job it judged
     /// again changed before its write: a Feed collected for it, or its Profile moved (#674).
     async fn try_set_title(
         &self,
@@ -1800,18 +1800,18 @@ impl Engine {
     ) -> Result<Option<(Title, Changed)>, OperationError> {
         let now = date::now_seconds();
         let id = title_id.clone();
-        let (before, parts, collecting) = self
+        let (before, parts, choosing) = self
             .inner
             .store
             .call(move |c| {
-                let mut collecting = Vec::new();
-                for row in job::collecting(c)? {
+                let mut choosing = Vec::new();
+                for row in job::choosing(c)? {
                     if row.job.title_id == id {
                         let seen = job::collected_ids(c, &row.job.part_ids)?;
-                        collecting.push((row, seen));
+                        choosing.push((row, seen));
                     }
                 }
-                Ok((want::title(c, &id)?, want::parts(c, &id)?, collecting))
+                Ok((want::title(c, &id)?, want::parts(c, &id)?, choosing))
             })
             .await?;
         let new_profile = change
@@ -1822,7 +1822,7 @@ impl Engine {
         if let Some(profile_id) = &new_profile {
             let mut judging = before.clone();
             judging.profile_id = Some(profile_id.clone());
-            for (running, seen) in collecting {
+            for (running, seen) in choosing {
                 let held: Vec<Part> = parts
                     .iter()
                     .filter(|part| running.job.part_ids.contains(&part.id))
@@ -1854,7 +1854,7 @@ impl Engine {
                 let transaction = c.transaction()?;
                 for (running, seen, _) in &rejudged {
                     // One that chose meanwhile keeps its choice, below.
-                    if job::get(&transaction, &running.job.id)?.job.collecting()
+                    if job::get(&transaction, &running.job.id)?.job.choosing()
                         && (job::judged_stale(
                             &transaction,
                             &running.job,
@@ -1884,7 +1884,7 @@ impl Engine {
                 let mut nudges = Vec::new();
                 for (running, _, transition) in rejudged {
                     // The worker may have chosen meanwhile; its choice stands.
-                    if !job::get(&transaction, &running.job.id)?.job.collecting() {
+                    if !job::get(&transaction, &running.job.id)?.job.choosing() {
                         continue;
                     }
                     match &transition.collect {
@@ -2164,7 +2164,7 @@ impl Engine {
     }
 
     /// Run again from the top after a restart: searching twice is harmless, and the step
-    /// results of a half-done run were never written. Once collecting, it searches no more:
+    /// results of a half-done run were never written. Once choosing, it searches no more:
     /// at `choose_at` it chooses from what it collected.
     async fn search_and_decide(
         &self,
@@ -2416,7 +2416,7 @@ impl Engine {
                     ),
                 );
                 step.release_name = Some(chosen.release.name.clone());
-                step.detail = Some(Box::new(StepDetail::Collecting {
+                step.detail = Some(Box::new(StepDetail::Choosing {
                     choose_at: at,
                     releases: acceptable,
                     best: chosen.release.name.clone(),
@@ -5682,7 +5682,7 @@ fn stop_reason(held: &[Part]) -> Option<&'static str> {
         .then_some("no Part it holds is wanted any more")
 }
 
-/// What judging a collecting Job again did, for `want_changed`, when it stopped collecting.
+/// What judging a choosing Job again did, for `want_changed`, when it stopped choosing.
 fn rejudged_words(transition: &Transition) -> String {
     match (transition.state, &transition.release) {
         (JobState::Running, Some(release)) => format!("taking {}", release.name),

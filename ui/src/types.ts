@@ -81,6 +81,25 @@ export type Change = {
   kind: string;
 };
 
+/** A Job choosing for some of a Want's Parts: what it has seen and when it chooses. */
+export type Choosing = {
+  /** The best of them now. */
+  best: string;
+  /** RFC 3339, UTC. */
+  choose_at: string;
+  /** Every Release kept so far, best first as the Job ranks them. */
+  collected: CollectedRelease[];
+  job_id: JobId;
+  /** The Level it meets, 1 best. */
+  level: number;
+  on_target: boolean;
+  /**
+   * Releases kept so far, each better than what is held; one name offered by several
+   * Indexers counts once.
+   */
+  releases: number;
+};
+
 export type Chosen = {
   parts: PartNumber[];
   seasonless?: boolean;
@@ -101,7 +120,7 @@ export type ClientState = "off" | "ready" | "down" | "refused" | "error";
 
 export type Codec = "xvid" | "divx" | "mpeg2" | "vc1" | "h264" | "h265" | "h266" | "av1";
 
-/** One Release a collecting Job has kept: one row per name, however many Indexers offer it. */
+/** One Release a choosing Job has kept: one row per name, however many Indexers offer it. */
 export type CollectedRelease = {
   /** Its size against the running time of the Parts it holds. */
   bytes_per_hour: number | null;
@@ -117,25 +136,6 @@ export type CollectedRelease = {
   published_at: string;
   /** Size per Part. */
   quality: Quality | null;
-};
-
-/** A Job collecting for some of a Want's Parts: what it has seen and when it chooses. */
-export type Collecting = {
-  /** The best of them now. */
-  best: string;
-  /** RFC 3339, UTC. */
-  choose_at: string;
-  /** Every Release kept so far, best first as the Job ranks them. */
-  collected: CollectedRelease[];
-  job_id: JobId;
-  /** The Level it meets, 1 best. */
-  level: number;
-  on_target: boolean;
-  /**
-   * Releases kept so far, each better than what is held; one name offered by several
-   * Indexers counts once.
-   */
-  releases: number;
 };
 
 export type ConfigAction = "create" | "update" | "delete";
@@ -166,7 +166,7 @@ export type DatedPart = {
    * absent where the source gives none, and the count stands in.
    */
   absolute: number | null;
-  /** Searching, its Job collecting Releases to choose among: its Want counts it `choosing`. */
+  /** Searching, its Job choosing among Releases: its Want counts it `choosing`. */
   choosing: boolean;
   id: PartId;
   /** An episode's name from the metadata source. */
@@ -522,7 +522,7 @@ export type Job = {
   /**
    * RFC 3339, UTC: when it chooses among the Releases it collects, set once something
    * better than what is held appeared. A running Job in Search or Decide with this set
-   * is collecting.
+   * is choosing.
    */
   choose_at: string | null;
   client_download_id: ClientDownloadId | null;
@@ -574,7 +574,7 @@ export type JobSummary = {
   /**
    * RFC 3339, UTC: when it chooses among the Releases it collects, set once something
    * better than what is held appeared. A running Job in Search or Decide with this set
-   * is collecting.
+   * is choosing.
    */
   choose_at: string | null;
   client_download_id: ClientDownloadId | null;
@@ -2916,7 +2916,7 @@ export type WantDetail = {
   /** RFC 3339, UTC. */
   added_at: string;
   /** Jobs collecting Releases better than what is held, to choose among at `choose_at`. */
-  collecting: Collecting[];
+  choosing: Choosing[];
   id: WantId;
   /**
    * RFC 3339, UTC: when the worker's match of a pending Want is due. Absent once matched
@@ -2956,7 +2956,7 @@ export type WantId = string;
 /** Where a Want stands: its Parts in scope, each counted once under its [`WantState`] word. */
 export type WantProgress = {
   available: number;
-  /** Searching, its Job collecting Releases to choose among at its `choose_at`. */
+  /** Searching, its Job choosing among Releases at its `choose_at`. */
   choosing: number;
   downloading: number;
   /** Out, and nothing running for it. */

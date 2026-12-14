@@ -203,7 +203,7 @@ pub(crate) fn best_first(judged: Vec<Judged>, priorities: &IndexerPriorities) ->
     accepted.into_iter().map(|(_, judged)| judged).collect()
 }
 
-/// What a collecting Job keeps of `accepted`: each with when it came out, by `published`,
+/// What a choosing Job keeps of `accepted`: each with when it came out, by `published`,
 /// and the choice `choose_after` seconds after the first of them.
 pub(crate) fn collect<'a>(
     accepted: impl IntoIterator<Item = &'a Judged>,

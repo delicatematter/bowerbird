@@ -28,7 +28,7 @@ struct Target {
     parts: Vec<Part>,
     /// The Parts a Release is judged for.
     wanted: Vec<PartId>,
-    /// The Job for `wanted`, as read, collecting, [`JobRow::unjudged`] or
+    /// The Job for `wanted`, as read, choosing, [`JobRow::unjudged`] or
     /// [`JobRow::fetching`]: what the Feed brings joins it.
     job: Option<JobRow>,
 }
@@ -366,7 +366,7 @@ impl Engine {
                 return Ok(started);
             };
             let ids: Vec<_> = judged.iter().map(|j| j.release.id.clone()).collect();
-            let collect = row.job.collecting().then(|| {
+            let collect = row.job.choosing().then(|| {
                 let published = |judged: &Judged| {
                     (judged.release.published_at.as_deref())
                         .and_then(date::seconds)
@@ -416,7 +416,7 @@ impl Engine {
                 return Ok(ids);
             };
             // A Job that chose or ended meanwhile keeps its choice.
-            if !latest.job.collecting() && !latest.unjudged() && !latest.fetching() {
+            if !latest.job.choosing() && !latest.unjudged() && !latest.fetching() {
                 return Ok(Vec::new());
             }
             // A Title without a Profile wants nothing.
@@ -499,7 +499,7 @@ impl Engine {
     }
 
     /// Every Title with missing Parts, files its open Want's Profile wants better than, or
-    /// files a done Want's could move up a Level, and every collecting Job, whose Parts the
+    /// files a done Want's could move up a Level, and every choosing Job, whose Parts the
     /// others leave out.
     async fn targets(&self) -> Result<Vec<Target>, StoreError> {
         let profiles = self.inner.plugins.profiles.clone();

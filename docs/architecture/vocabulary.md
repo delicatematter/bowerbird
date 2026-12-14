@@ -38,7 +38,7 @@ Columns: the term as prose uses it, the Rust type, and the `snake_case` form for
 | Level | `Level`, `LevelResolution`, `Fit`, `Level::takes_largest` | `levels[]`, `level`, `largest` | One rung of a Profile: a resolution and a range of Rates, `min` and `max`, with an optional `target`. Shown 1-based, counted from 0 in code. |
 | On target | `Fit::on_target` | `on_target` | Within the Profile's `tolerance` of its Level's target; a file on target is never replaced within its Level. |
 | Choose after | `Profile::choose_after`, `CompiledProfile::choose_after_seconds` | `choose_after` | How long after the first better release was published Bowerbird collects before it chooses. |
-| Collecting (shown as Choosing) | `Job::choose_at`, `job::Collected`, `WantDetail::collecting`, `Collecting`, `CollectedRelease` | `collecting`, `choose_at`, `collected_release`, `collected`, `indexers`, `bytes_per_hour` | A Job that found something better than what is held and gathers Releases until `choose_at`. |
+| Choosing | `Job::choosing`, `Job::choose_at`, `job::Collected`, `WantDetail::choosing`, `Choosing`, `CollectedRelease`, `StepDetail::Choosing` | `choosing`, `choose_at`, `collected_release`, `collected`, `indexers`, `bytes_per_hour` | A Job that found something better than what is held. It collects Releases until `choose_at`, then picks one. The stored step detail keeps its old name, `collecting`. |
 | Running time | `Running`, `PartMetadata::running_minutes`, `Measured` | `running_minutes`, `running` | A Part's length in minutes, or a held file's own as its container gives it; sizes are measured per hour of it. |
 | Tolerance | `Profile::tolerance` | `tolerance` | How far from the target still counts as On target. |
 | Library | `Library`, `LibraryId` | `library` | The one catalog of everything Bowerbird holds (invariant 1), and its Config item `config/library/library.yaml`. |
@@ -130,7 +130,7 @@ Rust `WantState` (`WantState::of`, from `WantFacts` and `WantProgress`), field `
 | Shadowed | `shadowed` | A Part's running Job holds a Shadow pick. |
 | Queued | `queued` | No Part downloading, and one whose Release is taken but not yet downloading. |
 | Processing | `processing` | A Part is processing. |
-| Choosing | `choosing` | A Job is collecting for a Part. |
+| Choosing | `choosing` | A Job is choosing for a Part. |
 | Searching | `searching` | A Part is searching. |
 | Missing | `missing` | A Part is missing. |
 | Not out yet | `unreleased` | Everything out is held, and a Part is not out yet. |

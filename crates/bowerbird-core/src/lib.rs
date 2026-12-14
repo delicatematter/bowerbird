@@ -72,7 +72,7 @@ pub use text_enum::UnknownVariant;
 pub use title::{ExternalIds, Kind, Namesakes, Numbering, Title};
 pub use torrent_hashes::TorrentHashes;
 pub use want::{
-    Announced, CollectedRelease, Collecting, FileNumbering, Judged, NotSearched, PartActivity,
+    Announced, Choosing, CollectedRelease, FileNumbering, Judged, NotSearched, PartActivity,
     PartChange, PartNumber, RunningJob, Scope, Selection, Want, WantDetail, WantFacts,
     WantProgress, WantState, counts_toward_done,
 };

@@ -93,7 +93,7 @@ pub struct Job {
     pub updated_at: String,
     /// RFC 3339, UTC: when it chooses among the Releases it collects, set once something
     /// better than what is held appeared. A running Job in Search or Decide with this set
-    /// is collecting.
+    /// is choosing.
     pub choose_at: Option<String>,
     /// RFC 3339, UTC: when its Release was picked in Shadow and recorded, not fetched. A
     /// running Job at Fetch with this set waits.
@@ -101,7 +101,7 @@ pub struct Job {
 }
 
 impl Job {
-    pub fn collecting(&self) -> bool {
+    pub fn choosing(&self) -> bool {
         self.state == JobState::Running
             && matches!(self.stage, Stage::Search | Stage::Decide)
             && self.choose_at.is_some()
@@ -297,7 +297,9 @@ pub enum StepDetail {
     },
     /// Something better than what is held appeared: the Job collects what else appears
     /// and chooses at `choose_at`.
-    Collecting {
+    // Stored in `step_result` under its old name, which stays.
+    #[serde(rename = "collecting")]
+    Choosing {
         /// RFC 3339, UTC.
         choose_at: String,
         /// Distinct Releases that meet a Level and are better, collected so far.
@@ -397,7 +399,7 @@ pub(crate) struct JobRow {
     pub shadowed_over: Vec<MediaFileId>,
 }
 
-/// A Release a collecting Job keeps for one of its Parts until it chooses.
+/// A Release a choosing Job keeps for one of its Parts until it chooses.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub(crate) struct Collected {
     pub release: Release,
@@ -1676,26 +1678,26 @@ pub(crate) fn forget_collected(
     Ok(())
 }
 
-/// Running, in Search or Decide, with a choice set: `Job::collecting`, in SQL over `job`.
-const COLLECTING: &str = "json_extract(job.body, '$.state') = 'running'
+/// Running, in Search or Decide, with a choice set: `Job::choosing`, in SQL over `job`.
+const CHOOSING: &str = "json_extract(job.body, '$.state') = 'running'
     AND json_extract(job.body, '$.choose_at') IS NOT NULL
     AND json_extract(job.body, '$.stage') IN ('search', 'decide')";
 
-/// Forgets what no collecting Job holds any more, as when a Job ended outside `apply`.
+/// Forgets what no choosing Job holds any more, as when a Job ended outside `apply`.
 pub(crate) fn forget_stale_collected(connection: &Connection) -> Result<usize, StoreError> {
     Ok(connection.execute(
         &format!(
             "DELETE FROM collected_release WHERE part_id NOT IN (
                  SELECT job_part.part_id FROM job_part JOIN job ON job.id = job_part.job_id
-                 WHERE {COLLECTING})"
+                 WHERE {CHOOSING})"
         ),
         [],
     )?)
 }
 
-/// Running Jobs that are collecting.
-pub(crate) fn collecting(connection: &Connection) -> Result<Vec<JobRow>, StoreError> {
-    rows(connection, &format!("WHERE {COLLECTING} ORDER BY id"), [])
+/// Running Jobs that are choosing.
+pub(crate) fn choosing(connection: &Connection) -> Result<Vec<JobRow>, StoreError> {
+    rows(connection, &format!("WHERE {CHOOSING} ORDER BY id"), [])
 }
 
 /// [`JobRow::unjudged`], in SQL over `job`.
@@ -1709,12 +1711,12 @@ const FETCHING: &str = "json_extract(job.body, '$.state') = 'running'
     AND json_extract(job.body, '$.stage') = 'fetch'
     AND json_extract(job.body, '$.release') IS NOT NULL";
 
-/// Running Jobs a Feed's Release joins: collecting, [`JobRow::unjudged`] or
+/// Running Jobs a Feed's Release joins: choosing, [`JobRow::unjudged`] or
 /// [`JobRow::fetching`].
 pub(crate) fn joinable(connection: &Connection) -> Result<Vec<JobRow>, StoreError> {
     rows(
         connection,
-        &format!("WHERE ({COLLECTING}) OR ({UNJUDGED}) OR ({FETCHING}) ORDER BY id"),
+        &format!("WHERE ({CHOOSING}) OR ({UNJUDGED}) OR ({FETCHING}) ORDER BY id"),
         [],
     )
 }
@@ -1821,6 +1823,18 @@ mod tests {
         add_replaced(&mut replaced, file("tv"));
         add_replaced(&mut replaced, file("tv-4k"));
         assert_eq!(replaced, vec![file("tv"), file("tv-4k")]);
+    }
+
+    /// A stored step of a choosing Job, as the kept store holds it, reads back and is written
+    /// again under the same stored name.
+    #[test]
+    fn a_kept_choosing_step_reads_and_keeps_its_stored_name() {
+        let body = r#"{"id":"step_result_0VdiYHxRNZ87wngKF","job_id":"job_0VdiYHxQU2XywSZjz","stage":"decide","step":"rule chain","outcome":"accepted","reason":"made up","error_kind":"unavailable","release_name":"Salt.Meridian.2021.1080p.WEB-DL-GRP","detail":{"name":"collecting","choose_at":"2026-12-13T05:00:00Z","releases":2,"best":"Salt.Meridian.2021.1080p.BluRay-GRP","level_name":"level 1, 1080p"},"happened_at":"2026-12-13T20:46:54Z"}"#;
+        let step: StepRecord = record::decode("step_result", "kept", body).unwrap();
+        let Some(detail @ StepDetail::Choosing { releases: 2, .. }) = &step.step.detail else {
+            panic!("{:?}", step.step.detail);
+        };
+        assert_eq!(serde_json::to_value(detail).unwrap()["name"], "collecting");
     }
 
     fn ranking() -> Ranking {
@@ -2083,7 +2097,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_collecting_jobs_releases_survive_a_restart() {
+    async fn a_choosing_jobs_releases_survive_a_restart() {
         let dir = tempfile::tempdir().unwrap();
         let kept = |name: &str, level: usize, distance: Option<u64>| Collected {
             release: release(name),
@@ -2104,7 +2118,7 @@ mod tests {
             .call(move |c| {
                 let (id, part_id) = started(c)?;
                 let job = get(c, &id)?.job;
-                let collecting = Transition {
+                let choosing = Transition {
                     collect: Some(Collect {
                         choose_at: 1_781_300_000,
                         releases: written,
@@ -2113,7 +2127,7 @@ mod tests {
                     }),
                     ..transition(Stage::Decide)
                 };
-                apply(c, &job, collecting, None, 1_781_258_115)?;
+                apply(c, &job, choosing, None, 1_781_258_115)?;
                 Ok(part_id)
             })
             .await
@@ -2121,7 +2135,7 @@ mod tests {
         drop(store);
 
         let (jobs, collected) = testing::store(&dir)
-            .call(move |c| Ok((collecting(c)?, collected(c, &[part_id], &ranking())?)))
+            .call(move |c| Ok((choosing(c)?, collected(c, &[part_id], &ranking())?)))
             .await
             .unwrap();
         assert_eq!(jobs.len(), 1);

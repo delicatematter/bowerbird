@@ -1,9 +1,9 @@
-// A collecting Job's Releases, best first: on the Want page and in an open Job's story.
+// A choosing Job's Releases, best first: on the Want page and in an open Job's story.
 import { useChoices } from "./common";
-import type { Collecting, ProfileSummary } from "./types";
+import type { Choosing, ProfileSummary } from "./types";
 import { levelWords, perHourWithin, qualityLead, sizeLabel, timeLabel } from "./words";
 
-export function ChoosingTable({ collecting, profileId }: { collecting: Collecting; profileId: string | null }) {
+export function ChoosingTable({ choosing, profileId }: { choosing: Choosing; profileId: string | null }) {
   const choices = useChoices();
   const profile: ProfileSummary | undefined =
     choices.status === "ready" ? choices.value.profiles.find((p) => p.id === profileId) : undefined;
@@ -25,7 +25,7 @@ export function ChoosingTable({ collecting, profileId }: { collecting: Collectin
         </tr>
       </thead>
       <tbody>
-        {collecting.collected.map((seen, at) => (
+        {choosing.collected.map((seen, at) => (
           <tr key={seen.name}>
             <td className="release-name" data-label="Release">
               <code className="release">{seen.name}</code>

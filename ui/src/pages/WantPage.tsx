@@ -24,7 +24,7 @@ import { ProfileSetting } from "../profile-select";
 import { Link, navigate } from "../router";
 import { ScopePicker, ScopePreview, episodesOf, type Episode } from "../scope";
 import type {
-  Collecting,
+  Choosing,
   Part,
   Refusal,
   RefusalClearOutput,
@@ -182,8 +182,8 @@ export function WantPage({ wantId }: { wantId: string }) {
 
       {!want.matched && <MatchPicker want={want} onMatched={() => refresh()} />}
 
-      {want.collecting.map((collecting) => (
-        <Choosing key={collecting.job_id} collecting={collecting} profileId={want.title.profile_id} />
+      {want.choosing.map((choosing) => (
+        <ChoosingPanel key={choosing.job_id} choosing={choosing} profileId={want.title.profile_id} />
       ))}
 
       {got.downloads.length > 0 && (
@@ -257,7 +257,7 @@ function WantActions({ want, onChanged }: { want: Want; onChanged: (want: Want) 
 function Facts(props: { want: WantDetail; files: number; minutes?: number | null; children: ReactNode }) {
   const { want, files, minutes, children } = props;
   const now = useNow();
-  const choosing = want.collecting[0];
+  const choosing = want.choosing[0];
   return (
     <dl className="facts">
       <dt>State</dt>
@@ -312,11 +312,11 @@ function Facts(props: { want: WantDetail; files: number; minutes?: number | null
   );
 }
 
-function Choosing({ collecting, profileId }: { collecting: Collecting; profileId: string | null }) {
+function ChoosingPanel({ choosing, profileId }: { choosing: Choosing; profileId: string | null }) {
   return (
     <section className="panel">
       <h2>Choosing</h2>
-      <ChoosingTable collecting={collecting} profileId={profileId} />
+      <ChoosingTable choosing={choosing} profileId={profileId} />
     </section>
   );
 }

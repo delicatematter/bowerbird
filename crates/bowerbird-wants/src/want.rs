@@ -15,7 +15,7 @@ use bowerbird_core::plugin::{
 use bowerbird_core::tag::classify;
 use bowerbird_core::title::comparable;
 use bowerbird_core::{
-    AbsoluteNumbers, Announced, Caller, CollectedRelease, Collecting, Event, EventBus, ExternalIds,
+    AbsoluteNumbers, Announced, Caller, Choosing, CollectedRelease, Event, EventBus, ExternalIds,
     FileNumbering, Judged, Kind, LoggedEvent, Missed, Namesakes, NotSearched, Part, PartActivity,
     PartChange, PartNumber, PartState, Resolution, RunningJob, Scope, Selection, Tag, TagOrigin,
     Title, Want, WantDetail, WantFacts, WantProgress, WantState, WarningKind, counts_toward_done,
@@ -562,7 +562,7 @@ pub fn ask_again(
     Ok((changed, Some(change)))
 }
 
-/// Gives an open Want another Profile as `want_set` does: Jobs collecting for it are judged
+/// Gives an open Want another Profile as `want_set` does: Jobs choosing for it are judged
 /// again and its missing Parts searched. Answers the Want and its `want_changed` change. The
 /// engine area gives it: only it judges and searches.
 pub type SetProfileOf = Arc<
@@ -828,9 +828,9 @@ pub fn with_missed(connection: &Connection, wants: &mut [WantDetail]) -> Result<
     Ok(())
 }
 
-/// Fills `collecting` from the engine's collecting Jobs for each Want's Title, ranked as
+/// Fills `choosing` from the engine's choosing Jobs for each Want's Title, ranked as
 /// the Job ranks them.
-pub fn with_collecting(
+pub fn with_choosing(
     connection: &Connection,
     priorities: &IndexerPriorities,
     wants: &mut [WantDetail],
@@ -862,7 +862,7 @@ pub fn with_collecting(
                 Ok((row.get::<_, JobId>(0)?, row.get::<_, String>(1)?))
             })?
             .collect::<Result<Vec<_>, _>>()?;
-        want.collecting.clear();
+        want.choosing.clear();
         for (job_id, choose_at) in found {
             let mut ranked = kept
                 .query_map([&job_id], |row| {
@@ -920,7 +920,7 @@ pub fn with_collecting(
             let Some(best) = collected.first() else {
                 continue;
             };
-            want.collecting.push(Collecting {
+            want.choosing.push(Choosing {
                 job_id,
                 choose_at,
                 releases: u32::try_from(collected.len()).unwrap_or(u32::MAX),
@@ -946,7 +946,7 @@ pub fn activity(
     title_id: &TitleId,
 ) -> Result<HashMap<PartId, PartActivity>, StoreError> {
     let status = read_title(connection, title_id)?.status;
-    // A Job's `Job::collecting`, and one in Fetch that has not reached the client.
+    // A Job's `Job::choosing`, and one in Fetch that has not reached the client.
     let mut statement = connection.prepare(&format!(
         "SELECT part.id, part.body,
              EXISTS (SELECT 1 FROM job_part JOIN job ON job.id = job_part.job_id
@@ -965,7 +965,7 @@ pub fn activity(
     ))?;
     let rows = statement.query_map([title_id], |row| {
         let job = RunningJob {
-            collecting: row.get(2)?,
+            choosing: row.get(2)?,
             taken: row.get(3)?,
             in_queue: row.get(4)?,
             shadowed: row.get(5)?,
@@ -4758,7 +4758,7 @@ mod tests {
         assert_eq!(seen, expected, "{steps:?}");
     }
 
-    /// #368: a show with Parts in mixed states reads as the first that holds, a collecting
+    /// #368: a show with Parts in mixed states reads as the first that holds, a choosing
     /// Job and a queued Download included, in `want_get` and `title_list` alike.
     #[tokio::test]
     async fn a_show_reads_as_the_first_state_its_parts_are_in() {

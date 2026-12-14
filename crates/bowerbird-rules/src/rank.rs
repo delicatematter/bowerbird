@@ -57,7 +57,7 @@ pub struct Rank {
 }
 
 impl Rank {
-    /// A Release a collecting Job kept, named `name`. Kept per Part, so the Parts rung
+    /// A Release a choosing Job kept, named `name`. Kept per Part, so the Parts rung
     /// ties at 0.
     pub fn collected(
         kind: Kind,

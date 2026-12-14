@@ -57,8 +57,8 @@ CREATE TABLE IF NOT EXISTS release_seen (
 
 CREATE INDEX IF NOT EXISTS release_seen_seen_at ON release_seen (seen_at);
 
--- Releases a collecting Job keeps for each of its Parts until it chooses; `body` is its
--- `CollectedRecord`. Emptied when the Job chooses or ends, and swept of rows no collecting Job
+-- Releases a choosing Job keeps for each of its Parts until it chooses; `body` is its
+-- `CollectedRecord`. Emptied when the Job chooses or ends, and swept of rows no choosing Job
 -- holds; at most 100 per Part.
 CREATE TABLE IF NOT EXISTS collected_release (
     part_id TEXT NOT NULL REFERENCES part (id),
