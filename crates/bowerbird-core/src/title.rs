@@ -42,13 +42,18 @@ pub enum Numbering {
 impl Numbering {
     /// `daily` before `anime`; a film is always `Seasons`.
     pub fn of(kind: Kind, tags: &[Tag]) -> Self {
-        let has = |tag: &str| kind.is_show() && tags.iter().any(|t| t.as_str() == tag);
-        if has("daily") {
-            Self::AirDate
-        } else if has("anime") {
-            Self::Absolute
-        } else {
-            Self::Seasons
+        [Self::AirDate, Self::Absolute]
+            .into_iter()
+            .find(|numbering| kind.is_show() && numbering.tag().is_some_and(|t| tags.contains(&t)))
+            .unwrap_or(Self::Seasons)
+    }
+
+    /// The Tag that gives a show this numbering.
+    pub fn tag(self) -> Option<Tag> {
+        match self {
+            Self::AirDate => Tag::new("daily"),
+            Self::Absolute => Tag::new("anime"),
+            Self::Seasons => None,
         }
     }
 }

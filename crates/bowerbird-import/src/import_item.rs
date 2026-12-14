@@ -452,7 +452,7 @@ fn add_tags(
 
 #[cfg(test)]
 mod tests {
-    use bowerbird_core::{ExternalIds, Kind};
+    use bowerbird_core::{ExternalIds, Kind, Numbering};
 
     use super::*;
     use crate::monitored::{EpisodeMonitoring, SeasonMonitoring, ShowMonitoring};
@@ -734,7 +734,7 @@ mod tests {
     fn scan(connection: &Connection, name: &str, episodes: &[(&str, u32)]) {
         let show = media_file::FoundShow {
             folder: LibraryPath::new("Copper Street US"),
-            kind: Kind::Show,
+            numbering: Numbering::Seasons,
             name: name.into(),
             year: None,
             episodes: episodes

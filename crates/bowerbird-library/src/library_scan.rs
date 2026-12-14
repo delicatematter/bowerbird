@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use bowerbird_core::id::{MediaPathId, PartId, ProfileId, TitleId};
 use bowerbird_core::plugin::{Container, ContainerReader, Parser, ReadFailure, Unchecked};
 use bowerbird_core::{
-    CallContext, ConfigKind, ErrorKind, Event, EventBus, Kind, Library, Limit, LoggedEvent, Nudge,
+    CallContext, ConfigKind, ErrorKind, Event, EventBus, Library, Limit, LoggedEvent, Nudge,
     Numbering, Offset, Operation, OperationError, Page, ParsedRelease, PartState, Resolution,
     WarningKind,
 };
@@ -1623,12 +1623,7 @@ fn show_folder(media_path: &Path, name: &str, inside: Vec<Entry>, walked: &mut W
     episodes.sort_by(|a, b| a.path.cmp(&b.path));
     walked.shows.push(FoundShow {
         folder: LibraryPath::new(name),
-        // #928: write Kind `show` and the numbering's Tag instead.
-        kind: match numbering {
-            Numbering::AirDate => Kind::DailyShow,
-            Numbering::Absolute => Kind::Anime,
-            Numbering::Seasons => Kind::Show,
-        },
+        numbering,
         name: show,
         year,
         episodes,
@@ -1636,7 +1631,7 @@ fn show_folder(media_path: &Path, name: &str, inside: Vec<Entry>, walked: &mut W
 }
 
 /// How a new Title's files are numbered, from what the names say. A wrong guess costs
-/// little: the Want and the match set the Kind and Tags.
+/// little: a person removes the Tag.
 fn show_numbering(files: &[EpisodeFile]) -> Numbering {
     let mut unnumbered = files.iter().filter(|file| file.parsed.numbers.is_empty());
     if unnumbered.clone().any(|f| f.parsed.air_date.is_some()) {
@@ -1685,7 +1680,7 @@ fn entries(dir: &Path) -> io::Result<Vec<Entry>> {
 mod tests {
     use bowerbird_core::id::{ProfileId, TitleId};
     use bowerbird_core::plugin::{Container, PartMetadata, Picture, ReleaseDates, TitleMetadata};
-    use bowerbird_core::{EventBus, Kind, PartNumber, PartState, Scope};
+    use bowerbird_core::{EventBus, Kind, PartNumber, PartState, Scope, Tag};
     use bowerbird_core::{ExternalIds, FileNumbering};
     use bowerbird_store::want::{self, NewWant};
 
@@ -3276,22 +3271,22 @@ mod tests {
                 Err(reason) => assert_eq!(unmatched.map(|u| u.reason), Some(*reason), "{path}"),
             }
         }
-        let kinds: Vec<(&str, Kind)> = walked
+        let numbering: Vec<(&str, Numbering)> = walked
             .shows
             .iter()
-            .map(|show| (show.name.as_str(), show.kind))
+            .map(|show| (show.name.as_str(), show.numbering))
             .collect();
         assert_eq!(
-            kinds,
+            numbering,
             [
-                ("Copper Street", Kind::Show),
-                ("Fargo", Kind::Show),
-                ("Frieren", Kind::Anime),
-                ("Harbour Lights", Kind::Show),
-                ("Mixed", Kind::Show),
-                ("Severance", Kind::Show),
-                ("The Daily Show", Kind::DailyShow),
-                ("The Office (US)", Kind::Show),
+                ("Copper Street", Numbering::Seasons),
+                ("Fargo", Numbering::Seasons),
+                ("Frieren", Numbering::Absolute),
+                ("Harbour Lights", Numbering::Seasons),
+                ("Mixed", Numbering::Seasons),
+                ("Severance", Numbering::Seasons),
+                ("The Daily Show", Numbering::AirDate),
+                ("The Office (US)", Numbering::Seasons),
             ]
         );
         let lost = walked
@@ -3324,9 +3319,9 @@ mod tests {
         }
     }
 
-    fn show_want(kind: Kind, name: &str, year: u16) -> NewWant {
+    fn show_want(name: &str, year: u16) -> NewWant {
         NewWant {
-            kind,
+            kind: Kind::Show,
             name: name.into(),
             year: Some(year),
             ids: bowerbird_core::ExternalIds::default(),
@@ -3397,7 +3392,7 @@ mod tests {
         );
         // Season 1 has three: absolute 4 is S02E01.
         let frieren = metadata(
-            Kind::Anime,
+            Kind::Show,
             "Frieren: Beyond Journey's End",
             2023,
             vec![
@@ -3410,7 +3405,7 @@ mod tests {
             ],
         );
         let daily = metadata(
-            Kind::DailyShow,
+            Kind::Show,
             "The Daily Show",
             1996,
             vec![
@@ -3426,10 +3421,10 @@ mod tests {
         let parts = store
             .call(move |connection| {
                 let mut found = Vec::new();
-                for (want, metadata) in [
-                    (show_want(Kind::Show, "Severance", 2022), severance),
-                    (show_want(Kind::Anime, "Frieren", 2023), frieren),
-                    (show_want(Kind::DailyShow, "The Daily Show", 1996), daily),
+                for (want, metadata, guessed) in [
+                    (show_want("Severance", 2022), severance, None),
+                    (show_want("Frieren", 2023), frieren, Some("anime")),
+                    (show_want("The Daily Show", 1996), daily, Some("daily")),
                 ] {
                     let want = want::add(connection, &EventBus::default(), want, "local")?;
                     assert!(
@@ -3439,7 +3434,10 @@ mod tests {
                     );
                     let bus = EventBus::default();
                     let want = want::match_title(connection, &bus, &want.id, &metadata, day, None)?;
-                    assert_eq!(want.title.kind, metadata.kind);
+                    assert_eq!(want.title.kind, Kind::Show);
+                    // The scan's guess is added, so the match's Classifier keeps it.
+                    let numbering = want.title.numbering().tag();
+                    assert_eq!(numbering.as_ref().map(Tag::as_str), guessed);
                     for part in want::parts(connection, &want.title.id)? {
                         let files = media_file::live(connection, &part.id)?;
                         let paths: Vec<String> =

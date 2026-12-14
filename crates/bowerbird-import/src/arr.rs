@@ -6,7 +6,7 @@ use std::fmt;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use bowerbird_core::{ErrorKind, ExternalIds, Kind, OperationError, PartNumber};
+use bowerbird_core::{ErrorKind, ExternalIds, Kind, Numbering, OperationError, PartNumber};
 use bowerbird_http::{HttpClient, HttpError, MAX_LIST_BYTES, RateLimitKey, read_body};
 use futures::{Stream, StreamExt};
 use reqwest::{Method, StatusCode, Url};
@@ -272,7 +272,7 @@ fn show(
     series: Series,
     episodes: Vec<Episode>,
     files: Vec<EpisodeFile>,
-    tags: Vec<String>,
+    mut tags: Vec<String>,
 ) -> SourceItem {
     let mut seasons: Vec<SeasonMonitoring> = series
         .seasons
@@ -321,18 +321,24 @@ fn show(
             })
         })
         .collect();
-    let kind = match series.series_type.as_deref() {
-        Some("anime") => Kind::Anime,
-        Some("daily") => Kind::DailyShow,
-        _ => Kind::Show,
+    // Sonarr's series type becomes the numbering Tag.
+    let numbering = match series.series_type.as_deref() {
+        Some("daily") => Numbering::AirDate.tag(),
+        Some("anime") => Numbering::Absolute.tag(),
+        _ => None,
     };
+    if let Some(tag) = numbering.map(|tag| tag.as_str().to_owned())
+        && !tags.contains(&tag)
+    {
+        tags.push(tag);
+    }
     // Sonarr v3 has no monitorNewItems; it monitors new seasons of a monitored show.
     let follow = series
         .monitor_new_items
         .as_deref()
         .is_none_or(|items| items == "all");
     SourceItem {
-        kind,
+        kind: Kind::Show,
         name: series.title,
         year: year(series.year),
         ids: ExternalIds {
@@ -456,7 +462,9 @@ mod tests {
     use std::collections::BTreeSet;
     use std::path::Path;
 
-    use bowerbird_core::{Scope, Selection};
+    use bowerbird_core::plugin::{TitleFacts, TitleMetadata};
+    use bowerbird_core::{EventBus, Scope, Selection};
+    use bowerbird_store::want;
 
     use bowerbird_core::id::{MediaPathId, ProfileId};
 
@@ -575,7 +583,20 @@ mod tests {
             .into_iter()
             .map(|one| show(one, Vec::new(), Vec::new(), Vec::new()))
             .collect();
-        assert_eq!(count(&shows, |s| s.kind != Kind::Show), 0, "all standard");
+        assert_eq!(count(&shows, |s| s.kind != Kind::Show), 0);
+        let tagged: Vec<(&str, &[String])> = shows
+            .iter()
+            .filter(|s| !s.tags.is_empty())
+            .map(|s| (s.name.as_str(), s.tags.as_slice()))
+            .collect();
+        assert_eq!(
+            tagged,
+            [
+                ("The Nightly Example", &["daily".to_owned()][..]),
+                ("Weekend Example", &["anime".to_owned()][..]),
+            ],
+            "by series type"
+        );
         assert_eq!(count(&shows, |s| s.ids.tvdb_id.is_none()), 0);
         assert_eq!(count(&shows, |s| s.ids.tmdb_id.is_none()), 1, "tmdbId 0");
         assert_eq!(count(&shows, |s| s.ids.imdb_id.is_none()), 1, "no imdbId");
@@ -584,6 +605,71 @@ mod tests {
         assert!(
             !cartoons.show.as_ref().unwrap().follow,
             "monitorNewItems none"
+        );
+    }
+
+    /// Sonarr's daily and anime series come in as shows with that Tag, which a refresh keeps.
+    #[tokio::test]
+    async fn a_daily_and_an_anime_series_import_as_shows_with_the_tag() {
+        let sonarr = arr(ImportSource::Sonarr).await;
+        let listed = sonarr.list().await.unwrap();
+        let items: Vec<SourceItem> = listed
+            .series
+            .into_iter()
+            .filter(|one| [189, 242].contains(&one.id))
+            .map(|one| show(one, Vec::new(), Vec::new(), Vec::new()))
+            .collect();
+        let dir = tempfile::tempdir().unwrap();
+        let store = bowerbird_store::testing::store(&dir);
+        let numbered = store
+            .call(move |connection| {
+                let mut numbered = Vec::new();
+                for item in &items {
+                    let transaction = connection.transaction()?;
+                    let profile = ProfileId::new("hd");
+                    crate::import_item::import_item(
+                        &transaction,
+                        item,
+                        &[],
+                        &[],
+                        &profile,
+                        "local",
+                    )?;
+                    transaction.commit()?;
+                    let title =
+                        want::find(connection, Kind::Show, &item.name, item.year, &item.ids)?
+                            .expect("imported");
+                    let metadata = TitleMetadata {
+                        kind: Kind::Show,
+                        name: item.name.clone(),
+                        year: item.year,
+                        ids: item.ids.clone(),
+                        parts: Vec::new(),
+                        poster: None,
+                        aliases: Vec::new(),
+                        original_name: None,
+                        overview: None,
+                        status: None,
+                        facts: TitleFacts::default(),
+                    };
+                    let bus = EventBus::default();
+                    let day = "2026-12-13";
+                    want::refresh_title(connection, &bus, &title.id, &metadata, day)?;
+                    let title = want::title(connection, &title.id)?;
+                    let tag = title.numbering().tag().map(|tag| tag.as_str().to_owned());
+                    numbered.push((title.name, title.kind, tag));
+                }
+                Ok(numbered)
+            })
+            .await
+            .unwrap();
+        let tagged = |name: &str, tag: &str| (name.to_owned(), Kind::Show, Some(tag.to_owned()));
+        assert_eq!(
+            numbered,
+            [
+                tagged("The Nightly Example", "daily"),
+                tagged("Weekend Example", "anime"),
+            ]
         );
     }
 

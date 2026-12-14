@@ -7,9 +7,11 @@ use std::path::Path;
 use bowerbird_core::FileNumbering;
 use bowerbird_core::id::{MediaFileId, MediaPathId, PartId, TitleId};
 use bowerbird_core::plugin::{Container, Unchecked, unchecked};
-use bowerbird_core::{ExternalIds, Kind, Part, PartState, Quality, Resolution, Revision, date};
+use bowerbird_core::{
+    ExternalIds, Kind, Numbering, Part, PartState, Quality, Resolution, Revision, TagOrigin, date,
+};
 use bowerbird_store::record::{decode, encode};
-use bowerbird_store::{StoreError, Tables, want};
+use bowerbird_store::{StoreError, Tables, tag, want};
 use rusqlite::{Connection, OptionalExtension, Params};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -74,8 +76,8 @@ pub struct FoundShow {
     /// The show folder. Its adopted files lead to its Title, whose name a match may have
     /// changed from the folder's.
     pub folder: LibraryPath,
-    /// Used only when the scan creates the Title.
-    pub kind: Kind,
+    /// As the file names say; its Tag goes on a Title only the scan creates.
+    pub numbering: Numbering,
     pub name: String,
     pub year: Option<u16>,
     pub episodes: Vec<FoundEpisode>,
@@ -221,12 +223,15 @@ pub fn adopt(
                         Some(id) => Some((id, false)),
                         None => want::title_for(
                             connection,
-                            show.kind,
+                            Kind::Show,
                             &show.name,
                             show.year,
                             &ExternalIds::default(),
                         )?,
                     };
+                    if let (Some((id, true)), Some(tag)) = (&found, show.numbering.tag()) {
+                        tag::set(connection, id, &tag, TagOrigin::Added)?;
+                    }
                     let Some((id, created)) = found else {
                         adoption.leave(episode.path, Unmatchable::Removed);
                         removed = true;
