@@ -1,6 +1,8 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::sync::Arc;
 use std::time::Duration;
 
+use bowerbird_core::SeedingRule;
 use bowerbird_core::id::{
     IndexerId, JobId, MediaPathId, PartId, ProfileId, RefusalId, TitleId, WantId, WarningId,
 };
@@ -22,11 +24,11 @@ use rusqlite::Connection;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::download_settings::DownloadSettings;
 use crate::engine::{Changed, Engine, judge_held, wanting_a_higher_level, wanting_better};
 use crate::feed::Feed;
 use crate::job::{self, Job, JobRow, JobState, StepResult};
 use crate::match_attempt::{self, MatchAttempt};
+use crate::plugins::SeedingRules;
 use crate::refusal::{self, Refusal};
 use crate::seeding;
 
@@ -158,7 +160,7 @@ impl Operation for DownloadList {
             Ok(listed) => listed,
             Err(error) => return Ok(none(ClientState::of(&error), Some(error.message))),
         };
-        let settings = self.engine.inner.downloads.clone();
+        let rules = Arc::clone(&self.engine.inner.plugins.seeding_rules);
         // The client lists in no set order; pages need one.
         listed.sort_by(|a, b| {
             (&a.name, a.client_download_id.as_str()).cmp(&(&b.name, b.client_download_id.as_str()))
@@ -169,7 +171,7 @@ impl Operation for DownloadList {
             .engine
             .inner
             .store
-            .call(move |connection| held_by(connection, &settings, listed))
+            .call(move |connection| held_by(connection, &*rules, listed))
             .await?;
         Ok(DownloadListOutput {
             client: ClientState::Ready,
@@ -184,7 +186,7 @@ impl Operation for DownloadList {
 /// Each Download with the running Job that holds it, or the placed one it seeds for.
 fn held_by(
     connection: &Connection,
-    settings: &DownloadSettings,
+    rules: &SeedingRules,
     listed: Vec<ClientDownload>,
 ) -> Result<Vec<DownloadSummary>, StoreError> {
     struct Holder {
@@ -193,6 +195,7 @@ fn held_by(
         seeding_since: Option<String>,
         seeding: Option<(SeedRule, Duration)>,
         placed: bool,
+        rule: SeedingRule,
     }
     let mut holders: HashMap<ClientDownloadId, Holder> = HashMap::new();
     for row in job::running(connection)? {
@@ -205,6 +208,7 @@ fn held_by(
                     seeding_since: None,
                     seeding: None,
                     placed: false,
+                    rule: SeedingRule::UNMANAGED,
                 },
             );
         }
@@ -217,6 +221,7 @@ fn held_by(
                 title_id: seeding.title_id,
                 seeding_since: Some(date::timestamp(seeding.since)),
                 seeding: seeding.seed_rule.map(|rule| (rule, seeding.seeded)),
+                rule: (seeding.indexer_id.as_ref()).map_or(SeedingRule::UNMANAGED, rules),
                 placed: seeding.placed,
             },
         );
@@ -239,7 +244,7 @@ fn held_by(
             .seeding
             .filter(|(rule, seeded)| {
                 !holder.placed
-                    || seeding::held_by_rule(settings, rule, download.figures.ratio, *seeded)
+                    || seeding::held_by_rule(&holder.rule, rule, download.figures.ratio, *seeded)
             })
             .map(|(rule, _)| rule);
         summaries.push(DownloadSummary {

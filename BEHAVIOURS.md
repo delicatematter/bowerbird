@@ -155,8 +155,8 @@ A pull request that changes a behaviour edits its statement here. Under each sta
   - Tests: `the_classifier_reads_everything_the_metadata_says`; `one_fit_by_name_and_year_gets_its_ids_poster_and_tags`; `a_title_goes_to_the_first_media_path_with_a_rule_it_matches`; `a_library_with_rules_places_as_before`
   - Code: `tag::classify` (`bowerbird-core/src/tag.rs`), run at match and refresh (`bowerbird-store/src/tag.rs`); `media_path_choice::choose` (`bowerbird-library`)
   - Mutated: genres dropped; a placement rule or the Media paths' order ignored; the Media path a Title is already in ignored
-- **5.8** After placing, a download stays in qBittorrent to seed unless set otherwise, until a share ratio or a number of days you choose, and never before the hit-and-run rule its indexer states is met; a download refused or cancelled after it finished also seeds until that rule is met, and one that never finished is removed at once.
-  - Tests: `kept_by_default_however_long_it_seeds`
+- **5.8** After placing, a download stays in qBittorrent to seed unless you set its tracker to Managed, until a share ratio or a seed time you choose for that tracker (either one, or both), and never before the hit-and-run rule its indexer states is met; a download refused or cancelled after it finished also seeds until that rule is met, and one that never finished is removed at once.
+  - Tests: `unmanaged_is_still_there_after_365_days_at_ratio_50`; `any_goes_at_its_ratio_or_its_seed_time_whichever_first`; `all_goes_only_once_both_hold`; `a_saved_rule_applies_at_the_next_round` (`crates/bowerbird-engine/tests/downloads.rs`)
   - Waits on #456: the rest
 - **5.9** After files are placed or deleted, Jellyfin is told which folders changed, so it rescans only those; if it cannot be reached it is told later.
   - Tests: `a_failure_keeps_the_changes_and_waits_longer_each_time`

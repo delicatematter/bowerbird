@@ -23,7 +23,7 @@ mod transfer;
 mod verify;
 
 pub use decide::indexer_priorities_of;
-pub use download_settings::{AfterPlacing, DownloadSettings};
+pub use download_settings::DownloadSettings;
 pub use engine::{Engine, MissingSearch, judged_of};
 pub use engine_settings::EngineSettings;
 pub use feed::Feed;
@@ -32,6 +32,6 @@ pub use job::{Job, JobState, Stage, StepOutcome, StepResult, TABLES, history as 
 pub use match_attempt::MatchAttempt;
 pub use operations::register;
 pub use pacing::PastJob;
-pub use plugins::{Indexers, Plugins, has_indexer};
+pub use plugins::{Indexers, Plugins, SeedingRules, has_indexer};
 pub use refusal::Refusal;
 pub use tracker_settings::TrackerSettings;

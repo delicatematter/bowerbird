@@ -1,13 +1,13 @@
 use std::sync::Arc;
 
 use bowerbird_auth::{CallerName, caller_names};
-use bowerbird_core::ConfigKind;
 use bowerbird_core::id::{IndexerId, TrackerScriptId};
 use bowerbird_core::plugin::{Dropped, SearchQuery};
 use bowerbird_core::{
     CallContext, ErrorKind, EventBus, NoInput, Operation, OperationError, Registry, RegistryError,
     Release, ValidationError, date,
 };
+use bowerbird_core::{ConfigKind, SeedingRule};
 use bowerbird_http::{RateLimit, RateLimitKey};
 use bowerbird_store::event_log;
 use schemars::JsonSchema;
@@ -95,6 +95,8 @@ pub struct ListedTracker {
     /// Retry-After, or the day's quota spent.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub refused_until: Option<String>,
+    /// The rule Bowerbird follows: its own, else Unmanaged.
+    pub seeding: SeedingRule,
 }
 
 /// A daily quota as it stands today.
@@ -147,6 +149,7 @@ impl Operation for TrackerList {
                 quota,
                 signed_in,
                 sign_in_hold,
+                seeding: item.seeding_rule(),
             });
         }
         let (saved, callers) = (self.indexers.store())

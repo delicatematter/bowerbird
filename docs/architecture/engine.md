@@ -228,14 +228,14 @@
 **Because:** a page wants the client's figures as fresh as the client has them (it refreshes about every 1.5 s), but only someone watching does: with no page open, nothing leaves at that rate. A shorter tick would write the Parts and run every Job each time. A stream queues 32 messages and drops Nudges past that, so 50 Downloads as 50 Nudges would lose most.
 **Revisit if:** another client charges per request, or the open stream stops meaning someone is watching (a stream is open while any tab is, hidden ones too).
 
-### Keep a placed Download by default
-**Chose:** a placed Download stays in the client to seed (`downloads.after_placing: keep`); `remove`, `remove_at_ratio` or `remove_after_days` take it and its files out, checked at every poll. Ratios come from the round's list of the client's category (below); one missing from it is no longer Bowerbird's and stops seeding.
-**Over:** removing at once, or a ratio limit by default.
-**Because:** placement shares blocks or hardlinks where the Media path allows, so seeding costs nothing there; on a Media path that copies, keeping doubles the space until removal, which the setting's note says. Days count from placing, not from the client's seeding time, so any client works, and a Download refused after placing some Parts can still be removed.
-**Revisit if:** most Media paths copy instead of sharing blocks or hardlinking.
+### A placed Download follows its Tracker's rule, read every round ([#1217](https://github.com/delicatematter/bowerbird/issues/1217))
+**Chose:** each round the seeding sweep asks Config for the rule of the Tracker behind each placed Download (`Plugins::seeding_rules`); a Tracker gone from Config is Unmanaged. Seed time counts from placing; ratios come from the round's list (below), and a Download missing from it is no longer Bowerbird's. The first start made `downloads.after_placing: remove` a `seed_time: 0s`, since Managed needs a condition.
+**Over:** copying the rule onto each Job when it places; global `downloads` settings.
+**Because:** a saved rule applies from the next round to every download of that Tracker, old ones included, with no stored copy to edit. Counting from placing, not the client's seeding time, works with any client.
+**Revisit if:** a client reports its own seeding time and sites count from completion.
 
 ### A site's hit-and-run rule holds every removal ([#699](https://github.com/delicatematter/bowerbird/issues/699))
-**Chose:** the Release's `seed_rule`, kept on its Job, must be met before any `downloads` setting removes the Download: its `min_ratio` or its `min_hours`, whichever first. Hours count from placing, like `remove_after_days`, or from the refusal or cancel for one nothing was placed from (above).
+**Chose:** the Release's `seed_rule`, kept on its Job, must be met before its Tracker's rule removes the Download: its `min_ratio` or its `min_hours`, whichever first. Hours count from placing, like `seed_time`, or from the refusal or cancel for one nothing was placed from (above).
 **Over:** both terms at once; the client's own seeding time.
 **Because:** a hit-and-run costs the account, while a Download kept a little longer costs only disk. A ratio the client does not report never meets the rule, so such a Download waits for the hours. No built-in Indexer fills `seed_rule`: none of their recorded answers states a rule.
 **Revisit if:** a site states a rule that needs both terms, or counts from the download's completion rather than placing.

@@ -46,7 +46,7 @@
 | Profile `choose_after_hours` | Profile `choose_after` | `1h` |
 | Schedule `when: {every, unit}` | Schedule `when` | as before |
 
-An old settings key is dropped as unknown and its setting reads its default. A Profile file with `choose_after_hours` is rewritten at start (`2.5` to `2h30m`); a stored Schedule or `schedule_changed` Event with `{every, unit}` reads as its Span. `downloads.remove_after_days` waits on #1227, which removes it.
+An old settings key is dropped as unknown and its setting reads its default. A Profile file with `choose_after_hours` is rewritten at start (`2.5` to `2h30m`); a stored Schedule or `schedule_changed` Event with `{every, unit}` reads as its Span. The first start moves `downloads.after_placing`, `remove_at_ratio` and `remove_after_days` onto each Tracker's `seeding` (`remove_after_days: 1.5` to `seed_time: 1d12h`).
 **Over:** a canonical form (`7d` shown as `1w`, `90d` as `12w6d`); the unit in the key; seconds as a bare number.
 **Because:** the project's ruling: one time format everywhere, Go's duration extended with days and weeks. Keeping the parts is what lets both `7d` and `1w2d` read back as written.
 

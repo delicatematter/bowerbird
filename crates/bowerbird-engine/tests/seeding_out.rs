@@ -331,7 +331,6 @@ async fn stalled(done: u64) {
         downloads: DownloadSettings {
             replace_not_started_after: Span::ZERO,
             replace_stalled_after: Span::ZERO,
-            ..DownloadSettings::default()
         },
         ..Setup::new(1, Some(hours_72()))
     };

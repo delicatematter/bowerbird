@@ -369,6 +369,49 @@ pub fn rename_section_before_load(state: &Path, old: &str, new: &str) -> Result<
     Ok(true)
 }
 
+/// What `keys` of `section` in [`SETTINGS_FILE`] hold, before settings load: for keys the
+/// operator removed, whose values move elsewhere before
+/// [`remove_keys_before_load`] drops them. Blocks on file I/O.
+pub fn keys_before_load(
+    state: &Path,
+    section: &str,
+    keys: &[&str],
+) -> Result<Map<String, Value>, SaveError> {
+    let file = crate::settings::read_file(state)?;
+    let held = (file.get(section).and_then(Value::as_object)).map_or_else(Map::new, |held| {
+        let wanted = |(key, _): &(&String, &Value)| keys.contains(&key.as_str());
+        let held = held.iter().filter(wanted);
+        held.map(|(key, value)| (key.clone(), value.clone()))
+            .collect()
+    });
+    Ok(held)
+}
+
+/// Drops `keys` from `section` of [`SETTINGS_FILE`] in `state`, and the section once empty.
+/// `true` when it wrote. Blocks on file I/O.
+pub fn remove_keys_before_load(
+    state: &Path,
+    section: &str,
+    keys: &[&str],
+) -> Result<bool, SaveError> {
+    let mut file = crate::settings::read_file(state)?;
+    let Some(held) = file.get_mut(section).and_then(Value::as_object_mut) else {
+        return Ok(false);
+    };
+    let before = held.len();
+    held.retain(|key, _| !keys.contains(&key.as_str()));
+    if held.len() == before {
+        return Ok(false);
+    }
+    if held.is_empty() {
+        file.remove(section);
+    }
+    let body =
+        serde_saphyr::to_string(&file).map_err(|error| SaveError::Serialize(error.to_string()))?;
+    write_atomically(&state.join(SETTINGS_FILE), &format!("{HEADER}{body}"))?;
+    Ok(true)
+}
+
 /// Write beside, then rename: a reader sees the old file or the new one, never half.
 fn write_atomically(path: &Path, text: &str) -> Result<(), SaveError> {
     let io_error = |source| SaveError::Io {

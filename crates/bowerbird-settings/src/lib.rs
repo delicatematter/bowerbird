@@ -10,6 +10,7 @@ mod settings;
 pub use field::{Field, Shape, drop_secret_values, drop_unknown, fields_of, item_errors};
 pub use operations::{SettingsGet, register};
 pub use saved::{
-    NO_SUCH_SETTING, Prepared, SaveError, SavedSettings, SettingsView, rename_section_before_load,
+    NO_SUCH_SETTING, Prepared, SaveError, SavedSettings, SettingsView, keys_before_load,
+    remove_keys_before_load, rename_section_before_load,
 };
 pub use settings::{Effective, Origin, SETTINGS_FILE, Settings, SettingsError, SettingsSection};

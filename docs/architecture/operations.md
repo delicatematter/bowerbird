@@ -43,7 +43,7 @@
 **Revisit if:** a client needs to tell bad input apart from a failed call without parsing results.
 
 ### MCP: a lean tool list, each answer once as text
-**Chose:** `tools/list` and `GET /api/v1/operations` carry no output schemas; `GET /api/v1/operations/<name>` serves one with its output schema, and the MCP server's instructions name it. Every schema drops `$schema`, numeric `format` widths and `"default": null`. A tool answers its JSON once, as `content[0].text`, with no `structuredContent`.
+**Chose:** `tools/list` and `GET /api/v1/operations` carry no output schemas; `GET /api/v1/operations/<name>` serves one with its output schema, and the MCP server's instructions name it. Every schema drops `$schema`, numeric `format` widths and `"default": null`; the tool list's input schemas also drop `"additionalProperties": false` (#1265), since a call with an unknown key is refused by name anyway. A tool answers its JSON once, as `content[0].text`, with no `structuredContent`.
 **Over:** output schemas in the list (425 of 514 KB, #859); the answer twice, as text and as `structuredContent`, which the specification suggests when a tool declares an output schema.
 **Because:** an agent pays for `tools/list` in every session (the budget is 100 KB) and for each answer in its context. Clients hand the model the text content; `structuredContent` serves code that validates against an output schema, and no tool declares one now. An answer's JSON names its own fields.
 **Revisit if:** a client we care about reads only `structuredContent`, or agents keep fetching output schemas: then serve them over MCP.

@@ -929,14 +929,104 @@ async fn an_old_and_a_new_tracker_of_one_id_stop_the_start_naming_both() {
         "script: tracker_one\nurl: http://127.0.0.1:9/\n",
     )
     .unwrap();
+    let stderr = refused_start(dir.path(), &[]);
+    for path in ["config/indexers/one.yaml", "config/trackers/one.yaml"] {
+        assert!(stderr.contains(path), "{path} named in: {stderr}");
+    }
+}
+
+/// #1227: what each mix of the old `downloads` seeding settings becomes on every Tracker, as
+/// #1217's first-start table says. A Tracker that states its own rule keeps it.
+/// A YAML `2` reads back as an integer, a saved `2.0` as a float.
+fn as_rule(rule: Value) -> bowerbird_core::SeedingRule {
+    serde_json::from_value(rule).unwrap()
+}
+
+#[tokio::test]
+async fn the_first_start_moves_the_downloads_seeding_settings_onto_each_tracker() {
+    let rows = [
+        ("after_placing: keep\n", None),
+        (
+            "after_placing: remove\n  remove_at_ratio: 2\n",
+            Some(json!({"managed": true, "seed_time": "0s"})),
+        ),
+        (
+            "remove_at_ratio: 2\n",
+            Some(json!({"managed": true, "ratio": 2.0})),
+        ),
+        (
+            "remove_after_days: 1.5\n",
+            Some(json!({"managed": true, "seed_time": "1d12h"})),
+        ),
+        (
+            "after_placing: keep\n  remove_at_ratio: 2\n  remove_after_days: 3\n",
+            Some(json!({"managed": true, "ratio": 2.0, "seed_time": "3d"})),
+        ),
+    ];
+    let own = json!({"managed": true, "ratio": 5.0});
+    for (keys, seeding) in rows {
+        let dir = fixture_copy();
+        let settings = dir.path().join("state/settings.yaml");
+        let mut yaml = std::fs::read_to_string(&settings).unwrap();
+        yaml.push_str(&format!("  {keys}"));
+        std::fs::write(&settings, yaml).unwrap();
+        let example = dir.path().join("state/config/indexers/example.yaml");
+        let mut item = std::fs::read_to_string(&example).unwrap();
+        item.push_str("seeding:\n  managed: true\n  ratio: 5\n");
+        std::fs::write(&example, item).unwrap();
+
+        let log = Arc::new(Mutex::new(Vec::new()));
+        let bowerbird = started(dir.path(), &log).await;
+        let config = bowerbird
+            .call("config_list", json!({"kind": "tracker"}))
+            .await;
+        let items = config["kinds"][0]["items"].as_array().unwrap();
+        let rule = |id: &str| {
+            let item = items.iter().find(|item| item["id"] == id).unwrap();
+            assert_eq!(item["errors"], json!([]), "{keys}: {item}");
+            (item["item"].get("seeding").cloned()).map(as_rule)
+        };
+        assert_eq!(rule("one"), seeding.map(as_rule), "{keys}");
+        assert_eq!(
+            rule("example"),
+            Some(as_rule(own.clone())),
+            "{keys}: its own"
+        );
+
+        let view = bowerbird.call("settings_get", json!({})).await;
+        let downloads = view["values"]["downloads"].as_object().unwrap();
+        for key in ["after_placing", "remove_at_ratio", "remove_after_days"] {
+            assert!(!downloads.contains_key(key), "{keys}: {view}");
+            let logged = log.lock().unwrap().iter().any(|line| line.contains(key));
+            assert!(!logged, "{keys}: {key} logged");
+        }
+        let yaml = std::fs::read_to_string(&settings).unwrap();
+        assert!(
+            !yaml.contains("remove_") && !yaml.contains("after_placing"),
+            "{yaml}"
+        );
+    }
+}
+
+#[test]
+fn a_removed_seeding_setting_in_the_environment_stops_the_start_naming_it() {
+    let dir = fixture_copy();
+    let name = "BOWERBIRD_DOWNLOADS__AFTER_PLACING";
+    let stderr = refused_start(dir.path(), &[(name, "remove")]);
+    assert!(stderr.contains(name), "{stderr}");
+}
+
+/// Starts this build on `dir` under `envs`, which must stop it: what it wrote to stderr.
+fn refused_start(dir: &Path, envs: &[(&str, &str)]) -> String {
     let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_bowerbird"));
     for folder in common::FOLDERS {
         command
             .arg(format!("--{folder}-folder"))
-            .arg(dir.path().join(folder));
+            .arg(dir.join(folder));
     }
     let mut child = command
         .env("BOWERBIRD_SERVE__LISTEN", "127.0.0.1:0")
+        .envs(envs.iter().copied())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::piped())
         .spawn()
@@ -951,10 +1041,8 @@ async fn an_old_and_a_new_tracker_of_one_id_stop_the_start_naming_both() {
     });
     let Ok(stderr) = read.recv_timeout(std::time::Duration::from_secs(20)) else {
         child.kill().unwrap();
-        panic!("Bowerbird started with both files");
+        panic!("Bowerbird started");
     };
     assert!(!child.wait().unwrap().success(), "{stderr}");
-    for path in ["config/indexers/one.yaml", "config/trackers/one.yaml"] {
-        assert!(stderr.contains(path), "{path} named in: {stderr}");
-    }
+    stderr
 }

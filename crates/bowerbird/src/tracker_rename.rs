@@ -1,6 +1,6 @@
 //! #1217 renamed the Config kinds `indexer` and `indexer_script` to `tracker` and
 //! `tracker_script`, their Secrets to `tracker.<id>.…` and the settings section `indexers` to
-//! `trackers`. A start rewrites an older state before Secrets, settings and Config open it.
+//! `trackers`, and moved the `downloads` seeding settings onto each Tracker. A start rewrites an older state before Secrets, settings and Config open it.
 //! Each step is safe to run again, so the next start finishes a crashed one.
 
 use std::fs;
@@ -8,9 +8,9 @@ use std::io;
 use std::path::Path;
 
 use anyhow::Context as _;
-use bowerbird_core::{ConfigKind, confined};
+use bowerbird_core::{ConfigKind, SeedingRule, Span, confined};
 use bowerbird_indexers::{Tracker, TrackerScript};
-use serde_json::Value;
+use serde_json::{Map, Value};
 
 use crate::folders::Folders;
 
@@ -23,6 +23,7 @@ pub(crate) struct Renamed {
     trackers: usize,
     scripts: usize,
     settings: bool,
+    seeding: usize,
 }
 
 impl Renamed {
@@ -33,6 +34,7 @@ impl Renamed {
                 trackers = self.trackers,
                 scripts = self.scripts,
                 settings = self.settings,
+                seeding = self.seeding,
                 "Indexers renamed to Trackers"
             );
         }
@@ -42,7 +44,7 @@ impl Renamed {
 /// Blocks on file I/O.
 pub(crate) fn run(folders: &Folders) -> anyhow::Result<Renamed> {
     let config = folders.state.join("config");
-    Ok(Renamed {
+    let mut renamed = Renamed {
         secrets: rename_secrets(&folders.secrets)?,
         trackers: bowerbird_config::move_before_load::<Tracker>(&config, "indexers", tracker)?
             .len(),
@@ -57,7 +59,71 @@ pub(crate) fn run(folders: &Folders) -> anyhow::Result<Renamed> {
             "indexers",
             "trackers",
         )?,
-    })
+        seeding: 0,
+    };
+    // After the move: it writes into `config/trackers/`.
+    renamed.seeding = move_seeding(&folders.state, &config)?;
+    Ok(renamed)
+}
+
+const SEEDING_KEYS: [&str; 3] = ["after_placing", "remove_at_ratio", "remove_after_days"];
+
+/// The three `downloads` seeding settings become the `seeding` of each Tracker that has
+/// none, then go. Each Tracker is written before the keys go, so a crash between leaves the
+/// next start to finish. The Trackers written.
+fn move_seeding(state: &Path, config: &Path) -> anyhow::Result<usize> {
+    let held = bowerbird_settings::keys_before_load(state, "downloads", &SEEDING_KEYS)?;
+    if held.is_empty() {
+        return Ok(0);
+    }
+    let mut written = 0;
+    if let Some(rule) = seeding_said(&held)? {
+        let rule = serde_json::to_value(rule)?;
+        let rewrite = |item: &Value| {
+            let mut item = item.as_object()?.clone();
+            if item.contains_key("seeding") {
+                return None;
+            }
+            item.insert("seeding".to_owned(), rule.clone());
+            Some(Value::Object(item))
+        };
+        written = bowerbird_config::rewrite_each_before_load::<Tracker>(config, rewrite)?.len();
+    }
+    bowerbird_settings::remove_keys_before_load(state, "downloads", &SEEDING_KEYS)?;
+    Ok(written)
+}
+
+/// The rule that removes a placed download as the settings did; `None` keeps it, Unmanaged.
+/// `remove` took one at once whatever its ratio or days said, which `seed_time: 0s` does
+/// now, as a Managed rule needs a condition.
+fn seeding_said(held: &Map<String, Value>) -> anyhow::Result<Option<SeedingRule>> {
+    let positive = |key: &str| -> anyhow::Result<Option<f64>> {
+        match held.get(key) {
+            None | Some(Value::Null) => Ok(None),
+            Some(value) => match value.as_f64() {
+                Some(number) if number.is_finite() && number > 0.0 => Ok(Some(number)),
+                _ => anyhow::bail!("downloads.{key} in settings.yaml must be a number above 0"),
+            },
+        }
+    };
+    let ratio = positive("remove_at_ratio")?;
+    let days = positive("remove_after_days")?;
+    let managed = |ratio, seed_time| SeedingRule {
+        managed: true,
+        ratio,
+        seed_time,
+        ..SeedingRule::UNMANAGED
+    };
+    match held.get("after_placing").and_then(Value::as_str) {
+        Some("remove") => return Ok(Some(managed(None, Some(Span::ZERO)))),
+        None | Some("keep") => {}
+        Some(other) => {
+            anyhow::bail!("downloads.after_placing in settings.yaml is {other}: keep or remove")
+        }
+    }
+    // Whole seconds: `1.5` days is `1d12h`.
+    let seed_time = days.map(|days| Span::from_seconds((days * 86_400.0).round() as u64));
+    Ok((ratio.is_some() || seed_time.is_some()).then(|| managed(ratio, seed_time)))
 }
 
 /// `indexer.<rest>.age` to `tracker.<rest>.age`, whether or not a Tracker names it. An old

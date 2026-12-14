@@ -52,8 +52,27 @@ impl McpServer {
 /// No output schema: it was four fifths of `tools/list` (#859), and the answer's JSON
 /// names its own fields. `GET /api/v1/operations/<name>` serves it.
 fn tool(spec: &OperationSpec) -> Tool {
-    Tool::new(spec.name, spec.description, Arc::clone(&spec.input_schema))
+    let mut input = (*spec.input_schema).clone();
+    allow_unknown_keys(&mut input);
+    Tool::new(spec.name, spec.description, Arc::new(input))
         .with_annotations(ToolAnnotations::new().read_only(spec.read_only))
+}
+
+/// Drops every `"additionalProperties": false` (#1265): about 2.5 KB of `tools/list`, and a
+/// call with an unknown key is still refused, naming it.
+fn allow_unknown_keys(schema: &mut serde_json::Map<String, Value>) {
+    if schema.get("additionalProperties") == Some(&Value::Bool(false)) {
+        schema.remove("additionalProperties");
+    }
+    schema.values_mut().for_each(drop_in);
+}
+
+fn drop_in(value: &mut Value) {
+    match value {
+        Value::Object(object) => allow_unknown_keys(object),
+        Value::Array(all) => all.iter_mut().for_each(drop_in),
+        _ => {}
+    }
 }
 
 /// The answer once, as JSON text: what clients hand the model. `structuredContent` would

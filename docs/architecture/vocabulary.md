@@ -53,7 +53,7 @@ Columns: the term as prose uses it, the Rust type, and the `snake_case` form for
 | Media file | `MediaFile`, `MediaFileId`, `Header` | `media_file`, `media_file_id`, `running_seconds`, `width`, `height` | A file in a Media path that stores a Part. Its Header is its stored length and picture size. |
 | Judged size | `MediaFile::judged_bytes` | `judged_bytes` | What a Level measures a media file by: a placed file's share of its Release's size, an adopted file's own bytes. |
 | Piece | `Piece` | `piece` | One file of a film stored in several (`cd1`, `cd2`). |
-| Tracker | `Tracker`, `IndexerId` | `tracker`, `indexer_id` | What is configured: one site, its Secrets under `tracker.<id>.`, its Tracker script and its Rate limit. Config kind `tracker`. Kept under the old word: `IndexerId`, `indexer_id`, the Warning kind `indexer_failing`, the metric names. |
+| Tracker | `Tracker`, `IndexerId` | `tracker`, `indexer_id` | What is configured: one site, its Secrets under `tracker.<id>.`, its Tracker script, its Rate limit and its Seeding rule. Config kind `tracker`. Kept under the old word: `IndexerId`, `indexer_id`, the Warning kind `indexer_failing`, the metric names. |
 | Indexer | `Indexers` | | The service inside Bowerbird that answers a query with Releases from a Tracker, and follows its Feed unless turned off. |
 | Release | `Release` | `release` | One offering found by an Indexer; may hold several Parts. |
 | Rank | `Rank` | `decided_by` | How Decide orders acceptable Releases, best first. |
@@ -211,7 +211,10 @@ Rust `Stage`, column `stage`. Fixed, in this order.
 | Stuck: not started, stalled | `Stuck`, `StuckKind`, `stall::Limits` | `stuck`, `not_started`, `stalled`, `since` | A running Download with no byte yet, or no new one since some. Only time the client says `downloading` counts. Pages show it with how long. |
 | Replace a stuck Download | `DownloadSettings::replace_not_started_after`, `replace_stalled_after` | `downloads.replace_not_started_after`, `downloads.replace_stalled_after` | Past its limit, a stuck Download is removed and its Release refused only once another fitting Release is found, which starts at once. |
 | Alternatives | `JobRecord::alternatives`, `Alternatives`, `JudgedAlternatives` | `alternatives` | Other fitting Releases a fetching Job knows, from its Decide and later Feeds; looked at first when its Download is stuck. |
-| After placing, seeding | `AfterPlacing`, `job::Seeding` (`placed: true`) | `downloads.after_placing`, `remove_at_ratio`, `remove_after_days`, `job.seeding_since` | What happens to a Download once its files are placed: kept to seed, or removed. |
+| After placing, seeding | `job::Seeding` (`placed: true`) | `job.seeding_since` | A Download once its files are placed: kept to seed until its Tracker's Seeding rule removes it. |
+| Seeding rule | `SeedingRule`, `Tracker::seeding_rule` | `seeding` | A Tracker's Unmanaged or Managed, with its conditions. Only the Tracker states one; none is Unmanaged. |
+| Unmanaged | `SeedingRule::UNMANAGED` | `managed: false` | Bowerbird never removes a complete download of this Tracker; the client's own limits apply. #1228: a refused or cancelled one still goes as Seeding out says. |
+| Managed | `SeedingRule::managed`, `SeedingWhen` (`when`) | `managed: true`, `ratio`, `seed_time`, `when` (`any`, `all`) | Bowerbird removes a download once its conditions are met: any one, or all. At least one is checked. #1228: a refused or cancelled one still goes as Seeding out says. |
 | Seed rule | `SeedRule`, `ListingSeedRule` | `seed_rule`, `min_ratio`, `min_hours` | A site's hit-and-run rule, which every removal waits for. |
 | Seeding out | `SeedingOut`, `seeding::seed_out`, `job::Seeding` (`placed: false`) | `job.seeding_out`, `refusal_list.seeding` | A complete Download refused or cancelled with nothing placed from it, kept in the client only until its seed rule is met. The Job lets go of it (`Engine::let_go`), as it lets go of a Part it gives back. |
 | Step outcome | `StepOutcome` | `outcome` | `ok`, `accepted`, `rejected` or `failed`. |

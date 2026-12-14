@@ -5,6 +5,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
+use bowerbird_core::SeedingRule;
 use bowerbird_core::confined;
 use bowerbird_core::id::{
     IndexerId, JobId, MediaFileId, MediaPathId, PartId, ProfileId, ReleaseId, TitleId, WantId,
@@ -843,7 +844,7 @@ impl Engine {
     }
 
     /// Removes each Download left seeding for a Job once it has seeded enough, with its
-    /// files: a placed one as the `downloads` settings say, one seeding out its rule as soon
+    /// files: a placed one as its Tracker's rule says now, one seeding out its rule as soon
     /// as the rule is met. Only Downloads a Job added are tracked, and the client removes only
     /// those in its own category. `listed` is this round's read of the category.
     async fn end_seeding(
@@ -851,30 +852,15 @@ impl Engine {
         now: i64,
         listed: Option<&[ClientDownload]>,
     ) -> Result<(), StoreError> {
-        let settings = &self.inner.downloads;
         if self.inner.plugins.download_client.is_none() {
             return Ok(());
         }
-        let removes = settings.removes();
-        let seeding: Vec<job::Seeding> = self
-            .inner
-            .store
-            .call(move |c| job::seeding(c, now))
-            .await?
-            .into_iter()
-            .filter(|seeding| removes || !seeding.placed)
-            .collect();
+        let seeding = self.inner.store.call(move |c| job::seeding(c, now)).await?;
         if seeding.is_empty() {
             return Ok(());
         }
-        let needs_ratio = settings.remove_at_ratio.is_some()
-            || seeding.iter().any(|seeding| {
-                seeding
-                    .seed_rule
-                    .as_ref()
-                    .is_some_and(|rule| rule.min_ratio.is_some())
-            });
-        let ratios = listed.filter(|_| needs_ratio).map(|listed| {
+        let rules = &self.inner.plugins.seeding_rules;
+        let ratios = listed.map(|listed| {
             listed
                 .iter()
                 .map(|download| (download.client_download_id.clone(), download.figures.ratio))
@@ -887,6 +873,7 @@ impl Engine {
                 client_download_id: id,
                 seeded,
                 seed_rule,
+                indexer_id,
                 placed,
                 ..
             } = seeding;
@@ -902,7 +889,10 @@ impl Engine {
                 None => None,
             };
             let reason = if placed {
-                seeding::removal(settings, seed_rule.as_ref(), ratio, seeded)
+                let rule = indexer_id
+                    .as_ref()
+                    .map_or(SeedingRule::UNMANAGED, |id| rules(id));
+                seeding::removal(&rule, seed_rule.as_ref(), ratio, seeded)
             } else {
                 seed_rule
                     .as_ref()

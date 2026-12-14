@@ -17,8 +17,8 @@ use bowerbird_core::id::TitleId;
 use bowerbird_core::plugin::{
     ClientDownloadId, DownloadFigures, DownloadFile, DownloadProgress, DownloadState,
 };
-use bowerbird_core::{Nudge, PartState, Release, SeedRule, date};
-use bowerbird_engine::{AfterPlacing, DownloadSettings, Engine, Plugins};
+use bowerbird_core::{Nudge, PartState, Release, SeedRule, SeedingRule, SeedingWhen, Span, date};
+use bowerbird_engine::{DownloadSettings, Engine, Plugins, SeedingRules};
 use bowerbird_store::WantSettings;
 use bowerbird_store::want;
 use common::World;
@@ -39,7 +39,7 @@ fn release(n: usize, seed_rule: Option<SeedRule>) -> Release {
 /// `count` films, each with its Download added and running, its Release carrying `seed_rule`.
 async fn downloading(
     count: usize,
-    downloads: DownloadSettings,
+    seeding_rules: Arc<SeedingRules>,
     seed_rule: Option<SeedRule>,
 ) -> (World, Engine, Vec<TitleId>) {
     let world = World::new();
@@ -50,11 +50,12 @@ async fn downloading(
             "levels": [{ "resolution": "1080p" }],
             "choose_after": "0s",
         }})),
+        seeding_rules,
         ..world.plugins()
     };
     let engine = Engine::new(
         world.settings(),
-        downloads,
+        DownloadSettings::default(),
         WantSettings::default(),
         world.indexer_settings.clone(),
         world.store.clone(),
@@ -97,7 +98,7 @@ async fn reported_at(world: &World, title_id: &TitleId) -> Option<String> {
 
 #[tokio::test]
 async fn fifty_running_downloads_are_read_in_one_request_per_tick() {
-    let (world, engine, titles) = downloading(50, DownloadSettings::default(), None).await;
+    let (world, engine, titles) = downloading(50, unmanaged(), None).await;
     let half = |bytes_done| DownloadFigures {
         bytes: Some(100),
         bytes_done: Some(bytes_done),
@@ -137,11 +138,8 @@ async fn fifty_running_downloads_are_read_in_one_request_per_tick() {
 
 #[tokio::test]
 async fn the_seeding_sweep_reads_every_ratio_from_the_rounds_one_list() {
-    let downloads = DownloadSettings {
-        remove_at_ratio: Some(2.0),
-        ..DownloadSettings::default()
-    };
-    let (world, engine, _) = downloading(3, downloads, None).await;
+    let rule = managed(Some(2.0), None, SeedingWhen::Any);
+    let (world, engine, _) = downloading(3, fixed(rule), None).await;
     for n in 0..3 {
         let path = PathBuf::from(format!("/downloads/{}.mkv", name(n)));
         world
@@ -179,24 +177,169 @@ async fn the_seeding_sweep_reads_every_ratio_from_the_rounds_one_list() {
 }
 
 const HOUR: i64 = 3600;
+const DAY: i64 = 24 * HOUR;
 
-fn remove() -> DownloadSettings {
-    DownloadSettings {
-        after_placing: AfterPlacing::Remove,
-        ..DownloadSettings::default()
+fn managed(ratio: Option<f64>, days: Option<u32>, when: SeedingWhen) -> SeedingRule {
+    SeedingRule {
+        managed: true,
+        ratio,
+        seed_time: days.map(Span::days),
+        when,
+    }
+}
+
+fn fixed(rule: SeedingRule) -> Arc<SeedingRules> {
+    Arc::new(move |_| rule.clone())
+}
+
+fn unmanaged() -> Arc<SeedingRules> {
+    fixed(SeedingRule::UNMANAGED)
+}
+
+/// `seed_time: 0s`: removed once placed.
+fn remove() -> Arc<SeedingRules> {
+    fixed(managed(None, Some(0), SeedingWhen::Any))
+}
+
+/// The one Tracker's rule as Config holds it now: `None` once the Tracker is removed.
+#[derive(Clone)]
+struct Saved(Arc<std::sync::Mutex<Option<SeedingRule>>>);
+
+impl Saved {
+    fn new(rule: SeedingRule) -> Self {
+        Self(Arc::new(std::sync::Mutex::new(Some(rule))))
+    }
+
+    fn set(&self, rule: Option<SeedingRule>) {
+        *self.0.lock().unwrap() = rule;
+    }
+
+    fn rules(&self) -> Arc<SeedingRules> {
+        let saved = self.clone();
+        Arc::new(move |_| (saved.0.lock().unwrap().clone()).unwrap_or(SeedingRule::UNMANAGED))
     }
 }
 
 /// One film, its Download completed and placed at `start`.
-async fn placed(downloads: DownloadSettings, seed_rule: Option<SeedRule>) -> (World, Engine, i64) {
-    let (world, engine, _) = downloading(1, downloads, seed_rule).await;
-    let path = PathBuf::from(format!("/downloads/{}.mkv", name(0)));
-    world
-        .client
-        .complete(&id(0), vec![DownloadFile { path, bytes: 1 }]);
+async fn placed(rules: Arc<SeedingRules>, seed_rule: Option<SeedRule>) -> (World, Engine, i64) {
+    placed_films(1, rules, seed_rule).await
+}
+
+/// `count` films, each one's Download completed and placed at `start`.
+async fn placed_films(
+    count: usize,
+    rules: Arc<SeedingRules>,
+    seed_rule: Option<SeedRule>,
+) -> (World, Engine, i64) {
+    let (world, engine, _) = downloading(count, rules, seed_rule).await;
+    for n in 0..count {
+        let path = PathBuf::from(format!("/downloads/{}.mkv", name(n)));
+        world
+            .client
+            .complete(&id(n), vec![DownloadFile { path, bytes: 1 }]);
+    }
     let start = common::now();
     engine.tick_at(start).await.unwrap();
     (world, engine, start)
+}
+
+/// Sets the Download's ratio as the client reports it; `None` reports none.
+fn seed_to(world: &World, n: usize, ratio: Option<f64>) {
+    let figures = DownloadFigures {
+        ratio,
+        ..DownloadFigures::default()
+    };
+    world
+        .client
+        .set_status(&id(n), DownloadState::Completed, 1.0, figures);
+}
+
+#[tokio::test]
+async fn unmanaged_is_still_there_after_365_days_at_ratio_50() {
+    let (world, engine, start) = placed(unmanaged(), None).await;
+    seed_to(&world, 0, Some(50.0));
+    engine.tick_at(start + 365 * DAY).await.unwrap();
+    assert_eq!(world.client.removed(), []);
+}
+
+#[tokio::test]
+async fn a_seed_time_of_0s_goes_at_the_next_round_after_placing() {
+    let (world, _, _) = placed(remove(), None).await;
+    assert_eq!(world.client.removed(), [id(0)]);
+}
+
+#[tokio::test]
+async fn any_goes_at_its_ratio_or_its_seed_time_whichever_first() {
+    let rule = managed(Some(2.0), Some(5), SeedingWhen::Any);
+    let (world, engine, start) = placed_films(2, fixed(rule), None).await;
+    seed_to(&world, 0, Some(1.9));
+    seed_to(&world, 1, Some(0.1));
+    engine.tick_at(start + 4 * DAY).await.unwrap();
+    assert_eq!(world.client.removed(), [], "ratio 1.9 on day 4");
+
+    seed_to(&world, 0, Some(2.0));
+    engine.tick_at(start + 4 * DAY + HOUR).await.unwrap();
+    assert_eq!(world.client.removed(), [id(0)], "at ratio 2");
+
+    engine.tick_at(start + 5 * DAY).await.unwrap();
+    assert_eq!(world.client.removed(), [id(0), id(1)], "day 5 at ratio 0.1");
+}
+
+#[tokio::test]
+async fn all_goes_only_once_both_hold() {
+    let rule = managed(Some(2.0), Some(5), SeedingWhen::All);
+    let (world, engine, start) = placed(fixed(rule), None).await;
+    seed_to(&world, 0, Some(3.0));
+    engine.tick_at(start + 4 * DAY).await.unwrap();
+    assert_eq!(world.client.removed(), [], "ratio alone");
+
+    seed_to(&world, 0, Some(1.0));
+    engine.tick_at(start + 6 * DAY).await.unwrap();
+    assert_eq!(world.client.removed(), [], "seed time alone");
+
+    seed_to(&world, 0, Some(2.0));
+    engine.tick_at(start + 6 * DAY + HOUR).await.unwrap();
+    assert_eq!(world.client.removed(), [id(0)]);
+}
+
+#[tokio::test]
+async fn an_unreported_ratio_waits_for_the_seed_time_under_any_and_forever_under_all() {
+    let any = managed(Some(2.0), Some(5), SeedingWhen::Any);
+    let (world, engine, start) = placed(fixed(any), None).await;
+    seed_to(&world, 0, None);
+    engine.tick_at(start + 4 * DAY).await.unwrap();
+    assert_eq!(world.client.removed(), []);
+    engine.tick_at(start + 5 * DAY).await.unwrap();
+    assert_eq!(world.client.removed(), [id(0)]);
+
+    let all = managed(Some(2.0), Some(5), SeedingWhen::All);
+    let (world, engine, start) = placed(fixed(all), None).await;
+    seed_to(&world, 0, None);
+    engine.tick_at(start + 365 * DAY).await.unwrap();
+    assert_eq!(world.client.removed(), []);
+}
+
+#[tokio::test]
+async fn a_tracker_removed_from_config_leaves_its_downloads() {
+    let saved = Saved::new(managed(Some(2.0), None, SeedingWhen::Any));
+    let (world, engine, start) = placed(saved.rules(), None).await;
+    saved.set(None);
+    seed_to(&world, 0, Some(5.0));
+    engine.tick_at(start + DAY).await.unwrap();
+    assert_eq!(world.client.removed(), []);
+}
+
+#[tokio::test]
+async fn a_saved_rule_applies_at_the_next_round() {
+    let saved = Saved::new(SeedingRule::UNMANAGED);
+    let (world, engine, start) = placed(saved.rules(), None).await;
+    seed_to(&world, 0, Some(5.0));
+    engine.tick_at(start + DAY).await.unwrap();
+    assert_eq!(world.client.removed(), []);
+
+    saved.set(Some(managed(Some(2.0), None, SeedingWhen::Any)));
+    engine.tick_at(start + DAY + 30).await.unwrap();
+    assert_eq!(world.client.removed(), [id(0)]);
 }
 
 async fn served_seed_rule(world: &World, engine: &Engine) -> serde_json::Value {
@@ -259,11 +402,11 @@ async fn a_rule_nothing_waits_on_is_not_served() {
         min_ratio: None,
         min_hours: Some(72.0),
     };
-    let (world, engine, _) = placed(DownloadSettings::default(), Some(rule)).await;
+    let (world, engine, _) = placed(unmanaged(), Some(rule)).await;
     assert_eq!(
         served_seed_rule(&world, &engine).await,
         serde_json::Value::Null,
-        "kept: no setting would remove it"
+        "kept: Unmanaged never removes it"
     );
 }
 
@@ -302,7 +445,7 @@ async fn writes(world: &World) -> (u64, Option<String>) {
 
 #[tokio::test]
 async fn running_downloads_are_read_every_two_seconds_only_while_a_live_stream_is_open() {
-    let (world, engine, _) = downloading(2, DownloadSettings::default(), None).await;
+    let (world, engine, _) = downloading(2, unmanaged(), None).await;
     let figures = |bytes_done| DownloadFigures {
         bytes: Some(100),
         bytes_done: Some(bytes_done),
@@ -406,7 +549,7 @@ async fn a_scrape_shows_what_the_category_moved() {
     let global = metrics_exporter_prometheus::PrometheusBuilder::new().build_recorder();
     let counters = global.handle();
     let _global = metrics::set_default_local_recorder(&global);
-    let (world, engine, _) = downloading(1, DownloadSettings::default(), None).await;
+    let (world, engine, _) = downloading(1, unmanaged(), None).await;
     let figures = |downloaded, uploaded| DownloadFigures {
         bytes_per_second: Some(300),
         upload_bytes_per_second: Some(20),

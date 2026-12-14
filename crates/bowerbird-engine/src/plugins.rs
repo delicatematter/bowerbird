@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+use bowerbird_core::SeedingRule;
 use bowerbird_core::id::IndexerId;
 use bowerbird_core::plugin::{
     ContainerReader, DownloadClient, IndexerProtocol, MetadataSource, Placer, Processor,
@@ -22,7 +23,12 @@ pub struct Plugins {
     /// Verify reads each matched video's container before Place.
     pub container_reader: Arc<dyn ContainerReader>,
     pub placer: Arc<dyn Placer>,
+    pub seeding_rules: Arc<SeedingRules>,
 }
+
+/// The seeding rule a Tracker in Config states now, Unmanaged for an id it lacks. Asked at
+/// every round, so a saved rule applies to its downloads from the next one.
+pub type SeedingRules = dyn Fn(&IndexerId) -> SeedingRule + Send + Sync;
 
 /// The Indexers in Config, built for their protocol. Asked at every Search, so an applied
 /// Indexer change reaches the next Job without a restart.

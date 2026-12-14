@@ -1007,7 +1007,9 @@ pub(crate) struct Seeding {
     pub seeded: Duration,
     /// Its Release's.
     pub seed_rule: Option<SeedRule>,
-    /// Whether files were placed from it: only then do the `downloads` settings apply.
+    /// Its Release's, whose Tracker's rule a placed one follows.
+    pub indexer_id: Option<IndexerId>,
+    /// Whether files were placed from it: only then does its Tracker's rule apply.
     pub placed: bool,
 }
 
@@ -1037,6 +1039,7 @@ pub(crate) fn seeding(connection: &Connection, now: i64) -> Result<Vec<Seeding>,
                 since,
                 seeded: seeded(since),
                 seed_rule: job.release.as_ref().and_then(|r| r.seed_rule.clone()),
+                indexer_id: job.release.as_ref().map(|r| r.indexer_id.clone()),
                 placed: true,
             });
         }
@@ -1049,6 +1052,7 @@ pub(crate) fn seeding(connection: &Connection, now: i64) -> Result<Vec<Seeding>,
                 since: out.since,
                 seeded: seeded(out.since),
                 seed_rule: Some(out.seed_rule),
+                indexer_id: None,
                 placed: false,
             });
         }

@@ -41,7 +41,7 @@ use anyhow::Context as _;
 use bowerbird_auth::Auth;
 use bowerbird_core::plugin::{DownloadClient, MetadataSource, MetadataSourceName};
 use bowerbird_core::{EventBus, Registry};
-use bowerbird_engine::{Engine, Indexers, Plugins};
+use bowerbird_engine::{Engine, Indexers, Plugins, SeedingRules};
 use bowerbird_events::Events;
 use bowerbird_http::{HttpClient, RateLimitKey};
 use bowerbird_observability::{Observability, ObservabilitySettings};
@@ -197,6 +197,12 @@ fn app(
     ));
     bowerbird_indexers::register(&mut registry, &built, &bus, indexer_settings.feed_max_pages)?;
     let gauged = Arc::clone(&built);
+    let rules_of = Arc::clone(&built);
+    let seeding_rules: Arc<SeedingRules> = Arc::new(move |id| {
+        (rules_of.get(id)).map_or(bowerbird_core::SeedingRule::UNMANAGED, |tracker| {
+            tracker.seeding_rule()
+        })
+    });
     let indexers: Arc<Indexers> = Arc::new(move || built.indexers());
     let download_settings: bowerbird_engine::DownloadSettings = settings.section()?;
     let statting = bowerbird_library::gauges::Statting::default();
@@ -215,6 +221,7 @@ fn app(
             Arc::clone(&indexers),
             profiles.clone(),
             download_client,
+            seeding_rules,
         ),
         library_config.clone(),
         statting.clone(),
@@ -349,6 +356,7 @@ fn plugins(
     indexers: Arc<Indexers>,
     profiles: Profiles,
     download_client: Option<Arc<dyn DownloadClient>>,
+    seeding_rules: Arc<SeedingRules>,
 ) -> Plugins {
     Plugins {
         metadata_source,
@@ -358,6 +366,7 @@ fn plugins(
         processor: Some(Arc::new(bowerbird_process::Unpack)),
         container_reader: Arc::new(bowerbird_process::HeaderReader),
         placer: Arc::new(bowerbird_placer::FilePlacer),
+        seeding_rules,
     }
 }
 

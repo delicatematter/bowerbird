@@ -7,6 +7,8 @@ use bowerbird_secrets::SecretName;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use bowerbird_core::SeedingRule;
+
 /// A Tracker, defined in `config/trackers/<id>.yaml`.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -46,6 +48,21 @@ pub struct Tracker {
     /// lower number is taken. A Tracker without a number comes after every one that has one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub priority: Option<u32>,
+    /// When Bowerbird removes this Tracker's placed downloads.
+    ///
+    /// If empty, Unmanaged.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seeding: Option<SeedingRule>,
+}
+
+impl Tracker {
+    /// The seeding rule Bowerbird follows for this Tracker's downloads: conditions saved
+    /// under Unmanaged are dropped.
+    pub fn seeding_rule(&self) -> SeedingRule {
+        (self.seeding.clone())
+            .filter(|rule| rule.managed)
+            .unwrap_or(SeedingRule::UNMANAGED)
+    }
 }
 
 fn default_feed() -> bool {
@@ -72,6 +89,9 @@ impl ConfigKind for Tracker {
                 "max_pages",
                 format!("must be from 1 to {MAX_PAGES}"),
             ));
+        }
+        if let Some(seeding) = &self.seeding {
+            errors.extend(seeding.validate());
         }
         errors
     }

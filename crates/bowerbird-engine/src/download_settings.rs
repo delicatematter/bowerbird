@@ -1,44 +1,14 @@
-use bowerbird_core::{Span, ValidationError, text_enum};
+use bowerbird_core::{Span, ValidationError};
 use bowerbird_settings::SettingsSection;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::stall::Limits;
 
-text_enum! {
-    /// What happens to a Download once its files are in the Library.
-    #[derive(Default)]
-    pub enum AfterPlacing ("after placing") {
-        /// Left in the client to seed. Costs nothing where the Library shares blocks or
-        /// hardlinks with it; on a Media path that copies, it doubles the space until removed.
-        #[default]
-        Keep = "keep",
-        /// Removed from the client with its files at once.
-        Remove = "remove",
-    }
-}
-
 /// Bowerbird only ever removes a Download it added, in its own client category.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct DownloadSettings {
-    /// Keep seeding once the files are placed, or remove at once.
-    ///
-    /// Keep costs no extra space unless the Media path copies files. Remove deletes the download
-    /// and its files from qBittorrent.
-    pub after_placing: AfterPlacing,
-    /// Upload ratio at which a kept download is removed.
-    ///
-    /// Only when `after_placing` is Keep. The download's files go too. If empty, upload never
-    /// removes it.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub remove_at_ratio: Option<f64>,
-    /// Remove a kept download after seeding this many days.
-    ///
-    /// Only when `after_placing` is Keep, counted from when its files reached the library. The
-    /// download's files go too. If empty, age never removes it.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub remove_after_days: Option<f64>,
     /// How long with no byte before looking for another release.
     pub replace_not_started_after: Span,
     /// How long stalled before looking for another release.
@@ -48,9 +18,6 @@ pub struct DownloadSettings {
 impl Default for DownloadSettings {
     fn default() -> Self {
         Self {
-            after_placing: AfterPlacing::Keep,
-            remove_at_ratio: None,
-            remove_after_days: None,
             replace_not_started_after: Span::days(1),
             replace_stalled_after: Span::days(7),
         }
@@ -61,25 +28,6 @@ impl SettingsSection for DownloadSettings {
     const KEY: &'static str = "downloads";
 
     fn validate(&self) -> Vec<ValidationError> {
-        self.invalid()
-    }
-}
-
-impl DownloadSettings {
-    pub(crate) fn removes(&self) -> bool {
-        self.after_placing == AfterPlacing::Remove
-            || self.remove_at_ratio.is_some()
-            || self.remove_after_days.is_some()
-    }
-
-    pub(crate) fn replace_limits(&self) -> Limits {
-        Limits {
-            not_started: self.replace_not_started_after.to_std(),
-            stalled: self.replace_stalled_after.to_std(),
-        }
-    }
-
-    fn invalid(&self) -> Vec<ValidationError> {
         let mut errors = Vec::new();
         for (key, span) in [
             (
@@ -95,16 +43,15 @@ impl DownloadSettings {
                 errors.push(ValidationError::new(key, "must be longer than 0s"));
             }
         }
-        let positive = |value: f64| value.is_finite() && value > 0.0;
-        let checks = [
-            ("downloads.remove_at_ratio", self.remove_at_ratio),
-            ("downloads.remove_after_days", self.remove_after_days),
-        ];
-        for (key, value) in checks {
-            if value.is_some_and(|value| !positive(value)) {
-                errors.push(ValidationError::new(key, "must be a number above 0"));
-            }
-        }
         errors
+    }
+}
+
+impl DownloadSettings {
+    pub(crate) fn replace_limits(&self) -> Limits {
+        Limits {
+            not_started: self.replace_not_started_after.to_std(),
+            stalled: self.replace_stalled_after.to_std(),
+        }
     }
 }

@@ -2,15 +2,14 @@
 
 use std::time::Duration;
 
-use bowerbird_core::{RefusalCause, SeedRule};
-
-use crate::download_settings::{AfterPlacing, DownloadSettings};
+use bowerbird_core::{RefusalCause, SeedRule, Span};
+use bowerbird_core::{SeedingRule, SeedingWhen};
 
 /// Why the placed Download should go now, if it should. `ratio` is `None` where the client
-/// does not say; `seeded` counts from placing. No setting removes it before the site's
-/// `rule` is met, so removing never earns the account a hit-and-run.
+/// does not say; `seeded` counts from placing. Its Tracker's `seeding` never removes it
+/// before the site's `rule` is met, so removing never earns the account a hit-and-run.
 pub(crate) fn removal(
-    settings: &DownloadSettings,
+    seeding: &SeedingRule,
     rule: Option<&SeedRule>,
     ratio: Option<f64>,
     seeded: Duration,
@@ -18,20 +17,21 @@ pub(crate) fn removal(
     match rule {
         Some(rule) if !met(rule, ratio, seeded) => None,
         Some(_) => {
-            settings_said(settings, ratio, seeded).map(|reason| format!("{reason}, seed rule met"))
+            rule_said(seeding, ratio, seeded).map(|reason| format!("{reason}, seed rule met"))
         }
-        None => settings_said(settings, ratio, seeded),
+        None => rule_said(seeding, ratio, seeded),
     }
 }
 
-/// Whether the site's unmet `rule` is all that keeps the Download: a setting would remove it.
+/// Whether the site's unmet `rule` is all that keeps the Download: its Tracker's rule would
+/// remove it.
 pub(crate) fn held_by_rule(
-    settings: &DownloadSettings,
+    seeding: &SeedingRule,
     rule: &SeedRule,
     ratio: Option<f64>,
     seeded: Duration,
 ) -> bool {
-    !met(rule, ratio, seeded) && settings_said(settings, ratio, seeded).is_some()
+    !met(rule, ratio, seeded) && rule_said(seeding, ratio, seeded).is_some()
 }
 
 /// The rule a Download its Job lets go of unplaced (refused or cancelled) seeds out before
@@ -60,32 +60,38 @@ pub(crate) fn complete_when_refused(cause: RefusalCause) -> bool {
     }
 }
 
-/// Why a Download seeding out its `rule` should go now, if it should: no setting applies,
-/// as nothing was placed from it.
+/// Why a Download seeding out its `rule` should go now, if it should: its Tracker's rule
+/// does not apply, as nothing was placed from it.
 pub(crate) fn seeded_out(rule: &SeedRule, ratio: Option<f64>, seeded: Duration) -> Option<String> {
     met(rule, ratio, seeded).then(|| "seed rule met".to_owned())
 }
 
-fn settings_said(
-    settings: &DownloadSettings,
-    ratio: Option<f64>,
-    seeded: Duration,
-) -> Option<String> {
-    if settings.after_placing == AfterPlacing::Remove {
-        return Some("placed, and downloads.after_placing is remove".to_owned());
+/// Why a Managed `seeding` removes the Download now. A ratio the client does not say never
+/// meets its condition. Unmanaged never removes, nor does a rule with no condition, which
+/// `settings_save` refuses.
+fn rule_said(seeding: &SeedingRule, ratio: Option<f64>, seeded: Duration) -> Option<String> {
+    if !seeding.managed {
+        return None;
     }
-    if let (Some(limit), Some(ratio)) = (settings.remove_at_ratio, ratio)
-        && ratio >= limit
-    {
-        return Some(format!("seeded to ratio {ratio:.2}, the limit is {limit}"));
-    }
-    let days = seeded.as_secs_f64() / 86_400.0;
-    match settings.remove_after_days {
-        Some(limit) if days >= limit => {
-            Some(format!("seeded {days:.1} days, the limit is {limit}"))
-        }
+    let by_ratio = seeding.ratio.map(|limit| match ratio {
+        Some(ratio) if ratio >= limit => Some(format!("ratio {ratio:.2} reached {limit}")),
         _ => None,
-    }
+    });
+    let by_time = seeding.seed_time.map(|limit| {
+        (seeded >= limit.to_std()).then(|| {
+            let seeded = Span::from_seconds(seeded.as_secs());
+            format!("seeded {seeded}, the rule is {limit}")
+        })
+    });
+    let checked: Vec<Option<String>> = [by_ratio, by_time].into_iter().flatten().collect();
+    let every = checked.iter().all(Option::is_some);
+    let met: Vec<String> = checked.into_iter().flatten().collect();
+    let enough = !met.is_empty()
+        && match seeding.when {
+            SeedingWhen::Any => true,
+            SeedingWhen::All => every,
+        };
+    enough.then(|| met.join(" and "))
 }
 
 /// Met by its ratio or its hours, whichever comes first; a ratio the client does not say
@@ -115,72 +121,84 @@ mod tests {
         }
     }
 
-    fn settings(
-        after_placing: AfterPlacing,
-        ratio: Option<f64>,
-        days: Option<f64>,
-    ) -> DownloadSettings {
-        DownloadSettings {
-            after_placing,
-            remove_at_ratio: ratio,
-            remove_after_days: days,
-            ..DownloadSettings::default()
+    fn managed(ratio: Option<f64>, days: Option<u32>, when: SeedingWhen) -> SeedingRule {
+        SeedingRule {
+            managed: true,
+            ratio,
+            seed_time: days.map(Span::days),
+            when,
         }
     }
 
     #[test]
-    fn kept_by_default_however_long_it_seeds() {
-        let keep = DownloadSettings::default();
-        assert_eq!(removal(&keep, None, Some(50.0), DAY * 3650), None);
+    fn unmanaged_is_kept_however_long_it_seeds() {
+        let unmanaged = SeedingRule::UNMANAGED;
+        assert_eq!(removal(&unmanaged, None, Some(50.0), DAY * 365), None);
+        let off = SeedingRule {
+            managed: false,
+            ..managed(Some(1.0), Some(1), SeedingWhen::Any)
+        };
+        assert_eq!(removal(&off, None, Some(50.0), DAY * 365), None);
     }
 
     #[test]
-    fn removed_at_once_when_set_to_remove() {
-        let remove = settings(AfterPlacing::Remove, None, None);
-        assert!(removal(&remove, None, None, Duration::ZERO).is_some());
+    fn a_seed_time_of_0s_removes_at_once() {
+        let at_once = managed(None, Some(0), SeedingWhen::Any);
+        assert!(removal(&at_once, None, None, Duration::ZERO).is_some());
     }
 
     #[test]
-    fn kept_until_the_ratio_is_reached() {
-        let ratio = settings(AfterPlacing::Keep, Some(2.0), None);
-        assert_eq!(removal(&ratio, None, Some(1.99), DAY * 365), None);
+    fn any_is_whichever_comes_first() {
+        let any = managed(Some(2.0), Some(5), SeedingWhen::Any);
+        assert_eq!(removal(&any, None, Some(1.9), DAY * 4), None);
         assert_eq!(
-            removal(&ratio, None, None, DAY * 365),
-            None,
-            "client never says"
+            removal(&any, None, Some(2.0), DAY * 4).as_deref(),
+            Some("ratio 2.00 reached 2")
         );
         assert_eq!(
-            removal(&ratio, None, Some(2.0), DAY).as_deref(),
-            Some("seeded to ratio 2.00, the limit is 2")
-        );
-    }
-
-    #[test]
-    fn kept_until_the_days_are_up() {
-        let days = settings(AfterPlacing::Keep, None, Some(14.0));
-        assert_eq!(removal(&days, None, Some(9.0), DAY * 13), None);
-        assert_eq!(
-            removal(&days, None, None, DAY * 14).as_deref(),
-            Some("seeded 14.0 days, the limit is 14")
+            removal(&any, None, Some(0.1), DAY * 5).as_deref(),
+            Some("seeded 5d, the rule is 5d")
         );
     }
 
     #[test]
-    fn whichever_limit_comes_first() {
-        let both = settings(AfterPlacing::Keep, Some(1.0), Some(7.0));
-        assert!(removal(&both, None, Some(1.0), DAY).is_some());
-        assert!(removal(&both, None, Some(0.1), DAY * 7).is_some());
-        assert_eq!(removal(&both, None, Some(0.1), DAY), None);
+    fn all_waits_for_both() {
+        let all = managed(Some(2.0), Some(5), SeedingWhen::All);
+        assert_eq!(removal(&all, None, Some(2.0), DAY * 4), None);
+        assert_eq!(removal(&all, None, Some(0.1), DAY * 5), None);
+        assert_eq!(
+            removal(&all, None, Some(2.0), DAY * 5).as_deref(),
+            Some("ratio 2.00 reached 2 and seeded 5d, the rule is 5d")
+        );
     }
 
     #[test]
-    fn the_site_s_rule_holds_any_setting_until_met() {
-        let remove = settings(AfterPlacing::Remove, None, None);
+    fn a_ratio_the_client_does_not_say_never_meets_its_condition() {
+        let any = managed(Some(2.0), Some(5), SeedingWhen::Any);
+        assert_eq!(removal(&any, None, None, DAY * 4), None);
+        assert!(removal(&any, None, None, DAY * 5).is_some());
+        let all = managed(Some(2.0), Some(5), SeedingWhen::All);
+        assert_eq!(removal(&all, None, None, DAY * 365), None);
+        let ratio = managed(Some(2.0), None, SeedingWhen::Any);
+        assert_eq!(removal(&ratio, None, None, DAY * 365), None);
+    }
+
+    #[test]
+    fn a_rule_with_no_condition_never_removes() {
+        for when in [SeedingWhen::Any, SeedingWhen::All] {
+            let empty = managed(None, None, when);
+            assert_eq!(removal(&empty, None, Some(50.0), DAY * 365), None);
+        }
+    }
+
+    #[test]
+    fn the_site_s_rule_holds_the_tracker_s_until_met() {
+        let at_once = managed(None, Some(0), SeedingWhen::Any);
         let hours = rule(None, Some(72.0));
-        assert_eq!(removal(&remove, Some(&hours), Some(5.0), HOUR * 71), None);
-        assert!(removal(&remove, Some(&hours), None, HOUR * 72).is_some());
+        assert_eq!(removal(&at_once, Some(&hours), Some(5.0), HOUR * 71), None);
+        assert!(removal(&at_once, Some(&hours), None, HOUR * 72).is_some());
 
-        let days = settings(AfterPlacing::Keep, None, Some(1.0));
+        let days = managed(None, Some(1), SeedingWhen::Any);
         assert_eq!(removal(&days, Some(&hours), None, DAY * 2), None);
     }
 
@@ -204,7 +222,7 @@ mod tests {
     }
 
     #[test]
-    fn seeding_out_ignores_the_settings() {
+    fn seeding_out_ignores_the_tracker_s_rule() {
         let hours = rule(Some(1.0), Some(72.0));
         assert_eq!(seeded_out(&hours, Some(0.5), HOUR * 71), None);
         assert!(seeded_out(&hours, None, HOUR * 72).is_some());
@@ -212,12 +230,11 @@ mod tests {
     }
 
     #[test]
-    fn the_rule_holds_only_what_a_setting_would_remove() {
+    fn the_rule_holds_only_what_the_tracker_s_rule_would_remove() {
         let hours = rule(None, Some(72.0));
-        let keep = DownloadSettings::default();
-        assert!(!held_by_rule(&keep, &hours, None, HOUR));
-        let remove = settings(AfterPlacing::Remove, None, None);
-        assert!(held_by_rule(&remove, &hours, None, HOUR));
-        assert!(!held_by_rule(&remove, &hours, None, HOUR * 72));
+        assert!(!held_by_rule(&SeedingRule::UNMANAGED, &hours, None, HOUR));
+        let at_once = managed(None, Some(0), SeedingWhen::Any);
+        assert!(held_by_rule(&at_once, &hours, None, HOUR));
+        assert!(!held_by_rule(&at_once, &hours, None, HOUR * 72));
     }
 }

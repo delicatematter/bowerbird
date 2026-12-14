@@ -771,6 +771,24 @@ mod tests {
             "output schemas are left out"
         );
         assert!(bytes < BUDGET, "tools/list is {bytes} bytes, over {BUDGET}");
+        // #1265: the list leaves out `additionalProperties: false`; a call still refuses
+        // an unknown key by name.
+        assert!(!list.to_string().contains("additionalProperties\":false"));
+        let arguments =
+            json!({"name": "config_list", "arguments": {"kind": "tracker", "colour": 1}});
+        let (_, call) = mcp_answer(
+            &router,
+            &token,
+            "tools/call",
+            Some("config_list"),
+            arguments,
+        )
+        .await;
+        assert_eq!(call["result"]["isError"], true, "{call}");
+        let refusal = call["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap_or_default();
+        assert!(refusal.contains("colour"), "{call}");
 
         let arguments = json!({"name": "settings_get", "arguments": {}});
         let (_, call) = mcp_answer(

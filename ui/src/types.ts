@@ -771,6 +771,8 @@ export type ListedTracker = {
    * Retry-After, or the day's quota spent.
    */
   refused_until?: string | null;
+  /** The rule Bowerbird follows: its own, else Unmanaged. */
+  seeding: SeedingRule;
   /** No form sign-in is tried until `sign_in_hold_clear` or its Access changes. */
   sign_in_hold?: SignInHold | null;
   /** A form sign-in's Site session is held, made with its Access as it is now. */
@@ -2161,6 +2163,23 @@ export type SeedRule = {
   min_ratio: number | null;
 };
 
+export type SeedingRule = {
+  /**
+   * Bowerbird removes this Tracker's placed downloads.
+   * 
+   * Off, Unmanaged: the client's own limits apply.
+   */
+  managed: boolean;
+  /** Removed once its ratio reaches this. */
+  ratio?: number | null;
+  /** Removed once it has seeded this long. */
+  seed_time?: Span | null;
+  /** Removed once any one condition is met, or all of them. */
+  when?: SeedingWhen;
+};
+
+export type SeedingWhen = "any" | "all";
+
 /**
  * `"all"`, or `{"seasons": [2, 3], "parts": [{"season": 1, "number": 4}], "seasonless": true}`.
  * Seasons, Parts and seasonless Parts combine; an empty choice with `future` on is "future
@@ -2704,6 +2723,12 @@ export type Tracker = {
    * A built-in one or one of your own.
    */
   script: TrackerScriptId;
+  /**
+   * When Bowerbird removes this Tracker's placed downloads.
+   * 
+   * If empty, Unmanaged.
+   */
+  seeding?: SeedingRule | null;
   /**
    * The site's address.
    * 

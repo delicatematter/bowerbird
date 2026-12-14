@@ -104,7 +104,7 @@ async fn an_old_file_naming_removed_settings_starts() {
     let dir = tempfile::tempdir().expect("temp dir");
     let state = dir.path().join("state");
     std::fs::create_dir_all(&state).expect("state folder");
-    let old = "downloads:\n  give_up_after_minutes: 90\n  remove_after_days: 3\n\
+    let old = "downloads:\n  give_up_after_minutes: 90\n  replace_stalled_after: 2d\n\
                engine:\n  max_failures: 5\n";
     std::fs::write(state.join(bowerbird_settings::SETTINGS_FILE), old).expect("settings.yaml");
     let app = start(dir.path());
@@ -116,9 +116,8 @@ async fn an_old_file_naming_removed_settings_starts() {
     );
     let view = call(&app, "settings_get", json!({})).await;
     let downloads = &view["values"]["downloads"];
-    assert_eq!(downloads["remove_after_days"], 3.0, "{view}");
     assert_eq!(downloads["replace_not_started_after"], "1d", "{view}");
-    assert_eq!(downloads["replace_stalled_after"], "7d", "{view}");
+    assert_eq!(downloads["replace_stalled_after"], "2d", "{view}");
 }
 
 /// Reset on a key settings.yaml set once wrote null over it from a second file and turned
@@ -1001,8 +1000,7 @@ async fn the_old_indexer_kind_is_unknown() {
     );
 }
 
-/// #1212: a key names no unit; a length of time is a Span. `downloads.remove_after_days`
-/// waits on #1227, which removes it.
+/// #1212: a key names no unit; a length of time is a Span.
 #[tokio::test]
 async fn no_setting_or_config_key_ends_in_a_unit_of_time() {
     fn keys(field: &Value, out: &mut Vec<String>) {
@@ -1041,7 +1039,6 @@ async fn no_setting_or_config_key_ends_in_a_unit_of_time() {
     ];
     let with_unit: Vec<&String> = all
         .iter()
-        .filter(|key| *key != "downloads.remove_after_days")
         .filter(|key| units.iter().any(|unit| key.ends_with(unit)))
         .collect();
     assert!(with_unit.is_empty(), "{with_unit:?}");
@@ -1164,4 +1161,108 @@ async fn a_compare_connection_half_given_or_carrying_a_key_is_refused() {
         answer["errors"][0]["field"], "compare.radarr.url",
         "{answer}"
     );
+}
+
+/// #1226: a Tracker's `seeding` saves and lists as sent; `tracker_list` serves the rule
+/// Bowerbird follows, Unmanaged when it has none or `managed` is off.
+#[tokio::test]
+async fn a_trackers_seeding_rule_saves_as_sent() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let app = start(dir.path());
+    let (mut tracker, secrets) = tracker_three();
+    let seeding = json!({"managed": true, "ratio": 2.0, "seed_time": "5d", "when": "all"});
+    tracker["item"]["seeding"] = seeding.clone();
+    let save = json!({"config": [tracker.clone()], "secrets": secrets});
+    let answer = call(&app, "settings_save", save).await;
+    assert_eq!(answer["errors"], json!([]), "{answer}");
+    let listed = call(&app, "config_list", json!({"kind": "tracker"})).await;
+    let saved = &listed["kinds"][0]["items"][0]["item"]["seeding"];
+    assert_eq!(saved, &seeding, "{listed}");
+    let listed = call(&app, "tracker_list", json!({})).await;
+    assert_eq!(listed["trackers"][0]["seeding"], seeding, "{listed}");
+
+    let unmanaged = json!({"managed": false});
+    for (step, rule) in [
+        ("none", Value::Null),
+        ("off", json!({"managed": false, "ratio": 2.0})),
+    ] {
+        tracker["item"]["seeding"] = rule;
+        let answer = call(&app, "settings_save", json!({"config": [tracker.clone()]})).await;
+        assert_eq!(answer["errors"], json!([]), "{step}: {answer}");
+        let listed = call(&app, "tracker_list", json!({})).await;
+        let served = &listed["trackers"][0]["seeding"];
+        assert_eq!(served, &unmanaged, "{step}: {listed}");
+    }
+    let listed = call(&app, "config_list", json!({"kind": "tracker"})).await;
+    let kept = &listed["kinds"][0]["items"][0]["item"]["seeding"]["ratio"];
+    assert_eq!(kept, 2.0, "kept while off: {listed}");
+
+    // The page draws each one as its own kind of field.
+    let schema = call(&app, "config_schema", json!({"kind": "tracker"})).await;
+    let fields = schema["fields"]["tracker"].to_string();
+    for key in ["managed", "ratio", "seed_time", "when"] {
+        assert!(
+            fields.contains(&format!("\"seeding.{key}\"")),
+            "{key}: {fields}"
+        );
+    }
+    assert!(!fields.contains(r#""shape":"any""#), "{fields}");
+}
+
+/// #1226: each refused `seeding` names its field and what it takes; Managed with nothing
+/// checked is refused (#1217), and `0s` is how to say at once.
+#[tokio::test]
+async fn a_trackers_seeding_rule_is_refused_beside_its_field() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let app = start(dir.path());
+    let (mut tracker, secrets) = tracker_three();
+    let nothing_checked = "needs a ratio or a seed_time";
+    for (seeding, field, takes) in [
+        (
+            json!({"managed": true, "seed_time": 5}),
+            "seeding.seed_time",
+            bowerbird_core::Span::EXPECTS,
+        ),
+        (
+            json!({"managed": true, "seed_time": "5"}),
+            "seeding.seed_time",
+            bowerbird_core::Span::EXPECTS,
+        ),
+        (
+            json!({"managed": true, "ratio": 0}),
+            "seeding.ratio",
+            "above 0",
+        ),
+        (
+            json!({"managed": false, "ratio": -1}),
+            "seeding.ratio",
+            "above 0",
+        ),
+        (json!({"managed": true}), "seeding.managed", nothing_checked),
+        (
+            json!({"managed": true, "when": "all"}),
+            "seeding.managed",
+            nothing_checked,
+        ),
+    ] {
+        tracker["item"]["seeding"] = seeding.clone();
+        let save = json!({"config": [tracker.clone()], "secrets": secrets.clone()});
+        let answer = call(&app, "settings_save", save).await;
+        assert_eq!(
+            answer["errors"].as_array().map(Vec::len),
+            Some(1),
+            "{seeding}: {answer}"
+        );
+        let error = &answer["errors"][0];
+        assert_eq!(error["field"], field, "{seeding}: {answer}");
+        let message = error["message"].as_str().unwrap_or_default();
+        assert!(message.contains(takes), "{seeding}: {answer}");
+    }
+    let listed = call(&app, "config_list", json!({"kind": "tracker"})).await;
+    assert_eq!(listed["kinds"][0]["items"], json!([]), "{listed}");
+
+    tracker["item"]["seeding"] = json!({"managed": true, "seed_time": "0s"});
+    let save = json!({"config": [tracker], "secrets": secrets});
+    let answer = call(&app, "settings_save", save).await;
+    assert_eq!(answer["errors"], json!([]), "at once: {answer}");
 }

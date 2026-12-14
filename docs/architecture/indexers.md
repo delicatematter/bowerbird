@@ -270,3 +270,9 @@
 **Over:** comparing only v1 hashes; also checking a magnet's `xt`.
 **Because:** a site may list a hybrid or v2 torrent by either hash, and a cut v2 hash is how libtorrent and qBittorrent show one. A magnet is the Listing's own link or one the site redirected to, never a file served in place of another; a non-torrent the client refuses already.
 **Revisit if:** a site redirects a link to a magnet of another torrent.
+
+### A seeding rule lives only on its Tracker ([#1217](https://github.com/delicatematter/bowerbird/issues/1217))
+**Chose:** a Tracker's `seeding` is the one place a rule is stated; with none, Unmanaged. Managed needs a ratio or a seed time; `seed_time: 0s` is how to remove at once.
+**Over:** a script header stating its site's rule for a Tracker to follow when it sets none, as `rate_limit` does; Managed with nothing checked meaning remove at once.
+**Because:** one place to look, and the project asked for a setting per Tracker. An empty Managed was the one switch that could empty a Tracker's downloads by accident.
+**Revisit if:** sites ship scripts whose hit-and-run rule people keep copying by hand.
