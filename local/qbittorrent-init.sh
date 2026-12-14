@@ -8,12 +8,15 @@ set -euo pipefail
 conf=/config/qBittorrent/qBittorrent.conf
 grep -q '^\[WebUI\]$' "$conf" || printf '\n[WebUI]\n' >>"$conf"
 awk -v bowerbird="$BOWERBIRD_ADDRESS" '
-  /^(AuthSubnetWhitelist|AuthSubnetWhitelistEnabled|LocalHostAuth)=/ { next }
+  /^(AuthSubnetWhitelist|AuthSubnetWhitelistEnabled|LocalHostAuth|HostHeaderValidation)=/ { next }
   { print }
   $0 == "[WebUI]" {
     print "AuthSubnetWhitelist=" bowerbird "/32"
     print "AuthSubnetWhitelistEnabled=true"
     print "LocalHostAuth=true"
+    # The host reaches the Web UI on QBITTORRENT_PORT, and qBittorrent refuses a Host header
+    # naming a port other than its own.
+    print "HostHeaderValidation=false"
   }
 ' "$conf" >"$conf.new"
 mv "$conf.new" "$conf"
