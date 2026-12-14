@@ -1,5 +1,5 @@
 //! Each Indexer's daily quota and Sign-in hold, and every rate-limited service's pause, as
-//! `/metrics` shows them. Read on a scrape, as `indexer_list` reads them.
+//! `/metrics` shows them. Read on a scrape, as `tracker_list` reads them.
 
 use std::sync::Arc;
 

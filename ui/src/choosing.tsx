@@ -21,7 +21,7 @@ export function ChoosingTable({ collecting, profileId }: { collecting: Collectin
           <th>GB/h</th>
           <th>Level</th>
           <th>Published</th>
-          <th>Indexer</th>
+          <th>Tracker</th>
         </tr>
       </thead>
       <tbody>
@@ -41,7 +41,7 @@ export function ChoosingTable({ collecting, profileId }: { collecting: Collectin
               {seen.on_target && ", on target"}
             </td>
             <td data-label="Published">{timeLabel(seen.published_at)}</td>
-            <td data-label="Indexer">{seen.indexers.join(", ")}</td>
+            <td data-label="Tracker">{seen.indexers.join(", ")}</td>
           </tr>
         ))}
       </tbody>

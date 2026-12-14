@@ -572,7 +572,7 @@ export type JobSummary = {
   /** The Download's latest progress while the Job is running and the client has it. */
   download: DownloadProgress | null;
   id: JobId;
-  /** The chosen Release's Indexer. */
+  /** The chosen Release's Tracker. */
   indexer_id: IndexerId | null;
   /**
    * Its newest step result other than the bare `needs help` marker: what an ended Job
@@ -589,7 +589,7 @@ export type JobSummary = {
   placed: Placed | null;
   /** Its Refusals, oldest first. */
   refusals: JobRefusal[];
-  /** The chosen Release's whole size, when the Indexer said. */
+  /** The chosen Release's whole size, when the Tracker said. */
   release_bytes: number | null;
   /** The chosen Release's id and name. */
   release_id: ReleaseId | null;
@@ -740,7 +740,27 @@ export type LevelSummary = {
 /** A path in the Library, relative to its Media path, with `/` between components. */
 export type LibraryPath = string;
 
-export type ListedIndexer = {
+/** What a new Tracker using the script starts from. */
+export type ListedScript = {
+  /** The Access names a Tracker using it gives. */
+  access: string[];
+  /**
+   * Who saved the Config item: the Caller of the newest `config_applied` that wrote it.
+   * Absent for a built-in script, and once Retention pruned that Event.
+   */
+  by?: CallerName | null;
+  id: TrackerScriptId;
+  name: string | null;
+  origin: ScriptOrigin;
+  /** What a new Tracker using it is held to: the script's, else 10 a minute, 5 at once. */
+  rate_limit: RateLimit;
+  /** RFC 3339, UTC: when `by` saved it. */
+  saved_at?: string | null;
+  sign_in: SignIn[];
+  url: string | null;
+};
+
+export type ListedTracker = {
   id: IndexerId;
   /** Only with a `per_day`. */
   quota?: QuotaToday | null;
@@ -755,26 +775,6 @@ export type ListedIndexer = {
   sign_in_hold?: SignInHold | null;
   /** A form sign-in's Site session is held, made with its Access as it is now. */
   signed_in: boolean;
-};
-
-/** What a new Indexer using the script starts from. */
-export type ListedScript = {
-  /** The Access names an Indexer using it gives. */
-  access: string[];
-  /**
-   * Who saved the Config item: the Caller of the newest `config_applied` that wrote it.
-   * Absent for a built-in script, and once Retention pruned that Event.
-   */
-  by?: CallerName | null;
-  id: TrackerScriptId;
-  name: string | null;
-  origin: ScriptOrigin;
-  /** What a new Indexer using it is held to: the script's, else 10 a minute, 5 at once. */
-  rate_limit: RateLimit;
-  /** RFC 3339, UTC: when `by` saved it. */
-  saved_at?: string | null;
-  sign_in: SignIn[];
-  url: string | null;
 };
 
 /**
@@ -1398,7 +1398,7 @@ export type Namesakes = {
 };
 
 /** Why no Job searches for a Title. */
-export type NotSearched = "no_indexer" | "not_placeable";
+export type NotSearched = "no_tracker" | "not_placeable";
 
 /** What the Parser reads from a Release name. */
 export type ParsedRelease = {
@@ -2040,17 +2040,17 @@ export type ScriptContractLimits = {
   /** Each call of a script function. */
   per_call: ScriptLimits;
   /**
-   * An Indexer's Rate limit when neither it nor its script sets one. Every Site
-   * request, sign-in included, goes under the Indexer's Rate limit.
+   * A Tracker's Rate limit when neither it nor its script sets one. Every Site
+   * request, sign-in included, goes under the Tracker's Rate limit.
    */
   rate_limit: RateLimit;
   /** The most a regex may take compiled. */
   regex_bytes: number;
   /** The most bytes of a Site response body; a larger one fails the request. */
   response_body_bytes: number;
-  /** The most pages one search reads, unless the Indexer's `max_pages` says otherwise. */
+  /** The most pages one search reads, unless the Tracker's `max_pages` says otherwise. */
   search_pages: number;
-  /** The most an Indexer's `max_pages` may be. */
+  /** The most a Tracker's `max_pages` may be. */
   search_pages_max: number;
   /** The longest selector. */
   selector_bytes: number;
@@ -2059,7 +2059,7 @@ export type ScriptContractLimits = {
    * last answer.
    */
   sign_in_requests: number;
-  /** Form sign-ins an Indexer starts in a UTC day. */
+  /** Form sign-ins a Tracker starts in a UTC day. */
   sign_ins_per_day: number;
 };
 
@@ -2107,7 +2107,7 @@ export type ScriptLimits = {
 };
 
 /**
- * Where an Indexer script comes from. A Config item runs with the operator's tracker
+ * Where a Tracker script comes from. A Config item runs with the operator's tracker
  * credentials, so Settings says which ones are not shipped.
  */
 export type ScriptOrigin = "builtin" | "added" | "replaces_builtin";
@@ -2685,8 +2685,8 @@ export type Tracker = {
   /**
    * Breaks ties: the lower number wins.
    * 
-   * When two releases are equally good, seeders included, the one from the Indexer with the
-   * lower number is taken. An Indexer without a number comes after every one that has one.
+   * When two releases are equally good, seeders included, the one from the Tracker with the
+   * lower number is taken. A Tracker without a number comes after every one that has one.
    */
   priority?: number | null;
   /**
@@ -2718,7 +2718,7 @@ export type TrackerScript = {
   /**
    * Other keys or passwords the script needs, by name.
    * 
-   * Those for `sign_in` are not listed here. Each Indexer that uses this script fills them in.
+   * Those for `sign_in` are not listed here. Each Tracker that uses this script fills them in.
    */
   access?: string[];
   /** The site's own categories, each for films or shows. */
@@ -2726,7 +2726,7 @@ export type TrackerScript = {
   /**
    * The only other hosts the script may reach.
    * 
-   * It may contact or link to these and the host of the Indexer's `url`. Write each name in
+   * It may contact or link to these and the host of the Tracker's `url`. Write each name in
    * full, like `api.tracker.example`.
    */
   hosts?: string[];
@@ -2746,7 +2746,7 @@ export type TrackerScript = {
   /** Non-secret query values in links and pages, like `id`. */
   plain_params?: string[];
   /**
-   * The default limit for Indexers that use this script.
+   * The default limit for Trackers that use this script.
    * 
    * If empty, 10 requests a minute with at most 5 at once.
    */
@@ -2769,9 +2769,9 @@ export type TrackerScript = {
    */
   source: string;
   /**
-   * The site's address, filled in for each new Indexer.
+   * The site's address, filled in for each new Tracker.
    * 
-   * It becomes the `url` of each new Indexer that uses this script.
+   * It becomes the `url` of each new Tracker that uses this script.
    */
   url?: string | null;
 };
@@ -2929,7 +2929,7 @@ export type WantSort = "state" | "out";
  * Where a Want stands, in one word: the first of these that holds, in this order, and
  * `want_list`'s order. Cancelled is read before every other.
  */
-export type WantState = "needs_pick" | "not_matched" | "needs_help" | "client_down" | "no_indexer" | "read_only" | "no_place" | "stalled" | "not_started" | "downloading" | "queued" | "processing" | "choosing" | "searching" | "missing" | "unreleased" | "may_return" | "available" | "cancelled";
+export type WantState = "needs_pick" | "not_matched" | "needs_help" | "client_down" | "no_tracker" | "read_only" | "no_place" | "stalled" | "not_started" | "downloading" | "queued" | "processing" | "choosing" | "searching" | "missing" | "unreleased" | "may_return" | "available" | "cancelled";
 
 /**
  * Something a person should look at and decide on. Not a state of a Want: it stays open
@@ -3106,7 +3106,7 @@ export type EventListOutput = {
 };
 
 export type FeedListOutput = {
-  /** One per Indexer in Config, by id. */
+  /** One per Tracker in Config, by id. */
   feeds: Feed[];
 };
 
@@ -3143,46 +3143,15 @@ export type ImportRunOutput = {
   started_at: string | null;
 };
 
-export type IndexerListOutput = {
-  indexers: ListedIndexer[];
-  /** Every Indexer script, built in or from Config, by id. */
-  scripts: ListedScript[];
-};
-
 export type IndexerResponseOutput = {
   /** Newest first: the last few since start. */
   responses: RecentResponse[];
 };
 
-export type IndexerScriptContractOutput = {
-  /** The scripts Bowerbird ships, as worked examples. */
-  built_in: ScriptContractBuiltIn[];
-  /**
-   * What a script throws to say why a page or sign-in failed, e.g.
-   * `throw changed("no torrent table")`.
-   */
-  failures: ScriptContractFailure[];
-  /** The functions a script defines, each taking one input. */
-  functions: ScriptContractFunction[];
-  /**
-   * The JSON Schema of a `tracker_script` Config item: the header, and the Rhai
-   * `source` defining the functions.
-   */
-  header: unknown;
-  /**
-   * Everything a script can call besides Rhai's own functions. None reads a file, the
-   * network, the clock or a Secret.
-   */
-  host_functions: ScriptContractHostFunction[];
-  limits: ScriptContractLimits;
-  /** What any other error makes the Indexer read. */
-  other_errors: string;
-};
-
 export type IndexerTestOutput = {
   /** Listings a live call's pages gave that the contract check dropped, by reason. */
   dropped: Record<string, number>;
-  /** Why `script` or `indexer` would not save; when any, nothing ran. */
+  /** Why `script` or `tracker` would not save; when any, nothing ran. */
   errors?: ValidationError[];
   /**
    * A live call's Listings in site order: the fields each gave, and for a dropped
@@ -3738,7 +3707,7 @@ export type TitleSearchOutput = {
 export type TitleSetOutput = {
   /**
    * What its `want_changed` or `title_changed` Event says, e.g. `profile none → hd ·
-   * not searched: no Indexer`; null when the call changed nothing.
+   * not searched: no Tracker`; null when the call changed nothing.
    */
   change: string | null;
   /**
@@ -3772,6 +3741,37 @@ export type TokenRemoveOutput = {
   name: string;
   /** The user it signs in as, who allowed it. */
   user: Email;
+};
+
+export type TrackerListOutput = {
+  /** Every Tracker script, built in or from Config, by id. */
+  scripts: ListedScript[];
+  trackers: ListedTracker[];
+};
+
+export type TrackerScriptContractOutput = {
+  /** The scripts Bowerbird ships, as worked examples. */
+  built_in: ScriptContractBuiltIn[];
+  /**
+   * What a script throws to say why a page or sign-in failed, e.g.
+   * `throw changed("no torrent table")`.
+   */
+  failures: ScriptContractFailure[];
+  /** The functions a script defines, each taking one input. */
+  functions: ScriptContractFunction[];
+  /**
+   * The JSON Schema of a `tracker_script` Config item: the header, and the Rhai
+   * `source` defining the functions.
+   */
+  header: unknown;
+  /**
+   * Everything a script can call besides Rhai's own functions. None reads a file, the
+   * network, the clock or a Secret.
+   */
+  host_functions: ScriptContractHostFunction[];
+  limits: ScriptContractLimits;
+  /** What any other error makes the Tracker read. */
+  other_errors: string;
 };
 
 export type UserAddOutput = {
@@ -3907,7 +3907,7 @@ export type WantSearchOutput = {
 export type WantSetOutput = {
   /**
    * What its `want_changed` or `title_changed` Event says, e.g. `profile none → hd ·
-   * not searched: no Indexer`; null when the call changed nothing.
+   * not searched: no Tracker`; null when the call changed nothing.
    */
   change: string | null;
   /**
@@ -4155,15 +4155,8 @@ export type ImportRunInput = {
   sonarr_url?: string | null;
 };
 
-export type IndexerListInput = Record<string, never>;
-
 export type IndexerResponseInput = {
   indexer_id: IndexerId;
-};
-
-export type IndexerScriptContractInput = {
-  /** A built-in script whose YAML to include in `built_in`, e.g. `tracker_three`. Unset: none. */
-  built_in?: TrackerScriptId | null;
 };
 
 export type IndexerTestInput = {
@@ -4174,10 +4167,8 @@ export type IndexerTestInput = {
   every_category?: boolean;
   /** Read the first Feed page instead of searching. */
   feed?: boolean;
-  /** An unsaved `tracker` Config item for `indexer_id`, called live; not with `responses`. */
-  indexer?: Tracker | null;
   /**
-   * Saved, or the unsaved `indexer`. With `responses`, a saved one's script runs unless
+   * Saved, or the unsaved `tracker`. With `responses`, a saved one's script runs unless
    * `script` is given, and `login` is handed its `url`.
    */
   indexer_id?: IndexerId | null;
@@ -4189,10 +4180,12 @@ export type IndexerTestInput = {
    */
   responses?: RecordedResponse[] | null;
   /**
-   * An unsaved Indexer script, as a `tracker_script` Config item holds it: the header
+   * An unsaved Tracker script, as a `tracker_script` Config item holds it: the header
    * and `source`.
    */
   script?: TrackerScript | null;
+  /** An unsaved `tracker` Config item for `indexer_id`, called live; not with `responses`. */
+  tracker?: Tracker | null;
 };
 
 export type JobGetInput = {
@@ -4566,6 +4559,13 @@ export type TokenListInput = Record<string, never>;
 
 export type TokenRemoveInput = {
   token_id: TokenId;
+};
+
+export type TrackerListInput = Record<string, never>;
+
+export type TrackerScriptContractInput = {
+  /** A built-in script whose YAML to include in `built_in`, e.g. `tracker_three`. Unset: none. */
+  built_in?: TrackerScriptId | null;
 };
 
 export type UserAddInput = {

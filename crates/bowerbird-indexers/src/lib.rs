@@ -4,7 +4,6 @@
 mod gauges;
 mod host_functions;
 mod html;
-mod indexer_script_contract;
 mod indexers;
 mod link_access;
 mod listing;
@@ -19,23 +18,19 @@ mod site_request;
 mod stored_rate_limits;
 mod tracker;
 mod tracker_script;
+mod tracker_script_contract;
 
 pub use host_functions::register_host_functions;
 pub use html::HtmlNode;
-pub use indexer_script_contract::{
-    IndexerScriptContract, IndexerScriptContractInput, IndexerScriptContractOutput,
-    ScriptContractBuiltIn, ScriptContractFailure, ScriptContractFunction,
-    ScriptContractHostFunction, ScriptContractLimits,
-};
 pub use indexers::Indexers;
 pub use listing::{
     Checked, Contract, Hosts, Listing, ListingDrop, ListingIds, ListingPage, ListingReport,
     ListingSeedRule, SiteText,
 };
 pub use operations::{
-    IndexerList, IndexerListOutput, IndexerResponse, IndexerResponseInput, IndexerResponseOutput,
-    IndexerTest, IndexerTestInput, IndexerTestOutput, ListedIndexer, ListedScript, QuotaToday,
-    SignInHoldClear, SignInHoldClearInput, register,
+    IndexerResponse, IndexerResponseInput, IndexerResponseOutput, IndexerTest, IndexerTestInput,
+    IndexerTestOutput, ListedScript, ListedTracker, QuotaToday, SignInHoldClear,
+    SignInHoldClearInput, TrackerList, TrackerListOutput, register,
 };
 pub use recent_responses::{RecentResponse, RecentResponses};
 pub use recorded::{RecordedResponse, RequestFunction, TestedResponse, Yield, run_recorded};
@@ -48,6 +43,11 @@ pub use tracker::Tracker;
 pub use tracker_script::{
     IndexerScripts, ScriptOrigin, SignIn, TrackerScript, built_in, check_source,
     validate_indexer_script,
+};
+pub use tracker_script_contract::{
+    ScriptContractBuiltIn, ScriptContractFailure, ScriptContractFunction,
+    ScriptContractHostFunction, ScriptContractLimits, TrackerScriptContract,
+    TrackerScriptContractInput, TrackerScriptContractOutput,
 };
 
 use bowerbird_core::{InSave, SaveItems, ValidationError};
@@ -67,7 +67,7 @@ pub fn validate_indexer(
         };
         let Some(script) = script else {
             // Not the id: what was typed may be a secret (invariant 6).
-            return vec![ValidationError::new("script", "no such Indexer script")];
+            return vec![ValidationError::new("script", "no such Tracker script")];
         };
         script
             .missing_access(|name| indexer.access.contains_key(name))

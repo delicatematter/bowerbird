@@ -758,7 +758,7 @@ async fn a_newer_build_reads_every_kept_row() {
     );
     for (operation, input) in [
         ("feed_list", json!({})),
-        ("indexer_list", json!({})),
+        ("tracker_list", json!({})),
         ("sink_list", json!({})),
         ("secret_list", json!({})),
         ("profile_list", json!({})),

@@ -13,7 +13,7 @@
 **Revisit if:** a site needs a conversation the request/parse pair cannot describe. A form sign-in is one such conversation, and `login` describes it a request at a time (below).
 
 ### The Script contract is served from the tables the host runs on ([#920](https://github.com/delicatematter/bowerbird/issues/920))
-**Chose:** `indexer_script_contract` builds its answer from the tables and types the host runs on; a test fails when a registered host function is missing from it. A built-in script's YAML comes only by name, so the answer stays under 40 KiB.
+**Chose:** `tracker_script_contract` builds its answer from the tables and types the host runs on; a test fails when a registered host function is missing from it. A built-in script's YAML comes only by name, so the answer stays under 40 KiB.
 **Over:** a hand-written contract in docs; every built-in's YAML in each answer.
 **Because:** agents add their own scripts (#917), and a second copy of the contract drifts from what the host does.
 **Revisit if:** the built-in scripts get small enough to ship whole.
@@ -25,7 +25,7 @@
 **Revisit if:** a contract change must break scripts. Then Bowerbird has to tell the operator which saved scripts it breaks.
 
 ### Agents add Indexer scripts ([#917](https://github.com/delicatematter/bowerbird/issues/917))
-**Chose:** an agent adds a script for any site through operations alone: it reads `indexer_script_contract`, tests with `indexer_test` on recorded answers and then live for one page, and saves an `indexer_script` Config item. It runs on the same host and under the same limits as a built-in. No fixtures are stored for an added script: `indexer_response` gives the answers to test on. [`docs/indexer-scripts.md`](../indexer-scripts.md) walks it with a made-up site, and a test runs every block on that page.
+**Chose:** an agent adds a script for any site through operations alone: it reads `tracker_script_contract`, tests with `indexer_test` on recorded answers and then live for one page, and saves an `indexer_script` Config item. It runs on the same host and under the same limits as a built-in. No fixtures are stored for an added script: `indexer_response` gives the answers to test on. [`docs/indexer-scripts.md`](../indexer-scripts.md) walks it with a made-up site, and a test runs every block on that page.
 **Over:** built-in scripts only, so each new site waits for a new Bowerbird; a store or folder of its own for added scripts; a version field.
 **Because:** a product decision. Config already has one write path that logs its Caller, and the contract only grows, so there is no version to check. The guide's site is made up, as #434 ruled out for shipped scripts: it proves nothing about a real site, only that the page matches the operations.
 **Revisit if:** a site needs what the contract lacks (a host function, a sign-in `login` cannot describe). Add it; the contract only grows.
@@ -49,7 +49,7 @@
 **Revisit if:** a site sets its session through script on the page rather than Set-Cookie, or needs a sign-in field `login` cannot see (a JavaScript-computed token).
 
 ### A Sign-in hold is stored and ends only by a person ([#675](https://github.com/delicatematter/bowerbird/issues/675))
-**Chose:** a held form sign-in is stored in `indexer_sign_in_hold` with since when, why (`refused` by the site, or `unanswered` after its credentials left) and the error calls fail with, so a restart keeps it. It ends only by `sign_in_hold_clear` (Settings > Indexers' "Clear hold", logged `sign_in_hold_cleared` with its Caller), which signs in nothing itself: the next Feed poll or search signs in once, under the Rate limit. Or by changing the Indexer's Access: the record keeps an Argon2 hash of the Access it was made with, and a session meeting another Access deletes it, even one changed while Bowerbird was stopped, and `indexer_list` settles the session the same way. A record whose hash cannot be read counts as made with another Access. Removing an Indexer leaves its record: one added back with the same id and Access is held again.
+**Chose:** a held form sign-in is stored in `indexer_sign_in_hold` with since when, why (`refused` by the site, or `unanswered` after its credentials left) and the error calls fail with, so a restart keeps it. It ends only by `sign_in_hold_clear` (Settings > Trackers' "Clear hold", logged `sign_in_hold_cleared` with its Caller), which signs in nothing itself: the next Feed poll or search signs in once, under the Rate limit. Or by changing the Indexer's Access: the record keeps an Argon2 hash of the Access it was made with, and a session meeting another Access deletes it, even one changed while Bowerbird was stopped, and `tracker_list` settles the session the same way. A record whose hash cannot be read counts as made with another Access. Removing an Indexer leaves its record: one added back with the same id and Access is held again.
 **Over:** a hold that expires; one in memory alone; a field on the `indexer_rate_limit` record; a plain SHA-256 of the Access.
 **Because:** an expiring or restart-released hold posts a wrong password again on a schedule, which is how sites lock accounts. The Rate limit record is written through `bowerbird_http`'s merge, which knows nothing of holds, and an Indexer can be held before that row exists. A fast hash of a password is cheap to guess from a copy of the database; Argon2 costs tens of milliseconds, paid when a hold is made and once per held Indexer after a start.
 **Revisit if:** an Access needs comparing on every call, where the hash's cost would show.
@@ -73,7 +73,7 @@
 **Revisit if:** restarts become frequent enough that the sign-ins they cost matter to a site's limits, or a site emails the account on every new sign-in.
 
 ### An Indexer's state is read from what Bowerbird holds, never from the site ([#552](https://github.com/delicatematter/bowerbird/issues/552))
-**Chose:** `indexer_list` serves `signed_in`, `sign_in_hold` and `refused_until` from the Site session, its stored hold and the Rate limit; Settings adds the Feed's `failing` and `error` and picks one word (vocabulary: Indexer state). A session made with an older Access, or locked by a sign-in under way, counts as none.
+**Chose:** `tracker_list` serves `signed_in`, `sign_in_hold` and `refused_until` from the Site session, its stored hold and the Rate limit; Settings adds the Feed's `failing` and `error` and picks one word (vocabulary: Indexer state). A session made with an older Access, or locked by a sign-in under way, counts as none.
 **Over:** a test call per Indexer; one state computed in `bowerbird-indexers`; waiting on the session's lock.
 **Because:** a call to show a page spends the quota and can lock an account. The Feed lives in the Engine, which the indexers crate cannot name. A sign-in holds the lock across Site requests and Rate limit waits, so waiting could stall the page for minutes; while it runs the Indexer is still searching, which `ready` says.
 **Revisit if:** a state needs a fact only a call to the site gives.
@@ -157,7 +157,7 @@
 **Revisit if:** a recorded test must prove a host the Indexer's `url` alone allows.
 
 ### `indexer_test` calls a site live for an unsaved Indexer under its id's limits ([#918](https://github.com/delicatematter/bowerbird/issues/918))
-**Chose:** an unsaved `indexer` or `script` runs under `indexer_id`'s Rate limit, quota and Sign-in hold, and names only Secrets under `tracker.<indexer_id>.`. With no saved Indexer of that id, its `rate_limit`, else the script's, stays set on the id.
+**Chose:** an unsaved `tracker` or `script` runs under `indexer_id`'s Rate limit, quota and Sign-in hold, and names only Secrets under `tracker.<indexer_id>.`. With no saved Indexer of that id, its `rate_limit`, else the script's, stays set on the id.
 **Over:** a throwaway Rate limit per call; letting an unsaved item name any Secret.
 **Because:** invariant 4: a limit made per call would grant a fresh burst on every call. An Indexer saved later under that id inherits its count. Naming another item's Secret would send it to an address the caller picked, which Config already refuses (#854).
 **Revisit if:** agents test many throwaway ids and the leftover limits clutter `rate_limit_keys`.
@@ -206,13 +206,13 @@
 **Revisit if:** a site legitimately mixes good rows with many it cannot describe.
 
 ### Rate limits live in the HTTP client; an Indexer's is written ahead to the Store ([#385](https://github.com/delicatematter/bowerbird/issues/385))
-**Chose:** a token bucket per service in the shared `HttpClient`. For an Indexer, its next due time, pause and daily count go to `indexer_rate_limit` up to 5 calls ahead (at most its `burst`): the row is written, before the call goes, only once a call passes what is stored. Saves keep the later value of each field. A restart reads the row on the Indexer's next call or `indexer_list`. Metadata sources and Import sources stay in memory.
+**Chose:** a token bucket per service in the shared `HttpClient`. For an Indexer, its next due time, pause and daily count go to `indexer_rate_limit` up to 5 calls ahead (at most its `burst`): the row is written, before the call goes, only once a call passes what is stored. Saves keep the later value of each field. A restart reads the row on the Indexer's next call or `tracker_list`. Metadata sources and Import sources stay in memory.
 **Over:** in memory alone; a write on every call; a write on shutdown or on a timer.
 **Because:** a tracker counts what it was sent, not what Bowerbird remembers. Without the row a restart sends a fresh burst and starts the daily count again. Writing ahead costs one small write per 5 calls. In exchange, a restart can cost up to 5 calls of waiting and of the day's quota, but never grant one. Writing on shutdown or on a timer loses everything in a crash. An Indexer is rebuilt when a save replaces the Indexers or scripts, and `indexer_test` builds its own, so only the shared client sees all of them. The cap stops a far-future Retry-After from silencing an Indexer for days; one call an hour is still polite. Engine searches run inline in the tick, so a queued search delays the tick rather than piling up. A failed save is logged and calls go on under the limit in memory. A row that cannot be read (a store error, or a body missing a field) refuses the Indexer's calls: going on would grant the fresh burst and quota the row exists to prevent (#614). A store error clears when a read works; a body serde cannot read stays until the store is wiped.
 **Revisit if:** several Bowerbird processes share one Indexer account (the row is read once per process), or restarts are frequent enough that 5 calls each matter to a small `per_day`.
 
 ### A daily quota resets at 00:00 UTC and refuses at once
-**Chose:** `rate_limit.per_day` counts an Indexer's calls of every kind (Feed, search, sign-in, each link hop) from 00:00 UTC on Bowerbird's clock. Once it is spent, a call fails at once: `Indexer x: daily quota of 100 spent, resets in 5h 3m`, which a Feed shows as its `error`. `indexer_list` shows `used` (calls made), `reserved`, `left` and `resets_at`; Settings > Indexers the same.
+**Chose:** `rate_limit.per_day` counts an Indexer's calls of every kind (Feed, search, sign-in, each link hop) from 00:00 UTC on Bowerbird's clock. Once it is spent, a call fails at once: `Tracker x: daily quota of 100 spent, resets in 5h 3m`, which a Feed shows as its `error`. `tracker_list` shows `used` (calls made), `reserved`, `left` and `resets_at`; Settings > Trackers the same.
 **Over:** a rolling 24 hours; queueing the call until the reset.
 **Because:** a fixed instant needs one count and one day number per Indexer. A rolling window would need a time for every call. A wait of hours would hold a Feed poll or a tick that has other work to do, and the poll and search loops already try again on their own schedule.
 **Revisit if:** a tracker counts a rolling day and Bowerbird runs close to its quota (set `per_day` one burst below the tracker's number).
@@ -242,7 +242,7 @@
 **Revisit if:** an Indexer answers 403 for one Release it withholds, not for a bad key.
 
 ### Who saved a Config script is read from the event log ([#923](https://github.com/delicatematter/bowerbird/issues/923))
-**Chose:** `indexer_list` serves each script's `origin` and, for a Config item, `by` and `saved_at` from the newest `config_applied` that wrote it. A Config item may replace a built-in script; the page says `Replaces built-in`.
+**Chose:** `tracker_list` serves each script's `origin` and, for a Config item, `by` and `saved_at` from the newest `config_applied` that wrote it. A Config item may replace a built-in script; the page says `Replaces built-in`.
 **Over:** storing the saver in the item or in a table of its own.
 **Because:** `config_applied` already records every save with its Caller, and the item file stays what an agent wrote. The cost: once [Retention](store.md) prunes that Event, `by` is absent; a file edited by hand after a save still names the earlier saver.
 **Revisit if:** the operator needs the saver of scripts older than the event log.

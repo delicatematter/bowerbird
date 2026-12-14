@@ -116,7 +116,7 @@ impl RateLimitKey {
 impl fmt::Display for RateLimitKey {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Indexer(id) => write!(f, "Indexer {id}"),
+            Self::Indexer(id) => write!(f, "Tracker {id}"),
             Self::Metadata(source) => f.write_str(source.label()),
             Self::Import(source) => f.write_str(source),
         }
@@ -765,7 +765,7 @@ mod tests {
         second.unwrap();
         assert_eq!(
             third.unwrap_err().to_string(),
-            "Indexer a: the next free turn is 120s away, past the 90s a call waits"
+            "Tracker a: the next free turn is 120s away, past the 90s a call waits"
         );
     }
 
@@ -849,7 +849,7 @@ mod tests {
             "the burst was spent before the restart: {after:?}"
         );
         let other = starts(&restarted, &key("b"), 1).await;
-        assert_eq!(other, [0], "another Indexer keeps its burst");
+        assert_eq!(other, [0], "another Tracker keeps its burst");
     }
 
     #[tokio::test(start_paused = true)]
@@ -953,7 +953,7 @@ mod tests {
         limiter.wait_turn(&a).await.unwrap();
         assert_eq!(
             limiter.wait_turn(&a).await.unwrap_err().to_string(),
-            "Indexer a: daily quota of 2 spent, resets in 3h 1m"
+            "Tracker a: daily quota of 2 spent, resets in 3h 1m"
         );
         limiter.wait_turn(&key("b")).await.unwrap();
     }
@@ -968,7 +968,7 @@ mod tests {
         };
         let limiter = kept(limit, &Arc::new(MemoryStore::default()), start);
         let a = key("a");
-        assert_eq!(limiter.refused_until(&a).await, None, "a fresh Indexer");
+        assert_eq!(limiter.refused_until(&a).await, None, "a fresh Tracker");
         limiter.pause(&a, Some(Duration::from_secs(120))).await;
         assert_eq!(limiter.refused_until(&a).await, Some(start + 120));
         tokio::time::advance(Duration::from_secs(120)).await;

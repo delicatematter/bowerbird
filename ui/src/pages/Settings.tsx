@@ -7,7 +7,7 @@ import { Link } from "../router";
 import type { SystemInfoOutput, User } from "../types";
 import { Account } from "./Account";
 import { ClientPill, Downloads } from "./Downloads";
-import { Indexers } from "./Indexers";
+import { Trackers } from "./Trackers";
 import { Profiles } from "./Profiles";
 import { ConfigItems, MediaPaths, SettingValues, type SettingsPage } from "./SettingsBlocks";
 import { Schedules } from "./Schedules";
@@ -22,7 +22,7 @@ type Entry = { page: SettingsPage; label: string };
 export const SETTINGS: Entry[] = [
   { page: "library", label: "Library" },
   { page: "profiles", label: "Profiles" },
-  { page: "indexers", label: "Indexers" },
+  { page: "trackers", label: "Trackers" },
   { page: "downloads", label: "Downloads" },
   { page: "metadata", label: "Metadata" },
   { page: "account", label: "Sign-in and Tokens" },
@@ -139,8 +139,8 @@ function Blocks({ page, user, onChanged }: { page: SettingsPage; user: User; onC
           <SettingValues page={page} />
         </>
       );
-    case "indexers":
-      return <Indexers />;
+    case "trackers":
+      return <Trackers />;
     case "downloads":
       return (
         <Subpage page={page} title="Downloads" head={<ClientPill />}>

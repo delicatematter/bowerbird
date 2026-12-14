@@ -12,7 +12,7 @@ use rhai::{Array, Dynamic, Engine, EvalAltResult, Map};
 
 type Answer = Result<Dynamic, Box<EvalAltResult>>;
 
-/// A host function as `indexer_script_contract` serves it. A test holds this table to
+/// A host function as `tracker_script_contract` serves it. A test holds this table to
 /// what `register_host_functions` registers.
 pub(crate) struct HostFunction {
     pub name: &'static str,
@@ -127,7 +127,7 @@ pub(crate) const HOST_FUNCTIONS: &[HostFunction] = &[
     HostFunction {
         name: "access",
         signature: "access(name: string) -> string",
-        meaning: "The marker `⟦access:<name>⟧` for the Indexer's Access `name`. Bowerbird fills the value as the request leaves; the script never sees it.",
+        meaning: "The marker `⟦access:<name>⟧` for the Tracker's Access `name`. Bowerbird fills the value as the request leaves; the script never sees it.",
     },
 ];
 
@@ -147,28 +147,28 @@ impl Failure {
 }
 
 /// What any error but a typed failure makes the Indexer read.
-pub(crate) const UNTYPED_ERROR: &str = "Any other error (a Rhai error, a limit hit, a returned value that is not the function's output, a request off the hosts, a Feed not newest first) fails the call `unavailable`, naming the script and function, and makes the Indexer failing (`changed`), with a Warning. A host function's throw on a 5xx or a timeout page reads as the site down: the Indexer is not failing. A page with more than half its Listings dropped makes the Indexer failing (`mostly_dropped`).";
+pub(crate) const UNTYPED_ERROR: &str = "Any other error (a Rhai error, a limit hit, a returned value that is not the function's output, a request off the hosts, a Feed not newest first) fails the call `unavailable`, naming the script and function, and makes the Tracker failing (`changed`), with a Warning. A host function's throw on a 5xx or a timeout page reads as the site down: the Tracker is not failing. A page with more than half its Listings dropped makes the Tracker failing (`mostly_dropped`).";
 
 pub(crate) const FAILURES: &[Failure] = &[
     Failure {
         name: "signed_out",
         when: "The site does not know who is asking: a key it refuses, a sign-in page, or from `login` a wrong user name or password.",
-        reads: "From `parse` with a form Sign-in, Bowerbird signs in again once and asks again; otherwise the call fails `forbidden` and the Indexer is failing (`refused`). From `login`, the form sign-in is held (a Sign-in hold) until `sign_in_hold_clear` or the Indexer's Access changes.",
+        reads: "From `parse` with a form Sign-in, Bowerbird signs in again once and asks again; otherwise the call fails `forbidden` and the Tracker is failing (`refused`). From `login`, the form sign-in is held (a Sign-in hold) until `sign_in_hold_clear` or the Tracker's Access changes.",
     },
     Failure {
         name: "site_said",
         when: "The site answered with an error of its own: down for maintenance, a call limit, a refusal that is not about who is asking.",
-        reads: "The call fails `unavailable` with the message as the Feed's `error`, as a site down does; the next poll or search tries again. The Indexer is not failing.",
+        reads: "The call fails `unavailable` with the message as the Feed's `error`, as a site down does; the next poll or search tries again. The Tracker is not failing.",
     },
     Failure {
         name: "changed",
         when: "The page is not the shape the script reads: a missing table, an unknown field.",
-        reads: "The call fails `unavailable` and the Indexer is failing (`changed`), with a Warning, until a poll or search succeeds.",
+        reads: "The call fails `unavailable` and the Tracker is failing (`changed`), with a Warning, until a poll or search succeeds.",
     },
     Failure {
         name: "challenge",
         when: "The site asks for a second factor, a CAPTCHA or a browser check.",
-        reads: "Bowerbird never answers one. The call fails `forbidden` and the Indexer is failing (`refused`). From `login`, the form sign-in is held (a Sign-in hold).",
+        reads: "Bowerbird never answers one. The call fails `forbidden` and the Tracker is failing (`refused`). From `login`, the form sign-in is held (a Sign-in hold).",
     },
 ];
 

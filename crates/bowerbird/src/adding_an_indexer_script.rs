@@ -92,7 +92,7 @@ async fn the_page_adds_a_working_indexer() {
     for built_in in ["tracker_three", "tracker_one"] {
         let contract = call(
             &app,
-            "indexer_script_contract",
+            "tracker_script_contract",
             json!({"built_in": built_in}),
         )
         .await;
@@ -146,7 +146,7 @@ async fn the_page_adds_a_working_indexer() {
     // 6. Saved.
     let saved = call(&app, "settings_save", input("settings_save", &script, &url)).await;
     assert_eq!(saved["errors"], json!([]), "{saved}");
-    let listed = call(&app, "indexer_list", json!({})).await;
+    let listed = call(&app, "tracker_list", json!({})).await;
     let added = (listed["scripts"].as_array().expect("scripts").iter())
         .find(|s| s["id"] == "example")
         .expect("the script is listed");

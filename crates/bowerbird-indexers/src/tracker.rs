@@ -42,8 +42,8 @@ pub struct Tracker {
     pub feed: bool,
     /// Breaks ties: the lower number wins.
     ///
-    /// When two releases are equally good, seeders included, the one from the Indexer with the
-    /// lower number is taken. An Indexer without a number comes after every one that has one.
+    /// When two releases are equally good, seeders included, the one from the Tracker with the
+    /// lower number is taken. A Tracker without a number comes after every one that has one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub priority: Option<u32>,
 }

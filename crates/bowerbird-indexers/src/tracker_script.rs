@@ -25,7 +25,7 @@ bowerbird_core::text_enum! {
 }
 
 bowerbird_core::text_enum! {
-    /// Where an Indexer script comes from. A Config item runs with the operator's tracker
+    /// Where a Tracker script comes from. A Config item runs with the operator's tracker
     /// credentials, so Settings says which ones are not shipped.
     pub enum ScriptOrigin ("script origin") {
         /// Shipped in the binary.
@@ -38,7 +38,7 @@ bowerbird_core::text_enum! {
 }
 
 impl SignIn {
-    /// The Access names an Indexer gives to sign in this way.
+    /// The Access names a Tracker gives to sign in this way.
     pub const fn access(self) -> &'static [&'static str] {
         match self {
             Self::Form => &["username", "password"],
@@ -57,25 +57,25 @@ pub struct TrackerScript {
     /// A script with a name is offered under Trackers. One without is not.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
-    /// The site's address, filled in for each new Indexer.
+    /// The site's address, filled in for each new Tracker.
     ///
-    /// It becomes the `url` of each new Indexer that uses this script.
+    /// It becomes the `url` of each new Tracker that uses this script.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub url: Option<String>,
-    /// The default limit for Indexers that use this script.
+    /// The default limit for Trackers that use this script.
     ///
     /// If empty, 10 requests a minute with at most 5 at once.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rate_limit: Option<RateLimit>,
     /// The only other hosts the script may reach.
     ///
-    /// It may contact or link to these and the host of the Indexer's `url`. Write each name in
+    /// It may contact or link to these and the host of the Tracker's `url`. Write each name in
     /// full, like `api.tracker.example`.
     #[serde(default)]
     pub hosts: Vec<String>,
     /// Other keys or passwords the script needs, by name.
     ///
-    /// Those for `sign_in` are not listed here. Each Indexer that uses this script fills them in.
+    /// Those for `sign_in` are not listed here. Each Tracker that uses this script fills them in.
     #[serde(default)]
     pub access: Vec<String>,
     /// Secrets the site puts in its download links, like a passkey.
@@ -109,12 +109,12 @@ pub struct TrackerScript {
 }
 
 impl TrackerScript {
-    /// Whether an Indexer using it signs in with the site's form.
+    /// Whether a Tracker using it signs in with the site's form.
     pub fn signs_in(&self) -> bool {
         self.sign_in.contains(&SignIn::Form)
     }
 
-    /// The Access names an Indexer using it gives: its own, then its Sign-in's.
+    /// The Access names a Tracker using it gives: its own, then its Sign-in's.
     pub fn access_names(&self) -> Vec<&str> {
         let sign_in = self.sign_in.iter().flat_map(|kind| kind.access());
         (self.access.iter().map(String::as_str))
@@ -122,7 +122,7 @@ impl TrackerScript {
             .collect()
     }
 
-    /// The Access names an Indexer giving `given` lacks.
+    /// The Access names a Tracker giving `given` lacks.
     pub fn missing_access(&self, given: impl Fn(&str) -> bool) -> Vec<&str> {
         let mut names = self.access_names();
         names.retain(|name| !given(name));
@@ -202,7 +202,7 @@ impl ConfigKind for TrackerScript {
 }
 
 /// A function the protocol calls, with the JSON Schemas of its one input and what it
-/// returns; `indexer_script_contract` serves them.
+/// returns; `tracker_script_contract` serves them.
 pub(crate) struct ProtocolFunction {
     pub name: &'static str,
     pub required: Required,

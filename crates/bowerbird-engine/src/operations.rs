@@ -467,7 +467,7 @@ impl Operation for MatchAttemptList {
 
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct FeedListOutput {
-    /// One per Indexer in Config, by id.
+    /// One per Tracker in Config, by id.
     pub feeds: Vec<Feed>,
 }
 
@@ -477,9 +477,9 @@ pub struct FeedList {
 
 impl Operation for FeedList {
     const NAME: &'static str = "feed_list";
-    const DESCRIPTION: &'static str = "List each Indexer's Feed: whether the worker follows \
+    const DESCRIPTION: &'static str = "List each Tracker's Feed: whether the worker follows \
         it, when it last polled, how many new Releases that poll saw and matched, the Listings \
-        it dropped, its `error`, why the Indexer is `failing`, and whether a gap is open \
+        it dropped, its `error`, why the Tracker is `failing`, and whether a gap is open \
         (Releases may have been missed, so the comb is catching up).";
     const READ_ONLY: bool = true;
     type Input = NoInput;
@@ -518,7 +518,7 @@ impl Operation for WantSet {
         and missing Parts are searched. A running download keeps going. For a Want already \
         fulfilled, its Title takes the Profile. Answers the Want with what it did as \
         want_changed says it (`change`, null when the Profile was already that), the Jobs it \
-        judged again or started, and `not_searched` (`no_indexer`, `not_placeable`) when it \
+        judged again or started, and `not_searched` (`no_tracker`, `not_placeable`) when it \
         searched nothing.";
     type Input = WantSetInput;
     type Output = WantSetOutput;
@@ -578,8 +578,8 @@ impl Operation for WantSearch {
         The worker does the same on its own schedule. With release_name, take that one \
         Release by hand, e.g. a full season Bowerbird will not take for one missing episode. \
         Follow it with job_get. A plan starts nothing and lists the Parts it would search. \
-        With no Indexer, or the Title's Media path read-only, it starts nothing, plan or \
-        not, and answers `not_searched` (`no_indexer`, `not_placeable`), as want_get does.";
+        With no Tracker, or the Title's Media path read-only, it starts nothing, plan or \
+        not, and answers `not_searched` (`no_tracker`, `not_placeable`), as want_get does.";
     type Input = WantSearchInput;
     type Output = WantSearchOutput;
 
@@ -660,7 +660,7 @@ impl Operation for WarningAnswerOp {
         and is refused (a conflict, as want_add's) while that Media path is read-only. Answers \
         the Warning as it was, the `want_id` its Parts are now under, `title_removed` for a \
         `remove` that took the Title out of the Library, and for `want` on a `file_gone` the \
-        Jobs started, or `not_searched` (`no_indexer`, `not_placeable`) when none was.";
+        Jobs started, or `not_searched` (`no_tracker`, `not_placeable`) when none was.";
     type Input = WarningAnswerInput;
     type Output = WarningAnswerOutput;
 
@@ -742,7 +742,7 @@ impl Operation for TitleSet {
         collected for is judged again under it, and missing Parts and each held file it wants \
         better than are searched for now. Leave out what stays. Answers the Title with what it \
         did as want_changed (with a Want) or title_changed says it (`change`, null when \
-        nothing changed), the Jobs it judged again or started, and `not_searched` (`no_indexer`, \
+        nothing changed), the Jobs it judged again or started, and `not_searched` (`no_tracker`, \
         `not_placeable`) when a new Profile searched nothing.";
     type Input = TitleSetInput;
     type Output = TitleSetOutput;
@@ -1245,9 +1245,9 @@ pub struct JobSummary {
     /// Its newest step result other than the bare `needs help` marker: what an ended Job
     /// ended on, and why.
     pub last_step: Option<StepResult>,
-    /// The chosen Release's Indexer.
+    /// The chosen Release's Tracker.
     pub indexer_id: Option<IndexerId>,
-    /// The chosen Release's whole size, when the Indexer said.
+    /// The chosen Release's whole size, when the Tracker said.
     pub release_bytes: Option<u64>,
     /// The chosen Release's Quality, as its name says.
     pub release_quality: Option<Quality>,
@@ -1352,7 +1352,7 @@ pub struct JobList {
 impl Operation for JobList {
     const NAME: &'static str = "job_list";
     const DESCRIPTION: &'static str = "List Jobs, last changed first, each with its Title, its Parts' season and number, \
-        its chosen Release's Indexer, size and Quality, the files it replaced \
+        its chosen Release's Tracker, size and Quality, the files it replaced \
         (`replaced`: an upgrade's old files as they were, each with its path in its Media path, \
         Quality and size), and for a succeeded \
         Job what became of its files (`placed`: `held`, still in the Library; `replaced` by a \

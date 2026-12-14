@@ -146,7 +146,7 @@ fn the_contract_only_grows() {
     let Changes { lost, gained } = changes(&then, &now);
     assert!(
         lost.is_empty(),
-        "Indexer scripts saved in an operator's Config use what the contract served; this \
+        "Tracker scripts saved in an operator's Config use what the contract served; this \
          change takes it away, so such a script stops working:\n  {}\nKeep it, or add \
          beside it.",
         lost.join("\n  ")

@@ -281,7 +281,7 @@ fn rank(releases: &mut [ExplainedRelease], takes_largest: &dyn Fn(usize) -> bool
                 DecidedBy::Distance => ", closer to the target",
                 DecidedBy::Size => ", as close to the target and larger",
                 DecidedBy::Seeders => ", more seeders",
-                DecidedBy::Indexer => ", from the Indexer with the lower priority",
+                DecidedBy::Indexer => ", from the Tracker with the lower priority",
                 DecidedBy::Tie => ", equal on every count: the lower Release id",
                 DecidedBy::Only | DecidedBy::Level | DecidedBy::OnTarget | DecidedBy::Revision => {
                     ""

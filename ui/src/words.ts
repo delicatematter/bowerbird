@@ -16,7 +16,7 @@ import type {
   JobSummary,
   Kind,
   LevelSummary,
-  ListedIndexer,
+  ListedTracker,
   ListedScript,
   MetadataSourceName,
   OperationError,
@@ -119,7 +119,7 @@ export const WANT_STATE_LABEL: Record<WantState, string> = {
   not_matched: "Not matched",
   needs_help: "Needs help",
   client_down: "Client down",
-  no_indexer: "No Indexer",
+  no_tracker: "No Tracker",
   read_only: "Read-only",
   no_place: "No place",
   stalled: "Stalled",
@@ -142,7 +142,7 @@ export const WANT_STATE_HELP: Record<WantState, string> = {
   not_matched: "Not found in the metadata source yet",
   needs_help: "A Processor, the Placer or the Guard stopped it",
   client_down: "No answer from the download client",
-  no_indexer: "No Indexer set up to search",
+  no_tracker: "No Tracker set up to search",
   read_only: "Its Media path takes no new files",
   no_place: "No Media path takes it",
   stalled: "A download stopped moving",
@@ -151,7 +151,7 @@ export const WANT_STATE_HELP: Record<WantState, string> = {
   queued: "Release taken, waiting for the download client",
   processing: "Unpacking, checking or moving into the Library",
   choosing: "Collecting releases to pick the best",
-  searching: "Asking the Indexers now",
+  searching: "Asking the Trackers now",
   missing: "Out but not in the Library",
   unreleased: "All out so far here, more to come",
   may_return: "All here, the show may get more episodes",
@@ -278,7 +278,7 @@ export function tone(state: PartState | WantState): Tone {
     case "needs_pick":
     case "read_only":
     case "client_down":
-    case "no_indexer":
+    case "no_tracker":
     case "no_place":
       return "trouble";
     case "skipped":
@@ -620,8 +620,8 @@ export const SCHEDULE_WORDS: Record<ScheduleName, string> = {
 
 /** `many`: the vocabulary's name, plural. `one`: one item, as in "the Jellyfin server jellyfin". */
 const CONFIG_KIND_WORDS: Record<string, { many: string; one: string }> = {
-  tracker: { many: "Indexers", one: "indexer" },
-  tracker_script: { many: "Indexer scripts", one: "indexer script" },
+  tracker: { many: "Trackers", one: "Tracker" },
+  tracker_script: { many: "Tracker scripts", one: "Tracker script" },
   profile: { many: "Profiles", one: "Profile" },
   library: { many: "Library", one: "Library" },
   jellyfin_sink: { many: "Jellyfin sinks", one: "Jellyfin server" },
@@ -744,7 +744,7 @@ export function seedRuleWords(rule: SeedRule): string {
   return `until ${terms.join(" or ")}`;
 }
 
-/** A Warning's kind as its pill, beside the subject it names (Title, source, Indexer, Media path). */
+/** A Warning's kind as its pill, beside the subject it names (Title, source, Tracker, Media path). */
 export const WARNING_KIND_LABEL: Record<WarningKind, string> = {
   still_wanted: "Still wanted?",
   file_gone: "File gone",
@@ -782,10 +782,10 @@ export function warningWord(warning: Pick<Warning, "kind" | "client">): string {
 /** Who an Event Bowerbird caused itself is by (vocabulary.md, Caller). */
 export const BOWERBIRD = "Bowerbird";
 
-export type IndexerState = "off" | "sign_in_held" | "paused" | "failing" | "down" | "signed_in" | "ready";
+export type TrackerState = "off" | "sign_in_held" | "paused" | "failing" | "down" | "signed_in" | "ready";
 
 /** `off` and `down` say what `CLIENT_STATE_WORDS` says. */
-export const INDEXER_STATE_WORDS: Record<IndexerState, string> = {
+export const TRACKER_STATE_WORDS: Record<TrackerState, string> = {
   off: "Not set up",
   sign_in_held: "Sign-in held",
   paused: "Paused",
@@ -796,10 +796,10 @@ export const INDEXER_STATE_WORDS: Record<IndexerState, string> = {
 };
 
 /**
- * Off when `indexer_list` lacks it (not saved, or Config ignores it); else the first that holds: a Sign-in hold,
+ * Off when `tracker_list` lacks it (not saved, or Config ignores it); else the first that holds: a Sign-in hold,
  * the Rate limit refusing calls, the Feed's failing cause or failed last poll, a Site session.
  */
-export function indexerState(listed: ListedIndexer | undefined, feed: Feed | undefined): IndexerState {
+export function trackerState(listed: ListedTracker | undefined, feed: Feed | undefined): TrackerState {
   if (!listed) return "off";
   if (listed.sign_in_hold) return "sign_in_held";
   if (listed.refused_until) return "paused";
@@ -809,7 +809,7 @@ export function indexerState(listed: ListedIndexer | undefined, feed: Feed | und
 }
 
 /** Bowerbird calls it: off, sign_in_held and paused it does not. */
-export const indexerOn = (state: IndexerState) => !["off", "sign_in_held", "paused"].includes(state);
+export const trackerOn = (state: TrackerState) => !["off", "sign_in_held", "paused"].includes(state);
 
 export const SCRIPT_ORIGIN_WORDS: Record<ScriptOrigin, string> = {
   builtin: "Built in",
@@ -1065,7 +1065,7 @@ export const DECIDED_BY_WORDS: Record<Exclude<DecidedBy, "only">, string> = {
   size: "larger",
   revision: "PROPER or REPACK",
   seeders: "more seeders",
-  indexer: "indexer priority",
+  indexer: "tracker priority",
   tie: "tie, by release id",
 };
 

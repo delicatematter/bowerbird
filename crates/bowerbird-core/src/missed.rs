@@ -65,7 +65,7 @@ impl Missed {
         let unsearched = unsearched.join(", ");
         let none_answered = self.releases == 0 && self.asked == self.unsearched.len();
         let lead = match self.causes.as_slice() {
-            _ if self.asked == 0 => "No Indexer".to_owned(),
+            _ if self.asked == 0 => "No Tracker".to_owned(),
             _ if none_answered => format!("Not searched: {unsearched}"),
             _ if self.releases == 0 => "Nothing on offer".to_owned(),
             _ if matches!(holding.as_slice(), [only] if only.ruled_out == RuledOut::OneMissing) => {

@@ -610,10 +610,10 @@ source: |
   fn parse(response) { #{ listings: [] } }
 "#;
 
-/// `indexer_list` says what Bowerbird holds of each Indexer without calling the site: a
+/// `tracker_list` says what Bowerbird holds of each Indexer without calling the site: a
 /// session from a form sign-in, a refused sign-in, and a pause the site asked for.
 #[tokio::test]
-async fn indexer_list_says_signed_in_refused_and_paused() {
+async fn tracker_list_says_signed_in_refused_and_paused() {
     let run = Run::new(&[("other", CHALLENGED), ("token", TOKENED), ("keyed", BUSY)]).await;
     let mut registry = bowerbird_core::Registry::default();
     bowerbird_indexers::register(
@@ -628,10 +628,10 @@ async fn indexer_list_says_signed_in_refused_and_paused() {
             caller: bowerbird_core::Caller::User(bowerbird_core::id::UserId::generate()),
         };
         let answer = registry
-            .call(context, "indexer_list", json!({}))
+            .call(context, "tracker_list", json!({}))
             .await
             .unwrap();
-        let indexers = answer["indexers"].as_array().unwrap().clone();
+        let indexers = answer["trackers"].as_array().unwrap().clone();
         (indexers.into_iter())
             .map(|indexer| (indexer["id"].as_str().unwrap().to_owned(), indexer))
             .collect::<BTreeMap<String, Value>>()
@@ -869,7 +869,7 @@ async fn a_link_redirect_off_the_hosts_is_not_followed() {
     let away = other.fetch_link(&page.releases[0]).await.unwrap_err();
     assert!(
         away.message
-            .contains("localhost, which is not one of the Indexer's hosts"),
+            .contains("localhost, which is not one of the Tracker's hosts"),
         "{away:?}"
     );
     let magnet = other.fetch_link(&page.releases[1]).await.unwrap();
@@ -1233,7 +1233,7 @@ async fn an_unsaved_indexer_sends_one_page_under_its_rate_limit() {
     let mut events = run.bus.subscribe();
     let input = json!({
         "indexer_id": "draft",
-        "indexer": unsaved(&run, json!({
+        "tracker": unsaved(&run, json!({
             "max_pages": 5, "rate_limit": { "per_minute": 300, "burst": 1 },
         })),
         "query": serde_json::to_value(severance()).unwrap(),
@@ -1263,7 +1263,7 @@ async fn an_unsaved_indexer_calls_a_saved_indexers_quota() {
     let run = Run::paced(&[], json!({"per_minute": 6000, "burst": 100, "per_day": 1})).await;
     let input = json!({
         "indexer_id": "public",
-        "indexer": unsaved(&run, json!({ "rate_limit": { "per_minute": 6000, "burst": 100 } })),
+        "tracker": unsaved(&run, json!({ "rate_limit": { "per_minute": 6000, "burst": 100 } })),
         "feed": true,
     });
     run.call("indexer_test", input.clone()).await.unwrap();
@@ -1283,7 +1283,7 @@ async fn an_unsaved_script_whose_hosts_omit_the_site_fails_before_sending() {
             "indexer_test",
             json!({
                 "indexer_id": "draft",
-                "indexer": unsaved(&run, json!({})),
+                "tracker": unsaved(&run, json!({})),
                 "script": script(OTHER_HOST),
                 "feed": true,
             }),
@@ -1306,7 +1306,7 @@ async fn an_unsaved_indexer_names_only_secrets_under_its_own_id() {
     let keyed = |secret: &str| {
         json!({
             "indexer_id": "draft",
-            "indexer": unsaved(&run, json!({ "access": { "api_key": secret } })),
+            "tracker": unsaved(&run, json!({ "access": { "api_key": secret } })),
             "script": script(KEYED),
             "feed": true,
         })
@@ -1315,7 +1315,7 @@ async fn an_unsaved_indexer_names_only_secrets_under_its_own_id() {
     assert_eq!(
         refused["errors"],
         json!([{
-            "field": "indexer.access.api_key",
+            "field": "tracker.access.api_key",
             "message": "Secret key is not this item's: name one under tracker.draft.",
         }])
     );
@@ -1345,7 +1345,7 @@ async fn an_unsaved_indexer_names_only_secrets_under_its_own_id() {
 #[tokio::test]
 async fn an_unsaved_indexers_feed_page_comes_back() {
     let run = Run::new(&[]).await;
-    let feed = json!({ "indexer_id": "draft", "indexer": unsaved(&run, json!({})), "feed": true });
+    let feed = json!({ "indexer_id": "draft", "tracker": unsaved(&run, json!({})), "feed": true });
     let page = run.call("indexer_test", feed).await.unwrap();
     let names: Vec<&str> = (page["releases"].as_array().unwrap().iter())
         .map(|release| release["name"].as_str().unwrap())

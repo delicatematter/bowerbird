@@ -11,12 +11,12 @@ const UNPAGED: &[(&str, &str)] = &[
     ("cache_stats", "one per registered cache"),
     ("config_list", "Config, written by a person"),
     ("config_schema", "one per Config kind"),
-    ("feed_list", "one per Indexer in Config"),
+    ("feed_list", "one per Tracker in Config"),
     ("import_get", "the first 20 files outside every Media path"),
-    ("indexer_list", "Config, written by a person"),
+    ("tracker_list", "Config, written by a person"),
     ("indexer_response", "the last few, a handful at most"),
     (
-        "indexer_script_contract",
+        "tracker_script_contract",
         "fixed tables from the code, three built-in scripts",
     ),
     (

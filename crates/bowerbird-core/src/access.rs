@@ -111,11 +111,11 @@ impl Access {
                 return Err(OperationError::new(
                     ErrorKind::Forbidden,
                     format!(
-                        "a request or Release link needs the Indexer's {}, which its Config does not give",
+                        "a request or Release link needs the Tracker's {}, which its Config does not give",
                         parsed.map_or_else(|| marker.to_owned(), |parsed| parsed.name)
                     ),
                 )
-                .with_hint("set it in the Indexer's Config"));
+                .with_hint("set it in the Tracker's Config"));
             };
             match encoding {
                 Encoding::Plain => out.push_str(value),

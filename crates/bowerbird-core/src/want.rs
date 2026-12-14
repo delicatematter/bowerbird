@@ -77,17 +77,17 @@ impl From<Want> for WantDetail {
 text_enum! {
     /// Why no Job searches for a Title.
     pub enum NotSearched ("not searched") {
-        NoIndexer = "no_indexer",
+        NoTracker = "no_tracker",
         /// The Title's Media path is read-only, or no Media path takes it.
         NotPlaceable = "not_placeable",
     }
 }
 
 impl NotSearched {
-    /// No Indexer first, then an unplaceable Title.
-    pub fn of(has_indexer: bool, unplaceable: bool) -> Option<Self> {
-        if !has_indexer {
-            return Some(Self::NoIndexer);
+    /// No Tracker first, then an unplaceable Title.
+    pub fn of(has_tracker: bool, unplaceable: bool) -> Option<Self> {
+        if !has_tracker {
+            return Some(Self::NoTracker);
         }
         unplaceable.then_some(Self::NotPlaceable)
     }
@@ -95,7 +95,7 @@ impl NotSearched {
     /// As an Event's `change` says it.
     pub const fn words(self) -> &'static str {
         match self {
-            Self::NoIndexer => "no Indexer",
+            Self::NoTracker => "no Tracker",
             Self::NotPlaceable => "not placeable",
         }
     }
@@ -553,7 +553,7 @@ pub struct WantFacts {
     pub closed: bool,
     /// The `client_unavailable` Warning is open.
     pub client_down: bool,
-    pub no_indexer: bool,
+    pub no_tracker: bool,
     /// Its Title's Media path is read-only.
     pub read_only: bool,
     /// No Media path takes its Title.
@@ -575,7 +575,7 @@ text_enum! {
         NeedsHelp = "needs_help",
         // A Part is queued or downloading while the download client does not answer.
         ClientDown = "client_down",
-        NoIndexer = "no_indexer",
+        NoTracker = "no_tracker",
         // No Job starts for it; one started earlier waits before its Download.
         ReadOnly = "read_only",
         NoPlace = "no_place",
@@ -600,7 +600,7 @@ text_enum! {
 }
 
 impl WantState {
-    /// No Indexer, Read-only and No place only while it has something to search: a Want
+    /// No Tracker, Read-only and No place only while it has something to search: a Want
     /// that only waits shows its waiting word. A done Want searches nothing for better.
     pub fn of(facts: &WantFacts, progress: &WantProgress) -> Self {
         let (f, p) = (facts, progress);
@@ -616,7 +616,7 @@ impl WantState {
                 f.client_down && p.downloading + p.queued > 0,
                 Self::ClientDown,
             ),
-            (to_search && f.no_indexer, Self::NoIndexer),
+            (to_search && f.no_tracker, Self::NoTracker),
             (to_search && f.read_only, Self::ReadOnly),
             (to_search && f.no_place, Self::NoPlace),
             (f.stalled, Self::Stalled),
@@ -754,7 +754,7 @@ mod tests {
             (|f, _| f.stalled = true, WantState::Stalled),
             (|f, _| f.no_place = true, WantState::NoPlace),
             (|f, _| f.read_only = true, WantState::ReadOnly),
-            (|f, _| f.no_indexer = true, WantState::NoIndexer),
+            (|f, _| f.no_tracker = true, WantState::NoTracker),
             (|f, _| f.client_down = true, WantState::ClientDown),
             (|_, p| p.needs_help = 1, WantState::NeedsHelp),
             (|f, _| f.matched = false, WantState::NotMatched),
@@ -774,10 +774,10 @@ mod tests {
     }
 
     #[test]
-    fn no_indexer_and_no_place_apply_only_with_something_to_search() {
+    fn no_tracker_and_no_place_apply_only_with_something_to_search() {
         let blocked = WantFacts {
             matched: true,
-            no_indexer: true,
+            no_tracker: true,
             no_place: true,
             ..WantFacts::default()
         };
@@ -793,7 +793,7 @@ mod tests {
             wants_better: 1,
             ..WantProgress::default()
         };
-        assert_eq!(WantState::of(&blocked, &better), WantState::NoIndexer);
+        assert_eq!(WantState::of(&blocked, &better), WantState::NoTracker);
         let done = WantFacts {
             closed: true,
             ..blocked

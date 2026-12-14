@@ -1481,16 +1481,16 @@ async fn without_an_indexer_nothing_is_searched_for_better() {
     let answer = h.set_title_profile("q").await;
     assert_eq!(
         h.last_title_change().await.as_deref(),
-        Some("profile p → q · not searched: no Indexer")
+        Some("profile p → q · not searched: no Tracker")
     );
-    assert_eq!(answer["change"], "profile p → q · not searched: no Indexer");
-    assert_eq!(answer["not_searched"], "no_indexer");
+    assert_eq!(answer["change"], "profile p → q · not searched: no Tracker");
+    assert_eq!(answer["not_searched"], "no_tracker");
     assert_eq!(answer["jobs"], json!([]));
     let refused = h
         .call("want_search", json!({ "title_id": h.title_id }))
         .await
         .unwrap();
-    assert_eq!(refused["not_searched"], "no_indexer", "{refused}");
+    assert_eq!(refused["not_searched"], "no_tracker", "{refused}");
     h.tick(now()).await;
     assert_eq!(h.jobs("running").await + h.jobs("failed").await, 0);
 }

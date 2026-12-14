@@ -85,7 +85,7 @@ export function Warnings() {
   );
 }
 
-/** What a Warning is about, by name, linked to its page: a Title, Metadata source, Indexer or Media path. */
+/** What a Warning is about, by name, linked to its page: a Title, Metadata source, Tracker or Media path. */
 export function WarningSubject({ warning }: { warning: Warning }) {
   const { title } = warning;
   if (title) {
@@ -96,7 +96,7 @@ export function WarningSubject({ warning }: { warning: Warning }) {
   if (warning.metadata_source) {
     return <Link to="/settings/metadata">{METADATA_SOURCE_LABEL[warning.metadata_source]}</Link>;
   }
-  if (warning.indexer_id) return <Link to="/settings/indexers">{warning.indexer_id}</Link>;
+  if (warning.indexer_id) return <Link to="/settings/trackers">{warning.indexer_id}</Link>;
   if (warning.kind === "client_unavailable") return <Link to="/settings/downloads">{DOWNLOAD_CLIENT}</Link>;
   if (warning.kind === "no_media_path") return <Link to="/settings/library">{unplacedWords(warning)}</Link>;
   return <Link to={libraryTab(warning.media_path_id ?? "")}>{warning.media_path_id}</Link>;
@@ -387,7 +387,7 @@ function titleWords(warning: Warning): string {
   return `${title.name}${title.year != null ? ` (${title.year})` : ""}`;
 }
 
-/** The subject in words: "Severance (2022) S01E02", "TMDB", an Indexer or a Media path. */
+/** The subject in words: "Severance (2022) S01E02", "TMDB", a Tracker or a Media path. */
 function aboutWords(warning: Warning): string {
   if (warning.title) return [titleWords(warning), episodesLabel(partNumbers(warning.parts))].filter(Boolean).join(" ");
   if (warning.metadata_source) return METADATA_SOURCE_LABEL[warning.metadata_source];

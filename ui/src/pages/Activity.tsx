@@ -425,7 +425,7 @@ function collapse(events: LoggedEvent[]): LoggedEvent[] {
   );
 }
 
-/** "chooses 14:05", "No Indexer", "try 2": what a Job waits on or how it ended. */
+/** "chooses 14:05", "No Tracker", "try 2": what a Job waits on or how it ended. */
 function jobPhrase(job: JobSummary): string {
   const refused = job.refusals.length;
   if (job.state === "running") {

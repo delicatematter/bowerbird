@@ -11,7 +11,7 @@ Columns: the term as prose uses it, the Rust type, and the `snake_case` form for
 | Id | `WantId`, `bowerbird_core::id` | `id`, `<entity>_id` | What names a stored thing: `<entity>_<17 letters and digits>`, sorting by creation. Things defined in Config are named by their file. |
 | Want | `Want`, `WantId`, `WantDetail`, `WantSort` | `want`, `want_id` | A Title's one request, for its whole life: a Scope, under the Title's Profile. `WantDetail` is a Want as `want_get` and `want_list` serve it. |
 | Change | `engine::Changed` | `change` | What a write changed and did, in a few words, on its Event and its answer; null when nothing changed. A write without one says why in `EXEMPT` (`repeats.rs`). Not a Config change. |
-| Not searched | `NotSearched` | `not_searched`, `no_indexer`, `not_placeable` | Why a Want's Parts cannot be searched now. |
+| Not searched | `NotSearched` | `not_searched`, `no_tracker`, `not_placeable` | Why a Want's Parts cannot be searched now. |
 | Unplaceable | `Unplaceable`, `UnplaceableOf`, `NoMediaPath` | `unplaceable`, `no_media_path` | A Title whose files have nowhere to go: its Media path is read-only (never in Shadow), or no Media path takes it. Nothing is added, searched or placed for it. Its Want is `not_placeable`. |
 | Held | `TitleSummary::held`, `want::IN_LIBRARY` | `held` | A Title with at least one live media file: what the Library is (#340). |
 | Removed | `Title::removed` | `removed`, `removed_at`, `title_remove`, `title_removed` | A Title taken out of the Library: hidden from lists and never adopted again by a scan. Asked for again, it adopts at once the files it left on disk that are still as recorded. |
@@ -113,7 +113,7 @@ One Want per Title, for the Title's whole life: never deleted, never replaced. I
 
 ## Want states
 
-Rust `WantState` (`WantState::of`, from `WantFacts` and `WantProgress`), field `state` of a Want, `TitleSummary::want_state` and `Known::want_state`. The first that holds, in this order. Cancelled is tried first but listed and sorted last; `want_list` sorts by this order (`WantState::rank`); a show reads as its most urgent Part. `want_list` leaves out Done and Cancelled unless its `states` names them. `want_list`, `want_get`, `want_add`, `title_list`, `title_get`, the Title search and a Warning's `title_want` read No Indexer, Read-only and No place; Events keep the stored word ([why](store.md#no-indexer-read-only-no-place-and-file-quality-are-served-never-logged)). A running Job shows its Stage's word (`decide` reads Choosing, `place` Processing). Parts that do not count toward done (`counts_toward_done`) are left out.
+Rust `WantState` (`WantState::of`, from `WantFacts` and `WantProgress`), field `state` of a Want, `TitleSummary::want_state` and `Known::want_state`. The first that holds, in this order. Cancelled is tried first but listed and sorted last; `want_list` sorts by this order (`WantState::rank`); a show reads as its most urgent Part. `want_list` leaves out Done and Cancelled unless its `states` names them. `want_list`, `want_get`, `want_add`, `title_list`, `title_get`, the Title search and a Warning's `title_want` read No Tracker, Read-only and No place; Events keep the stored word ([why](store.md#no-tracker-read-only-no-place-and-file-quality-are-served-never-logged)). A running Job shows its Stage's word (`decide` reads Choosing, `place` Processing). Parts that do not count toward done (`counts_toward_done`) are left out.
 
 | State | snake_case | When |
 |---|---|---|
@@ -121,7 +121,7 @@ Rust `WantState` (`WantState::of`, from `WantFacts` and `WantProgress`), field `
 | Not matched | `not_matched` | No Metadata source has confirmed it yet. |
 | Needs help | `needs_help` | A Part is `needs_help`. |
 | Client down | `client_down` | A Part is queued or downloading while the `client_unavailable` Warning is open, Client state `error` included. |
-| No Indexer | `no_indexer` | It has something to search and no Indexer is set. |
+| No Tracker | `no_tracker` | It has something to search and no Tracker is set. |
 | Read-only | `read_only` | It has something to search and its Media path is read-only. |
 | No place | `no_place` | It has something to search and no Media path takes it. |
 | Stalled | `stalled` | A downloading Part's Download is Stuck, stalled. |
@@ -155,7 +155,7 @@ Rust `PartState`, column `state`.
 |---|---|
 | `unreleased` | Not out yet. |
 | `missing` | Out, wanted, no file. |
-| `searching` | Asking Indexers. |
+| `searching` | Asking the Trackers. |
 | `downloading` | Release grabbed, in the download client. |
 | `processing` | Unpack, verify, match, place. |
 | `available` | In the Library. |
@@ -261,12 +261,12 @@ Rust `Stage`, column `stage`. Fixed, in this order.
 | TMDB | `Tmdb`, `TmdbSettings` | `tmdb` | The Movie Database, for films and shows; needs `tmdb.api_key`. Crate `bowerbird-tmdb`. |
 | Skyhook | `Skyhook`, `SkyhookSettings` | `skyhook` | Sonarr's keyless service over TheTVDB's data, for shows. Crate `bowerbird-skyhook`. `SkyhookSettings` holds constants, not a Settings section. |
 | Radarr's metadata service | `RadarrMetadata`, `RadarrMetadataSettings` | `radarr_metadata` | Radarr's keyless public service, for films; not a person's own Radarr. Crate `bowerbird-radarr-metadata`. `RadarrMetadataSettings` holds constants, not a Settings section. |
-| Indexer state | `IndexerState`, `indexerState` (ui) | `off`, `sign_in_held`, `paused`, `failing`, `down`, `signed_in`, `ready` | One word for an Indexer on Settings > Indexers, the first that holds. |
+| Tracker state | `TrackerState`, `trackerState` (ui) | `off`, `sign_in_held`, `paused`, `failing`, `down`, `signed_in`, `ready` | One word for a Tracker on Settings > Trackers, the first that holds. |
 | Indexer protocol | `IndexerProtocol` | | What the engine asks of an Indexer: a query into Releases, a Feed page, a Release's link. |
-| Tracker script | `TrackerScript`, `TrackerScriptId`, `ScriptIndexer` | `tracker_script`, `script`, `indexer_script_contract` | A header and the Rhai source that convert a site's pages into Listings; built in (`tracker_one`, `tracker_two`, `tracker_three`) or Config, where an agent adds one ([indexer-scripts.md](../indexer-scripts.md)). Bowerbird sends every request. |
-| Indexer test | `IndexerTest`, `IndexerTestInput` | `indexer_test` | Running an Indexer script without saving it: on Recorded responses, or live (one page for an unsaved Indexer). `script` and `indexer` are unsaved items; `feed` reads the Feed's first page instead of searching. |
+| Tracker script | `TrackerScript`, `TrackerScriptId`, `ScriptIndexer` | `tracker_script`, `script`, `tracker_script_contract` | A header and the Rhai source that convert a site's pages into Listings; built in (`tracker_one`, `tracker_two`, `tracker_three`) or Config, where an agent adds one ([indexer-scripts.md](../indexer-scripts.md)). Bowerbird sends every request. |
+| Indexer test | `IndexerTest`, `IndexerTestInput` | `indexer_test` | Running a Tracker script without saving it: on Recorded responses, or live (one page for an unsaved Tracker). `script` and `tracker` are unsaved items; `feed` reads the Feed's first page instead of searching. |
 | Script origin | `ScriptOrigin` | `origin`: `builtin`, `added`, `replaces_builtin` | Whether an Indexer script is shipped, a Config item with a new id, or a Config item run in place of the built-in of its id. Not a setting's Origin. |
-| Script contract | `IndexerScriptContract`, `ScriptContractFunction`, `ScriptContractHostFunction`, `ScriptContractFailure`, `ScriptContractLimits`, `ScriptContractBuiltIn` | `indexer_script_contract` | What an Indexer script is written against, served from the tables the host registers and enforces. Not the Contract check. |
+| Script contract | `TrackerScriptContract`, `ScriptContractFunction`, `ScriptContractHostFunction`, `ScriptContractFailure`, `ScriptContractLimits`, `ScriptContractBuiltIn` | `tracker_script_contract` | What a Tracker script is written against, served from the tables the host registers and enforces. Not the Contract check. |
 | Sign-in | `SignIn` | `sign_in`, `form` | How an Indexer script's site knows who is asking: the form `login` posts. Not a Sign-in method. |
 | Site session | `SiteSessions`, `SiteSession`, `SIGN_INS_PER_DAY` | `⟦access:session.<cookie>⟧`, `session_cookie` | The cookies a form Sign-in got, kept in memory per Indexer; the script's `session_cookie` is the one that proves it worked. Not a Session. |
 | Sign-in hold | `SignInHold`, `HoldWhy`, `SignInHoldRecord` | `sign_in_hold`, `sign_in_hold_clear`, `sign_in_hold_cleared`, `since`, `why` | No form Sign-in is tried for an Indexer until a person clears it. |

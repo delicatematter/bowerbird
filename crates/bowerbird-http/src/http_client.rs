@@ -449,7 +449,7 @@ impl HttpClient {
                 return Err(OperationError::new(
                     ErrorKind::InvalidInput,
                     format!(
-                        "the Release link went to {}, which is not one of the Indexer's hosts",
+                        "the Release link went to {}, which is not one of the Tracker's hosts",
                         url.host_str().unwrap_or("no host")
                     ),
                 ));
@@ -529,7 +529,7 @@ fn link_refused(url: &reqwest::Url, status: StatusCode) -> OperationError {
     {
         return OperationError::new(
             ErrorKind::InvalidInput,
-            format!("the Indexer refused the link: {error}"),
+            format!("the Tracker refused the link: {error}"),
         );
     }
     error.into()

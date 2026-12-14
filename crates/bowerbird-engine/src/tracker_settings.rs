@@ -3,17 +3,17 @@ use bowerbird_settings::SettingsSection;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-/// When the worker asks Indexers: following their Feeds, searching, and the comb.
+/// When the worker asks Trackers: following their Feeds, searching, and the comb.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct TrackerSettings {
-    /// Constant: the most pages of an Indexer's Feed one poll reads while looking for the
+    /// Constant: the most pages of a Tracker's Feed one poll reads while looking for the
     /// newest Release it saw last time. Not finding it opens a gap.
     #[serde(skip)]
     pub feed_max_pages: u32,
     /// Background searches an hour for missing or better files.
     ///
-    /// The longest unsearched go first. They find what the Indexers' feeds missed. 0 turns them
+    /// The longest unsearched go first. They find what the Trackers' feeds missed. 0 turns them
     /// off, except after a gap in a Feed, which still combs at the catch-up pace.
     pub comb_per_hour: f64,
     /// Constant: searches an hour while the comb catches up after a gap in a Feed.

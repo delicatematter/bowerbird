@@ -395,7 +395,7 @@ async fn a_secret_saved_later_is_in_force_at_once_and_never_echoed() {
     assert_eq!(used_by["id"], "one", "{secrets}");
 }
 
-/// #552: an Indexer without its Secret is not in `indexer_list` (Settings reads it off);
+/// #552: an Indexer without its Secret is not in `tracker_list` (Settings reads it off);
 /// once the Secret is saved it is, with no session, refusal or pause (ready).
 #[tokio::test]
 async fn an_indexer_without_its_secret_is_off_and_with_it_ready() {
@@ -408,13 +408,13 @@ async fn an_indexer_without_its_secret_is_off_and_with_it_ready() {
     );
     let app = start(dir.path());
     let (_, secrets) = tracker_three();
-    let listed = call(&app, "indexer_list", json!({})).await;
-    assert_eq!(listed["indexers"], json!([]), "{listed}");
+    let listed = call(&app, "tracker_list", json!({})).await;
+    assert_eq!(listed["trackers"], json!([]), "{listed}");
 
     let answer = call(&app, "settings_save", json!({ "secrets": secrets })).await;
     assert_eq!(answer["errors"], json!([]), "{answer}");
-    let listed = call(&app, "indexer_list", json!({})).await;
-    let ok = &listed["indexers"][0];
+    let listed = call(&app, "tracker_list", json!({})).await;
+    let ok = &listed["trackers"][0];
     assert_eq!(ok["id"], "ok", "{listed}");
     assert_eq!(ok["signed_in"], false, "{listed}");
     assert!(
@@ -703,8 +703,8 @@ async fn a_script_and_its_indexer_save_in_one_call() {
         let dir = tempfile::tempdir().expect("temp dir");
         let app = start(dir.path());
         let answer = call(&app, "settings_save", json!({"config": changes})).await;
-        let listed = call(&app, "indexer_list", json!({})).await;
-        (answer, listed["indexers"].clone())
+        let listed = call(&app, "tracker_list", json!({})).await;
+        (answer, listed["trackers"].clone())
     };
 
     for changes in [
@@ -801,7 +801,7 @@ async fn a_script_change_is_checked_against_its_saved_indexers() {
     );
 }
 
-/// #923: `indexer_list` says which scripts a Caller added, which replace a built-in, and who
+/// #923: `tracker_list` says which scripts a Caller added, which replace a built-in, and who
 /// saved them; deleting a replacement brings the built-in back.
 #[tokio::test]
 async fn an_added_script_names_its_saver_and_a_removed_replacement_restores_the_built_in() {
@@ -827,7 +827,7 @@ async fn an_added_script_names_its_saver_and_a_removed_replacement_restores_the_
         assert_eq!(answer["errors"], json!([]), "{answer}");
     };
     let scripts = async || {
-        let listed = call(&app, "indexer_list", json!({})).await;
+        let listed = call(&app, "tracker_list", json!({})).await;
         (listed["scripts"].as_array().expect("scripts").iter())
             .map(|script| {
                 (

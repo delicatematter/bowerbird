@@ -170,7 +170,7 @@ fn removable(removed: Arc<AtomicBool>) -> Arc<Indexers> {
 }
 
 #[tokio::test]
-async fn with_its_only_indexer_removed_a_want_reads_no_indexer_until_nothing_is_to_search() {
+async fn with_its_only_tracker_removed_a_want_reads_no_tracker_until_nothing_is_to_search() {
     let world = World::new();
     let removed = Arc::new(AtomicBool::new(false));
     let indexers = removable(Arc::clone(&removed));
@@ -205,7 +205,7 @@ async fn with_its_only_indexer_removed_a_want_reads_no_indexer_until_nothing_is_
     };
     assert_eq!(state().await, "missing");
     removed.store(true, Ordering::SeqCst);
-    assert_eq!(state().await, "no_indexer");
+    assert_eq!(state().await, "no_tracker");
     set_state(&world, &show.id, PartState::Available).await;
     assert_eq!(state().await, "may_return", "nothing to search");
     let title_id = show.title.id.clone();
@@ -221,7 +221,7 @@ async fn with_its_only_indexer_removed_a_want_reads_no_indexer_until_nothing_is_
         .unwrap();
     assert_eq!(
         state().await,
-        "no_indexer",
+        "no_tracker",
         "a file meeting no Level is searched for (#1057)"
     );
 }
@@ -343,7 +343,7 @@ fn every_registry(world: &World, indexers: Arc<Indexers>) -> Registry {
 /// The word for `want` from want_list, want_get, title_get's Want, title_get, title_list,
 /// title_search, warning_list's and warning_get's `title_want` and want_add, in that order.
 async fn words_of(registry: &Registry, want: &bowerbird_core::Want) -> Vec<Value> {
-    let every = json!({"states": ["missing", "no_indexer", "read_only", "no_place", "available"]});
+    let every = json!({"states": ["missing", "no_tracker", "read_only", "no_place", "available"]});
     let listed = call(registry, "want_list", every).await;
     let got = call(registry, "want_get", json!({"want_id": want.id})).await;
     let title = call(registry, "title_get", json!({"title_id": want.title.id})).await;
@@ -460,5 +460,5 @@ async fn every_operation_serving_a_want_gives_it_the_same_word() {
     assert_eq!(title["read_only_media_path"], "vault");
 
     removed.store(true, Ordering::SeqCst);
-    words(["no_indexer", "available", "no_indexer", "no_indexer"]).await;
+    words(["no_tracker", "available", "no_tracker", "no_tracker"]).await;
 }

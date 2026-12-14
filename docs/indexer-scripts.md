@@ -6,7 +6,7 @@ Every JSON block below is the input of the operation named above it, or its answ
 
 ## 1. Read the contract
 
-Call `indexer_script_contract`. It gives the functions a script defines, what each gets and returns, the host functions it can call, the failures it throws, the limits, and the schema of the header.
+Call `tracker_script_contract`. It gives the functions a script defines, what each gets and returns, the host functions it can call, the failures it throws, the limits, and the schema of the header.
 
 For a worked example, ask for a built-in script's YAML: `{"built_in": "tracker_three"}` (HTML pages and a sign-in form) or `{"built_in": "tracker_one"}` (JSON and a key).
 
@@ -148,14 +148,14 @@ An Indexer names its Secrets under `tracker.<its id>.`. Any other name is refuse
 
 ## 5. Test live, one page
 
-`indexer_test` with `indexer_id`, `script` and `indexer` calls the site for an Indexer that is not saved yet. It reads one page. It waits for the Rate limit of `indexer_id` and counts against its daily quota, as a saved Indexer would. Use `feed: true` for the Feed's first page, or `query` for a search.
+`indexer_test` with `indexer_id`, `script` and `tracker` calls the site for a Tracker that is not saved yet. It reads one page. It waits for the Rate limit of `indexer_id` and counts against its daily quota, as a saved Indexer would. Use `feed: true` for the Feed's first page, or `query` for a search.
 
 <!-- example: indexer_test live -->
 ```json
 {
   "indexer_id": "example",
   "script": SCRIPT,
-  "indexer": {
+  "tracker": {
     "script": "example",
     "url": "https://tracker.example/",
     "access": {"api_key": "tracker.example.access.api_key"}
@@ -189,7 +189,7 @@ Save the script and the Indexer that uses it in one `settings_save`. Both apply 
 ]}
 ```
 
-`indexer_list` now shows the script with `origin` `added` and who saved it. A script saved under a built-in's id runs in its place (`replaces_builtin`). To change a script, send it whole again. To remove it, send `"item": null`. A save that removes or changes a script is refused while a saved Indexer no longer fits it, and names that Indexer, checked against the built-in when the removed script replaced one; remove or change the Indexer in the same save.
+`tracker_list` now shows the script with `origin` `added` and who saved it. A script saved under a built-in's id runs in its place (`replaces_builtin`). To change a script, send it whole again. To remove it, send `"item": null`. A save that removes or changes a script is refused while a saved Indexer no longer fits it, and names that Indexer, checked against the built-in when the removed script replaced one; remove or change the Indexer in the same save.
 
 ## 7. Watch the first Feed poll
 
@@ -258,9 +258,9 @@ Bowerbird never answers one.
 
 1. `login` throws `challenge`. The sign-in stops there.
 2. Bowerbird holds the sign-in. The hold is stored, so a restart keeps it. It sends no more sign-ins for this Indexer.
-3. Its Feed polls and searches fail: `signed out: the site asks for a CAPTCHA`. The Indexer is failing, with an `indexer_failing` Warning. `indexer_list` shows the hold.
+3. Its Feed polls and searches fail: `signed out: the site asks for a CAPTCHA`. The Indexer is failing, with an `indexer_failing` Warning. `tracker_list` shows the hold.
 4. A person signs in to the site in a browser and, if the site allows it, turns off the CAPTCHA or second factor for the account.
-5. They clear the hold: Clear hold on Settings > Indexers, or `sign_in_hold_clear`. Changing the Indexer's password clears it too.
+5. They clear the hold: Clear hold on Settings > Trackers, or `sign_in_hold_clear`. Changing the Indexer's password clears it too.
 6. The next poll or search signs in once.
 
 A wrong password is held the same way, after one try. If the site asks for a CAPTCHA at every sign-in, Bowerbird cannot use it.

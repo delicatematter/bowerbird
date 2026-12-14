@@ -145,7 +145,7 @@ pub fn magnet_link(release: &Release) -> BoxFuture<'_, Result<FetchedLink, Opera
     } else {
         Err(OperationError::new(
             ErrorKind::InvalidInput,
-            "this Indexer cannot fetch a torrent link",
+            "this Tracker cannot fetch a torrent link",
         ))
     };
     future::ready(fetched).boxed()

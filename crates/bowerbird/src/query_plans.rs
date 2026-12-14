@@ -215,8 +215,8 @@ fn screens(title_id: &str, event_id: &str) -> Vec<Screen> {
             walks: MEDIA_PATHS,
         },
         Screen {
-            name: "Indexers",
-            run: Run::Operation("indexer_list", json!({})),
+            name: "Trackers",
+            run: Run::Operation("tracker_list", json!({})),
             walks: &[],
         },
         Screen {

@@ -74,3 +74,17 @@ test("the same text outside a tooltip is no tooltip", () => {
   const { status, errors } = check((copy) => page(copy, `<p>Wait ${"a".repeat(195)}</p>`));
   assert.equal(status, 0, errors);
 });
+
+test("the word Indexer fails in page text and in a tooltip, on a page or from Rust, but not in a code span", () => {
+  const { status, errors } = check((copy) => {
+    page(copy, "<><p>Two INDEXERS</p><Help text=\"Its indexer\" about=\"x\" /><p>Set `indexer_id`</p></>");
+    const path = join(copy, "ui/scripts/tooltips.json");
+    const tooltips = JSON.parse(readFileSync(path, "utf8"));
+    writeFileSync(path, JSON.stringify({ ...tooltips, "settings: planted": "Each Indexer" }, null, 2));
+  });
+  assert.equal(status, 1);
+  assert.match(errors, /^src\/planted\.tsx:2: "indexer", say "Tracker": Two INDEXERS$/m);
+  assert.match(errors, /^src\/planted\.tsx:2: "indexer", say "Tracker": Its indexer$/m);
+  assert.match(errors, /^scripts\/tooltips\.json:\d+ \(settings: planted\): "indexer", say "Tracker": Each Indexer$/m);
+  assert.doesNotMatch(errors, /indexer_id/);
+});

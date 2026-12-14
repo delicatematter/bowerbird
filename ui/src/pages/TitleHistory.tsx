@@ -37,7 +37,7 @@ export function History({ title }: { title: Title }) {
               <th>Release</th>
               <th>Quality</th>
               <th className="num">Size</th>
-              <th>Indexer</th>
+              <th>Tracker</th>
               <th>Replaced</th>
             </tr>
           </thead>
@@ -72,7 +72,7 @@ function Row({ job }: { job: JobSummary }) {
       <td data-label="Size" className="num">
         {job.release_bytes != null && sizeLabel(job.release_bytes)}
       </td>
-      <td data-label="Indexer">{job.indexer_id}</td>
+      <td data-label="Tracker">{job.indexer_id}</td>
       <td data-label="Replaced">
         <Replaced files={job.replaced} />
       </td>

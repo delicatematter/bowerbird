@@ -1,19 +1,21 @@
 // node --test scripts/
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { Feed, LevelSummary, ListedIndexer, Missed, Title, TitleFile, WantProgress, WantState } from "../src/types.ts";
+import type { Feed, LevelSummary, ListedTracker, Missed, Title, TitleFile, WantProgress, WantState } from "../src/types.ts";
 import {
   choiceWords,
   CLIENT_STATE_WORDS,
   configItemWords,
+  configKindMany,
   containerLabel,
   countsWords,
+  DECIDED_BY_WORDS,
   groupWords,
   headerLabels,
   inClientWords,
-  indexerState,
+  trackerState,
   jobWord,
-  INDEXER_STATE_WORDS,
+  TRACKER_STATE_WORDS,
   levelWords,
   newestFirst,
   partWord,
@@ -188,19 +190,31 @@ test("the one Library is named once; other Config items by kind and id", () => {
   assert.equal(configItemWords("profile", "hd"), "Profile hd");
 });
 
-test("an Indexer's state: off unlisted, then sign-in held, paused, failing, down, signed in, ready", () => {
-  const listed = (more: Partial<ListedIndexer> = {}) =>
-    ({ id: "td", rate_limit: { per_minute: 10, burst: 5 }, signed_in: false, ...more }) as ListedIndexer;
+test("what a person sets up reads Tracker, never Indexer (#1225)", () => {
+  assert.equal(WANT_STATE_LABEL.no_tracker, "No Tracker");
+  assert.equal(WANT_STATE_HELP.no_tracker, "No Tracker set up to search");
+  assert.equal(WANT_STATE_HELP.searching, "Asking the Trackers now");
+  assert.equal(configKindMany("tracker"), "Trackers");
+  assert.equal(configKindMany("tracker_script"), "Tracker scripts");
+  assert.equal(configItemWords("tracker", "lantern"), "Tracker lantern");
+  assert.equal(configItemWords("tracker_script", "lantern"), "Tracker script lantern");
+  assert.equal(DECIDED_BY_WORDS.indexer, "tracker priority");
+  assert.equal(WARNING_KIND_LABEL.indexer_failing, "Failing");
+});
+
+test("a Tracker's state: off unlisted, then sign-in held, paused, failing, down, signed in, ready", () => {
+  const listed = (more: Partial<ListedTracker> = {}) =>
+    ({ id: "td", rate_limit: { per_minute: 10, burst: 5 }, signed_in: false, ...more }) as ListedTracker;
   const feed = (more: Partial<Feed>) => ({ polled_at: "2026-12-13T04:00:00Z", error: null, failing: null, ...more }) as Feed;
   const paused = { refused_until: "2026-12-13T05:00:00Z" };
-  assert.equal(indexerState(undefined, undefined), "off");
+  assert.equal(trackerState(undefined, undefined), "off");
   const hold = { since: "2026-12-13T03:00:00Z", why: "unanswered", message: "x" } as const;
-  assert.equal(indexerState(listed({ sign_in_hold: hold, ...paused }), feed({ failing: "x" })), "sign_in_held");
-  assert.equal(indexerState(listed(paused), feed({ failing: "x" })), "paused");
-  assert.equal(indexerState(listed(), feed({ failing: "x", error: "y" })), "failing");
-  assert.equal(indexerState(listed({ signed_in: true }), feed({ error: "y" })), "down");
-  assert.equal(indexerState(listed({ signed_in: true }), feed({})), "signed_in");
-  assert.equal(indexerState(listed(), undefined), "ready");
+  assert.equal(trackerState(listed({ sign_in_hold: hold, ...paused }), feed({ failing: "x" })), "sign_in_held");
+  assert.equal(trackerState(listed(paused), feed({ failing: "x" })), "paused");
+  assert.equal(trackerState(listed(), feed({ failing: "x", error: "y" })), "failing");
+  assert.equal(trackerState(listed({ signed_in: true }), feed({ error: "y" })), "down");
+  assert.equal(trackerState(listed({ signed_in: true }), feed({})), "signed_in");
+  assert.equal(trackerState(listed(), undefined), "ready");
 });
 
 test("an episode row says its state once: the second column holds the client's percent, or nothing", () => {
@@ -369,12 +383,12 @@ test("a choice reads as words, never its stored value (#872)", () => {
   assert.equal(choiceWords("show"), "Show");
 });
 
-test("an Indexer not set up or not answering reads as the download client does (#887)", () => {
-  assert.equal(INDEXER_STATE_WORDS.off, CLIENT_STATE_WORDS.off);
-  assert.equal(INDEXER_STATE_WORDS.down, CLIENT_STATE_WORDS.down);
+test("a Tracker not set up or not answering reads as the download client does (#887)", () => {
+  assert.equal(TRACKER_STATE_WORDS.off, CLIENT_STATE_WORDS.off);
+  assert.equal(TRACKER_STATE_WORDS.down, CLIENT_STATE_WORDS.down);
 });
 
-test("an added Indexer script says who saved it and when; a built-in one does not (#923)", () => {
+test("an added Tracker script says who saved it and when; a built-in one does not (#923)", () => {
   const now = new Date(2026, 11, 13, 9, 0).getTime();
   const savedAt = new Date(2026, 11, 13, 8, 15).toISOString();
   assert.equal(scriptSavedWords({ by: { name: "Ada", removed: false }, saved_at: savedAt }, now), "Ada, 08:15");

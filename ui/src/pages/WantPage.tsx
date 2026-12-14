@@ -88,7 +88,7 @@ export function WantPage({ wantId }: { wantId: string }) {
     return <ErrorBox error={loaded.error} />;
   }
   const { want, seasons, title: got, warnings } = loaded.value;
-  const noIndexer = want.not_searched === "no_indexer";
+  const noTracker = want.not_searched === "no_tracker";
   const { title } = want;
   const parts = seasons.flatMap((group) => group.parts);
   const episodes = episodesOf(parts);
@@ -118,7 +118,7 @@ export function WantPage({ wantId }: { wantId: string }) {
           </p>
           {notice && <p className="notice">{notice}</p>}
           <div className="actions">
-            {want.matched && missing.length > 0 && want.state !== "read_only" && <SearchNow want={want} disabled={noIndexer} onChanged={refresh} />}
+            {want.matched && missing.length > 0 && want.state !== "read_only" && <SearchNow want={want} disabled={noTracker} onChanged={refresh} />}
             <WantActions want={want} onChanged={() => navigate("/wants")} />
           </div>
           {title.tags.length > 0 && <Tags tags={title.tags} />}
@@ -140,17 +140,17 @@ export function WantPage({ wantId }: { wantId: string }) {
               </dd>
             </>
           )}
-          {want.matched && noIndexer && missing.length > 0 && want.state !== "read_only" && (
+          {want.matched && noTracker && missing.length > 0 && want.state !== "read_only" && (
             <>
               <dt>Missing</dt>
               <dd>
                 {which(missing.map((part) => part.id)) && `${which(missing.map((part) => part.id))} · `}
-                <Link to="/settings/indexers">No Indexer</Link>
+                <Link to="/settings/trackers">No Tracker</Link>
               </dd>
             </>
           )}
-          {/* With no Indexer, the row above says why; older misses would only confuse. */}
-          {!noIndexer && want.missed.length > 0 && (
+          {/* With no Tracker, the row above says why; older misses would only confuse. */}
+          {!noTracker && want.missed.length > 0 && (
             <>
               <dt>Missing</dt>
               <dd className="lines">

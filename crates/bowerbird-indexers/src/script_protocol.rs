@@ -29,7 +29,7 @@ use crate::site_request::{SiteMethod, SiteRequest, SiteResponse};
 use crate::tracker::Tracker;
 use crate::tracker_script::TrackerScript;
 
-const REPAIR: &str = "the Indexer script is out of step with its site: check it with indexer_test";
+const REPAIR: &str = "the Tracker script is out of step with its site: check it with indexer_test";
 
 /// One configured Indexer, built with its script.
 pub struct ScriptIndexer {
@@ -344,7 +344,7 @@ impl ScriptIndexer {
             .with_hint("sign in to the site in a browser to see why"),
             Some(("signed_out", message)) => {
                 OperationError::new(ErrorKind::Forbidden, format!("signed out: {message}"))
-                    .with_hint("check the Indexer's access: a key may have expired")
+                    .with_hint("check the Tracker's access: a key may have expired")
             }
             Some(("challenge", message)) => challenged(message),
             Some(("site_said", message)) => {
@@ -549,7 +549,7 @@ impl ScriptIndexer {
                 format!("signed out: {SIGN_INS_PER_DAY} sign-ins today, each ended by the site"),
             )
             .with_hint(
-                "sign in to the site in a browser to see why; Bowerbird signs in again tomorrow, or once the Indexer's access changes",
+                "sign in to the site in a browser to see why; Bowerbird signs in again tomorrow, or once the Tracker's access changes",
             ));
         }
         match self.sign_in().await {
@@ -682,7 +682,7 @@ impl ScriptIndexer {
                     ErrorKind::Forbidden,
                     format!("signed out: sign-in refused: {message}"),
                 )
-                .with_hint("check the user name and password in the Indexer's access"),
+                .with_hint("check the user name and password in the Tracker's access"),
                 access_sent,
                 refused: true,
             },

@@ -27,10 +27,10 @@ fn missing_search(e: Engine) -> Work {
         let engine = e.clone();
         async move {
             match engine.search_missing(run.started_at, run.asked).await {
-                Ok(MissingSearch::NoIndexer) => Ok(Outcome::nothing_if(true, "no Indexer")),
+                Ok(MissingSearch::NoTracker) => Ok(Outcome::nothing_if(true, "no Tracker")),
                 Ok(MissingSearch::Fed) => Ok(Outcome::nothing_if(
                     true,
-                    "skipped: every Indexer has a Feed",
+                    "skipped: every Tracker has a Feed",
                 )),
                 Ok(MissingSearch::Due { missing }) => Ok(Outcome::nothing_if(
                     missing == 0,
@@ -222,7 +222,7 @@ mod tests {
                 .unwrap()
         };
         assert_eq!(outcome("feed_poll"), "no Feed");
-        assert_eq!(outcome("missing_search"), "no Indexer");
+        assert_eq!(outcome("missing_search"), "no Tracker");
         assert_eq!(outcome("library_scan"), "1 new");
         assert_eq!(outcome("title_refresh"), "0 shows");
         assert_eq!(outcome("retention"), "0 Events and 0 Jobs pruned");

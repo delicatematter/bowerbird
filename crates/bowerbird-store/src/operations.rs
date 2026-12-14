@@ -163,7 +163,7 @@ impl Operation for WantAdd {
         gets its year, ids and Parts with want_matched when the worker matches it, one Want a \
         minute, so Wants added together wait their turn: `match_at` says when its turn is \
         due. want_match matches one now. \
-        `not_searched: no_indexer`: no Job will search for it until an Indexer is added.";
+        `not_searched: no_tracker`: no Job will search for it until a Tracker is added.";
     type Input = WantAddInput;
     type Output = WantAddOutput;
 
@@ -251,7 +251,7 @@ impl Operation for WantAdd {
 
 impl WantAdd {
     /// Answered when `with_state` fails: a read-only Media path refuses the call, so only
-    /// `no_indexer` is left to say.
+    /// `no_tracker` is left to say.
     fn not_searched(&self) -> Option<NotSearched> {
         NotSearched::of((self.served.has_indexer)(), false)
     }

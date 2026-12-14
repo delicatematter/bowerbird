@@ -24,9 +24,9 @@
   "profile: resolution": "The resolution this Level takes.",
   "profile: target_gb_per_hour": "Size to aim for, in GB per hour.",
   "profile: tolerance_percent": "How far off target a file may be, in percent.",
-  "schedule: feed_poll": "Reads each Indexer's newest releases for what is wanted.",
+  "schedule: feed_poll": "Reads each Tracker's newest releases for what is wanted.",
   "schedule: library_scan": "Finds files added or removed outside Bowerbird.",
-  "schedule: missing_search": "Searches for everything missing, if an Indexer has no feed.",
+  "schedule: missing_search": "Searches for everything missing, if a Tracker has no feed.",
   "schedule: retention": "Deletes old Activity and finished Jobs.",
   "schedule: title_refresh": "Looks up wanted shows again for new episodes and dates.",
   "settings: auth.oidc": "Sign in with Google, Authentik or another OpenID provider.",
@@ -83,7 +83,7 @@
   "tracker_script: link_access": "Secrets the site puts in its download links, like a passkey.",
   "tracker_script: name": "The site's name as pages show it, like `Tracker One`.",
   "tracker_script: plain_params": "Non-secret query values in links and pages, like `id`.",
-  "tracker_script: rate_limit": "The default limit for Indexers that use this script.",
+  "tracker_script: rate_limit": "The default limit for Trackers that use this script.",
   "tracker_script: rate_limit.burst": "How many calls may go at once after a quiet spell.",
   "tracker_script: rate_limit.per_day": "The most calls a day, counted from midnight UTC.",
   "tracker_script: rate_limit.per_minute": "How many calls a minute, on average.",
@@ -91,5 +91,5 @@
   "tracker_script: session_cookie": "The cookie a working sign-in sets, like `session`.",
   "tracker_script: sign_in": "`[form]` when the site wants a user name and password.",
   "tracker_script: source": "The script itself, in Rhai.",
-  "tracker_script: url": "The site's address, filled in for each new Indexer."
+  "tracker_script: url": "The site's address, filled in for each new Tracker."
 }

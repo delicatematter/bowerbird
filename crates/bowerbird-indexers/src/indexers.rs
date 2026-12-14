@@ -183,7 +183,7 @@ impl Indexers {
         let script = self.scripts.get(script_id).ok_or_else(|| {
             OperationError::new(
                 ErrorKind::NotFound,
-                format!("no Indexer script {script_id}"),
+                format!("no Tracker script {script_id}"),
             )
         })?;
         self.built_with(id, indexer, script)
@@ -204,14 +204,14 @@ impl Indexers {
         let mut errors = Vec::new();
         if let Some(item) = &item {
             errors.extend((item.validate().into_iter()).map(|error| {
-                ValidationError::new(format!("indexer.{}", error.field), error.message)
+                ValidationError::new(format!("tracker.{}", error.field), error.message)
             }));
             let config_id = ConfigItemId::from(id.clone());
             errors.extend(foreign_secrets(
                 Tracker::KEY,
                 &config_id,
                 (item.access.iter())
-                    .map(|(access, name)| (format!("indexer.access.{access}"), name.as_str())),
+                    .map(|(access, name)| (format!("tracker.access.{access}"), name.as_str())),
             ));
             if saved.is_none()
                 && let Some(other) = (self.items().keys())
@@ -219,14 +219,14 @@ impl Indexers {
             {
                 errors.push(ValidationError::new(
                     "indexer_id",
-                    format!("nests with Indexer {other}: pick one that does not"),
+                    format!("nests with Tracker {other}: pick one that does not"),
                 ));
             }
         }
         let Some(mut item) = item.or_else(|| saved.clone()) else {
             return Err(
-                OperationError::new(ErrorKind::NotFound, format!("no Indexer {id}"))
-                    .with_hint("give indexer, an unsaved Indexer item, to test one not in Config"),
+                OperationError::new(ErrorKind::NotFound, format!("no Tracker {id}"))
+                    .with_hint("give tracker, an unsaved Tracker item, to test one not in Config"),
             );
         };
         let script = match script {
@@ -238,14 +238,14 @@ impl Indexers {
             None => self.scripts.get(&item.script).ok_or_else(|| {
                 OperationError::new(
                     ErrorKind::NotFound,
-                    format!("no Indexer script {}", item.script),
+                    format!("no Tracker script {}", item.script),
                 )
-                .with_hint("give script, an unsaved one, or name one indexer_list shows")
+                .with_hint("give script, an unsaved one, or name one tracker_list shows")
             })?,
         };
         for name in script.missing_access(|name| item.access.contains_key(name)) {
             errors.push(ValidationError::new(
-                format!("indexer.access.{name}"),
+                format!("tracker.access.{name}"),
                 "the script needs it: name a Secret",
             ));
         }

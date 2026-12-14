@@ -86,7 +86,7 @@ pub struct TitleRemoval {
 #[derive(Debug, Default, serde::Serialize, schemars::JsonSchema)]
 pub struct Changed {
     /// What its `want_changed` or `title_changed` Event says, e.g. `profile none → hd ·
-    /// not searched: no Indexer`; null when the call changed nothing.
+    /// not searched: no Tracker`; null when the call changed nothing.
     pub change: Option<String>,
     /// The Jobs a new Profile judged again or started, for missing Parts and held files it
     /// wants better than, as they stand after.
@@ -290,7 +290,7 @@ fn alternatives(accepted: &[Judged], taken: Option<&Release>) -> Vec<Release> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MissingSearch {
     /// Nothing: no Indexer to search.
-    NoIndexer,
+    NoTracker,
     /// Nothing: on time, and every Indexer has a usable Feed.
     Fed,
     /// The `missing` Parts are due.
@@ -661,7 +661,7 @@ impl Engine {
         asked: bool,
     ) -> Result<MissingSearch, StoreError> {
         if (self.inner.plugins.indexers)().is_empty() {
-            return Ok(MissingSearch::NoIndexer);
+            return Ok(MissingSearch::NoTracker);
         }
         if !asked && !self.without_feed().await? {
             return Ok(MissingSearch::Fed);
@@ -2514,7 +2514,7 @@ impl Engine {
                 Stage::Search,
                 "indexers",
                 StepOutcome::Failed,
-                "No Indexer",
+                "No Tracker",
             ));
         }
         (found, indexers.into_keys().collect())
@@ -2690,7 +2690,7 @@ impl Engine {
             Some(indexer) => indexer.fetch_link(release).await,
             None => Err(OperationError::new(
                 ErrorKind::InvalidInput,
-                format!("its Indexer {indexer_id} is no longer in Config"),
+                format!("its Tracker {indexer_id} is no longer in Config"),
             )),
         };
         if let (Some(listed), Ok(FetchedLink::Torrent(file))) = (&release.info_hash, &fetched)

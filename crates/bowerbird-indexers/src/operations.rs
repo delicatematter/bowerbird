@@ -13,7 +13,6 @@ use bowerbird_store::event_log;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::indexer_script_contract::IndexerScriptContract;
 use crate::indexers::Indexers;
 use crate::listing::ListingReport;
 use crate::recent_responses::RecentResponse;
@@ -22,6 +21,7 @@ use crate::sign_in::Standing;
 use crate::sign_in_hold::SignInHold;
 use crate::tracker::Tracker;
 use crate::tracker_script::{ScriptOrigin, SignIn, TrackerScript, check_source};
+use crate::tracker_script_contract::TrackerScriptContract;
 
 /// `feed_pages`: the most Feed pages one poll reads, which the engine holds.
 pub fn register(
@@ -30,7 +30,7 @@ pub fn register(
     bus: &EventBus,
     feed_pages: u32,
 ) -> Result<(), RegistryError> {
-    registry.register(IndexerScriptContract {
+    registry.register(TrackerScriptContract {
         script_limits: indexers.script_limits().clone(),
         feed_pages,
     })?;
@@ -40,7 +40,7 @@ pub fn register(
     registry.register(IndexerResponse {
         indexers: Arc::clone(indexers),
     })?;
-    registry.register(IndexerList {
+    registry.register(TrackerList {
         indexers: Arc::clone(indexers),
     })?;
     registry.register(SignInHoldClear {
@@ -51,22 +51,22 @@ pub fn register(
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
-pub struct IndexerListOutput {
-    pub indexers: Vec<ListedIndexer>,
-    /// Every Indexer script, built in or from Config, by id.
+pub struct TrackerListOutput {
+    pub trackers: Vec<ListedTracker>,
+    /// Every Tracker script, built in or from Config, by id.
     pub scripts: Vec<ListedScript>,
 }
 
-/// What a new Indexer using the script starts from.
+/// What a new Tracker using the script starts from.
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct ListedScript {
     pub id: TrackerScriptId,
     pub name: Option<String>,
     pub url: Option<String>,
-    /// What a new Indexer using it is held to: the script's, else 10 a minute, 5 at once.
+    /// What a new Tracker using it is held to: the script's, else 10 a minute, 5 at once.
     pub rate_limit: RateLimit,
     pub sign_in: Vec<SignIn>,
-    /// The Access names an Indexer using it gives.
+    /// The Access names a Tracker using it gives.
     pub access: Vec<String>,
     pub origin: ScriptOrigin,
     /// Who saved the Config item: the Caller of the newest `config_applied` that wrote it.
@@ -79,7 +79,7 @@ pub struct ListedScript {
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
-pub struct ListedIndexer {
+pub struct ListedTracker {
     pub id: IndexerId,
     /// Its own, else its script's, else 10 a minute, 5 at once.
     pub rate_limit: RateLimit,
@@ -112,20 +112,20 @@ pub struct QuotaToday {
     pub resets_at: String,
 }
 
-pub struct IndexerList {
+pub struct TrackerList {
     indexers: Arc<Indexers>,
 }
 
-impl Operation for IndexerList {
-    const NAME: &'static str = "indexer_list";
-    const DESCRIPTION: &'static str = "Every Indexer in Config with its Rate limit and, with a `per_day`, its daily quota: calls made today (`used`), calls `reserved` (charged ahead of a restart without knowing they were made: at most one burst per restart, and they count until the reset), calls `left` and when it resets (00:00 UTC). A restart never grants a call. Each also says, from what Bowerbird holds without calling the site, whether a form sign-in's session is held, its Sign-in hold (since when, why, and the error calls fail with), and until when its Rate limit refuses calls. Also every Indexer script with its site's name and address, its Sign-ins, its Rate limit, the Access names a new Indexer gives, and its `origin`: `builtin` (shipped in Bowerbird), `added` (a Config item, `config_list` kind `tracker_script`, with an id no built-in has) or `replaces_builtin` (a Config item run in place of the built-in of its id; deleting the item brings the built-in back); for the last two, who saved it (`by`, a name) and when (`saved_at`).";
+impl Operation for TrackerList {
+    const NAME: &'static str = "tracker_list";
+    const DESCRIPTION: &'static str = "Every Tracker in Config with its Rate limit and, with a `per_day`, its daily quota: calls made today (`used`), calls `reserved` (charged ahead of a restart without knowing they were made: at most one burst per restart, and they count until the reset), calls `left` and when it resets (00:00 UTC). A restart never grants a call. Each also says, from what Bowerbird holds without calling the site, whether a form sign-in's session is held, its Sign-in hold (since when, why, and the error calls fail with), and until when its Rate limit refuses calls. Also every Tracker script with its site's name and address, its Sign-ins, its Rate limit, the Access names a new Tracker gives, and its `origin`: `builtin` (shipped in Bowerbird), `added` (a Config item, `config_list` kind `tracker_script`, with an id no built-in has) or `replaces_builtin` (a Config item run in place of the built-in of its id; deleting the item brings the built-in back); for the last two, who saved it (`by`, a name) and when (`saved_at`).";
     const READ_ONLY: bool = true;
     type Input = NoInput;
-    type Output = IndexerListOutput;
+    type Output = TrackerListOutput;
 
-    async fn call(&self, _: CallContext, _: NoInput) -> Result<IndexerListOutput, OperationError> {
+    async fn call(&self, _: CallContext, _: NoInput) -> Result<TrackerListOutput, OperationError> {
         let http = self.indexers.http();
-        let mut indexers = Vec::new();
+        let mut trackers = Vec::new();
         for (id, item) in self.indexers.items().iter() {
             let key = RateLimitKey::Indexer(id.clone());
             let quota = http.quota(&key).await.map(|quota| QuotaToday {
@@ -140,7 +140,7 @@ impl Operation for IndexerList {
                 Standing::SignedIn => (true, None),
                 Standing::Held(hold) => (false, Some(hold.served())),
             };
-            indexers.push(ListedIndexer {
+            trackers.push(ListedTracker {
                 id: id.clone(),
                 rate_limit: http.rate_limit(&key),
                 refused_until: http.refused_until(&key).await.map(date::timestamp),
@@ -177,14 +177,14 @@ impl Operation for IndexerList {
                 }
             })
             .collect();
-        Ok(IndexerListOutput { indexers, scripts })
+        Ok(TrackerListOutput { trackers, scripts })
     }
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct IndexerTestInput {
-    /// Saved, or the unsaved `indexer`. With `responses`, a saved one's script runs unless
+    /// Saved, or the unsaved `tracker`. With `responses`, a saved one's script runs unless
     /// `script` is given, and `login` is handed its `url`.
     #[serde(default)]
     pub indexer_id: Option<IndexerId>,
@@ -198,13 +198,13 @@ pub struct IndexerTestInput {
     /// query's Kind: to find where a site files a Title its Kind's search misses.
     #[serde(default)]
     pub every_category: bool,
-    /// An unsaved Indexer script, as a `tracker_script` Config item holds it: the header
+    /// An unsaved Tracker script, as a `tracker_script` Config item holds it: the header
     /// and `source`.
     #[serde(default)]
     pub script: Option<TrackerScript>,
     /// An unsaved `tracker` Config item for `indexer_id`, called live; not with `responses`.
     #[serde(default)]
-    pub indexer: Option<Tracker>,
+    pub tracker: Option<Tracker>,
     /// Site responses to run the script on instead of calling the site: entries of
     /// `indexer_response`, or fixtures, each a `function` and its `response`.
     #[serde(default)]
@@ -220,7 +220,7 @@ pub struct IndexerTestOutput {
     /// A live call's Listings in site order: the fields each gave, and for a dropped
     /// one the reason, field and value.
     pub listings: Vec<ListingReport>,
-    /// Why `script` or `indexer` would not save; when any, nothing ran.
+    /// Why `script` or `tracker` would not save; when any, nothing ran.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub errors: Vec<ValidationError>,
     /// What the script made of each of `responses`, in order.
@@ -234,7 +234,7 @@ pub struct IndexerTest {
 
 impl Operation for IndexerTest {
     const NAME: &'static str = "indexer_test";
-    const DESCRIPTION: &'static str = "Test an Indexer script, under the same limits as a saved one, saving nothing. Live: with `indexer_id` and `query` (a search) or `feed: true` (the first Feed page), call its site and answer the Releases found and each Listing the pages gave, with why the contract check dropped any; secrets show as markers, such as `⟦access:api_key⟧`. To try one before saving, give `script` (header and `source`, as a `tracker_script` Config item holds it), `indexer` (a `tracker` Config item for `indexer_id`), or both, in place of the saved one, which need not exist. An unsaved Indexer reads one page, reaches only its script's `hosts` and its `url`, and names only Secrets already set under `tracker.<indexer_id>.` (`settings_save`'s `secrets`). A live call waits under `indexer_id`'s Rate limit and counts against its quota and sign-ins: the saved Indexer's, else the unsaved one's `rate_limit`, else the script's. `indexer_response` then shows the request and response, to save as `responses`. Recorded, with no network: with `responses` (each a `function` and the Site `response` it got, as `indexer_response` serves them), run `parse` on each, or `login` for a `login` one, and answer per response what it `yields`: the Listing page (`listings`, `next`, `dropped`) with each Listing's report; the typed failure thrown (`failure`); `login`'s next Site `request`, null once signed in; or the script's own `error`, with its line where known. A request to a host outside the script's `hosts` and the response's host is an `error`. The script is `script`, else that of `indexer_id`; each response's `function` says which request it answered. An unsaved `script` or `indexer` is first checked as `settings_save` would; its `errors` come back and nothing runs.";
+    const DESCRIPTION: &'static str = "Test a Tracker script, under the same limits as a saved one, saving nothing. Live: with `indexer_id` and `query` (a search) or `feed: true` (the first Feed page), call its site and answer the Releases found and each Listing the pages gave, with why the contract check dropped any; secrets show as markers, such as `⟦access:api_key⟧`. To try one before saving, give `script` (header and `source`, as a `tracker_script` Config item holds it), `tracker` (a `tracker` Config item for `indexer_id`), or both, in place of the saved one, which need not exist. An unsaved Tracker reads one page, reaches only its script's `hosts` and its `url`, and names only Secrets already set under `tracker.<indexer_id>.` (`settings_save`'s `secrets`). A live call waits under `indexer_id`'s Rate limit and counts against its quota and sign-ins: the saved Tracker's, else the unsaved one's `rate_limit`, else the script's. `indexer_response` then shows the request and response, to save as `responses`. Recorded, with no network: with `responses` (each a `function` and the Site `response` it got, as `indexer_response` serves them), run `parse` on each, or `login` for a `login` one, and answer per response what it `yields`: the Listing page (`listings`, `next`, `dropped`) with each Listing's report; the typed failure thrown (`failure`); `login`'s next Site `request`, null once signed in; or the script's own `error`, with its line where known. A request to a host outside the script's `hosts` and the response's host is an `error`. The script is `script`, else that of `indexer_id`; each response's `function` says which request it answered. An unsaved `script` or `tracker` is first checked as `settings_save` would; its `errors` come back and nothing runs.";
     const READ_ONLY: bool = true;
     type Input = IndexerTestInput;
     type Output = IndexerTestOutput;
@@ -250,20 +250,20 @@ impl Operation for IndexerTest {
             feed,
             every_category,
             script,
-            indexer: unsaved,
+            tracker: unsaved,
             responses,
         } = input;
         let saved = |id: &IndexerId| {
             self.indexers.get(id).ok_or_else(|| {
-                OperationError::new(ErrorKind::NotFound, format!("no Indexer {id}"))
-                    .with_hint("config_list with kind indexer shows them")
+                OperationError::new(ErrorKind::NotFound, format!("no Tracker {id}"))
+                    .with_hint("config_list with kind tracker shows them")
             })
         };
         if let Some(responses) = responses {
             if unsaved.is_some() || feed {
                 return Err(OperationError::new(
                     ErrorKind::InvalidInput,
-                    "indexer and feed are for a live call, not with responses",
+                    "tracker and feed are for a live call, not with responses",
                 )
                 .with_hint("each response's function says which request it answered"));
             }
@@ -284,7 +284,7 @@ impl Operation for IndexerTest {
                         .ok_or_else(|| {
                             OperationError::new(
                                 ErrorKind::NotFound,
-                                format!("no Indexer script {}", indexer.script),
+                                format!("no Tracker script {}", indexer.script),
                             )
                         })?
                 }
@@ -378,7 +378,7 @@ pub struct IndexerResponse {
 
 impl Operation for IndexerResponse {
     const NAME: &'static str = "indexer_response";
-    const DESCRIPTION: &'static str = "The last few Site requests an Indexer sent and the Site responses it got, newest first, also for an unsaved Indexer `indexer_test` called, with the Indexer's values as markers, any other secret-named parameter (`passkey=`) REDACTED and bodies cut at 256 KiB. Kept in memory since start, never stored. A response's `response` is what `parse` read, but for the redactions: save it as a fixture to repair or test a script, after scrubbing any key under another name.";
+    const DESCRIPTION: &'static str = "The last few Site requests a Tracker sent and the Site responses it got, newest first, also for an unsaved Tracker `indexer_test` called, with the Tracker's values as markers, any other secret-named parameter (`passkey=`) REDACTED and bodies cut at 256 KiB. Kept in memory since start, never stored. A response's `response` is what `parse` read, but for the redactions: save it as a fixture to repair or test a script, after scrubbing any key under another name.";
     const READ_ONLY: bool = true;
     type Input = IndexerResponseInput;
     type Output = IndexerResponseOutput;
@@ -392,9 +392,9 @@ impl Operation for IndexerResponse {
         if responses.is_empty() && self.indexers.get(&input.indexer_id).is_none() {
             return Err(OperationError::new(
                 ErrorKind::NotFound,
-                format!("no Indexer {}", input.indexer_id),
+                format!("no Tracker {}", input.indexer_id),
             )
-            .with_hint("config_list with kind indexer shows them"));
+            .with_hint("config_list with kind tracker shows them"));
         }
         Ok(IndexerResponseOutput { responses })
     }
@@ -413,7 +413,7 @@ pub struct SignInHoldClear {
 
 impl Operation for SignInHoldClear {
     const NAME: &'static str = "sign_in_hold_clear";
-    const DESCRIPTION: &'static str = "Clear an Indexer's Sign-in hold, after checking the account in a browser: its next Feed poll or search signs in once, under its Rate limit. Signs in nothing itself. Answers the hold it cleared; logs `sign_in_hold_cleared` naming the Caller.";
+    const DESCRIPTION: &'static str = "Clear a Tracker's Sign-in hold, after checking the account in a browser: its next Feed poll or search signs in once, under its Rate limit. Signs in nothing itself. Answers the hold it cleared; logs `sign_in_hold_cleared` naming the Caller.";
     type Input = SignInHoldClearInput;
     type Output = SignInHold;
 
@@ -426,9 +426,9 @@ impl Operation for SignInHoldClear {
         if self.indexers.get(&indexer_id).is_none() {
             return Err(OperationError::new(
                 ErrorKind::NotFound,
-                format!("no Indexer {indexer_id}"),
+                format!("no Tracker {indexer_id}"),
             )
-            .with_hint("config_list with kind indexer shows them"));
+            .with_hint("config_list with kind tracker shows them"));
         }
         let (cleared, logged) = (self.indexers.sessions())
             .clear(&indexer_id, &context.caller)

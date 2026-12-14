@@ -258,8 +258,8 @@ This says what a page shows. How to word it: [writing.md](../conventions/writing
 **Because:** #494: the question stays beside what it is about, and a keyboard user who opened it by mistake loses nothing with a second Enter.
 **Revisit if:** a confirm needs more than a sentence and two buttons, such as a choice of what to keep.
 
-### Activity's Feeds lists only Indexers with a Feed
-**Chose:** an Indexer saved with `feed: false` is left out of Activity's Feeds.
+### Activity's Feeds lists only Trackers with a Feed
+**Chose:** a Tracker saved with `feed: false` is left out of Activity's Feeds.
 **Over:** listing it with a neutral "No Feed" and its search Schedule.
-**Because:** #829: its row could never change, and `missing_search` searches it instead ([Feed](vocabulary.md)); whether it is failing shows on the Indexers page.
-**Revisit if:** someone looks for an Indexer on Activity and cannot find it.
+**Because:** #829: its row could never change, and `missing_search` searches it instead ([Feed](vocabulary.md)); whether it is failing shows on the Trackers page.
+**Revisit if:** someone looks for a Tracker on Activity and cannot find it.

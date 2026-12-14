@@ -8,22 +8,22 @@ import type {
   Feed,
   FeedListOutput,
   Field,
-  IndexerListOutput,
-  ListedIndexer,
+  TrackerListOutput,
+  ListedTracker,
   ListedScript,
   RateLimit,
   SignInHold,
 } from "../types";
 import {
   HOLD_WHY_WORDS,
-  INDEXER_STATE_WORDS,
-  indexerOn,
-  indexerState,
+  TRACKER_STATE_WORDS,
+  trackerOn,
+  trackerState,
   SCRIPT_ORIGIN_WORDS,
   scriptSavedWords,
   shortTimeLabel,
   pillClass,
-  type IndexerState,
+  type TrackerState,
   type Tone,
 } from "../words";
 import { ConfigKind, SettingValues } from "./SettingsBlocks";
@@ -31,14 +31,14 @@ import { Help } from "../help";
 import { at } from "../tree";
 
 const configApplied = (change: LiveMessage) => change.kind === "event" && change.event.name === "config_applied";
-const indexerChanged = (change: LiveMessage) =>
+const trackerChanged = (change: LiveMessage) =>
   change.kind === "event" && ["config_applied", "sign_in_hold_cleared"].includes(change.event.name);
 
-/** Each Indexer in Config with its state, then the named scripts no Indexer uses yet, then the scripts and settings. */
-export function Indexers() {
-  const listed = useLoad("indexer_list", () => call<IndexerListOutput>("indexer_list"), indexerChanged);
+/** Each Tracker in Config with its state, then the named scripts no Tracker uses yet, then the scripts and settings. */
+export function Trackers() {
+  const listed = useLoad("tracker_list", () => call<TrackerListOutput>("tracker_list"), trackerChanged);
   const configured = useLoad(
-    "config_list:indexer",
+    "config_list:tracker",
     () => call<ConfigListOutput>("config_list", { kind: "tracker" }),
     configApplied,
   );
@@ -53,7 +53,7 @@ export function Indexers() {
   if (listed.status === "loading" || configured.status === "loading") return <Loading />;
   if (listed.status === "failed") return <ErrorBox error={listed.error} />;
   if (configured.status === "failed") return <ErrorBox error={configured.error} />;
-  const { indexers, scripts } = listed.value;
+  const { trackers, scripts } = listed.value;
   const saved = configured.value.kinds[0]?.items ?? [];
   const items = [
     ...saved.map((item) => ({ id: item.id, item: item.item })),
@@ -61,9 +61,9 @@ export function Indexers() {
   ];
   const taken = new Set(items.flatMap(({ id, item }) => [id, at(item, "script")]));
   const offered = scripts.filter((script) => script.name && !taken.has(script.id));
-  const listedOf = (id: string) => indexers.find((indexer) => indexer.id === id);
+  const listedOf = (id: string) => trackers.find((tracker) => tracker.id === id);
   const feedOf = (id: string) => (feeds.status === "ready" ? feeds.value.feeds.find((f) => f.indexer_id === id) : undefined);
-  const on = saved.filter((item) => indexerOn(indexerState(listedOf(item.id), feedOf(item.id)))).length;
+  const on = saved.filter((item) => trackerOn(trackerState(listedOf(item.id), feedOf(item.id)))).length;
   const inForce = (id: string, item: unknown, field: Field) => {
     if (field.key !== "rate_limit") return undefined;
     const limit = listedOf(id)?.rate_limit ?? scripts.find((script) => script.id === at(item, "script"))?.rate_limit;
@@ -86,13 +86,13 @@ export function Indexers() {
       />
       {offered.length > 0 && (
         <>
-          <h2 className="section-title">Trackers</h2>
+          <h2 className="section-title">Add tracker</h2>
           <ul className="toolbar trackers">
             {offered.map((script) => (
               <li key={script.id}>
                 {script.name}
                 {script.origin !== "builtin" && <Origin script={script} />}
-                <button type="button" aria-label={`Add ${script.name}`} onClick={() => draft.setItem("tracker", script.id, newIndexer(script), undefined)}>
+                <button type="button" aria-label={`Add ${script.name}`} onClick={() => draft.setItem("tracker", script.id, newTracker(script), undefined)}>
                   Add
                 </button>
               </li>
@@ -108,7 +108,7 @@ export function Indexers() {
           return script && <Saved script={script} />;
         }}
       />
-      <SettingValues page="indexers" />
+      <SettingValues page="trackers" />
     </section>
   );
 }
@@ -128,8 +128,8 @@ function Saved({ script }: { script: ListedScript }) {
   );
 }
 
-/** A named script as a new Indexer: its address, and each Access name's Secret to fill in. */
-function newIndexer(script: ListedScript): unknown {
+/** A named script as a new Tracker: its address, and each Access name's Secret to fill in. */
+function newTracker(script: ListedScript): unknown {
   return {
     script: script.id,
     url: script.url,
@@ -143,16 +143,16 @@ function rateLimitWords(limit: RateLimit): string {
   return words.join(" · ");
 }
 
-const TONE: Partial<Record<IndexerState, Tone>> = { off: "off", sign_in_held: "trouble", failing: "trouble" };
+const TONE: Partial<Record<TrackerState, Tone>> = { off: "off", sign_in_held: "trouble", failing: "trouble" };
 
 /** The state word, why and since when a sign-in is held, until when a pause lasts, and today's quota. */
-function StateWords({ listed, feed }: { listed: ListedIndexer | undefined; feed: Feed | undefined }) {
-  const state = indexerState(listed, feed);
+function StateWords({ listed, feed }: { listed: ListedTracker | undefined; feed: Feed | undefined }) {
+  const state = trackerState(listed, feed);
   const why = state === "sign_in_held" ? listed?.sign_in_hold?.message : state === "failing" ? feed?.failing : state === "down" ? feed?.error : null;
   return (
     <>
-      <span className={pillClass(TONE[state])}>{INDEXER_STATE_WORDS[state]}</span>
-      <Help text={why ?? undefined} about={INDEXER_STATE_WORDS[state]} />
+      <span className={pillClass(TONE[state])}>{TRACKER_STATE_WORDS[state]}</span>
+      <Help text={why ?? undefined} about={TRACKER_STATE_WORDS[state]} />
       {state === "sign_in_held" && listed?.sign_in_hold && <Held id={listed.id} hold={listed.sign_in_hold} />}
       {state === "paused" && listed?.refused_until && <span>until {shortTimeLabel(listed.refused_until, Date.now())}</span>}
       {listed?.quota && (

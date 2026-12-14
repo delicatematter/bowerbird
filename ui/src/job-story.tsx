@@ -21,8 +21,8 @@ type MissedStep = Extract<StepDetail, { name: "missed" }>;
 /** An open Job collecting, with its Want's Profile for the Level words. */
 export type Choosing = { collecting: Collecting; profileId: string | null };
 
-/** One Release however many Indexers offered it: Decide judges each sighting alike. */
-type Offered = { name: string; indexers: string[]; step: StepResult; judged: Judged };
+/** One Release however many Trackers offered it: Decide judges each sighting alike. */
+type Offered = { name: string; trackers: string[]; step: StepResult; judged: Judged };
 
 /** A Search, its Decide, and what followed, up to the next Search after a give-up. */
 type Attempt = { steps: StepResult[] };
@@ -215,7 +215,7 @@ function Seen(props: { steps: StepResult[]; offered: Offered[]; picked?: Offered
             <th>GB/h</th>
             <th>Level</th>
             <th>Seeders</th>
-            <th>Indexer</th>
+            <th>Tracker</th>
           </tr>
         </thead>
         <tbody>
@@ -231,7 +231,7 @@ function Seen(props: { steps: StepResult[]; offered: Offered[]; picked?: Offered
                 {o.judged.on_target && ", on target"}
               </td>
               <td data-label="Seeders" className="num">{o.judged.seeders ?? "–"}</td>
-              <td data-label="Indexer">{o.indexers.join(", ")}</td>
+              <td data-label="Tracker">{o.trackers.join(", ")}</td>
             </tr>
           ))}
         </tbody>
@@ -326,15 +326,15 @@ function gather(steps: StepResult[]): Offered[] {
     if (step.detail?.name !== "judged" || !step.release_name) continue;
     const known = offered.find((o) => same(o.name, step.release_name));
     if (known) {
-      if (!known.indexers.includes(step.detail.indexer_id)) known.indexers.push(step.detail.indexer_id);
-      // Seeders differ per Indexer, so one copy can pass where another failed: the passing one speaks.
+      if (!known.trackers.includes(step.detail.indexer_id)) known.trackers.push(step.detail.indexer_id);
+      // Seeders differ per Tracker, so one copy can pass where another failed: the passing one speaks.
       if (known.judged.ruled_out != null && step.detail.ruled_out == null) {
         known.step = step;
         known.judged = step.detail;
       }
       continue;
     }
-    offered.push({ name: step.release_name, indexers: [step.detail.indexer_id], step, judged: step.detail });
+    offered.push({ name: step.release_name, trackers: [step.detail.indexer_id], step, judged: step.detail });
   }
   return offered;
 }

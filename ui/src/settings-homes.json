@@ -4,7 +4,7 @@
     "config": ["library"]
   },
   "profiles": { "settings": [], "config": ["profile"] },
-  "indexers": {
+  "trackers": {
     "settings": ["trackers"],
     "config": ["tracker", "tracker_script"]
   },

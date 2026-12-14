@@ -1,4 +1,4 @@
-//! `indexer_script_contract`: what an agent writes an Indexer script against, built from
+//! `tracker_script_contract`: what an agent writes an Indexer script against, built from
 //! the tables and constants the host enforces, so it cannot drift from them.
 
 use bowerbird_core::id::TrackerScriptId;
@@ -16,14 +16,14 @@ use crate::tracker_script::{BUILT_IN, FUNCTIONS, TrackerScript, read_schema};
 
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct IndexerScriptContractInput {
+pub struct TrackerScriptContractInput {
     /// A built-in script whose YAML to include in `built_in`, e.g. `tracker_three`. Unset: none.
     #[serde(default)]
     pub built_in: Option<TrackerScriptId>,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
-pub struct IndexerScriptContractOutput {
+pub struct TrackerScriptContractOutput {
     /// The functions a script defines, each taking one input.
     pub functions: Vec<ScriptContractFunction>,
     /// Everything a script can call besides Rhai's own functions. None reads a file, the
@@ -32,7 +32,7 @@ pub struct IndexerScriptContractOutput {
     /// What a script throws to say why a page or sign-in failed, e.g.
     /// `throw changed("no torrent table")`.
     pub failures: Vec<ScriptContractFailure>,
-    /// What any other error makes the Indexer read.
+    /// What any other error makes the Tracker read.
     pub other_errors: String,
     pub limits: ScriptContractLimits,
     /// The JSON Schema of a `tracker_script` Config item: the header, and the Rhai
@@ -80,17 +80,17 @@ pub struct ScriptContractLimits {
     /// The most Feed pages one poll reads, while paging back to the newest Release the
     /// last poll saw. A first poll reads one.
     pub feed_pages: u32,
-    /// The most pages one search reads, unless the Indexer's `max_pages` says otherwise.
+    /// The most pages one search reads, unless the Tracker's `max_pages` says otherwise.
     pub search_pages: u32,
-    /// The most an Indexer's `max_pages` may be.
+    /// The most a Tracker's `max_pages` may be.
     pub search_pages_max: u32,
-    /// Form sign-ins an Indexer starts in a UTC day.
+    /// Form sign-ins a Tracker starts in a UTC day.
     pub sign_ins_per_day: u32,
     /// Site requests one form sign-in may take; `login` is called once more to read the
     /// last answer.
     pub sign_in_requests: usize,
-    /// An Indexer's Rate limit when neither it nor its script sets one. Every Site
-    /// request, sign-in included, goes under the Indexer's Rate limit.
+    /// A Tracker's Rate limit when neither it nor its script sets one. Every Site
+    /// request, sign-in included, goes under the Tracker's Rate limit.
     pub rate_limit: RateLimit,
     /// Elements nested deeper are left out of `html`.
     pub html_depth: usize,
@@ -114,36 +114,36 @@ pub struct ScriptContractBuiltIn {
     pub yaml: Option<&'static str>,
 }
 
-pub struct IndexerScriptContract {
+pub struct TrackerScriptContract {
     /// The Script host's, which every script call runs under.
     pub(crate) script_limits: ScriptLimits,
     pub(crate) feed_pages: u32,
 }
 
-impl Operation for IndexerScriptContract {
-    const NAME: &'static str = "indexer_script_contract";
-    const DESCRIPTION: &'static str = "What an Indexer script is written against, for adding one for a site Bowerbird ships no script for: the functions a script defines (when each is called, when it is required, the JSON Schema of its one input and of what it returns), the host functions it can call, the failures it throws and what each makes the Indexer read, the limits Bowerbird holds every script to, and the JSON Schema of a `tracker_script` Config item (`header`). `built_in` lists the scripts Bowerbird ships; name one in the input's `built_in` to get its YAML as a worked example. A script is saved with settings_save as a `tracker_script` Config item, and an Indexer names it in `script`.";
+impl Operation for TrackerScriptContract {
+    const NAME: &'static str = "tracker_script_contract";
+    const DESCRIPTION: &'static str = "What a Tracker script is written against, for adding one for a site Bowerbird ships no script for: the functions a script defines (when each is called, when it is required, the JSON Schema of its one input and of what it returns), the host functions it can call, the failures it throws and what each makes the Tracker read, the limits Bowerbird holds every script to, and the JSON Schema of a `tracker_script` Config item (`header`). `built_in` lists the scripts Bowerbird ships; name one in the input's `built_in` to get its YAML as a worked example. A script is saved with settings_save as a `tracker_script` Config item, and a Tracker names it in `script`.";
     const READ_ONLY: bool = true;
-    type Input = IndexerScriptContractInput;
-    type Output = IndexerScriptContractOutput;
+    type Input = TrackerScriptContractInput;
+    type Output = TrackerScriptContractOutput;
 
     async fn call(
         &self,
         _: CallContext,
-        input: IndexerScriptContractInput,
-    ) -> Result<IndexerScriptContractOutput, OperationError> {
+        input: TrackerScriptContractInput,
+    ) -> Result<TrackerScriptContractOutput, OperationError> {
         self.contract(input.built_in.as_ref())
     }
 }
 
-impl IndexerScriptContract {
+impl TrackerScriptContract {
     fn contract(
         &self,
         asked: Option<&TrackerScriptId>,
-    ) -> Result<IndexerScriptContractOutput, OperationError> {
+    ) -> Result<TrackerScriptContractOutput, OperationError> {
         let built_in = built_in_scripts(asked)?;
         let script = self.script_limits.clone();
-        Ok(IndexerScriptContractOutput {
+        Ok(TrackerScriptContractOutput {
             functions: FUNCTIONS
                 .iter()
                 .map(|function| ScriptContractFunction {
@@ -235,8 +235,8 @@ mod tests {
 
     pub(super) fn contract(
         asked: Option<&str>,
-    ) -> Result<IndexerScriptContractOutput, OperationError> {
-        let operation = IndexerScriptContract {
+    ) -> Result<TrackerScriptContractOutput, OperationError> {
+        let operation = TrackerScriptContract {
             script_limits: ScriptLimits::default(),
             feed_pages: 10,
         };

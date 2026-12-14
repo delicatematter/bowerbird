@@ -1027,7 +1027,7 @@ pub fn with_state(
         let unplaceable = (served.unplaceable_of)(connection, &want.title)?;
         let read_only = unplaceable.as_ref().and_then(Unplaceable::read_only);
         let facts = WantFacts {
-            no_indexer: !has_indexer,
+            no_tracker: !has_indexer,
             read_only: read_only.is_some(),
             no_place: matches!(unplaceable, Some(Unplaceable::NoMediaPath(_))),
             ..stored_facts(

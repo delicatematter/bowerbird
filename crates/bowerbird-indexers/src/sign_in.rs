@@ -154,7 +154,7 @@ impl SiteSessions {
         cleared.ok_or_else(|| {
             OperationError::new(
                 ErrorKind::NotFound,
-                format!("no Sign-in hold on Indexer {indexer_id}"),
+                format!("no Sign-in hold on Tracker {indexer_id}"),
             )
         })
     }
@@ -175,7 +175,7 @@ impl SiteSessions {
     }
 }
 
-/// An Indexer's Site session as `indexer_list` reports it.
+/// An Indexer's Site session as `tracker_list` reports it.
 pub(crate) enum Standing {
     NoSession,
     /// A form sign-in's cookies are held.

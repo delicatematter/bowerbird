@@ -55,6 +55,9 @@ const SWAP = new RegExp(
   "giu",
 );
 
+// Not a writing.md swap: that table also governs docs, which still name the Indexer service.
+const INDEXER = /(?<![\p{L}\p{N}_])indexers?(?![\p{L}\p{N}_])/iu;
+
 // Tooltips written in Rust, by key; `cargo test` rewrites the file.
 const tooltipsPath = join(ui, "scripts", "tooltips.json");
 const tooltipsText = readFileSync(tooltipsPath, "utf8");
@@ -67,6 +70,8 @@ function unplain(text, tooltip) {
   const problems = [...new Set([...words.matchAll(SWAP)].map(([, word]) => squash(word).toLowerCase()))].map(
     (word) => `"${word}", say "${SWAPS.get(word)}"`,
   );
+  // Indexer is the service inside Bowerbird; what a person sets up is a Tracker (#1217).
+  if (INDEXER.test(words)) problems.push(`"indexer", say "Tracker"`);
   const shown = text.replace(/`/g, "").length;
   if (tooltip && shown > TOOLTIP_MAX) problems.push(`a tooltip of ${shown} characters, over ${TOOLTIP_MAX}`);
   return problems;

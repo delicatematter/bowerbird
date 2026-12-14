@@ -15,13 +15,13 @@ pub struct BuiltIn {
 pub const BUILT_IN: [BuiltIn; 5] = [
     BuiltIn {
         name: ScheduleName::FeedPoll,
-        description: "Reads each Indexer's newest releases for what is wanted.",
+        description: "Reads each Tracker's newest releases for what is wanted.",
         on: true,
         when: Span::minutes(15),
     },
     BuiltIn {
         name: ScheduleName::MissingSearch,
-        description: "Searches for everything missing, if an Indexer has no feed.",
+        description: "Searches for everything missing, if a Tracker has no feed.",
         on: true,
         when: Span::days(1),
     },

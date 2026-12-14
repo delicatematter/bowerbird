@@ -1,4 +1,4 @@
-//! What the script protocol hands each function: typed, so `indexer_script_contract`
+//! What the script protocol hands each function: typed, so `tracker_script_contract`
 //! serves the schema of exactly what is sent.
 
 use bowerbird_core::plugin::SearchQuery;

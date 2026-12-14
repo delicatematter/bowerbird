@@ -2334,7 +2334,7 @@ async fn an_upgrade_beside_a_second_film_leaves_it_and_warns() {
 #[tokio::test]
 async fn a_miss_says_how_many_indexers_were_asked() {
     for (indexers, asked, words) in [
-        (no_indexers(), 0, "No Indexer"),
+        (no_indexers(), 0, "No Tracker"),
         (indexers(Vec::new()), 1, "Nothing on offer"),
     ] {
         let h = harness_reading(false, Vec::new(), Arc::new(FakeContainerReader), true);
@@ -2394,9 +2394,9 @@ async fn a_miss_says_how_many_indexers_were_asked() {
 /// #861: with no Indexer, `want_search` starts no Job and says why, and `want_add`,
 /// `want_list` and `want_get` say it before any search; with one, none of them does.
 #[tokio::test]
-async fn with_no_indexer_operations_say_why_nothing_is_searched() {
+async fn with_no_tracker_operations_say_why_nothing_is_searched() {
     for (indexers, why) in [
-        (no_indexers(), serde_json::json!("no_indexer")),
+        (no_indexers(), serde_json::json!("no_tracker")),
         (indexers(Vec::new()), serde_json::Value::Null),
     ] {
         let h = harness(false);
@@ -2490,7 +2490,7 @@ async fn job_list_says_why_a_job_failed() {
     };
     let job = list().await;
     assert_eq!(job["state"], "failed", "{job}");
-    assert_eq!(job["last_step"]["reason"], "No Indexer", "{job}");
+    assert_eq!(job["last_step"]["reason"], "No Tracker", "{job}");
     assert_eq!(job["last_step"]["detail"]["name"], "missed", "{job}");
 }
 
