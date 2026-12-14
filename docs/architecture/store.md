@@ -148,11 +148,11 @@ What goes, daily unless said; a setting of 0 keeps for ever:
 ### The New Want Profile goes through auth's user record
 **Chose:** `want_add` and `profile_list` read and set it through `want::NewWantProfiles`, two functions the binary passes in from `bowerbird_auth::NEW_WANT_PROFILES`, which read and write the whole `UserRecord`.
 **Over:** SQL on `user` from the store crate, or moving `UserRecord` into it.
-**Because:** a Document has one write function, and the store crate cannot name the auth crate, which depends on it. `ReadOnlyMediaPathOf` and `IndexerPrioritiesOf` cross the same way.
+**Because:** a Document has one write function, and the store crate cannot name the auth crate, which depends on it. `UnplaceableOf` and `IndexerPrioritiesOf` cross the same way.
 **Revisit if:** Wants move out of the store crate (#445) into one that can depend on auth.
 
 ### Read-only is a Want state served, never logged
-**Chose:** `WantState::of` stays a function of Parts; the answers that can see the Probes (through `ReadOnlyMediaPathOf`, which finds a Title's read-only Media path) turn Choosing, Searching and Missing into Read-only. Events keep the Parts' word.
+**Chose:** `WantState::of` stays a function of Parts; the answers that can see the Probes (through `UnplaceableOf`, which also finds a Title's read-only Media path) turn Choosing, Searching and Missing into Read-only. Events keep the Parts' word.
 **Over:** filling it in `want::get` and `want_states`, which every Event and the engine also read.
-**Because:** the store cannot see Media paths or Probes, and threading `ReadOnlyMediaPathOf` through every Want read would reach the engine and the Event log for a word only pages need. A Probe changes no Part, so a logged word would go stale when the Media path turns writable.
+**Because:** the store cannot see Media paths or Probes, and threading `UnplaceableOf` through every Want read would reach the engine and the Event log for a word only pages need. A Probe changes no Part, so a logged word would go stale when the Media path turns writable.
 **Revisit if:** an Event consumer needs the word (a reader of the log saying why nothing happens).

@@ -217,7 +217,7 @@ fn registry(
         &bus,
         &bowerbird_rules::Profiles::builtin(),
         &tokio::sync::watch::channel(Arc::new(std::collections::BTreeMap::new())).1,
-        &bowerbird_library::media_path_storage::read_only_media_path_of(no_placement()),
+        &bowerbird_library::media_path_storage::unplaceable_of(no_placement()),
         &(Arc::new(Default::default) as bowerbird_store::want::IndexerPrioritiesOf),
         &(Arc::new(|| true) as bowerbird_store::want::HasIndexer),
         bowerbird_auth::NEW_WANT_PROFILES,

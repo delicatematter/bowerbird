@@ -13,7 +13,7 @@ use bowerbird_core::{
 };
 use bowerbird_store::record::{decode, encode};
 use bowerbird_store::tag;
-use bowerbird_store::want::{self, ReadOnlyMediaPath, ReadOnlyMediaPathOf};
+use bowerbird_store::want::{self, NoMediaPath, ReadOnlyMediaPath, Unplaceable, UnplaceableOf};
 use bowerbird_store::warning::{self, KeepReadOnly, NewWarning, Subject};
 use bowerbird_store::{Store, StoreError};
 use rusqlite::{Connection, OptionalExtension};
@@ -136,32 +136,29 @@ fn read_only_media_paths(
     Ok(read_only)
 }
 
-/// Where `title`'s files would go, when that Media path is read-only.
-fn read_only_choice(
+/// Why `title`'s files have nowhere to go, if they have not: no Media path takes it, or the one
+/// that does is read-only.
+fn unplaceable_title(
     connection: &Connection,
     library: &Library,
     read_only: &BTreeSet<MediaPathId>,
     title: &Title,
-) -> Result<Option<MediaPathChoice>, StoreError> {
-    if read_only.is_empty() {
+) -> Result<Option<Unplaceable>, StoreError> {
+    let placed = media_file::media_paths_of_title(connection, &title.id)?;
+    let Some(choice) = media_path_choice::choose(library, title, &placed) else {
+        return Ok(Some(Unplaceable::NoMediaPath(NoMediaPath {
+            kind: title.kind,
+            tags: title.tags.clone(),
+        })));
+    };
+    if !read_only.contains(&choice.media_path_id) {
         return Ok(None);
     }
-    let placed = media_file::media_paths_of_title(connection, &title.id)?;
-    let choice = media_path_choice::choose(library, title, &placed);
-    Ok(choice.filter(|choice| read_only.contains(&choice.media_path_id)))
-}
-
-fn read_only_media_path(choice: &MediaPathChoice) -> ReadOnlyMediaPath {
-    ReadOnlyMediaPath {
-        media_path_id: choice.media_path_id.clone(),
-        path: choice.path.clone(),
+    Ok(Some(Unplaceable::ReadOnly(ReadOnlyMediaPath {
         holds_files: choice.reason == MediaPathReason::AlreadyThere,
-    }
-}
-
-/// Why nothing is added or started for a Title that would go to `choice`'s read-only Media path.
-pub fn read_only_refusal(choice: &MediaPathChoice) -> String {
-    read_only_media_path(choice).refusal()
+        media_path_id: choice.media_path_id,
+        path: choice.path,
+    })))
 }
 
 /// A Media path a person may pick for a Title at want_add.
@@ -189,38 +186,55 @@ pub fn offers_with_state(
         .collect())
 }
 
-/// The read-only Media path a Title's files would go to: `want_add` refuses it, and its Want
+/// Why a Title is [`Unplaceable`]: `want_add` refuses it, and a Want on a read-only Media path
 /// reads `read_only`.
-pub fn read_only_media_path_of(placement: MediaPathChooser) -> ReadOnlyMediaPathOf {
+pub fn unplaceable_of(placement: MediaPathChooser) -> UnplaceableOf {
     Arc::new(move |connection, title| {
         let Some(library) = placement.library() else {
             return Ok(None);
         };
         let read_only = read_only_media_paths(connection, &library)?;
-        let choice = read_only_choice(connection, &library, &read_only, title)?;
-        Ok(choice.as_ref().map(read_only_media_path))
+        unplaceable_title(connection, &library, &read_only, title)
     })
 }
 
-/// The Titles among `title_ids` whose files would go to a read-only Media path, with where. No
-/// Job starts for them. A read: the probe raises the Media path's Warning.
+/// The Titles among `title_ids` no Job starts for, and why. A read: the probe raises a read-only
+/// Media path's Warning, [`warn_no_media_path`] the rest.
 pub fn unplaceable(
     connection: &Connection,
     library: &Library,
     title_ids: &BTreeSet<TitleId>,
-) -> Result<BTreeMap<TitleId, MediaPathChoice>, StoreError> {
+) -> Result<BTreeMap<TitleId, Unplaceable>, StoreError> {
     let read_only = read_only_media_paths(connection, library)?;
     let mut unplaceable = BTreeMap::new();
-    if read_only.is_empty() {
-        return Ok(unplaceable);
-    }
     for title_id in title_ids {
         let title = want::title(connection, title_id)?;
-        if let Some(choice) = read_only_choice(connection, library, &read_only, &title)? {
-            unplaceable.insert(title_id.clone(), choice);
+        if let Some(why) = unplaceable_title(connection, library, &read_only, &title)? {
+            unplaceable.insert(title_id.clone(), why);
         }
     }
     Ok(unplaceable)
+}
+
+/// Raises one `no_media_path` Warning per [`NoMediaPath::cause`] among the Titles of matched Wants, and closes
+/// those whose cause no Title has now. Logs in the caller's transaction.
+pub fn warn_no_media_path(
+    connection: &Connection,
+    library: &Library,
+) -> Result<Vec<LoggedEvent>, StoreError> {
+    let read_only = BTreeSet::new();
+    let mut causes: BTreeMap<String, Vec<Title>> = BTreeMap::new();
+    for title in want::matched_titles(connection)? {
+        if let Some(Unplaceable::NoMediaPath(none)) =
+            unplaceable_title(connection, library, &read_only, &title)?
+        {
+            causes
+                .entry(none.cause().to_owned())
+                .or_default()
+                .push(title);
+        }
+    }
+    warning::no_media_path(connection, &causes)
 }
 
 /// Marks the Media path's last probe `kept`, for `warning_answer` `keep` on its `read_only`

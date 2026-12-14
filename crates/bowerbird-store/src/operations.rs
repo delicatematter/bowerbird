@@ -26,7 +26,7 @@ pub fn register(
     bus: &EventBus,
     profiles: &Profiles,
     libraries: &KindReceiver<Library>,
-    read_only_media_path_of: &want::ReadOnlyMediaPathOf,
+    unplaceable_of: &want::UnplaceableOf,
     priorities_of: &want::IndexerPrioritiesOf,
     has_indexer: &want::HasIndexer,
     new_want_profiles: want::NewWantProfiles,
@@ -39,7 +39,7 @@ pub fn register(
             bus: bus.clone(),
             profiles: profiles.clone(),
             libraries: libraries.clone(),
-            read_only_media_path_of: read_only_media_path_of.clone(),
+            unplaceable_of: unplaceable_of.clone(),
             has_indexer: has_indexer.clone(),
             new_want_profiles,
             set_profile_of: set_profile_of.clone(),
@@ -52,14 +52,14 @@ pub fn register(
         })?
         .register(WantList {
             store: store.clone(),
-            read_only_media_path_of: read_only_media_path_of.clone(),
+            unplaceable_of: unplaceable_of.clone(),
             priorities_of: priorities_of.clone(),
             has_indexer: has_indexer.clone(),
             match_at_of: match_at_of.clone(),
         })?
         .register(WantGet {
             store: store.clone(),
-            read_only_media_path_of: read_only_media_path_of.clone(),
+            unplaceable_of: unplaceable_of.clone(),
             priorities_of: priorities_of.clone(),
             has_indexer: has_indexer.clone(),
             match_at_of: match_at_of.clone(),
@@ -140,7 +140,7 @@ pub struct WantAdd {
     bus: EventBus,
     profiles: Profiles,
     libraries: KindReceiver<Library>,
-    read_only_media_path_of: want::ReadOnlyMediaPathOf,
+    unplaceable_of: want::UnplaceableOf,
     has_indexer: want::HasIndexer,
     new_want_profiles: want::NewWantProfiles,
     set_profile_of: want::SetProfileOf,
@@ -273,19 +273,12 @@ impl WantAdd {
         };
         let bus = self.bus.clone();
         let by = context.caller.to_string();
-        let read_only_media_path_of = self.read_only_media_path_of.clone();
+        let unplaceable_of = self.unplaceable_of.clone();
         let want = self
             .store
             .call(move |connection| {
                 want::refuse_held_in_full(connection, &new)?;
-                want::add_picked(
-                    connection,
-                    &bus,
-                    new,
-                    &picked,
-                    &read_only_media_path_of,
-                    &by,
-                )
+                want::add_picked(connection, &bus, new, &picked, &unplaceable_of, &by)
             })
             .await?;
         Ok(WantAddOutput {
@@ -311,23 +304,16 @@ impl WantAdd {
             media_path_id: input.media_path_id,
             tags: input.tags,
         };
-        let (bus, read_only_media_path_of, id, asker) = (
+        let (bus, unplaceable_of, id, asker) = (
             self.bus.clone(),
-            self.read_only_media_path_of.clone(),
+            self.unplaceable_of.clone(),
             want_id.clone(),
             by.clone(),
         );
         let (mut want, change) = self
             .store
             .call(move |connection| {
-                want::ask_again(
-                    connection,
-                    &bus,
-                    &id,
-                    &again,
-                    &read_only_media_path_of,
-                    &asker,
-                )
+                want::ask_again(connection, &bus, &id, &again, &unplaceable_of, &asker)
             })
             .await?;
         let mut said: Vec<String> = change.into_iter().collect();
@@ -453,7 +439,7 @@ pub struct WantListOutput {
 
 pub struct WantList {
     store: Store,
-    read_only_media_path_of: want::ReadOnlyMediaPathOf,
+    unplaceable_of: want::UnplaceableOf,
     priorities_of: want::IndexerPrioritiesOf,
     has_indexer: want::HasIndexer,
     match_at_of: want::MatchAtOf,
@@ -483,7 +469,7 @@ impl Operation for WantList {
     ) -> Result<WantListOutput, OperationError> {
         let (offset, limit) = (input.offset, input.limit.get());
         let name = input.name.filter(|name| !name.trim().is_empty());
-        let read_only_media_path_of = self.read_only_media_path_of.clone();
+        let unplaceable_of = self.unplaceable_of.clone();
         let priorities = (self.priorities_of)();
         let has_indexer = (self.has_indexer)();
         let (mut wants, total) = self
@@ -497,13 +483,8 @@ impl Operation for WantList {
                 }
                 want::with_missed(connection, &mut wants)?;
                 want::with_collecting(connection, &priorities, &mut wants)?;
-                want::with_read_only_media_path(connection, &read_only_media_path_of, &mut wants)?;
-                want::with_not_searched(
-                    connection,
-                    has_indexer,
-                    &read_only_media_path_of,
-                    &mut wants,
-                )?;
+                want::with_read_only_media_path(connection, &unplaceable_of, &mut wants)?;
+                want::with_not_searched(connection, has_indexer, &unplaceable_of, &mut wants)?;
                 want::with_out_date(connection, &mut wants)?;
                 Ok((wants, total))
             })
@@ -598,7 +579,7 @@ pub fn by_season(
 
 pub struct WantGet {
     store: Store,
-    read_only_media_path_of: want::ReadOnlyMediaPathOf,
+    unplaceable_of: want::UnplaceableOf,
     priorities_of: want::IndexerPrioritiesOf,
     has_indexer: want::HasIndexer,
     match_at_of: want::MatchAtOf,
@@ -625,7 +606,7 @@ impl Operation for WantGet {
         _: CallContext,
         input: WantGetInput,
     ) -> Result<WantGetOutput, OperationError> {
-        let read_only_media_path_of = self.read_only_media_path_of.clone();
+        let unplaceable_of = self.unplaceable_of.clone();
         let priorities = (self.priorities_of)();
         let has_indexer = (self.has_indexer)();
         let mut output = self
@@ -637,13 +618,13 @@ impl Operation for WantGet {
                 want::with_collecting(connection, &priorities, std::slice::from_mut(&mut want))?;
                 want::with_read_only_media_path(
                     connection,
-                    &read_only_media_path_of,
+                    &unplaceable_of,
                     std::slice::from_mut(&mut want),
                 )?;
                 want::with_not_searched(
                     connection,
                     has_indexer,
-                    &read_only_media_path_of,
+                    &unplaceable_of,
                     std::slice::from_mut(&mut want),
                 )?;
                 want::with_out_date(connection, std::slice::from_mut(&mut want))?;

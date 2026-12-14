@@ -905,6 +905,9 @@ impl Engine {
 
     /// `pace` at `now`, Unix seconds, so tests can run the clock.
     pub async fn pace_at(&self, now: i64) {
+        if let Err(error) = self.warn_no_media_path().await {
+            tracing::error!(%error, "warning of Titles no Media path takes");
+        }
         if let Err(error) = self.match_pending(now).await {
             tracing::error!(%error, "matching pending Wants");
         }
@@ -1433,11 +1436,32 @@ impl Engine {
             .min())
     }
 
+    /// [`media_path_storage::warn_no_media_path`], with the Library as Config holds it now.
+    async fn warn_no_media_path(&self) -> Result<(), StoreError> {
+        let Some(library) = self.inner.placement.library() else {
+            return Ok(());
+        };
+        let logged = self
+            .inner
+            .store
+            .call(move |c| {
+                let transaction = c.transaction()?;
+                let logged = media_path_storage::warn_no_media_path(&transaction, &library)?;
+                transaction.commit()?;
+                Ok(logged)
+            })
+            .await?;
+        for event in logged {
+            self.inner.bus.publish(event);
+        }
+        Ok(())
+    }
+
     /// [`media_path_storage::unplaceable`]: the Titles no Job may start for.
     async fn unplaceable(
         &self,
         title_ids: BTreeSet<TitleId>,
-    ) -> Result<BTreeMap<TitleId, MediaPathChoice>, StoreError> {
+    ) -> Result<BTreeMap<TitleId, want::Unplaceable>, StoreError> {
         let Some(library) = self.inner.placement.library() else {
             return Ok(BTreeMap::new());
         };
@@ -1451,10 +1475,7 @@ impl Engine {
     async fn check_placeable(&self, title_id: &TitleId) -> Result<(), OperationError> {
         let unplaceable = self.unplaceable(BTreeSet::from([title_id.clone()])).await?;
         match unplaceable.get(title_id) {
-            Some(choice) => Err(OperationError::new(
-                ErrorKind::Conflict,
-                media_path_storage::read_only_refusal(choice),
-            )),
+            Some(why) => Err(OperationError::new(ErrorKind::Conflict, why.refusal())),
             None => Ok(()),
         }
     }
@@ -1636,9 +1657,8 @@ impl Engine {
             bowerbird_store::check_profile(&self.inner.plugins.profiles, profile_id)?;
         }
         if change.follow == Some(true) {
-            // Only starting to follow makes Wants, which want_add refuses on a read-only Media path.
-            let read_only_media_path_of =
-                media_path_storage::read_only_media_path_of(self.inner.placement.clone());
+            // Only starting to follow makes Wants, which want_add refuses for an unplaceable Title.
+            let unplaceable_of = media_path_storage::unplaceable_of(self.inner.placement.clone());
             let id = title_id.clone();
             self.inner
                 .store
@@ -1647,7 +1667,7 @@ impl Engine {
                     if title.follow {
                         return Ok(());
                     }
-                    want::refuse_read_only_media_path(c, &read_only_media_path_of, &title)
+                    want::refuse_unplaceable(c, &unplaceable_of, &title)
                 })
                 .await?;
         }
@@ -1945,7 +1965,7 @@ impl Engine {
                 )
             }
             (_, Stage::Fetch, Some(release), None) => {
-                // Started before its Media path turned read-only: it waits rather than download.
+                // Started before its Title became unplaceable: it waits rather than download.
                 let title_ids = BTreeSet::from([title.id.clone()]);
                 if !self.unplaceable(title_ids).await?.is_empty() {
                     return Ok(Advanced::Waiting);
@@ -1957,6 +1977,15 @@ impl Engine {
                     .await
             }
             (_, Stage::Process | Stage::Place, Some(release), Some(id)) => {
+                // Downloaded before a rule change left no Media path taking it: it waits for one.
+                let title_ids = BTreeSet::from([title.id.clone()]);
+                let unplaceable = self.unplaceable(title_ids).await?;
+                if matches!(
+                    unplaceable.get(&title.id),
+                    Some(want::Unplaceable::NoMediaPath(_))
+                ) {
+                    return Ok(Advanced::Waiting);
+                }
                 self.process_and_place(job, &title, held, release, id).await
             }
             (_, stage, _, _) => Some(stopped(Stop {

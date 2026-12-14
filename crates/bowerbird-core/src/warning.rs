@@ -50,6 +50,9 @@ pub struct Warning {
     /// Hidden from the top of the Library, still open; raising it again clears this.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dismissed: Option<Dismissal>,
+    /// The Titles a `no_media_path` holds back.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub titles: Vec<Title>,
 }
 
 /// A Warning as `warning_list` and `warning_get` answer it; Events carry the Warning alone.
@@ -105,6 +108,10 @@ text_enum! {
         /// found it unavailable (`reason`), as `client` says: one at a time. It takes no
         /// answer: the client's next answer closes it.
         ClientUnavailable = "client_unavailable",
+        /// No Media path takes some films (or shows) with a matched Want, so nothing is fetched
+        /// for them: one for films and one for shows, naming the Titles. It takes no answer: a
+        /// rule, Tag or pick that places them, or their Wants ending, closes it.
+        NoMediaPath = "no_media_path",
     }
 }
 
@@ -132,7 +139,8 @@ impl WarningKind {
             Self::ScanRefused
             | Self::MetadataUnavailable
             | Self::IndexerFailing
-            | Self::ClientUnavailable => &[],
+            | Self::ClientUnavailable
+            | Self::NoMediaPath => &[],
         }
     }
 }

@@ -42,7 +42,7 @@ async fn surface() -> Surface {
         &bus,
         &bowerbird_rules::Profiles::builtin(),
         &libraries,
-        &bowerbird_library::media_path_storage::read_only_media_path_of(
+        &bowerbird_library::media_path_storage::unplaceable_of(
             bowerbird_library::MediaPathChooser::new(libraries.clone()),
         ),
         &(Arc::new(Default::default) as bowerbird_store::want::IndexerPrioritiesOf),

@@ -290,7 +290,7 @@ async fn a_video_named_for_another_show_is_refused() {
 }
 
 /// 600 MB over the 22 minutes Decide measured is 1.6 GB/h, above 1080p's 1.5 GB/h
-/// floor; over the 44 minutes the file runs it is 818 MB/h.
+/// floor; over the 44 minutes the file runs it is 0.8 GB/h.
 #[tokio::test]
 async fn a_video_under_the_levels_size_over_its_real_running_time_is_refused() {
     let levels =

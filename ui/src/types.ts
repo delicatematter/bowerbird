@@ -2768,6 +2768,8 @@ export type Warning = {
    * Indexer or the download client.
    */
   title?: Title | null;
+  /** The Titles a `no_media_path` holds back. */
+  titles?: Title[];
   /** The Want it asks about, if any; answering may change it. */
   want_id: WantId | null;
 };
@@ -2819,6 +2821,8 @@ export type WarningDetail = {
    * under instead of adding one.
    */
   title_want: Want | null;
+  /** The Titles a `no_media_path` holds back. */
+  titles?: Title[];
   /** The Want it asks about, if any; answering may change it. */
   want_id: WantId | null;
 };
@@ -2826,7 +2830,7 @@ export type WarningDetail = {
 /** A Warning's id, `warning_` and 17 letters or digits. */
 export type WarningId = string;
 
-export type WarningKind = "still_wanted" | "file_gone" | "videos_beside" | "scan_refused" | "metadata_unavailable" | "parts_unlisted" | "indexer_failing" | "read_only" | "client_unavailable";
+export type WarningKind = "still_wanted" | "file_gone" | "videos_beside" | "scan_refused" | "metadata_unavailable" | "parts_unlisted" | "indexer_failing" | "read_only" | "client_unavailable" | "no_media_path";
 
 /** When a Schedule runs: every this many units, counted from the last run's start. */
 export type When = {
@@ -3785,6 +3789,8 @@ export type WarningDismissOutput = {
    * Indexer or the download client.
    */
   title?: Title | null;
+  /** The Titles a `no_media_path` holds back. */
+  titles?: Title[];
   /** The Want it asks about, if any; answering may change it. */
   want_id: WantId | null;
 };
@@ -3833,6 +3839,8 @@ export type WarningGetOutput = {
    * under instead of adding one.
    */
   title_want: Want | null;
+  /** The Titles a `no_media_path` holds back. */
+  titles?: Title[];
   /** The Want it asks about, if any; answering may change it. */
   want_id: WantId | null;
 };

@@ -693,6 +693,7 @@ export const WARNING_KIND_LABEL: Record<WarningKind, string> = {
   indexer_failing: "Failing",
   read_only: "Read-only",
   client_unavailable: "Not answering",
+  no_media_path: "No Media path",
 };
 
 /** A closed Warning's end, after its subject; plain "closed" where no truer word fits every way its kind closes. */
@@ -707,6 +708,7 @@ export const WARNING_CLOSED_LABEL: Record<WarningKind, string> = {
   read_only: "no longer read-only",
   // Not "again": a client never set up was never answering.
   client_unavailable: "answering",
+  no_media_path: "closed",
 };
 
 /** A Warning's pill: a `client_unavailable` says the client's state. */

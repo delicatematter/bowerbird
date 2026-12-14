@@ -8,11 +8,11 @@ use bowerbird_core::{
     CallContext, ErrorKind, EventBus, ExternalIds, Kind, Nudge, Operation, OperationError, Part,
     Registry, RegistryError, Tag, Title, Want, WantState,
 };
-use bowerbird_library::media_path_storage::{self, MediaPathOffer, read_only_media_path_of};
+use bowerbird_library::media_path_storage::{self, MediaPathOffer, unplaceable_of};
 use bowerbird_library::{
     MediaPathChoice, MediaPathChooser, TitleMediaPaths, media_file, media_path_choice,
 };
-use bowerbird_store::want::ReadOnlyMediaPathOf;
+use bowerbird_store::want::UnplaceableOf;
 use bowerbird_store::{Store, StoreError, want};
 use rusqlite::Connection;
 use schemars::JsonSchema;
@@ -44,13 +44,13 @@ pub fn register(
             source: Arc::clone(source),
             store: store.clone(),
             searched,
-            read_only_media_path_of: read_only_media_path_of(placement.clone()),
+            unplaceable_of: unplaceable_of(placement.clone()),
         })?
         .register(TitleLookup {
             source: Arc::clone(source),
             store: store.clone(),
             placement: placement.clone(),
-            read_only_media_path_of: read_only_media_path_of(placement.clone()),
+            unplaceable_of: unplaceable_of(placement.clone()),
         })?
         .register(WantMatch {
             source: Arc::clone(source),
@@ -115,7 +115,7 @@ pub struct Known {
 /// Fills `want_state` for the Titles with a Want.
 pub(crate) fn with_states(
     connection: &Connection,
-    read_only_media_path_of: &ReadOnlyMediaPathOf,
+    unplaceable_of: &UnplaceableOf,
     found: &mut [Found],
 ) -> Result<(), StoreError> {
     let ids: Vec<TitleId> = found
@@ -130,8 +130,7 @@ pub(crate) fn with_states(
             // Checked here too so only a Want Read-only could change loads its Title.
             Some(state) if state.on_read_only_media_path() != state => {
                 let title = want::title(connection, &known.title_id)?;
-                let held =
-                    want::read_only_media_path(connection, read_only_media_path_of, &title, state)?;
+                let held = want::read_only_media_path(connection, unplaceable_of, &title, state)?;
                 Some(if held.is_some() {
                     state.on_read_only_media_path()
                 } else {
@@ -151,7 +150,7 @@ pub struct TitleSearch {
     source: Arc<dyn MetadataSource>,
     store: Store,
     searched: SearchedCache,
-    read_only_media_path_of: ReadOnlyMediaPathOf,
+    unplaceable_of: UnplaceableOf,
 }
 
 impl Operation for TitleSearch {
@@ -173,7 +172,7 @@ impl Operation for TitleSearch {
     ) -> Result<TitleSearchOutput, OperationError> {
         if input.local {
             let searched = self.searched.clone();
-            let read_only_media_path_of = self.read_only_media_path_of.clone();
+            let unplaceable_of = self.unplaceable_of.clone();
             let titles = self
                 .store
                 .call(move |connection| {
@@ -185,7 +184,7 @@ impl Operation for TitleSearch {
                         limit: LOCAL_LIMIT,
                     };
                     let mut found = local(titles, &searched, &query);
-                    with_states(connection, &read_only_media_path_of, &mut found)?;
+                    with_states(connection, &unplaceable_of, &mut found)?;
                     Ok(found)
                 })
                 .await?;
@@ -204,7 +203,7 @@ impl Operation for TitleSearch {
             year: input.year,
         };
         let found = self.source.search(&query).await?;
-        let read_only_media_path_of = self.read_only_media_path_of.clone();
+        let unplaceable_of = self.unplaceable_of.clone();
         let titles = self
             .store
             .call(move |connection| {
@@ -215,7 +214,7 @@ impl Operation for TitleSearch {
                         Ok(Found { title, known })
                     })
                     .collect::<Result<Vec<_>, StoreError>>()?;
-                with_states(connection, &read_only_media_path_of, &mut found)?;
+                with_states(connection, &unplaceable_of, &mut found)?;
                 Ok(found)
             })
             .await?;
@@ -275,7 +274,7 @@ pub struct TitleLookup {
     source: Arc<dyn MetadataSource>,
     store: Store,
     placement: MediaPathChooser,
-    read_only_media_path_of: ReadOnlyMediaPathOf,
+    unplaceable_of: UnplaceableOf,
 }
 
 impl Operation for TitleLookup {
@@ -326,7 +325,7 @@ impl Operation for TitleLookup {
             status: title.status,
         };
         let metadata = title.clone();
-        let read_only_media_path_of = self.read_only_media_path_of.clone();
+        let unplaceable_of = self.unplaceable_of.clone();
         let placement = self.placement.clone();
         let (known, media_path_choice, media_paths, has) = self
             .store
@@ -335,7 +334,7 @@ impl Operation for TitleLookup {
                     known: known(connection, &metadata)?,
                     title: metadata,
                 }];
-                with_states(connection, &read_only_media_path_of, &mut found)?;
+                with_states(connection, &unplaceable_of, &mut found)?;
                 let [Found { known, .. }] = found;
                 // A Title Bowerbird has goes where its files and its pick say.
                 let stored = match &known {

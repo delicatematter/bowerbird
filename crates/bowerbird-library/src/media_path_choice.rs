@@ -85,7 +85,6 @@ impl MediaPathChooser {
 
 /// Why a Title has no Media path: an error naming it, for a caller that cannot place it.
 pub fn none_takes(title: &Title) -> String {
-    // #955: want_add refuses it and an open Want gets a `no_media_path` Warning.
     format!("no Media path takes {}", title.name)
 }
 

@@ -13,10 +13,10 @@ use bowerbird_core::{
 };
 use bowerbird_library::media_file::{self, MediaFile};
 use bowerbird_library::media_path_choice::{MediaPathChooser, holds_order};
-use bowerbird_library::media_path_storage::{self, read_only_media_path_of};
+use bowerbird_library::media_path_storage::{self, unplaceable_of};
 use bowerbird_rules::Profiles;
 use bowerbird_store::want::{
-    PartCounts, ReadOnlyMediaPathOf, TitleFilter, TitleSort, TitleSummary, WantedPart,
+    PartCounts, TitleFilter, TitleSort, TitleSummary, UnplaceableOf, WantedPart,
 };
 use bowerbird_store::{DatedPart, PartGroup, Store, StoreError, by_season, want, warning};
 use rusqlite::Connection;
@@ -52,12 +52,12 @@ pub fn register(
         .register(TitleList {
             store: store.clone(),
             placement: engine.inner.placement.clone(),
-            read_only_media_path_of: read_only_media_path_of(engine.inner.placement.clone()),
+            unplaceable_of: unplaceable_of(engine.inner.placement.clone()),
             profiles: engine.inner.plugins.profiles.clone(),
         })?
         .register(TitleGet {
             store: store.clone(),
-            read_only_media_path_of: read_only_media_path_of(engine.inner.placement.clone()),
+            unplaceable_of: unplaceable_of(engine.inner.placement.clone()),
             profiles: engine.inner.plugins.profiles.clone(),
         })?
         .register(FeedList {
@@ -704,7 +704,7 @@ impl Operation for WarningAnswerOp {
         }
         let bus = inner.bus.clone();
         let by = context.caller.to_string();
-        let read_only_media_path_of = read_only_media_path_of(inner.placement.clone());
+        let unplaceable_of = unplaceable_of(inner.placement.clone());
         let answer = input.answer;
         let answered = inner
             .store
@@ -715,7 +715,7 @@ impl Operation for WarningAnswerOp {
                     &input.warning_id,
                     input.answer,
                     input.profile_id,
-                    &read_only_media_path_of,
+                    &unplaceable_of,
                     &media_path_storage::keep_read_only(),
                     &by,
                 )
@@ -866,7 +866,7 @@ pub struct TitleListOutput {
 pub struct TitleList {
     store: Store,
     placement: MediaPathChooser,
-    read_only_media_path_of: ReadOnlyMediaPathOf,
+    unplaceable_of: UnplaceableOf,
     profiles: Profiles,
 }
 
@@ -913,7 +913,7 @@ impl Operation for TitleList {
             offset: input.offset.get(),
             limit: input.limit.get(),
         };
-        let read_only_media_path_of = self.read_only_media_path_of.clone();
+        let unplaceable_of = self.unplaceable_of.clone();
         let profiles = self.profiles.clone();
         let (page, mut holds) = self
             .store
@@ -931,7 +931,7 @@ impl Operation for TitleList {
                     if let Some(state) = summary.want_state
                         && want::read_only_media_path(
                             connection,
-                            &read_only_media_path_of,
+                            &unplaceable_of,
                             &summary.title,
                             state,
                         )?
@@ -1059,7 +1059,7 @@ pub struct TitleFile {
 
 pub struct TitleGet {
     store: Store,
-    read_only_media_path_of: ReadOnlyMediaPathOf,
+    unplaceable_of: UnplaceableOf,
     profiles: Profiles,
 }
 
@@ -1093,7 +1093,7 @@ impl Operation for TitleGet {
         input: TitleGetInput,
     ) -> Result<TitleGetOutput, OperationError> {
         let id = input.title_id;
-        let read_only_media_path_of = self.read_only_media_path_of.clone();
+        let unplaceable_of = self.unplaceable_of.clone();
         let profiles = self.profiles.clone();
         Ok(self
             .store
@@ -1103,7 +1103,7 @@ impl Operation for TitleGet {
                 if let Some(want) = &mut want {
                     read_only_media_path = want::read_only_media_path(
                         connection,
-                        &read_only_media_path_of,
+                        &unplaceable_of,
                         &want.title,
                         want.state,
                     )?;
@@ -1601,7 +1601,7 @@ mod tests {
         let get = |seasons: Vec<u32>, held_or_wanted| {
             let operation = TitleGet {
                 store: store.clone(),
-                read_only_media_path_of: std::sync::Arc::new(|_, _| Ok(None)),
+                unplaceable_of: std::sync::Arc::new(|_, _| Ok(None)),
                 profiles: Profiles::builtin(),
             };
             let input = TitleGetInput {
@@ -1765,7 +1765,7 @@ mod tests {
         };
         let got = TitleGet {
             store,
-            read_only_media_path_of: std::sync::Arc::new(|_, _| Ok(None)),
+            unplaceable_of: std::sync::Arc::new(|_, _| Ok(None)),
             profiles: Profiles::builtin(),
         }
         .call(

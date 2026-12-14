@@ -77,7 +77,7 @@ async fn a_pending_want_becomes_a_title_with_one_part() {
         &bus,
         &profiles,
         &tokio::sync::watch::channel(Arc::new(std::collections::BTreeMap::new())).1,
-        &bowerbird_library::media_path_storage::read_only_media_path_of(
+        &bowerbird_library::media_path_storage::unplaceable_of(
             bowerbird_library::MediaPathChooser::new(
                 tokio::sync::watch::channel(Arc::new(std::collections::BTreeMap::new())).1,
             ),

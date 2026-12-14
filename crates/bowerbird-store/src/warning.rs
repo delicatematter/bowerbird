@@ -4,18 +4,18 @@
 //! open (more files of a Title gone), or a raiser that finds its own Warning still open
 //! and the condition back (`again`). Either clears a dismissal. A raiser that keeps the
 //! open one as it is (`still_wanted`, `scan_refused` with the same cause) does not.
-//! An open `indexer_failing` or `client_unavailable` whose cause changed is reworded in
-//! place, clearing a dismissal; `scan_refused` instead closes the old Warning and raises
+//! An open `indexer_failing` or `client_unavailable` whose cause changed, or a `no_media_path`
+//! whose Titles changed, is reworded in place, clearing a dismissal; `scan_refused` instead closes the old Warning and raises
 //! a new one.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use bowerbird_core::id::{IndexerId, MediaPathId, PartId, ProfileId, TitleId, WantId, WarningId};
 use bowerbird_core::plugin::{ClientState, MetadataSourceName};
 use bowerbird_core::{
-    Dismissal, Event, EventBus, LoggedEvent, PartNumber, PartState, Scope, Selection, Warning,
-    WarningAnswer, WarningKind, date,
+    Dismissal, Event, EventBus, LoggedEvent, PartNumber, PartState, Scope, Selection, Title,
+    Warning, WarningAnswer, WarningKind, date,
 };
 use rusqlite::{Connection, OptionalExtension, params};
 use schemars::JsonSchema;
@@ -38,6 +38,8 @@ pub enum Subject {
     Indexer(IndexerId),
     /// A `client_unavailable`'s: there is one download client.
     DownloadClient,
+    /// A `no_media_path`'s: the Library's placement rules; its `reason` is `films` or `shows`.
+    Library,
 }
 
 /// A Warning to raise.
@@ -74,6 +76,9 @@ pub(crate) struct WarningRecord {
     pub message: String,
     pub raised_at: String,
     pub dismissed: Option<Dismissal>,
+    /// A `no_media_path`'s Titles.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub title_ids: Vec<TitleId>,
 }
 
 /// The one write of a Warning.
@@ -111,6 +116,15 @@ pub fn raise(connection: &Connection, new: &NewWarning) -> Result<LoggedEvent, S
             write(connection, &open)?;
         }
     }
+    insert(connection, new, Vec::new())
+}
+
+/// [`raise`] without raising the open ones again.
+fn insert(
+    connection: &Connection,
+    new: &NewWarning,
+    title_ids: Vec<TitleId>,
+) -> Result<LoggedEvent, StoreError> {
     let mut warning = WarningRecord {
         id: WarningId::generate(),
         kind: new.kind,
@@ -126,13 +140,14 @@ pub fn raise(connection: &Connection, new: &NewWarning) -> Result<LoggedEvent, S
         message: new.message.clone(),
         raised_at: date::timestamp(date::now_seconds()),
         dismissed: None,
+        title_ids,
     };
     match &new.subject {
         Subject::Title(id) => warning.title_id = Some(id.clone()),
         Subject::MediaPath(id) => warning.media_path_id = Some(id.clone()),
         Subject::MetadataSource(source) => warning.metadata_source = Some(*source),
         Subject::Indexer(id) => warning.indexer_id = Some(id.clone()),
-        Subject::DownloadClient => {}
+        Subject::DownloadClient | Subject::Library => {}
     }
     write(connection, &warning)?;
     let warning = get(connection, &warning.id)?;
@@ -195,6 +210,15 @@ pub fn get(connection: &Connection, id: &WarningId) -> Result<Warning, StoreErro
     for part_id in &warning.part_ids {
         parts.push(want::part(connection, part_id)?);
     }
+    // A Title deleted since the last pass is left out until the next one rewrites the list.
+    let mut titles = Vec::new();
+    for title_id in &warning.title_ids {
+        match want::title(connection, title_id) {
+            Ok(title) => titles.push(title),
+            Err(StoreError::NotFound(_)) => {}
+            Err(error) => return Err(error),
+        }
+    }
     Ok(Warning {
         id: warning.id,
         kind: warning.kind,
@@ -214,6 +238,7 @@ pub fn get(connection: &Connection, id: &WarningId) -> Result<Warning, StoreErro
         answers: warning.kind.answers().to_vec(),
         raised_at: warning.raised_at,
         dismissed: warning.dismissed,
+        titles,
     })
 }
 
@@ -326,7 +351,7 @@ fn open_ids(
         Subject::MediaPath(id) => (None, Some(id.as_str()), None, None),
         Subject::MetadataSource(source) => (None, None, Some(source.as_str()), None),
         Subject::Indexer(id) => (None, None, None, Some(id.as_str())),
-        Subject::DownloadClient => (None, None, None, None),
+        Subject::DownloadClient | Subject::Library => (None, None, None, None),
     };
     let mut statement = connection.prepare(
         "SELECT id FROM warning WHERE json_extract(body, '$.kind') = ?1 AND title_id IS ?2
@@ -501,6 +526,60 @@ pub fn client_available(connection: &Connection) -> Result<Vec<LoggedEvent>, Sto
         .collect()
 }
 
+/// Makes the open `no_media_path` Warnings match `causes`, each cause with the Titles it holds
+/// back: one Warning per cause, raised again when its Titles change, closed when no Title has
+/// it. Logs in the caller's transaction.
+pub fn no_media_path(
+    connection: &Connection,
+    causes: &BTreeMap<String, Vec<Title>>,
+) -> Result<Vec<LoggedEvent>, StoreError> {
+    let kind = WarningKind::NoMediaPath;
+    let message = |cause: &str, titles: &[Title]| {
+        let names: Vec<&str> = titles.iter().map(|title| title.name.as_str()).collect();
+        format!("no Media path takes these {cause}: {}", names.join(", "))
+    };
+    let ids = |titles: &[Title]| -> Vec<TitleId> { titles.iter().map(|t| t.id.clone()).collect() };
+    let mut logged = Vec::new();
+    let mut open = BTreeSet::new();
+    for id in open_ids(connection, &Subject::Library, kind)? {
+        let mut record = read(connection, &id)?;
+        let cause = record.reason.clone().unwrap_or_default();
+        let Some(titles) = causes.get(&cause) else {
+            logged.push(close(connection, &id)?);
+            continue;
+        };
+        open.insert(cause.clone());
+        if record.title_ids != ids(titles) {
+            record.message = message(&cause, titles);
+            record.title_ids = ids(titles);
+            record.dismissed = None;
+            write(connection, &record)?;
+            let warning = get(connection, &id)?;
+            logged.push(event_log::append(
+                connection,
+                &Event::WarningRaised { warning },
+            )?);
+        }
+    }
+    for (cause, titles) in causes {
+        if open.contains(cause) {
+            continue;
+        }
+        let new = NewWarning {
+            kind,
+            subject: Subject::Library,
+            want_id: None,
+            part_ids: Vec::new(),
+            paths: Vec::new(),
+            reason: Some(cause.clone()),
+            client: None,
+            message: message(cause, titles),
+        };
+        logged.push(insert(connection, &new, ids(titles))?);
+    }
+    Ok(logged)
+}
+
 /// The Indexers with an open `indexer_failing` (a closed Warning is deleted).
 pub fn failing_indexers(connection: &Connection) -> Result<Vec<IndexerId>, StoreError> {
     let mut statement = connection.prepare(
@@ -534,7 +613,7 @@ pub fn answer(
     id: &WarningId,
     answer: WarningAnswer,
     profile_id: Option<ProfileId>,
-    read_only_media_path_of: &want::ReadOnlyMediaPathOf,
+    unplaceable_of: &want::UnplaceableOf,
     keep_read_only: &KeepReadOnly,
     by: &str,
 ) -> Result<Answered, StoreError> {
@@ -585,13 +664,8 @@ pub fn answer(
             }
         }
         (WarningKind::FileGone, WarningAnswer::Want, _) => {
-            let (wanted, events) = want_again(
-                &transaction,
-                &warning,
-                profile_id,
-                read_only_media_path_of,
-                by,
-            )?;
+            let (wanted, events) =
+                want_again(&transaction, &warning, profile_id, unplaceable_of, by)?;
             want_id = Some(wanted);
             logged.extend(events);
         }
@@ -650,7 +724,7 @@ fn want_again(
     connection: &Connection,
     warning: &Warning,
     profile_id: Option<ProfileId>,
-    read_only_media_path_of: &want::ReadOnlyMediaPathOf,
+    unplaceable_of: &want::UnplaceableOf,
     by: &str,
 ) -> Result<(WantId, Vec<LoggedEvent>), StoreError> {
     let title = titled(warning)?;
@@ -658,9 +732,9 @@ fn want_again(
     if let Some(media_path_id) = gone_media_path(connection, &part_ids)? {
         want::pick_media_path(connection, &title.id, &media_path_id)?;
     }
-    want::refuse_read_only_media_path(
+    want::refuse_unplaceable(
         connection,
-        read_only_media_path_of,
+        unplaceable_of,
         &want::title(connection, &title.id)?,
     )?;
     for part in &warning.parts {
@@ -825,4 +899,21 @@ pub fn ask_still_wanted(
         bus.publish(event);
     }
     Ok(raised)
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, reason = "tests")]
+    use super::*;
+
+    /// A row stored before `title_ids` existed still reads: the store is frozen at 28a893cc.
+    #[test]
+    fn a_warning_stored_without_title_ids_decodes() {
+        let body = r#"{"id":"warning_0VdityugBYurizRqt","kind":"read_only","title_id":null,
+            "media_path_id":"films","metadata_source":null,"indexer_id":null,"client":null,
+            "want_id":null,"part_ids":[],"paths":[],"reason":null,"message":"m",
+            "raised_at":"2026-12-11T00:00:00Z","dismissed":null}"#;
+        let record: WarningRecord = record::decode("warning", "warning_a", body).unwrap();
+        assert!(record.title_ids.is_empty());
+    }
 }

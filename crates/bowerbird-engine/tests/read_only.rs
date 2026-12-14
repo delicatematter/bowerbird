@@ -214,7 +214,7 @@ async fn each_read_only_media_path_has_its_warning_from_the_probe_and_a_read_rai
                 &id,
                 WarningAnswer::Keep,
                 None,
-                &want::all_writable(),
+                &want::all_placeable(),
                 &media_path_storage::keep_read_only(),
                 "someone",
             )
@@ -261,7 +261,7 @@ async fn a_kept_read_only_warning_stays_closed_until_the_root_turns_read_only_ag
                 &id,
                 WarningAnswer::Keep,
                 None,
-                &want::all_writable(),
+                &want::all_placeable(),
                 &media_path_storage::keep_read_only(),
                 "someone",
             )
@@ -291,7 +291,7 @@ async fn keep(world: &World) {
                 &id,
                 WarningAnswer::Keep,
                 None,
-                &want::all_writable(),
+                &want::all_placeable(),
                 &media_path_storage::keep_read_only(),
                 "someone",
             )

@@ -97,10 +97,17 @@ export function WarningSubject({ warning }: { warning: Warning }) {
   }
   if (warning.indexer_id) return <Link to="/settings/indexers">{warning.indexer_id}</Link>;
   if (warning.kind === "client_unavailable") return <Link to="/settings/downloads">{DOWNLOAD_CLIENT}</Link>;
+  if (warning.kind === "no_media_path") return <Link to="/settings/library">{unplacedWords(warning)}</Link>;
   return <Link to="/settings/disk">{warning.media_path_id}</Link>;
 }
 
 const DOWNLOAD_CLIENT = "Download client";
+
+/** A `no_media_path`'s cause, "films" or "shows", as a subject: "Films". */
+function unplacedWords(warning: Warning): string {
+  const cause = warning.reason ?? "";
+  return cause.charAt(0).toUpperCase() + cause.slice(1);
+}
 
 /** A Media path's path as Config gives it now. */
 function MediaPathPath({ mediaPathId }: { mediaPathId: string }) {
@@ -155,7 +162,20 @@ export function WarningItem({ warning, compact }: { warning: WarningDetail; comp
             </dd>
           </>
         )}
-        {warning.reason && (
+        {warning.titles && warning.titles.length > 0 && (
+          <>
+            <dt>Titles</dt>
+            <dd>
+              {warning.titles.map((title, at) => (
+                <span key={title.id}>
+                  {at > 0 && ", "}
+                  <Link to={`/titles/${title.id}`}>{title.name}</Link>
+                </span>
+              ))}
+            </dd>
+          </>
+        )}
+        {warning.reason && warning.kind !== "no_media_path" && (
           <>
             <dt>Reason</dt>
             <dd>{warning.reason}</dd>
@@ -371,5 +391,6 @@ function aboutWords(warning: Warning): string {
   if (warning.title) return [titleWords(warning), episodesLabel(partNumbers(warning.parts))].filter(Boolean).join(" ");
   if (warning.metadata_source) return METADATA_SOURCE_LABEL[warning.metadata_source];
   if (warning.kind === "client_unavailable") return DOWNLOAD_CLIENT;
+  if (warning.kind === "no_media_path") return unplacedWords(warning);
   return warning.indexer_id ?? warning.media_path_id ?? "";
 }

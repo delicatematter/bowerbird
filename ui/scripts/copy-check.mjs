@@ -58,7 +58,7 @@ const SWAP = new RegExp(
 // Text that broke the guide before the check: debt that only shrinks (#975 empties it), unlike
 // copy-allow.json, which is permanent with a reason; never merge the two. KNOWN pins its
 // length, so adding an entry fails, and so does fixing one without lowering KNOWN.
-const KNOWN = 79;
+const KNOWN = 78;
 const offendersPath = join(ui, "scripts", "copy-offenders.json");
 const offenders = JSON.parse(readFileSync(offendersPath, "utf8"));
 

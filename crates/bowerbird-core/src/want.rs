@@ -75,18 +75,18 @@ text_enum! {
     /// Why no Job searches for a Title.
     pub enum NotSearched ("not searched") {
         NoIndexer = "no_indexer",
-        /// The Title's Media path is read-only.
+        /// The Title's Media path is read-only, or no Media path takes it.
         NotPlaceable = "not_placeable",
     }
 }
 
 impl NotSearched {
-    /// No Indexer first, then a read-only Media path.
-    pub fn of(has_indexer: bool, read_only: bool) -> Option<Self> {
+    /// No Indexer first, then an unplaceable Title.
+    pub fn of(has_indexer: bool, unplaceable: bool) -> Option<Self> {
         if !has_indexer {
             return Some(Self::NoIndexer);
         }
-        read_only.then_some(Self::NotPlaceable)
+        unplaceable.then_some(Self::NotPlaceable)
     }
 
     /// As an Event's `change` says it.

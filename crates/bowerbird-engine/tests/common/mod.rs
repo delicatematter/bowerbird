@@ -155,7 +155,7 @@ impl World {
             &self.bus,
             profiles,
             self.placement.config(),
-            &media_path_storage::read_only_media_path_of(self.placement.clone()),
+            &media_path_storage::unplaceable_of(self.placement.clone()),
             &(Arc::new(Default::default) as want::IndexerPrioritiesOf),
             &(Arc::new(|| true) as want::HasIndexer),
             bowerbird_auth::NEW_WANT_PROFILES,

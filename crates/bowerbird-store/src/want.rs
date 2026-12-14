@@ -61,7 +61,7 @@ pub fn add(
         bus,
         input,
         &Picked::default(),
-        &all_writable(),
+        &all_placeable(),
         by,
     )
 }
@@ -75,9 +75,72 @@ pub struct Picked {
     pub tags: Vec<Tag>,
 }
 
-/// Finds no read-only Media path: for a caller that does not place files.
-pub fn all_writable() -> ReadOnlyMediaPathOf {
+/// Finds every Title placeable: for a caller that does not place files.
+pub fn all_placeable() -> UnplaceableOf {
     Arc::new(|_, _| Ok(None))
+}
+
+/// Why a Title's files have nowhere to go: nothing is added, followed or started for it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Unplaceable {
+    ReadOnly(ReadOnlyMediaPath),
+    NoMediaPath(NoMediaPath),
+}
+
+impl Unplaceable {
+    /// Why nothing is added, followed or started for the Title, and what to do.
+    pub fn refusal(&self) -> String {
+        match self {
+            Self::ReadOnly(media_path) => media_path.refusal(),
+            Self::NoMediaPath(none) => none.refusal(),
+        }
+    }
+
+    pub fn read_only(&self) -> Option<&ReadOnlyMediaPath> {
+        match self {
+            Self::ReadOnly(media_path) => Some(media_path),
+            Self::NoMediaPath(_) => None,
+        }
+    }
+}
+
+/// No Media path has a placement rule the Title matches, and none holds its files or was picked.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NoMediaPath {
+    pub kind: Kind,
+    pub tags: Vec<Tag>,
+}
+
+impl NoMediaPath {
+    /// "films" or "shows": one `no_media_path` Warning each. Rules match a Kind first, and Tags
+    /// (a decade, a genre) would split it into a Warning for nearly every Title.
+    pub fn cause(&self) -> &'static str {
+        if self.kind.is_show() {
+            "shows"
+        } else {
+            "films"
+        }
+    }
+
+    /// Names the Kind and Tags, so a person sees what rule would take it. A broad Tag only
+    /// repeats the Kind.
+    pub fn refusal(&self) -> String {
+        let broad = Tag::broad();
+        let tags: Vec<&str> = (self.tags.iter())
+            .filter(|tag| !broad.contains(tag))
+            .map(Tag::as_str)
+            .collect();
+        let tags = if tags.is_empty() {
+            String::new()
+        } else {
+            format!(" (tags: {})", tags.join(", "))
+        };
+        format!(
+            "no Media path takes this {}{tags}: add a placement rule in Settings > Library, or \
+             give want_add a media_path_id",
+            self.kind
+        )
+    }
 }
 
 /// The Media path a Title's files would go to, when its last Probe found it read-only.
@@ -138,19 +201,19 @@ pub async fn with_match_at(
     Ok(())
 }
 
-/// Finds a Title's read-only Media path. The library area gives it: only it knows the Media paths and
-/// their probes.
-pub type ReadOnlyMediaPathOf =
-    Arc<dyn Fn(&Connection, &Title) -> Result<Option<ReadOnlyMediaPath>, StoreError> + Send + Sync>;
+/// Finds why a Title is [`Unplaceable`]. The library area gives it: only it knows the Media paths,
+/// their rules and their probes.
+pub type UnplaceableOf =
+    Arc<dyn Fn(&Connection, &Title) -> Result<Option<Unplaceable>, StoreError> + Send + Sync>;
 
-/// [`add`], with what a person picked; nothing is added when `read_only_media_path_of` finds
-/// its Media path read-only.
+/// [`add`], with what a person picked; nothing is added when `unplaceable_of` finds the Title
+/// unplaceable.
 pub fn add_picked(
     connection: &mut Connection,
     bus: &EventBus,
     input: NewWant,
     picked: &Picked,
-    read_only_media_path_of: &ReadOnlyMediaPathOf,
+    unplaceable_of: &UnplaceableOf,
     by: &str,
 ) -> Result<Want, StoreError> {
     let transaction = connection.transaction()?;
@@ -159,7 +222,7 @@ pub fn add_picked(
     if let Some(media_path_id) = &picked.media_path_id {
         pick_media_path(&transaction, &want.title.id, media_path_id)?;
     }
-    refuse_read_only_media_path(&transaction, read_only_media_path_of, &want.title)?;
+    refuse_unplaceable(&transaction, unplaceable_of, &want.title)?;
     transaction.commit()?;
     publish(bus, logged);
     Ok(want)
@@ -193,14 +256,14 @@ pub fn pick_media_path_unless_picked(
 }
 
 /// The one refusal of every operation that makes, re-aims or follows a Want: a conflict
-/// when `title`'s files would go to a read-only Media path.
-pub fn refuse_read_only_media_path(
+/// when `title` is [`Unplaceable`].
+pub fn refuse_unplaceable(
     connection: &Connection,
-    read_only_media_path_of: &ReadOnlyMediaPathOf,
+    unplaceable_of: &UnplaceableOf,
     title: &Title,
 ) -> Result<(), StoreError> {
-    match read_only_media_path_of(connection, title)? {
-        Some(media_path) => Err(StoreError::Conflict(media_path.refusal())),
+    match unplaceable_of(connection, title)? {
+        Some(unplaceable) => Err(StoreError::Conflict(unplaceable.refusal())),
         None => Ok(()),
     }
 }
@@ -435,7 +498,7 @@ pub fn ask_again(
     bus: &EventBus,
     id: &WantId,
     again: &AskAgain,
-    read_only_media_path_of: &ReadOnlyMediaPathOf,
+    unplaceable_of: &UnplaceableOf,
     by: &str,
 ) -> Result<(Want, Option<String>), StoreError> {
     let transaction = connection.transaction()?;
@@ -495,7 +558,7 @@ pub fn ask_again(
     write_title(&transaction, &title)?;
     let changed = get(&transaction, id)?;
     if new_media_path.is_some() {
-        refuse_read_only_media_path(&transaction, read_only_media_path_of, &changed.title)?;
+        refuse_unplaceable(&transaction, unplaceable_of, &changed.title)?;
     }
     let change = said.join(" · ");
     let logged = event_log::append(
@@ -909,26 +972,29 @@ pub fn want_states(
 /// is one [`WantState::on_read_only_media_path`] changes.
 pub fn read_only_media_path(
     connection: &Connection,
-    read_only_media_path_of: &ReadOnlyMediaPathOf,
+    unplaceable_of: &UnplaceableOf,
     title: &Title,
     state: WantState,
 ) -> Result<Option<MediaPathId>, StoreError> {
     if state.on_read_only_media_path() == state {
         return Ok(None);
     }
-    Ok(read_only_media_path_of(connection, title)?.map(|media_path| media_path.media_path_id))
+    Ok(unplaceable_of(connection, title)?
+        .as_ref()
+        .and_then(Unplaceable::read_only)
+        .map(|media_path| media_path.media_path_id.clone()))
 }
 
 /// Each Want's `state` and `read_only_media_path`, by [`read_only_media_path`].
 pub fn with_read_only_media_path(
     connection: &Connection,
-    read_only_media_path_of: &ReadOnlyMediaPathOf,
+    unplaceable_of: &UnplaceableOf,
     wants: &mut [WantDetail],
 ) -> Result<(), StoreError> {
     for detail in wants {
         let want = &mut detail.want;
         detail.read_only_media_path =
-            read_only_media_path(connection, read_only_media_path_of, &want.title, want.state)?;
+            read_only_media_path(connection, unplaceable_of, &want.title, want.state)?;
         if detail.read_only_media_path.is_some() {
             want.state = want.state.on_read_only_media_path();
         }
@@ -940,16 +1006,16 @@ pub fn with_read_only_media_path(
 pub fn with_not_searched(
     connection: &Connection,
     has_indexer: bool,
-    read_only_media_path_of: &ReadOnlyMediaPathOf,
+    unplaceable_of: &UnplaceableOf,
     wants: &mut [WantDetail],
 ) -> Result<(), StoreError> {
     for detail in wants {
         // `read_only_media_path` is served only while the state waits on a search; the rule
         // asks whatever the state, and only when it would decide.
-        let read_only = has_indexer
+        let unplaceable = has_indexer
             && (detail.read_only_media_path.is_some()
-                || read_only_media_path_of(connection, &detail.want.title)?.is_some());
-        detail.not_searched = NotSearched::of(has_indexer, read_only);
+                || unplaceable_of(connection, &detail.want.title)?.is_some());
+        detail.not_searched = NotSearched::of(has_indexer, unplaceable);
     }
     Ok(())
 }
@@ -2794,6 +2860,16 @@ pub fn to_match(connection: &Connection) -> Result<Vec<Want>, StoreError> {
     )
 }
 
+/// The Title of every matched Want, oldest Want first.
+pub fn matched_titles(connection: &Connection) -> Result<Vec<Title>, StoreError> {
+    let wants = wants_where(
+        connection,
+        "json_extract(want.body, '$.matched_at') IS NOT NULL ORDER BY want.id",
+        [],
+    )?;
+    Ok(wants.into_iter().map(|want| want.title).collect())
+}
+
 /// A Part to search for, with its Title's Profile.
 #[derive(Debug, Clone, PartialEq)]
 pub struct WantedPart {
@@ -4569,8 +4645,14 @@ mod tests {
                 media_path_id: None,
                 tags: Vec::new(),
             };
-            let (asked, change) =
-                ask_again(connection, &bus, &want.id, &again, &all_writable(), "local")?;
+            let (asked, change) = ask_again(
+                connection,
+                &bus,
+                &want.id,
+                &again,
+                &all_placeable(),
+                "local",
+            )?;
             assert_eq!(asked.title.kind, Kind::Show);
             assert_eq!(asked.title.numbering(), Numbering::AirDate);
             assert_eq!(change.as_deref(), Some("kind daily_show → show"));
@@ -4701,7 +4783,7 @@ mod tests {
                 &asked,
                 WarningAnswer::Want,
                 None,
-                &all_writable(),
+                &all_placeable(),
                 &testing::keep_nowhere(),
                 "local",
             );
@@ -4717,7 +4799,7 @@ mod tests {
                 &asked,
                 WarningAnswer::Want,
                 profile,
-                &all_writable(),
+                &all_placeable(),
                 &testing::keep_nowhere(),
                 "user_ada",
             )?;
@@ -4742,7 +4824,7 @@ mod tests {
                 &removed,
                 WarningAnswer::Remove,
                 None,
-                &all_writable(),
+                &all_placeable(),
                 &testing::keep_nowhere(),
                 "user_ada",
             )?;
@@ -4817,7 +4899,7 @@ mod tests {
                 &open[0].id,
                 WarningAnswer::Keep,
                 None,
-                &all_writable(),
+                &all_placeable(),
                 &testing::keep_nowhere(),
                 "local",
             )?;
@@ -4845,7 +4927,7 @@ mod tests {
                 &open[0].id,
                 WarningAnswer::Cancel,
                 None,
-                &all_writable(),
+                &all_placeable(),
                 &testing::keep_nowhere(),
                 "local",
             )?;
