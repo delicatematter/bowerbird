@@ -28,7 +28,7 @@ pub struct Library {
     pub max_gone_percent: u8,
     /// Add unknown files found on disk to the library.
     ///
-    /// When off, they wait under On disk as Unrecognised until you pick what each one is.
+    /// When off, they wait on the Library's Unmatched tab until you say what each one is.
     #[serde(default = "default_auto_adopt")]
     pub auto_adopt: bool,
     /// The Profile for films and shows found on disk.

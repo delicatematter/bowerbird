@@ -240,6 +240,7 @@ Rust `Stage`, column `stage`. Fixed, in this order.
 | File numbering | `FileNumbering` | | Which Part of a show a file names: a Part number, an Air date or an Absolute number. |
 | Scan refusal | `ScanRefusal`, `ScanRefusalCause` | `refused`, `scan_refused`, `too_many_gone`, `empty`, `missing`, `unreadable`, `overlap`, `failed` | Why a scan changed nothing in a Media path. Not a Refusal. |
 | Unmatchable | `Unmatchable`, `Unmatched`, `MediaPathUnmatched` | `unmatched`, `reason`, `library_unmatched`, `under`, `waiting` | Why a scan left a file alone. |
+| Unmatched tab | `UnmatchedTab`, `useUnmatched` | `/?unmatched` | The Library's last tab: Titles taken in from disk to pick or not found, and files no Title holds; shown only when it has something. Not the Unmatchable reason. |
 
 ## Plugin points
 

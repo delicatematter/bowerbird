@@ -1253,12 +1253,6 @@ main {
     0 0 0 1px var(--edge);
 }
 
-.waiting-lines {
-  box-shadow:
-    inset 2px 0 0 var(--ink),
-    0 0 0 1px var(--edge);
-}
-
 .warning-line {
   display: flex;
   flex-wrap: wrap;

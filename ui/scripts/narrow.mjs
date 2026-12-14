@@ -226,6 +226,7 @@ async function main() {
       // local/README.md's first Media path.
       { name: "library-standup", path: "/?media_path=standup" },
       { name: "library-no-match", path: "/?name=zzzz" },
+      { name: "library-unmatched", path: "/?unmatched" },
       { name: "wants", path: "/wants" },
       { name: "activity", path: "/activity", open: ".job-head" },
       ...titles.items.map(({ title }) => ({ name: `title-${title.name}`, path: `/titles/${title.id}` })),

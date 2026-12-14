@@ -339,7 +339,7 @@ async fn an_exact_tie_takes_the_sources_first() {
 }
 
 /// A film with no year that fits several still waits for a pick; title_refresh records the
-/// attempt with the mark, so the On disk page has the candidates to pick from (#265).
+/// attempt with the mark, so the Unmatched tab has the candidates to pick from (#265).
 #[tokio::test]
 async fn a_film_with_no_year_waits_for_a_pick_and_takes_one() {
     let h = Harness::new(1);

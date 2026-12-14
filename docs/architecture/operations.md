@@ -110,5 +110,5 @@
 ### Ignores are undone through `library_ignore`
 **Chose:** `library_ignore` takes `undo`, and `library_unmatched` answers `ignored` by Media path.
 **Over:** a `library_unignore` operation and a separate read.
-**Because:** the smallest change: one more field on the write and on the read an agent already uses when settling what a scan left. The On disk page lists only what a scan could not match, so it has no place for ignores and shows none.
+**Because:** the smallest change: one more field on the write and on the read an agent already uses when settling what a scan left. The Library's Unmatched tab lists only what a scan could not match, so it has no place for ignores and shows none.
 **Revisit if:** people need to undo ignores from a page.

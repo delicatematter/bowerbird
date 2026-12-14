@@ -16,6 +16,8 @@ import { SearchBar } from "./search";
 import { ONBOARDING_PATH, Onboarding, loadOnboarding, onboardingChanged } from "./pages/Onboarding";
 import type { SessionState, User } from "./types";
 import { Help } from "./help";
+import { useUnmatched } from "./unmatched";
+import { unmatchedWords } from "./unmatched-tab";
 
 /** Setup, sign-in or the display-name prompt until someone is signed in with a name. */
 export function App() {
@@ -78,9 +80,7 @@ function Shell({ user, onChanged }: { user: User; onChanged: () => void }) {
           Bowerbird
         </Link>
         <nav>
-          <Link to="/" className={path === "/" || tab === "library" ? "on" : undefined}>
-            Library
-          </Link>
+          <LibraryLink className={path === "/" || tab === "library" ? "on" : undefined} />
           <Link to="/wants" className={tab === "wants" ? "on" : on("/wants")}>
             Wants
           </Link>
@@ -136,6 +136,22 @@ function SignOut({ onDone }: { onDone: () => void }) {
         </>
       )}
     </>
+  );
+}
+
+/** The Library, with how many things on its Unmatched tab wait for a person. */
+function LibraryLink({ className }: { className?: string }) {
+  const unmatched = useUnmatched();
+  const words = unmatched.total ? unmatchedWords(unmatched).join(", ") : undefined;
+  return (
+    <Link to="/" className={className}>
+      Library
+      {words && (
+        <span className="nav-count" title={words} aria-label={words}>
+          {unmatched.total}
+        </span>
+      )}
+    </Link>
   );
 }
 

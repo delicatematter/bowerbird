@@ -89,7 +89,7 @@ pub fn clear_attempt(connection: &Connection, title_id: &TitleId) -> Result<(), 
 }
 
 /// Records why a Title a scan adopted stayed unmatched and, when several fit, marks it as
-/// needing a pick, in one transaction: a mark without an attempt leaves the On disk page
+/// needing a pick, in one transaction: a mark without an attempt leaves the Unmatched tab
 /// nothing to pick from, and the worker never tries it again. `now` is Unix seconds.
 pub fn leave_adopted_unmatched(
     connection: &mut Connection,

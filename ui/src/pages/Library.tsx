@@ -19,7 +19,8 @@ import { liveDownload, onChange, rereadsLibrary, useNow } from "../live";
 import type { OperationError } from "../api";
 import { Link, redirect, useLocation } from "../router";
 import type { MediaPathTitles, Resolution, TitleListOutput, TitleSort, TitleSummary } from "../types";
-import { useOnDiskWaiting } from "./OnDisk";
+import { UnmatchedTab, useUnmatched } from "../unmatched";
+import { unmatchedWords } from "../unmatched-tab";
 import { ONBOARDING_PATH, loadOnboarding, onboardingChanged } from "./Onboarding";
 import { WarningLines } from "./Warnings";
 import { PART_STATE_LABEL, UNCHECKED_WORD, countOf, helpLabel, pillClass, sizeLabel, titleState } from "../words";
@@ -215,6 +216,61 @@ export function Library() {
     redirect(addressOf({ ...filtersOf(new URLSearchParams()), sort: filters.sort }));
   };
 
+  const unmatched = useUnmatched();
+  const onUnmatched = query.has("unmatched");
+  // Adopting or ignoring the last of it empties the tab, which then goes.
+  useEffect(() => {
+    if (onUnmatched && unmatched.total === 0) redirect("/");
+  }, [onUnmatched, unmatched.total]);
+  const tabRow = (
+    <div className="segmented media-path-tabs" role="group" aria-label="Media path">
+      {[
+        { id: "", label: "Everything", titles: tabs?.all },
+        ...(tabs?.mediaPaths ?? []).map((tab) => ({
+          id: tab.media_path_id,
+          label: tab.media_path_id,
+          titles: tab.titles,
+        })),
+      ].map((tab) => {
+        const on = !onUnmatched && tab.id === filters.mediaPath;
+        return (
+          <button
+            key={tab.id}
+            className={on ? "on" : undefined}
+            aria-pressed={on}
+            onClick={() => setFilters({ mediaPath: tab.id })}
+          >
+            {tab.label}
+            {tab.titles !== undefined && <span className="figure tab-count">{tab.titles}</span>}
+          </button>
+        );
+      })}
+      {!!unmatched.total && (
+        <button
+          className={onUnmatched ? "on" : undefined}
+          aria-pressed={onUnmatched}
+          onClick={() => redirect("/?unmatched")}
+        >
+          Unmatched
+          <span className="figure tab-count">{unmatched.total}</span>
+        </button>
+      )}
+    </div>
+  );
+
+  if (onUnmatched) {
+    return (
+      <section>
+        <div className="page-head">
+          <h1>Library</h1>
+          <span className="count">{unmatchedWords(unmatched).join(" · ")}</span>
+        </div>
+        <WarningLines />
+        <UnmatchedTab tabs={tabRow} />
+      </section>
+    );
+  }
+
   return (
     <section>
       <div className="page-head">
@@ -226,28 +282,8 @@ export function Library() {
         )}
       </div>
       <WarningLines />
-      <UnmatchedPanel />
       <div className="toolbar library-filters">
-        <div className="segmented media-path-tabs" role="group" aria-label="Media path">
-          {[
-            { id: "", label: "Everything", titles: tabs?.all },
-            ...(tabs?.mediaPaths ?? []).map((tab) => ({
-              id: tab.media_path_id,
-              label: tab.media_path_id,
-              titles: tab.titles,
-            })),
-          ].map((tab) => (
-            <button
-              key={tab.id}
-              className={tab.id === filters.mediaPath ? "on" : undefined}
-              aria-pressed={tab.id === filters.mediaPath}
-              onClick={() => setFilters({ mediaPath: tab.id })}
-            >
-              {tab.label}
-              {tab.titles !== undefined && <span className="figure tab-count">{tab.titles}</span>}
-            </button>
-          ))}
-        </div>
+        {tabRow}
         <input
           type="search"
           aria-label="Filter by name"
@@ -485,29 +521,5 @@ function Fitted({ forms }: { forms: ReactNode[] }) {
     <span ref={ref} className="held-of">
       {forms[at]}
     </span>
-  );
-}
-
-/** A film missing from the grid, or without a poster, may be waiting on a person. */
-function UnmatchedPanel() {
-  const { files, picks, notFound } = useOnDiskWaiting();
-  if (files + picks + notFound === 0) return null;
-  const words = [
-    files > 0 && `${files} not recognised`,
-    picks > 0 && `${picks} to pick`,
-    notFound > 0 && `${notFound} not found`,
-  ].filter(Boolean);
-  // One width and look with the Warning lines above it.
-  return (
-    <ul className="warning-lines waiting-lines" aria-label="Waiting on disk">
-      <li className="warning-line">
-        <Link to="/settings/disk">
-          <b>On disk</b> {words.join(" · ")}
-        </Link>
-        <Link to="/settings/disk" className="line-action">
-          Review
-        </Link>
-      </li>
-    </ul>
   );
 }

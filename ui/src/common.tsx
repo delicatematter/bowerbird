@@ -424,14 +424,22 @@ export function Frames({ frames, labels, done }: { frames: Frame[]; labels?: str
  * `param` names the page in the query, so two lists on one page page apart; the rest of the
  * query (a list's filters) is kept.
  */
-export function Pager(props: { path: string; page: number; pages: number; param?: string }) {
-  const { path, page, pages, param = "page" } = props;
+export function Pager(props: {
+  path: string;
+  /** Writes the address in place of `path?query`, for one whose query has a bare key. */
+  address?: (query: URLSearchParams) => string;
+  page: number;
+  pages: number;
+  param?: string;
+}) {
+  const { path, address, page, pages, param = "page" } = props;
   const { query } = useLocation();
   if (pages <= 1) return null;
   const to = (index: number) => {
     const next = new URLSearchParams(query);
     if (index === 0) next.delete(param);
     else next.set(param, String(index + 1));
+    if (address) return address(next);
     const search = next.toString();
     return search ? `${path}?${search}` : path;
   };

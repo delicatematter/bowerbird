@@ -10,12 +10,12 @@
     "reason": "A destructive action's consequence, kept as a sentence (docs/architecture/ui.md)."
   },
   {
-    "file": "src/pages/OnDisk.tsx",
+    "file": "src/unmatched.tsx",
     "text": "Say what it is…",
     "reason": "A button: an action, not an explanation."
   },
   {
-    "file": "src/pages/OnDisk.tsx",
+    "file": "src/unmatched.tsx",
     "text": "Ignore it for good? Nothing on disk changes.",
     "reason": "A destructive action's consequence, kept as a sentence (docs/architecture/ui.md)."
   },

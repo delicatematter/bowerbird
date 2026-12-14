@@ -159,7 +159,7 @@
 ### library_unmatched counts everything whatever its filters
 **Chose:** each answer carries counts by Media path and by reason across every row, and `waiting`, whatever `media_path_id`, `reasons` or `under` say.
 **Over:** counts of the filtered rows only.
-**Because:** the nav badge and the On disk page's filters read their numbers from one row (`limit: 1`) or the page they already load; a filtered count is `total`.
+**Because:** the Library nav count and the Unmatched tab's filters read their numbers from one row (`limit: 1`) or the page they already load; a filtered count is `total`.
 **Revisit if:** a filter needs counts within another filter, as reasons within one Media path.
 
 ### A Media path's missing folder is created only if it never held a file

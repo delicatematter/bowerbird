@@ -8,7 +8,7 @@ import type { SystemInfoOutput, User } from "../types";
 import { Account } from "./Account";
 import { ClientPill, Downloads } from "./Downloads";
 import { Indexers } from "./Indexers";
-import { OnDisk, useOnDiskWaiting } from "./OnDisk";
+import { OnDisk } from "./OnDisk";
 import { Profiles } from "./Profiles";
 import { ConfigItems, MediaPaths, SettingValues, type SettingsPage } from "./SettingsBlocks";
 import { Schedules } from "./Schedules";
@@ -42,21 +42,10 @@ export function isSettingsPage(page: string): page is SettingsPage {
 
 export type Waiting = { page: SettingsPage; count: number; words: string[] };
 
-/** What waits for a person, by subpage in side-list order; the header and the side list both read it. */
+/** What waits for a person in Settings: open Warnings; the header and the side list both read it. */
 export function useWaiting(): Waiting[] {
-  const disk = useOnDiskWaiting();
   const warnings = useOpenWarnings();
-  return SETTINGS.flatMap(({ page }) => {
-    const counts: [number, string][] = [];
-    if (page === "disk") {
-      counts.push([disk.files, `${disk.files} not recognised`], [disk.picks, `${disk.picks} to pick`]);
-      counts.push([disk.notFound, `${disk.notFound} not found`]);
-    }
-    if (page === "warnings") counts.push([warnings, countOf(warnings, "Warning")]);
-    const shown = counts.filter(([n]) => n > 0);
-    const count = shown.reduce((sum, [n]) => sum + n, 0);
-    return count > 0 ? [{ page, count, words: shown.map(([, words]) => words) }] : [];
-  });
+  return warnings > 0 ? [{ page: "warnings", count: warnings, words: [countOf(warnings, "Warning")] }] : [];
 }
 
 function Count({ count }: { count?: number }) {
