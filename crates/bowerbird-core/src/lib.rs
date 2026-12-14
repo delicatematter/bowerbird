@@ -14,6 +14,7 @@ pub mod id;
 pub mod language;
 pub mod library;
 pub mod missed;
+mod mode;
 pub mod operation;
 pub mod page;
 pub mod parsed_release;
@@ -43,6 +44,7 @@ pub use event_bus::{EventBus, LiveStreamOpen, LoggedEvent, Nudge};
 pub use language::Language;
 pub use library::{Library, LibraryPath, MediaPath, PlacementRule};
 pub use missed::{BestMissed, MissCause, Missed, RuledOut};
+pub use mode::Mode;
 pub use operation::{
     CallContext, Caller, ErrorKind, NoInput, Operation, OperationError, OperationSpec, Registry,
     RegistryError, Reply,

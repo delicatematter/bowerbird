@@ -205,6 +205,7 @@ Rust `Stage`, column `stage`. Fixed, in this order.
 | Engine | `Engine`, `EngineSettings`, `IndexerSettings` | `engine` | Walks Jobs through the Stages; its worker runs inside `serve`. Crate `bowerbird-engine`. |
 | Worker round | `Engine::pace`, `pacing` (`Pacer`, `Backoff`) | `bowerbird_worker_rounds_total` | One pass of the worker's Jobs loop, every 30 s or when an operation wakes it. Its timing is "pace", never "schedule". |
 | Plugins | `Plugins` | | The plugins Jobs run over, chosen once in `main.rs`. |
+| Mode: Active, Shadow | `bowerbird_core::Mode`, `Mode::is_shadow` | | The run mode, which is not `CollectMode`. What Shadow does is invariant 7. |
 | Indexers | `Indexers` | | The Indexers in Config, asked at every Search. |
 | Stuck: not started, stalled | `Stuck`, `StuckKind`, `stall::Limits` | `stuck`, `not_started`, `stalled`, `since` | A running Download with no byte yet, or no new one since some. Only time the client says `downloading` counts. Pages show it with how long. |
 | Replace a stuck Download | `DownloadSettings::replace_not_started_after_days`, `replace_stalled_after_days` | `downloads.replace_not_started_after_days`, `downloads.replace_stalled_after_days` | Past its limit, a stuck Download is removed and its Release refused only once another fitting Release is found, which starts at once. |

@@ -10,6 +10,7 @@ Only the operator changes this file. A change that breaks one of these is wrong,
 4. **Every indexer call is rate limited.**
 5. **One Rust binary.** Bowerbird is one statically linked Rust binary that runs in a `FROM scratch` container.
 6. **No plaintext secrets.** No secret is stored in plain text in a config file or in the database. Config and records hold a Secret's name; its value is kept encrypted.
+7. **Shadow is one switch, read once at start.** In Shadow a chosen Release is recorded, not fetched: nothing new goes to a download client, and nothing Shadow starts writes into a Media path. Everything else runs the same code as in Active. Switching takes a restart and cancels or converts nothing. A download added in Active finishes as in Active. The code asks which mode it is in only in the places a test lists; no feature has a Shadow variant.
 
 ## Aims
 

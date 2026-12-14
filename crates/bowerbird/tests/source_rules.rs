@@ -8,36 +8,53 @@ fn workspace() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
-/// Each `.rs` file under `crates/*/<part>`, by its path from the workspace, with its text.
-fn sources(parts: &[&str]) -> Vec<(String, String)> {
-    fn walk(dir: &Path, found: &mut Vec<PathBuf>) {
-        for entry in fs::read_dir(dir).unwrap() {
-            let path = entry.unwrap().path();
-            if path.is_dir() {
-                walk(&path, found);
-            } else if path.extension().is_some_and(|e| e == "rs") {
-                found.push(path);
-            }
+fn walk(dir: &Path, keep: fn(&Path) -> bool, found: &mut Vec<PathBuf>) {
+    for entry in fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            walk(&path, keep, found);
+        } else if keep(&path) {
+            found.push(path);
         }
     }
+}
+
+/// Each text file in `files`, by its path from the workspace, with its text.
+fn with_text(files: Vec<PathBuf>) -> Vec<(String, String)> {
     let workspace = workspace();
+    files
+        .into_iter()
+        .filter_map(|path| {
+            let text = fs::read_to_string(&path).ok()?;
+            let relative = path.strip_prefix(&workspace).unwrap();
+            Some((relative.to_string_lossy().into_owned(), text))
+        })
+        .collect()
+}
+
+/// Each `.rs` file under `crates/*/<part>`, by its path from the workspace, with its text.
+fn sources(parts: &[&str]) -> Vec<(String, String)> {
     let mut files = Vec::new();
-    for entry in fs::read_dir(workspace.join("crates")).unwrap() {
+    for entry in fs::read_dir(workspace().join("crates")).unwrap() {
         let crate_dir = entry.unwrap().path();
         for part in parts {
             if crate_dir.join(part).is_dir() {
-                walk(&crate_dir.join(part), &mut files);
+                walk(
+                    &crate_dir.join(part),
+                    |path| path.extension().is_some_and(|e| e == "rs"),
+                    &mut files,
+                );
             }
         }
     }
-    files
-        .into_iter()
-        .map(|path| {
-            let relative = path.strip_prefix(&workspace).unwrap();
-            let relative = relative.to_string_lossy().into_owned();
-            (relative, fs::read_to_string(&path).unwrap())
-        })
-        .collect()
+    with_text(files)
+}
+
+/// Each file under `ui/src`, by its path from the workspace, with its text.
+fn ui_sources() -> Vec<(String, String)> {
+    let mut files = Vec::new();
+    walk(&workspace().join("ui/src"), |_| true, &mut files);
+    with_text(files)
 }
 
 /// Where a file's `mod tests` starts, the last thing in a file. A test module by another
@@ -98,6 +115,63 @@ fn test_code_is_found() {
     assert!(
         test_code("crates/x/tests/x.rs", "sleep();").is_some(),
         "everything under tests/ is"
+    );
+}
+
+/// Every place outside `mode.rs` that asks which mode Bowerbird runs in, with how many times
+/// and why.
+const MODE_ASKED: &[(&str, usize, &str)] = &[];
+
+/// How often `code` asks the mode, in Rust or, for `ui/`, as the word `"shadow"`.
+fn mode_asks(relative: &str, code: &str) -> usize {
+    let asks: &[&str] = if relative.starts_with("ui/") {
+        &["\"shadow\""]
+    } else {
+        &["is_shadow()", "Mode::Shadow", "Mode::Active"]
+    };
+    asks.iter().map(|ask| code.matches(ask).count()).sum()
+}
+
+/// Invariant 7: Shadow is one switch, and no feature has a Shadow variant. A new place that
+/// asks the mode fails here until it joins `MODE_ASKED`, a change a reviewer sees.
+#[test]
+fn the_mode_is_asked_only_where_listed() {
+    let mut found = Vec::new();
+    for (relative, text) in sources(&["src"]) {
+        if relative == "crates/bowerbird-core/src/mode.rs" {
+            continue;
+        }
+        let product = tests_start(&text).map_or(text.as_str(), |start| &text[..start]);
+        let asks = mode_asks(&relative, product);
+        if asks > 0 {
+            found.push((relative, asks));
+        }
+    }
+    for (relative, text) in ui_sources() {
+        // Generated from the served types: it names the words, it asks nothing.
+        if relative == "ui/src/types.ts" {
+            continue;
+        }
+        let asks = mode_asks(&relative, &text);
+        if asks > 0 {
+            found.push((relative, asks));
+        }
+    }
+    let mut differs = Vec::new();
+    for (relative, asks) in &found {
+        let listed = MODE_ASKED.iter().find(|(file, _, _)| file == relative);
+        if listed.map(|(_, count, _)| count) != Some(asks) {
+            differs.push(format!("{relative}: asks {asks}, listed {listed:?}"));
+        }
+    }
+    for (file, count, _) in MODE_ASKED {
+        if !found.iter().any(|(relative, _)| relative == file) {
+            differs.push(format!("{file}: asks 0, listed {count}"));
+        }
+    }
+    assert!(
+        differs.is_empty(),
+        "the mode is asked outside MODE_ASKED (invariant 7): {differs:#?}"
     );
 }
 
