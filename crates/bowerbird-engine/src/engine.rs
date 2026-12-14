@@ -3531,7 +3531,8 @@ impl Engine {
     }
 
     /// Keeps `client_unavailable` to what the client's last call said: raised while it is
-    /// unavailable, closed by any answer, a refusal included.
+    /// unavailable, closed by any answer, a refusal included, except one marked `error`:
+    /// only the round's list closes that.
     async fn client_said<T>(&self, result: &Result<T, OperationError>) {
         if let Err(error) = result
             && error.kind == ErrorKind::Unavailable
