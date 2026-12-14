@@ -1375,9 +1375,9 @@ async fn a_chosen_season_fetches_its_episode_announced_later() {
     assert_eq!(h.want(want.id.clone()).await.unwrap().id, want.id);
 }
 
-/// Issue #1012: the source renames a followed show. A refresh takes the new name, a Feed
-/// upload under either name matches, and the new episodes go in the folder its files are
-/// already in.
+/// Issue #1012: the source renames a show whose Want takes new episodes. A refresh takes the
+/// new name, a Feed upload under either name matches, and the new episodes go in the folder
+/// its files are already in.
 #[tokio::test]
 async fn a_renamed_show_matches_either_name_and_keeps_its_folder() {
     let h = harness(false);

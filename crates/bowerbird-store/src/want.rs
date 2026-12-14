@@ -80,7 +80,7 @@ pub fn all_placeable() -> UnplaceableOf {
     Arc::new(|_, _| Ok(None))
 }
 
-/// Why a Title's files have nowhere to go: nothing is added, followed or started for it.
+/// Why a Title's files have nowhere to go: nothing is added or started for it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Unplaceable {
     ReadOnly(ReadOnlyMediaPath),
@@ -88,7 +88,7 @@ pub enum Unplaceable {
 }
 
 impl Unplaceable {
-    /// Why nothing is added, followed or started for the Title, and what to do.
+    /// Why nothing is added or started for the Title, and what to do.
     pub fn refusal(&self) -> String {
         match self {
             Self::ReadOnly(media_path) => media_path.refusal(),
@@ -162,7 +162,7 @@ impl ReadOnlyMediaPath {
         )
     }
 
-    /// Why nothing is added, followed or started for a Title placed here, and what to do.
+    /// Why nothing is added or started for a Title placed here, and what to do.
     pub fn refusal(&self) -> String {
         if self.holds_files {
             format!("{} and holds its files: make it writable", self.fact())
@@ -255,7 +255,7 @@ pub fn pick_media_path_unless_picked(
     Ok(())
 }
 
-/// The one refusal of every operation that makes, re-aims or follows a Want: a conflict
+/// The one refusal of every operation that makes or re-aims a Want: a conflict
 /// when `title` is [`Unplaceable`].
 pub fn refuse_unplaceable(
     connection: &Connection,

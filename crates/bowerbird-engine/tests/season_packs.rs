@@ -46,7 +46,7 @@ enum Step {
 
 use Step::{Feed, FeedRunning, FeedTogether, Finish, Restart, Search};
 
-/// A season of Severance followed for future episodes, under a Profile of 1080p web, then
+/// A season of Severance wanted with future episodes, under a Profile of 1080p web, then
 /// 720p web. Release names leave out `Severance.` and `.WEB-DL-X`: `S10E01.1080p`.
 #[derive(Default)]
 struct Script {
