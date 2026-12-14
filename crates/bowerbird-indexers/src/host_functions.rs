@@ -90,6 +90,11 @@ pub(crate) const HOST_FUNCTIONS: &[HostFunction] = &[
         meaning: "Bytes in `1.4 GiB`, `700 MB`, `1,4 Go` or `123456`: KB, MB, GB, TB (and Ko, Mo, Go, To) are powers of 1000, KiB, MiB, GiB, TiB powers of 1024.",
     },
     HostFunction {
+        name: "number",
+        signature: "number(value: int | string | ()) -> int | ()",
+        meaning: "A whole number from an int or from text such as ` 12 `; `()` for anything else, so a count a site leaves out or garbles is unknown instead of failing the page.",
+    },
+    HostFunction {
         name: "regex_match",
         signature: "regex_match(text: string, regex: string) -> bool",
         meaning: "Whether the regex (Rust `regex` syntax) matches anywhere in `text`.",
@@ -178,6 +183,7 @@ pub fn register_host_functions(engine: &mut Engine) {
         .register_fn("date", date)
         .register_fn("date", date_in)
         .register_fn("size", size)
+        .register_fn("number", number)
         .register_fn("regex_match", regex_match)
         .register_fn("regex_captures", regex_captures)
         .register_fn("url", |base: &str, path: &str| url(base, path, &Map::new()))
@@ -252,6 +258,17 @@ fn read_date(text: &str, format: &str, zone: &TimeZone) -> Dynamic {
 /// powers of 1000; KiB, MiB, GiB, TiB powers of 1024.
 fn size(text: &str) -> Dynamic {
     parse_size(text).map_or(Dynamic::UNIT, Dynamic::from_int)
+}
+
+fn number(value: Dynamic) -> Dynamic {
+    if value.is_int() {
+        return value;
+    }
+    value
+        .into_immutable_string()
+        .ok()
+        .and_then(|text| text.trim().parse::<i64>().ok())
+        .map_or(Dynamic::UNIT, Dynamic::from_int)
 }
 
 fn parse_size(text: &str) -> Option<i64> {
@@ -401,6 +418,15 @@ mod tests {
         ] {
             assert_eq!(parse_size(text), bytes, "{text}");
         }
+    }
+
+    #[test]
+    fn numbers() {
+        let out = run(
+            r#"fn main(x) { [number(7), number(" 12 "), number(""), number("n/a"), number(()), number(1.5)] }"#,
+            json!(null),
+        );
+        assert_eq!(out, json!([7, 12, null, null, null, null]));
     }
 
     #[test]
