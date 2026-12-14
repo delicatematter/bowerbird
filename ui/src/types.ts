@@ -3691,6 +3691,8 @@ export type TitleRemoveOutput = {
   deletes_files: boolean;
   /** Its files on disk. */
   files: number;
+  /** With deleting, its files not on disk; with apply, after a scan looked for them. */
+  files_not_found: LibraryPath[];
   /**
    * Files the Guard would not delete, each with why: shared with another Title, a
    * symlink, outside its Media path. They stay on disk for a person to clear.

@@ -6,8 +6,8 @@ use bowerbird_core::id::{
 };
 use bowerbird_core::plugin::{ClientDownload, ClientDownloadId, ClientState};
 use bowerbird_core::{
-    CallContext, ErrorKind, EventBus, Kind, Limit, NoInput, NotSearched, Offset, Operation,
-    OperationError, Page, Part, PartNumber, PartState, Quality, Registry, RegistryError,
+    CallContext, ErrorKind, EventBus, Kind, LibraryPath, Limit, NoInput, NotSearched, Offset,
+    Operation, OperationError, Page, Part, PartNumber, PartState, Quality, Registry, RegistryError,
     ReplacedFile, Resolution, SeedRule, Tag, Title, Want, Warning, WarningAnswer, WarningKind,
     date,
 };
@@ -1459,6 +1459,8 @@ pub struct TitleRemoveOutput {
     /// Files the Guard would not delete, each with why: shared with another Title, a
     /// symlink, outside its Media path. They stay on disk for a person to clear.
     pub kept: Vec<String>,
+    /// With deleting, its files not on disk; with apply, after a scan looked for them.
+    pub files_not_found: Vec<LibraryPath>,
     /// False for a plan.
     pub applied: bool,
     /// `removed`, with `n files deleted` when it deleted any; null for a plan and for a
@@ -1501,6 +1503,7 @@ impl Operation for TitleRemove {
             files: removal.files,
             deletes_files: removal.deletes_files,
             kept: removal.kept,
+            files_not_found: removal.files_not_found,
             applied: removal.applied,
             change: removal.change,
         })

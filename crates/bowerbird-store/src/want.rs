@@ -2095,11 +2095,12 @@ fn refuse_held(
 
 /// Marks the Title's Want done when it reads Done, logging `want_fulfilled` with the Parts
 /// it got, or open again when it no longer does, logging `want_changed` `reopened`. Either
-/// way a `still_wanted` Warning none of whose Parts is still waiting closes. Every caller
-/// that can complete a Want, move a Part off waiting, or add a Part calls this in its own
-/// transaction.
+/// way a `still_wanted` Warning none of whose Parts is still waiting closes, and so does a
+/// `file_gone` whose Parts all have a file again. Every caller that can complete a Want,
+/// move a Part off waiting, or add a Part calls this in its own transaction.
 pub fn fulfil(connection: &Connection, title_id: &TitleId) -> Result<Vec<LoggedEvent>, StoreError> {
     let mut logged = warning::close_settled(connection, title_id)?;
+    logged.extend(warning::close_back(connection, Some(title_id))?);
     let Some(id) = held_by(connection, title_id, None)? else {
         return Ok(logged);
     };
@@ -2286,7 +2287,8 @@ pub fn set_title_in(
 }
 
 /// Takes the Title out of the Library: hidden from lists, no longer refreshed, and a scan
-/// leaves its files alone. Its Want is cancelled. Run in the caller's transaction, which
+/// leaves its files alone. Its Want is cancelled and its `file_gone` Warnings close: a
+/// removed Title's files are not asked about. Run in the caller's transaction, which
 /// deletes files when settings permit; the returned Events are logged, to publish after
 /// commit.
 pub fn remove_title(
@@ -2295,6 +2297,10 @@ pub fn remove_title(
     by: &str,
 ) -> Result<(Title, Vec<LoggedEvent>), StoreError> {
     let mut logged = Vec::new();
+    let subject = warning::Subject::Title(id.clone());
+    for open in warning::open_about(connection, &subject, WarningKind::FileGone)? {
+        logged.push(warning::close(connection, &open.id)?);
+    }
     if let Some(want_id) = held_by(connection, id, None)? {
         logged.extend(cancel_in(connection, &want_id, by)?.1);
     }

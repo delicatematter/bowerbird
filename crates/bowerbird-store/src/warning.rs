@@ -326,6 +326,36 @@ pub fn close_settled(
     Ok(logged)
 }
 
+/// Closes each open `file_gone` Warning, of `title_id` or of every Title, whose Parts all
+/// have a live file again: the file came back, or another took its place.
+pub fn close_back(
+    connection: &Connection,
+    title_id: Option<&TitleId>,
+) -> Result<Vec<LoggedEvent>, StoreError> {
+    let open = match title_id {
+        Some(id) => open_about(
+            connection,
+            &Subject::Title(id.clone()),
+            WarningKind::FileGone,
+        )?,
+        None => list(connection)?
+            .into_iter()
+            .filter(|w| w.kind == WarningKind::FileGone)
+            .collect(),
+    };
+    let mut logged = Vec::new();
+    for warning in open {
+        let mut back = true;
+        for part in &warning.parts {
+            back &= want::has_file(connection, &part.id)?;
+        }
+        if back {
+            logged.push(close(connection, &warning.id)?);
+        }
+    }
+    Ok(logged)
+}
+
 /// A Part `still_wanted` asks about: wanted, nothing found for it yet, and not dropped,
 /// since a dropped Part is not searched.
 fn waiting(connection: &Connection, part: &Part) -> Result<bool, StoreError> {

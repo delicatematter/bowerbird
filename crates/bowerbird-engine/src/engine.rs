@@ -24,7 +24,8 @@ use bowerbird_library::guard::{self, Clearance, Cleared, Guard, Overwrite};
 use bowerbird_library::media_file::Header;
 use bowerbird_library::{
     FEATURE_LENGTH, LibraryConfig, LibraryScan, LibraryScanInput, LibraryScanOutput, MediaFile,
-    MediaPathChoice, NewMediaFile, TitleMediaPaths, gauges, media_file, media_path_storage, naming,
+    MediaPathChoice, NewMediaFile, TitleMediaPaths, gauges, media_file, media_path_storage,
+    missing_from_disk, naming,
 };
 use bowerbird_metadata::{Matched, NoMatch};
 use bowerbird_rules::{CompiledProfile, Measured, Profiles, Running};
@@ -75,6 +76,8 @@ pub struct TitleRemoval {
     pub deletes_files: bool,
     /// The files the Guard refused to delete, each with why; they stay on disk.
     pub kept: Vec<String>,
+    /// With deleting, its files not on disk; with apply, after a scan looked for them.
+    pub files_not_found: Vec<LibraryPath>,
     /// False for a plan.
     pub applied: bool,
     /// `removed`, with `n files deleted` when it deleted any; null for a plan and for a
@@ -3736,6 +3739,11 @@ impl Engine {
             .as_ref()
             .and_then(|id| self.inner.plugins.profiles.compiled(id).ok());
         let retire = profile.is_some();
+        // Before retiring the old file or joining its folder: one a tidy script moved is
+        // replaced where it is now, and its old folder is not made again.
+        if let Err(error) = self.find_moved(&title.id, true).await {
+            tracing::warn!(job_id = %job.id, %error, "looking for moved files before placing");
+        }
         let placing = self
             .place(
                 &job.id,
@@ -4115,6 +4123,12 @@ impl Engine {
                         None
                     })
             };
+            // Moved away and not found again, the scan refused (#1221): placed as for a Part
+            // with no file, rather than in a folder made again.
+            let existing = match existing {
+                Some(folder) if !is_dir(&media_path.path, &folder).await => None,
+                existing => existing,
+            };
             let placed_path = match path.extension().and_then(|e| e.to_str()) {
                 Some(extension) => {
                     naming::placed_path(title, &parts, &parsed, extension, existing.as_ref())
@@ -4356,6 +4370,12 @@ impl Engine {
                     .with_hint("turn engine.delete_removed_files off, then remove again"),
             );
         }
+        // A plan changes nothing, so it does not scan.
+        let files_not_found = if delete {
+            self.find_moved(&title_id, !plan).await?
+        } else {
+            Vec::new()
+        };
         let library_config = self.inner.library_config.clone();
         let (title, files, cleared, kept, logged, removed) = self
             .inner
@@ -4454,9 +4474,74 @@ impl Engine {
             files: u32::try_from(files.len()).unwrap_or(u32::MAX),
             deletes_files: delete,
             kept,
+            files_not_found,
             applied: !plan,
             change,
         })
+    }
+
+    /// #1221: a tidy script may have moved the Title's files since the last scan. When a live
+    /// file is not at its path, one scan of its Media path (every Media path when the missing
+    /// files span several) moves its record to where it is, so what follows acts on the file
+    /// there. Without `scan`, only says which are not found. Returns, as recorded, the files
+    /// still not found: gone, or the scan refused.
+    async fn find_moved(
+        &self,
+        title_id: &TitleId,
+        scan: bool,
+    ) -> Result<Vec<LibraryPath>, OperationError> {
+        let (_, missing) = self.live_and_missing(title_id).await?;
+        if missing.is_empty() || !scan {
+            return Ok(paths_of(&missing));
+        }
+        let media_paths: BTreeSet<&MediaPathId> =
+            missing.iter().map(|file| &file.media_path_id).collect();
+        let input = LibraryScanInput {
+            media_path_id: match media_paths.into_iter().collect::<Vec<_>>()[..] {
+                [one] => Some(one.clone()),
+                _ => None,
+            },
+            ..LibraryScanInput::default()
+        };
+        if let Err(error) = self.inner.scan.scan(input).await {
+            tracing::info!(%title_id, %error, "a scan for moved files was refused");
+        }
+        let (live, still) = self.live_and_missing(title_id).await?;
+        let found = |file: &MediaFile| {
+            live.iter().any(|row| row.id == file.id) && !still.iter().any(|row| row.id == file.id)
+        };
+        let lost: Vec<MediaFile> = missing.into_iter().filter(|file| !found(file)).collect();
+        Ok(paths_of(&lost))
+    }
+
+    /// The Title's live files, and those of them not at their path.
+    async fn live_and_missing(
+        &self,
+        title_id: &TitleId,
+    ) -> Result<(Vec<MediaFile>, Vec<MediaFile>), OperationError> {
+        let id = title_id.clone();
+        let live = self
+            .inner
+            .store
+            .call(move |c| media_file::live_of_title(c, &id))
+            .await?;
+        let Some(library) = self.inner.library_config.library() else {
+            return Ok((live, Vec::new()));
+        };
+        let checked = live.clone();
+        let missing = tokio::task::spawn_blocking(move || {
+            checked
+                .into_iter()
+                .filter(|file| {
+                    library.media_path(&file.media_path_id).is_some_and(|m| {
+                        !missing_from_disk(&m.path, vec![file.path.clone()]).is_empty()
+                    })
+                })
+                .collect()
+        })
+        .await
+        .map_err(|error| OperationError::new(ErrorKind::Internal, error.to_string()))?;
+        Ok((live, missing))
     }
 
     /// Where the files are on disk, once each, for an Event. A file whose Media path is no
@@ -4754,6 +4839,24 @@ impl Engine {
         }
         Ok(())
     }
+}
+
+async fn is_dir(media_path: &Path, folder: &naming::ExistingFolder) -> bool {
+    let (naming::ExistingFolder::Folder(folder) | naming::ExistingFolder::Show(folder)) = folder;
+    tokio::fs::metadata(media_path.join(folder.as_str()))
+        .await
+        .is_ok_and(|metadata| metadata.is_dir())
+}
+
+/// Once each: a file holding two episodes has a row for each.
+fn paths_of(files: &[MediaFile]) -> Vec<LibraryPath> {
+    let mut seen: Vec<(&MediaPathId, &LibraryPath)> = Vec::new();
+    for file in files {
+        if !seen.contains(&(&file.media_path_id, &file.path)) {
+            seen.push((&file.media_path_id, &file.path));
+        }
+    }
+    seen.into_iter().map(|(_, path)| path.clone()).collect()
 }
 
 /// #159 8.4: removing with deleting stops whole at an absent Media path of `files`. Going

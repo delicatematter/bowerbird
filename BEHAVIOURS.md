@@ -234,10 +234,10 @@ A pull request that changes a behaviour edits its statement here. Under each sta
   - Waits on #456: the rest
 - **8.10** A library folder must exist and be readable when it is added or moved, and may not lie inside another library folder or overlap Bowerbird's own folders; such a setup is refused, and a drive that comes to overlap later is not scanned, and nothing on it is written or deleted.
   - Tests: `a_media_path_overlapping_an_own_folder_or_another_media_path_is_refused`; `nothing_is_placed_in_a_media_path_that_now_overlaps_an_own_folder`
-- **8.11** Bowerbird never renames or moves what is already in your library: a new file joins the folder its film or show already has, and a folder Bowerbird creates always carries the year, as in `Title (Year)`, and also the film or show's id when another shares its name and year and is listed before it.
-  - Tests: `existing_folders_are_kept_and_new_ones_have_the_year`; `only_a_later_namesake_gets_an_id_and_it_reads_back`
-  - Code: `naming::placed_path` (`bowerbird-library/src/naming.rs`)
-  - Mutated: year not required; existing folder not kept
+- **8.11** Bowerbird never renames or moves what is already in your library: a new file joins the folder its film or show already has, and a folder Bowerbird creates always carries the year, as in `Title (Year)`, and also the film or show's id when another shares its name and year and is listed before it. An upgrade or removal of a file that was moved acts on it where it now is.
+  - Tests: `existing_folders_are_kept_and_new_ones_have_the_year`; `only_a_later_namesake_gets_an_id_and_it_reads_back`; `an_upgrade_replaces_a_moved_file_where_it_is_now`; `a_removal_deletes_a_moved_file_where_it_is_now`; `a_deleted_file_is_upgraded_as_none_and_a_removal_names_it_files_not_found`; `an_upgrade_whose_scan_is_refused_goes_on_as_for_a_gone_file`
+  - Code: `naming::placed_path` (`bowerbird-library/src/naming.rs`); `Engine::find_moved` (`bowerbird-engine/src/engine.rs`)
+  - Mutated: year not required; existing folder not kept; no scan before placing (the old folder is made again and the moved copy stays); no scan before a removal (the moved file stays, named not found); a folder no longer on disk still joined
 - **8.12** After the first account is made, Bowerbird asks where the media is and when to first look at it, and the library fills at that time; this step can be skipped and found again later.
   - Tests: `the_library_fills_when_onboarding_timed_the_first_scan`; `a_skipped_onboarding_asks_no_more_and_its_step_still_adds_a_media_path`; `ui/scripts/onboarding.test.ts`
   - Mutated: `schedule_set` timing the next run now; `onboarding_get` ignoring the skip; the redirect on every page

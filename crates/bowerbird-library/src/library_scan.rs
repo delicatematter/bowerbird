@@ -689,7 +689,7 @@ fn film_paths(first: &LibraryPath, pieces: Option<&[Piece]>) -> impl Iterator<It
 }
 
 /// Only `NotFound` counts: a file the process may not read is still there.
-fn missing_from_disk(media_path: &Path, recorded: Vec<LibraryPath>) -> Vec<LibraryPath> {
+pub fn missing_from_disk(media_path: &Path, recorded: Vec<LibraryPath>) -> Vec<LibraryPath> {
     recorded
         .into_iter()
         .filter(|path| {
@@ -998,7 +998,7 @@ fn record_scan(
     // After adopting: a file moved within the Media path keeps its Part available.
     let lost = media_file::mark_gone(&transaction, media_path_id, gone)?;
     let mut logged = warn_gone(&transaction, lost)?;
-    logged.extend(close_back(&transaction)?);
+    logged.extend(warning::close_back(&transaction, None)?);
     logged.extend(scan_refusal::close(&transaction, media_path_id)?);
     let profiled_count = count(profiled.len());
     logged.extend(profiled);
@@ -1187,26 +1187,6 @@ fn warn_gone(
                 message,
             },
         )?);
-    }
-    Ok(logged)
-}
-
-/// Each open `file_gone` Warning whose Parts all have a live file again: the file came
-/// back, or another took its place.
-pub(crate) fn close_back(connection: &Connection) -> Result<Vec<LoggedEvent>, StoreError> {
-    let mut logged = Vec::new();
-    let open: Vec<_> = warning::list(connection)?
-        .into_iter()
-        .filter(|w| w.kind == WarningKind::FileGone)
-        .collect();
-    for open in open {
-        let mut back = true;
-        for part in &open.parts {
-            back &= !media_file::live(connection, &part.id)?.is_empty();
-        }
-        if back {
-            logged.push(warning::close(connection, &open.id)?);
-        }
     }
     Ok(logged)
 }

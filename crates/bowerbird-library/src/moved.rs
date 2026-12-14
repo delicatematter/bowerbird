@@ -13,14 +13,14 @@ use bowerbird_core::plugin::Parser as _;
 use bowerbird_core::title::comparable;
 use bowerbird_core::{ErrorKind, EventBus, Library, LibraryPath, OperationError, Part, Title};
 use bowerbird_parser::ShowParser;
-use bowerbird_store::{Store, StoreError, want};
+use bowerbird_store::{Store, StoreError, want, warning};
 use rusqlite::Connection;
 
 use crate::absent::{self, Absent};
 use crate::episode_matcher;
 use crate::film_matcher::{self, Clues, is_main_video, named_folder};
 use crate::folder_id;
-use crate::library_scan::{close_back, entries, season_folder};
+use crate::library_scan::{entries, season_folder};
 use crate::media_file::{self, Header, MediaFile};
 use crate::recognise;
 
@@ -473,7 +473,7 @@ fn commit(
             *moved.entry(each.from_media_path.clone()).or_default() += 1;
         }
     }
-    let logged = close_back(&transaction)?;
+    let logged = warning::close_back(&transaction, None)?;
     transaction.commit()?;
     for event in logged {
         bus.publish(event);

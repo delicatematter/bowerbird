@@ -132,6 +132,12 @@
 **Because:** a tidy script renames and moves (#1219). Re-adopting lost the download's quality words and judged size, and a film moved into a subfolder read as deleted. Size and header are already known or cheap: listing is a stat, and only same-size candidates are opened. A hash reads whole files. Gone rows as candidates catch a script that runs after the scan, so no grace period is needed. An empty Media path stays refused because an unmounted disk with copies elsewhere looks the same.
 **Revisit if:** two distinct files of one size and one header turn up often enough that names keep refusing to decide.
 
+### A Job that finds a file missing runs a whole scan first
+**Chose:** before a placement, and before a removal that deletes, a live file of the Title not at its path starts one `library_scan` of its Media path (every Media path when the missing files span several), awaited; then the Job reads the records again. A file still not found, gone or under a refused scan, is treated as gone: a placement does not join a folder no longer on disk, and the removal names it in `files_not_found`. A removed Title's `file_gone` Warnings close, and so does one whose Parts a placement gives a file again. A removal plan does not scan.
+**Over:** pairing only the Title's own missing files, outside a scan.
+**Because:** the scan already settles moved and gone files under its refusals (#1220); a second path would need its own `too_many_gone` and Warnings. The cost is a Media path's walk, only when a file is missing. A plan changes nothing, and a scan writes.
+**Revisit if:** walking a large Media path makes placements noticeably slow when tidy scripts run often.
+
 ### A file gone from disk is a Warning, not a download
 **Chose:** a recorded media file whose path no longer exists (`NotFound` only) and that follows no unrecorded video gets `gone_at`; a Part left with no live file goes `skipped` and its Title raises one `file_gone` Warning, answered `want` (the Parts join the Title's Want and go `missing`, or become the first Want of a Title that had none) or `remove` (`title_remove`, unless other files of it are on disk). The file coming back, or another taking its place, closes the Warning (`warning_closed`).
 **Over:** `missing` again so the worker fetches it; deleting the rows.
