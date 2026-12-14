@@ -6,7 +6,7 @@ text_enum! {
     pub enum RefusalCause ("refusal cause") {
         /// The download client would not add it.
         NotAdded = "not_added",
-        /// The client reports the Download failed.
+        /// The client reported the Download failed. Only stored Refusals say it (#1115).
         Failed = "failed",
         /// No progress for `downloads.replace_stalled_after_days` after some bytes, and
         /// another Release was found.

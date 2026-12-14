@@ -15,8 +15,10 @@ use crate::text_enum;
 /// path are its own settings.
 pub trait DownloadClient: Send + Sync {
     /// Adds what the Release's Indexer fetched; the client never reaches an Indexer.
-    /// `invalid_input` refuses the Release; `unavailable` retries. The message becomes the
-    /// Refusal's reason, which a person reads beside the Release's name: leave the name out.
+    /// `invalid_input` refuses the Release; `unavailable` retries: a fault on the client's
+    /// side, such as an add it would not take, is `unavailable` with Client state `error`.
+    /// The message becomes the Refusal's reason, which a person reads beside the Release's
+    /// name: leave the name out.
     /// Adding one the client already holds answers its id: a restart between the add and
     /// saving the id adds again.
     fn add<'a>(
@@ -194,6 +196,9 @@ text_enum! {
         Down = "down",
         /// It refused the login: a wrong username or password, or a ban.
         Refused = "refused",
+        /// It answers but fails at its own work: it would not add a Release, or stopped a
+        /// Download on its own error, such as a full disk.
+        Error = "error",
     }
 }
 
@@ -211,7 +216,9 @@ text_enum! {
         Paused = "paused",
         /// Every byte is on disk; it may still be seeding.
         Completed = "completed",
-        Failed = "failed",
+        /// The client stopped it on its own error, such as a full disk, a save path it
+        /// cannot write or its files gone. Not the Release's fault: it waits for a person.
+        Error = "error",
     }
 }
 

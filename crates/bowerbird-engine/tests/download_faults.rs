@@ -14,10 +14,12 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use bowerbird_core::fake::{FakeFeed, FakeMetadataSource};
-use bowerbird_core::id::{IndexerId, ProfileId, ReleaseId, StepResultId, TitleId, UserId};
+use bowerbird_core::id::{
+    IndexerId, ProfileId, ReleaseId, StepResultId, TitleId, UserId, WarningId,
+};
 use bowerbird_core::plugin::{
-    ClientDownloadId, DownloadFigures, DownloadFile, DownloadState, PartMetadata, ReleaseDates,
-    TitleMetadata, TorrentFile,
+    ClientDownloadId, ClientState, DownloadFigures, DownloadFile, DownloadState, PartMetadata,
+    ReleaseDates, TitleMetadata, TorrentFile,
 };
 use bowerbird_core::{
     CallContext, Caller, DownloadLink, ErrorKind, Event, ExternalIds, InfoHash, Kind,
@@ -25,6 +27,7 @@ use bowerbird_core::{
 };
 use bowerbird_engine::{Engine, Plugins};
 use bowerbird_store::want::{self, NewWant};
+use bowerbird_store::warning;
 use common::World;
 use tokio::sync::broadcast;
 
@@ -292,7 +295,7 @@ impl Offered {
     }
 
     /// The first Release was refused for `cause` with `reason`, served as such, and the
-    /// second is downloading in its place. The second then fails too, and a fresh search
+    /// second is downloading in its place. The second then vanishes too, and a fresh search
     /// adds neither again.
     async fn assert_next_tried(&mut self, cause: RefusalCause, reason: &str) {
         let [first, second] = self.names;
@@ -310,12 +313,7 @@ impl Offered {
         assert_eq!(self.part_state().await, PartState::Downloading, "the next");
 
         let second_id = id(self.world.client.added().len());
-        self.world.client.set_status(
-            &second_id,
-            DownloadState::Failed,
-            0.0,
-            DownloadFigures::default(),
-        );
+        self.world.client.forget(&second_id);
         self.tick().await;
         let refused: Vec<_> = self.refused().into_iter().map(|(name, ..)| name).collect();
         assert_eq!(refused, [second], "the next failed too");
@@ -338,7 +336,7 @@ async fn an_add_the_client_refuses_tries_the_next() {
             offered.names[0],
             OperationError::new(
                 ErrorKind::InvalidInput,
-                "qBittorrent did not add the torrent",
+                "qBittorrent cannot read the torrent file",
             ),
         );
         offered.tick().await;
@@ -346,7 +344,7 @@ async fn an_add_the_client_refuses_tries_the_next() {
         offered
             .assert_next_tried(
                 RefusalCause::NotAdded,
-                "qBittorrent did not add the torrent",
+                "qBittorrent cannot read the torrent file",
             )
             .await;
     }
@@ -391,25 +389,6 @@ async fn a_release_waits_out_a_client_that_does_not_answer() {
         assert!(open.is_empty(), "{of:?}: {open:?}");
         assert_eq!(offered.refused(), [], "{of:?}");
         assert_eq!(offered.refusal_list().await, [], "{of:?}");
-    }
-}
-
-#[tokio::test]
-async fn a_download_the_client_reports_failed_tries_the_next() {
-    for of in BOTH {
-        let mut offered = offered(of, World::new(), None).await;
-        offered.tick().await;
-        offered.world.client.set_status(
-            &id(1),
-            DownloadState::Failed,
-            0.3,
-            DownloadFigures::default(),
-        );
-        offered.tick().await;
-        assert_eq!(offered.world.client.removed(), [id(1)], "{of:?}");
-        offered
-            .assert_next_tried(RefusalCause::Failed, "failed in the download client")
-            .await;
     }
 }
 
@@ -853,4 +832,89 @@ async fn a_stuck_pack_is_replaced_once_singles_cover_every_episode() {
     added.sort();
     assert_eq!(added, [pack.to_owned(), single(1), single(2), single(3)]);
     tokio::time::resume();
+}
+
+impl Offered {
+    /// The open `client_unavailable`: its id, Client state and reason.
+    async fn client_warning(&self) -> Option<(WarningId, Option<ClientState>, String)> {
+        let open = self.world.store.call(|c| warning::list(c)).await.unwrap();
+        let mut open = open
+            .into_iter()
+            .filter(|w| w.kind == WarningKind::ClientUnavailable);
+        let found = open.next();
+        assert!(open.next().is_none(), "one at most");
+        found.map(|w| (w.id, w.client, w.reason.unwrap_or_default()))
+    }
+}
+
+/// #1115: a client that will not add is at fault, not the Release. Nothing is refused, one
+/// Warning stays open while it lasts, and once the client adds again the same Release goes
+/// in.
+#[tokio::test]
+async fn a_client_that_will_not_add_refuses_no_release() {
+    for of in BOTH {
+        let mut offered = offered(of, World::new(), None).await;
+        tokio::time::pause();
+        let not_added = OperationError::new(
+            ErrorKind::Unavailable,
+            "qBittorrent did not add the torrent",
+        )
+        .client_state(ClientState::Error);
+        offered.world.client.fail_adds(Some(not_added));
+        offered.tick().await;
+        let (raised, state, reason) = offered.client_warning().await.unwrap();
+        assert_eq!(state, Some(ClientState::Error), "{of:?}");
+        assert_eq!(reason, "qBittorrent did not add the torrent", "{of:?}");
+        for _ in 0..5 {
+            tokio::time::advance(Duration::from_secs(30)).await;
+            offered.tick().await;
+        }
+        assert_eq!(offered.refused(), [], "{of:?}");
+        assert_eq!(offered.refusal_list().await, [], "{of:?}");
+        let (open, ..) = offered.client_warning().await.unwrap();
+        assert_eq!(open, raised, "{of:?}: never closed between rounds");
+
+        offered.world.client.fail_adds(None);
+        offered.tick().await;
+        let added = offered.added();
+        assert_eq!(added.len(), 7, "{of:?}: tried every round");
+        assert!(added.iter().all(|name| name == offered.names[0]), "{of:?}");
+        assert_eq!(offered.part_state().await, PartState::Downloading, "{of:?}");
+        assert_eq!(offered.client_warning().await, None, "{of:?}");
+        assert_eq!(offered.refused(), [], "{of:?}");
+        tokio::time::resume();
+    }
+}
+
+/// #1115: a Download the client stops on its own error (a full disk, a save path it cannot
+/// write) waits for a person and refuses nothing; once the client runs it again, the
+/// Warning closes.
+#[tokio::test]
+async fn a_download_the_client_stops_on_its_own_error_waits() {
+    for of in BOTH {
+        let mut offered = offered(of, World::new(), None).await;
+        tokio::time::pause();
+        offered.tick().await;
+        offered.status(DownloadState::Error, GB);
+        offered.tick().await;
+        let (raised, state, reason) = offered.client_warning().await.unwrap();
+        assert_eq!(state, Some(ClientState::Error), "{of:?}");
+        assert!(reason.contains(offered.names[0]), "{of:?}: {reason}");
+        // Far past both replace limits: time stopped in the client is not stuck.
+        for _ in 0..3 {
+            tokio::time::advance(10 * 24 * HOUR).await;
+            offered.tick().await;
+        }
+        assert_eq!(offered.refused(), [], "{of:?}");
+        assert_eq!(offered.world.client.removed(), [], "{of:?}");
+        assert_eq!(offered.added(), [offered.names[0]], "{of:?}");
+        assert_eq!(offered.part_state().await, PartState::Downloading, "{of:?}");
+        let (open, ..) = offered.client_warning().await.unwrap();
+        assert_eq!(open, raised, "{of:?}: never closed between rounds");
+
+        offered.status(DownloadState::Downloading, 2 * GB);
+        offered.tick().await;
+        assert_eq!(offered.client_warning().await, None, "{of:?}");
+        tokio::time::resume();
+    }
 }

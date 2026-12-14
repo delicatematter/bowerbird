@@ -23,7 +23,7 @@ export function liveDownload(download: DownloadProgress): DownloadProgress {
  * stops carrying a Download once it leaves Fetch, so its last copy goes stale. */
 export function liveSummary(summary: DownloadSummary): DownloadSummary {
   const live = downloads.get(summary.client_download_id);
-  if (!live || summary.state === "completed" || summary.state === "failed") return summary;
+  if (!live || summary.state === "completed") return summary;
   const { client_download_id: _id, part_ids: _parts, reported_at: _at, ...figures } = live;
   return { ...summary, ...figures };
 }

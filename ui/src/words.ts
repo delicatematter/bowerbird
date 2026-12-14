@@ -821,7 +821,7 @@ const DOWNLOAD_STATE_LABEL: Record<DownloadState, string> = {
   queued: "Queued",
   downloading: "Downloading",
   paused: "Paused in the download client",
-  failed: "Failed in the download client",
+  error: "Error in the download client",
   completed: "Downloaded",
 };
 
@@ -859,7 +859,7 @@ export function titleState(
 export const DOWNLOAD_WORDS = {
   ...DOWNLOAD_STATE_LABEL,
   paused: "Paused",
-  failed: "Failed",
+  error: "Error",
   seeding: "Seeding",
 } satisfies Record<DownloadState | "seeding", string>;
 
@@ -868,6 +868,7 @@ export const CLIENT_STATE_WORDS: Record<ClientState, string> = {
   off: "Not set up",
   down: "Not answering",
   refused: "Refused",
+  error: "Error",
   ready: "Answering",
 };
 

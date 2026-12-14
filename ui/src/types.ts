@@ -95,7 +95,7 @@ export type ChosenInput = {
 export type ClientDownloadId = string;
 
 /** Where the download client stands. */
-export type ClientState = "off" | "ready" | "down" | "refused";
+export type ClientState = "off" | "ready" | "down" | "refused" | "error";
 
 export type Codec = "xvid" | "divx" | "mpeg2" | "vc1" | "h264" | "h265" | "h266" | "av1";
 
@@ -247,7 +247,7 @@ export type DownloadProgress = {
   upload_bytes_per_second: number | null;
 };
 
-export type DownloadState = "queued" | "downloading" | "paused" | "failed" | "completed";
+export type DownloadState = "queued" | "downloading" | "paused" | "completed" | "error";
 
 /** A Download in the client, with the Job that holds it. */
 export type DownloadSummary = {

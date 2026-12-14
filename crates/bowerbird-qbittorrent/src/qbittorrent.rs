@@ -311,11 +311,13 @@ impl Qbittorrent {
         // Nothing added also means qBittorrent already has it: ours only if it is in our
         // category, or a later remove would delete another user's files.
         match self.info(&id).await? {
-            // It refused this torrent; retrying the same one would loop.
+            // A file it cannot read is a 415, so this is qBittorrent itself (still
+            // starting, say): the Release waits rather than being refused.
             None => Err(OperationError::new(
-                ErrorKind::InvalidInput,
+                ErrorKind::Unavailable,
                 "qBittorrent did not add the torrent",
-            )),
+            )
+            .client_state(ClientState::Error)),
             Some(torrent) if torrent.category != self.settings.category => {
                 Err(OperationError::new(
                     ErrorKind::Conflict,

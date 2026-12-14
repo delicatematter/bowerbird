@@ -516,9 +516,23 @@ pub fn client_unavailable(
     raise_or_reword(connection, Subject::DownloadClient, kind, cause, message)
 }
 
-/// The download client answered: closes its `client_unavailable`, if open, logging
-/// `warning_closed` in the caller's transaction.
+/// The download client answered: closes its open `client_unavailable`, logging
+/// `warning_closed` in the caller's transaction, except one marked `error`, which a call that
+/// worked says nothing about.
 pub fn client_available(connection: &Connection) -> Result<Vec<LoggedEvent>, StoreError> {
+    let kind = WarningKind::ClientUnavailable;
+    let mut closed = Vec::new();
+    for id in open_ids(connection, &Subject::DownloadClient, kind)? {
+        if read(connection, &id)?.client != Some(ClientState::Error) {
+            closed.push(close(connection, &id)?);
+        }
+    }
+    Ok(closed)
+}
+
+/// The download client has no fault left: closes its open `client_unavailable`, `error`
+/// included, logging `warning_closed` in the caller's transaction.
+pub fn client_settled(connection: &Connection) -> Result<Vec<LoggedEvent>, StoreError> {
     let kind = WarningKind::ClientUnavailable;
     open_ids(connection, &Subject::DownloadClient, kind)?
         .iter()

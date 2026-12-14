@@ -106,4 +106,4 @@ function Row({ download, seeding }: { download: DownloadSummary; seeding: boolea
   );
 }
 
-const DOWNLOAD_TONE: Partial<Record<keyof typeof DOWNLOAD_WORDS, Tone>> = { paused: "off", failed: "trouble" };
+const DOWNLOAD_TONE: Partial<Record<keyof typeof DOWNLOAD_WORDS, Tone>> = { paused: "off", error: "trouble" };

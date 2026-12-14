@@ -115,7 +115,7 @@ Rust `WantState` (`WantState::of`, from `WantFacts` and `WantProgress`), field `
 | Needs a pick | `needs_pick` | Several Titles fit its name and the source's first does not settle it. |
 | Not matched | `not_matched` | No Metadata source has confirmed it yet. |
 | Needs help | `needs_help` | A Part is `needs_help`. |
-| Client down | `client_down` | A Part is queued or downloading while the `client_unavailable` Warning is open. #1064: not read yet. |
+| Client down | `client_down` | A Part is queued or downloading while the `client_unavailable` Warning is open, Client state `error` included. #1064: not read yet. |
 | No Indexer | `no_indexer` | It has something to search and no Indexer is set. #1064: not read yet. |
 | No place | `no_place` | It has something to search and no Media path takes it. #1064: not read yet. |
 | Off profile | `off_profile` | A held file meets no Level, or its Profile is gone. #1064: not read yet. |
@@ -268,7 +268,7 @@ Rust `Stage`, column `stage`. Fixed, in this order.
 | Parser | `Parser` | `parser` | Release name to fields: `FilmParser`, `ShowParser`. |
 | Rule | `RULE_CHAIN` entries | `rule` | Accept or reject a Release, whatever its Profile. |
 | Download client | `DownloadClient`, `ClientDownload`, `DownloadSummary` | `download_client`, `download_list`, `client`, `seeding_since` | Adds, reads and removes Downloads in its category. |
-| Client state | `ClientState`, `OperationError.client_state` | `off`, `down`, `refused`, `ready` | Where the download client stands. |
+| Client state | `ClientState`, `OperationError.client_state` | `off`, `down`, `refused`, `error`, `ready` | Where the download client stands. `error`: it answers but would not add, or stopped a Download on its own error. |
 | Processor | `Processor` | `processor` | Makes new files from a Download's into the Unpack folder, never changing the Download. The one is Unpack. |
 | Container reader | `ContainerReader`, `HeaderReader`, `Container`, `Picture` | `container_reader` | Reads a video's container headers without decoding: Matroska, MP4, AVI and MPEG-TS (M2TS too). |
 | Matcher | `bowerbird_library::match_files` | `matcher` | Files to Parts. |
@@ -279,7 +279,7 @@ Rust `Stage`, column `stage`. Fixed, in this order.
 | Unpack | `Unpack` | `unpack` | The Processor that extracts videos from RAR and zip archives. |
 | Verify | `verify` | `verify` | Checking each matched video's container before Place: readable, long enough for its running time, and meeting a Level at its real resolution and length. |
 | Unchecked | `Unchecked`, `plugin::unchecked`, `ReadFailure` | `unchecked`, `engine.place_unchecked`, `cannot_open`, `empty`, `cut_short`, `declared_bytes` | A video whose container Bowerbird did not read. `empty`: 0 bytes. `cut_short`: its container says it is larger (`declared_bytes`) than it is, a download that never finished. |
-| Refuse | `Processed::Refused` | `rejected` | Giving up on a Release the client would not add or that cannot give its Parts what it claimed; it becomes a Refusal. |
+| Refuse | `Processed::Refused` | `rejected` | Giving up on a Release the client cannot read or that cannot give its Parts what it claimed; it becomes a Refusal. |
 | Fake | `Fake<Trait>`, e.g. `FakePlacer`; `FakeFeed` | | An in-memory plugin for tests, in `bowerbird_core::fake` behind the `fake` feature. |
 | Wait | | | How a test waits: for a condition up to a deadline, never for a length of time. |
 | Local run | | `local/` | Bowerbird built from this checkout beside a real qBittorrent, to check what CI does not (#456). |
@@ -323,7 +323,7 @@ The data the plugin-point traits take and return. `Release`, `ParsedRelease`, `P
 | Client download id | `ClientDownloadId` | `client_download_id` | A download client's own id for a Download. |
 | Info hash | `InfoHash`, `Release::info_hash`, `TorrentHashes` | `info_hash`, `info_hashes` | A torrent's v1 id, lowercase hex; for v2 or hybrid, the SHA-256 one cut to 20 bytes (#457). A hybrid has both; `TorrentHashes` is the hashes a torrent file carries. |
 | Download figures | `DownloadFigures` | `reported_state`, `bytes`, `bytes_done`, `bytes_per_second`, `upload_bytes_per_second`, `seconds_left`, `seeders`, `leechers`, `bytes_downloaded`, `bytes_uploaded`, `ratio` | What a client reports of a Download beyond state and progress. |
-| Download state | `DownloadState` | `state` | `queued`, `downloading`, `paused`, `completed`, `failed`. |
+| Download state | `DownloadState` | `state` | `queued`, `downloading`, `paused`, `completed`, `error` (the client stopped it on its own fault; it waits). |
 | Download progress | `DownloadProgress` | `Job::download`, `downloads`, `reported_at` | A running Download as its client last reported it, with its Parts. |
 | Live read | `Engine::read_live_progress` | | Every running Download read every 2 s while a Live stream is open; never stored. |
 | Download file | `DownloadFile` | `files[]` | One file of a Download, or one a Processor made: path and bytes. |

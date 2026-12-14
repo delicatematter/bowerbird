@@ -65,10 +65,8 @@ test("the newest copy in a batch is drawn over a page's own, until a reload", ()
   assert.equal(drawn.bytes_per_second, 512_000);
   assert.equal("part_ids" in drawn || "reported_at" in drawn, false);
   // The client finished after the stream's last copy: its own row wins.
-  for (const state of ["completed", "failed"]) {
-    const done = { ...row, state, progress: 1 } as DownloadSummary;
-    assert.equal(liveSummary(done), done);
-  }
+  const done = { ...row, state: "completed", progress: 1 } as DownloadSummary;
+  assert.equal(liveSummary(done), done);
   keepDownloads({ kind: "reload" });
   assert.equal(liveDownload(stored), stored);
 });
@@ -105,10 +103,10 @@ test("each state's bar has one state word", () => {
   assert.deepEqual(downloadWords(completed, NOW), { lead: ["Downloaded"], rest: ["100.0 MB of 100.0 MB"] });
   const paused = progress({ state: "paused", reported_state: "stoppedDL" });
   assert.deepEqual(downloadWords(paused, NOW).lead, ["Paused in the download client"]);
-  const failed = progress({ state: "failed", reported_state: "error" });
-  assert.deepEqual(downloadWords(failed, NOW).lead, ["Failed in the download client"]);
-  const missing = progress({ state: "failed", reported_state: "missingFiles", message: "files missing" });
-  assert.deepEqual(downloadWords(missing, NOW).lead, ["Failed in the download client", "files missing"]);
+  const stopped = progress({ state: "error", reported_state: "error" });
+  assert.deepEqual(downloadWords(stopped, NOW).lead, ["Error in the download client"]);
+  const missing = progress({ state: "error", reported_state: "missingFiles", message: "files missing" });
+  assert.deepEqual(downloadWords(missing, NOW).lead, ["Error in the download client", "files missing"]);
 });
 
 test("a Title page re-reads its State and Episodes once a stored Download of its Part leaves the client's queue (#823)", () => {

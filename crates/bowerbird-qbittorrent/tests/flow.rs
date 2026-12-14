@@ -413,9 +413,10 @@ async fn a_torrent_already_held_is_claimed_only_in_the_category() {
     }
 }
 
-/// `Fails.` before 5.2, 409 since, and qBittorrent does not hold it either.
+/// `Fails.` before 5.2, 409 since, and qBittorrent does not hold it either: qBittorrent's
+/// fault, not the Release's, since a file it cannot read is a 415 (#1115).
 #[tokio::test]
-async fn a_torrent_added_nowhere_is_refused_not_retried() {
+async fn a_torrent_added_nowhere_is_the_clients_error() {
     for answers in [Answers::Text, Answers::Json] {
         let (fake, client, _secrets) = start(answers).await;
         fake.lock().unwrap().refuses = true;
@@ -424,11 +425,8 @@ async fn a_torrent_added_nowhere_is_refused_not_retried() {
             .add(&release(magnet.clone()), fetched(&magnet))
             .await
             .unwrap_err();
-        assert_eq!(
-            error.kind,
-            ErrorKind::InvalidInput,
-            "{answers:?}: {error:?}"
-        );
+        assert_eq!(error.kind, ErrorKind::Unavailable, "{answers:?}: {error:?}");
+        assert_eq!(ClientState::of(&error), ClientState::Error, "{answers:?}");
         assert_eq!(fake.lock().unwrap().adds, 1, "{answers:?}");
     }
 }

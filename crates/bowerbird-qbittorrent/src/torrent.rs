@@ -122,8 +122,10 @@ pub(crate) fn download_state(state: &str) -> (DownloadState, Option<String>) {
         "queuedDL" | "allocating" => (DownloadState::Queued, None),
         // `paused*` before qBittorrent 5, `stopped*` since.
         "pausedDL" | "stoppedDL" => (DownloadState::Paused, None),
-        "error" => (DownloadState::Failed, None),
-        "missingFiles" => (DownloadState::Failed, Some("files missing")),
+        // libtorrent's own file errors (a full disk, a save path it cannot write), never
+        // the torrent's.
+        "error" => (DownloadState::Error, None),
+        "missingFiles" => (DownloadState::Error, Some("files missing")),
         // A state from a newer qBittorrent: keep waiting rather than give up on it.
         other => {
             return (
@@ -169,8 +171,8 @@ mod tests {
             ("forcedUP", DownloadState::Completed, None),
             ("stoppedUP", DownloadState::Completed, None),
             ("checkingUP", DownloadState::Queued, Some("checking")),
-            ("error", DownloadState::Failed, None),
-            ("missingFiles", DownloadState::Failed, Some("files missing")),
+            ("error", DownloadState::Error, None),
+            ("missingFiles", DownloadState::Error, Some("files missing")),
         ];
         let torrents = fixture("torrents_info_states.json");
         assert_eq!(

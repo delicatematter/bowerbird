@@ -201,7 +201,7 @@
 ### No limit on refusals; a stuck Download is replaced only by one found (#1055)
 **Chose:** no cap on refusals. A Download with no byte for `downloads.replace_not_started_after_days` (1), or none new for `replace_stalled_after_days` (7), is removed only once another fitting Release is found, searching no more often than a missing Part. A stuck season pack is replaced only by Releases that cover every Part it still owes.
 **Over:** `engine.max_failures` and `needs_help` after so many; one 60-minute give-up for both kinds of stuck.
-**Because:** the project's call: a slow torrent is still the best source until a better one exists, and giving up left Parts waiting on a person for no cause they could fix. Days, not minutes, so a torrent waiting on its one seeder is not thrown away. The cost: a local client fault (full disk, bad save path) now refuses Release after Release; Indexer rate limits pace it (#1115).
+**Because:** the project's call: a slow torrent is still the best source until a better one exists, and giving up left Parts waiting on a person for no cause they could fix. Days, not minutes, so a torrent waiting on its one seeder is not thrown away. A fault on the client's side refuses nothing (see below).
 **Revisit if:** a stuck pack waits long on singles that cover all but one episode.
 
 ### One request per tick for every running Download
@@ -235,7 +235,7 @@
 **Revisit if:** a category holds enough Downloads that its list is slow.
 
 ### Refuse only what the Release is to blame for
-**Chose:** a Release the download client would not add (or already holds outside the category), a Download that failed or vanished, one stuck once another Release replaces it, one that came out under a quarter of the Release's size, held no video the Matcher took for a Part or one named for another episode or show, or that a Processor or Verify refused, refuses the Release. Naming, Placer and Processor errors still send the Part `needs_help`. A Download is removed only when nothing was placed from it; a Release placed for some Parts ends the Job, and the comb searches the rest.
+**Chose:** a Release the download client cannot read (or already holds outside the category), a Download that vanished, one stuck once another Release replaces it, one that came out under a quarter of the Release's size, held no video the Matcher took for a Part or one named for another episode or show, or that a Processor or Verify refused, refuses the Release. Naming, Placer and Processor errors still send the Part `needs_help`. The client's own faults refuse nothing: no answer, a refused login, an add it would not take though it read the file, and a Download it stopped on its own error (`error`: a full disk, a save path it cannot write, files gone). The Job waits, the client's Warning says `error`, and work goes on once the client does (#1115). A Download is removed only when nothing was placed from it; a Release placed for some Parts ends the Job, and the comb searches the rest.
 **Over:** refusing on every failure after Fetch.
 **Because:** another Release cannot fix a Title with no year or a full disk, and refusing on those would burn through every Release before anyone looks. A placed file may share blocks with the Download, which keeps seeding.
 **Revisit if:** a failure that goes `needs_help` turns out to be the Release's fault often enough to refuse.

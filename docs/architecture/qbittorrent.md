@@ -11,7 +11,7 @@ Not built. Today the person running Bowerbird brings their own torrent client, q
 
 ### An unknown state is `queued`, with a message
 **Chose:** a qBittorrent state this crate does not know maps to `queued`, with the raw state in the message.
-**Over:** `failed`.
+**Over:** refusing the Release.
 **Because:** a new state in a newer qBittorrent should make the engine wait, not give up on a working Download.
 **Revisit if:** the engine starts timing out Downloads that sit in `queued`.
 
@@ -22,9 +22,9 @@ Not built. Today the person running Bowerbird brings their own torrent client, q
 **Revisit if:** a second Download client, or a second qBittorrent, is wanted.
 
 ### Nothing added is a duplicate only inside our category
-**Chose:** when `torrents/add` adds nothing (`Fails.`, 409, or JSON counting nothing added or pending), look the hash up: claim it if it sits in Bowerbird's category, `conflict` if it sits elsewhere, and refuse the Release (`invalid input`, "did not add") if it is not there at all.
-**Over:** claiming any torrent with that hash; retrying an add that added nothing.
-**Because:** a later remove with files would delete data the user or another tool owns, and qBittorrent refuses the same file the same way every time.
+**Chose:** when `torrents/add` adds nothing (`Fails.`, 409, or JSON counting nothing added or pending), look the hash up: claim it if it sits in Bowerbird's category, `conflict` if it sits elsewhere, and if it is not there at all, `unavailable` marked `error`: the Release waits and is not refused (#1115).
+**Over:** claiming any torrent with that hash; refusing the Release when nothing was added.
+**Because:** a later remove with files would delete data the user or another tool owns. A file qBittorrent cannot read is a 415, which refuses the Release; past that, its add fails for itself, as while it is still starting, and refusing would burn through every Release.
 **Revisit if:** qBittorrent answers a duplicate differently from a refusal.
 
 ### Supported: qBittorrent 5.0 to 5.3, told apart by the answer
@@ -58,7 +58,7 @@ The client waits up to 2.5 s for an added torrent to be listed: qBittorrent answ
 **Revisit if:** a proxy refuses 4 KB of URL.
 
 ### `client_unavailable` comes from the worker's own calls
-**Chose:** each call the worker makes to the client (add, the tick's `downloads`, `files`, `list`, remove) raises the Warning when it fails as unavailable, rewords it when its Client state or reason changes, and closes it on any answer; with none configured it is raised at start (#776). Start never closes it: a restart is no change of state, and closing it would say the client answered before anything was asked. `download_list` reads the client and writes nothing.
+**Chose:** each call the worker makes to the client (add, the tick's `downloads`, `files`, `list`, remove) raises the Warning when it fails as unavailable, rewords it when its Client state or reason changes, and closes it on any answer (one marked `error` only by the round's `list`, below); with none configured it is raised at start (#776). Start never closes it: a restart is no change of state, and closing it would say the client answered before anything was asked. `download_list` reads the client and writes nothing.
 **Over:** a poll of the client just for the Warning; raising it from the Downloads page's read.
 **Because:** a Warning is raised by the state it describes, never by a read, and the worker only needs the client while a Job fetches or a Download is watched. A client that goes down while nothing is downloading raises nothing until a Job needs it; the Downloads page still says `down`.
 **Revisit if:** people miss a down client before a Want waits on it.
@@ -68,3 +68,9 @@ The client waits up to 2.5 s for an added torrent to be listed: qBittorrent answ
 **Over:** `unauthenticated` or `forbidden` for a refused login.
 **Because:** the kind decides what the engine does: `unavailable` keeps a Job waiting for the next tick, any other kind fails its Step. `unauthenticated` would also tell a browser that its own Session ended.
 **Revisit if:** a second plugin needs to say more than its kind.
+
+### `error` and `missingFiles` are the client's fault
+**Chose:** qBittorrent's `error` and `missingFiles` map to the Download state `error`: the Job waits and refuses nothing. The round's `list` raises `client_unavailable` marked `error` while any Download in the category is in it, and only a `list` with none closes it; other calls that work leave it open (#1115).
+**Over:** a `failed` state, which refuses the Release.
+**Because:** these are libtorrent's file errors: a full disk, a save path it cannot write, files deleted under it. Another Release meets the same disk. qBittorrent does not resume such a torrent itself, so a person fixes the cause and starts it there.
+**Revisit if:** qBittorrent reports `error` for a fault of the torrent itself.

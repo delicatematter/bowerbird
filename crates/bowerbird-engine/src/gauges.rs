@@ -13,10 +13,11 @@ use crate::feed;
 use crate::job::{JobState, Stage};
 
 /// What a Download shows while its Parts are `downloading`.
-const RUNNING: [DownloadState; 3] = [
+const RUNNING: [DownloadState; 4] = [
     DownloadState::Queued,
     DownloadState::Downloading,
     DownloadState::Paused,
+    DownloadState::Error,
 ];
 
 impl Engine {

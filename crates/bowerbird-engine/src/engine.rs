@@ -124,6 +124,9 @@ pub(crate) struct Inner {
     pub(crate) stuck: Mutex<HashMap<ClientDownloadId, Stuck>>,
     /// Whether the first round has put back to work the Parts `refusal::back_to_work` finds.
     put_back: AtomicBool,
+    /// Why the client last would not add, this round: the round's list, which answers
+    /// fine, must not close that Warning.
+    client_error: Mutex<Option<String>>,
     /// What the Live read asks the client for; the tick fills it.
     pub(crate) fetching: watch::Sender<Fetching>,
     pub(crate) statting: gauges::Statting,
@@ -351,6 +354,7 @@ impl Engine {
                 watches: Mutex::default(),
                 stuck: Mutex::default(),
                 put_back: AtomicBool::new(false),
+                client_error: Mutex::default(),
                 fetching: watch::Sender::default(),
                 statting,
                 transfer: Mutex::default(),
@@ -768,7 +772,15 @@ impl Engine {
     async fn read_category(&self) -> Option<Vec<ClientDownload>> {
         let client = self.inner.plugins.download_client.as_ref()?;
         let listed = client.list().await;
-        self.client_said(&listed).await;
+        let not_added = self.inner.client_error.lock().await.take();
+        let said = match &listed {
+            Ok(listed) => match not_added.or_else(|| client_stopped(listed)) {
+                Some(reason) => ClientSaid::Unavailable(ClientState::Error, reason),
+                None => ClientSaid::Settled,
+            },
+            Err(_) => ClientSaid::of(&listed),
+        };
+        self.client_warning(said).await;
         match listed {
             Ok(listed) => {
                 match self
@@ -2787,7 +2799,7 @@ impl Engine {
     }
 
     /// Keeps the Download's progress on its Parts while it runs, written when it changed.
-    /// A Download that failed, vanished or came out far smaller than its Release said gets
+    /// A Download that vanished or came out far smaller than its Release said gets
     /// the Release refused; one stuck past its time is replaced once another is found.
     #[allow(
         clippy::too_many_arguments,
@@ -2815,7 +2827,10 @@ impl Engine {
         };
         let running_now = matches!(
             status.state,
-            DownloadState::Queued | DownloadState::Downloading | DownloadState::Paused
+            DownloadState::Queued
+                | DownloadState::Downloading
+                | DownloadState::Paused
+                | DownloadState::Error
         );
         self.inner.fetching.send_if_modified(|fetching| {
             if running_now {
@@ -2866,12 +2881,9 @@ impl Engine {
                     }
                 }
             }
-            DownloadState::Failed => (
-                RefusalCause::Failed,
-                status
-                    .message
-                    .unwrap_or_else(|| "failed in the download client".into()),
-            ),
+            // The client's own fault: the round's list raises its Warning, and the Job
+            // waits for a person to start it again there.
+            DownloadState::Error => return None,
             DownloadState::Queued | DownloadState::Downloading | DownloadState::Paused => {
                 let stuck = stuck?;
                 if !self
@@ -3521,29 +3533,29 @@ impl Engine {
     /// Keeps `client_unavailable` to what the client's last call said: raised while it is
     /// unavailable, closed by any answer, a refusal included.
     async fn client_said<T>(&self, result: &Result<T, OperationError>) {
-        let unavailable = match result {
-            Err(error) if error.kind == ErrorKind::Unavailable => {
-                Some((ClientState::of(error), error.message.clone()))
-            }
-            _ => None,
-        };
-        self.client_warning(unavailable).await;
+        if let Err(error) = result
+            && error.kind == ErrorKind::Unavailable
+            && ClientState::of(error) == ClientState::Error
+        {
+            *self.inner.client_error.lock().await = Some(error.message.clone());
+        }
+        self.client_warning(ClientSaid::of(result)).await;
     }
 
-    /// Raises `client_unavailable` with its state and reason, or closes it with `None`.
-    async fn client_warning(&self, unavailable: Option<(ClientState, String)>) {
+    async fn client_warning(&self, said: ClientSaid) {
         let logged = self
             .inner
             .store
             .call(move |c| {
                 let transaction = c.transaction()?;
-                let logged = match &unavailable {
-                    Some((state, reason)) => {
+                let logged = match &said {
+                    ClientSaid::Unavailable(state, reason) => {
                         warning::client_unavailable(&transaction, *state, reason)?
                             .into_iter()
                             .collect()
                     }
-                    None => warning::client_available(&transaction)?,
+                    ClientSaid::Answered => warning::client_available(&transaction)?,
+                    ClientSaid::Settled => warning::client_settled(&transaction)?,
                 };
                 transaction.commit()?;
                 Ok(logged)
@@ -3565,8 +3577,11 @@ impl Engine {
     /// rewords it.
     pub async fn check_client_configured(&self) {
         if self.inner.plugins.download_client.is_none() {
-            self.client_warning(Some((ClientState::Off, NO_CLIENT.to_owned())))
-                .await;
+            self.client_warning(ClientSaid::Unavailable(
+                ClientState::Off,
+                NO_CLIENT.to_owned(),
+            ))
+            .await;
         }
     }
 
@@ -4718,6 +4733,46 @@ fn by_id(read: Vec<ClientDownload>) -> HashMap<ClientDownloadId, ClientDownload>
     read.into_iter()
         .map(|download| (download.client_download_id.clone(), download))
         .collect()
+}
+
+/// What a call to the client makes of `client_unavailable`.
+enum ClientSaid {
+    /// Raise it, or reword the open one.
+    Unavailable(ClientState, String),
+    /// It answered: close it, unless it is an `error`, which a call that worked says
+    /// nothing about.
+    Answered,
+    /// The round's list found no `error`: close it whatever it is.
+    Settled,
+}
+
+impl ClientSaid {
+    fn of<T>(result: &Result<T, OperationError>) -> Self {
+        match result {
+            Err(error) if error.kind == ErrorKind::Unavailable => {
+                Self::Unavailable(ClientState::of(error), error.message.clone())
+            }
+            _ => Self::Answered,
+        }
+    }
+}
+
+/// Why the client is at fault for a Download it stopped, if one in `listed` is.
+fn client_stopped(listed: &[ClientDownload]) -> Option<String> {
+    let mut stopped = listed
+        .iter()
+        .filter(|download| download.state == DownloadState::Error);
+    let first = stopped.next()?;
+    let said = first
+        .message
+        .as_ref()
+        .map(|message| format!(" ({message})"))
+        .unwrap_or_default();
+    let more = match stopped.count() {
+        0 => String::new(),
+        n => format!(" and {n} more"),
+    };
+    Some(format!("{}{said}{more}", first.name))
 }
 
 fn lost_to<T>(stage: Stage, error: OperationError) -> Result<Option<T>, Lost> {
