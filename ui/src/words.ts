@@ -2,6 +2,7 @@
 import type {
   Span,
   ClientState,
+  Reached,
   ConfigAction,
   DatedPart,
   DecidedBy,
@@ -936,6 +937,14 @@ export const CLIENT_STATE_WORDS: Record<ClientState, string> = {
   refused: "Refused",
   error: "Error",
   ready: "Answering",
+};
+
+/** A Compare test of a stored Sonarr or Radarr. */
+export const REACHED_WORDS: Record<Reached, string> = {
+  ready: CLIENT_STATE_WORDS.ready,
+  down: CLIENT_STATE_WORDS.down,
+  refused: CLIENT_STATE_WORDS.refused,
+  wrong_app: "Wrong app",
 };
 
 /** "45 s", "3 min", "1 h 05 min". */

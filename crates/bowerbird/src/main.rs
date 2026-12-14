@@ -180,6 +180,7 @@ fn app(
         &profiles,
         &library_config,
     )?;
+    bowerbird_compare::register(&mut registry, settings.section()?, &http, &secrets)?;
     let indexer_scripts = bowerbird_indexers::IndexerScripts::new(
         config.kind_validated(bowerbird_indexers::validate_indexer_script(&scripts))?,
     );

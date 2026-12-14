@@ -81,16 +81,15 @@ struct Shared {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ImportInput {
-    /// Radarr's web address, e.g. `http://radarr:7878`: read for films. Give a Radarr, a
-    /// Sonarr or both.
+    /// Radarr's web address, e.g. `http://radarr:7878`: read for films.
     #[serde(default)]
     pub radarr_url: Option<String>,
     /// Radarr's Settings > General > API Key.
     #[serde(default)]
     #[schemars(extend("writeOnly" = true))]
     pub radarr_api_key: Option<ApiKey>,
-    /// A Radarr root folder, as Radarr sees it, and the Media path its films are picked for, where
-    /// that Media path is at another path. A folder not named takes the Media path at its own path.
+    /// A Radarr root folder, as Radarr sees it, and the Media path its films go to; one not
+    /// named takes the Media path at its own path.
     #[serde(default)]
     pub radarr_root_folders: BTreeMap<String, MediaPathId>,
     /// Sonarr's web address, e.g. `http://sonarr:8989`: read for shows.
@@ -103,9 +102,8 @@ pub struct ImportInput {
     /// As `radarr_root_folders`, for Sonarr's shows.
     #[serde(default)]
     pub sonarr_root_folders: BTreeMap<String, MediaPathId>,
-    /// The Profile of what they monitor with no quality profile, or one that allows nothing
-    /// with a resolution.
-    /// Default: 4k-preferred, not the caller's New Want Profile, which an import never sets.
+    /// The Profile of what they monitor with no quality profile, or one allowing no
+    /// resolution. Default: 4k-preferred, never the caller's New Want Profile.
     #[serde(default)]
     pub profile_id: Option<ProfileId>,
 }

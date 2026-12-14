@@ -18,7 +18,7 @@
   },
   "schedules": { "settings": [], "config": [] },
   "account": { "settings": ["auth"], "config": [] },
-  "connections": { "settings": [], "config": ["jellyfin_sink"] },
+  "connections": { "settings": ["compare"], "config": ["jellyfin_sink"] },
   "warnings": { "settings": ["wants.ask_after"], "config": [] },
   "advanced": {
     "settings": ["observability", "retention", "serve"],

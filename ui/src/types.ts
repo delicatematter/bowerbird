@@ -1700,6 +1700,9 @@ export type RateLimit = {
   per_minute: number;
 };
 
+/** What a Test of a Radarr or Sonarr found, in `ClientState`'s words. */
+export type Reached = "ready" | "down" | "refused" | "wrong_app";
+
 /**
  * One Site request and what came back, as the script wrote and saw them: markers, never
  * values.
@@ -3066,6 +3069,11 @@ export type CacheStatsOutput = {
   caches: CacheUsage[];
 };
 
+export type CompareTestOutput = {
+  radarr: Reached | null;
+  sonarr: Reached | null;
+};
+
 export type ConfigListOutput = {
   kinds: KindItems[];
 };
@@ -4059,6 +4067,8 @@ export type CacheClearInput = {
 
 export type CacheStatsInput = Record<string, never>;
 
+export type CompareTestInput = Record<string, never>;
+
 export type ConfigListInput = {
   /** Leave out for every kind. */
   kind?: string | null;
@@ -4103,22 +4113,18 @@ export type FeedListInput = Record<string, never>;
 
 export type ImportCheckInput = {
   /**
-   * The Profile of what they monitor with no quality profile, or one that allows nothing
-   * with a resolution.
-   * Default: 4k-preferred, not the caller's New Want Profile, which an import never sets.
+   * The Profile of what they monitor with no quality profile, or one allowing no
+   * resolution. Default: 4k-preferred, never the caller's New Want Profile.
    */
   profile_id?: ProfileId | null;
   /** Radarr's Settings > General > API Key. */
   radarr_api_key?: ApiKey | null;
   /**
-   * A Radarr root folder, as Radarr sees it, and the Media path its films are picked for, where
-   * that Media path is at another path. A folder not named takes the Media path at its own path.
+   * A Radarr root folder, as Radarr sees it, and the Media path its films go to; one not
+   * named takes the Media path at its own path.
    */
   radarr_root_folders?: Record<string, MediaPathId>;
-  /**
-   * Radarr's web address, e.g. `http://radarr:7878`: read for films. Give a Radarr, a
-   * Sonarr or both.
-   */
+  /** Radarr's web address, e.g. `http://radarr:7878`: read for films. */
   radarr_url?: string | null;
   /** Sonarr's Settings > General > API Key. */
   sonarr_api_key?: ApiKey | null;
@@ -4132,22 +4138,18 @@ export type ImportGetInput = Record<string, never>;
 
 export type ImportRunInput = {
   /**
-   * The Profile of what they monitor with no quality profile, or one that allows nothing
-   * with a resolution.
-   * Default: 4k-preferred, not the caller's New Want Profile, which an import never sets.
+   * The Profile of what they monitor with no quality profile, or one allowing no
+   * resolution. Default: 4k-preferred, never the caller's New Want Profile.
    */
   profile_id?: ProfileId | null;
   /** Radarr's Settings > General > API Key. */
   radarr_api_key?: ApiKey | null;
   /**
-   * A Radarr root folder, as Radarr sees it, and the Media path its films are picked for, where
-   * that Media path is at another path. A folder not named takes the Media path at its own path.
+   * A Radarr root folder, as Radarr sees it, and the Media path its films go to; one not
+   * named takes the Media path at its own path.
    */
   radarr_root_folders?: Record<string, MediaPathId>;
-  /**
-   * Radarr's web address, e.g. `http://radarr:7878`: read for films. Give a Radarr, a
-   * Sonarr or both.
-   */
+  /** Radarr's web address, e.g. `http://radarr:7878`: read for films. */
   radarr_url?: string | null;
   /** Sonarr's Settings > General > API Key. */
   sonarr_api_key?: ApiKey | null;

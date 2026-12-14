@@ -11,6 +11,7 @@ publish = false
 [workspace.dependencies]
 bowerbird-auth = { path = "crates/bowerbird-auth" }
 bowerbird-cache = { path = "crates/bowerbird-cache" }
+bowerbird-compare = { path = "crates/bowerbird-compare" }
 bowerbird-config = { path = "crates/bowerbird-config" }
 bowerbird-core = { path = "crates/bowerbird-core" }
 bowerbird-engine = { path = "crates/bowerbird-engine" }

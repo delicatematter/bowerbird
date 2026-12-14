@@ -1087,3 +1087,81 @@ async fn an_old_profiles_hours_load_as_its_choose_after() {
     assert_eq!(item["errors"], json!([]), "{listed}");
     assert_eq!(item["item"]["choose_after"], "2h30m", "{listed}");
 }
+
+/// #1239: the Shadow connection is kept, its keys as Secrets under `compare.`, never shown.
+#[tokio::test]
+async fn a_stored_sonarr_and_radarr_keep_their_keys_as_secrets_never_shown() {
+    const KEY: &str = "made-up-arr-key-1239";
+    let dir = tempfile::tempdir().expect("temp dir");
+    let app = start(dir.path());
+    let save = json!({
+        "values": {
+            "compare.sonarr.url": "http://sonarr:8989",
+            "compare.sonarr.api_key": "compare.sonarr.api_key",
+            "compare.radarr.url": "http://radarr:7878",
+            "compare.radarr.api_key": "compare.radarr.api_key",
+        },
+        "secrets": {"compare.sonarr.api_key": KEY, "compare.radarr.api_key": KEY},
+    });
+    let answer = call(&app, "settings_save", save).await;
+    assert_eq!(answer["errors"], json!([]), "{answer}");
+    drop(app);
+    let restarted = start(dir.path());
+    let view = call(&restarted, "settings_get", json!({})).await;
+    let compare = &view["values"]["compare"];
+    assert_eq!(compare["sonarr"]["api_key"], "compare.sonarr.api_key");
+    assert_eq!(compare["radarr"]["url"], "http://radarr:7878");
+    let secrets = call(&restarted, "secret_list", json!({})).await;
+    let names: Vec<&str> = (secrets["secrets"].as_array().expect("secrets").iter())
+        .filter_map(|secret| secret["name"].as_str())
+        .filter(|name| name.starts_with("compare."))
+        .collect();
+    assert_eq!(names, ["compare.radarr.api_key", "compare.sonarr.api_key"]);
+    for text in [answer.to_string(), view.to_string(), secrets.to_string()] {
+        assert!(!text.contains(KEY), "echoed: {text}");
+    }
+}
+
+/// #1239: an address carrying a login or a query is refused without echoing it, and either
+/// half of a connection alone is refused naming the other.
+#[tokio::test]
+async fn a_compare_connection_half_given_or_carrying_a_key_is_refused() {
+    const CARRIED: &str = "made-up-carried-1239";
+    let dir = tempfile::tempdir().expect("temp dir");
+    let app = start(dir.path());
+    let save = json!({
+        "values": {
+            "compare.sonarr.url": format!("http://sonarr:8989/?apikey={CARRIED}"),
+            "compare.sonarr.api_key": "compare.sonarr.api_key",
+            "compare.radarr.url": format!("http://u:{CARRIED}@radarr:7878"),
+            "compare.radarr.api_key": "compare.radarr.api_key",
+        },
+        "secrets": {"compare.sonarr.api_key": "x", "compare.radarr.api_key": "x"},
+    });
+    let answer = call(&app, "settings_save", save).await;
+    let fields: Vec<&str> = (answer["errors"].as_array().expect("errors").iter())
+        .filter_map(|error| error["field"].as_str())
+        .collect();
+    assert_eq!(
+        fields,
+        ["compare.sonarr.url", "compare.radarr.url"],
+        "{answer}"
+    );
+    assert!(!answer.to_string().contains(CARRIED), "echoed: {answer}");
+
+    let half = json!({"values": {"compare.sonarr.url": "http://sonarr:8989"}});
+    let answer = call(&app, "settings_save", half).await;
+    assert_eq!(
+        answer["errors"][0]["field"], "compare.sonarr.api_key",
+        "{answer}"
+    );
+    let other_half = json!({
+        "values": {"compare.radarr.api_key": "compare.radarr.api_key"},
+        "secrets": {"compare.radarr.api_key": "x"},
+    });
+    let answer = call(&app, "settings_save", other_half).await;
+    assert_eq!(
+        answer["errors"][0]["field"], "compare.radarr.url",
+        "{answer}"
+    );
+}

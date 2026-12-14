@@ -29,6 +29,12 @@ const AT_ONCE: usize = 4;
 #[serde(transparent)]
 pub struct ApiKey(String);
 
+impl ApiKey {
+    pub fn new(key: String) -> Self {
+        Self(key)
+    }
+}
+
 impl fmt::Debug for ApiKey {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("ApiKey(…)")
@@ -36,7 +42,7 @@ impl fmt::Debug for ApiKey {
 }
 
 /// Where a Radarr or Sonarr is and its key.
-pub(crate) struct ArrAccess {
+pub struct ArrAccess {
     pub url: String,
     pub api_key: ApiKey,
 }
@@ -191,11 +197,36 @@ impl Arr {
         )
     }
 
+    /// One call to `/api/v3/system/status`, for a Test of the connection.
+    pub async fn reach(&self) -> Reached {
+        let body = match self.body("/api/v3/system/status", &[]).await {
+            Ok(body) => body,
+            Err(HttpError::Status { status, .. })
+                if status == StatusCode::UNAUTHORIZED || status == StatusCode::FORBIDDEN =>
+            {
+                return Reached::Refused;
+            }
+            Err(_) => return Reached::Down,
+        };
+        match serde_json::from_slice::<SystemStatus>(&body) {
+            Ok(status) if status.app_name == self.source.display_name() => Reached::Ready,
+            _ => Reached::WrongApp,
+        }
+    }
+
     async fn get<T: DeserializeOwned>(
         &self,
         path: &str,
         params: &[(&str, String)],
     ) -> Result<T, OperationError> {
+        let body = self
+            .body(path, params)
+            .await
+            .map_err(|error| self.error(error))?;
+        serde_json::from_slice(&body).map_err(|error| self.unreadable(&error))
+    }
+
+    async fn body(&self, path: &str, params: &[(&str, String)]) -> Result<Vec<u8>, HttpError> {
         let mut url = self.url.clone();
         url.set_path(&format!("{}{path}", self.url.path().trim_end_matches('/')));
         url.query_pairs_mut().clear().extend_pairs(params);
@@ -207,19 +238,12 @@ impl Arr {
             .request(Method::GET, url.as_str())
             .header("X-Api-Key", &self.api_key.0);
         let key = RateLimitKey::Import(self.source.display_name());
-        let response = self
-            .http
-            .send_limited(&key, request)
-            .await
-            .map_err(|error| self.error(error))?;
+        let response = self.http.send_limited(&key, request).await?;
         let status = response.status();
         if !status.is_success() {
-            return Err(self.error(HttpError::status(response.url(), status)));
+            return Err(HttpError::status(response.url(), status));
         }
-        let body = read_body(response, MAX_LIST_BYTES)
-            .await
-            .map_err(|error| self.error(error))?;
-        serde_json::from_slice(&body).map_err(|error| self.unreadable(&error))
+        read_body(response, MAX_LIST_BYTES).await
     }
 
     /// Led by the input field to fix, as the setup page shows it beside that field.
@@ -373,6 +397,25 @@ fn root_folder(path: Option<String>) -> Option<PathBuf> {
 /// They send `""` for none.
 fn imdb(id: Option<String>) -> Option<String> {
     id.filter(|id| id.starts_with("tt"))
+}
+
+bowerbird_core::text_enum! {
+    /// What a Test of a Radarr or Sonarr found, in `ClientState`'s words.
+    pub enum Reached ("reached") {
+        Ready = "ready",
+        /// No answer, or an error status.
+        Down = "down",
+        /// It refused the key.
+        Refused = "refused",
+        /// It answered, but as some other app, or with a status it cannot read.
+        WrongApp = "wrong_app",
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SystemStatus {
+    app_name: String,
 }
 
 #[derive(Deserialize)]

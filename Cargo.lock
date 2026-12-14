@@ -404,6 +404,7 @@ dependencies = [
  "base64",
  "bowerbird-auth",
  "bowerbird-cache",
+ "bowerbird-compare",
  "bowerbird-config",
  "bowerbird-core",
  "bowerbird-engine",
@@ -489,6 +490,24 @@ dependencies = [
  "serde",
  "sha2",
  "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "bowerbird-compare"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "bowerbird-core",
+ "bowerbird-http",
+ "bowerbird-import",
+ "bowerbird-secrets",
+ "bowerbird-settings",
+ "futures",
+ "schemars",
+ "serde",
+ "serde_json",
  "tokio",
  "tracing",
 ]

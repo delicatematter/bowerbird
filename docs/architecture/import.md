@@ -1,10 +1,10 @@
 # Import
 
 ### Radarr and Sonarr are read once, at setup, not followed
-**Chose:** an Import (`import_check`, `import_run`, and the setup step after media paths) reads them once. Address and API key come in the call's input and live in memory for that call or run; no setting, table, Event or answer holds them. The keys are secret inputs (`writeOnly`).
-**Over:** Takeover's `takeover.radarr`/`takeover.sonarr` settings with a key Secret, run any number of times as a plan and an apply.
-**Because:** a product decision. Bowerbird replaces them, so the link matters once; a stored key is a secret kept for nothing.
-**Revisit if:** people keep Radarr or Sonarr running beside Bowerbird for long and want their changes followed.
+**Chose:** an Import (`import_check`, `import_run`, and the setup step after media paths) reads them once. Address and API key come in the call's input and live in memory for that call or run; no setting, table, Event or answer holds them. The keys are secret inputs (`writeOnly`). Only Shadow stores a connection: settings `compare`, the key a Secret (`bowerbird-compare`).
+**Over:** Takeover's `takeover.radarr`/`takeover.sonarr` settings with a key Secret, run any number of times as a plan and an apply; storing the Import's own key for every setup.
+**Because:** a product decision. Bowerbird replaces them, so the link matters once; a stored key is a secret kept for nothing. Shadow (#1234) runs beside them for a while and reads them every few minutes, so there the key earns its keep.
+**Revisit if:** people keep Radarr or Sonarr running beside Bowerbird for long outside Shadow.
 
 ### A file counts where the source says it is, with no path mapping
 **Chose:** a file is adopted only when the path Radarr or Sonarr reports lies under a Media path as Bowerbird sees it, and is on disk there. Others are counted and the first 20 listed (`outside`, `files_not_found`), never moved.

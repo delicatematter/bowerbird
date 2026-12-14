@@ -1,10 +1,10 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { call } from "../api";
 import { MetadataNotice } from "../attribution";
-import { ErrorBox, Loading, useLoad } from "../common";
+import { ErrorBox, Loading, useAction, useLoad } from "../common";
 import { DraftProvider } from "../fields";
 import { Link } from "../router";
-import type { SystemInfoOutput, User } from "../types";
+import type { CompareTestOutput, SystemInfoOutput, User } from "../types";
 import { Account } from "./Account";
 import { ClientPill, Downloads } from "./Downloads";
 import { Trackers } from "./Trackers";
@@ -14,7 +14,7 @@ import { Schedules } from "./Schedules";
 import { Secrets } from "./Secrets";
 import { IMPORT_STEP_PATH, ONBOARDING_PATH } from "../onboarding";
 import { Warnings, useOpenWarnings } from "./Warnings";
-import { countOf } from "../words";
+import { REACHED_WORDS, countOf, pillClass } from "../words";
 
 type Entry = { page: SettingsPage; label: string };
 
@@ -98,7 +98,33 @@ function Build() {
   );
 }
 
-function Subpage(props: { page: SettingsPage; title: string; head?: ReactNode; children?: ReactNode }) {
+/** Tests the stored Sonarr and Radarr of the `compare` section, as last saved. */
+function CompareTest() {
+  const test = useAction();
+  const [reached, setReached] = useState<CompareTestOutput>();
+  const sources = [
+    ["Sonarr", reached?.sonarr],
+    ["Radarr", reached?.radarr],
+  ] as const;
+  return (
+    <>
+      {sources.map(
+        ([name, word]) =>
+          word && (
+            <span key={name} className={pillClass(word === "ready" ? undefined : "trouble")}>
+              {name} {REACHED_WORDS[word]}
+            </span>
+          ),
+      )}
+      <button type="button" disabled={test.pending} onClick={() => test.run(() => call<CompareTestOutput>("compare_test"), setReached)}>
+        Test
+      </button>
+      {test.error && <ErrorBox error={test.error} />}
+    </>
+  );
+}
+
+function Subpage(props:{ page: SettingsPage; title: string; head?: ReactNode; children?: ReactNode }) {
   return (
     <section>
       <div className="page-head">
@@ -161,7 +187,7 @@ function Blocks({ page, user, onChanged }: { page: SettingsPage; user: User; onC
         </>
       );
     case "connections":
-      return <Subpage page={page} title="Connections" />;
+      return <Subpage page={page} title="Connections" head={<CompareTest />} />;
     case "warnings":
       return (
         <>

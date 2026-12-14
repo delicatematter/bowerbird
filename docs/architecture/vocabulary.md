@@ -384,12 +384,21 @@ Bringing over once what a person's Radarr and Sonarr hold. Crate `bowerbird-impo
 | Term | Rust | snake_case | Meaning |
 |---|---|---|---|
 | Import | `import_item`, `ImportCounts`, `ImportState`, `Event::ImportFinished`, `Nudge::Import` | `import_check`, `import_run`, `import_get`, `counts`, `files_moved`, `import_finished` | Reading a Radarr, a Sonarr or both once into the Library, never writing to them. [import.md](import.md). |
-| Import source | `ImportSource`, `ApiKey` | `radarr`, `sonarr`, `radarr_url`, `radarr_api_key`, `sonarr_url`, `sonarr_api_key` | Radarr (films) or Sonarr (shows), read over its v3 API; the key is never stored. |
+| Import source | `ImportSource`, `ApiKey` | `radarr`, `sonarr`, `radarr_url`, `radarr_api_key`, `sonarr_url`, `sonarr_api_key` | Radarr (films) or Sonarr (shows), read over its v3 API; the key the Import is given is never stored. |
 | Source item | `SourceItem`, `SourceFile`, `ShowMonitoring` | `monitored` | A film or show as its source holds it. |
 | Skip reason | `SkipReason`, `SkippedItem` | `skipped`, `skipped_by`, `no_ids`, `removed`, `files_elsewhere`, `unmonitored`, `nothing_wanted` | Why a run left a film or show out, kept per item in `import_get`. Not the Part state `skipped`. |
 | Root folder | `SourceItem::root_folder`, `RootFolders`, `RootFolderFound` | `root_folders`, `radarr_root_folders`, `sonarr_root_folders` | The folder a source keeps a film or show under, as the source sees it. Not a Media path. |
 | Source profile | `SourceProfile`, `ProfileMapped`, `SourceItem::quality_profile` | `profiles`, `unlike` | A source's quality profile, and the built-in Profile its items take. |
 | Outside every Media path | `MediaPaths::locate` | `outside`, `files_outside` | A file a source holds under no Media path: counted, never adopted. |
+
+## Compare
+
+The Sonarr and Radarr Shadow runs beside. Crate `bowerbird-compare`; the engine never calls it.
+
+| Term | Rust | snake_case | Meaning |
+|---|---|---|---|
+| Compare connection | `CompareSettings`, `Connection` | `compare.sonarr.url`, `compare.sonarr.api_key`, `compare.radarr.url`, `compare.radarr.api_key` | A stored Sonarr or Radarr: its address in settings, its key a Secret under `compare.`. On Settings > Connections. |
+| Compare test | `Arr::reach`, `Reached` | `compare_test`, `ready`, `down`, `refused`, `wrong_app` | One call to a stored connection's `/api/v3/system/status`, answered in the Client state's words; `wrong_app`: something else answered. |
 
 ## Operations and surfaces
 

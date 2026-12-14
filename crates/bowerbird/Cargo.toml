@@ -10,6 +10,7 @@ anyhow.workspace = true
 axum.workspace = true
 bowerbird-auth.workspace = true
 bowerbird-cache.workspace = true
+bowerbird-compare.workspace = true
 bowerbird-config.workspace = true
 bowerbird-core.workspace = true
 bowerbird-engine.workspace = true
