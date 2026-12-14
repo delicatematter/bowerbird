@@ -53,6 +53,7 @@ pub(crate) fn complete_when_refused(cause: RefusalCause) -> bool {
         | RefusalCause::Processor
         | RefusalCause::Verify
         | RefusalCause::NoVideo
+        | RefusalCause::WrongVideo
         | RefusalCause::Unchecked => true,
     }
 }

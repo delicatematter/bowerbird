@@ -3499,6 +3499,8 @@ impl Engine {
         let mut verified = Vec::with_capacity(videos.len());
         for (path, parts) in videos {
             let labels: Vec<String> = parts.iter().map(|part| decide::label(part)).collect();
+            let file_name = path.file_name().unwrap_or_default().to_string_lossy();
+            let named = bowerbird_library::names_another(title, &parts, &release.name, &file_name);
             let mut matched = NewStepResult::new(
                 Stage::Place,
                 "matcher",
@@ -3507,6 +3509,13 @@ impl Engine {
             );
             if wanted.len() > 1 {
                 matched.reason = format!("{}: {}", labels.join(", "), matched.reason);
+            }
+            if let Some(another) = named {
+                matched.outcome = StepOutcome::Rejected;
+                matched.reason = format!("{}: {another}", matched.reason);
+                steps.push(matched);
+                let refusal = (RefusalCause::WrongVideo, format!("{file_name}: {another}"));
+                return refused(Stage::Place, &wanted, refusal, steps);
             }
             steps.push(matched);
             let mut parsed = parser.parse(&release.name);
@@ -3529,6 +3538,9 @@ impl Engine {
                 };
                 (claimed, measured)
             };
+            // Decide's share, not the file's own bytes: a sample left out of a narrow band
+            // would drop the file below the Level that took it (#873). Verify measures it
+            // over the container's running time.
             let (claimed, measured) = sized(judged_bytes.or(own_bytes));
             let mut unchecked_why = None;
             let mut header = Header::default();
@@ -3560,7 +3572,6 @@ impl Engine {
                     format!("{}: {error}", verify::unchecked_reason(error.why)),
                 )),
             };
-            let file_name = path.file_name().unwrap_or_default().to_string_lossy();
             match checked {
                 Ok(reason) => {
                     steps.push(NewStepResult::new(

@@ -22,9 +22,11 @@ fn shortest(kind: Kind) -> Duration {
     }
 }
 
-/// `Err` is why the Release is refused. The container's resolution replaces the claimed
-/// one; that refuses only when the file then meets no Level of the Profile, measured over
-/// the container's running time.
+/// `Err` is why the Release is refused. `measured` is the file's bytes over the running
+/// time of the Parts it holds. A known running time replaces the sample floor: the file
+/// must run at least half of it. Nothing caps the length: extended cuts and double
+/// episodes run long. The container's resolution replaces the claimed one, and the file
+/// must meet a Level of the Profile over the container's running time.
 pub(crate) fn verify(
     kind: Kind,
     container: &Container,
@@ -32,15 +34,21 @@ pub(crate) fn verify(
     measured: Measured,
     profile: Option<&CompiledProfile>,
 ) -> Result<Verified, String> {
-    let what = match kind {
-        Kind::Film => "a film",
-        Kind::Show | Kind::DailyShow | Kind::Anime => "an episode",
+    let (what, noun) = match kind {
+        Kind::Film => ("a film", "film"),
+        Kind::Show | Kind::DailyShow | Kind::Anime => ("an episode", "episode"),
     };
     let Some(duration) = container.duration else {
         return Err("the container gives no duration".to_owned());
     };
     let runs = runtime(duration);
-    if duration < shortest(kind) {
+    let should = measured.running;
+    if !should.assumed {
+        if duration.as_secs() * 2 < u64::from(should.minutes) * 60 {
+            let should = should.words();
+            return Err(format!("runs {runs}, under half the {noun}'s {should}"));
+        }
+    } else if duration < shortest(kind) {
         return Err(format!("runs {runs}, too short for {what}: a sample"));
     }
     let Some(picture) = container.picture else {
@@ -57,10 +65,9 @@ pub(crate) fn verify(
         running: Running::known(minutes.max(1)),
         ..measured
     };
-    if claimed.resolution != Some(found)
-        && let Some(out) = profile.and_then(|p| unmet(p, &quality, measured))
-    {
+    if let Some(out) = profile.and_then(|p| unmet(p, &quality, measured)) {
         return Err(match claimed.resolution {
+            Some(said) if said == found => format!("{runs}, {size}: {out}"),
             Some(said) => format!("{size} is {found}, not the {said} the Release claimed: {out}"),
             None => format!("{size} is {found}: {out}"),
         });
@@ -269,6 +276,64 @@ mod tests {
                 "1280x720 is 720p: Blu-ray 720p meets no level of hd: no level for 720p".to_owned()
             ),
             "no claim is still held to the Levels"
+        );
+    }
+
+    #[test]
+    fn known_running_time_refuses_under_half_and_has_no_cap() {
+        let episode = |running: Running| Measured {
+            bytes: Some(1_000_000_000),
+            running,
+        };
+        let known = episode(Running::known(22));
+        let claimed = claimed(Resolution::P1080);
+        let verified = |seconds, measured, profile| {
+            verify(
+                Kind::Show,
+                &container(seconds, 1920, 1080),
+                claimed,
+                measured,
+                profile,
+            )
+            .map(|v| v.reason)
+        };
+        assert_eq!(
+            verified(10 * 60 + 59, known, None),
+            Err("runs 10m 59s, under half the episode's 22 min".to_owned())
+        );
+        assert_eq!(
+            verified(11 * 60, known, None),
+            Ok("11m 0s, 1920x1080".to_owned()),
+            "half passes"
+        );
+        assert_eq!(
+            verified(4 * 3600, known, None),
+            Ok("4h 0m, 1920x1080".to_owned()),
+            "no upper bound"
+        );
+        assert_eq!(
+            verified(4 * 60, episode(Running::assumed_for(Kind::Show, 1)), None),
+            Ok("4m 0s, 1920x1080".to_owned()),
+            "an assumed running time keeps the sample floor"
+        );
+        let floor: CompiledProfile = {
+            let profile = serde_json::from_value(serde_json::json!({
+                "levels": [{ "resolution": "1080p", "min_gb_per_hour": 1.5 }],
+            }))
+            .unwrap();
+            CompiledProfile::new(&ProfileId::new("hd"), &profile).unwrap()
+        };
+        assert_eq!(
+            verified(22 * 60, known, Some(&floor)),
+            Ok("22m 0s, 1920x1080".to_owned())
+        );
+        assert_eq!(
+            verified(60 * 60, known, Some(&floor)),
+            Err(
+                "1h 0m, 1920x1080: Blu-ray 1080p meets no level of hd: 1.0 GB/h, min 1.5 GB/h"
+                    .to_owned()
+            ),
+            "the claimed resolution, measured over the real running time"
         );
     }
 }

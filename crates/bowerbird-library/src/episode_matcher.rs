@@ -2,7 +2,8 @@
 
 use bowerbird_core::FileNumbering;
 use bowerbird_core::plugin::{DownloadFile, Parser};
-use bowerbird_core::{Numbering, ParsedRelease, Part, PartNumber};
+use bowerbird_core::title::comparable;
+use bowerbird_core::{Numbering, ParsedRelease, Part, PartNumber, Title};
 use bowerbird_parser::ShowParser;
 
 use crate::FileMatch;
@@ -31,9 +32,84 @@ pub(crate) fn identify(
     Err(Unmatchable::NoEpisode)
 }
 
+/// Why a matched video is not the wanted episode: its name gives a show and an episode,
+/// and names another show or none of `parts`. A name giving what its Release gave passes,
+/// as Decide already took that name for these Parts; so does a show cut to its initials
+/// (`tbbt`). A name without both a show and an episode is taken.
+pub(crate) fn names_another(
+    title: &Title,
+    parts: &[&Part],
+    release: &str,
+    file_name: &str,
+) -> Option<String> {
+    let parsed = ShowParser.parse(file_name);
+    let named = identify(title.numbering(), None, &parsed).ok()?;
+    let shown = parsed.title()?;
+    let released = ShowParser.parse(release);
+    let own = || std::iter::once(&title.name).chain(&title.aliases);
+    let names: Vec<String> = own()
+        .chain(&released.titles)
+        .map(|name| comparable(name))
+        .collect();
+    let same_show = parsed
+        .titles
+        .iter()
+        .map(|name| comparable(name))
+        .any(|found| names.contains(&found) || own().any(|name| initials(name) == found));
+    // #1040: skip this for files matched by number, so one abbreviated name in a pack
+    // does not refuse it.
+    if !same_show {
+        return Some(format!("names the show {shown:?}, not {:?}", title.name));
+    }
+    let released = identify(title.numbering(), None, &released).unwrap_or_default();
+    let wanted: Vec<FileNumbering> = parts.iter().flat_map(|part| numberings(part)).collect();
+    if named
+        .iter()
+        .any(|n| released.contains(n) || wanted.contains(n))
+    {
+        return None;
+    }
+    // A Part known by another kind of number than the name's cannot be told apart.
+    let kind = std::mem::discriminant::<FileNumbering>;
+    let comparable: Vec<FileNumbering> = wanted
+        .into_iter()
+        .filter(|w| named.iter().any(|n| kind(w) == kind(n)))
+        .collect();
+    let labels = |all: &[FileNumbering]| all.iter().map(label).collect::<Vec<_>>().join(", ");
+    (!comparable.is_empty())
+        .then(|| format!("names {}, not {}", labels(&named), labels(&comparable)))
+}
+
+/// Every way a file's name may give `part`.
+fn numberings(part: &Part) -> Vec<FileNumbering> {
+    let numbered = (part.season.zip(part.number))
+        .map(|(season, number)| FileNumbering::Numbered(PartNumber { season, number }));
+    let aired = part.release_dates.air.clone().map(FileNumbering::Aired);
+    let absolute = part.absolute.map(FileNumbering::Absolute);
+    [numbered, aired, absolute].into_iter().flatten().collect()
+}
+
+fn label(numbering: &FileNumbering) -> String {
+    match numbering {
+        FileNumbering::Numbered(at) => format!("S{:02}E{:02}", at.season, at.number),
+        FileNumbering::Aired(date) => date.clone(),
+        FileNumbering::Absolute(absolute) => format!("episode {absolute}"),
+    }
+}
+
+/// `tbbt` for The Big Bang Theory.
+fn initials(name: &str) -> String {
+    let initials: String = name
+        .split(|c: char| !c.is_alphanumeric())
+        .filter_map(|word| word.chars().next())
+        .collect();
+    comparable(&initials)
+}
+
 /// Gives each Part the largest video whose name holds its season and number, or its air
 /// date. A lone video for a lone Part is taken whatever its name says: a single-episode
-/// download often names only the show.
+/// download often names only the show. [`names_another`] refuses one whose name says
+/// another episode.
 pub(crate) fn match_files(parts: &[Part], files: &[DownloadFile]) -> Vec<FileMatch> {
     let videos: Vec<&DownloadFile> = files.iter().filter(|f| is_main_video(&f.path)).collect();
     if let ([part], [video]) = (parts, videos.as_slice()) {
@@ -172,6 +248,68 @@ mod tests {
             identify(show.numbering(), None, &parsed),
             Ok(vec![FileNumbering::Absolute(13)]),
             "an anime Title carries the Tag, so it matches as before"
+        );
+    }
+
+    #[test]
+    fn names_another_table() {
+        let wanted = part(1, 1, 3);
+        let aired = Part {
+            season: None,
+            number: None,
+            release_dates: ReleaseDates {
+                air: Some("2024-03-05".into()),
+                ..ReleaseDates::default()
+            },
+            ..part(2, 1, 1)
+        };
+        let release = "Severance.S01E03.1080p.WEB-DL-X";
+        let cases: [(&str, &Part, &str, Option<&str>); 7] = [
+            ("the episode", &wanted, "Severance.S01E03.1080p.mkv", None),
+            ("only the show", &wanted, "severance.mkv", None),
+            ("no name at all", &wanted, "a1b2c3.mkv", None),
+            ("a double episode", &wanted, "Severance.S01E03E04.mkv", None),
+            (
+                "another episode",
+                &wanted,
+                "Severance.S01E04.1080p.mkv",
+                Some("names S01E04, not S01E03"),
+            ),
+            (
+                "another show",
+                &wanted,
+                "Loud.Meadow.S01E03.mkv",
+                Some("names the show \"Loud Meadow\", not \"Severance\""),
+            ),
+            (
+                "numbers for a Part known by air date",
+                &aired,
+                "Severance.S01E04.mkv",
+                None,
+            ),
+        ];
+        for (name, part, file_name, want) in cases {
+            let got = names_another(&title(), &[part], release, file_name);
+            assert_eq!(got.as_deref(), want, "{name}");
+        }
+        assert_eq!(
+            names_another(
+                &title(),
+                &[&wanted],
+                "Severance.S01E04.1080p",
+                "Severance.S01E04.mkv"
+            ),
+            None,
+            "Decide took the Release's name for the Part"
+        );
+        let long = Title {
+            name: "The Big Bang Theory".into(),
+            ..title()
+        };
+        assert_eq!(
+            names_another(&long, &[&wanted], release, "tbbt.s01e03.mkv"),
+            None,
+            "the show by its initials"
         );
     }
 }

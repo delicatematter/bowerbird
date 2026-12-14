@@ -1694,7 +1694,7 @@ export type Refusal = {
  * Why a Release was refused, as one word: what `bowerbird_refusals_total` counts by.
  * The Refusal's reason says the rest.
  */
-export type RefusalCause = "stalled" | "not_added" | "failed" | "vanished" | "short" | "processor" | "verify" | "no_video" | "unchecked";
+export type RefusalCause = "stalled" | "not_added" | "failed" | "vanished" | "short" | "processor" | "verify" | "no_video" | "wrong_video" | "unchecked";
 
 /** A Refusal's id, `refusal_` and 17 letters or digits. */
 export type RefusalId = string;

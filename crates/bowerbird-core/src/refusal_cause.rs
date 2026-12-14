@@ -15,10 +15,13 @@ text_enum! {
         Short = "short",
         /// A Processor refused it: encrypted, damaged.
         Processor = "processor",
-        /// Verify refused a file: unreadable, a sample, meeting no Level of the Profile.
+        /// Verify refused a file: unreadable, a sample, far shorter than its
+        /// running time, or meeting no Level of the Profile.
         Verify = "verify",
         /// No video in it matched the Part.
         NoVideo = "no_video",
+        /// Its video's name says another episode or show.
+        WrongVideo = "wrong_video",
         /// Its video's container is not read (a disc image, WMV, …) and
         /// `engine.place_unchecked` is off.
         Unchecked = "unchecked",

@@ -188,7 +188,7 @@ Rust `Stage`, column `stage`. Fixed, in this order.
 | Seeding out | `SeedingOut`, `seeding::seed_out`, `job::Seeding` (`placed: false`) | `job.seeding_out`, `refusal_list.seeding` | A complete Download refused or cancelled with nothing placed from it, kept in the client only until its seed rule is met. The Job lets go of it (`Engine::let_go`), as it lets go of a Part it gives back. |
 | Step outcome | `StepOutcome` | `outcome` | `ok`, `accepted`, `rejected` or `failed`. |
 | Refusal | `Refusal`, `RefusalId`, `Untried` | `refusal`, `refusal_id`, `refusal_list`, `refusal_clear`, `refusal_cleared`, `untried`, `keep` | A Release refused for a Part, with the reason; Decide never takes it for that Part again. Not a Rule's reject. |
-| Refusal cause | `RefusalCause` | `cause` | Why a Release was refused, in one word: `not_added`, `failed`, `stalled`, `vanished`, `short`, `processor`, `verify`, `no_video`, `unchecked`. |
+| Refusal cause | `RefusalCause` | `cause` | Why a Release was refused, in one word: `not_added`, `failed`, `stalled`, `vanished`, `short`, `processor`, `verify`, `no_video`, `wrong_video`, `unchecked`. |
 
 ## Placement
 
@@ -258,7 +258,7 @@ Rust `Stage`, column `stage`. Fixed, in this order.
 | Sink | | `sink` | Sends Events out from the event log, by its own cursor: the Jellyfin sink. |
 | Unpack folder | `Engine::remove_unpack_folders` | | The hidden `.bowerbird-unpack-<job id>` at the root of a Job's Media path, where its Processor writes. |
 | Unpack | `Unpack` | `unpack` | The Processor that extracts videos from RAR and zip archives. |
-| Verify | `verify` | `verify` | Checking each matched video's container before Place: readable, long enough, and its resolution. |
+| Verify | `verify` | `verify` | Checking each matched video's container before Place: readable, long enough for its running time, and meeting a Level at its real resolution and length. |
 | Unchecked | `Unchecked`, `plugin::unchecked`, `ReadFailure` | `unchecked`, `engine.place_unchecked`, `cannot_open` | A video whose container Bowerbird did not read. |
 | Refuse | `Processed::Refused` | `rejected` | Giving up on a Release the client would not add or that cannot give its Parts what it claimed; it becomes a Refusal. |
 | Fake | `Fake<Trait>`, e.g. `FakePlacer`; `FakeFeed` | | An in-memory plugin for tests, in `bowerbird_core::fake` behind the `fake` feature. |

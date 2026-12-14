@@ -19,10 +19,16 @@
 **Revisit if:** subtitles inside archives are wanted.
 
 ### Verify in the engine, through a Container reader
-**Chose:** after matching and before placing any file, the engine reads each matched video's headers through `Plugins.container_reader`. A sample (shorter than 20 minutes for a film, 3 for an episode), a missing duration or video track, or an unreadable Matroska, MP4 or AVI refuses the Release. The container's resolution replaces the claimed one on the media file, refusing only when the file then meets no Level of the Profile, measured over the running time the container gives.
-**Over:** a Verify Processor; TMDB's runtime as the yardstick; decoding frames.
-**Because:** Verify needs the Kind, the Profile and the matched file, which a Processor does not see, and a Processor would apply to every Download. A floor by Kind catches samples without new metadata. Headers prove the container, not every frame; RAR checksums and torrent piece hashes cover truncation, and frames would need a decoder hard rule 1 forbids.
-**Revisit if:** a placed file plays wrong despite passing, or films shorter than the floor are wanted.
+**Chose:** after matching and before placing any file, the engine reads each matched video's headers through `Plugins.container_reader`. A missing duration or video track, or an unreadable Matroska, MP4 or AVI refuses the Release. When the metadata source gives the running time of every Part in the file, the file must run at least half of it; otherwise the floor is 20 minutes for a film, 3 for an episode. The container's resolution replaces the claimed one, and the file must meet a Level of the Profile, measured over the running time the container gives.
+**Over:** a Verify Processor; an upper bound on length; the file's own bytes in the Level check; decoding frames.
+**Because:** Verify needs the Kind, the Profile and the matched file, which a Processor does not see, and a Processor would apply to every Download. Half catches samples and extras without refusing cuts or recaps a few minutes off; extended cuts and double episodes run long, so no length is too long. A known running time replaces the sample floor, so a short-form show passes and a film whose metadata lists a few minutes lets a sample through. The Level check measures Decide's share of the Release's bytes, as Decide did: a sample left out drops the file's own bytes a few percent, enough to fall out of a narrow band (#873). Headers prove the container, not every frame; RAR checksums and torrent piece hashes cover truncation, and frames would need a decoder hard rule 1 forbids.
+**Revisit if:** a placed file plays wrong despite passing, or real Releases are refused as under half their running time.
+
+### A video named for another episode or show is refused
+**Chose:** a matched show video whose name gives both a show and an episode is refused as `wrong_video` when the show is not the Title (by name, alias or initials) or the episode is none of the Parts, unless the name gives what the Release's name gave. A name without both is taken.
+**Over:** refusing any name that does not parse to the Part; trusting the lone video whatever its name.
+**Because:** a single-episode Download often names only the show or hides its name, and those are right. A name that cleanly says another episode is a mislabelled torrent. The Release's own name passed Decide for these Parts, so a file agreeing with it is no new doubt.
+**Revisit if:** right files are refused for scene abbreviations other than initials; a season pack refused by one such name is #1040.
 
 ### A container Bowerbird does not read is refused by default
 **Chose:** a video in any other container (a disc image or folder, MPEG-TS or M2TS, WMV, FLV) is refused as `unchecked`; `engine.place_unchecked` places it with only its size held to the Profile's Levels, and marks the media file `unchecked`.

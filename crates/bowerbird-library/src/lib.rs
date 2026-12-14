@@ -62,3 +62,19 @@ pub fn match_files(title: &Title, parts: &[Part], files: &[DownloadFile]) -> Vec
         Kind::Show | Kind::DailyShow | Kind::Anime => episode_matcher::match_files(parts, files),
     }
 }
+
+/// Why the video at `file_name`, matched to `parts`, is another episode or show by its
+/// name. A film's video is not judged by its name.
+pub fn names_another(
+    title: &Title,
+    parts: &[&Part],
+    release: &str,
+    file_name: &str,
+) -> Option<String> {
+    match title.kind {
+        Kind::Film => None,
+        Kind::Show | Kind::DailyShow | Kind::Anime => {
+            episode_matcher::names_another(title, parts, release, file_name)
+        }
+    }
+}
