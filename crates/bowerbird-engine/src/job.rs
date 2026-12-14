@@ -1,7 +1,6 @@
 //! Jobs and their step results, stored as records (`JobRecord`, `StepRecord`).
 
 use std::collections::{HashMap, HashSet};
-use std::path::PathBuf;
 use std::str::FromStr;
 use std::time::Duration;
 
@@ -778,15 +777,7 @@ pub(crate) fn apply(
             record.replaced.push(old.id);
         }
         for old in before.iter().filter(|old| gone.contains(&old.id)) {
-            let path = PathBuf::from(old.path.as_str());
-            // A multi-episode file is one row per Part.
-            if !replaced.iter().any(|r| r.path == path) {
-                replaced.push(ReplacedFile {
-                    path,
-                    quality: old.quality,
-                    bytes: old.bytes,
-                });
-            }
+            add_replaced(&mut replaced, replaced_file(old));
         }
     }
     record.replaced_files.extend(replaced.iter().cloned());
@@ -884,6 +875,26 @@ pub(crate) fn apply(
         folded,
         started,
     })
+}
+
+pub(crate) fn replaced_file(file: &media_file::MediaFile) -> ReplacedFile {
+    ReplacedFile {
+        media_path_id: Some(file.media_path_id.clone()),
+        path: file.path.clone(),
+        quality: file.quality,
+        bytes: file.bytes,
+    }
+}
+
+/// Adds `file` unless it is already there: a multi-episode file is one row per Part. The
+/// same relative path in two Media paths is two files (#914).
+pub(crate) fn add_replaced(replaced: &mut Vec<ReplacedFile>, file: ReplacedFile) {
+    if !replaced
+        .iter()
+        .any(|r| r.media_path_id == file.media_path_id && r.path == file.path)
+    {
+        replaced.push(file);
+    }
 }
 
 /// Whether a Decide judged on `job` under `profile_id` no longer holds: the Title's Profile
@@ -1696,7 +1707,8 @@ pub(crate) fn offered_moved(
 
 #[cfg(test)]
 mod tests {
-    use bowerbird_core::{DownloadLink, ExternalIds};
+    use bowerbird_core::id::MediaPathId;
+    use bowerbird_core::{DownloadLink, ExternalIds, LibraryPath};
     use bowerbird_store::testing;
 
     use super::*;
@@ -1717,6 +1729,21 @@ mod tests {
             info_hash: Some("0123456789abcdef0123456789abcdef01234567".parse().unwrap()),
             seed_rule: None,
         }
+    }
+
+    #[test]
+    fn a_replaced_path_is_one_file_per_media_path() {
+        let file = |media_path: &str| ReplacedFile {
+            media_path_id: Some(MediaPathId::new(media_path)),
+            path: LibraryPath::new("Show/Season 01/Show - S01E01-E02.mkv"),
+            quality: Quality::default(),
+            bytes: 1,
+        };
+        let mut replaced = Vec::new();
+        add_replaced(&mut replaced, file("tv"));
+        add_replaced(&mut replaced, file("tv"));
+        add_replaced(&mut replaced, file("tv-4k"));
+        assert_eq!(replaced, vec![file("tv"), file("tv-4k")]);
     }
 
     fn ranking() -> Ranking {

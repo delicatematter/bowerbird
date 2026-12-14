@@ -12,12 +12,12 @@ use std::io::{self, Read, Seek, SeekFrom};
 use std::os::unix::fs::MetadataExt;
 use std::path::{Component, Path, PathBuf};
 
-use bowerbird_core::Library;
 use bowerbird_core::id::{MediaFileId, MediaPathId, PartId, TitleId};
+use bowerbird_core::{Library, LibraryPath};
 use bowerbird_store::{StoreError, record};
 use rusqlite::{Connection, OptionalExtension};
 
-use crate::media_file::{self, LibraryPath, MediaFile};
+use crate::media_file::{self, MediaFile};
 use crate::own_folders::OwnFolders;
 
 /// The Library as the disk is now, and the Media paths nothing may be written to or deleted

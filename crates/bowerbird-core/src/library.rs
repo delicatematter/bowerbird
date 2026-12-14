@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::fmt;
 use std::path::PathBuf;
 
 use schemars::JsonSchema;
@@ -9,6 +10,29 @@ use crate::id::{ConfigItemId, LibraryId, MediaPathId, ProfileId};
 use crate::storage::Storage;
 use crate::tag::Tag;
 use crate::title::{Kind, Title};
+
+/// A path in the Library, relative to its Media path, with `/` between components.
+#[derive(
+    Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, JsonSchema,
+)]
+#[serde(transparent)]
+pub struct LibraryPath(String);
+
+impl LibraryPath {
+    pub fn new(raw: impl Into<String>) -> Self {
+        Self(raw.into())
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Display for LibraryPath {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
 
 /// The one Library: the Media paths it spans and which Titles each takes. Its file is
 /// `config/library/library.yaml`; an item under any other id is refused.

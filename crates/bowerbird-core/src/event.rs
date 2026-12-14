@@ -8,6 +8,7 @@ use crate::id::{
     ConfigItemId, IndexerId, JobId, MediaPathId, ReleaseId, ScheduleId, ScheduleRunId, TokenId,
     UserId, WantId,
 };
+use crate::library::LibraryPath;
 use crate::parsed_release::Quality;
 use crate::part::Part;
 use crate::plugin::ClientDownloadId;
@@ -21,8 +22,9 @@ use crate::warning::{Warning, WarningAnswer};
 /// A Library file a placement replaced, as it was before.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct ReplacedFile {
-    /// Inside its Media path, as a media file's `path`.
-    pub path: PathBuf,
+    /// None: recorded before #914, when a replaced file did not name its Media path.
+    pub media_path_id: Option<MediaPathId>,
+    pub path: LibraryPath,
     pub quality: Quality,
     pub bytes: u64,
 }
@@ -576,5 +578,21 @@ mod tests {
             panic!("not a release_placed");
         };
         assert_eq!(replaced, None);
+    }
+
+    /// A replaced file stored before #914 has no `media_path_id`; its `path` keeps its bytes.
+    #[test]
+    fn an_older_replaced_file_decodes() {
+        let stored = serde_json::json!({
+            "path": "Dune (2021)/Dune.mkv",
+            "quality": Quality::default(),
+            "bytes": 7,
+        });
+        let file: ReplacedFile = serde_json::from_value(stored.clone()).unwrap();
+        assert_eq!(file.media_path_id, None);
+        assert_eq!(file.path, LibraryPath::new("Dune (2021)/Dune.mkv"));
+        let mut written = serde_json::json!(file);
+        written.as_object_mut().unwrap().remove("media_path_id");
+        assert_eq!(written, stored);
     }
 }

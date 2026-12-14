@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex};
 
 use bowerbird_core::id::{JobId, MediaPathId, ProfileId, TitleId, TokenId, UserId};
 use bowerbird_core::{
-    CallContext, Caller, Event, EventBus, ExternalIds, Kind, Quality, Revision, Scope,
+    CallContext, Caller, Event, EventBus, ExternalIds, Kind, LibraryPath, Quality, Revision, Scope,
 };
 use bowerbird_library::media_file;
 use bowerbird_store::StoreError;
@@ -404,7 +404,7 @@ async fn every_page_finds_its_rows_through_an_index() {
             let file = media_file::NewMediaFile {
                 part_id: want::film_part(connection, &title_id)?,
                 media_path_id: MediaPathId::new("media"),
-                path: media_file::LibraryPath::new("Dune (2021)/Dune.mkv"),
+                path: LibraryPath::new("Dune (2021)/Dune.mkv"),
                 bytes: 1,
                 quality: Quality::default(),
                 revision: Revision::default(),

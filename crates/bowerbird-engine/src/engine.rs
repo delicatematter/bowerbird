@@ -16,15 +16,16 @@ use bowerbird_core::plugin::{
     Unchecked, unchecked,
 };
 use bowerbird_core::{
-    ErrorKind, Event, EventBus, Kind, Library, NotSearched, Nudge, Numbering, OperationError, Part,
-    PartState, RefusalCause, Release, Title, TorrentHashes, Want, WarningKind, date,
+    ErrorKind, Event, EventBus, Kind, Library, LibraryPath, NotSearched, Nudge, Numbering,
+    OperationError, Part, PartState, RefusalCause, Release, Title, TorrentHashes, Want,
+    WarningKind, date,
 };
 use bowerbird_library::guard::{self, Clearance, Cleared, Guard, Overwrite};
 use bowerbird_library::media_file::Header;
 use bowerbird_library::{
-    FEATURE_LENGTH, LibraryPath, LibraryScan, LibraryScanInput, LibraryScanOutput, MediaFile,
-    MediaPathChoice, MediaPathChooser, NewMediaFile, TitleMediaPaths, gauges, media_file,
-    media_path_storage, naming,
+    FEATURE_LENGTH, LibraryScan, LibraryScanInput, LibraryScanOutput, MediaFile, MediaPathChoice,
+    MediaPathChooser, NewMediaFile, TitleMediaPaths, gauges, media_file, media_path_storage,
+    naming,
 };
 use bowerbird_metadata::{Matched, NoMatch};
 use bowerbird_rules::{CompiledProfile, Measured, Profiles};

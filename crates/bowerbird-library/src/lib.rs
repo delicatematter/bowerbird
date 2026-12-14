@@ -30,7 +30,7 @@ pub use library_scan::{
     LibraryUnmatched, LibraryUnmatchedInput, LibraryUnmatchedOutput, MediaPathScan,
     MediaPathUnmatched, Unmatched,
 };
-pub use media_file::{Adopted, LibraryPath, MediaFile, NewMediaFile, TABLES};
+pub use media_file::{Adopted, MediaFile, NewMediaFile, TABLES};
 pub use media_path_choice::{
     MediaPathChoice, MediaPathChooser, MediaPathReason, TitleMediaPaths, library_on_save,
     validate_library,

@@ -6,10 +6,10 @@ use std::path::{Component, Path, PathBuf};
 
 use bowerbird_core::id::{MediaPathId, ProfileId, TitleId};
 use bowerbird_core::{
-    Event, ExternalIds, FileNumbering, Kind, Library, LoggedEvent, PartNumber, PartState, Tag,
-    TagOrigin, Title,
+    Event, ExternalIds, FileNumbering, Kind, Library, LibraryPath, LoggedEvent, PartNumber,
+    PartState, Tag, TagOrigin, Title,
 };
-use bowerbird_library::{LibraryPath, adopt_known, media_file};
+use bowerbird_library::{adopt_known, media_file};
 use bowerbird_store::StoreError;
 use bowerbird_store::{event_log, tag, want};
 use rusqlite::Connection;

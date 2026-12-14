@@ -6,8 +6,8 @@ use std::path::{Component, Path};
 
 use bowerbird_core::id::{MediaFileId, MediaPathId, PartId};
 use bowerbird_core::{
-    CallContext, ErrorKind, Event, EventBus, ExternalIds, FileNumbering, Kind, Operation,
-    OperationError, PartNumber, PartState, Title,
+    CallContext, ErrorKind, Event, EventBus, ExternalIds, FileNumbering, Kind, LibraryPath,
+    Operation, OperationError, PartNumber, PartState, Title,
 };
 use bowerbird_store::{Store, StoreError, event_log, want};
 use rusqlite::Connection;
@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 use crate::episode_matcher;
 use crate::film_matcher::is_main_video;
 use crate::library_scan::{no_library, no_media_path};
-use crate::media_file::{self, Adopted, LibraryPath, NewMediaFile};
+use crate::media_file::{self, Adopted, NewMediaFile};
 use crate::media_path_choice::MediaPathChooser;
 
 /// The Media path's ignored paths; a folder covers everything under it.

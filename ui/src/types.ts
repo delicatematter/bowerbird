@@ -1923,8 +1923,9 @@ export type ReleaseInput = {
 /** A Library file a placement replaced, as it was before. */
 export type ReplacedFile = {
   bytes: number;
-  /** Inside its Media path, as a media file's `path`. */
-  path: string;
+  /** None: recorded before #914, when a replaced file did not name its Media path. */
+  media_path_id: MediaPathId | null;
+  path: LibraryPath;
   quality: Quality;
 };
 

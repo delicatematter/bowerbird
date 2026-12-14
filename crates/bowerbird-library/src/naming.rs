@@ -1,10 +1,11 @@
 //! Where a placed file goes inside its Library: what Jellyfin, Plex and Radarr's films on
 //! disk expect.
 
-use bowerbird_core::{Modifier, ParsedRelease, Part, Quality, Resolution, Source, Title};
+use bowerbird_core::{
+    LibraryPath, Modifier, ParsedRelease, Part, Quality, Resolution, Source, Title,
+};
 
 use crate::folder_id;
-use crate::media_file::LibraryPath;
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[error("{0}")]

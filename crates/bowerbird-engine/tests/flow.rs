@@ -926,6 +926,10 @@ async fn upgrades_climb_the_levels_to_the_target_and_retire_the_old_file() {
         ],
         "{listed}"
     );
+    // #914: a replaced file names its Media path.
+    for job in listed["items"].as_array().unwrap() {
+        assert_eq!(job["replaced"][0]["media_path_id"], "films", "{job}");
+    }
     // #820: only the Job whose file is held reads In library; the 2nd replaced the 1st's.
     let placed: Vec<_> = listed["items"]
         .as_array()

@@ -7,6 +7,7 @@ mod common;
 
 use std::sync::Arc;
 
+use bowerbird_core::LibraryPath;
 use bowerbird_core::fake::FakeContainerReader;
 use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::id::{MediaPathId, ProfileId, TitleId, WarningId};
@@ -16,7 +17,7 @@ use bowerbird_core::{
     Registry, Release, Revision, Want, WarningAnswer, WarningKind,
 };
 use bowerbird_engine::{Engine, Plugins};
-use bowerbird_library::media_file::{self, LibraryPath, NewMediaFile};
+use bowerbird_library::media_file::{self, NewMediaFile};
 use bowerbird_library::media_path_storage;
 use bowerbird_store::{want, warning};
 use common::World;

@@ -1345,14 +1345,11 @@ fn summarize(connection: &Connection, rows: Vec<JobRow>) -> Result<Vec<JobSummar
             release_quality: release.map(|release| parser.parse(&release.name).quality),
             replaced: if replaced_files.is_empty() {
                 // A Job recorded before #893: its rows, none taken over.
-                media_file::of_ids(connection, &replaced)?
-                    .into_iter()
-                    .map(|file| ReplacedFile {
-                        path: file.path.as_str().into(),
-                        quality: file.quality,
-                        bytes: file.bytes,
-                    })
-                    .collect()
+                let mut files = Vec::new();
+                for file in media_file::of_ids(connection, &replaced)? {
+                    job::add_replaced(&mut files, job::replaced_file(&file));
+                }
+                files
             } else {
                 replaced_files
             },
@@ -1532,12 +1529,13 @@ impl Operation for TitleRemove {
 
 #[cfg(test)]
 mod tests {
+    use bowerbird_core::LibraryPath;
     use bowerbird_core::id::MediaPathId;
     use bowerbird_core::plugin::{PartMetadata, ReleaseDates, ShowStatus, TitleMetadata};
     use bowerbird_core::{
         Caller, ExternalIds, FileNumbering, Kind, PartState, Quality, Revision, Scope, Selection,
     };
-    use bowerbird_library::media_file::{LibraryPath, NewMediaFile};
+    use bowerbird_library::media_file::NewMediaFile;
     use bowerbird_store::want::NewWant;
 
     use super::*;

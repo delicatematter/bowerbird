@@ -1,7 +1,6 @@
 //! Media files, and adopting a file found on disk as one.
 
 use std::collections::{BTreeMap, HashSet};
-use std::fmt;
 use std::path::Path;
 
 use bowerbird_core::FileNumbering;
@@ -9,7 +8,8 @@ use bowerbird_core::id::{MediaFileId, MediaPathId, PartId, TitleId};
 use bowerbird_core::plugin::{Container, ReadFailure, Unchecked, unchecked};
 use bowerbird_core::title::comparable;
 use bowerbird_core::{
-    ExternalIds, Kind, Numbering, Part, PartState, Quality, Resolution, Revision, TagOrigin, date,
+    ExternalIds, Kind, LibraryPath, Numbering, Part, PartState, Quality, Resolution, Revision,
+    TagOrigin, date,
 };
 use bowerbird_store::record::{decode, encode};
 use bowerbird_store::{StoreError, Tables, tag, want};
@@ -25,29 +25,6 @@ pub const TABLES: Tables = Tables {
     area: "library",
     sql: include_str!("../tables.sql"),
 };
-
-/// A path in the Library, relative to its Media path, with `/` between components.
-#[derive(
-    Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, JsonSchema,
-)]
-#[serde(transparent)]
-pub struct LibraryPath(String);
-
-impl LibraryPath {
-    pub fn new(raw: impl Into<String>) -> Self {
-        Self(raw.into())
-    }
-
-    pub fn as_str(&self) -> &str {
-        &self.0
-    }
-}
-
-impl fmt::Display for LibraryPath {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.0)
-    }
-}
 
 /// A film file found on disk and named.
 #[derive(Debug, Clone)]

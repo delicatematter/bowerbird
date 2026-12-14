@@ -5,12 +5,11 @@ use std::io::Read as _;
 use std::path::Path;
 use std::sync::LazyLock;
 
-use bowerbird_core::Resolution;
 use bowerbird_core::plugin::{Container, ContainerReader, Picture, ReadFailure};
+use bowerbird_core::{LibraryPath, Resolution};
 use regex::Regex;
 
 use crate::film_matcher::{Clues, regex};
-use crate::media_file::LibraryPath;
 
 /// Kodi's and Radarr's `.nfo` are XML a few KiB long; anything larger is not one.
 const NFO_MAX_BYTES: u64 = 256 * 1024;

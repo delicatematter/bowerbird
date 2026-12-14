@@ -9,6 +9,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use bowerbird_core::LibraryPath;
 use bowerbird_core::fake::{
     FakeContainerReader, FakeDownloadClient, FakeMetadataSource, FakePlacer,
 };
@@ -23,7 +24,7 @@ use bowerbird_core::{
 use bowerbird_engine::{
     DownloadSettings, Engine, EngineSettings, IndexerSettings, Indexers, Job, Plugins, StepResult,
 };
-use bowerbird_library::media_file::{self, LibraryPath, NewMediaFile};
+use bowerbird_library::media_file::{self, NewMediaFile};
 use bowerbird_library::{MediaPathChooser, media_path_storage};
 use bowerbird_rules::Profiles;
 use bowerbird_store::want::{self, NewWant};
