@@ -89,6 +89,7 @@ import {
 import { ProfileSetting } from "../profile-select";
 import { type Frame, framesOf } from "../frames";
 import { AttemptPick, TitleSearch, picksChanged } from "../unmatched";
+import { isWantable, offersRematch, rematchInput } from "../rematch";
 import { History } from "./TitleHistory";
 import { Help } from "../help";
 import { Switch } from "../switch";
@@ -142,9 +143,7 @@ export function TitlePage(props: { titleId: string; onTab: (lit: LitTab) => void
   const gone = goneParts(fileGone);
   const parts = seasons.flatMap((group) => group.parts ?? []);
   const pick: Pick = { kind: title.kind, name: title.name, year: title.year ?? undefined, ids: title.ids, poster: title.poster };
-  // want_add finds the Title by its ids; without them it is the Match panel's to settle.
-  const { tmdb_id, tvdb_id, imdb_id } = title.ids;
-  const wantable = !title.needs_pick && (tmdb_id != null || tvdb_id != null || imdb_id != null);
+  const wantable = isWantable(title);
   const wantedSeason = (group: TitleSeason) => !!want && group.season != null && seasonInScope(want.scope, group.season);
   const askable = wantable && asks(want);
   const cancels = (group: TitleSeason) =>
@@ -227,7 +226,7 @@ export function TitlePage(props: { titleId: string; onTab: (lit: LitTab) => void
           </p>
           {!want && <Unmatched title={title} />}
           <SearchBetter title={title} parts={parts} />
-          {wantable && (!want || want.matched) && !rematching && (
+          {offersRematch(title, want) && !rematching && (
             <ChangeMatch title={title} onOpen={() => setRematching(true)} />
           )}
           <Remove title={title} wanted={!asks(want)} />
@@ -406,7 +405,7 @@ function ChangeMatch({ title, onOpen }: { title: Title; onOpen: () => void }) {
 function Rematch({ title, onDone }: { title: Title; onDone: () => void }) {
   const pick = useAction();
   const choose = (picked: TitleMetadata) =>
-    pick.run(() => call<TitleRefreshOutput>("title_refresh", { title_id: title.id, ...picked.ids }), onDone);
+    pick.run(() => call<TitleRefreshOutput>("title_refresh", rematchInput(title, picked)), onDone);
   return (
     <section className="panel">
       <h2>Change match</h2>

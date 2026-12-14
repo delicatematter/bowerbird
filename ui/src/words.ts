@@ -491,6 +491,13 @@ export function spanError(text: string): string | undefined {
   return spanSeconds(text) === null ? "A length of time, like 1w2d, 6h or 90s" : undefined;
 }
 
+/** Why `typed` cannot be a Schedule's `when`, if it cannot. */
+export function everyError(typed: string): string | undefined {
+  const wrong = spanError(typed);
+  if (wrong) return wrong;
+  return (spanSeconds(typed) ?? 0) < 60 ? "At least 1m" : undefined;
+}
+
 /** "just now", "40 s ago", "5 min ago", "3 h ago"; older reads as `timeLabel`. */
 export function agoLabel(rfc3339: string, now: number): string {
   const then = new Date(rfc3339).getTime();

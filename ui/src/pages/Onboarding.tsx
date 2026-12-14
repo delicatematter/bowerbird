@@ -17,7 +17,8 @@ import type {
   SkipReason,
   SourceFound,
 } from "../types";
-import { EveryInput, everyError, loadSchedules } from "./Schedules";
+import { everyError } from "../words";
+import { EveryInput, loadSchedules } from "./Schedules";
 
 export const onboardingChanged = (change: LiveMessage) =>
   change.kind === "event" && ["config_applied", "onboarding_skipped"].includes(change.event.name);

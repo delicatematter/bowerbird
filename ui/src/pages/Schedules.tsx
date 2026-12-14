@@ -4,7 +4,7 @@ import { ErrorBox, Loading, useAction, useLoad } from "../common";
 import { Dialog } from "../form";
 import { type LiveMessage, useNow } from "../live";
 import type { Schedule, ScheduleListOutput } from "../types";
-import { SCHEDULE_WORDS, shortTimeLabel, spanError, spanSeconds, timeLabel } from "../words";
+import { SCHEDULE_WORDS, everyError, shortTimeLabel, timeLabel } from "../words";
 import { Help } from "../help";
 import { Switch } from "../switch";
 
@@ -162,13 +162,6 @@ export function EveryInput(props: { every: string; onEvery: (every: string) => v
       onChange={(event) => props.onEvery(event.target.value)}
     />
   );
-}
-
-/** Why `typed` cannot be a Schedule's `when`, if it cannot. */
-export function everyError(typed: string): string | undefined {
-  const wrong = spanError(typed);
-  if (wrong) return wrong;
-  return (spanSeconds(typed) ?? 0) < 60 ? "At least 1m" : undefined;
 }
 
 /** A time on this page: "17:33" today, else "13 Dec 16:31"; the full time on hover. */

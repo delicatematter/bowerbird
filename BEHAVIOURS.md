@@ -104,9 +104,12 @@ A pull request that changes a behaviour edits its statement here. Under each sta
   - Code: `tracker_script_contract` (`bowerbird-indexers/src/tracker_script_contract.rs`); `indexer_test` and `run_recorded` (`operations.rs`, `recorded.rs`); `Indexers::unsaved`; `script_failure`; `tracker_list`'s `origin`
   - Mutated: the page's Feed answer `seen` changed, and its `login` throwing `signed_out` for `challenge`: each failed the page test
 - **3.7** Following feeds, searching for what is missing, library scans, looking shows up again and deleting old history each run on a schedule that you can switch off, retime to any length of time from a minute up (`15m`, `6h`, `1d`), or run now from one page, without a restart.
-  - Tests: `an_off_schedule_never_runs_but_run_now_still_does`; `retiming_moves_the_next_run_and_it_runs_at_its_new_time`; `reads_a_span_or_the_every_and_unit_older_builds_wrote`; `less_than_a_minute_is_refused`; `run_now_does_the_work_each_schedule_names`
+  - Tests: `an_off_schedule_never_runs_but_run_now_still_does`; `retiming_moves_the_next_run_and_it_runs_at_its_new_time`; `reads_a_span_or_the_every_and_unit_older_builds_wrote`; `less_than_a_minute_is_refused`; `run_now_does_the_work_each_schedule_names`; `ui/scripts/schedule-every.test.ts`
+  - Mutated: the page's minimum made 1s
 - **3.8** Tracker One, Tracker Two and Tracker Three come built in: adding one is picking it by name on the settings page and giving its key or password, and one whose key is missing shows as off while Bowerbird starts without it. Tracker Two and Tracker Three count a sign-in only when the site sets its `pass` cookie; one without it is held like a refused password.
-  - Tests: `every_built_in_script_yields_its_fixtures_listings`; `an_indexer_without_its_secret_is_off_and_with_it_ready`; #1056: `a_sign_in_that_sets_pass_reads_the_feed`, `a_sign_in_that_sets_no_pass_is_held_and_never_posted_again`, `a_sign_in_that_sets_no_pass_cookie_is_held_and_never_posted_again`
+  - Tests: `every_built_in_script_yields_its_fixtures_listings`; `an_indexer_without_its_secret_is_off_and_with_it_ready`; #1056: `a_sign_in_that_sets_pass_reads_the_feed`, `a_sign_in_that_sets_no_pass_is_held_and_never_posted_again`, `a_sign_in_that_sets_no_pass_cookie_is_held_and_never_posted_again`; `ui/scripts/tracker-add.test.ts`; `ui/scripts/words.test.ts`
+  - Code: `offeredScripts`, `newTracker` (`ui/src/tracker-add.ts`); `trackerState` (`ui/src/words.ts`) reads one missing from `tracker_list` as off
+  - Mutated: a script taken by a Tracker's `script` still offered
 
 ## 4. Choosing a release
 
@@ -246,7 +249,9 @@ A pull request that changes a behaviour edits its statement here. Under each sta
   - Tests: `media_path_list_counts_what_each_media_path_holds`; `a_removed_media_path_keeps_its_titles_and_files_and_is_not_scanned`
   - Mutated: a scan marking a removed folder's files gone
 - **8.14** A film or show matched to the wrong one can be matched to the right one in the web UI; its files, profile, request and folder stay, a file the new match does not list is pointed out, nothing is deleted, and this is refused while it is downloading.
-  - Tests: `a_matched_show_is_matched_again_and_keeps_its_files_and_want`
+  - Tests: `a_matched_show_is_matched_again_and_keeps_its_files_and_want`; `ui/scripts/rematch.test.ts`
+  - Code: `offersRematch`, `rematchInput` (`ui/src/rematch.ts`)
+  - Mutated: Change match offered while a Want is still matching
 
 ## 9. Safety and access
 
@@ -270,7 +275,9 @@ A pull request that changes a behaviour edits its statement here. Under each sta
   - Code: `DownloadLink::marked`, `IndexerProtocol::fetch_link`, `bowerbird_http::redact`
   - Mutated: not mutated against these tests
 - **9.8** Every setting can be changed on the settings pages too and takes effect as soon as it is saved, Bowerbird restarting itself to apply it; the few that could lock you out change only in its settings file, and where Bowerbird keeps its data is set only when it is started.
-  - Tests: `a_saved_setting_restarts_serve_and_is_in_force_after`; `one_refused_value_saves_nothing_and_a_good_save_outlasts_a_restart`; `locked_keys_are_refused`
+  - Tests: `a_saved_setting_restarts_serve_and_is_in_force_after`; `one_refused_value_saves_nothing_and_a_good_save_outlasts_a_restart`; `locked_keys_are_refused`; `every_setting_and_config_kind_has_one_settings_subpage`
+  - Code: `ui/src/settings-homes.json` puts each setting on its page
+  - Mutated: not mutated against these tests
 - **9.9** The history names who did each thing: a person by name, an agent by its token's name, or Bowerbird itself.
   - Tests: `each_write_names_its_caller_by_session_and_by_token`; `adding_or_changing_a_user_logs_who_did_it`; `a_removed_user_and_their_token_keep_their_names`
 - **9.10** One key opens every secret: whoever installs Bowerbird provides it, or gives an empty folder where the first start makes it; Bowerbird refuses to start when the key its secrets need is missing, and never makes a new one over existing secrets.

@@ -29,6 +29,7 @@ import {
 import { ConfigKind, SettingValues } from "./SettingsBlocks";
 import { Help } from "../help";
 import { at } from "../tree";
+import { newTracker, offeredScripts } from "../tracker-add";
 
 const configApplied = (change: LiveMessage) => change.kind === "event" && change.event.name === "config_applied";
 const trackerChanged = (change: LiveMessage) =>
@@ -59,8 +60,7 @@ export function Trackers() {
     ...saved.map((item) => ({ id: item.id, item: item.item })),
     ...Object.values(draft.items).filter((d) => d.kind === "tracker"),
   ];
-  const taken = new Set(items.flatMap(({ id, item }) => [id, at(item, "script")]));
-  const offered = scripts.filter((script) => script.name && !taken.has(script.id));
+  const offered = offeredScripts(scripts, items);
   const listedOf = (id: string) => trackers.find((tracker) => tracker.id === id);
   const feedOf = (id: string) => (feeds.status === "ready" ? feeds.value.feeds.find((f) => f.indexer_id === id) : undefined);
   const on = saved.filter((item) => trackerOn(trackerState(listedOf(item.id), feedOf(item.id)))).length;
@@ -126,15 +126,6 @@ function Saved({ script }: { script: ListedScript }) {
       {saved && <span>{saved}</span>}
     </>
   );
-}
-
-/** A named script as a new Tracker: its address, and each Access name's Secret to fill in. */
-function newTracker(script: ListedScript): unknown {
-  return {
-    script: script.id,
-    url: script.url,
-    access: Object.fromEntries(script.access.map((name) => [name, ""])),
-  };
 }
 
 function rateLimitWords(limit: RateLimit): string {
