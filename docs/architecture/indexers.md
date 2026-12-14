@@ -103,7 +103,7 @@
 
 | Script | Sign-in | Rate limit | Proven |
 |---|---|---|---|
-| `tracker_one` | none: `api_key` in the JSON-RPC params; `authkey`, `torrent_pass` are Link Access | 1 per 10 s, 100 a day (hourly cap: #468) | recorded searches (#477), episode and season searches (#550) |
+| `tracker_one` | none: `api_key` in the JSON-RPC params; `authkey`, `torrent_pass` are Link Access | 96 an hour, burst 5: at most 100 in any hour (#468) | recorded searches (#477), episode and season searches (#550) |
 | `tracker_two` | `[form]`; session cookie `pass` | the settings' | recorded sign-in (to `/t`'s sign-out link), Feed and a show search (#469); the cookies a sign-in sets (#1056); film searches by IMDb id across film, TV and Documentary, and searches of every category (#628); a Want to a placed file (#527); a name with an apostrophe written `\'`, an escape JSON lacks, which `parse` reads as `'` (#1259); a session the site ended, signed in again (#632) |
 | `tracker_three` | `[form]`; session cookie `pass`; `key` is Link Access | the settings' | recorded sign-in, Feed and searches (#470); the cookies a sign-in sets (#1056); a Want to a placed file (#527) |
 
@@ -142,7 +142,7 @@
 ### A Tracker One season search asks for packs, then episodes ([#550](https://github.com/delicatematter/bowerbird/issues/550))
 **Chose:** category `Season` with `Season 2%`, and once its pages run out, category `Episode` with `S02E%`, as Sonarr@5c6c271 does.
 **Over:** packs alone, one call.
-**Because:** measured: `name` matches the torrent's GroupName, `Season 2` under `Season` (packs alone) and `S01E01` under `Episode`, so packs alone find nothing for a season not yet packed. The cost is one more call of 100 a day. A Tracker with `max_pages: 1` never reaches the episodes.
+**Because:** measured: `name` matches the torrent's GroupName, `Season 2` under `Season` (packs alone) and `S01E01` under `Episode`, so packs alone find nothing for a season not yet packed. The cost is one more call of 100 an hour. A Tracker with `max_pages: 1` never reaches the episodes.
 **Revisit if:** the site takes an array or OR in `name`.
 
 ### Fixtures are Site responses with the Listings they yield

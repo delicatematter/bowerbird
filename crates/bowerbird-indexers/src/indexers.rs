@@ -383,8 +383,9 @@ mod tests {
         assert_eq!(indexers.indexers().keys().collect::<Vec<_>>(), [&id]);
     }
 
-    #[test]
-    fn an_indexer_without_a_rate_limit_takes_its_scripts() {
+    /// Tracker One's: 5 calls at once, 100 in an hour, and the 101st waits for the next.
+    #[tokio::test(start_paused = true)]
+    async fn an_indexer_without_a_rate_limit_takes_its_scripts_100_an_hour() {
         let indexer: Tracker = serde_json::from_value(serde_json::json!({
             "script": "tracker_one", "url": "https://tracker-one.example/",
         }))
@@ -401,10 +402,22 @@ mod tests {
             bowerbird_secrets::testing::secrets().1,
             store,
         );
-        let expected = RateLimit::per_minute(6, 1).with_daily_quota(100);
-        assert_eq!(
-            http.rate_limit(&RateLimitKey::Indexer(id.clone())),
-            expected
+        let key = RateLimitKey::Indexer(id);
+        let hour = Duration::from_secs(60 * 60);
+        let start = tokio::time::Instant::now();
+        for _ in 0..5 {
+            let _ = http.turn(&key).await.unwrap();
+        }
+        assert_eq!(start.elapsed(), Duration::ZERO, "the burst waited");
+        for _ in 5..100 {
+            let _ = http.turn(&key).await.unwrap();
+        }
+        assert!(start.elapsed() < hour, "100 in {:?}", start.elapsed());
+        let _ = http.turn(&key).await.unwrap();
+        assert!(
+            start.elapsed() >= hour,
+            "the 101st at {:?}",
+            start.elapsed()
         );
     }
 

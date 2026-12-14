@@ -38,6 +38,7 @@ axum.workspace = true
 rhai = { workspace = true, features = ["metadata"] }
 flate2.workspace = true
 tempfile.workspace = true
+tokio = { workspace = true, features = ["test-util"] }
 tracing-subscriber.workspace = true
 
 [lints]
