@@ -214,3 +214,9 @@
 **Chose:** the worker's probe loop wakes on every Library change; a Media path it had not seen, or whose path changed, is probed and then scanned alone. A start scans nothing: the `library_scan` Schedule does.
 **Over:** the Settings page calling `library_scan` after its save.
 **Because:** a Media path added by Onboarding, Settings or an agent is scanned the same way, and a page that closes mid-save leaves no path unscanned. The page shows the scan from its `scan` nudges and `media_path_list`.
+
+### A Media path that takes only shows holds no film
+**Chose:** in a Media path whose placement rules all take shows, every video outside a show folder is `no_show_folder`, even one whose name, tags or `.nfo` name a film (#1085, #1104).
+**Over:** adopting the film and warning that it sits in the wrong Media path.
+**Because:** the placement rules say this path never takes films, so a film found there was put there by mistake. Unmatched, it shows on the On disk page for a person to move on disk.
+**Revisit if:** people keep films in a shows path on purpose and want them counted as held.

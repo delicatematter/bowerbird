@@ -373,8 +373,8 @@ struct ScanOptions {
     auto_adopt: bool,
     adopted_profile: Option<ProfileId>,
     adopted_follow: bool,
-    /// Every placement rule takes shows, so a video the names do not place is outside a show
-    /// folder, not a film without a year.
+    /// Every placement rule takes shows, so a video outside a show folder is unmatched, never
+    /// a film.
     shows_only: bool,
 }
 
@@ -455,7 +455,8 @@ impl LibraryScan {
     /// is opened for its [`Header`], and a new file whose name gives no resolution takes its
     /// picture's. Files already recorded are read again only when `to_read_again` holds
     /// them, or they are in a numbered set: its lengths decide, at every scan, whether it is
-    /// one film.
+    /// one film. In a Media path that takes only shows, new films and unplaced files are not
+    /// read: they are `no_show_folder`.
     async fn recognise(
         &self,
         media_path: &Path,
@@ -477,6 +478,17 @@ impl LibraryScan {
             }
         }
         walked.settle_sets(&lengths);
+        if shows_only {
+            // A film here would be a Title in a Media path that never takes it, however
+            // sure its name is.
+            let (known_films, new): (Vec<_>, Vec<_>) = std::mem::take(&mut walked.films)
+                .into_iter()
+                .partition(|film| known.contains(&film.path));
+            walked.films = known_films;
+            for film in new {
+                walked.no_show_folder(&film.path, film.pieces.as_deref());
+            }
+        }
         let mut looked = Looked::default();
         for film in &mut walked.films {
             let named = film.film.parsed.quality.resolution;
@@ -514,6 +526,10 @@ impl LibraryScan {
                 }
                 continue;
             }
+            if shows_only {
+                walked.no_show_folder(&unplaced.path, unplaced.pieces.as_deref());
+                continue;
+            }
             let read = recognise::read(reader, media_path, &unplaced.path).await;
             let container = looked.read(&unplaced.path, read);
             let mut clues = recognise::clues(container.as_ref(), media_path, &unplaced.path).await;
@@ -542,11 +558,7 @@ impl LibraryScan {
                 }
                 None => walked.unmatched.push(Unmatched {
                     path: unplaced.path,
-                    reason: if shows_only {
-                        Unmatchable::NoShowFolder
-                    } else {
-                        unplaced.reason
-                    },
+                    reason: unplaced.reason,
                 }),
             }
         }
@@ -1237,6 +1249,16 @@ impl Walked {
     fn unmatched(&mut self, path: impl Into<String>, reason: Unmatchable) {
         let path = LibraryPath::new(path);
         self.unmatched.push(Unmatched { path, reason });
+    }
+
+    /// A film's video and its pieces, in a Media path that takes only shows.
+    fn no_show_folder(&mut self, first: &LibraryPath, pieces: Option<&[Piece]>) {
+        for path in film_paths(first, pieces) {
+            self.unmatched.push(Unmatched {
+                path,
+                reason: Unmatchable::NoShowFolder,
+            });
+        }
     }
 
     fn film(&mut self, folder: Option<&str>, file: &str, bytes: u64, pieces: Option<Vec<Piece>>) {
@@ -2475,6 +2497,84 @@ mod tests {
         };
         assert_eq!(reasons("shows"), each(Unmatchable::NoShowFolder));
         assert_eq!(reasons("films"), each(Unmatchable::NoYear));
+    }
+
+    /// A film's name, tags or `.nfo` never put a film in a Media path that takes only shows.
+    #[tokio::test]
+    async fn a_named_or_tagged_film_in_a_shows_media_path_is_outside_a_show_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let rule = |kind| PlacementRule {
+            kind,
+            tags: Vec::new(),
+        };
+        let mut media_paths = Vec::new();
+        for (id, kind) in [("shows", Kind::Show), ("films", Kind::Film)] {
+            let path = dir.path().join(id);
+            touch(&path, "Made Up Film (2011)/Made Up Film (2011).mkv", 2000);
+            touch(&path, "Loose Film 2012.mkv", 2000);
+            touch(&path, "Tagged/tagged.mkv", 2000);
+            touch(&path, "Beside/beside.mkv", 2000);
+            fs::write(
+                path.join("Beside/beside.nfo"),
+                "<movie><title>Beside Film</title><year>2014</year></movie>",
+            )
+            .unwrap();
+            touch(
+                &path,
+                "Made Up Show/Season 01/Made Up Show S01E01.mkv",
+                2000,
+            );
+            media_paths.push((id, path, vec![rule(kind)]));
+        }
+        let reader = Tagged(BTreeMap::from([(
+            "tagged.mkv",
+            Container {
+                title: Some("Tagged Film".into()),
+                year: Some(2013),
+                ..Default::default()
+            },
+        )]));
+        let store = store_in(dir.path());
+        let scanned = scanner_placing(&store, &media_paths, reader)
+            .scan(LibraryScanInput::default())
+            .await
+            .unwrap();
+        let media = |id: &str| &scanned.media_paths[&MediaPathId::new(id)];
+        let mut unmatched: Vec<(&str, Unmatchable)> = media("shows")
+            .first_unmatched
+            .iter()
+            .map(|u| (u.path.as_str(), u.reason))
+            .collect();
+        unmatched.sort();
+        assert_eq!(
+            unmatched,
+            [
+                ("Beside/beside.mkv", Unmatchable::NoShowFolder),
+                ("Loose Film 2012.mkv", Unmatchable::NoShowFolder),
+                (
+                    "Made Up Film (2011)/Made Up Film (2011).mkv",
+                    Unmatchable::NoShowFolder
+                ),
+                ("Tagged/tagged.mkv", Unmatchable::NoShowFolder),
+            ]
+        );
+        let adopted = |id: &str| -> Vec<&str> {
+            let mut paths: Vec<&str> = media(id)
+                .first_adopted
+                .iter()
+                .map(|a| a.path.as_str())
+                .collect();
+            paths.sort();
+            paths
+        };
+        assert_eq!(
+            adopted("shows"),
+            ["Made Up Show/Season 01/Made Up Show S01E01.mkv"]
+        );
+        let films = adopted("films");
+        for (path, _) in unmatched {
+            assert!(films.contains(&path), "{path} is adopted where films go");
+        }
     }
 
     /// What the name cannot place is looked at inside: the container's title, year and ids,
