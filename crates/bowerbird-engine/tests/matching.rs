@@ -25,9 +25,9 @@ use futures::future::{self, BoxFuture, FutureExt};
 
 /// Answers a search with every Title of its Kind one of whose names contains the query,
 /// whatever the year, as Skyhook does; looks up by TMDB id.
-struct Catalogue(Vec<TitleMetadata>);
+struct Catalog(Vec<TitleMetadata>);
 
-impl MetadataSource for Catalogue {
+impl MetadataSource for Catalog {
     fn search<'a>(
         &'a self,
         query: &'a TitleQuery,
@@ -104,8 +104,8 @@ fn show(name: &str, year: u16, tmdb_id: u64, seasons: u32, aliases: &[&str]) -> 
     }
 }
 
-fn catalogue() -> Catalogue {
-    Catalogue(vec![
+fn catalog() -> Catalog {
+    Catalog(vec![
         // #1031: the suffixed namesake holds the files.
         show("Copper Street (2005)", 2005, 1, 13, &[]),
         show("Copper Street", 1963, 2, 2, &[]),
@@ -255,7 +255,7 @@ async fn every_folder_of_the_library_matches_as_its_case_says() {
         }
     }
     let plugins = Plugins {
-        metadata_source: Arc::new(catalogue()),
+        metadata_source: Arc::new(catalog()),
         download_client: None,
         ..world.plugins()
     };

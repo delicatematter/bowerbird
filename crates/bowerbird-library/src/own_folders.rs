@@ -147,7 +147,7 @@ impl Resolved {
 
     /// Whether `self` is `outer` or lies inside it, as the filesystem sees them: by device
     /// and inode where `outer` exists, so another spelling on a case-insensitive
-    /// filesystem or a bind mount counts; else by name, ignoring ASCII case to err towards
+    /// filesystem or a bind mount counts; else by name, ignoring ASCII case to err toward
     /// refusing.
     fn within(&self, outer: &Resolved) -> bool {
         if outer.exists

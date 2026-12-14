@@ -41,7 +41,7 @@ Columns: the term as prose uses it, the Rust type, and the `snake_case` form for
 | Collecting (shown as Choosing) | `Job::choose_at`, `job::Collected`, `WantDetail::collecting`, `Collecting`, `CollectedRelease` | `collecting`, `choose_at`, `collected_release`, `collected`, `indexers`, `bytes_per_hour` | A Job that found something better than what is held and gathers Releases until `choose_at`. |
 | Running time | `Running`, `PartMetadata::running_minutes`, `Measured` | `running_minutes`, `running` | A Part's length in minutes, or a held file's own as its container gives it; sizes are measured per hour of it. |
 | Tolerance | `Profile::tolerance` | `tolerance` | How far from the target still counts as On target. |
-| Library | `Library`, `LibraryId` | `library` | The one catalogue of everything Bowerbird holds (invariant 1), and its Config item `config/library/library.yaml`. |
+| Library | `Library`, `LibraryId` | `library` | The one catalog of everything Bowerbird holds (invariant 1), and its Config item `config/library/library.yaml`. |
 | Library config | `LibraryConfig` | | The Library as Config holds it now, with the Own folders no Media path may overlap. Not the Library's Config item. |
 | Adopted Profile | `Library::adopted_profile`, `Library::adopted_follow` | `adopted_profile`, `adopted_follow`, `profiled` | The Profile of the Want a scan gives a Held Title nobody asked for that is not Never upgrade, over the Parts it holds; `adopted_follow` is a show's `future`. |
 | Never upgrade | `Title::never_upgrade` | `never_upgrade` | A Title with no Profile on purpose. |

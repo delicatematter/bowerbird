@@ -127,7 +127,7 @@ impl Engine {
             .iter_mut()
             .flat_map(|feed| std::mem::take(&mut feed.unseen))
             .collect();
-        // Marked seen only once judged, so a failed judgement leaves them for the next poll.
+        // Marked seen only once judged, so a failed judgment leaves them for the next poll.
         let matched = match self.judge(unseen, now).await {
             Ok(matched) => matched,
             Err(error) => {

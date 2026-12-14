@@ -5514,7 +5514,7 @@ impl HeldJudgement {
     }
 }
 
-/// [`wants_better`] with the Level the file meets: the one judgement the comb and
+/// [`wants_better`] with the Level the file meets: the one judgment the comb and
 /// `title_get` read. The store's thread only.
 pub(crate) fn judge_held(
     connection: &rusqlite::Connection,

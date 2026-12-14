@@ -162,12 +162,12 @@ async fn a_script_s_own_error_comes_back_with_its_line() {
     .await;
     assert_eq!(typed, json!({ "failure": "changed" }));
 
-    let misspelt = parse_with(
+    let misspelled = parse_with(
         &registry,
         "fn parse(response) { #{ listings: [#{ name: \"A\", seeder: 1 }] } }",
     )
     .await;
-    assert_eq!(misspelt["error"]["kind"], "output", "{misspelt}");
+    assert_eq!(misspelled["error"]["kind"], "output", "{misspelled}");
 }
 
 #[tokio::test]

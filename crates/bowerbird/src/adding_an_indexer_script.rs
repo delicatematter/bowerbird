@@ -19,7 +19,7 @@ fn block(label: &str) -> &'static str {
     assert_eq!(
         PAGE.matches(&marker).count(),
         1,
-        "one block labelled {label}"
+        "one block labeled {label}"
     );
     let start = PAGE.find(&marker).expect("the page has the block") + marker.len();
     let fenced = &PAGE[start..];

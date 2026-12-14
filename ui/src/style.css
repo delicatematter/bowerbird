@@ -900,7 +900,7 @@ main {
   margin: 24px 0;
 }
 
-/* ---- A state's one word; trouble and off in the word's own colour. */
+/* ---- A state's one word; trouble and off in the word's own color. */
 
 .pill {
   color: var(--ink);
@@ -1877,7 +1877,7 @@ tr.arrived {
   }
 }
 
-/* ---- Facts: labelled values */
+/* ---- Facts: labeled values */
 
 .fields,
 .facts {
@@ -3042,7 +3042,7 @@ button.help-mark:focus-visible {
     padding-right: 0;
   }
 
-  /* A `.stack` table on a phone: each row a card, each cell a line, labelled by its data-label. */
+  /* A `.stack` table on a phone: each row a card, each cell a line, labeled by its data-label. */
   .stack,
   .stack tbody {
     display: block;

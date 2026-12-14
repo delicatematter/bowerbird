@@ -940,7 +940,7 @@ fn unmatched_page(
 /// still holds each and it is still off disk. A placement retires the file it replaces in
 /// the commit that records the new one and deletes the old file after, so under the lock
 /// a replaced file is either on disk or no longer live: never gone, warned about, or
-/// counted towards refusing the Media path.
+/// counted toward refusing the Media path.
 #[allow(clippy::too_many_arguments, reason = "one scan's parts, passed once")]
 fn commit_scan(
     connection: &mut Connection,

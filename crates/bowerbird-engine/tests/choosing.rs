@@ -1881,12 +1881,12 @@ async fn an_adopted_file_outside_every_level_meets_none() {
 }
 
 /// A Feed's Release in a later pass, while the Job a Feed started waits for the worker,
-/// joins that Job's judgement: before the worker reads the Job, and after it has read what
+/// joins that Job's judgment: before the worker reads the Job, and after it has read what
 /// was offered but before it writes what it judged (#847).
 // `Paused` blocks the worker's thread, so the poll needs the second one.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_later_feed_pass_reaches_the_job_a_feed_started() {
-    for mid_judgement in [false, true] {
+    for mid_judgment in [false, true] {
         let mut h = Harness::new(Way::Feed, profile(json!([uhd()]), "0s")).await;
         let paused = Paused::install(&mut h, true);
         let start = now();
@@ -1899,7 +1899,7 @@ async fn a_later_feed_pass_reaches_the_job_a_feed_started() {
 
         let later = start + 10 * MINUTE;
         h.tracker.publish(vec![better.clone()]);
-        if mid_judgement {
+        if mid_judgment {
             paused.arm();
             let engine = h.engine.clone();
             let worker = tokio::spawn(async move { engine.tick_at(later).await });
@@ -1914,7 +1914,7 @@ async fn a_later_feed_pass_reaches_the_job_a_feed_started() {
         assert_eq!(
             h.taken(),
             std::slice::from_ref(&better.name),
-            "mid judgement {mid_judgement}"
+            "mid judgment {mid_judgment}"
         );
     }
 }

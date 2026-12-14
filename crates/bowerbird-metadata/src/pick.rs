@@ -1092,7 +1092,7 @@ mod tests {
         }
     }
 
-    fn catalogue() -> Counting {
+    fn catalog() -> Counting {
         Counting {
             titles: vec![
                 found("Night Raid", 2019, 1),
@@ -1121,7 +1121,7 @@ mod tests {
         kind: Kind,
         by_files: FilesName,
     ) -> (Result<u64, NoMatch>, u64) {
-        let source = catalogue();
+        let source = catalog();
         let title = Title {
             kind,
             ..title(name, year)

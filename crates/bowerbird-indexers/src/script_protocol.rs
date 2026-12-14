@@ -306,7 +306,7 @@ impl ScriptIndexer {
         format!("script {}", self.indexer.script)
     }
 
-    /// A misspelt or mistyped field fails the page, named with its value.
+    /// A misspelled or mistyped field fails the page, named with its value.
     fn listing_page(&self, page: Value) -> Result<ListingPage, OperationError> {
         serde_json::from_value::<ListingPage>(page.clone()).map_err(|error| {
             let why = wrong_field(&page).unwrap_or_else(|| error.to_string());

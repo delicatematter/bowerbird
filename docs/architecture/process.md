@@ -3,7 +3,7 @@
 ### RAR through rar-reader
 **Chose:** `rar-reader` (BSD-2, a safe-Rust port of libarchive's RAR readers, no dependencies) for RAR 2.9 to 5, stored and compressed, multi-volume in both namings; `zip` with only pure-Rust deflate for zip.
 **Over:** the unRAR C++ library (`unrar`, `unrar_sys`); `rars` (Apache-2.0, every RAR version and decryption, but about 200k lines with `unsafe`, self-described as an experiment).
-**Because:** hard rule 1 rules out a C++ build on musl, and the unRAR licence is not one deny.toml allows. Archives come from the internet, so `forbid(unsafe)`, decode limits and libarchive lineage weigh more than adoption; at 8k lines it can be vendored if abandoned.
+**Because:** hard rule 1 rules out a C++ build on musl, and the unRAR license is not one deny.toml allows. Archives come from the internet, so `forbid(unsafe)`, decode limits and libarchive lineage weigh more than adoption; at 8k lines it can be vendored if abandoned.
 **Revisit if:** real release archives fail in it; `rars` is the drop-in fallback.
 
 ### What is refused, and why
@@ -27,7 +27,7 @@
 ### A video named for another episode or show is refused
 **Chose:** a matched show video whose name gives both a show and an episode is refused as `wrong_video` when the show is not the Title or the episode is none of the Parts, unless the name gives what the Release's name gave. A name without both is taken. A name that abbreviates the Title's name or an alias is the Title; one rule for a lone video and each file of a season pack (#1040).
 **Over:** refusing any name that does not parse to the Part; trusting the lone video whatever its name; skipping the show check for a pack's files, which their numbers matched.
-**Because:** a single-episode Download often names only the show or hides its name, and those are right. A name that cleanly says another episode is a mislabelled torrent. The Release's own name passed Decide for these Parts, so a file agreeing with it is no new doubt. Scene names abbreviate shows, and one abbreviated name refused a whole pack; a file naming a clearly other show is still a mixed-up pack, number match or not.
+**Because:** a single-episode Download often names only the show or hides its name, and those are right. A name that cleanly says another episode is a mislabeled torrent. The Release's own name passed Decide for these Parts, so a file agreeing with it is no new doubt. Scene names abbreviate shows, and one abbreviated name refused a whole pack; a file naming a clearly other show is still a mixed-up pack, number match or not.
 **Revisit if:** right files are refused for abbreviations this does not cover (`svu` for Law & Order: Special Victims Unit), or a file of another show passes because its name abbreviates the Title's.
 
 ### A container Bowerbird does not read is refused by default

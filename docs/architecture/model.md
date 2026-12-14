@@ -8,7 +8,7 @@
 ### A Release id is a hash of Indexer and name
 **Chose:** `ReleaseId::of`: SHA-256 of the Indexer's name and the file name as the Indexer gives it, the first 101 bits in base 62. The Indexer is in the hash because a name is only unique on one Indexer: two Indexers can list different uploads under one name. So the same upload on two Indexers gets two ids, which is why Refusals still match by name across Indexers, plus the client's info hash; the row carries the Release id too.
 **Over:** the info hash, or a hash of the link.
-**Because:** the same Release has the same id in Search results, on a Job, in a Refusal and in Events without storing anything, and the name is known before the client is asked. The info hash is only known for some Releases and only after the client has the file; links carry API keys and change. The cost: two different uploads with the same name on one Indexer share an id. That is rare, since trackers refuse duplicate names, and a Refusal that matches both errs towards skipping.
+**Because:** the same Release has the same id in Search results, on a Job, in a Refusal and in Events without storing anything, and the name is known before the client is asked. The info hash is only known for some Releases and only after the client has the file; links carry API keys and change. The cost: two different uploads with the same name on one Indexer share an id. That is rare, since trackers refuse duplicate names, and a Refusal that matches both errs toward skipping.
 **Revisit if:** an Indexer lists distinct uploads under one name.
 
 ### Model types live in core
@@ -32,7 +32,7 @@
 ### One Want per Title
 **Chose:** a `UNIQUE` `want.title_id`; `want_add` for a Title with a Want widens that Want's Scope to the union of the old and the asked (and changes the Title's Profile) instead of refusing, which reopens it when done or cancelled. Widening only moves Parts out of `skipped`. Match onto a Title that already has a Want is refused. Match applies the Want's Scope to every Part the Title already has.
 **Over:** several Wants whose Scopes add up per Part.
-**Because:** Part state, Scope included, is per Title (see "Scope is stored as Part states"). Adding up Scopes needs to know when each Part was announced to each Want. A Want not yet matched only shows to be the same at match (no ids, a misspelt name), so match refuses there and the reason waits for an agent.
+**Because:** Part state, Scope included, is per Title (see "Scope is stored as Part states"). Adding up Scopes needs to know when each Part was announced to each Want. A Want not yet matched only shows to be the same at match (no ids, a misspelled name), so match refuses there and the reason waits for an agent.
 **Revisit if:** people want two Profiles for one film.
 
 ### New episodes join the one Want

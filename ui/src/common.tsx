@@ -377,7 +377,7 @@ export function KindTag({ kind }: { kind: Kind }) {
   return <span className="kind">{kindWord(kind)}</span>;
 }
 
-/** A Title's Tags; `onRemove` adds a button to each, `pending` greys the ones being saved. */
+/** A Title's Tags; `onRemove` adds a button to each, `pending` grays the ones being saved. */
 export function Tags(props: {
   tags: string[];
   onRemove?: (tag: string) => void;

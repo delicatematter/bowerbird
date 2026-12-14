@@ -1,6 +1,6 @@
 //! A recorded file a tidy script moved or renamed: the scan finds it again and its record
 //! follows it (#1220). Following runs before any Media path's walk, so a moved file is
-//! never marked gone, adopted again, or counted towards `too_many_gone`.
+//! never marked gone, adopted again, or counted toward `too_many_gone`.
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::fs;

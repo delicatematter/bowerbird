@@ -439,7 +439,7 @@ function Identify({ title }: { title: Title }) {
 function TagEditor({ title }: { title: Title }) {
   const [typed, setTyped] = useState("");
   const action = useAction();
-  // A new Tag shows once the server has it: it normalises what was typed ("Stand Up" is stand-up).
+  // A new Tag shows once the server has it: it normalizes what was typed ("Stand Up" is stand-up).
   const [removing, setRemoving] = useState<string[]>([]);
   useEffect(() => {
     setRemoving((before) => before.filter((tag) => title.tags.includes(tag)));
@@ -536,7 +536,7 @@ function Facts(props: {
   const show = isShow(title.kind);
   const part = show ? undefined : parts[0];
   const released = part ? releaseDates(part) : [];
-  // A film's pieces share its one Part, so one judgement.
+  // A film's pieces share its one Part, so one judgment.
   const held = show ? undefined : files[0];
   return (
     <dl className="facts">

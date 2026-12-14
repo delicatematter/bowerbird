@@ -6,9 +6,9 @@
 **Because:** the pages are a handful of routes that each read one or two operations; the libraries would outweigh the code they replace and pin us to their upgrade cadence.
 **Revisit if:** pages start sharing cached data or need nested layouts and loaders.
 
-### The Library pages through `title_list`, no virtualised grid
+### The Library pages through `title_list`, no virtualized grid
 **Chose:** 60 Titles per request with "Show more", and `content-visibility: auto` on each card.
-**Over:** loading every Title and virtualising the grid; a cursor.
+**Over:** loading every Title and virtualizing the grid; a cursor.
 **Because:** a scan adopts hundreds of films at once; paging keeps the first paint one small query, and the browser skips layout for off-screen cards without a windowing library. Offset and `total`, not a cursor: a sort by name or year would make a cursor carry (name, year, id), and "Show more" needs the total.
 **Revisit if:** someone scrolls past a few thousand cards and it drags; offset paging is fine while the list stays in the thousands.
 
@@ -56,7 +56,7 @@ The project (#369): pages read like a control panel, not a narrator. A page show
 - No sentence explains how Bowerbird works, what a page is for, or what a control does in general.
 - One word per state, the same word everywhere.
 - A count says what it counts. A reason is a short phrase with its numbers.
-- A fact that was a sentence becomes a labelled value, a table column or a short reason. When no operation gives the value, the page leaves it out and an issue asks for it.
+- A fact that was a sentence becomes a labeled value, a table column or a short reason. When no operation gives the value, the page leaves it out and an issue asks for it.
 - Empty states are one short line and one action. Buttons are a verb and an object.
 - A field may carry a hint of at most eight words when its name alone is ambiguous.
 - Kept as sentences: an error a person must act on, and a destructive action's consequence in one line.
@@ -67,7 +67,7 @@ This says what a page shows. How to word it: [writing.md](../conventions/writing
 `ui/scripts/copy-check.mjs` runs in CI after the UI build and fails on any string in `ui/src` over twelve words that `ui/scripts/copy-allow.json` does not list with a reason. It also fails on a string of three words or more that reads as prose (a full stop, a joining word, an aside, a verb from a short list): short sentences slipped past the length limit, and narration is mostly short. `--max 5 --list` prints the copy inventory. It also fails on page text naming an operation, and on any read of a `hint`. It sees one literal at a time, so a sentence built with `+` or `.join` slips past it. It also holds page text and every tooltip to the writing guide's swap table and tooltip length ([writing.md](../conventions/writing.md#the-check)).
 
 ### Settings subpages edit through Fields and one Draft
-**Chose:** `ui/src/fields.tsx` draws an input per Field shape, labelled with its YAML key; a nested key sits under its group as YAML nests it, the group and section named in words ("Rate limit", `groupWords`) and so is a choice's value (`choiceWords`: `radarr_metadata` reads "Radarr's metadata service", the stored value unchanged). A Media path's empty `filesystem` choice reads Probe, as on the Add Media path form. Every edit of a subpage's own settings waits in one Draft, marked in `--changed` with a dot, until Save (top right and bottom, only while something changed) sends one `settings_save`; Enter in a field does the same. An item of a list is edited in its own form (below), which holds a Draft of its own with its own Save. Errors show beside their keys and the rest stays as typed. A link away asks once; a reload asks through the browser. Sections fold, open when a page has five or fewer. Scripts' source text stays a plain text area.
+**Chose:** `ui/src/fields.tsx` draws an input per Field shape, labeled with its YAML key; a nested key sits under its group as YAML nests it, the group and section named in words ("Rate limit", `groupWords`) and so is a choice's value (`choiceWords`: `radarr_metadata` reads "Radarr's metadata service", the stored value unchanged). A Media path's empty `filesystem` choice reads Probe, as on the Add Media path form. Every edit of a subpage's own settings waits in one Draft, marked in `--changed` with a dot, until Save (top right and bottom, only while something changed) sends one `settings_save`; Enter in a field does the same. An item of a list is edited in its own form (below), which holds a Draft of its own with its own Save. Errors show beside their keys and the rest stays as typed. A link away asks once; a reload asks through the browser. Sections fold, open when a page has five or fewer. Scripts' source text stays a plain text area.
 **Over:** a form per page; saving each field as it changes.
 **Because:** the project (#389): everything a field, keys as in YAML, one Save; group names (#842) and choice values (#872) in words, leaf keys as in YAML. Folding keeps a page with many sections within a few screens. Built-in Profiles show as rows too: saving one makes a Config Profile of its id.
 **Revisit if:** a key needs an input its shape does not give (a duration typed as `1h`); then a shape, not a page.
@@ -198,8 +198,8 @@ A list of things (Media paths, Profiles, Jellyfin servers, Schedules, users) is 
 ### A held film's upgrade word comes from `title_get`
 **Chose:** beside the Profile, one word from `title_get`'s `wants_better` and `level`: Upgrade or Top; none without a Profile or with nothing looked for.
 **Over:** the page judging the file against the Profile's Levels.
-**Because:** the judgement is the comb's (`CompiledProfile::wants_better`), and a page copy would drift.
-**Revisit if:** the page needs the judgement of a Profile the Title does not have.
+**Because:** the judgment is the comb's (`CompiledProfile::wants_better`), and a page copy would drift.
+**Revisit if:** the page needs the judgment of a Profile the Title does not have.
 
 ### A show's page reads its seasons' Parts as they open
 **Chose:** `title_get` serves every season's counts and `bytes`, and Parts and their files only when asked: `seasons` reads just those seasons, `held_or_wanted` each season with a Part not `skipped`. The Title page asks `held_or_wanted`, folds two or more seasons served without Parts into one row, and reads a season's Parts when it opens.

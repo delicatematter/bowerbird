@@ -698,7 +698,7 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn a_pause_is_honoured_until_it_ends_and_spares_other_services() {
+    async fn a_pause_is_honored_until_it_ends_and_spares_other_services() {
         let limiter = limiter(RateLimit::INDEXER);
         let busy = key("busy");
         limiter.pause(&busy, Some(Duration::from_secs(120))).await;

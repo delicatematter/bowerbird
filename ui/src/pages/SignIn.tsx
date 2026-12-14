@@ -4,7 +4,7 @@ import { agent, consent, setup, signIn, startOidc } from "../auth";
 import { ErrorBox, Loading, toOperationError, useAction, useLoad } from "../common";
 import type { SessionState, User } from "../types";
 
-/** A small centred card: the pages shown before the app. */
+/** A small centered card: the pages shown before the app. */
 function Card({ title, children }: { title: string; children: ReactNode }) {
   return (
     <main className="sign-in">

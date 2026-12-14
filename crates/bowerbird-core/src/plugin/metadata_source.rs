@@ -17,7 +17,7 @@ pub trait MetadataSource: Send + Sync {
     ) -> BoxFuture<'a, Result<Vec<TitleMetadata>, OperationError>>;
 
     /// `not_found` when no Title of this Kind has these ids. The Kind picks the
-    /// catalogue: a source may number films and shows separately.
+    /// catalog: a source may number films and shows separately.
     fn lookup<'a>(
         &'a self,
         kind: Kind,

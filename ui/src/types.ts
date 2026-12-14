@@ -794,7 +794,7 @@ export type ListedTracker = {
 };
 
 /**
- * One release as a site reports it. Read with unknown fields refused, so a misspelt
+ * One release as a site reports it. Read with unknown fields refused, so a misspelled
  * field fails the page instead of passing as absent. Every field is optional here: the
  * contract check, not serde, drops a Listing that lacks a required one.
  */

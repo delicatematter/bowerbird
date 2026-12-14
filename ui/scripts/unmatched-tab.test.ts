@@ -5,7 +5,7 @@ import { unmatchedAddress } from "../src/unmatched-tab.ts";
 import { unmatchedWords } from "../src/words.ts";
 
 test("the head counts only what is there", () => {
-  assert.deepEqual(unmatchedWords({ files: 7, picks: 1, notFound: 0 }), ["1 to pick", "7 not recognised"]);
+  assert.deepEqual(unmatchedWords({ files: 7, picks: 1, notFound: 0 }), ["1 to pick", "7 not recognized"]);
   assert.deepEqual(unmatchedWords({ files: 0, picks: 0, notFound: 0 }), []);
 });
 

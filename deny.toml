@@ -30,7 +30,7 @@ exceptions = [
     { crate = "tiny-keccak", allow = ["CC0-1.0"] },
 ]
 
-# Our own crates are publish = false; their licence is still open (#1, unknown 3).
+# Our own crates are publish = false.
 private = { ignore = true }
 
 [bans]

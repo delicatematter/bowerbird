@@ -142,7 +142,7 @@ impl Observability {
         }
         let metrics = builder()?.install_recorder()?;
         // Registered, so they render empty before their first sample. Not the HTTP one: its
-        // series are per method, and an unlabelled one would stay at 0.
+        // series are per method, and an unlabeled one would stay at 0.
         let _ = metrics::histogram!("bowerbird_operation_duration_seconds");
         let _ = metrics::histogram!("bowerbird_want_placed_seconds");
         metrics::gauge!("bowerbird_build_info", "version" => env!("CARGO_PKG_VERSION")).set(1.0);

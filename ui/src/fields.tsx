@@ -260,7 +260,7 @@ export type Access = {
   media_paths?: string[];
 };
 
-/** A Field and everything under it, labelled with its YAML key. `lockedAbove`: its group says locked, so it does not. */
+/** A Field and everything under it, labeled with its YAML key. `lockedAbove`: its group says locked, so it does not. */
 export function FieldEditor({ field, access, label, lockedAbove }: { field: Field; access: Access; label?: string; lockedAbove?: boolean }) {
   const about = useId();
   if (access.shows && !access.shows(field)) return null;

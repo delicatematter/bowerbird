@@ -1151,7 +1151,7 @@ pub fn refresh_title(
 
 /// [`refresh_title`] in the caller's transaction; publish the Events after commit.
 /// `announced` is when Parts the Title lacks became known: [`Announced::Before`] at a first
-/// match, so `future` never takes a show's back catalogue.
+/// match, so `future` never takes a show's back catalog.
 fn refresh_in(
     transaction: &Connection,
     title_id: &TitleId,
@@ -1896,7 +1896,7 @@ impl Rescoped {
 
 /// Sets the Want's Scope and moves its Parts into or out of `skipped`; media files, Jobs
 /// and history stay. Every Part counts as [`Announced::Before`] from now on. A Scope with
-/// nothing missing fulfils the Want once it cannot grow.
+/// nothing missing fulfills the Want once it cannot grow.
 pub fn rescope(
     connection: &mut Connection,
     bus: &EventBus,

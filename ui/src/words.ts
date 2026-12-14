@@ -281,7 +281,7 @@ export function inClientWords(download: Pick<DownloadProgress, "progress">): str
   return download.progress > 0 ? percent(download.progress) : null;
 }
 
-/** A state word is its own signal; only trouble and off colour its pill. */
+/** A state word is its own signal; only trouble and off color its pill. */
 export type Tone = "trouble" | "off" | undefined;
 
 export const pillClass = (tone: Tone): string => (tone ? `pill pill-${tone}` : "pill");
@@ -595,25 +595,25 @@ export const UNMATCHABLE_SHORT: Record<Unmatchable, string> = {
   removed: "Title removed",
 };
 
-const notRecognised = (files: number) => `${files} not recognised`;
+const notRecognized = (files: number) => `${files} not recognized`;
 
-/** `1 to pick · 1 not found · 7 not recognised`, zeros left out. */
+/** `1 to pick · 1 not found · 7 not recognized`, zeros left out. */
 export function unmatchedWords({ files, picks, notFound }: UnmatchedCounts): string[] {
-  return [picks > 0 && `${picks} to pick`, notFound > 0 && `${notFound} not found`, files > 0 && notRecognised(files)].filter(
+  return [picks > 0 && `${picks} to pick`, notFound > 0 && `${notFound} not found`, files > 0 && notRecognized(files)].filter(
     (words): words is string => !!words,
   );
 }
 
-/** "120 known, 3 new, 2 not recognised": what one Media path's scan found. */
+/** "120 known, 3 new, 2 not recognized": what one Media path's scan found. */
 export function scanWords(scan: { adopted: number; known: number; unmatched: number; gone: number }): string {
   return [`${scan.known} known`, scanNews(scan)].filter(Boolean).join(", ");
 }
 
-/** What a scan found besides files already known: "2 new, 1 not recognised"; empty when nothing. */
+/** What a scan found besides files already known: "2 new, 1 not recognized"; empty when nothing. */
 export function scanNews(scan: { adopted: number; unmatched: number; gone: number }): string {
   const words = [];
   if (scan.adopted > 0) words.push(`${scan.adopted} new`);
-  if (scan.unmatched > 0) words.push(notRecognised(scan.unmatched));
+  if (scan.unmatched > 0) words.push(notRecognized(scan.unmatched));
   if (scan.gone > 0) words.push(`${scan.gone} gone from disk`);
   return words.join(", ");
 }
@@ -1098,7 +1098,7 @@ const STEP_WORDS: Record<string, string> = {
   refuse: "Refused",
   replace: "Replaced",
   verify: "Checked",
-  matcher: "Recognised",
+  matcher: "Recognized",
   "media path choice": "Media path",
   "placement script": "Media path",
   library: "Library",

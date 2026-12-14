@@ -60,7 +60,7 @@ fn library_scan(e: Engine) -> Work {
             let said = [
                 (adopted, "new"),
                 (gone, "gone from disk"),
-                (unmatched, "not recognised"),
+                (unmatched, "not recognized"),
                 (refused, "refused"),
             ]
             .iter()

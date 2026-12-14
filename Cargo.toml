@@ -92,7 +92,7 @@ unicode-normalization = "0.1"
 url = "2"
 webpki-root-certs = "1"
 zeroize = "1"
-# Defaults pull zstd-sys (C) and bzip2 (licence); deflate is all video zips use.
+# Defaults pull zstd-sys (C) and bzip2 (license); deflate is all video zips use.
 zip = { version = "9.9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 [workspace.lints.rust]

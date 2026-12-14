@@ -287,7 +287,7 @@ fn message<T: serde::Serialize>(value: &T, name: &str) -> Option<SseEvent> {
     match SseEvent::default().event(name).json_data(value) {
         Ok(message) => Some(message),
         Err(error) => {
-            tracing::error!(%error, name, "serialising a live message");
+            tracing::error!(%error, name, "serializing a live message");
             None
         }
     }

@@ -73,7 +73,7 @@ export function useUnmatched(): UnmatchedCounts {
   return { files, picks: pickCount, notFound: notFoundCount, total: ready ? files + pickCount + notFoundCount : undefined };
 }
 
-/** The Library's Unmatched tab: its row of tabs and filters, then To pick, Not found and Not recognised. */
+/** The Library's Unmatched tab: its row of tabs and filters, then To pick, Not found and Not recognized. */
 export function UnmatchedTab({ tabs }: { tabs: ReactNode }) {
   return (
     <>
@@ -83,7 +83,7 @@ export function UnmatchedTab({ tabs }: { tabs: ReactNode }) {
       </div>
       <Picks />
       <NotFound />
-      <Unrecognised />
+      <Unrecognized />
     </>
   );
 }
@@ -143,7 +143,7 @@ function Filters() {
 }
 
 /** What the last scans could not place, a page at a time, by place and reason. */
-function Unrecognised() {
+function Unrecognized() {
   const { query } = useLocation();
   const filter = useFilter();
   const place = query.get("place") ?? "";
@@ -172,7 +172,7 @@ function Unrecognised() {
   return (
     <div className="panel">
       <div className="panel-head">
-        <h2>Not recognised</h2>
+        <h2>Not recognized</h2>
         <span className="muted">{total}</span>
       </div>
       {items.length === 0 ? (
@@ -196,7 +196,7 @@ function Unrecognised() {
   );
 }
 
-/** Films and shows taken in from disk whose name fits several in the catalogue. */
+/** Films and shows taken in from disk whose name fits several in the catalog. */
 function Picks() {
   const { query } = useLocation();
   const page = usePage();
@@ -395,7 +395,7 @@ export function guess(path: string): { name: string; year: string; kind: Kind } 
   return { name, year, kind: episode ? "show" : "film" };
 }
 
-/** Search the catalogue as on the add page, searching at once for the first guess, and pick. */
+/** Search the catalog as on the add page, searching at once for the first guess, and pick. */
 export function TitleSearch(props: {
   kinds: Kind[];
   first: { kind: Kind; name: string; year: string };

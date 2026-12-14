@@ -21,7 +21,7 @@ export const ruleOf = (kind: RuleKind, typed: string): PlacementRule => {
   return tags.length > 0 ? { kind, tags } : { kind };
 };
 
-/** `list` with the item at `index` swapped with its neighbour `by` away. */
+/** `list` with the item at `index` swapped with its neighbor `by` away. */
 export function moved<T>(list: T[], index: number, by: -1 | 1): T[] {
   const to = index + by;
   const next = [...list];

@@ -42,7 +42,7 @@ function Source({ sources, which }: { sources: MetadataSettings; which: "films" 
   );
 }
 
-/** Each source as a labelled value, and TMDB's notice: the Metadata subpage's credit. */
+/** Each source as a labeled value, and TMDB's notice: the Metadata subpage's credit. */
 export function MetadataNotice() {
   const sources = useSources();
   if (!sources) return null;
@@ -63,7 +63,7 @@ export function MetadataNotice() {
   );
 }
 
-/** One quiet line under metadata results: each source as a labelled value, and TMDB's notice. */
+/** One quiet line under metadata results: each source as a labeled value, and TMDB's notice. */
 export function MetadataLine() {
   const sources = useSources();
   if (!sources) return null;

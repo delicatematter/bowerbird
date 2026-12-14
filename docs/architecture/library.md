@@ -4,7 +4,7 @@
 **Chose:** a film folder's name decides title and year; a folder named exactly `Title (Year)` is read as written, others go through the Parser; the file name fills in only what the folder lacks.
 **Over:** parsing the file name first, as for a Download.
 **Because:** Radarr picked these folder names from TMDB, so they are the cleanest names on disk. The Parser treats `.` as a separator, which breaks `Mr. Smith`.
-**Revisit if:** Media paths arrive that were not organised by Radarr.
+**Revisit if:** Media paths arrive that were not organized by Radarr.
 
 ### An id in a folder name names the Title
 **Chose:** the scan reads `[tmdbid-1]`, `[imdbid-tt1]`, `[tvdbid-1]`, `{tmdb-1}`, `{imdb-tt1}` and `{tvdb-1}` in a film or show folder's name, any case (`folder_id`). The first one counts, every one leaves the name. Only a Title carrying that id is the same, never one that merely shares the name, and the worker matches it by one lookup. The source judges whether the id fits the Kind: an IMDb id on a show is looked up like any (TMDB's `find`, Skyhook's `imdb:` search), and one the source does not know is a match attempt with its reason.
@@ -20,8 +20,8 @@
 
 ### What the name cannot place is looked at inside
 **Chose:** for a new film whose names give no title or year, read the container's headers (Matroska segment title and tags, MP4 `©nam`/`©day`, `IMDB`/`TMDB` tags), then `<stem>.nfo` or `movie.nfo`; a written title and year win as a pair. A written title with no space (a release name) goes through the Parser; one with spaces is read as written. A written year counts only beside a written title or id. Every new film's ids are read too, so a translated name joins the Title that has them. Known files are not read again for clues.
-**Over:** listing it unrecognised; asking TMDB by the file's name; reading every file each scan; parsing every written title.
-**Because:** a person's library has files named by hand (`stirb.langsam.mkv`) that a tagger or Kodi labelled; headers and a small text file cost milliseconds, a metadata search per file costs the rate limit. Show episodes are not looked at: their folder already names the show. Segment titles are often release names, but the Parser cuts `Death Race 2000` at its "year" and drops the dot of `Mr. Smith`. A phone stamps `©day` on every home video, so a year alone would adopt them as films.
+**Over:** listing it unrecognized; asking TMDB by the file's name; reading every file each scan; parsing every written title.
+**Because:** a person's library has files named by hand (`stirb.langsam.mkv`) that a tagger or Kodi labeled; headers and a small text file cost milliseconds, a metadata search per file costs the rate limit. Show episodes are not looked at: their folder already names the show. Segment titles are often release names, but the Parser cuts `Death Race 2000` at its "year" and drops the dot of `Mr. Smith`. A phone stamps `©day` on every home video, so a year alone would adopt them as films.
 **Revisit if:** files with neither tags nor `.nfo` stay a large share of `no_year`.
 
 ### An adopted file's resolution and Header: the name's, else the picture's
@@ -96,8 +96,8 @@
 **Because:** a quiet scan logs no Event, so after a restart the Event showed an older scan, and a quiet scan by hand left no trace anywhere. The row holds the scan's own counts. A copy in memory is a second answer that a restart forgets. The path keeps a Media path moved elsewhere from showing the old place's scan.
 **Revisit if:** pages need more than the last scan per Media path.
 
-### Free space is read when asked, and never totalled
-**Chose:** `media_path_list` and `/metrics` read each Media path's free and total bytes through one `statvfs` read (`gauges::spaces`) on every call, 2 s at most, skipping a path whose earlier read has run past that (`Statting`, one per process); nothing is stored. The top-level `held` totals Titles, files and bytes; no free space is totalled.
+### Free space is read when asked, and never totaled
+**Chose:** `media_path_list` and `/metrics` read each Media path's free and total bytes through one `statvfs` read (`gauges::spaces`) on every call, 2 s at most, skipping a path whose earlier read has run past that (`Statting`, one per process); nothing is stored. The top-level `held` totals Titles, files and bytes; no free space is totaled.
 **Over:** storing the last reading; a total of free space.
 **Because:** a stored reading is stale the moment a download lands, and a hung mount must not hang the page. Two Media paths on one filesystem or one ZFS pool report the same free bytes, under different filesystem ids for datasets, so a sum would count the room twice.
 **Revisit if:** people want a Library-wide free figure; it needs the pool, not the path.
@@ -213,7 +213,7 @@
 ### A removed Title asked for again adopts its kept files at once
 **Chose:** asking for a removed Title again (`want_add`, or a match onto it) makes each of its gone rows live again, in the same transaction, through the one `want::bring_back`, when the Guard finds at its path a regular file of the recorded size that no other Title's live row holds (`media_file::adopt_kept`). Its Part goes `available` and the path leaves the unmatched list. Any other file there is a stranger's.
 **Over:** the Placer taking a gone row's path as the Part's own; scanning the Title's folders at `want_add`.
-**Because:** otherwise the kept files read `removed` until the next scan, and a fresh Release under the same name is refused by the Guard, so every Part needs help (#1233). Recognising them only at Place still downloads what is held; a scan reads a whole Media path to settle one Title.
+**Because:** otherwise the kept files read `removed` until the next scan, and a fresh Release under the same name is refused by the Guard, so every Part needs help (#1233). Recognizing them only at Place still downloads what is held; a scan reads a whole Media path to settle one Title.
 **Revisit if:** files a removal kept are often changed on disk before the Title is asked for again; #1220's pairing by size and header could judge them then.
 
 ### What exists keeps its folder; what Bowerbird makes has the year

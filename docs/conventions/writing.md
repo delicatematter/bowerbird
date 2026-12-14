@@ -61,7 +61,7 @@ Two examples, from Settings:
 | the majority of | most |
 | therefore | so |
 | therefore | so |
-| utilise | use |
+| utilize | use |
 | utilize | use |
 | verify | check |
 

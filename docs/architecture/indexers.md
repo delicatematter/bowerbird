@@ -137,7 +137,7 @@
 **Chose:** no `download_factor`, `upload_factor`, `flags` or `seed_rule` (#1228: only the Tracker states a seeding rule).
 **Over:** carrying a site's freeleech and internal/scene marks in case a rule wants them.
 **Because:** nothing judges them. A script still filling a removed field is refused, naming it.
-**Revisit if:** a stated behaviour prefers freeleech or internal releases.
+**Revisit if:** a stated behavior prefers freeleech or internal releases.
 
 ### A Tracker One season search asks for packs, then episodes ([#550](https://github.com/delicatematter/bowerbird/issues/550))
 **Chose:** category `Season` with `Season 2%`, and once its pages run out, category `Episode` with `S02E%`, as Sonarr@5c6c271 does.
@@ -169,7 +169,7 @@
 **Revisit if:** a source's key is short or dashed; a real site's id looks like a key: name it in `as_is`, never loosen the look.
 
 ### Fixtures from a real tracker: recorded once, scrubbed, or written by hand
-**Chose:** a fixture is either taken from `indexer_response` after one call a person chose, under the script's Rate limit, then put through the Fixture scrubber and labelled recorded with its date; or written by hand from the header's source and said so in the folder's README. `tests/fixtures.rs` holds every fixture's hosts to the script's `url` and `hosts`. Tests never call a real site.
+**Chose:** a fixture is either taken from `indexer_response` after one call a person chose, under the script's Rate limit, then put through the Fixture scrubber and labeled recorded with its date; or written by hand from the header's source and said so in the folder's README. `tests/fixtures.rs` holds every fixture's hosts to the script's `url` and `hosts`. Tests never call a real site.
 **Over:** recording fixtures in CI or in tests.
 **Because:** a tracker bans an account, not a test run, so every real call is one a person chose.
 
@@ -200,7 +200,7 @@
 **Revisit if:** a site changes its ids for the same torrent.
 
 ### A Listing that breaks the contract is dropped; a page mostly dropped fails
-**Chose:** each Listing is checked field by field and dropped with a reason (counted in `feed_list`, `indexer_test` and `bowerbird_indexer_listings_dropped_total`); a misspelt field, a script error or more than half the Listings dropped fails the whole page, so nothing from it is judged. A Feed page not newest first fails the poll; each page is checked alone.
+**Chose:** each Listing is checked field by field and dropped with a reason (counted in `feed_list`, `indexer_test` and `bowerbird_indexer_listings_dropped_total`); a misspelled field, a script error or more than half the Listings dropped fails the whole page, so nothing from it is judged. A Feed page not newest first fails the poll; each page is checked alone.
 **Over:** passing what parses; sorting a Feed quietly; checking across pages, which failed every poll of a busy site paged by number, whose next page repeats the last Listings of this one (#422).
 **Because:** `Read::page` stops at the first older Release, so an unsorted page would end polls early in silence, and a script out of step with its site should be loud, not thin. A repeat across pages is harmless: `Read::page` drops it by id.
 **Revisit if:** a site legitimately mixes good rows with many it cannot describe.

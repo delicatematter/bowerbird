@@ -340,7 +340,7 @@ async fn a_want_matched_to_a_removed_title_adopts_its_kept_file() {
     )
     .unwrap();
 
-    // Misspelt, so it names a Title of its own until the match.
+    // Misspelled, so it names a Title of its own until the match.
     let asked = json!({"kind": "show", "name": "Mos Lane", "year": 2019, "profile_id": "top"});
     let want = h.call("want_add", asked).await;
     let matched = json!({"want_id": want["id"], "tmdb_id": 7});

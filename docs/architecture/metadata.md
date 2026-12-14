@@ -80,7 +80,7 @@ TMDB's terms (read once at themoviedb.org/api-terms-of-use, 2026-12-12) ask for 
 ### One HTTP client for every Metadata source
 **Chose:** `bowerbird_http::MetadataClient` holds what the three sources share: the File cache keyed by URL without the credential, the Rate limit, the count of requests sent, and failures named for the source. A source keeps its address, its key (`SourceKey`) and its parsing.
 **Over:** a copy per source (they had drifted: TMDB mapped a refusal differently); a trait per source.
-**Because:** nothing differs between the three but the credential, which is data, not behaviour.
+**Because:** nothing differs between the three but the credential, which is data, not behavior.
 **Revisit if:** a source needs more than a GET answering JSON.
 
 ### One `tmdb.api_key` takes either TMDB key, told apart by shape
@@ -192,7 +192,7 @@ Neither Skyhook nor Radarr's metadata service publishes terms for other apps. Bo
 **Revisit if:** the Media path choice must work across sources.
 
 ### One rate-limit key per Metadata source; a 5xx pauses each
-**Chose:** every Metadata source, TMDB included, calls under `RateLimitKey::Metadata(name)` and counts waits in one metric labelled by `source`. A 5xx pauses any of them as a 429 would (Retry-After if sent, else a minute).
+**Chose:** every Metadata source, TMDB included, calls under `RateLimitKey::Metadata(name)` and counts waits in one metric labeled by `source`. A 5xx pauses any of them as a 429 would (Retry-After if sent, else a minute).
 **Over:** TMDB on its own key, where a 5xx came back as a plain error and the next call went at once.
 **Because:** a source that fails with a 5xx is rarely back in the next second, and asking again only adds load; one rule means a new source picks no path and a dashboard asks one query.
 **Revisit if:** TMDB 5xx turn out to be one-offs that a minute's pause makes worse than a retry.

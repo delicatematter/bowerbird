@@ -267,7 +267,7 @@ async fn the_client_reads_a_real_qbittorrent() {
         "deleted"
     );
 
-    // One failure counts towards qBittorrent's ban; the client tries no second.
+    // One failure counts toward qBittorrent's ban; the client tries no second.
     let (refused, _c) = live.client("bowerbird-live", "wrong");
     for _ in 0..2 {
         let error = refused

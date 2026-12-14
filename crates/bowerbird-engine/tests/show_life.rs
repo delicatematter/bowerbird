@@ -554,9 +554,9 @@ async fn an_upgrade_removes_the_old_files_only_after_the_new_are_in() {
         show.search(&["S01E02.1080p"]).await,
         names(&["S01E02.1080p"])
     );
-    let neighbours = ["S01E01", "S01E03", "S01E04", "S01E05"];
+    let neighbors = ["S01E01", "S01E03", "S01E04", "S01E05"];
     let inodes = |show: &Show| -> Vec<u64> {
-        placed(&neighbours, "720p")
+        placed(&neighbors, "720p")
             .iter()
             .map(|path| {
                 let path = show.path("shows").join(path);
@@ -566,11 +566,11 @@ async fn an_upgrade_removes_the_old_files_only_after_the_new_are_in() {
     };
     let before = inodes(&show);
     show.complete(&[("S01E02", Video::FullHd)]).await;
-    let mut expected = placed(&neighbours, "720p");
+    let mut expected = placed(&neighbors, "720p");
     expected.push(episode(1, "S01E02", "1080p"));
     expected.sort();
     assert_eq!(show.tree(), expected);
-    assert_eq!(inodes(&show), before, "the neighbours are the same files");
+    assert_eq!(inodes(&show), before, "the neighbors are the same files");
     let old = episode(1, "S01E02", "720p");
     assert_eq!(
         show.seen(),
@@ -583,7 +583,7 @@ async fn an_upgrade_removes_the_old_files_only_after_the_new_are_in() {
     assert_eq!(show.tree(), placed(&all, "1080p"));
     let seen = show.seen();
     let destinations: Vec<&str> = seen.iter().map(|(to, _)| to.as_str()).collect();
-    assert_eq!(destinations, placed(&neighbours, "1080p"));
+    assert_eq!(destinations, placed(&neighbors, "1080p"));
     for (to, tree) in &seen {
         let old = to.replace("1080p", "720p");
         assert!(tree.contains(&old), "{old} was gone before {to} was placed");

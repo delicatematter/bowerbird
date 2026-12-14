@@ -24,7 +24,7 @@ Below are only the rules that change how code is written here. Clippy enforces w
 - Gate: `cargo clippy --all-targets --all-features -- -D warnings`. A warning is a failure, so nothing rots.
 - `cargo fmt`, stock rustfmt, no `rustfmt.toml`: formatting is never a review topic.
 - Lints live in root `[workspace.lints]`; members set `lints.workspace = true`. Relax with `#[allow(lint, reason = "...")]`, never by weakening the workspace entry.
-- `cargo deny check` in CI: a dependency with a bad licence or a known advisory fails the build.
+- `cargo deny check` in CI: a dependency with a bad license or a known advisory fails the build.
 - Stable Rust only, no `#![feature]`: the pinned stable toolchain must build it.
 
 ## Errors and panics

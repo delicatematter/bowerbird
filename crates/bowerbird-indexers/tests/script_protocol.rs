@@ -735,7 +735,7 @@ source: |
     }
 }
 
-const MISSPELT: &str = r#"
+const MISSPELLED: &str = r#"
 source: |
   fn feed_request(feed) { #{ url: url(feed.url, "api/latest") } }
   fn parse(response) {
@@ -767,13 +767,13 @@ async fn a_page_failing_the_contract_fails_closed_with_its_reason() {
     let changed = Some(FailingCause::Changed);
     let cases = [
         (
-            MISSPELT,
+            MISSPELLED,
             ErrorKind::Unavailable,
             changed,
             "unknown field `seeder`",
         ),
         (
-            &MISSPELT.replace("seeder: 5", "download_factor: 0.0"),
+            &MISSPELLED.replace("seeder: 5", "download_factor: 0.0"),
             ErrorKind::Unavailable,
             changed,
             "download_factor: 0.0: unknown field `download_factor`",
@@ -809,7 +809,7 @@ async fn a_page_failing_the_contract_fails_closed_with_its_reason() {
 /// #1228 removed the Listing's `seed_rule`: only the Tracker states a seeding rule.
 #[tokio::test]
 async fn a_listing_still_filling_seed_rule_is_refused_naming_it() {
-    let script = MISSPELT.replace("seeder: 5", "seed_rule: #{ min_hours: 72.0 }");
+    let script = MISSPELLED.replace("seeder: 5", "seed_rule: #{ min_hours: 72.0 }");
     let run = Run::new(&[("other", &script)]).await;
     let error = run.indexer("other").feed_page(None).await.unwrap_err();
     assert_eq!(error.kind, ErrorKind::Unavailable, "{error:?}");
@@ -839,7 +839,7 @@ async fn a_broken_script_names_the_field_and_value() {
         })
         .unwrap()
     };
-    let misspelt = yaml(
+    let misspelled = yaml(
         public
             .source
             .replace("seeders: row.seeds", "seeder: row.seeds"),
@@ -850,7 +850,7 @@ async fn a_broken_script_names_the_field_and_value() {
     ));
     let cases = [
         (
-            misspelt,
+            misspelled,
             "script other: parse: listing 0, seeder: 12: unknown field `seeder`",
         ),
         (

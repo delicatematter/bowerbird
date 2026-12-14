@@ -633,7 +633,7 @@ pub(crate) fn start_in(
             hold(transaction, &id, part_id)?;
             if state == PartState::Missing {
                 want::set_part_state(transaction, part_id, PartState::Searching)?;
-                // A Feed's Job judges only what it offered, not the Part's back catalogue.
+                // A Feed's Job judges only what it offered, not the Part's back catalog.
                 if offered.is_empty() {
                     want::set_asked(transaction, part_id, false)?;
                 }

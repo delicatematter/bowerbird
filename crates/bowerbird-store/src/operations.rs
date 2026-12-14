@@ -377,7 +377,7 @@ impl WantAdd {
             None if want.title.profile_id.is_none() => Some(self.new_want_profile(context).await?),
             None => None,
         };
-        // A Scope with nothing missing fulfils the Want: its Title takes the Profile all the same.
+        // A Scope with nothing missing fulfills the Want: its Title takes the Profile all the same.
         if let Some(profile_id) = new_profile {
             let (set, change) = (self.set_profile_of)(want.id.clone(), profile_id, by).await?;
             said.extend(change);
@@ -721,7 +721,7 @@ impl Operation for WantRescope {
     const NAME: &'static str = "want_rescope";
     const DESCRIPTION: &'static str = "Change which Parts a Want covers. Parts outside become \
         skipped, Parts back inside take their real state; media files, Jobs and history stay. \
-        A Scope with nothing missing that cannot grow fulfils the Want. Use plan to see which \
+        A Scope with nothing missing that cannot grow fulfills the Want. Use plan to see which \
         Parts would move. The Scope it has already, moving no Part, changes nothing: `change` \
         null.";
     type Input = WantRescopeInput;

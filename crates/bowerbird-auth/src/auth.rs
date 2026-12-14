@@ -449,7 +449,7 @@ mod tests {
             .sign_in(email("root@root.local"), "root".into())
             .await
             .unwrap();
-        assert!(root.is_some(), "the email is normalised");
+        assert!(root.is_some(), "the email is normalized");
         let again = auth
             .setup(email("eve@example.com"), None, "correct horse".into())
             .await

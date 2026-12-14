@@ -90,7 +90,7 @@ fn show(name: &str, year: u16, tmdb_id: u64, episodes: &[(u32, u32)]) -> TitleMe
 
 /// Two films called Dune years apart; two called Halloween the same year; Die Hard, which
 /// an IMDb id finds whatever the file is called; two shows called Copper Street.
-fn catalogue() -> Arc<dyn MetadataSource> {
+fn catalog() -> Arc<dyn MetadataSource> {
     Arc::new(FakeMetadataSource {
         titles: vec![
             film("Dune", 2021, 438_631, "tt1160419"),
@@ -113,7 +113,7 @@ fn catalogue() -> Arc<dyn MetadataSource> {
 struct Harness {
     world: World,
     settings: EngineSettings,
-    catalogue: Arc<dyn MetadataSource>,
+    catalog: Arc<dyn MetadataSource>,
 }
 
 impl std::ops::Deref for Harness {
@@ -135,14 +135,14 @@ impl Harness {
         Self {
             world,
             settings,
-            catalogue: catalogue(),
+            catalog: catalog(),
         }
     }
 
     /// A fresh Engine over the same store, as after a restart.
     fn engine(&self) -> Engine {
         let plugins = Plugins {
-            metadata_source: self.catalogue.clone(),
+            metadata_source: self.catalog.clone(),
             download_client: None,
             ..self.world.plugins()
         };
@@ -154,7 +154,7 @@ impl Harness {
         bowerbird_engine::register(&mut registry, engine, &self.store).unwrap();
         bowerbird_metadata::register(
             &mut registry,
-            &self.catalogue,
+            &self.catalog,
             &self.store,
             &self.bus,
             &self.library_config,
@@ -431,7 +431,7 @@ async fn a_folder_id_is_looked_up_and_placed_and_the_plain_folder_takes_the_firs
         },
         sent: AtomicU64::new(0),
     });
-    h.catalogue = source.clone();
+    h.catalog = source.clone();
     let engine = h.engine();
     let plain = h.adopt("Halloween", 2007, ExternalIds::default()).await;
     engine.match_adopted_at(now()).await.unwrap();
@@ -549,7 +549,7 @@ async fn a_large_library_fills_in_within_minutes_and_wants_still_go_first() {
             &format!("tt{}", 9_000_000 + n),
         ));
     }
-    h.catalogue = Arc::new(Uncached {
+    h.catalog = Arc::new(Uncached {
         source: FakeMetadataSource { titles },
         sent: AtomicU64::new(0),
     });
@@ -616,7 +616,7 @@ async fn a_pause_holds_adopted_titles_until_it_ends_not_an_hour() {
         refused: AtomicU64::new(0),
         paused_until: AtomicI64::new(0),
     });
-    h.catalogue = source.clone();
+    h.catalog = source.clone();
     let mut ids = Vec::new();
     for n in 0..30 {
         ids.push(
