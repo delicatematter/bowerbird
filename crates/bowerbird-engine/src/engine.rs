@@ -2467,6 +2467,7 @@ impl Engine {
             parts: Some(chosen.held.clone()),
             events: vec![event],
             alternatives: Alternatives::Set(others),
+            starts: let_go_starts(&job.part_ids, chosen, &judged),
             ..ended(Stage::Fetch, JobState::Running, PartState::Searching, steps)
         }
     }
@@ -5211,6 +5212,27 @@ pub(crate) fn failing_cause(error: &OperationError) -> Option<FailingCause> {
         return Some(FailingCause::Refused);
     }
     error.indexer_failing
+}
+
+/// Parts the chosen Release leaves out start one Job on the other accepted Releases, with
+/// no new search (#465). One group, unlike the replace path's one per Part, so two Jobs
+/// never take the same double. `None` when `chosen` holds every Part, or nothing else
+/// fits the rest. #1339: the new Job says they came from the Feed.
+fn let_go_starts(job_parts: &[PartId], chosen: &Judged, judged: &[Judged]) -> Option<Starts> {
+    let left: Vec<PartId> = (job_parts.iter())
+        .filter(|part| !chosen.held.contains(part))
+        .cloned()
+        .collect();
+    let offered: Vec<Release> = (judged.iter())
+        .filter(|other| other.outcome == StepOutcome::Accepted)
+        .filter(|other| other.held.iter().any(|part| left.contains(part)))
+        .filter(|other| !other.held.iter().any(|part| chosen.held.contains(part)))
+        .map(|other| other.release.clone())
+        .collect();
+    (!offered.is_empty()).then(|| Starts {
+        groups: vec![left],
+        offered,
+    })
 }
 
 /// A show's Part as its Numbering names it in releases: season and number, air date, or

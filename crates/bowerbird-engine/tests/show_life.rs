@@ -486,10 +486,11 @@ async fn a_pack_missing_an_episode_places_the_rest_and_a_later_search_finds_it()
 #[tokio::test]
 async fn a_double_episode_file_serves_both_parts() {
     let mut show = Show::new(5, false).await;
-    // Covering the most wanted episodes, the double beats the single (BEHAVIORS.md 4.3).
+    // Covering the most wanted episodes, the double is chosen first (BEHAVIORS.md 4.3); the
+    // single then fills its own episode (4.7).
     assert_eq!(
         show.search(&["S01E01.1080p", "S01E04E05.1080p"]).await,
-        names(&["S01E04E05.1080p"])
+        names(&["S01E04E05.1080p", "S01E01.1080p"])
     );
     show.complete(&[("S01E04E05", Video::FullHd)]).await;
 
@@ -503,7 +504,7 @@ async fn a_double_episode_file_serves_both_parts() {
     assert_eq!(
         show.states().await,
         [
-            "S01E01 missing",
+            "S01E01 downloading",
             "S01E02 missing",
             "S01E03 missing",
             "S01E04 available",

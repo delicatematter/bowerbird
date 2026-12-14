@@ -144,6 +144,10 @@ A pull request that changes a behavior edits its statement here. Under each stat
 - **4.6** When something better than what you have turns up, Bowerbird waits a short while from when it was published. It collects what else appears, then chooses among them. One published long ago is chosen at once. A wait survives a restart.
   - Tests: `it_collects_until_choose_after_from_the_first_better_release`; `a_want_added_after_the_release_chooses_at_once`; `a_restart_while_collecting_chooses_on_time` (`crates/bowerbird-engine/tests/choosing.rs`)
   - Code: `job::collect`, `CompiledProfile::choose_after_seconds`
+- **4.7** A season search can find single episodes instead of a pack. Bowerbird then takes one for each missing episode it found, from that one search. A single you pick by hand does the same.
+  - Tests: `a_season_of_single_episodes_takes_each_from_one_search` (`crates/bowerbird-engine/tests/anime.rs`); `a_double_episode_file_serves_both_parts` (`crates/bowerbird-engine/tests/show_life.rs`)
+  - Code: `let_go_starts` (`bowerbird-engine/src/engine.rs`)
+  - Mutated: no Jobs started for the episodes the chosen release leaves out
 
 ## 5. Downloading and placing files
 
