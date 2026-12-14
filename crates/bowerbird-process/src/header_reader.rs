@@ -144,23 +144,23 @@ mod tests {
         );
     }
 
-    const REAL: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/real");
+    const FFMPEG: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/ffmpeg");
 
-    /// The video track's picture size, from recorded header bytes. The Matroska head
-    /// is the start of a larger file, so it is parsed past the cut-short check.
+    /// The video track's picture size, from heads a real muxer wrote. The Matroska head is
+    /// the start of a larger file, so it is parsed past the cut-short check.
     #[test]
-    fn reads_the_picture_of_real_headers() {
+    fn reads_the_picture_of_muxer_written_headers() {
         type Reader = fn(&mut BoundedFile<File>) -> Result<Container, String>;
         let cases: [(&str, Reader, u32, u32, Resolution); 2] = [
             (
-                "film-2160p-head.mkv",
+                "hevc-3840x1608-head.mkv",
                 matroska::read,
                 3840,
                 1608,
                 Resolution::P2160,
             ),
             (
-                "sample-head.mp4",
+                "hevc-1920x1080-head.mp4",
                 mp4::read,
                 1920,
                 1080,
@@ -169,7 +169,7 @@ mod tests {
         ];
         for (file, read, width, height, resolution) in cases {
             let mut head =
-                BoundedFile::new(File::open(Path::new(REAL).join(file)).unwrap()).unwrap();
+                BoundedFile::new(File::open(Path::new(FFMPEG).join(file)).unwrap()).unwrap();
             let picture = read(&mut head).unwrap().picture.unwrap();
             assert_eq!(picture, Picture { width, height }, "{file}");
             assert_eq!(picture.resolution(), resolution, "{file}");
@@ -208,8 +208,8 @@ mod tests {
         let path = dir.path().join("third.mkv");
         let failure = HeaderReader.read(&path).await.unwrap_err();
         assert_eq!(failure.to_string(), "49 B of 148 B");
-        // A head of a real file is cut short too; before its Segment it is unreadable.
-        let head = std::fs::read(Path::new(REAL).join("film-2160p-head.mkv")).unwrap();
+        // A muxer-written head is cut short too; before its Segment it is unreadable.
+        let head = std::fs::read(Path::new(FFMPEG).join("hevc-3840x1608-head.mkv")).unwrap();
         for (keep, why) in [
             (head.len(), Unchecked::CutShort),
             (20, Unchecked::Unreadable),
@@ -281,8 +281,8 @@ mod tests {
     async fn says_why_a_file_was_not_read() {
         let dir = tempfile::tempdir().unwrap();
         let avi = std::fs::read(Path::new(SYNTHETIC).join("film-1h52m-720x304.avi")).unwrap();
-        let mkv = std::fs::read(Path::new(REAL).join("film-2160p-head.mkv")).unwrap();
-        let mp4 = std::fs::read(Path::new(REAL).join("sample-head.mp4")).unwrap();
+        let mkv = std::fs::read(Path::new(FFMPEG).join("hevc-3840x1608-head.mkv")).unwrap();
+        let mp4 = std::fs::read(Path::new(FFMPEG).join("hevc-1920x1080-head.mp4")).unwrap();
         for (name, bytes) in [("film.mkv", &mp4), ("film.mp4", &avi), ("film.avi", &mkv)] {
             let path = dir.path().join(name);
             std::fs::write(&path, bytes).unwrap();
@@ -393,7 +393,7 @@ mod tests {
         }
     }
 
-    /// Every cut of a real head is refused; random damage ends in a value, never an abort.
+    /// Every cut of a muxer-written head is refused; random damage ends in a value, never an abort.
     #[test]
     fn cut_or_damaged_headers_end_in_a_value() {
         type Reader = fn(&mut BoundedFile<std::io::Cursor<Vec<u8>>>) -> Result<Container, String>;
@@ -402,8 +402,8 @@ mod tests {
             reader(&mut file)
         };
         let fixtures: [(&str, Reader); 4] = [
-            ("real/film-2160p-head.mkv", matroska::read),
-            ("real/sample-head.mp4", mp4::read),
+            ("ffmpeg/hevc-3840x1608-head.mkv", matroska::read),
+            ("ffmpeg/hevc-1920x1080-head.mp4", mp4::read),
             ("synthetic/die-hard-tagged.mkv", matroska::read),
             ("synthetic/film-1h52m-1920x800.mkv", matroska::read),
         ];
@@ -420,7 +420,7 @@ mod tests {
             assert!(read(reader, &whole).is_ok(), "{file}");
             for end in 0..whole.len() {
                 let cut = read(reader, &whole[..end]);
-                if file.starts_with("real/") {
+                if file.starts_with("ffmpeg/") {
                     assert!(cut.is_err(), "{file} cut at {end}");
                 }
             }

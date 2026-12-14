@@ -1,4 +1,4 @@
-Synthetic, not recorded: written once by the generator of the deleted Stubs crate (#436), not by a real muxer or archiver. #447 replaces them with header bytes of real files and real scene archives.
+Synthetic, not recorded: written once by the generator of the deleted Stubs crate (#436), not by a real muxer or archiver. #447 replaces them with headers written by a real muxer and real scene archives.
 
 | File | What it is |
 |---|---|
