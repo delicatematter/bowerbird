@@ -9,6 +9,8 @@ use bowerbird_core::{ErrorKind, OperationError};
 use rusqlite::Connection;
 use rusqlite::trace::{TraceEvent, TraceEventCodes};
 
+use crate::old_kinds;
+
 /// One area's tables: `CREATE ... IF NOT EXISTS` statements, embedded with `include_str!`
 /// and run at every open, so a new table or index just appears. Any other change to a
 /// table is a wipe: [`Store`] refuses a store whose columns, keys, UNIQUE constraints,
@@ -225,7 +227,16 @@ fn open(path: &Path, areas: &[Tables]) -> Result<Connection, StoreError> {
         });
     }
     run(&transaction, &areas)?;
+    let rewritten = old_kinds::rewrite(&transaction)?;
     transaction.commit()?;
+    if rewritten.any() {
+        tracing::info!(
+            daily = rewritten.daily,
+            anime = rewritten.anime,
+            match_attempts = rewritten.match_attempts,
+            "Titles of Kind daily_show or anime rewritten as show with the Tag daily or anime"
+        );
+    }
     Ok(connection)
 }
 

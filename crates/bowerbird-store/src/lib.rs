@@ -3,6 +3,7 @@
 
 pub mod event_log;
 pub mod gauges;
+mod old_kinds;
 mod operations;
 pub mod record;
 pub mod retention;

@@ -59,6 +59,12 @@
 **Over:** numbered migrations, a wipe on each shape change, or no upgrade test.
 **Because:** a product decision. The fixture stands in for people's stores: re-capturing it hides the change that would refuse theirs.
 
+### Old Kinds are rewritten in SQL at open
+**Chose:** each open turns a Title of Kind `daily_show` or `anime` into `show` with the Tag `daily` or `anime` as `added` (over `removed` too), and the same Kinds in `match_attempt`'s candidates into `show` (#930). Events keep what they logged.
+**Over:** an alias at decode; the same rule as config.md's [A removed key is rewritten once, before load](config.md#a-removed-key-is-rewritten-once-before-load).
+**Because:** `followed_shows`, `title_list`'s `kinds`, the gauges and `match_attempt` read `$.kind` in SQL, which an alias never reaches. `added`, since the Classifier no longer gives the Tag from the Kind and the Kind numbered the show before #927.
+**Revisit if:** #931 has deleted the Kinds and no kept store can still hold them.
+
 ### Open refuses a store whose tables differ
 **Chose:** at open, the files run in a fresh in-memory database and every table there is compared with the store's by what SQLite's pragmas report: columns (name, type, NOT NULL, default, primary key), UNIQUE constraints, foreign keys, STRICT. The first difference of each table, and each table no file defines, go in an error that says to wipe. Indexes, triggers and CHECKs are left out; changing an index or a trigger means a new name. The check runs before the files, so an index on a column an older table lacks fails with ours, not SQLite's.
 **Over:** comparing `sqlite_schema.sql` text, or no check.

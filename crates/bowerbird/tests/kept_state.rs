@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 use std::process::Child;
 use std::sync::{Arc, Mutex};
 
+use bowerbird_core::{Kind, Numbering, Title};
 use reqwest::StatusCode;
 use serde_json::{Value, json};
 
@@ -150,8 +151,8 @@ fn count(store: &rusqlite::Connection, table: &str) -> usize {
     usize::try_from(rows).unwrap()
 }
 
-#[tokio::test]
-async fn a_newer_build_reads_every_kept_row() {
+/// The fixture's folders and store, as the older build left them.
+fn fixture_copy() -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
     for folder in ["state", "secrets", "key"] {
         copy(&fixture().join(folder), &dir.path().join(folder));
@@ -168,7 +169,11 @@ async fn a_newer_build_reads_every_kept_row() {
     .unwrap();
     drop(db);
     std::fs::create_dir_all(dir.path().join("cache")).unwrap();
-    let log = Arc::new(Mutex::new(Vec::new()));
+    dir
+}
+
+/// Starts this build on `dir` and signs in as the fixture's user.
+async fn started(dir: &Path, log: &Arc<Mutex<Vec<String>>>) -> Bowerbird {
     // Port 0: the fixture's settings.yaml sets no listen address. TMDB with no key refuses
     // before calling, so matching the fixture's Titles reaches no real metadata service.
     let envs = [
@@ -176,7 +181,7 @@ async fn a_newer_build_reads_every_kept_row() {
         ("BOWERBIRD_METADATA__FILMS", "tmdb"),
         ("BOWERBIRD_METADATA__SHOWS", "tmdb"),
     ];
-    let (child, url) = serve(dir.path(), &envs, &log).await;
+    let (child, url) = serve(dir, &envs, log).await;
     let http = reqwest::Client::new();
     let response = http
         .post(format!("{url}/auth/sign-in"))
@@ -187,12 +192,117 @@ async fn a_newer_build_reads_every_kept_row() {
     assert_eq!(response.status(), StatusCode::OK, "sign-in");
     let session: Value = response.json().await.unwrap();
     let session = session["session"].as_str().unwrap().to_owned();
-    let bowerbird = Bowerbird {
+    Bowerbird {
         child,
         http,
         url,
         session,
-    };
+    }
+}
+
+/// A Title body in the fixture's shape, which the older build wrote.
+fn old_title(id: &str, kind: &str, name: &str, tags: &str) -> String {
+    format!(
+        r#"{{"id":"{id}","kind":"{kind}","name":"{name}","year":null,"ids":{{"tmdb_id":null,"imdb_id":null,"tvdb_id":null}},"poster":null,"aliases":[],"show_type":null,"profile_id":null,"never_upgrade":false,"picked_media_path_id":null,"follow":false,"removed_at":null,"needs_pick":false,"metadata_at":null,"tags":{tags}}}"#
+    )
+}
+
+/// #930: a Title of Kind `daily_show` or `anime` starts as `show` with the Tag, numbered and
+/// placed as its Kind had it.
+#[tokio::test]
+async fn old_kinds_start_as_show_with_the_tag() {
+    let dir = fixture_copy();
+    let store = rusqlite::Connection::open(dir.path().join("state/bowerbird.db")).unwrap();
+    let old = [
+        (
+            "title_0Vdgmkd00000Daily",
+            "daily_show",
+            "The Nightly Desk",
+            r#"{"daily":"classifier","show":"classifier"}"#,
+        ),
+        (
+            "title_0Vdgmkd00000Anime",
+            "anime",
+            "Ember Blade",
+            r#"{"anime":"removed","show":"classifier"}"#,
+        ),
+    ];
+    for (id, kind, name, tags) in old {
+        store
+            .execute(
+                "INSERT INTO title (id, body) VALUES (?1, ?2)",
+                [id, &old_title(id, kind, name, tags)],
+            )
+            .unwrap();
+    }
+    drop(store);
+    let library = dir.path().join("state/config/library/library.yaml");
+    let mut yaml = std::fs::read_to_string(&library).unwrap();
+    for held in ["daily", "anime"] {
+        yaml.push_str(&format!(
+            "  {held}:\n    holds: {held}\n    path: /tmp/bowerbird-kept-state/library/{held}\n"
+        ));
+    }
+    std::fs::write(&library, yaml).unwrap();
+    let log = Arc::new(Mutex::new(Vec::new()));
+    let bowerbird = started(dir.path(), &log).await;
+
+    let rewritten: Vec<String> = log
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|line| line.contains("rewritten as show"))
+        .cloned()
+        .collect();
+    assert_eq!(rewritten.len(), 1, "one line: {rewritten:?}");
+    let line: Value = serde_json::from_str(&rewritten[0]).unwrap();
+    assert_eq!(
+        (&line["fields"]["daily"], &line["fields"]["anime"]),
+        (&json!(1), &json!(1)),
+        "{line}"
+    );
+
+    let mut found = Vec::new();
+    for (id, _, _, _) in old {
+        let title = bowerbird
+            .call("title_get", json!({"title_id": id, "held_or_wanted": true}))
+            .await;
+        let title: Title = serde_json::from_value(title["title"].clone()).unwrap();
+        let placed = bowerbird
+            .call("placement_explain", json!({"title_id": id}))
+            .await;
+        found.push((
+            title.kind,
+            json!(title.tags),
+            title.numbering(),
+            placed["choice"]["media_path_id"].clone(),
+        ));
+    }
+    assert_eq!(
+        found,
+        [
+            (
+                Kind::Show,
+                json!(["daily", "show"]),
+                Numbering::AirDate,
+                json!("daily")
+            ),
+            // The Kind was the stronger word: its removed Tag is added back.
+            (
+                Kind::Show,
+                json!(["anime", "show"]),
+                Numbering::Absolute,
+                json!("anime")
+            ),
+        ]
+    );
+}
+
+#[tokio::test]
+async fn a_newer_build_reads_every_kept_row() {
+    let dir = fixture_copy();
+    let log = Arc::new(Mutex::new(Vec::new()));
+    let bowerbird = started(dir.path(), &log).await;
     let store = fixture_store();
 
     // The fixture's library.yaml holds `holds` and `default_media_path`, which start rewrites.
