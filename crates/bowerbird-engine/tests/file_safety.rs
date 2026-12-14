@@ -622,65 +622,6 @@ async fn removing_a_title_again_changes_nothing() {
     assert_eq!(events().await.unwrap(), logged, "no Event");
 }
 
-const THREE: [&str; 3] = [
-    "Dune (2021)/Dune (2021) [WEBDL-720p].mkv",
-    "Dune (2021)/Dune (2021) [WEBDL-720p].en.mkv",
-    "Dune (2021)/Dune (2021) [WEBDL-720p].extended.mkv",
-];
-
-/// #1084, #159 8.4: an empty Media path with files recorded may be a drive not mounted, so
-/// removing with deleting is refused whole; once the drive is back it goes ahead.
-#[tokio::test]
-async fn removing_a_title_from_a_media_path_that_may_not_be_mounted_is_refused() {
-    let lib = lib(|_| Vec::new(), true);
-    let (title, part) = lib.film("Dune", 2021).await;
-    for path in THREE {
-        lib.row("films", path, &part).await;
-    }
-    std::fs::create_dir_all(lib.path("films")).unwrap();
-    lib.write("films/.zfs", b"hidden entries do not count");
-
-    for commit in [Commit::Plan, Commit::Apply] {
-        let Err(refused) = lib
-            .engine
-            .remove_title(title.clone(), commit, "local".into())
-            .await
-        else {
-            panic!("removed from a Media path that may not be mounted");
-        };
-        assert_eq!(
-            refused.kind,
-            bowerbird_core::ErrorKind::Conflict,
-            "{refused}"
-        );
-        assert!(refused.message.contains("empty"), "{refused}");
-    }
-    let id = title.clone();
-    let (removed, live) = lib
-        .store
-        .call(move |c| {
-            let removed = want::title(c, &id)?.removed;
-            let live = bowerbird_library::media_file::live_of_title(c, &id)?.len();
-            Ok((removed, live))
-        })
-        .await
-        .unwrap();
-    assert_eq!((removed, live), (false, 3), "nothing changed");
-
-    for path in THREE {
-        lib.write(&format!("films/{path}"), OLD);
-    }
-    let removal = lib
-        .engine
-        .remove_title(title, Commit::Apply, "local".into())
-        .await
-        .unwrap();
-    assert_eq!(removal.change.as_deref(), Some("removed · 3 files deleted"));
-    for path in THREE {
-        assert!(!lib.path(format!("films/{path}")).exists(), "{path}");
-    }
-}
-
 /// #1084: removing that deletes nothing goes ahead whatever the Media path looks like.
 #[tokio::test]
 async fn removing_a_title_without_deleting_goes_ahead_on_an_empty_media_path() {
@@ -1024,26 +965,147 @@ async fn removing_a_title_follows_no_symlink_out_of_the_media_path() {
     );
 }
 
-/// #992: a Media path that holds nothing while its files are recorded may be a drive not
-/// mounted: placing there writes nothing into the empty folder, and the Part needs help.
+/// A case's name, what makes `films` absent, and the end of the reason.
+type AbsentCase = (&'static str, fn(&Lib), &'static str);
+
+/// The ways a Media path with a file recorded may be a drive not mounted, as the scan reads
+/// them (#992, #1084, #1112): its folder gone, empty, or a bare mount point holding only
+/// hidden names and a symlink into what is not mounted.
+fn absent_media_paths() -> [AbsentCase; 3] {
+    fn missing(lib: &Lib) {
+        std::fs::remove_dir_all(lib.path("films")).unwrap();
+    }
+    fn empty(lib: &Lib) {
+        std::fs::create_dir_all(lib.path("films")).unwrap();
+    }
+    fn bare(lib: &Lib) {
+        lib.write("films/.zfs", b"hidden entries do not count");
+        symlink(lib.path("unmounted/Dune"), lib.path("films/Dune (2021)")).unwrap();
+    }
+    let recorded = "is empty but 1 media file is recorded there";
+    [
+        ("missing", missing, "does not exist"),
+        ("empty", empty, recorded),
+        ("bare", bare, recorded),
+    ]
+}
+
+/// #1112: placing into an absent Media path writes nothing, says the scan's reason, and the
+/// Part needs help.
 #[tokio::test]
-async fn nothing_is_placed_in_a_media_path_that_may_not_be_mounted() {
+async fn nothing_is_placed_in_an_absent_media_path() {
+    for (case, make_absent, why) in absent_media_paths() {
+        let lib = lib(|_| Vec::new(), false);
+        let (title, part) = lib.film("Dune", 2021).await;
+        lib.row("films", OLD_PATH, &part).await;
+        make_absent(&lib);
+        lib.write("downloads/dune.mkv", NEW);
+
+        let (job, steps) = lib
+            .upgrade(&title, "Dune.2021", &["downloads/dune.mkv"])
+            .await;
+        assert_eq!(job.state, JobState::Failed, "{case}: {steps:#?}");
+        let reason = guard_step(&steps).unwrap_or_default();
+        let films = lib.path("films");
+        assert_eq!(
+            reason,
+            format!("Media path films: {} {why}", films.display()),
+            "{case}"
+        );
+        assert_eq!(lib.state(&part).await, PartState::NeedsHelp, "{case}");
+        assert!(!lib.path(format!("films/{NEW_PATH}")).exists(), "{case}");
+        assert!(!lib.path("unmounted").exists(), "{case}");
+    }
+}
+
+/// #1112: an empty Media path with nothing recorded is present.
+#[tokio::test]
+async fn the_first_film_is_placed_in_an_empty_media_path() {
     let lib = lib(|_| Vec::new(), false);
     let (title, part) = lib.film("Dune", 2021).await;
-    lib.row("films", OLD_PATH, &part).await;
+    let missing = part.clone();
+    lib.store
+        .call(move |c| want::set_part_state(c, &missing, PartState::Missing))
+        .await
+        .unwrap();
+    lib.write("films/.zfs", b"hidden entries do not count");
     lib.write("downloads/dune.mkv", NEW);
 
     let (job, steps) = lib
         .upgrade(&title, "Dune.2021", &["downloads/dune.mkv"])
         .await;
-    assert_eq!(job.state, JobState::Failed, "{steps:#?}");
-    assert!(
-        guard_step(&steps).is_some_and(|r| r.contains("is empty")),
-        "{steps:#?}"
+    assert_eq!(job.state, JobState::Succeeded, "{steps:#?}");
+    assert_eq!(read(&lib.path(format!("films/{NEW_PATH}"))), NEW);
+}
+
+/// #1112: removing with deleting from an absent Media path is refused whole, plan too, with
+/// the scan's reason; nothing is deleted and no row changes.
+#[tokio::test]
+async fn removing_a_title_from_an_absent_media_path_is_refused() {
+    for (case, make_absent, why) in absent_media_paths() {
+        let lib = lib(|_| Vec::new(), true);
+        let (title, part) = lib.film("Dune", 2021).await;
+        lib.row("films", OLD_PATH, &part).await;
+        make_absent(&lib);
+
+        for commit in [Commit::Plan, Commit::Apply] {
+            let Err(refused) = lib
+                .engine
+                .remove_title(title.clone(), commit, "local".into())
+                .await
+            else {
+                panic!("{case}: removed from an absent Media path");
+            };
+            assert_eq!(refused.kind, bowerbird_core::ErrorKind::Conflict, "{case}");
+            assert_eq!(
+                refused.message,
+                format!(
+                    "Media path films: {} {why}; nothing removed",
+                    lib.path("films").display()
+                ),
+                "{case}"
+            );
+        }
+        let id = title.clone();
+        let (removed, live) = lib
+            .store
+            .call(move |c| {
+                let removed = want::title(c, &id)?.removed;
+                let live = bowerbird_library::media_file::live_of_title(c, &id)?.len();
+                Ok((removed, live))
+            })
+            .await
+            .unwrap();
+        assert_eq!((removed, live), (false, 1), "{case}");
+    }
+}
+
+/// #1112: one lost mount stops no other: a Title in `films` is removed while `shows` is
+/// missing and `anime` is empty with nothing recorded.
+#[tokio::test]
+async fn removing_a_title_goes_ahead_beside_an_absent_or_empty_media_path() {
+    let lib = lib(
+        |dir| {
+            vec![
+                ("films", dir.join("films")),
+                ("shows", dir.join("shows")),
+                ("anime", dir.join("anime")),
+            ]
+        },
+        true,
     );
-    assert_eq!(lib.state(&part).await, PartState::NeedsHelp);
-    let written: Vec<_> = std::fs::read_dir(lib.path("films")).unwrap().collect();
-    assert!(written.is_empty(), "written: {written:?}");
+    std::fs::remove_dir_all(lib.path("shows")).unwrap();
+    let (title, part) = lib.film("Dune", 2021).await;
+    lib.write(&format!("films/{OLD_PATH}"), OLD);
+    lib.row("films", OLD_PATH, &part).await;
+
+    let removal = lib
+        .engine
+        .remove_title(title, Commit::Apply, "local".into())
+        .await
+        .unwrap();
+    assert_eq!(removal.change.as_deref(), Some("removed · 1 file deleted"));
+    assert!(!lib.path(format!("films/{OLD_PATH}")).exists());
 }
 
 /// The real Placer, with a person's file put at the destination after the Guard checked

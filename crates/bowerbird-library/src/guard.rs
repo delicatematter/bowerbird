@@ -22,12 +22,13 @@ use crate::own_folders::OwnFolders;
 
 /// The Library as the disk is now, and the Media paths nothing may be written to or deleted
 /// from: one overlapping another or one of Bowerbird's own folders (#159 8.10), and one that is
-/// empty while live files are recorded there, so may not be mounted (8.4). [`Cleared`] comes
-/// only from [`clear`] and [`overwrite`], which take one; placing asks [`Guard::refused`] first.
+/// [`Absent`](crate::Absent), so may not be mounted (8.4). [`Cleared`] comes only from [`clear`] and
+/// [`overwrite`], which take one; placing asks [`Guard::refused`] first.
 #[derive(Debug, Clone)]
 pub struct Guard {
     library: Library,
-    refused: BTreeMap<MediaPathId, String>,
+    overlaps: BTreeMap<MediaPathId, String>,
+    absent: BTreeMap<MediaPathId, String>,
 }
 
 impl Guard {
@@ -37,39 +38,37 @@ impl Guard {
         library: Library,
         own_folders: &OwnFolders,
     ) -> Result<Self, StoreError> {
-        let mut refused = own_folders.overlaps(&library);
+        let overlaps = own_folders.overlaps(&library);
+        let mut absent = BTreeMap::new();
         for media_path in &library.media_paths {
             let id = &media_path.id;
-            if refused.contains_key(id)
-                || !holds_nothing(&media_path.path)
-                || !media_file::any_live(connection, id)?
-            {
+            if overlaps.contains_key(id) {
                 continue;
             }
-            let why = format!(
-                "Media path {id} ({}) is empty but holds live media files",
-                media_path.path.display()
-            );
-            refused.insert(id.clone(), why);
+            let recorded = || media_file::live_paths(connection, id).map(|paths| paths.len());
+            if let Some(why) = crate::absent(&media_path.path, recorded)? {
+                absent.insert(id.clone(), format!("Media path {id}: {why}"));
+            }
         }
-        Ok(Self { library, refused })
+        Ok(Self {
+            library,
+            overlaps,
+            absent,
+        })
     }
 
     /// Why nothing may be written to or deleted from the Media path, if so.
     pub fn refused(&self, media_path_id: &MediaPathId) -> Option<&str> {
-        self.refused.get(media_path_id).map(String::as_str)
+        self.overlaps
+            .get(media_path_id)
+            .or_else(|| self.absent.get(media_path_id))
+            .map(String::as_str)
     }
-}
 
-/// Nothing in it but hidden entries. A folder that does not read is not refused here.
-fn holds_nothing(folder: &Path) -> bool {
-    fs::read_dir(folder).is_ok_and(|mut entries| {
-        !entries.any(|entry| {
-            entry.map_or(true, |entry| {
-                !entry.file_name().as_encoded_bytes().starts_with(b".")
-            })
-        })
-    })
+    /// Why the Media path is [`Absent`](crate::Absent), if it is.
+    pub fn absent(&self, media_path_id: &MediaPathId) -> Option<&str> {
+        self.absent.get(media_path_id).map(String::as_str)
+    }
 }
 
 /// What the Guard decided about deleting one media file's file.

@@ -4315,20 +4315,20 @@ impl Engine {
                         files.push(file.clone());
                     }
                 }
-                let library = placement.library();
-                if delete
-                    && let Some(refused) =
-                        may_not_be_mounted(&transaction, library.as_ref(), &files)?
-                {
-                    return Ok(Err(refused));
-                }
                 let mut cleared = Vec::new();
                 let mut kept = Vec::new();
                 if delete {
                     let going: Vec<MediaFileId> = live.iter().map(|f| f.id.clone()).collect();
-                    let guard = library
+                    let guard = placement
+                        .library()
                         .map(|library| Guard::new(&transaction, library, placement.own_folders()))
                         .transpose()?;
+                    if let Some(refused) = guard
+                        .as_ref()
+                        .and_then(|guard| refuse_absent(guard, &files))
+                    {
+                        return Ok(Err(refused));
+                    }
                     for file in &files {
                         let clearance = match &guard {
                             Some(guard) => {
@@ -4382,6 +4382,7 @@ impl Engine {
         }
         let change = removed.then(|| match cleared.len() {
             0 => "removed".to_owned(),
+            1 => "removed · 1 file deleted".to_owned(),
             n => format!("removed · {n} files deleted"),
         });
         for file in cleared {
@@ -4694,39 +4695,18 @@ impl Engine {
     }
 }
 
-/// #159 8.4: removing with deleting stops whole at a Media path of `files` that may not be
-/// mounted. Going ahead would answer files deleted that are not, and drop the rows of files
-/// the next scan finds again.
-fn may_not_be_mounted(
-    connection: &rusqlite::Connection,
-    library: Option<&Library>,
-    files: &[MediaFile],
-) -> Result<Option<OperationError>, StoreError> {
-    let mut checked: Vec<&MediaPathId> = Vec::new();
-    for file in files {
-        if checked.contains(&&file.media_path_id) {
-            continue;
-        }
-        checked.push(&file.media_path_id);
-        // A Media path gone from Config is the Guard's to refuse, file by file.
-        let Some(media_path) = library.and_then(|l| l.media_path(&file.media_path_id)) else {
-            continue;
-        };
-        let recorded = media_file::live_paths(connection, &file.media_path_id)?.len();
-        if let Some(why) = bowerbird_library::may_not_be_mounted(&media_path.path, recorded) {
-            return Ok(Some(
-                OperationError::new(
-                    ErrorKind::Conflict,
-                    format!("{}: {why}; nothing removed", media_path.path.display()),
-                )
-                .with_hint(format!(
-                    "{}, then remove again",
-                    bowerbird_library::CHECK_MOUNTED
-                )),
-            ));
-        }
-    }
-    Ok(None)
+/// #159 8.4: removing with deleting stops whole at an absent Media path of `files`. Going
+/// ahead would answer files deleted that are not, and drop the rows of files the next scan
+/// finds again.
+fn refuse_absent(guard: &Guard, files: &[MediaFile]) -> Option<OperationError> {
+    let why = files
+        .iter()
+        .find_map(|file| guard.absent(&file.media_path_id))?;
+    Some(
+        OperationError::new(ErrorKind::Conflict, format!("{why}; nothing removed")).with_hint(
+            format!("{}, then remove again", bowerbird_library::CHECK_MOUNTED),
+        ),
+    )
 }
 
 fn by_id(read: Vec<ClientDownload>) -> HashMap<ClientDownloadId, ClientDownload> {

@@ -2,6 +2,7 @@
 //! Media path choice, `library_scan`, which adopts what is already in the Media paths, and the
 //! Title and Tag operations.
 
+mod absent;
 mod episode_matcher;
 mod files_name;
 mod film_matcher;
@@ -20,13 +21,14 @@ mod recognise;
 mod scan_refusal;
 mod unmatched;
 
+pub use absent::{Absent, absent};
 pub use bowerbird_store::want::TitleSummary;
 pub use files_name::{FilesName, files_name};
 pub use film_matcher::{Unmatchable, is_main_video, is_sample};
 pub use library_scan::{
     CHECK_MOUNTED, FEATURE_LENGTH, LibraryScan, LibraryScanInput, LibraryScanOutput,
     LibraryUnmatched, LibraryUnmatchedInput, LibraryUnmatchedOutput, MediaPathScan,
-    MediaPathUnmatched, Unmatched, may_not_be_mounted,
+    MediaPathUnmatched, Unmatched,
 };
 pub use media_file::{Adopted, LibraryPath, MediaFile, NewMediaFile, TABLES};
 pub use media_path_choice::{

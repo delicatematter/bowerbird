@@ -139,7 +139,7 @@
 **Revisit if:** something deletes a live file before committing its replacement.
 
 ### The unmounted-disk guard refuses one Media path, not the scan
-**Chose:** a Media path that is empty but has recorded files, or has more than `max_gone_percent` (default 10) of them gone, or cannot be read, is refused, changing nothing in it, unless `confirm_gone` is set; the other Media paths are scanned and the refusal is that Media path's `refused`. The operation fails only when every Media path refuses.
+**Chose:** a Media path that is missing or does not read is refused. One that is empty while files are recorded there, or that has more than `max_gone_percent` (default 10) of its recorded files gone, is refused unless `confirm_gone` is set. A refused Media path changes nothing; the other Media paths are scanned and the refusal is that Media path's `refused`. The operation fails only when every Media path refuses.
 **Over:** failing the whole scan at the first refusal.
 **Because:** an unmounted Media path looks exactly like one whose files were all deleted. Media paths sit on separate disks, so one lost mount must not stop the others' adoption, above all on the timer.
 **Revisit if:** union filesystems with many branches lose one branch (under 10%) unnoticed.
