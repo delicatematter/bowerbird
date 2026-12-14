@@ -4,7 +4,7 @@ import { call } from "./api";
 import { Ago, useAction, useMediaPaths } from "./common";
 import { Confirm, useConfirm } from "./confirm";
 import { onChange } from "./live";
-import type { MediaPathStatus, ScanRefusal } from "./types";
+import type { GoneCounts, MediaPathStatus, ScanRefusal } from "./types";
 import { countOf, errorWords, scanWords, sizeLabel } from "./words";
 
 type Running = Record<string, boolean>;
@@ -66,10 +66,11 @@ function refusalWords(refused: ScanRefusal): string {
 }
 
 /** Only a scan that saw files missing can be told to go on. */
-const overridable = (refused: ScanRefusal) => refused.cause === "too_many_gone" || refused.cause === "empty";
+const overridable = (refused: ScanRefusal): refused is ScanRefusal & GoneCounts =>
+  refused.cause === "too_many_gone" || refused.cause === "empty";
 
 /** Scan anyway…, then the confirm that marks the missing files gone. */
-function ScanAnyway(props: { refused: ScanRefusal; busy: boolean; onScanAnyway: () => void; as?: "p" | "span" }) {
+function ScanAnyway(props: { refused: GoneCounts; busy: boolean; onScanAnyway: () => void; as?: "p" | "span" }) {
   const { refused, busy, onScanAnyway, as } = props;
   const confirm = useConfirm();
   return confirm.asking ? (

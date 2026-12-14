@@ -32,7 +32,7 @@ use crate::media_file::{
 };
 use crate::media_path_choice::MediaPathChooser;
 use crate::recognise;
-use crate::scan_refusal::{self, ScanRefusal, ScanRefusalCause};
+use crate::scan_refusal::{self, GoneCounts, ScanRefusal, ScanRefusalCause};
 use crate::unmatched;
 use crate::{episode_matcher, folder_id};
 
@@ -343,12 +343,13 @@ fn absent_refusal(absent: &Absent, max_gone_percent: u8) -> ScanRefusal {
         Absent::Missing { .. } => ScanRefusalCause::Missing,
         Absent::Unreadable { .. } => ScanRefusalCause::Unreadable,
         &Absent::Empty { recorded, .. } => {
+            let cause = ScanRefusalCause::Empty(GoneCounts {
+                gone: count(recorded),
+                recorded: count(recorded),
+                max_gone_percent,
+            });
             let hint = format!("{CHECK_MOUNTED}, then rerun with confirm_gone: true");
-            let mut refusal = ScanRefusal::new(ScanRefusalCause::Empty, reason, &hint);
-            refusal.gone = count(recorded);
-            refusal.recorded = count(recorded);
-            refusal.max_gone_percent = max_gone_percent;
-            return refusal;
+            return ScanRefusal::new(cause, reason, &hint);
         }
     };
     ScanRefusal::new(cause, reason, hint)
@@ -678,18 +679,19 @@ fn check_gone(gone: usize, recorded: usize, max_percent: u8) -> Result<(), ScanR
     if gone == 0 || gone * 100 <= recorded * usize::from(max_percent) {
         return Ok(());
     }
-    let mut refusal = ScanRefusal::new(
-        ScanRefusalCause::TooManyGone,
+    let cause = ScanRefusalCause::TooManyGone(GoneCounts {
+        gone: count(gone),
+        recorded: count(recorded),
+        max_gone_percent: max_percent,
+    });
+    Err(ScanRefusal::new(
+        cause,
         format!(
             "{gone} of {recorded} media files are missing from disk, more than \
              max_gone_percent ({max_percent}%)"
         ),
         &format!("{CHECK_MOUNTED}, then rerun with confirm_gone: true"),
-    );
-    refusal.gone = count(gone);
-    refusal.recorded = count(recorded);
-    refusal.max_gone_percent = max_percent;
-    Err(refusal)
+    ))
 }
 
 /// The start of the hint on every refusal that may be a drive not mounted.
@@ -3037,7 +3039,17 @@ mod tests {
             format!("{} does not exist", films.display())
         );
         let bare = refused("shows").unwrap();
-        assert_eq!(bare.cause, ScanRefusalCause::Empty);
+        assert!(
+            matches!(
+                bare.cause,
+                ScanRefusalCause::Empty(GoneCounts {
+                    gone: 1,
+                    recorded: 1,
+                    ..
+                })
+            ),
+            "{bare:?}"
+        );
         assert_eq!(
             bare.reason,
             format!(
@@ -3045,7 +3057,6 @@ mod tests {
                 shows.display()
             )
         );
-        assert_eq!((bare.gone, bare.recorded), (1, 1));
         assert_eq!(refused("anime"), None, "present: nothing recorded there");
         for id in ["films", "shows"] {
             let id = MediaPathId::new(id);
@@ -3474,9 +3485,15 @@ mod tests {
         assert!(check_gone(0, 100, 10).is_ok(), "nothing gone");
         assert!(check_gone(10, 100, 10).is_ok(), "at the limit");
         let too_many = check_gone(11, 100, 10).unwrap_err();
-        assert_eq!(too_many.cause, ScanRefusalCause::TooManyGone);
+        assert_eq!(
+            too_many.cause,
+            ScanRefusalCause::TooManyGone(GoneCounts {
+                gone: 11,
+                recorded: 100,
+                max_gone_percent: 10,
+            })
+        );
         assert!(too_many.reason.contains("11 of 100"), "{too_many:?}");
-        assert_eq!((too_many.gone, too_many.recorded), (11, 100));
         assert!(check_gone(1, 1, 100).is_ok());
         assert!(check_gone(1, 1, 0).is_err(), "0 asks every time");
     }

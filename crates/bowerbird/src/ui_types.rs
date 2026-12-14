@@ -152,10 +152,15 @@ fn ts(schema: &Value, renames: &Renames, depth: usize) -> String {
     };
     if let Some(Value::String(reference)) = object.get("$ref") {
         let name = reference.trim_start_matches("#/$defs/");
-        return renames
+        let name = renames
             .get(name)
             .cloned()
             .unwrap_or_else(|| name.to_owned());
+        // An internally tagged newtype variant: its tag beside the struct it holds.
+        return match object.get("properties") {
+            Some(_) => format!("{name} & {}", shape(object, renames, depth)),
+            None => name,
+        };
     }
     if let Some(value) = object.get("const") {
         return value.to_string();

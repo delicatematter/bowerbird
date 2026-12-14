@@ -2,32 +2,44 @@
 //! which a later scan of the Media path that succeeds closes.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::mem::discriminant;
 use std::path::{Path, PathBuf};
 
 use bowerbird_core::id::MediaPathId;
-use bowerbird_core::{ErrorKind, Library, LoggedEvent, OperationError, WarningKind, text_enum};
+use bowerbird_core::{ErrorKind, Library, LoggedEvent, OperationError, WarningKind};
 use bowerbird_store::warning::{self, NewWarning, Subject};
 use bowerbird_store::{StoreError, record};
 use rusqlite::{Connection, OptionalExtension};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-text_enum! {
-    /// Why a scan refused a Media path.
-    pub enum ScanRefusalCause ("scan refusal cause") {
-        /// More of its media files are missing than `max_gone_percent` allows.
-        TooManyGone = "too_many_gone",
-        /// It holds nothing, yet media files are recorded there: an unmounted disk.
-        Empty = "empty",
-        /// Its folder does not exist.
-        Missing = "missing",
-        /// Bowerbird may not read it.
-        Unreadable = "unreadable",
-        /// It overlaps another Media path or one of Bowerbird's own folders.
-        Overlap = "overlap",
-        /// Bowerbird failed while scanning it; the log says why.
-        Failed = "failed",
-    }
+/// Why a scan refused a Media path.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "cause", rename_all = "snake_case")]
+pub enum ScanRefusalCause {
+    /// More of its media files are missing than `max_gone_percent` allows.
+    TooManyGone(GoneCounts),
+    /// It holds nothing, yet media files are recorded there: an unmounted disk.
+    Empty(GoneCounts),
+    /// Its folder does not exist.
+    Missing,
+    /// Bowerbird may not read it.
+    Unreadable,
+    /// It overlaps another Media path or one of Bowerbird's own folders.
+    Overlap,
+    /// Bowerbird failed while scanning it; the log says why.
+    Failed,
+}
+
+/// The files behind a `too_many_gone` or `empty` refusal.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct GoneCounts {
+    /// Media files missing from disk.
+    pub gone: u32,
+    /// Media files recorded in the Media path.
+    pub recorded: u32,
+    /// The Library's limit when it refused.
+    pub max_gone_percent: u8,
 }
 
 /// Why a scan refused a Media path, changing nothing in it.
@@ -35,17 +47,11 @@ text_enum! {
 pub struct ScanRefusal {
     /// RFC 3339, UTC.
     pub at: String,
+    #[serde(flatten)]
     pub cause: ScanRefusalCause,
     pub reason: String,
     /// What to do about it.
     pub hint: String,
-    // #708: these three are zero on the other causes; they belong inside those two.
-    /// Media files missing from disk, for `too_many_gone` and `empty`.
-    pub gone: u32,
-    /// Media files recorded in the Media path, for `too_many_gone` and `empty`.
-    pub recorded: u32,
-    /// The Library's limit when it refused.
-    pub max_gone_percent: u8,
 }
 
 impl ScanRefusal {
@@ -55,9 +61,6 @@ impl ScanRefusal {
             cause,
             reason,
             hint: hint.to_owned(),
-            gone: 0,
-            recorded: 0,
-            max_gone_percent: 0,
         }
     }
 
@@ -77,9 +80,9 @@ impl ScanRefusal {
     /// The operation's error when every Media path refused.
     pub(crate) fn error(&self, media_path_id: &MediaPathId) -> OperationError {
         let kind = match self.cause {
-            ScanRefusalCause::TooManyGone | ScanRefusalCause::Overlap => ErrorKind::Conflict,
+            ScanRefusalCause::TooManyGone(_) | ScanRefusalCause::Overlap => ErrorKind::Conflict,
             ScanRefusalCause::Missing => ErrorKind::NotFound,
-            ScanRefusalCause::Empty | ScanRefusalCause::Unreadable => ErrorKind::Unavailable,
+            ScanRefusalCause::Empty(_) | ScanRefusalCause::Unreadable => ErrorKind::Unavailable,
             ScanRefusalCause::Failed => ErrorKind::Internal,
         };
         OperationError::new(kind, format!("media path {media_path_id}: {}", self.reason))
@@ -152,7 +155,9 @@ pub(crate) fn refused(
     }
     let subject = Subject::MediaPath(media_path_id.clone());
     let open = warning::open_about(&transaction, &subject, WarningKind::ScanRefused)?;
-    let same = before.is_none_or(|before| before.cause == refusal.cause);
+    // Counts that differ under the same cause do not raise the Warning again.
+    let same =
+        before.is_none_or(|before| discriminant(&before.cause) == discriminant(&refusal.cause));
     if !open.is_empty() && same {
         transaction.commit()?;
         return Ok(Vec::new());
@@ -246,4 +251,62 @@ pub(crate) fn kept(
         })
         .map(|(id, kept)| (id, kept.refusal))
         .collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    fn decoded(body: &serde_json::Value) -> KeptRefusal {
+        record::decode("library_scan_refusal", "standup", &body.to_string()).unwrap()
+    }
+
+    #[test]
+    fn counts_only_on_the_causes_that_have_them() {
+        // As 28a893cc wrote them: every cause carried the counts, zero where unused.
+        let missing = decoded(&json!({
+            "path": "/library/standup", "at": "2026-12-13T20:46:06Z", "cause": "missing",
+            "reason": "the folder is not there", "hint": "mount it",
+            "gone": 0, "recorded": 0, "max_gone_percent": 0,
+        }));
+        assert_eq!(missing.refusal.cause, ScanRefusalCause::Missing);
+        let written = serde_json::to_value(&missing).unwrap();
+        for count in ["gone", "recorded", "max_gone_percent"] {
+            assert!(written.get(count).is_none(), "{written}");
+        }
+
+        let too_many = json!({
+            "path": "/library/standup", "at": "2026-12-13T20:46:06Z", "cause": "too_many_gone",
+            "reason": "11 of 100 media files are missing", "hint": "check it is mounted",
+            "gone": 11, "recorded": 100, "max_gone_percent": 10,
+        });
+        let kept = decoded(&too_many);
+        assert_eq!(
+            kept.refusal.cause,
+            ScanRefusalCause::TooManyGone(GoneCounts {
+                gone: 11,
+                recorded: 100,
+                max_gone_percent: 10,
+            })
+        );
+        assert_eq!(serde_json::to_value(&kept).unwrap(), too_many);
+
+        let empty = json!({
+            "path": "/library/standup", "at": "2026-12-13T20:46:06Z", "cause": "empty",
+            "reason": "no media files", "hint": "check it is mounted",
+            "gone": 100, "recorded": 100, "max_gone_percent": 10,
+        });
+        let kept = decoded(&empty);
+        assert_eq!(
+            kept.refusal.cause,
+            ScanRefusalCause::Empty(GoneCounts {
+                gone: 100,
+                recorded: 100,
+                max_gone_percent: 10,
+            })
+        );
+        assert_eq!(serde_json::to_value(&kept).unwrap(), empty);
+    }
 }

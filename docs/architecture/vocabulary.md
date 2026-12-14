@@ -238,7 +238,7 @@ Rust `Stage`, column `stage`. Fixed, in this order.
 | Season folder | | `season_folder` | A show folder's subfolder holding one season. |
 | Files' name | `FilesName`, `files_name`, `find_by_files` | | The name and year a Title's video file names give, tried when its own name finds nothing. |
 | File numbering | `FileNumbering` | | Which Part of a show a file names: a Part number, an Air date or an Absolute number. |
-| Scan refusal | `ScanRefusal`, `ScanRefusalCause` | `refused`, `scan_refused`, `too_many_gone`, `empty`, `missing`, `unreadable`, `overlap`, `failed` | Why a scan changed nothing in a Media path. Not a Refusal. |
+| Scan refusal | `ScanRefusal`, `ScanRefusalCause`, `GoneCounts` | `refused`, `scan_refused`, `too_many_gone`, `empty`, `missing`, `unreadable`, `overlap`, `failed` | Why a scan changed nothing in a Media path; `too_many_gone` and `empty` carry the gone counts. Not a Refusal. |
 | Unmatchable | `Unmatchable`, `Unmatched`, `MediaPathUnmatched` | `unmatched`, `reason`, `library_unmatched`, `under`, `waiting` | Why a scan left a file alone. |
 | Unmatched tab | `UnmatchedTab`, `useUnmatched` | `/?unmatched` | The Library's last tab: Titles taken in from disk to pick or not found, and files no Title holds; shown only when it has something. Not the Unmatchable reason. |
 

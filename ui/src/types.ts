@@ -448,6 +448,16 @@ export type Found = {
   title: TitleMetadata;
 };
 
+/** The files behind a `too_many_gone` or `empty` refusal. */
+export type GoneCounts = {
+  /** Media files missing from disk. */
+  gone: number;
+  /** The Library's limit when it refused. */
+  max_gone_percent: number;
+  /** Media files recorded in the Media path. */
+  recorded: number;
+};
+
 /** Subtitles burned into the picture. */
 export type HardcodedSubs = "generic" | {
   tagged: string;
@@ -1945,20 +1955,22 @@ export type SaveFieldError = {
 export type ScanRefusal = {
   /** RFC 3339, UTC. */
   at: string;
-  cause: ScanRefusalCause;
-  /** Media files missing from disk, for `too_many_gone` and `empty`. */
-  gone: number;
   /** What to do about it. */
   hint: string;
-  /** The Library's limit when it refused. */
-  max_gone_percent: number;
   reason: string;
-  /** Media files recorded in the Media path, for `too_many_gone` and `empty`. */
-  recorded: number;
-};
-
-/** Why a scan refused a Media path. */
-export type ScanRefusalCause = "too_many_gone" | "empty" | "missing" | "unreadable" | "overlap" | "failed";
+} & (GoneCounts & {
+  cause: "too_many_gone";
+} | GoneCounts & {
+  cause: "empty";
+} | {
+  cause: "missing";
+} | {
+  cause: "unreadable";
+} | {
+  cause: "overlap";
+} | {
+  cause: "failed";
+});
 
 /** A Schedule as the operations answer it. */
 export type Schedule = {
