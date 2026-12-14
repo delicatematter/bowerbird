@@ -1,4 +1,4 @@
-//! #159 5.2: a Release the client will not take, or a Download that fails, disappears or
+//! BEHAVIOURS.md 5.2: a Release the client will not take, or a Download that fails, disappears or
 //! arrives far smaller than promised, is refused, never chosen again, and the next best
 //! tried at once, however many were refused before. A Download stuck past its time is
 //! replaced once another is found (#1055). Each case for a film and for a show's episode.
@@ -332,7 +332,7 @@ async fn an_add_the_client_refuses_tries_the_next() {
     }
 }
 
-/// #159 7.4: a client that does not answer is shown as a problem, and the chosen Release
+/// BEHAVIOURS.md 7.4: a client that does not answer is shown as a problem, and the chosen Release
 /// waits for it, refused for nothing and with no other taken, until it answers (#1003).
 #[tokio::test]
 async fn a_release_waits_out_a_client_that_does_not_answer() {

@@ -1,5 +1,5 @@
 //! A show episode's Job cut short by a crash, then picked up by a fresh Engine over the same
-//! store and download client, with the real Unpack, HeaderReader and Placer (#159 7.4).
+//! store and download client, with the real Unpack, HeaderReader and Placer (BEHAVIOURS.md 7.4).
 #![allow(
     clippy::unwrap_used,
     reason = "test helpers, outside #[test] functions"

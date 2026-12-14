@@ -256,7 +256,7 @@ async fn a_site_down_is_not_failing() {
     }
 }
 
-/// #159 7.4: an Indexer whose script no longer reads its site is shown failing with its
+/// BEHAVIOURS.md 7.4: an Indexer whose script no longer reads its site is shown failing with its
 /// cause, and the other Indexers keep reading their Feeds and taking Releases (#1003).
 #[tokio::test]
 async fn a_failing_indexer_leaves_the_others_working() {

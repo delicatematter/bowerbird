@@ -3,7 +3,7 @@
 ### Every signed-in caller may call every operation
 **Chose:** no roles or scopes; a User or Token caller can do anything, except change another user's password (below) and manage users (next).
 **Over:** per-operation permissions.
-**Because:** #159 9.3, and a homelab is small: one operator and their agents.
+**Because:** BEHAVIOURS.md 9.3, and a homelab is small: one operator and their agents.
 **Revisit if:** a less trusted person or agent needs access.
 
 ### User management needs a Session
@@ -57,7 +57,7 @@
 ### Users are emails; the display name comes later
 **Chose:** a user is an email, trimmed, lowercased and checked loosely (one `@`, no spaces). The display name is chosen at the first sign-in, when the UI asks for it, and changed with `user_set`.
 **Over:** usernames; the OIDC `sub` claim as identity.
-**Because:** #159 9.2. One key for both methods lets the same person sign in either way.
+**Because:** BEHAVIOURS.md 9.2. One key for both methods lets the same person sign in either way.
 **Revisit if:** a provider gives users no stable verified email.
 
 ### OIDC adds its users, by verified email

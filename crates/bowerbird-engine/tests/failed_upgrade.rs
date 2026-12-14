@@ -1,4 +1,4 @@
-//! #159 7.2: a failed upgrade never costs the file already held, whatever fails (#993).
+//! BEHAVIOURS.md 7.2: a failed upgrade never costs the file already held, whatever fails (#993).
 //! A film and a show episode each hold a 720p file; an upgrade to 1080p fails five ways,
 //! with the real Placer, Verify and unpacker on a temp folder.
 #![allow(

@@ -141,7 +141,7 @@
 ### A file gone from disk is a Warning, not a download
 **Chose:** a recorded media file whose path no longer exists (`NotFound` only) and that follows no unrecorded video gets `gone_at`; a Part left with no live file goes `skipped` and its Title raises one `file_gone` Warning, answered `want` (the Parts join the Title's Want and go `missing`, or become the first Want of a Title that had none) or `remove` (`title_remove`, unless other files of it are on disk). The file coming back, or another taking its place, closes the Warning (`warning_closed`).
 **Over:** `missing` again so the worker fetches it; deleting the rows.
-**Because:** people delete files on purpose (#159 8.4). `skipped` is the state that fetches nothing and that `want`, through the Want's Scope, turns back into `missing`. Keeping the row keeps the Part's history and lets a returning file revive it.
+**Because:** people delete files on purpose (BEHAVIOURS.md 8.4). `skipped` is the state that fetches nothing and that `want`, through the Want's Scope, turns back into `missing`. Keeping the row keeps the Part's history and lets a returning file revive it.
 **Revisit if:** people want a Part kept `available` while its Warning is open.
 
 ### A scan decides what is gone under the store's lock
@@ -183,7 +183,7 @@
 ### Scans run on a timer, and adopt what is new
 **Chose:** the `library_scan` Schedule scans every Media path, one at a time, at first start and every 6 hours by default ([schedules.md](schedules.md)). A file not known is adopted unless `library.auto_adopt` is off; then it is listed `auto_adopt_off`, and `library_scan` with `auto_adopt: true` takes it in. A removed Title is never taken in again: its gone rows are not revived and its new files are listed `removed`, until it is asked for again.
 **Over:** a filesystem watcher; scanning only on request.
-**Because:** a person adds films by hand and expects them to show up (#159 8.2). Inotify does not cross NFS or SMB, and a scan of 500 folders takes under a second.
+**Because:** a person adds films by hand and expects them to show up (BEHAVIOURS.md 8.2). Inotify does not cross NFS or SMB, and a scan of 500 folders takes under a second.
 **Revisit if:** a scan of a cold spinning-disk Media path takes long enough to matter every few hours.
 
 ### A removed Title asked for again adopts its kept files at once
@@ -195,7 +195,7 @@
 ### What exists keeps its folder; what Bowerbird makes has the year
 **Chose:** a placed file joins the folder the Title's live files already have in that Media path (its Part's, else its season's, else the show's, with our season folder); only a folder Bowerbird makes is `Title (Year)`, and a Title without a year gets none. Files are named by our pattern either way.
 **Over:** placing every file at the fixed path.
-**Because:** never renaming or moving what exists includes not splitting a Title across a person's folder and ours on an upgrade (#159 8.11). `Title (Year)` keeps remakes apart.
+**Because:** never renaming or moving what exists includes not splitting a Title across a person's folder and ours on an upgrade (BEHAVIOURS.md 8.11). `Title (Year)` keeps remakes apart.
 **Revisit if:** people want a rename-to-fixed-names operation.
 
 ### A namesake's folder carries its id
@@ -207,7 +207,7 @@
 ### A person settles an unmatched file by picking, not by renaming
 **Chose:** `library_adopt` records one video file as the picked Title's media file (found by the pick's ids, else name and year, else created) and `library_ignore` keeps a path and everything under it out of every scan. A scan drops from its unmatched list any path already recorded or ignored. Metadata comes after: the worker matches the Title in its turn, and the UI calls `title_refresh` at once so the person sees the result.
 **Over:** asking people to rename files so the next scan places them; fetching metadata inside `library_adopt`.
-**Because:** Bowerbird never renames what exists (#159 8.11), and the library crate does not reach the metadata source; `bowerbird-metadata` depends on it, not the other way round.
+**Because:** Bowerbird never renames what exists (BEHAVIOURS.md 8.11), and the library crate does not reach the metadata source; `bowerbird-metadata` depends on it, not the other way round.
 **Revisit if:** the UI's `title_refresh` call stops being worth its request now the worker matches within minutes (#255).
 
 ### A running scan is a Nudge, not state
@@ -225,7 +225,7 @@
 ### A film in numbered pieces is one film with several files, only when certain
 **Chose:** in a film folder, when the largest video is one of a set named alike but for one `cd`/`disc`/`dvd`/`part`/`pt` number, numbered 1 to n with none missing, the set is one Part with a media file per piece (`piece` 1..n) only when it is certain: a disc word with no two pieces feature length (60 minutes), or `part`/`pt` with every piece's container read at under 45 minutes. Otherwise the largest is the film and the rest are `extra_video`, and each scan splits a Part joined from such a set, keeping the largest. Decide weighs a join's summed size; an upgrade retires every piece. No scan records a join it is not certain of, so no piece is a guess.
 **Over:** joining any such set (#266); using the film's running time, which the scan does not have: it comes with the match, after adoption.
-**Because:** `Part 1` and `Part 2` are as often two films of one story as one film cut in two, and an upgrade of a wrong join deletes a film (#159 8.9). A wrong refusal only lists a piece as an extra. Different years or titles differ outside the number, so they never form a set; a length that cannot be read proves nothing.
+**Because:** `Part 1` and `Part 2` are as often two films of one story as one film cut in two, and an upgrade of a wrong join deletes a film (BEHAVIOURS.md 8.9). A wrong refusal only lists a piece as an extra. Different years or titles differ outside the number, so they never form a set; a length that cannot be read proves nothing.
 **Revisit if:** a `part` set should join once the match's running time says it adds up to the film; or split films of 45 to 60 minutes a piece show up unjoined; or sets show up loose at a Media path's top level, which the walk does not join.
 
 ### The worker scans a Media path as soon as Config adds it

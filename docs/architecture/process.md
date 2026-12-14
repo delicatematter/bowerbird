@@ -33,7 +33,7 @@
 ### A container Bowerbird does not read is refused by default
 **Chose:** a video in any other container (a disc image or folder, WMV, FLV) is refused as `unchecked`; `engine.place_unchecked` places it with only its size held to the Profile's Levels, and marks the media file `unchecked`.
 **Over:** placing it unread; a reader for every container.
-**Because:** #159 5.4: nothing enters the Library unchecked. Such Releases are rare and another is the usual fix; the setting is for people whose sources carry little else.
+**Because:** BEHAVIOURS.md 5.4: nothing enters the Library unchecked. Such Releases are rare and another is the usual fix; the setting is for people whose sources carry little else.
 **Revisit if:** refusals by `unchecked` show up for Releases people want.
 
 ### Matroska and MP4 headers through our own bounded readers

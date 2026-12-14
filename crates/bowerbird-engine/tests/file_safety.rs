@@ -232,7 +232,7 @@ async fn an_upgrade_deletes_the_parts_own_file_and_nothing_beside_it() {
     );
 }
 
-/// #995, #159 8.9: one Part held by two live rows is upgraded by one file. Every piece goes
+/// #995, BEHAVIOURS.md 8.9: one Part held by two live rows is upgraded by one file. Every piece goes
 /// and the trailer beside them stays.
 #[tokio::test]
 async fn an_upgrade_of_a_film_in_pieces_replaces_every_piece() {
@@ -577,7 +577,7 @@ async fn removing_a_title_deletes_its_videos_and_nothing_else() {
     }
 }
 
-/// #159 1.7, 8.5: by default removing a Title hides it and deletes nothing.
+/// BEHAVIOURS.md 1.7, 8.5: by default removing a Title hides it and deletes nothing.
 #[tokio::test]
 async fn removing_a_title_keeps_its_files_unless_settings_permit() {
     let lib = lib(|_| Vec::new(), false);

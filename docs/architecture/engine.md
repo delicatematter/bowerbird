@@ -57,7 +57,7 @@
 ### Follow Feeds; search on add, without a Feed, and in the comb
 **Chose:** a Part is searched once when it becomes missing (a new Want, a Part just out) or its Title takes a Profile that wants better than its file, then only by the comb (`trackers.comb_per_hour`, oldest searched first, a Part at most once a day) and by Feeds. While any Indexer has no usable Feed (none configured, or its last poll failed), every missing Part last searched before a `missing_search` run is searched again ([schedules.md](schedules.md)). Release dates schedule nothing.
 **Over:** the back-off by age and the fresh window (#168), and a separate upgrade timer.
-**Because:** #159 3.1: releases are followed, not hunted. A Feed sees every new Release at the cost of one request per poll; searching the catalogue on a timer costs a request per Part and still misses what appears between searches. The comb covers what a Feed cannot: Releases from before the Want, and Feeds that moved on while Bowerbird was down. A fallback search asks every Indexer, not only those without a Feed, since a Job has no notion of which Indexers to ask; the comb's rate bounds the cost.
+**Because:** BEHAVIOURS.md 3.1: releases are followed, not hunted. A Feed sees every new Release at the cost of one request per poll; searching the catalogue on a timer costs a request per Part and still misses what appears between searches. The comb covers what a Feed cannot: Releases from before the Want, and Feeds that moved on while Bowerbird was down. A fallback search asks every Indexer, not only those without a Feed, since a Job has no notion of which Indexers to ask; the comb's rate bounds the cost.
 **Revisit if:** Indexers with Feeds notice the fallback's daily searches; give a Job the Indexers to ask.
 
 ### Only a Want looks for better; a done one takes only a higher Level, from a Feed
@@ -69,7 +69,7 @@
 ### A new Profile searches at once; it is the Want's
 **Chose:** a new Profile, by `title_set`, `want_set` or a repeated `want_add`, judges collecting Jobs again and searches missing Parts at once, and held files it wants better than while the Want is open. `title_set` refuses a Profile for a Title with no Want, naming `want_add`.
 **Over:** leaving held files to the comb (up to a day later); a Profile on a Title nobody asked for.
-**Because:** #159 2.8: changing the Profile is asking. The Jobs search through the Indexers like any other, so the Rate limit holds. One Title has one Want for life (#1057), so its Profile is that Want's. A repeated `want_add` naming another Profile reaches `want_set` through `want::SetProfileOf`, which the Engine gives the store area at startup (#860); one path judges and searches.
+**Because:** BEHAVIOURS.md 2.8: changing the Profile is asking. The Jobs search through the Indexers like any other, so the Rate limit holds. One Title has one Want for life (#1057), so its Profile is that Want's. A repeated `want_add` naming another Profile reaches `want_set` through `want::SetProfileOf`, which the Engine gives the store area at startup (#860); one path judges and searches.
 **Revisit if:** a Title nobody asked for should still be upgraded.
 
 ### An ask searches what it brings into the Scope at once
@@ -129,7 +129,7 @@
 ### Retire the old file after the commit
 **Chose:** the new file is placed, then recorded with the old rows marked `replaced_by` in one transaction, then the old files are removed. Every other live file of the Part is retired, a second adopted edition and every piece of a joined film included (library.md, films in pieces). A new file taking the old one's name replaces it in one rename once it is whole, so a failure keeps the old file ([file-safety.md](file-safety.md#placing-never-replaces-except-the-old-file-under-the-same-name-in-one-rename)). Placing a film raises `videos_beside` naming other videos in its folder that may be films.
 **Over:** removing the old file before or inside the transaction.
-**Because:** a crash leaves at worst an orphan file, never a Part without one. A video beside may be another film, so deleting it is a person's call (#159 8.9).
+**Because:** a crash leaves at worst an orphan file, never a Part without one. A video beside may be another film, so deleting it is a person's call (BEHAVIOURS.md 8.9).
 **Revisit if:** orphans from crashes show up; a sweep over replaced rows can remove them.
 
 ### A Job keeps the ids of the files it replaced, and each file as it was

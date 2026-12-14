@@ -1218,7 +1218,7 @@ fn held_profiles() -> Value {
 }
 
 /// A held Title's new Profile that wants better searches at once, with no comb, through the
-/// Indexer, where its Rate limit sits (#640, #159 2.8).
+/// Indexer, where its Rate limit sits (#640, BEHAVIOURS.md 2.8).
 #[tokio::test]
 async fn a_new_profile_wanting_better_searches_a_held_episode_at_once() {
     let h = Harness::with_profiles(Way::Search, held_profiles()).await;

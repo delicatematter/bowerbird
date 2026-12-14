@@ -276,7 +276,7 @@ async fn an_open_wants_file_is_searched_and_taken_on_target() {
     assert_eq!(h.taken(), [on_target]);
 }
 
-/// #159 3.3: the comb, not a Feed, finds an open Want's held episode a higher Level: the
+/// BEHAVIOURS.md 3.3: the comb, not a Feed, finds an open Want's held episode a higher Level: the
 /// first day's search finds nothing better, the next day's does.
 #[tokio::test(start_paused = true)]
 async fn the_comb_finds_an_open_wants_held_episode_a_higher_level() {

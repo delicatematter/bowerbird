@@ -4582,7 +4582,7 @@ mod tests {
         all.into_iter().skip(after).collect()
     }
 
-    /// #159 1.8: a film is always exactly one of in the Library, wanted, or neither.
+    /// BEHAVIOURS.md 1.8: a film is always exactly one of in the Library, wanted, or neither.
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     enum Where {
         Library,

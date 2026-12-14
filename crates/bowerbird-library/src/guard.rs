@@ -21,7 +21,7 @@ use crate::media_file::{self, MediaFile};
 use crate::own_folders::OwnFolders;
 
 /// The Library as the disk is now, and the Media paths nothing may be written to or deleted
-/// from: one overlapping another or one of Bowerbird's own folders (#159 8.10), and one that is
+/// from: one overlapping another or one of Bowerbird's own folders (BEHAVIOURS.md 8.10), and one that is
 /// [`Absent`](crate::Absent), so may not be mounted (8.4). [`Cleared`] comes only from [`clear`] and
 /// [`overwrite`], which take one; placing asks [`Guard::refused`] first.
 #[derive(Debug, Clone)]

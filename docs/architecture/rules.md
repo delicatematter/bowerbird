@@ -3,7 +3,7 @@
 ### A Profile is Levels, nothing else
 **Chose:** a Profile lists Levels best first, each a resolution with a size range and a target in GB per hour of running time, plus `choose_after` and `tolerance_percent`; [choosing.md](choosing.md) has the rule and why. Title match, seeders, dubs, hardcoded subs and Refusals are a fixed rule chain outside the Profile; within a Level, on target, distance from it, size, a higher Revision (PROPER, REPACK) and then the tie-breaks in engine.md pick.
 **Over:** Tiers of scripted conditions over `quality` with a Cutoff (until #335); before that, the rule chain with score tables, quality bounds, a quality ladder and size rules (#168) in every Profile.
-**Because:** #159 2.2 to 2.6: a person reads a Profile and predicts what it fetches and what replaces what. Scores summed across a chain could not be predicted, and a ladder made every small step an upgrade, so a 23 GB 4K replaced a 22 GB one. A Level reads at a glance where a Tier's expression had to be run.
+**Because:** BEHAVIOURS.md 2.2 to 2.6: a person reads a Profile and predicts what it fetches and what replaces what. Scores summed across a chain could not be predicted, and a ladder made every small step an upgrade, so a 23 GB 4K replaced a 22 GB one. A Level reads at a glance where a Tier's expression had to be run.
 **Revisit if:** people need a per-Profile choice that is not about quality, such as a kept language.
 
 ### Revision ranks directly; Rules only accept or reject
