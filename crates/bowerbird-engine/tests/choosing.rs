@@ -140,6 +140,10 @@ impl Harness {
     /// The film's file on disk: `gb` GB of `resolution`.
     async fn hold(&self, resolution: &str, gb: u64) {
         let quality = json!({"source": "blu_ray", "resolution": resolution}).to_string();
+        // On disk too, or the Guard takes the empty Media path for a drive not mounted.
+        let film = self.path("films/Dune (2021)/Dune (2021).mkv");
+        std::fs::create_dir_all(film.parent().unwrap()).unwrap();
+        std::fs::write(&film, b"").unwrap();
         self.store
             .call(move |c| {
                 c.execute(

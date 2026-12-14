@@ -5,6 +5,7 @@
     reason = "the one place that deletes a Library file"
 )]
 
+use std::collections::BTreeMap;
 use std::fmt;
 use std::fs::{self, File, Metadata};
 use std::io::{self, Read, Seek, SeekFrom};
@@ -16,7 +17,60 @@ use bowerbird_core::id::{MediaFileId, MediaPathId, PartId, TitleId};
 use bowerbird_store::{StoreError, record};
 use rusqlite::{Connection, OptionalExtension};
 
-use crate::media_file::{LibraryPath, MediaFile};
+use crate::media_file::{self, LibraryPath, MediaFile};
+use crate::own_folders::OwnFolders;
+
+/// The Library as the disk is now, and the Media paths nothing may be written to or deleted
+/// from: one overlapping another or one of Bowerbird's own folders (#159 8.10), and one that is
+/// empty while live files are recorded there, so may not be mounted (8.4). [`Cleared`] comes
+/// only from [`clear`] and [`overwrite`], which take one; placing asks [`Guard::refused`] first.
+#[derive(Debug, Clone)]
+pub struct Guard {
+    library: Library,
+    refused: BTreeMap<MediaPathId, String>,
+}
+
+impl Guard {
+    /// Blocks on file I/O.
+    pub fn new(
+        connection: &Connection,
+        library: Library,
+        own_folders: &OwnFolders,
+    ) -> Result<Self, StoreError> {
+        let mut refused = own_folders.overlaps(&library);
+        for media_path in &library.media_paths {
+            let id = &media_path.id;
+            if refused.contains_key(id)
+                || !holds_nothing(&media_path.path)
+                || !media_file::any_live(connection, id)?
+            {
+                continue;
+            }
+            let why = format!(
+                "Media path {id} ({}) is empty but holds live media files",
+                media_path.path.display()
+            );
+            refused.insert(id.clone(), why);
+        }
+        Ok(Self { library, refused })
+    }
+
+    /// Why nothing may be written to or deleted from the Media path, if so.
+    pub fn refused(&self, media_path_id: &MediaPathId) -> Option<&str> {
+        self.refused.get(media_path_id).map(String::as_str)
+    }
+}
+
+/// Nothing in it but hidden entries. A folder that does not read is not refused here.
+fn holds_nothing(folder: &Path) -> bool {
+    fs::read_dir(folder).is_ok_and(|mut entries| {
+        !entries.any(|entry| {
+            entry.map_or(true, |entry| {
+                !entry.file_name().as_encoded_bytes().starts_with(b".")
+            })
+        })
+    })
+}
 
 /// What the Guard decided about deleting one media file's file.
 #[derive(Debug)]
@@ -78,12 +132,12 @@ impl From<&Metadata> for Identity {
 }
 
 /// Checks, in the caller's transaction and before it marks the row, that the live row
-/// `file_id` of `part_id` may have its file deleted: inside its Media path once symlinks and `..`
-/// are resolved, a regular file, and not the file of a live row of another Title under any
-/// Media path or spelling. `going` are the rows this change retires with it.
+/// `file_id` of `part_id` may have its file deleted: its Media path not refused, inside it once
+/// symlinks and `..` are resolved, a regular file, and not the file of a live row of another
+/// Title under any Media path or spelling. `going` are the rows this change retires with it.
 pub fn clear(
     connection: &Connection,
-    library: &Library,
+    guard: &Guard,
     file_id: &MediaFileId,
     part_id: &PartId,
     going: &[MediaFileId],
@@ -114,7 +168,7 @@ pub fn clear(
             "{path} is not a file of {part_id}"
         )));
     }
-    let located = match locate(library, &media_path_id, &path) {
+    let located = match locate(guard, &media_path_id, &path) {
         Ok(located) => located,
         Err(reason) => return Ok(Clearance::Refused(reason)),
     };
@@ -130,6 +184,7 @@ pub fn clear(
     let mut excluded = going.to_vec();
     excluded.push(file_id.clone());
     let mut shared = false;
+    let library = &guard.library;
     for (other_title, other) in same_file(connection, library, &path, identity, &excluded)? {
         if other_title != title_id {
             return Ok(Clearance::Refused(format!(
@@ -204,14 +259,14 @@ fn still_there(cleared: &Cleared) -> io::Result<bool> {
 /// be retired; a copy of `source` itself is a placement a restart cut short.
 pub fn overwrite(
     connection: &Connection,
-    library: &Library,
+    guard: &Guard,
     media_path_id: &MediaPathId,
     path: &LibraryPath,
     title_id: &TitleId,
     parts: &[PartId],
     source: &Path,
 ) -> Result<Overwrite, StoreError> {
-    let located = match locate(library, media_path_id, path) {
+    let located = match locate(guard, media_path_id, path) {
         Ok(located) => located,
         Err(reason) => return Ok(Overwrite::Refused(reason)),
     };
@@ -224,7 +279,7 @@ pub fn overwrite(
         return Ok(Overwrite::Refused(reason));
     }
     let identity = Identity::from(&metadata);
-    let holders = same_file(connection, library, path, identity, &[])?;
+    let holders = same_file(connection, &guard.library, path, identity, &[])?;
     for (holder_title, holder) in &holders {
         if holder_title != title_id || !parts.contains(&holder.part_id) {
             return Ok(Overwrite::Refused(format!(
@@ -339,14 +394,17 @@ struct Located {
     media_path: PathBuf,
 }
 
-/// Where a Library path is on disk, if it stays inside its Media path. Folders that do not
-/// exist yet are fine: they cannot be symlinks.
+/// Where a Library path is on disk, if its Media path is not refused and it stays inside it.
+/// Folders that do not exist yet are fine: they cannot be symlinks.
 fn locate(
-    library: &Library,
+    guard: &Guard,
     media_path_id: &MediaPathId,
     path: &LibraryPath,
 ) -> Result<Located, String> {
-    let Some(media_path) = library.media_path(media_path_id) else {
+    if let Some(why) = guard.refused(media_path_id) {
+        return Err(format!("{path}: {why}"));
+    }
+    let Some(media_path) = guard.library.media_path(media_path_id) else {
         return Err(format!(
             "{path}: its Media path {media_path_id} is not in config"
         ));

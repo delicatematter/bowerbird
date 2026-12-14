@@ -509,7 +509,8 @@ impl ContainerReader for FakeContainerReader {
     }
 }
 
-/// Places nothing on disk and replaces nothing; remembers the destinations and reports a
+/// Places an empty file at each destination that holds none, so the Guard sees a Media path
+/// that holds what it records, and replaces nothing. Remembers the destinations and reports a
 /// `copy` of the bytes [`FakePlacer::report`] set, 0 until then.
 #[derive(Debug, Default)]
 pub struct FakePlacer {
@@ -537,6 +538,24 @@ impl Placer for FakePlacer {
         _: &[PlacementMethod],
         _: Option<crate::plugin::Retire>,
     ) -> BoxFuture<'_, Result<Placed, OperationError>> {
+        let path = destination.as_path();
+        let written = path
+            .parent()
+            .map_or(Ok(()), std::fs::create_dir_all)
+            .and_then(|()| {
+                match std::fs::OpenOptions::new()
+                    .write(true)
+                    .create_new(true)
+                    .open(path)
+                {
+                    Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => Ok(()),
+                    opened => opened.map(drop),
+                }
+            });
+        if let Err(error) = written {
+            let error = OperationError::new(crate::ErrorKind::Internal, error.to_string());
+            return future::ready(Err(error)).boxed();
+        }
         lock(&self.destinations).push(destination);
         future::ready(Ok(Placed {
             method: PlacementMethod::Copy,
@@ -619,10 +638,11 @@ mod tests {
         };
         client.complete(&id, vec![file("dune.mkv", 9)]);
         let files = download_client.files(&id).await.unwrap();
+        let films = tempfile::tempdir().unwrap();
         placer
             .place(
                 SourcePath::new(&files[0].path),
-                DestinationPath::new("/films/Dune (2021)/Dune (2021).mkv"),
+                DestinationPath::new(films.path().join("Dune (2021)/Dune (2021).mkv")),
                 &JobId::generate(),
                 &[PlacementMethod::Copy],
                 None,

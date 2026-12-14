@@ -11,11 +11,12 @@ use bowerbird_core::id::{
 };
 use bowerbird_core::plugin::{ClientDownloadId, DownloadProgress, Verdict};
 use bowerbird_core::{
-    ErrorKind, Event, Kind, Library, LoggedEvent, Missed, OperationError, PartState, Quality,
-    Release, ReplacedFile, SeedRule, date, text_enum,
+    ErrorKind, Event, Kind, LoggedEvent, Missed, OperationError, PartState, Quality, Release,
+    ReplacedFile, SeedRule, date, text_enum,
 };
+use bowerbird_library::MediaPathChooser;
 use bowerbird_library::NewMediaFile;
-use bowerbird_library::guard::{self, Clearance, Cleared};
+use bowerbird_library::guard::{self, Clearance, Cleared, Guard};
 use bowerbird_library::media_file;
 use bowerbird_rules::{DecidedBy, Fit, IndexerPriorities, Rank, RuleDecision};
 use bowerbird_store::{StoreError, Tables, event_log, record, want};
@@ -624,7 +625,7 @@ pub(crate) fn apply(
     transaction: &Connection,
     job: &Job,
     transition: Transition,
-    library: Option<&Library>,
+    placement: Option<&MediaPathChooser>,
     now: i64,
 ) -> Result<Applied, StoreError> {
     let ended = transition.state != JobState::Running;
@@ -695,6 +696,13 @@ pub(crate) fn apply(
     let mut retired = Vec::new();
     let mut refused = Vec::new();
     let mut replaced: Vec<ReplacedFile> = Vec::new();
+    let guard = match placement {
+        Some(placement) if transition.retire && !transition.media_files.is_empty() => placement
+            .library()
+            .map(|library| Guard::new(transaction, library, placement.own_folders()))
+            .transpose()?,
+        _ => None,
+    };
     for file in &transition.media_files {
         // A file placed under the old one's name takes over its row, so read it first.
         let before = if transition.retire {
@@ -714,8 +722,8 @@ pub(crate) fn apply(
             record.replaced.push(id.clone());
         }
         for old in going {
-            let clearance = match library {
-                Some(library) => guard::clear(transaction, library, &old.id, &old.part_id, &ids)?,
+            let clearance = match &guard {
+                Some(guard) => guard::clear(transaction, guard, &old.id, &old.part_id, &ids)?,
                 None => Clearance::Refused(format!("{}: no Library in config", old.path)),
             };
             match clearance {

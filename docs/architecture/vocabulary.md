@@ -197,7 +197,7 @@ Rust `Stage`, column `stage`. Fixed, in this order.
 | Placement method | `PlacementMethod` | `method` | How a file got there: `block_share`, `reflink`, `hardlink`, `copy`, or `move` (only of a file in an Unpack folder). |
 | Storage, filesystem preset | `Storage`, `FilesystemPreset` | `storage`, `filesystem` | The Placement methods tried on a path, in order; a preset (`zfs`, `btrfs`, `xfs`, `plain`) names an order. Not the Store. |
 | Probe | `StorageProbe`, `Placer::probe`, `MediaPathProbe` | `media_path_storage`, `read_only` | Placing a small file once by each method in a Media path, to learn what works there and whether it is read-only. |
-| Guard | `bowerbird_library::guard`, `Clearance`, `Overwrite` | `guard` | The one way a file under a Media path is deleted. [file-safety.md](file-safety.md). |
+| Guard | `bowerbird_library::guard`, `Guard`, `Clearance`, `Overwrite` | `guard` | The one way a file under a Media path is deleted or placed. [file-safety.md](file-safety.md). |
 | Own folders, overlap | `OwnFolders` | `overlap` | Bowerbird's own folders, which no Media path may hold or lie in. |
 | Placing file | `DestinationPath::placing_path`, `is_placing_name`, `bowerbird_engine` module `placing` | `placing` | The hidden `.<name>.bowerbird-<job id>` a placement writes before naming the destination. |
 | Fallback | `Fallback` | `fell_back` | A Placement method skipped because the filesystem could not do it. |

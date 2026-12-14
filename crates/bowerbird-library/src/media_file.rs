@@ -794,6 +794,17 @@ pub fn media_path_is_new(
     )?)
 }
 
+/// Whether a live file is recorded in the Media path. Covered by `media_file_live_media_path`.
+pub fn any_live(connection: &Connection, media_path_id: &MediaPathId) -> Result<bool, StoreError> {
+    Ok(connection.query_row(
+        "SELECT EXISTS (SELECT 1 FROM media_file
+             WHERE json_extract(body, '$.replaced_by') IS NULL
+                 AND json_extract(body, '$.gone_at') IS NULL AND media_path_id = ?1)",
+        [media_path_id.as_str()],
+        |row| row.get(0),
+    )?)
+}
+
 /// What the store holds in a Media path.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, JsonSchema)]
 pub struct MediaPathHeld {

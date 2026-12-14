@@ -974,6 +974,10 @@ async fn a_gone_file_placed_again_reads_gone_on_the_first_job() {
             break;
         }
         // A scan found it missing; moved so the next placement is a new row, not a takeover.
+        for placed in h.placer.destinations() {
+            #[allow(clippy::disallowed_methods, reason = "the file the fake placed")]
+            std::fs::remove_file(placed.as_path()).unwrap();
+        }
         h.store
             .call(|c| {
                 c.execute(

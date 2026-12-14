@@ -288,6 +288,8 @@ async fn nothing_outside_the_media_path_is_written_or_deleted() {
     let lib = self::lib(|_| Vec::new(), false);
     let (title, part) = lib.film("Dune", 2021).await;
     lib.write("outside.mkv", OLD);
+    // Not empty, so not taken for a drive not mounted.
+    lib.write("films/Arrival (2016)/Arrival (2016).mkv", NEW);
     lib.row("films", "Dune (2021)/../../outside.mkv", &part)
         .await;
     lib.write("downloads/dune.mkv", NEW);
@@ -398,8 +400,14 @@ async fn a_file_known_under_two_titles_is_never_deleted() {
             .remove_title(other_title, Commit::Apply, "local".into())
             .await
             .unwrap();
+        // Nested Media paths delete nothing either (#992).
+        let why = if nested {
+            "is inside Media path all"
+        } else {
+            "a file of another Title"
+        };
         assert!(
-            removed.kept.len() == 1 && removed.kept[0].contains("a file of another Title"),
+            removed.kept.len() == 1 && removed.kept[0].contains(why),
             "nested {nested}: {:?}",
             removed.kept
         );
@@ -829,6 +837,107 @@ async fn nothing_is_placed_in_a_media_path_that_now_overlaps_an_own_folder() {
     assert_eq!(lib.state(&part).await, PartState::NeedsHelp);
     assert!(!lib.path(format!("cache/{NEW_PATH}")).exists());
     assert_eq!(read(&lib.path(format!("cache/{OLD_PATH}"))), OLD);
+}
+
+/// #992: the same Media path, now a symlink into the cache folder, with deleting allowed:
+/// removing the Title deletes nothing, says why, and removes the Title.
+#[tokio::test]
+async fn removing_a_title_deletes_nothing_in_a_media_path_that_now_overlaps_an_own_folder() {
+    let lib = lib(
+        |dir| {
+            std::fs::create_dir_all(dir.join("cache")).unwrap();
+            symlink(dir.join("cache"), dir.join("films")).unwrap();
+            vec![("films", dir.join("films"))]
+        },
+        true,
+    );
+    let (title, part) = lib.film("Dune", 2021).await;
+    lib.write(&format!("cache/{OLD_PATH}"), OLD);
+    lib.row("films", OLD_PATH, &part).await;
+
+    let removed = lib
+        .engine
+        .remove_title(title, Commit::Apply, "local".into())
+        .await
+        .unwrap();
+    assert!(removed.title.removed);
+    assert_eq!(removed.kept.len(), 1, "{:?}", removed.kept);
+    assert!(
+        removed.kept[0].contains("the cache folder"),
+        "{:?}",
+        removed.kept
+    );
+    assert_eq!(read(&lib.path(format!("cache/{OLD_PATH}"))), OLD);
+}
+
+/// #992: a folder of the Title's that is a symlink out of the Media path, and a file that is a
+/// symlink to another disk: removing the Title follows neither, and names both as kept.
+#[tokio::test]
+async fn removing_a_title_follows_no_symlink_out_of_the_media_path() {
+    let lib = lib(|_| Vec::new(), true);
+    let (dune, dune_part) = lib.film("Dune", 2021).await;
+    lib.write("elsewhere/Dune (2021) [WEBDL-720p].mkv", OLD);
+    symlink(lib.path("elsewhere"), lib.path("films/Dune (2021)")).unwrap();
+    lib.row("films", OLD_PATH, &dune_part).await;
+    let (arrival, arrival_part) = lib.film("Arrival", 2016).await;
+    let arrival_path = "Arrival (2016)/Arrival (2016).mkv";
+    lib.write("other disk/Arrival.mkv", OLD);
+    std::fs::create_dir_all(lib.path("films/Arrival (2016)")).unwrap();
+    symlink(
+        lib.path("other disk/Arrival.mkv"),
+        lib.path(format!("films/{arrival_path}")),
+    )
+    .unwrap();
+    lib.row("films", arrival_path, &arrival_part).await;
+
+    for (title, why) in [
+        (dune, "leads out of Media path films"),
+        (arrival, "is a symlink"),
+    ] {
+        let removed = lib
+            .engine
+            .remove_title(title, Commit::Apply, "local".into())
+            .await
+            .unwrap();
+        assert!(removed.title.removed);
+        assert!(
+            removed.kept.len() == 1 && removed.kept[0].contains(why),
+            "{:?}",
+            removed.kept
+        );
+    }
+    assert_eq!(
+        read(&lib.path("elsewhere/Dune (2021) [WEBDL-720p].mkv")),
+        OLD
+    );
+    assert_eq!(read(&lib.path("other disk/Arrival.mkv")), OLD);
+    assert_eq!(
+        read(&lib.path(format!("films/{arrival_path}"))),
+        OLD,
+        "the link"
+    );
+}
+
+/// #992: a Media path that holds nothing while its files are recorded may be a drive not
+/// mounted: placing there writes nothing into the empty folder, and the Part needs help.
+#[tokio::test]
+async fn nothing_is_placed_in_a_media_path_that_may_not_be_mounted() {
+    let lib = lib(|_| Vec::new(), false);
+    let (title, part) = lib.film("Dune", 2021).await;
+    lib.row("films", OLD_PATH, &part).await;
+    lib.write("downloads/dune.mkv", NEW);
+
+    let (job, steps) = lib
+        .upgrade(&title, "Dune.2021", &["downloads/dune.mkv"])
+        .await;
+    assert_eq!(job.state, JobState::Failed, "{steps:#?}");
+    assert!(
+        guard_step(&steps).is_some_and(|r| r.contains("is empty")),
+        "{steps:#?}"
+    );
+    assert_eq!(lib.state(&part).await, PartState::NeedsHelp);
+    let written: Vec<_> = std::fs::read_dir(lib.path("films")).unwrap().collect();
+    assert!(written.is_empty(), "written: {written:?}");
 }
 
 /// The real Placer, with a person's file put at the destination after the Guard checked

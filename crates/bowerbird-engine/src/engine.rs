@@ -17,7 +17,7 @@ use bowerbird_core::{
     ErrorKind, Event, EventBus, Kind, Library, NotSearched, Nudge, Numbering, OperationError, Part,
     PartState, RefusalCause, Release, Title, Want, WarningKind, date,
 };
-use bowerbird_library::guard::{self, Clearance, Cleared, Overwrite};
+use bowerbird_library::guard::{self, Clearance, Cleared, Guard, Overwrite};
 use bowerbird_library::media_file::Header;
 use bowerbird_library::{
     FEATURE_LENGTH, LibraryPath, LibraryScan, LibraryScanInput, LibraryScanOutput, MediaFile,
@@ -1694,7 +1694,6 @@ impl Engine {
             Some(_) => self.not_searched(&title_id).await?,
         };
         let search = new_profile.is_some() && unsearched.is_none();
-        let library = self.inner.placement.library();
         let profiles = self.inner.plugins.profiles.clone();
         let set = self
             .inner
@@ -1745,13 +1744,7 @@ impl Engine {
                         None => did.push(rejudged_words(&transition)),
                     }
                     // A Decide transition places nothing, so retires no file.
-                    let applied = job::apply(
-                        &transaction,
-                        &running.job,
-                        transition,
-                        library.as_ref(),
-                        now,
-                    )?;
+                    let applied = job::apply(&transaction, &running.job, transition, None, now)?;
                     events.extend(applied.events);
                     nudges.extend(applied.folded);
                     jobs.push(job::get(&transaction, &running.job.id)?.job);
@@ -1960,7 +1953,7 @@ impl Engine {
         let job = job.clone();
         let job_id = job.id.clone();
         let offered = running.offered.clone();
-        let library = self.inner.placement.library();
+        let placement = self.inner.placement.clone();
         // The Profile, `choose_at` or what a Feed offered may have moved while this judged
         // outside the store (#397, #847).
         let applied = self
@@ -1974,7 +1967,7 @@ impl Engine {
                 {
                     return Ok(None);
                 }
-                let applied = job::apply(&transaction, &job, transition, library.as_ref(), now)?;
+                let applied = job::apply(&transaction, &job, transition, Some(&placement), now)?;
                 transaction.commit()?;
                 Ok(Some(applied))
             })
@@ -3362,25 +3355,31 @@ impl Engine {
             return Placing::NeedsHelp(steps);
         };
         let media_path_id = choice.media_path_id;
-        // A failed check refuses: placing into an overlap is what it guards against.
-        let overlap = {
-            let (own, library) = (self.inner.placement.own_folders().clone(), library.clone());
-            match tokio::task::spawn_blocking(move || own.overlaps(&library)).await {
-                Ok(mut overlaps) => overlaps.remove(&media_path_id),
-                Err(error) => Some(format!(
-                    "checking Media path {media_path_id} for overlap failed: {error}"
-                )),
+        // A failed check refuses: placing where it may not is what it guards against.
+        let guard = {
+            let (library, own) = (library.clone(), self.inner.placement.own_folders().clone());
+            self.inner
+                .store
+                .call(move |c| Guard::new(c, library, &own))
+                .await
+                .map_err(|error| format!("checking Media path {media_path_id}: {error}"))
+                .and_then(|guard| match guard.refused(&media_path_id) {
+                    Some(why) => Err(why.to_owned()),
+                    None => Ok(guard),
+                })
+        };
+        let guard = match guard {
+            Ok(guard) => guard,
+            Err(why) => {
+                steps.push(NewStepResult::new(
+                    Stage::Place,
+                    job::GUARD_STEP,
+                    StepOutcome::Failed,
+                    why,
+                ));
+                return Placing::NeedsHelp(steps);
             }
         };
-        if let Some(why) = overlap {
-            steps.push(NewStepResult::new(
-                Stage::Place,
-                job::GUARD_STEP,
-                StepOutcome::Failed,
-                format!("{why}; nothing is placed there until they are apart"),
-            ));
-            return Placing::NeedsHelp(steps);
-        }
         // In the Media path, so moving what it made into place is a rename.
         let unpacked = plugins
             .processor
@@ -3597,7 +3596,7 @@ impl Engine {
                 }
             };
             let retiring = match self
-                .overwrite(&library, &media_path_id, &placed_path, title, &parts, &path)
+                .overwrite(&guard, &media_path_id, &placed_path, title, &parts, &path)
                 .await
             {
                 Overwrite::Free => None,
@@ -3804,7 +3803,7 @@ impl Engine {
     ) -> Result<TitleRemoval, OperationError> {
         let plan = commit == want::Commit::Plan;
         let delete = self.inner.settings.delete_removed_files;
-        let library = self.inner.placement.library();
+        let placement = self.inner.placement.clone();
         let (title, files, cleared, kept, logged, removed) = self
             .inner
             .store
@@ -3826,15 +3825,15 @@ impl Engine {
                 let mut kept = Vec::new();
                 if delete {
                     let going: Vec<MediaFileId> = live.iter().map(|f| f.id.clone()).collect();
+                    let guard = placement
+                        .library()
+                        .map(|library| Guard::new(&transaction, library, placement.own_folders()))
+                        .transpose()?;
                     for file in &files {
-                        let clearance = match &library {
-                            Some(library) => guard::clear(
-                                &transaction,
-                                library,
-                                &file.id,
-                                &file.part_id,
-                                &going,
-                            )?,
+                        let clearance = match &guard {
+                            Some(guard) => {
+                                guard::clear(&transaction, guard, &file.id, &file.part_id, &going)?
+                            }
                             None => {
                                 Clearance::Refused(format!("{}: no Library in config", file.path))
                             }
@@ -4013,21 +4012,21 @@ impl Engine {
     /// The Guard's word on what is at `placed_path`.
     async fn overwrite(
         &self,
-        library: &Library,
+        guard: &Guard,
         media_path_id: &MediaPathId,
         placed_path: &LibraryPath,
         title: &Title,
         parts: &[&Part],
         source: &Path,
     ) -> Overwrite {
-        let (library, id, at) = (library.clone(), media_path_id.clone(), placed_path.clone());
+        let (guard, id, at) = (guard.clone(), media_path_id.clone(), placed_path.clone());
         let title_id = title.id.clone();
         let parts: Vec<PartId> = parts.iter().map(|part| part.id.clone()).collect();
         let source = source.to_owned();
         let checked = self
             .inner
             .store
-            .call(move |c| guard::overwrite(c, &library, &id, &at, &title_id, &parts, &source))
+            .call(move |c| guard::overwrite(c, &guard, &id, &at, &title_id, &parts, &source))
             .await;
         checked
             .unwrap_or_else(|error| Overwrite::Refused(format!("checking {placed_path}: {error}")))
