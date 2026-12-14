@@ -130,9 +130,9 @@ fn default_max_gone() -> Percent {
     Percent::whole(10)
 }
 
-/// A `library.yaml` as builds before #1213 wrote it, `max_gone_percent: 20`, as
-/// `max_gone: 20%`. `None` without the old key, or with a value that is not a number 0 or
-/// more, which Config then refuses by its key.
+/// A `library.yaml` as builds before #1213 wrote it, or a kept scan refusal before #1290,
+/// `max_gone_percent: 20`, as `max_gone: 20%`. `None` without the old key, or with a value that
+/// is not a number 0 or more, which Config then refuses by its key.
 pub fn rewrite_max_gone_percent(item: &serde_json::Value) -> Option<serde_json::Value> {
     let mut item = item.clone();
     let map = item.as_object_mut()?;
@@ -153,7 +153,7 @@ impl Library {
     pub const ID: &'static str = "library";
 
     /// `max_gone` as the scan counts it; `validate` holds it whole and at most 100, so an invalid Library never loads.
-    pub fn max_gone_percent(&self) -> u8 {
+    pub fn max_gone_whole(&self) -> u8 {
         self.max_gone.whole_to_100().unwrap_or(100)
     }
 

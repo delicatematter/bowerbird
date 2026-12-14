@@ -29,7 +29,7 @@ function useScanning(): Running {
 function refusalWords(refused: ScanRefusal): string {
   switch (refused.cause) {
     case "too_many_gone":
-      return `${refused.gone} of ${refused.recorded} files missing, limit ${refused.max_gone_percent}%`;
+      return `${refused.gone} of ${refused.recorded} files missing, limit ${refused.max_gone}`;
     case "empty":
       return `Empty, ${refused.recorded} files recorded`;
     case "missing":

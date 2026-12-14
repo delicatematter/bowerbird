@@ -458,8 +458,8 @@ export type Found = {
 export type GoneCounts = {
   /** Media files missing from disk. */
   gone: number;
-  /** The Library's limit when it refused, a whole percent. */
-  max_gone_percent: number;
+  /** The Library's `max_gone` when it refused. */
+  max_gone: Percent;
   /** Media files recorded in the Media path. */
   recorded: number;
 };

@@ -6,7 +6,7 @@ use std::mem::discriminant;
 use std::path::{Path, PathBuf};
 
 use bowerbird_core::id::MediaPathId;
-use bowerbird_core::{ErrorKind, Library, LoggedEvent, OperationError, WarningKind};
+use bowerbird_core::{ErrorKind, Library, LoggedEvent, OperationError, Percent, WarningKind};
 use bowerbird_store::warning::{self, NewWarning, Subject};
 use bowerbird_store::{StoreError, record};
 use rusqlite::{Connection, OptionalExtension};
@@ -14,10 +14,10 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// Why a scan refused a Media path.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "cause", rename_all = "snake_case")]
 pub enum ScanRefusalCause {
-    /// More of its media files are missing than `max_gone_percent` allows.
+    /// More of its media files are missing than `max_gone` allows.
     TooManyGone(GoneCounts),
     /// It holds nothing, yet media files are recorded there: an unmounted disk.
     Empty(GoneCounts),
@@ -32,19 +32,18 @@ pub enum ScanRefusalCause {
 }
 
 /// The files behind a `too_many_gone` or `empty` refusal.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct GoneCounts {
     /// Media files missing from disk.
     pub gone: u32,
     /// Media files recorded in the Media path.
     pub recorded: u32,
-    /// The Library's limit when it refused, a whole percent.
-    // #1290: rename to `max_gone`, as the setting is.
-    pub max_gone_percent: u8,
+    /// The Library's `max_gone` when it refused.
+    pub max_gone: Percent,
 }
 
 /// Why a scan refused a Media path, changing nothing in it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct ScanRefusal {
     /// RFC 3339, UTC.
     pub at: String,
@@ -100,6 +99,15 @@ struct KeptRefusal {
     refusal: ScanRefusal,
 }
 
+/// Bodies kept before #1290 hold `max_gone_percent: 10`; they read as `max_gone: "10%"`, and
+/// the Media path's next scan overwrites or drops them.
+fn decode_kept(media_path_id: &str, body: &str) -> Result<KeptRefusal, StoreError> {
+    let table = "library_scan_refusal";
+    let body: serde_json::Value = record::decode(table, media_path_id, body)?;
+    let body = bowerbird_core::library::rewrite_max_gone_percent(&body).unwrap_or(body);
+    record::decode(table, media_path_id, &body.to_string())
+}
+
 fn kept_refusals(connection: &Connection) -> Result<Vec<(MediaPathId, KeptRefusal)>, StoreError> {
     let mut statement =
         connection.prepare("SELECT media_path_id, body FROM library_scan_refusal")?;
@@ -109,7 +117,7 @@ fn kept_refusals(connection: &Connection) -> Result<Vec<(MediaPathId, KeptRefusa
     let mut kept = Vec::new();
     for row in rows {
         let (media_path_id, body) = row?;
-        let refusal = record::decode("library_scan_refusal", &media_path_id, &body)?;
+        let refusal = decode_kept(&media_path_id, &body)?;
         kept.push((MediaPathId::new(media_path_id), refusal));
     }
     Ok(kept)
@@ -132,9 +140,7 @@ pub(crate) fn refused(
             |row| row.get::<_, String>(0),
         )
         .optional()?
-        .map(|body| {
-            record::decode::<KeptRefusal>("library_scan_refusal", media_path_id.as_str(), &body)
-        })
+        .map(|body| decode_kept(media_path_id.as_str(), &body))
         .transpose()?
         .filter(|kept| kept.path == path)
         .map(|kept| kept.refusal);
@@ -263,53 +269,65 @@ mod tests {
     use super::*;
 
     fn decoded(body: &serde_json::Value) -> KeptRefusal {
-        record::decode("library_scan_refusal", "standup", &body.to_string()).unwrap()
+        decode_kept("standup", &body.to_string()).unwrap()
+    }
+
+    fn counts(gone: u32, max_gone: u8) -> GoneCounts {
+        GoneCounts {
+            gone,
+            recorded: 100,
+            max_gone: Percent::whole(max_gone),
+        }
     }
 
     #[test]
     fn counts_only_on_the_causes_that_have_them() {
-        // As 4ae39ba5 wrote them: every cause carried the counts, zero where unused.
+        // The kept-state fixture's row, as 4ae39ba5 wrote it: every cause carried the counts,
+        // zero where unused. Its `max_gone_percent` is rewritten too, then ignored.
         let missing = decoded(&json!({
-            "path": "/library/standup", "at": "2026-12-13T20:46:06Z", "cause": "missing",
-            "reason": "the folder is not there", "hint": "mount it",
+            "path": "/tmp/bowerbird-kept-state/library/standup", "at": "2026-12-13T20:46:06Z",
+            "cause": "missing", "reason": "the folder is not there",
+            "hint": "mount it, or change the Media path",
             "gone": 0, "recorded": 0, "max_gone_percent": 0,
         }));
         assert_eq!(missing.refusal.cause, ScanRefusalCause::Missing);
         let written = serde_json::to_value(&missing).unwrap();
-        for count in ["gone", "recorded", "max_gone_percent"] {
+        for count in ["gone", "recorded", "max_gone_percent", "max_gone"] {
             assert!(written.get(count).is_none(), "{written}");
         }
 
         let too_many = json!({
             "path": "/library/standup", "at": "2026-12-13T20:46:06Z", "cause": "too_many_gone",
             "reason": "11 of 100 media files are missing", "hint": "check it is mounted",
-            "gone": 11, "recorded": 100, "max_gone_percent": 10,
+            "gone": 11, "recorded": 100, "max_gone": "10%",
         });
         let kept = decoded(&too_many);
         assert_eq!(
             kept.refusal.cause,
-            ScanRefusalCause::TooManyGone(GoneCounts {
-                gone: 11,
-                recorded: 100,
-                max_gone_percent: 10,
-            })
+            ScanRefusalCause::TooManyGone(counts(11, 10))
         );
         assert_eq!(serde_json::to_value(&kept).unwrap(), too_many);
+    }
 
-        let empty = json!({
-            "path": "/library/standup", "at": "2026-12-13T20:46:06Z", "cause": "empty",
-            "reason": "no media files", "hint": "check it is mounted",
-            "gone": 100, "recorded": 100, "max_gone_percent": 10,
-        });
-        let kept = decoded(&empty);
-        assert_eq!(
-            kept.refusal.cause,
-            ScanRefusalCause::Empty(GoneCounts {
-                gone: 100,
-                recorded: 100,
-                max_gone_percent: 10,
-            })
-        );
-        assert_eq!(serde_json::to_value(&kept).unwrap(), empty);
+    #[test]
+    fn a_limit_kept_before_1290_reads_as_max_gone() {
+        for (cause, gone) in [("too_many_gone", 11), ("empty", 100)] {
+            let before = json!({
+                "path": "/library/standup", "at": "2026-12-13T20:46:06Z", "cause": cause,
+                "reason": "media files are missing", "hint": "check it is mounted",
+                "gone": gone, "recorded": 100, "max_gone_percent": 10,
+            });
+            let kept = decoded(&before);
+            let counts = counts(gone, 10);
+            let expected = if cause == "empty" {
+                ScanRefusalCause::Empty(counts)
+            } else {
+                ScanRefusalCause::TooManyGone(counts)
+            };
+            assert_eq!(kept.refusal.cause, expected);
+            let written = serde_json::to_value(&kept).unwrap();
+            assert_eq!(written["max_gone"], "10%", "{written}");
+            assert!(written.get("max_gone_percent").is_none(), "{written}");
+        }
     }
 }

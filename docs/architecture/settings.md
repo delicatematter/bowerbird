@@ -61,9 +61,9 @@ An old settings key is dropped as unknown and its setting reads its default. A P
 | Profile `tolerance_percent` | `tolerance` | `10%` |
 | Library `max_gone_percent` | Library `max_gone` | `10%` |
 
-No settings key held a size or a share. A Profile or `library.yaml` written with an old key is rewritten at start: each number becomes the Rate nearest it to the byte (`0.9` to `900MB/h`), which reads back as the very same number, so a saved Profile judges every file as before. One that is not a number 0 or more is left as written and refused by its key. `max_gone` stays a whole percentage, at most `100%`, as the scan's refusal stores it. `trackers.comb_per_hour` and a Rate limit's `per_minute` and `per_day` count calls, not bytes: #1281.
-**Over:** keeping the parts as written, as a Span does; binary units; a number of bytes.
-**Because:** a product decision. Bytes, not a float of GB, keep a Rate exact; writing it in the largest unit means no second form of the same value to keep.
+No settings key held a size or a share. A Profile or `library.yaml` written with an old key is rewritten at start: each number becomes the Rate nearest it to the byte (`0.9` to `900MB/h`), which reads back as the very same number, so a saved Profile judges every file as before. One that is not a number 0 or more is left as written and refused by its key. `max_gone` stays a whole percentage, at most `100%`. A scan refusal stores and serves it as `max_gone` too; one kept with `max_gone_percent` reads through the same rewrite and stays as stored until the Media path's next scan overwrites or drops it (#1290). `trackers.comb_per_hour` and a Rate limit's `per_minute` and `per_day` count calls, not bytes: #1281.
+**Over:** keeping the parts as written, as a Span does; binary units; a number of bytes; rewriting kept refusals in SQL at open, as removed Kinds are.
+**Because:** a product decision. No SQL reads a refusal's limit, so rewriting it as it is read is enough. Bytes, not a float of GB, keep a Rate exact; writing it in the largest unit means no second form of the same value to keep.
 
 ### A Secret field holding no name is left out at start
 **Chose:** a start leaves out a Secret field whose value is not a Secret's name under its section, from the file or the environment, and logs its key alone, as an unknown key; the next save writes it out of the file. A Config item file holding one that is neither set nor its own is left out, named in `config_list` by field. A required one (`auth.oidc.client_secret`) stops the start, naming the key.

@@ -262,7 +262,7 @@ impl LibraryScan {
             let (media_path_id, path) = (media_path.id.clone(), media_path.path.clone());
             let options = ScanOptions {
                 shows_only: media_path.takes_only(true),
-                max_gone_percent: library.max_gone_percent(),
+                max_gone: library.max_gone_whole(),
                 confirm_gone,
                 auto_adopt,
                 adopted_profile: library.adopted_profile.clone(),
@@ -384,7 +384,7 @@ impl From<StoreError> for Stopped {
     }
 }
 
-fn absent_refusal(absent: &Absent, max_gone_percent: u8) -> ScanRefusal {
+fn absent_refusal(absent: &Absent, max_gone: u8) -> ScanRefusal {
     let reason = absent.to_string();
     let hint = "check the Media path's path exists and Bowerbird may read it";
     let cause = match absent {
@@ -394,7 +394,7 @@ fn absent_refusal(absent: &Absent, max_gone_percent: u8) -> ScanRefusal {
             let cause = ScanRefusalCause::Empty(GoneCounts {
                 gone: count(recorded),
                 recorded: count(recorded),
-                max_gone_percent,
+                max_gone: bowerbird_core::Percent::whole(max_gone),
             });
             let hint = format!("{CHECK_MOUNTED}, then rerun with confirm_gone: true");
             return ScanRefusal::new(cause, reason, &hint);
@@ -421,7 +421,7 @@ impl Drop for Scanning<'_> {
 
 #[derive(Debug, Clone, Default)]
 struct ScanOptions {
-    max_gone_percent: u8,
+    max_gone: u8,
     confirm_gone: bool,
     auto_adopt: bool,
     adopted_profile: Option<ProfileId>,
@@ -475,7 +475,7 @@ impl LibraryScan {
                 if matches!(absent, Absent::Missing { .. } | Absent::Empty { .. }) {
                     self.mark_all_not_found(media_path_id).await;
                 }
-                let refusal = absent_refusal(&absent, options.max_gone_percent);
+                let refusal = absent_refusal(&absent, options.max_gone);
                 return Err(Stopped::Refused(refusal));
             }
         };
@@ -758,7 +758,7 @@ fn check_gone(gone: usize, recorded: usize, max_percent: u8) -> Result<(), ScanR
     let cause = ScanRefusalCause::TooManyGone(GoneCounts {
         gone: count(gone),
         recorded: count(recorded),
-        max_gone_percent: max_percent,
+        max_gone: bowerbird_core::Percent::whole(max_percent),
     });
     Err(ScanRefusal::new(
         cause,
@@ -967,7 +967,7 @@ fn commit_scan(
         missing_from_disk(media_path, candidates)
     };
     if !options.confirm_gone
-        && let Err(refusal) = check_gone(gone.len(), live.len(), options.max_gone_percent)
+        && let Err(refusal) = check_gone(gone.len(), live.len(), options.max_gone)
     {
         media_file::set_not_found(connection, media_path_id, &gone.into_iter().collect())?;
         for event in scan_refusal::refused(connection, media_path_id, media_path, &refusal)? {
@@ -2108,7 +2108,7 @@ mod tests {
         assert_eq!(missing, [LibraryPath::new(old)], "the walk saw it go");
         let mut events = bus.subscribe();
         let options = ScanOptions {
-            max_gone_percent: 10,
+            max_gone: 10,
             auto_adopt: true,
             ..ScanOptions::default()
         };
@@ -3969,7 +3969,7 @@ mod tests {
             ScanRefusalCause::TooManyGone(GoneCounts {
                 gone: 11,
                 recorded: 100,
-                max_gone_percent: 10,
+                max_gone: bowerbird_core::Percent::whole(10),
             })
         );
         assert!(too_many.reason.contains("11 of 100"), "{too_many:?}");
