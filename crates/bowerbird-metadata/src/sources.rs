@@ -2,24 +2,43 @@ use std::sync::Arc;
 
 use bowerbird_core::plugin::{MetadataSource, MetadataSourceName, TitleMetadata, TitleQuery};
 use bowerbird_core::{ErrorKind, EventBus, ExternalIds, Kind, OperationError};
+use bowerbird_settings::Live;
 use bowerbird_store::Store;
 use bowerbird_wants::warning;
 use futures::FutureExt as _;
 use futures::future::BoxFuture;
 
-/// The source for films and the source for shows behind one `MetadataSource`: every
-/// operation and the worker ask it, and the Kind picks.
+use crate::metadata_settings::{FilmSource, MetadataSettings, ShowSource};
+
+/// Every Metadata source behind one `MetadataSource`: every operation and the worker ask
+/// it, and `metadata` picks by Kind at each call. A call in flight keeps its source.
 pub struct Sources {
-    pub films: Arc<dyn MetadataSource>,
-    pub shows: Arc<dyn MetadataSource>,
+    pub chosen: Live<MetadataSettings>,
+    pub tmdb: Arc<dyn MetadataSource>,
+    pub radarr_metadata: Arc<dyn MetadataSource>,
+    pub skyhook: Arc<dyn MetadataSource>,
 }
 
 impl Sources {
+    fn films(&self) -> &dyn MetadataSource {
+        match self.chosen.get().films {
+            FilmSource::Tmdb => self.tmdb.as_ref(),
+            FilmSource::RadarrMetadata => self.radarr_metadata.as_ref(),
+        }
+    }
+
+    fn shows(&self) -> &dyn MetadataSource {
+        match self.chosen.get().shows {
+            ShowSource::Tmdb => self.tmdb.as_ref(),
+            ShowSource::Skyhook => self.skyhook.as_ref(),
+        }
+    }
+
     fn of(&self, kind: Kind) -> &dyn MetadataSource {
         if kind.is_show() {
-            self.shows.as_ref()
+            self.shows()
         } else {
-            self.films.as_ref()
+            self.films()
         }
     }
 }
@@ -41,11 +60,9 @@ impl MetadataSource for Sources {
     }
 
     fn requests_sent(&self) -> u64 {
-        // TMDB may serve both.
-        if Arc::ptr_eq(&self.films, &self.shows) {
-            return self.films.requests_sent();
-        }
-        self.films.requests_sent() + self.shows.requests_sent()
+        self.tmdb.requests_sent()
+            + self.radarr_metadata.requests_sent()
+            + self.skyhook.requests_sent()
     }
 
     fn searches_whole(&self, kind: Kind) -> bool {
@@ -53,7 +70,14 @@ impl MetadataSource for Sources {
     }
 
     fn unusable(&self) -> Option<OperationError> {
-        self.films.unusable().or_else(|| self.shows.unusable())
+        self.films().unusable().or_else(|| self.shows().unusable())
+    }
+
+    /// The lower of the two chosen sources'.
+    fn calls_per_minute(&self) -> Option<u32> {
+        let films = self.films().calls_per_minute();
+        let shows = self.shows().calls_per_minute();
+        films.into_iter().chain(shows).min()
     }
 }
 
@@ -153,5 +177,9 @@ impl MetadataSource for Watched {
 
     fn unusable(&self) -> Option<OperationError> {
         self.source.unusable()
+    }
+
+    fn calls_per_minute(&self) -> Option<u32> {
+        self.source.calls_per_minute()
     }
 }

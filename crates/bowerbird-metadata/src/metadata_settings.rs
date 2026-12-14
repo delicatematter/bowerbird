@@ -1,4 +1,3 @@
-use bowerbird_core::plugin::MetadataSourceName;
 use bowerbird_core::text_enum;
 use bowerbird_settings::SettingsSection;
 use schemars::JsonSchema;
@@ -19,24 +18,6 @@ text_enum! {
         Tmdb = "tmdb",
         /// Sonarr's Skyhook: no key; TheTVDB's numbering, which release names follow.
         Skyhook = "skyhook",
-    }
-}
-
-impl FilmSource {
-    pub fn name(self) -> MetadataSourceName {
-        match self {
-            Self::Tmdb => MetadataSourceName::Tmdb,
-            Self::RadarrMetadata => MetadataSourceName::RadarrMetadata,
-        }
-    }
-}
-
-impl ShowSource {
-    pub fn name(self) -> MetadataSourceName {
-        match self {
-            Self::Tmdb => MetadataSourceName::Tmdb,
-            Self::Skyhook => MetadataSourceName::Skyhook,
-        }
     }
 }
 
@@ -68,8 +49,4 @@ impl Default for MetadataSettings {
 
 impl SettingsSection for MetadataSettings {
     const KEY: &'static str = "metadata";
-    const RESTART: &'static [(&'static str, &'static str)] = &[
-        ("films", "Read once at start (#1306)"),
-        ("shows", "Read once at start (#1306)"),
-    ];
 }

@@ -15,6 +15,8 @@ mod lists;
 #[cfg(test)]
 mod logs;
 #[cfg(test)]
+mod metadata_live;
+#[cfg(test)]
 mod new_want_profile;
 #[cfg(test)]
 mod onboarding;
@@ -44,10 +46,10 @@ use std::sync::Arc;
 use anyhow::Context as _;
 use bowerbird_auth::Auth;
 use bowerbird_core::plugin::{MetadataSource, MetadataSourceName};
-use bowerbird_core::{EventBus, Mode, Registry, Span};
+use bowerbird_core::{EventBus, Mode, Registry};
 use bowerbird_engine::{DownloadClientNow, Engine, Indexers, Plugins, SeedingRules};
 use bowerbird_events::Outlets;
-use bowerbird_http::{HttpClient, RateLimitKey};
+use bowerbird_http::HttpClient;
 use bowerbird_observability::{Observability, ObservabilitySettings};
 use bowerbird_rules::Profiles;
 use bowerbird_schedules::Schedules;
@@ -96,7 +98,7 @@ fn app(
     mut settings: Settings,
     folders: &Folders,
     secrets: Secrets,
-    keyless: Keyless,
+    sources: SourceConstants,
     mode: Mode,
     started_at: i64,
 ) -> anyhow::Result<App> {
@@ -130,14 +132,14 @@ fn app(
         store.clone(),
     )));
     bowerbird_events::register(&mut registry, &store)?;
-    let (metadata_source, metadata_keys) = metadata_source(
+    let metadata_source = metadata_source(
         &mut settings,
         &http,
         &caches,
         &store,
         &bus,
         &secrets,
-        keyless,
+        sources,
     )?;
     let auth = Auth::new(
         settings.section()?,
@@ -182,15 +184,6 @@ fn app(
     let profiles = Profiles::new(config.kind()?);
     let wants = settings.section::<bowerbird_wants::WantSettings>()?;
     bowerbird_rules::register(&mut registry, &profiles)?;
-    // Adopted Titles never queue a metadata source's limit past what it allows.
-    let metadata_calls_per_minute = metadata_keys
-        .iter()
-        .map(|key| {
-            let calls = http.rate_limit(key).calls.in_span(Span::minutes(1));
-            u32::try_from(calls).unwrap_or(u32::MAX).max(1)
-        })
-        .min()
-        .unwrap_or(1);
     let indexer_settings = settings.section::<bowerbird_engine::TrackerSettings>()?;
     let importer = bowerbird_import::Importer::new(&http, &store, &bus, &profiles, &library_config);
     bowerbird_import::register(&mut registry, &importer)?;
@@ -235,7 +228,6 @@ fn app(
         download_settings,
         wants,
         indexer_settings,
-        metadata_calls_per_minute,
         store.clone(),
         bus.clone(),
         plugins(
@@ -311,10 +303,9 @@ fn app(
     })
 }
 
-/// The Metadata sources `metadata` names for films and for shows, and the Rate limit keys
-/// they call under. TMDB's section is claimed, used or not, so a switch back keeps its
-/// settings valid. A source with no key of its own raises a
-/// `metadata_unavailable` Warning while it refuses or is down.
+/// Every Metadata source, behind the one `metadata` picks at each call. TMDB's section is
+/// claimed, chosen or not. A source with no key of its own raises a `metadata_unavailable`
+/// Warning while it refuses or is down.
 fn metadata_source(
     settings: &mut Settings,
     http: &HttpClient,
@@ -322,55 +313,44 @@ fn metadata_source(
     store: &Store,
     bus: &EventBus,
     secrets: &Secrets,
-    keyless: Keyless,
-) -> anyhow::Result<(Arc<dyn MetadataSource>, Vec<RateLimitKey>)> {
-    use bowerbird_metadata::{FilmSource, MetadataSettings, ShowSource, Sources, Watched};
-    let chosen: MetadataSettings = at_start(settings)?;
-    let tmdb: bowerbird_tmdb::TmdbSettings = at_start(settings)?;
-    let Keyless { radarr, skyhook } = keyless;
-    let tmdb: Arc<dyn MetadataSource> = Arc::new(bowerbird_tmdb::Tmdb::new(
-        tmdb,
+    sources: SourceConstants,
+) -> anyhow::Result<Arc<dyn MetadataSource>> {
+    use bowerbird_metadata::{Sources, Watched};
+    let chosen = settings.section()?;
+    let SourceConstants {
+        radarr,
+        skyhook,
+        tmdb_url,
+    } = sources;
+    let tmdb = bowerbird_tmdb::Tmdb::new(
+        settings.section()?,
+        tmdb_url.as_deref().unwrap_or(bowerbird_tmdb::API),
         http.clone(),
         caches,
         secrets.clone(),
-    )?);
+    )?;
     let watched = |name, source: Arc<dyn MetadataSource>| -> Arc<dyn MetadataSource> {
         Arc::new(Watched::new(name, source, store.clone(), bus.clone()))
     };
-    let films = match chosen.films {
-        FilmSource::Tmdb => Arc::clone(&tmdb),
-        FilmSource::RadarrMetadata => watched(
-            MetadataSourceName::RadarrMetadata,
-            Arc::new(bowerbird_radarr_metadata::RadarrMetadata::new(
-                radarr,
-                http.clone(),
-                caches,
-            )?),
-        ),
-    };
-    let shows = match chosen.shows {
-        ShowSource::Tmdb => tmdb,
-        ShowSource::Skyhook => watched(
-            MetadataSourceName::Skyhook,
-            Arc::new(bowerbird_skyhook::Skyhook::new(
-                skyhook,
-                http.clone(),
-                caches,
-            )?),
-        ),
-    };
-    let keys = vec![
-        RateLimitKey::Metadata(chosen.films.name()),
-        RateLimitKey::Metadata(chosen.shows.name()),
-    ];
-    Ok((Arc::new(Sources { films, shows }), keys))
+    let radarr = bowerbird_radarr_metadata::RadarrMetadata::new(radarr, http.clone(), caches)?;
+    let skyhook = bowerbird_skyhook::Skyhook::new(skyhook, http.clone(), caches)?;
+    Ok(Arc::new(Sources {
+        chosen,
+        tmdb: Arc::new(tmdb),
+        radarr_metadata: watched(MetadataSourceName::RadarrMetadata, Arc::new(radarr)),
+        skyhook: watched(MetadataSourceName::Skyhook, Arc::new(skyhook)),
+    }))
 }
 
-/// The keyless sources' constants, which a test points at recorded answers.
+/// The Metadata sources' constants, which a test points at recorded answers. TMDB's URL
+/// is an override rather than a settings field: its settings arrive as a `Live` section
+/// read from the file, where a test cannot set a skipped field.
 #[derive(Default)]
-struct Keyless {
+struct SourceConstants {
     radarr: bowerbird_radarr_metadata::RadarrMetadataSettings,
     skyhook: bowerbird_skyhook::SkyhookSettings,
+    /// In place of [`bowerbird_tmdb::API`].
+    tmdb_url: Option<String>,
 }
 
 /// The one place plugins are chosen.
@@ -496,7 +476,7 @@ async fn run() -> anyhow::Result<Exit> {
                 settings,
                 &folders,
                 with,
-                Keyless::default(),
+                SourceConstants::default(),
                 mode,
                 started_at,
             )
@@ -534,18 +514,18 @@ pub(crate) fn test_app() -> (tempfile::TempDir, App) {
 /// sections claimed too.
 #[cfg(test)]
 pub(crate) fn app_in(dir: &std::path::Path) -> App {
-    app_keyless(dir, Keyless::default())
+    app_with_sources(dir, SourceConstants::default())
 }
 
-/// [`app_in`] with the keyless sources at `keyless`, such as recorded answers.
+/// [`app_in`] with the Metadata sources at `sources`, such as recorded answers.
 #[cfg(test)]
-pub(crate) fn app_keyless(dir: &std::path::Path, keyless: Keyless) -> App {
-    try_app_in(dir, keyless).expect("app builds")
+pub(crate) fn app_with_sources(dir: &std::path::Path, sources: SourceConstants) -> App {
+    try_app_in(dir, sources).expect("app builds")
 }
 
-/// [`app_keyless`], or why the start refused.
+/// [`app_with_sources`], or why the start refused.
 #[cfg(test)]
-pub(crate) fn try_app_in(dir: &std::path::Path, keyless: Keyless) -> anyhow::Result<App> {
+pub(crate) fn try_app_in(dir: &std::path::Path, sources: SourceConstants) -> anyhow::Result<App> {
     logs::install();
     let folders = Folders::under(dir);
     let secrets = Secrets::open(&folders.key, &folders.secrets)?;
@@ -554,7 +534,7 @@ pub(crate) fn try_app_in(dir: &std::path::Path, keyless: Keyless) -> anyhow::Res
         loaded.settings,
         &folders,
         secrets,
-        keyless,
+        sources,
         loaded.serve.mode,
         bowerbird_core::date::now_seconds(),
     )?;

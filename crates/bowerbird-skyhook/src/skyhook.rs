@@ -106,4 +106,8 @@ impl MetadataSource for Skyhook {
     fn requests_sent(&self) -> u64 {
         self.client.requests_sent()
     }
+
+    fn calls_per_minute(&self) -> Option<u32> {
+        Some(self.client.calls_per_minute())
+    }
 }

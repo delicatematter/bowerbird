@@ -115,7 +115,6 @@ async fn fetching(world: &World, setup: Setup) -> (Engine, WantId) {
         Live::fixed(setup.downloads),
         Live::fixed(WantSettings::default()),
         Live::fixed(world.indexer_settings.clone()),
-        u32::MAX,
         world.store.clone(),
         world.bus.clone(),
         plugins,

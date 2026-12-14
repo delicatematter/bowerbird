@@ -22,7 +22,7 @@ pub struct EngineSettings {
     #[serde(skip)]
     pub start_spacing_seconds: u64,
     /// Constant: metadata source calls a minute spent matching adopted Titles, apart from
-    /// Wants; `adopted_budget` caps it to the source's Rate limit.
+    /// Wants; capped at each round to the source's Rate limit.
     #[serde(skip)]
     pub adopted_calls_per_minute: u32,
     /// Also delete the video files when removing a film or show.
@@ -65,11 +65,9 @@ impl EngineSettings {
         )
     }
 
-    /// A few calls at once at most: the source's own burst is for Wants. Never past the
-    /// source's own Rate limit, `metadata_calls_per_minute`.
-    pub(crate) fn adopted_budget(&self, metadata_calls_per_minute: u32) -> CallBudget {
-        let per_minute = self.adopted_calls_per_minute.min(metadata_calls_per_minute);
-        CallBudget::new(per_minute, 10)
+    /// A few calls at once at most: the source's own burst is for Wants.
+    pub(crate) fn adopted_budget(&self) -> CallBudget {
+        CallBudget::new(self.adopted_calls_per_minute, 10)
     }
 }
 

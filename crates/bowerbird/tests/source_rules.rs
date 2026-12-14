@@ -466,11 +466,7 @@ fn qbittorrent_is_the_only_download_client() {
 }
 
 /// Each struct, by file, with a field whose type is a settings section: a copy taken at
-/// start, which a save that applies at once cannot reach.
-///
-/// Copies of single fields out of a section are not seen here:
-/// `crates/bowerbird-tmdb/src/tmdb.rs` Tmdb's `api_key` and rate limit (#1306).
-/// A `Live<S>` field is no copy.
+/// start, which a save that applies at once cannot reach. A `Live<S>` field is no copy.
 const SECTION_COPIED: &[(&str, &str)] = &[
     // Serve and observability restart.
     ("crates/bowerbird/src/main.rs", "Loaded"),

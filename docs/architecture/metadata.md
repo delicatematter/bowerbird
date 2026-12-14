@@ -60,7 +60,7 @@ TMDB's terms (read once at themoviedb.org/api-terms-of-use, 2026-12-12) ask for 
 **Revisit if:** many Titles need a pick because one stray file disagrees.
 
 ### Adopted Titles have their own budget, counted in requests
-**Chose:** a token bucket of 100 calls a minute (capped at the lowest `rate_limit.calls` of the chosen Metadata sources; burst 10), spent by the requests each match sent past the File cache (`MetadataSource::requests_sent`, counted by each source's own client), run by its own worker loop every second. Wants and show refreshes keep the one-a-minute match pacer and go first in `Engine::pace_at`.
+**Chose:** a token bucket of 100 calls a minute (capped at each round at the lowest `rate_limit.calls` of the chosen Metadata sources; burst 10), spent by the requests each match sent past the File cache (`MetadataSource::requests_sent`, counted by each source's own client), run by its own worker loop every second. Wants and show refreshes keep the one-a-minute match pacer and go first in `Engine::pace_at`.
 **Over:** the shared match pacer (a thousand Titles would take most of a day); one budget per Title; the HTTP rate limiter alone; an estimate of TMDB's request shape, which charged Skyhook and Radarr's metadata service for calls they never make.
 **Because:** a TMDB show costs one request plus one per 20 seasons, so a budget per Title would overrun the source on long shows; a cached answer costs nothing. Requests other callers send during a match count too, which errs on the safe side. Leaving a sixth of TMDB's limit unspent means a Want's lookup never queues behind a library. Run alone, the limiter would let a first import hold the worker's tick for minutes.
 **Revisit if:** Wants' matches during a first import starve the adopted budget.
@@ -202,6 +202,12 @@ Neither Skyhook nor Radarr's metadata service publishes terms for other apps. Bo
 **Over:** a second Title per source; deleting Parts the new source lacks; matching episodes by name.
 **Because:** Wants, Jobs and files hang off Title and Part ids. Episode names differ in punctuation between sources ("2000" and "2,000" in Attack on Titan), so numbers are the only stable key.
 **Revisit if:** a source renumbers a show whole (e.g. absolute-only anime), where numbers stop being comparable.
+
+### A save of `metadata` or `tmdb` applies at the next call
+**Chose:** all three sources are built at start, and `Sources` picks one by `metadata` at each call; a call in flight finishes on its source. `Tmdb` reads `tmdb.api_key` at each call. A watcher in `Tmdb` gives a changed `tmdb.rate_limit` to `HttpClient::set_rate_limit`, which changes the limit in place: calls already made, today's quota included, still count, a call already waiting keeps its turn, and the next is spaced by the new limit. The adopted budget's cap follows at its next round and keeps what it holds.
+**Over:** a fresh limiter, or a fresh budget, on each change.
+**Because:** a fresh one grants a full burst and a new day's quota on every save, so frequent saves (an agent's) would add up to bursts at TMDB. A Tracker's Config change already works this way.
+**Revisit if:** a lowered limit must also hold back calls already waiting.
 
 ### A source's Absolute numbers replace the count, whole
 **Chose:** a Part stores the Absolute number its source gives. `AbsoluteNumbers` uses the stored numbers when any Part of the Title has one, and counts across seasons only when none has. A refresh clears the number on every Part the source does not number, listed or not.

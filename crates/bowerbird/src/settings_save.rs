@@ -241,9 +241,9 @@ async fn a_refused_value_says_what_its_field_takes() {
 #[tokio::test]
 async fn moving_a_media_path_up_changes_where_a_title_goes() {
     let dir = tempfile::tempdir().expect("temp dir");
-    let mut keyless = crate::Keyless::default();
-    keyless.radarr.url = crate::recorded("bowerbird-radarr-metadata", "movie_438631.json").await;
-    let app = crate::app_keyless(dir.path(), keyless);
+    let mut sources = crate::SourceConstants::default();
+    sources.radarr.url = crate::recorded("bowerbird-radarr-metadata", "movie_438631.json").await;
+    let app = crate::app_with_sources(dir.path(), sources);
     let folder = |name: &str| {
         let path = dir.path().join(name);
         std::fs::create_dir_all(&path).expect("folder");
@@ -978,7 +978,7 @@ async fn a_url_carrying_a_credential_is_refused_unechoed() {
             std::fs::create_dir_all(&state).expect("state folder");
             std::fs::write(state.join(bowerbird_settings::SETTINGS_FILE), yaml)
                 .expect("settings.yaml");
-            let error = match crate::try_app_in(dir.path(), crate::Keyless::default()) {
+            let error = match crate::try_app_in(dir.path(), crate::SourceConstants::default()) {
                 Ok(_) => panic!("{key} started"),
                 Err(error) => format!("{error:#}"),
             };
@@ -1475,6 +1475,12 @@ async fn a_live_key_saved_restarts_nothing() {
         ("compare.radarr.url", json!("http://radarr:7879")),
         ("compare.radarr.api_key", json!("compare.sonarr.api_key")),
         ("auth.token_lifetime", json!("30d")),
+        ("metadata.films", json!("tmdb")),
+        ("metadata.shows", json!("tmdb")),
+        ("tmdb.api_key", json!("tmdb.api_key")),
+        ("tmdb.rate_limit.calls", json!("60/m")),
+        ("tmdb.rate_limit.burst", json!(10)),
+        ("tmdb.rate_limit.quota", json!("1000/d")),
     ];
     let dir = tempfile::tempdir().expect("temp dir");
     let app = start(dir.path());
@@ -1497,10 +1503,21 @@ async fn a_live_key_saved_restarts_nothing() {
         .filter(|key| !live.iter().any(|(listed, _)| listed == key))
         .collect();
     assert!(unlisted.is_empty(), "no row in `live`: {unlisted:?}");
-    // Rows may name only a Secret that is set.
-    let secrets = json!({"qbittorrent.password": "x", "qbittorrent.login.password": "y"});
-    call(&app, "settings_save", json!({"secrets": secrets})).await;
-
+    // Rows may name only a Secret that is set. #1375: a Rate limit key saved alone needs its
+    // group in the file.
+    let secrets = json!({
+        "qbittorrent.password": "x",
+        "qbittorrent.login.password": "y",
+        "tmdb.api_key": "z",
+    });
+    let groups = json!({"tmdb.rate_limit": {"calls": "120/m", "burst": 20}});
+    let answer = call(
+        &app,
+        "settings_save",
+        json!({"secrets": secrets, "values": groups}),
+    )
+    .await;
+    assert_eq!(answer["errors"], json!([]), "{answer}");
     for (key, value) in live {
         let answer = call(&app, "settings_save", json!({"values": {key: value}})).await;
         assert_eq!(answer["errors"], json!([]), "{key}: {answer}");

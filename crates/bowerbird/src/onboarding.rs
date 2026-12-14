@@ -7,22 +7,23 @@ use bowerbird_core::date;
 use bowerbird_core::{CallContext, Caller, Registry};
 use serde_json::{Value, json};
 
-use crate::{App, Keyless};
+use crate::{App, SourceConstants};
 
-/// Keyless sources on a closed port: nothing here may reach a real one.
+/// Every Metadata source on a closed port: nothing here may reach a real one.
 fn offline(dir: &Path) -> App {
     let closed = "http://127.0.0.1:9".to_owned();
-    let keyless = Keyless {
+    let sources = SourceConstants {
         radarr: bowerbird_radarr_metadata::RadarrMetadataSettings {
             url: closed.clone(),
             ..Default::default()
         },
         skyhook: bowerbird_skyhook::SkyhookSettings {
-            url: closed,
+            url: closed.clone(),
             ..Default::default()
         },
+        tmdb_url: Some(closed),
     };
-    crate::app_keyless(dir, keyless)
+    crate::app_with_sources(dir, sources)
 }
 
 async fn call(registry: &Registry, name: &str, input: Value) -> Value {

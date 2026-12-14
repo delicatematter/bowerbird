@@ -260,11 +260,16 @@ impl CallBudget {
     pub fn new(per_minute: u32, burst: u32) -> Self {
         let burst = i64::from(burst.max(1)) * 1000;
         Self {
-            refill: (i64::from(per_minute.max(1)) * 1000 / 60).max(1),
+            refill: refill(per_minute),
             burst,
             available: burst,
             at: None,
         }
+    }
+
+    /// From now on it refills at `per_minute`; what it holds stays.
+    pub fn set_per_minute(&mut self, per_minute: u32) {
+        self.refill = refill(per_minute);
     }
 
     /// Whether one more call fits at `now`.
@@ -283,6 +288,10 @@ impl CallBudget {
             .available
             .saturating_sub(i64::from(calls).saturating_mul(1000));
     }
+}
+
+fn refill(per_minute: u32) -> i64 {
+    (i64::from(per_minute.max(1)) * 1000 / 60).max(1)
 }
 
 #[cfg(test)]
@@ -527,5 +536,17 @@ mod tests {
             !budget.has_room(1_000),
             "a long idle refills only the burst"
         );
+    }
+
+    #[test]
+    fn a_lower_rate_refills_slower_and_keeps_what_is_left() {
+        let mut budget = CallBudget::new(120, 3);
+        assert!(budget.has_room(0));
+        budget.spend(3);
+        assert!(budget.has_room(1), "two a second");
+        budget.set_per_minute(30);
+        budget.spend(2);
+        assert!(!budget.has_room(2), "one every two seconds now");
+        assert!(budget.has_room(3));
     }
 }

@@ -37,6 +37,11 @@ pub trait MetadataSource: Send + Sync {
     fn unusable(&self) -> Option<OperationError> {
         None
     }
+
+    /// Calls a minute its Rate limit allows now; `None` without one.
+    fn calls_per_minute(&self) -> Option<u32> {
+        None
+    }
 }
 
 text_enum! {

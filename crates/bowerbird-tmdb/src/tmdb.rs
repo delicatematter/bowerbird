@@ -3,8 +3,9 @@ use std::collections::HashMap;
 use bowerbird_cache::{CacheError, Caches};
 use bowerbird_core::plugin::{MetadataSource, MetadataSourceName, TitleMetadata, TitleQuery};
 use bowerbird_core::{ErrorKind, ExternalIds, Kind, OperationError};
-use bowerbird_http::{HttpClient, MetadataClient, SourceKey};
-use bowerbird_secrets::{Plaintext, SecretName, Secrets};
+use bowerbird_http::{HttpClient, MetadataClient, RateLimitKey, SourceKey};
+use bowerbird_secrets::{Plaintext, Secrets};
+use bowerbird_settings::Live;
 use futures::FutureExt as _;
 use futures::future::BoxFuture;
 use serde::de::DeserializeOwned;
@@ -14,6 +15,9 @@ use crate::response::{
 };
 use crate::tmdb_settings::TmdbSettings;
 
+/// TMDB's API, unless a test points [`Tmdb::new`] elsewhere.
+pub const API: &str = "https://api.themoviedb.org/3";
+
 /// TMDB answers at most this many `append_to_response` items in one request.
 const APPEND_LIMIT: usize = 20;
 
@@ -21,7 +25,7 @@ const APPEND_LIMIT: usize = 20;
 pub struct Tmdb {
     client: MetadataClient,
     image_url: String,
-    api_key: Option<SecretName>,
+    settings: Live<TmdbSettings>,
     secrets: Secrets,
 }
 
@@ -30,23 +34,31 @@ const NO_KEY_HINT: &str = "settings_save a Secret holding the key in `secrets` a
     which need no key";
 
 impl Tmdb {
+    /// Applies `tmdb.rate_limit` now and, under a runtime, after every save that changes it.
     pub fn new(
-        settings: TmdbSettings,
+        settings: Live<TmdbSettings>,
+        url: &str,
         http: HttpClient,
         caches: &Caches,
         secrets: Secrets,
     ) -> Result<Self, CacheError> {
+        let now = settings.get();
+        let client = MetadataClient::new(
+            MetadataSourceName::Tmdb,
+            http.clone(),
+            caches,
+            url,
+            now.cache_hours,
+            now.rate_limit,
+        )?;
+        // `app` also runs in plain tests, outside any runtime.
+        if let Ok(runtime) = tokio::runtime::Handle::try_current() {
+            runtime.spawn(follow_rate_limit(settings.clone(), http));
+        }
         Ok(Self {
-            client: MetadataClient::new(
-                MetadataSourceName::Tmdb,
-                http,
-                caches,
-                &settings.url,
-                settings.cache_hours,
-                settings.rate_limit,
-            )?,
-            image_url: settings.image_url.trim_end_matches('/').to_owned(),
-            api_key: settings.api_key,
+            client,
+            image_url: now.image_url.trim_end_matches('/').to_owned(),
+            settings,
             secrets,
         })
     }
@@ -172,7 +184,8 @@ impl Tmdb {
     }
 
     fn api_key(&self) -> Result<Plaintext, OperationError> {
-        let Some(name) = &self.api_key else {
+        let settings = self.settings.get();
+        let Some(name) = &settings.api_key else {
             return Err(
                 OperationError::new(ErrorKind::Unavailable, "no TMDB API key is set")
                     .with_hint(NO_KEY_HINT),
@@ -204,6 +217,14 @@ impl Tmdb {
             SourceKey::Query("api_key", key)
         };
         self.client.get(path, params, Some(credential)).await
+    }
+}
+
+/// A call already waiting keeps its turn; the calls made, today's included, still count.
+async fn follow_rate_limit(mut settings: Live<TmdbSettings>, http: HttpClient) {
+    let key = RateLimitKey::Metadata(MetadataSourceName::Tmdb);
+    while settings.changed().await {
+        http.set_rate_limit(&key, Some(settings.get().rate_limit));
     }
 }
 
@@ -255,6 +276,10 @@ impl MetadataSource for Tmdb {
 
     fn unusable(&self) -> Option<OperationError> {
         self.api_key().err()
+    }
+
+    fn calls_per_minute(&self) -> Option<u32> {
+        Some(self.client.calls_per_minute())
     }
 }
 

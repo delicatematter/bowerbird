@@ -18,18 +18,18 @@ async fn a_fresh_instance_looks_films_and_shows_up() {
     let mut settings = Settings::load(&folders.state).unwrap();
     let secrets = Secrets::open(&folders.key, &folders.secrets).unwrap();
     let store = Store::open(folders.state.join("bowerbird.db"), crate::AREAS).unwrap();
-    let mut keyless = crate::Keyless::default();
-    keyless.radarr.url =
+    let mut sources = crate::SourceConstants::default();
+    sources.radarr.url =
         crate::recorded("bowerbird-radarr-metadata", "search_dune_2021.json").await;
-    keyless.skyhook.url = crate::recorded("bowerbird-skyhook", "search_futurama.json").await;
-    let (source, _) = crate::metadata_source(
+    sources.skyhook.url = crate::recorded("bowerbird-skyhook", "search_futurama.json").await;
+    let source = crate::metadata_source(
         &mut settings,
         &HttpClient::new().unwrap(),
         &bowerbird_cache::Caches::new(folders.cache.clone()),
         &store,
         &EventBus::default(),
         &secrets,
-        keyless,
+        sources,
     )
     .unwrap();
 

@@ -38,6 +38,7 @@ use bowerbird_core::plugin::{MetadataSource, TitleQuery};
 use bowerbird_core::{ExternalIds, Kind};
 use bowerbird_http::HttpClient;
 use bowerbird_http::testing::{rules_for, scrub};
+use bowerbird_settings::Live;
 use bowerbird_tmdb::{Tmdb, TmdbSettings};
 use serde_json::Value;
 
@@ -118,12 +119,11 @@ async fn record() {
 
     let settings = TmdbSettings {
         api_key: Some(bowerbird_secrets::SecretName::try_new("tmdb.api_key").unwrap()),
-        url,
         ..TmdbSettings::default()
     };
     let caches = Caches::new(scratch.path().join("cache"));
     let http = HttpClient::new().unwrap();
-    let tmdb = Tmdb::new(settings, http, &caches, secrets.clone()).unwrap();
+    let tmdb = Tmdb::new(Live::fixed(settings), &url, http, &caches, secrets.clone()).unwrap();
     let mut failed = 0;
     for call in CALLS {
         let asked = match call {

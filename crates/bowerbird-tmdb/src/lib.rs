@@ -4,5 +4,5 @@ mod response;
 mod tmdb;
 mod tmdb_settings;
 
-pub use tmdb::Tmdb;
+pub use tmdb::{API, Tmdb};
 pub use tmdb_settings::TmdbSettings;

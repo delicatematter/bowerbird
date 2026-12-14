@@ -13,6 +13,7 @@ use bowerbird_cache::Caches;
 use bowerbird_core::plugin::MetadataSource;
 use bowerbird_core::{CallContext, Caller, EventBus, Registry};
 use bowerbird_http::HttpClient;
+use bowerbird_settings::Live;
 use bowerbird_tmdb::{Tmdb, TmdbSettings};
 use serde_json::{Value, json};
 
@@ -85,14 +86,14 @@ async fn a_show_becomes_a_part_per_episode_and_refresh_adds_new_ones() {
     let later = Arc::new(AtomicBool::new(false));
     let settings = TmdbSettings {
         api_key: Some(bowerbird_secrets::SecretName::try_new("tmdb.api_key").unwrap()),
-        url: fake_tmdb(Arc::clone(&later)).await,
         // Every refresh asks TMDB again.
         cache_hours: 0,
         ..TmdbSettings::default()
     };
     let caches = Caches::new(dir.path().join("cache"));
     let store = bowerbird_wants::testing::store(&dir);
-    let registry = registry(&store, settings, &caches, secrets);
+    let url = fake_tmdb(Arc::clone(&later)).await;
+    let registry = registry(&store, settings, &url, &caches, secrets);
 
     let add = json!({"kind": "show", "name": "severance",
                      "profile_id": "1080p"});
@@ -181,12 +182,12 @@ async fn want_get_serves_the_parts_in_its_scope() {
         bowerbird_secrets::testing::secrets_with(&[("tmdb.api_key", "k3y")]);
     let settings = TmdbSettings {
         api_key: Some(bowerbird_secrets::SecretName::try_new("tmdb.api_key").unwrap()),
-        url: fake_tmdb(Arc::new(AtomicBool::new(false))).await,
         ..TmdbSettings::default()
     };
     let caches = Caches::new(dir.path().join("cache"));
     let store = bowerbird_wants::testing::store(&dir);
-    let registry = registry(&store, settings, &caches, secrets);
+    let url = fake_tmdb(Arc::new(AtomicBool::new(false))).await;
+    let registry = registry(&store, settings, &url, &caches, secrets);
 
     let add = json!({"kind": "show", "name": "severance", "profile_id": "1080p",
                      "scope": {"selection": {"seasons": [2]}, "future": false}});
@@ -209,10 +210,11 @@ async fn want_get_serves_the_parts_in_its_scope() {
     assert_eq!(part(&parts, 1, 1)["state"], "skipped");
 }
 
-/// The store's and the metadata area's operations over a TMDB at `settings.url`.
+/// The store's and the metadata area's operations over a TMDB at `url`.
 fn registry(
     store: &bowerbird_store::Store,
     settings: TmdbSettings,
+    url: &str,
     caches: &Caches,
     secrets: bowerbird_secrets::Secrets,
 ) -> Registry {
@@ -238,7 +240,14 @@ fn registry(
         &bowerbird_wants::want::adopts_nothing(),
     )
     .unwrap();
-    let tmdb = Tmdb::new(settings, HttpClient::new().unwrap(), caches, secrets).unwrap();
+    let tmdb = Tmdb::new(
+        Live::fixed(settings),
+        url,
+        HttpClient::new().unwrap(),
+        caches,
+        secrets,
+    )
+    .unwrap();
     let source: Arc<dyn MetadataSource> = Arc::new(tmdb);
     bowerbird_metadata::register(
         &mut registry,

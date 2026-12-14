@@ -80,7 +80,7 @@ async fn a_value_in_a_secret_field_of_settings_yaml_is_left_out_at_load() {
             std::fs::write(settings_file(dir.path()), file_setting(key, typed(value)))
                 .expect("settings.yaml");
             let logs = Logs::capture();
-            let app = match crate::try_app_in(dir.path(), crate::Keyless::default()) {
+            let app = match crate::try_app_in(dir.path(), crate::SourceConstants::default()) {
                 Ok(app) => app,
                 // A required one left out, as `auth.oidc.client_secret`, stops the start.
                 Err(error) => {

@@ -98,6 +98,10 @@ impl MetadataSource for RadarrMetadata {
         self.client.requests_sent()
     }
 
+    fn calls_per_minute(&self) -> Option<u32> {
+        Some(self.client.calls_per_minute())
+    }
+
     /// `/search` answers the same Movie as `/movie/{id}`.
     fn searches_whole(&self, _: Kind) -> bool {
         true

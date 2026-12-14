@@ -13,6 +13,7 @@ use bowerbird_cache::Caches;
 use bowerbird_core::plugin::MetadataSource;
 use bowerbird_core::{CallContext, Caller, ErrorKind, EventBus, Registry};
 use bowerbird_http::HttpClient;
+use bowerbird_settings::Live;
 use bowerbird_store::Store;
 use bowerbird_tmdb::{Tmdb, TmdbSettings};
 use serde_json::{Value, json};
@@ -60,9 +61,9 @@ async fn a_pending_want_becomes_a_title_with_one_part() {
     let (_secrets_dir, secrets) =
         bowerbird_secrets::testing::secrets_with(&[("tmdb.api_key", "k3y")]);
     let hits = Arc::new(AtomicUsize::new(0));
+    let url = fake_tmdb(Arc::clone(&hits)).await;
     let settings = TmdbSettings {
         api_key: Some(bowerbird_secrets::SecretName::try_new("tmdb.api_key").unwrap()),
-        url: fake_tmdb(Arc::clone(&hits)).await,
         ..TmdbSettings::default()
     };
     let http = HttpClient::new().unwrap();
@@ -93,7 +94,7 @@ async fn a_pending_want_becomes_a_title_with_one_part() {
         &bowerbird_wants::want::adopts_nothing(),
     )
     .unwrap();
-    let tmdb = Tmdb::new(settings, http, &caches, secrets.clone()).unwrap();
+    let tmdb = Tmdb::new(Live::fixed(settings), &url, http, &caches, secrets.clone()).unwrap();
     let source: Arc<dyn MetadataSource> = Arc::new(tmdb);
     bowerbird_metadata::register(
         &mut registry,
@@ -160,7 +161,8 @@ async fn without_a_key_it_says_what_to_set() {
     let caches = Caches::new(dir.path().to_owned());
     let http = HttpClient::new().unwrap();
     let tmdb = Tmdb::new(
-        TmdbSettings::default(),
+        Live::fixed(TmdbSettings::default()),
+        bowerbird_tmdb::API,
         http,
         &caches,
         bowerbird_secrets::testing::secrets().1,

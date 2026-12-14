@@ -12,6 +12,7 @@ use bowerbird_core::plugin::{MetadataSource, Parser as _};
 use bowerbird_core::{CallContext, Caller, EventBus, Part, Registry, Title};
 use bowerbird_http::HttpClient;
 use bowerbird_library::naming::placed_path;
+use bowerbird_settings::Live;
 use bowerbird_tmdb::{Tmdb, TmdbSettings};
 use serde_json::{Value, json};
 
@@ -28,7 +29,6 @@ async fn surface() -> Surface {
         bowerbird_secrets::testing::secrets_with(&[("tmdb.api_key", "k3y")]);
     let settings = TmdbSettings {
         api_key: Some(bowerbird_secrets::SecretName::try_new("tmdb.api_key").unwrap()),
-        url,
         ..TmdbSettings::default()
     };
     let caches = Caches::new(dir.path().join("cache"));
@@ -58,7 +58,7 @@ async fn surface() -> Surface {
     )
     .unwrap();
     let source: Arc<dyn MetadataSource> =
-        Arc::new(Tmdb::new(settings, http, &caches, secrets.clone()).unwrap());
+        Arc::new(Tmdb::new(Live::fixed(settings), &url, http, &caches, secrets.clone()).unwrap());
     let library_config = bowerbird_library::LibraryConfig::new(libraries);
     bowerbird_metadata::register(
         &mut registry,
@@ -247,7 +247,8 @@ async fn no_key_names_the_settings_to_save() {
     let dir = tempfile::tempdir().unwrap();
     let (_secrets_dir, secrets) = bowerbird_secrets::testing::secrets_with(&[]);
     let tmdb = Tmdb::new(
-        TmdbSettings::default(),
+        Live::fixed(TmdbSettings::default()),
+        bowerbird_tmdb::API,
         HttpClient::new().unwrap(),
         &Caches::new(dir.path().join("cache")),
         secrets,

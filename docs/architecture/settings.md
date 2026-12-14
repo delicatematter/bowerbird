@@ -102,12 +102,6 @@ Every key below needs a restart or is locked. "Read once at start (#n)" names th
 | `serve.listen` | next start; locked | could leave no way in |
 | `auth.oidc` | next start; locked | could lock everyone out |
 | `auth.public_url` | next start; locked | could lock everyone out |
-| `metadata.films` | restart | Read once at start (#1306) |
-| `metadata.shows` | restart | Read once at start (#1306) |
-| `tmdb.api_key` | restart | Read once at start (#1306) |
-| `tmdb.rate_limit.calls` | restart | Read once at start (#1306) |
-| `tmdb.rate_limit.burst` | restart | Read once at start (#1306) |
-| `tmdb.rate_limit.quota` | restart | Read once at start (#1306) |
 | `observability.log_level` | restart | Read once at start (#1308) |
 
 ### A restart waits 3 seconds and the server counts it

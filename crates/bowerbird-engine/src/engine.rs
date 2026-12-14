@@ -352,7 +352,6 @@ impl Engine {
         downloads: Live<DownloadSettings>,
         wants: Live<WantSettings>,
         indexer_settings: Live<TrackerSettings>,
-        metadata_calls_per_minute: u32,
         store: Store,
         bus: EventBus,
         plugins: Plugins,
@@ -373,9 +372,7 @@ impl Engine {
                 comb: Mutex::default(),
                 indexer_settings,
                 match_pacer: Mutex::new(settings.get().pacer()),
-                adopted_budget: Mutex::new(
-                    settings.get().adopted_budget(metadata_calls_per_minute),
-                ),
+                adopted_budget: Mutex::new(settings.get().adopted_budget()),
                 refreshed: Mutex::default(),
                 missing_search_since: Mutex::default(),
                 refresh_since: Mutex::default(),
@@ -1256,6 +1253,7 @@ impl Engine {
     /// resumes where it stopped.
     pub async fn match_adopted_at(&self, now: i64) -> Result<(), StoreError> {
         let mut budget = self.inner.adopted_budget.lock().await;
+        budget.set_per_minute(self.adopted_cap());
         if !budget.has_room(now) {
             return Ok(());
         }
@@ -1285,6 +1283,13 @@ impl Engine {
             result?;
         }
         Ok(())
+    }
+
+    /// Below the chosen sources' Rate limits as they stand now: a save may change either.
+    fn adopted_cap(&self) -> u32 {
+        let own = self.inner.settings.get().adopted_calls_per_minute;
+        let source = self.inner.plugins.metadata_source.calls_per_minute();
+        source.map_or(own, |source| own.min(source))
     }
 
     /// The metadata source calls it took, and how matching went.

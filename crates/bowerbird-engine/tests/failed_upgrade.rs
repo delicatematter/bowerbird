@@ -190,7 +190,6 @@ async fn lib(holder: Holder, failure: Failure) -> Lib {
         Live::fixed(downloads),
         Live::fixed(WantSettings::default()),
         Live::fixed(world.indexer_settings.clone()),
-        u32::MAX,
         world.store.clone(),
         world.bus.clone(),
         plugins,

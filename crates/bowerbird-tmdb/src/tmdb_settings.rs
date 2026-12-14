@@ -12,9 +12,6 @@ pub struct TmdbSettings {
     /// The API key (v3) or API read access token (v4). Without one, nothing can be looked up on
     /// TMDB.
     pub api_key: Option<SecretName>,
-    /// Constant: TMDB's API.
-    #[serde(skip)]
-    pub url: String,
     /// Constant: TMDB's image host and size; 342 px wide is sharp on a library card.
     #[serde(skip)]
     pub image_url: String,
@@ -31,7 +28,6 @@ impl Default for TmdbSettings {
     fn default() -> Self {
         Self {
             api_key: None,
-            url: "https://api.themoviedb.org/3".to_owned(),
             image_url: "https://image.tmdb.org/t/p/w342".to_owned(),
             cache_hours: 24,
             rate_limit: RateLimit::per_minute(120, 20),
@@ -41,10 +37,4 @@ impl Default for TmdbSettings {
 
 impl SettingsSection for TmdbSettings {
     const KEY: &'static str = "tmdb";
-    const RESTART: &'static [(&'static str, &'static str)] = &[
-        ("api_key", "Read once at start (#1306)"),
-        ("rate_limit.calls", "Read once at start (#1306)"),
-        ("rate_limit.burst", "Read once at start (#1306)"),
-        ("rate_limit.quota", "Read once at start (#1306)"),
-    ];
 }
