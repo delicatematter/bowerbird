@@ -13,12 +13,16 @@ use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::id::{IndexerId, WantId};
 use bowerbird_core::plugin::IndexerProtocol;
 use bowerbird_core::{Event, PartState, Release, WantDetail};
-use bowerbird_engine::{Engine, EngineSettings, Feed, IndexerSettings, Indexers, Plugins};
+use bowerbird_engine::{
+    Engine, EngineSettings, Feed, IndexerSettings, Indexers, MissingSearch, Plugins,
+};
 use bowerbird_store::want;
 use common::{World, now};
 
 const MINUTE: i64 = 60;
 const HOUR: i64 = 3600;
+const DAY: i64 = 24 * HOUR;
+
 fn release(name: &str) -> Release {
     common::release_from("tracker", name)
 }
@@ -38,11 +42,29 @@ impl std::ops::Deref for Harness {
 }
 
 fn harness(indexer: Arc<FakeFeed>) -> Harness {
+    harness_with(
+        indexer,
+        IndexerSettings {
+            feed_max_pages: 3,
+            ..IndexerSettings::default()
+        },
+    )
+}
+
+/// The comb off, so only a `missing_search` run searches again.
+fn without_comb(indexer: Arc<FakeFeed>) -> Harness {
+    harness_with(
+        indexer,
+        IndexerSettings {
+            comb_per_hour: 0.0,
+            ..IndexerSettings::default()
+        },
+    )
+}
+
+fn harness_with(indexer: Arc<FakeFeed>, indexer_settings: IndexerSettings) -> Harness {
     let mut world = World::new();
-    world.indexer_settings = IndexerSettings {
-        feed_max_pages: 3,
-        ..IndexerSettings::default()
-    };
+    world.indexer_settings = indexer_settings;
     let engine = engine(&world, &indexer);
     Harness {
         world,
@@ -275,6 +297,74 @@ async fn without_a_feed_missing_parts_are_searched_daily() {
     assert_eq!(h.indexer.searches(), 1, "not again within the day");
     h.run(start + 24 * HOUR + MINUTE).await;
     assert_eq!(h.indexer.searches(), 2, "again after a day");
+}
+
+impl Harness {
+    /// The `missing_search` run started at `since`, then ten minutes of the worker.
+    async fn missing_search(&self, since: i64) -> MissingSearch {
+        let searched = self.engine.search_missing(since, false).await.unwrap();
+        for offset in (0..10 * MINUTE).step_by(30) {
+            self.run(since + offset).await;
+        }
+        searched
+    }
+}
+
+/// #159 3.1: without a Feed, the daily `missing_search` run searches each missing Part once,
+/// one start a minute by default; between runs nothing does, with the comb off.
+#[tokio::test(start_paused = true)]
+async fn without_a_feed_each_missing_search_run_searches_every_missing_part_once() {
+    let h = without_comb(FakeFeed::new(false));
+    h.wanted("Alien", 1979).await;
+    h.wanted("Dune", 2021).await;
+    let start = now();
+    h.run(start).await;
+    assert_eq!(h.indexer.searches(), 2, "each once when wanted");
+    h.run(start + 2 * DAY).await;
+    assert_eq!(h.indexer.searches(), 2, "no comb, no run: no search");
+
+    let run = start + 2 * DAY + HOUR;
+    assert_eq!(
+        h.missing_search(run).await,
+        MissingSearch::Due { missing: 2 }
+    );
+    assert_eq!(h.indexer.searches(), 4, "one search per missing Part");
+    h.run(run + 23 * HOUR).await;
+    assert_eq!(h.indexer.searches(), 4, "nothing until the next run");
+    h.missing_search(run + DAY).await;
+    assert_eq!(h.indexer.searches(), 6);
+}
+
+/// An Indexer whose Feed works is followed, not searched: the run does nothing.
+#[tokio::test(start_paused = true)]
+async fn with_a_working_feed_a_missing_search_run_searches_nothing() {
+    let h = without_comb(FakeFeed::new(true));
+    h.wanted("Alien", 1979).await;
+    let start = now();
+    h.engine.follow(start).await;
+    h.run(start).await;
+    assert_eq!(h.indexer.searches(), 1, "once when wanted");
+    assert_eq!(h.missing_search(start + DAY).await, MissingSearch::Fed);
+    assert_eq!(h.indexer.searches(), 1);
+}
+
+/// A Feed whose last poll failed counts as no Feed: the run searches.
+#[tokio::test(start_paused = true)]
+async fn a_feed_whose_last_poll_failed_is_searched_by_the_missing_search_run() {
+    let h = without_comb(FakeFeed::new(true));
+    h.wanted("Alien", 1979).await;
+    let start = now();
+    h.engine.follow(start).await;
+    h.run(start).await;
+    assert_eq!(h.indexer.searches(), 1, "once when wanted");
+    *h.indexer.down.lock().unwrap() = true;
+    h.engine.follow(start + HOUR).await;
+    assert!(h.feed().await.error.is_some(), "the poll failed");
+    *h.indexer.down.lock().unwrap() = false;
+
+    let searched = h.missing_search(start + DAY).await;
+    assert_eq!(searched, MissingSearch::Due { missing: 1 });
+    assert_eq!(h.indexer.searches(), 2);
 }
 
 #[tokio::test]

@@ -1430,7 +1430,10 @@ impl Engine {
     async fn comb(&self, now: i64) -> Result<(), StoreError> {
         let settings = &self.inner.indexer_settings;
         let catch_up = self.catch_up(now).await?;
-        let spacing = settings.comb_spacing(catch_up.is_some());
+        // A first `take` always succeeds, so off must stop before it.
+        let Some(spacing) = settings.comb_spacing(catch_up.is_some()) else {
+            return Ok(());
+        };
         let mut comb = self.inner.comb.lock().await;
         if catch_up.is_some() {
             comb.hurry(now, spacing);
@@ -3085,7 +3088,10 @@ impl Engine {
                 false
             }
         };
-        rested && (self.inner.comb.lock().await).take(now, settings.comb_spacing(false))
+        let Some(spacing) = settings.comb_spacing(false) else {
+            return false;
+        };
+        rested && (self.inner.comb.lock().await).take(now, spacing)
     }
 
     /// Decide over `releases` for `wanted`, the stuck Release refused among them.

@@ -78,7 +78,7 @@ impl MetadataSource for FakeMetadataSource {
 pub const PAGE: usize = 10;
 
 /// An Indexer as the engine sees it: a Feed newest first in pages of [`PAGE`], and
-/// searches that find `found` whatever the query, or fail while `down`. Records both.
+/// searches that find `found` whatever the query. Both fail while `down`, and are recorded.
 /// A Release named in `torrents` is fetched as that file, any other as its magnet; each
 /// fetch is recorded by Release name.
 #[derive(Debug, Default)]
@@ -151,6 +151,10 @@ pub fn magnet_link(release: &Release) -> BoxFuture<'_, Result<FetchedLink, Opera
     future::ready(fetched).boxed()
 }
 
+fn tracker_down() -> OperationError {
+    OperationError::new(ErrorKind::Unavailable, "tracker is down")
+}
+
 impl IndexerProtocol for FakeFeed {
     fn search<'a>(
         &'a self,
@@ -158,10 +162,7 @@ impl IndexerProtocol for FakeFeed {
     ) -> BoxFuture<'a, Result<Vec<Release>, OperationError>> {
         lock(&self.searches).push(query.clone());
         let answer = if *lock(&self.down) {
-            Err(OperationError::new(
-                ErrorKind::Unavailable,
-                "tracker is down",
-            ))
+            Err(tracker_down())
         } else {
             Ok(lock(&self.found).clone())
         };
@@ -182,6 +183,9 @@ impl IndexerProtocol for FakeFeed {
     ) -> BoxFuture<'a, Result<FeedPage, OperationError>> {
         let page = next.map_or(0, PageToken::as_number);
         lock(&self.pages).push(page);
+        if *lock(&self.down) {
+            return future::ready(Err(tracker_down())).boxed();
+        }
         let feed = lock(&self.feed);
         let start = page as usize * PAGE;
         let found = feed.iter().skip(start).take(PAGE).cloned().collect();

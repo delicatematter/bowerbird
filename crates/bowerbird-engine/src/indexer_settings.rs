@@ -14,7 +14,7 @@ pub struct IndexerSettings {
     /// Background searches an hour for missing or better files.
     ///
     /// The longest unsearched go first. They find what the Indexers' feeds missed. 0 turns them
-    /// off.
+    /// off, except after a gap in a Feed, which still combs at the catch-up pace.
     pub comb_per_hour: f64,
     /// Constant: searches an hour while the comb catches up after a gap in a Feed.
     #[serde(skip)]
@@ -42,17 +42,14 @@ impl Default for IndexerSettings {
 }
 
 impl IndexerSettings {
-    /// Seconds between two comb searches, faster while catching up.
-    pub(crate) fn comb_spacing(&self, catching_up: bool) -> i64 {
+    /// Seconds between two comb searches, faster while catching up; `None` while off.
+    pub(crate) fn comb_spacing(&self, catching_up: bool) -> Option<i64> {
         let per_hour = if catching_up {
             self.comb_catch_up_per_hour
         } else {
             self.comb_per_hour
         };
-        if per_hour <= 0.0 {
-            return i64::MAX;
-        }
-        seconds(3600.0 / per_hour).max(1)
+        (per_hour > 0.0).then(|| seconds(3600.0 / per_hour).max(1))
     }
 
     pub(crate) fn catch_up(&self) -> i64 {
