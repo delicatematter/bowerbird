@@ -261,7 +261,7 @@ impl LibraryScan {
                     Err(refusal)
                 }
             };
-            // Only now: its Nudge has the On disk page read media_path_list again.
+            // Only now: its Nudge has the Library page read media_path_list again.
             drop(scanning);
             match scanned_media_path {
                 Ok(scan) => {
@@ -356,7 +356,7 @@ fn absent_refusal(absent: &Absent, max_gone_percent: u8) -> ScanRefusal {
 }
 
 /// Says a Media path's scan ended even when the call is dropped mid-scan (a client gone), so
-/// the On disk page does not show it scanning forever.
+/// the Library page does not show it scanning forever.
 struct Scanning<'a> {
     bus: &'a EventBus,
     media_path_id: &'a MediaPathId,

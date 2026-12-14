@@ -147,7 +147,7 @@
 ### A refused scan is a Warning about the Media path, kept until a scan succeeds
 **Chose:** a refusal raises one `scan_refused` Warning naming the Media path, not a Title, and no answer: a scan of the Media path that succeeds closes it, and a new cause replaces it. The latest refusal (`ScanRefusal`) and the path refused are kept in `library_scan_refusal` while the Warning is open, written and removed with it; `media_path_list` gives it beside the last good `last_scan`. The refusal is decided and kept under the store's lock, so a scan that succeeds meanwhile cannot be overtaken by it.
 **Over:** a Warning per refused scan; an answer that closes it; a table of every refusal; leaving refusals client-side; the refusal in process memory; its counts and cause on the Warning itself.
-**Because:** the worker refuses an unmounted Media path at every interval, unseen until a person opens the On disk page (#282). A closed Warning would come back at the next interval, and only a scan, after a person looked, settles it. After a restart the page shows the same refusal, counts included, and a repeat of the same cause raises nothing. The Warning has only a reason and a time, not the cause and counts the On disk page shows, and widening the Warning for one kind would change a type every page reads.
+**Because:** the worker refuses an unmounted Media path at every interval, unseen until a person opens its Library tab (#282). A closed Warning would come back at the next interval, and only a scan, after a person looked, settles it. After a restart the page shows the same refusal, counts included, and a repeat of the same cause raises nothing. The Warning has only a reason and a time, not the cause and counts the Library tab shows, and widening the Warning for one kind would change a type every page reads.
 **Revisit if:** a Warning about something other than a Title or a Media path is needed; then the Warning should name what it is about generically.
 
 ### A scan answers with counts and the first 20 of each list
@@ -218,5 +218,5 @@
 ### A Media path that takes only shows holds no film
 **Chose:** in a Media path whose placement rules all take shows, every video outside a show folder is `no_show_folder`, even one whose name, tags or `.nfo` name a film (#1085, #1104).
 **Over:** adopting the film and warning that it sits in the wrong Media path.
-**Because:** the placement rules say this path never takes films, so a film found there was put there by mistake. Unmatched, it shows on the On disk page for a person to move on disk.
+**Because:** the placement rules say this path never takes films, so a film found there was put there by mistake. Unmatched, it shows on the Library's Unmatched tab for a person to move on disk.
 **Revisit if:** people keep films in a shows path on purpose and want them counted as held.
