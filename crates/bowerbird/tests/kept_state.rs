@@ -205,15 +205,25 @@ fn seal_moved_secrets(dir: &Path) {
 
 /// Starts this build on `dir` and signs in as the fixture's user.
 async fn started(dir: &Path, log: &Arc<Mutex<Vec<String>>>) -> Bowerbird {
+    started_with(dir, log, &[]).await
+}
+
+/// [`started`], with `envs` too.
+async fn started_with(
+    dir: &Path,
+    log: &Arc<Mutex<Vec<String>>>,
+    envs: &[(&str, &str)],
+) -> Bowerbird {
     // Port 0: the fixture's settings.yaml sets no listen address. TMDB with no key refuses
     // before calling, so matching the fixture's Titles reaches no real metadata service.
-    let envs = [
+    let mut all = vec![
         ("BOWERBIRD_SERVE__LISTEN", "127.0.0.1:0"),
         ("BOWERBIRD_METADATA__FILMS", "tmdb"),
         ("BOWERBIRD_METADATA__SHOWS", "tmdb"),
     ];
+    all.extend_from_slice(envs);
     let mut command = Command::new(env!("CARGO_BIN_EXE_bowerbird"));
-    command.envs(envs);
+    command.envs(all);
     let (child, url, _) = serve(command, dir, log).await;
     let http = reqwest::Client::new();
     let response = http
@@ -424,6 +434,9 @@ async fn the_first_start_gives_each_title_one_want_or_none() {
         .unwrap();
     let log = Arc::new(Mutex::new(Vec::new()));
     let bowerbird = started(dir.path(), &log).await;
+    // An Active start drops Lantern Harbor's Shadow pick at its first round, and the search
+    // after it finds nothing: no Tracker answers.
+    after_a_round(&bowerbird).await;
 
     let wants = stored_wants(&store);
     let mut found = Vec::new();
@@ -444,6 +457,8 @@ async fn the_first_start_gives_each_title_one_want_or_none() {
         [
             // No Want, a Profile, its last Want cancelled: cancelled.
             json!(["Copper Fields", "cancelled", nothing, false]),
+            // The Shadow state's (fixtures/kept_state/README.md).
+            json!(["Ember Road", "available", {"selection": "all", "future": false}, true]),
             // No Want, a Profile, followed: its held episodes and new ones.
             json!([
                 "Glass Harbour",
@@ -451,6 +466,7 @@ async fn the_first_start_gives_each_title_one_want_or_none() {
                 {"selection": {"seasons": [], "parts": parts}, "future": true},
                 false
             ]),
+            json!(["Lantern Harbor", "missing", {"selection": "all", "future": false}, false]),
             // A Want: `future` from `follow`.
             json!([
                 "Lantern Row",
@@ -465,6 +481,7 @@ async fn the_first_start_gives_each_title_one_want_or_none() {
                 {"selection": "all", "future": false},
                 true
             ]),
+            json!(["Quiet Meadow", "available", {"selection": "all", "future": false}, true]),
             json!([
                 "Salt Meridian",
                 "needs_help",
@@ -629,9 +646,12 @@ async fn a_newer_build_reads_every_kept_row() {
         placed,
         [
             json!(["Copper Fields", "movies", "rule"]),
+            json!(["Ember Road", "movies", "already_there"]),
             json!(["Glass Harbour", "series", "already_there"]),
             json!(["Harbour Lights", "movies", "already_there"]),
+            json!(["Lantern Harbor", "movies", "rule"]),
             json!(["Paper Lanterns", "movies", "already_there"]),
+            json!(["Quiet Meadow", "movies", "already_there"]),
             json!(["The Quiet Orchard", "movies", "already_there"]),
             json!(["Salt Meridian", "movies", "rule"]),
         ],
@@ -658,6 +678,10 @@ async fn a_newer_build_reads_every_kept_row() {
         [
             json!(["Copper Fields", []]),
             json!([
+                "Ember Road",
+                ["movies/Ember Road (2018)/Ember.Road.2018.1080p.WEB-DL.DDP5.1.H.264-GRP.mkv"]
+            ]),
+            json!([
                 "Glass Harbour",
                 [
                     "series/Glass Harbour/Season 01/Glass.Harbour.S01E01.1080p.WEB-DL.DDP5.1.H.264-GRP.mkv",
@@ -665,11 +689,16 @@ async fn a_newer_build_reads_every_kept_row() {
                 ]
             ]),
             json!(["Harbour Lights", ["movies/clip.mkv"]]),
+            json!(["Lantern Harbor", []]),
             json!([
                 "Paper Lanterns",
                 [
                     "movies/Paper Lanterns (2016)/Paper.Lanterns.2016.2160p.WEB-DL.DDP5.1.HDR.H.265-GRP.mkv"
                 ]
+            ]),
+            json!([
+                "Quiet Meadow",
+                ["movies/Quiet Meadow (2019)/Quiet.Meadow.2019.720p.HDTV.x264-GRP.mkv"]
             ]),
             json!([
                 "The Quiet Orchard",
@@ -690,8 +719,13 @@ async fn a_newer_build_reads_every_kept_row() {
             .call("want_get", json!({"want_id": item["id"]}))
             .await;
     }
-    // Glass Harbour: the first start gave the followed show its Want (#1062).
-    assert_eq!(wanted, ["Glass Harbour", "Salt Meridian"], "Wants");
+    // Glass Harbour: the first start gave the followed show its Want (#1062). Lantern Harbor:
+    // its Want stays open, its Shadow pick waiting or dropped.
+    assert_eq!(
+        wanted,
+        ["Glass Harbour", "Salt Meridian", "Lantern Harbor"],
+        "Wants"
+    );
 
     let jobs = bowerbird.call("job_list", json!({})).await;
     let jobs = jobs["items"].as_array().unwrap();
@@ -853,6 +887,99 @@ async fn a_newer_build_reads_every_kept_row() {
         unread.is_empty(),
         "rows this build cannot read: {unread:#?}"
     );
+}
+
+/// Waits until the worker has finished a round since this start.
+async fn after_a_round(bowerbird: &Bowerbird) {
+    let mut every = tokio::time::interval(std::time::Duration::from_millis(100));
+    for _ in 0..300 {
+        every.tick().await;
+        let metrics = bowerbird.http.get(format!("{}/metrics", bowerbird.url));
+        let text = metrics.send().await.unwrap().text().await.unwrap();
+        let rounds = text
+            .lines()
+            .find_map(|line| line.strip_prefix("bowerbird_worker_rounds_total "));
+        if rounds.is_some_and(|rounds| rounds != "0") {
+            return;
+        }
+    }
+    panic!("no worker round in 30 s");
+}
+
+/// Each `release_shadowed` as (Release, the pick it replaces), and each running Job as
+/// (Release, `shadowed_at`).
+async fn shadow_state(bowerbird: &Bowerbird) -> (Vec<Value>, Vec<Value>) {
+    let input = json!({"name": "release_shadowed", "limit": 500});
+    let events = bowerbird.call("event_list", input).await;
+    let picks = (events["items"].as_array().unwrap().iter())
+        .map(|pick| json!([pick["release_name"], pick["replaces"]]))
+        .collect();
+    let jobs = bowerbird
+        .call("job_list", json!({"state": "running"}))
+        .await;
+    let mut waiting: Vec<Value> = (jobs["items"].as_array().unwrap().iter())
+        .map(|job| json!([job["release_name"], job["shadowed_at"]]))
+        .collect();
+    waiting.sort_by_key(Value::to_string);
+    (picks, waiting)
+}
+
+/// #1292: what Shadow recorded, written by the build that added it, waits across a restart in
+/// Shadow with nothing recorded twice; a start in Active then decides each pick afresh and
+/// keeps what was recorded.
+#[tokio::test]
+async fn shadow_picks_wait_across_restarts_and_active_decides_afresh() {
+    let dir = fixture_copy();
+    // No Tracker: a waiting pick asks none, and searches that wait on a Rate limit would hold
+    // up the rounds this test waits for.
+    for trackers in ["indexers", "indexer_scripts"] {
+        std::fs::remove_dir_all(dir.path().join("state/config").join(trackers)).unwrap();
+    }
+    let log = Arc::new(Mutex::new(Vec::new()));
+    let shadow = [("BOWERBIRD_SERVE__MODE", "shadow")];
+    let lantern_harbor = "Lantern.Harbor.2022.2160p.WEB-DL.DDP5.1.HDR.H.265-GRP";
+    let quiet_meadow = "Quiet.Meadow.2019.1080p.BluRay.x264-GRP";
+    let mut kept = None;
+    for _ in 0..2 {
+        let bowerbird = started_with(dir.path(), &log, &shadow).await;
+        let info = bowerbird.call("system_info", json!({})).await;
+        assert_eq!(info["mode"], "shadow", "{info}");
+        after_a_round(&bowerbird).await;
+        let state = shadow_state(&bowerbird).await;
+        if let Some(kept) = &kept {
+            assert_eq!(&state, kept, "a restart records nothing again");
+        }
+        kept = Some(state);
+    }
+    let (picks, waiting) = kept.unwrap();
+    // #1236's one, then the Shadow state's four.
+    assert_eq!(picks.len(), 5, "{picks:?}");
+    assert!(
+        picks.contains(&json!([
+            lantern_harbor,
+            "Lantern.Harbor.2022.1080p.WEB-DL.DDP5.1.H.264-GRP"
+        ])),
+        "{picks:?}"
+    );
+    let waiting: Vec<&Value> = waiting.iter().map(|job| &job[0]).collect();
+    assert_eq!(waiting, [lantern_harbor, quiet_meadow]);
+
+    let bowerbird = started(dir.path(), &log).await;
+    after_a_round(&bowerbird).await;
+    let (after, _) = shadow_state(&bowerbird).await;
+    assert_eq!(after, picks, "every pick stays recorded");
+    let jobs = bowerbird.call("job_list", json!({})).await;
+    for job in jobs["items"].as_array().unwrap() {
+        if job["release_name"] != lantern_harbor && job["release_name"] != quiet_meadow {
+            continue;
+        }
+        let got = bowerbird
+            .call("job_get", json!({"job_id": job["id"]}))
+            .await;
+        let dropped = (got["steps"].as_array().unwrap().iter())
+            .any(|step| step["step"] == "shadow" && step["reason"] == "Shadow pick dropped");
+        assert!(dropped, "{got}");
+    }
 }
 
 /// The copy's `settings.yaml` with the old build's `indexers` section.

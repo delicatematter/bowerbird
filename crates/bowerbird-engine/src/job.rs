@@ -1879,6 +1879,41 @@ mod tests {
         assert!(record.replaced_files.is_empty());
     }
 
+    /// A Shadow pick's `shadowed_at` and `shadowed_over` read back; a record written before
+    /// Shadow has neither (#1292).
+    #[tokio::test]
+    async fn a_shadow_pick_reads_back_and_an_older_record_has_none() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = testing::store(&dir);
+        let (older, shadowed) = store
+            .call(|c| {
+                let (id, _) = started(c)?;
+                let older = read(c, &id)?;
+                c.execute(
+                    r#"UPDATE job SET body = json_set(body,
+                         '$.shadowed_at', '2026-12-14T10:00:00Z',
+                         '$.shadowed_over', json('["media_file_0VdmV2s9Qk3RtYbZa"]'))
+                     WHERE id = ?1"#,
+                    [&id],
+                )?;
+                Ok((older, read(c, &id)?))
+            })
+            .await
+            .unwrap();
+        assert_eq!((older.shadowed_at, older.shadowed_over), (None, Vec::new()));
+        assert_eq!(
+            (shadowed.shadowed_at, shadowed.shadowed_over),
+            (
+                Some("2026-12-14T10:00:00Z".to_owned()),
+                vec![
+                    "media_file_0VdmV2s9Qk3RtYbZa"
+                        .parse::<MediaFileId>()
+                        .unwrap()
+                ]
+            )
+        );
+    }
+
     /// What a Job seeds out is read back after a restart in the shape it is stored (#990),
     /// a `seed_rule` from before #1228 on it and its Release ignored, and gone once written.
     #[tokio::test]

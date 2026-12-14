@@ -177,6 +177,9 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Tests: `a_feed_pick_is_recorded_once_and_nothing_is_fetched_or_added`; `an_upgrade_pick_is_recorded_and_the_held_file_stays`; `a_restart_in_active_decides_afresh_and_adds`; `a_shadow_pick_is_not_asked_about_as_still_wanted`; `a_pack_counts_a_shadow_pick_elsewhere_as_found`; `a_better_release_is_a_new_pick_and_a_worse_one_is_not`; `a_file_on_disk_ends_the_wait_and_a_later_upgrade_is_a_pick`; `an_upgrade_pick_waits_beside_the_file_it_would_replace`; `a_season_pick_waits_for_the_episodes_still_without_a_file`; `a_file_replaced_at_the_same_path_ends_the_wait`
   - Code: the Fetch arm of `Engine::advance` (`bowerbird-engine/src/engine.rs`)
   - Mutated: the Fetch arm's Shadow check made false; a Shadow pick counted as still searched; an alternative taken without the upgrade check; the file there at the pick counted as new
+- **5.11** What Shadow recorded survives a restart and an upgrade. Every pick still waits. None is recorded twice, even when Bowerbird stops in the middle of choosing. A better release found after the restart is still a new pick. Switching to Active and back to Shadow keeps every pick recorded before. A download added while Active still finishes.
+  - Tests: `waiting_picks_survive_a_restart_once_each_and_a_better_one_is_still_a_pick`; `a_restart_mid_round_records_the_pick_exactly_once`; `shadow_then_active_then_shadow_leaves_what_the_switch_table_says`; `shadow_picks_wait_across_restarts_and_active_decides_afresh` (`crates/bowerbird/tests/kept_state.rs`); `a_shadow_pick_reads_back_and_an_older_record_has_none`
+  - Mutated: a start that forgets each Job's `shadowed_at`; `shadowed_at` stored under another key; also 5.10's Shadow check made false
 
 ## 6. When things come out
 
