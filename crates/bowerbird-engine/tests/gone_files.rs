@@ -1,5 +1,6 @@
 //! #1000: what a scan finds on disk is fetched only through a Want. A file a person deleted
-//! fetches nothing until its `file_gone` is answered, whatever the Title's Want (BEHAVIOURS.md 8.4);
+//! fetches nothing until its `file_gone` is answered, whatever the Title's Want, which reads
+//! Needs help meanwhile (BEHAVIOURS.md 8.4, #1223);
 //! a Title with no Want, or one set never to upgrade, is never searched and takes nothing
 //! from a Feed (BEHAVIOURS.md 8.8). Real scans and the real Placer over a temp folder.
 #![allow(
@@ -17,7 +18,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use bowerbird_core::fake::FakeFeed;
-use bowerbird_core::id::{LibraryId, MediaPathId, PartId, ProfileId, TitleId, UserId};
+use bowerbird_core::id::{LibraryId, MediaPathId, PartId, ProfileId, TitleId, UserId, WantId};
 use bowerbird_core::{
     CallContext, Caller, ExternalIds, Kind, Library, PartState, Release, WantState, WarningKind,
 };
@@ -238,19 +239,52 @@ impl Harness {
         added.map(|release| release.name).collect()
     }
 
-    /// Answers the Title's open `file_gone` with `want`, as a person does.
-    async fn want_again(&self) -> Value {
+    async fn answer(&self, answer: &str) -> Value {
         let gone = self.world.open_warnings(WarningKind::FileGone).await;
         assert_eq!(gone.len(), 1, "{gone:#?}");
-        let registry = self.world.registry_with(&profiles(), &self.engine);
-        let context = CallContext {
-            caller: Caller::User(UserId::generate()),
-        };
-        let input = json!({ "warning_id": gone[0].id, "answer": "want" });
-        registry
-            .call(context, "warning_answer", input)
-            .await
+        let input = json!({ "warning_id": gone[0].id, "answer": answer });
+        self.call("warning_answer", input).await
+    }
+
+    /// The Want's state as `want_list`, `want_get`, `title_get` and the open `file_gone`'s
+    /// `title_want` serve it.
+    async fn served_states(&self, want_id: &WantId, title_id: &TitleId) -> [Value; 4] {
+        let states = json!({ "states": ["needs_help", "available"] });
+        let listed = self.call("want_list", states).await;
+        let listed = listed["items"]
+            .as_array()
             .unwrap()
+            .iter()
+            .find(|want| want["id"] == want_id.as_str())
+            .map(|want| want["state"].clone());
+        let got = self.call("want_get", json!({ "want_id": want_id })).await;
+        let title = self
+            .call("title_get", json!({ "title_id": title_id }))
+            .await;
+        let warnings = self.call("warning_list", json!({})).await;
+        let gone = warnings["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|warning| warning["kind"] == "file_gone")
+            .map(|warning| warning["title_want"]["state"].clone());
+        [
+            listed.unwrap_or_default(),
+            got["want"]["state"].clone(),
+            title["want"]["state"].clone(),
+            gone.unwrap_or_default(),
+        ]
+    }
+
+    async fn events(&self, name: &'static str) -> i64 {
+        let count = self.world.store.call(move |c| {
+            Ok(c.query_row(
+                "SELECT count(*) FROM event WHERE name = ?1",
+                [name],
+                |row| row.get(0),
+            )?)
+        });
+        count.await.unwrap()
     }
 }
 
@@ -346,8 +380,9 @@ async fn a_film_set_never_to_upgrade_gets_no_want_from_adopted_profile() {
     assert_eq!((h.indexer.searches(), h.taken()), (0, vec![]));
 }
 
-/// A done film whose file a person deleted: its Part goes `skipped` and nothing is fetched,
-/// not even a higher Level from a Feed, until `want` answers its `file_gone`.
+/// A done film whose file a person deleted: its Part goes `skipped`, the Want reads Needs
+/// help everywhere it is served, and nothing is fetched, not even a higher Level from a
+/// Feed, until `want` answers its `file_gone`.
 #[tokio::test(start_paused = true)]
 async fn a_done_films_deleted_file_is_fetched_only_once_wanted_again() {
     let h = Harness::new();
@@ -365,14 +400,17 @@ async fn a_done_films_deleted_file_is_fetched_only_once_wanted_again() {
         h.scan().await.media_paths[&MediaPathId::new("films")].gone,
         1
     );
+    let needs_help = json!("needs_help");
+    let served = h.served_states(&want.id, &want.title.id).await;
+    assert_eq!(served, [(); 4].map(|()| needs_help.clone()));
     h.comb_a_day(start).await;
     h.feed(start + DAY, vec![release(HIGHER, 20)]).await;
     assert_eq!((h.indexer.searches(), h.taken()), (0, vec![]));
     assert_eq!(h.part_state(&want.title.id).await, [PartState::Skipped]);
-    // A skipped Part does not count toward done.
-    assert_eq!(h.state(&want.title.id).await, Some(WantState::Available));
+    assert_eq!(h.state(&want.title.id).await, Some(WantState::NeedsHelp));
+    assert_eq!(h.events("want_fulfilled").await, 1, "only the first time");
 
-    let answered = h.want_again().await;
+    let answered = h.answer("want").await;
     assert_eq!(
         answered["jobs"].as_array().unwrap().len(),
         1,
@@ -383,7 +421,8 @@ async fn a_done_films_deleted_file_is_fetched_only_once_wanted_again() {
 }
 
 /// An open Want, a running show with both episodes held: the episode whose file a person
-/// deleted is neither combed nor taken from a Feed until `want` answers its `file_gone`.
+/// deleted is neither combed nor taken from a Feed until `want` answers its `file_gone`, and
+/// the Want reads Needs help meanwhile.
 #[tokio::test(start_paused = true)]
 async fn an_open_wants_deleted_episode_is_fetched_only_once_wanted_again() {
     let h = Harness::new();
@@ -416,9 +455,9 @@ async fn an_open_wants_deleted_episode_is_fetched_only_once_wanted_again() {
         h.part_state(&want.title.id).await,
         [PartState::Skipped, PartState::Available]
     );
-    assert_eq!(h.state(&want.title.id).await, Some(WantState::MayReturn));
+    assert_eq!(h.state(&want.title.id).await, Some(WantState::NeedsHelp));
 
-    let answered = h.want_again().await;
+    let answered = h.answer("want").await;
     assert_eq!(
         answered["jobs"].as_array().unwrap().len(),
         1,
@@ -541,4 +580,87 @@ async fn a_missing_media_path_counts_its_files_not_found() {
     std::fs::rename(&away, &films).unwrap();
     h.scan().await;
     assert_eq!(h.not_found_files(&film.title.id).await, (vec![], 0));
+}
+
+/// An ended show, done with both episodes held, loses one: the Want reads Needs help, nothing
+/// is fetched for either episode, and `remove`, which keeps a show with a file on disk,
+/// leaves the gone episode unwanted and the Want Done again.
+#[tokio::test(start_paused = true)]
+async fn a_done_shows_deleted_episode_reads_needs_help_until_removed() {
+    let h = Harness::new();
+    let start = now();
+    h.engine.follow(start).await;
+    let want = h
+        .world
+        .matched_show("Copper Street", 2019, "two", &[(1, 1), (1, 2)], Some(60))
+        .await;
+    let title_id = want.title.id.clone();
+    let id = title_id.clone();
+    let parts = h.world.store.call(move |c| {
+        c.execute(
+            "UPDATE title SET body = json_set(body, '$.status', 'ended') WHERE id = ?1",
+            [&id],
+        )?;
+        want::parts(c, &id)
+    });
+    let parts = parts.await.unwrap();
+    let first = "Copper Street (2019)/Season 01/Copper Street - S01E01 1080p WEB-DL.mkv";
+    let second = "Copper Street (2019)/Season 01/Copper Street - S01E02 1080p WEB-DL.mkv";
+    h.hold(parts[0].id.clone(), first, "1080p").await;
+    h.hold(parts[1].id.clone(), second, "1080p").await;
+    assert_eq!(h.state(&title_id).await, Some(WantState::Available));
+
+    h.delete(first);
+    h.scan().await;
+    let needs_help = json!("needs_help");
+    let served = h.served_states(&want.id, &title_id).await;
+    assert_eq!(served, [(); 4].map(|()| needs_help.clone()));
+    h.comb_a_day(start).await;
+    let offered = ["S01E01", "S01E02"]
+        .map(|episode| release(&format!("Copper.Street.{episode}.2160p.WEB-DL-GROUP"), 5));
+    h.feed(start + DAY, offered.into()).await;
+    assert_eq!((h.indexer.searches(), h.taken()), (0, vec![]));
+
+    let answered = h.answer("remove").await;
+    assert_eq!(answered["title_removed"], false, "{answered:#}");
+    assert_eq!(h.state(&title_id).await, Some(WantState::Available));
+    assert_eq!(
+        h.part_state(&title_id).await,
+        [PartState::Skipped, PartState::Available]
+    );
+    // Done again, its 1080p episode is not searched for better.
+    h.comb_a_day(start + 2 * DAY).await;
+    assert_eq!(h.indexer.searches(), 0);
+}
+
+/// The deleted file of a done film put back: the next scan closes its `file_gone` and the
+/// Want reads Done again, `want_fulfilled` logged once more.
+#[tokio::test(start_paused = true)]
+async fn a_done_films_file_put_back_reads_done_again() {
+    let h = Harness::new();
+    let start = now();
+    h.engine.follow(start).await;
+    let (want, part) = h
+        .world
+        .matched_film("Arrow Lake", 2019, "two", PartState::Missing, Some(120))
+        .await;
+    h.hold(part, FILM, "1080p").await;
+    h.delete(FILM);
+    h.scan().await;
+    assert_eq!(h.state(&want.title.id).await, Some(WantState::NeedsHelp));
+
+    h.write(FILM);
+    h.scan().await;
+    assert!(
+        h.world
+            .open_warnings(WarningKind::FileGone)
+            .await
+            .is_empty()
+    );
+    assert_eq!(h.state(&want.title.id).await, Some(WantState::Available));
+    assert_eq!(h.events("want_fulfilled").await, 2);
+    h.scan().await;
+    assert_eq!(h.events("want_fulfilled").await, 2, "logged once");
+    h.comb_a_day(start).await;
+    assert_eq!(h.indexer.searches(), 0);
 }

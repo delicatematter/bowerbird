@@ -151,7 +151,7 @@ export const WANT_STATE_LABEL: Record<WantState, string> = {
 export const WANT_STATE_HELP: Record<WantState, string> = {
   needs_pick: "Several matches for its name: pick one",
   not_matched: "Not found in the metadata source yet",
-  needs_help: "A Processor, the Placer or the Guard stopped it",
+  needs_help: "File gone, or a Processor, Placer or Guard stopped it",
   client_down: "No answer from the download client",
   no_tracker: "No Tracker set up to search",
   read_only: "Its Media path takes no new files",

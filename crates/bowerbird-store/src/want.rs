@@ -951,8 +951,8 @@ fn level_number(stored: i64) -> u32 {
     u32::try_from(stored + 1).unwrap_or(u32::MAX)
 }
 
-/// Each Part of the Title with what its running Job adds to its state, and whether it
-/// counts toward done.
+/// Each Part of the Title with what its running Job adds to its state, whether it counts
+/// toward done, and whether it is [`PartActivity::gone`].
 pub fn activity(
     connection: &Connection,
     title_id: &TitleId,
@@ -984,12 +984,30 @@ pub fn activity(
         };
         Ok((row.get::<_, PartId>(0)?, row.get::<_, String>(1)?, job))
     })?;
+    let scope = match held_by(connection, title_id, None)? {
+        Some(want_id) => Some(read_want(connection, &want_id)?.scope()),
+        None => None,
+    };
+    let named_gone: HashSet<PartId> = warning::open_about(
+        connection,
+        &warning::Subject::Title(title_id.clone()),
+        WarningKind::FileGone,
+    )?
+    .into_iter()
+    .flat_map(|open| open.parts.into_iter().map(|part| part.id))
+    .collect();
     let mut activity = HashMap::new();
     for row in rows {
         let (id, body, job) = row?;
         let record: PartRecord = record::decode("part", id.as_str(), &body)?;
+        let gone = record.part.state == PartState::Skipped
+            && named_gone.contains(&id)
+            && scope
+                .as_ref()
+                .is_some_and(|scope| scope.includes(&record.part, Announced::Before));
         let part = PartActivity {
             counts: counts_toward_done(&record.part, record.dropped, status),
+            gone,
             ..PartActivity::new(record.part.state, job)
         };
         activity.insert(id, part);
@@ -3303,7 +3321,8 @@ pub fn missing_of(connection: &Connection, title_id: &TitleId) -> Result<Vec<Par
 }
 
 /// Every `available` Part whose Title's Want is open: what the comb and a Feed may upgrade.
-/// Only a Want looks for better.
+/// Only a Want looks for better. Not while the Title's `file_gone` is open: the gone file
+/// reopened the Want, and nothing downloads until a person answers (BEHAVIOURS.md 8.4).
 pub fn available(connection: &Connection) -> Result<Vec<WantedPart>, StoreError> {
     wanted(
         connection,
@@ -3312,7 +3331,9 @@ pub fn available(connection: &Connection) -> Result<Vec<WantedPart>, StoreError>
             "json_extract(title.body, '$.removed_at') IS NULL
              AND EXISTS (SELECT 1 FROM want WHERE want.title_id = title.id AND ",
             open_want!(),
-            ")"
+            ")
+             AND NOT EXISTS (SELECT 1 FROM warning WHERE warning.title_id = title.id
+                 AND json_extract(warning.body, '$.kind') = 'file_gone')"
         ),
     )
 }

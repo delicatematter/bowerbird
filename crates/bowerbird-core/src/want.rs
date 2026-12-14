@@ -478,6 +478,9 @@ pub struct PartActivity {
     pub judged: Judged,
     /// [`counts_toward_done`]: a Part that does not is left out of every count.
     pub counts: bool,
+    /// `skipped` in the Scope because its file is gone, named by an open `file_gone`
+    /// Warning: it counts as Needs help until a person answers.
+    pub gone: bool,
 }
 
 /// What a Part's running Job and stored Download show, read for [`PartActivity::new`].
@@ -508,12 +511,13 @@ impl PartActivity {
             // Only `want_list` and `want_get` judge the held file.
             judged: Judged::GoodEnough,
             counts: true,
+            gone: false,
         }
     }
 }
 
 impl WantProgress {
-    /// `skipped` Parts are outside the Scope and not counted.
+    /// `skipped` Parts are not counted, unless [`PartActivity::gone`].
     pub fn of(parts: impl IntoIterator<Item = PartActivity>) -> Self {
         let mut progress = Self::default();
         for part in parts {
@@ -527,6 +531,7 @@ impl WantProgress {
                 }
             }
             let count = match part.state {
+                PartState::Skipped if part.gone => &mut progress.needs_help,
                 PartState::Skipped => continue,
                 _ if part.choosing => &mut progress.choosing,
                 _ if part.shadowed => &mut progress.shadowed,
@@ -732,6 +737,25 @@ mod tests {
                 ..WantProgress::default()
             }
         );
+    }
+
+    #[test]
+    fn a_gone_part_counts_as_needs_help_and_keeps_its_want_from_done() {
+        let gone = PartActivity {
+            gone: true,
+            ..part(Skipped)
+        };
+        let progress = WantProgress::of([part(Available), gone, part(Skipped)]);
+        assert_eq!(
+            progress,
+            WantProgress {
+                parts: 2,
+                available: 1,
+                needs_help: 1,
+                ..WantProgress::default()
+            }
+        );
+        assert!(!progress.done(true));
     }
 
     /// From Cancelled up: each step makes one more row hold, and the Want reads that row.

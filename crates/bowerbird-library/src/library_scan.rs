@@ -1177,8 +1177,8 @@ fn leave_out_settled(
 }
 
 /// A Part left without a live file is no longer wanted until a person answers: `skipped`,
-/// not `missing`, so nothing is fetched by itself (BEHAVIOURS.md 8.4). One `file_gone`
-/// Warning per Title; a removed Title's files raise none.
+/// not `missing`, so nothing is fetched by itself (BEHAVIOURS.md 8.4), and its Want reads Needs
+/// help instead of Done. One `file_gone` Warning per Title; a removed Title's files raise none.
 fn warn_gone(
     connection: &Connection,
     lost: Vec<(PartId, LibraryPath)>,
@@ -1218,7 +1218,7 @@ fn warn_gone(
             connection,
             &NewWarning {
                 kind: WarningKind::FileGone,
-                subject: Subject::Title(title_id),
+                subject: Subject::Title(title_id.clone()),
                 want_id: None,
                 part_ids,
                 paths,
@@ -1229,6 +1229,8 @@ fn warn_gone(
                 message,
             },
         )?);
+        // After the Warning: a gone Part it names keeps a done Want from reading Done.
+        logged.extend(want::fulfil(connection, &title_id)?);
     }
     Ok(logged)
 }

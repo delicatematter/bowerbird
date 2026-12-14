@@ -364,6 +364,10 @@ pub fn close_back(
         }
         if back {
             logged.push(close(connection, &warning.id)?);
+            // With a Title, `fulfil` is the caller and settles the Want itself after this.
+            if let (None, Some(title)) = (title_id, &warning.title) {
+                logged.extend(want::fulfil(connection, &title.id)?);
+            }
         }
     }
     Ok(logged)
@@ -780,6 +784,10 @@ pub fn answer(
             }
         }
         _ => {}
+    }
+    // The closed `file_gone` no longer holds its Title's Want from Done.
+    if warning.kind == WarningKind::FileGone && !title_removed {
+        logged.extend(want::fulfil(&transaction, &titled(&warning)?.id)?);
     }
     transaction.commit()?;
     for event in logged {

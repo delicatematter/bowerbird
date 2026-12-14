@@ -28,7 +28,7 @@ Columns: the term as prose uses it, the Rust type, and the `snake_case` form for
 | Season | `PartGroup`, `DatedPart`, `TitleSeason` | `season`, `seasons` | A number on a Part of a show; `0` holds specials. `PartGroup` is a season in `want_get`, `TitleSeason` one in `title_get`. |
 | Number | | `number`, `numbers` | A Part's place within its season (the `05` of `S02E05`). |
 | Part number | `PartNumber` | `{season, number}` | Where a Part of a show sits, e.g. S01E04, before the Part exists. |
-| Scope | `Scope` | `scope` | Which Parts of a Title a Want covers: a Selection, `future` and `specials`. Parts outside are `skipped`. |
+| Scope | `Scope` | `scope` | Which Parts of a Title a Want covers: a Selection, `future` and `specials`. Parts outside, and Parts whose file is gone, are `skipped`. |
 | Selection | `Selection` | `selection` | The Parts known now that a Scope takes: `"all"`, or chosen seasons, Part numbers and `seasonless` (every seasonless Part). |
 | Future | `Scope::future` | `future` | Whether Parts announced later join a Want's Scope: the show page's "Get new episodes". |
 | Specials | `Scope::specials` | `specials` | Whether season 0 joins `"all"` and `future`. |
@@ -119,7 +119,7 @@ Rust `WantState` (`WantState::of`, from `WantFacts` and `WantProgress`), field `
 |---|---|---|
 | Needs a pick | `needs_pick` | See Needs a pick under Domain. |
 | Not matched | `not_matched` | No Metadata source has confirmed it yet. |
-| Needs help | `needs_help` | A Part is `needs_help`. |
+| Needs help | `needs_help` | A Part is `needs_help`, or is `skipped` in the Scope with its file gone and named by an open `file_gone` (`PartActivity::gone`). |
 | Client down | `client_down` | A Part is queued or downloading while the `client_unavailable` Warning is open, Client state `error` included. |
 | No Tracker | `no_tracker` | It has something to search and no Tracker is set. |
 | Read-only | `read_only` | It has something to search and its Media path is read-only. |
@@ -161,7 +161,7 @@ Rust `PartState`, column `state`.
 | `processing` | Unpack, verify, match, place. |
 | `available` | In the Library. |
 | `needs_help` | A cause a person fixes: a Processor error, naming or the Placer failed, or the Guard would not place. Not searched until `refusal_clear`. Refused Releases never send a Part here. |
-| `skipped` | Outside the Want's Scope. |
+| `skipped` | Outside the Want's Scope, or its file is gone. |
 
 **Out** (`ReleaseDates::is_out`, `out_day`, `out_date`): a Part is out once Releases can exist: its digital or physical date, the day after its air date (UTC), or 90 days after cinema.
 
