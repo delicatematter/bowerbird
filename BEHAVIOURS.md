@@ -2,7 +2,7 @@
 
 How Bowerbird behaves today, in plain terms. Behaviour can change; what never changes is in [`INVARIANTS.md`](INVARIANTS.md).
 
-A pull request that changes a behaviour edits its statement here. Under each statement, **Tests** names the tests that fail when it breaks, and **Waits on** names the open issue for what no test holds yet. `every_behaviour_names_tests_that_exist` checks both. A Tests line never wraps: the check reads only its first line. **Mutated** is the change made to the code to watch a test fail; "also N" means statement N's mutation broke this one's test too. A statement that goes is struck through, never renumbered.
+A pull request that changes a behaviour edits its statement here. Under each statement, **Tests** names the tests that fail when it breaks, and **Waits on** names the open issue for what no test holds yet. `every_behaviour_names_tests_that_exist` checks both. A Tests line never wraps: the check reads only its first line. **Mutated** is the change made to the code to watch a test fail; "also N" means statement N's mutation broke this one's test too. A statement that goes is struck through, never renumbered, with a `Struck (#<issue>):` line saying why.
 
 ## 1. What you ask for
 
@@ -283,7 +283,7 @@ A pull request that changes a behaviour edits its statement here. Under each sta
   - Tests: `a_release_holds_the_parts_it_names`
   - Mutated: unreleased Parts allowed in a pack
 - **10.3** There is no usenet; downloads are torrents through qBittorrent only.
-  - Waits on #1247
-  - Mutated: only Indexer scripts and qBittorrent plugins exist
+  - Tests: `qbittorrent_is_the_only_download_client`
+  - Mutated: a second `impl DownloadClient` beside qBittorrent's
 - **10.7** The web UI asks for every show as an ordinary one: numbering a talk or news show by air date, or an anime by absolute episode number, is not offered until it works on a real one.
   - Waits on #466: a real daily show; #465: a real anime

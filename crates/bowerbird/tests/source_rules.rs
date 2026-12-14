@@ -409,6 +409,40 @@ fn indexer_requests_go_through_the_rate_limit() {
     );
 }
 
+/// Downloads are torrents through qBittorrent only. A heuristic: an `impl` split across
+/// lines is missed (BEHAVIOURS.md 10.3, #1247).
+#[test]
+fn qbittorrent_is_the_only_download_client() {
+    let mut clients = Vec::new();
+    for (relative, text) in sources(&["src"]) {
+        if relative == "crates/bowerbird-core/src/fake.rs" {
+            continue;
+        }
+        let product = tests_start(&text).map_or(text.as_str(), |start| &text[..start]);
+        for line in product.lines() {
+            if line.trim_start().starts_with("impl") && line.contains("DownloadClient for ") {
+                clients.push(format!("{relative}: {}", line.trim()));
+            }
+        }
+    }
+    assert_eq!(
+        clients,
+        ["crates/bowerbird-qbittorrent/src/qbittorrent.rs: impl DownloadClient for Qbittorrent {"]
+    );
+    let protocol = fs::read_to_string(
+        workspace().join("crates/bowerbird-core/src/plugin/indexer_protocol.rs"),
+    )
+    .unwrap();
+    let (_, body) = protocol.split_once("pub enum FetchedLink {").unwrap();
+    let (body, _) = body.split_once('}').unwrap();
+    let variants: Vec<&str> = body
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && !line.starts_with("//"))
+        .collect();
+    assert_eq!(variants, ["Torrent(TorrentFile),", "Magnet(FilledLink),"]);
+}
+
 #[test]
 fn unlimited_sends_are_found() {
     let code = "let a = self.send(&request, kind, jar).await;
