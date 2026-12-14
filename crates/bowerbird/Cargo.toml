@@ -48,6 +48,7 @@ tracing.workspace = true
 [dev-dependencies]
 base64.workspace = true
 bowerbird-http = { workspace = true, features = ["testing"] }
+bowerbird-schedules = { workspace = true, features = ["testing"] }
 bowerbird-store = { workspace = true, features = ["testing"] }
 futures.workspace = true
 reqwest.workspace = true

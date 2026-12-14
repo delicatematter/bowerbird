@@ -1,0 +1,28 @@
+// Kept apart from pages/Onboarding.tsx so node --test can import it without JSX.
+import type { OnboardingGetOutput } from "./types";
+
+/** Media paths, an import from Radarr and Sonarr, then the first scan; `onboarding_get` sends a person here until a Media path exists or they skip. */
+export const ONBOARDING_PATH = "/start";
+
+/** The import step, reopened from Settings > Library. */
+export const IMPORT_STEP_PATH = `${ONBOARDING_PATH}?step=import`;
+
+export const STEPS = [
+  { step: "paths", title: "Media paths" },
+  { step: "import", title: "Import" },
+  { step: "scan", title: "First scan" },
+] as const;
+export type Step = (typeof STEPS)[number]["step"];
+
+/** The step `?step=` names, the first when it names none: any step opens at any time. */
+export function stepAt(query: URLSearchParams): number {
+  return Math.max(
+    0,
+    STEPS.findIndex((s) => s.step === query.get("step")),
+  );
+}
+
+/** Only the home page sends a person to onboarding, so every other page stays reachable. */
+export function opensOnboarding(state: OnboardingGetOutput, path: string): boolean {
+  return state.unfinished && path === "/";
+}

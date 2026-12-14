@@ -12,7 +12,7 @@ import { Profiles } from "./Profiles";
 import { ConfigItems, MediaPaths, SettingValues, type SettingsPage } from "./SettingsBlocks";
 import { Schedules } from "./Schedules";
 import { Secrets } from "./Secrets";
-import { IMPORT_STEP_PATH, ONBOARDING_PATH } from "./Onboarding";
+import { IMPORT_STEP_PATH, ONBOARDING_PATH } from "../onboarding";
 import { Warnings, useOpenWarnings } from "./Warnings";
 import { countOf } from "../words";
 

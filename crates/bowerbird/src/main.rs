@@ -14,6 +14,8 @@ mod logs;
 #[cfg(test)]
 mod new_want_profile;
 #[cfg(test)]
+mod onboarding;
+#[cfg(test)]
 mod query_plans;
 #[cfg(test)]
 mod repeats;

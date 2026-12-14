@@ -1,0 +1,178 @@
+//! Onboarding's library step (BEHAVIOURS.md 8.12) and removing a Media path (8.13), through
+//! the registry.
+
+use std::path::Path;
+
+use bowerbird_core::date;
+use bowerbird_core::{CallContext, Caller, Registry};
+use serde_json::{Value, json};
+
+use crate::{App, Keyless};
+
+/// Keyless sources on a closed port: nothing here may reach a real one.
+fn offline(dir: &Path) -> App {
+    let closed = "http://127.0.0.1:9".to_owned();
+    let keyless = Keyless {
+        radarr: bowerbird_radarr_metadata::RadarrMetadataSettings {
+            url: closed.clone(),
+            ..Default::default()
+        },
+        skyhook: bowerbird_skyhook::SkyhookSettings {
+            url: closed,
+            ..Default::default()
+        },
+    };
+    crate::app_keyless(dir, keyless)
+}
+
+async fn call(registry: &Registry, name: &str, input: Value) -> Value {
+    let context = CallContext {
+        caller: Caller::User(bowerbird_core::id::UserId::generate()),
+    };
+    match registry.call(context, name, input).await {
+        Ok(output) => output,
+        Err(error) => panic!("{name}: {error:?}"),
+    }
+}
+
+fn touch(media_path: &Path, path: &str) {
+    let path = media_path.join(path);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, b"video").unwrap();
+}
+
+/// `settings_save` of the Library with these Media paths, asserting it gives no errors.
+async fn save_media_paths(registry: &Registry, media_paths: &[(&str, &Path)]) {
+    let media_paths: Vec<Value> = media_paths
+        .iter()
+        .map(|(id, path)| json!({"id": id, "path": path}))
+        .collect();
+    let saved = call(
+        registry,
+        "settings_save",
+        json!({"config": [{"kind": "library", "id": "library", "item": {
+            "media_paths": media_paths,
+        }}]}),
+    )
+    .await;
+    assert_eq!(saved["errors"], json!([]), "{saved}");
+}
+
+/// The Library's Titles by name, sorted.
+async fn library(registry: &Registry) -> Vec<String> {
+    let listed = call(registry, "title_list", json!({})).await;
+    let mut names: Vec<String> = listed["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|summary| summary["title"]["name"].as_str().unwrap().to_owned())
+        .collect();
+    names.sort();
+    names
+}
+
+/// The first Library scan runs when onboarding's last step timed it, not when the Media
+/// path is saved.
+#[tokio::test]
+async fn the_library_fills_when_onboarding_timed_the_first_scan() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = offline(dir.path());
+    let registry = &app.registry;
+    let media = dir.path().join("media");
+    touch(&media, "Paper Lanterns (2019)/Paper Lanterns (2019).mkv");
+
+    let state = call(registry, "onboarding_get", json!({})).await;
+    assert_eq!(
+        (&state["unfinished"], &state["media_paths"]),
+        (&json!(true), &json!(0)),
+        "a fresh Bowerbird asks where the media is: {state}"
+    );
+    save_media_paths(registry, &[("media", &media)]).await;
+    let state = call(registry, "onboarding_get", json!({})).await;
+    assert_eq!(state["unfinished"], false, "{state}");
+
+    let set = json!({"schedule_id": "library_scan", "on": true,
+        "when": {"every": 2, "unit": "hours"}});
+    call(registry, "schedule_set", set).await;
+    let now = date::now_seconds();
+    app.schedules.run_due_at(now + 7_200 - 60).await.unwrap();
+    assert_eq!(
+        library(registry).await,
+        Vec::<String>::new(),
+        "before it is due"
+    );
+    app.schedules.run_due_at(now + 7_200 + 60).await.unwrap();
+    assert_eq!(library(registry).await, ["Paper Lanterns"]);
+}
+
+/// Skipped, onboarding asks no more; its Media path step still adds one.
+#[tokio::test]
+async fn a_skipped_onboarding_asks_no_more_and_its_step_still_adds_a_media_path() {
+    let dir = tempfile::tempdir().unwrap();
+    let registry = &offline(dir.path()).registry;
+    let media = dir.path().join("media");
+    std::fs::create_dir_all(&media).unwrap();
+
+    let skipped = call(registry, "onboarding_skip", json!({})).await;
+    assert_eq!(
+        (
+            &skipped["change"],
+            &skipped["skipped"],
+            &skipped["unfinished"]
+        ),
+        (&json!("skipped"), &json!(true), &json!(false)),
+        "{skipped}"
+    );
+    let again = call(registry, "onboarding_skip", json!({})).await;
+    assert_eq!(again["change"], Value::Null, "{again}");
+
+    save_media_paths(registry, &[("media", &media)]).await;
+    let state = call(registry, "onboarding_get", json!({})).await;
+    assert_eq!(
+        (&state["media_paths"], &state["unfinished"]),
+        (&json!(1), &json!(false)),
+        "{state}"
+    );
+}
+
+/// A removed Media path's films, shows and files stay on disk and in the Library, and a
+/// scan no longer looks there: a file added is not taken in, one deleted is not gone.
+#[tokio::test]
+async fn a_removed_media_path_keeps_its_titles_and_files_and_is_not_scanned() {
+    let dir = tempfile::tempdir().unwrap();
+    let registry = &offline(dir.path()).registry;
+    let films = dir.path().join("films");
+    touch(&films, "Paper Lanterns (2019)/Paper Lanterns (2019).mkv");
+    let shows = dir.path().join("shows");
+    let both = ["Harbour Lights", "Paper Lanterns"];
+    let episode = "Harbour Lights/Season 01/Harbour.Lights.S01E01.720p.mkv";
+    touch(&shows, episode);
+    touch(
+        &shows,
+        "Harbour Lights/Season 01/Harbour.Lights.S01E02.720p.mkv",
+    );
+    save_media_paths(registry, &[("films", &films), ("shows", &shows)]).await;
+    let scan = json!({"schedule_id": "library_scan"});
+    call(registry, "schedule_run", scan.clone()).await;
+    assert_eq!(library(registry).await, both);
+
+    save_media_paths(registry, &[("films", &films)]).await;
+    assert!(shows.join(episode).is_file(), "nothing is deleted");
+    assert_eq!(library(registry).await, both);
+
+    touch(
+        &shows,
+        "Quiet Orchard/Season 01/Quiet.Orchard.S01E01.720p.mkv",
+    );
+    bowerbird_core::confined::remove_file(&shows, &shows.join(episode)).unwrap();
+    assert!(!shows.join(episode).exists());
+    let run = call(registry, "schedule_run", scan).await;
+    assert_eq!(run["outcome"], "no change", "{run}");
+    assert_eq!(library(registry).await, both);
+    let listed = call(registry, "media_path_list", json!({})).await;
+    assert_eq!(
+        (&listed["held"]["titles"], &listed["held"]["files"]),
+        (&json!(1), &json!(1)),
+        "only the films are counted: {listed}"
+    );
+}

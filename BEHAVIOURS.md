@@ -238,10 +238,11 @@ A pull request that changes a behaviour edits its statement here. Under each sta
   - Code: `naming::placed_path` (`bowerbird-library/src/naming.rs`)
   - Mutated: year not required; existing folder not kept
 - **8.12** After the first account is made, Bowerbird asks where the media is and when to first look at it, and the library fills at that time; this step can be skipped and found again later.
-  - Waits on #1246
+  - Tests: `the_library_fills_when_onboarding_timed_the_first_scan`; `a_skipped_onboarding_asks_no_more_and_its_step_still_adds_a_media_path`; `ui/scripts/onboarding.test.ts`
+  - Mutated: `schedule_set` timing the next run now; `onboarding_get` ignoring the skip; the redirect on every page
 - **8.13** Removing a library folder first says how many films, shows and files it holds; they stay on disk and in the library, but are no longer scanned.
-  - Tests: `media_path_list_counts_what_each_media_path_holds`
-  - Waits on #1246: they stay and are no longer scanned
+  - Tests: `media_path_list_counts_what_each_media_path_holds`; `a_removed_media_path_keeps_its_titles_and_files_and_is_not_scanned`
+  - Mutated: a scan marking a removed folder's files gone
 - **8.14** A film or show matched to the wrong one can be matched to the right one in the web UI; its files, profile, request and folder stay, a file the new match does not list is pointed out, nothing is deleted, and this is refused while it is downloading.
   - Tests: `a_matched_show_is_matched_again_and_keeps_its_files_and_want`
 

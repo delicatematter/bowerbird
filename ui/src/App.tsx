@@ -13,7 +13,8 @@ import { FIRST_SETTINGS, SettingsLayout, SettingsSubpage, isSettingsPage, useWai
 import { WarningPage } from "./pages/Warnings";
 import { Link, navigate, redirect, useLocation } from "./router";
 import { SearchBar } from "./search";
-import { ONBOARDING_PATH, Onboarding, loadOnboarding, onboardingChanged } from "./pages/Onboarding";
+import { ONBOARDING_PATH, opensOnboarding } from "./onboarding";
+import { Onboarding, loadOnboarding, onboardingChanged } from "./pages/Onboarding";
 import type { SessionState, User } from "./types";
 import { Help } from "./help";
 import { useUnmatched } from "./unmatched";
@@ -62,10 +63,10 @@ function Shell({ user, onChanged }: { user: User; onChanged: () => void }) {
   useEffect(startLive, []);
   const down = useLiveDown();
   const onboarding = useLoad("onboarding_get", loadOnboarding, onboardingChanged);
-  const unfinished = onboarding.status === "ready" && onboarding.value.unfinished;
+  const opens = onboarding.status === "ready" && opensOnboarding(onboarding.value, path);
   useEffect(() => {
-    if (unfinished && path === "/") redirect(ONBOARDING_PATH);
-  }, [unfinished, path]);
+    if (opens) redirect(ONBOARDING_PATH);
+  }, [opens]);
   useEffect(() => {
     if (path === "/settings") redirect(FIRST_SETTINGS + location.search);
   }, [path]);

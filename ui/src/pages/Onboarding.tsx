@@ -3,6 +3,7 @@ import { call, type OperationError } from "../api";
 import { ErrorBox, Loading, toOperationError, useAction, useChoices, useLibraryConfig, useLoad, useMediaPaths } from "../common";
 import type { LiveMessage } from "../live";
 import { MediaPathForm, ruleWords, type NewMediaPath } from "../media-path-form";
+import { ONBOARDING_PATH, STEPS, stepAt, type Step } from "../onboarding";
 import { ProfileSelect } from "../profile-select";
 import { navigate, useLocation } from "../router";
 import { Switch } from "../switch";
@@ -20,19 +21,6 @@ import type {
 } from "../types";
 import { EveryInputs, loadSchedules } from "./Schedules";
 
-/** Media paths, an import from Radarr and Sonarr, then the first scan; `onboarding_get` sends a person here until a Media path exists or they skip. */
-export const ONBOARDING_PATH = "/start";
-
-/** The import step, reopened from Settings > Library. */
-export const IMPORT_STEP_PATH = `${ONBOARDING_PATH}?step=import`;
-
-const STEPS = [
-  { step: "paths", title: "Media paths" },
-  { step: "import", title: "Import" },
-  { step: "scan", title: "First scan" },
-] as const;
-type Step = (typeof STEPS)[number]["step"];
-
 export const onboardingChanged = (change: LiveMessage) =>
   change.kind === "event" && ["config_applied", "onboarding_skipped"].includes(change.event.name);
 
@@ -40,10 +28,7 @@ export const loadOnboarding = () => call<OnboardingGetOutput>("onboarding_get");
 
 export function Onboarding() {
   const { query } = useLocation();
-  const at = Math.max(
-    0,
-    STEPS.findIndex((s) => s.step === query.get("step")),
-  );
+  const at = stepAt(query);
   const step: Step = STEPS[at]?.step ?? "paths";
   const go = (next: Step) => navigate(`${ONBOARDING_PATH}?step=${next}`);
   const skip = useAction();
