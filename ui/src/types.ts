@@ -2693,6 +2693,8 @@ export type WantProgress = {
   /** Out, and nothing running for it. */
   missing: number;
   needs_help: number;
+  /** Of `available`, those whose file meets no Level of the Profile. */
+  off_profile: number;
   /** Parts in scope. */
   parts: number;
   processing: number;
@@ -2703,6 +2705,8 @@ export type WantProgress = {
   queued: number;
   searching: number;
   unreleased: number;
+  /** Of `available`, those whose file is below the Profile's top Level or off its target. */
+  wants_better: number;
 };
 
 /**
@@ -2711,11 +2715,8 @@ export type WantProgress = {
  */
 export type WantSort = "state" | "out";
 
-/**
- * Where a Want stands, in one word: the first of these that holds for it or for any
- * Part it covers.
- */
-export type WantState = "needs_help" | "downloading" | "processing" | "searching" | "missing" | "available" | "needs_pick" | "not_matched" | "queued" | "read_only" | "choosing" | "unreleased";
+/** Where a Want stands, in one word: the first of these that holds, in this order. */
+export type WantState = "no_indexer" | "no_place" | "stalled" | "not_started" | "downloading" | "processing" | "searching" | "missing" | "needs_pick" | "not_matched" | "needs_help" | "client_down" | "off_profile" | "queued" | "read_only" | "choosing" | "wants_better" | "unreleased" | "may_return" | "available" | "cancelled";
 
 /**
  * Something a person should look at and decide on. Not a state of a Want: it stays open

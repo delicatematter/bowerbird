@@ -121,15 +121,25 @@ export const WANT_STATE_LABEL: Record<WantState, string> = {
   needs_pick: "Needs a pick",
   not_matched: "Not matched",
   needs_help: "Needs help",
+  client_down: "Client down",
+  no_indexer: "No Indexer",
+  read_only: "Read-only",
+  no_place: "No place",
+  off_profile: "Off profile",
+  stalled: "Stalled",
+  not_started: "Not started",
   downloading: "Downloading",
   queued: "Queued",
   processing: "Processing",
-  read_only: "Read-only",
   choosing: "Choosing",
   searching: "Searching",
   missing: "Missing",
+  wants_better: "Wants better",
   unreleased: "Not out yet",
+  may_return: "May return",
+  // #1065: reads "Done".
   available: "In library",
+  cancelled: "Cancelled",
 };
 
 /** A show's Parts by state after the one in the Library, the same words in lower case. */
@@ -220,8 +230,13 @@ export function tone(state: PartState | WantState): Tone {
     case "needs_help":
     case "needs_pick":
     case "read_only":
+    case "client_down":
+    case "no_indexer":
+    case "no_place":
+    case "off_profile":
       return "trouble";
     case "skipped":
+    case "cancelled":
       return "off";
     default:
       return undefined;

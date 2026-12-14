@@ -7,6 +7,7 @@ use crate::id::{IndexerId, JobId, MediaPathId, WantId};
 use crate::missed::Missed;
 use crate::parsed_release::Quality;
 use crate::part::{Part, PartState};
+use crate::plugin::ShowStatus;
 use crate::release::InfoHash;
 use crate::text_enum;
 use crate::title::Title;
@@ -293,6 +294,39 @@ impl Scope {
             PartState::Unreleased
         }
     }
+
+    /// Narrowed to nothing: the Want is cancelled.
+    pub fn is_empty(&self) -> bool {
+        !self.future
+            && matches!(&self.selection, Selection::Chosen { seasons, parts }
+                if seasons.is_empty() && parts.is_empty())
+    }
+
+    /// Nothing more can come into it, given the show's `status` (unknown counts as running)
+    /// and the Parts the source lists. A chosen season closes once the show has ended or a
+    /// later season is listed, dated or not; season 0 only when the show ends, since
+    /// specials come at any time. A film's `future` is off, so it is always closed.
+    pub fn closed(&self, status: Option<ShowStatus>, parts: &[Part]) -> bool {
+        let ended = status == Some(ShowStatus::Ended);
+        if self.future {
+            return ended;
+        }
+        let Selection::Chosen { seasons, .. } = &self.selection else {
+            return true;
+        };
+        let last = parts.iter().filter_map(|part| part.season).max();
+        seasons
+            .iter()
+            .all(|&season| ended || (season > 0 && last.is_some_and(|last| last > season)))
+    }
+}
+
+/// Whether a Part in the Scope counts toward its Want being done: one the source dropped
+/// only while it has a file, and one with no date not once the show has ended, since it
+/// will never air.
+pub fn counts_toward_done(part: &Part, dropped: bool, status: Option<ShowStatus>) -> bool {
+    let never_airs = status == Some(ShowStatus::Ended) && part.release_dates.out_day().is_none();
+    part.state == PartState::Available || !(dropped || never_airs)
 }
 
 /// A Part a Scope change moves into or out of `skipped`: the Part as it was, and its new
@@ -321,6 +355,23 @@ pub struct WantProgress {
     pub processing: u32,
     pub unreleased: u32,
     pub needs_help: u32,
+    /// Of `available`, those whose file is below the Profile's top Level or off its target.
+    #[serde(default)]
+    pub wants_better: u32,
+    /// Of `available`, those whose file meets no Level of the Profile.
+    #[serde(default)]
+    pub off_profile: u32,
+}
+
+/// What a held file is under its Want's Profile, as `judge_held` decides.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Judged {
+    /// At the top Level, and on its target where it has one, else in range.
+    #[default]
+    GoodEnough,
+    WantsBetter,
+    /// Kept and never replaced.
+    OffProfile,
 }
 
 /// A Part's state and what its running Job adds to it: the one rule pages and Wants count
@@ -332,6 +383,10 @@ pub struct PartActivity {
     pub choosing: bool,
     /// Its Release taken and its Download not started.
     pub queued: bool,
+    /// Its file, when `state` is `available`.
+    pub judged: Judged,
+    /// [`counts_toward_done`]: a Part that does not is left out of every count.
+    pub counts: bool,
 }
 
 /// What a Part's running Job and stored Download show, read for [`PartActivity::new`].
@@ -355,6 +410,10 @@ impl PartActivity {
                 PartState::Downloading => job.in_queue,
                 _ => false,
             },
+            // #1064: the held file judged under the Want's Profile.
+            judged: Judged::GoodEnough,
+            // #1060: `counts_toward_done` for dropped and undated Parts.
+            counts: true,
         }
     }
 }
@@ -364,6 +423,16 @@ impl WantProgress {
     pub fn of(parts: impl IntoIterator<Item = PartActivity>) -> Self {
         let mut progress = Self::default();
         for part in parts {
+            if !part.counts {
+                continue;
+            }
+            if part.state == PartState::Available {
+                match part.judged {
+                    Judged::GoodEnough => {}
+                    Judged::WantsBetter => progress.wants_better += 1,
+                    Judged::OffProfile => progress.off_profile += 1,
+                }
+            }
             let count = match part.state {
                 PartState::Skipped => continue,
                 _ if part.choosing => &mut progress.choosing,
@@ -382,21 +451,51 @@ impl WantProgress {
         progress
     }
 
-    /// Nothing it asked for is missing: a matched Want in this state goes away.
-    pub fn fulfilled(&self) -> bool {
-        self.available == self.parts
+    /// `closed` is [`Scope::closed`]: then every Part that counts is held and good enough.
+    pub fn done(&self, closed: bool) -> bool {
+        closed && self.available == self.parts && self.wants_better == 0 && self.off_profile == 0
     }
 }
 
+/// What [`WantState::of`] reads besides a Want's [`WantProgress`].
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct WantFacts {
+    pub needs_pick: bool,
+    pub matched: bool,
+    /// [`Scope::is_empty`].
+    pub cancelled: bool,
+    /// [`Scope::closed`].
+    pub closed: bool,
+    /// The `client_unavailable` Warning is open.
+    pub client_down: bool,
+    pub no_indexer: bool,
+    /// No Media path takes its Title.
+    pub no_place: bool,
+    /// Its Profile is gone from Config, so no file can be judged.
+    pub profile_gone: bool,
+    /// A Download got part of the way and has made no progress for an hour.
+    pub stalled: bool,
+    /// A Download has had no byte for an hour.
+    pub not_started: bool,
+}
+
 text_enum! {
-    /// Where a Want stands, in one word: the first of these that holds for it or for any
-    /// Part it covers.
+    /// Where a Want stands, in one word: the first of these that holds, in this order.
     pub enum WantState ("want state") {
         /// Its name fits several Titles and nobody has picked one.
         NeedsPick = "needs_pick",
         /// No metadata source has matched it yet.
         NotMatched = "not_matched",
+        /// A Part failed for a cause a person must fix.
         NeedsHelp = "needs_help",
+        /// A Part is queued or downloading while the download client does not answer.
+        ClientDown = "client_down",
+        NoIndexer = "no_indexer",
+        NoPlace = "no_place",
+        /// A held file meets no Level, or its Profile is gone.
+        OffProfile = "off_profile",
+        Stalled = "stalled",
+        NotStarted = "not_started",
         Downloading = "downloading",
         /// No Part downloading, and one or more whose Release is taken and Download not started.
         Queued = "queued",
@@ -409,38 +508,63 @@ text_enum! {
         Choosing = "choosing",
         Searching = "searching",
         Missing = "missing",
-        /// Nothing it covers is out yet, or no Part is known.
+        /// Everything out is held and some file is not good enough.
+        WantsBetter = "wants_better",
+        /// Everything out is held and good enough, and a Part is not out yet.
         Unreleased = "unreleased",
+        /// Everything is held and good enough, and the Scope can still grow.
+        MayReturn = "may_return",
+        /// Done: stored `want_fulfilled` snapshots hold this word.
         Available = "available",
+        /// Its Scope is empty.
+        Cancelled = "cancelled",
     }
 }
 
 impl WantState {
-    pub fn of(needs_pick: bool, matched: bool, progress: &WantProgress) -> Self {
-        let p = progress;
+    /// No Indexer and No place only while it has something to search: a Want that
+    /// only waits shows its waiting word.
+    pub fn of(facts: &WantFacts, progress: &WantProgress) -> Self {
+        let (f, p) = (facts, progress);
+        let to_search = p.choosing + p.searching + p.missing + p.wants_better > 0;
         let first = [
-            (needs_pick, Self::NeedsPick),
-            (!matched, Self::NotMatched),
+            (f.needs_pick, Self::NeedsPick),
+            (!f.matched, Self::NotMatched),
             (p.needs_help > 0, Self::NeedsHelp),
+            (
+                f.client_down && p.downloading + p.queued > 0,
+                Self::ClientDown,
+            ),
+            (to_search && f.no_indexer, Self::NoIndexer),
+            (to_search && f.no_place, Self::NoPlace),
+            (
+                p.off_profile > 0 || (f.profile_gone && p.parts > 0),
+                Self::OffProfile,
+            ),
+            (f.stalled, Self::Stalled),
+            (f.not_started, Self::NotStarted),
             (p.downloading > 0, Self::Downloading),
             (p.queued > 0, Self::Queued),
             (p.processing > 0, Self::Processing),
             (p.choosing > 0, Self::Choosing),
             (p.searching > 0, Self::Searching),
             (p.missing > 0, Self::Missing),
-            (p.unreleased > 0 || p.parts == 0, Self::Unreleased),
+            (p.wants_better > 0, Self::WantsBetter),
+            (p.unreleased > 0, Self::Unreleased),
+            (!f.closed, Self::MayReturn),
+            (!f.cancelled, Self::Available),
         ];
         first
             .into_iter()
             .find_map(|(holds, state)| holds.then_some(state))
-            .unwrap_or(Self::Available)
+            .unwrap_or(Self::Cancelled)
     }
 
-    /// What it reads as while its Title's Media path is read-only: a word that waits on a search
-    /// or a Download becomes `ReadOnly`, since none starts there.
+    /// What it reads as once its Title's Media path turns out read-only: a word for something
+    /// to search becomes `ReadOnly`, since no search starts there.
     pub fn on_read_only_media_path(self) -> Self {
         match self {
-            Self::Choosing | Self::Searching | Self::Missing => Self::ReadOnly,
+            Self::Choosing | Self::Searching | Self::Missing | Self::WantsBetter => Self::ReadOnly,
             other => other,
         }
     }
@@ -451,9 +575,7 @@ mod tests {
     use super::*;
     use crate::id::TitleId;
     use crate::plugin::ReleaseDates;
-    use PartState::{
-        Available, Downloading, Missing, NeedsHelp, Processing, Searching, Skipped, Unreleased,
-    };
+    use PartState::{Available, Downloading, Missing, NeedsHelp, Searching, Skipped, Unreleased};
 
     #[test]
     fn progress_counts_parts_in_scope() {
@@ -469,10 +591,21 @@ mod tests {
                 ..WantProgress::default()
             }
         );
-        assert!(!progress.fulfilled());
-        assert!(of(&[Available, Skipped]).fulfilled());
-        assert!(of(&[Skipped]).fulfilled(), "waiting for nothing");
-        assert!(!of(&[NeedsHelp]).fulfilled());
+        assert!(!progress.done(true));
+        assert!(of(&[Available, Skipped]).done(true));
+        assert!(!of(&[Available, Skipped]).done(false), "more may come");
+        assert!(of(&[Skipped]).done(true), "waiting for nothing");
+        assert!(!of(&[NeedsHelp]).done(true));
+    }
+
+    #[test]
+    fn progress_stored_without_the_judged_counts_reads_them_as_0() {
+        let stored = r#"{"parts": 2, "available": 2, "missing": 0, "searching": 0,
+            "choosing": 0, "downloading": 0, "queued": 0, "processing": 0, "unreleased": 0,
+            "needs_help": 0}"#;
+        let progress: WantProgress = serde_json::from_str(stored).unwrap();
+        assert_eq!((progress.wants_better, progress.off_profile), (0, 0));
+        assert!(progress.done(true));
     }
 
     fn of(states: &[PartState]) -> WantProgress {
@@ -483,60 +616,464 @@ mod tests {
         PartActivity::new(state, RunningJob::default())
     }
 
-    const CHOOSING: PartActivity = PartActivity {
-        state: Searching,
-        choosing: true,
-        queued: false,
-    };
-    const QUEUED: PartActivity = PartActivity {
-        state: Downloading,
-        choosing: false,
-        queued: true,
-    };
+    #[test]
+    fn judged_counts_are_of_held_parts_and_uncounted_parts_are_left_out() {
+        let judged = |state, judged| PartActivity {
+            judged,
+            ..part(state)
+        };
+        let progress = WantProgress::of([
+            judged(Available, Judged::WantsBetter),
+            judged(Available, Judged::OffProfile),
+            judged(Missing, Judged::WantsBetter),
+            PartActivity {
+                counts: false,
+                ..part(Missing)
+            },
+        ]);
+        assert_eq!(
+            progress,
+            WantProgress {
+                parts: 3,
+                available: 2,
+                missing: 1,
+                wants_better: 1,
+                off_profile: 1,
+                ..WantProgress::default()
+            }
+        );
+    }
 
+    /// From Cancelled up: each step makes one more row hold, and the Want reads that row.
     #[test]
     fn a_want_reads_as_the_first_state_that_holds() {
-        let state = |parts: &[PartActivity]| {
-            WantState::of(false, true, &WantProgress::of(parts.iter().copied()))
+        type Step = fn(&mut WantFacts, &mut WantProgress);
+        let steps: [(Step, WantState); 20] = [
+            (|_, _| {}, WantState::Cancelled),
+            (|f, _| f.cancelled = false, WantState::Available),
+            (|f, _| f.closed = false, WantState::MayReturn),
+            (
+                |_, p| {
+                    p.unreleased = 1;
+                    p.parts += 1;
+                },
+                WantState::Unreleased,
+            ),
+            (
+                |_, p| {
+                    p.available = 1;
+                    p.wants_better = 1;
+                    p.parts += 1;
+                },
+                WantState::WantsBetter,
+            ),
+            (|_, p| p.missing = 1, WantState::Missing),
+            (|_, p| p.searching = 1, WantState::Searching),
+            (|_, p| p.choosing = 1, WantState::Choosing),
+            (|_, p| p.processing = 1, WantState::Processing),
+            (|_, p| p.queued = 1, WantState::Queued),
+            (|_, p| p.downloading = 1, WantState::Downloading),
+            (|f, _| f.not_started = true, WantState::NotStarted),
+            (|f, _| f.stalled = true, WantState::Stalled),
+            (|_, p| p.off_profile = 1, WantState::OffProfile),
+            (|f, _| f.no_place = true, WantState::NoPlace),
+            (|f, _| f.no_indexer = true, WantState::NoIndexer),
+            (|f, _| f.client_down = true, WantState::ClientDown),
+            (|_, p| p.needs_help = 1, WantState::NeedsHelp),
+            (|f, _| f.matched = false, WantState::NotMatched),
+            (|f, _| f.needs_pick = true, WantState::NeedsPick),
+        ];
+        let mut facts = WantFacts {
+            matched: true,
+            closed: true,
+            cancelled: true,
+            ..WantFacts::default()
         };
-        let every = [
-            part(Available),
-            part(Unreleased),
-            part(Missing),
-            part(Searching),
-            CHOOSING,
-            part(Processing),
-            QUEUED,
-            part(Downloading),
-            part(NeedsHelp),
-        ];
-        let expected = [
-            WantState::Available,
-            WantState::Unreleased,
-            WantState::Missing,
-            WantState::Searching,
-            WantState::Choosing,
-            WantState::Processing,
-            WantState::Queued,
-            WantState::Downloading,
-            WantState::NeedsHelp,
-        ];
-        // A show with Parts in every state up to one reads as that one.
-        for (at, want) in expected.iter().enumerate() {
-            assert_eq!(state(&every[..=at]), *want, "{:?}", &every[..=at]);
+        let mut progress = WantProgress::default();
+        for (row, (step, want)) in steps.into_iter().enumerate() {
+            step(&mut facts, &mut progress);
+            assert_eq!(WantState::of(&facts, &progress), want, "row {}", 20 - row);
         }
-        assert_eq!(state(&[part(Skipped)]), WantState::Unreleased, "no Part");
-        assert_eq!(state(&[]), WantState::Unreleased, "no Part known");
-        let progress = WantProgress::of(every);
+    }
+
+    #[test]
+    fn no_indexer_and_no_place_apply_only_with_something_to_search() {
+        let blocked = WantFacts {
+            matched: true,
+            no_indexer: true,
+            no_place: true,
+            ..WantFacts::default()
+        };
+        let waiting = WantProgress {
+            parts: 1,
+            unreleased: 1,
+            ..WantProgress::default()
+        };
+        assert_eq!(WantState::of(&blocked, &waiting), WantState::Unreleased);
+        let better = WantProgress {
+            parts: 1,
+            available: 1,
+            wants_better: 1,
+            ..WantProgress::default()
+        };
+        assert_eq!(WantState::of(&blocked, &better), WantState::NoIndexer);
+        let downloading = WantProgress {
+            parts: 1,
+            downloading: 1,
+            ..WantProgress::default()
+        };
         assert_eq!(
-            WantState::of(false, false, &progress),
-            WantState::NotMatched
+            WantState::of(&blocked, &downloading),
+            WantState::Downloading
         );
-        assert_eq!(WantState::of(true, false, &progress), WantState::NeedsPick);
+        let client_down = WantFacts {
+            client_down: true,
+            ..blocked
+        };
         assert_eq!(
-            (progress.choosing, progress.searching, progress.queued),
-            (1, 1, 1)
+            WantState::of(&client_down, &downloading),
+            WantState::ClientDown
         );
+        assert_eq!(WantState::of(&client_down, &waiting), WantState::Unreleased);
+    }
+
+    #[test]
+    fn a_read_only_media_path_holds_back_only_words_that_search() {
+        for state in WantState::ALL {
+            let to_search = matches!(
+                state,
+                WantState::Choosing
+                    | WantState::Searching
+                    | WantState::Missing
+                    | WantState::WantsBetter
+            );
+            let read = state.on_read_only_media_path();
+            assert_eq!(
+                read == WantState::ReadOnly,
+                to_search || *state == WantState::ReadOnly
+            );
+        }
+    }
+
+    /// A Part of a Want's Title as a test sets it up: its real state, and whether it is in
+    /// the Scope is the Scope's to decide.
+    #[derive(Clone)]
+    struct Listed {
+        part: Part,
+        judged: Judged,
+        announced: Announced,
+        dropped: bool,
+    }
+
+    fn ep(season: u32, number: u32, state: PartState) -> Listed {
+        Listed {
+            part: episode(season, number, state),
+            judged: Judged::GoodEnough,
+            announced: Before,
+            dropped: false,
+        }
+    }
+
+    impl Listed {
+        fn judged(self, judged: Judged) -> Self {
+            Self { judged, ..self }
+        }
+        fn later(self) -> Self {
+            Self {
+                announced: Later,
+                ..self
+            }
+        }
+        fn undated(mut self) -> Self {
+            self.part.release_dates = ReleaseDates::default();
+            self
+        }
+        fn dropped(self) -> Self {
+            Self {
+                dropped: true,
+                ..self
+            }
+        }
+    }
+
+    fn a_film(state: PartState) -> Listed {
+        Listed {
+            part: film(state),
+            ..ep(0, 0, state)
+        }
+    }
+
+    const FILM: Scope = Scope {
+        selection: Selection::All,
+        future: false,
+        specials: false,
+    };
+
+    const RUNNING: Option<ShowStatus> = Some(ShowStatus::Continuing);
+    const ENDED: Option<ShowStatus> = Some(ShowStatus::Ended);
+
+    /// The state a matched Want with `scope` reads, its Title's Parts `listed`.
+    fn reads(scope: &Scope, status: Option<ShowStatus>, listed: &[Listed]) -> WantState {
+        let known: Vec<Part> = listed
+            .iter()
+            .filter(|l| !l.dropped)
+            .map(|l| l.part.clone())
+            .collect();
+        let progress = WantProgress::of(listed.iter().map(|l| {
+            let mut part = l.part.clone();
+            if !scope.includes(&part, l.announced) {
+                part.state = Skipped;
+            }
+            PartActivity {
+                judged: l.judged,
+                counts: counts_toward_done(&part, l.dropped, status),
+                ..PartActivity::new(part.state, RunningJob::default())
+            }
+        }));
+        let closed = scope.closed(status, &known);
+        let facts = WantFacts {
+            matched: true,
+            closed,
+            cancelled: scope.is_empty(),
+            ..WantFacts::default()
+        };
+        let state = WantState::of(&facts, &progress);
+        assert_eq!(
+            state == WantState::Available,
+            progress.done(closed) && !scope.is_empty(),
+            "Done is done(closed)"
+        );
+        state
+    }
+
+    fn whole_show(future: bool) -> Scope {
+        Scope {
+            selection: Selection::All,
+            future,
+            specials: false,
+        }
+    }
+
+    #[test]
+    fn a_film_not_out_yet_reads_not_out_yet() {
+        let film = [a_film(Unreleased)];
+        assert_eq!(reads(&FILM, None, &film), WantState::Unreleased);
+    }
+
+    #[test]
+    fn a_film_out_with_nothing_held_reads_missing() {
+        assert_eq!(reads(&FILM, None, &[a_film(Missing)]), WantState::Missing);
+        assert_eq!(
+            reads(&FILM, None, &[a_film(Searching)]),
+            WantState::Searching,
+            "or a working word"
+        );
+    }
+
+    #[test]
+    fn a_film_held_below_the_top_level_or_off_target_reads_wants_better() {
+        let held = a_film(Available).judged(Judged::WantsBetter);
+        assert_eq!(reads(&FILM, None, &[held]), WantState::WantsBetter);
+    }
+
+    #[test]
+    fn a_film_held_good_enough_is_done_at_once() {
+        assert_eq!(
+            reads(&FILM, None, &[a_film(Available)]),
+            WantState::Available
+        );
+    }
+
+    #[test]
+    fn a_running_show_taking_new_episodes_is_never_done() {
+        let show = whole_show(true);
+        let held = [ep(1, 1, Available), ep(1, 2, Available)];
+        assert_eq!(reads(&show, RUNNING, &held), WantState::MayReturn);
+        let next = [ep(1, 1, Available), ep(1, 2, Unreleased).later()];
+        assert_eq!(reads(&show, RUNNING, &next), WantState::Unreleased);
+        let better = [ep(1, 1, Available).judged(Judged::WantsBetter)];
+        assert_eq!(reads(&show, RUNNING, &better), WantState::WantsBetter);
+        let missing = [ep(1, 1, Missing)];
+        assert_eq!(reads(&show, RUNNING, &missing), WantState::Missing);
+    }
+
+    #[test]
+    fn a_show_of_unknown_status_counts_as_running() {
+        let held = [ep(1, 1, Available)];
+        assert_eq!(reads(&whole_show(true), None, &held), WantState::MayReturn);
+    }
+
+    #[test]
+    fn an_ended_show_taking_new_episodes_is_done_once_all_are_held_and_good_enough() {
+        let show = whole_show(true);
+        let held = [ep(1, 1, Available), ep(2, 1, Available).later()];
+        assert_eq!(reads(&show, ENDED, &held), WantState::Available);
+        let better = [ep(1, 1, Available).judged(Judged::WantsBetter)];
+        assert_eq!(reads(&show, ENDED, &better), WantState::WantsBetter);
+        assert_eq!(
+            reads(&show, ENDED, &[ep(1, 1, Missing)]),
+            WantState::Missing
+        );
+    }
+
+    #[test]
+    fn a_show_with_new_episodes_off_is_done_once_every_known_one_is_good_enough() {
+        let show = whole_show(false);
+        let held = [ep(1, 1, Available), ep(2, 1, Missing).later()];
+        assert_eq!(reads(&show, RUNNING, &held), WantState::Available);
+        let missing = [ep(1, 1, Available), ep(1, 2, Missing)];
+        assert_eq!(reads(&show, RUNNING, &missing), WantState::Missing);
+    }
+
+    #[test]
+    fn a_chosen_season_closes_once_a_later_season_is_listed() {
+        let season = chosen(&[1], &[], false);
+        let held = [ep(1, 1, Available), ep(1, 2, Available)];
+        let later = [held[0].clone(), held[1].clone(), ep(2, 1, Unreleased)];
+        assert_eq!(reads(&season, RUNNING, &later), WantState::Available);
+        let undated = [held[0].clone(), ep(2, 1, Unreleased).undated()];
+        assert_eq!(
+            reads(&season, RUNNING, &undated),
+            WantState::Available,
+            "dated or not"
+        );
+        let better = [
+            ep(1, 1, Available).judged(Judged::WantsBetter),
+            ep(2, 1, Unreleased),
+        ];
+        assert_eq!(reads(&season, RUNNING, &better), WantState::WantsBetter);
+    }
+
+    #[test]
+    fn the_last_chosen_season_of_a_running_show_may_still_grow() {
+        let season = chosen(&[2], &[], false);
+        let held = [ep(1, 1, Available), ep(2, 1, Available)];
+        assert_eq!(reads(&season, RUNNING, &held), WantState::MayReturn);
+        let next = [ep(2, 1, Available), ep(2, 2, Unreleased).later()];
+        assert_eq!(reads(&season, RUNNING, &next), WantState::Unreleased);
+    }
+
+    #[test]
+    fn a_chosen_season_of_an_ended_show_closes() {
+        let season = chosen(&[2], &[], false);
+        let held = [ep(1, 1, Missing), ep(2, 1, Available)];
+        assert_eq!(reads(&season, ENDED, &held), WantState::Available);
+        let missing = [ep(2, 1, Available), ep(2, 2, Missing)];
+        assert_eq!(reads(&season, ENDED, &missing), WantState::Missing);
+    }
+
+    #[test]
+    fn chosen_single_episodes_are_done_once_held_and_good_enough() {
+        let episodes = chosen(&[], &[(1, 2), (1, 3)], false);
+        let held = [ep(1, 1, Missing), ep(1, 2, Available), ep(1, 3, Available)];
+        assert_eq!(reads(&episodes, RUNNING, &held), WantState::Available);
+        let next = [ep(1, 2, Available), ep(1, 3, Unreleased)];
+        assert_eq!(reads(&episodes, RUNNING, &next), WantState::Unreleased);
+        let better = [ep(1, 2, Available).judged(Judged::WantsBetter)];
+        assert_eq!(reads(&episodes, RUNNING, &better), WantState::WantsBetter);
+    }
+
+    #[test]
+    fn new_episodes_only_on_a_running_show_is_never_done() {
+        let future = chosen(&[], &[], true);
+        let held = [ep(1, 1, Missing), ep(2, 1, Available).later()];
+        assert_eq!(reads(&future, RUNNING, &held), WantState::MayReturn);
+        assert_eq!(
+            reads(&future, RUNNING, &[]),
+            WantState::MayReturn,
+            "none yet"
+        );
+        let next = [ep(2, 1, Unreleased).later()];
+        assert_eq!(reads(&future, RUNNING, &next), WantState::Unreleased);
+    }
+
+    #[test]
+    fn new_episodes_only_on_an_ended_show_is_done_once_what_it_took_is_good_enough() {
+        let future = chosen(&[], &[], true);
+        let held = [ep(1, 1, Missing), ep(2, 1, Available).later()];
+        assert_eq!(reads(&future, ENDED, &held), WantState::Available);
+        let better = [ep(2, 1, Available).later().judged(Judged::WantsBetter)];
+        assert_eq!(reads(&future, ENDED, &better), WantState::WantsBetter);
+    }
+
+    #[test]
+    fn with_specials_off_season_0_does_not_count() {
+        let parts = [ep(0, 1, Missing), ep(1, 1, Available)];
+        assert_eq!(
+            reads(&whole_show(false), RUNNING, &parts),
+            WantState::Available
+        );
+        let later = [ep(0, 2, Missing).later(), ep(1, 1, Available)];
+        assert_eq!(
+            reads(&whole_show(true), ENDED, &later),
+            WantState::Available
+        );
+    }
+
+    #[test]
+    fn season_0_counts_when_asked_for_and_closes_only_when_the_show_ends() {
+        let specials = Scope {
+            specials: true,
+            ..whole_show(false)
+        };
+        let parts = [ep(0, 1, Missing), ep(1, 1, Available)];
+        assert_eq!(reads(&specials, RUNNING, &parts), WantState::Missing);
+        let season_0 = chosen(&[0], &[], false);
+        let held = [ep(0, 1, Available), ep(1, 1, Available)];
+        assert_eq!(
+            reads(&season_0, RUNNING, &held),
+            WantState::MayReturn,
+            "a later season does not close it"
+        );
+        assert_eq!(reads(&season_0, ENDED, &held), WantState::Available);
+    }
+
+    #[test]
+    fn a_scope_narrowed_to_nothing_reads_cancelled() {
+        let nothing = chosen(&[], &[], false);
+        assert!(nothing.is_empty());
+        let held = [ep(1, 1, Available), ep(1, 2, Missing)];
+        assert_eq!(reads(&nothing, RUNNING, &held), WantState::Cancelled);
+        assert_eq!(
+            reads(&nothing, None, &[a_film(Available)]),
+            WantState::Cancelled
+        );
+        assert!(!chosen(&[], &[], true).is_empty(), "new episodes only");
+        assert!(!chosen(&[1], &[], false).is_empty());
+    }
+
+    #[test]
+    fn an_undated_part_waits_on_a_running_show_and_does_not_count_on_an_ended_one() {
+        let show = whole_show(false);
+        let parts = [ep(1, 1, Available), ep(1, 2, Unreleased).undated()];
+        assert_eq!(reads(&show, RUNNING, &parts), WantState::Unreleased);
+        assert_eq!(reads(&show, ENDED, &parts), WantState::Available);
+    }
+
+    #[test]
+    fn a_dropped_part_counts_only_with_a_file() {
+        let show = whole_show(false);
+        let missing = [ep(1, 1, Available), ep(1, 2, Missing).dropped()];
+        assert_eq!(reads(&show, RUNNING, &missing), WantState::Available);
+        let held = [
+            ep(1, 1, Available),
+            ep(1, 2, Available).dropped().judged(Judged::WantsBetter),
+        ];
+        assert_eq!(reads(&show, RUNNING, &held), WantState::WantsBetter);
+    }
+
+    #[test]
+    fn a_held_file_that_meets_no_level_reads_off_profile() {
+        let held = [a_film(Available).judged(Judged::OffProfile)];
+        assert_eq!(reads(&FILM, None, &held), WantState::OffProfile);
+        let gone = WantFacts {
+            matched: true,
+            closed: true,
+            profile_gone: true,
+            ..WantFacts::default()
+        };
+        let progress = WantProgress::of([part(Available)]);
+        assert_eq!(WantState::of(&gone, &progress), WantState::OffProfile);
     }
 
     use crate::id::PartId;

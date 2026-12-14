@@ -19,7 +19,7 @@ use bowerbird_core::{
     AbsoluteNumbers, Announced, Caller, CollectedRelease, Collecting, Event, EventBus, ExternalIds,
     FileNumbering, Kind, LoggedEvent, Missed, NotSearched, Part, PartActivity, PartChange,
     PartNumber, PartState, Resolution, RunningJob, Scope, Selection, Tag, TagOrigin, Title, Want,
-    WantDetail, WantProgress, WantState, WarningKind, date,
+    WantDetail, WantFacts, WantProgress, WantState, WarningKind, date,
 };
 use bowerbird_rules::{Fit, IndexerPriorities, Profiles, Rank};
 use rusqlite::types::Type;
@@ -890,24 +890,16 @@ pub fn want_states(
     connection: &Connection,
     title_ids: &[TitleId],
 ) -> Result<HashMap<TitleId, WantState>, StoreError> {
-    let mut statement = connection.prepare(
-        "SELECT json_extract(title.body, '$.needs_pick'),
-             json_extract(want.body, '$.matched_at') IS NOT NULL
-         FROM want JOIN title ON title.id = want.title_id WHERE want.title_id = ?1",
-    )?;
+    let mut statement = connection.prepare("SELECT id FROM want WHERE title_id = ?1")?;
     let mut states = HashMap::new();
     for title_id in title_ids {
-        let Some((needs_pick, matched)) = statement
-            .query_row([title_id], |row| Ok((row.get(0)?, row.get(1)?)))
+        let Some(id) = statement
+            .query_row([title_id], |row| row.get::<_, WantId>(0))
             .optional()?
         else {
             continue;
         };
-        let progress = WantProgress::of(activity(connection, title_id)?.into_values());
-        states.insert(
-            title_id.clone(),
-            WantState::of(needs_pick, matched, &progress),
-        );
+        states.insert(title_id.clone(), get(connection, &id)?.state);
     }
     Ok(states)
 }
@@ -1769,7 +1761,8 @@ pub fn fulfil(connection: &Connection, title_id: &TitleId) -> Result<Vec<LoggedE
         return Ok(logged);
     };
     let want = get(connection, &id)?;
-    if !want.matched || !want.progress.fulfilled() {
+    // #1060: passes whether the Scope is closed once Done is a state, not a deletion.
+    if !want.matched || !want.progress.done(true) {
         return Ok(logged);
     }
     let got: Vec<Part> = parts(connection, title_id)?
@@ -2061,8 +2054,8 @@ pub fn list(
 /// Every Want when `?1` is null, else those whose Title's name is like it.
 const NAME_LIKE: &str = "(?1 IS NULL OR json_extract(title.body, '$.name') LIKE ?1 ESCAPE '\\')";
 
-/// Mirrors `WantState::of` group for group; Queued folds into downloading and Choosing into
-/// searching, coarse enough for SQL. ReadOnly sorts by its Parts: SQL cannot see the Probe.
+/// Coarse groups of the Part states `WantState::of` reads, enough for SQL; #1064 sorts by the
+/// full order. ReadOnly sorts by its Parts: SQL cannot see the Probe.
 fn state_rank() -> String {
     let has = |states: &str| {
         format!(
@@ -3559,14 +3552,24 @@ impl WantRecord {
     fn into_want(self, connection: &Connection, title: &TitleRecord) -> Result<Want, StoreError> {
         let progress = WantProgress::of(activity(connection, &title.id)?.into_values());
         let matched = self.matched_at.is_some();
+        let scope = Scope {
+            selection: self.selection,
+            future: title.follow,
+            specials: self.specials,
+        };
+        // #1064: the client Warning, Indexers, Media paths, Profile and stuck Downloads,
+        // and each held file's `Judged` in `activity`.
+        let facts = WantFacts {
+            needs_pick: title.needs_pick,
+            matched,
+            cancelled: scope.is_empty(),
+            closed: scope.closed(title.status, &parts(connection, &title.id)?),
+            ..WantFacts::default()
+        };
         Ok(Want {
             id: self.id,
-            state: WantState::of(title.needs_pick, matched, &progress),
-            scope: Scope {
-                selection: self.selection,
-                future: title.follow,
-                specials: self.specials,
-            },
+            state: WantState::of(&facts, &progress),
+            scope,
             title: title.title(),
             matched,
             progress,
@@ -5270,7 +5273,7 @@ mod tests {
                 None,
             )?;
             assert_eq!(matched.title.id, adopted);
-            assert!(matched.progress.fulfilled(), "the film is on disk");
+            assert!(matched.progress.done(true), "the film is on disk");
             assert!(
                 of_title(connection, &adopted)?.is_none(),
                 "so the Want went"

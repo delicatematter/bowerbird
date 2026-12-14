@@ -88,8 +88,8 @@ A Want has no state column: it exists while something it asked for is missing.
 | Progress | `WantProgress`, `PartActivity`: its Parts in scope by state, counted at read. |
 | State | `WantState`: the one word a Want reads as; see Want states. |
 | New Want Profile | `UserRecord.new_want_profile_id`, `want::NewWantProfiles`: a user's Profile for a new Want, the one their last `want_add` named, else `4k-preferred`. |
-| Fulfilled | Every Part in scope `available`: the Want is deleted, Event `want_fulfilled`. |
-| Cancel | `want_cancel`, Event `want_cancelled`: the Want is deleted and the show stops being followed. |
+| Fulfilled | Done (`WantProgress::done`, state In library): `fulfil` deletes the Want (#1060), Event `want_fulfilled`. |
+| Cancel | `want_cancel`, Event `want_cancelled`: the Want is deleted (#1060: it stays, Cancelled) and the show stops being followed. |
 
 ## Matching
 
@@ -106,22 +106,35 @@ A Want has no state column: it exists while something it asked for is missing.
 
 ## Want states
 
-Rust `WantState`, field `state` of a Want, `TitleSummary::want_state` and `Known::want_state`. The first that holds, in this order; a show reads as its most urgent Part. A running Job shows its Stage's word (`decide` reads Choosing, `place` Processing).
+Rust `WantState` (`WantState::of`, from `WantFacts` and `WantProgress`), field `state` of a Want, `TitleSummary::want_state` and `Known::want_state`. The first that holds, in this order; a show reads as its most urgent Part. A running Job shows its Stage's word (`decide` reads Choosing, `place` Processing). Parts that do not count toward done (`counts_toward_done`) are left out (#1060: no Part is left out yet).
 
 | State | snake_case | When |
 |---|---|---|
 | Needs a pick | `needs_pick` | Its name fits several Titles. |
 | Not matched | `not_matched` | No Metadata source has confirmed it yet. |
 | Needs help | `needs_help` | A Part is `needs_help`. |
+| Client down | `client_down` | A Part is queued or downloading while the `client_unavailable` Warning is open. #1064: not read yet. |
+| No Indexer | `no_indexer` | It has something to search and no Indexer is set. #1064: not read yet. |
+| No place | `no_place` | It has something to search and no Media path takes it. #1064: not read yet. |
+| Off profile | `off_profile` | A held file meets no Level, or its Profile is gone. #1064: not read yet. |
+| Stalled | `stalled` | A Download got part of the way and has made no progress for an hour. #1064: not read yet. |
+| Not started | `not_started` | A Download has had no byte for an hour. #1064: not read yet. |
 | Downloading | `downloading` | A Part is downloading. |
 | Queued | `queued` | No Part downloading, and one whose Release is taken but not yet downloading. |
 | Processing | `processing` | A Part is processing. |
-| Read-only | `read_only` | It would read Choosing, Searching or Missing, and its Media path is read-only. |
+| Read-only | `read_only` | It would read Choosing, Searching, Missing or Wants better, and its Media path is read-only. |
 | Choosing | `choosing` | A Job is collecting for a Part. |
 | Searching | `searching` | A Part is searching. |
 | Missing | `missing` | A Part is missing. |
-| Not out yet | `unreleased` | A Part is not out yet, or it has none. |
-| In library | `available` | Every Part is in the Library. |
+| Wants better | `wants_better` | Everything out is held and some file is not good enough. #1064: not read yet. |
+| Not out yet | `unreleased` | Everything out is held and good enough, and a Part is not out yet. |
+| May return | `may_return` | Everything is held and good enough, and the Scope is not closed. |
+| In library | `available` | Done: the Scope is closed and every Part is held and good enough. |
+| Cancelled | `cancelled` | The Scope is empty. |
+
+**Closed** (`Scope::closed`): nothing more can come into a Scope.
+
+**Good enough** (`Judged`): a held file at the Profile's top Level, and on its target where it has one, else in range. Otherwise it wants better, or meets no Level and is off profile. #1064: no file is judged yet, so every held file reads good enough.
 
 ## Part states
 
