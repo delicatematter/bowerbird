@@ -351,7 +351,8 @@ impl FakeDownloads {
 
 impl DownloadClient for FakeDownloadClient {
     /// Ids are `fake-1`, `fake-2`, … in order of adding; each starts `queued`. A Release
-    /// it still holds answers that Download's id, as a torrent client keeps one per info hash.
+    /// it still holds, or one with the same info hash, answers that Download's id, as a
+    /// torrent client keeps one per info hash.
     fn add<'a>(
         &'a self,
         release: &'a Release,
@@ -367,9 +368,10 @@ impl DownloadClient for FakeDownloadClient {
             return future::ready(Err(error.clone())).boxed();
         }
         let held = downloads.statuses.keys().find(|id| {
-            downloads
-                .release_of(id)
-                .is_some_and(|added| added.id == release.id)
+            downloads.release_of(id).is_some_and(|added| {
+                added.id == release.id
+                    || (added.info_hash.is_some() && added.info_hash == release.info_hash)
+            })
         });
         if let Some(id) = held {
             return future::ready(Ok(id.clone())).boxed();

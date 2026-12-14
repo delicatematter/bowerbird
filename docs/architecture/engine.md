@@ -127,15 +127,15 @@
 **Revisit if:** a page needs, from a file, the Job that placed it.
 
 ### Cancel at a Step boundary, and remove what only the Job used
-**Chose:** before each advance, a Job whose Want is cancelled or whose every Part is `skipped` ends `cancelled` with a step result saying why. Its Download goes as a refused one does (below), unless another running Job holds it. A `cancelled` Job does not count as a search.
+**Chose:** before each advance, a Job whose Want is cancelled or whose every Part is `skipped` ends `cancelled` with a step result saying why. Its Download goes as a refused one does (below). A `cancelled` Job does not count as a search.
 **Over:** stopping Jobs inside `want_rescope` or `want_cancel`.
 **Because:** the worker already owns every Job transition and the client calls. A cancelled Job never searched to the end, so a Part back in its Scope is searched at once.
 **Revisit if:** private trackers count a partial download as a snatch (see below).
 
 ### A complete Download nothing was placed from seeds out its rule ([#990](https://github.com/delicatematter/bowerbird/issues/990))
-**Chose:** when a Job lets go of its Download unplaced (refused for any reason, or cancelled), one decision (`Engine::let_go`) says what happens. A complete Download whose Release has a `seed_rule` stays in the client, listed in the Job's `seeding_out`, and the seeding sweep removes it once the rule is met; no `downloads` setting applies to it. An incomplete one, or one with no rule, is removed at once.
-**Over:** removing every unplaced Download at once; keeping incomplete ones too.
-**Because:** a full download removed early is a hit-and-run on a private tracker. Trackers count a snatch when a download completes, and an incomplete torrent cannot seed what it lacks. The client's disk holds the files until the rule is met.
+**Chose:** when a Job lets go of its Download unplaced (refused for any reason, or cancelled), one decision (`Engine::let_go`) says what happens. A complete Download whose Release has a `seed_rule` stays in the client, listed in the Job's `seeding_out`, and the seeding sweep removes it once the rule is met; no `downloads` setting applies to it. An incomplete one, or one with no rule, is removed at once. Neither path removes a Download a Job still holds, running with it or placed from it and seeding, the letting-go Job included ([#1044](https://github.com/delicatematter/bowerbird/issues/1044)): the entry is forgotten and the last holder removes it.
+**Over:** removing every unplaced Download at once; keeping incomplete ones too; keeping the entry until the holder lets go.
+**Because:** a full download removed early is a hit-and-run on a private tracker. Trackers count a snatch when a download completes, and an incomplete torrent cannot seed what it lacks. The client's disk holds the files until the rule is met. The client keeps one Download per info hash, so a refused Job that takes the same torrent from another Indexer gets the same Download back. The holder's own rule then decides, so two rules never race over one Download.
 **Revisit if:** a site counts a partial download as a snatch, or a site's rule must be assumed where it states none.
 
 ### A Job takes every Part its Release holds

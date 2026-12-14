@@ -14,7 +14,7 @@ use bowerbird_core::id::{IndexerId, ReleaseId, WantId};
 use bowerbird_core::plugin::{
     ClientDownloadId, ContainerReader, DownloadFigures, DownloadFile, DownloadState, Processor,
 };
-use bowerbird_core::{DownloadLink, ExternalIds, PartState, Release, SeedRule};
+use bowerbird_core::{DownloadLink, ExternalIds, PartState, Release, SeedRule, date};
 use bowerbird_engine::{DownloadSettings, Engine, EngineSettings, Plugins};
 use bowerbird_store::WantSettings;
 use bowerbird_store::want;
@@ -381,4 +381,110 @@ async fn stalled_at_nothing_is_removed_at_once() {
 #[tokio::test]
 async fn stalled_part_way_is_removed_at_once() {
     stalled(50).await;
+}
+
+/// `name` from `indexer`; every twin is the same torrent, one info hash.
+fn twin(indexer: &str, name: &str, bytes: u64) -> Release {
+    Release {
+        id: ReleaseId::of(&IndexerId::new(indexer), name),
+        indexer_id: IndexerId::new(indexer),
+        info_hash: Some(format!("{:040x}", 7).parse().unwrap()),
+        ..release(name, bytes, Some(hours_72()))
+    }
+}
+
+/// A Job's first Release, from `fake`, completes far smaller than promised and is refused.
+/// The Job then takes its twin from `other`, published at `start` and chosen `choose_after`
+/// hours later, which the client answers with the same Download.
+async fn refused_then_twin(world: &World, twin_bytes: u64, choose_after: i64) -> (Engine, i64) {
+    let start = common::now();
+    let first = Release {
+        published_at: Some(date::timestamp(start - 1000 * HOUR)),
+        ..twin("fake", "Heron.2020.1080p.WEB-DL-GROUP", 8 * GB)
+    };
+    let second = Release {
+        published_at: Some(date::timestamp(start)),
+        ..twin("other", "Heron.2020.1080p.BluRay-OTHER", twin_bytes)
+    };
+    let plugins = Plugins {
+        indexers: common::indexers(vec![
+            ("fake", FakeFeed::finding(vec![first])),
+            ("other", FakeFeed::finding(vec![second])),
+        ]),
+        profiles: common::profiles(json!({"up": {
+            "levels": [{ "resolution": "1080p" }],
+            "choose_after_hours": choose_after,
+        }})),
+        ..world.plugins()
+    };
+    let settings = EngineSettings {
+        place_unchecked: true,
+        ..world.settings()
+    };
+    let engine = world.engine(settings, plugins);
+    let (want, _) = world
+        .matched_film("Heron", 2020, "up", PartState::Missing, None)
+        .await;
+    engine.search_title(want.title.id.clone()).await.unwrap();
+    engine.tick_at(start).await.unwrap();
+    let added = world.client.added();
+    assert_eq!(added.len(), 1, "added");
+    assert_eq!(added[0].indexer_id, IndexerId::new("fake"), "{added:?}");
+    world
+        .client
+        .complete(&id(), vec![not_on_disk("/downloads/Heron/heron.mkv", 1)]);
+    engine.tick_at(start).await.unwrap();
+    assert_eq!(
+        refusal_cause(world).await.as_deref(),
+        Some("short"),
+        "refused short"
+    );
+    // Rechecking: the twin's Job fetches, as it would while the client checks the files.
+    world.client.set_status(
+        &id(),
+        DownloadState::Downloading,
+        0.5,
+        DownloadFigures::default(),
+    );
+    engine.tick_at(start + choose_after * HOUR).await.unwrap();
+    assert_eq!(world.client.added().len(), 2, "the twin added");
+    (engine, start)
+}
+
+async fn job(world: &World) -> Value {
+    world
+        .store
+        .call(|c| {
+            let body: String = c.query_row("SELECT body FROM job", [], |row| row.get(0))?;
+            Ok(serde_json::from_str(&body).unwrap())
+        })
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn a_seeding_out_download_its_running_job_fetches_again_is_not_removed() {
+    let world = World::new();
+    let (engine, start) = refused_then_twin(&world, 8 * GB, 71).await;
+    engine.tick_at(start + 72 * HOUR).await.unwrap();
+    let job = job(&world).await;
+    assert_eq!(job["state"], "running", "{job}");
+    assert_eq!(job["client_download_id"], "fake-1", "{job}");
+    assert_eq!(world.client.removed(), [], "the running Job's Download");
+    assert!(job.get("seeding_out").is_none(), "forgotten: {job}");
+}
+
+#[tokio::test]
+async fn a_seeding_out_download_its_job_placed_from_again_is_not_removed() {
+    let world = World::new();
+    let (engine, start) = refused_then_twin(&world, 1, 0).await;
+    let job = job(&world).await;
+    assert_eq!(job["state"], "succeeded", "{job}");
+    assert!(job["seeding_since"].is_string(), "{job}");
+    engine.tick_at(start + 72 * HOUR).await.unwrap();
+    assert_eq!(
+        world.client.removed(),
+        [],
+        "kept to seed, as placed ones are"
+    );
 }

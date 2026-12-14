@@ -1092,22 +1092,24 @@ pub(crate) fn held_download_indexers(
     Ok(held)
 }
 
-/// The Download `id` is no longer the Job's to remove, placed or seeding out; `step` says
-/// why.
+/// The Download `id` is no longer the Job's to remove, as `placed` or as seeding out;
+/// `step` says why. A Job may hold the same Download both ways.
 pub(crate) fn stop_seeding(
     connection: &mut Connection,
     job_id: &JobId,
     id: &ClientDownloadId,
+    placed: bool,
     step: Option<&NewStepResult>,
 ) -> Result<(), StoreError> {
     let transaction = connection.transaction()?;
     let mut record = read(&transaction, job_id)?;
-    if record.client_download_id.as_ref() == Some(id) {
+    if !placed {
+        record
+            .seeding_out
+            .retain(|out| out.client_download_id != *id);
+    } else if record.client_download_id.as_ref() == Some(id) {
         record.seeding_since = None;
     }
-    record
-        .seeding_out
-        .retain(|out| out.client_download_id != *id);
     write(&transaction, &record)?;
     if let Some(step) = step {
         record_step(&transaction, job_id, step)?;
@@ -1145,18 +1147,22 @@ pub(crate) fn settle(
     want::set_part_state(connection, part_id, state)
 }
 
-/// Whether another running Job holds the same Download.
-pub(crate) fn download_shared(
+/// Whether a Job other than `except` holds the Download: running with it, or placed from it
+/// and seeding. A torrent client keeps one Download per info hash, so a Job that let go of
+/// it may share it with one that took the same torrent from another Indexer (#1044).
+pub(crate) fn download_held(
     connection: &Connection,
-    job_id: &JobId,
     client_download_id: &ClientDownloadId,
+    except: Option<&JobId>,
 ) -> Result<bool, StoreError> {
     let found = connection
         .query_row(
-            "SELECT 1 FROM job WHERE id != ?1 AND json_extract(body, '$.state') = ?2
-                 AND json_extract(body, '$.client_download_id') = ?3",
+            "SELECT 1 FROM job WHERE id IS NOT ?1
+                 AND json_extract(body, '$.client_download_id') = ?3
+                 AND (json_extract(body, '$.state') = ?2
+                     OR json_extract(body, '$.seeding_since') IS NOT NULL)",
             (
-                &job_id,
+                except,
                 JobState::Running.as_str(),
                 client_download_id.as_str(),
             ),

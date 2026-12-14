@@ -849,7 +849,7 @@ impl Engine {
                     Some(ratio) => *ratio,
                     // Gone from the client's category: no longer Bowerbird's to remove.
                     None => {
-                        self.stop_seeding(&job_id, &id, None).await;
+                        self.stop_seeding(&job_id, &id, placed, None).await;
                         continue;
                     }
                 },
@@ -865,8 +865,9 @@ impl Engine {
             let Some(reason) = reason else {
                 continue;
             };
-            // #1044: skip this when the Job, still running, fetches the same torrent again.
-            let step = match self.remove_download(&job_id, &id).await {
+            // One it seeds out may be what the Job itself took again: it counts as a holder.
+            let except = placed.then_some(&job_id);
+            let step = match self.remove_download(except, &id).await {
                 Ok(removed) => removed.map(|(outcome, detail)| {
                     NewStepResult::new(
                         stage,
@@ -880,7 +881,7 @@ impl Engine {
                     return Ok(());
                 }
             };
-            self.stop_seeding(&job_id, &id, step).await;
+            self.stop_seeding(&job_id, &id, placed, step).await;
         }
         Ok(())
     }
@@ -889,13 +890,14 @@ impl Engine {
         &self,
         job_id: &JobId,
         id: &ClientDownloadId,
+        placed: bool,
         step: Option<NewStepResult>,
     ) {
         let (job, download) = (job_id.clone(), id.clone());
         let stopped = self
             .inner
             .store
-            .call(move |c| job::stop_seeding(c, &job, &download, step.as_ref()))
+            .call(move |c| job::stop_seeding(c, &job, &download, placed, step.as_ref()))
             .await;
         match stopped {
             // Pages showing it Seeding re-read.
@@ -937,7 +939,7 @@ impl Engine {
                 seed_out: Some(kept),
             });
         }
-        let removed = self.remove_download(job_id, id).await?;
+        let removed = self.remove_download(Some(job_id), id).await?;
         Ok(LetGo {
             step: removed.map(|(outcome, reason)| {
                 NewStepResult::new(stage, "download client", outcome, reason)
@@ -3436,22 +3438,22 @@ impl Engine {
         })
     }
 
-    /// Removes the Job's Download unless another running Job holds it, its files with it
-    /// unless `keep_files` says why not: the step result to record, if any. `Err` while the
-    /// client is unreachable.
+    /// Removes the Download unless a Job other than `except` holds it, its files with it
+    /// unless `keep_files` says why not: the step result to record, if any. The last holder
+    /// to let go removes it. `Err` while the client is unreachable.
     async fn remove_download(
         &self,
-        job_id: &JobId,
+        except: Option<&JobId>,
         id: &ClientDownloadId,
     ) -> Result<Option<(StepOutcome, String)>, OperationError> {
-        let (job_id, shared_id) = (job_id.clone(), id.clone());
-        let shared = self
+        let (except, held_id) = (except.cloned(), id.clone());
+        let held = self
             .inner
             .store
-            .call(move |c| job::download_shared(c, &job_id, &shared_id))
+            .call(move |c| job::download_held(c, &held_id, except.as_ref()))
             .await;
-        Ok(match (shared, &self.inner.plugins.download_client) {
-            (Ok(true), _) => Some((StepOutcome::Ok, "kept: another Job holds it".into())),
+        Ok(match (held, &self.inner.plugins.download_client) {
+            (Ok(true), _) => Some((StepOutcome::Ok, "kept: a Job still holds it".into())),
             (Ok(false), Some(client)) => {
                 let kept = self.keep_files(client.as_ref(), id).await?;
                 let files = match kept {
