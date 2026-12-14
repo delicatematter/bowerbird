@@ -72,6 +72,12 @@
 **Because:** #159 2.8: changing the Profile is asking. The Jobs search through the Indexers like any other, so the Rate limit holds. One Title has one Want for life (#1057), so its Profile is that Want's. A repeated `want_add` naming another Profile reaches `want_set` through `want::SetProfileOf`, which the Engine gives the store area at startup (#860); one path judges and searches.
 **Revisit if:** a Title nobody asked for should still be upgraded.
 
+### An ask searches what it brings into the Scope at once
+**Chose:** a Part an ask moves to `missing` (`want_add`, `want_rescope`, Import's widening) is marked `PartRecord::asked`, and the worker searches it at the start spacing whatever its Jobs; the next search Job to start for it clears the mark. Parts already in the Scope keep the comb's rest (#1232).
+**Over:** comparing the ask's time with the last Job's; an in-memory list of asked Parts.
+**Because:** Jobs are stamped by the wall clock, so a time compare is a tie within a second and either misses the ask or searches again and again. A list in memory is lost on a restart, and the Part then waits up to a day for the comb. Since it is cleared when the Job starts, not when it searches, a Job failing at once (no Indexer) is still one try per ask. A Feed's Job does not clear it: it judges only what the Feed offered.
+**Revisit if:** something other than an ask should search a Part at once.
+
 ### A choice judged under an old Profile is dropped at the write
 **Chose:** the worker's Search or Decide write re-reads the Title's Profile and the Job's `choose_at` in its transaction; if either moved since it read them, nothing is written and the Job is advanced again from the top, searching again when it was searching (#397). A Feed poll writing to a collecting Job and `title_set` judging one again make the same check, `title_set` comparing what the Job collected too; on a change, each judges again from a fresh read (#674).
 **Over:** holding the store across the search; passing what was found into the second judging; `title_set` replacing only what it read and keeping a Feed's later additions unjudged.

@@ -53,12 +53,14 @@ impl Searched {
 }
 
 /// When the worker searches a missing Part outside the comb: at once if never searched (a
-/// new Want, or a Part just out), and when last searched before the last `missing_search`
-/// run started at `since`. Release dates play no part: nobody knows when a Release appears.
-pub(crate) fn search_due_at(searched: Searched, since: Option<i64>) -> Option<i64> {
+/// new Want, or a Part just out) or `asked` into its Want's Scope since its last search, and
+/// when last searched before the last `missing_search` run started at `since`. Release
+/// dates play no part: nobody knows when a Release appears.
+pub(crate) fn search_due_at(searched: Searched, asked: bool, since: Option<i64>) -> Option<i64> {
     match searched {
-        Searched::Never => Some(0),
         Searched::Running => None,
+        Searched::Never => Some(0),
+        Searched::At(_) if asked => Some(0),
         Searched::At(at) => since.filter(|since| at < *since),
     }
 }
@@ -315,29 +317,22 @@ mod tests {
 
     #[test]
     fn never_searched_is_due_at_once_and_running_is_not_due() {
-        assert_eq!(search_due_at(Searched::of(&[]), None), Some(0));
+        assert_eq!(search_due_at(Searched::of(&[]), false, None), Some(0));
         let running = [job(JobState::Running, 100)];
-        assert_eq!(search_due_at(Searched::of(&running), Some(HOUR)), None);
+        assert_eq!(
+            search_due_at(Searched::of(&running), true, Some(HOUR)),
+            None
+        );
     }
 
     #[test]
-    fn a_searched_part_waits_for_a_missing_search_run_after_it() {
+    fn a_searched_part_waits_for_a_missing_search_run_after_it_unless_asked() {
         let failed = [job(JobState::Failed, 1000)];
-        assert_eq!(
-            search_due_at(Searched::of(&failed), None),
-            None,
-            "no run yet"
-        );
-        assert_eq!(
-            search_due_at(Searched::of(&failed), Some(1000)),
-            None,
-            "run before it"
-        );
-        assert_eq!(
-            search_due_at(Searched::of(&failed), Some(1001)),
-            Some(1001),
-            "due from that run"
-        );
+        let due = |asked, since| search_due_at(Searched::of(&failed), asked, since);
+        assert_eq!(due(false, None), None, "no run yet");
+        assert_eq!(due(false, Some(1000)), None, "run before it");
+        assert_eq!(due(false, Some(1001)), Some(1001), "due from that run");
+        assert_eq!(due(true, None), Some(0), "asked again");
     }
 
     #[test]

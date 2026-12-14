@@ -4,6 +4,9 @@
 
 mod common;
 
+use std::sync::Arc;
+
+use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::id::{PartId, WantId};
 use bowerbird_core::plugin::{PartMetadata, ReleaseDates, ShowStatus, TitleMetadata};
 use bowerbird_core::{CallContext, Caller, ExternalIds, Kind, Registry, date};
@@ -407,4 +410,110 @@ async fn asking_again_for_a_removed_title_brings_it_back() {
     assert!(["missing", "not_matched"].contains(&state), "{again}");
     let got = call(&registry, "title_get", json!({"title_id": title_id})).await;
     assert_eq!(got["title"]["removed"], false, "{got}");
+}
+
+/// Harbour Lights with two episodes in each of two seasons, searched by an Indexer that
+/// finds nothing, so each search Job ends with nothing taken.
+struct Searching {
+    indexer: Arc<FakeFeed>,
+    engine: Engine,
+    registry: Registry,
+    want_id: Value,
+    title_id: Value,
+    _world: World,
+}
+
+impl Searching {
+    async fn new() -> Self {
+        let world = World::new();
+        let indexer = FakeFeed::new(false);
+        let plugins = Plugins {
+            indexers: common::indexers(vec![("tracker", indexer.clone())]),
+            profiles: profiles(),
+            ..world.plugins()
+        };
+        let engine = world.engine(world.settings(), plugins);
+        let registry = world.registry_with(&profiles(), &engine);
+        let episodes = [(1, 1), (1, 2), (2, 1), (2, 2)];
+        let want = world
+            .matched_show(HARBOUR_LIGHTS, 2023, "hd", &episodes, Some(45))
+            .await;
+        Self {
+            indexer,
+            engine,
+            registry,
+            want_id: json!(want.id),
+            title_id: json!(want.title.id),
+            _world: world,
+        }
+    }
+
+    /// The worker at `now`, then a minute later, so every Job it started ends.
+    async fn run(&self, now: i64) {
+        for at in [now, now + 60] {
+            self.engine.pace_at(at).await;
+            self.engine.tick_at(at).await.unwrap();
+        }
+    }
+
+    async fn call(&self, name: &str, input: Value) -> Value {
+        call(&self.registry, name, input).await
+    }
+}
+
+const HOUR: i64 = 3600;
+
+/// #1232: asked again an hour after a cancel, a season searched before is searched at once,
+/// not when the comb comes back to it a day later.
+#[tokio::test(start_paused = true)]
+async fn a_cancelled_want_asked_again_is_searched_at_once() {
+    let s = Searching::new().await;
+    let start = common::now();
+    s.run(start).await;
+    assert_eq!(s.indexer.searches(), 2, "a search per season");
+    s.call("want_cancel", json!({"want_id": s.want_id})).await;
+    s.run(start + HOUR).await;
+    assert_eq!(s.indexer.searches(), 2, "nothing for a cancelled Want");
+
+    s.call("want_add", harbour_lights(seasons(&[1]), "hd"))
+        .await;
+    s.run(start + HOUR + 1).await;
+    assert_eq!(s.indexer.searches(), 3, "season 1, at once");
+    s.run(start + 2 * HOUR).await;
+    assert_eq!(s.indexer.searches(), 3, "once, then the comb's pace");
+}
+
+/// #1232: the same for a removed Title asked for again.
+#[tokio::test(start_paused = true)]
+async fn a_removed_title_asked_again_is_searched_at_once() {
+    let s = Searching::new().await;
+    let start = common::now();
+    s.run(start).await;
+    assert_eq!(s.indexer.searches(), 2);
+    s.call("title_remove", json!({"title_id": s.title_id}))
+        .await;
+
+    s.call("want_add", harbour_lights(seasons(&[1, 2]), "hd"))
+        .await;
+    s.run(start + HOUR).await;
+    assert_eq!(s.indexer.searches(), 4, "both seasons, at once");
+}
+
+/// A season added to an open Want is searched at once; the season it had waits for the
+/// comb.
+#[tokio::test(start_paused = true)]
+async fn a_season_added_to_a_want_is_searched_at_once_and_the_rest_waits() {
+    let s = Searching::new().await;
+    let start = common::now();
+    let first = json!({"want_id": s.want_id, "scope": seasons(&[1])});
+    s.call("want_rescope", first).await;
+    s.run(start).await;
+    assert_eq!(s.indexer.searches(), 1, "season 1");
+
+    s.call("want_add", harbour_lights(seasons(&[2]), "hd"))
+        .await;
+    s.run(start + HOUR).await;
+    let queries = s.indexer.queries();
+    assert_eq!(queries.len(), 2, "season 2 alone: {queries:#?}");
+    assert_eq!(queries[1].season, Some(2), "{queries:#?}");
 }

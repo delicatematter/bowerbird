@@ -138,6 +138,8 @@ Rust `WantState` (`WantState::of`, from `WantFacts` and `WantProgress`), field `
 
 **Closed** (`Scope::closed`): nothing more can come into a Scope.
 
+**Asked** (`PartRecord::asked`, `want::asked`): a Part an ask moved to `missing` that no search Job has started for since. The worker searches it at once. Not `Missed::asked`, a count of Indexers.
+
 **Dropped** (`PartRecord::dropped`): a numbered Part the source no longer lists. It counts toward done only with a file, and no search takes it (the comb, the Feed, a manual search).
 
 "Something to search" is a Part choosing, searching or missing, or, while the Want is not done, a held file its Profile wants better.

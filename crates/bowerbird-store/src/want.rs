@@ -1958,7 +1958,8 @@ fn want_title(connection: &Connection, id: &WantId) -> Result<TitleId, StoreErro
         .ok_or_else(|| StoreError::NotFound(format!("want {id}")))
 }
 
-/// Stores the Want's Scope and, once it is matched, moves its Parts to fit.
+/// Stores the Want's Scope and, once it is matched, moves its Parts to fit. A Part it
+/// moves to `missing` is [`PartRecord::asked`]: every caller is an ask.
 fn set_scope(
     connection: &Connection,
     id: &WantId,
@@ -1974,7 +1975,36 @@ fn set_scope(
     if want.matched_at.is_none() {
         return Ok((Vec::new(), Vec::new()));
     }
-    apply_scope(connection, &want.title_id, scope, today, moves)
+    let moved = apply_scope(connection, &want.title_id, scope, today, moves)?;
+    for change in &moved.0 {
+        if change.to == PartState::Missing {
+            set_asked(connection, &change.part.id, true)?;
+        }
+    }
+    Ok(moved)
+}
+
+/// Marks the Part [`PartRecord::asked`], or clears the mark when a search Job starts for it.
+pub fn set_asked(connection: &Connection, id: &PartId, asked: bool) -> Result<(), StoreError> {
+    let Some(mut part) = read_part_if_any(connection, id)? else {
+        return Ok(());
+    };
+    if part.asked != asked {
+        part.asked = asked;
+        write_part(connection, &part)?;
+    }
+    Ok(())
+}
+
+/// Those of the Parts still [`PartRecord::asked`].
+pub fn asked(connection: &Connection, ids: &[PartId]) -> Result<HashSet<PartId>, StoreError> {
+    let ids: Vec<&str> = ids.iter().map(|id| id.as_str()).collect();
+    let mut statement = connection.prepare(
+        "SELECT id FROM part WHERE id IN (SELECT value FROM json_each(?1))
+             AND coalesce(json_extract(body, '$.asked'), 0)",
+    )?;
+    let rows = statement.query_map([serde_json::to_string(&ids)?], |row| row.get(0))?;
+    Ok(rows.collect::<Result<_, _>>()?)
 }
 
 /// Moves the Title's Parts into or out of `skipped` under `scope`, every Part counting as
@@ -3999,6 +4029,11 @@ pub(crate) struct PartRecord {
     /// counts toward done only with a file ([`counts_toward_done`]) and is not searched.
     #[serde(default)]
     pub dropped: bool,
+    /// An ask moved it into its Want's Scope, `missing`, and no search Job has started for
+    /// it since: searched at once, whatever its earlier Jobs ([`asked`]). A Part the worker
+    /// cannot place yet keeps the mark, spending no search meanwhile.
+    #[serde(default)]
+    pub asked: bool,
 }
 
 impl PartRecord {
@@ -4011,6 +4046,7 @@ impl PartRecord {
             unlisted_kept: false,
             listed: false,
             dropped: false,
+            asked: false,
         }
     }
 }

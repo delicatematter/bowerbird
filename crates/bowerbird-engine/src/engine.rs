@@ -1393,22 +1393,23 @@ impl Engine {
         }
     }
 
-    /// Parts never searched for real, and those the last `missing_search` run found last
-    /// searched before it started.
+    /// Parts never searched for real or asked for since, and those the last
+    /// `missing_search` run found last searched before it started.
     async fn search_due(&self, now: i64) -> Result<(), StoreError> {
         let mut pacer = self.inner.search_pacer.lock().await;
         if !pacer.ready(now) {
             return Ok(());
         }
         let since = *self.inner.missing_search_since.lock().await;
-        let (missing, history, titles) = self
+        let (missing, history, asked, titles) = self
             .inner
             .store
             .call(move |c| {
                 let missing = want::missing(c)?;
                 let parts: Vec<PartId> = missing.iter().map(|w| w.part.id.clone()).collect();
                 let titles = numbering_and_parts(c, &missing)?;
-                Ok((missing, job::history(c, &parts)?, titles))
+                let history = job::history(c, &parts)?;
+                Ok((missing, history, want::asked(c, &parts)?, titles))
             })
             .await?;
         // Before pacing, so unplaceable Parts never spend the searches others could use.
@@ -1422,7 +1423,8 @@ impl Engine {
         let due = pacing::due(
             now,
             missing.into_iter().map(|wanted| {
-                let at = pacing::search_due_at(searched(&wanted.part.id), since);
+                let id = &wanted.part.id;
+                let at = pacing::search_due_at(searched(id), asked.contains(id), since);
                 (wanted, at)
             }),
         );
