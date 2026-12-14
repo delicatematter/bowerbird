@@ -7,8 +7,10 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct TmdbSettings {
-    /// Your TMDB API key (v3) or API read access token (v4), from your TMDB account's settings.
-    /// Without one, Bowerbird cannot look anything up on TMDB.
+    /// Your TMDB API key, from your TMDB account settings.
+    ///
+    /// The API key (v3) or API read access token (v4). Without one, nothing can be looked up on
+    /// TMDB.
     pub api_key: Option<SecretName>,
     /// Constant: TMDB's API.
     #[serde(skip)]
@@ -19,8 +21,9 @@ pub struct TmdbSettings {
     /// Constant: how long an answer from TMDB is reused.
     #[serde(skip)]
     pub cache_hours: u64,
-    /// How often Bowerbird may ask TMDB, kept well below TMDB's own limit. Answers Bowerbird
-    /// already has saved do not count.
+    /// How often to ask TMDB.
+    ///
+    /// Kept well below TMDB's own limit. Answers already saved do not count.
     pub rate_limit: RateLimit,
 }
 

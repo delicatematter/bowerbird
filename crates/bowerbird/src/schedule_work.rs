@@ -55,15 +55,24 @@ fn library_scan(e: Engine) -> Work {
                 adopted += media_path.adopted;
                 gone += media_path.gone;
                 unmatched += media_path.unmatched;
-                refused += usize::from(media_path.refused.is_some());
+                refused += u32::from(media_path.refused.is_some());
             }
-            let mut said = format!(
-                "{adopted} adopted, {gone} gone, {unmatched} not recognised in {}",
-                count(scanned.media_paths.len(), "Media path")
-            );
-            if refused > 0 {
-                said.push_str(&format!(", {refused} refused"));
-            }
+            let said = [
+                (adopted, "new"),
+                (gone, "gone from disk"),
+                (unmatched, "not recognised"),
+                (refused, "refused"),
+            ]
+            .iter()
+            .filter(|(n, _)| *n > 0)
+            .map(|(n, what)| format!("{n} {what}"))
+            .collect::<Vec<_>>()
+            .join(", ");
+            let said = if said.is_empty() {
+                "no change".to_owned()
+            } else {
+                said
+            };
             Ok(Outcome::nothing_if(
                 adopted == 0 && gone == 0 && refused == 0,
                 said,
@@ -217,10 +226,7 @@ mod tests {
         };
         assert_eq!(outcome("feed_poll"), "no Feed");
         assert_eq!(outcome("missing_search"), "no Indexer");
-        assert_eq!(
-            outcome("library_scan"),
-            "1 adopted, 0 gone, 0 not recognised in 1 Media path"
-        );
+        assert_eq!(outcome("library_scan"), "1 new");
         assert_eq!(outcome("title_refresh"), "0 followed shows");
         assert_eq!(outcome("retention"), "0 Events and 0 Jobs pruned");
         let titles = call(&registry, "title_list", json!({})).await;

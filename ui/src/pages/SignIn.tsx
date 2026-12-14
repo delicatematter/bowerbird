@@ -126,7 +126,7 @@ export function ChooseName({ user, onDone }: { user: User; onDone: () => void })
       <p className="muted">{user.email}</p>
       <form className="sign-in-form" onSubmit={submit}>
         <label>
-          Display name
+          Name
           <input autoComplete="nickname" required autoFocus value={name} onChange={(e) => setName(e.target.value)} />
         </label>
         {error && <ErrorBox error={error} />}

@@ -25,12 +25,14 @@ pub struct EngineSettings {
     /// Wants; capped at start to the source's Rate limit.
     #[serde(skip)]
     pub adopted_calls_per_minute: u32,
-    /// When on, removing a film or show from the library also deletes its video files from disk;
-    /// subtitles, artwork and folders stay. When off, its files stay on disk.
+    /// Also delete the video files when removing a film or show.
+    ///
+    /// Subtitles, artwork and folders stay. When off, its files stay on disk.
     pub delete_removed_files: bool,
-    /// When on, Bowerbird also takes videos it cannot look inside, such as disc images (ISO,
-    /// `VIDEO_TS`, `BDMV`), WMV or FLV, judging them by size alone. When off, it refuses such
-    /// releases.
+    /// Also take videos it cannot look inside, like ISOs.
+    ///
+    /// Disc images (ISO, `VIDEO_TS`, `BDMV`), WMV or FLV, judged by size alone. When off, such
+    /// releases are refused.
     pub place_unchecked: bool,
 }
 

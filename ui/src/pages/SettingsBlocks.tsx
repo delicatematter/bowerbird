@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { call } from "../api";
 import { Confirm, useConfirm } from "../confirm";
-import { Ago, Empty, ErrorBox, Loading, useLibraryConfig, useLoad, useMediaPaths } from "../common";
+import { Empty, ErrorBox, Loading, useLibraryConfig, useLoad, useMediaPaths } from "../common";
 import { MediaPathForm, ruleWords, type NewMediaPath } from "../media-path-form";
 import { RULE_KINDS, catchAlls, moved, ruleOf, tagSuggestions, type RuleKind } from "../placement-rules";
 import { useLocation } from "../router";
@@ -540,26 +540,7 @@ function MediaPathPanel(props: {
   ) : (
     "Not checked"
   );
-  const detail = (probe || known) && (
-    <>
-      {probe?.found && (
-        <>
-          {probe.found.filesystem} · checked <Ago at={probe.probed_at} />
-        </>
-      )}
-      {probe?.error && (
-        <>
-          Check failed <Ago at={probe.probed_at} />: {probe.error}
-        </>
-      )}
-      {known && (
-        <>
-          {probe && <br />}
-          {status.effective_methods.map((method) => PLACEMENT_METHOD_WORDS[method]).join("; then ")}
-        </>
-      )}
-    </>
-  );
+  const detail = probe?.error || (known && first ? PLACEMENT_METHOD_WORDS[first] : undefined);
   return (
     <div className={`panel config-item media-path-panel${removed || added ? " changed" : ""}`} ref={panel} data-media-path={id}>
       <div className="panel-head">

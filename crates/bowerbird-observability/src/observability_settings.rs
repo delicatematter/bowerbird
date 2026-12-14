@@ -6,11 +6,13 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct ObservabilitySettings {
-    /// How much Bowerbird writes to its log: `info` for everyday use, `debug` for more. To hear
-    /// more from one part only, name it, e.g. `info,bowerbird_rest=debug`.
+    /// How much to log: `info`, or `debug` for more.
+    ///
+    /// To hear more from one part only, name it, like `info,bowerbird_rest=debug`.
     pub log_level: String,
-    /// Your Sentry project's DSN, to send Bowerbird's errors there; a change takes effect at the
-    /// next start. If empty, errors are sent nowhere.
+    /// Send errors to this Sentry project.
+    ///
+    /// Its DSN. A change takes effect at the next start. If empty, errors are sent nowhere.
     pub sentry_dsn: Option<SecretName>,
 }
 

@@ -5,7 +5,7 @@ Write so a person gets it on the first read. This goes for page text, tooltips, 
 
 ## The rules
 
-1. **Say the one thing that matters. Cut the rest.** A tooltip is one short line, 60 characters at most. Edge cases, exceptions and how it works inside go in the docs, not the tooltip.
+1. **Say the one thing that matters. Cut the rest.** A tooltip is one short line, 60 characters at most, one sentence, no semicolon. Edge cases, exceptions and how it works inside go in the docs, not the tooltip. A Rust doc comment's first paragraph is its tooltip. Detail an agent needs goes in a later paragraph, after a blank `///` line.
 2. **Use the simple word.** See the table below.
 3. **Write short sentences in the order you would say them.** Subject, verb, object. One idea per sentence. No clause inside a clause ("a Title the Library holds that has none"). No stacks of nouns. Say "if empty" or "when off", not "Unset:". No comparison the reader has to resolve ("as a Want's would be"): say what happens.
 4. **Talk to the reader.** "How long to wait…", "How many downloads to try".
@@ -67,6 +67,6 @@ Two examples, from Settings:
 
 `ui/scripts/copy-check.mjs` runs in CI. It fails when page text or a tooltip uses a word from the left column, or that word with an "s". A word in `code` does not count. It also fails when a tooltip is longer than 60 characters. The operator's longer example has 48.
 
-Settings, Config and Schedule descriptions are written in Rust. They reach the check through `ui/scripts/tooltips.json`, which `cargo test` rewrites.
+Settings, Config and Schedule descriptions are written in Rust. They reach the check through `ui/scripts/tooltips.json`, which `cargo test` rewrites with each one's first paragraph. `described.rs` fails on a first paragraph of more than one sentence.
 
-Text written before the check is listed in `ui/scripts/copy-offenders.json`. That list may only shrink, and #975 empties it. A word kept on purpose goes in `ui/scripts/copy-allow.json` with its reason.
+A word kept on purpose goes in `ui/scripts/copy-allow.json` with its reason.

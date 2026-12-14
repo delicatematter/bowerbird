@@ -27,14 +27,17 @@ use crate::sink_runner::{self, BATCH, POLL};
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct JellyfinSink {
-    /// Jellyfin's address, e.g. `http://jellyfin:8096`. Bowerbird tells Jellyfin which folders
-    /// changed whenever it places, replaces or deletes files, so Jellyfin rescans only those.
+    /// Jellyfin's address, like `http://jellyfin:8096`.
+    ///
+    /// Jellyfin is told which folders changed whenever files are placed, replaced or deleted, so it
+    /// rescans only those.
     pub url: String,
     /// An API key from Jellyfin's Dashboard > API Keys.
     pub api_key: SecretName,
-    /// Needed when Jellyfin sees your library at different paths than Bowerbird, as when each runs
-    /// in its own container. The first entry that matches turns Bowerbird's path into Jellyfin's; a
-    /// path no entry matches is sent as Bowerbird sees it.
+    /// Needed when Jellyfin sees your library at other paths.
+    ///
+    /// This happens when each runs in its own container. The first entry that matches turns
+    /// Bowerbird's path into Jellyfin's. A path no entry matches is sent as Bowerbird sees it.
     #[serde(default)]
     pub path_mappings: Vec<PathMapping>,
 }
@@ -42,7 +45,7 @@ pub struct JellyfinSink {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PathMapping {
-    /// A path as Bowerbird sees it, e.g. a Media path's.
+    /// A path as Bowerbird sees it, like a Media path's.
     pub local: PathBuf,
     /// The same place as Jellyfin sees it.
     pub jellyfin: PathBuf,

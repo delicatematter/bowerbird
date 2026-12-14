@@ -402,7 +402,10 @@ export type Field = {
   choices: string[];
   /** The value when the key is left out; absent when it has none. */
   default: unknown;
-  /** What Bowerbird does with the value, from the field's doc comment; the form's tooltip. */
+  /**
+   * The field's doc comment. Its first paragraph is the form's tooltip, one short line;
+   * any later paragraphs, a blank line apart, are detail for agents.
+   */
   description: string | null;
   /** What it takes, in the words a refused value gets: "a whole number, at least 0". */
   expects: string;
@@ -482,33 +485,44 @@ export type ImportCounts = {
 /** An Indexer, defined in `config/indexers/<id>.yaml`. */
 export type Indexer = {
   /**
-   * The keys or passwords this site needs, by the name its script gives each, e.g. `api_key`.
-   * Each is kept as a Secret, and the script never sees its value.
+   * The keys or passwords this site needs.
+   * 
+   * Each under the name its script gives it, like `api_key`. Each is kept as a Secret, and the
+   * script never sees its value.
    */
   access?: Record<string, SecretName>;
   /**
-   * When on, Bowerbird regularly reads this Indexer's newest releases and takes any it wants.
-   * When off, the Missing search Schedule searches it for what is missing instead.
+   * Check this site's newest releases regularly.
+   * 
+   * It takes any that are wanted. When off, Missing search searches it for what is missing
+   * instead.
    */
   feed?: boolean;
-  /** How many pages of results Bowerbird reads at most for one search of this Indexer. */
+  /** The most pages of results to read per search. */
   max_pages?: number;
   /**
-   * Breaks a tie: when two releases are equally good, seeders included, Bowerbird takes the one
-   * from the Indexer with the lower number. An Indexer without a number comes after every one
-   * that has one.
+   * Breaks ties: the lower number wins.
+   * 
+   * When two releases are equally good, seeders included, the one from the Indexer with the
+   * lower number is taken. An Indexer without a number comes after every one that has one.
    */
   priority?: number | null;
   /**
-   * How often Bowerbird may call this Indexer. If empty, it uses the limit its script sets, or
-   * else 10 requests a minute with at most 5 at once.
+   * How often to call this site.
+   * 
+   * If empty, the limit its script sets, or else 10 requests a minute with at most 5 at once.
    */
   rate_limit?: RateLimit | null;
-  /** The script that talks to this site: a built-in one or one of your own. */
+  /**
+   * The script that talks to this site.
+   * 
+   * A built-in one or one of your own.
+   */
   script: IndexerScriptId;
   /**
-   * The site's address. Bowerbird may always reach this host, as well as the hosts its script
-   * lists.
+   * The site's address.
+   * 
+   * Bowerbird may always reach this host, as well as the hosts its script lists.
    */
   url: string;
 };
@@ -523,38 +537,47 @@ export type IndexerId = string;
  */
 export type IndexerScript = {
   /**
-   * Other keys or passwords the script needs besides those for `sign_in`, by name. Each Indexer
-   * that uses this script fills them in.
+   * Other keys or passwords the script needs, by name.
+   * 
+   * Those for `sign_in` are not listed here. Each Indexer that uses this script fills them in.
    */
   access?: string[];
-  /** The site's own categories, each with whether it lists films or shows. */
+  /** The site's own categories, each for films or shows. */
   categories?: Record<string, Kind>;
   /**
-   * The only hosts the script may contact or link to, besides the host of the Indexer's `url`.
-   * Write each name in full, e.g. `api.tracker.example`.
+   * The only other hosts the script may reach.
+   * 
+   * It may contact or link to these and the host of the Indexer's `url`. Write each name in
+   * full, like `api.tracker.example`.
    */
   hosts?: string[];
   /**
-   * Secrets the site puts in its own download links as `name=value`, such as a passkey.
-   * Bowerbird reads them from the site's answers and hides them like any other Secret.
+   * Secrets the site puts in its download links, like a passkey.
+   * 
+   * Each is written `name=value`. They are read from the site's answers and hidden like any
+   * other Secret.
    */
   link_access?: string[];
   /**
-   * The site's name as the pages show it, e.g. `Tracker One`. A script with a name is offered
-   * under Trackers; one without is not.
+   * The site's name as pages show it, like `Tracker One`.
+   * 
+   * A script with a name is offered under Trackers. One without is not.
    */
   name?: string | null;
   /** Non-secret query values in links and pages, like `id`. */
   plain_params?: string[];
   /**
-   * How often Bowerbird may call an Indexer that uses this script and sets no limit of its own.
+   * The default limit for Indexers that use this script.
+   * 
    * If empty, 10 requests a minute with at most 5 at once.
    */
   rate_limit?: RateLimit | null;
   /**
-   * What the site can be searched for: films, shows or both. When empty, Bowerbird never
-   * searches it. Every show is asked for as `show`; its query's `air_date` or `absolute` says
-   * how it is numbered, so `daily_show` and `anime` here match no query (#931 deletes them).
+   * What the site can be searched for: films, shows or both.
+   * 
+   * When empty, it is never searched. Every show is asked for as `show`. Its query's `air_date`
+   * or `absolute` says how it is numbered, so `daily_show` and `anime` here match no query (#931
+   * deletes them).
    */
   search?: Kind[];
   /** The cookie a working sign-in sets, like `session`. */
@@ -562,11 +585,17 @@ export type IndexerScript = {
   /** `[form]` when the site wants a user name and password. */
   sign_in?: SignIn[];
   /**
-   * The script itself, written in Rhai: `feed_request`, `search_request` and `login` build the
-   * requests to the site, and `parse` reads its answers.
+   * The script itself, in Rhai.
+   * 
+   * `feed_request`, `search_request` and `login` build the requests to the site, and `parse`
+   * reads its answers.
    */
   source: string;
-  /** The site's address, filled in as the `url` of each new Indexer that uses this script. */
+  /**
+   * The site's address, filled in for each new Indexer.
+   * 
+   * It becomes the `url` of each new Indexer that uses this script.
+   */
   url?: string | null;
 };
 
@@ -735,21 +764,30 @@ export type LastScan = {
 /** One rung of a Profile. Sizes are GB per hour of running time. */
 export type Level = {
   /**
-   * The largest file this Level takes, in GB per hour of running time. If empty, double
-   * `target_gb_per_hour`, or no upper limit if that is empty too.
+   * The largest file, in GB per hour of running time.
+   * 
+   * If empty, double `target_gb_per_hour`, or no upper limit if that is empty too.
    */
   max_gb_per_hour?: number | null;
   /**
-   * The smallest file this Level takes, in GB per hour of running time. If empty, half of
-   * `target_gb_per_hour`, or no lower limit if that is empty too.
+   * The smallest file, in GB per hour of running time.
+   * 
+   * If empty, half of `target_gb_per_hour`, or no lower limit if that is empty too.
    */
   min_gb_per_hour?: number | null;
   /**
-   * The picture resolution this Level takes. SD covers 480p, 576p and DVDs of unknown
-   * resolution; Any takes every resolution, unknown included.
+   * The resolution this Level takes.
+   * 
+   * SD covers 480p, 576p and DVDs of unknown resolution. Any takes every resolution, unknown
+   * included.
    */
   resolution: LevelResolution;
-  /** Size to aim for, in GB per hour. Empty: largest in range. */
+  /**
+   * Size to aim for, in GB per hour.
+   * 
+   * The closer a release is, the better. If empty, the largest in range wins and a file in range
+   * is kept.
+   */
   target_gb_per_hour?: number | null;
 };
 
@@ -773,21 +811,30 @@ export type LevelResolution = "2160p" | "1080p" | "720p" | "sd" | "any";
 /** One rung of a Profile. Sizes are GB per hour of running time. */
 export type LevelSummary = {
   /**
-   * The largest file this Level takes, in GB per hour of running time. If empty, double
-   * `target_gb_per_hour`, or no upper limit if that is empty too.
+   * The largest file, in GB per hour of running time.
+   * 
+   * If empty, double `target_gb_per_hour`, or no upper limit if that is empty too.
    */
   max_gb_per_hour?: number | null;
   /**
-   * The smallest file this Level takes, in GB per hour of running time. If empty, half of
-   * `target_gb_per_hour`, or no lower limit if that is empty too.
+   * The smallest file, in GB per hour of running time.
+   * 
+   * If empty, half of `target_gb_per_hour`, or no lower limit if that is empty too.
    */
   min_gb_per_hour?: number | null;
   /**
-   * The picture resolution this Level takes. SD covers 480p, 576p and DVDs of unknown
-   * resolution; Any takes every resolution, unknown included.
+   * The resolution this Level takes.
+   * 
+   * SD covers 480p, 576p and DVDs of unknown resolution. Any takes every resolution, unknown
+   * included.
    */
   resolution: LevelResolution;
-  /** Size to aim for, in GB per hour. Empty: largest in range. */
+  /**
+   * Size to aim for, in GB per hour.
+   * 
+   * The closer a release is, the better. If empty, the largest in range wins and a file in range
+   * is kept.
+   */
   target_gb_per_hour?: number | null;
   two_hours: TwoHours;
 };
@@ -1555,7 +1602,11 @@ export type PlacementMethod = "hardlink" | "block_share" | "reflink" | "copy" | 
 export type PlacementRule = {
   /** Film or show. */
   kind: Kind;
-  /** The Title must have every one of these Tags. None: every film, or every show. */
+  /**
+   * The Title must have all these Tags.
+   * 
+   * If none, every film, or every show.
+   */
   tags?: Tag[];
 };
 
@@ -1565,24 +1616,30 @@ export type PlacementRule = {
  */
 export type Profile = {
   /**
-   * How many hours Bowerbird waits after the first better release appears, to see what else
-   * turns up before it chooses. 0 takes the first release that meets a Level; if empty, it
-   * waits 1 hour.
+   * Hours to wait for better releases before choosing.
+   * 
+   * Counted from the first better release. 0 takes the first release that meets a Level. If
+   * empty, 1 hour.
    */
   choose_after_hours?: number | null;
   /**
-   * A note for people on what this Profile prefers and when it stops upgrading. Bowerbird only
-   * shows it and never acts on it.
+   * A note for people, shown but never acted on.
+   * 
+   * It says what this Profile prefers and when it stops upgrading.
    */
   description?: string | null;
   /**
-   * The releases this Profile takes, best first, each Level a resolution and a size range. A
-   * release counts as the first Level it fits; one that fits none is never taken.
+   * The releases to take, best first.
+   * 
+   * Each Level is a resolution and a size range. A release counts as the first Level it fits.
+   * One that fits none is never taken.
    */
   levels?: Level[];
   /**
-   * How far, in percent, a file may be from `target_gb_per_hour` and still count as on target. A
-   * file on target is never replaced by another of the same Level; if empty, 10%.
+   * How far off target a file may be, in percent.
+   * 
+   * Measured from `target_gb_per_hour`. A file on target is never replaced by another of the
+   * same Level. If empty, 10%.
    */
   tolerance_percent?: number | null;
 };
@@ -1674,16 +1731,22 @@ export type QuotaToday = {
 /** How often one service may be called. 0 in any field counts as 1. */
 export type RateLimit = {
   /**
-   * How many requests may go out at once after a quiet spell, before `per_minute` slows them
-   * down.
+   * How many calls may go at once after a quiet spell.
+   * 
+   * Then `per_minute` slows them down.
    */
   burst: number;
   /**
-   * The most requests in one day, counted from midnight UTC; once they are used up, requests
-   * fail until the next day. If empty, there is no daily limit.
+   * The most calls a day, counted from midnight UTC.
+   * 
+   * Once they are used up, requests fail until the next day. If empty, there is no daily limit.
    */
   per_day?: number | null;
-  /** How many requests a minute, on average; any more wait their turn. */
+  /**
+   * How many calls a minute, on average.
+   * 
+   * Any more wait their turn.
+   */
   per_minute: number;
 };
 
@@ -2373,9 +2436,11 @@ export type StepResult = {
 /** How a storage path behaves: the Placement methods tried there, in order. */
 export type Storage = {
   /**
-   * The filesystem this path is on, which decides how Bowerbird puts files here: sharing blocks,
-   * a reflink or a hard link where it can, which take no extra space, else a copy. If empty
-   * (Probe), Bowerbird checks the path itself, and assumes ZFS if it cannot tell.
+   * The filesystem this path is on, or Probe to check.
+   * 
+   * It decides how files are put here: sharing blocks, a reflink or a hard link where it can,
+   * which take no extra space, else a copy. Probe checks the path itself, and assumes ZFS if it
+   * cannot tell.
    */
   filesystem?: FilesystemPreset | null;
 };
@@ -4681,14 +4746,16 @@ export type OperationError = {
  */
 export type MetadataSettings = {
   /**
-   * Where Bowerbird looks up films: TMDB, which needs `tmdb.api_key`, or Radarr's metadata
-   * service, which needs no key.
+   * Where to look up films.
+   * 
+   * TMDB needs `tmdb.api_key`. Radarr's metadata service needs no key.
    */
   films: FilmSource;
   /**
-   * Where Bowerbird looks up shows: TMDB, which needs `tmdb.api_key`, or Skyhook, Sonarr's
-   * service, which needs no key. Skyhook numbers episodes as TheTVDB does, which is how release
-   * names number them.
+   * Where to look up shows.
+   * 
+   * TMDB needs `tmdb.api_key`. Skyhook, Sonarr's service, needs no key and numbers episodes as
+   * TheTVDB does, as release names do.
    */
   shows: ShowSource;
 };

@@ -38,7 +38,7 @@ function Source({ sources, which }: { sources: MetadataSettings; which: "films" 
     </>
   ) : (
     <>
-      <Link href={TVDB}>TheTVDB</Link> via <Link href={SONARR}>Sonarr</Link> Skyhook
+      <Link href={TVDB}>TheTVDB</Link> through <Link href={SONARR}>Sonarr</Link> Skyhook
     </>
   );
 }

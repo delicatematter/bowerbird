@@ -309,10 +309,10 @@ function LockedPill({ why, name }: { why: string; name: string }) {
   );
 }
 
-/** The key's description behind a question mark after its name. */
+/** The key's description behind a question mark after its name: only its first paragraph, as later ones are for agents. */
 export function HelpMark({ field, name, id }: { field: Field; name: string; id?: string }) {
   if (!field.description) return null;
-  return <Help text={withCode(field.description)} about={name} id={id} />;
+  return <Help text={withCode(field.description.split("\n\n")[0])} about={name} id={id} />;
 }
 
 /** A doc comment's `code` spans as code. */

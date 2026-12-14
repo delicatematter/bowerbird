@@ -15,26 +15,32 @@ use crate::title::{Kind, Title};
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Library {
-    /// The places on disk the Library spans, top first. A new Title goes to the first one with
-    /// a placement rule it matches.
+    /// Where the library lives on disk, top first.
+    ///
+    /// A new Title goes to the first one with a placement rule it matches.
     pub media_paths: Vec<MediaPath>,
-    /// If one library scan finds more than this percent of a Media path's files missing, it stops
-    /// and asks you to confirm before removing them from the library. This guards against a disk
-    /// that is not mounted.
+    /// Ask first if a scan finds more than this percent gone.
+    ///
+    /// Per Media path: the scan stops and asks you to confirm before removing them from the
+    /// library. This guards against a disk that is not mounted.
     #[serde(default = "default_max_gone_percent")]
     #[schemars(range(max = 100))]
     pub max_gone_percent: u8,
-    /// When on, a library scan adds files it does not know yet to the library. When off, they wait
-    /// under On disk as Unrecognised until you pick what each one is.
+    /// Add unknown files found on disk to the library.
+    ///
+    /// When off, they wait under On disk as Unrecognised until you pick what each one is.
     #[serde(default = "default_auto_adopt")]
     pub auto_adopt: bool,
-    /// The Profile a library scan gives each film or show it finds without one, so Bowerbird
-    /// upgrades its files as it would for a Want. If empty, they are never upgraded; a Profile
-    /// already given is never replaced.
+    /// The Profile for films and shows found on disk.
+    ///
+    /// A scan gives it to each one it finds without a Profile, and their files are upgraded to it.
+    /// If empty, they are never upgraded. A Profile already given is never replaced.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub adopted_profile: Option<ProfileId>,
-    /// When on, a show that a library scan gives `adopted_profile` also gets each new episode as it
-    /// is announced. When off, only the episodes already there are upgraded.
+    /// Also get new episodes of shows found on disk.
+    ///
+    /// For a show a scan gives `adopted_profile`, each new episode as it is announced. When off,
+    /// only the episodes already there are upgraded.
     #[serde(default)]
     pub adopted_follow: bool,
 }
@@ -45,12 +51,17 @@ pub struct Library {
 pub struct MediaPath {
     /// Its name: letters, digits, `.`, `_` and `-`.
     pub id: MediaPathId,
-    /// Where this Media path is on disk as Bowerbird sees it, starting with `/`.
+    /// Where it is on disk, as Bowerbird sees it.
+    ///
+    /// Starts with `/`.
     pub path: PathBuf,
-    /// How files are put in this Media path.
+    /// How files are put here.
     #[serde(default)]
     pub storage: Storage,
     /// No rules: it takes only Titles already here or picked here.
+    ///
+    /// The first Media path with a matching rule gets the Title. Media paths are tried top to
+    /// bottom. A rule matches when the Title is that Kind and has all of the rule's Tags.
     #[serde(default)]
     pub placement: Vec<PlacementRule>,
 }
@@ -61,7 +72,9 @@ pub struct MediaPath {
 pub struct PlacementRule {
     /// Film or show.
     pub kind: Kind,
-    /// The Title must have every one of these Tags. None: every film, or every show.
+    /// The Title must have all these Tags.
+    ///
+    /// If none, every film, or every show.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tags: Vec<Tag>,
 }

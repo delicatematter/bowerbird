@@ -4,12 +4,15 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct RetentionSettings {
-    /// How many days Activity keeps each entry. Entries an open Want, an open Warning or a refused
-    /// release still needs stay longer, as do those not yet sent to Jellyfin; 0 keeps them forever.
+    /// Days to keep Activity, or 0 to keep it forever.
+    ///
+    /// Entries an open Want, an open Warning or a refused release still needs stay longer, as do
+    /// those not yet sent to Jellyfin.
     pub events_days: u32,
-    /// How many days Bowerbird keeps a finished Job and its steps. Jobs still seeding or needed by
-    /// an open Want, Warning or refused release stay, and so does each film's or episode's latest
-    /// Job, without the releases it compared; 0 keeps them forever.
+    /// Days to keep finished Jobs, or 0 to keep them forever.
+    ///
+    /// Jobs still seeding or needed by an open Want, Warning or refused release stay. So does each
+    /// film's or episode's latest Job, without the releases it compared.
     pub jobs_days: u32,
 }
 

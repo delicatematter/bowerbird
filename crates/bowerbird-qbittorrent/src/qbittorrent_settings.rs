@@ -9,21 +9,27 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct QbittorrentSettings {
-    /// The address of qBittorrent's Web UI, e.g. `http://qbittorrent:8080`. If empty, Bowerbird
-    /// has no download client and downloads nothing.
+    /// qBittorrent's Web UI address, like `http://qbittorrent:8080`.
+    ///
+    /// If empty, there is no download client and nothing downloads.
     pub url: Option<String>,
-    /// The user name and password of qBittorrent's Web UI. Leave it empty when qBittorrent lets
-    /// Bowerbird's address in without them.
+    /// qBittorrent's Web UI user name and password.
+    ///
+    /// Leave it empty when qBittorrent lets Bowerbird's address in without them.
     pub login: Option<QbittorrentLogin>,
-    /// The qBittorrent category Bowerbird puts its downloads in. Bowerbird only sees and removes
-    /// torrents in this category, so your other torrents are left alone.
+    /// The qBittorrent category its downloads go in.
+    ///
+    /// Only torrents in this category are seen or removed, so your other torrents are left alone.
     pub category: String,
-    /// The folder qBittorrent saves Bowerbird's downloads in, as qBittorrent sees it. If empty,
-    /// qBittorrent uses the save folder of `category`.
+    /// Where qBittorrent saves downloads, as qBittorrent sees it.
+    ///
+    /// If empty, qBittorrent uses the save folder of `category`.
     pub save_path: Option<PathBuf>,
-    /// Needed when qBittorrent and Bowerbird see the same folder at different paths, as when each
-    /// runs in its own container. The first entry that matches turns qBittorrent's path into
-    /// Bowerbird's; a path no entry matches is used as qBittorrent gives it.
+    /// Needed when qBittorrent sees your folders at other paths.
+    ///
+    /// This happens when each runs in its own container. The first entry that matches turns
+    /// qBittorrent's path into Bowerbird's. A path no entry matches is used as qBittorrent gives
+    /// it.
     pub path_mappings: Vec<PathMapping>,
 }
 
@@ -56,18 +62,18 @@ impl SettingsSection for QbittorrentSettings {
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct QbittorrentLogin {
-    /// The user name of qBittorrent's Web UI.
+    /// qBittorrent's Web UI user name.
     pub username: String,
-    /// The password of qBittorrent's Web UI.
+    /// qBittorrent's Web UI password.
     pub password: SecretName,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PathMapping {
-    /// A path as qBittorrent reports it, e.g. `/downloads`.
+    /// A path as qBittorrent shows it, like `/downloads`.
     pub client: PathBuf,
-    /// The same place as Bowerbird sees it, e.g. `/data/torrents`.
+    /// The same place as Bowerbird sees it, like `/data/torrents`.
     pub local: PathBuf,
 }
 

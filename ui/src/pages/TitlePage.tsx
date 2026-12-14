@@ -182,7 +182,7 @@ export function TitlePage(props: { titleId: string; onTab: (lit: LitTab) => void
           <h1>{title.name}</h1>
           <p className="meta">
             <KindTag kind={title.kind} />
-            {title.year != null ? <Year year={title.year} part={show ? undefined : parts[0]} /> : "Year unknown"}
+            {title.year != null ? <span className="figure">{title.year}</span> : "Year unknown"}
             {show && title.status && <span>{SHOW_STATUS_LABEL[title.status]}</span>}
             {!show && parts[0]?.running_minutes != null && (
               <span className="figure">{minutesLabel(parts[0].running_minutes)}</span>
@@ -487,6 +487,7 @@ function Facts(props: {
   const { title, downloads } = summary;
   const show = isShow(title.kind);
   const part = show ? undefined : parts[0];
+  const released = part ? releaseDates(part) : [];
   // A film's pieces share its one Part, so one judgement.
   const held = show ? undefined : files[0];
   return (
@@ -549,6 +550,12 @@ function Facts(props: {
         <>
           <dt>Size</dt>
           <dd>{sizeLabel(summary.bytes)}</dd>
+        </>
+      )}
+      {released.length > 0 && (
+        <>
+          <dt>Released</dt>
+          <dd>{released.join(" · ")}</dd>
         </>
       )}
       <dt>Media path</dt>
@@ -1093,16 +1100,10 @@ const RELEASES: [keyof DatedPart["release_dates"], string][] = [
   ["physical", "Disc"],
 ];
 
-/** The year, with a film's release dates behind a question mark. */
-function Year({ year, part }: { year: number; part?: DatedPart }) {
-  const dates = RELEASES.flatMap(([key, label]) => {
-    const date = part?.release_dates[key];
+/** A film's release dates, as "Cinema 26 Jun 2019". */
+function releaseDates(part: DatedPart): string[] {
+  return RELEASES.flatMap(([key, label]) => {
+    const date = part.release_dates[key];
     return date ? [`${label} ${dateLabel(date)}`] : [];
   });
-  return (
-    <>
-      <span className="figure">{year}</span>
-      <Help text={dates.join(" · ")} about="Release dates" />
-    </>
-  );
 }

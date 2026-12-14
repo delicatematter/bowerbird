@@ -504,12 +504,13 @@ export function scanNews(scan: { adopted: number; unmatched: number; gone: numbe
   return words.join(", ");
 }
 
+/** What the first Placement method a Media path tries costs: its label's tooltip. */
 export const PLACEMENT_METHOD_WORDS: Record<PlacementMethod, string> = {
-  block_share: "block share, no extra space",
-  reflink: "reflink, no extra space",
-  hardlink: "hard link, no extra space",
-  copy: "copy, full size",
-  move: "move, no extra space",
+  block_share: "No extra space",
+  reflink: "No extra space",
+  hardlink: "No extra space",
+  copy: "Full size",
+  move: "No extra space",
 };
 
 /** The first Placement method a Media path tries, as its one value. */

@@ -3329,7 +3329,7 @@ button.help-mark:focus-visible {
   overflow-wrap: anywhere;
 }
 
-/* Sign-in and Tokens: Display name and Password line up. */
+/* Sign-in and Tokens: Name and Password line up. */
 .account-rows {
   margin-bottom: 20px;
 }

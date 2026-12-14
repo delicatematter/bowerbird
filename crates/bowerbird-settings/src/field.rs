@@ -31,6 +31,15 @@ bowerbird_core::text_enum! {
     }
 }
 
+/// `text`'s paragraphs, each on one line, a blank line between them.
+fn paragraphs(text: &str) -> String {
+    text.split("\n\n")
+        .map(|paragraph| paragraph.split_whitespace().collect::<Vec<_>>().join(" "))
+        .filter(|paragraph| !paragraph.is_empty())
+        .collect::<Vec<_>>()
+        .join("\n\n")
+}
+
 /// One key of a settings section or a Config kind, read from its JSON Schema, so a page
 /// draws an input for it without naming the key.
 #[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
@@ -38,7 +47,8 @@ pub struct Field {
     /// The YAML key, dotted from the section (`tmdb.rate_limit.burst`) or the
     /// item (`rate_limit.burst`). Empty for a List's or Map's `item`.
     pub key: String,
-    /// What Bowerbird does with the value, from the field's doc comment; the form's tooltip.
+    /// The field's doc comment. Its first paragraph is the form's tooltip, one short line;
+    /// any later paragraphs, a blank line apart, are detail for agents.
     pub description: Option<String>,
     pub shape: Shape,
     /// Takes null: the key unset.
@@ -404,11 +414,11 @@ impl Walker<'_> {
                 };
                 let mut field = self.field(property, key, default, depth + 1);
                 // The property's own, never its type's: a type's doc is about the type. A doc
-                // comment's line breaks are only wrapping.
+                // comment's line breaks are only wrapping; a blank line starts a paragraph.
                 field.description = property
                     .get("description")
                     .and_then(Value::as_str)
-                    .map(|text| text.split_whitespace().collect::<Vec<_>>().join(" "));
+                    .map(paragraphs);
                 field.required = required.contains(&name.as_str());
                 field
             })
@@ -573,7 +583,7 @@ mod tests {
     fn reads_each_shape() {
         let schema = json!({
             "properties": {
-                "name": {"type": "string", "default": "bird", "description": "What it is\ncalled."},
+                "name": {"type": "string", "default": "bird", "description": "What it is\ncalled.\n\nFor\nagents."},
                 "port": {"type": "integer", "minimum": 0, "maximum": 255},
                 "ratio": {"type": ["number", "null"]},
                 "on": {"type": "boolean"},
@@ -601,7 +611,7 @@ mod tests {
         assert!(by_key("s.name").required, "listed in required");
         assert_eq!(
             by_key("s.name").description.as_deref(),
-            Some("What it is called.")
+            Some("What it is called.\n\nFor agents.")
         );
         assert_eq!(by_key("s.port").description, None);
         assert_eq!(by_key("s.name").default, Some(json!("bird")));

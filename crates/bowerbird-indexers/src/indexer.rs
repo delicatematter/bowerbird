@@ -11,30 +11,39 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Indexer {
-    /// The site's address. Bowerbird may always reach this host, as well as the hosts its script
-    /// lists.
+    /// The site's address.
+    ///
+    /// Bowerbird may always reach this host, as well as the hosts its script lists.
     pub url: String,
-    /// The script that talks to this site: a built-in one or one of your own.
+    /// The script that talks to this site.
+    ///
+    /// A built-in one or one of your own.
     pub script: IndexerScriptId,
-    /// The keys or passwords this site needs, by the name its script gives each, e.g. `api_key`.
-    /// Each is kept as a Secret, and the script never sees its value.
+    /// The keys or passwords this site needs.
+    ///
+    /// Each under the name its script gives it, like `api_key`. Each is kept as a Secret, and the
+    /// script never sees its value.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub access: BTreeMap<String, SecretName>,
-    /// How many pages of results Bowerbird reads at most for one search of this Indexer.
+    /// The most pages of results to read per search.
     #[serde(default = "default_max_pages")]
     pub max_pages: u32,
-    /// How often Bowerbird may call this Indexer. If empty, it uses the limit its script sets, or
-    /// else 10 requests a minute with at most 5 at once.
+    /// How often to call this site.
+    ///
+    /// If empty, the limit its script sets, or else 10 requests a minute with at most 5 at once.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rate_limit: Option<RateLimit>,
-    /// When on, Bowerbird regularly reads this Indexer's newest releases and takes any it wants.
-    /// When off, the Missing search Schedule searches it for what is missing instead.
+    /// Check this site's newest releases regularly.
+    ///
+    /// It takes any that are wanted. When off, Missing search searches it for what is missing
+    /// instead.
     // Page copy (served as the field's tooltip), so the Schedule's words, not `missing_search`.
     #[serde(default = "default_feed")]
     pub feed: bool,
-    /// Breaks a tie: when two releases are equally good, seeders included, Bowerbird takes the one
-    /// from the Indexer with the lower number. An Indexer without a number comes after every one
-    /// that has one.
+    /// Breaks ties: the lower number wins.
+    ///
+    /// When two releases are equally good, seeders included, the one from the Indexer with the
+    /// lower number is taken. An Indexer without a number comes after every one that has one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub priority: Option<u32>,
 }

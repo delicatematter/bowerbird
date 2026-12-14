@@ -59,7 +59,7 @@ function Row({ schedule }: { schedule: Schedule }) {
   };
   return (
     <tr data-schedule={schedule.name}>
-      <td>
+      <td className="nowrap">
         {SCHEDULE_WORDS[schedule.name]}
         <Help text={schedule.description} about={SCHEDULE_WORDS[schedule.name]} />
       </td>

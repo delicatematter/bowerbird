@@ -52,35 +52,46 @@ impl SignIn {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct IndexerScript {
-    /// The site's name as the pages show it, e.g. `Tracker One`. A script with a name is offered
-    /// under Trackers; one without is not.
+    /// The site's name as pages show it, like `Tracker One`.
+    ///
+    /// A script with a name is offered under Trackers. One without is not.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
-    /// The site's address, filled in as the `url` of each new Indexer that uses this script.
+    /// The site's address, filled in for each new Indexer.
+    ///
+    /// It becomes the `url` of each new Indexer that uses this script.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub url: Option<String>,
-    /// How often Bowerbird may call an Indexer that uses this script and sets no limit of its own.
+    /// The default limit for Indexers that use this script.
+    ///
     /// If empty, 10 requests a minute with at most 5 at once.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rate_limit: Option<RateLimit>,
-    /// The only hosts the script may contact or link to, besides the host of the Indexer's `url`.
-    /// Write each name in full, e.g. `api.tracker.example`.
+    /// The only other hosts the script may reach.
+    ///
+    /// It may contact or link to these and the host of the Indexer's `url`. Write each name in
+    /// full, like `api.tracker.example`.
     #[serde(default)]
     pub hosts: Vec<String>,
-    /// Other keys or passwords the script needs besides those for `sign_in`, by name. Each Indexer
-    /// that uses this script fills them in.
+    /// Other keys or passwords the script needs, by name.
+    ///
+    /// Those for `sign_in` are not listed here. Each Indexer that uses this script fills them in.
     #[serde(default)]
     pub access: Vec<String>,
-    /// Secrets the site puts in its own download links as `name=value`, such as a passkey.
-    /// Bowerbird reads them from the site's answers and hides them like any other Secret.
+    /// Secrets the site puts in its download links, like a passkey.
+    ///
+    /// Each is written `name=value`. They are read from the site's answers and hidden like any
+    /// other Secret.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub link_access: Vec<String>,
     /// Non-secret query values in links and pages, like `id`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub plain_params: Vec<String>,
-    /// What the site can be searched for: films, shows or both. When empty, Bowerbird never
-    /// searches it. Every show is asked for as `show`; its query's `air_date` or `absolute` says
-    /// how it is numbered, so `daily_show` and `anime` here match no query (#931 deletes them).
+    /// What the site can be searched for: films, shows or both.
+    ///
+    /// When empty, it is never searched. Every show is asked for as `show`. Its query's `air_date`
+    /// or `absolute` says how it is numbered, so `daily_show` and `anime` here match no query (#931
+    /// deletes them).
     #[serde(default)]
     pub search: Vec<Kind>,
     /// `[form]` when the site wants a user name and password.
@@ -89,11 +100,13 @@ pub struct IndexerScript {
     /// The cookie a working sign-in sets, like `session`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub session_cookie: Option<String>,
-    /// The site's own categories, each with whether it lists films or shows.
+    /// The site's own categories, each for films or shows.
     #[serde(default)]
     pub categories: BTreeMap<String, Kind>,
-    /// The script itself, written in Rhai: `feed_request`, `search_request` and `login` build the
-    /// requests to the site, and `parse` reads its answers.
+    /// The script itself, in Rhai.
+    ///
+    /// `feed_request`, `search_request` and `login` build the requests to the site, and `parse`
+    /// reads its answers.
     pub source: String,
 }
 

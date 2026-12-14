@@ -34,7 +34,7 @@ function DisplayName({ user, onChanged }: { user: User; onChanged: () => void })
   };
   return (
     <form className="toolbar" onSubmit={save}>
-      <label htmlFor="display-name">Display name</label>
+      <label htmlFor="display-name">Name</label>
       <input id="display-name" required value={name} onChange={(e) => setName(e.target.value)} />
       <button type="submit" disabled={busy || name.trim() === (user.display_name ?? "")}>
         Save

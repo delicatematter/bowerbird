@@ -24,18 +24,21 @@ text_enum! {
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct DownloadSettings {
-    /// What happens to a download once its files are in the library. Keep leaves it seeding in
-    /// qBittorrent, which costs no extra space unless its Media path copies files; Remove deletes
-    /// it and its downloaded files from qBittorrent at once.
+    /// Keep seeding once the files are placed, or remove at once.
+    ///
+    /// Keep costs no extra space unless the Media path copies files. Remove deletes the download
+    /// and its files from qBittorrent.
     pub after_placing: AfterPlacing,
-    /// When `after_placing` is Keep, Bowerbird deletes a download and its downloaded files once it
-    /// has uploaded this many times its own size. If empty, how much it uploaded never removes
-    /// it.
+    /// Upload ratio at which a kept download is removed.
+    ///
+    /// Only when `after_placing` is Keep. The download's files go too. If empty, upload never
+    /// removes it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub remove_at_ratio: Option<f64>,
-    /// When `after_placing` is Keep, Bowerbird deletes a download and its downloaded files once it
-    /// has seeded this many days since its files reached the library. If empty, age never removes
-    /// it.
+    /// Remove a kept download after seeding this many days.
+    ///
+    /// Only when `after_placing` is Keep, counted from when its files reached the library. The
+    /// download's files go too. If empty, age never removes it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub remove_after_days: Option<f64>,
     /// Days with no byte before looking for another release.

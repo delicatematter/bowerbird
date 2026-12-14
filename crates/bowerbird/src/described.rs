@@ -117,25 +117,36 @@ async fn every_key_the_settings_form_shows_is_described() {
     );
 }
 
-/// The UI's copy check reads every tooltip written in Rust from `ui/scripts/tooltips.json`
-/// (docs/conventions/writing.md). Rewrites a stale file and fails.
-#[tokio::test]
-async fn tooltips_are_current() {
-    use std::collections::BTreeMap;
-
-    let (_dir, app) = crate::test_app();
-    let mut tooltips: BTreeMap<String, String> = form_keys(&app)
+/// Every tooltip written in Rust, by key: the first paragraph of each Settings, Config and
+/// Schedule description. Later paragraphs are for agents.
+async fn tooltips(app: &crate::App) -> std::collections::BTreeMap<String, String> {
+    let mut descriptions: Vec<(String, String)> = form_keys(app)
         .await
         .into_iter()
         .filter_map(|(key, description)| Some((key, description?)))
         .collect();
     for schedule in bowerbird_schedules::BUILT_IN {
-        tooltips.insert(
+        descriptions.push((
             format!("schedule: {}", schedule.name.as_str()),
             schedule.description.to_owned(),
-        );
+        ));
     }
-    let mut rendered = serde_json::to_string_pretty(&tooltips).expect("a map of strings");
+    descriptions
+        .into_iter()
+        .map(|(key, description)| {
+            let tooltip = description.split("\n\n").next().unwrap_or_default();
+            (key, tooltip.to_owned())
+        })
+        .collect()
+}
+
+/// The UI's copy check reads every tooltip written in Rust from `ui/scripts/tooltips.json`
+/// (docs/conventions/writing.md); its length limit lives there. Rewrites a stale file and fails.
+#[tokio::test]
+async fn tooltips_are_current() {
+    let (_dir, app) = crate::test_app();
+    let mut rendered =
+        serde_json::to_string_pretty(&tooltips(&app).await).expect("a map of strings");
     rendered.push('\n');
     let path =
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../ui/scripts/tooltips.json");
@@ -143,4 +154,49 @@ async fn tooltips_are_current() {
         std::fs::write(&path, &rendered).expect("tooltips.json is writable");
         panic!("ui/scripts/tooltips.json was stale and is now rewritten; commit it");
     }
+}
+
+/// How `tooltip` is more than one sentence, if it is.
+fn not_one_sentence(tooltip: &str) -> Option<&'static str> {
+    if tooltip.contains(';') {
+        return Some("a semicolon");
+    }
+    // A full stop inside `code` (`a.b`) or a number (2.5) ends no sentence.
+    let prose = tooltip.split('`').step_by(2).collect::<Vec<_>>().join(" ");
+    let inner = prose.trim_end().trim_end_matches(['.', '?', '!']);
+    [". ", "? ", "! "]
+        .iter()
+        .any(|end| inner.contains(end))
+        .then_some("more than one sentence")
+}
+
+#[tokio::test]
+async fn every_tooltip_is_one_sentence() {
+    let (_dir, app) = crate::test_app();
+    let long: Vec<String> = tooltips(&app)
+        .await
+        .into_iter()
+        .filter_map(|(key, tooltip)| {
+            not_one_sentence(&tooltip).map(|why| format!("{key} ({why}): {tooltip}"))
+        })
+        .collect();
+    assert!(
+        long.is_empty(),
+        "one sentence (docs/conventions/writing.md); detail for agents goes in a later paragraph: {long:#?}"
+    );
+}
+
+#[test]
+fn not_one_sentence_catches_each_fault() {
+    let fault = |tooltip| not_one_sentence(tooltip).unwrap_or_default();
+    assert_eq!(
+        fault("Failed downloads in a row before it asks for help."),
+        ""
+    );
+    assert_eq!(fault("Uses `a.b` at 2.5 per second."), "");
+    assert_eq!(
+        fault("Days to keep Activity. 0 keeps it forever."),
+        "more than one sentence"
+    );
+    assert_eq!(fault("Keep seeding; or remove"), "a semicolon");
 }
