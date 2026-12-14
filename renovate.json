@@ -66,6 +66,12 @@
       "groupName": "pnpm"
     },
     {
+      "description": "Lock file maintenance is left out: it has no release dates, so its stability check would stay pending",
+      "matchManagers": ["npm"],
+      "matchUpdateTypes": ["!lockFileMaintenance"],
+      "minimumReleaseAge": "1 day"
+    },
+    {
       "description": "Each of these changes the CI image tag (actions/checkout is in ci-image.yml), so one PR carries them and the repin",
       "matchManagers": ["github-actions", "rust-toolchain", "custom.regex"],
       "groupName": "CI image",

@@ -44,7 +44,7 @@
 **Revisit if:** crane gains offline mutate of a tarball.
 
 ### Renovate updates dependencies, and an agent merges
-**Chose:** `renovate.json`, run by the operator's Renovate: one weekly PR each for cargo and pnpm minor and patch updates, one for everything that changes the CI image tag (actions, the toolchain, the image's base, install.sh's tools, pnpm itself), majors alone, the lock files refreshed weekly, no hourly PR cap. Automerge is off: an agent reviews and merges each PR ([AGENTS.md](../../AGENTS.md) rule 5).
+**Chose:** `renovate.json`, run by the operator's Renovate: one weekly PR each for cargo and pnpm minor and patch updates, one for everything that changes the CI image tag (actions, the toolchain, the image's base, install.sh's tools, pnpm itself), majors alone, the lock files refreshed weekly, no hourly PR cap. An npm update waits until the release is a day old, because pnpm 12's default refuses younger ones; until then the Dependency Dashboard lists it as pending. Automerge is off: an agent reviews and merges each PR ([AGENTS.md](../../AGENTS.md) rule 5).
 **Over:** Dependabot, which cannot group the CI image's inputs or read install.sh; automerge on green from the start.
 **Because:** grouping keeps the queue to a few PRs on a runner with two slots, and a CI image PR has to be finished by hand anyway: sha256s in install.sh, then the repin above. Renovate cannot compute either. Its default cap of two PRs an hour held the rest of a Monday's PRs for a week.
 **Revisit if:** the repository is public and CI has been green for a week; then turn automerge on for non-major updates.
