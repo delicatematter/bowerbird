@@ -94,7 +94,7 @@ A Rate limit's `quota` takes only a day (`1000/d`). `settings.yaml` (`trackers`,
 **Because:** restarts are kept to a minimum, components reading settings rather than copies, and an explicit list of what still restarts and why. A watch channel is what Config kinds already use. Sessions, the Live stream and Jobs survive the `exec`, and it needs no supervisor: only `/proc` and `execve`, which a read-only root with no capabilities, no new privileges and default seccomp allows (`tests/restart.rs`; under a runtime, #1314). A refused exec exits non-zero after the save is written, so a restart policy is the fallback, not the mechanism.
 **Revisit if:** a restart key starts changing often.
 
-Every key below needs a restart or is locked. "Read once at start (#n)" names the issue that makes the key apply live. A key an environment variable sets is locked as well, and no save changes it.
+Every key below needs a restart or is locked; every other key applies live. A key an environment variable sets is locked as well, and no save changes it.
 
 | Key | Applies | Why |
 |---|---|---|

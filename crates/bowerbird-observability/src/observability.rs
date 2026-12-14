@@ -282,10 +282,10 @@ mod tests {
         let debug_on = || tracing::enabled!(target: "bowerbird_wants", Level::DEBUG);
         assert!(!debug_on());
 
-        let set = [("observability.log_level".to_owned(), "debug".into())];
-        let prepared = saved.prepare(set.into(), Vec::new()).unwrap();
-        saved.commit(prepared).unwrap();
-        assert!(!saved.restarting());
+        bowerbird_settings::testing::save(
+            &saved,
+            serde_json::json!({"observability.log_level": "debug"}),
+        );
         for _ in 0..10 {
             tokio::task::yield_now().await;
         }

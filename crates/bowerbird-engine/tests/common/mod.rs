@@ -528,9 +528,6 @@ pub struct Saving(SavedSettings);
 impl Saving {
     /// Saves `key` as `settings_save` does, and asserts that `serve` would not restart.
     pub fn save(&self, key: &str, value: serde_json::Value) {
-        let set = BTreeMap::from([(key.to_owned(), value)]);
-        let prepared = self.0.prepare(set, Vec::new()).unwrap();
-        self.0.commit(prepared).unwrap();
-        assert!(self.0.restart().borrow().is_none(), "{key} restarts serve");
+        bowerbird_settings::testing::save(&self.0, serde_json::json!({ key: value }));
     }
 }

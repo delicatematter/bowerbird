@@ -22,13 +22,15 @@ pub fn started<S: SettingsSection>(value: &S) -> (TempDir, SavedSettings, Live<S
     (dir, saved, live)
 }
 
-/// Saves the dotted `key`; panics on a refusal, with its errors.
-pub fn save(saved: &SavedSettings, key: &str, value: Value) {
-    let set = BTreeMap::from([(key.to_owned(), value)]);
+/// Saves `values`, an object of dotted keys, as one `settings_save`; panics on a refusal, with
+/// its errors, and when the save would restart `serve`.
+pub fn save(saved: &SavedSettings, values: Value) {
+    let set: BTreeMap<String, Value> = serde_json::from_value(values).expect("dotted keys");
+    let keys: Vec<String> = set.keys().cloned().collect();
     let prepared = saved.prepare(set, Vec::new()).expect("a valid save");
     saved.commit(prepared).expect("written");
     assert!(
         saved.restart().borrow().is_none(),
-        "{key} restarts serve: it is on a RESTART or LOCKED list"
+        "{keys:?} restarts serve: on a RESTART or LOCKED list"
     );
 }

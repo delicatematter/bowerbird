@@ -701,7 +701,7 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(retention.prune(now).await.unwrap().jobs, 0, "90d keeps it");
-        save(&saved, "retention.jobs", json!("5d"));
+        save(&saved, json!({"retention.jobs": "5d"}));
         assert_eq!(retention.prune(now).await.unwrap().jobs, 1);
     }
 }

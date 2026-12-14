@@ -115,7 +115,7 @@ async fn a_saved_address_is_read_at_the_next_round() {
     poller.round(1).await;
     assert_eq!(world.ids(ImportSource::Radarr).await, Vec::<i64>::new());
     let address = serde_json::json!(format!("{url}/radarr"));
-    bowerbird_settings::testing::save(&saved, "compare.radarr.url", address);
+    bowerbird_settings::testing::save(&saved, serde_json::json!({"compare.radarr.url": address}));
     poller.round(2).await;
     assert_eq!(world.ids(ImportSource::Radarr).await, [201, 202]);
 }

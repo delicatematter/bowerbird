@@ -1,6 +1,5 @@
 //! #1306: a save of `metadata` or `tmdb` applies at the next call, with no restart.
 
-use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
 use bowerbird_core::plugin::{MetadataSource, MetadataSourceName, TitleQuery};
@@ -8,18 +7,12 @@ use bowerbird_core::{EventBus, Kind};
 use bowerbird_http::testing::{Answer, replay};
 use bowerbird_http::{HttpClient, RateLimitKey};
 use bowerbird_secrets::{Plaintext, SecretName, Secrets};
+use bowerbird_settings::testing::save;
 use bowerbird_settings::{SavedSettings, Settings};
 use bowerbird_store::Store;
-use serde_json::{Value, json};
+use serde_json::json;
 
 use crate::folders::Folders;
-
-fn save(saved: &SavedSettings, values: Value) {
-    let set: BTreeMap<String, Value> = serde_json::from_value(values).unwrap();
-    let prepared = saved.prepare(set, Vec::new()).unwrap();
-    saved.commit(prepared).unwrap();
-    assert!(saved.restart().borrow().is_none(), "no restart");
-}
 
 async fn first_show(source: &dyn MetadataSource, name: &str) -> String {
     let query = TitleQuery {

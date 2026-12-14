@@ -165,7 +165,10 @@ mod tests {
         let (_settings, saved, live) = started(&settings);
         let registry = registered(live, &secrets);
         assert_eq!(call(&registry).await["radarr"], "wrong_app");
-        save(&saved, "compare.radarr.url", json!(format!("{url}/radarr")));
+        save(
+            &saved,
+            json!({"compare.radarr.url": format!("{url}/radarr")}),
+        );
         assert_eq!(call(&registry).await["radarr"], "ready");
     }
 

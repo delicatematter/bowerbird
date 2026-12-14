@@ -1483,7 +1483,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let login = login(&dir).await;
         let before = login.token().await;
-        bowerbird_settings::testing::save(&login.saved, "auth.token_lifetime", json!("1d"));
+        bowerbird_settings::testing::save(&login.saved, json!({"auth.token_lifetime": "1d"}));
         let reply = login
             .exchange(&login.code().await, VERIFIER, REDIRECT)
             .await;
