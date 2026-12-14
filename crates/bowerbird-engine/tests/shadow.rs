@@ -438,6 +438,25 @@ async fn an_upgrade_pick_waits_beside_the_file_it_would_replace() {
     assert_eq!(h.only_job().await["job"]["state"], "cancelled");
 }
 
+/// #1313: Sonarr or Radarr replacing the file at its own path is a new file too.
+#[tokio::test(start_paused = true)]
+async fn a_file_replaced_at_the_same_path_ends_the_wait() {
+    let h = Harness::shadow(false);
+    h.matched_film("Dune", 2021, "uhd", PartState::Missing, None)
+        .await;
+    h.placed_by_arr(&[FILM_HD.into()], 2).await;
+    let start = now();
+    h.run(start).await;
+    h.feed(&[PICK], start + 15 * MINUTE).await;
+    assert_eq!(h.shadowed().await.len(), 1);
+
+    h.placed_by_arr(&[FILM_HD.into()], 3).await;
+    h.run(start + HOUR).await;
+    let job = h.only_job().await;
+    assert_eq!(job["job"]["state"], "cancelled", "{job}");
+    assert_eq!(h.fetched(), Vec::<String>::new());
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_season_pick_waits_for_the_episodes_still_without_a_file() {
     let h = Harness::shadow(false);

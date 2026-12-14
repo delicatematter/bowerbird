@@ -332,6 +332,10 @@ pub enum Event {
         gone: u32,
         /// Titles given the Library's `adopted_profile`, from any Media path.
         profiled: u32,
+        /// Files found replaced at their own path, as they were recorded; what is there now
+        /// counts in `adopted`.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        replaced: Vec<ReplacedFile>,
     },
     /// A person said what a file the scan left alone is: it is a media file of `title` now.
     LibraryAdopted {
@@ -618,5 +622,27 @@ mod tests {
         let mut written = serde_json::json!(file);
         written.as_object_mut().unwrap().remove("media_path_id");
         assert_eq!(written, stored);
+    }
+
+    /// A `library_scanned` stored before #1313 has no `replaced`: the store is frozen at
+    /// 4ae39ba5.
+    #[test]
+    fn an_older_library_scanned_decodes() {
+        let stored = serde_json::json!({
+            "name": "library_scanned",
+            "media_path_id": "films",
+            "titles": 1,
+            "adopted": 1,
+            "known": 0,
+            "unmatched": 0,
+            "gone": 0,
+            "profiled": 0,
+        });
+        let event: Event = serde_json::from_value(stored.clone()).unwrap();
+        let Event::LibraryScanned { replaced, .. } = &event else {
+            panic!("not a library_scanned");
+        };
+        assert!(replaced.is_empty());
+        assert_eq!(serde_json::json!(event), stored);
     }
 }

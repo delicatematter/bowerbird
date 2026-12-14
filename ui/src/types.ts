@@ -1108,6 +1108,11 @@ export type LoggedEvent = {
   name: "library_scanned";
   /** Titles given the Library's `adopted_profile`, from any Media path. */
   profiled: number;
+  /**
+   * Files found replaced at their own path, as they were recorded; what is there now
+   * counts in `adopted`.
+   */
+  replaced?: ReplacedFile[];
   /** Titles that got a newly adopted media file. */
   titles: number;
   unmatched: number;

@@ -52,6 +52,7 @@ async fn a_media_path_added_is_scanned_at_once() {
         unmatched: 0,
         gone: 0,
         profiled: 0,
+        replaced: Vec::new(),
     };
     world
         .store

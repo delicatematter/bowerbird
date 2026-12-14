@@ -10,7 +10,8 @@ use bowerbird_core::plugin::{Container, ContainerReader, Parser, ReadFailure};
 use bowerbird_core::{
     Announced, CallContext, ConfigKind, ErrorKind, Event, EventBus, ExternalIds, Library,
     LibraryPath, Limit, LoggedEvent, MediaPath, Nudge, Numbering, Offset, Operation,
-    OperationError, Page, ParsedRelease, PartState, Resolution, WantState, WarningKind,
+    OperationError, Page, ParsedRelease, PartState, ReplacedFile, Resolution, WantState,
+    WarningKind,
 };
 use bowerbird_parser::ShowParser;
 use bowerbird_store::warning::{self, NewWarning, Subject};
@@ -440,13 +441,14 @@ impl LibraryScan {
     ) -> Result<MediaPathScan, Stopped> {
         let started = Instant::now();
         let id = media_path_id.clone();
-        let (recorded, known, to_read_again) = self
+        let (recorded, known, mut to_read_again, recorded_bytes) = self
             .store
             .call(move |connection| {
                 Ok((
                     media_file::live_paths(connection, &id)?,
                     media_file::known_paths(connection, &id)?,
                     media_file::to_read_again(connection, &id)?,
+                    media_file::recorded_bytes(connection, &id)?,
                 ))
             })
             .await?;
@@ -477,6 +479,14 @@ impl LibraryScan {
                 return Err(Stopped::Refused(refusal));
             }
         };
+        walked.resized = (walked.sizes())
+            .filter(|(path, bytes)| recorded_bytes.get(path).is_some_and(|was| was != bytes))
+            .collect();
+        // Read as a new file is: its Header and resolution go on the file recorded in its place.
+        for path in walked.resized.keys() {
+            to_read_again.unknown_resolution.insert(path.clone());
+            to_read_again.no_header.insert(path.clone());
+        }
         self.recognise(
             &media_path,
             &known,
@@ -593,7 +603,9 @@ impl LibraryScan {
             // A file adopted on its tags or .nfo stays known even if those can no longer
             // be read.
             if known.contains(&unplaced.path) {
-                walked.known_unplaced += 1;
+                if !walked.resized.contains_key(&unplaced.path) {
+                    walked.known_unplaced += 1;
+                }
                 for path in film_paths(&unplaced.path, unplaced.pieces.as_deref()) {
                     if to_read_again.contains(&path) {
                         self.look_again(media_path, to_read_again, path, None, &mut looked)
@@ -1000,6 +1012,8 @@ fn record_scan(
         }
     }
     leave_out_settled(&transaction, media_path_id, &mut walked)?;
+    let (in_place, replaced) =
+        record_resized(&transaction, media_path_id, media_path, &mut walked)?;
     for found in &walked.resolutions_found {
         media_file::fill_resolution(&transaction, media_path_id, &found.path, found.resolution)?;
     }
@@ -1022,6 +1036,7 @@ fn record_scan(
         }
         None => Vec::new(),
     };
+    adoption.adopted.extend(in_place);
     adoption.known += walked.known_unplaced;
     adoption.unmatched.extend(walked.unmatched);
     let ignored = unmatched::ignored(&transaction, media_path_id)?;
@@ -1080,6 +1095,7 @@ fn record_scan(
         unmatched: scanned.unmatched,
         gone: scanned.gone,
         profiled: profiled_count,
+        replaced,
     };
     // A scan that changed nothing would bury Activity under identical lines every
     // interval; its `scan` Nudge still says it ran, and `library_last_scan` holds it. The
@@ -1098,6 +1114,72 @@ fn record_scan(
         bus.publish(event);
     }
     Ok(adoption)
+}
+
+/// Records each resized file still at its walked size as the new file it is, and leaves
+/// every resized file out of adopting. One that changed again since the walk waits for the
+/// next scan, and is not given what was read of it. Returns the files recorded, and those
+/// they replaced as they were, one per path.
+fn record_resized(
+    connection: &Connection,
+    media_path_id: &MediaPathId,
+    media_path: &Path,
+    walked: &mut Walked,
+) -> Result<(Vec<Adopted>, Vec<ReplacedFile>), StoreError> {
+    let resized = std::mem::take(&mut walked.resized);
+    let mut named = HashMap::new();
+    for film in &walked.films {
+        let parsed = &film.film.parsed;
+        for path in film_paths(&film.path, film.pieces.as_deref()) {
+            named.insert(path, (parsed.quality, parsed.revision));
+        }
+    }
+    for episode in walked.shows.iter().flat_map(|show| &show.episodes) {
+        named.insert(episode.path.clone(), (episode.quality, episode.revision));
+    }
+    let mut adopted = Vec::new();
+    let mut replaced: Vec<ReplacedFile> = Vec::new();
+    let mut changed_again = HashSet::new();
+    for (path, &bytes) in &resized {
+        // Under the store's lock: a file changed since the walk waits for the next scan.
+        let now = fs::metadata(media_path.join(path.as_str())).map(|metadata| metadata.len());
+        if now.ok() != Some(bytes) {
+            changed_again.insert(path);
+            continue;
+        }
+        let rows = media_file::replace_in_place(
+            connection,
+            media_path_id,
+            path,
+            bytes,
+            named.get(path).copied(),
+        )?;
+        for (old, new) in rows {
+            if !replaced.iter().any(|file| file.path == old.path) {
+                replaced.push(ReplacedFile {
+                    media_path_id: Some(old.media_path_id),
+                    path: old.path,
+                    quality: old.quality,
+                    bytes: old.bytes,
+                });
+            }
+            adopted.push(new);
+        }
+    }
+    walked
+        .reads
+        .retain(|(path, _)| !changed_again.contains(path));
+    (walked.resolutions_found).retain(|found| !changed_again.contains(&found.path));
+    walked
+        .films
+        .retain(|film| !resized.contains_key(&film.path));
+    for show in &mut walked.shows {
+        show.episodes
+            .retain(|episode| !resized.contains_key(&episode.path));
+    }
+    walked.shows.retain(|show| !show.episodes.is_empty());
+    replaced.sort_by(|a, b| a.path.cmp(&b.path));
+    Ok((adopted, replaced))
 }
 
 fn listed_unmatched(
@@ -1339,6 +1421,8 @@ struct Walked {
     /// What reading the files found, new ones and those `to_read_again` holds: their
     /// Header, or why they could not be read.
     reads: Vec<(LibraryPath, Result<Header, ReadFailure>)>,
+    /// Recorded paths whose file is now another size, and that size: each is a new file.
+    resized: HashMap<LibraryPath, u64>,
 }
 
 impl Walked {
@@ -1392,6 +1476,27 @@ impl Walked {
             show.episodes.retain(|episode| !claimed(&episode.path));
         }
         self.unmatched.retain(|unmatched| !claimed(&unmatched.path));
+        self.resized.retain(|path, _| !claimed(path));
+    }
+
+    /// Every video walked, with its size.
+    fn sizes(&self) -> impl Iterator<Item = (LibraryPath, u64)> + '_ {
+        let with_pieces = |path: &LibraryPath, bytes: u64, pieces: Option<&[Piece]>| {
+            let pieces = pieces.into_iter().flatten();
+            std::iter::once((path.clone(), bytes))
+                .chain(pieces.map(|piece| (piece.path.clone(), piece.bytes)))
+                .collect::<Vec<_>>()
+        };
+        let films = (self.films.iter())
+            .flat_map(move |film| with_pieces(&film.path, film.bytes, film.pieces.as_deref()));
+        let unplaced = (self.unplaced.iter())
+            .flat_map(move |film| with_pieces(&film.path, film.bytes, film.pieces.as_deref()));
+        let sets = (self.sets.iter())
+            .flat_map(|set| (set.files.iter()).map(|(file, bytes)| (set.path(file), *bytes)));
+        let episodes = (self.shows.iter())
+            .flat_map(|show| &show.episodes)
+            .map(|episode| (episode.path.clone(), episode.bytes));
+        films.chain(unplaced).chain(sets).chain(episodes)
     }
 
     fn unmatched(&mut self, path: impl Into<String>, reason: Unmatchable) {
@@ -2037,6 +2142,132 @@ mod tests {
         assert_eq!(scanned, None, "nothing changed, so nothing is logged");
     }
 
+    /// Each recorded file's id, path, size and resolution, by path.
+    async fn files(store: &Store) -> Vec<(String, String, i64, Option<String>)> {
+        store
+            .call(|connection| {
+                let mut statement = connection.prepare(
+                    "SELECT id, path, json_extract(body, '$.bytes'),
+                         json_extract(body, '$.quality.resolution')
+                     FROM media_file ORDER BY path",
+                )?;
+                let rows = statement
+                    .query_map([], |row| {
+                        Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+                    })?
+                    .collect::<Result<_, _>>()?;
+                Ok(rows)
+            })
+            .await
+            .unwrap()
+    }
+
+    /// #1313: Sonarr or Radarr replacing a file at its own path. A file of another size there
+    /// is a new file, read and recorded under a new id; the one before is in `replaced`.
+    #[tokio::test]
+    async fn a_file_replaced_at_its_path_is_a_new_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let films = dir.path().join("films");
+        let film = "Night Ferry (2003)/Night Ferry (2003).mkv";
+        let episode = "Quiet Harbour (2025)/Season 01/Quiet Harbour - S01E01.mkv";
+        let kept = "Long Field (2010)/Long Field (2010).mkv";
+        for path in [film, episode, kept] {
+            touch(&films, path, 2000);
+        }
+        let store = store_in(dir.path());
+        let pictures = |size| Pictures {
+            sizes: BTreeMap::from([
+                ("Night Ferry (2003).mkv", size),
+                ("Quiet Harbour - S01E01.mkv", size),
+                ("Long Field (2010).mkv", size),
+            ]),
+            ..Default::default()
+        };
+        let reader = pictures((1920, 1080));
+        let media_paths = [("films", films.clone())];
+        scanner(&store, &media_paths, reader)
+            .scan(LibraryScanInput::default())
+            .await
+            .unwrap();
+        let before = files(&store).await;
+        let p1080 = Some("1080p".to_owned());
+        assert!(before.iter().all(|file| file.3 == p1080), "{before:?}");
+
+        // Same paths, other files: the reader now finds 2160p in each.
+        touch(&films, film, 3000);
+        touch(&films, episode, 2500);
+        let scan = scanner(&store, &media_paths, pictures((3840, 2160)));
+        let scanned = scan.scan(LibraryScanInput::default()).await.unwrap();
+        let media_path = &scanned.media_paths[&MediaPathId::new("films")];
+        assert_eq!((media_path.adopted, media_path.known), (2, 1));
+        let after = files(&store).await;
+        let p2160 = Some("2160p".to_owned());
+        assert_eq!(after.len(), 3, "one row per path: {after:?}");
+        for (was, now) in before.iter().zip(&after) {
+            assert_eq!(was.1, now.1);
+            if now.1 == kept {
+                assert_eq!(now, was, "the same size is the same file");
+            } else {
+                assert_ne!(now.0, was.0, "a new id: {now:?}");
+                assert_eq!(now.3, p2160, "measured: {now:?}");
+            }
+        }
+        let logged = store
+            .call(|connection| event_log::after(connection, None, 100))
+            .await
+            .unwrap();
+        let replaced: Vec<_> = (logged.iter())
+            .filter_map(|logged| match &logged.event {
+                Event::LibraryScanned { replaced, .. } => Some(replaced.clone()),
+                _ => None,
+            })
+            .collect();
+        let was = |path: &str, bytes| ReplacedFile {
+            media_path_id: Some(MediaPathId::new("films")),
+            path: LibraryPath::new(path),
+            quality: bowerbird_core::Quality {
+                resolution: Some(Resolution::P1080),
+                ..Default::default()
+            },
+            bytes,
+        };
+        assert_eq!(
+            replaced,
+            [Vec::new(), vec![was(film, 2000), was(episode, 2000)]]
+        );
+
+        let settled = files(&store).await;
+        scan.scan(LibraryScanInput::default()).await.unwrap();
+        assert_eq!(files(&store).await, settled, "recorded once");
+
+        // Gone, then back as another file.
+        fs::remove_file(films.join(film)).unwrap();
+        let confirmed = LibraryScanInput {
+            confirm_gone: true,
+            ..LibraryScanInput::default()
+        };
+        scan.scan(confirmed).await.unwrap();
+        touch(&films, film, 4000);
+        scan.scan(LibraryScanInput::default()).await.unwrap();
+        let back = files(&store).await;
+        assert_ne!(back[1].0, settled[1].0);
+        assert_eq!((back[1].1.as_str(), back[1].2), (film, 4000));
+        let film_part: PartId = store
+            .call(move |connection| {
+                Ok(connection.query_row(
+                    "SELECT part_id FROM media_file WHERE path = ?1",
+                    [film],
+                    |row| row.get(0),
+                )?)
+            })
+            .await
+            .unwrap();
+        assert_eq!(
+            part_states(&store, &[film_part]).await,
+            [PartState::Available]
+        );
+    }
+
     async fn listed(store: &Store) -> Vec<String> {
         let input = LibraryUnmatchedInput {
             media_path_id: Some(MediaPathId::new("films")),
@@ -2163,6 +2394,7 @@ mod tests {
             unmatched: 5,
             gone: 0,
             profiled: 0,
+            replaced: Vec::new(),
         };
         assert_eq!(events.try_recv().unwrap().event, summary(5, 0));
 

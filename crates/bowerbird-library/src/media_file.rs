@@ -402,13 +402,123 @@ pub fn adopt_kept(
 fn make_live(connection: &Connection, mut file: MediaFile) -> Result<MediaFile, StoreError> {
     file.gone_at = None;
     write(connection, &file)?;
-    // `skipped` since it went, or `missing` if someone asked for it again. Any other state is
-    // a running Job's.
-    let state = want::part(connection, &file.part_id)?.state;
-    if matches!(state, PartState::Missing | PartState::Skipped) {
-        want::set_part_state(connection, &file.part_id, PartState::Available)?;
-    }
+    back_available(connection, &file.part_id)?;
     Ok(file)
+}
+
+/// A gone file's Part, now that a file is back: `skipped` since it went, or `missing` if
+/// someone asked for it again. Any other state is a running Job's.
+fn back_available(connection: &Connection, part_id: &PartId) -> Result<(), StoreError> {
+    let state = want::part(connection, part_id)?.state;
+    if matches!(state, PartState::Missing | PartState::Skipped) {
+        want::set_part_state(connection, part_id, PartState::Available)?;
+    }
+    Ok(())
+}
+
+/// The size each path's file was recorded at, live or gone, of Titles not removed: what
+/// [`replace_in_place`] compares.
+pub fn recorded_bytes(
+    connection: &Connection,
+    media_path_id: &MediaPathId,
+) -> Result<HashMap<LibraryPath, u64>, StoreError> {
+    let mut statement = connection.prepare(
+        "SELECT media_file.path, json_extract(media_file.body, '$.bytes')
+         FROM media_file JOIN part ON part.id = media_file.part_id
+             JOIN title ON title.id = part.title_id
+         WHERE media_file.media_path_id = ?1
+             AND json_extract(media_file.body, '$.replaced_by') IS NULL
+             AND json_extract(title.body, '$.removed_at') IS NULL",
+    )?;
+    let rows = statement.query_map([media_path_id.as_str()], |row| {
+        let bytes = u64::try_from(row.get::<_, i64>(1)?).unwrap_or_default();
+        Ok((LibraryPath::new(row.get::<_, String>(0)?), bytes))
+    })?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
+/// Records the file now at `path`, `bytes` long, as the new file it is: each row there of
+/// another size, live or gone, of a Title not removed, gets a new id and is written as a
+/// scan adopts a file, for the same Part. `named` is the quality the name gives; without
+/// one the row keeps its quality but not its resolution. Returns each row as it was, with
+/// the file now recorded.
+///
+/// A new id, not a second row: the table holds one row per path and Part, and a Job's
+/// [`MediaFileId`]s must not take the new file for the old one. Built from the old row, not
+/// through [`record`], because it keeps the row's Part, piece and path. Rows an earlier
+/// upgrade retired still name the old id in `replaced_by`.
+pub fn replace_in_place(
+    connection: &Connection,
+    media_path_id: &MediaPathId,
+    path: &LibraryPath,
+    bytes: u64,
+    named: Option<(Quality, Revision)>,
+) -> Result<Vec<(MediaFile, Adopted)>, StoreError> {
+    let mut statement = connection.prepare(
+        "SELECT media_file.id, media_file.body, part.title_id,
+             json_extract(title.body, '$.name')
+         FROM media_file JOIN part ON part.id = media_file.part_id
+             JOIN title ON title.id = part.title_id
+         WHERE media_file.media_path_id = ?1 AND media_file.path = ?2
+             AND json_extract(media_file.body, '$.replaced_by') IS NULL
+             AND json_extract(title.body, '$.removed_at') IS NULL",
+    )?;
+    let rows = statement.query_map((media_path_id.as_str(), path.as_str()), |row| {
+        Ok((
+            row.get::<_, String>(0)?,
+            row.get::<_, String>(1)?,
+            row.get::<_, TitleId>(2)?,
+            row.get::<_, String>(3)?,
+        ))
+    })?;
+    let mut replaced = Vec::new();
+    for row in rows.collect::<Result<Vec<_>, _>>()? {
+        let (id, body, title_id, title_name) = row;
+        let old: MediaFile = decode("media_file", &id, &body)?;
+        if old.bytes == bytes {
+            continue;
+        }
+        let (quality, revision) = named.unwrap_or((
+            Quality {
+                resolution: None,
+                ..old.quality
+            },
+            old.revision,
+        ));
+        let new = MediaFile {
+            id: MediaFileId::generate(),
+            bytes,
+            quality,
+            revision,
+            unchecked: unchecked_on_disk(path),
+            added_at: date::timestamp(date::now_seconds()),
+            replaced_by: None,
+            gone_at: None,
+            header: Header::default(),
+            judged_bytes: None,
+            declared_bytes: None,
+            not_found: false,
+            ..old.clone()
+        };
+        connection.execute(
+            "UPDATE media_file SET id = ?1 WHERE id = ?2",
+            (&new.id, &old.id),
+        )?;
+        write(connection, &new)?;
+        if old.gone_at.is_some() {
+            back_available(connection, &new.part_id)?;
+        }
+        let adopted = Adopted {
+            path: path.clone(),
+            media_file_id: new.id,
+            title_id,
+            title_name,
+            part_id: new.part_id,
+            title_created: false,
+        };
+        replaced.push((old, adopted));
+    }
+    Ok(replaced)
 }
 
 /// Live paths of the Media path's media files, one per file however many Parts it holds.
