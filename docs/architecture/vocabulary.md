@@ -135,7 +135,7 @@ Rust `WantState` (`WantState::of`, from `WantFacts` and `WantProgress`), field `
 
 **Closed** (`Scope::closed`): nothing more can come into a Scope.
 
-**Good enough** (`Judged`): a held file at the Profile's top Level, and on its target where it has one, else in range. Otherwise it wants better, or meets no Level and is off profile. #1064: no file is judged yet, so every held file reads good enough.
+**Good enough** (`Judged`): a held file at the Profile's top Level, and on its target where it has one, else in range. Otherwise it wants better, or meets no Level and is off profile. #1064: no file is judged yet, so every held file reads good enough. #1099: a file at any Level is good enough, and a Want chases the top Level only while it is open.
 
 ## Part states
 

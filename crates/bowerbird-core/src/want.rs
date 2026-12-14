@@ -366,7 +366,8 @@ pub struct WantProgress {
 /// What a held file is under its Want's Profile, as `judge_held` decides.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Judged {
-    /// At the top Level, and on its target where it has one, else in range.
+    /// At the top Level, and on its target where it has one, else in range. #1099: any Level
+    /// is good enough; the top Level is chased only while the Want is open.
     #[default]
     GoodEnough,
     WantsBetter,
@@ -452,6 +453,7 @@ impl WantProgress {
     }
 
     /// `closed` is [`Scope::closed`]: then every Part that counts is held and good enough.
+    /// #1099: a closed Want whose files only want better is done.
     pub fn done(&self, closed: bool) -> bool {
         closed && self.available == self.parts && self.wants_better == 0 && self.off_profile == 0
     }
