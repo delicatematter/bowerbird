@@ -28,7 +28,7 @@ use bowerbird_engine::{
     Engine, EngineSettings, Indexers, Job, JobState, Plugins, StepOutcome, StepResult,
 };
 use bowerbird_library::OwnFolders;
-use bowerbird_placer::FilePlacer;
+use bowerbird_placer::{FilePlacer, PlacementError};
 use bowerbird_process::Unpack;
 use bowerbird_store::want::{self, Commit};
 use common::{World, read, release};
@@ -1155,6 +1155,71 @@ async fn an_upgrade_under_the_same_name_whose_rename_fails_keeps_the_old_file() 
         .map(|e| e.unwrap().file_name())
         .collect();
     assert_eq!(left.len(), 1, "no placing file left: {left:?}");
+}
+
+/// A Placer that answers every placement with a full disk.
+struct Full;
+
+impl Placer for Full {
+    fn place(
+        &self,
+        _: SourcePath,
+        _: DestinationPath,
+        _: &JobId,
+        _: &[PlacementMethod],
+        _: Option<Retire>,
+    ) -> BoxFuture<'_, Result<Placed, OperationError>> {
+        let error = PlacementError::Method {
+            method: PlacementMethod::Copy,
+            source: std::io::ErrorKind::StorageFull.into(),
+        };
+        Box::pin(std::future::ready(Err(error.into())))
+    }
+
+    fn probe(&self, dir: PathBuf) -> BoxFuture<'_, Result<StorageProbe, OperationError>> {
+        FilePlacer.probe(dir)
+    }
+}
+
+/// #1016: a matched, verified file the Placer could not place reads as the Placer's error,
+/// never as nothing matched: in the steps and in `last_step`, which Activity and History show.
+#[tokio::test]
+async fn a_placer_failure_reads_as_the_placers_error() {
+    let lib = lib_with(|_| Vec::new(), false, |_| Arc::new(Full));
+    let (want, part) = lib
+        .matched_film("Dune", 2021, "up", PartState::Missing, None)
+        .await;
+    lib.write("downloads/dune.mkv", NEW);
+
+    let (job, steps) = lib
+        .upgrade(&want.title.id, "Dune.2021", &["downloads/dune.mkv"])
+        .await;
+    assert_eq!(job.state, JobState::Failed, "{steps:#?}");
+    assert!(
+        steps
+            .iter()
+            .all(|s| s.step != "matcher" || s.outcome == StepOutcome::Ok),
+        "{steps:#?}"
+    );
+    assert_eq!(lib.state(&part).await, PartState::NeedsHelp);
+
+    let mut registry = bowerbird_core::Registry::default();
+    bowerbird_engine::register(&mut registry, &lib.engine, &lib.store).unwrap();
+    let context = bowerbird_core::CallContext {
+        caller: bowerbird_core::Caller::User(bowerbird_core::id::UserId::generate()),
+    };
+    let listed = registry
+        .call(context, "job_list", serde_json::json!({}))
+        .await
+        .unwrap();
+    let last = &listed["items"][0]["last_step"];
+    assert_eq!(last["step"], "placer", "{listed}");
+    assert!(
+        last["reason"]
+            .as_str()
+            .is_some_and(|r| r.contains("no storage space")),
+        "{listed}"
+    );
 }
 
 /// A crash at each point of an upgrade under the same name, then a restart: mid-copy,

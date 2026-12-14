@@ -1342,15 +1342,17 @@ pub(crate) fn replaced_after(
     Ok(found)
 }
 
-/// The newest step result, if any.
+/// The newest step result other than the bare [`NEEDS_HELP_STEP`] marker, which carries no reason.
 pub(crate) fn last_step(
     connection: &Connection,
     id: &JobId,
 ) -> Result<Option<StepResult>, StoreError> {
     let found: Option<(String, String)> = connection
         .query_row(
-            "SELECT id, body FROM step_result WHERE job_id = ?1 ORDER BY id DESC LIMIT 1",
-            [id],
+            "SELECT id, body FROM step_result
+             WHERE job_id = ?1 AND json_extract(body, '$.step') != ?2
+             ORDER BY id DESC LIMIT 1",
+            (id, NEEDS_HELP_STEP),
             |row| Ok((row.get(0)?, row.get(1)?)),
         )
         .optional()?;

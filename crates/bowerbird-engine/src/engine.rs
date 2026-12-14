@@ -3780,15 +3780,17 @@ impl Engine {
             .filter(|part| !media_files.iter().any(|file| file.part_id == part.id))
             .collect();
         if !without.is_empty() {
-            let labels: Vec<String> = without.iter().map(|part| decide::label(part)).collect();
+            let unmatched_labels: Vec<String> = without
+                .iter()
+                .filter(|part| !matches.iter().any(|m| m.part_id == part.id))
+                .map(|part| decide::label(part))
+                .collect();
+            // Naming or the Placer failing is not the Release's fault.
+            let unmatched = unmatched_labels.len() == without.len();
             let mut reason = match wanted.as_slice() {
                 [_] => format!("no file of {} matched the Part", files.len()),
-                _ => format!("no file placed for {}", labels.join(", ")),
+                _ => format!("no file matched {}", unmatched_labels.join(", ")),
             };
-            // Naming or the Placer failing is not the Release's fault.
-            let unmatched = without
-                .iter()
-                .all(|part| !matches.iter().any(|m| m.part_id == part.id));
             if unmatched
                 && files
                     .iter()
@@ -3796,12 +3798,15 @@ impl Engine {
             {
                 reason.push_str(": only a sample");
             }
-            steps.push(NewStepResult::new(
-                Stage::Place,
-                "matcher",
-                StepOutcome::Failed,
-                reason.clone(),
-            ));
+            // A Part that matched has its own failed step already: naming, Guard or Placer.
+            if !unmatched_labels.is_empty() {
+                steps.push(NewStepResult::new(
+                    Stage::Place,
+                    "matcher",
+                    StepOutcome::Failed,
+                    reason.clone(),
+                ));
+            }
             let parts: Vec<PartId> = without.iter().map(|part| part.id.clone()).collect();
             if media_files.is_empty() {
                 return if unmatched {

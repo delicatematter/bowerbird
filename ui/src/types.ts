@@ -612,7 +612,10 @@ export type JobSummary = {
   id: JobId;
   /** The chosen Release's Indexer. */
   indexer_id: IndexerId | null;
-  /** Its newest step result: what an ended Job ended on, and why. */
+  /**
+   * Its newest step result other than the bare `needs help` marker: what an ended Job
+   * ended on, and why.
+   */
   last_step: StepResult | null;
   /** It left a Part `needs_help`: a failed Job reads Needs help, else Failed. */
   needs_help: boolean;

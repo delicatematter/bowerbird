@@ -1280,7 +1280,8 @@ pub struct JobSummary {
     pub refusals: Vec<job::JobRefusal>,
     /// It left a Part `needs_help`: a failed Job reads Needs help, else Failed.
     pub needs_help: bool,
-    /// Its newest step result: what an ended Job ended on, and why.
+    /// Its newest step result other than the bare `needs help` marker: what an ended Job
+    /// ended on, and why.
     pub last_step: Option<StepResult>,
     /// `want_id` is still a Want: one fulfilled or cancelled since is gone.
     pub want_open: bool,

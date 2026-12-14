@@ -402,6 +402,11 @@ async fn a_failed_upgrade_keeps_the_held_file_whatever_fails() {
                 }
                 Failure::Full | Failure::ReadOnly => {
                     assert_eq!(job.state, JobState::Failed, "{case}: {steps:#?}");
+                    // #1016: the file matched; only the Placer failed.
+                    assert!(
+                        !steps.iter().any(|s| s.starts_with("matcher Failed")),
+                        "{case}: {steps:#?}"
+                    );
                 }
             }
             assert_eq!(taken, expected, "{case}: {steps:#?}");
