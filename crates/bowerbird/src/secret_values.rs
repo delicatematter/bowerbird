@@ -1,12 +1,12 @@
 //! Invariant 6 at load (#934): a value typed where a Secret's name belongs, in settings.yaml
 //! or a Config item file, is never loaded as a name, answered or logged.
 
-use std::io;
 use std::path::Path;
-use std::sync::{Arc, Mutex};
 
 use bowerbird_core::{CallContext, Caller};
 use serde_json::{Map, Value, json};
+
+use crate::logs::Logs;
 
 /// Made up; each shape a typed secret could take.
 const TYPED: [&str; 3] = [
@@ -23,35 +23,6 @@ async fn call(app: &crate::App, name: &str, input: Value) -> Value {
         .call(context, name, input)
         .await
         .expect("operation answers")
-}
-
-/// Every log line written while it lives, as the console and Sentry get them.
-#[derive(Clone, Default)]
-struct Logs(Arc<Mutex<Vec<u8>>>);
-
-impl Logs {
-    fn text(&self) -> String {
-        String::from_utf8_lossy(&self.0.lock().expect("logs")).into_owned()
-    }
-}
-
-impl io::Write for Logs {
-    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-        self.0.lock().expect("logs").extend_from_slice(bytes);
-        Ok(bytes.len())
-    }
-
-    fn flush(&mut self) -> io::Result<()> {
-        Ok(())
-    }
-}
-
-impl<'a> tracing_subscriber::fmt::MakeWriter<'a> for Logs {
-    type Writer = Self;
-
-    fn make_writer(&'a self) -> Self {
-        self.clone()
-    }
 }
 
 /// Each Secret field's dotted key in settings_get's Fields, and a value set there.
@@ -108,12 +79,7 @@ async fn a_value_in_a_secret_field_of_settings_yaml_is_left_out_at_load() {
             crate::folders::Folders::under(dir.path());
             std::fs::write(settings_file(dir.path()), file_setting(key, typed(value)))
                 .expect("settings.yaml");
-            let logs = Logs::default();
-            let subscriber = tracing_subscriber::fmt()
-                .with_writer(logs.clone())
-                .with_ansi(false)
-                .finish();
-            let guard = tracing::subscriber::set_default(subscriber);
+            let logs = Logs::capture();
             let app = match crate::try_app_in(dir.path(), crate::Keyless::default()) {
                 Ok(app) => app,
                 // A required one left out, as `auth.oidc.client_secret`, stops the start.
@@ -124,13 +90,12 @@ async fn a_value_in_a_secret_field_of_settings_yaml_is_left_out_at_load() {
                     continue;
                 }
             };
-            drop(guard);
+            let logged = logs.finish();
             started += 1;
             assert!(
                 app.saved.running().not_secret_names.contains_key(key),
                 "{key} loaded {value}"
             );
-            let logged = logs.text();
             assert!(logged.contains(key.as_str()), "{key}: {logged}");
             assert!(!logged.contains(value), "{key}: {logged}");
             let all = answered(&app).await;
@@ -193,15 +158,9 @@ async fn a_value_in_a_config_items_secret_field_is_never_answered_or_logged() {
         });
         std::fs::write(indexers.join(format!("{id}.yaml")), item.to_string()).expect("item");
     }
-    let logs = Logs::default();
-    let subscriber = tracing_subscriber::fmt()
-        .with_writer(logs.clone())
-        .with_ansi(false)
-        .finish();
-    let guard = tracing::subscriber::set_default(subscriber);
+    let logs = Logs::capture();
     let app = crate::app_in(dir.path());
-    drop(guard);
-    let logged = logs.text();
+    let logged = logs.finish();
     let all = answered(&app).await;
     for value in TYPED {
         assert!(!logged.contains(value), "{logged}");

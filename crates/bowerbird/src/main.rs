@@ -8,6 +8,8 @@ mod fresh_metadata;
 #[cfg(test)]
 mod lists;
 #[cfg(test)]
+mod logs;
+#[cfg(test)]
 mod new_want_profile;
 #[cfg(test)]
 mod query_plans;
@@ -449,6 +451,7 @@ pub(crate) fn app_keyless(dir: &std::path::Path, keyless: Keyless) -> App {
 /// [`app_keyless`], or why the start refused.
 #[cfg(test)]
 pub(crate) fn try_app_in(dir: &std::path::Path, keyless: Keyless) -> anyhow::Result<App> {
+    logs::install();
     let folders = Folders::under(dir);
     let secrets = Secrets::open(&folders.key, &folders.secrets)?;
     let settings = Loaded::new(Settings::load(&folders.state)?)?.settings;
