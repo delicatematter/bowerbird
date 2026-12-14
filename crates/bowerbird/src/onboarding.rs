@@ -1,4 +1,4 @@
-//! Onboarding's library step (BEHAVIOURS.md 8.12) and removing a Media path (8.13), through
+//! Onboarding's library step (BEHAVIORS.md 8.12) and removing a Media path (8.13), through
 //! the registry.
 
 use std::path::Path;

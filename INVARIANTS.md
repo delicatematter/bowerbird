@@ -1,6 +1,6 @@
 # Invariants
 
-These rules always hold for Bowerbird and are not expected to change. Each is short, has no setting, and can be checked. Behaviour, defaults and preferences are not invariants: they live in the pinned issue "How Bowerbird behaves" (#159) and can change.
+These rules always hold for Bowerbird and are not expected to change. Each is short, has no setting, and can be checked. Behavior, defaults and preferences are not invariants: they live in [`BEHAVIORS.md`](BEHAVIORS.md) and can change.
 
 Only the operator changes this file. A change that breaks one of these is wrong, whatever else it does.
 

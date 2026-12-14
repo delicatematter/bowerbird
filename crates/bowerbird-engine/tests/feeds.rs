@@ -310,7 +310,7 @@ impl Harness {
     }
 }
 
-/// BEHAVIOURS.md 3.1: without a Feed, the daily `missing_search` run searches each missing Part once,
+/// BEHAVIORS.md 3.1: without a Feed, the daily `missing_search` run searches each missing Part once,
 /// one start a minute by default; between runs nothing does, with the comb off.
 #[tokio::test(start_paused = true)]
 async fn without_a_feed_each_missing_search_run_searches_every_missing_part_once() {

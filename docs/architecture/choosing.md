@@ -87,7 +87,7 @@ Numbers are from the [measured timings](https://github.com/delicatematter/bowerb
 | `choose_after`, counted from publish time | taking the first release at once downloads twice when a better one follows minutes later | double downloads fall from 24 to 12 of 53 episodes after 1 h; the 12 left are broadcast shows whose 4K comes 1 to 12 days later, which no wait fixes. Air time is no clock: the first release ranged from 14 days before it to 24 h after |
 | Default 1 hour, films and episodes alike | catches most of both | streaming 1080p and 2160p web episodes land a median 4 min apart, 23 of 25 within 1 h. Films: the copy worth keeping came at the same moment in 9 of 14, within 6 h in 13; 1 h catches 4 of the 6 web doubles, 6 h all of them (28 downloads fall to 22 for 15 films) |
 | Tolerance, and at most one replacement within a level, to get on target | a product decision | re-downloading freely within a level (a 48 h upgrade window) cost 21 more downloads (2 films, 19 episodes) for 18 GB more kept |
-| Nothing outside every level's range is taken, however long the wait | a person reads a Profile and predicts what it fetches (BEHAVIOURS.md, rules.md) | the 120 GB rows above |
+| Nothing outside every level's range is taken, however long the wait | a person reads a Profile and predicts what it fetches (BEHAVIORS.md, rules.md) | the 120 GB rows above |
 | Closest by distance in GB, the larger at equal distance | a product decision | |
 
 ## Considered and dropped

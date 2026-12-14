@@ -1177,7 +1177,7 @@ fn leave_out_settled(
 }
 
 /// A Part left without a live file is no longer wanted until a person answers: `skipped`,
-/// not `missing`, so nothing is fetched by itself (BEHAVIOURS.md 8.4), and its Want reads Needs
+/// not `missing`, so nothing is fetched by itself (BEHAVIORS.md 8.4), and its Want reads Needs
 /// help instead of Done. One `file_gone` Warning per Title; a removed Title's files raise none.
 fn warn_gone(
     connection: &Connection,
@@ -2317,7 +2317,7 @@ mod tests {
     }
 
     /// A file deleted by hand is a question for a person, never a download
-    /// (BEHAVIOURS.md 8.4): its Part is not `missing` again, and the file
+    /// (BEHAVIORS.md 8.4): its Part is not `missing` again, and the file
     /// coming back closes the Warning.
     #[tokio::test]
     async fn a_deleted_file_raises_a_warning_and_is_not_wanted_again() {

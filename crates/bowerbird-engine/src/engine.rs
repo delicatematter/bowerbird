@@ -1754,7 +1754,7 @@ impl Engine {
     }
 
     /// `title_set`, and `want_set` through [`Engine::set_profile`]. A new Profile is in effect
-    /// at once (BEHAVIOURS.md 2.8): a Job collecting for the Title is judged again under it, which
+    /// at once (BEHAVIORS.md 2.8): a Job collecting for the Title is judged again under it, which
     /// chooses now or moves `choose_at`, and what [`search_now`] gives is searched like any
     /// search, through the Indexers' rate limits, not when the comb reaches it. `want_changed`
     /// says what it did when the Title has a Want, `title_changed` otherwise; a call that
@@ -2547,7 +2547,7 @@ impl Engine {
     }
 
     /// Whether the Indexer turned down a link within the last ten minutes: its Jobs wait
-    /// rather than ask again every poll (BEHAVIOURS.md 7.4). Store errors are logged.
+    /// rather than ask again every poll (BEHAVIORS.md 7.4). Store errors are logged.
     async fn turning_down_links(&self, indexer_id: &IndexerId) -> bool {
         let id = indexer_id.clone();
         match self.inner.store.call(move |c| feed::get(c, &id)).await {
@@ -5119,7 +5119,7 @@ fn paths_of(files: &[MediaFile]) -> Vec<LibraryPath> {
     seen.into_iter().map(|(_, path)| path.clone()).collect()
 }
 
-/// BEHAVIOURS.md 8.4: removing with deleting stops whole at an absent Media path of `files`. Going
+/// BEHAVIORS.md 8.4: removing with deleting stops whole at an absent Media path of `files`. Going
 /// ahead would answer files deleted that are not, and drop the rows of files the next scan
 /// finds again.
 fn refuse_absent(guard: &Guard, files: &[MediaFile]) -> Option<OperationError> {

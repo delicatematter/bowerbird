@@ -1,5 +1,5 @@
 // node --test scripts/
-// BEHAVIOURS.md 3.7: a Schedule retimes to any length of time from a minute up.
+// BEHAVIORS.md 3.7: a Schedule retimes to any length of time from a minute up.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { everyError } from "../src/words.ts";

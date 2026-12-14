@@ -1070,7 +1070,7 @@ mod tests {
                 &[6, 7],
                 Err("holds none of the Job's 2 Parts"),
             ),
-            // BEHAVIOURS.md 10.1: no pack while its season still airs.
+            // BEHAVIORS.md 10.1: no pack while its season still airs.
             (
                 "Show.S05.1080p.WEB-DL-G",
                 &[12],

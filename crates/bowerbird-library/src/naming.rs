@@ -12,7 +12,7 @@ use crate::folder_id;
 pub struct NamingError(String);
 
 /// A folder in the Media path that already holds the Title's files. What exists is never
-/// renamed or moved (BEHAVIOURS.md 8.11), so a new file joins it.
+/// renamed or moved (BEHAVIORS.md 8.11), so a new file joins it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ExistingFolder {
     /// Holds the Part's file, or another episode of its season: the new file goes in it.

@@ -9,7 +9,7 @@
 ### A Title stays in the Media path it is in
 **Chose:** a Title with a live file in a Media path gets its next files there, whatever its Tags, the rules, their order or a pick say now.
 **Over:** choosing again for every file.
-**Because:** a Tag edited later would otherwise split a show across Media paths, and Bowerbird never moves what exists (BEHAVIOURS.md 8.11).
+**Because:** a Tag edited later would otherwise split a show across Media paths, and Bowerbird never moves what exists (BEHAVIORS.md 8.11).
 **Revisit if:** people want a re-placement operation that moves a Title.
 
 ### Nothing is placed where no rule says

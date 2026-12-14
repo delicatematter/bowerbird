@@ -9,7 +9,7 @@
 ### A file counts where the source says it is, with no path mapping
 **Chose:** a file is adopted only when the path Radarr or Sonarr reports lies under a Media path as Bowerbird sees it, and is on disk there. Others are counted and the first 20 listed (`outside`, `files_not_found`), never moved.
 **Over:** path mappings, as `qbittorrent.path_mappings` has; moving or copying files into a Media path.
-**Because:** both usually mount the library at the same paths (#101), and Bowerbird never moves what a library holds (BEHAVIOURS.md 8.11).
+**Because:** both usually mount the library at the same paths (#101), and Bowerbird never moves what a library holds (BEHAVIORS.md 8.11).
 **Revisit if:** a Radarr or Sonarr in another container mounts the library elsewhere, so every file shows as outside.
 
 ### A source's root folder picks its Titles' Media path

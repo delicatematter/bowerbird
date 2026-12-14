@@ -1,5 +1,5 @@
 // node --test scripts/
-// BEHAVIOURS.md 3.8: a built-in Tracker is added by picking its name and giving its key.
+// BEHAVIORS.md 3.8: a built-in Tracker is added by picking its name and giving its key.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { newTracker, offeredScripts } from "../src/tracker-add.ts";

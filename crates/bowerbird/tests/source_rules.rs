@@ -136,10 +136,10 @@ fn fn_name(line: &str) -> Option<&str> {
     Some(&rest[..end])
 }
 
-/// What is wrong with each statement of BEHAVIOURS.md: none names a test, or a test or
+/// What is wrong with each statement of BEHAVIORS.md: none names a test, or a test or
 /// file it names is not in the workspace. A statement no test can hold yet says
 /// `Waits on #<issue>`; a struck one (`- ~~**n.n**`) needs neither.
-fn behaviour_faults(
+fn behavior_faults(
     text: &str,
     tests: &BTreeSet<String>,
     exists: impl Fn(&str) -> bool,
@@ -192,17 +192,17 @@ fn behaviour_faults(
     faults
 }
 
-/// BEHAVIOURS.md ties each statement to the tests that hold it (#1216).
+/// BEHAVIORS.md ties each statement to the tests that hold it (#1216).
 #[test]
-fn every_behaviour_names_tests_that_exist() {
+fn every_behavior_names_tests_that_exist() {
     let workspace = workspace();
-    let text = fs::read_to_string(workspace.join("BEHAVIOURS.md")).unwrap();
-    let faults = behaviour_faults(&text, &test_names(), |path| workspace.join(path).is_file());
-    assert!(faults.is_empty(), "BEHAVIOURS.md: {faults:#?}");
+    let text = fs::read_to_string(workspace.join("BEHAVIORS.md")).unwrap();
+    let faults = behavior_faults(&text, &test_names(), |path| workspace.join(path).is_file());
+    assert!(faults.is_empty(), "BEHAVIORS.md: {faults:#?}");
 }
 
 #[test]
-fn behaviour_faults_are_found() {
+fn behavior_faults_are_found() {
     let tests = BTreeSet::from(["a_test".to_owned()]);
     let text = "- **1.1** Held.\n  - Tests: `a_test`; `ui/x.test.ts`\n\
         - **1.2** Waits.\n  - Waits on #456: a local run\n\
@@ -212,7 +212,7 @@ fn behaviour_faults_are_found() {
         - **1.6** No number.\n  - Waits on #\n\
         - **1.1** Twice.\n  - Tests: `a_test`\n";
     assert_eq!(
-        behaviour_faults(text, &tests, |path| path == "ui/x.test.ts"),
+        behavior_faults(text, &tests, |path| path == "ui/x.test.ts"),
         [
             "1.4: names no test and waits on no issue",
             "1.5: no test `a_tset` in the workspace",
@@ -220,7 +220,7 @@ fn behaviour_faults_are_found() {
             "1.1: numbered twice",
         ]
     );
-    assert!(test_names().contains("behaviour_faults_are_found"));
+    assert!(test_names().contains("behavior_faults_are_found"));
 }
 
 #[test]
@@ -432,7 +432,7 @@ fn indexer_requests_go_through_the_rate_limit() {
 }
 
 /// Downloads are torrents through qBittorrent only. A heuristic: an `impl` split across
-/// lines is missed (BEHAVIOURS.md 10.3, #1247).
+/// lines is missed (BEHAVIORS.md 10.3, #1247).
 #[test]
 fn qbittorrent_is_the_only_download_client() {
     let mut clients = Vec::new();

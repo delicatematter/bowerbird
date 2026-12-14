@@ -5,7 +5,7 @@ One static Rust binary that finds, fetches and files media. It replaces Prowlarr
 - Design: [issue #1](https://github.com/delicatematter/bowerbird/issues/1)
 - Architecture notes: [`docs/architecture/`](docs/architecture/README.md)
 - Metrics and example alerts: [`docs/metrics.md`](docs/metrics.md)
-- How Bowerbird behaves, each statement with its tests: [`BEHAVIOURS.md`](BEHAVIOURS.md)
+- How Bowerbird behaves, each statement with its tests: [`BEHAVIORS.md`](BEHAVIORS.md)
 - Which test holds each invariant: [`docs/invariants-tests.md`](docs/invariants-tests.md)
 
 ## Hard rules
@@ -20,8 +20,8 @@ Only a human adds, changes or removes a rule here. An agent that thinks a rule i
 
 ## Approach
 
-- **[`INVARIANTS.md`](INVARIANTS.md) is what always holds.** Only a human changes it. Read it before designing; a pull request that breaks one is wrong. An invariant is a short rule with no setting that never changes; behaviour, which can change, is in [`BEHAVIOURS.md`](BEHAVIOURS.md).
-- **A behaviour change edits [`BEHAVIOURS.md`](BEHAVIOURS.md) in the same pull request**, so the change and its statement are reviewed together. Each statement names its tests, and a test fails when one names none or names one that is gone.
+- **[`INVARIANTS.md`](INVARIANTS.md) is what always holds.** Only a human changes it. Read it before designing; a pull request that breaks one is wrong. An invariant is a short rule with no setting that never changes; behaviour, which can change, is in [`BEHAVIORS.md`](BEHAVIORS.md).
+- **A behaviour change edits [`BEHAVIORS.md`](BEHAVIORS.md) in the same pull request**, so the change and its statement are reviewed together. Each statement names its tests, and a test fails when one names none or names one that is gone.
 - **Write so a person gets it on the first read.** Read [`docs/conventions/writing.md`](docs/conventions/writing.md) before you write anything a person reads: page text, tooltips, descriptions, errors, docs, issues, pull requests, commits.
 - **Write down the trade-off and the why.** Every decision that shapes the code gets its reason recorded. What and how are evident from the code; leave them out.
 - **Architecture notes stay very lean.** Agents write them for agents, to guide future changes. They never restate the code. Rules for them: [`docs/architecture/README.md`](docs/architecture/README.md).

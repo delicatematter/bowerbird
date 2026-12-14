@@ -3,6 +3,8 @@
 Write so a person gets it on the first read. This goes for page text, tooltips, settings and operation descriptions, error messages, docs, issues, pull requests and commit messages.
 
 
+File names and text are American English: behavior, color, catalog.
+
 ## The rules
 
 1. **Say the one thing that matters. Cut the rest.** A tooltip is one short line, 60 characters at most, one sentence, no semicolon. Edge cases, exceptions and how it works inside go in the docs, not the tooltip. A Rust doc comment's first paragraph is its tooltip. Detail an agent needs goes in a later paragraph, after a blank `///` line.

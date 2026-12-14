@@ -3329,7 +3329,7 @@ pub fn missing_of(connection: &Connection, title_id: &TitleId) -> Result<Vec<Par
 
 /// Every `available` Part whose Title's Want is open: what the comb and a Feed may upgrade.
 /// Only a Want looks for better. Not while the Title's `file_gone` is open: the gone file
-/// reopened the Want, and nothing downloads until a person answers (BEHAVIOURS.md 8.4).
+/// reopened the Want, and nothing downloads until a person answers (BEHAVIORS.md 8.4).
 pub fn available(connection: &Connection) -> Result<Vec<WantedPart>, StoreError> {
     wanted(
         connection,
@@ -4671,7 +4671,7 @@ mod tests {
         all.into_iter().skip(after).collect()
     }
 
-    /// BEHAVIOURS.md 1.8: a film is always exactly one of in the Library, wanted, or neither.
+    /// BEHAVIORS.md 1.8: a film is always exactly one of in the Library, wanted, or neither.
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     enum Where {
         Library,

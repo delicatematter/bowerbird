@@ -2,7 +2,7 @@
 
 Each invariant in [`INVARIANTS.md`](../INVARIANTS.md), and the Aims, with the code that makes it true and the test that fails when it breaks. **Mutated** names the change made to that code to watch the test fail; a test that still passes with the behaviour removed proves nothing. Rows without one were checked by reading the test. Audited on main at caa8ec1 (#307).
 
-A change that moves one of these updates its row. Behaviour statements and their tests are in [`BEHAVIOURS.md`](../BEHAVIOURS.md).
+A change that moves one of these updates its row. Behaviour statements and their tests are in [`BEHAVIORS.md`](../BEHAVIORS.md).
 
 ## Invariants
 

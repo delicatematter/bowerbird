@@ -1,5 +1,5 @@
 // node --test scripts/
-// BEHAVIOURS.md 8.14: a film or show matched to the wrong one is matched again from its page.
+// BEHAVIORS.md 8.14: a film or show matched to the wrong one is matched again from its page.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { offersRematch, rematchInput } from "../src/rematch.ts";

@@ -1,8 +1,8 @@
 //! #1000: what a scan finds on disk is fetched only through a Want. A file a person deleted
 //! fetches nothing until its `file_gone` is answered, whatever the Title's Want, which reads
-//! Needs help meanwhile (BEHAVIOURS.md 8.4, #1223);
+//! Needs help meanwhile (BEHAVIORS.md 8.4, #1223);
 //! a Title with no Want, or one set never to upgrade, is never searched and takes nothing
-//! from a Feed (BEHAVIOURS.md 8.8). Real scans and the real Placer over a temp folder.
+//! from a Feed (BEHAVIORS.md 8.8). Real scans and the real Placer over a temp folder.
 #![allow(
     clippy::unwrap_used,
     reason = "test helpers, outside #[test] functions"
@@ -334,7 +334,7 @@ async fn a_film_with_no_want_is_never_searched_before_or_after_its_file_goes() {
 }
 
 /// The `adopted_profile` scan gives a matched film its one Want, done at once: never
-/// searched, and a higher Level from a Feed is taken (BEHAVIOURS.md 8.8).
+/// searched, and a higher Level from a Feed is taken (BEHAVIORS.md 8.8).
 #[tokio::test(start_paused = true)]
 async fn adopted_profile_gives_a_done_want_from_a_scan_that_a_feed_upgrades() {
     let h = Harness::new();
