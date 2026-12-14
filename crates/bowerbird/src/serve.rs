@@ -15,7 +15,7 @@ use bowerbird_core::{Mode, Nudge, Registry};
 use bowerbird_engine::Engine;
 use bowerbird_events::Outlets;
 use bowerbird_indexers::Indexers;
-use bowerbird_mcp::McpServer;
+use bowerbird_mcp::{ConfigPointers, McpServer};
 use bowerbird_observability::{Observability, ScrapeRecorder, SetGauges, track_requests};
 use bowerbird_schedules::Schedules;
 use bowerbird_settings::{SavedSettings, SettingsSection};
@@ -61,6 +61,7 @@ pub struct Workers {
 #[allow(clippy::too_many_arguments, reason = "what `run` built, passed once")]
 pub async fn serve(
     registry: Arc<Registry>,
+    config_pointers: &ConfigPointers,
     auth: Auth,
     store: Store,
     outlets: &Outlets,
@@ -80,7 +81,7 @@ pub async fn serve(
         indexers,
         live_streams: Arc::new(outlets.live_streams()),
     }));
-    let router = router(registry, auth, outlets, store, metrics);
+    let router = router(registry, config_pointers, auth, outlets, store, metrics);
     let listener = TcpListener::bind(listen)
         .await
         .with_context(|| format!("binding {listen}"))?;
@@ -151,25 +152,36 @@ async fn count_down(nudge: impl Fn(Nudge), at: Instant) {
 /// routes and the UI's files: a scraper and the kubelet have no credentials.
 fn router(
     registry: Arc<Registry>,
+    config_pointers: &ConfigPointers,
     auth: Auth,
     outlets: &Outlets,
     store: Store,
     metrics: Router,
 ) -> Router {
-    surfaces(registry, auth.clone(), outlets.live_router(auth))
-        .merge(metrics)
-        .merge(probes(store))
-        .layer(middleware::from_fn(track_requests))
+    surfaces(
+        registry,
+        config_pointers,
+        auth.clone(),
+        outlets.live_router(auth),
+    )
+    .merge(metrics)
+    .merge(probes(store))
+    .layer(middleware::from_fn(track_requests))
 }
 
 /// REST and the Live stream behind a Session or Token, MCP behind a Token, the sign-in
 /// routes, and the UI. The UI's files are served to anyone: they hold no data, and the app
 /// shows setup or sign-in until it may call.
-fn surfaces(registry: Arc<Registry>, auth: Auth, live: Router) -> Router {
+fn surfaces(
+    registry: Arc<Registry>,
+    config_pointers: &ConfigPointers,
+    auth: Auth,
+    live: Router,
+) -> Router {
     let mcp = Router::new()
         .nest_service(
             bowerbird_auth::MCP_PATH,
-            McpServer::new(Arc::clone(&registry)).http_service(),
+            McpServer::new(Arc::clone(&registry), config_pointers).http_service(),
         )
         .layer(middleware::from_fn_with_state(
             auth.clone(),
@@ -422,10 +434,18 @@ mod tests {
             auth,
             outlets,
             store,
+            config_pointers,
             ..
         } = crate::app_in(dir.path());
         let registry = Arc::new(registry);
-        let router = super::router(Arc::clone(&registry), auth, &outlets, store, Router::new());
+        let router = super::router(
+            Arc::clone(&registry),
+            &config_pointers,
+            auth,
+            &outlets,
+            store,
+            Router::new(),
+        );
         (router, registry)
     }
 
@@ -811,6 +831,15 @@ mod tests {
         // #1265: the list leaves out `additionalProperties: false`; a call still refuses
         // an unknown key by name.
         assert!(!list.to_string().contains("additionalProperties\":false"));
+        // #1367: an embedded Config item points to config_schema.
+        let indexer_test = tools
+            .iter()
+            .find(|tool| tool.get("name") == Some(&json!("indexer_test")));
+        let input = indexer_test.map(|tool| tool["inputSchema"].to_string());
+        assert!(
+            input.is_some_and(|input| input.contains("config_schema describes kind `tracker`")),
+            "{list}"
+        );
         let arguments =
             json!({"name": "config_list", "arguments": {"kind": "tracker", "colour": 1}});
         let (_, call) = mcp_answer(
@@ -912,9 +941,17 @@ mod tests {
             outlets,
             store,
             saved,
+            config_pointers,
             ..
         } = crate::app_in(dir.path());
-        let router = super::router(Arc::new(registry), auth, &outlets, store, Router::new());
+        let router = super::router(
+            Arc::new(registry),
+            &config_pointers,
+            auth,
+            &outlets,
+            store,
+            Router::new(),
+        );
         let session = session_of(&router, "ada@example.com").await;
         let save = |values: serde_json::Value| {
             let path = format!("{}/settings_save", bowerbird_rest::OPERATIONS_PATH);

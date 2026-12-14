@@ -309,6 +309,14 @@ impl Config {
             .collect()
     }
 
+    /// Each kind by its type's schema name, as it appears in another type's `$defs`.
+    pub(crate) fn kinds_by_type(&self) -> BTreeMap<String, &'static str> {
+        self.kinds
+            .iter()
+            .map(|(key, kind)| (kind.type_name(), *key))
+            .collect()
+    }
+
     pub fn schema(&self, kind: &str) -> Result<Value, ConfigError> {
         Ok(self.lookup(kind)?.schema())
     }
@@ -653,6 +661,7 @@ impl Config {
 /// A kind with its Rust type erased, so the operations can take its key as a string.
 trait AnyKind: Send + Sync {
     fn folder(&self) -> &'static str;
+    fn type_name(&self) -> String;
     fn schema(&self) -> Value;
     fn check(&self, id: &ConfigItemId, item: &Value) -> Vec<ValidationError>;
     /// [`Self::check`], and the kind's save-only check against `before`, the file it replaces.
@@ -797,6 +806,10 @@ fn value_at<'a>(item: &'a Value, path: &serde_path_to_error::Path) -> Option<&'a
 impl<K: ConfigKind> AnyKind for TypedKind<K> {
     fn folder(&self) -> &'static str {
         K::FOLDER
+    }
+
+    fn type_name(&self) -> String {
+        K::schema_name().into_owned()
     }
 
     fn schema(&self) -> Value {

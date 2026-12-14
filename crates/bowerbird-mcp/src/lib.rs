@@ -21,14 +21,24 @@ use serde_json::{Value, json};
 /// one, `initialize` too: this revision has no handshake.
 pub const SERVED: ProtocolVersion = ProtocolVersion::V_2026_07_28;
 
+mod lean;
+
+pub use lean::ConfigPointers;
+
 #[derive(Debug, Clone)]
 pub struct McpServer {
     registry: Arc<Registry>,
+    /// Built once: `get_tool` runs on every call.
+    tools: Arc<Vec<Tool>>,
 }
 
 impl McpServer {
-    pub fn new(registry: Arc<Registry>) -> Self {
-        Self { registry }
+    pub fn new(registry: Arc<Registry>, pointers: &ConfigPointers) -> Self {
+        let tools = registry.iter().map(|spec| tool(spec, pointers)).collect();
+        Self {
+            registry,
+            tools: Arc::new(tools),
+        }
     }
 
     /// Mount under `/mcp` behind the layer that puts a [`Caller`] in request extensions.
@@ -51,28 +61,11 @@ impl McpServer {
 
 /// No output schema: it was four fifths of `tools/list` (#859), and the answer's JSON
 /// names its own fields. `GET /api/v1/operations/<name>` serves it.
-fn tool(spec: &OperationSpec) -> Tool {
+fn tool(spec: &OperationSpec, pointers: &ConfigPointers) -> Tool {
     let mut input = (*spec.input_schema).clone();
-    allow_unknown_keys(&mut input);
+    lean::lean(&mut input, pointers);
     Tool::new(spec.name, spec.description, Arc::new(input))
         .with_annotations(ToolAnnotations::new().read_only(spec.read_only))
-}
-
-/// Drops every `"additionalProperties": false` (#1265): about 2.5 KB of `tools/list`, and a
-/// call with an unknown key is still refused, naming it.
-fn allow_unknown_keys(schema: &mut serde_json::Map<String, Value>) {
-    if schema.get("additionalProperties") == Some(&Value::Bool(false)) {
-        schema.remove("additionalProperties");
-    }
-    schema.values_mut().for_each(drop_in);
-}
-
-fn drop_in(value: &mut Value) {
-    match value {
-        Value::Object(object) => allow_unknown_keys(object),
-        Value::Array(all) => all.iter_mut().for_each(drop_in),
-        _ => {}
-    }
 }
 
 /// The answer once, as JSON text: what clients hand the model. `structuredContent` would
@@ -127,14 +120,12 @@ impl ServerHandler for McpServer {
         _request: Option<PaginatedRequestParams>,
         _context: RequestContext<RoleServer>,
     ) -> Result<ListToolsResult, ErrorData> {
-        Ok(ListToolsResult::with_all_items(
-            self.registry.iter().map(tool).collect(),
-        ))
+        Ok(ListToolsResult::with_all_items(self.tools.to_vec()))
     }
 
     // The HTTP transport validates `Mcp-Name`/`Mcp-Param-*` headers against this.
     fn get_tool(&self, name: &str) -> Option<Tool> {
-        self.registry.get(name).map(tool)
+        self.tools.iter().find(|tool| tool.name == name).cloned()
     }
 
     async fn call_tool(

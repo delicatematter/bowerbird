@@ -71,6 +71,20 @@ pub struct ConfigSchemaOutput {
 
 pub struct ConfigSchema(Config);
 
+impl Config {
+    /// Each kind's type by its schema name, as another type's `$defs` holds it, mapped to
+    /// a description that sends the reader to [`ConfigSchema`] (#1367).
+    pub fn config_schema_pointers(&self) -> BTreeMap<String, String> {
+        self.kinds_by_type()
+            .into_iter()
+            .map(|(name, kind)| {
+                let pointer = format!("{} describes kind `{kind}`.", ConfigSchema::NAME);
+                (name, pointer)
+            })
+            .collect()
+    }
+}
+
 impl Operation for ConfigSchema {
     const NAME: &'static str = "config_schema";
     const DESCRIPTION: &'static str = "JSON Schema and Fields of a Config kind's items, or of every kind. Each item is one YAML file, config/<folder>/<id>.yaml, that Bowerbird writes: change one only by sending it whole in settings_save's `config`, never on disk.";

@@ -1,0 +1,323 @@
+//! A tool's input schema as `tools/list` carries it: an agent pays for every byte in each
+//! session, so what it can read elsewhere, or what says nothing, goes (#1367). A call is
+//! still checked against the full type, and `GET /api/v1/operations/<name>` serves the
+//! schema whole.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use serde_json::{Map, Value, json};
+
+const DEFS: &str = "$defs";
+const REF: &str = "$ref";
+const DEF_PREFIX: &str = "#/$defs/";
+
+/// The description that replaces a `$defs` entry, by its schema name; built by
+/// `Config::config_schema_pointers`. A plain lookup, not a vocabulary concept.
+pub type ConfigPointers = BTreeMap<String, String>;
+
+pub fn lean(schema: &mut Map<String, Value>, pointers: &ConfigPointers) {
+    allow_unknown_keys(schema);
+    point_to_config_schema(schema, pointers);
+    inline_single_use(schema);
+    drop_null_options(schema);
+}
+
+/// Drops every `"additionalProperties": false` (#1265): a call with an unknown key is still
+/// refused, naming it.
+fn allow_unknown_keys(schema: &mut Map<String, Value>) {
+    if schema.get("additionalProperties") == Some(&Value::Bool(false)) {
+        schema.remove("additionalProperties");
+    }
+    for value in schema.values_mut() {
+        each_object(value, &mut allow_unknown_keys);
+    }
+}
+
+/// A Config item an input embeds (`indexer_test`'s `tracker`, `profile_check`'s `draft`)
+/// is described by `config_schema`, as `settings_save`'s `item` already is.
+fn point_to_config_schema(schema: &mut Map<String, Value>, pointers: &ConfigPointers) {
+    let Some(Value::Object(defs)) = schema.get_mut(DEFS) else {
+        return;
+    };
+    for (name, def) in defs.iter_mut() {
+        if let Some(pointer) = pointers.get(name) {
+            *def = json!({"description": pointer});
+        }
+    }
+}
+
+/// A definition referenced once is written where it is used. Drops the definitions
+/// [`point_to_config_schema`] left unreachable.
+fn inline_single_use(schema: &mut Map<String, Value>) {
+    drop_unreachable_defs(schema);
+    let Some(Value::Object(mut defs)) = schema.remove(DEFS) else {
+        return;
+    };
+    let mut uses = BTreeMap::<String, usize>::new();
+    let mut root = Value::Object(std::mem::take(schema));
+    let all = defs.values().chain([&root]);
+    for value in all {
+        for name in refs(value) {
+            *uses.entry(name).or_default() += 1;
+        }
+    }
+    // Every definition left is reachable from the root, so one used once is not on a
+    // cycle and expanding it ends.
+    let single: Map<String, Value> = defs
+        .iter()
+        .filter(|(name, _)| uses.get(*name) == Some(&1))
+        .map(|(name, def)| (name.clone(), def.clone()))
+        .collect();
+    defs.retain(|name, _| !single.contains_key(name));
+    expand(&mut root, &single);
+    for def in defs.values_mut() {
+        expand(def, &single);
+    }
+    if let Value::Object(root) = root {
+        *schema = root;
+    }
+    if !defs.is_empty() {
+        schema.insert(DEFS.to_owned(), Value::Object(defs));
+    }
+}
+
+/// An optional property's `anyOf: [T, {"type": "null"}]` becomes `T`: serde reads null as
+/// absent, and leaving the property out already says it is optional. A required one keeps
+/// its null.
+fn drop_null_options(schema: &mut Map<String, Value>) {
+    let required: BTreeSet<String> = match schema.get("required") {
+        Some(Value::Array(names)) => names
+            .iter()
+            .filter_map(Value::as_str)
+            .map(str::to_owned)
+            .collect(),
+        _ => BTreeSet::new(),
+    };
+    if let Some(Value::Object(properties)) = schema.get_mut("properties") {
+        for (name, property) in properties.iter_mut() {
+            if let Value::Object(property) = property
+                && !required.contains(name)
+            {
+                unwrap_null_option(property);
+            }
+        }
+    }
+    for value in schema.values_mut() {
+        each_object(value, &mut drop_null_options);
+    }
+}
+
+fn unwrap_null_option(property: &mut Map<String, Value>) {
+    let Some(Value::Array(any_of)) = property.get("anyOf") else {
+        return;
+    };
+    let [Value::Object(some), null] = any_of.as_slice() else {
+        return;
+    };
+    if *null != json!({"type": "null"}) {
+        return;
+    }
+    let some = some.clone();
+    property.remove("anyOf");
+    merge(property, some);
+}
+
+/// `{"$ref": X, ..}` takes X's own keys; where both describe it, the use's description
+/// comes first.
+fn expand(value: &mut Value, single: &Map<String, Value>) {
+    match value {
+        Value::Object(object) => {
+            let name = object
+                .get(REF)
+                .and_then(Value::as_str)
+                .and_then(|reference| reference.strip_prefix(DEF_PREFIX));
+            if let Some(Value::Object(def)) = name.and_then(|name| single.get(name)) {
+                let mut def = Value::Object(def.clone());
+                expand(&mut def, single);
+                object.remove(REF);
+                if let Value::Object(def) = def {
+                    merge(object, def);
+                }
+            } else {
+                for child in object.values_mut() {
+                    expand(child, single);
+                }
+            }
+        }
+        Value::Array(all) => {
+            for child in all {
+                expand(child, single);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// `into` keeps its own keys; descriptions on both are joined, `into`'s first.
+fn merge(into: &mut Map<String, Value>, from: Map<String, Value>) {
+    for (key, value) in from {
+        match (key.as_str(), into.get_mut(&key), value) {
+            ("description", Some(Value::String(mine)), Value::String(theirs)) => {
+                mine.push(' ');
+                mine.push_str(&theirs);
+            }
+            (_, Some(_), _) => {}
+            (_, None, value) => {
+                into.insert(key, value);
+            }
+        }
+    }
+}
+
+fn drop_unreachable_defs(schema: &mut Map<String, Value>) {
+    let Some(Value::Object(defs)) = schema.remove(DEFS) else {
+        return;
+    };
+    let mut reached = BTreeSet::new();
+    let mut next: Vec<String> = schema.values().flat_map(refs).collect();
+    while let Some(name) = next.pop() {
+        if let Some(def) = defs.get(&name)
+            && reached.insert(name)
+        {
+            next.extend(refs(def));
+        }
+    }
+    let defs: Map<String, Value> = defs
+        .into_iter()
+        .filter(|(name, _)| reached.contains(name))
+        .collect();
+    if !defs.is_empty() {
+        schema.insert(DEFS.to_owned(), Value::Object(defs));
+    }
+}
+
+/// The definitions `value` references, once per reference.
+fn refs(value: &Value) -> Vec<String> {
+    match value {
+        Value::Object(object) => {
+            let own = object
+                .get(REF)
+                .and_then(Value::as_str)
+                .and_then(|reference| reference.strip_prefix(DEF_PREFIX))
+                .map(str::to_owned);
+            own.into_iter()
+                .chain(object.values().flat_map(refs))
+                .collect()
+        }
+        Value::Array(all) => all.iter().flat_map(refs).collect(),
+        _ => Vec::new(),
+    }
+}
+
+fn each_object(value: &mut Value, apply: &mut impl FnMut(&mut Map<String, Value>)) {
+    match value {
+        Value::Object(object) => apply(object),
+        Value::Array(all) => {
+            for child in all {
+                each_object(child, apply);
+            }
+        }
+        _ => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn leaned(mut schema: Value, pointers: &ConfigPointers) -> Value {
+        let Value::Object(object) = &mut schema else {
+            panic!("an object");
+        };
+        lean(object, pointers);
+        schema
+    }
+
+    #[test]
+    fn a_definition_used_once_is_inlined_and_one_used_twice_stays() {
+        let schema = json!({
+            "type": "object",
+            "properties": {
+                "scope": {"$ref": "#/$defs/Scope", "description": "What it covers."},
+                "a": {"$ref": "#/$defs/Kind"},
+                "b": {"$ref": "#/$defs/Kind"},
+            },
+            "$defs": {
+                "Scope": {
+                    "description": "Parts of a Title.",
+                    "type": "object",
+                    "properties": {"part": {"$ref": "#/$defs/Part"}},
+                },
+                "Part": {"type": "integer", "minimum": 1},
+                "Kind": {"enum": ["film", "show"]},
+                "Unused": {"type": "string"},
+            },
+        });
+        assert_eq!(
+            leaned(schema, &ConfigPointers::new()),
+            json!({
+                "type": "object",
+                "properties": {
+                    "scope": {
+                        "description": "What it covers. Parts of a Title.",
+                        "type": "object",
+                        "properties": {"part": {"type": "integer", "minimum": 1}},
+                    },
+                    "a": {"$ref": "#/$defs/Kind"},
+                    "b": {"$ref": "#/$defs/Kind"},
+                },
+                "$defs": {"Kind": {"enum": ["film", "show"]}},
+            })
+        );
+    }
+
+    #[test]
+    fn an_optional_null_goes_and_a_required_one_stays() {
+        let schema = json!({
+            "type": "object",
+            "required": ["must"],
+            "properties": {
+                "may": {"anyOf": [{"type": "string"}, {"type": "null"}], "description": "Maybe."},
+                "must": {"anyOf": [{"type": "string"}, {"type": "null"}]},
+                "both": {"type": ["boolean", "null"], "description": "null: both."},
+            },
+        });
+        assert_eq!(
+            leaned(schema, &ConfigPointers::new()),
+            json!({
+                "type": "object",
+                "required": ["must"],
+                "properties": {
+                    "may": {"type": "string", "description": "Maybe."},
+                    "must": {"anyOf": [{"type": "string"}, {"type": "null"}]},
+                    "both": {"type": ["boolean", "null"], "description": "null: both."},
+                },
+            })
+        );
+    }
+
+    #[test]
+    fn a_config_item_points_to_config_schema() {
+        let schema = json!({
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+                "draft": {"anyOf": [{"$ref": "#/$defs/Profile"}, {"type": "null"}]},
+            },
+            "$defs": {
+                "Profile": {"type": "object", "properties": {"level": {"$ref": "#/$defs/Level"}}},
+                "Level": {"type": "string"},
+            },
+        });
+        let pointers = ConfigPointers::from([("Profile".to_owned(), "See profile.".to_owned())]);
+        assert_eq!(
+            leaned(schema, &pointers),
+            json!({
+                "type": "object",
+                "properties": {
+                    "draft": {"description": "See profile."},
+                },
+            })
+        );
+    }
+}

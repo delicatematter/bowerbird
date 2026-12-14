@@ -87,6 +87,8 @@ struct App {
     saved: Arc<bowerbird_settings::SavedSettings>,
     /// Shadow's poller; none in Active.
     compare: Option<bowerbird_compare::Poller>,
+    /// What MCP's tool list says in place of an embedded Config item.
+    config_pointers: bowerbird_mcp::ConfigPointers,
 }
 
 /// Every crate with operations exposes `register`; add one line here per crate, passing
@@ -302,6 +304,7 @@ fn app(
         store,
         saved,
         compare,
+        config_pointers: config.config_schema_pointers(),
     })
 }
 
@@ -482,6 +485,7 @@ async fn run() -> anyhow::Result<Exit> {
         store,
         saved,
         compare,
+        config_pointers,
     } = tokio::task::spawn_blocking({
         let mode = serve.mode;
         move || {
@@ -502,6 +506,7 @@ async fn run() -> anyhow::Result<Exit> {
     }
     serve::serve(
         Arc::new(registry),
+        &config_pointers,
         auth,
         store,
         &outlets,
