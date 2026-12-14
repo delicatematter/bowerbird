@@ -1,5 +1,4 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
-use std::sync::Arc;
 use std::time::Duration;
 
 use bowerbird_core::id::{
@@ -24,13 +23,10 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::download_settings::DownloadSettings;
-use crate::engine::{
-    Changed, Engine, judge_held, judged_of, wanting_a_higher_level, wanting_better,
-};
+use crate::engine::{Changed, Engine, judge_held, wanting_a_higher_level, wanting_better};
 use crate::feed::Feed;
 use crate::job::{self, Job, JobRow, JobState, StepResult};
 use crate::match_attempt::{self, MatchAttempt};
-use crate::plugins::has_indexer;
 use crate::refusal::{self, Refusal};
 use crate::seeding;
 
@@ -55,12 +51,12 @@ pub fn register(
         .register(TitleList {
             store: store.clone(),
             library_config: engine.inner.library_config.clone(),
-            served: served(engine),
+            served: engine.served(),
             profiles: engine.inner.plugins.profiles.clone(),
         })?
         .register(TitleGet {
             store: store.clone(),
-            served: served(engine),
+            served: engine.served(),
             profiles: engine.inner.plugins.profiles.clone(),
         })?
         .register(FeedList {
@@ -839,16 +835,6 @@ pub struct TitleListOutput {
 pub struct MediaPathTitles {
     pub media_path_id: MediaPathId,
     pub titles: u32,
-}
-
-/// What `title_list` and `title_get` serve a Want's state with, as `want_list` does.
-fn served(engine: &Engine) -> Served {
-    let plugins = &engine.inner.plugins;
-    Served {
-        unplaceable_of: unplaceable_of(engine.inner.library_config.clone()),
-        has_indexer: has_indexer(Arc::clone(&plugins.indexers)),
-        judged_of: judged_of(plugins.profiles.clone()),
-    }
 }
 
 pub struct TitleList {

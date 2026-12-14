@@ -1093,6 +1093,18 @@ impl Engine {
         Ok(due.into_iter().map(|(_, id)| id).zip(starts).collect())
     }
 
+    /// What every page's Want read serves a Want's state with (`want::with_state`).
+    pub fn served(&self) -> want::Served {
+        let plugins = &self.inner.plugins;
+        want::Served {
+            unplaceable_of: bowerbird_library::media_path_storage::unplaceable_of(
+                self.inner.library_config.clone(),
+            ),
+            has_indexer: crate::plugins::has_indexer(Arc::clone(&plugins.indexers)),
+            judged_of: judged_of(plugins.profiles.clone()),
+        }
+    }
+
     /// [`Engine::match_due`] for the Want reads, which the store area registers.
     pub fn match_at_of(&self) -> want::MatchAtOf {
         let engine = self.clone();

@@ -206,13 +206,7 @@ fn app(
         library_config.clone(),
         statting.clone(),
     );
-    let served = bowerbird_store::want::Served {
-        unplaceable_of: bowerbird_library::media_path_storage::unplaceable_of(
-            library_config.clone(),
-        ),
-        has_indexer: bowerbird_engine::has_indexer(Arc::clone(&indexers)),
-        judged_of: bowerbird_engine::judged_of(profiles.clone()),
-    };
+    let served = engine.served();
     bowerbird_metadata::register(
         &mut registry,
         &metadata_source,

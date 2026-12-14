@@ -2413,13 +2413,7 @@ async fn with_no_indexer_operations_say_why_nothing_is_searched() {
             &h.bus,
             &h.plugins.profiles,
             h.library_config.config(),
-            &bowerbird_store::want::Served {
-                unplaceable_of: bowerbird_library::media_path_storage::unplaceable_of(
-                    h.library_config.clone(),
-                ),
-                has_indexer: bowerbird_engine::has_indexer(Arc::clone(&indexers)),
-                judged_of: bowerbird_engine::judged_of(h.plugins.profiles.clone()),
-            },
+            &engine.served(),
             &bowerbird_engine::indexer_priorities_of(indexers.clone()),
             bowerbird_auth::NEW_WANT_PROFILES,
             &engine.set_profile_of(),
