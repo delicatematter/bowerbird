@@ -23,6 +23,7 @@ use bowerbird_core::{PartState, Release, WarningKind};
 use bowerbird_engine::{Engine, Indexers, Plugins};
 use bowerbird_library::{
     LibraryConfig, LibraryScan, LibraryScanInput, LibraryScanOutput, MediaPathScan, OwnFolders,
+    ScanRefusalCause,
 };
 use bowerbird_placer::FilePlacer;
 use common::World;
@@ -219,8 +220,13 @@ impl Lib {
 
     /// Each of the four's row, in order.
     async fn kept(&self) -> Vec<Kept> {
+        self.kept_of(&[0, 1, 2, 3]).await
+    }
+
+    /// The row of each of `which` of the four, in order.
+    async fn kept_of(&self, which: &[usize]) -> Vec<Kept> {
         let mut kept = Vec::new();
-        for (media_path, path) in &self.at {
+        for (media_path, path) in which.iter().map(|&w| &self.at[w]) {
             let (media_path, path) = (MediaPathId::new(*media_path), path.clone());
             let row = self
                 .store
@@ -245,6 +251,53 @@ impl Lib {
             });
         }
         kept
+    }
+
+    /// Paths whose live row reads not found.
+    async fn not_found(&self) -> Vec<String> {
+        self.store
+            .call(|c| {
+                let mut statement = c.prepare(
+                    "SELECT path FROM media_file WHERE json_extract(body, '$.not_found') = 1
+                     ORDER BY path",
+                )?;
+                let rows = statement.query_map([], |row| row.get(0))?;
+                Ok(rows.collect::<Result<Vec<String>, _>>()?)
+            })
+            .await
+            .unwrap()
+    }
+
+    /// Every Part's state and every Want's done time, then each Job's
+    /// `[id, state, placed]` as `job_list` serves it: what a pairing must leave as it was.
+    async fn standing(&self) -> (Vec<(String, String)>, serde_json::Value) {
+        let states = self
+            .store
+            .call(|c| {
+                let mut statement = c.prepare(
+                    "SELECT id, json_extract(body, '$.state') FROM part
+                     UNION ALL
+                     SELECT id, coalesce(json_extract(body, '$.done_at'), 'open') FROM want
+                     ORDER BY 1",
+                )?;
+                let rows = statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
+                Ok(rows.collect::<Result<Vec<(String, String)>, _>>()?)
+            })
+            .await
+            .unwrap();
+        let mut registry = bowerbird_core::Registry::default();
+        bowerbird_engine::register(&mut registry, &self.engine, &self.store).unwrap();
+        let context = bowerbird_core::CallContext {
+            caller: bowerbird_core::Caller::User(bowerbird_core::id::UserId::generate()),
+        };
+        let listed = registry.call(context, "job_list", json!({})).await.unwrap();
+        let placed = listed["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|job| json!([job["id"], job["state"], job["placed"]]))
+            .collect();
+        (states, placed)
     }
 
     /// Every Event's name since `events` subscribed.
@@ -378,6 +431,70 @@ async fn a_moved_or_renamed_file_keeps_its_record() {
         (0, 0, 4),
         "{again:#?}"
     );
+}
+
+/// #1438, design #1219: "Under a refusal, pairs found and Not found marks are kept. Nothing
+/// becomes gone and nothing is adopted." The placed film and episode are renamed while the
+/// adopted film is away, which alone is past `max_gone`. The scan is refused, yet both
+/// records follow their files. Once the adopted film is back, a scan changes nothing more.
+#[tokio::test(start_paused = true)]
+async fn a_file_paired_during_a_refused_scan_keeps_its_record() {
+    let mut lib = Lib::new(10).await;
+    let before = lib.kept().await;
+    let standing = lib.standing().await;
+    assert!(
+        standing
+            .1
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|job| job[2] == "held"),
+        "{standing:#?}"
+    );
+    lib.shift(0, "films", "Arrow Lake (2019)/Arrow Lake.mkv");
+    lib.shift(1, "films", "Glass Harbour/Season 01/Glass Harbour 1x01.mkv");
+    let away = lib.path("films").join(&lib.at[2].1);
+    let outside = lib.path("outside.mkv");
+    std::fs::rename(&away, &outside).unwrap();
+
+    let refused = lib.scan().await;
+    let films = &refused["films"];
+    assert!(
+        matches!(
+            films.refused.as_ref().map(|r| &r.cause),
+            Some(ScanRefusalCause::TooManyGone(_))
+        ),
+        "{refused:#?}"
+    );
+    assert_eq!(films.moved, 2, "{refused:#?}");
+    assert_eq!(
+        lib.kept_of(&[0, 1, 3]).await,
+        [&before[0], &before[1], &before[3]].map(Clone::clone),
+        "the moved files' rows at their new paths"
+    );
+    assert_eq!(lib.not_found().await, [ADOPTED_FILM], "only the one away");
+    assert_eq!(lib.standing().await, standing);
+    assert_eq!(lib.open_warnings(WarningKind::FileGone).await, []);
+    assert_eq!(lib.live().await.len(), 5, "nothing adopted");
+
+    std::fs::rename(&outside, &away).unwrap();
+    let settled = lib.scan().await;
+    let films = &settled["films"];
+    assert_eq!(
+        (
+            films.refused.as_ref(),
+            films.moved,
+            films.gone,
+            films.adopted
+        ),
+        (None, 0, 0, 0),
+        "{settled:#?}"
+    );
+    assert_eq!(lib.kept().await, before, "the same rows");
+    assert_eq!(lib.not_found().await, Vec::<String>::new());
+    assert_eq!(lib.standing().await, standing);
+    assert_eq!(lib.open_warnings(WarningKind::FileGone).await, []);
+    assert_eq!(lib.live().await.len(), 5);
 }
 
 /// Every file moved out of one Media path into another: the emptied one stays refused and
