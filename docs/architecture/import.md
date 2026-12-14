@@ -57,7 +57,7 @@
 
 ### Paced as services on the person's own network
 **Chose:** 30 calls a second after a burst of 30, four shows read at once; a show costs two calls (episodes, episode files), one not monitored and holding nothing costs none.
-**Over:** the 10 or 120 a minute Indexers and TMDB get.
+**Over:** the 10 or 120 a minute Trackers and TMDB get.
 **Because:** Sonarr answers per show, so a library of 150 shows would take minutes, past what a setup page or an agent waits for. Invariant 4 is about Indexers; each call here is a local database read.
 **Revisit if:** a Sonarr on a small machine slows down or answers 429, or `import_check` on a large Sonarr (two calls per show, no progress shown) takes too long to wait for.
 

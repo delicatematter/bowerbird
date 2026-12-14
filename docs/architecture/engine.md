@@ -13,34 +13,34 @@
 **Revisit if:** someone needs to query step results by Rule.
 
 ### Search and Decide steps carry typed detail
-**Chose:** a typed `StepDetail` on Search and Decide step results; in `decided_by`, the same Release from another Indexer is not a rival.
+**Chose:** a typed `StepDetail` on Search and Decide step results; in `decided_by`, the same Release from another Tracker is not a rival.
 **Over:** free JSON in `detail` and a reason string per step.
 **Because:** the Activity page groups Releases and says why one won; parsing reasons would tie it to their wording, and the UI types are generated from the schema.
 **Revisit if:** Fetch, Process or Place need grouping too.
 
-### Among equals: the Revision, seeders, the Indexer, the Release id
-**Chose:** after Parts held, Level, on target, distance from the target and the larger at equal distance ([choosing.md](choosing.md)), `bowerbird_rules::Rank` takes the higher Revision, then more seeders by order of magnitude, then the Indexer with the lower `priority` (unset last), then the lower Release id. Decide, `release_explain` (which has no Indexer, so skips that rung) and the Feed's pick share it.
-**Over:** the first found (Indexers in id order, each in its listing order); exact seeder counts.
-**Because:** a PROPER fixes a broken release, and a healthy torrent finishes. Magnitudes keep 51 against 50 from deciding anything, so the person's Indexer order still matters. Unknown sits above none because a site may omit seeders, while none is a dead torrent. The Release id makes the pick independent of which Indexer answered first, so the same inputs always give the same pick.
+### Among equals: the Revision, seeders, the Tracker, the Release id
+**Chose:** after Parts held, Level, on target, distance from the target and the larger at equal distance ([choosing.md](choosing.md)), `bowerbird_rules::Rank` takes the higher Revision, then more seeders by order of magnitude, then the Tracker with the lower `priority` (unset last), then the lower Release id. Decide, `release_explain` (which has no Tracker, so skips that rung) and the Feed's pick share it.
+**Over:** the first found (Trackers in id order, each in its listing order); exact seeder counts.
+**Because:** a PROPER fixes a broken release, and a healthy torrent finishes. Magnitudes keep 51 against 50 from deciding anything, so the person's Tracker order still matters. Unknown sits above none because a site may omit seeders, while none is a dead torrent. The Release id makes the pick independent of which Tracker answered first, so the same inputs always give the same pick.
 **Revisit if:** seeders should outrank closeness to the target.
 
 ### Something better is collected, then chosen
 **Chose:** a Job whose Decide finds something better than what is held, and whose choosing time is ahead, stays at Decide with `job.choose_at`, the first better Release's publish time plus `choose_after`, and keeps every acceptable Release in `collected_release`. It searches no more; the Feed hands it what else appears for its Parts and moves `choose_at` earlier, never later. At `choose_at` the worker chooses from what was collected, and the rows go. A Job asked for one Release by name, or whose time is past, chooses at once.
 **Over:** keeping the choosing time in memory; searching again at `choose_at`.
-**Because:** a restart must not lose a pending choice, and a second search costs Indexer calls for what the Feed already brought. At most 100 rows per Part, the best by Decide's rank, and a sweep each tick of rows no choosing Job holds, keep the table small. Pruning and the Want page rank without the Parts rung, which only Decide can count; Decide ranks again at `choose_at` with it.
+**Because:** a restart must not lose a pending choice, and a second search costs Tracker calls for what the Feed already brought. At most 100 rows per Part, the best by Decide's rank, and a sweep each tick of rows no choosing Job holds, keep the table small. Pruning and the Want page rank without the Parts rung, which only Decide can count; Decide ranks again at `choose_at` with it.
 **Revisit if:** a Feed that misses releases leaves a choosing Job with less than a search would find.
 
-### An Indexer's order is a `priority` number, not its file name
-**Chose:** an optional `priority` on the Indexer kind, lower first, unset after every set one.
+### A Tracker's order is a `priority` number, not its file name
+**Chose:** an optional `priority` on the `tracker` kind, lower first, unset after every set one.
 **Over:** file name order.
-**Because:** the file name is the Indexer's id, which Release ids, Refusals and Feed state key on; reordering by renaming would orphan them. Unset by default keeps every Indexer equal until a person says otherwise.
-**Revisit if:** Config gains an ordered list of Indexers.
+**Because:** the file name is the Tracker's id, which Release ids, Refusals and Feed state key on; reordering by renaming would orphan them. Unset by default keeps every Tracker equal until a person says otherwise.
+**Revisit if:** Config gains an ordered list of Trackers.
 
 ### A search that finds nothing again folds into the last Job
-**Chose:** a Job that ends `failed` without ever choosing a Release, for exactly the Parts the previous Job for them held, which ended the same way, replaces it: the count of `searches` carries over, and the earlier Job and its step results go. When the Search asked the Indexers or took a Feed's Releases, each Part's `searched_at` is stamped; judging what was collected again, or finding no Indexer, is no search.
+**Chose:** a Job that ends `failed` without ever choosing a Release, for exactly the Parts the previous Job for them held, which ended the same way, replaces it: the count of `searches` carries over, and the earlier Job and its step results go. When the Search asked the Trackers or took a Feed's Releases, each Part's `searched_at` is stamped; judging what was collected again, or finding no Tracker, is no search.
 **Over:** a failed Job per search, bounded by Retention; a search record on the Part and no Job until something is chosen.
-**Because:** the comb reaches a Part nothing finds about daily, and Retention keeps every Job of a Wanted Title, so failed Jobs grew for as long as the Want lasted. Folding keeps the Job, which `job_list`, Activity and pacing already read, and says how often it looked; a Part's `searched_at` lets `want_list` say when it last looked without reading Jobs below the engine. The comb still paces from Job history, which also knows a Job is running; the two can differ by a Job's run time. Any other outcome (a choice, a Refusal, a Part let go) breaks the run, so a new Job tells something new. Nothing found, every Release rejected or refused, and an Indexer down all fold: the kept step results say which.
-**Revisit if:** people need each fruitless search's results, e.g. to see when an Indexer started failing.
+**Because:** the comb reaches a Part nothing finds about daily, and Retention keeps every Job of a Wanted Title, so failed Jobs grew for as long as the Want lasted. Folding keeps the Job, which `job_list`, Activity and pacing already read, and says how often it looked; a Part's `searched_at` lets `want_list` say when it last looked without reading Jobs below the engine. The comb still paces from Job history, which also knows a Job is running; the two can differ by a Job's run time. Any other outcome (a choice, a Refusal, a Part let go) breaks the run, so a new Job tells something new. Nothing found, every Release rejected or refused, and a Tracker down all fold: the kept step results say which.
+**Revisit if:** people need each fruitless search's results, e.g. to see when a Tracker started failing.
 
 ### Matching is not a Job Step
 **Chose:** `want_search` refuses a Want not yet matched. The worker matches them on its own schedule, outside any Job, writing through `want::match_title` as `want_match` does.
@@ -55,39 +55,39 @@
 **Revisit if:** a source down for days keeps hundreds of attempts rewriting every pause.
 
 ### Follow Feeds; search on add, without a Feed, and in the comb
-**Chose:** a Part is searched once when it becomes missing (a new Want, a Part just out) or its Title takes a Profile that wants better than its file, then only by the comb (`trackers.comb_per_hour`, oldest searched first, a Part at most once a day) and by Feeds. While any Indexer has no usable Feed (none configured, or its last poll failed), every missing Part last searched before a `missing_search` run is searched again ([schedules.md](schedules.md)). Release dates schedule nothing.
+**Chose:** a Part is searched once when it becomes missing (a new Want, a Part just out) or its Title takes a Profile that wants better than its file, then only by the comb (`trackers.comb_per_hour`, oldest searched first, a Part at most once a day) and by Feeds. While any Tracker has no usable Feed (none configured, or its last poll failed), every missing Part last searched before a `missing_search` run is searched again ([schedules.md](schedules.md)). Release dates schedule nothing.
 **Over:** the back-off by age and the fresh window (#168), and a separate upgrade timer.
-**Because:** BEHAVIORS.md 3.1: releases are followed, not hunted. A Feed sees every new Release at the cost of one request per poll; searching the catalog on a timer costs a request per Part and still misses what appears between searches. The comb covers what a Feed cannot: Releases from before the Want, and Feeds that moved on while Bowerbird was down. A fallback search asks every Indexer, not only those without a Feed, since a Job has no notion of which Indexers to ask; the comb's rate bounds the cost.
-**Revisit if:** Indexers with Feeds notice the fallback's daily searches; give a Job the Indexers to ask.
+**Because:** BEHAVIORS.md 3.1: releases are followed, not hunted. A Feed sees every new Release at the cost of one request per poll; searching the catalog on a timer costs a request per Part and still misses what appears between searches. The comb covers what a Feed cannot: Releases from before the Want, and Feeds that moved on while Bowerbird was down. A fallback search asks every Tracker, not only those without a Feed, since a Job has no notion of which Trackers to ask; the comb's rate bounds the cost.
+**Revisit if:** Trackers with Feeds notice the fallback's daily searches; give a Job the Trackers to ask.
 
 ### Only a Want looks for better; a done one takes only a higher Level, from a Feed
 **Chose:** the comb, a Feed and a person's search look for a better copy of a held file only while its Title's Want is open (`want::available`, `want::is_open`). A done Want is never searched; a Feed Release still replaces its file when it is a higher Level (`want::available_done`, `CompiledProfile::upgrade_level`), after the usual wait. A cancelled Want, or a Title with no Want, takes nothing.
 **Over:** upgrading every held file whose Title has a Profile, Want or not; never upgrading a done Want.
-**Because:** the project (#1057): chase the top Level only while the Want is open, and a done film should still get the 4K that comes out years later. A Feed is read anyway, so a done Want's upgrades cost no request to an Indexer; only the Titles a Feed Release may match grow. A file that meets no Level moves up to any Level (rules.md).
+**Because:** the project (#1057): chase the top Level only while the Want is open, and a done film should still get the 4K that comes out years later. A Feed is read anyway, so a done Want's upgrades cost no request to a Tracker; only the Titles a Feed Release may match grow. A file that meets no Level moves up to any Level (rules.md).
 **Revisit if:** done Wants' files below the top Level make the Feed's matching slow.
 
 ### A new Profile searches at once; it is the Want's
 **Chose:** a new Profile, by `title_set`, `want_set` or a repeated `want_add`, judges choosing Jobs again and searches missing Parts at once, and held files it wants better than while the Want is open. `title_set` refuses a Profile for a Title with no Want, naming `want_add`.
 **Over:** leaving held files to the comb (up to a day later); a Profile on a Title nobody asked for.
-**Because:** BEHAVIORS.md 2.8: changing the Profile is asking. The Jobs search through the Indexers like any other, so the Rate limit holds. One Title has one Want for life (#1057), so its Profile is that Want's. A repeated `want_add` naming another Profile reaches `want_set` through `want::SetProfileOf`, which the Engine gives the store area at startup (#860); one path judges and searches.
+**Because:** BEHAVIORS.md 2.8: changing the Profile is asking. The Jobs search through the Trackers like any other, so the Rate limit holds. One Title has one Want for life (#1057), so its Profile is that Want's. A repeated `want_add` naming another Profile reaches `want_set` through `want::SetProfileOf`, which the Engine gives the store area at startup (#860); one path judges and searches.
 **Revisit if:** a Title nobody asked for should still be upgraded.
 
 ### An ask searches what it brings into the Scope at once
 **Chose:** a Part an ask moves to `missing` (`want_add`, `want_rescope`, Import's widening) is marked `PartRecord::asked`, and the worker searches it at the start spacing whatever its Jobs; the next search Job to start for it clears the mark. Parts already in the Scope keep the comb's rest (#1232).
 **Over:** comparing the ask's time with the last Job's; an in-memory list of asked Parts.
-**Because:** Jobs are stamped by the wall clock, so a time compare is a tie within a second and either misses the ask or searches again and again. A list in memory is lost on a restart, and the Part then waits up to a day for the comb. Since it is cleared when the Job starts, not when it searches, a Job failing at once (no Indexer) is still one try per ask. A Feed's Job does not clear it: it judges only what the Feed offered.
+**Because:** Jobs are stamped by the wall clock, so a time compare is a tie within a second and either misses the ask or searches again and again. A list in memory is lost on a restart, and the Part then waits up to a day for the comb. Since it is cleared when the Job starts, not when it searches, a Job failing at once (no Tracker) is still one try per ask. A Feed's Job does not clear it: it judges only what the Feed offered.
 **Revisit if:** something other than an ask should search a Part at once.
 
 ### A choice judged under an old Profile is dropped at the write
 **Chose:** the worker's Search or Decide write re-reads the Title's Profile and the Job's `choose_at` in its transaction; if either moved since it read them, nothing is written and the Job is advanced again from the top, searching again when it was searching (#397). A Feed poll writing to a choosing Job and `title_set` judging one again make the same check, `title_set` comparing what the Job collected too; on a change, each judges again from a fresh read (#674).
 **Over:** holding the store across the search; passing what was found into the second judging; `title_set` replacing only what it read and keeping a Feed's later additions unjudged.
-**Because:** a search awaits Indexers and their Rate limits outside the store, and the store has one connection. A Profile change mid-search is rare, so a second search costs little, and every Indexer call still goes through its Rate limit. Judging collected or Feed Releases again asks no Indexer, and a kept addition the new Profile never judged could leave `choose_at` where the old one put it.
-**Revisit if:** Profile changes become frequent enough that the repeated searches show in an Indexer's budget.
+**Because:** a search awaits Trackers and their Rate limits outside the store, and the store has one connection. A Profile change mid-search is rare, so a second search costs little, and every Tracker call still goes through its Rate limit. Judging collected or Feed Releases again asks no Tracker, and a kept addition the new Profile never judged could leave `choose_at` where the old one put it.
+**Revisit if:** Profile changes become frequent enough that the repeated searches show in a Tracker's budget.
 
 ### A Feed match is a Job that judges what the Feed offered
-**Chose:** a `follow` pass reads every Feed, then judges all their new Releases together against every Title each names (by `title::comparable`, over name and aliases); where Decide accepts one, a Job starts with the accepted Releases stored on it (`job.offered`). Its Search step judges those instead of asking the Indexers. The column is cleared once a Release is chosen, so a Refusal searches for real. Releases for different Parts of one Title start a Job each (#1017): the best accepted Release's Parts get a Job with every accepted Release holding any of them, and the rest go round again. A Release holding two episodes outranks either single, so they share its Job; a single for an episode outside it gets its own.
+**Chose:** a `follow` pass reads every Feed, then judges all their new Releases together against every Title each names (by `title::comparable`, over name and aliases); where Decide accepts one, a Job starts with the accepted Releases stored on it (`job.offered`). Its Search step judges those instead of asking the Trackers. The column is cleared once a Release is chosen, so a Refusal searches for real. Releases for different Parts of one Title start a Job each (#1017): the best accepted Release's Parts get a Job with every accepted Release holding any of them, and the rest go round again. A Release holding two episodes outranks either single, so they share its Job; a single for an episode outside it gets its own.
 **Over:** grabbing at the poll, outside a Job; a search per match; judging each Feed as it is read.
-**Because:** one path, Decide in a Job, picks and explains every grab, and a Feed's Release is already in hand. Judging at the poll keeps a Feed full of rejects from starting a Job each. Judged one Feed at a time, the first Feed's Job is not choosing yet when the second's Releases come, so they reached no Job (#726); judging the pass together has a cost: a failed judgment leaves every Feed of the pass for the next. A later pass's Release for a Job's Parts, by where the Job is: not yet judged (Feed-started, at Search, no `choose_at`), it joins `job.offered`, and a worker that read `offered` before finds it moved in its own write and judges again (#847); choosing, it joins the collection; chosen or past, or ended between the pass's read and its write, it reaches no Job, and an ended Job's Parts wait for the comb. A Job a search started takes nothing until it collects: an `offered` would turn its search into judging that one Release. Not yet judged also covers a Feed-started Job held at Search by the Rate limit or an Indexer error; joining `offered` there is right, since its judgment is still to come.
+**Because:** one path, Decide in a Job, picks and explains every grab, and a Feed's Release is already in hand. Judging at the poll keeps a Feed full of rejects from starting a Job each. Judged one Feed at a time, the first Feed's Job is not choosing yet when the second's Releases come, so they reached no Job (#726); judging the pass together has a cost: a failed judgment leaves every Feed of the pass for the next. A later pass's Release for a Job's Parts, by where the Job is: not yet judged (Feed-started, at Search, no `choose_at`), it joins `job.offered`, and a worker that read `offered` before finds it moved in its own write and judges again (#847); choosing, it joins the collection; chosen or past, or ended between the pass's read and its write, it reaches no Job, and an ended Job's Parts wait for the comb. A Job a search started takes nothing until it collects: an `offered` would turn its search into judging that one Release. Not yet judged also covers a Feed-started Job held at Search by the Rate limit or a Tracker error; joining `offered` there is right, since its judgment is still to come.
 **Revisit if:** offered Releases go stale before the Job reaches Fetch, e.g. while the Job waits on the Rate limit.
 
 ### The comb's clock lives in memory and hurries after a gap
@@ -97,15 +97,15 @@
 **Revisit if:** restarts are frequent enough that their first comb search adds up.
 
 ### Paced starts, not queued requests
-**Chose:** the worker starts at most one search for a Part never searched or for the no-Feed fallback, and one match, per minute, most overdue first. The comb has its own rate. For Indexers and the Metadata source the Rate limit is the backstop.
+**Chose:** the worker starts at most one search for a Part never searched or for the no-Feed fallback, and one match, per minute, most overdue first. The comb has its own rate. For Trackers and the Metadata source the Rate limit is the backstop.
 **Over:** starting every due Part at once and letting the Rate limit queue them.
-**Because:** a library of hundreds of Wants would otherwise burst at every Indexer after a restart or an import, and queued requests hold Jobs in `searching`.
-**Revisit if:** one spacing is wrong for both Indexers and the metadata source.
+**Because:** a library of hundreds of Wants would otherwise burst at every Tracker after a restart or an import, and queued requests hold Jobs in `searching`.
+**Revisit if:** one spacing is wrong for both Trackers and the metadata source.
 
 ### A missing plugin fails its Step, not the start
-**Chose:** the download client is an `Option` in `Plugins`; without one, Fetch fails and says so. With no Indexer the worker starts no search at all, and `want_search` starts none either.
+**Chose:** the download client is an `Option` in `Plugins`; without one, Fetch fails and says so. With no Tracker the worker starts no search at all, and `want_search` starts none either.
 **Over:** refusing to start `serve` until both exist; letting the worker start Jobs that fail at once.
-**Because:** Indexers come from Config, which can be empty at start, and `serve` must be up for setup to add them. Pacing reads Job history, where a Job that failed at once looks like a search, so Wants imported before the first Indexer would wait until the comb reached them instead of being searched at the start spacing (#535).
+**Because:** Trackers come from Config, which can be empty at start, and `serve` must be up for setup to add them. Pacing reads Job history, where a Job that failed at once looks like a search, so Wants imported before the first Tracker would wait until the comb reached them instead of being searched at the start spacing (#535).
 **Revisit if:** a deployment should refuse to run without a download client.
 
 ### Unpack into the Media path, then move
@@ -133,7 +133,7 @@
 **Revisit if:** orphans from crashes show up; a sweep over replaced rows can remove them.
 
 ### A Job keeps the ids of the files it replaced, and each file as it was
-**Chose:** a Job's record lists the media files its placements replaced (`replaced`), a row taken over at the same path included, and each file's path, Quality and size from before (`replaced_files`, the `release_placed` Event's `replaced`); `job_list` serves those, and the chosen Release's Indexer, size and Quality, from the record, for the Title page's History (#775, #893).
+**Chose:** a Job's record lists the media files its placements replaced (`replaced`), a row taken over at the same path included, and each file's path, Quality and size from before (`replaced_files`, the `release_placed` Event's `replaced`); `job_list` serves those, and the chosen Release's Tracker, size and Quality, from the record, for the Title page's History (#775, #893).
 **Over:** a `placed_by` Job id on each media file; reading the path out of the placer step's `reason`; a fresh row for a file placed under the old one's name; reading the Job's `release_placed`.
 **Because:** nothing stored said which Job replaced a file. The record is never trimmed, where Retention trims step results and Events, and `reason` is for people. One list on the Job is written only in an upgrade, where `placed_by` would touch every media file write. A media file is unique by Media path, path and Part, so a same-name upgrade rewrites the old row: only a copy taken first still says what was replaced.
 **Revisit if:** a page needs, from a file, the Job that placed it.
@@ -147,7 +147,7 @@
 ### A complete Download nothing was placed from follows its Tracker's rule ([#990](https://github.com/delicatematter/bowerbird/issues/990), [#1228](https://github.com/delicatematter/bowerbird/issues/1228))
 **Chose:** when a Job lets go of its Download unplaced (refused for any reason, or cancelled), one decision (`Engine::let_go`) says what happens. A complete one stays in the client, listed in the Job's `seeding_out`, and the seeding sweep treats it as a placed one, with seed time counted from the let-go: Unmanaged never removes it, Managed removes it once its conditions are met. A Tracker gone from Config is Unmanaged. One a rule removes at once (`seed_time: 0s`) and an incomplete one are removed now. Neither path removes a Download a Job still holds, running with it or placed from it and seeding, the letting-go Job included ([#1044](https://github.com/delicatematter/bowerbird/issues/1044)): the entry is forgotten and the last holder removes it.
 **Over:** removing every unplaced Download at once; keeping incomplete ones too; a rule of the site's own for unplaced ones.
-**Because:** a full download removed early is a hit-and-run on a private tracker. Trackers count a snatch when a download completes, and an incomplete torrent cannot seed what it lacks. The cost is disk: under Unmanaged, a refused sample stays until the client's own limits or a person remove it, as Unmanaged says. The client keeps one Download per info hash, so a refused Job that takes the same torrent from another Indexer gets the same Download back. The holder's Tracker then decides, so two rules never race over one Download.
+**Because:** a full download removed early is a hit-and-run on a private tracker. Trackers count a snatch when a download completes, and an incomplete torrent cannot seed what it lacks. The cost is disk: under Unmanaged, a refused sample stays until the client's own limits or a person remove it, as Unmanaged says. The client keeps one Download per info hash, so a refused Job that takes the same torrent from another Tracker gets the same Download back. The holder's Tracker then decides, so two rules never race over one Download.
 **Revisit if:** a site counts a partial download as a snatch.
 
 ### A Job takes every Part its Release holds
@@ -159,7 +159,7 @@
 ### An anime season is searched by name
 **Chose:** a season Job of a show tagged `anime` asks by name alone, with no season; Decide and the Matcher match its Releases and files to Parts by Absolute number.
 **Over:** asking for `S01`, as other shows do; searching each episode by its Absolute number.
-**Because:** anime batches are named `(01-12)`, so an `S01` search misses them; one search per episode costs a season's worth of Indexer quota and still misses the batch.
+**Because:** anime batches are named `(01-12)`, so an `S01` search misses them; one search per episode costs a season's worth of Tracker quota and still misses the batch.
 **Revisit if:** a long-running show's name search returns so many Releases that the season's Releases fall past the pages read.
 
 ### A full season wins, but never for one missing episode
@@ -202,7 +202,7 @@
 **Chose:** a Refusal returns the Job to Search at once for the Parts still worth a try; Decide skips Releases refused for any Part they hold. When nothing acceptable is left the Job ends `failed`, and the Feed and the comb look again.
 **Over:** keeping the ranked Search results on the Job and taking the next one.
 **Because:** one path, Decide, picks Releases, so a Refusal needs no second ranking that could disagree with it, and no Releases stored per Job. The cost is one more search per Refusal.
-**Revisit if:** Indexers rate-limit hard enough that the extra search matters.
+**Revisit if:** Trackers rate-limit hard enough that the extra search matters.
 
 ### Why a Want took nothing is read from its Job's steps
 **Chose:** a Decide that takes nothing records a Missed as its failed `choose` step's detail; `want_list` and `want_get` (in the wants crate) read it from each missing Part's latest failed Job.
@@ -211,9 +211,9 @@
 **Revisit if:** listing Wants slows on that per-Want read.
 
 ### Refusals are keyed by Release name
-**Chose:** a Refusal names the Release as Indexers list it, plus the client's id (a torrent's info hash) when there was one. Decide compares names, case aside.
-**Over:** an Indexer guid, or the info hash.
-**Because:** `Release` carries no guid, and the info hash is known only after Fetch. The same name on two Indexers is almost always the same upload, so refusing it everywhere is what we want.
+**Chose:** a Refusal names the Release as Trackers list it, plus the client's id (a torrent's info hash) when there was one. Decide compares names, case aside.
+**Over:** a Tracker's guid, or the info hash.
+**Because:** `Release` carries no guid, and the info hash is known only after Fetch. The same name on two Trackers is almost always the same upload, so refusing it everywhere is what we want.
 **Revisit if:** different uploads under one name get refused together often enough to matter.
 
 ### Stall clocks live in memory, their start in the stored progress
@@ -265,9 +265,9 @@
 **Revisit if:** a failure that goes `needs_help` turns out to be the Release's fault often enough to refuse.
 
 ### A Job fetches nothing while the client is down or turning down adds
-**Chose:** a Job holding a Release it has not added fetches no torrent file while `client_unavailable` is open for any state but `error`, or for ten minutes after the client turned down an add, the same wait as an Indexer turning down links; then the Job tries once (#1157). An `error` from a Download the client stopped holds back nothing. The Warning for turned-down adds stays open through those tries until an add gets another answer or a round finds no Job waiting to add (#1174). Only memory knows the add was turned down, so after a restart the first waiting Job tries at once.
+**Chose:** a Job holding a Release it has not added fetches no torrent file while `client_unavailable` is open for any state but `error`, or for ten minutes after the client turned down an add, the same wait as a Tracker turning down links; then the Job tries once (#1157). An `error` from a Download the client stopped holds back nothing. The Warning for turned-down adds stays open through those tries until an add gets another answer or a round finds no Job waiting to add (#1174). Only memory knows the add was turned down, so after a restart the first waiting Job tries at once.
 **Over:** fetching every round; waiting on any open `client_unavailable`; keeping the fetched file between rounds; closing the Warning when the ten minutes are up; storing the turned-down add.
-**Because:** each fetch is a call to the tracker inside the Indexer's Rate limit, for a file the client cannot take yet. Only an add tells whether adds work again, so a turned-down add has to be retried. One torrent with missing files must not stop every other Job until a person fixes it. A Warning that closes between tries makes one fault look like many. One extra fetch per restart costs less than a stored record.
+**Because:** each fetch is a call to the tracker inside the Tracker's Rate limit, for a file the client cannot take yet. Only an add tells whether adds work again, so a turned-down add has to be retried. One torrent with missing files must not stop every other Job until a person fixes it. A Warning that closes between tries makes one fault look like many. One extra fetch per restart costs less than a stored record.
 **Revisit if:** one turned-down add holding back every Job turns out to be wrong for adds turned down per torrent.
 
 ### Job history filters read the body, unindexed

@@ -1,15 +1,15 @@
 # Indexers
 
-### An Indexer is a script, and nothing else ([#532](https://github.com/delicatematter/bowerbird/issues/532))
+### A Tracker is read through a script, and nothing else ([#532](https://github.com/delicatematter/bowerbird/issues/532))
 **Chose:** the `tracker` kind lives in `bowerbird-indexers` and names its `script`; there is no protocol choice. A file still carrying `protocol`, `api_key` or `categories` is refused as an unknown field.
 **Over:** keeping Torznab beside scripts for Prowlarr and Jackett; the kind in core.
 **Because:** Torznab is itself a script, and an agent adds a script for any other site (#917). A second protocol costs a crate, fields hidden per protocol in Settings, and checks that each protocol's fields stay off the other. Core cannot name a `Secret` or a `RateLimit` without depending on settings and the HTTP client.
 **Revisit if:** a site's answers cannot be described by a script.
 
-### Indexer scripts convert, Bowerbird fetches ([#327](https://github.com/delicatematter/bowerbird/issues/327))
+### Tracker scripts convert, Bowerbird fetches ([#327](https://github.com/delicatematter/bowerbird/issues/327))
 **Chose:** a script is pure functions: `feed_request(feed)` and `search_request(query)` describe a Site request, `parse(response)` returns a Listing page. Its header is data (`hosts`, `access`, `search`, `categories`), checked when the Config item is written.
 **Over:** a script that fetches through a host function; a declarative Cardigann-like format.
-**Because:** a script that never sends cannot break the Rate limit, loop over a site or see a Secret, and it tests exactly from recordings. A blocking fetch inside a script would also escape the wall-time check (script.md). Pages per poll are at most 10, per search the Indexer's `max_pages`: the script only says whether there is a `next`.
+**Because:** a script that never sends cannot break the Rate limit, loop over a site or see a Secret, and it tests exactly from recordings. A blocking fetch inside a script would also escape the wall-time check (script.md). Pages per poll are at most 10, per search the Tracker's `max_pages`: the script only says whether there is a `next`.
 **Revisit if:** a site needs a conversation the request/parse pair cannot describe. A form sign-in is one such conversation, and `login` describes it a request at a time (below).
 
 ### The Script contract is served from the tables the host runs on ([#920](https://github.com/delicatematter/bowerbird/issues/920))
@@ -21,41 +21,41 @@
 ### The Script contract only grows ([#921](https://github.com/delicatematter/bowerbird/issues/921))
 **Chose:** `crates/bowerbird-indexers/contract.json` holds the functions (when required, input and output schemas), host function and failure signatures, and the header schema. `the_contract_only_grows` fails on anything removed or retyped, and on any addition until the file is rewritten. Doc text, type names and `limits` are left out.
 **Over:** versioning the contract; snapshotting the whole answer.
-**Because:** scripts live in the operator's Config, not here, and `Listing` and the header refuse unknown fields, so a removal breaks a saved script only when its Indexer next runs. Doc text and type names break no script. Limits are numbers the host tunes and serves live. A lowered limit fails a script loudly, as a limit hit, not silently.
+**Because:** scripts live in the operator's Config, not here, and `Listing` and the header refuse unknown fields, so a removal breaks a saved script only when it next runs. Doc text and type names break no script. Limits are numbers the host tunes and serves live. A lowered limit fails a script loudly, as a limit hit, not silently.
 **Revisit if:** a contract change must break scripts. Then Bowerbird has to tell the operator which saved scripts it breaks.
 
-### Agents add Indexer scripts ([#917](https://github.com/delicatematter/bowerbird/issues/917))
-**Chose:** an agent adds a script for any site through operations alone: it reads `tracker_script_contract`, tests with `indexer_test` on recorded answers and then live for one page, and saves a `tracker_script` Config item. It runs on the same host and under the same limits as a built-in. No fixtures are stored for an added script: `indexer_response` gives the answers to test on. [`docs/indexer-scripts.md`](../indexer-scripts.md) walks it with a made-up site, and a test runs every block on that page.
+### Agents add Tracker scripts ([#917](https://github.com/delicatematter/bowerbird/issues/917))
+**Chose:** an agent adds a script for any site through operations alone: it reads `tracker_script_contract`, tests with `indexer_test` on recorded answers and then live for one page, and saves a `tracker_script` Config item. It runs on the same host and under the same limits as a built-in. No fixtures are stored for an added script: `indexer_response` gives the answers to test on. [`docs/tracker-scripts.md`](../tracker-scripts.md) walks it with a made-up site, and a test runs every block on that page.
 **Over:** built-in scripts only, so each new site waits for a new Bowerbird; a store or folder of its own for added scripts; a version field.
 **Because:** a product decision. Config already has one write path that logs its Caller, and the contract only grows, so there is no version to check. The guide's site is made up, as #434 ruled out for shipped scripts: it proves nothing about a real site, only that the page matches the operations.
 **Revisit if:** a site needs what the contract lacks (a host function, a sign-in `login` cannot describe). Add it; the contract only grows.
 
 ### Every Site request: hosts only, no redirect, markers filled on the wire
-**Chose:** the URL's host must be in the header's `hosts` or the Indexer's `url`; the request goes out unfollowed (a 3xx reaches `parse`), under the Indexer's Rate limit; markers are filled as it leaves and every Access value, plain or percent-encoded, is marked again in the status line, headers and body before `parse` sees them. A body over the Script host's 4 MiB string limit (`ScriptLimits::max_string_size`) fails the request. A Release link is fetched as any Indexer's link, redirects followed by hand (below), each hop on the Hosts or a magnet. A magnet Listing is dropped `bad_link` unless every marker in it sits in a `tr=` tracker on the Hosts: nothing fetches a magnet, but its markers are filled before the Download client announces to whatever it names. Hosts match by exact name, so a script lists a tracker's download subdomain too.
+**Chose:** the URL's host must be in the header's `hosts` or the Tracker's `url`; the request goes out unfollowed (a 3xx reaches `parse`), under the Tracker's Rate limit; markers are filled as it leaves and every Access value, plain or percent-encoded, is marked again in the status line, headers and body before `parse` sees them. A body over the Script host's 4 MiB string limit (`ScriptLimits::max_string_size`) fails the request. A Release link is fetched as any Tracker's link, redirects followed by hand (below), each hop on the Hosts or a magnet. A magnet Listing is dropped `bad_link` unless every marker in it sits in a `tr=` tracker on the Hosts: nothing fetches a magnet, but its markers are filled before the Download client announces to whatever it names. Hosts match by exact name, so a script lists a tracker's download subdomain too.
 **Over:** the shared client's redirect following; trusting the script with values.
 **Because:** a redirect could take the filled request, or a link's filled first hop, to any host. Marking the answer means a passkey the site echoes into its links is stored as a marker. A larger body would fail as script input anyway, with a worse message. A followed link redirect gets markers filled on the first hop only and headers only on its origin.
 **Revisit if:** a site echoes a secret neither plain nor percent-encoded (below).
 
 ### Signing in: the form `login` describes, and nothing else ([#407](https://github.com/delicatematter/bowerbird/issues/407), [#1051](https://github.com/delicatematter/bowerbird/issues/1051))
-**Chose:** a header's `sign_in: [form]` means the site wants a user name and password; none listed means the keys in `access` do. Bowerbird sends every sign-in request and holds every cookie; the script sees markers only. A header's `session_cookie` names the cookie that proves the sign-in worked: `login`'s `()` signs in only if the site set it. Without it, any cookie will do. A sign-in is spent once a request carrying a value of the Indexer's `access` has left, whatever came back or failed to: it counts against the day's sign-ins and is held like a refusal, since the site may have counted it ([#599](https://github.com/delicatematter/bowerbird/issues/599)). One that failed before then, including a connection never made, is given back.
+**Chose:** a header's `sign_in: [form]` means the site wants a user name and password; none listed means the keys in `access` do. Bowerbird sends every sign-in request and holds every cookie; the script sees markers only. A header's `session_cookie` names the cookie that proves the sign-in worked: `login`'s `()` signs in only if the site set it. Without it, any cookie will do. A sign-in is spent once a request carrying a value of the Tracker's `access` has left, whatever came back or failed to: it counts against the day's sign-ins and is held like a refusal, since the site may have counted it ([#599](https://github.com/delicatematter/bowerbird/issues/599)). One that failed before then, including a connection never made, is given back.
 
 | `sign_in` | The script declares | Bowerbird does | When it fails, a person |
 |---|---|---|---|
-| (none) | keys it uses, as `access` names | fills markers on the wire | fixes the key in the Indexer's `access` |
+| (none) | keys it uses, as `access` names | fills markers on the wire | fixes the key in the Tracker's `access` |
 | `form` | `login(sign_in)`, typically: GET the form for its token, POST `access("username")` and `access("password")`, `()` on the redirect | runs `login` when it has no Site session, each request under the Rate limit and to the Hosts only; keeps the cookies set, each marked `⟦access:session.<cookie>⟧` and filled again only on its own Site requests (a form token the site also set as a cookie, Tracker Two's `fk`); on `signed_out` from `parse`, signs in again once and resends; `signed_out` from `login` (a wrong password), a `challenge`, or no `session_cookie` is failing and held (a Sign-in hold, below); at most `SIGN_INS_PER_DAY` (3) a UTC day, spent as above; a grab's link fetch does not sign in again after the site ended the session, so it fails until the next poll | fixes the password, or turns off the second factor or CAPTCHA for the account; or, having checked the account in a browser, clears the hold |
 
 **Over:** a cookie jar per HTTP client; letting `login` read the cookies; trying a refused sign-in again on the next poll; a cookie pasted from a browser, used when the form meets a CAPTCHA.
-**Because:** a jar reqwest keeps would follow the client, not the Indexer, and send one site's session to another site sharing a host. A script that saw the cookie could leak it into a Listing; a session marker it sends back is filled only toward the Hosts. Sites lock accounts after a few failed sign-ins, so a wrong password is tried once; a second factor or a CAPTCHA needs a person by design, so Bowerbird never tries one. The day's cap stops a site that ends every session from turning each poll into a sign-in. The sign-in requests count against the daily quota like any other. A pasted cookie was a second way in that a person had to renew by hand; the project ruled it out (#1051). `sign_in` stays a list because stored scripts hold one, and stored items are not reshaped ([rust.md](../conventions/rust.md#stored-records)).
+**Because:** a jar reqwest keeps would follow the client, not the Tracker, and send one site's session to another site sharing a host. A script that saw the cookie could leak it into a Listing; a session marker it sends back is filled only toward the Hosts. Sites lock accounts after a few failed sign-ins, so a wrong password is tried once; a second factor or a CAPTCHA needs a person by design, so Bowerbird never tries one. The day's cap stops a site that ends every session from turning each poll into a sign-in. The sign-in requests count against the daily quota like any other. A pasted cookie was a second way in that a person had to renew by hand; the project ruled it out (#1051). `sign_in` stays a list because stored scripts hold one, and stored items are not reshaped ([rust.md](../conventions/rust.md#stored-records)).
 **Revisit if:** a site sets its session through script on the page rather than Set-Cookie, or needs a sign-in field `login` cannot see (a JavaScript-computed token).
 
 ### A Sign-in hold is stored and ends only by a person ([#675](https://github.com/delicatematter/bowerbird/issues/675))
-**Chose:** a held form sign-in is stored in `indexer_sign_in_hold` with since when, why (`refused` by the site, or `unanswered` after its credentials left) and the error calls fail with, so a restart keeps it. It ends only by `sign_in_hold_clear` ("Clear hold" on the Tracker's page, logged `sign_in_hold_cleared` with its Caller), which signs in nothing itself: the next Feed poll or search signs in once, under the Rate limit. Or by changing the Indexer's Access: the record keeps an Argon2 hash of the Access it was made with, and a session meeting another Access deletes it, even one changed while Bowerbird was stopped, and `tracker_list` settles the session the same way. A record whose hash cannot be read counts as made with another Access. Removing an Indexer leaves its record: one added back with the same id and Access is held again.
+**Chose:** a held form sign-in is stored in `indexer_sign_in_hold` with since when, why (`refused` by the site, or `unanswered` after its credentials left) and the error calls fail with, so a restart keeps it. It ends only by `sign_in_hold_clear` ("Clear hold" on the Tracker's page, logged `sign_in_hold_cleared` with its Caller), which signs in nothing itself: the next Feed poll or search signs in once, under the Rate limit. Or by changing the Tracker's Access: the record keeps an Argon2 hash of the Access it was made with, and a session meeting another Access deletes it, even one changed while Bowerbird was stopped, and `tracker_list` settles the session the same way. A record whose hash cannot be read counts as made with another Access. Removing a Tracker leaves its record: one added back with the same id and Access is held again.
 **Over:** a hold that expires; one in memory alone; a field on the `indexer_rate_limit` record; a plain SHA-256 of the Access.
-**Because:** an expiring or restart-released hold posts a wrong password again on a schedule, which is how sites lock accounts. The Rate limit record is written through `bowerbird_http`'s merge, which knows nothing of holds, and an Indexer can be held before that row exists. A fast hash of a password is cheap to guess from a copy of the database; Argon2 costs tens of milliseconds, paid when a hold is made and once per held Indexer after a start.
+**Because:** an expiring or restart-released hold posts a wrong password again on a schedule, which is how sites lock accounts. The Rate limit record is written through `bowerbird_http`'s merge, which knows nothing of holds, and a Tracker can be held before that row exists. A fast hash of a password is cheap to guess from a copy of the database; Argon2 costs tens of milliseconds, paid when a hold is made and once per held Tracker after a start.
 **Revisit if:** an Access needs comparing on every call, where the hash's cost would show.
 
 ### Link Access: a site's own secrets, taken from its answers ([#477](https://github.com/delicatematter/bowerbird/issues/477))
-**Chose:** a header's `link_access` names values the site puts in its links as `name=value`; `send` takes them from every raw Site response (URL, headers and body) before marking it with them and the Access. Kept per Indexer in memory alone, cleared when the Config's Access changes. A link needing one not seen since start fails `unavailable`, so its Job waits for the next poll or search to bring it.
+**Chose:** a header's `link_access` names values the site puts in its links as `name=value`; `send` takes them from every raw Site response (URL, headers and body) before marking it with them and the Access. Kept per Tracker in memory alone, cleared when the Config's Access changes. A link needing one not seen since start fails `unavailable`, so its Job waits for the next poll or search to bring it.
 **Over:** asking the operator for them (three Secrets for Tracker One, #486); letting `parse` hand them over; storing them.
 **Because:** the site already sends them in every torrent's link, as Sonarr relies on, so a person giving them adds a step and a way to get them wrong. Taking them before `parse` keeps the rule that a script sees markers only. Memory alone, as for a Site session: a stored copy protects nothing a stored key does not. A restart costs grabs until the first poll; `unavailable` rather than `forbidden` keeps that from raising `link_refused`.
 **Revisit if:** a site's answers carry the value only transformed, or a grab after a restart cannot wait for a poll (a Feed turned off with searches rare).
@@ -67,15 +67,15 @@
 **Revisit if:** Tracker Three's list pages stop carrying the template; grabs would then fail `unavailable` after a restart, or as a site refusal while a stale key is still held.
 
 ### A Site session lives in memory alone
-**Chose:** the cookies a form sign-in got live in `SiteSessions`, per Indexer, shared by every build of it so a Config save keeps them; a restart signs in again.
+**Chose:** the cookies a form sign-in got live in `SiteSessions`, per Tracker, shared by every build of it so a Config save keeps them; a restart signs in again.
 **Over:** storing them encrypted; storing them hashed.
 **Because:** a hash cannot be replayed, and the cookie must go back to the site as it came. Encrypted at rest needs a key, and a key beside the database protects nothing the person who can read the database lacks. One sign-in per restart costs two Site requests of the day's quota.
 **Revisit if:** restarts become frequent enough that the sign-ins they cost matter to a site's limits, or a site emails the account on every new sign-in.
 
-### An Indexer's state is read from what Bowerbird holds, never from the site ([#552](https://github.com/delicatematter/bowerbird/issues/552))
-**Chose:** `tracker_list` serves `signed_in`, `sign_in_hold` and `refused_until` from the Site session, its stored hold and the Rate limit; Settings adds the Feed's `failing` and `error` and picks one word (vocabulary: Indexer state). A session made with an older Access, or locked by a sign-in under way, counts as none.
-**Over:** a test call per Indexer; one state computed in `bowerbird-indexers`; waiting on the session's lock.
-**Because:** a call to show a page spends the quota and can lock an account. The Feed lives in the Engine, which the indexers crate cannot name. A sign-in holds the lock across Site requests and Rate limit waits, so waiting could stall the page for minutes; while it runs the Indexer is still searching, which `ready` says.
+### A Tracker's state is read from what Bowerbird holds, never from the site ([#552](https://github.com/delicatematter/bowerbird/issues/552))
+**Chose:** `tracker_list` serves `signed_in`, `sign_in_hold` and `refused_until` from the Site session, its stored hold and the Rate limit; Settings adds the Feed's `failing` and `error` and picks one word (vocabulary: Tracker state). A session made with an older Access, or locked by a sign-in under way, counts as none.
+**Over:** a test call per Tracker; one state computed in `bowerbird-indexers`; waiting on the session's lock.
+**Because:** a call to show a page spends the quota and can lock an account. The Feed lives in the Engine, which the indexers crate cannot name. A sign-in holds the lock across Site requests and Rate limit waits, so waiting could stall the page for minutes; while it runs the Tracker can still be searched, which `ready` says.
 **Revisit if:** a state needs a fact only a call to the site gives.
 
 ### HTML pages read by a selector subset ([#407](https://github.com/delicatematter/bowerbird/issues/407))
@@ -90,9 +90,9 @@
 **Because:** the recorded answers echo no key transformed, and each transform was one more marker form a stored link could carry.
 **Revisit if:** a site echoes a key transformed. The Fixture key scan is the net.
 
-### Every script has a Feed; the Indexer turns it off ([#748](https://github.com/delicatematter/bowerbird/issues/748))
-**Chose:** `feed_request` is required of every script; an Indexer's `feed: false` turns its Feed off. The `feed_poll` Schedule and the Indexer's Rate limit pace polls, with no interval per Indexer.
-**Over:** a header `feed` that excused a script from `feed_request`; an Indexer's `feed_interval_minutes`.
+### Every script has a Feed; the Tracker turns it off ([#748](https://github.com/delicatematter/bowerbird/issues/748))
+**Chose:** `feed_request` is required of every script; a Tracker's `feed: false` turns its Feed off. The `feed_poll` Schedule and the Tracker's Rate limit pace polls, with no interval per Tracker.
+**Over:** a header `feed` that excused a script from `feed_request`; a Tracker's `feed_interval_minutes`.
 **Because:** all three built-in sites list newest first, and two switches for one Feed, and a second pace beside the Rate limit, were more to keep than they bought.
 **Revisit if:** a site has no list of its newest Releases, or one tracker needs polling much less often than the rest.
 
@@ -124,7 +124,7 @@
 ### Every show is searched as `show` ([#927](https://github.com/delicatematter/bowerbird/issues/927))
 **Chose:** a Search query's `kind` is `film` or `show`; a show tagged `daily` or `anime` says so through `air_date` or `absolute`, which a script reads (`episode_tag` does). A header's `search` lists `film` and `show`.
 **Over:** a header field naming the numberings a site can search by; Kinds for daily shows and anime in `search`.
-**Because:** every shipped script already turns `air_date` and `absolute` into words, and a site that cannot still finds the name. No shipped header listed `anime`, so no Indexer was ever asked for one (#465). Daily shows reach `tracker_three` and `tracker_two` too now, not only `tracker_one`.
+**Because:** every shipped script already turns `air_date` and `absolute` into words, and a site that cannot still finds the name. No shipped header listed `anime`, so no Tracker was ever asked for one (#465). Daily shows reach `tracker_three` and `tracker_two` too now, not only `tracker_one`.
 **Revisit if:** a site answers an air-date or Absolute number search with junk that costs its quota.
 
 ### A Release carries no category ([#583](https://github.com/delicatematter/bowerbird/issues/583))
@@ -142,7 +142,7 @@
 ### A Tracker One season search asks for packs, then episodes ([#550](https://github.com/delicatematter/bowerbird/issues/550))
 **Chose:** category `Season` with `Season 2%`, and once its pages run out, category `Episode` with `S02E%`, as Sonarr@5c6c271 does.
 **Over:** packs alone, one call.
-**Because:** measured: `name` matches the torrent's GroupName, `Season 2` under `Season` (packs alone) and `S01E01` under `Episode`, so packs alone find nothing for a season not yet packed. The cost is one more call of 100 a day. An Indexer with `max_pages: 1` never reaches the episodes.
+**Because:** measured: `name` matches the torrent's GroupName, `Season 2` under `Season` (packs alone) and `S01E01` under `Episode`, so packs alone find nothing for a season not yet packed. The cost is one more call of 100 a day. A Tracker with `max_pages: 1` never reaches the episodes.
 **Revisit if:** the site takes an array or OR in `name`.
 
 ### Fixtures are Site responses with the Listings they yield
@@ -152,14 +152,14 @@
 
 ### `indexer_test` on recorded responses runs the fixture harness's code ([#925](https://github.com/delicatematter/bowerbird/issues/925))
 **Chose:** `run_recorded` runs `parse` (or `login`) on a Site response on the production script host, and both `indexer_test`'s `responses` and `tests/fixtures.rs` call it. Its Hosts are the header's plus the response's own host; its drops are not counted in `bowerbird_indexer_listings_dropped_total`; a script error is the answer, not an `OperationError`.
-**Over:** adding the `url` host too; counting drops under the Indexer.
+**Over:** adding the `url` host too; counting drops under the Tracker.
 **Because:** a recording names the host it was made against, a mirror's included. A test of a draft must not read on the dashboards as the site changing. An agent repairing a script needs the error and its line, as `script_check` gives them.
-**Revisit if:** a recorded test must prove a host the Indexer's `url` alone allows.
+**Revisit if:** a recorded test must prove a host the Tracker's `url` alone allows.
 
-### `indexer_test` calls a site live for an unsaved Indexer under its id's limits ([#918](https://github.com/delicatematter/bowerbird/issues/918))
-**Chose:** an unsaved `tracker` or `script` runs under `indexer_id`'s Rate limit, quota and Sign-in hold, and names only Secrets under `tracker.<indexer_id>.`. With no saved Indexer of that id, its `rate_limit`, else the script's, stays set on the id.
+### `indexer_test` calls a site live for an unsaved Tracker under its id's limits ([#918](https://github.com/delicatematter/bowerbird/issues/918))
+**Chose:** an unsaved `tracker` or `script` runs under `indexer_id`'s Rate limit, quota and Sign-in hold, and names only Secrets under `tracker.<indexer_id>.`. With no saved Tracker of that id, its `rate_limit`, else the script's, stays set on the id.
 **Over:** a throwaway Rate limit per call; letting an unsaved item name any Secret.
-**Because:** invariant 4: a limit made per call would grant a fresh burst on every call. An Indexer saved later under that id inherits its count. Naming another item's Secret would send it to an address the caller picked, which Config already refuses (#854).
+**Because:** invariant 4: a limit made per call would grant a fresh burst on every call. A Tracker saved later under that id inherits its count. Naming another item's Secret would send it to an address the caller picked, which Config already refuses (#854).
 **Revisit if:** agents test many throwaway ids and the leftover limits clutter `rate_limit_keys`.
 
 ### One scrubber and one key scan for every recorded Fixture ([#848](https://github.com/delicatematter/bowerbird/issues/848))
@@ -179,8 +179,8 @@
 **Because:** repair needs the exact bytes `parse` saw, and a stored copy would outlive the reason to keep it. Responses are marked before anything sees them, and what is kept also has every secret-named parameter (`passkey=`, `rsskey=`) redacted, since a page can carry a key no Access names. A key under any other name can still be there, so a fixture still goes through the scrubber.
 **Revisit if:** repair needs a response from before a restart.
 
-### One rule for when an Indexer is failing
-**Chose:** the causes below. While failing, the Indexer has one `indexer_failing` Warning, reworded if the cause changes, its message holding the error that raised or reworded it; `bowerbird_indexer_failing` is 1. The worker closes it with its failing once the Indexer leaves Config (#430).
+### One rule for when a Tracker is failing
+**Chose:** the causes below. While failing, the Tracker has one `indexer_failing` Warning, reworded if the cause changes, its message holding the error that raised or reworded it; `bowerbird_indexer_failing` is 1. The worker closes it with its failing once the Tracker leaves Config (#430).
 
 | Cause | When | Raised by | Jobs wait for links | Cleared by |
 |---|---|---|---|---|
@@ -194,7 +194,7 @@
 **Revisit if:** a script's Feed fails while its search works, which flips the Warning on each; or a site signs out its Feed while its links still work.
 
 ### Release id rule C
-**Chose:** `ReleaseId::with_site_id` hashes the Indexer, the name and, when the Listing has one, its `site_id`; without one the bytes hashed are exactly `ReleaseId::of`'s.
+**Chose:** `ReleaseId::with_site_id` hashes the Tracker's id, the name and, when the Listing has one, its `site_id`; without one the bytes hashed are exactly `ReleaseId::of`'s.
 **Over:** `(indexer, name)` alone, which takes a same-name re-upload as seen; `(indexer, site_id)`, where a renamed torrent keeps the old judgment and a reused id hides a new one for 14 days.
 **Because:** every distinct torrent gets its own id.
 **Revisit if:** a site changes its ids for the same torrent.
@@ -205,16 +205,16 @@
 **Because:** `Read::page` stops at the first older Release, so an unsorted page would end polls early in silence, and a script out of step with its site should be loud, not thin. A repeat across pages is harmless: `Read::page` drops it by id.
 **Revisit if:** a site legitimately mixes good rows with many it cannot describe.
 
-### Rate limits live in the HTTP client; an Indexer's is written ahead to the Store ([#385](https://github.com/delicatematter/bowerbird/issues/385))
-**Chose:** a token bucket per service in the shared `HttpClient`. For an Indexer, its next due time, pause and daily count go to `indexer_rate_limit` up to 5 calls ahead (at most its `burst`): the row is written, before the call goes, only once a call passes what is stored. Saves keep the later value of each field. A restart reads the row on the Indexer's next call or `tracker_list`. Metadata sources and Import sources stay in memory.
+### Rate limits live in the HTTP client; a Tracker's is written ahead to the Store ([#385](https://github.com/delicatematter/bowerbird/issues/385))
+**Chose:** a token bucket per service in the shared `HttpClient`. For a Tracker, its next due time, pause and daily count go to `indexer_rate_limit` up to 5 calls ahead (at most its `burst`): the row is written, before the call goes, only once a call passes what is stored. Saves keep the later value of each field. A restart reads the row on the Tracker's next call or `tracker_list`. Metadata sources and Import sources stay in memory.
 **Over:** in memory alone; a write on every call; a write on shutdown or on a timer.
-**Because:** a tracker counts what it was sent, not what Bowerbird remembers. Without the row a restart sends a fresh burst and starts the daily count again. Writing ahead costs one small write per 5 calls. In exchange, a restart can cost up to 5 calls of waiting and of the day's quota, but never grant one. Writing on shutdown or on a timer loses everything in a crash. An Indexer is rebuilt when a save replaces the Indexers or scripts, and `indexer_test` builds its own, so only the shared client sees all of them. The cap stops a far-future Retry-After from silencing an Indexer for days; one call an hour is still polite. Engine searches run inline in the tick, so a queued search delays the tick rather than piling up. A failed save is logged and calls go on under the limit in memory. A row that cannot be read (a store error, or a body missing a field) refuses the Indexer's calls: going on would grant the fresh burst and quota the row exists to prevent (#614). A store error clears when a read works; a body serde cannot read stays until the store is wiped.
-**Revisit if:** several Bowerbird processes share one Indexer account (the row is read once per process), or restarts are frequent enough that 5 calls each matter to a small `per_day`.
+**Because:** a tracker counts what it was sent, not what Bowerbird remembers. Without the row a restart sends a fresh burst and starts the daily count again. Writing ahead costs one small write per 5 calls. In exchange, a restart can cost up to 5 calls of waiting and of the day's quota, but never grant one. Writing on shutdown or on a timer loses everything in a crash. An Indexer is rebuilt when a save replaces the Indexers or scripts, and `indexer_test` builds its own, so only the shared client sees all of them. The cap stops a far-future Retry-After from silencing a Tracker for days; one call an hour is still polite. Engine searches run inline in the tick, so a queued search delays the tick rather than piling up. A failed save is logged and calls go on under the limit in memory. A row that cannot be read (a store error, or a body missing a field) refuses the Tracker's calls: going on would grant the fresh burst and quota the row exists to prevent (#614). A store error clears when a read works; a body serde cannot read stays until the store is wiped.
+**Revisit if:** several Bowerbird processes share one Tracker account (the row is read once per process), or restarts are frequent enough that 5 calls each matter to a small `per_day`.
 
 ### A daily quota resets at 00:00 UTC and refuses at once
-**Chose:** `rate_limit.per_day` counts an Indexer's calls of every kind (Feed, search, sign-in, each link hop) from 00:00 UTC on Bowerbird's clock. Once it is spent, a call fails at once: `Tracker x: daily quota of 100 spent, resets in 5h 3m`, which a Feed shows as its `error`. `tracker_list` shows `used` (calls made), `reserved`, `left` and `resets_at`; the Tracker's page the same.
+**Chose:** `rate_limit.per_day` counts a Tracker's calls of every kind (Feed, search, sign-in, each link hop) from 00:00 UTC on Bowerbird's clock. Once it is spent, a call fails at once: `Tracker x: daily quota of 100 spent, resets in 5h 3m`, which a Feed shows as its `error`. `tracker_list` shows `used` (calls made), `reserved`, `left` and `resets_at`; the Tracker's page the same.
 **Over:** a rolling 24 hours; queueing the call until the reset.
-**Because:** a fixed instant needs one count and one day number per Indexer. A rolling window would need a time for every call. A wait of hours would hold a Feed poll or a tick that has other work to do, and the poll and search loops already try again on their own schedule.
+**Because:** a fixed instant needs one count and one day number per Tracker. A rolling window would need a time for every call. A wait of hours would hold a Feed poll or a tick that has other work to do, and the poll and search loops already try again on their own schedule.
 **Revisit if:** a tracker counts a rolling day and Bowerbird runs close to its quota (set `per_day` one burst below the tracker's number).
 
 ### After a restart, calls charged ahead are served as `reserved`, not `used` ([#826](https://github.com/delicatematter/bowerbird/issues/826))
@@ -226,20 +226,20 @@
 ### A Feed is paged back to a Cursor
 **Chose:** the script's `feed_request`, newest first, one page per request. A poll stops at the Cursor or at a Release published before it, at an empty page, or after 10 pages; a first poll reads one page. Not reaching the Cursor opens a Gap.
 **Over:** reading a fixed number of pages each poll.
-**Because:** stopping at the Cursor makes a quiet poll one request. The publish date also stops a poll whose Cursor the Indexer has since deleted, which would otherwise read every page and open a false Gap. Polls run in a loop of their own, so one waiting on the Rate limit never holds up Jobs.
+**Because:** stopping at the Cursor makes a quiet poll one request. The publish date also stops a poll whose Cursor the site has since deleted, which would otherwise read every page and open a false Gap. Polls run in a loop of their own, so one waiting on the Rate limit never holds up Jobs.
 **Revisit if:** a site's newest list skips Releases its search has.
 
 ### Seen Release ids are forgotten after 14 days
 **Chose:** a table of every Release id a Feed showed, pruned at each poll to the last 14 days (`feed::SEEN_FOR`), not a setting.
 **Over:** keeping them forever; judging only what is newer than the Cursor.
-**Because:** a busy Indexer shows thousands a day, and a Release older than a Cursor never comes back through a Feed. Pages after a Gap overlap what an earlier poll read, which the table filters.
+**Because:** a busy Tracker shows thousands a day, and a Release older than a Cursor never comes back through a Feed. Pages after a Gap overlap what an earlier poll read, which the table filters.
 **Revisit if:** Feeds resurface old Releases under their old names.
 
-### A link turned down with 401 or 403 is the Indexer failing
+### A link turned down with 401 or 403 is the Tracker failing
 **Chose:** `forbidden` from the Indexer's link fetch is `link_refused` (table above); the Job waits, the Feed's `failing` shows why, and Jobs from it try again ten minutes later.
 **Over:** refusing the Release, as every other 4xx does; storing it in the Feed's own `error`.
-**Because:** a wrong or expired key would refuse every Release from that Indexer in turn until Parts need help, and fixing the key would not bring them back. A Feed can still work with links turned down, so the failure must not send the Indexer to daily searches.
-**Revisit if:** an Indexer answers 403 for one Release it withholds, not for a bad key.
+**Because:** a wrong or expired key would refuse every Release from that Tracker in turn until Parts need help, and fixing the key would not bring them back. A Feed can still work with links turned down, so the failure must not send the Tracker to daily searches.
+**Revisit if:** a site answers 403 for one Release it withholds, not for a bad key.
 
 ### Who saved a Config script is read from the event log ([#923](https://github.com/delicatematter/bowerbird/issues/923))
 **Chose:** `tracker_list` serves each script's `origin` and, for a Config item, `by` and `saved_at` from the newest `config_applied` that wrote it. A Config item may replace a built-in script; the page says `Replaces built-in`.
@@ -248,7 +248,7 @@
 **Revisit if:** the operator needs the saver of scripts older than the event log.
 
 ### Links at rest hold Secret markers, found by value
-**Chose:** as a Release is parsed, each of the Indexer's secret values in its link or info URL, plain or percent-encoded once or twice, becomes a marker (`⟦access:api_key⟧`). `Access::fill` puts it back only inside the Indexer's fetch. Errors and logs about an Indexer go through `bowerbird_http::redact`: its values first, then parameter names as a second net.
+**Chose:** as a Release is parsed, each of the Tracker's secret values in its link or info URL, plain or percent-encoded once or twice, becomes a marker (`⟦access:api_key⟧`). `Access::fill` puts it back only inside the Indexer's fetch. Errors and logs about a Tracker go through `bowerbird_http::redact`: its values first, then parameter names as a second net.
 **Over:** redacting by parameter name; keeping the raw link and hiding it per call site.
 **Because:** a passkey can sit in a path, a `;tp=` parameter or a magnet's `tr=`, where no name gives it away, and a marker is reversible where `REDACTED` is not. With `DownloadLink` holding only the marked form, a new place that stores or shows a link cannot leak. A marker for a value the Config no longer gives is `forbidden`, so its Jobs wait for the key, not refuse.
 **Revisit if:** a site transforms the key before putting it in links in a way the marker transforms do not cover.
@@ -256,14 +256,14 @@
 ### A link's query value is a key unless the script says it is not ([#936](https://github.com/delicatematter/bowerbird/issues/936))
 **Chose:** a header's `plain_params` names the query parameters a site's links and info URLs carry that are no secret (`id`, `action`). Every other query value, a nameless query part, a userinfo and a magnet's `tr` must be markers, or the Listing is dropped (`bad_link`, `bad_info_url`) with those places shown as markers of their names. A script that declares nothing keeps only links whose query is all markers. Names match exactly as the link spells them. A magnet's `xt`, `dn` and `xl` are always plain; any other magnet parameter (`ws`, `xs`, `tr.1`) must be listed. Stored Releases are not rewritten: the only scripts that ever stored any are the built-in ones, whose links were already all markers or plain.
 **Over:** a list of secret names (`passkey`, `torrent_pass`), which misses the one a site invents; storing only the site's id and having the script rebuild the link at fetch, which adds a script function per site; marking the unknown value and learning it in memory, which fills a per-link value such as `id` with another link's after a restart.
-**Because:** invariant 6: the safe default is the one that stores nothing an author forgot. Dropping tells the author at `indexer_test`, and fetching needs no new step. A key in a path segment cannot be told from a torrent's name, so only the Indexer's own values and Link Access are found there.
+**Because:** invariant 6: the safe default is the one that stores nothing an author forgot. Dropping tells the author at `indexer_test`, and fetching needs no new step. A key in a path segment cannot be told from a torrent's name, so only the Tracker's own values and Link Access are found there.
 **Revisit if:** a site puts a key it never gives Bowerbird in a link's path.
 
 ### The Indexer fetches its own link
-**Chose:** `IndexerProtocol::fetch_link` gives the Download client a torrent file or a magnet; the HTTP client follows redirects by hand, every hop under the Indexer's Rate limit, the Indexer's headers only to the link's own origin, and no `Referer` anywhere. A Release whose Indexer left Config is refused.
+**Chose:** `IndexerProtocol::fetch_link` gives the Download client a torrent file or a magnet; the HTTP client follows redirects by hand, every hop under the Tracker's Rate limit, the Tracker's headers only to the link's own origin, and no `Referer` anywhere. A Release whose Tracker left Config is refused.
 **Over:** the Download client GETting the link itself; reqwest's own redirects.
-**Because:** a site that wants its cookie or a header on the download only works this way, and the secrets stay with the Indexer. reqwest keeps custom headers across hosts and sends the previous address, key and all, as `Referer`. Without its Indexer a marked link cannot be filled, and a Job waiting for a removed Indexer would wait for good.
-**Revisit if:** removing and re-adding an Indexer while its Jobs are mid-grab turns out common.
+**Because:** a site that wants its cookie or a header on the download only works this way, and the secrets stay with the Indexer. reqwest keeps custom headers across hosts and sends the previous address, key and all, as `Referer`. Without its Tracker a marked link cannot be filled, and a Job waiting for a removed Tracker would wait for good.
+**Revisit if:** removing and re-adding a Tracker while its Jobs are mid-grab turns out common.
 
 ### A fetched torrent file is checked against the listed hash
 **Chose:** when a Listing gives `info_hash` and the fetched torrent file's hash differs, the Release is refused (`wrong_torrent`) before the client sees it. The hashes are compared by `TorrentHashes::matches`. A magnet and a file that is no torrent are not checked.

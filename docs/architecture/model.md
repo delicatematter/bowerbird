@@ -5,11 +5,11 @@
 **Over:** SQLite rowids; UUIDs; ULID's 26-character Crockford form.
 **Because:** invariant 2. A prefix makes a pasted id self-describing and lets each newtype refuse another entity's id; sorting by time keeps `ORDER BY id` meaning "oldest first". Counting up inside a process keeps its ids unique and ordered without a lock on the database. The event log orders by its own `seq`, not by id, so a Sink's cursor never skips an Event committed after one with a later id. Jobs, Refusals and Media files still order by id, so a wall clock stepping back across a restart sorts newer rows before older ones; rare, and only display order and which Job counts as the last success for needs_help suffer.
 
-### A Release id is a hash of Indexer and name
-**Chose:** `ReleaseId::of`: SHA-256 of the Indexer's name and the file name as the Indexer gives it, the first 101 bits in base 62. The Indexer is in the hash because a name is only unique on one Indexer: two Indexers can list different uploads under one name. So the same upload on two Indexers gets two ids, which is why Refusals still match by name across Indexers, plus the client's info hash; the row carries the Release id too.
+### A Release id is a hash of Tracker and name
+**Chose:** `ReleaseId::of`: SHA-256 of the Tracker's id and the file name as the site gives it, the first 101 bits in base 62. The Tracker is in the hash because a name is only unique on one Tracker: two Trackers can list different uploads under one name. So the same upload on two Trackers gets two ids, which is why Refusals still match by name across Trackers, plus the client's info hash; the row carries the Release id too.
 **Over:** the info hash, or a hash of the link.
-**Because:** the same Release has the same id in Search results, on a Job, in a Refusal and in Events without storing anything, and the name is known before the client is asked. The info hash is only known for some Releases and only after the client has the file; links carry API keys and change. The cost: two different uploads with the same name on one Indexer share an id. That is rare, since trackers refuse duplicate names, and a Refusal that matches both errs toward skipping.
-**Revisit if:** an Indexer lists distinct uploads under one name.
+**Because:** the same Release has the same id in Search results, on a Job, in a Refusal and in Events without storing anything, and the name is known before the client is asked. The info hash is only known for some Releases and only after the client has the file; links carry API keys and change. The cost: two different uploads with the same name on one Tracker share an id. That is rare, since trackers refuse duplicate names, and a Refusal that matches both errs toward skipping.
+**Revisit if:** a Tracker lists distinct uploads under one name.
 
 ### Model types live in core
 **Chose:** `Want`, `Title`, `Part`, `Kind`, `Scope`, the states and `Event` in `bowerbird-core`, with no SQL; `bowerbird-wants` maps them to rows.
@@ -74,7 +74,7 @@
 ### Specials are opt-in, by a flag on Scope
 **Chose:** `Scope::specials` (default off) lets season 0 into `"all"` and `future`; a chosen season 0 or special counts regardless. An Import maps Sonarr's every season monitored, season 0 too, to `"all"` with `specials`, and season 0 unmonitored to plain `"all"`.
 **Over:** making `"all"` mean seasons 1 and up with no way back but listing season 0; a Selection variant.
-**Because:** specials are mostly extras, and indexers rarely carry them, so a whole-show request kept them missing forever. A flag keeps `"all"` for the common case, and the old meaning is one field away.
+**Because:** specials are mostly extras, and trackers rarely carry them, so a whole-show request kept them missing forever. A flag keeps `"all"` for the common case, and the old meaning is one field away.
 **Revisit if:** people ask for specials on most shows.
 
 ### "Never upgrade" is a flag beside the Profile

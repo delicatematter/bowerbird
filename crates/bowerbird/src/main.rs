@@ -1,5 +1,5 @@
 #[cfg(test)]
-mod adding_an_indexer_script;
+mod adding_a_tracker_script;
 #[cfg(test)]
 mod caller_events;
 #[cfg(test)]

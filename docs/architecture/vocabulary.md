@@ -17,7 +17,7 @@ Columns: the term as prose uses it, the Rust type, and the `snake_case` form for
 | Removed | `Title::removed` | `removed`, `removed_at`, `title_remove`, `title_removed`, `files_not_found` | A Title taken out of the Library: hidden from lists and never taken in again by a scan or an Import. Asked for again, or a Want matched to it, it is brought back and adopts at once the files it left on disk that are still as recorded. |
 | Title | `Title`, `TitleId`, `TitleSummary`, `PartCounts`, `TitleSort` | `title`, `title_id`, `title_list`, `title_get`, `metadata_at` | The film or show a Want points at, or one a scan adopted. `TitleSummary` is a Title with its `PartCounts` as `title_list` and `title_get` serve it. |
 | Poster | `Title::poster`, `TitleMetadata::poster` | `poster` | An image URL for a Title, as the Metadata source gives it. |
-| Warning | `Warning`, `WarningId`, `WarningKind`, `WarningAnswer`, `WarningDetail`, `warning::Subject`, `warning::Answered` | `warning`, `warning_list`, `warning_get`, `warning_answer`, `warning_raised`, `warning_answered`, `warning_closed` | Something a person should decide about one Title, Media path, Metadata source, Indexer, the download client, or the Library's placement rules for films or shows; open until answered or settled, while work carries on. Kinds: `still_wanted`, `file_gone`, `videos_beside`, `scan_refused`, `metadata_unavailable`, `indexer_failing`, `read_only`, `client_unavailable`, `parts_unlisted`, `no_media_path`, `file_incomplete`. |
+| Warning | `Warning`, `WarningId`, `WarningKind`, `WarningAnswer`, `WarningDetail`, `warning::Subject`, `warning::Answered` | `warning`, `warning_list`, `warning_get`, `warning_answer`, `warning_raised`, `warning_answered`, `warning_closed` | Something a person should decide about one Title, Media path, Metadata source, Tracker, the download client, or the Library's placement rules for films or shows; open until answered or settled, while work carries on. Kinds: `still_wanted`, `file_gone`, `videos_beside`, `scan_refused`, `metadata_unavailable`, `indexer_failing`, `read_only`, `client_unavailable`, `parts_unlisted`, `no_media_path`, `file_incomplete`. |
 | Dismissed | `Dismissal`, `Warning::dismissed` | `dismissed`, `warning_dismiss`, `warning_dismissed` | A Warning hidden from the top of the Library, with who and when; still open and answerable. |
 | Tag | `Tag`, `TagOrigin`, `TitleTag`, `Title::tags` | `tag`, `tags`, `origin`, `tag_list`, `tag_add`, `tag_remove`, `tag_added`, `tag_removed` | A plain lowercase word about a Title (`standup`, `1990s`), words joined by `-`; its origin is `classifier`, `added` (by a person, an agent, an Import or a scan) or `removed`. Not a setting's Origin. |
 | Classifier | `bowerbird_core::tag::classify`, `TitleFacts` | `facts` | What gives a Title its Tags from its Kind, year and metadata facts. The Kind gives only `film` or `show`. |
@@ -53,16 +53,16 @@ Columns: the term as prose uses it, the Rust type, and the `snake_case` form for
 | Media file | `MediaFile`, `MediaFileId`, `Header` | `media_file`, `media_file_id`, `running_seconds`, `width`, `height` | A file in a Media path that stores a Part. Its Header is its stored length and picture size. |
 | Judged size | `MediaFile::judged_bytes` | `judged_bytes` | What a Level measures a media file by: a placed file's share of its Release's size, an adopted file's own bytes. |
 | Piece | `Piece` | `piece` | One file of a film stored in several (`cd1`, `cd2`). |
-| Tracker | `Tracker`, `IndexerId` | `tracker`, `indexer_id` | What is configured: one site, its Secrets under `tracker.<id>.`, its Tracker script, its Rate limit and its Seeding rule. Config kind `tracker`. Kept under the old word: `IndexerId`, `indexer_id`, the Warning kind `indexer_failing`, the metric names. |
-| Indexer | `Indexers` | | The service inside Bowerbird that answers a query with Releases from a Tracker, and follows its Feed unless turned off. |
+| Tracker | `Tracker`, `IndexerId` | `tracker`, `indexer_id` | What is configured: one site, its Secrets under `tracker.<id>.`, its Tracker script, its Rate limit and its Seeding rule. Config kind `tracker`. `indexer_id` is the Tracker's id wherever a record or answer carries it. The old word also stays in `IndexerId`, the Warning kind `indexer_failing` and the metric names. |
+| Indexer | `Indexers` | | The service inside Bowerbird that answers a query with Releases from a Tracker, and follows its Feed unless turned off. Never shown on a page. |
 | Release | `Release` | `release` | One offering found by an Indexer; may hold several Parts. |
 | Rank | `Rank` | `decided_by` | How Decide orders acceptable Releases, best first. |
-| Release id | `ReleaseId`, `ReleaseId::with_site_id` | `release_id` | A Release's stable id, hashed from its Indexer, name and Site id. |
+| Release id | `ReleaseId`, `ReleaseId::with_site_id` | `release_id` | A Release's stable id, hashed from its Tracker's id, name and Site id. |
 | Download | | `download` | A Release handed to a download client. |
 | Job | `Job`, `JobId`, `JobSummary`, `Placed` | `job`, `job_id`, `job_part` | One attempt to get Parts through the Stages. `JobSummary` is a Job as `job_list` serves it. |
 | Take by hand | `Engine::take` | `release_name` on `want_search`, `job.take` | A person names one Release for a Want, and a Job judges it alone. |
 | Fold | `Job::searches` | `searches` | A failed Job that chose nothing replacing the same failed Job before it. |
-| Searched at | `WantDetail::searched_at`, `want::set_searched` | `part.searched_at`, `searched_at` | When a Job last asked the Indexers for a Part, or took a Feed's Releases for it. |
+| Searched at | `WantDetail::searched_at`, `want::set_searched` | `part.searched_at`, `searched_at` | When a Job last asked the Trackers for a Part, or took a Feed's Releases for it. |
 | Step | | `step` | One plugin invocation within a Stage. |
 | Step result | `StepResult`, `StepResultId` | `step_result` | The recorded outcome and reason of one Step. |
 | Step detail | `StepDetail`, `RuledOut`, `DecidedBy`, `JobRefusal` | `detail`, `searched`, `judged`, `chosen`, `collecting`, `missed`, `needs_help`, `ruled_out`, `ruled_out_words`, `decided_by`, `refusals`, `running_assumed`, `largest` | The typed facts of a Search or Decide step result. |
@@ -140,7 +140,7 @@ Rust `WantState` (`WantState::of`, from `WantFacts` and `WantProgress`), field `
 
 **Closed** (`Scope::closed`): nothing more can come into a Scope.
 
-**Asked** (`PartRecord::asked`, `want::asked`): a Part an ask moved to `missing` that no search Job has started for since. The worker searches it at once. Not `Missed::asked`, a count of Indexers.
+**Asked** (`PartRecord::asked`, `want::asked`): a Part an ask moved to `missing` that no search Job has started for since. The worker searches it at once. Not `Missed::asked`, a count of Trackers.
 
 **Dropped** (`PartRecord::dropped`): a numbered Part the source no longer lists. It counts toward done only with a file, and no search takes it (the comb, the Feed, a manual search).
 
@@ -194,7 +194,7 @@ Rust `Stage`, column `stage`. Fixed, in this order.
 
 | Stage | snake_case | Meaning |
 |---|---|---|
-| Search | `search` | Ask Indexers for Releases. |
+| Search | `search` | Ask Trackers for Releases. |
 | Decide | `decide` | Parse Releases, run the Rule chain, rank and choose. |
 | Fetch | `fetch` | Hand the chosen Release to the download client. |
 | Process | `process` | Run the Processor, if one applies, over the finished Download. |
@@ -212,10 +212,11 @@ Rust `Stage`, column `stage`. Fixed, in this order.
 | Stuck: not started, stalled | `Stuck`, `StuckKind`, `stall::Limits` | `stuck`, `not_started`, `stalled`, `since` | A running Download with no byte yet, or no new one since some. Only time the client says `downloading` counts. Pages show it with how long. |
 | Replace a stuck Download | `DownloadSettings::replace_not_started_after`, `replace_stalled_after` | `downloads.replace_not_started_after`, `downloads.replace_stalled_after` | Past its limit, a stuck Download is removed and its Release refused only once another fitting Release is found, which starts at once. |
 | Alternatives | `JobRecord::alternatives`, `Alternatives`, `JudgedAlternatives` | `alternatives` | Other fitting Releases a fetching Job knows, from its Decide and later Feeds; looked at first when its Download is stuck, and judged every round while it waits on a Shadow pick. `Alternatives::Drop` removes the judged ones. |
-| After placing, seeding | `job::Seeding` (`placed: true`) | `job.seeding_since` | A Download once its files are placed: kept to seed until its Tracker's Seeding rule removes it. |
+| Seeding | `job::Seeding` (`placed: true`) | `job.seeding_since` | A Download whose files are placed, kept to seed until its Tracker's Seeding rule removes it. |
 | Seeding rule | `SeedingRule`, `Tracker::seeding_rule` | `seeding` | A Tracker's Unmanaged or Managed, with its conditions. Only the Tracker states one; none is Unmanaged. |
 | Unmanaged | `SeedingRule::UNMANAGED` | `managed: false` | Bowerbird never removes a complete download of this Tracker, placed, refused or cancelled; the client's own limits apply. |
 | Managed | `SeedingRule::managed`, `SeedingWhen` (`when`) | `managed: true`, `ratio`, `seed_time`, `when` (`any`, `all`) | Bowerbird removes a complete download once its conditions are met: any one, or all. At least one is checked. |
+| Seed time | `SeedingRule::seed_time` | `seed_time` | How long a Download seeds before Managed removes it, counted from placing or from when its Job let go of it. A Span (`5d12h`). `0s` removes it at once. |
 | Seeding out | `SeedingOut`, `job::Seeding` (`placed: false`) | `job.seeding_out`, `refusal_list.seeding` | A complete Download refused or cancelled with nothing placed from it, kept in the client as its Tracker's rule says. The Job lets go of it (`Engine::let_go`), as it lets go of a Part it gives back. |
 | Step outcome | `StepOutcome` | `outcome` | `ok`, `accepted`, `rejected` or `failed`. |
 | Refusal | `Refusal`, `RefusalId` | `refusal`, `refusal_id`, `refusal_list`, `refusal_clear`, `refusal_cleared`, `keep`, `refusals` (`WantDetail`: one per Release name, of its missing Parts) | A Release refused for a Part, with the reason; Decide never takes it for that Part again. There is no limit on how many. Not a Rule's reject. |
@@ -268,15 +269,15 @@ Rust `Stage`, column `stage`. Fixed, in this order.
 | Radarr's metadata service | `RadarrMetadata`, `RadarrMetadataSettings` | `radarr_metadata` | Radarr's keyless public service, for films; not a person's own Radarr. Crate `bowerbird-radarr-metadata`. `RadarrMetadataSettings` holds constants, not a Settings section. |
 | Tracker state | `TrackerState`, `trackerState` (ui) | `off`, `sign_in_held`, `paused`, `failing`, `down`, `signed_in`, `ready` | One word for a Tracker on Settings > Trackers, the first that holds. |
 | Indexer protocol | `IndexerProtocol` | | What the engine asks of an Indexer: a query into Releases, a Feed page, a Release's link. |
-| Tracker script | `TrackerScript`, `TrackerScriptId`, `ScriptIndexer` | `tracker_script`, `script`, `tracker_script_contract` | A header and the Rhai source that convert a site's pages into Listings; built in (`tracker_one`, `tracker_two`, `tracker_three`) or Config, where an agent adds one ([indexer-scripts.md](../indexer-scripts.md)). Bowerbird sends every request. |
+| Tracker script | `TrackerScript`, `TrackerScriptId`, `ScriptIndexer` | `tracker_script`, `script`, `tracker_script_contract` | A header and the Rhai source that convert a site's pages into Listings; built in (`tracker_one`, `tracker_two`, `tracker_three`) or Config, where an agent adds one ([tracker-scripts.md](../tracker-scripts.md)). Bowerbird sends every request. |
 | Indexer test | `IndexerTest`, `IndexerTestInput` | `indexer_test` | Running a Tracker script without saving it: on Recorded responses, or live (one page for an unsaved Tracker). `script` and `tracker` are unsaved items; `feed` reads the Feed's first page instead of searching. |
-| Script origin | `ScriptOrigin` | `origin`: `builtin`, `added`, `replaces_builtin` | Whether an Indexer script is shipped, a Config item with a new id, or a Config item run in place of the built-in of its id. Not a setting's Origin. |
+| Script origin | `ScriptOrigin` | `origin`: `builtin`, `added`, `replaces_builtin` | Whether a Tracker script is shipped, a Config item with a new id, or a Config item run in place of the built-in of its id. Not a setting's Origin. |
 | Script contract | `TrackerScriptContract`, `ScriptContractFunction`, `ScriptContractHostFunction`, `ScriptContractFailure`, `ScriptContractLimits`, `ScriptContractBuiltIn` | `tracker_script_contract` | What a Tracker script is written against, served from the tables the host registers and enforces. Not the Contract check. |
-| Sign-in | `SignIn` | `sign_in`, `form` | How an Indexer script's site knows who is asking: the form `login` posts. Not a Sign-in method. |
-| Site session | `SiteSessions`, `SiteSession`, `SIGN_INS_PER_DAY` | `⟦access:session.<cookie>⟧`, `session_cookie` | The cookies a form Sign-in got, kept in memory per Indexer; the script's `session_cookie` is the one that proves it worked. Not a Session. |
-| Sign-in hold | `SignInHold`, `HoldWhy`, `SignInHoldRecord` | `sign_in_hold`, `sign_in_hold_clear`, `sign_in_hold_cleared`, `since`, `why` | No form Sign-in is tried for an Indexer until a person clears it. |
-| HTML node | `HtmlNode` | `html()` | A parsed HTML page in an Indexer script, read with a selector subset. |
-| Hosts | `Hosts` | `hosts` | The only hosts an Indexer script's requests and links may reach. |
+| Sign-in | `SignIn` | `sign_in`, `form` | How a Tracker script's site knows who is asking: the form `login` posts. Not a Sign-in method. |
+| Site session | `SiteSessions`, `SiteSession`, `SIGN_INS_PER_DAY` | `⟦access:session.<cookie>⟧`, `session_cookie` | The cookies a form Sign-in got, kept in memory per Tracker; the script's `session_cookie` is the one that proves it worked. Not a Session. |
+| Sign-in hold | `SignInHold`, `HoldWhy`, `SignInHoldRecord` | `sign_in_hold`, `sign_in_hold_clear`, `sign_in_hold_cleared`, `since`, `why` | No form Sign-in is tried for a Tracker until a person clears it. |
+| HTML node | `HtmlNode` | `html()` | A parsed HTML page in a Tracker script, read with a selector subset. |
+| Hosts | `Hosts` | `hosts` | The only hosts a Tracker script's requests and links may reach. |
 | Site request, Site response | `SiteRequest`, `SiteResponse` | `request`, `response` | What a script asks Bowerbird to send, and what came back, secrets as markers. |
 | Page token | `PageToken`, `FeedPage` | `next` | Where the next Feed page starts, as the site said. |
 | Typed failure | `FAILURES`, `Failure` | `signed_out`, `site_said`, `changed`, `challenge` | What a script throws to say why a page or sign-in failed. |
@@ -313,18 +314,18 @@ The data the plugin-point traits take and return. `Release`, `ParsedRelease`, `P
 | Show status | `ShowStatus`, `Title::status` | `status` | Whether a show is `continuing` or `ended`. |
 | Show type | `ShowType`, `TitleFacts::show_type`, `Title::show_type` | `show_type`, `suggested_tags` | What sort of show the source says it is (`scripted`, `talk_show`, …); a Tag and a suggested Tag, nothing more. |
 | Release dates | `ReleaseDates` | `release_dates` | When a Part comes out: `cinema`, `digital`, `physical`, or `air`. Not a Release. |
-| Search query | `SearchQuery` | | What the Search stage asks every Indexer: `film` or `show`, a show's Numbering Tag as `air_date` or `absolute`. |
+| Search query | `SearchQuery` | | What the Search stage asks every Tracker: `film` or `show`, a show's Numbering Tag as `air_date` or `absolute`. |
 | Download link | `DownloadLink` | `link` | Where a Release is fetched from, secrets as markers. Its Indexer fetches it. |
-| Access | `Access` | `access` | An Indexer's named secret values, resolved from its Config. |
+| Access | `Access` | `access` | A Tracker's named secret values, resolved from its Config. |
 | Link Access | `LinkAccess` | `link_access` | Secret values a site puts in its own links, taken from its answers and kept in memory. |
-| Plain parameter | `IndexerScript::plain_params`, `Contract::plain_params` | `plain_params` | A query parameter an Indexer script names as no secret (`id`); a link's other query values must be Secret markers. |
+| Plain parameter | `IndexerScript::plain_params`, `Contract::plain_params` | `plain_params` | A query parameter a Tracker script names as no secret (`id`); a link's other query values must be Secret markers. |
 | Listing, Listing page | `Listing`, `ListingPage` | `listings`, `next` | The contract: one release as a site reports it, and what one Site response yields. |
 | Recent Site responses | `RecentResponses`, `RecentResponse` | `indexer_response`, `responses` | A script Indexer's last 4 Site requests and responses, in memory, for repair. |
 | Recorded response | `RecordedResponse`, `RequestFunction`, `TestedResponse`, `Yield`, `run_recorded` | `responses`, `yields` | A Site response, real or hand-written, with the function it answered, and what the script yields on it with no network. |
 | Listing report | `ListingReport`, `ListingDrop` | `listings`, `read`, `dropped` | What the Contract check made of one Listing in `indexer_test`. |
 | Site id | `Listing::site_id` | `site_id` | The site's own torrent id. |
 | Contract check | `Contract`, `Checked`, `DropReason`, `Dropped` | `dropped`, `bowerbird_indexer_listings_dropped_total` | Turns Listings into Releases, dropping and counting those that break the contract. |
-| Secret marker | `SecretMarker` | | What stands for an Indexer's secret value at rest and in logs (`⟦access:api_key⟧`), or for a value a link may not carry, named by where it sat (`⟦access:query⟧`). |
+| Secret marker | `SecretMarker` | | What stands for a Tracker's secret value at rest and in logs (`⟦access:api_key⟧`), or for a value a link may not carry, named by where it sat (`⟦access:query⟧`). |
 | Filled link | `FilledLink` | | A Download link with its markers filled: what goes in a request and nowhere else. |
 | Fetched link | `FetchedLink`, `TorrentFile` | | What the Indexer's fetch gives the download client: a torrent file or a magnet. |
 | Candidate | `Candidate` | | What a Rule reads: the Release, its Parsed release and the Title. |
@@ -355,8 +356,8 @@ The data the plugin-point traits take and return. `Release`, `ParsedRelease`, `P
 | Comb | | `trackers.comb_per_hour` | The worker's slow search over everything missing or wanting better. |
 | Seen | `feed::SEEN_FOR` | `release_seen` | A Release id a Feed showed: not judged again for 14 days. |
 | Feed reject | `FeedReject`, `feed_reject::for_title` | `feed_reject` | A Feed Release Decide turned down for a Title with an open Want. Not a Refusal. Kept 14 days, at most 200 per Title; read by #1241. |
-| Daily quota | `RateLimit::per_day`, `Quota`, `QuotaToday` | `per_day`, `quota`, `used`, `reserved`, `left`, `resets_at` | Calls an Indexer may take from 00:00 UTC to the next. |
-| Category | | `categories`, `site_categories`, `every_category` | A site's own word in an Indexer script's header, mapped to a Kind. A Release carries none. |
+| Daily quota | `RateLimit::per_day`, `Quota`, `QuotaToday` | `per_day`, `quota`, `used`, `reserved`, `left`, `resets_at` | Calls a Tracker may take from 00:00 UTC to the next. |
+| Category | | `categories`, `site_categories`, `every_category` | A site's own word in a Tracker script's header, mapped to a Kind. A Release carries none. |
 
 ## Parsing
 
@@ -448,7 +449,7 @@ The Sonarr and Radarr Shadow runs beside. Crate `bowerbird-compare`; the engine 
 |---|---|---|---|
 | Event | `Event`, `EventId` | `event`, `event_id`, `name` | Something that happened, on the bus and in the event log. |
 | Release chosen, grabbed, placed | `Event::ReleaseChosen`, `ReleaseGrabbed`, `ReleasePlaced` | `release_chosen`, `release_grabbed`, `release_placed` | One Event per Job step from Decide to Place. |
-| Indexer failing | `FailingCause`, `WarningKind::IndexerFailing` | `indexer_failing`, `failing`, `failing_cause` | An Indexer that needs a person: refused, or its script out of step with its site or failing on its own. Not a Refusal. |
+| Tracker failing | `FailingCause`, `WarningKind::IndexerFailing` | `indexer_failing`, `failing`, `failing_cause` | A Tracker that needs a person: refused, or its script out of step with its site or failing on its own. Not a Refusal. |
 | Release refused | `Event::ReleaseRefused` | `release_refused` | A Refusal. |
 | Shadow pick | `Event::ReleaseShadowed`, `Job::shadowed_at`, `JobRecord::shadowed_over` | `release_shadowed`, `shadowed_at`, `replaces`, `shadowed_over` | In Shadow, the Release a Job would fetch, recorded instead; the Job waits at Fetch. A Release `CompiledProfile::upgrade` counts better than the pick (not an Upgrade: no media file is replaced) becomes a new pick that `replaces` it. A new file for each of its Parts ends the wait, "on disk". A start in Active drops it and the Job searches again. |
 | Download replaced | `Event::DownloadReplaced` | `download_replaced`, `replacement` | A stuck Download removed, its Release refused, and the other Release started, in one Event. |

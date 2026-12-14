@@ -1,18 +1,18 @@
 # Schedules
 
 ### Five built-in Schedules; the Engine's pacing is not one
-**Chose:** a Schedule is work a person would time, switch off or run now: `feed_poll`, `missing_search`, `library_scan`, `title_refresh`, `retention`. The list is fixed (`BUILT_IN` in bowerbird-schedules); nobody adds one. The worker round, Media path probes, adopted and pending-Want matching with their back-off, the comb's rate and catch-up, seeding ends, sink and download-client polls, and Indexer rate limits stay inside the Engine; Shadow's Compare poller, outside the Engine, is its own loop too.
+**Chose:** a Schedule is work a person would time, switch off or run now: `feed_poll`, `missing_search`, `library_scan`, `title_refresh`, `retention`. The list is fixed (`BUILT_IN` in bowerbird-schedules); nobody adds one. The worker round, Media path probes, adopted and pending-Want matching with their back-off, the comb's rate and catch-up, seeding ends, sink and download-client polls, and Tracker rate limits stay inside the Engine; Shadow's Compare poller, outside the Engine, is its own loop too.
 **Over:** every timer loop a Schedule, or a cron-like list anyone can add to.
 **Because:** the Engine's loops pace each other and back off on failure; a person retiming them could only break that. The five are each one job with a clear result to show (`outcome`).
 **Revisit if:** an Engine loop gets a "run now" ask; give it a Schedule rather than a setting.
 
-### One `feed_poll` for every Indexer
-**Chose:** `feed_poll` polls every Indexer's Feed at each run. The Indexer's Rate limit bounds the requests.
-**Over:** a Schedule per Indexer.
-**Because:** Schedules are fixed and Indexers are Config. A slow tracker says so in its own Rate limit.
+### One `feed_poll` for every Tracker
+**Chose:** `feed_poll` polls every Tracker's Feed at each run. The Tracker's Rate limit bounds the requests.
+**Over:** a Schedule per Tracker.
+**Because:** Schedules are fixed and Trackers are Config. A slow tracker says so in its own Rate limit.
 
-### `missing_search` skips when every Indexer has a Feed
-**Chose:** an on-time run that finds a usable Feed on every Indexer does nothing (`skipped: every Tracker has a Feed`); `schedule_run` always searches. With no Indexer neither runs (`no Tracker`): a search would ask nobody. A run sets a threshold in memory: a missing Part last searched before the run started is due, and the worker starts them at its own pace.
+### `missing_search` skips when every Tracker has a Feed
+**Chose:** an on-time run that finds a usable Feed on every Tracker does nothing (`skipped: every Tracker has a Feed`); `schedule_run` always searches. With no Tracker neither runs (`no Tracker`): a search would ask nobody. A run sets a threshold in memory: a missing Part last searched before the run started is due, and the worker starts them at its own pace.
 **Over:** queueing every missing Part at each run.
 **Because:** engine.md's "Follow Feeds" decision: with Feeds, timed searches only cost requests. The threshold is lost on restart; the next run sets it again.
 

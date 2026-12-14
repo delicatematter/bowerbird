@@ -44,9 +44,9 @@ A panic while the hook formats aborts with no line, and one the log filter drops
 **Revisit if:** a scrape's reads show up in store latency.
 
 ### Scrape gauges go into a fresh recorder each read
-**Chose:** each read of the gauges sets them into a new Prometheus recorder (`ScrapeRecorder`) that `/metrics` renders after the global one. Only Indexers, Media paths and Sinks in Config get a series, so one removed is gone at the next read. Histograms and counters live on the global recorder only: a name on both renders two `# TYPE` lines, which a scraper rejects.
+**Chose:** each read of the gauges sets them into a new Prometheus recorder (`ScrapeRecorder`) that `/metrics` renders after the global one. Only Trackers, Media paths and Sinks in Config get a series, so one removed is gone at the next read. Histograms and counters live on the global recorder only: a name on both renders two `# TYPE` lines, which a scraper rejects.
 **Over:** an idle timeout on the global recorder; zeroing the series that were set last time.
-**Because:** the `metrics` facade cannot remove a series. An idle timeout races the ten-second throttle and drops gauges set rarely; zeroing keeps a dead Indexer's series forever and needs a label set remembered per area.
+**Because:** the `metrics` facade cannot remove a series. An idle timeout races the ten-second throttle and drops gauges set rarely; zeroing keeps a removed Tracker's series forever and needs a label set remembered per area.
 **Revisit if:** a gauge must be set outside a read: it then has to live in the global recorder and lingers again.
 
 ### Labels are fixed sets or Config names

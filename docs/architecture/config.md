@@ -3,7 +3,7 @@
 ### The kind contract lives in core
 **Chose:** `ConfigKind` (and `Library`) in `bowerbird-core`; the files and the save in `bowerbird-config`; the binary claims each kind with `config.kind::<K>()`.
 **Over:** the trait in `bowerbird-config`, as `SettingsSection` is in `bowerbird-settings`.
-**Because:** Profiles, Indexers and the Library belong to crates that should not depend on the store and config machinery just to describe a file, and the orphan rule would forbid the binary from joining the two.
+**Because:** Profiles, Trackers and the Library belong to crates that should not depend on the store and config machinery just to describe a file, and the orphan rule would forbid the binary from joining the two.
 
 ### Crates add checks to a kind at claim time
 **Chose:** a crate can add a check to a kind when it claims it.
@@ -27,13 +27,13 @@
 **Revisit if:** a missing item does more harm than a refused start (e.g. a Library left out leaves Place with nowhere to put files).
 
 ### A refused value is never shown back
-**Chose:** `config_list` answers an item as data, without the value of any field in its errors; an unset Secret field's error reads `Secret is not set` and hides the field's other refusals; a YAML error carries no snippet (#935). No error message quotes the value either (#984), except an Indexer script's `source` error, which keeps Rhai's message: the field is code, and the error has to point at the wrong token.
+**Chose:** `config_list` answers an item as data, without the value of any field in its errors; an unset Secret field's error reads `Secret is not set` and hides the field's other refusals; a YAML error carries no snippet (#935). No error message quotes the value either (#984), except a Tracker script's `source` error, which keeps Rhai's message: the field is code, and the error has to point at the wrong token.
 **Over:** the file's text beside the item; replacing a refused value with a marker.
 **Because:** a hand-edited file can hold a Secret's value where its name goes, in a URL, or under a key no field names, and every answer, page and log line would repeat it (invariant 6). The field and why are what a fix needs. The cost: a real Secret name whose value was deleted is shown as an empty field and must be typed again, and a comment or unknown key in a file is seen only on disk.
 
 ### A key no field names is dropped with a warning
 **Chose:** a key in an item's file that no Field of its kind names is named in one WARN line (file and key) at each load and left out; `config_list` serves the item without it, so the next save of the item writes the file without it. `settings_save` refuses one by name. A known key of the wrong type still keeps the item out, the key named.
-**Over:** `deny_unknown_fields` refusing the item, which silently turns off the Library or an Indexer after an upgrade removes or renames a field; keeping the key in the file, listing it in Settings and following it across list moves.
+**Over:** `deny_unknown_fields` refusing the item, which silently turns off the Library or a Tracker after an upgrade removes or renames a field; keeping the key in the file, listing it in Settings and following it across list moves.
 **Because:** an upgrade must not cost the operator an item, and keeping what this build cannot read is internal machinery nobody asked for (#746). The cost: a misspelled key typed into a file by hand shows only in the log.
 
 ### One write: settings_save
@@ -66,7 +66,7 @@
 **Revisit if:** Config is managed by GitOps, where a rewritten file fights the source of truth.
 
 ### A kind's check sees the kinds claimed before it
-**Chose:** kinds load, are checked in a save, and reach their receivers in the order they are claimed. A kind's extra check reads the receivers of kinds claimed earlier, and in a save the items those kinds hold in it (`SaveItems`), so an Indexer and its script save in one call (#1163). A save also checks again every item in force of each kind claimed after one it changes, and is refused if one of them would break: deleting or changing a script refuses the save while a saved Indexer needs it (#1177).
+**Chose:** kinds load, are checked in a save, and reach their receivers in the order they are claimed. A kind's extra check reads the receivers of kinds claimed earlier, and in a save the items those kinds hold in it (`SaveItems`), so a Tracker and its script save in one call (#1163). A save also checks again every item in force of each kind claimed after one it changes, and is refused if one of them would break: deleting or changing a script refuses the save while a saved Tracker needs it (#1177).
 **Over:** each kind declaring which kinds it names; checking the save twice; checking again only the items that name a changed one, which needs each kind to say what it names.
 **Because:** one kind names another today, and the claim order in the binary's `main.rs` already had to put the named one first for a load to pass. The cost: a kind claimed in the wrong order is checked against old items, and only a test shows it. Checking again every item of the later kinds costs one pass per save, cheap at homelab item counts; kinds before the first changed one are skipped only to save that pass, since nothing they read changed.
 **Revisit if:** two kinds name each other, or claim order stops being one list.

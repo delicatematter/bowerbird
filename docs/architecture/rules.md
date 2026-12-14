@@ -13,7 +13,7 @@
 **Revisit if:** a ranking needs weights; each is its own rung of `Rank`, never a sum.
 
 ### A PROPER does not replace a file of its Level
-**Chose:** a PROPER or REPACK only ranks Releases; it never replaces a file already placed. Nor do seeders or the Indexer.
+**Chose:** a PROPER or REPACK only ranks Releases; it never replaces a file already placed. Nor do seeders or the Tracker.
 **Over:** a revision upgrade within the Level.
 **Because:** only a higher Level, or on target where the file is not, is better, so the rule stays one a person can predict.
 **Revisit if:** broken first releases that a REPACK fixes are common in practice.
@@ -44,13 +44,13 @@
 ### External ids outrank the name
 **Chose:** `title_match` compares the Release's External ids with the Title's first: one id that differs refuses, one that agrees accepts with no name or year check. Without a shared id, the name must equal the Title's or an alias.
 **Over:** requiring the name as well; ignoring the ids.
-**Because:** an id is what the Indexer knows about the Release, which a name cannot say: it ties a romaji or foreign name to the Title and refuses a different show of the same name. A disagreement wins because a wrong grab costs a download.
-**Revisit if:** Indexers attach wrong ids often enough to refuse good Releases.
+**Because:** an id is what the Tracker knows about the Release, which a name cannot say: it ties a romaji or foreign name to the Title and refuses a different show of the same name. A disagreement wins because a wrong grab costs a download.
+**Revisit if:** Trackers attach wrong ids often enough to refuse good Releases.
 
 ### A bracketed year or country is optional in a release name
 **Chose:** a Title the source names "Copper Street (US)" or "Copper Street (2021)" takes `Copper.Street`, `Copper.Street.US` and `Copper.Street.2021`; a year or country the release does give must be the Title's. Searches send the name without it.
 **Over:** requiring the qualifier, as the source writes it.
-**Because:** release names leave the country out for the better-known show and write a year as a bare word, so the qualified name finds and accepts nothing. A bare `Copper.Street` may be the other country's show; ids, when the Indexer sends them, still refuse it.
+**Because:** release names leave the country out for the better-known show and write a year as a bare word, so the qualified name finds and accepts nothing. A bare `Copper.Street` may be the other country's show; ids, when the Tracker sends them, still refuse it.
 **Revisit if:** bare names grab the wrong country's show often enough to cost downloads.
 
 ### Dub-only keeps original and English

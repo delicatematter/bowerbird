@@ -1,4 +1,4 @@
-//! `docs/indexer-scripts.md`, followed step by step: every example block is sent to the
+//! `docs/tracker-scripts.md`, followed step by step: every example block is sent to the
 //! operation its step names, against a site of the test's own, so the page cannot drift
 //! from what Bowerbird does.
 
@@ -8,7 +8,7 @@ use axum::routing::get;
 use bowerbird_core::{CallContext, Caller};
 use serde_json::{Value, json};
 
-const PAGE: &str = include_str!("../../../docs/indexer-scripts.md");
+const PAGE: &str = include_str!("../../../docs/tracker-scripts.md");
 
 /// The page's own address for the site, which a live step swaps for the test's site.
 const SITE: &str = "https://tracker.example/";
@@ -84,7 +84,7 @@ async fn site(body: String, key: String) -> String {
 }
 
 #[tokio::test]
-async fn the_page_adds_a_working_indexer() {
+async fn the_page_adds_a_working_tracker() {
     let dir = tempfile::tempdir().expect("temp dir");
     let app = crate::app_in(dir.path());
 

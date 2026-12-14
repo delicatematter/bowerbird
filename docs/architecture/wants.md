@@ -71,7 +71,7 @@ What goes, daily unless said; a setting of `0s` keeps for ever:
 | Schedule runs | at each run of that Schedule, past the newest 10 | |
 
 ### A Part's latest Job loses its judged Releases
-**Chose:** past `retention.jobs`, a Job kept as a Part's latest loses its `rule chain` step per Release and Indexer; the other steps stay.
+**Chose:** past `retention.jobs`, a Job kept as a Part's latest loses its `rule chain` step per Release and Tracker; the other steps stay.
 **Over:** keeping them, about 50 MB a year at 5,000 Titles that no age ever pruned; deleting the Job, which the worker's search schedule reads.
 **Because:** only the Job story's Seen and Ruled out tables read them once a Job ended. The choose step still names the Release taken and counts those judged; `missed` reads that step, `release_explain` judges the Releases it is given, and `refusal::back_to_work` reads a stopped Job, which stays whole. At 50,000 Jobs of 17 steps and 200,000 Events, the first run took 6.7 s in batches of 500, a day's run after it 150 ms.
 **Revisit if:** something needs an old Job's judgments.
@@ -97,11 +97,11 @@ What goes, daily unless said; a setting of `0s` keeps for ever:
 ### No Tracker, Read-only, No place and file quality are served, never logged
 **Chose:** every Want read fills the facts the store holds (stuck Downloads, the client Warning); the reads for a page (`want_list`, `want_get`, `want_add`, `title_list`, `title_get`, `title_search`, `title_lookup`, and `warning_list` and `warning_get` for `title_want`) add what `want::Served` brings in from Config, the Probes and the engine's file judging, through `want::with_state` (#1198). Events keep the stored word.
 **Over:** filling them in `want::get`, which every Event and the engine also read.
-**Because:** the wants crate cannot see Indexers, Media paths, Probes or measured files, and threading them through every Want read would reach the engine and the Event log for words only pages need. None of them changes a Part, so a logged word would go stale when Config or a Probe changes. Judging the files costs the Library page: at 5,000 Titles, 50,000 Parts and 60,000 files (release build, median of 9) a held page of 60 takes 83 ms, 75 ms when the files are not judged, with each Profile compiled once a call (`want::JudgedOf` takes every Title at once).
+**Because:** the wants crate cannot see Trackers, Media paths, Probes or measured files, and threading them through every Want read would reach the engine and the Event log for words only pages need. None of them changes a Part, so a logged word would go stale when Config or a Probe changes. Judging the files costs the Library page: at 5,000 Titles, 50,000 Parts and 60,000 files (release build, median of 9) a held page of 60 takes 83 ms, 75 ms when the files are not judged, with each Profile compiled once a call (`want::JudgedOf` takes every Title at once).
 **Revisit if:** an Event consumer needs the word (a reader of the log saying why nothing happens).
 
 ### `want_list` works out every listed Want's state before paging
 **Chose:** read every Want the filter can match, work out each state in Rust, then filter, sort and page. Done and Cancelled ones are read only when `states` names them (`done_at` and the Scope say so in SQL).
 **Over:** a coarse state rank in SQL with `LIMIT`, as before #1064.
-**Because:** the state needs facts SQL cannot see (Indexers, Probes, file quality), and a page sorted or filtered on a guess shows the wrong Wants. Done Wants, most of a library, are skipped by default.
+**Because:** the state needs facts SQL cannot see (Trackers, Probes, file quality), and a page sorted or filtered on a guess shows the wrong Wants. Done Wants, most of a library, are skipped by default.
 **Revisit if:** a library with thousands of open Wants makes the Wants page slow.

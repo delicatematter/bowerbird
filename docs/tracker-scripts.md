@@ -1,8 +1,8 @@
-# Add an Indexer script
+# Add a Tracker script
 
 How an agent adds a site Bowerbird ships no script for. You need a Token and the operations, nothing else: no new build of Bowerbird. The script runs under the same limits as a built-in one.
 
-Every JSON block below is the input of the operation named above it, or its answer. `SCRIPT` stands for the script of step 2, sent as JSON. A test, [`adding_an_indexer_script.rs`](../crates/bowerbird/src/adding_an_indexer_script.rs), runs the blocks in order against a site of its own, so this page stays true.
+Every JSON block below is the input of the operation named above it, or its answer. `SCRIPT` stands for the script of step 2, sent as JSON. A test, [`adding_a_tracker_script.rs`](../crates/bowerbird/src/adding_a_tracker_script.rs), runs the blocks in order against a site of its own, so this page stays true.
 
 ## 1. Read the contract
 
@@ -139,7 +139,7 @@ The answer, cut to what matters here:
 
 ## 4. Set the Secrets
 
-An Indexer names its Secrets under `tracker.<its id>.`. Any other name is refused. Set them first, so the live test in step 5 can use them. A value is never shown again.
+A Tracker names its Secrets under `tracker.<its id>.`. Any other name is refused. Set them first, so the live test in step 5 can use them. A value is never shown again.
 
 <!-- example: settings_save secrets -->
 ```json
@@ -148,7 +148,7 @@ An Indexer names its Secrets under `tracker.<its id>.`. Any other name is refuse
 
 ## 5. Test live, one page
 
-`indexer_test` with `indexer_id`, `script` and `tracker` calls the site for a Tracker that is not saved yet. It reads one page. It waits for the Rate limit of `indexer_id` and counts against its daily quota, as a saved Indexer would. Use `feed: true` for the Feed's first page, or `query` for a search.
+`indexer_test` with `indexer_id`, `script` and `tracker` calls the site for a Tracker that is not saved yet. `indexer_id` is the Tracker's id. It reads one page. It waits for the Rate limit of `indexer_id` and counts against its daily quota, as a saved Tracker would. Use `feed: true` for the Feed's first page, or `query` for a search.
 
 <!-- example: indexer_test live -->
 ```json
@@ -175,7 +175,7 @@ Each entry there can go into `responses` in step 3. Keep a few that matter (a fu
 
 ## 6. Save
 
-Save the script and the Indexer that uses it in one `settings_save`. Both apply at once, or neither does.
+Save the script and the Tracker that uses it in one `settings_save`. Both apply at once, or neither does.
 
 <!-- example: settings_save -->
 ```json
@@ -189,7 +189,9 @@ Save the script and the Indexer that uses it in one `settings_save`. Both apply 
 ]}
 ```
 
-`tracker_list` now shows the script with `origin` `added` and who saved it. A script saved under a built-in's id runs in its place (`replaces_builtin`). To change a script, send it whole again. To remove it, send `"item": null`. A save that removes or changes a script is refused while a saved Indexer no longer fits it, and names that Indexer, checked against the built-in when the removed script replaced one; remove or change the Indexer in the same save.
+`tracker_list` now shows the script with `origin` `added` and who saved it. A script saved under a built-in's id runs in its place (`replaces_builtin`). To change a script, send it whole again. To remove it, send `"item": null`. A save that removes or changes a script is refused while a saved Tracker no longer fits it, and names that Tracker, checked against the built-in when the removed script replaced one; remove or change the Tracker in the same save.
+
+A script states no seeding rule. A Listing that fills `seed_rule` fails the page, and the Tracker is failing (`changed`). The Tracker's `seeding` says when Bowerbird removes its downloads. Without it, the Tracker is Unmanaged: Bowerbird never removes them.
 
 ## 7. Watch the first Feed poll
 
@@ -215,18 +217,18 @@ The same for a built-in script and an added one. The numbers are in the contract
 
 | Limit | What happens |
 |---|---|
-| Hosts | A request or link reaches only the header's `hosts` and the host of the Indexer's `url`. A request follows no redirect: the 3xx reaches `parse`. |
-| Secrets | The script sees markers only. An Indexer names only Secrets under `tracker.<its id>.`. |
-| Rate limit | Every request, sign-in step and link fetch waits its turn. The Indexer's `rate_limit` wins, else the script's, else `limits.rate_limit`. A `per_day` quota resets at 00:00 UTC. |
-| Pages | A Feed poll reads at most `limits.feed_pages`, a first poll one. A search reads the Indexer's `max_pages`. A live `indexer_test` of an unsaved Indexer reads one. |
+| Hosts | A request or link reaches only the header's `hosts` and the host of the Tracker's `url`. A request follows no redirect: the 3xx reaches `parse`. |
+| Secrets | The script sees markers only. A Tracker names only Secrets under `tracker.<its id>.`. |
+| Rate limit | Every request, sign-in step and link fetch waits its turn. The Tracker's `rate_limit` wins, else the script's, else `limits.rate_limit`. A `per_day` quota resets at 00:00 UTC. |
+| Pages | A Feed poll reads at most `limits.feed_pages`, a first poll one. A search reads the Tracker's `max_pages`. A live `indexer_test` of an unsaved Tracker reads one. |
 | Sign-ins | At most `limits.sign_ins_per_day` a UTC day. A refused one is not tried again until a person acts (below). |
 | Each call | Operations, time, string and response sizes are capped. Past one, the call fails. |
 | Listings | A Listing that breaks the contract is dropped and counted. A page with more than half dropped fails. |
-| Errors | The script's own error, or a limit hit, makes the Indexer failing (`changed`), with a Warning. |
+| Errors | The script's own error, or a limit hit, makes the Tracker failing (`changed`), with a Warning. |
 
 ## A site with a sign-in form
 
-The header gains `sign_in: [form]` and the cookie that proves a sign-in worked, `session_cookie`. The Indexer then gives `username` and `password` Secrets. The script gains `login`. It returns one request at a time and `()` once signed in. Bowerbird sends each request and keeps the cookies. The script never sees them.
+The header gains `sign_in: [form]` and the cookie that proves a sign-in worked, `session_cookie`. The Tracker then gives `username` and `password` Secrets. The script gains `login`. It returns one request at a time and `()` once signed in. Bowerbird sends each request and keeps the cookies. The script never sees them.
 
 <!-- example: login -->
 ```rhai
@@ -257,10 +259,10 @@ With `session_cookie: sid`, the `()` signs in only if the site set `sid`. Test i
 Bowerbird never answers one.
 
 1. `login` throws `challenge`. The sign-in stops there.
-2. Bowerbird holds the sign-in. The hold is stored, so a restart keeps it. It sends no more sign-ins for this Indexer.
-3. Its Feed polls and searches fail: `signed out: the site asks for a CAPTCHA`. The Indexer is failing, with an `indexer_failing` Warning. `tracker_list` shows the hold.
+2. Bowerbird holds the sign-in. The hold is stored, so a restart keeps it. It sends no more sign-ins for this Tracker.
+3. Its Feed polls and searches fail: `signed out: the site asks for a CAPTCHA`. The Tracker is failing, with an `indexer_failing` Warning. `tracker_list` shows the hold.
 4. A person signs in to the site in a browser and, if the site allows it, turns off the CAPTCHA or second factor for the account.
-5. They clear the hold: Clear hold on the Tracker's page in Settings > Trackers, or `sign_in_hold_clear`. Changing the Indexer's password clears it too.
+5. They clear the hold: Clear hold on the Tracker's page in Settings > Trackers, or `sign_in_hold_clear`. Changing the Tracker's password clears it too.
 6. The next poll or search signs in once.
 
 A wrong password is held the same way, after one try. If the site asks for a CAPTCHA at every sign-in, Bowerbird cannot use it.

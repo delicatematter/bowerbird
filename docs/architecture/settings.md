@@ -130,7 +130,7 @@ Every key below needs a restart or is locked. "Read once at start (#n)" names th
 ### One write for settings, Config and Secrets
 **Chose:** `settings_save` in `bowerbird-config` takes setting keys, resets, Config changes and Secrets, checks all of them, then sets the Secrets and, inside the store's call, writes the Config changes and `settings.yaml`. It is the only write for all three; `secret_remove` removes a Secret.
 **Over:** separate operations to plan and apply Config and to set a Secret beside it.
-**Because:** a subpage holds both (Indexers: the kind and the `indexers` settings) and its Save is one action; an agent learns one way to change anything (#746). A failure writing the settings file after Config was written leaves Config written; both are checked first, so that is an I/O failure only.
+**Because:** a subpage holds both (Trackers: the kind and the `trackers` settings) and its Save is one action; an agent learns one way to change anything (#746). A failure writing the settings file after Config was written leaves Config written; both are checked first, so that is an I/O failure only.
 
 ### Fields come from the JSON Schema, on the server
 **Chose:** `Field`, read from the schemars schema (`$ref`s resolved, `Option` as nullable, string enums as choices), with defaults from the section's `Default`; `settings_get` and `config_schema` return them.

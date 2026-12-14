@@ -1,12 +1,12 @@
 # qBittorrent
 
 ## Direction: a built-in client
-Not built. Today the person running Bowerbird brings their own torrent client, qBittorrent. Later Bowerbird will offer a built-in client that runs inside Bowerbird, with no external program. Which client is used will be set per Indexer.
+Not built. Today the person running Bowerbird brings their own torrent client, qBittorrent. Later Bowerbird will offer a built-in client that runs inside Bowerbird, with no external program. Which client is used will be set per Tracker.
 
 ### Bowerbird fetches the torrent file and hashes it
 **Chose:** the Indexer fetches the link (indexers.md); for a torrent file this crate computes the id qBittorrent will give it and uploads the file; for a magnet, or a URL that redirected to one, the id comes from `xt` and qBittorrent gets the magnet. The id is the info hash, but for a v2 or hybrid torrent its SHA-256 info hash cut to 20 bytes: qBittorrent lists it by nothing else (#457).
 **Over:** passing the URL to qBittorrent and finding the new torrent afterwards by name or time.
-**Because:** `torrents/add` answers `Ok.` without the hash, so finding it after is a guess that two similar Releases can break. Fetching it ourselves also means qBittorrent never needs to reach the Indexer or see its API key.
+**Because:** `torrents/add` answers `Ok.` without the hash, so finding it after is a guess that two similar Releases can break. Fetching it ourselves also means qBittorrent never needs to reach the Tracker or see its API key.
 **Revisit if:** the oldest supported qBittorrent's `torrents/add` returns the hash (5.2's `added_torrent_ids` does; 5.0's does not).
 
 ### An unknown state is `queued`, with a message

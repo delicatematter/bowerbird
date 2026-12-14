@@ -3,7 +3,7 @@
 ### Earliest date anywhere, by TMDB release type
 **Chose:** cinema is the earliest theatrical or limited theatrical date (types 3, 2) in any country, falling back to the primary release date; digital is the earliest type 4, physical the earliest type 5. Premieres (1) and TV (6) do not count.
 **Over:** one configured region's dates.
-**Because:** Indexers are global: a digital release in one country puts WEB rips everywhere. Premieres are festival screenings that produce no Releases.
+**Because:** Trackers are global: a digital release in one country puts WEB rips everywhere. Premieres are festival screenings that produce no Releases.
 **Revisit if:** Profiles need to wait for a local release, e.g. for dubbed audio.
 
 ### Out 90 days after cinema when nothing else is known
@@ -105,7 +105,7 @@ TMDB's terms (read once at themoviedb.org/api-terms-of-use, 2026-12-12) ask for 
 **Chose:** a Title's aliases are TMDB's original title and alternative titles (appended to the lookup), keeping names in Latin script and one per spelling the title match tells apart.
 **Over:** every alternative title.
 **Because:** TMDB lists dozens per film, mostly other scripts and case variants; release names are Latin, so the rest never match and only swell every Title in `title_list`.
-**Revisit if:** Indexers for other scripts are added.
+**Revisit if:** Trackers for other scripts are added.
 
 ### A refresh adds and redates, never changes a state
 **Chose:** `refresh_title` adds Parts it has not seen through `want::add_part` as `Announced::Later`, so the Want's Scope decides whether they are wanted; it rewrites release dates of known ones and leaves their states and any Part the source dropped alone.
@@ -128,7 +128,7 @@ TMDB's terms (read once at themoviedb.org/api-terms-of-use, 2026-12-12) ask for 
 ### A refresh takes a new name and keeps the old one as an alias
 **Chose:** a refresh sets the Title's name to the source's and merges the old name and old aliases into the source's aliases, so the alias list only grows. A match, by contrast, replaces the aliases, so a wrong pick's do not linger. The folder on disk keeps the old name: new files go into the folder the Title's files are already in. Searches ask with the current name only.
 **Over:** a separate list of former names; renaming the folder; a second search under the old name.
-**Because:** uploads keep the old name for a while after a rename, and matching already reads aliases. Moving a folder risks the Library for a cosmetic gain. A second search doubles Indexer calls for every renamed show.
+**Because:** uploads keep the old name for a while after a rename, and matching already reads aliases. Moving a folder risks the Library for a cosmetic gain. A second search doubles Tracker calls for every renamed show.
 **Revisit if:** a source drops a wrong alias and the kept copy matches another show's uploads.
 
 ### The metadata crate writes `match_attempt`
