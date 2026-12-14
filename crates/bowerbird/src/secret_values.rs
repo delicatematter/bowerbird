@@ -105,7 +105,7 @@ async fn a_value_in_a_secret_field_of_settings_yaml_is_left_out_at_load() {
             let saved = call(
                 &app,
                 "settings_save",
-                json!({"values": {"engine.max_failures": 5}}),
+                json!({"values": {"retention.jobs_days": 5}}),
             )
             .await;
             assert_eq!(saved["errors"], json!([]), "{key}: {saved}");

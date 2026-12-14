@@ -512,9 +512,16 @@ async fn a_newer_build_reads_every_kept_row() {
         "Config items; the old build's webhook_sinks/hook.yaml is dropped at load (#915)"
     );
 
+    // Its one saved setting, `downloads.give_up_after_minutes`, went with #1055: the file
+    // still starts, and the settings that replaced it read their defaults.
     let settings = bowerbird.call("settings_get", json!({})).await;
-    let kept = &settings["values"]["downloads"]["give_up_after_minutes"];
-    assert_eq!(kept, &json!(90.0), "saved settings");
+    let downloads = &settings["values"]["downloads"];
+    assert!(
+        downloads.get("give_up_after_minutes").is_none(),
+        "{settings}"
+    );
+    assert_eq!(downloads["replace_not_started_after_days"], json!(1.0));
+    assert_eq!(downloads["replace_stalled_after_days"], json!(7.0));
 
     let users = bowerbird.call("user_list", json!({})).await;
     assert_eq!(

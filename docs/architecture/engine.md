@@ -192,17 +192,17 @@
 **Because:** `Release` carries no guid, and the info hash is known only after Fetch. The same name on two Indexers is almost always the same upload, so refusing it everywhere is what we want.
 **Revisit if:** different uploads under one name get refused together often enough to matter.
 
-### Stall clocks live in memory
-**Chose:** the worker keeps each running Download's last progress and when it last moved, by Job, in memory. The clock runs only while the client says `downloading`.
-**Over:** a column per Download.
-**Because:** only the worker reads it, and a restart only restarts the clock: the limit is generous anyway. A Download queued or paused in the client waits on the client, not on its peers.
-**Revisit if:** restarts are frequent enough that stalled Downloads are never given up.
+### Stall clocks live in memory, their start in the stored progress
+**Chose:** the worker keeps each running Download's last progress and when it last moved, by Job, in memory. The clock runs only while the client says `downloading`. Once a Download has been stuck 10 minutes, its kind and start go into the stored `DownloadProgress.stuck`; a restart resumes the clock from there.
+**Over:** a column per Download; restarting the clock at each start.
+**Because:** limits counted in days would never be reached by a server restarted weekly. A Download queued or paused in the client waits on the client, not on its peers. The 10 minutes keep the word off a Download that pauses between pieces.
+**Revisit if:** a client reports `downloading` for a torrent it is not trying to fetch.
 
-### One give-up limit for every stalled Download
-**Chose:** `downloads.give_up_after_minutes` (60) for a Download that never got data and for one that stopped making progress.
-**Over:** a shorter second limit for a Download that never got data.
-**Because:** a person reads and sets one number; "no seeders" and "no progress" are the same wait to them.
-**Revisit if:** magnets that never start hold a Part up long enough that people ask for a faster give-up.
+### No limit on refusals; a stuck Download is replaced only by one found (#1055)
+**Chose:** no cap on refusals. A Download with no byte for `downloads.replace_not_started_after_days` (1), or none new for `replace_stalled_after_days` (7), is removed only once another fitting Release is found, searching no more often than a missing Part. A stuck season pack is replaced only by Releases that cover every Part it still owes.
+**Over:** `engine.max_failures` and `needs_help` after so many; one 60-minute give-up for both kinds of stuck.
+**Because:** the project's call: a slow torrent is still the best source until a better one exists, and giving up left Parts waiting on a person for no cause they could fix. Days, not minutes, so a torrent waiting on its one seeder is not thrown away. The cost: a local client fault (full disk, bad save path) now refuses Release after Release; Indexer rate limits pace it (#1115).
+**Revisit if:** a stuck pack waits long on singles that cover all but one episode.
 
 ### One request per tick for every running Download
 **Chose:** a tick asks the client once (`DownloadClient::downloads`) for every Download its Jobs watch in Fetch; a Job that adds its Download during the tick asks for that one alone. Files (`DownloadClient::files`) are read only once a Download completes, and in Process.
@@ -235,7 +235,7 @@
 **Revisit if:** a category holds enough Downloads that its list is slow.
 
 ### Refuse only what the Release is to blame for
-**Chose:** a Release the download client would not add (or already holds outside the category), a Download that failed, stalled or vanished, came out under a quarter of the Release's size, held no video the Matcher took for a Part or one named for another episode or show, or that a Processor or Verify refused, refuses the Release. Naming, Placer and Processor errors still send the Part `needs_help`. A Download is removed only when nothing was placed from it; a Release placed for some Parts ends the Job, and the comb searches the rest.
+**Chose:** a Release the download client would not add (or already holds outside the category), a Download that failed or vanished, one stuck once another Release replaces it, one that came out under a quarter of the Release's size, held no video the Matcher took for a Part or one named for another episode or show, or that a Processor or Verify refused, refuses the Release. Naming, Placer and Processor errors still send the Part `needs_help`. A Download is removed only when nothing was placed from it; a Release placed for some Parts ends the Job, and the comb searches the rest.
 **Over:** refusing on every failure after Fetch.
 **Because:** another Release cannot fix a Title with no year or a full disk, and refusing on those would burn through every Release before anyone looks. A placed file may share blocks with the Download, which keeps seeding.
 **Revisit if:** a failure that goes `needs_help` turns out to be the Release's fault often enough to refuse.

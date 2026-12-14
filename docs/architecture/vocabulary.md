@@ -149,7 +149,7 @@ Rust `PartState`, column `state`.
 | `downloading` | Release grabbed, in the download client. |
 | `processing` | Unpack, verify, match, place. |
 | `available` | In the Library. |
-| `needs_help` | A Processor, naming or the Placer failed, or `engine.max_failures` Releases in a row were refused; not searched until `refusal_clear`. |
+| `needs_help` | A cause a person fixes: a Processor error, naming or the Placer failed, or the Guard would not place. Not searched until `refusal_clear`. Refused Releases never send a Part here. |
 | `skipped` | Outside the Want's Scope. |
 
 **Out** (`ReleaseDates::is_out`, `out_day`, `out_date`): a Part is out once Releases can exist: its digital or physical date, the day after its air date (UTC), or 90 days after cinema.
@@ -197,13 +197,15 @@ Rust `Stage`, column `stage`. Fixed, in this order.
 | Worker round | `Engine::pace`, `pacing` (`Pacer`, `Backoff`) | `bowerbird_worker_rounds_total` | One pass of the worker's Jobs loop, every 30 s or when an operation wakes it. Its timing is "pace", never "schedule". |
 | Plugins | `Plugins` | | The plugins Jobs run over, chosen once in `main.rs`. |
 | Indexers | `Indexers` | | The Indexers in Config, asked at every Search. |
-| Stall, give up | `DownloadSettings::give_up_after_minutes`, `stall::stalled` | `downloads.give_up_after_minutes` | A Download downloading with no progress for that long is removed and its Release refused. |
+| Stuck: not started, stalled | `Stuck`, `StuckKind`, `stall::Limits` | `stuck`, `not_started`, `stalled`, `since` | A running Download with no byte yet, or no new one since some. Only time the client says `downloading` counts. Pages show it with how long. |
+| Replace a stuck Download | `DownloadSettings::replace_not_started_after_days`, `replace_stalled_after_days` | `downloads.replace_not_started_after_days`, `downloads.replace_stalled_after_days` | Past its limit, a stuck Download is removed and its Release refused only once another fitting Release is found, which starts at once. |
+| Alternatives | `JobRecord::alternatives`, `Alternatives`, `JudgedAlternatives` | `alternatives` | Other fitting Releases a fetching Job knows, from its Decide and later Feeds; looked at first when its Download is stuck. |
 | After placing, seeding | `AfterPlacing`, `job::Seeding` (`placed: true`) | `downloads.after_placing`, `remove_at_ratio`, `remove_after_days`, `job.seeding_since` | What happens to a Download once its files are placed: kept to seed, or removed. |
 | Seed rule | `SeedRule`, `ListingSeedRule` | `seed_rule`, `min_ratio`, `min_hours` | A site's hit-and-run rule, which every removal waits for. |
 | Seeding out | `SeedingOut`, `seeding::seed_out`, `job::Seeding` (`placed: false`) | `job.seeding_out`, `refusal_list.seeding` | A complete Download refused or cancelled with nothing placed from it, kept in the client only until its seed rule is met. The Job lets go of it (`Engine::let_go`), as it lets go of a Part it gives back. |
 | Step outcome | `StepOutcome` | `outcome` | `ok`, `accepted`, `rejected` or `failed`. |
-| Refusal | `Refusal`, `RefusalId`, `Untried` | `refusal`, `refusal_id`, `refusal_list`, `refusal_clear`, `refusal_cleared`, `untried`, `keep` | A Release refused for a Part, with the reason; Decide never takes it for that Part again. Not a Rule's reject. |
-| Refusal cause | `RefusalCause` | `cause` | Why a Release was refused, in one word: `not_added`, `failed`, `stalled`, `vanished`, `short`, `processor`, `verify`, `no_video`, `wrong_video`, `unchecked`, `wrong_torrent`. |
+| Refusal | `Refusal`, `RefusalId` | `refusal`, `refusal_id`, `refusal_list`, `refusal_clear`, `refusal_cleared`, `keep` | A Release refused for a Part, with the reason; Decide never takes it for that Part again. There is no limit on how many. Not a Rule's reject. |
+| Refusal cause | `RefusalCause` | `cause` | Why a Release was refused, in one word: `not_added`, `failed`, `not_started`, `stalled`, `vanished`, `short`, `processor`, `verify`, `no_video`, `wrong_video`, `unchecked`, `wrong_torrent`. |
 
 ## Placement
 
@@ -415,7 +417,9 @@ Bringing over once what a person's Radarr and Sonarr hold. Crate `bowerbird-impo
 | Event | `Event`, `EventId` | `event`, `event_id`, `name` | Something that happened, on the bus and in the event log. |
 | Release chosen, grabbed, placed | `Event::ReleaseChosen`, `ReleaseGrabbed`, `ReleasePlaced` | `release_chosen`, `release_grabbed`, `release_placed` | One Event per Job step from Decide to Place. |
 | Indexer failing | `FailingCause`, `WarningKind::IndexerFailing` | `indexer_failing`, `failing`, `failing_cause` | An Indexer that needs a person: refused, or its script out of step with its site or failing on its own. Not a Refusal. |
-| Release refused, part needs help | `Event::ReleaseRefused`, `PartNeedsHelp` | `release_refused`, `part_needs_help` | A Refusal; a Part gone `needs_help` after too many. |
+| Release refused | `Event::ReleaseRefused` | `release_refused` | A Refusal. |
+| Download replaced | `Event::DownloadReplaced` | `download_replaced`, `replacement` | A stuck Download removed, its Release refused, and the other Release started, in one Event. |
+| Part needs help | `Event::PartNeedsHelp` | `part_needs_help` | Logged before #1055, when too many Refusals in a row stopped a Part. No longer logged. |
 | Event log | | `event_log` | The `event` table: append-only but for Retention. |
 | Retention | `retention`, `Retention`, `Pruned`, `RetentionSettings`, `Event::HistoryPruned` | `retention.events_days`, `retention.jobs_days`, `history_pruned`, `oldest_at` | Deleting old Events and finished Jobs. [store.md](store.md). |
 | Schedule | `Schedule`, `ScheduleId`, `ScheduleName`, `Schedules`, `BuiltIn`, `BUILT_IN`, `ScheduleRef` | `schedule`, `schedule_list`, `schedule_set`, `schedule_run`, `schedule_changed` | One of five fixed timed jobs: `feed_poll`, `missing_search`, `library_scan`, `title_refresh`, `retention`. [schedules.md](schedules.md). |

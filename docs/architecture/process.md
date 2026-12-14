@@ -57,5 +57,5 @@
 ### A Processor or Verify refusal is a Refusal
 **Chose:** a `rejected` step result, then the Refusal path: the Release is recorded as refused and the Job searches again at once.
 **Over:** `needs_help` on the first one.
-**Because:** the fix is another Release; the Refusal keeps the next search off this one, and `engine.max_failures` bounds the retries.
+**Because:** the fix is another Release; the Refusal keeps the next search off this one. Retries have no limit (#1055).
 **Revisit if:** a Processor fails for a reason another Release would share (a missing tool), which should go `needs_help` instead.

@@ -24,8 +24,11 @@ const progress = (over: Partial<DownloadProgress> = {}): DownloadProgress => ({
   bytes_uploaded: 0,
   ratio: 0,
   reported_at: "2026-12-13T10:00:00Z",
+  stuck: null,
   ...over,
 });
+
+const NOW = Date.parse("2026-12-13T10:00:00Z");
 
 const batch = (downloads: DownloadProgress[]): LiveMessage => ({ kind: "nudge", nudge: { name: "downloads", downloads } });
 
@@ -71,31 +74,41 @@ test("the newest copy in a batch is drawn over a page's own, until a reload", ()
 });
 
 test("a downloading bar leads with percent, speed and time left; never 'downloading' beside Downloading", () => {
-  assert.deepEqual(downloadWords(progress()), {
+  assert.deepEqual(downloadWords(progress(), NOW), {
     lead: ["25%", "↓ 512.0 KB/s", "3 min left"],
     rest: ["↑ 0 B/s", "1 seeder", "0 leechers", "25.0 MB of 100.0 MB"],
   });
   const bare = progress({ bytes_per_second: null, upload_bytes_per_second: null, seconds_left: null, seeders: null, leechers: null, bytes: null, reported_state: null });
-  assert.deepEqual(downloadWords(bare), { lead: ["25%"], rest: [] });
+  assert.deepEqual(downloadWords(bare, NOW), { lead: ["25%"], rest: [] });
+});
+
+test("a stuck Download leads with Not started or Stalled and how long, not the client's word", () => {
+  const unstarted = progress({ progress: 0, stuck: { kind: "not_started", since: "2026-12-13T05:00:00Z" } });
+  assert.deepEqual(downloadWords(unstarted, NOW).lead, ["Not started 5 h"]);
+  const since = "2026-12-10T09:00:00Z";
+  const stalled = progress({ progress: 0.4, message: "stalled", stuck: { kind: "stalled", since } });
+  assert.deepEqual(downloadWords(stalled, NOW).lead, ["Stalled 3 d", "40%"]);
+  const brief = progress({ stuck: { kind: "stalled", since: "2026-12-13T09:48:00Z" } });
+  assert.deepEqual(downloadWords(brief, NOW).lead, ["Stalled 12 min", "25%"]);
 });
 
 test("each state's bar has one state word", () => {
   // As qBittorrent reports each (torrent.rs `download_state`).
   const queued = progress({ state: "queued", progress: 0, reported_state: "queuedDL" });
-  assert.deepEqual(downloadWords(queued).lead, ["Queued"]);
+  assert.deepEqual(downloadWords(queued, NOW).lead, ["Queued"]);
   const checking = progress({ state: "queued", reported_state: "checkingDL", message: "checking" });
   // #810: the page's State says Queued beside the bar, so the client's word leads alone.
-  assert.deepEqual(downloadWords(checking).lead, ["checking"]);
+  assert.deepEqual(downloadWords(checking, NOW).lead, ["checking"]);
   const stalled = progress({ reported_state: "stalledDL", bytes_per_second: 0, seconds_left: null, message: "stalled" });
-  assert.deepEqual(downloadWords(stalled).lead, ["25%", "↓ 0 B/s", "stalled"]);
+  assert.deepEqual(downloadWords(stalled, NOW).lead, ["25%", "↓ 0 B/s", "stalled"]);
   const completed = progress({ state: "completed", progress: 1, bytes_done: 100_000_000, reported_state: "uploading" });
-  assert.deepEqual(downloadWords(completed), { lead: ["Downloaded"], rest: ["100.0 MB of 100.0 MB"] });
+  assert.deepEqual(downloadWords(completed, NOW), { lead: ["Downloaded"], rest: ["100.0 MB of 100.0 MB"] });
   const paused = progress({ state: "paused", reported_state: "stoppedDL" });
-  assert.deepEqual(downloadWords(paused).lead, ["Paused in the download client"]);
+  assert.deepEqual(downloadWords(paused, NOW).lead, ["Paused in the download client"]);
   const failed = progress({ state: "failed", reported_state: "error" });
-  assert.deepEqual(downloadWords(failed).lead, ["Failed in the download client"]);
+  assert.deepEqual(downloadWords(failed, NOW).lead, ["Failed in the download client"]);
   const missing = progress({ state: "failed", reported_state: "missingFiles", message: "files missing" });
-  assert.deepEqual(downloadWords(missing).lead, ["Failed in the download client", "files missing"]);
+  assert.deepEqual(downloadWords(missing, NOW).lead, ["Failed in the download client", "files missing"]);
 });
 
 test("a Title page re-reads its State and Episodes once a stored Download of its Part leaves the client's queue (#823)", () => {

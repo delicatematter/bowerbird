@@ -7,6 +7,8 @@ import type {
   DecidedBy,
   DownloadProgress,
   DownloadState,
+  Stuck,
+  StuckKind,
   ErrorKind,
   Feed,
   HoldWhy,
@@ -204,9 +206,10 @@ export function seasonWords(
 /** A Part's word, as its Want counts it; the stream's `download`, when there is one, says whether it is queued. */
 export function partWord(
   part: Pick<DatedPart, "state" | "choosing" | "queued">,
-  download?: Pick<DownloadProgress, "state">,
+  download?: Pick<DownloadProgress, "state"> & Partial<Pick<DownloadProgress, "stuck">>,
 ): string {
   if (part.choosing) return WANT_STATE_LABEL.choosing;
+  if (part.state === "downloading" && download?.stuck) return STUCK_LABEL[download.stuck.kind];
   const queued = part.state === "downloading" && download ? download.state === "queued" : part.queued;
   return queued ? WANT_STATE_LABEL.queued : PART_STATE_LABEL[part.state];
 }
@@ -879,6 +882,19 @@ function durationLabel(seconds: number): string {
   return `${Math.floor(minutes / 60)} h ${pad(minutes % 60)} min`;
 }
 
+const STUCK_LABEL: Record<StuckKind, string> = {
+  not_started: "Not started",
+  stalled: "Stalled",
+};
+
+/** "Not started 5 h", "Stalled 3 d": how long a running Download has had no byte, or no new one. */
+export function stuckWords(stuck: Stuck, now: number): string {
+  const seconds = Math.max(0, (now - new Date(stuck.since).getTime()) / 1000);
+  const hours = Math.floor(seconds / 3600);
+  const span = hours < 1 ? `${Math.max(1, Math.floor(seconds / 60))} min` : hours < 48 ? `${hours} h` : `${Math.floor(hours / 24)} d`;
+  return `${STUCK_LABEL[stuck.kind]} ${span}`;
+}
+
 /** An outage's or a fault's message is a chain of causes, not page words. */
 const ERROR_KIND_LABEL: Partial<Record<ErrorKind, string>> = {
   unavailable: "Unavailable",
@@ -897,9 +913,11 @@ export const percent = (fraction: number) => `${Math.floor(Math.min(1, Math.max(
  * person watches: percent, down speed, time left, then the client's word; otherwise the state and the client's
  * word, which alone stands for Queued. `rest` follows muted.
  */
-export function downloadWords(d: DownloadProgress): { lead: string[]; rest: string[] } {
+export function downloadWords(d: DownloadProgress, now: number): { lead: string[]; rest: string[] } {
   const downloading = d.state === "downloading";
-  const lead = downloading
+  const lead = d.stuck
+    ? [stuckWords(d.stuck, now), d.progress > 0 ? percent(d.progress) : null]
+    : downloading
     ? [
         percent(d.progress),
         d.bytes_per_second != null ? `↓ ${sizeLabel(d.bytes_per_second)}/s` : null,
@@ -959,6 +977,7 @@ const STEP_WORDS: Record<string, string> = {
   choose: "Choosing",
   "download client": "Download",
   refuse: "Refused",
+  replace: "Replaced",
   verify: "Checked",
   matcher: "Recognised",
   "media path choice": "Media path",

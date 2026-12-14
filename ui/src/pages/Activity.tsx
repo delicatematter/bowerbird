@@ -282,6 +282,7 @@ const NAME_LABEL: Record<EventName, string> = {
   release_grabbed: "Sent",
   release_placed: "Placed",
   release_refused: "Refused",
+  download_replaced: "Replaced",
   part_needs_help: "Needs help",
   refusal_cleared: "Refusals cleared",
   part_available: "In library",
@@ -648,6 +649,14 @@ function describe(event: LoggedEvent, who: Who) {
       return (
         <>
           Refused <code>{event.release_name}</code> for <TitleName title={event.title} />
+          {partsOf(event.parts)}: {event.reason}
+        </>
+      );
+    case "download_replaced":
+      return (
+        <>
+          Replaced <code>{event.release_name}</code> with <code>{event.replacement}</code> for{" "}
+          <TitleName title={event.title} />
           {partsOf(event.parts)}: {event.reason}
         </>
       );

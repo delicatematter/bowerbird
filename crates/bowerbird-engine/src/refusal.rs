@@ -1,4 +1,4 @@
-//! Refusals: a Release refused for a Part, and when a Part has had enough.
+//! Refusals: a Release refused for a Part.
 
 use std::collections::HashMap;
 
@@ -10,7 +10,7 @@ use rusqlite::{Connection, params};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::job::{self, JobState};
+use crate::job::{self, NEEDS_HELP_STEP};
 
 // Decide matches it by name, not `release_id`: every Indexer that lists the same upload
 // names it alike.
@@ -39,10 +39,9 @@ pub(crate) struct NewRefusal {
     pub reason: String,
 }
 
-/// What Decide and the needs-help count read of one Refusal.
+/// What Decide reads of one Refusal.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Refused {
-    pub job_id: JobId,
     pub release_name: String,
     pub reason: String,
 }
@@ -51,51 +50,6 @@ impl Refused {
     pub fn is(&self, release_name: &str) -> bool {
         self.release_name.eq_ignore_ascii_case(release_name)
     }
-}
-
-/// Why a Part needs help: one reason, and the Releases refused, newest first.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct NeedsHelp {
-    pub reason: String,
-    pub release_names: Vec<String>,
-}
-
-/// Why the Part needs help, when `refused` (newest first, the one just made included)
-/// has `max_failures` or more since `last_success`, the Part's last Job that succeeded.
-/// The same reason given each time is said once. `untried` acceptable Releases were left:
-/// stopping bounds the downloads, so a person decides whether they are worth it.
-pub(crate) fn needs_help(
-    refused: &[Refused],
-    last_success: Option<&JobId>,
-    max_failures: u32,
-    untried: usize,
-) -> Option<NeedsHelp> {
-    let in_a_row: Vec<&Refused> = refused
-        .iter()
-        .take_while(|refused| last_success.is_none_or(|success| refused.job_id > *success))
-        .collect();
-    let max = usize::try_from(max_failures.max(1)).unwrap_or(usize::MAX);
-    if in_a_row.len() < max {
-        return None;
-    }
-    // A phrase with its numbers, as the UI shows it: "3 failed: encrypted · 1 not tried".
-    let latest = &in_a_row[0].reason;
-    let failed = in_a_row.len();
-    let mut reason = if in_a_row.iter().all(|refused| refused.reason == *latest) {
-        format!("{failed} failed: {latest}")
-    } else {
-        format!("{failed} failed, last: {latest}")
-    };
-    if untried > 0 {
-        reason.push_str(&format!(" · {untried} not tried"));
-    }
-    Some(NeedsHelp {
-        reason,
-        release_names: in_a_row
-            .iter()
-            .map(|refused| refused.release_name.clone())
-            .collect(),
-    })
 }
 
 pub(crate) fn record(
@@ -143,50 +97,11 @@ pub(crate) fn refused(
     let mut refused: HashMap<PartId, Vec<Refused>> = HashMap::new();
     for refusal in list(connection, parts)? {
         refused.entry(refusal.part_id).or_default().push(Refused {
-            job_id: refusal.job_id,
             release_name: refusal.release_name,
             reason: refusal.reason,
         });
     }
     Ok(refused)
-}
-
-/// The Part's last Job that succeeded: Refusals before it are not in a row.
-pub(crate) fn last_success(
-    connection: &Connection,
-    part_id: &PartId,
-) -> Result<Option<JobId>, StoreError> {
-    Ok(connection.query_row(
-        "SELECT max(job.id) FROM job JOIN job_part ON job_part.job_id = job.id
-         WHERE job_part.part_id = ?1 AND json_extract(job.body, '$.state') = ?2",
-        (part_id, JobState::Succeeded.as_str()),
-        |row| row.get(0),
-    )?)
-}
-
-/// The acceptable Releases the Job judged that are not among `refused`: what is left to
-/// try when it stops. By name, as Decide matches Refusals.
-pub(crate) fn untried(
-    connection: &Connection,
-    job_id: &JobId,
-    refused: &[Refused],
-) -> Result<Vec<String>, StoreError> {
-    let mut statement = connection.prepare(
-        "SELECT json_extract(body, '$.release_name') AS name FROM step_result
-         WHERE job_id = ?1 AND json_extract(body, '$.step') = 'rule chain'
-             AND json_extract(body, '$.outcome') = 'accepted' AND name IS NOT NULL
-         GROUP BY name ORDER BY min(id)",
-    )?;
-    let names = statement.query_map([job_id], |row| row.get::<_, String>(0))?;
-    let mut untried: Vec<String> = Vec::new();
-    for name in names {
-        let name = name?;
-        let known = |other: &String| other.eq_ignore_ascii_case(&name);
-        if !refused.iter().any(|refused| refused.is(&name)) && !untried.iter().any(known) {
-            untried.push(name);
-        }
-    }
-    Ok(untried)
 }
 
 /// Newest first.
@@ -206,6 +121,40 @@ pub(crate) fn list(connection: &Connection, parts: &[PartId]) -> Result<Vec<Refu
         refusals.push(record::decode("refusal", &id, &body)?);
     }
     Ok(refusals)
+}
+
+/// Puts back to work every Part a build before #1055 left `needs_help` because too many of
+/// its Releases were refused in a row: there is no such limit now. Such a Part's newest
+/// Refusal came from a Job that wrote a `needs help` step naming it, and no Job held the
+/// Part after. Answers how many went back to `missing`.
+pub(crate) fn back_to_work(connection: &mut Connection) -> Result<usize, StoreError> {
+    let transaction = connection.transaction()?;
+    // The refusal path's `needs help` step carries the run's Release names, newest first;
+    // the step for a cause a person must fix carries none.
+    let stopped: Vec<PartId> = {
+        let mut statement = transaction.prepare(
+            "SELECT part.id FROM part JOIN refusal ON refusal.id = (
+                 SELECT max(id) FROM refusal WHERE refusal.part_id = part.id)
+             WHERE json_extract(part.body, '$.state') = ?1
+                 AND NOT EXISTS (SELECT 1 FROM job_part
+                     WHERE job_part.part_id = part.id AND job_part.job_id > refusal.job_id)
+                 AND EXISTS (SELECT 1 FROM step_result
+                     WHERE step_result.job_id = refusal.job_id
+                         AND json_extract(step_result.body, '$.step') = ?2
+                         AND lower(json_extract(step_result.body, '$.detail.release_names[0]'))
+                             = lower(json_extract(refusal.body, '$.release_name')))",
+        )?;
+        let rows = statement
+            .query_map((PartState::NeedsHelp.as_str(), NEEDS_HELP_STEP), |row| {
+                row.get(0)
+            })?;
+        rows.collect::<Result<_, rusqlite::Error>>()?
+    };
+    for part_id in &stopped {
+        job::settle(&transaction, part_id, PartState::Missing)?;
+    }
+    transaction.commit()?;
+    Ok(stopped.len())
 }
 
 /// A logged Event and what it changed, in words.
@@ -266,56 +215,4 @@ pub(crate) fn clear(
     };
     transaction.commit()?;
     Ok((cleared, part, logged))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn job_id(n: u32) -> JobId {
-        format!("job_{n:017}").parse().unwrap()
-    }
-
-    fn refused(job: u32) -> Refused {
-        refused_for(job, "stalled")
-    }
-
-    fn refused_for(job: u32, reason: &str) -> Refused {
-        Refused {
-            job_id: job_id(job),
-            release_name: format!("Dune.2021.1080p-{job}"),
-            reason: reason.into(),
-        }
-    }
-
-    #[test]
-    fn a_part_needs_help_after_max_failures_in_a_row() {
-        let two = [refused(5), refused(4)];
-        assert_eq!(needs_help(&two, None, 3, 0), None);
-        let three = [refused(6), refused(5), refused(4)];
-        let help = needs_help(&three, None, 3, 0).unwrap();
-        assert_eq!(help.reason, "3 failed: stalled");
-        assert_eq!(
-            help.release_names,
-            [
-                "Dune.2021.1080p-6",
-                "Dune.2021.1080p-5",
-                "Dune.2021.1080p-4"
-            ]
-        );
-        let mixed = [refused_for(6, "encrypted"), refused(5), refused(4)];
-        assert_eq!(
-            needs_help(&mixed, None, 3, 0).unwrap().reason,
-            "3 failed, last: encrypted"
-        );
-        assert_eq!(
-            needs_help(&three, None, 3, 1).unwrap().reason,
-            "3 failed: stalled · 1 not tried"
-        );
-        // A success between them starts the count again.
-        assert_eq!(needs_help(&three, Some(&job_id(4)), 3, 0), None);
-        assert!(needs_help(&three, Some(&job_id(3)), 3, 0).is_some());
-        // Zero would mean never trying; one is the least.
-        assert!(needs_help(&three[..1], None, 0, 0).is_some());
-    }
 }

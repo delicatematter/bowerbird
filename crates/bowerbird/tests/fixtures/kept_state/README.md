@@ -9,6 +9,6 @@
 
 Run it from the root of a checkout of 28a893cc (needs `curl`, `jq` and `sqlite3`): `sh <this folder>/capture/capture.sh`. `key/` is a throwaway key made then. No session signing key: `serve` makes a new one and the user signs in again.
 
-A kind made after 28a893cc gets its row from the build that adds it: `capture/extend.sh <that build's binary> <kind> <operation> '<input>' ...` starts it on the fixture, makes the calls and appends only that kind's new rows. `user_added`, `user_changed`, `user_removed` and `library_unignored` were written so by 7acc85cb.
+A kind made after 28a893cc gets its row from the build that adds it: `capture/extend.sh <that build's binary> <kind> <operation> '<input>' ...` starts it on the fixture, makes the calls and appends only that kind's new rows. `user_added`, `user_changed`, `user_removed` and `library_unignored` were written so by 7acc85cb. No operation writes `download_replaced` (#1055) without a download client: its row is one that build's engine wrote on the fake client, moved onto the fixture's refused Job, Title and Release.
 
 A failing `kept_state` test means the reader is wrong, not the fixture: fix it by the reader rules ([rust.md](../../../../../docs/conventions/rust.md#stored-records)). Re-capture only at a planned reset ([store.md](../../../../../docs/architecture/store.md)).

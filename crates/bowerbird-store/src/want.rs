@@ -757,6 +757,17 @@ pub fn set_searched(connection: &Connection, ids: &[PartId], now: i64) -> Result
     Ok(())
 }
 
+/// When any of the Parts was last searched, Unix seconds.
+pub fn searched_at(connection: &Connection, ids: &[PartId]) -> Result<Option<i64>, StoreError> {
+    let ids: Vec<&str> = ids.iter().map(|id| id.as_str()).collect();
+    Ok(connection.query_row(
+        "SELECT unixepoch(max(json_extract(body, '$.searched_at'))) FROM part
+         WHERE id IN (SELECT value FROM json_each(?1))",
+        [serde_json::to_string(&ids)?],
+        |row| row.get(0),
+    )?)
+}
+
 /// Fills `searched_at` from the Parts in its Scope.
 pub fn with_searched_at(connection: &Connection, want: &mut WantDetail) -> Result<(), StoreError> {
     want.searched_at = connection.query_row(

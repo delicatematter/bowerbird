@@ -46,7 +46,7 @@ const UNNEEDED_JOB: &str = "
     AND json_extract(job.body, '$.updated_at') < strftime('%Y-%m-%dT%H:%M:%SZ', ?1, 'unixepoch')
     AND job.title_id NOT IN (SELECT title_id FROM want)
     AND job.title_id NOT IN (SELECT title_id FROM warning WHERE title_id IS NOT NULL)
-    -- `refusal::untried` reads a refused Job's judged steps.
+    -- A Refusal references its Job.
     AND job.id NOT IN (SELECT job_id FROM refusal)
     -- Its placing file may still be on disk; the row goes once the file does.
     AND job.id NOT IN (SELECT job_id FROM placing)";

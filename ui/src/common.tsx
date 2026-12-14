@@ -213,7 +213,7 @@ export function DownloadBar(props: { download: DownloadProgress; compact?: boole
   const now = useNow();
   const download = liveDownload(props.download);
   const queued = download.state === "queued";
-  const { lead, rest } = downloadWords(download);
+  const { lead, rest } = downloadWords(download, now);
   const age = reportAgeLabel(download.reported_at, now);
   return (
     <div className={compact ? "download compact" : "download"}>

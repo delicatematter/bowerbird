@@ -25,10 +25,6 @@ pub struct EngineSettings {
     /// Wants; capped at start to the source's Rate limit.
     #[serde(skip)]
     pub adopted_calls_per_minute: u32,
-    /// After this many releases in a row are refused for a film or episode, Bowerbird stops
-    /// searching for it and marks it Needs help. Clearing its refused releases starts the search
-    /// again.
-    pub max_failures: u32,
     /// When on, removing a film or show from the library also deletes its video files from disk;
     /// subtitles, artwork and folders stay. When off, its files stay on disk.
     pub delete_removed_files: bool,
@@ -46,7 +42,6 @@ impl Default for EngineSettings {
             match_max_interval_minutes: 24 * 60,
             start_spacing_seconds: 60,
             adopted_calls_per_minute: 100,
-            max_failures: 3,
             delete_removed_files: false,
             place_unchecked: false,
         }

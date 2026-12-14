@@ -1,6 +1,7 @@
-//! #159 5.2: a Release the client will not take, or a Download that stalls, fails,
-//! disappears or arrives far smaller than promised, is refused, never chosen again, and the
-//! next best tried at once. Each fault, for a film and for a show's episode.
+//! #159 5.2: a Release the client will not take, or a Download that fails, disappears or
+//! arrives far smaller than promised, is refused, never chosen again, and the next best
+//! tried at once, however many were refused before. A Download stuck past its time is
+//! replaced once another is found (#1055). Each case for a film and for a show's episode.
 #![allow(
     clippy::unwrap_used,
     reason = "test helpers, outside #[test] functions"
@@ -13,7 +14,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use bowerbird_core::fake::{FakeFeed, FakeMetadataSource};
-use bowerbird_core::id::{IndexerId, ProfileId, ReleaseId, TitleId, UserId};
+use bowerbird_core::id::{IndexerId, ProfileId, ReleaseId, StepResultId, TitleId, UserId};
 use bowerbird_core::plugin::{
     ClientDownloadId, DownloadFigures, DownloadFile, DownloadState, PartMetadata, ReleaseDates,
     TitleMetadata, TorrentFile,
@@ -33,6 +34,8 @@ const GB: u64 = 1_000_000_000;
 enum Of {
     Film,
     Episode,
+    /// A season of three episodes, offered as a pack and as singles.
+    Season,
 }
 
 /// The two Releases offered, best first.
@@ -45,6 +48,10 @@ fn names(of: Of) -> [&'static str; 2] {
         Of::Episode => [
             "Ferrowind.S01E01.1080p.WEB-DL-GROUP",
             "Ferrowind.S01E01.720p.WEB-DL-GROUP",
+        ],
+        Of::Season => [
+            "Ferrowind.S01.1080p.WEB-DL-GROUP",
+            "Ferrowind.S01E01.1080p.WEB-DL-GROUP",
         ],
     }
 }
@@ -69,7 +76,8 @@ fn release(name: &str, info_hash: Option<&InfoHash>) -> Release {
     }
 }
 
-fn ferrowind() -> Arc<FakeMetadataSource> {
+fn ferrowind(of: Of) -> Arc<FakeMetadataSource> {
+    let episodes = if matches!(of, Of::Season) { 3 } else { 1 };
     Arc::new(FakeMetadataSource {
         titles: vec![TitleMetadata {
             kind: Kind::Show,
@@ -80,17 +88,19 @@ fn ferrowind() -> Arc<FakeMetadataSource> {
                 tvdb_id: Some(900_001),
                 ..ExternalIds::default()
             },
-            parts: vec![PartMetadata {
-                absolute: None,
-                running_minutes: None,
-                season: Some(1),
-                number: Some(1),
-                name: None,
-                release_dates: ReleaseDates {
-                    air: Some("2021-03-04".into()),
-                    ..ReleaseDates::default()
-                },
-            }],
+            parts: (1..=episodes)
+                .map(|number| PartMetadata {
+                    absolute: None,
+                    running_minutes: None,
+                    season: Some(1),
+                    number: Some(number),
+                    name: None,
+                    release_dates: ReleaseDates {
+                        air: Some("2021-03-04".into()),
+                        ..ReleaseDates::default()
+                    },
+                })
+                .collect(),
             poster: None,
             aliases: Vec::new(),
             original_name: None,
@@ -107,15 +117,25 @@ struct Offered {
     names: [&'static str; 2],
     feed: Arc<FakeFeed>,
     events: broadcast::Receiver<bowerbird_core::LoggedEvent>,
+    plugins: Plugins,
 }
 
 /// A missing film or episode offered both of [`names`], each listed with `info_hash`;
 /// nothing added yet.
 async fn offered(of: Of, world: World, info_hash: Option<&InfoHash>) -> Offered {
+    let found = names(of)
+        .iter()
+        .map(|name| release(name, info_hash))
+        .collect();
+    offered_with(of, world, found).await
+}
+
+/// A missing film or episode whose search finds `found`; nothing added yet.
+async fn offered_with(of: Of, world: World, found: Vec<Release>) -> Offered {
     let names = names(of);
-    let feed = FakeFeed::finding(names.iter().map(|name| release(name, info_hash)).collect());
+    let feed = FakeFeed::finding(found);
     let plugins = Plugins {
-        metadata_source: ferrowind(),
+        metadata_source: ferrowind(of),
         indexers: common::indexers(vec![("fake", feed.clone())]),
         profiles: common::profiles(serde_json::json!({"up": {
             "levels": [{ "resolution": "1080p" }, { "resolution": "720p" }],
@@ -123,7 +143,7 @@ async fn offered(of: Of, world: World, info_hash: Option<&InfoHash>) -> Offered 
         }})),
         ..world.plugins()
     };
-    let engine = world.engine(world.settings(), plugins);
+    let engine = world.engine(world.settings(), plugins.clone());
     let events = world.bus.subscribe();
     let title_id = match of {
         Of::Film => {
@@ -133,7 +153,7 @@ async fn offered(of: Of, world: World, info_hash: Option<&InfoHash>) -> Offered 
             engine.search_title(want.title.id.clone()).await.unwrap();
             want.title.id
         }
-        Of::Episode => {
+        Of::Episode | Of::Season => {
             let bus = world.bus.clone();
             let want = world
                 .store
@@ -161,6 +181,7 @@ async fn offered(of: Of, world: World, info_hash: Option<&InfoHash>) -> Offered 
         names,
         feed,
         events,
+        plugins,
     }
 }
 
@@ -176,6 +197,42 @@ impl Offered {
 
     async fn tick(&self) {
         self.engine.tick().await.unwrap();
+    }
+
+    /// A tick `hours` on the wall clock from now: the daily search reads that clock.
+    async fn tick_after(&self, hours: i64) {
+        self.engine
+            .tick_at(common::now() + hours * 3_600)
+            .await
+            .unwrap();
+    }
+
+    /// The first Download downloading `bytes_done` of 4 GB, or in `state`.
+    fn status(&self, state: DownloadState, bytes_done: u64) {
+        let figures = DownloadFigures {
+            bytes: Some(4 * GB),
+            bytes_done: Some(bytes_done),
+            ..DownloadFigures::default()
+        };
+        self.world.client.set_status(&id(1), state, 0.0, figures);
+    }
+
+    /// Each `download_replaced` since the last call: what, by what, cause and reason.
+    fn replaced(&mut self) -> Vec<(String, String, RefusalCause, String)> {
+        let mut replaced = Vec::new();
+        while let Ok(logged) = self.events.try_recv() {
+            if let Event::DownloadReplaced {
+                release_name,
+                replacement,
+                cause,
+                reason,
+                ..
+            } = logged.event
+            {
+                replaced.push((release_name, replacement, cause, reason));
+            }
+        }
+        replaced
     }
 
     /// Each `release_refused` since the last call: Release name, cause and reason.
@@ -349,42 +406,189 @@ async fn a_download_far_smaller_than_promised_tries_the_next() {
     }
 }
 
+const HOUR: Duration = Duration::from_secs(3_600);
+
+/// A Download never got a byte in a day, another fitting Release known from its search:
+/// that one replaces it, and the first is refused as not started. Time queued or paused in
+/// the client does not count.
 #[tokio::test]
-async fn a_download_without_progress_past_the_give_up_time_tries_the_next() {
+async fn a_download_with_no_byte_in_a_day_is_replaced_by_one_known() {
     for of in BOTH {
         let mut offered = offered(of, World::new(), None).await;
+        let [first, second] = offered.names;
         tokio::time::pause();
         offered.tick().await;
-        let status = |state, bytes_done| {
-            let figures = DownloadFigures {
-                bytes: Some(4 * GB),
-                bytes_done: Some(bytes_done),
-                ..DownloadFigures::default()
-            };
-            offered.world.client.set_status(&id(1), state, 0.1, figures);
-        };
-        status(DownloadState::Downloading, GB / 10);
+        // Polled through two days paused and two queued.
+        for state in [DownloadState::Paused, DownloadState::Queued] {
+            offered.status(state, 0);
+            offered.tick().await;
+            tokio::time::advance(48 * HOUR).await;
+            offered.tick().await;
+        }
+        offered.status(DownloadState::Downloading, 0);
         offered.tick().await;
-        // Paused, then queued, in the client for hours: waiting on the client, not stalled.
-        tokio::time::advance(Duration::from_secs(30 * 60)).await;
-        status(DownloadState::Paused, GB / 10);
+        tokio::time::advance(23 * HOUR).await;
         offered.tick().await;
-        tokio::time::advance(Duration::from_secs(120 * 60)).await;
-        status(DownloadState::Queued, GB / 10);
-        offered.tick().await;
-        status(DownloadState::Downloading, GB / 10);
-        tokio::time::advance(Duration::from_secs(59 * 60)).await;
-        offered.tick().await;
-        assert_eq!(offered.refused(), [], "{of:?}: 59 minutes downloading");
-        assert_eq!(offered.added().len(), 1);
+        assert_eq!(offered.replaced(), [], "{of:?}: 23 hours downloading");
+        assert_eq!(offered.added(), [first]);
+        assert_eq!(offered.part_state().await, PartState::Downloading);
 
-        tokio::time::advance(Duration::from_secs(60)).await;
+        tokio::time::advance(HOUR).await;
         offered.tick().await;
+        assert_eq!(
+            offered.replaced(),
+            [(
+                first.to_owned(),
+                second.to_owned(),
+                RefusalCause::NotStarted,
+                "did not start in 24 hours".to_owned()
+            )],
+            "{of:?}"
+        );
         assert_eq!(offered.world.client.removed(), [id(1)], "{of:?}");
-        offered
-            .assert_next_tried(RefusalCause::Stalled, "stalled: no progress for 60 minutes")
-            .await;
+        assert_eq!(offered.added(), [first, second], "{of:?}");
+        assert_eq!(
+            offered.refusal_list().await,
+            [(first.to_owned(), "did not start in 24 hours".to_owned())]
+        );
+        assert_eq!(offered.part_state().await, PartState::Downloading);
         tokio::time::resume();
+    }
+}
+
+/// Nothing else anywhere: the stuck Download stays and nothing is refused. Its daily search
+/// looks again, and once that finds another, it is replaced.
+#[tokio::test]
+async fn a_download_stuck_with_nothing_else_stays_until_a_search_finds_one() {
+    for of in BOTH {
+        let only = vec![release(names(of)[0], None)];
+        let mut offered = offered_with(of, World::new(), only).await;
+        let [first, second] = offered.names;
+        tokio::time::pause();
+        offered.tick().await;
+        offered.status(DownloadState::Downloading, 0);
+        offered.tick().await;
+        tokio::time::advance(30 * HOUR).await;
+        offered.tick().await;
+        let searches = offered.feed.searches();
+        assert_eq!(searches, 1, "{of:?}: searched today already");
+
+        offered.tick_after(25).await;
+        assert_eq!(offered.feed.searches(), 2, "{of:?}: the next day's search");
+        assert_eq!(offered.replaced(), [], "{of:?}");
+        assert_eq!(offered.world.client.removed(), [], "{of:?}");
+        assert_eq!(offered.refusal_list().await, [], "{of:?}");
+        assert_eq!(offered.added(), [first]);
+
+        offered
+            .feed
+            .find(vec![release(first, None), release(second, None)]);
+        offered.tick_after(30).await;
+        assert_eq!(offered.feed.searches(), 2, "{of:?}: once a day");
+        assert_eq!(offered.added(), [first]);
+
+        offered.tick_after(50).await;
+        assert_eq!(offered.feed.searches(), 3, "{of:?}");
+        let replaced: Vec<_> = (offered.replaced().into_iter())
+            .map(|(what, by, cause, _)| (what, by, cause))
+            .collect();
+        assert_eq!(
+            replaced,
+            [(
+                first.to_owned(),
+                second.to_owned(),
+                RefusalCause::NotStarted
+            )],
+            "{of:?}"
+        );
+        assert_eq!(offered.added(), [first, second], "{of:?}");
+        tokio::time::resume();
+    }
+}
+
+/// A Download 40% of the way with no progress since waits seven days, not six.
+#[tokio::test]
+async fn a_download_stalled_part_way_is_replaced_after_seven_days() {
+    for of in BOTH {
+        let mut offered = offered(of, World::new(), None).await;
+        let [first, second] = offered.names;
+        tokio::time::pause();
+        offered.tick().await;
+        offered.status(DownloadState::Downloading, GB);
+        offered.tick().await;
+        offered.status(DownloadState::Downloading, 16 * GB / 10);
+        offered.tick().await;
+        tokio::time::advance(6 * 24 * HOUR).await;
+        offered.tick().await;
+        assert_eq!(offered.replaced(), [], "{of:?}: 6 days");
+        assert_eq!(offered.world.client.removed(), []);
+
+        tokio::time::advance(24 * HOUR).await;
+        offered.tick().await;
+        assert_eq!(
+            offered.replaced(),
+            [(
+                first.to_owned(),
+                second.to_owned(),
+                RefusalCause::Stalled,
+                "stalled for 7 days".to_owned()
+            )],
+            "{of:?}"
+        );
+        assert_eq!(offered.world.client.removed(), [id(1)], "{of:?}");
+        assert_eq!(offered.added(), [first, second]);
+        tokio::time::resume();
+    }
+}
+
+/// A restart keeps the time a Download has been stuck: it is read back from the store.
+#[tokio::test]
+async fn a_restart_keeps_how_long_a_download_has_been_stuck() {
+    for of in BOTH {
+        let mut offered = offered(of, World::new(), None).await;
+        let [first, second] = offered.names;
+        tokio::time::pause();
+        offered.tick().await;
+        offered.status(DownloadState::Downloading, 0);
+        offered.tick().await;
+        tokio::time::advance(20 * HOUR).await;
+        offered.tick().await;
+        offered.engine = (offered.world).engine(offered.world.settings(), offered.plugins.clone());
+        tokio::time::advance(4 * HOUR).await;
+        offered.tick_after(4).await;
+        let replaced: Vec<_> = (offered.replaced().into_iter())
+            .map(|(what, by, ..)| (what, by))
+            .collect();
+        assert_eq!(replaced, [(first.to_owned(), second.to_owned())], "{of:?}");
+        tokio::time::resume();
+    }
+}
+
+/// Ten Releases refused in a row stop nothing: the Part is searched again each time, and
+/// the eleventh, a good one, is taken.
+#[tokio::test]
+async fn ten_refusals_in_a_row_and_the_eleventh_is_taken() {
+    for of in BOTH {
+        // Ten 1080p, all refused, before the one 720p.
+        let [best, good] = names(of).map(|name| name.trim_end_matches("-GROUP"));
+        let mut all: Vec<String> = (0..10).map(|n| format!("{best}-GROUP{n}")).collect();
+        all.push(format!("{good}-GROUP"));
+        let found = all.iter().map(|name| release(name, None)).collect();
+        let offered = offered_with(of, World::new(), found).await;
+        for name in &all[..10] {
+            offered.world.client.fail_adds_of(
+                name,
+                OperationError::new(ErrorKind::InvalidInput, "qBittorrent refused it"),
+            );
+        }
+        for _ in 0..11 {
+            offered.tick().await;
+        }
+        let added = offered.added();
+        assert_eq!(added.len(), 11, "{of:?}: each tried once: {added:?}");
+        assert_eq!(added.last(), all.last(), "{of:?}");
+        assert_eq!(offered.refusal_list().await.len(), 10, "{of:?}");
+        assert_eq!(offered.part_state().await, PartState::Downloading, "{of:?}");
     }
 }
 
@@ -508,4 +712,103 @@ async fn a_torrent_file_matching_the_listed_hash_is_added() {
         assert_eq!(offered.refused(), [], "{of:?}");
         assert_eq!(offered.added(), [first], "{of:?}");
     }
+}
+
+/// What a build before #1055 wrote when the Releases refused in a row reached its limit:
+/// the Title's Parts `needs_help`, and a `needs help` step naming the newest first.
+fn stopped_as_before(
+    c: &mut rusqlite::Connection,
+    title_id: &TitleId,
+    newest: &str,
+) -> Result<(), bowerbird_store::StoreError> {
+    c.execute(
+        "UPDATE part SET body = json_set(body, '$.state', 'needs_help') WHERE title_id = ?1",
+        [title_id.as_str()],
+    )?;
+    let detail = serde_json::json!({"name": "needs_help", "release_names": [newest, "older"]});
+    let id = StepResultId::generate();
+    c.execute(
+        "INSERT INTO step_result (id, job_id, body)
+         SELECT ?1, job_id, json_set(body, '$.id', ?1, '$.step', 'needs help',
+             '$.outcome', 'failed', '$.detail', json(?2))
+         FROM step_result WHERE job_id = (SELECT max(job_id) FROM refusal) LIMIT 1",
+        (id.as_str(), detail.to_string()),
+    )?;
+    Ok(())
+}
+
+/// An old store's Part stopped as needs help after too many refusals goes back to work at
+/// the first round, and its next search takes a Release not refused.
+#[tokio::test]
+async fn a_part_an_old_build_stopped_after_refusals_goes_back_to_work() {
+    for of in BOTH {
+        let offered = offered(of, World::new(), None).await;
+        for name in offered.names {
+            let error = OperationError::new(ErrorKind::InvalidInput, "qBittorrent refused it");
+            offered.world.client.fail_adds_of(name, error);
+        }
+        offered.tick().await;
+        assert_eq!(offered.refusal_list().await.len(), 2, "{of:?}");
+        let (title_id, newest) = (offered.title_id.clone(), offered.names[1]);
+        (offered.world.store)
+            .call(move |c| stopped_as_before(c, &title_id, newest))
+            .await
+            .unwrap();
+        assert_eq!(offered.part_state().await, PartState::NeedsHelp);
+
+        let restarted = (offered.world).engine(offered.world.settings(), offered.plugins.clone());
+        restarted.tick().await.unwrap();
+        assert_eq!(offered.part_state().await, PartState::Missing, "{of:?}");
+        let fresh = format!("{}-FRESH", names(of)[0]);
+        offered.feed.find(vec![release(&fresh, None)]);
+        restarted
+            .search_title(offered.title_id.clone())
+            .await
+            .unwrap();
+        restarted.tick().await.unwrap();
+        assert_eq!(offered.added().last(), Some(&fresh), "{of:?}");
+        assert_eq!(offered.part_state().await, PartState::Downloading);
+    }
+}
+
+/// A season pack not started in a day is replaced only by singles covering every episode it
+/// still owes. Singles for two of three replace nothing; once the third is found, the pack
+/// is refused and all three start.
+#[tokio::test]
+async fn a_stuck_pack_is_replaced_once_singles_cover_every_episode() {
+    let single = |n: u32| format!("Ferrowind.S01E0{n}.1080p.WEB-DL-GROUP");
+    let pack = names(Of::Season)[0];
+    let two = [
+        release(pack, None),
+        release(&single(1), None),
+        release(&single(2), None),
+    ];
+    let mut offered = offered_with(Of::Season, World::new(), two.to_vec()).await;
+    tokio::time::pause();
+    offered.tick().await;
+    assert_eq!(offered.added(), [pack], "a full season wins");
+    offered.status(DownloadState::Downloading, 0);
+    offered.tick().await;
+    tokio::time::advance(30 * HOUR).await;
+    offered.tick_after(25).await;
+    assert_eq!(offered.feed.searches(), 2, "the next day's search");
+    assert_eq!(offered.replaced(), [], "two of three");
+    assert_eq!(offered.world.client.removed(), []);
+    assert_eq!(offered.refusal_list().await, []);
+
+    let mut three = two.to_vec();
+    three.push(release(&single(3), None));
+    offered.feed.find(three);
+    offered.tick_after(50).await;
+    let replaced: Vec<_> = (offered.replaced().into_iter())
+        .map(|(what, _, cause, _)| (what, cause))
+        .collect();
+    assert_eq!(replaced, [(pack.to_owned(), RefusalCause::NotStarted)]);
+    assert_eq!(offered.world.client.removed(), [id(1)]);
+    // The episodes the replacement does not hold start in Jobs of their own, next round.
+    offered.tick().await;
+    let mut added = offered.added();
+    added.sort();
+    assert_eq!(added, [pack.to_owned(), single(1), single(2), single(3)]);
+    tokio::time::resume();
 }

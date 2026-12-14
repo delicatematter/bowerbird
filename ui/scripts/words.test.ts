@@ -111,6 +111,13 @@ test("a Part reads as its Want counts it: Choosing while its Job collects, Queue
   assert.equal(partWord({ state: "searching", choosing: false, queued: false }), "Searching");
 });
 
+test("a stuck Download's Part reads Not started or Stalled (#1055)", () => {
+  const part = { state: "downloading", choosing: false, queued: false } as const;
+  const since = "2026-12-13T05:00:00Z";
+  assert.equal(partWord(part, { state: "downloading", stuck: { kind: "not_started", since } }), "Not started");
+  assert.equal(partWord(part, { state: "downloading", stuck: { kind: "stalled", since } }), "Stalled");
+});
+
 test("a show's Episodes line leaves out the word its State says (#824)", () => {
   const show = { parts: 337, available: 0, downloading: 1 };
   assert.equal(countsWords(show, "", "Downloading"), "0 of 337 in library");

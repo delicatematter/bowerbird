@@ -187,6 +187,17 @@ pub(crate) fn jobs(
     jobs
 }
 
+/// The accepted of `judged`, best first by `Rank`.
+pub(crate) fn best_first(judged: Vec<Judged>, priorities: &IndexerPriorities) -> Vec<Judged> {
+    let mut accepted: Vec<(Rank, Judged)> = judged
+        .into_iter()
+        .filter(|judged| judged.outcome == StepOutcome::Accepted && judged.fit.is_some())
+        .map(|judged| (judged.rank(priorities), judged))
+        .collect();
+    accepted.sort_by(|a, b| b.0.cmp(&a.0));
+    accepted.into_iter().map(|(_, judged)| judged).collect()
+}
+
 /// What a collecting Job keeps of `accepted`: each with when it came out, by `published`,
 /// and the choice `choose_after` seconds after the first of them.
 pub(crate) fn collect<'a>(
@@ -1238,7 +1249,6 @@ mod tests {
         ];
         let refused = |names: &[&str]| {
             let refused = names.iter().map(|name| Refused {
-                job_id: job_id(1),
                 release_name: name.to_ascii_lowercase(),
                 reason: "stalled: no data for 20 minutes".into(),
             });

@@ -5,6 +5,8 @@ use bowerbird_settings::SettingsSection;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use crate::stall::Limits;
+
 text_enum! {
     /// What happens to a Download once its files are in the Library.
     #[derive(Default)]
@@ -36,9 +38,10 @@ pub struct DownloadSettings {
     /// it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub remove_after_days: Option<f64>,
-    /// How many minutes a download may go without progress before Bowerbird removes it and tries
-    /// another release. Time it spends queued or paused in qBittorrent does not count.
-    pub give_up_after_minutes: f64,
+    /// Days with no byte before looking for another release.
+    pub replace_not_started_after_days: f64,
+    /// Days stalled before looking for another release.
+    pub replace_stalled_after_days: f64,
 }
 
 impl Default for DownloadSettings {
@@ -47,7 +50,8 @@ impl Default for DownloadSettings {
             after_placing: AfterPlacing::Keep,
             remove_at_ratio: None,
             remove_after_days: None,
-            give_up_after_minutes: 60.0,
+            replace_not_started_after_days: 1.0,
+            replace_stalled_after_days: 7.0,
         }
     }
 }
@@ -67,17 +71,24 @@ impl DownloadSettings {
             || self.remove_after_days.is_some()
     }
 
-    /// Valid once `validate` passed; anything else reads as never giving up.
-    pub(crate) fn give_up_after(&self) -> Duration {
-        Duration::try_from_secs_f64(self.give_up_after_minutes * 60.0).unwrap_or(Duration::MAX)
+    /// Valid once `validate` passed; anything else reads as never replacing.
+    pub(crate) fn replace_limits(&self) -> Limits {
+        Limits {
+            not_started: days(self.replace_not_started_after_days),
+            stalled: days(self.replace_stalled_after_days),
+        }
     }
 
     fn invalid(&self) -> Vec<ValidationError> {
         let positive = |value: f64| value.is_finite() && value > 0.0;
         let checks = [
             (
-                "downloads.give_up_after_minutes",
-                Some(self.give_up_after_minutes),
+                "downloads.replace_not_started_after_days",
+                Some(self.replace_not_started_after_days),
+            ),
+            (
+                "downloads.replace_stalled_after_days",
+                Some(self.replace_stalled_after_days),
             ),
             ("downloads.remove_at_ratio", self.remove_at_ratio),
             ("downloads.remove_after_days", self.remove_after_days),
@@ -90,4 +101,8 @@ impl DownloadSettings {
         }
         errors
     }
+}
+
+fn days(days: f64) -> Duration {
+    Duration::try_from_secs_f64(days * 86_400.0).unwrap_or(Duration::MAX)
 }

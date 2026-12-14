@@ -202,7 +202,8 @@ export function WantPage({ wantId }: { wantId: string }) {
         </section>
       )}
 
-      <NeedsHelp titleId={title.id} parts={parts.filter((part) => part.state === "needs_help")} want={want} onChanged={refresh} />
+      <NeedsHelp parts={parts.filter((part) => part.state === "needs_help")} want={want} onChanged={refresh} />
+      <Refused titleId={title.id} parts={parts} want={want} onChanged={refresh} />
 
       {scoping && (
         <section className="panel">
@@ -428,12 +429,48 @@ function SearchNow(props: { want: Want; disabled: boolean; onChanged: (notice?: 
   );
 }
 
-/**
- * What failed for each Part that needs help, newest first, and what is left. Try next keeps
- * the given-up Releases skipped and searches, so only the untried are taken; a Part with
- * none left forgets its given-up ones instead, or it would search, find nothing and stay.
- */
-function NeedsHelp(props: { titleId: string; parts: Part[]; want: Want; onChanged: (notice?: string) => void }) {
+/** Clears the Parts' Refusals (keeping them when `keep`), then searches the Want. */
+async function clearAndSearch(partIds: Part["id"][], keep: boolean, want: Want): Promise<string | undefined> {
+  for (const part_id of partIds) {
+    await call<RefusalClearOutput>("refusal_clear", { part_id, keep });
+  }
+  const { jobs, not_searched } = await call<WantSearchOutput>("want_search", { want_id: want.id });
+  return jobs.length === 0 && !not_searched ? "Already running" : undefined;
+}
+
+/** A Part needs help only for a cause a person fixes. Try again searches once it is, still skipping refused Releases. */
+function NeedsHelp(props: { parts: Part[]; want: Want; onChanged: (notice?: string) => void }) {
+  const { parts, want, onChanged } = props;
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<OperationError>();
+  if (parts.length === 0) return null;
+
+  const tryAgain = async () => {
+    setBusy(true);
+    setError(undefined);
+    try {
+      onChanged(await clearAndSearch(parts.map((part) => part.id), true, want));
+    } catch (e: unknown) {
+      setError(toOperationError(e));
+      onChanged();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <section className="panel needs-help">
+      <h2>Needs help</h2>
+      <button type="button" className="primary" disabled={busy} onClick={() => void tryAgain()}>
+        Try again
+      </button>
+      {error && <ErrorBox error={error} />}
+    </section>
+  );
+}
+
+/** The Releases refused for the Want's Parts, whatever state the Parts are in. Forget lets them be taken again. */
+function Refused(props: { titleId: string; parts: Part[]; want: Want; onChanged: (notice?: string) => void }) {
   const { titleId, parts, want, onChanged } = props;
   const [busy, setBusy] = useState(false);
   const confirm = useConfirm();
@@ -441,34 +478,27 @@ function NeedsHelp(props: { titleId: string; parts: Part[]; want: Want; onChange
   const ids = parts.map((part) => part.id).join(",");
   const loaded = useLoad(
     `refusal_list:${titleId}:${ids}`,
-    () => (ids ? call<RefusalListOutput>("refusal_list", { title_id: titleId }) : Promise.resolve({ refusals: [], untried: [], seeding: [] })),
+    () => (ids ? call<RefusalListOutput>("refusal_list", { title_id: titleId }) : Promise.resolve({ refusals: [], seeding: [] })),
     (change) =>
-      (change.kind === "event" && ["release_refused", "refusal_cleared"].includes(change.event.name)) ||
+      (change.kind === "event" && ["release_refused", "refusal_cleared", "download_replaced"].includes(change.event.name)) ||
       (change.kind === "nudge" && change.nudge.name === "job"),
   );
-  if (parts.length === 0) return null;
   const refusals: Refusal[] = loaded.status === "ready" ? loaded.value.refusals : [];
   const seeding = loaded.status === "ready" ? loaded.value.seeding : [];
-  const left = (loaded.status === "ready" ? loaded.value.untried : []).filter(
-    (one) => one.release_names.length > 0 && parts.some((part) => part.id === one.part_id),
-  );
-  const untried = left.reduce((sum, one) => sum + one.release_names.length, 0);
-  const keeps = (partId: Part["id"]) => left.some((one) => one.part_id === partId);
   const mine = refusals.filter((refusal) => parts.some((part) => part.id === refusal.part_id));
+  if (loaded.status === "failed") return <ErrorBox error={loaded.error} />;
+  if (mine.length === 0) return null;
+  const episodes = parts.some((part) => part.season != null);
   const label = (partId: Part["id"]) => {
     const part = parts.find((p) => p.id === partId);
     return part?.season != null ? episodeCode(part.season, part.number) : "";
   };
 
-  const tryNext = async () => {
+  const forget = async () => {
     setBusy(true);
     setError(undefined);
     try {
-      for (const part of parts) {
-        await call<RefusalClearOutput>("refusal_clear", { part_id: part.id, keep: keeps(part.id) });
-      }
-      const { jobs, not_searched } = await call<WantSearchOutput>("want_search", { want_id: want.id });
-      onChanged(jobs.length === 0 && !not_searched ? "Already running" : undefined);
+      onChanged(await clearAndSearch([...new Set(mine.map((refusal) => refusal.part_id))], false, want));
     } catch (e: unknown) {
       setError(toOperationError(e));
       onChanged();
@@ -479,13 +509,12 @@ function NeedsHelp(props: { titleId: string; parts: Part[]; want: Want; onChange
   };
 
   return (
-    <section className="panel needs-help">
-      <h2>Needs help</h2>
-      {loaded.status === "failed" && <ErrorBox error={loaded.error} />}
+    <section className="panel">
+      <h2>Refused</h2>
       <table className="list failed stack">
         <thead>
           <tr>
-            {parts.some((part) => part.season != null) && <th>Episode</th>}
+            {episodes && <th>Episode</th>}
             <th>Release</th>
             <th>What happened</th>
             <th>When</th>
@@ -494,7 +523,7 @@ function NeedsHelp(props: { titleId: string; parts: Part[]; want: Want; onChange
         <tbody>
           {mine.map((refusal) => (
             <tr key={refusal.id}>
-              {parts.some((part) => part.season != null) && <td data-label="Episode">{label(refusal.part_id)}</td>}
+              {episodes && <td data-label="Episode">{label(refusal.part_id)}</td>}
               <td data-label="Release">
                 <code className="release">{refusal.release_name}</code>
                 {refusal.client_download_id && seeding.includes(refusal.client_download_id) && (
@@ -507,29 +536,19 @@ function NeedsHelp(props: { titleId: string; parts: Part[]; want: Want; onChange
               </td>
             </tr>
           ))}
-          <tr className="left">
-            {parts.some((part) => part.season != null) && <td />}
-            <td colSpan={2}>{untried > 0 ? `${countOf(untried, "release")} not tried` : "None left to try"}</td>
-            <td>
-              {untried > 0 ? (
-                <button type="button" className="primary" disabled={busy || loaded.status !== "ready"} onClick={() => void tryNext()}>
-                  Try next
-                </button>
-              ) : confirm.asking ? (
-                <Confirm as="span" back="Back" busy={busy} onBack={confirm.back}>
-                  <button type="button" className="danger" disabled={busy || loaded.status !== "ready"} onClick={() => void tryNext()}>
-                    Forget {mine.length} and search
-                  </button>
-                </Confirm>
-              ) : (
-                <button ref={confirm.opener} type="button" disabled={loaded.status !== "ready"} onClick={() => confirm.ask(true)}>
-                  Forget and search again…
-                </button>
-              )}
-            </td>
-          </tr>
         </tbody>
       </table>
+      {confirm.asking ? (
+        <Confirm as="span" back="Back" busy={busy} onBack={confirm.back}>
+          <button type="button" className="danger" disabled={busy} onClick={() => void forget()}>
+            Forget {mine.length} and search
+          </button>
+        </Confirm>
+      ) : (
+        <button ref={confirm.opener} type="button" onClick={() => confirm.ask(true)}>
+          Forget and search again…
+        </button>
+      )}
       {error && <ErrorBox error={error} />}
     </section>
   );

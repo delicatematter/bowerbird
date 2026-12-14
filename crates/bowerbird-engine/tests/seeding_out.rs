@@ -59,6 +59,8 @@ fn release(name: &str, bytes: u64, seed_rule: Option<SeedRule>) -> Release {
 /// How the film's one Release is fetched and judged.
 struct Setup {
     release: Release,
+    /// Found with it, but ranked below.
+    others: Vec<Release>,
     resolution: &'static str,
     place_unchecked: bool,
     reader: Option<Arc<dyn ContainerReader>>,
@@ -70,6 +72,7 @@ impl Setup {
     fn new(bytes: u64, seed_rule: Option<SeedRule>) -> Self {
         Self {
             release: release("Heron.2020.1080p.WEB-DL-GROUP", bytes, seed_rule),
+            others: Vec::new(),
             resolution: "1080p",
             place_unchecked: true,
             reader: None,
@@ -83,7 +86,10 @@ impl Setup {
 async fn fetching(world: &World, setup: Setup) -> (Engine, WantId) {
     let default = world.plugins();
     let plugins = Plugins {
-        indexers: common::indexers(vec![("fake", FakeFeed::finding(vec![setup.release]))]),
+        indexers: common::indexers(vec![(
+            "fake",
+            FakeFeed::finding([vec![setup.release], setup.others].concat()),
+        )]),
         profiles: common::profiles(json!({"up": {
             "levels": [{ "resolution": setup.resolution }],
             "choose_after_hours": 0,
@@ -140,7 +146,7 @@ async fn refusal_cause(world: &World) -> Option<String> {
         .call(|c| {
             Ok(c.query_row(
                 "SELECT json_extract(payload, '$.cause') FROM event
-                 WHERE name = 'release_refused'",
+                 WHERE name IN ('release_refused', 'download_replaced')",
                 [],
                 |row| row.get(0),
             )
@@ -327,12 +333,15 @@ async fn cancelled_before_completing_is_removed_at_once() {
     assert_eq!(world.client.removed(), [id()]);
 }
 
-/// Stalled with `done` of 100 bytes: nothing or part, it is incomplete and goes at once.
+/// Stuck with `done` of 100 bytes and replaced: nothing or part, it is incomplete and goes
+/// at once.
 async fn stalled(done: u64) {
     let world = World::new();
     let setup = Setup {
+        others: vec![release("Heron.2020.1080p.WEB-DL-OTHER", 1, None)],
         downloads: DownloadSettings {
-            give_up_after_minutes: 0.0,
+            replace_not_started_after_days: 0.0,
+            replace_stalled_after_days: 0.0,
             ..DownloadSettings::default()
         },
         ..Setup::new(1, Some(hours_72()))
@@ -349,10 +358,16 @@ async fn stalled(done: u64) {
         done as f32 / 100.0,
         figures,
     );
+    // The first tick starts the clock; the next finds it past the zero limit.
+    tokio::time::pause();
     engine.tick_at(common::now()).await.unwrap();
+    tokio::time::advance(std::time::Duration::from_secs(60)).await;
+    engine.tick_at(common::now()).await.unwrap();
+    tokio::time::resume();
+    let cause = if done == 0 { "not_started" } else { "stalled" };
     assert_eq!(
         refusal_cause(&world).await.as_deref(),
-        Some("stalled"),
+        Some(cause),
         "refused"
     );
     assert_eq!(world.client.removed(), [id()], "{done} bytes");

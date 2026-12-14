@@ -118,7 +118,7 @@ What goes, daily unless said; a setting of 0 keeps for ever:
 ### A Part's latest Job loses its judged Releases
 **Chose:** past `retention.jobs_days`, a Job kept as a Part's latest loses its `rule chain` step per Release and Indexer; the other steps stay.
 **Over:** keeping them, about 50 MB a year at 5,000 Titles that no age ever pruned; deleting the Job, which the worker's search schedule reads.
-**Because:** only the Job story's Seen and Ruled out tables read them once a Job ended. The choose step still names the Release taken and counts those judged; `missed` reads that step, `release_explain` judges the Releases it is given, and `refusal::untried` reads a refused Job, which stays whole. At 50,000 Jobs of 17 steps and 200,000 Events, the first run took 6.7 s in batches of 500, a day's run after it 150 ms.
+**Because:** only the Job story's Seen and Ruled out tables read them once a Job ended. The choose step still names the Release taken and counts those judged; `missed` reads that step, `release_explain` judges the Releases it is given, and `refusal::back_to_work` reads a stopped Job, which stays whole. At 50,000 Jobs of 17 steps and 200,000 Events, the first run took 6.7 s in batches of 500, a day's run after it 150 ms.
 **Revisit if:** something needs an old Job's judgments.
 
 ### Retention logs one Event a day at most

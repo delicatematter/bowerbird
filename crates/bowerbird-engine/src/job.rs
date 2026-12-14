@@ -138,6 +138,10 @@ pub(crate) struct JobRecord {
     /// rule is met (#990). Empty in a record from before: those were removed at once.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub seeding_out: Vec<SeedingOut>,
+    /// While it downloads: other Releases its Profile accepted for its Parts, from its own
+    /// Decide and the Feeds since. A stuck Download looks here before it searches.
+    #[serde(default)]
+    pub alternatives: Vec<Release>,
 }
 
 /// A Download refused or cancelled once complete: nothing is placed from it, and it stays in
@@ -177,6 +181,7 @@ impl JobRecord {
             take: self.take,
             replaced: self.replaced,
             replaced_files: self.replaced_files,
+            alternatives: self.alternatives,
         }
     }
 }
@@ -290,7 +295,8 @@ pub enum StepDetail {
     },
     /// Decide took nothing: why, by cause, and the best that missed.
     Missed { missed: Missed },
-    /// A Part gave up after too many Refusals in a row: the Releases, newest first.
+    /// Written before #1055, when a Part gave up after too many Refusals in a row: the
+    /// Releases, newest first.
     NeedsHelp { release_names: Vec<String> },
 }
 
@@ -374,6 +380,7 @@ pub(crate) struct JobRow {
     /// The media files its placements replaced.
     pub replaced: Vec<MediaFileId>,
     pub replaced_files: Vec<ReplacedFile>,
+    pub alternatives: Vec<Release>,
 }
 
 /// A Release a collecting Job keeps for one of its Parts until it chooses.
@@ -471,13 +478,14 @@ pub(crate) struct Transition {
     /// Recorded with the rest; also forgets the Job's Download, so the next Fetch adds
     /// another.
     pub refused: Option<NewRefusal>,
-    /// Parts that go `needs_help`, held or let go.
-    pub needs_help: Vec<PartId>,
     /// The Job collects rather than chooses. Any other transition forgets what its Parts
     /// collected: the choice is made, or the Job ends.
     pub collect: Option<Collect>,
     /// A Download let go of unplaced that seeds out its rule, from `now`.
     pub seed_out: Option<NewSeedingOut>,
+    pub alternatives: Alternatives,
+    /// Jobs to start, after the rest is written, for Parts this one let go.
+    pub starts: Option<Starts>,
 }
 
 /// [`SeedingOut`] before it is dated.
@@ -488,11 +496,33 @@ pub(crate) struct NewSeedingOut {
     pub seed_rule: SeedRule,
 }
 
+/// What a transition does to the Job's `alternatives`.
+#[derive(Debug, Default)]
+pub(crate) enum Alternatives {
+    #[default]
+    Keep,
+    Set(Vec<Release>),
+}
+
+/// One Job per group, each judging `offered` instead of searching.
+#[derive(Debug)]
+pub(crate) struct Starts {
+    pub groups: Vec<Vec<PartId>>,
+    pub offered: Vec<Release>,
+}
+
+/// The most `alternatives` a Job keeps, best first: a replacement needs one, and a few
+/// spare cover those refused meanwhile.
+pub(crate) const ALTERNATIVES_KEPT: usize = 20;
+
 /// The Step that names a refusal of the Guard (`bowerbird_library::guard`).
 pub(crate) const GUARD_STEP: &str = "guard";
 
 /// The Step that refuses the Job's Release (a Refusal).
 pub(crate) const REFUSE_STEP: &str = "refuse";
+
+/// The Step that replaces a stuck Download with another Release.
+pub(crate) const REPLACE_STEP: &str = "replace";
 
 /// The Step that records a Part gone `needs_help`.
 pub(crate) const NEEDS_HELP_STEP: &str = "needs help";
@@ -507,6 +537,8 @@ pub(crate) struct Applied {
     pub upgraded: Vec<NewMediaFile>,
     /// The earlier Job this one folded in, now gone.
     pub folded: Option<JobId>,
+    /// The Jobs `Transition::starts` started.
+    pub started: Vec<JobId>,
 }
 
 /// One Job per group of the Title's Parts given, each `running` at Search, for the
@@ -572,6 +604,7 @@ pub(crate) fn start_in(
                 replaced: Vec::new(),
                 replaced_files: Vec::new(),
                 seeding_out: Vec::new(),
+                alternatives: Vec::new(),
             },
         )?;
         for (part_id, state) in parts {
@@ -666,6 +699,11 @@ pub(crate) fn apply(
             seed_rule: out.seed_rule.clone(),
             since: now,
         });
+    }
+    match transition.alternatives {
+        _ if ended => record.alternatives.clear(),
+        Alternatives::Keep => {}
+        Alternatives::Set(alternatives) => record.alternatives = alternatives,
     }
     record.updated_at = date::timestamp(now);
     if let Some(refused) = &transition.refused {
@@ -766,9 +804,6 @@ pub(crate) fn apply(
     for part_id in &parts {
         settle(transaction, part_id, transition.part_state)?;
     }
-    for part_id in &transition.needs_help {
-        settle(transaction, part_id, PartState::NeedsHelp)?;
-    }
     // Settling would leave a Part with a file `available`; a refusal is for a person.
     let guarded = transition
         .steps
@@ -801,13 +836,7 @@ pub(crate) fn apply(
             .steps
             .iter()
             .any(|step| step.step == NEEDS_HELP_STEP)
-        && any_needs_help(
-            transaction,
-            parts
-                .iter()
-                .chain(&job.part_ids)
-                .chain(&transition.needs_help),
-        )?
+        && any_needs_help(transaction, parts.iter().chain(&job.part_ids))?
     {
         let step = NewStepResult::new(transition.stage, NEEDS_HELP_STEP, StepOutcome::Failed, "");
         record_step(transaction, &job.id, &step)?;
@@ -835,11 +864,25 @@ pub(crate) fn apply(
         metrics::counter!("bowerbird_jobs_finished_total", "state" => transition.state.as_str())
             .increment(1);
     }
+    let started = match &transition.starts {
+        Some(starts) => start_in(
+            transaction,
+            &job.title_id,
+            &starts.groups,
+            &starts.offered,
+            None,
+        )?
+        .into_iter()
+        .map(|job| job.id)
+        .collect(),
+        None => Vec::new(),
+    };
     Ok(Applied {
         events,
         retired,
         upgraded,
         folded,
+        started,
     })
 }
 
@@ -1566,11 +1609,17 @@ const UNJUDGED: &str = "json_extract(job.body, '$.state') = 'running'
     AND json_extract(job.body, '$.stage') = 'search'
     AND json_array_length(job.body, '$.offered') > 0";
 
-/// Running Jobs a Feed's Release joins: collecting, or [`JobRow::unjudged`].
+/// [`JobRow::fetching`], in SQL over `job`.
+const FETCHING: &str = "json_extract(job.body, '$.state') = 'running'
+    AND json_extract(job.body, '$.stage') = 'fetch'
+    AND json_extract(job.body, '$.release') IS NOT NULL";
+
+/// Running Jobs a Feed's Release joins: collecting, [`JobRow::unjudged`] or
+/// [`JobRow::fetching`].
 pub(crate) fn joinable(connection: &Connection) -> Result<Vec<JobRow>, StoreError> {
     rows(
         connection,
-        &format!("WHERE ({COLLECTING}) OR ({UNJUDGED}) ORDER BY id"),
+        &format!("WHERE ({COLLECTING}) OR ({UNJUDGED}) OR ({FETCHING}) ORDER BY id"),
         [],
     )
 }
@@ -1583,31 +1632,45 @@ impl JobRow {
             && self.job.choose_at.is_none()
             && !self.offered.is_empty()
     }
+
+    /// Downloading its Release: a Feed's Releases become its `alternatives`.
+    pub(crate) fn fetching(&self) -> bool {
+        self.job.state == JobState::Running
+            && self.job.stage == Stage::Fetch
+            && self.release.is_some()
+    }
 }
 
-/// Adds `releases` to what a Feed offered the Job while it is [`JobRow::unjudged`]; answers
-/// whether it still was. A worker that read `offered` before this sees it moved
-/// ([`offered_moved`]) and judges again.
+/// Adds `releases` to what a Feed offered the Job while it is [`JobRow::unjudged`], or to
+/// its `alternatives` while [`JobRow::fetching`]; answers whether it still was either. A
+/// worker that read `offered` before this sees it moved ([`offered_moved`]) and judges again.
 pub(crate) fn offer(
     connection: &Connection,
     job_id: &JobId,
     releases: &[Release],
 ) -> Result<bool, StoreError> {
-    if !get(connection, job_id)?.unjudged() {
+    let row = get(connection, job_id)?;
+    let fetching = row.fetching();
+    let (list, most) = if fetching {
+        (row.alternatives, ALTERNATIVES_KEPT)
+    } else if row.unjudged() {
+        (row.offered, usize::MAX)
+    } else {
         return Ok(false);
-    }
-    let mut record = read(connection, job_id)?;
-    let before = record.offered.len();
+    };
+    let mut added = list.clone();
     for release in releases {
-        if !record
-            .offered
-            .iter()
-            .any(|offered| offered.id == release.id)
-        {
-            record.offered.push(release.clone());
+        if added.len() < most && !added.iter().any(|known| known.id == release.id) {
+            added.push(release.clone());
         }
     }
-    if record.offered.len() > before {
+    if added.len() > list.len() {
+        let mut record = read(connection, job_id)?;
+        if fetching {
+            record.alternatives = added;
+        } else {
+            record.offered = added;
+        }
         write(connection, &record)?;
     }
     Ok(true)
@@ -1670,9 +1733,10 @@ mod tests {
             media_files: Vec::new(),
             retire: false,
             refused: None,
-            needs_help: Vec::new(),
             collect: None,
             seed_out: None,
+            alternatives: Alternatives::Keep,
+            starts: None,
         }
     }
 

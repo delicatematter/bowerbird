@@ -44,15 +44,16 @@ impl Engine {
             match client.downloads(&ids).await {
                 Ok(read) => {
                     let reported_at = date::timestamp(date::now_seconds());
+                    let stuck = self.inner.stuck.lock().await.clone();
                     let downloads: Vec<DownloadProgress> = read
                         .iter()
                         .filter_map(|download| {
-                            let parts = running.get(&download.client_download_id)?;
-                            Some(DownloadProgress::new(
-                                parts.clone(),
-                                download,
-                                reported_at.clone(),
-                            ))
+                            let id = &download.client_download_id;
+                            let parts = running.get(id)?;
+                            let mut progress =
+                                DownloadProgress::new(parts.clone(), download, reported_at.clone());
+                            progress.stuck = stuck.get(id).cloned();
+                            Some(progress)
                         })
                         .collect();
                     if !downloads.is_empty() {

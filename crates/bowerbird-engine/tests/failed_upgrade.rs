@@ -177,7 +177,7 @@ async fn lib(holder: Holder, failure: Failure) -> Lib {
     };
     // The stall check reads the real clock, so the stall case waits out a short limit.
     let downloads = DownloadSettings {
-        give_up_after_minutes: STALL_LIMIT.as_secs_f64() / 60.0,
+        replace_not_started_after_days: STALL_LIMIT.as_secs_f64() / 86_400.0,
         ..DownloadSettings::default()
     };
     let engine = Engine::new(
@@ -381,7 +381,7 @@ async fn a_failed_upgrade_keeps_the_held_file_whatever_fails() {
             let (step, said) = match failure {
                 Failure::Verify => ("refuse", "too short for"),
                 Failure::Processor => ("refuse", "invalid Zip archive"),
-                Failure::Stall => ("refuse", "stalled"),
+                Failure::Stall => ("refuse", "did not start in"),
                 Failure::Full => ("placer", "no storage space"),
                 Failure::ReadOnly => ("placer", "read-only filesystem"),
             };

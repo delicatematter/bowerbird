@@ -8,6 +8,8 @@ text_enum! {
         NotAdded = "not_added",
         /// The client reports the Download failed.
         Failed = "failed",
+        /// No progress for `downloads.replace_stalled_after_days` after some bytes, and
+        /// another Release was found.
         Stalled = "stalled",
         /// The client no longer has the Download.
         Vanished = "vanished",
@@ -27,5 +29,7 @@ text_enum! {
         Unchecked = "unchecked",
         /// The fetched torrent file's info hash is not the one its Indexer listed.
         WrongTorrent = "wrong_torrent",
+        /// No byte in `downloads.replace_not_started_after_days`, and another Release was found.
+        NotStarted = "not_started",
     }
 }

@@ -256,8 +256,22 @@ pub enum Event {
         reason: String,
         cause: RefusalCause,
     },
-    /// Too many Releases in a row were refused for the Part; nothing searches it until
-    /// someone clears its Refusals. `reason` says how many and why, once.
+    /// A Download stuck past its time was removed for another Release found for its Parts:
+    /// `release_name` is refused for them, and `replacement` downloads instead.
+    DownloadReplaced {
+        job_id: JobId,
+        title: Title,
+        /// The Want the Job is for; none for an upgrade.
+        want_id: Option<WantId>,
+        parts: Vec<Part>,
+        release_id: ReleaseId,
+        release_name: String,
+        reason: String,
+        cause: RefusalCause,
+        replacement: String,
+    },
+    /// Logged before #1055, when too many Releases refused in a row stopped a Part's
+    /// search; no longer logged.
     PartNeedsHelp {
         job_id: JobId,
         title: Title,
@@ -418,6 +432,7 @@ impl Event {
             Self::ReleaseGrabbed { .. } => "release_grabbed",
             Self::ReleasePlaced { .. } => "release_placed",
             Self::ReleaseRefused { .. } => "release_refused",
+            Self::DownloadReplaced { .. } => "download_replaced",
             Self::PartNeedsHelp { .. } => "part_needs_help",
             Self::RefusalCleared { .. } => "refusal_cleared",
             Self::PartAvailable { .. } => "part_available",
@@ -483,6 +498,7 @@ impl Event {
             | Self::ReleaseGrabbed { .. }
             | Self::ReleasePlaced { .. }
             | Self::ReleaseRefused { .. }
+            | Self::DownloadReplaced { .. }
             | Self::PartNeedsHelp { .. }
             | Self::PartAvailable { .. }
             | Self::LibraryScanned { .. }

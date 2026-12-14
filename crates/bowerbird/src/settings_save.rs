@@ -36,7 +36,7 @@ async fn one_refused_value_saves_nothing_and_a_good_save_outlasts_a_restart() {
     let answer = call(
         &app,
         "settings_save",
-        json!({"values": {"engine.max_failures": 5, "wants.ask_after_days": "soon"}, "config": [bad_indexer]}),
+        json!({"values": {"retention.jobs_days": 5, "wants.ask_after_days": "soon"}, "config": [bad_indexer]}),
     )
     .await;
     let refused: Vec<(&str, &str)> = answer["errors"]
@@ -59,17 +59,20 @@ async fn one_refused_value_saves_nothing_and_a_good_save_outlasts_a_restart() {
         "{refused:?}"
     );
     let view = call(&app, "settings_get", json!({})).await;
-    assert_eq!(view["values"]["engine"]["max_failures"], 3, "nothing saved");
+    assert_eq!(
+        view["values"]["retention"]["jobs_days"], 90,
+        "nothing saved"
+    );
 
     let (good_indexer, secrets) = tracker_three();
     let answer = call(
         &app,
         "settings_save",
-        json!({"values": {"engine.max_failures": 5}, "config": [good_indexer], "secrets": secrets}),
+        json!({"values": {"retention.jobs_days": 5}, "config": [good_indexer], "secrets": secrets}),
     )
     .await;
     assert_eq!(answer["errors"], json!([]), "{answer}");
-    assert_eq!(answer["settings"], json!(["engine.max_failures"]));
+    assert_eq!(answer["settings"], json!(["retention.jobs_days"]));
     assert_eq!(answer["restarting"], false, "no serve in this process");
     let events = call(&app, "event_list", json!({})).await;
     let names: Vec<&str> = events["items"]
@@ -83,21 +86,45 @@ async fn one_refused_value_saves_nothing_and_a_good_save_outlasts_a_restart() {
     drop(app);
     let restarted = start(dir.path());
     let view = call(&restarted, "settings_get", json!({})).await;
-    assert_eq!(view["values"]["engine"]["max_failures"], 5);
+    assert_eq!(view["values"]["retention"]["jobs_days"], 5);
     assert_eq!(view["restarting"], false);
 
     let answer = call(
         &restarted,
         "settings_save",
-        json!({"reset": ["engine.max_failures"]}),
+        json!({"reset": ["retention.jobs_days"]}),
     )
     .await;
     assert_eq!(answer["errors"], json!([]), "{answer}");
     let view = call(&restarted, "settings_get", json!({})).await;
     assert_eq!(
-        view["values"]["engine"]["max_failures"], 3,
+        view["values"]["retention"]["jobs_days"], 90,
         "back to its default"
     );
+}
+
+/// #1055 removed `engine.max_failures` and `downloads.give_up_after_minutes`: a file naming
+/// them still starts, each left out as unknown and logged once, the rest kept.
+#[tokio::test]
+async fn an_old_file_naming_removed_settings_starts() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let state = dir.path().join("state");
+    std::fs::create_dir_all(&state).expect("state folder");
+    let old = "downloads:\n  give_up_after_minutes: 90\n  remove_after_days: 3\n\
+               engine:\n  max_failures: 5\n";
+    std::fs::write(state.join(bowerbird_settings::SETTINGS_FILE), old).expect("settings.yaml");
+    let app = start(dir.path());
+    let running = app.saved.running();
+    let unknown: Vec<&str> = running.unknown.keys().map(String::as_str).collect();
+    assert_eq!(
+        unknown,
+        ["downloads.give_up_after_minutes", "engine.max_failures"]
+    );
+    let view = call(&app, "settings_get", json!({})).await;
+    let downloads = &view["values"]["downloads"];
+    assert_eq!(downloads["remove_after_days"], 3.0, "{view}");
+    assert_eq!(downloads["replace_not_started_after_days"], 1.0, "{view}");
+    assert_eq!(downloads["replace_stalled_after_days"], 7.0, "{view}");
 }
 
 /// Reset on a key settings.yaml set once wrote null over it from a second file and turned
@@ -180,7 +207,7 @@ async fn a_refused_value_says_what_its_field_takes() {
     let answer = call(
         &app,
         "settings_save",
-        json!({"values": {"wants.ask_after_days": -5, "engine.max_failures": "abc", "engine.place_unchecked": "yes"}, "config": [library]}),
+        json!({"values": {"wants.ask_after_days": -5, "retention.jobs_days": "abc", "engine.place_unchecked": "yes"}, "config": [library]}),
     )
     .await;
     let refused: Vec<(&str, &str)> = answer["errors"]
@@ -197,8 +224,8 @@ async fn a_refused_value_says_what_its_field_takes() {
     assert_eq!(
         refused,
         [
-            ("engine.max_failures", "a whole number, at least 0"),
             ("engine.place_unchecked", "on or off"),
+            ("retention.jobs_days", "a whole number, at least 0"),
             ("wants.ask_after_days", "a whole number, at least 0"),
             ("max_gone_percent", "a whole number from 0 to 100"),
             (
@@ -292,7 +319,7 @@ async fn a_saved_setting_restarts_serve_and_is_in_force_after() {
     assert!(!*serve.borrow());
 
     let values = json!({
-        "downloads.give_up_after_minutes": 90.0,
+        "downloads.replace_stalled_after_days": 3.5,
     });
     let answer = call(&app, "settings_save", json!({ "values": values })).await;
     assert_eq!(answer["errors"], json!([]), "{answer}");
@@ -304,7 +331,10 @@ async fn a_saved_setting_restarts_serve_and_is_in_force_after() {
     drop((serve, app));
     let restarted = start(dir.path());
     let view = call(&restarted, "settings_get", json!({})).await;
-    assert_eq!(view["values"]["downloads"]["give_up_after_minutes"], 90.0);
+    assert_eq!(
+        view["values"]["downloads"]["replace_stalled_after_days"],
+        3.5
+    );
 }
 
 /// Config written by hand, as a save refuses one naming an unset Secret.
@@ -545,12 +575,12 @@ async fn a_repeated_save_changes_nothing_and_logs_nothing() {
     let dir = tempfile::tempdir().expect("temp dir");
     let app = start(dir.path());
     let save = json!({
-        "values": {"engine.max_failures": 5},
+        "values": {"retention.jobs_days": 5},
         "config": [{"kind": "profile", "id": "mine", "item": {"levels": [{"resolution": "1080p"}]}}],
         "secrets": {"spare": "x"},
     });
     let first = call(&app, "settings_save", save.clone()).await;
-    assert_eq!(first["settings"], json!(["engine.max_failures"]), "{first}");
+    assert_eq!(first["settings"], json!(["retention.jobs_days"]), "{first}");
     assert_eq!(first["secrets"], json!(["spare"]), "{first}");
     assert_eq!(first["config"][0]["action"], "create", "{first}");
     let logged = event_count(&app).await;

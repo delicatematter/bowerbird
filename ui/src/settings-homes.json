@@ -10,7 +10,7 @@
     "config": ["indexer", "indexer_script"]
   },
   "downloads": {
-    "settings": ["qbittorrent", "downloads", "engine.max_failures"],
+    "settings": ["qbittorrent", "downloads"],
     "config": []
   },
   "metadata": {

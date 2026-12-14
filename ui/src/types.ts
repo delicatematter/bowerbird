@@ -242,6 +242,8 @@ export type DownloadProgress = {
   seeders: number | null;
   /** `queued` waits in the client's queue; the Parts are `downloading` either way. */
   state: DownloadState;
+  /** Downloading without progress for a while. */
+  stuck: Stuck | null;
   upload_bytes_per_second: number | null;
 };
 
@@ -1064,6 +1066,18 @@ export type LoggedEvent = {
   /** The Want the Job is for; none for an upgrade. */
   want_id: WantId | null;
 } | {
+  cause: RefusalCause;
+  job_id: JobId;
+  name: "download_replaced";
+  parts: Part[];
+  reason: string;
+  release_id: ReleaseId;
+  release_name: string;
+  replacement: string;
+  title: Title;
+  /** The Want the Job is for; none for an upgrade. */
+  want_id: WantId | null;
+} | {
   job_id: JobId;
   name: "part_needs_help";
   part: Part;
@@ -1700,7 +1714,7 @@ export type Refusal = {
  * Why a Release was refused, as one word: what `bowerbird_refusals_total` counts by.
  * The Refusal's reason says the rest.
  */
-export type RefusalCause = "stalled" | "not_added" | "failed" | "vanished" | "short" | "processor" | "verify" | "no_video" | "wrong_video" | "unchecked" | "wrong_torrent";
+export type RefusalCause = "not_added" | "failed" | "stalled" | "vanished" | "short" | "processor" | "verify" | "no_video" | "wrong_video" | "unchecked" | "wrong_torrent" | "not_started";
 
 /** A Refusal's id, `refusal_` and 17 letters or digits. */
 export type RefusalId = string;
@@ -2345,6 +2359,18 @@ export type StorageProbe = {
 };
 
 /**
+ * A Download the client says is downloading that has made no progress since `since`.
+ * Time queued or paused in the client does not count.
+ */
+export type Stuck = {
+  kind: StuckKind;
+  /** RFC 3339, UTC. */
+  since: string;
+};
+
+export type StuckKind = "not_started" | "stalled";
+
+/**
  * A plain lowercase word about a Title: `standup`, `comedy`, `japanese`, `1990s`. Letters
  * and digits, with `-` between words (`science-fiction`, `warner-bros-pictures`).
  */
@@ -2608,11 +2634,6 @@ export type Unmatchable = "no_title" | "no_year" | "no_video" | "disc_folder" | 
 export type Unmatched = {
   path: LibraryPath;
   reason: Unmatchable;
-};
-
-export type Untried = {
-  part_id: PartId;
-  release_names: string[];
 };
 
 /** Whether a Release replaces the file on disk, and why. */
@@ -3164,11 +3185,6 @@ export type RefusalListOutput = {
   refusals: Refusal[];
   /** The `client_download_id`s of those still seeding until their site's seed rule is met. */
   seeding: ClientDownloadId[];
-  /**
-   * For each Part with Refusals: the acceptable Releases the Job that last refused
-   * one found and never tried. `refusal_clear` with `keep` tries them.
-   */
-  untried: Untried[];
 };
 
 export type ReleaseExplainOutput = {
@@ -4125,11 +4141,7 @@ export type ProfileCheckInput = {
 export type ProfileListInput = Record<string, never>;
 
 export type RefusalClearInput = {
-  /**
-   * Forget nothing: Decide still skips the Releases refused, so the next search
-   * tries those `refusal_list` says were never tried. Only takes the Part out of
-   * needs_help.
-   */
+  /** Forget nothing; only take the Part out of needs_help, once its cause is fixed. */
   keep?: boolean;
   part_id: PartId;
   /** Only this one; every Refusal of the Part when absent. */
@@ -4220,7 +4232,7 @@ export type SettingsSaveInput = {
    */
   secrets?: Record<string, string>;
   /**
-   * Dotted key to its new value, e.g. `{"engine.max_failures": 5}`. A Secret's field
+   * Dotted key to its new value, e.g. `{"retention.jobs_days": 30}`. A Secret's field
    * takes its name; its value goes in `secrets`.
    */
   values?: Record<string, unknown>;

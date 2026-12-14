@@ -128,6 +128,27 @@ pub struct DownloadProgress {
     /// RFC 3339, UTC: when the client first gave these figures. Pages show them as of
     /// then.
     pub reported_at: String,
+    /// Downloading without progress for a while.
+    #[serde(default)]
+    pub stuck: Option<Stuck>,
+}
+
+text_enum! {
+    pub enum StuckKind ("stuck kind") {
+        /// Not a byte yet.
+        NotStarted = "not_started",
+        /// No progress since its last bytes.
+        Stalled = "stalled",
+    }
+}
+
+/// A Download the client says is downloading that has made no progress since `since`.
+/// Time queued or paused in the client does not count.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct Stuck {
+    pub kind: StuckKind,
+    /// RFC 3339, UTC.
+    pub since: String,
 }
 
 impl DownloadProgress {
@@ -145,6 +166,7 @@ impl DownloadProgress {
             message: download.message.clone(),
             figures: download.figures.clone(),
             reported_at,
+            stuck: None,
         }
     }
 
@@ -156,6 +178,7 @@ impl DownloadProgress {
             && self.progress == other.progress
             && self.message == other.message
             && self.figures == other.figures
+            && self.stuck == other.stuck
     }
 }
 
@@ -220,5 +243,6 @@ mod tests {
         assert_eq!(progress.figures.bytes_done, Some(50));
         assert_eq!(progress.figures.seeders, None);
         assert_eq!(progress.figures.reported_state, None);
+        assert_eq!(progress.stuck, None);
     }
 }

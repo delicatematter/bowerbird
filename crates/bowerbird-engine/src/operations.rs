@@ -268,17 +268,8 @@ pub struct RefusalListInput {
 pub struct RefusalListOutput {
     /// Newest first.
     pub refusals: Vec<Refusal>,
-    /// For each Part with Refusals: the acceptable Releases the Job that last refused
-    /// one found and never tried. `refusal_clear` with `keep` tries them.
-    pub untried: Vec<Untried>,
     /// The `client_download_id`s of those still seeding until their site's seed rule is met.
     pub seeding: Vec<ClientDownloadId>,
-}
-
-#[derive(Debug, Serialize, JsonSchema)]
-pub struct Untried {
-    pub part_id: PartId,
-    pub release_names: Vec<String>,
 }
 
 pub struct RefusalList {
@@ -324,35 +315,17 @@ impl Operation for RefusalList {
                     .map(|part| part.id)
                     .collect();
                 let refusals = refusal::list(c, &parts)?;
-                let mut untried = Vec::new();
-                for (part_id, refused) in refusal::refused(c, &parts)? {
-                    let Some(newest) = refused.first() else {
-                        continue;
-                    };
-                    let release_names = refusal::untried(c, &newest.job_id, &refused)?;
-                    if !release_names.is_empty() {
-                        untried.push(Untried {
-                            part_id,
-                            release_names,
-                        });
-                    }
-                }
-                untried.sort_by(|a, b| a.part_id.cmp(&b.part_id));
                 let jobs: BTreeSet<JobId> = refusals
                     .iter()
                     .map(|refusal| refusal.job_id.clone())
                     .collect();
                 let jobs: Vec<JobId> = jobs.into_iter().collect();
                 let seeding = job::seeding_out(c, &jobs)?;
-                Ok((refusals, untried, seeding))
+                Ok((refusals, seeding))
             })
             .await?;
-        let (refusals, untried, seeding) = refusals;
-        Ok(RefusalListOutput {
-            refusals,
-            untried,
-            seeding,
-        })
+        let (refusals, seeding) = refusals;
+        Ok(RefusalListOutput { refusals, seeding })
     }
 }
 
@@ -363,9 +336,7 @@ pub struct RefusalClearInput {
     /// Only this one; every Refusal of the Part when absent.
     #[serde(default)]
     pub refusal_id: Option<RefusalId>,
-    /// Forget nothing: Decide still skips the Releases refused, so the next search
-    /// tries those `refusal_list` says were never tried. Only takes the Part out of
-    /// needs_help.
+    /// Forget nothing; only take the Part out of needs_help, once its cause is fixed.
     #[serde(default)]
     pub keep: bool,
 }
@@ -388,7 +359,7 @@ impl Operation for RefusalClear {
     const NAME: &'static str = "refusal_clear";
     const DESCRIPTION: &'static str = "Forget one or every refused Release of a Part, so \
         Decide may pick it again, and take the Part out of needs_help. With keep, forget none: \
-        the next search tries the Releases refusal_list lists as untried. The worker searches \
+        only take it out of needs_help, once a person fixed the cause. The worker searches \
         it again on its schedule; want_search does it now. A Part with nothing to forget, \
         out of needs_help already, answers `change` null.";
     type Input = RefusalClearInput;

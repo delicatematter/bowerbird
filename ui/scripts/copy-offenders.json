@@ -217,10 +217,6 @@
   },
   {
     "file": "scripts/tooltips.json",
-    "text": "How many minutes a download may go without progress before Bowerbird removes it and tries another release. Time it spends queued or paused in qBittorrent does not count."
-  },
-  {
-    "file": "scripts/tooltips.json",
     "text": "When `after_placing` is Keep, Bowerbird deletes a download and its downloaded files once it has seeded this many days since its files reached the library. If empty, age never removes it."
   },
   {
@@ -230,10 +226,6 @@
   {
     "file": "scripts/tooltips.json",
     "text": "When on, removing a film or show from the library also deletes its video files from disk; subtitles, artwork and folders stay. When off, its files stay on disk."
-  },
-  {
-    "file": "scripts/tooltips.json",
-    "text": "After this many releases in a row are refused for a film or episode, Bowerbird stops searching for it and marks it Needs help. Clearing its refused releases starts the search again."
   },
   {
     "file": "scripts/tooltips.json",

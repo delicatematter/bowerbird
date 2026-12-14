@@ -126,7 +126,7 @@ fn count(logged: &LoggedEvent) {
     let event = &logged.event;
     metrics::counter!("bowerbird_events_total", "event" => event.name()).increment(1);
     match event {
-        Event::ReleaseRefused { cause, .. } => {
+        Event::ReleaseRefused { cause, .. } | Event::DownloadReplaced { cause, .. } => {
             metrics::counter!("bowerbird_refusals_total", "cause" => cause.as_str()).increment(1);
         }
         Event::WantFulfilled { want, .. } => {
