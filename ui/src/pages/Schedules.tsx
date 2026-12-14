@@ -24,7 +24,7 @@ export function Schedules() {
         <h1>Schedules</h1>
       </div>
       <div className="table-scroll">
-        <table className="list schedules">
+        <table className="list schedules stack">
           <thead>
             <tr>
               <th>Name</th>
@@ -72,7 +72,7 @@ function Row({ schedule }: { schedule: Schedule }) {
         </WhenEditor>
         {set.error && <ErrorBox error={set.error} />}
       </td>
-      <td className="muted">
+      <td className="muted" data-label="Last run">
         {running ? (
           "running"
         ) : last ? (
@@ -84,8 +84,10 @@ function Row({ schedule }: { schedule: Schedule }) {
           "never"
         )}
       </td>
-      <td className="muted nowrap">{schedule.next_run_at ? <At at={schedule.next_run_at} /> : "off"}</td>
-      <td className="nowrap">
+      <td className="muted nowrap" data-label="Next run">
+        {schedule.next_run_at ? <At at={schedule.next_run_at} /> : "off"}
+      </td>
+      <td className="nowrap run">
         <button
           type="button"
           disabled={running}

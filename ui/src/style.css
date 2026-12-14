@@ -3255,13 +3255,31 @@ button.help-mark:focus-visible {
     gap: 4px 12px;
   }
 
+  /* Name and × on the first line: 42 px is the 30 px × and the 12 px gap. */
   .warning-line > a:first-child {
-    flex-basis: 100%;
+    order: -2;
+    flex-basis: calc(100% - 42px);
     white-space: normal;
   }
 
   .warning-line > .dismiss {
-    margin-left: auto;
+    order: -1;
+  }
+
+  .schedules tr {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 4px 12px;
+  }
+
+  .schedules td[data-label] {
+    grid-column: 1 / -1;
+  }
+
+  /* Run now sits beside the interval. */
+  .schedules .run {
+    grid-row: 2;
+    grid-column: 2;
   }
 
   .wants .state-lines {
