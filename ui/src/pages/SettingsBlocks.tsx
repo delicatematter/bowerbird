@@ -12,6 +12,7 @@ import { at, withAt } from "../tree";
 import type { LiveMessage } from "../live";
 import HOMES from "../settings-homes.json";
 import { ScanState, useScanning } from "../scan";
+import { shownNow } from "../shown-when";
 import type {
   ConfigListOutput,
   ConfigSchemaOutput,
@@ -80,7 +81,7 @@ function Values({ page }: { page: SettingsPage }) {
     write: (key, value) => draft.setSetting(key, value, value === undefined && !origins[key] ? undefined : at(values, key)),
     pinned: (key) => !!origins[key]?.startsWith("file ") && !(key in draft.settings),
     errorOf: (key) => draft.errors.find((error) => error.kind == null && error.field === key)?.message,
-    shows: (field) => homedOn(field, page),
+    shows: (field) => homedOn(field, page) && shownNow(field.key, (key) => read(key).value, fields),
     note: (field) => <Origin origin={origins[field.key]} />,
   };
   const sections = fields.filter((section) => homedOn(section, page));
