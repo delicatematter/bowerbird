@@ -158,9 +158,9 @@ What goes, daily unless said; a setting of 0 keeps for ever:
 **Revisit if:** Wants move out of the store crate (#445) into one that can depend on auth.
 
 ### No Indexer, Read-only, No place and file quality are served, never logged
-**Chose:** every Want read fills the facts the store holds (stuck Downloads, the client Warning); only `want_list` and `want_get` add what `want::Served` brings in from Config, the Probes and the engine's file judging, through `want::with_state`. Events keep the stored word.
-**Over:** filling them in `want::get` and `want_states`, which every Event and the engine also read.
-**Because:** the store cannot see Indexers, Media paths, Probes or measured files, and threading them through every Want read would reach the engine and the Event log for words only pages need. None of them changes a Part, so a logged word would go stale when Config or a Probe changes.
+**Chose:** every Want read fills the facts the store holds (stuck Downloads, the client Warning); the reads for a page (`want_list`, `want_get`, `title_list`, `title_get`, `title_search`, `title_lookup`) add what `want::Served` brings in from Config, the Probes and the engine's file judging, through `want::with_state` (#1198). Events keep the stored word.
+**Over:** filling them in `want::get`, which every Event and the engine also read.
+**Because:** the store cannot see Indexers, Media paths, Probes or measured files, and threading them through every Want read would reach the engine and the Event log for words only pages need. None of them changes a Part, so a logged word would go stale when Config or a Probe changes. Judging the files costs the Library page: at 5,000 Titles, 50,000 Parts and 60,000 files (release build, median of 9) a held page of 60 takes 83 ms, 75 ms when the files are not judged, with each Profile compiled once a call (`want::JudgedOf` takes every Title at once).
 **Revisit if:** an Event consumer needs the word (a reader of the log saying why nothing happens).
 
 ### `want_list` works out every listed Want's state before paging

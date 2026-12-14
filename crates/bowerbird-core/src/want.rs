@@ -641,16 +641,6 @@ impl WantState {
     pub fn rank(self) -> usize {
         self as usize
     }
-
-    /// What it reads as once its Title's Media path turns out read-only: a word for something
-    /// to search becomes `ReadOnly`, since no search starts there. For the Title answers;
-    /// `want_list` and `want_get` read `WantFacts::read_only` (#1198: they all should).
-    pub fn on_read_only_media_path(self) -> Self {
-        match self {
-            Self::Choosing | Self::Searching | Self::Missing => Self::ReadOnly,
-            other => other,
-        }
-    }
 }
 
 #[cfg(test)]
@@ -831,21 +821,6 @@ mod tests {
             WantState::ClientDown
         );
         assert_eq!(WantState::of(&client_down, &waiting), WantState::Unreleased);
-    }
-
-    #[test]
-    fn a_read_only_media_path_holds_back_only_words_that_search() {
-        for state in WantState::ALL {
-            let to_search = matches!(
-                state,
-                WantState::Choosing | WantState::Searching | WantState::Missing
-            );
-            let read = state.on_read_only_media_path();
-            assert_eq!(
-                read == WantState::ReadOnly,
-                to_search || *state == WantState::ReadOnly
-            );
-        }
     }
 
     /// A Part of a Want's Title as a test sets it up: its real state, and whether it is in

@@ -8,9 +8,9 @@ use bowerbird_core::{
     CallContext, ErrorKind, EventBus, ExternalIds, Kind, Nudge, Operation, OperationError, Part,
     Registry, RegistryError, Tag, Title, Want, WantState,
 };
-use bowerbird_library::media_path_storage::{self, MediaPathOffer, unplaceable_of};
+use bowerbird_library::media_path_storage::{self, MediaPathOffer};
 use bowerbird_library::{LibraryConfig, MediaPathChoice, TitleMediaPaths, media_path_choice};
-use bowerbird_store::want::UnplaceableOf;
+use bowerbird_store::want::Served;
 use bowerbird_store::{Store, StoreError, want};
 use rusqlite::Connection;
 use schemars::JsonSchema;
@@ -29,6 +29,7 @@ pub enum RegisterError {
     Cache(#[from] CacheError),
 }
 
+/// `served` serves `known`'s Want state as `want_list` does.
 pub fn register(
     registry: &mut Registry,
     source: &Arc<dyn MetadataSource>,
@@ -36,6 +37,7 @@ pub fn register(
     bus: &EventBus,
     library_config: &LibraryConfig,
     caches: &Caches,
+    served: &Served,
 ) -> Result<(), RegisterError> {
     let searched = searched_cache(caches)?;
     registry
@@ -43,13 +45,13 @@ pub fn register(
             source: Arc::clone(source),
             store: store.clone(),
             searched,
-            unplaceable_of: unplaceable_of(library_config.clone()),
+            served: served.clone(),
         })?
         .register(TitleLookup {
             source: Arc::clone(source),
             store: store.clone(),
             library_config: library_config.clone(),
-            unplaceable_of: unplaceable_of(library_config.clone()),
+            served: served.clone(),
         })?
         .register(WantMatch {
             source: Arc::clone(source),
@@ -111,10 +113,10 @@ pub struct Known {
     pub want_state: Option<WantState>,
 }
 
-/// Fills `want_state` for the Titles with a Want.
+/// Fills `want_state` for the Titles with a Want, as `want_list` serves it.
 pub(crate) fn with_states(
     connection: &Connection,
-    unplaceable_of: &UnplaceableOf,
+    served: &Served,
     found: &mut [Found],
 ) -> Result<(), StoreError> {
     let ids: Vec<TitleId> = found
@@ -123,21 +125,11 @@ pub(crate) fn with_states(
         .filter(|known| known.want_id.is_some())
         .map(|known| known.title_id.clone())
         .collect();
-    let mut states = want::want_states(connection, &ids)?;
+    let mut wants = want::wants_of_titles(connection, served, &ids)?;
     for known in found.iter_mut().filter_map(|found| found.known.as_mut()) {
-        known.want_state = match states.remove(&known.title_id) {
-            // Checked here too so only a Want Read-only could change loads its Title.
-            Some(state) if state.on_read_only_media_path() != state => {
-                let title = want::title(connection, &known.title_id)?;
-                let held = want::read_only_media_path(connection, unplaceable_of, &title, state)?;
-                Some(if held.is_some() {
-                    state.on_read_only_media_path()
-                } else {
-                    state
-                })
-            }
-            state => state,
-        };
+        known.want_state = wants
+            .remove(&known.title_id)
+            .map(|detail| detail.want.state);
     }
     Ok(())
 }
@@ -149,7 +141,7 @@ pub struct TitleSearch {
     source: Arc<dyn MetadataSource>,
     store: Store,
     searched: SearchedCache,
-    unplaceable_of: UnplaceableOf,
+    served: Served,
 }
 
 impl Operation for TitleSearch {
@@ -171,7 +163,7 @@ impl Operation for TitleSearch {
     ) -> Result<TitleSearchOutput, OperationError> {
         if input.local {
             let searched = self.searched.clone();
-            let unplaceable_of = self.unplaceable_of.clone();
+            let served = self.served.clone();
             let titles = self
                 .store
                 .call(move |connection| {
@@ -183,7 +175,7 @@ impl Operation for TitleSearch {
                         limit: LOCAL_LIMIT,
                     };
                     let mut found = local(titles, &searched, &query);
-                    with_states(connection, &unplaceable_of, &mut found)?;
+                    with_states(connection, &served, &mut found)?;
                     Ok(found)
                 })
                 .await?;
@@ -202,7 +194,7 @@ impl Operation for TitleSearch {
             year: input.year,
         };
         let found = self.source.search(&query).await?;
-        let unplaceable_of = self.unplaceable_of.clone();
+        let served = self.served.clone();
         let titles = self
             .store
             .call(move |connection| {
@@ -213,7 +205,7 @@ impl Operation for TitleSearch {
                         Ok(Found { title, known })
                     })
                     .collect::<Result<Vec<_>, StoreError>>()?;
-                with_states(connection, &unplaceable_of, &mut found)?;
+                with_states(connection, &served, &mut found)?;
                 Ok(found)
             })
             .await?;
@@ -273,7 +265,7 @@ pub struct TitleLookup {
     source: Arc<dyn MetadataSource>,
     store: Store,
     library_config: LibraryConfig,
-    unplaceable_of: UnplaceableOf,
+    served: Served,
 }
 
 impl Operation for TitleLookup {
@@ -324,7 +316,7 @@ impl Operation for TitleLookup {
             namesakes: None,
         };
         let metadata = title.clone();
-        let unplaceable_of = self.unplaceable_of.clone();
+        let served = self.served.clone();
         let library_config = self.library_config.clone();
         let (known, media_path_choice, media_paths, has) = self
             .store
@@ -333,7 +325,7 @@ impl Operation for TitleLookup {
                     known: known(connection, &metadata)?,
                     title: metadata,
                 }];
-                with_states(connection, &unplaceable_of, &mut found)?;
+                with_states(connection, &served, &mut found)?;
                 let [Found { known, .. }] = found;
                 // A Title Bowerbird has goes where its files and its pick say.
                 let stored = match &known {

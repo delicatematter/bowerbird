@@ -311,10 +311,14 @@ impl Harness {
             &self.bus,
             &common::profiles(self.profiles.clone()),
             self.library_config.config(),
-            &bowerbird_library::media_path_storage::unplaceable_of(self.library_config.clone()),
+            &bowerbird_store::want::Served {
+                unplaceable_of: bowerbird_library::media_path_storage::unplaceable_of(
+                    self.library_config.clone(),
+                ),
+                has_indexer: bowerbird_engine::has_indexer(self.indexers.clone()),
+                judged_of: bowerbird_engine::judged_of(common::profiles(self.profiles.clone())),
+            },
             &bowerbird_engine::indexer_priorities_of(self.indexers.clone()),
-            &bowerbird_engine::has_indexer(self.indexers.clone()),
-            &bowerbird_engine::judged_of(common::profiles(self.profiles.clone())),
             bowerbird_auth::NEW_WANT_PROFILES,
             &bowerbird_store::testing::no_profile_change(),
             &self.engine.match_at_of(),

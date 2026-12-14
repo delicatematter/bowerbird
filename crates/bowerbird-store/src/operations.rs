@@ -26,10 +26,8 @@ pub fn register(
     bus: &EventBus,
     profiles: &Profiles,
     libraries: &KindReceiver<Library>,
-    unplaceable_of: &want::UnplaceableOf,
+    served: &want::Served,
     priorities_of: &want::IndexerPrioritiesOf,
-    has_indexer: &want::HasIndexer,
-    judged_of: &want::JudgedOf,
     new_want_profiles: want::NewWantProfiles,
     set_profile_of: &want::SetProfileOf,
     match_at_of: &want::MatchAtOf,
@@ -40,8 +38,8 @@ pub fn register(
             bus: bus.clone(),
             profiles: profiles.clone(),
             libraries: libraries.clone(),
-            unplaceable_of: unplaceable_of.clone(),
-            has_indexer: has_indexer.clone(),
+            unplaceable_of: served.unplaceable_of.clone(),
+            has_indexer: served.has_indexer.clone(),
             new_want_profiles,
             set_profile_of: set_profile_of.clone(),
             match_at_of: match_at_of.clone(),
@@ -53,18 +51,14 @@ pub fn register(
         })?
         .register(WantList {
             store: store.clone(),
-            unplaceable_of: unplaceable_of.clone(),
+            served: served.clone(),
             priorities_of: priorities_of.clone(),
-            has_indexer: has_indexer.clone(),
-            judged_of: judged_of.clone(),
             match_at_of: match_at_of.clone(),
         })?
         .register(WantGet {
             store: store.clone(),
-            unplaceable_of: unplaceable_of.clone(),
+            served: served.clone(),
             priorities_of: priorities_of.clone(),
-            has_indexer: has_indexer.clone(),
-            judged_of: judged_of.clone(),
             match_at_of: match_at_of.clone(),
         })?
         .register(WantRescope {
@@ -123,6 +117,7 @@ pub struct WantAddInput {
 
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct WantAddOutput {
+    // #1215: serve its state through `want::with_state`, as want_list does.
     #[serde(flatten)]
     pub want: Want,
     /// The Title had this Want already: the call widened it and changed only what it named
@@ -447,10 +442,8 @@ pub struct WantListOutput {
 
 pub struct WantList {
     store: Store,
-    unplaceable_of: want::UnplaceableOf,
+    served: want::Served,
     priorities_of: want::IndexerPrioritiesOf,
-    has_indexer: want::HasIndexer,
-    judged_of: want::JudgedOf,
     match_at_of: want::MatchAtOf,
 }
 
@@ -474,7 +467,7 @@ impl Operation for WantList {
     ) -> Result<WantListOutput, OperationError> {
         let (offset, limit) = (input.offset, input.limit.get());
         let name = input.name.filter(|name| !name.trim().is_empty());
-        let served = served(&self.unplaceable_of, &self.has_indexer, &self.judged_of);
+        let served = self.served.clone();
         let priorities = (self.priorities_of)();
         let (mut wants, total) = self
             .store
@@ -501,18 +494,6 @@ impl Operation for WantList {
         Ok(WantListOutput {
             page: Page::new(wants, total, offset),
         })
-    }
-}
-
-fn served(
-    unplaceable_of: &want::UnplaceableOf,
-    has_indexer: &want::HasIndexer,
-    judged_of: &want::JudgedOf,
-) -> want::Served {
-    want::Served {
-        unplaceable_of: unplaceable_of.clone(),
-        has_indexer: has_indexer(),
-        judged_of: judged_of.clone(),
     }
 }
 
@@ -599,10 +580,8 @@ pub fn by_season(
 
 pub struct WantGet {
     store: Store,
-    unplaceable_of: want::UnplaceableOf,
+    served: want::Served,
     priorities_of: want::IndexerPrioritiesOf,
-    has_indexer: want::HasIndexer,
-    judged_of: want::JudgedOf,
     match_at_of: want::MatchAtOf,
 }
 
@@ -627,7 +606,7 @@ impl Operation for WantGet {
         _: CallContext,
         input: WantGetInput,
     ) -> Result<WantGetOutput, OperationError> {
-        let served = served(&self.unplaceable_of, &self.has_indexer, &self.judged_of);
+        let served = self.served.clone();
         let priorities = (self.priorities_of)();
         let mut output = self
             .store
@@ -890,6 +869,7 @@ impl Operation for WarningGet {
 fn detail(connection: &Connection, warning: Warning) -> Result<WarningDetail, StoreError> {
     let title_want = match &warning.title {
         Some(title) if warning.kind == WarningKind::FileGone => {
+            // #1215: serve this through `want::with_state`, as want_list does.
             want::of_title(connection, &title.id)?
         }
         _ => None,

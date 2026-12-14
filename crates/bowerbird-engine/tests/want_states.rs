@@ -1,5 +1,5 @@
-//! `want_list` and `want_get` serve a Want's one word, worked out with what only they know:
-//! the Indexers, the Media paths and the held files (#1064).
+//! Every page serves a Want's one word, worked out with what only a read for a page knows:
+//! the Indexers, the Media paths and the held files (#1064, #1198).
 #![allow(clippy::unwrap_used, reason = "tests")]
 
 mod common;
@@ -9,10 +9,11 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use bowerbird_core::fake::FakeFeed;
-use bowerbird_core::id::{IndexerId, WantId};
-use bowerbird_core::plugin::IndexerProtocol;
-use bowerbird_core::{CallContext, Caller, PartState, Registry};
-use bowerbird_engine::Indexers;
+use bowerbird_core::id::{IndexerId, LibraryId, MediaPathId, WantId};
+use bowerbird_core::plugin::{IndexerProtocol, StorageProbe};
+use bowerbird_core::{CallContext, Caller, Library, PartState, Registry};
+use bowerbird_engine::{Indexers, Plugins};
+use bowerbird_library::{LibraryConfig, media_path_storage};
 use bowerbird_rules::Profiles;
 use bowerbird_store::want;
 use common::World;
@@ -180,10 +181,14 @@ async fn with_its_only_indexer_removed_a_want_reads_no_indexer_until_nothing_is_
         &world.bus,
         &profiles(),
         world.library_config.config(),
-        &bowerbird_library::media_path_storage::unplaceable_of(world.library_config.clone()),
+        &bowerbird_store::want::Served {
+            unplaceable_of: bowerbird_library::media_path_storage::unplaceable_of(
+                world.library_config.clone(),
+            ),
+            has_indexer: bowerbird_engine::has_indexer(Arc::clone(&indexers)),
+            judged_of: bowerbird_engine::judged_of(profiles()),
+        },
         &bowerbird_engine::indexer_priorities_of(Arc::clone(&indexers)),
-        &bowerbird_engine::has_indexer(indexers),
-        &bowerbird_engine::judged_of(profiles()),
         bowerbird_auth::NEW_WANT_PROFILES,
         &bowerbird_store::testing::no_profile_change(),
         &bowerbird_store::testing::no_match_at(),
@@ -256,4 +261,160 @@ async fn refusals_counts_names_refused_for_missing_parts() {
         .await
         .unwrap();
     assert_eq!(refusals, 1);
+}
+
+/// `films` takes films and `vault` nothing: a show has no place, and a film goes to `vault`
+/// only when picked there.
+fn films_and_vault(world: &World) -> LibraryConfig {
+    let library: Library = serde_json::from_value(json!({"media_paths": [
+        {"id": "films", "path": world.path("films"), "placement": [{"kind": "film"}]},
+        {"id": "vault", "path": world.path("vault"), "placement": []},
+    ]}))
+    .unwrap();
+    let libraries = Arc::new(BTreeMap::from([(LibraryId::new(Library::ID), library)]));
+    LibraryConfig::new(tokio::sync::watch::channel(libraries).1)
+}
+
+/// Records a probe of `media_path` as the worker does.
+async fn probed(world: &World, media_path: &str, read_only: bool) {
+    let id = MediaPathId::new(media_path);
+    let path = world.path(media_path);
+    let probe = StorageProbe {
+        filesystem: "zfs".into(),
+        methods: Vec::new(),
+        fell_back: Vec::new(),
+        read_only,
+    };
+    world
+        .store
+        .call(move |c| media_path_storage::record(c, &id, &path, &Ok(probe)))
+        .await
+        .unwrap();
+}
+
+/// The store's, the engine's and the metadata area's operations, as the binary has them.
+fn every_registry(world: &World, indexers: Arc<Indexers>) -> Registry {
+    let plugins = Plugins {
+        indexers: Arc::clone(&indexers),
+        profiles: profiles(),
+        ..world.plugins()
+    };
+    let engine = world.engine(world.settings(), plugins.clone());
+    let served = want::Served {
+        unplaceable_of: media_path_storage::unplaceable_of(world.library_config.clone()),
+        has_indexer: bowerbird_engine::has_indexer(Arc::clone(&indexers)),
+        judged_of: bowerbird_engine::judged_of(profiles()),
+    };
+    let mut registry = Registry::default();
+    bowerbird_store::register(
+        &mut registry,
+        &world.store,
+        &world.bus,
+        &profiles(),
+        world.library_config.config(),
+        &served,
+        &bowerbird_engine::indexer_priorities_of(indexers),
+        bowerbird_auth::NEW_WANT_PROFILES,
+        &bowerbird_store::testing::no_profile_change(),
+        &bowerbird_store::testing::no_match_at(),
+    )
+    .unwrap();
+    bowerbird_engine::register(&mut registry, &engine, &world.store).unwrap();
+    bowerbird_metadata::register(
+        &mut registry,
+        &plugins.metadata_source,
+        &world.store,
+        &world.bus,
+        &world.library_config,
+        &bowerbird_cache::Caches::new(world.path("cache")),
+        &served,
+    )
+    .unwrap();
+    registry
+}
+
+/// The word for `want` from want_list, want_get, title_get's Want, title_get, title_list and
+/// title_search, in that order.
+async fn words_of(registry: &Registry, want: &bowerbird_core::Want) -> Vec<Value> {
+    let every = json!({"states": ["missing", "no_indexer", "read_only", "no_place", "available"]});
+    let listed = call(registry, "want_list", every).await;
+    let got = call(registry, "want_get", json!({"want_id": want.id})).await;
+    let title = call(registry, "title_get", json!({"title_id": want.title.id})).await;
+    let titles = call(registry, "title_list", json!({"held": null})).await;
+    let search = json!({"name": want.title.name, "local": true});
+    let found = call(registry, "title_search", search).await;
+    let one = |items: &Value, id: &dyn Fn(&Value) -> &Value, of: &str| -> Value {
+        let items = items.as_array().unwrap();
+        items.iter().find(|item| id(item) == of).unwrap().clone()
+    };
+    let title_id = want.title.id.as_str();
+    vec![
+        one(&listed["items"], &|item| &item["id"], want.id.as_str())["state"].clone(),
+        got["want"]["state"].clone(),
+        title["want"]["state"].clone(),
+        title["want_state"].clone(),
+        one(&titles["items"], &|item| &item["title"]["id"], title_id)["want_state"].clone(),
+        one(
+            &found["titles"],
+            &|item| &item["known"]["title_id"],
+            title_id,
+        )["known"]["want_state"]
+            .clone(),
+    ]
+}
+
+/// The Title answers read the same word as want_list and want_get (#1198).
+#[tokio::test]
+async fn every_operation_serving_a_want_gives_it_the_same_word() {
+    let mut world = World::with_media_paths(|dir| {
+        vec![("films", dir.join("films")), ("vault", dir.join("vault"))]
+    });
+    world.library_config = films_and_vault(&world);
+    let removed = Arc::new(AtomicBool::new(false));
+    let registry = every_registry(&world, removable(Arc::clone(&removed)));
+    probed(&world, "films", false).await;
+    probed(&world, "vault", true).await;
+    let mut wants = Vec::new();
+    for name in ["Quillon", "Brasswick", "Tollmere"] {
+        let (want, _) = world
+            .matched_film(name, 2019, "hd", PartState::Missing, None)
+            .await;
+        wants.push(want);
+    }
+    set_state(&world, &wants[1].id, PartState::Available).await;
+    let vaulted = wants[2].title.id.clone();
+    world
+        .store
+        .call(move |c| want::pick_media_path_unless_picked(c, &vaulted, &MediaPathId::new("vault")))
+        .await
+        .unwrap();
+    wants.push(
+        world
+            .matched_show("Ferrowind", 2021, "hd", &[(1, 1)], None)
+            .await,
+    );
+
+    let words = async |expected: [&str; 4]| {
+        for (want, word) in wants.iter().zip(expected) {
+            let name = &want.title.name;
+            assert_eq!(
+                words_of(&registry, want).await,
+                vec![json!(word); 6],
+                "{name}"
+            );
+        }
+    };
+    words(["missing", "available", "read_only", "no_place"]).await;
+    let got = call(&registry, "want_get", json!({"want_id": wants[2].id})).await;
+    let title = call(
+        &registry,
+        "title_get",
+        json!({"title_id": wants[2].title.id}),
+    )
+    .await;
+    assert_eq!(got["want"]["read_only_media_path"], "vault");
+    assert_eq!(title["read_only_media_path"], "vault");
+
+    removed.store(true, Ordering::SeqCst);
+    words(["no_indexer", "available", "no_indexer", "no_indexer"]).await;
 }

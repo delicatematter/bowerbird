@@ -179,17 +179,21 @@ pub type IndexerPrioritiesOf = Arc<dyn Fn() -> IndexerPriorities + Send + Sync>;
 /// Whether Config has an Indexer now. The engine area gives it, as [`IndexerPrioritiesOf`].
 pub type HasIndexer = Arc<dyn Fn() -> bool + Send + Sync>;
 
-/// Each held file of a Title judged under its Profile, by Part; none without a Profile. The
-/// engine area gives it: a file is measured as Decide measures a Release.
-pub type JudgedOf =
-    Arc<dyn Fn(&Connection, &Title) -> Result<HashMap<PartId, Judged>, StoreError> + Send + Sync>;
+/// Each held file of the Titles judged under its Profile, by Title and Part; none for a Title
+/// without a Profile. All at once, so a Profile is compiled once a call. The engine area
+/// gives it: a file is measured as Decide measures a Release.
+pub type JudgedOf = Arc<
+    dyn Fn(&Connection, &[&Title]) -> Result<HashMap<TitleId, HashMap<PartId, Judged>>, StoreError>
+        + Send
+        + Sync,
+>;
 
-/// What `want_list` and `want_get` know of a Want beyond the store: its Media path, the
-/// Indexers and its files judged.
+/// What a page's Want reads know beyond the store: its Media path, the Indexers and its
+/// files judged.
 #[derive(Clone)]
 pub struct Served {
     pub unplaceable_of: UnplaceableOf,
-    pub has_indexer: bool,
+    pub has_indexer: HasIndexer,
     pub judged_of: JudgedOf,
 }
 
@@ -954,40 +958,23 @@ pub fn activity(
     Ok(activity)
 }
 
-/// The state of the Want open for each Title, by Title; none for a Title without one.
-pub fn want_states(
+/// The Want of each of `title_ids` that has one, [`with_state`], by Title.
+pub fn wants_of_titles(
     connection: &Connection,
+    served: &Served,
     title_ids: &[TitleId],
-) -> Result<HashMap<TitleId, WantState>, StoreError> {
-    let mut statement = connection.prepare("SELECT id FROM want WHERE title_id = ?1")?;
-    let mut states = HashMap::new();
+) -> Result<HashMap<TitleId, WantDetail>, StoreError> {
+    let mut wants = Vec::new();
     for title_id in title_ids {
-        let Some(id) = statement
-            .query_row([title_id], |row| row.get::<_, WantId>(0))
-            .optional()?
-        else {
-            continue;
-        };
-        states.insert(title_id.clone(), get(connection, &id)?.state);
+        if let Some(want) = of_title(connection, title_id)? {
+            wants.push(WantDetail::from(want));
+        }
     }
-    Ok(states)
-}
-
-/// The read-only Media path holding back a Want of `title` in `state`: `Some` only when `state`
-/// is one [`WantState::on_read_only_media_path`] changes.
-pub fn read_only_media_path(
-    connection: &Connection,
-    unplaceable_of: &UnplaceableOf,
-    title: &Title,
-    state: WantState,
-) -> Result<Option<MediaPathId>, StoreError> {
-    if state.on_read_only_media_path() == state {
-        return Ok(None);
-    }
-    Ok(unplaceable_of(connection, title)?
-        .as_ref()
-        .and_then(Unplaceable::read_only)
-        .map(|media_path| media_path.media_path_id.clone()))
+    with_state(connection, served, &mut wants)?;
+    Ok(wants
+        .into_iter()
+        .map(|detail| (detail.want.title.id.clone(), detail))
+        .collect())
 }
 
 /// Each Want's `progress` and `state` with what `served` knows, and its
@@ -997,9 +984,13 @@ pub fn with_state(
     served: &Served,
     wants: &mut [WantDetail],
 ) -> Result<(), StoreError> {
+    let client_down = client_down(connection)?;
+    let has_indexer = (served.has_indexer)();
+    let titles: Vec<&Title> = wants.iter().map(|detail| &detail.want.title).collect();
+    let mut judged_by_title = (served.judged_of)(connection, &titles)?;
     for detail in wants {
         let want = &mut detail.want;
-        let judged = (served.judged_of)(connection, &want.title)?;
+        let judged = judged_by_title.remove(&want.title.id).unwrap_or_default();
         let parts = activity(connection, &want.title.id)?
             .into_iter()
             .map(|(id, part)| PartActivity {
@@ -1010,16 +1001,22 @@ pub fn with_state(
         let unplaceable = (served.unplaceable_of)(connection, &want.title)?;
         let read_only = unplaceable.as_ref().and_then(Unplaceable::read_only);
         let facts = WantFacts {
-            no_indexer: !served.has_indexer,
+            no_indexer: !has_indexer,
             read_only: read_only.is_some(),
             no_place: matches!(unplaceable, Some(Unplaceable::NoMediaPath(_))),
-            ..stored_facts(connection, &want.title, &want.scope, want.matched)?
+            ..stored_facts(
+                connection,
+                &want.title,
+                &want.scope,
+                want.matched,
+                client_down,
+            )?
         };
         want.state = WantState::of(&facts, &want.progress);
         detail.read_only_media_path = read_only
             .filter(|_| want.state == WantState::ReadOnly)
             .map(|media_path| media_path.media_path_id.clone());
-        detail.not_searched = NotSearched::of(served.has_indexer, unplaceable.is_some());
+        detail.not_searched = NotSearched::of(has_indexer, unplaceable.is_some());
     }
     Ok(())
 }
@@ -2818,7 +2815,11 @@ impl<'a> FilterParams<'a> {
 }
 
 /// One page of Titles in the filter's order, and how many match the filter in all.
-pub fn titles(connection: &Connection, filter: &TitleFilter) -> Result<TitleListPage, StoreError> {
+pub fn titles(
+    connection: &Connection,
+    served: &Served,
+    filter: &TitleFilter,
+) -> Result<TitleListPage, StoreError> {
     let params = FilterParams::new(filter)?;
     let filtered = params.bound();
     let total: u32 = connection.query_row(
@@ -2851,7 +2852,7 @@ pub fn titles(connection: &Connection, filter: &TitleFilter) -> Result<TitleList
         titles.push((record.title(), in_library));
     }
     Ok(TitleListPage {
-        titles: summaries(connection, titles)?,
+        titles: summaries(connection, served, titles)?,
         total,
     })
 }
@@ -2926,14 +2927,18 @@ pub fn titles_to_place(
 }
 
 /// One Title as `title_list` would list it.
-pub fn summary(connection: &Connection, id: &TitleId) -> Result<TitleSummary, StoreError> {
+pub fn summary(
+    connection: &Connection,
+    served: &Served,
+    id: &TitleId,
+) -> Result<TitleSummary, StoreError> {
     let title = title(connection, id)?;
     let held: bool = connection.query_row(
         &format!("SELECT {IN_LIBRARY} FROM title WHERE title.id = ?1"),
         [id],
         |row| row.get(0),
     )?;
-    let mut summaries = summaries(connection, vec![(title, held)])?;
+    let mut summaries = summaries(connection, served, vec![(title, held)])?;
     summaries
         .pop()
         .ok_or_else(|| StoreError::NotFound(format!("title {id}")))
@@ -2942,11 +2947,12 @@ pub fn summary(connection: &Connection, id: &TitleId) -> Result<TitleSummary, St
 /// Each Title, with whether it is held, counted.
 fn summaries(
     connection: &Connection,
+    served: &Served,
     titles: Vec<(Title, bool)>,
 ) -> Result<Vec<TitleSummary>, StoreError> {
     let ids: Vec<TitleId> = titles.iter().map(|(title, _)| title.id.clone()).collect();
     let mut downloads = downloads(connection, &ids)?;
-    let mut states = want_states(connection, &ids)?;
+    let mut states = wants_of_titles(connection, served, &ids)?;
     let mut counts = part_counts(connection, &ids)?;
     let mut on_disk = on_disk(connection, &ids)?;
     let upgrading: HashSet<TitleId> = upgrades(connection, &ids)?
@@ -2963,7 +2969,7 @@ fn summaries(
             } = on_disk.remove(&title.id).unwrap_or_default();
             TitleSummary {
                 downloads: downloads.remove(&title.id).unwrap_or_default(),
-                want_state: states.remove(&title.id),
+                want_state: states.remove(&title.id).map(|detail| detail.want.state),
                 upgrading: upgrading.contains(&title.id),
                 counts: counts.remove(&title.id).unwrap_or_default(),
                 title,
@@ -4118,7 +4124,13 @@ impl WantRecord {
         let matched = self.matched_at.is_some();
         let scope = self.scope();
         let title = title.title();
-        let facts = stored_facts(connection, &title, &scope, matched)?;
+        let facts = stored_facts(
+            connection,
+            &title,
+            &scope,
+            matched,
+            client_down(connection)?,
+        )?;
         Ok(Want {
             id: self.id,
             state: WantState::of(&facts, &progress),
@@ -4131,19 +4143,24 @@ impl WantRecord {
     }
 }
 
+/// Whether the download client is down.
+fn client_down(connection: &Connection) -> Result<bool, StoreError> {
+    Ok(!warning::open_about(
+        connection,
+        &warning::Subject::DownloadClient,
+        WarningKind::ClientUnavailable,
+    )?
+    .is_empty())
+}
+
 /// What [`WantState::of`] reads from the store alone; [`with_state`] adds the rest.
 fn stored_facts(
     connection: &Connection,
     title: &Title,
     scope: &Scope,
     matched: bool,
+    client_down: bool,
 ) -> Result<WantFacts, StoreError> {
-    let client_down = !warning::open_about(
-        connection,
-        &warning::Subject::DownloadClient,
-        WarningKind::ClientUnavailable,
-    )?
-    .is_empty();
     let mut stuck = connection.prepare(
         "SELECT DISTINCT json_extract(body, '$.download.stuck.kind') FROM part
          WHERE title_id = ?1 AND json_extract(body, '$.state') = 'downloading'
@@ -4674,7 +4691,7 @@ mod tests {
                 limit: 10,
                 ..TitleFilter::default()
             };
-            let listed = titles(connection, &filter)?;
+            let listed = titles(connection, &testing::served(), &filter)?;
             assert_eq!(listed.titles[0].want_state, Some(WantState::NeedsHelp));
             Ok(())
         })
@@ -4728,7 +4745,7 @@ mod tests {
                 limit: 10,
                 ..TitleFilter::default()
             };
-            let listed = &titles(connection, &filter)?.titles[0];
+            let listed = &titles(connection, &testing::served(), &filter)?.titles[0];
             assert_eq!(
                 (listed.counts.parts_out, listed.counts.parts_out_all),
                 (1, 3)
@@ -4761,7 +4778,7 @@ mod tests {
                 limit: 10,
                 ..TitleFilter::default()
             };
-            let listed = &titles(connection, &filter)?.titles[0];
+            let listed = &titles(connection, &testing::served(), &filter)?.titles[0];
             // Three aired episodes and the held special; the unheld special and S3 are out.
             assert_eq!(
                 (listed.counts.parts_out_all, listed.counts.parts_processing),
@@ -5347,11 +5364,15 @@ mod tests {
                 limit: 10,
                 ..TitleFilter::default()
             };
-            assert_eq!(titles(connection, &filter)?.total, 0, "hidden");
+            assert_eq!(
+                titles(connection, &testing::served(), &filter)?.total,
+                0,
+                "hidden"
+            );
             let back = add(connection, &bus, input(), "local")?;
             assert_eq!(back.title.id, id, "asking again brings it back");
             assert!(!back.title.removed);
-            assert_eq!(titles(connection, &filter)?.total, 1);
+            assert_eq!(titles(connection, &testing::served(), &filter)?.total, 1);
             Ok(())
         })
         .await;
@@ -5792,17 +5813,18 @@ mod tests {
                 limit: 1,
                 ..TitleFilter::default()
             };
-            let page = titles(connection, &filter(vec![], "ALIEN", 1))?;
-            let article = titles(connection, &filter(vec![], "alien", 2))?;
-            let shows = titles(connection, &filter(vec![Kind::Show], "alien", 0))?;
-            let literal = titles(connection, &filter(vec![], "%_", 0))?;
+            let served = testing::served();
+            let page = titles(connection, &served, &filter(vec![], "ALIEN", 1))?;
+            let article = titles(connection, &served, &filter(vec![], "alien", 2))?;
+            let shows = titles(connection, &served, &filter(vec![Kind::Show], "alien", 0))?;
+            let literal = titles(connection, &served, &filter(vec![], "%_", 0))?;
             let names = |held| {
                 let filter = TitleFilter {
                     held: Some(held),
                     limit: 10,
                     ..filter(vec![], "alien", 0)
                 };
-                titles(connection, &filter).map(|page| {
+                titles(connection, &served, &filter).map(|page| {
                     page.titles
                         .into_iter()
                         .map(|summary| (summary.title.name, summary.held))
@@ -5897,7 +5919,7 @@ mod tests {
                     limit: 3,
                     ..TitleFilter::default()
                 };
-                let page = titles(connection, &filter)?;
+                let page = titles(connection, &testing::served(), &filter)?;
                 sorted.push(
                     page.titles
                         .into_iter()

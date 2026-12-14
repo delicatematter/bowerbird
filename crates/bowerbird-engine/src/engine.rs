@@ -5054,11 +5054,21 @@ pub(crate) fn judge_held(
     part: &WantedPart,
 ) -> Result<HeldJudgement, StoreError> {
     let file = on_disk(connection, &part.part)?;
+    Ok(judge_file(profiles, compiled, &part.profile_id, file))
+}
+
+/// [`judge_held`] for a file already read.
+fn judge_file(
+    profiles: &Profiles,
+    compiled: &mut HashMap<ProfileId, Option<CompiledProfile>>,
+    profile_id: &ProfileId,
+    file: Option<Held>,
+) -> HeldJudgement {
     let profile = compiled
-        .entry(part.profile_id.clone())
+        .entry(profile_id.clone())
         .or_insert_with_key(|id| profiles.compiled(id).ok());
     let Some((profile, file)) = profile.as_ref().zip(file) else {
-        return Ok(HeldJudgement::default());
+        return HeldJudgement::default();
     };
     let wants_better = profile.wants_better(&file.quality, file.measured);
     let (level, unmet) = match profile.fit(&file.quality, file.measured) {
@@ -5066,34 +5076,38 @@ pub(crate) fn judge_held(
         Err(bowerbird_rules::Unmet::PreRelease(_)) => (None, None),
         Err(unmet) => (None, Some(profile.unmet_words(unmet, file.measured))),
     };
-    Ok(HeldJudgement {
+    HeldJudgement {
         level,
         wants_better,
         unmet,
-    })
+    }
 }
 
-/// Each held file of a Title judged as [`judge_held`] does, for the store's Want reads.
+/// Each held file of the Titles judged as [`judge_held`] does, for the store's Want reads.
 pub fn judged_of(profiles: Profiles) -> want::JudgedOf {
-    Arc::new(move |connection, title| {
-        let mut judged = HashMap::new();
-        let Some(profile_id) = title.profile_id.as_ref().filter(|_| !title.removed) else {
-            return Ok(judged);
-        };
+    Arc::new(move |connection, titles| {
         let mut compiled = HashMap::new();
-        for part in want::parts(connection, &title.id)? {
-            if part.state != PartState::Available {
+        let mut by_title = HashMap::new();
+        for title in titles {
+            let Some(profile_id) = title.profile_id.as_ref().filter(|_| !title.removed) else {
                 continue;
-            }
-            let id = part.id.clone();
-            let wanted = WantedPart {
-                profile_id: profile_id.clone(),
-                part,
             };
-            let held = judge_held(connection, &profiles, &mut compiled, &wanted)?;
-            judged.insert(id, held.judged());
+            // Read once per Title, not per Part as `judge_held` does: a page judges many.
+            let running = want::running_minutes(connection, &title.id)?;
+            let mut judged = HashMap::new();
+            for part in want::parts(connection, &title.id)? {
+                if part.state != PartState::Available {
+                    continue;
+                }
+                let file = media_file::on_disk(connection, &part.id)?
+                    .map(|file| held_on_disk(connection, &part, &file, title.kind, &running))
+                    .transpose()?;
+                let held = judge_file(&profiles, &mut compiled, profile_id, file);
+                judged.insert(part.id, held.judged());
+            }
+            by_title.insert(title.id.clone(), judged);
         }
-        Ok(judged)
+        Ok(by_title)
     })
 }
 
@@ -5173,10 +5187,21 @@ fn on_disk(connection: &rusqlite::Connection, part: &Part) -> Result<Option<Held
     let Some(file) = media_file::on_disk(connection, &part.id)? else {
         return Ok(None);
     };
-    let others = media_file::sharing(connection, &file)?;
     let kind = want::title(connection, &part.title_id)?.kind;
     let running = want::running_minutes(connection, &part.title_id)?;
-    Ok(Some(held_file(&file, &part.id, &others, kind, &running)))
+    held_on_disk(connection, part, &file, kind, &running).map(Some)
+}
+
+/// [`on_disk`]'s `file`, its Title's `kind` and `running` minutes already read.
+fn held_on_disk(
+    connection: &rusqlite::Connection,
+    part: &Part,
+    file: &media_file::MediaFile,
+    kind: Kind,
+    running: &HashMap<PartId, u32>,
+) -> Result<Held, StoreError> {
+    let others = media_file::sharing(connection, file)?;
+    Ok(held_file(file, &part.id, &others, kind, running))
 }
 
 /// Why a running Job stops at this Step boundary, if it does: it goes on while any Part

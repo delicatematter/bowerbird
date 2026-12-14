@@ -150,14 +150,6 @@ fn app(
     )?;
     let library_config =
         bowerbird_library::LibraryConfig::new(libraries.clone()).with_own_folders(own_folders);
-    bowerbird_metadata::register(
-        &mut registry,
-        &metadata_source,
-        &store,
-        &bus,
-        &library_config,
-        &caches,
-    )?;
     let profiles = Profiles::new(config.kind()?);
     let wants: bowerbird_store::WantSettings = settings.section()?;
     bowerbird_rules::register(&mut registry, &profiles)?;
@@ -214,16 +206,30 @@ fn app(
         library_config.clone(),
         statting.clone(),
     );
+    let served = bowerbird_store::want::Served {
+        unplaceable_of: bowerbird_library::media_path_storage::unplaceable_of(
+            library_config.clone(),
+        ),
+        has_indexer: bowerbird_engine::has_indexer(Arc::clone(&indexers)),
+        judged_of: bowerbird_engine::judged_of(profiles.clone()),
+    };
+    bowerbird_metadata::register(
+        &mut registry,
+        &metadata_source,
+        &store,
+        &bus,
+        &library_config,
+        &caches,
+        &served,
+    )?;
     bowerbird_store::register(
         &mut registry,
         &store,
         &bus,
         &profiles,
         &libraries,
-        &bowerbird_library::media_path_storage::unplaceable_of(library_config.clone()),
+        &served,
         &bowerbird_engine::indexer_priorities_of(Arc::clone(&indexers)),
-        &bowerbird_engine::has_indexer(Arc::clone(&indexers)),
-        &bowerbird_engine::judged_of(profiles.clone()),
         bowerbird_auth::NEW_WANT_PROFILES,
         &engine.set_profile_of(),
         &engine.match_at_of(),

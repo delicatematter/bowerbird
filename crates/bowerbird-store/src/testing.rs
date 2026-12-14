@@ -48,7 +48,7 @@ pub fn nothing_judged() -> crate::want::JudgedOf {
 pub fn served() -> crate::want::Served {
     crate::want::Served {
         unplaceable_of: crate::want::all_placeable(),
-        has_indexer: true,
+        has_indexer: Arc::new(|| true),
         judged_of: nothing_judged(),
     }
 }

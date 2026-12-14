@@ -207,8 +207,8 @@ This says what a page shows. How to word it: [writing.md](../conventions/writing
 ### A season's switch widens or narrows the Want in one click
 **Chose:** a Switch per season on a show's page, on while the Scope takes the season whole. On calls `want_add` naming only that season; off calls `want_rescope` with every other season. The page reads `want_get` for the Want's word and second line.
 **Over:** the Add dialog per season, as before; serving `WantDetail` from `title_get`.
-**Because:** `want_add` widens to the union and keeps the Want's Profile, so a click needs no dialog. Only a show with no Want, or a cancelled one, still opens it, for the Profile: asking again may mean another Profile. `title_get`'s Want lacks the last search and the refusals, and its state misses No Indexer and No place (#1198).
-**Revisit if:** #1198 serves the full Want from `title_get`: drop the `want_get` read.
+**Because:** `want_add` widens to the union and keeps the Want's Profile, so a click needs no dialog. Only a show with no Want, or a cancelled one, still opens it, for the Profile: asking again may mean another Profile. `title_get`'s Want lacks the last search and the refusals.
+**Revisit if:** `title_get` serves the full `WantDetail`: drop the `want_get` read.
 
 ### A season's switch off takes out that season and nothing else
 **Chose:** off keeps an `all` Want's seasonless Parts through `seasonless`, and on the newest season turns `future` off. `seasonless` also takes seasonless Parts announced later, which `all` with `future` off did not: a slight widening.

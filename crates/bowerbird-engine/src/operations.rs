@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::sync::Arc;
 use std::time::Duration;
 
 use bowerbird_core::id::{
@@ -8,27 +9,28 @@ use bowerbird_core::plugin::{ClientDownload, ClientDownloadId, ClientState};
 use bowerbird_core::{
     CallContext, ErrorKind, EventBus, Kind, Limit, NoInput, NotSearched, Offset, Operation,
     OperationError, Page, Part, PartNumber, PartState, Quality, Registry, RegistryError,
-    ReplacedFile, Resolution, SeedRule, Tag, Title, Want, WantState, Warning, WarningAnswer,
-    WarningKind, date,
+    ReplacedFile, Resolution, SeedRule, Tag, Title, Want, Warning, WarningAnswer, WarningKind,
+    date,
 };
 use bowerbird_library::LibraryConfig;
 use bowerbird_library::media_file::{self, MediaFile};
 use bowerbird_library::media_path_choice;
 use bowerbird_library::media_path_storage::{self, unplaceable_of};
 use bowerbird_rules::Profiles;
-use bowerbird_store::want::{
-    PartCounts, TitleFilter, TitleSort, TitleSummary, UnplaceableOf, WantedPart,
-};
+use bowerbird_store::want::{PartCounts, Served, TitleFilter, TitleSort, TitleSummary, WantedPart};
 use bowerbird_store::{DatedPart, PartGroup, Store, StoreError, by_season, want, warning};
 use rusqlite::Connection;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::download_settings::DownloadSettings;
-use crate::engine::{Changed, Engine, judge_held, wanting_a_higher_level, wanting_better};
+use crate::engine::{
+    Changed, Engine, judge_held, judged_of, wanting_a_higher_level, wanting_better,
+};
 use crate::feed::Feed;
 use crate::job::{self, Job, JobRow, JobState, StepResult};
 use crate::match_attempt::{self, MatchAttempt};
+use crate::plugins::has_indexer;
 use crate::refusal::{self, Refusal};
 use crate::seeding;
 
@@ -53,12 +55,12 @@ pub fn register(
         .register(TitleList {
             store: store.clone(),
             library_config: engine.inner.library_config.clone(),
-            unplaceable_of: unplaceable_of(engine.inner.library_config.clone()),
+            served: served(engine),
             profiles: engine.inner.plugins.profiles.clone(),
         })?
         .register(TitleGet {
             store: store.clone(),
-            unplaceable_of: unplaceable_of(engine.inner.library_config.clone()),
+            served: served(engine),
             profiles: engine.inner.plugins.profiles.clone(),
         })?
         .register(FeedList {
@@ -839,10 +841,20 @@ pub struct MediaPathTitles {
     pub titles: u32,
 }
 
+/// What `title_list` and `title_get` serve a Want's state with, as `want_list` does.
+fn served(engine: &Engine) -> Served {
+    let plugins = &engine.inner.plugins;
+    Served {
+        unplaceable_of: unplaceable_of(engine.inner.library_config.clone()),
+        has_indexer: has_indexer(Arc::clone(&plugins.indexers)),
+        judged_of: judged_of(plugins.profiles.clone()),
+    }
+}
+
 pub struct TitleList {
     store: Store,
     library_config: LibraryConfig,
-    unplaceable_of: UnplaceableOf,
+    served: Served,
     profiles: Profiles,
 }
 
@@ -887,7 +899,7 @@ impl Operation for TitleList {
             offset: input.offset.get(),
             limit: input.limit.get(),
         };
-        let unplaceable_of = self.unplaceable_of.clone();
+        let served = self.served.clone();
         let profiles = self.profiles.clone();
         let order: Vec<MediaPathId> = library
             .iter()
@@ -920,20 +932,7 @@ impl Operation for TitleList {
                 if asked.is_some() {
                     filter.title_ids = Some(under);
                 }
-                let mut page = want::titles(connection, &filter)?;
-                for summary in &mut page.titles {
-                    if let Some(state) = summary.want_state
-                        && want::read_only_media_path(
-                            connection,
-                            &unplaceable_of,
-                            &summary.title,
-                            state,
-                        )?
-                        .is_some()
-                    {
-                        summary.want_state = Some(state.on_read_only_media_path());
-                    }
-                }
+                let page = want::titles(connection, &served, &filter)?;
                 Ok((page, counts))
             })
             .await?;
@@ -1062,7 +1061,7 @@ pub struct TitleFile {
 
 pub struct TitleGet {
     store: Store,
-    unplaceable_of: UnplaceableOf,
+    served: Served,
     profiles: Profiles,
 }
 
@@ -1096,28 +1095,18 @@ impl Operation for TitleGet {
         input: TitleGetInput,
     ) -> Result<TitleGetOutput, OperationError> {
         let id = input.title_id;
-        let unplaceable_of = self.unplaceable_of.clone();
+        let served = self.served.clone();
         let profiles = self.profiles.clone();
         Ok(self
             .store
             .call(move |connection| {
-                let mut want = want::of_title(connection, &id)?;
-                let mut read_only_media_path = None;
-                if let Some(want) = &mut want {
-                    read_only_media_path = want::read_only_media_path(
-                        connection,
-                        &unplaceable_of,
-                        &want.title,
-                        want.state,
-                    )?;
-                    if read_only_media_path.is_some() {
-                        want.state = want.state.on_read_only_media_path();
-                    }
-                }
-                let mut summary = want::summary(connection, &id)?;
-                if read_only_media_path.is_some() {
-                    summary.want_state = summary.want_state.map(WantState::on_read_only_media_path);
-                }
+                let detail = want::wants_of_titles(connection, &served, std::slice::from_ref(&id))?
+                    .remove(&id);
+                let read_only_media_path = detail
+                    .as_ref()
+                    .and_then(|detail| detail.read_only_media_path.clone());
+                let want = detail.map(|detail| detail.want);
+                let summary = want::summary(connection, &served, &id)?;
                 let parts = want::parts(connection, &id)?;
                 let files = media_file::live_of_title(connection, &id)?;
                 let running_minutes = want::running_minutes(connection, &id)?;
@@ -1605,7 +1594,7 @@ mod tests {
         let get = |seasons: Vec<u32>, held_or_wanted| {
             let operation = TitleGet {
                 store: store.clone(),
-                unplaceable_of: std::sync::Arc::new(|_, _| Ok(None)),
+                served: bowerbird_store::testing::served(),
                 profiles: Profiles::builtin(),
             };
             let input = TitleGetInput {
@@ -1767,7 +1756,10 @@ mod tests {
                     limit: 10,
                     ..want::TitleFilter::default()
                 };
-                Ok((want.title.id, want::titles(connection, &every)?.titles))
+                Ok((
+                    want.title.id,
+                    want::titles(connection, &bowerbird_store::testing::served(), &every)?.titles,
+                ))
             })
             .await
             .unwrap();
@@ -1777,7 +1769,7 @@ mod tests {
         };
         let got = TitleGet {
             store,
-            unplaceable_of: std::sync::Arc::new(|_, _| Ok(None)),
+            served: bowerbird_store::testing::served(),
             profiles: Profiles::builtin(),
         }
         .call(

@@ -159,6 +159,7 @@ impl Harness {
             &self.bus,
             &self.library_config,
             &bowerbird_cache::Caches::new("cache".into()),
+            &bowerbird_store::testing::served(),
         )
         .unwrap();
         registry

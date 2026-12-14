@@ -112,7 +112,7 @@ One Want per Title, for the Title's whole life: never deleted, never replaced. I
 
 ## Want states
 
-Rust `WantState` (`WantState::of`, from `WantFacts` and `WantProgress`), field `state` of a Want, `TitleSummary::want_state` and `Known::want_state`. The first that holds, in this order. Cancelled is tried first but listed and sorted last; `want_list` sorts by this order (`WantState::rank`); a show reads as its most urgent Part. `want_list` leaves out Done and Cancelled unless its `states` names them. Only `want_list` and `want_get` read No Indexer and No place ([why](store.md#no-indexer-read-only-no-place-and-file-quality-are-served-never-logged), #1198). A running Job shows its Stage's word (`decide` reads Choosing, `place` Processing). Parts that do not count toward done (`counts_toward_done`) are left out.
+Rust `WantState` (`WantState::of`, from `WantFacts` and `WantProgress`), field `state` of a Want, `TitleSummary::want_state` and `Known::want_state`. The first that holds, in this order. Cancelled is tried first but listed and sorted last; `want_list` sorts by this order (`WantState::rank`); a show reads as its most urgent Part. `want_list` leaves out Done and Cancelled unless its `states` names them. `want_list`, `want_get`, `title_list`, `title_get` and the Title search read No Indexer, Read-only and No place; `want_add`'s answer, a Warning's `title_want` (#1215) and Events keep the stored word ([why](store.md#no-indexer-read-only-no-place-and-file-quality-are-served-never-logged)). A running Job shows its Stage's word (`decide` reads Choosing, `place` Processing). Parts that do not count toward done (`counts_toward_done`) are left out.
 
 | State | snake_case | When |
 |---|---|---|

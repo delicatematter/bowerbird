@@ -77,14 +77,16 @@ async fn a_pending_want_becomes_a_title_with_one_part() {
         &bus,
         &profiles,
         &tokio::sync::watch::channel(Arc::new(std::collections::BTreeMap::new())).1,
-        &bowerbird_library::media_path_storage::unplaceable_of(
-            bowerbird_library::LibraryConfig::new(
-                tokio::sync::watch::channel(Arc::new(std::collections::BTreeMap::new())).1,
+        &bowerbird_store::want::Served {
+            unplaceable_of: bowerbird_library::media_path_storage::unplaceable_of(
+                bowerbird_library::LibraryConfig::new(
+                    tokio::sync::watch::channel(Arc::new(std::collections::BTreeMap::new())).1,
+                ),
             ),
-        ),
+            has_indexer: Arc::new(|| true),
+            judged_of: bowerbird_store::testing::nothing_judged(),
+        },
         &(Arc::new(Default::default) as bowerbird_store::want::IndexerPrioritiesOf),
-        &(Arc::new(|| true) as bowerbird_store::want::HasIndexer),
-        &bowerbird_store::testing::nothing_judged(),
         bowerbird_auth::NEW_WANT_PROFILES,
         &bowerbird_store::testing::no_profile_change(),
         &bowerbird_store::testing::no_match_at(),
@@ -99,6 +101,7 @@ async fn a_pending_want_becomes_a_title_with_one_part() {
         &bus,
         &no_library_config(),
         &caches,
+        &bowerbird_store::testing::served(),
     )
     .unwrap();
 
@@ -171,6 +174,7 @@ async fn without_a_key_it_says_what_to_set() {
         &EventBus::default(),
         &no_library_config(),
         &caches,
+        &bowerbird_store::testing::served(),
     )
     .unwrap();
     let found = call(

@@ -1168,6 +1168,7 @@ mod tests {
                     .call(move |c| {
                         let page = want::titles(
                             c,
+                            &bowerbird_store::testing::served(),
                             &TitleFilter {
                                 held: Some(true),
                                 limit: 10,
