@@ -1,0 +1,386 @@
+//! #1000: what a scan finds on disk is fetched only through a Want. A file a person deleted
+//! fetches nothing until its `file_gone` is answered, whatever the Title's Want (#159 8.4);
+//! a Title with no Want, or one set never to upgrade, is never searched and takes nothing
+//! from a Feed (#159 8.8). Real scans and the real Placer over a temp folder.
+#![allow(
+    clippy::unwrap_used,
+    reason = "test helpers, outside #[test] functions"
+)]
+#![allow(
+    clippy::disallowed_methods,
+    reason = "tests lay out and delete their own Library files"
+)]
+
+mod common;
+
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use bowerbird_core::fake::FakeFeed;
+use bowerbird_core::id::{LibraryId, MediaPathId, PartId, ProfileId, TitleId, UserId};
+use bowerbird_core::{
+    CallContext, Caller, ExternalIds, Kind, Library, PartState, Release, WantState, WarningKind,
+};
+use bowerbird_engine::{Engine, Plugins};
+use bowerbird_library::{LibraryConfig, LibraryScanOutput};
+use bowerbird_placer::FilePlacer;
+use bowerbird_rules::Profiles;
+use bowerbird_store::want;
+use common::{World, now};
+use serde_json::{Value, json};
+use tokio::sync::watch;
+
+const MINUTE: i64 = 60;
+const DAY: i64 = 24 * 3600;
+const GB: u64 = 1_000_000_000;
+
+const FILM: &str = "Arrow Lake (2019)/Arrow Lake (2019) 1080p WEB-DL.mkv";
+const HIGHER: &str = "Arrow.Lake.2019.2160p.WEB-DL-GROUP";
+
+/// 2160p over 1080p, no size range: [`HIGHER`] moves a 1080p file up a Level.
+fn profiles() -> Profiles {
+    common::profiles(json!({"two": {
+        "levels": [{ "resolution": "2160p" }, { "resolution": "1080p" }],
+        "choose_after_hours": 0,
+    }}))
+}
+
+fn release(name: &str, gb: u64) -> Release {
+    Release {
+        bytes: Some(gb * GB),
+        ..common::release_from("tracker", name)
+    }
+}
+
+struct Harness {
+    world: World,
+    library: watch::Sender<Arc<BTreeMap<LibraryId, Library>>>,
+    indexer: Arc<FakeFeed>,
+    engine: Engine,
+}
+
+impl Harness {
+    /// Media path `films`, taking films and shows; a scan may find every file gone.
+    fn new() -> Self {
+        let mut world = World::new();
+        let mut libraries = (*common::library(&[("films", world.path("films"))])).clone();
+        for library in libraries.values_mut() {
+            library.max_gone_percent = 100;
+        }
+        let (library, receiver) = watch::channel(Arc::new(libraries));
+        world.library_config = LibraryConfig::new(receiver);
+        let indexer = FakeFeed::new(true);
+        let plugins = Plugins {
+            indexers: common::indexers(vec![("tracker", indexer.clone())]),
+            profiles: profiles(),
+            placer: Arc::new(FilePlacer),
+            ..world.plugins()
+        };
+        let engine = world.engine(world.settings(), plugins);
+        Self {
+            world,
+            library,
+            indexer,
+            engine,
+        }
+    }
+
+    /// The Library's `adopted_profile` from now on.
+    fn adopted_profile(&self, profile: &str) {
+        self.library.send_modify(|libraries| {
+            let mut changed = (**libraries).clone();
+            for library in changed.values_mut() {
+                library.adopted_profile = Some(ProfileId::new(profile));
+            }
+            *libraries = Arc::new(changed);
+        });
+    }
+
+    fn write(&self, relative: &str) {
+        let path = self.world.path("films").join(relative);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, b"").unwrap();
+    }
+
+    fn delete(&self, relative: &str) {
+        std::fs::remove_file(self.world.path("films").join(relative)).unwrap();
+    }
+
+    async fn scan(&self) -> LibraryScanOutput {
+        let scanned = self.engine.scan_library().await.unwrap().unwrap();
+        let films = &scanned.media_paths[&MediaPathId::new("films")];
+        assert_eq!(films.refused, None, "{scanned:#?}");
+        scanned
+    }
+
+    /// [`FILM`] on disk, adopted by a scan and matched, as the worker's match leaves it.
+    async fn adopted_film(&self) -> TitleId {
+        self.write(FILM);
+        let scanned = self.scan().await;
+        let films = &scanned.media_paths[&MediaPathId::new("films")];
+        assert_eq!(films.adopted, 1, "{scanned:#?}");
+        self.world
+            .store
+            .call(|c| {
+                let ids = ExternalIds::default();
+                let found = want::title_for(c, Kind::Film, "Arrow Lake", Some(2019), &ids)?;
+                let (title_id, _) = found.unwrap();
+                c.execute(
+                    "UPDATE title SET body = json_set(body, '$.metadata_at', '2026-01-01T00:00:00Z')
+                     WHERE id = ?1",
+                    [&title_id],
+                )?;
+                Ok(title_id)
+            })
+            .await
+            .unwrap()
+    }
+
+    /// `relative` on disk and recorded as `part`'s file at `resolution`, the Want done if it
+    /// now is, as a placement leaves it.
+    async fn hold(&self, part: PartId, relative: &str, resolution: &str) {
+        self.write(relative);
+        let relative = relative.to_owned();
+        let quality =
+            format!(r#"{{"source":"web_dl","resolution":"{resolution}","modifier":null}}"#);
+        self.world
+            .store
+            .call(move |c| {
+                want::set_part_state(c, &part, PartState::Available)?;
+                common::hold(c, &part, "films", &relative, 0, &quality)?;
+                let title_id = want::part(c, &part)?.title_id;
+                want::fulfil(c, &title_id)?;
+                Ok(())
+            })
+            .await
+            .unwrap();
+    }
+
+    async fn state(&self, title_id: &TitleId) -> Option<WantState> {
+        let title_id = title_id.clone();
+        let want = self.world.store.call(move |c| want::of_title(c, &title_id));
+        want.await.unwrap().map(|want| want.state)
+    }
+
+    async fn part_state(&self, title_id: &TitleId) -> Vec<PartState> {
+        let title_id = title_id.clone();
+        let parts = self.world.store.call(move |c| want::parts(c, &title_id));
+        parts.await.unwrap().into_iter().map(|p| p.state).collect()
+    }
+
+    async fn run(&self, now: i64) {
+        self.engine.pace_at(now).await;
+        self.engine.tick_at(now).await.unwrap();
+    }
+
+    /// The comb and `missing_search` over a day from `start`, at the comb's spacing.
+    async fn comb_a_day(&self, start: i64) {
+        for at in (0..DAY).step_by(15 * 60) {
+            self.run(start + at).await;
+        }
+        self.engine.search_missing(start, true).await.unwrap();
+        self.run(start + DAY).await;
+    }
+
+    /// `releases` appear in the Feed and the worker takes what it takes.
+    async fn feed(&self, now: i64, releases: Vec<Release>) {
+        self.indexer.publish(releases);
+        self.engine.follow(now).await;
+        self.engine.tick_at(now).await.unwrap();
+        self.engine.tick_at(now).await.unwrap();
+    }
+
+    fn taken(&self) -> Vec<String> {
+        let added = self.world.client.added().into_iter();
+        added.map(|release| release.name).collect()
+    }
+
+    /// Answers the Title's open `file_gone` with `want`, as a person does.
+    async fn want_again(&self) -> Value {
+        let gone = self.world.open_warnings(WarningKind::FileGone).await;
+        assert_eq!(gone.len(), 1, "{gone:#?}");
+        let registry = self.world.registry_with(&profiles(), &self.engine);
+        let context = CallContext {
+            caller: Caller::User(UserId::generate()),
+        };
+        let input = json!({ "warning_id": gone[0].id, "answer": "want" });
+        registry
+            .call(context, "warning_answer", input)
+            .await
+            .unwrap()
+    }
+}
+
+/// A film found on disk with no `adopted_profile` has no Want: a day of the comb and a
+/// higher Level in the Feed fetch nothing, with no Profile, with one, and once its file is
+/// deleted.
+#[tokio::test(start_paused = true)]
+async fn a_film_with_no_want_is_never_searched_before_or_after_its_file_goes() {
+    let h = Harness::new();
+    let start = now();
+    h.engine.follow(start).await;
+    let title_id = h.adopted_film().await;
+    assert_eq!(h.state(&title_id).await, None);
+
+    h.comb_a_day(start).await;
+    h.feed(start + DAY, vec![release(HIGHER, 20)]).await;
+    assert_eq!((h.indexer.searches(), h.taken()), (0, vec![]));
+
+    // title_set refuses a Profile with no Want; set one under it so `available` alone
+    // keeps the film from a search.
+    let id = title_id.clone();
+    h.world
+        .store
+        .call(move |c| {
+            let change = want::TitleChange {
+                profile_id: Some(ProfileId::new("two")),
+                ..want::TitleChange::default()
+            };
+            want::set_title_in(c, &id, &change)
+        })
+        .await
+        .unwrap();
+    h.comb_a_day(start + DAY).await;
+    h.feed(start + 2 * DAY, vec![release(HIGHER, 20)]).await;
+    assert_eq!((h.indexer.searches(), h.taken()), (0, vec![]));
+
+    h.delete(FILM);
+    assert_eq!(
+        h.scan().await.media_paths[&MediaPathId::new("films")].gone,
+        1
+    );
+    assert_eq!(h.world.open_warnings(WarningKind::FileGone).await.len(), 1);
+    h.comb_a_day(start + 2 * DAY).await;
+    h.feed(start + 3 * DAY, vec![release(HIGHER, 20)]).await;
+    assert_eq!((h.indexer.searches(), h.taken()), (0, vec![]));
+    assert_eq!(h.state(&title_id).await, None, "a scan asks for nothing");
+}
+
+/// The `adopted_profile` scan gives a matched film its one Want, done at once: never
+/// searched, and a higher Level from a Feed is taken (#159 8.8).
+#[tokio::test(start_paused = true)]
+async fn adopted_profile_gives_a_done_want_from_a_scan_that_a_feed_upgrades() {
+    let h = Harness::new();
+    let start = now();
+    h.engine.follow(start).await;
+    let title_id = h.adopted_film().await;
+    h.adopted_profile("two");
+    h.scan().await;
+    assert_eq!(h.state(&title_id).await, Some(WantState::Available));
+
+    h.comb_a_day(start).await;
+    assert_eq!(h.indexer.searches(), 0);
+    h.feed(start + DAY, vec![release(HIGHER, 20)]).await;
+    assert_eq!(h.taken(), [HIGHER]);
+}
+
+/// A film set never to upgrade keeps no Profile when `adopted_profile` comes: no Want, no
+/// search, and the Feed's higher Level is not taken.
+#[tokio::test(start_paused = true)]
+async fn a_film_set_never_to_upgrade_gets_no_want_from_adopted_profile() {
+    let h = Harness::new();
+    let start = now();
+    h.engine.follow(start).await;
+    let title_id = h.adopted_film().await;
+    let id = title_id.clone();
+    h.world
+        .store
+        .call(move |c| {
+            let change = want::TitleChange {
+                never_upgrade: Some(true),
+                ..want::TitleChange::default()
+            };
+            want::set_title_in(c, &id, &change)
+        })
+        .await
+        .unwrap();
+    h.adopted_profile("two");
+    h.scan().await;
+    assert_eq!(h.state(&title_id).await, None);
+
+    h.comb_a_day(start).await;
+    h.feed(start + DAY, vec![release(HIGHER, 20)]).await;
+    assert_eq!((h.indexer.searches(), h.taken()), (0, vec![]));
+}
+
+/// A done film whose file a person deleted: its Part goes `skipped` and nothing is fetched,
+/// not even a higher Level from a Feed, until `want` answers its `file_gone`.
+#[tokio::test(start_paused = true)]
+async fn a_done_films_deleted_file_is_fetched_only_once_wanted_again() {
+    let h = Harness::new();
+    let start = now();
+    h.engine.follow(start).await;
+    let (want, part) = h
+        .world
+        .matched_film("Arrow Lake", 2019, "two", PartState::Missing, Some(120))
+        .await;
+    h.hold(part, FILM, "1080p").await;
+    assert_eq!(h.state(&want.title.id).await, Some(WantState::Available));
+
+    h.delete(FILM);
+    assert_eq!(
+        h.scan().await.media_paths[&MediaPathId::new("films")].gone,
+        1
+    );
+    h.comb_a_day(start).await;
+    h.feed(start + DAY, vec![release(HIGHER, 20)]).await;
+    assert_eq!((h.indexer.searches(), h.taken()), (0, vec![]));
+    assert_eq!(h.part_state(&want.title.id).await, [PartState::Skipped]);
+    // A skipped Part does not count toward done.
+    assert_eq!(h.state(&want.title.id).await, Some(WantState::Available));
+
+    let answered = h.want_again().await;
+    assert_eq!(
+        answered["jobs"].as_array().unwrap().len(),
+        1,
+        "{answered:#}"
+    );
+    h.run(start + DAY + MINUTE).await;
+    assert_eq!(h.indexer.searches(), 1);
+}
+
+/// An open Want, a running show with both episodes held: the episode whose file a person
+/// deleted is neither combed nor taken from a Feed until `want` answers its `file_gone`.
+#[tokio::test(start_paused = true)]
+async fn an_open_wants_deleted_episode_is_fetched_only_once_wanted_again() {
+    let h = Harness::new();
+    let start = now();
+    h.engine.follow(start).await;
+    let want = h
+        .world
+        .matched_show("Copper Street", 2019, "two", &[(1, 1), (1, 2)], Some(60))
+        .await;
+    let title_id = want.title.id.clone();
+    let parts = h.world.store.call(move |c| want::parts(c, &title_id));
+    let parts = parts.await.unwrap();
+    let first = "Copper Street (2019)/Season 01/Copper Street - S01E01 1080p WEB-DL.mkv";
+    let second = "Copper Street (2019)/Season 01/Copper Street - S01E02 2160p WEB-DL.mkv";
+    h.hold(parts[0].id.clone(), first, "1080p").await;
+    // At the top Level, so the open Want searches nothing for it.
+    h.hold(parts[1].id.clone(), second, "2160p").await;
+    assert_eq!(h.state(&want.title.id).await, Some(WantState::MayReturn));
+
+    h.delete(first);
+    assert_eq!(
+        h.scan().await.media_paths[&MediaPathId::new("films")].gone,
+        1
+    );
+    h.comb_a_day(start).await;
+    let offered = release("Copper.Street.S01E01.2160p.WEB-DL-GROUP", 5);
+    h.feed(start + DAY, vec![offered]).await;
+    assert_eq!((h.indexer.searches(), h.taken()), (0, vec![]));
+    assert_eq!(
+        h.part_state(&want.title.id).await,
+        [PartState::Skipped, PartState::Available]
+    );
+    assert_eq!(h.state(&want.title.id).await, Some(WantState::MayReturn));
+
+    let answered = h.want_again().await;
+    assert_eq!(
+        answered["jobs"].as_array().unwrap().len(),
+        1,
+        "{answered:#}"
+    );
+    h.run(start + DAY + MINUTE).await;
+    assert_eq!(h.indexer.searches(), 1);
+}

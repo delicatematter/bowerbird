@@ -10,7 +10,7 @@ mod common;
 use std::sync::Arc;
 
 use bowerbird_core::fake::FakeFeed;
-use bowerbird_core::id::{PartId, ProfileId, TitleId, WantId};
+use bowerbird_core::id::{PartId, TitleId, WantId};
 use bowerbird_core::{CallContext, Caller, ExternalIds, Kind, PartState, Release, WantState};
 use bowerbird_engine::{Engine, Plugins};
 use bowerbird_rules::Profiles;
@@ -442,53 +442,6 @@ async fn a_cancelled_wants_file_meeting_no_level_is_never_replaced() {
     h.feed(start + DAY, vec![release(fitting, 6)]).await;
     assert!(h.taken().is_empty());
     assert_eq!(h.indexer.searches(), 0);
-}
-
-/// A scan's `adopted_profile` gives an adopted film its one Want, Done at once: it is
-/// never searched, and takes a higher Level from a Feed.
-#[tokio::test(start_paused = true)]
-async fn an_adopted_film_gets_a_done_want_that_a_feed_still_upgrades() {
-    let h = Harness::new();
-    let start = now();
-    h.engine.follow(start).await;
-    let title_id = h
-        .world
-        .store
-        .call(|c| {
-            let ids = ExternalIds::default();
-            let found = want::title_for(c, Kind::Film, "Arrow Lake", Some(2019), &ids)?;
-            let (title_id, _) = found.unwrap();
-            c.execute(
-                "UPDATE title SET body = json_set(body, '$.metadata_at', '2026-01-01T00:00:00Z')
-                 WHERE id = ?1",
-                [&title_id],
-            )?;
-            Ok(title_id)
-        })
-        .await
-        .unwrap();
-    let id = title_id.clone();
-    let part = h.world.store.call(move |c| want::film_part(c, &id));
-    h.hold(
-        part.await.unwrap(),
-        "Arrow Lake (2019)/Arrow Lake (2019).mkv",
-    )
-    .await;
-    let profile = ProfileId::new("two");
-    let given = h
-        .world
-        .store
-        .call(move |c| want::give_adopted_profile(c, &profile, false))
-        .await
-        .unwrap();
-    assert_eq!(given.len(), 1);
-    assert_eq!(h.state(&title_id).await, WantState::Available);
-
-    h.comb_a_day(start).await;
-    assert_eq!(h.indexer.searches(), 0);
-    let higher = "Arrow.Lake.2019.2160p.WEB-DL-GROUP";
-    h.feed(start + DAY, vec![release(higher, 20)]).await;
-    assert_eq!(h.taken(), [higher]);
 }
 
 /// The comb's pace is unchanged by upgrades: 200 held episodes wanting better across ten
