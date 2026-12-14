@@ -6,7 +6,7 @@ use crate::date;
 use crate::operation::OperationError;
 use crate::tag::Tag;
 use crate::text_enum;
-use crate::title::{ExternalIds, Kind};
+use crate::title::{ExternalIds, Kind, Numbering};
 
 /// Title to Parts and release dates.
 pub trait MetadataSource: Send + Sync {
@@ -144,7 +144,7 @@ impl ShowType {
     /// applied: a guess about a show's numbering is the person's to make.
     pub fn suggested_tags(self) -> Vec<Tag> {
         match self {
-            Self::TalkShow | Self::News => Tag::new("daily").into_iter().collect(),
+            Self::TalkShow | Self::News => Numbering::AirDate.tag().into_iter().collect(),
             _ => Vec::new(),
         }
     }

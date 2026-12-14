@@ -71,8 +71,8 @@ Columns: the term as prose uses it, the Rust type, and the `snake_case` form for
 | Term | Rust | snake_case | Meaning |
 |---|---|---|---|
 | Film | `Kind::Film` | `film` | A Title that is one Part. |
-| Daily show | | | A show tagged `daily`: numbered by air date. Not a Kind: no operation or page offers `Kind::DailyShow`; #928 stops writing it and #931 deletes it. |
-| Anime | | | A show tagged `anime`: numbered absolutely too. Not a Kind: no operation or page offers `Kind::Anime`; #928 stops writing it and #931 deletes it. |
+| Daily show | | | A show tagged `daily`: numbered by air date. Not a Kind: no operation or page offers `Kind::DailyShow`; #931 deletes it. |
+| Anime | | | A show tagged `anime`: numbered absolutely too. Not a Kind: no operation or page offers `Kind::Anime`; #931 deletes it. |
 | Numbering | `Numbering`, `Title::numbering` | | How a show's Parts are searched and matched, from its Tags: air date (`daily`), Absolute number (`anime`), else season and number. |
 | Show | `Kind::Show`, `Kind::is_show` | `show` | Any Title but a film; as a Kind, every show, its Numbering from its Tags. Never `series`. |
 | Episode | | `episode` | Prose for a Part of a show. |
