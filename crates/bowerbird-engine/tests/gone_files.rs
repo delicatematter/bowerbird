@@ -96,6 +96,49 @@ impl Harness {
         });
     }
 
+    fn max_gone_percent(&self, percent: u8) {
+        self.library.send_modify(|libraries| {
+            let mut changed = (**libraries).clone();
+            for library in changed.values_mut() {
+                library.max_gone_percent = percent;
+            }
+            *libraries = Arc::new(changed);
+        });
+    }
+
+    async fn call(&self, operation: &str, input: Value) -> Value {
+        let registry = self.world.registry_with(&profiles(), &self.engine);
+        let context = CallContext {
+            caller: Caller::User(UserId::generate()),
+        };
+        registry.call(context, operation, input).await.unwrap()
+    }
+
+    /// Each Title's `not_found` in `title_list`, by name.
+    async fn not_found(&self) -> BTreeMap<String, u64> {
+        let listed = self.call("title_list", json!({ "held": null })).await;
+        let titles = listed["items"].as_array().unwrap();
+        titles
+            .iter()
+            .map(|t| {
+                let name = t["title"]["name"].as_str().unwrap().to_owned();
+                (name, t["not_found"].as_u64().unwrap())
+            })
+            .collect()
+    }
+
+    /// The paths of the Title's files `title_get` serves `not_found`, and its own count.
+    async fn not_found_files(&self, title_id: &TitleId) -> (Vec<String>, u64) {
+        let input = json!({ "title_id": title_id, "held_or_wanted": true });
+        let got = self.call("title_get", input).await;
+        let files = got["media_files"].as_array().unwrap().iter();
+        let paths = files
+            .filter(|file| file["not_found"] == true)
+            .map(|file| file["path"].as_str().unwrap().to_owned())
+            .collect();
+        (paths, got["not_found"].as_u64().unwrap())
+    }
+
     fn write(&self, relative: &str) {
         let path = self.world.path("films").join(relative);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -383,4 +426,119 @@ async fn an_open_wants_deleted_episode_is_fetched_only_once_wanted_again() {
     );
     h.run(start + DAY + MINUTE).await;
     assert_eq!(h.indexer.searches(), 1);
+}
+
+/// #1222: a scan refused `too_many_gone` marks each missing file not found, counted beside
+/// its film or show, and nothing else moves: Parts, Wants, Warnings and searches. The next
+/// scan not refused clears every mark, whether the file is back, moved or gone.
+#[tokio::test(start_paused = true)]
+async fn a_refused_scan_counts_missing_files_not_found_until_a_scan_settles_them() {
+    let h = Harness::new();
+    let start = now();
+    h.engine.follow(start).await;
+    let (film, part) = h
+        .world
+        .matched_film("Arrow Lake", 2019, "two", PartState::Missing, Some(120))
+        .await;
+    let film_path = "Arrow Lake (2019)/Arrow Lake (2019) 2160p WEB-DL.mkv";
+    h.hold(part, film_path, "2160p").await;
+    let show = h
+        .world
+        .matched_show(
+            "Copper Street",
+            2019,
+            "two",
+            &[(1, 1), (1, 2), (1, 3)],
+            Some(60),
+        )
+        .await;
+    let title_id = show.title.id.clone();
+    let parts = h.world.store.call(move |c| want::parts(c, &title_id));
+    let parts = parts.await.unwrap();
+    let episode = |n: u32| {
+        format!("Copper Street (2019)/Season 01/Copper Street - S01E0{n} 2160p WEB-DL.mkv")
+    };
+    for (part, n) in parts.iter().zip(1..) {
+        h.hold(part.id.clone(), &episode(n), "2160p").await;
+    }
+    let states = (h.state(&film.title.id).await, h.state(&show.title.id).await);
+    let none = BTreeMap::from([
+        ("Arrow Lake".to_owned(), 0),
+        ("Copper Street".to_owned(), 0),
+    ]);
+    assert_eq!(h.not_found().await, none);
+
+    h.max_gone_percent(10);
+    let outside = h.world.path("outside");
+    std::fs::create_dir_all(&outside).unwrap();
+    let films = h.world.path("films");
+    for (relative, aside) in [
+        (film_path.to_owned(), "film"),
+        (episode(1), "1"),
+        (episode(2), "2"),
+    ] {
+        std::fs::rename(films.join(&relative), outside.join(aside)).unwrap();
+    }
+    let refused = h.engine.scan_library().await;
+    assert!(refused.is_err(), "{refused:#?}");
+    let counted = BTreeMap::from([
+        ("Arrow Lake".to_owned(), 1),
+        ("Copper Street".to_owned(), 2),
+    ]);
+    assert_eq!(h.not_found().await, counted);
+    assert_eq!(
+        h.not_found_files(&film.title.id).await,
+        (vec![film_path.to_owned()], 1)
+    );
+    assert_eq!(
+        h.not_found_files(&show.title.id).await,
+        (vec![episode(1), episode(2)], 2)
+    );
+    assert_eq!(h.part_state(&film.title.id).await, [PartState::Available]);
+    assert_eq!(
+        h.part_state(&show.title.id).await,
+        [PartState::Available; 3]
+    );
+    assert_eq!(
+        (h.state(&film.title.id).await, h.state(&show.title.id).await),
+        states
+    );
+    assert_eq!(h.world.open_warnings(WarningKind::FileGone).await, []);
+    h.comb_a_day(start).await;
+    assert_eq!((h.indexer.searches(), h.taken()), (0, vec![]));
+
+    // Back at its path, moved within its season, and still away: found, paired, gone.
+    h.max_gone_percent(100);
+    std::fs::rename(outside.join("1"), films.join(episode(1))).unwrap();
+    let renamed = "Copper Street (2019)/Season 01/Copper Street 1x02.mkv";
+    std::fs::rename(outside.join("2"), films.join(renamed)).unwrap();
+    let settled = h.scan().await;
+    let scan = &settled.media_paths[&MediaPathId::new("films")];
+    assert_eq!((scan.moved, scan.gone), (1, 1), "{settled:#?}");
+    assert_eq!(h.not_found().await, none);
+    assert_eq!(h.not_found_files(&show.title.id).await, (vec![], 0));
+}
+
+/// A Media path whose folder is missing, as a drive not mounted: every file in it is not
+/// found until a scan of it succeeds.
+#[tokio::test(start_paused = true)]
+async fn a_missing_media_path_counts_its_files_not_found() {
+    let h = Harness::new();
+    let (film, part) = h
+        .world
+        .matched_film("Arrow Lake", 2019, "two", PartState::Missing, Some(120))
+        .await;
+    h.hold(part, FILM, "1080p").await;
+    let (films, away) = (h.world.path("films"), h.world.path("away"));
+    std::fs::rename(&films, &away).unwrap();
+    assert!(h.engine.scan_library().await.is_err());
+    assert_eq!(
+        h.not_found_files(&film.title.id).await,
+        (vec![FILM.to_owned()], 1)
+    );
+    assert_eq!(h.part_state(&film.title.id).await, [PartState::Available]);
+
+    std::fs::rename(&away, &films).unwrap();
+    h.scan().await;
+    assert_eq!(h.not_found_files(&film.title.id).await, (vec![], 0));
 }

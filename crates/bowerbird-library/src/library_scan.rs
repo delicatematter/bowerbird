@@ -132,10 +132,11 @@ impl Operation for LibraryScan {
         disk, never renames. Safe to rerun; files recorded before are counted as known, and \
         a removed Title's files are never taken in again. With auto_adopt off, new files \
         are only listed. Lists what it could not match and why. A recorded file found \
-        elsewhere by size and header keeps its record (moved); one not found is marked \
-        gone and raises a file_gone Warning; nothing is downloaded by itself. A Media path \
-        that is empty, unreadable or has more than max_gone_percent still missing is \
-        refused, changing nothing in it, unless confirm_gone is set; one that overlaps \
+        elsewhere by size and header keeps its record (moved); one missing everywhere is \
+        marked gone and raises a file_gone Warning; nothing is downloaded by itself. A Media \
+        path that is empty, unreadable or has more than max_gone_percent still missing is \
+        refused unless confirm_gone is set; that refusal only marks its missing files \
+        not_found, until a scan is not refused. One that overlaps \
         another Media path or one of Bowerbird's own folders is always refused. The other Media paths \
         are still scanned; media_path_list shows the refusal, and a scan_refused Warning stays \
         open until a scan of that Media path succeeds. Answers with counts and the first 20 of \
@@ -343,6 +344,20 @@ impl LibraryScan {
             tracing::error!(media_path = %media_path_id, %error, "keeping a scan's refusal");
         }
     }
+
+    async fn mark_all_not_found(&self, media_path_id: &MediaPathId) {
+        let id = media_path_id.clone();
+        let marked = self
+            .store
+            .call(move |connection| {
+                let live = media_file::live_paths(connection, &id)?;
+                media_file::set_not_found(connection, &id, &live.into_iter().collect())
+            })
+            .await;
+        if let Err(error) = marked {
+            tracing::error!(media_path = %media_path_id, %error, "marking files not found");
+        }
+    }
 }
 
 /// Why `scan_media_path` stopped short.
@@ -437,7 +452,7 @@ impl LibraryScan {
         // so the walk tells film folders from show folders itself.
         let walk_media_path = media_path.clone();
         let confirm_gone = options.confirm_gone;
-        let (mut walked, missing) = tokio::task::spawn_blocking(move || {
+        let walked = tokio::task::spawn_blocking(move || {
             let top = match absent::top(&walk_media_path, recorded.len()) {
                 Ok(top) => top,
                 // Confirmed: every recorded file is marked gone.
@@ -448,8 +463,18 @@ impl LibraryScan {
             Ok((walked, missing_from_disk(&walk_media_path, recorded)))
         })
         .await
-        .map_err(|e| OperationError::new(ErrorKind::Internal, e.to_string()))?
-        .map_err(|absent| Stopped::Refused(absent_refusal(&absent, options.max_gone_percent)))?;
+        .map_err(|e| OperationError::new(ErrorKind::Internal, e.to_string()))?;
+        let (mut walked, missing) = match walked {
+            Ok(walked) => walked,
+            Err(absent) => {
+                // Unreadable says nothing of where its files are.
+                if matches!(absent, Absent::Missing { .. } | Absent::Empty { .. }) {
+                    self.mark_all_not_found(media_path_id).await;
+                }
+                let refusal = absent_refusal(&absent, options.max_gone_percent);
+                return Err(Stopped::Refused(refusal));
+            }
+        };
         self.recognise(
             &media_path,
             &known,
@@ -928,6 +953,7 @@ fn commit_scan(
     if !options.confirm_gone
         && let Err(refusal) = check_gone(gone.len(), live.len(), options.max_gone_percent)
     {
+        media_file::set_not_found(connection, media_path_id, &gone.into_iter().collect())?;
         for event in scan_refusal::refused(connection, media_path_id, media_path, &refusal)? {
             bus.publish(event);
         }
@@ -1005,6 +1031,7 @@ fn record_scan(
     adoption.unmatched.sort_by(|a, b| a.path.cmp(&b.path));
     // After adopting: a file moved within the Media path keeps its Part available.
     let lost = media_file::mark_gone(&transaction, media_path_id, gone)?;
+    media_file::set_not_found(&transaction, media_path_id, &HashSet::new())?;
     let mut logged = warn_gone(&transaction, lost)?;
     logged.extend(warning::close_back(&transaction, None)?);
     logged.extend(warn_incomplete(&transaction, media_path_id)?);

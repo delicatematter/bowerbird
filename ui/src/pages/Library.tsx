@@ -24,7 +24,17 @@ import { UnmatchedTab, useUnmatched } from "../unmatched";
 import { ONBOARDING_PATH } from "../onboarding";
 import { loadOnboarding, onboardingChanged } from "./Onboarding";
 import { WarningLines } from "./Warnings";
-import { PART_STATE_LABEL, UNCHECKED_WORD, countOf, helpLabel, pillClass, sizeLabel, titleState, unmatchedWords } from "../words";
+import {
+  PART_STATE_LABEL,
+  UNCHECKED_WORD,
+  countOf,
+  helpLabel,
+  notFoundLabel,
+  pillClass,
+  sizeLabel,
+  titleState,
+  unmatchedWords,
+} from "../words";
 import { countedFrames } from "../frames";
 import { tagOf } from "../placement-rules";
 import { ScanHead } from "../scan";
@@ -431,6 +441,7 @@ function Card({ summary }: { summary: TitleSummary }) {
           {!film && summary.parts_needs_help > 0 && (
             <span className="card-note trouble">{helpLabel(summary.parts_needs_help)}</span>
           )}
+          {summary.not_found > 0 && <span className="card-note">{notFoundLabel(title.kind, summary.not_found)}</span>}
           {!film && summary.parts_unreleased > 0 && (
             <span className="card-note">{summary.parts_unreleased} not out yet</span>
           )}

@@ -2788,6 +2788,9 @@ pub struct TitleSummary {
     /// `cut_short` or `empty` when one of its files on disk is: a download that never
     /// finished.
     pub unchecked: Option<Unchecked>,
+    /// How many of its files a refused scan found missing from their path, until a scan
+    /// finds them moved or marks them gone.
+    pub not_found: u32,
 }
 
 /// One page of `title_list`.
@@ -3047,6 +3050,7 @@ fn summaries(
     let mut states = wants_of_titles(connection, served, &ids)?;
     let mut counts = part_counts(connection, &ids)?;
     let mut on_disk = on_disk(connection, &ids)?;
+    let mut not_found = not_found(connection, &ids)?;
     let upgrading: HashSet<TitleId> = upgrades(connection, &ids)?
         .into_iter()
         .map(|upgrade| upgrade.title_id)
@@ -3064,6 +3068,7 @@ fn summaries(
                 want_state: states.remove(&title.id).map(|detail| detail.want.state),
                 upgrading: upgrading.contains(&title.id),
                 counts: counts.remove(&title.id).unwrap_or_default(),
+                not_found: not_found.remove(&title.id).unwrap_or_default(),
                 title,
                 held,
                 bytes,
@@ -3115,6 +3120,32 @@ struct OnDisk {
     /// Unknown is lowest.
     resolution: Option<Resolution>,
     unchecked: Option<Unchecked>,
+}
+
+/// How many live files of each Title are marked `not_found`, a multi-episode file once.
+fn not_found(
+    connection: &Connection,
+    title_ids: &[TitleId],
+) -> Result<HashMap<TitleId, u32>, StoreError> {
+    let ids = serde_json::to_string(&title_ids.iter().map(TitleId::as_str).collect::<Vec<_>>())?;
+    let mut statement = connection.prepare(
+        "SELECT part.title_id, count(DISTINCT media_file.media_path_id || '/' || media_file.path)
+         FROM part CROSS JOIN media_file ON media_file.part_id = part.id
+         WHERE part.title_id IN (SELECT value FROM json_each(?1))
+         AND json_extract(media_file.body, '$.not_found') = 1
+         AND json_extract(media_file.body, '$.replaced_by') IS NULL
+         AND json_extract(media_file.body, '$.gone_at') IS NULL
+         GROUP BY part.title_id",
+    )?;
+    let rows = statement.query_map([&ids], |row| {
+        Ok((row.get::<_, TitleId>(0)?, row.get::<_, u32>(1)?))
+    })?;
+    let mut counts = HashMap::new();
+    for row in rows {
+        let (id, count) = row?;
+        counts.insert(id, count);
+    }
+    Ok(counts)
 }
 
 /// Each held Title's [`HELD_BYTES`], lowest resolution on disk, and whether a file is

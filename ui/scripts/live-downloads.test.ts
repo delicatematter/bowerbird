@@ -122,6 +122,8 @@ test("a Title page re-reads its State and Episodes once a stored Download of its
   assert.equal(rereadsTitle(stored(progress({ client_download_id: "new" })), page), true, "not shown yet");
   assert.equal(rereadsTitle({ name: "downloads", downloads: [progress()] }, page), false, "a batch is not stored");
   assert.equal(rereadsTitle({ name: "job", job_id: "job_1" }, page), true);
+  assert.equal(rereadsTitle({ name: "scan", media_path_id: "films", running: false }, page), true, "a scan ended");
+  assert.equal(rereadsTitle({ name: "scan", media_path_id: "films", running: true }, page), false, "a scan started");
 });
 
 test("a report's age shows only once stale, to the second for its first minute", () => {

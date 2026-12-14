@@ -245,6 +245,7 @@ Rust `Stage`, column `stage`. Fixed, in this order.
 | Library path | `LibraryPath` | `path` | A path in the Library, relative to its Media path. |
 | Live, replaced (retire) | `media_file::live`, `media_file::retiring`, `media_file::replace`, `ReplacedFile` | `replaced_by`, `replaced`, `replaced_files` | A media file is live until an upgrade replaces it or a scan marks it gone; the row stays. The upgrading Job keeps each replaced file as it was. |
 | Gone | `media_file::mark_gone` | `gone`, `gone_at`, `confirm_gone`, `max_gone_percent`, `refused` | A media file a scan found missing from disk and found nowhere else. |
+| Not found (media file) | `MediaFile::not_found`, `media_file::set_not_found` | `not_found` | A media file a refused scan found missing from its path, until a scan finds it moved or marks it gone; counted beside its Title. Not the metadata source's `not_found`; the same sense as Removed's `files_not_found`. |
 | Moved (media file) | `media_file::follow` | `moved` | A media file a scan found at another path, by its size and header: its record moves with it. |
 | Adopt | `Adopted`, `media_file::adopt_kept`, `want::AdoptKeptOf` | `adopted`, `library_adopt`, `library_adopted` | Recording a file already in a Media path as a media file. |
 | Ignored | `Ignored` | `library_ignore`, `library_ignored`, `library_unignored`, `undo`, `ignored` | A path a person said is not media; no scan lists it again. |
@@ -253,7 +254,7 @@ Rust `Stage`, column `stage`. Fixed, in this order.
 | Season folder | | `season_folder` | A show folder's subfolder holding one season. |
 | Files' name | `FilesName`, `files_name`, `find_adopted` | | The name and year a Title's video file names give, tried when its own name finds nothing or only a Near match. |
 | File numbering | `FileNumbering` | | Which Part of a show a file names: a Part number, an Air date or an Absolute number. |
-| Scan refusal | `ScanRefusal`, `ScanRefusalCause`, `GoneCounts` | `refused`, `scan_refused`, `too_many_gone`, `empty`, `missing`, `unreadable`, `overlap`, `failed` | Why a scan changed nothing in a Media path; `too_many_gone` and `empty` carry the gone counts. Not a Refusal. |
+| Scan refusal | `ScanRefusal`, `ScanRefusalCause`, `GoneCounts` | `refused`, `scan_refused`, `too_many_gone`, `empty`, `missing`, `unreadable`, `overlap`, `failed` | Why a scan changed nothing in a Media path but not-found marks; `too_many_gone` and `empty` carry the gone counts. Not a Refusal. |
 | Unmatchable | `Unmatchable`, `Unmatched`, `MediaPathUnmatched` | `unmatched`, `reason`, `library_unmatched`, `under`, `waiting` | Why a scan left a file alone. |
 | Unmatched tab | `UnmatchedTab`, `useUnmatched` | `/?unmatched` | The Library's last tab: Titles taken in from disk to pick or not found, and files no Title holds; shown only when it has something. Not the Unmatchable reason. |
 

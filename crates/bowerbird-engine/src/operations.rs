@@ -861,8 +861,9 @@ impl Operation for TitleList {
         many of their Parts are out, how many of those are available, how many are not out \
         yet, the progress of their running Downloads, the `bytes` of their files on disk, the \
         lowest `resolution` among them, `unchecked` (`empty` or `cut_short`) when one of them \
-        is, and whether a running Job is `upgrading` one of their \
-        files. Titles adopted by library_scan are here without a Want. `media_paths` counts \
+        is, `not_found`, how many a refused scan found missing, and \
+        whether a running Job is `upgrading` one of their files. Titles adopted by \
+        library_scan are here without a Want. `media_paths` counts \
         the Titles under each Media path, in order; the input `media_path_id` lists one's; `all` is the \
         total without it.";
     const READ_ONLY: bool = true;
@@ -1072,8 +1073,8 @@ impl Operation for TitleGet {
         (`running_seconds`, `width`, `height`, absent until read), why it was not read \
         (`unchecked`: `disc`, `container`, `cannot_open`, `unreadable`, `empty`, `cut_short` with \
         `declared_bytes`, the size its container says) \
-        and how the Title's Profile \
-        judges it: the `level` it meets and `wants_better`, true when an upgrade is searched \
+        and `not_found`, true while a refused scan found it missing; and how the Title's \
+        Profile judges it: the `level` it meets and `wants_better`, true when an upgrade is searched \
         for, and `unmet`, why it meets no Level; `upgrading` as in title_list, and per served Part in `upgrades` (the Part and the \
         running Job upgrading it).";
     const READ_ONLY: bool = true;

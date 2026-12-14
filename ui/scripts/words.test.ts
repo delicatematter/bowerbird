@@ -18,6 +18,7 @@ import {
   TRACKER_STATE_WORDS,
   levelWords,
   newestFirst,
+  notFoundLabel,
   partWord,
   perHourWithin,
   revisionWord,
@@ -410,4 +411,12 @@ test("an ended Job reads what became of its files (#906)", () => {
     ["In library", "Replaced", "Gone", "In library"],
   );
   assert.equal(jobWord({ state: "failed", stage: "place", placed: "replaced" }, false).word, "Failed");
+});
+
+test("a film's one missing file reads Not found, a show's are counted, none reads nothing", () => {
+  assert.equal(notFoundLabel("film", 1), "Not found");
+  assert.equal(notFoundLabel("film", 2), "2 not found");
+  assert.equal(notFoundLabel("show", 1), "1 not found");
+  assert.equal(notFoundLabel("show", 3), "3 not found");
+  assert.equal(notFoundLabel("show", 0), undefined);
 });

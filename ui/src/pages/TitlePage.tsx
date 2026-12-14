@@ -85,6 +85,8 @@ import {
   sizeLabel,
   newestFirst,
   titleState,
+  NOT_FOUND,
+  notFoundLabel,
 } from "../words";
 import { ProfileSetting } from "../profile-select";
 import { type Frame, framesOf } from "../frames";
@@ -544,6 +546,7 @@ function Facts(props: {
           <dd className="film-state">
             <WantWord want={want} />
             {part && <ReleaseDate part={part} />}
+            <NotFound summary={summary} />
             {part?.state === "skipped" && onWant && (
               <button type="button" onClick={onWant}>
                 Want
@@ -556,6 +559,7 @@ function Facts(props: {
           <dt>State</dt>
           <dd>
             <ShowState summary={summary} />
+            <NotFound summary={summary} />
           </dd>
         </>
       ) : (
@@ -571,6 +575,7 @@ function Facts(props: {
               />
               <ReleaseDate part={part} />
               <UpgradeRelease upgrade={upgrades.get(part.id)} />
+              <NotFound summary={summary} />
               {part.state === "skipped" && onWant && (
                 <button type="button" onClick={onWant}>
                   Want
@@ -866,6 +871,12 @@ function ExtraVideos({ files }: { files: TitleFile[] }) {
   );
 }
 
+/** "3 not found" beside the state while a refused scan left files missing. */
+function NotFound({ summary }: { summary: TitleSummary }) {
+  const label = notFoundLabel(summary.title.kind, summary.not_found);
+  return label ? <span className="muted"> {label}</span> : null;
+}
+
 /** A show nobody wants as a whole: the word its Library card shows, from the same counts. */
 function ShowState({ summary }: { summary: TitleSummary }) {
   const state = titleState(summary);
@@ -1056,6 +1067,7 @@ function Episodes(props: EpisodeProps & { parts: DatedPart[]; want?: WantPart })
                           {fileLabel(file)}
                           <Help text={fileHover(file)} about={fileLabel(file)} />
                           {file.unchecked && ` · ${UNCHECKED_WORD[file.unchecked]}`}
+                          {file.not_found && " · not found"}
                         </span>
                       ))}
                       <UpgradeRelease upgrade={upgrades.get(part.id)} />
@@ -1191,6 +1203,7 @@ function Files({ files }: { files: TitleFile[] }) {
             <tr className="file-path">
               <td colSpan={7}>
                 <code>{file.path}</code>
+                {file.not_found && <span className="muted"> {NOT_FOUND}</span>}
               </td>
             </tr>
           </tbody>

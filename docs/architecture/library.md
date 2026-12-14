@@ -151,10 +151,16 @@
 **Revisit if:** something deletes a live file before committing its replacement.
 
 ### The unmounted-disk guard refuses one Media path, not the scan
-**Chose:** a Media path that is missing or does not read is refused. One that is empty while files are recorded there, or that has more than `max_gone_percent` (default 10) of its recorded files still missing after moved files are followed, is refused unless `confirm_gone` is set. What followed stands under a refusal. A refused Media path changes nothing; the other Media paths are scanned and the refusal is that Media path's `refused`. The operation fails only when every Media path refuses.
+**Chose:** a Media path that is missing or does not read is refused. One that is empty while files are recorded there, or that has more than `max_gone_percent` (default 10) of its recorded files still missing after moved files are followed, is refused unless `confirm_gone` is set. What followed stands under a refusal. A refused Media path changes nothing but its files' not-found marks; the other Media paths are scanned and the refusal is that Media path's `refused`. The operation fails only when every Media path refuses.
 **Over:** failing the whole scan at the first refusal.
 **Because:** an unmounted Media path looks exactly like one whose files were all deleted. Media paths sit on separate disks, so one lost mount must not stop the others' adoption, above all on the timer.
 **Revisit if:** union filesystems with many branches lose one branch (under 10%) unnoticed.
+
+### A file missing under a refusal is marked not found, and nothing reads the mark but pages
+**Chose:** a scan refused `too_many_gone` sets `not_found` on each live file it found missing; one refused `missing` or `empty` sets it on every live file of the Media path, `unreadable` on none. Any scan of the Media path that is not refused clears every mark, and a file that follows elsewhere loses its own. `title_list` and `title_get` count a Title's marked files (`not_found`); no Part state, Want state, Warning or search reads it (#1222).
+**Over:** a stat of every live file whenever `title_list` or `title_get` is served.
+**Because:** the Library list is polled and a show holds hundreds of files, often on a network share, where a hung mount would hang the page. The scan already stats them. A mark only a refusal sets is short-lived: a scan not refused pairs or marks gone in the same pass (#1219).
+**Revisit if:** something other than a scan comes to find files missing and has no scan to run.
 
 ### A refused scan is a Warning about the Media path, kept until a scan succeeds
 **Chose:** a refusal raises one `scan_refused` Warning naming the Media path, not a Title, and no answer: a scan of the Media path that succeeds closes it, and a new cause replaces it. The latest refusal (`ScanRefusal`) and the path refused are kept in `library_scan_refusal` while the Warning is open, written and removed with it; `media_path_list` gives it beside the last good `last_scan`. The refusal is decided and kept under the store's lock, so a scan that succeeds meanwhile cannot be overtaken by it.

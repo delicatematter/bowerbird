@@ -2568,6 +2568,11 @@ export type TitleFile = {
    */
   level: number | null;
   media_path_id: MediaPathId;
+  /**
+   * A refused scan found it missing from its path, and no scan has since found it moved
+   * or marked it gone. No Warning, search or Part state reads it.
+   */
+  not_found?: boolean;
   part_id: PartId;
   path: LibraryPath;
   /** 1, 2, ... for a film stored in several files (cd1, cd2): together they are its file. */
@@ -2664,6 +2669,11 @@ export type TitleSummary = {
    * held yet is only a Want.
    */
   held: boolean;
+  /**
+   * How many of its files a refused scan found missing from their path, until a scan
+   * finds them moved or marks them gone.
+   */
+  not_found: number;
   /** Of `parts_out`, the ones `available`. */
   parts_available: number;
   /** Parts `missing`. */
@@ -3666,6 +3676,11 @@ export type TitleGetOutput = {
   jobs: Job[];
   /** Live media files of the Parts served, by Part. */
   media_files: TitleFile[];
+  /**
+   * How many of its files a refused scan found missing from their path, until a scan
+   * finds them moved or marks them gone.
+   */
+  not_found: number;
   /** Of `parts_out`, the ones `available`. */
   parts_available: number;
   /** Parts `missing`. */

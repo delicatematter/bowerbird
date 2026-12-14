@@ -114,6 +114,15 @@ export function titleRunLabel(changes: { id: string; change: string }[]): string
 /** "1 needs help", "3 need help": Parts in `needs_help`. */
 export const helpLabel = (n: number) => `${n} ${n === 1 ? "needs" : "need"} help`;
 
+/** A file a refused scan found missing from its path. */
+export const NOT_FOUND = "Not found";
+
+/** "Not found" for a film's one file, "3 not found" for a show's or a film's pieces; none at 0. */
+export function notFoundLabel(kind: Kind, n: number): string | undefined {
+  if (n === 0) return undefined;
+  return kind === "film" && n === 1 ? NOT_FOUND : `${n} not found`;
+}
+
 /** A Want's one word; the server's `state` decides which, in this order. */
 export const WANT_STATE_LABEL: Record<WantState, string> = {
   needs_pick: "Needs a pick",

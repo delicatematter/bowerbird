@@ -871,9 +871,36 @@ pub(crate) fn follow(
         }
         row.media_path_id = to_media_path.clone();
         row.path = to.clone();
+        row.not_found = false;
         write(connection, &row)?;
     }
     Ok(true)
+}
+
+/// Marks the Media path's live files at `missing` not found, and clears the mark from every
+/// other file there.
+pub(crate) fn set_not_found(
+    connection: &Connection,
+    media_path_id: &MediaPathId,
+    missing: &HashSet<LibraryPath>,
+) -> Result<(), StoreError> {
+    let paths =
+        serde_json::to_string(&missing.iter().map(LibraryPath::as_str).collect::<Vec<_>>())?;
+    for mut file in read(
+        connection,
+        "SELECT id, body FROM media_file
+         WHERE media_path_id = ?1 AND (json_extract(body, '$.not_found') = 1
+             OR path IN (SELECT value FROM json_each(?2)))",
+        (media_path_id.as_str(), &paths),
+    )? {
+        let live = file.replaced_by.is_none() && file.gone_at.is_none();
+        let not_found = live && missing.contains(&file.path);
+        if file.not_found != not_found {
+            file.not_found = not_found;
+            write(connection, &file)?;
+        }
+    }
+    Ok(())
 }
 
 /// A path whose only rows are gone ones of a removed Title: its file is back on disk.
@@ -987,6 +1014,10 @@ pub struct MediaFile {
     /// For a `cut_short` file: the size its container says the whole file is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub declared_bytes: Option<u64>,
+    /// A refused scan found it missing from its path, and no scan has since found it moved
+    /// or marked it gone. No Warning, search or Part state reads it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub not_found: bool,
 }
 
 /// An adopted file is never verified; this records only whether its container is one
@@ -1033,6 +1064,7 @@ fn record_piece(
         header: file.header,
         judged_bytes: file.judged_bytes,
         declared_bytes: None,
+        not_found: false,
     };
     write(connection, &recorded)?;
     Ok(recorded.id)
@@ -1394,6 +1426,18 @@ mod tests {
     use bowerbird_store::testing;
 
     use super::*;
+
+    /// A row stored before `not_found` existed still reads: the store is frozen at 4ae39ba5.
+    #[test]
+    fn a_media_file_stored_without_not_found_decodes() {
+        let body = r#"{"id":"media_file_0VdiXxKILCbPcajs4","part_id":"part_0VdiXxKH7oSf2u4qy",
+            "media_path_id":"movies","path":"Night Ferry (2003)/Night.Ferry.2003.720p.HDTV.x264-GRP.mkv",
+            "bytes":0,"quality":{"source":"tv","resolution":"720p","modifier":null,"codec":"h264",
+            "hdr":null,"audio":null,"size":null},"revision":{"version":1,"repack":false},
+            "unchecked":null,"added_at":"2026-12-13T20:45:35Z","piece":null}"#;
+        let file: MediaFile = decode("media_file", "media_file_a", body).unwrap();
+        assert!(!file.not_found);
+    }
 
     #[tokio::test]
     async fn title_list_sums_each_file_once_and_reads_unknown_as_lowest() {
