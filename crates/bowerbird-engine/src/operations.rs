@@ -496,13 +496,13 @@ impl Operation for FeedList {
 #[serde(deny_unknown_fields)]
 pub struct WantSetInput {
     pub want_id: WantId,
-    /// The Profile to look for; its Title keeps it after the Want is gone.
+    /// The Profile to look for; its Title keeps it if the Want is cancelled.
     pub profile_id: ProfileId,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct WantSetOutput {
-    /// As it is now; a fulfilled one as it ended.
+    /// As it is now.
     pub want: Want,
     #[serde(flatten)]
     pub changed: Changed,

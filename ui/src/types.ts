@@ -3914,7 +3914,7 @@ export type WantSetOutput = {
   jobs: Job[];
   /** Why a new Profile searched nothing; null when it searched or the Profile stayed. */
   not_searched: NotSearched | null;
-  /** As it is now; a fulfilled one as it ended. */
+  /** As it is now. */
   want: Want;
 };
 
@@ -4685,7 +4685,7 @@ export type WantSearchInput = {
 };
 
 export type WantSetInput = {
-  /** The Profile to look for; its Title keeps it after the Want is gone. */
+  /** The Profile to look for; its Title keeps it if the Want is cancelled. */
   profile_id: ProfileId;
   want_id: WantId;
 };
