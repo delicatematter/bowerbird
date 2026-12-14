@@ -31,10 +31,10 @@ Bowerbird removes no folder under a Media path but a Job's own Unpack folder. It
 In Shadow (invariant 7) nothing Shadow starts writes into a Media path. These writes stay, each for work an Active run left: placing, retiring and the Unpack folder of a download added while Active; the start's removal of a crash's placing files and Unpack folders.
 
 ### Retire checks in the transaction, deletes after the commit
-**Chose:** `guard::clear` runs in the transaction that records the new file, before the old row is marked; the file is deleted once that commits, and only if its inode and resolved folder are unchanged.
+**Chose:** `guard::clear` runs in the transaction that records the new file, before the old row is marked; the file is deleted once that commits, before the store's lock is let go, and only if its inode and resolved folder are unchanged.
 **Over:** deleting inside the transaction.
-**Because:** a crash after the commit leaves the old file on disk with its row replaced, never neither file. A crash before the commit reruns Place, which finds its own file at the destination.
-**Revisit if:** orphaned old files show up in practice; a scan could list replaced rows still on disk.
+**Because:** a crash after the commit leaves the old file on disk with its row replaced, never neither file; the next scan adopts it as a new file beside the upgrade's (#1328). So does a file the guard keeps because another row of the Title shares it. A crash before the commit reruns Place, which finds its own file at the destination.
+**Revisit if:** orphaned old files show up in practice.
 
 ### The same file is found by inode, among rows of the same name
 **Chose:** before deleting, every live row whose file name matches ignoring ASCII case is stat'ed; one with the same inode of another Title refuses, of the same Title keeps the file.

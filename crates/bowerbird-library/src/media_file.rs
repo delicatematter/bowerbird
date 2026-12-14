@@ -762,13 +762,33 @@ pub fn relink(
     Ok(left)
 }
 
-/// Every path the Media path has a row for, gone and replaced ones too.
+/// Every path the Media path has a row for, gone ones too. A path only replaced rows hold
+/// is not known: the upgrade deleted that file, so one found there is new (#1328).
 pub fn known_paths(
     connection: &Connection,
     media_path_id: &MediaPathId,
 ) -> Result<HashSet<LibraryPath>, StoreError> {
-    let mut statement =
-        connection.prepare("SELECT DISTINCT path FROM media_file WHERE media_path_id = ?1")?;
+    let mut statement = connection.prepare(
+        "SELECT DISTINCT path FROM media_file
+         WHERE media_path_id = ?1 AND json_extract(body, '$.replaced_by') IS NULL",
+    )?;
+    let rows = statement.query_map([media_path_id.as_str()], |row| {
+        row.get::<_, String>(0).map(LibraryPath::new)
+    })?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
+/// The Media path's paths that only replaced rows hold.
+pub fn replaced_paths(
+    connection: &Connection,
+    media_path_id: &MediaPathId,
+) -> Result<HashSet<LibraryPath>, StoreError> {
+    let mut statement = connection.prepare(
+        "SELECT DISTINCT path FROM media_file
+         WHERE media_path_id = ?1 AND json_extract(body, '$.replaced_by') IS NOT NULL
+         EXCEPT SELECT path FROM media_file
+         WHERE media_path_id = ?1 AND json_extract(body, '$.replaced_by') IS NULL",
+    )?;
     let rows = statement.query_map([media_path_id.as_str()], |row| {
         row.get::<_, String>(0).map(LibraryPath::new)
     })?;
@@ -956,7 +976,7 @@ pub(crate) fn followable(
 /// Moves the rows `ids` of the file at `from` to `to`, bringing gone ones back: the same
 /// rows, so the Part, quality, revision, judged size and header stay. A gone row's Part
 /// that is `skipped` or `missing` is `available` again. `false`, changing nothing, when
-/// a row is no longer at `from` or was replaced, or `to` has a row.
+/// a row is no longer at `from` or was replaced, or `to` has a row not replaced.
 pub(crate) fn follow(
     connection: &Connection,
     ids: &[MediaFileId],
@@ -981,6 +1001,7 @@ pub(crate) fn follow(
                 want::set_part_state(connection, &row.part_id, PartState::Available)?;
             }
         }
+        make_room(connection, to_media_path, to, &row.part_id)?;
         row.media_path_id = to_media_path.clone();
         row.path = to.clone();
         row.not_found = false;
@@ -1040,9 +1061,28 @@ pub(crate) fn is_known(
     media_path_id: &MediaPathId,
     path: &LibraryPath,
 ) -> Result<bool, StoreError> {
-    let mut statement =
-        connection.prepare("SELECT 1 FROM media_file WHERE media_path_id = ?1 AND path = ?2")?;
+    let mut statement = connection.prepare(
+        "SELECT 1 FROM media_file WHERE media_path_id = ?1 AND path = ?2
+             AND json_extract(body, '$.replaced_by') IS NULL",
+    )?;
     Ok(statement.exists((media_path_id.as_str(), path.as_str()))?)
+}
+
+/// Deletes the Part's replaced row at `path`, for a file recorded there now: the table holds
+/// one row per path and Part. The upgrading Job keeps the replaced file as it was.
+/// #1403: `job::replaced_after` still reads the deleted row, so that Job's file reads Gone.
+fn make_room(
+    connection: &Connection,
+    media_path_id: &MediaPathId,
+    path: &LibraryPath,
+    part_id: &PartId,
+) -> Result<(), StoreError> {
+    connection.execute(
+        "DELETE FROM media_file WHERE media_path_id = ?1 AND path = ?2 AND part_id = ?3
+             AND json_extract(body, '$.replaced_by') IS NOT NULL",
+        (media_path_id.as_str(), path.as_str(), part_id),
+    )?;
+    Ok(())
 }
 
 /// A file just put in a Library.
@@ -1139,7 +1179,8 @@ pub(crate) fn unchecked_on_disk(path: &LibraryPath) -> Option<Unchecked> {
 }
 
 /// The Part's row already at the path is taken over: the Placement replaced its file. A
-/// multi-episode file is recorded once for each Part it holds.
+/// replaced row there gives way to a new id instead. A multi-episode file is recorded once
+/// for each Part it holds.
 pub fn record(connection: &Connection, file: &NewMediaFile) -> Result<MediaFileId, StoreError> {
     record_piece(connection, file, None)
 }
@@ -1149,6 +1190,7 @@ fn record_piece(
     file: &NewMediaFile,
     piece: Option<u32>,
 ) -> Result<MediaFileId, StoreError> {
+    make_room(connection, &file.media_path_id, &file.path, &file.part_id)?;
     let taken_over: Option<MediaFileId> = connection
         .query_row(
             "SELECT id FROM media_file WHERE media_path_id = ?1 AND path = ?2 AND part_id = ?3",

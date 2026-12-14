@@ -263,8 +263,8 @@ impl Operation for LibraryAdopt {
 
 /// Records a file whose Title and Parts are already known, as Radarr or Sonarr recorded
 /// them: each Part goes `available` and the path leaves the unmatched list. `None`,
-/// changing nothing, when the Media path has any row at the path, gone or replaced ones too, so
-/// what a person or a scan decided about it stands.
+/// changing nothing, when the Media path has a row at the path that is not replaced, gone
+/// ones too, so what a person or a scan decided about it stands.
 pub fn adopt_known(
     connection: &Connection,
     media_path_id: &MediaPathId,

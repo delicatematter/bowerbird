@@ -138,6 +138,12 @@
 **Because:** Sonarr or Radarr can replace a file under the same name, and a Shadow pick waiting for a new file then waited forever. The walk already stats each file, so the check costs nothing, and only a changed file is opened. A tag edit changes mtime and keeps the video, and no record holds an mtime. The table keeps one row per path and Part, so the old record lives on only as the Event's snapshot. What it cannot catch: a replacement of exactly the same byte size.
 **Revisit if:** same-size replacements turn up, or a page needs a file's history at one path.
 
+### A path only replaced rows hold is not known
+**Chose:** an upgrade's replaced row keeps its path but does not make the path known. A file found there is new: measured, and adopted under a new id, or followed by a moved record. A replaced row of another Part stays. One of the same Part is deleted, because the table holds one row per path and Part. A path that was known when the scan started and was replaced during it is left out (#1328).
+**Over:** reviving the replaced row under its old id; a table that allows two rows per path and Part.
+**Because:** Sonarr, Radarr or a person can put a file back where an upgrade deleted one, and it was never adopted. Its Part then held a file Bowerbird did not know, and a Shadow pick for it waited forever. A new id keeps Job ids such as `shadowed_over` from taking the new file for the old one. A deleted replaced row loses nothing: the upgrading Job's `replaced_files` and `release_placed` keep the file as it was. A two-row table needs a migration, and the store has none.
+**Revisit if:** something besides `job::replaced_after` reads replaced rows as history; that one reads an earlier Job's file as Gone once its row is deleted (#1403).
+
 ### A Job that finds a file missing runs a whole scan first
 **Chose:** before a placement, and before a removal that deletes, a live file of the Title not at its path starts one `library_scan` of its Media path (every Media path when the missing files span several), awaited; then the Job reads the records again. A file still not found, gone or under a refused scan, is treated as gone: a placement does not join a folder no longer on disk, and the removal names it in `files_not_found`. A removed Title's `file_gone` Warnings close, and so does one whose Parts a placement gives a file again. A removal plan does not scan.
 **Over:** pairing only the Title's own missing files, outside a scan.
@@ -157,10 +163,10 @@
 **Revisit if:** a person wants a show's other episodes upgraded while one file's Warning waits.
 
 ### A scan decides what is gone under the store's lock
-**Chose:** the walk's missing files are checked again in the store call that commits the scan: only a path a live row still holds and that is still `NotFound` is gone, and the unmounted-disk guard counts those.
-**Over:** skipping Parts held by a running Job; a per-Title lock between scans and placements.
-**Because:** a placement retires the file it replaces in the commit that records the new one and deletes the old file only after, so under the one connection's lock a replaced file is either on disk or no longer live. That covers every writer, not just Jobs, and keeps the library crate off the engine's tables. The re-check stats only the few missing files while holding the lock.
-**Revisit if:** something deletes a live file before committing its replacement.
+**Chose:** the walk's missing files are checked again in the store call that commits the scan: only a path a live row still holds and that is still `NotFound` is gone, and the unmounted-disk guard counts those. A placement deletes the file it replaced in the store call that commits the replacement, after the commit.
+**Over:** skipping Parts held by a running Job; a per-Title lock between scans and placements; deleting after the store's lock is let go.
+**Because:** under the one connection's lock a replaced file is no longer live, and it is off disk unless the guard kept it. A delete after the lock let a scan see the replaced file still on disk at a path no live row holds, adopt it, and then raise a false `file_gone` for a file Bowerbird deleted itself. That covers every writer, not just Jobs, and keeps the library crate off the engine's tables. The re-check stats only the few missing files while holding the lock, and the delete stats and removes only the replaced files.
+**Revisit if:** something deletes a live file before committing its replacement, or a delete on a slow mount holds the lock too long.
 
 ### A file being placed is left to its placement
 **Chose:** a Job writes each destination to table `in_flight` before anything is placed there; the transaction that records the Job's next transition, placed or ended, forgets them all. The scan's commit, under the store's lock, leaves out every path in flight, and following a moved file never moves a record onto one (#1275, #1285).

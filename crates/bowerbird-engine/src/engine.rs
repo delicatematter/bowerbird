@@ -2233,6 +2233,11 @@ impl Engine {
                 let applied =
                     job::apply(&transaction, &job, transition, Some(&library_config), now)?;
                 transaction.commit()?;
+                // After the commit and before the lock is let go: see library.md, "A scan
+                // decides what is gone under the store's lock".
+                for cleared in &applied.retired {
+                    delete_cleared(cleared);
+                }
                 Ok(Some(applied))
             })
             .await?;
@@ -2248,11 +2253,6 @@ impl Engine {
         }
         self.started(applied.started.iter());
         self.inner.bus.nudge(Nudge::Job { job_id });
-        // Only after the commit: see library.md, "A scan decides what is gone under the
-        // store's lock".
-        for cleared in applied.retired {
-            delete_cleared(cleared).await;
-        }
         if title.kind == Kind::Film
             && let Some(file) = applied.upgraded.first()
         {
@@ -4904,6 +4904,9 @@ impl Engine {
                 };
                 logged.push(bowerbird_store::event_log::append(&transaction, &event)?);
                 transaction.commit()?;
+                for file in &cleared {
+                    delete_cleared(file);
+                }
                 Ok(Ok((title, files, cleared, kept, logged, true)))
             })
             .await??;
@@ -4915,9 +4918,6 @@ impl Engine {
             1 => "removed · 1 file deleted".to_owned(),
             n => format!("removed · {n} files deleted"),
         });
-        for file in cleared {
-            delete_cleared(file).await;
-        }
         Ok(TitleRemoval {
             title,
             files: u32::try_from(files.len()).unwrap_or(u32::MAX),
@@ -6122,21 +6122,13 @@ fn short_of(release: &Release, files: &[DownloadFile]) -> Option<String> {
 }
 
 /// The row already says replaced or gone; a file left behind is logged, not retried.
-async fn delete_cleared(cleared: Cleared) {
-    let deleted = tokio::task::spawn_blocking(move || {
-        let deleted = guard::delete(&cleared);
-        (cleared, deleted)
-    })
-    .await;
-    match deleted {
-        Ok((cleared, Ok(true))) => {
-            tracing::info!(path = %cleared.path().display(), "removed a media file");
-        }
-        Ok((_, Ok(false))) => {}
-        Ok((cleared, Err(error))) => {
+fn delete_cleared(cleared: &Cleared) {
+    match guard::delete(cleared) {
+        Ok(true) => tracing::info!(path = %cleared.path().display(), "removed a media file"),
+        Ok(false) => {}
+        Err(error) => {
             tracing::warn!(path = %cleared.path().display(), %error, "removing a media file");
         }
-        Err(error) => tracing::error!(%error, "removing a media file"),
     }
 }
 

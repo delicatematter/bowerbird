@@ -520,6 +520,7 @@ impl LibraryScan {
                     &id,
                     &media_path,
                     walked,
+                    &known,
                     missing,
                     options,
                     started,
@@ -946,16 +947,19 @@ fn unmatched_page(
 
 /// The walk's `missing` paths count as gone only if, under the store's lock, a live row
 /// still holds each and it is still off disk. A placement retires the file it replaces in
-/// the commit that records the new one and deletes the old file after, so under the lock
-/// a replaced file is either on disk or no longer live: never gone, warned about, or
-/// counted toward refusing the Media path.
+/// the commit that records the new one and deletes the old file under the same lock, so a
+/// replaced file is never gone, warned about, or counted toward refusing the Media path.
+/// A walked file at a path `known` at the scan's start that only replaced rows hold now
+/// was replaced during the walk: it is left out, and a file the guard kept is adopted by
+/// the next scan.
 #[allow(clippy::too_many_arguments, reason = "one scan's parts, passed once")]
 fn commit_scan(
     connection: &mut Connection,
     bus: &EventBus,
     media_path_id: &MediaPathId,
     media_path: &Path,
-    walked: Walked,
+    mut walked: Walked,
+    known: &HashSet<LibraryPath>,
     missing: Vec<LibraryPath>,
     options: ScanOptions,
     started: Instant,
@@ -983,6 +987,8 @@ fn commit_scan(
         }
         return Err(Stopped::Recorded(refusal));
     }
+    let replaced = media_file::replaced_paths(connection, media_path_id)?;
+    walked.leave_out_replaced(&(&replaced & known));
     let adoption = record_scan(
         connection,
         bus,
@@ -1500,6 +1506,19 @@ impl Walked {
         if left_out > 0 {
             tracing::debug!(media_path = %media_path_id, left_out, "a scan left files being placed to their placement");
         }
+    }
+
+    /// Drops walked files at `paths`.
+    fn leave_out_replaced(&mut self, paths: &HashSet<LibraryPath>) {
+        self.films.retain(|film| {
+            !film_paths(&film.path, film.pieces.as_deref()).any(|path| paths.contains(&path))
+        });
+        for show in &mut self.shows {
+            show.episodes
+                .retain(|episode| !paths.contains(&episode.path));
+        }
+        self.unmatched
+            .retain(|unmatched| !paths.contains(&unmatched.path));
     }
 
     /// Every video walked, with its size.
@@ -2082,10 +2101,16 @@ mod tests {
             .unwrap()
     }
 
-    /// An upgrade that lands while a scan walks: the old file was there for the walk,
-    /// then the placement replaced it and deleted it before the scan commits.
+    /// An upgrade that lands while a scan walks: the old file was there for the walk, then
+    /// the placement replaced it, and deleted it or kept it, before the scan commits.
     #[tokio::test]
     async fn a_file_an_upgrade_replaced_during_the_scan_is_not_gone() {
+        for deleted in [true, false] {
+            an_upgrade_during_the_scan(deleted).await;
+        }
+    }
+
+    async fn an_upgrade_during_the_scan(deleted: bool) {
         let dir = tempfile::tempdir().unwrap();
         let media_path = dir.path().join("films");
         let old = "Dune (2021)/Dune (2021) [HDTV-720p].mkv";
@@ -2098,8 +2123,13 @@ mod tests {
 
         let media_path_id = MediaPathId::new("films");
         let id = media_path_id.clone();
-        let recorded = store
-            .call(move |connection| media_file::live_paths(connection, &id))
+        let (recorded, known) = store
+            .call(move |connection| {
+                Ok((
+                    media_file::live_paths(connection, &id)?,
+                    media_file::known_paths(connection, &id)?,
+                ))
+            })
             .await
             .unwrap();
         let walked = walk(&media_path, entries(&media_path).unwrap());
@@ -2125,10 +2155,11 @@ mod tests {
             })
             .await
             .unwrap();
-        fs::remove_file(media_path.join(old)).unwrap();
+        if deleted {
+            fs::remove_file(media_path.join(old)).unwrap();
+        }
 
         let missing = missing_from_disk(&media_path, recorded);
-        assert_eq!(missing, [LibraryPath::new(old)], "the walk saw it go");
         let mut events = bus.subscribe();
         let options = ScanOptions {
             max_gone: 10,
@@ -2144,6 +2175,7 @@ mod tests {
                     &media_path_id,
                     &media_path,
                     walked,
+                    &known,
                     missing,
                     options,
                     Instant::now(),
@@ -2153,6 +2185,11 @@ mod tests {
             .unwrap()
             .unwrap();
         assert!(gone.is_empty(), "{gone:?}");
+        let live = store
+            .call(|connection| media_file::live_paths(connection, &MediaPathId::new("films")))
+            .await
+            .unwrap();
+        assert_eq!(live, [LibraryPath::new(new)], "deleted {deleted}");
         assert_eq!(
             part_states(&store, &[part_id]).await,
             [PartState::Available]
@@ -2289,6 +2326,51 @@ mod tests {
             part_states(&store, &[film_part]).await,
             [PartState::Available]
         );
+    }
+
+    /// #1328: an upgrade's file renamed back to the path of the file it replaced keeps its
+    /// record. The replaced row there gives way: one row per path and Part.
+    #[tokio::test]
+    async fn a_file_renamed_to_a_replaced_files_path_keeps_its_record() {
+        let dir = tempfile::tempdir().unwrap();
+        let films = dir.path().join("films");
+        let old = "Dune (2021)/Dune (2021) [HDTV-720p].mkv";
+        let new = "Dune (2021)/Dune (2021) [Bluray-1080p].mkv";
+        touch(&films, old, 1000);
+        let store = store_in(dir.path());
+        let media_paths = [("films", films.clone())];
+        let scan = scanner(&store, &media_paths, Pictures::default());
+        scan.scan(LibraryScanInput::default()).await.unwrap();
+        let upgraded = store
+            .call(move |connection| {
+                let part_id: PartId =
+                    connection.query_row("SELECT part_id FROM media_file", [], |row| row.get(0))?;
+                let file = media_file::NewMediaFile {
+                    part_id: part_id.clone(),
+                    media_path_id: MediaPathId::new("films"),
+                    path: LibraryPath::new(new),
+                    bytes: 2000,
+                    quality: Default::default(),
+                    revision: Default::default(),
+                    unchecked: None,
+                    judged_bytes: None,
+                    header: Default::default(),
+                };
+                let id = media_file::record(connection, &file)?;
+                media_file::retire(connection, &part_id, &id)?;
+                Ok(id)
+            })
+            .await
+            .unwrap();
+        fs::remove_file(films.join(old)).unwrap();
+        touch(&films, new, 2000);
+
+        fs::rename(films.join(new), films.join(old)).unwrap();
+        scan.scan(LibraryScanInput::default()).await.unwrap();
+        let after: Vec<_> = (files(&store).await.into_iter())
+            .map(|(id, path, bytes, _)| (id, path, bytes))
+            .collect();
+        assert_eq!(after, [(upgraded.to_string(), old.to_owned(), 2000)]);
     }
 
     async fn listed(store: &Store) -> Vec<String> {

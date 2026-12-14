@@ -23,7 +23,7 @@ use bowerbird_core::plugin::{
     ClientDownloadId, DestinationPath, DownloadFile, IndexerProtocol, Placed, PlacementMethod,
     Placer, Retire, SourcePath, StorageProbe,
 };
-use bowerbird_core::{OperationError, PartState, Release};
+use bowerbird_core::{Mode, OperationError, PartState, Release};
 use bowerbird_engine::{
     Engine, EngineSettings, Indexers, Job, JobState, Plugins, StepOutcome, StepResult,
 };
@@ -261,6 +261,97 @@ async fn an_upgrade_of_a_film_in_pieces_replaces_every_piece() {
     assert_eq!(read(&lib.path(format!("films/{NEW_PATH}"))), NEW);
     assert_eq!(lib.live().await, [format!("films:{NEW_PATH}")]);
     assert_eq!(lib.state(&part).await, PartState::Available);
+}
+
+/// #1328: an upgrade deletes the old file, and its row keeps the path. A file put back
+/// there is new: a scan adopts it under a new id, and it ends a Shadow pick waiting for
+/// the Part.
+#[tokio::test]
+async fn a_file_put_back_where_an_upgrade_deleted_one_is_new() {
+    for pick_waits in [false, true] {
+        let lib = lib(|_| Vec::new(), false);
+        let (title, part) = lib.film("Dune", 2021).await;
+        lib.write(&format!("films/{OLD_PATH}"), OLD);
+        let old = lib.row("films", OLD_PATH, &part).await;
+        lib.write("downloads/dune.mkv", NEW);
+        let (job, steps) = lib
+            .upgrade(&title, "Dune.2021", &["downloads/dune.mkv"])
+            .await;
+        assert_eq!(job.state, JobState::Succeeded, "{steps:#?}");
+        assert!(!lib.path(format!("films/{OLD_PATH}")).exists());
+
+        // Shadow, under a Profile that wants more than the 1080p file placed: the Feed's
+        // 2160p Release is the pick.
+        let shadow = if pick_waits {
+            let feed = FakeFeed::new(true);
+            feed.publish([release_from("fake", "Dune.2021.2160p.WEB-DL-GROUP")]);
+            let plugins = Plugins {
+                indexers: common::indexers(vec![("fake", feed)]),
+                profiles: common::profiles(serde_json::json!({"up": {
+                    "levels": [{ "resolution": "2160p" }, { "resolution": "1080p" }],
+                    "choose_after": "0s",
+                }})),
+                ..lib.plugins()
+            };
+            let library = lib.library_config.clone();
+            let engine = lib.engine_as(Mode::Shadow, lib.settings(), plugins, library);
+            let now = common::now();
+            engine.follow(now).await;
+            engine.tick_at(now).await.unwrap();
+            engine.tick_at(now + 60).await.unwrap();
+            let (picks, state) = newest_job(&lib).await;
+            assert_eq!((picks, state.as_str()), (1, "running"));
+            Some(engine)
+        } else {
+            None
+        };
+        let engine = shadow.as_ref().unwrap_or(&lib.engine);
+
+        lib.write(&format!("films/{OLD_PATH}"), OLD);
+        engine.scan_library().await.unwrap().unwrap();
+        assert_eq!(
+            lib.live().await,
+            [format!("films:{NEW_PATH}"), format!("films:{OLD_PATH}")],
+            "pick_waits {pick_waits}"
+        );
+        let at_old: Vec<MediaFileId> = lib
+            .store
+            .call(|c| {
+                let mut statement = c.prepare("SELECT id FROM media_file WHERE path = ?1")?;
+                let rows = statement.query_map([OLD_PATH], |r| r.get(0))?;
+                Ok(rows.collect::<Result<Vec<_>, _>>()?)
+            })
+            .await
+            .unwrap();
+        assert_eq!(at_old.len(), 1);
+        assert_ne!(at_old[0], old, "a new id, not the replaced row's");
+        assert_eq!(lib.state(&part).await, PartState::Available);
+
+        if let Some(engine) = &shadow {
+            engine.tick_at(common::now() + 120).await.unwrap();
+            assert_eq!(newest_job(&lib).await, (1, "cancelled".into()));
+        }
+    }
+}
+
+/// How many Shadow picks were recorded, and the newest Job's state.
+async fn newest_job(lib: &Lib) -> (i64, String) {
+    lib.store
+        .call(|c| {
+            let picks = c.query_row(
+                "SELECT count(*) FROM event WHERE name = 'release_shadowed'",
+                [],
+                |r| r.get(0),
+            )?;
+            let state = c.query_row(
+                "SELECT json_extract(body, '$.state') FROM job ORDER BY id DESC",
+                [],
+                |r| r.get(0),
+            )?;
+            Ok((picks, state))
+        })
+        .await
+        .unwrap()
 }
 
 #[tokio::test]
