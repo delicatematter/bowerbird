@@ -796,7 +796,7 @@ impl Engine {
         tracing::debug!(
             asked = ids.len(),
             listed = answer.as_ref().ok().map(HashMap::len),
-            error = answer.as_ref().err().map(|error| error.kind.as_str()),
+            "exception.type" = answer.as_ref().err().map(|error| error.kind.as_str()),
             took_ms = started.elapsed().as_millis(),
             "polled the download client"
         );
@@ -5145,7 +5145,7 @@ impl Engine {
             replacing,
             method = placed.as_ref().ok().map(|placed| placed.method.as_str()),
             fell_back = placed.as_ref().ok().map(|placed| placed.fell_back.len()),
-            error = placed.as_ref().err().map(|error| error.kind.as_str()),
+            "exception.type" = placed.as_ref().err().map(|error| error.kind.as_str()),
             "placed a file"
         );
         let error = match placed {
