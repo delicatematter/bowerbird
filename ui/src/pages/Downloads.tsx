@@ -4,7 +4,7 @@ import { Empty, ErrorBox, Loading, Pager, useLoad, usePage } from "../common";
 import { liveSummary, rereadsDownloadList, useNow } from "../live";
 import { Link } from "../router";
 import type { ClientState, DownloadListOutput, DownloadSummary } from "../types";
-import { CLIENT_STATE_WORDS, DOWNLOAD_WORDS, type Tone, percent, pillClass, seedingWords, sizeLabel, timeLabel } from "../words";
+import { CLIENT_STATE_WORDS, DOWNLOAD_WORDS, type Tone, nameAndYear, percent, pillClass, seedingWords, sizeLabel, timeLabel } from "../words";
 
 const CLIENT_TONE: Partial<Record<ClientState, Tone>> = { off: "off", refused: "trouble" };
 
@@ -72,8 +72,7 @@ function Row({ download, seeding }: { download: DownloadSummary; seeding: boolea
         {title ? (
           <>
             <Link to={`/titles/${title.id}`}>
-              {title.name}
-              {title.year != null && ` (${title.year})`}
+              {nameAndYear(title.name, title.year)}
             </Link>
             <code className="release cell-note">{download.name}</code>
           </>

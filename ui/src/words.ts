@@ -99,6 +99,14 @@ export const specialsLast = <T extends { season: number | null }>(groups: T[]) =
   ...groups.filter((group) => group.season === 0),
 ];
 
+/** `name` without a trailing "(2018)" that repeats `year`: a source adds it to tell namesakes apart. */
+export const withoutYear = (name: string, year?: number | null) =>
+  year != null && name.endsWith(` (${year})`) ? name.slice(0, -` (${year})`.length).trimEnd() : name;
+
+/** "Heat (1995)": the year once, though the name may carry it already. */
+export const nameAndYear = (name: string, year?: number | null) =>
+  year != null ? `${withoutYear(name, year)} (${year})` : name;
+
 /** "1 episode", "4 releases": every count says what it counts. */
 export const countOf = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 

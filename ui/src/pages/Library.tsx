@@ -34,6 +34,7 @@ import {
   sizeLabel,
   titleState,
   unmatchedWords,
+  withoutYear,
 } from "../words";
 import { countedFrames } from "../frames";
 import { tagOf } from "../placement-rules";
@@ -425,7 +426,7 @@ function Card({ summary }: { summary: TitleSummary }) {
           <Poster name={title.name} url={title.poster} />
         </div>
         <div className="card-body">
-          <span className="card-name">{title.name}</span>
+          <span className="card-name">{withoutYear(title.name, title.year)}</span>
           <span className="card-meta">
             <KindTag kind={title.kind} />
             {title.year != null ? <span className="figure">{title.year}</span> : "Year unknown"}

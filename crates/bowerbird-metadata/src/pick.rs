@@ -2,7 +2,7 @@ use std::collections::HashSet;
 use std::time::Duration;
 
 use bowerbird_core::plugin::{MetadataSource, TitleMetadata, TitleQuery};
-use bowerbird_core::title::{comparable, split_qualifier};
+use bowerbird_core::title::{comparable, name_and_year, split_qualifier};
 use bowerbird_core::{ErrorKind, Namesakes, OperationError, Title};
 use bowerbird_library::FilesName;
 
@@ -408,8 +408,8 @@ pub async fn find_adopted(
                 Ok((theirs, true)) if !theirs.metadata.ids.shares_any(&near.metadata.ids) => {
                     let reason = format!(
                         "{}: Near match; files' name finds {}",
-                        label(&near.metadata),
-                        label(&theirs.metadata)
+                        name_and_year(&near.metadata.name, near.metadata.year),
+                        name_and_year(&theirs.metadata.name, theirs.metadata.year)
                     );
                     return Err(needs_pick(reason, vec![near.metadata, theirs.metadata]));
                 }
@@ -418,7 +418,7 @@ pub async fn find_adopted(
                 Err(miss) if miss.needs_pick => {
                     let reason = format!(
                         "{}: Near match; files' name: {}",
-                        label(&near.metadata),
+                        name_and_year(&near.metadata.name, near.metadata.year),
                         miss.reason
                     );
                     let candidates = std::iter::once(near.metadata).chain(miss.candidates);
@@ -436,7 +436,7 @@ pub async fn find_adopted(
     {
         let reason = format!(
             "{}: Near match, lacks {} of {} episodes on disk, S{season:02}E{episode:02} first",
-            label(&matched.metadata),
+            name_and_year(&matched.metadata.name, matched.metadata.year),
             unlisted.len(),
             on_disk.len(),
         );
@@ -496,16 +496,6 @@ async fn by_files(
             ..second
         }),
         found => found,
-    }
-}
-
-/// "Name (Year)", as a person tells results apart.
-fn label(result: &TitleMetadata) -> String {
-    match result.year {
-        Some(year) if split_qualifier(&result.name).is_none() => {
-            format!("{} ({year})", result.name)
-        }
-        _ => result.name.clone(),
     }
 }
 

@@ -32,6 +32,7 @@ import {
   pillClass,
   shortTimeLabel,
   timeLabel,
+  withoutYear,
 } from "../words";
 
 const PAGE = 100;
@@ -136,7 +137,7 @@ function Row({ row, theirs, now }: { row: CompareRow; theirs: string; now: numbe
   const pairs = pairLines(row.ours, row.theirs);
   const name = (
     <>
-      {row.name ?? row.theirs[0]?.release}
+      {row.name != null ? withoutYear(row.name, row.year) : row.theirs[0]?.release}
       {row.year != null && <span className="muted"> ({row.year})</span>}
       {row.parts && <span className="muted"> {row.parts}</span>}
     </>

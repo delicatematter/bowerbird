@@ -17,7 +17,7 @@ import type {
   Unmatched,
 } from "./types";
 import { type UnmatchedCounts, unmatchedAddress } from "./unmatched-tab";
-import { kindWord, UNMATCHABLE_SHORT, isShow } from "./words";
+import { kindWord, nameAndYear, UNMATCHABLE_SHORT, isShow } from "./words";
 
 const KINDS: Kind[] = ["film", "show"];
 
@@ -264,7 +264,7 @@ function folderOf(path: string): string {
 }
 
 function PickRow({ attempt }: { attempt: MatchAttempt }) {
-  const read = `${attempt.name}${attempt.year != null ? ` (${attempt.year})` : ""}`;
+  const read = nameAndYear(attempt.name, attempt.year);
   return (
     <li className="disk-file">
       <AttemptPick
@@ -310,8 +310,7 @@ export function AttemptPick({ attempt, head }: { attempt: MatchAttempt; head: Re
       </div>
       {filling ? (
         <p className="muted" role="status">
-          Filling in {picked?.name}
-          {picked?.year != null && ` (${picked.year})`}…
+          Filling in {picked && nameAndYear(picked.name, picked.year)}…
         </p>
       ) : searching ? (
         <TitleSearch

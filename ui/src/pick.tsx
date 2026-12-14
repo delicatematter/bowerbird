@@ -2,6 +2,7 @@
 import { KindTag, Poster } from "./common";
 import { Link } from "./router";
 import type { Found, TitleMetadata } from "./types";
+import { withoutYear } from "./words";
 
 export function Candidates(props: { found: Found[]; onPick: (title: TitleMetadata) => void; ownTitleId?: string }) {
   const { found, onPick, ownTitleId } = props;
@@ -13,7 +14,7 @@ export function Candidates(props: { found: Found[]; onPick: (title: TitleMetadat
             <Poster name={title.name} url={title.poster} small />
             <span className="result-words">
               <span>
-                <span className="card-name">{title.name}</span>{" "}
+                <span className="card-name">{withoutYear(title.name, title.year)}</span>{" "}
                 <span className="muted">({title.year ?? "year unknown"})</span> <KindTag kind={title.kind} />
               </span>
               {title.original_name && <span className="muted">Originally “{title.original_name}”</span>}

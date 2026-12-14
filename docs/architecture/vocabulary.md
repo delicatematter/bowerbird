@@ -22,7 +22,7 @@ Columns: the term as prose uses it, the Rust type, and the `snake_case` form for
 | Tag | `Tag`, `TagOrigin`, `TitleTag`, `Title::tags` | `tag`, `tags`, `origin`, `tag_list`, `tag_add`, `tag_remove`, `tag_added`, `tag_removed` | A plain lowercase word about a Title (`standup`, `1990s`), words joined by `-`; its origin is `classifier`, `added` (by a person, an agent, an Import or a scan) or `removed`. Not a setting's Origin. |
 | Classifier | `bowerbird_core::tag::classify`, `TitleFacts` | `facts` | What gives a Title its Tags from its Kind, year and metadata facts. The Kind gives only `film` or `show`. |
 | Alias | `Title::aliases`, `TitleMetadata::aliases` | `aliases` | Another name a Title is known by, in Latin script, including a name it had before the source renamed it; a Release under any of them is the Title's. |
-| Qualifier | `title::split_qualifier` | | The year or country in brackets a source adds to tell same-named Titles apart ("Copper Street (US)"); optional in a release name, which must not give another. |
+| Qualifier | `title::split_qualifier`, `title::without_year`, `title::name_and_year`; UI `withoutYear`, `nameAndYear` | | The year or country in brackets a source adds to tell same-named Titles apart ("Copper Street (US)"); optional in a release name, which must not give another. |
 | Part | `Part`, `PartId` | `part`, `part_id` | One thing to acquire: the film itself, or one episode. |
 | Kind | `Kind` | `kind` | What sort of media a Title is, `film` or `show`; supplies parsing and naming. A show's Numbering comes from its Tags. |
 | Season | `PartGroup`, `DatedPart`, `TitleSeason` | `season`, `seasons` | A number on a Part of a show; `0` holds specials. `PartGroup` is a season in `want_get`, `TitleSeason` one in `title_get`. |

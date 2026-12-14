@@ -27,6 +27,7 @@ import {
   WARNING_ANSWER_LABEL,
   episodesLabel,
   errorWords,
+  nameAndYear,
   partNumbers,
   warningAnswerLabel,
   warningWord,
@@ -397,7 +398,7 @@ export function WarningLines() {
 function titleWords(warning: Warning): string {
   const { title } = warning;
   if (!title) return "";
-  return `${title.name}${title.year != null ? ` (${title.year})` : ""}`;
+  return nameAndYear(title.name, title.year);
 }
 
 /** The subject in words: "Severance (2022) S01E02", "TMDB", a Tracker or a Media path. */

@@ -18,7 +18,7 @@ import { Link, redirect, useLocation } from "../router";
 import { SearchLink } from "../search";
 import type { DownloadProgress, JobListOutput, WantDetail, WantListOutput, WantSort, WantState } from "../types";
 import { SHOWN, SORTS, addressOf, filterOf, statesOf, type Shown } from "../wants-filter";
-import { WANT_STATE_LABEL } from "../words";
+import { WANT_STATE_LABEL, withoutYear } from "../words";
 
 /** The queue: what is pending or on its way. A Want opens its own page; the Library is only what is held. */
 const PAGE = 50;
@@ -157,7 +157,7 @@ function WantRow({ want, downloads }: { want: WantDetail; downloads: DownloadPro
   return (
     <tr>
       <td className="name">
-        <Link to={`/wants/${want.id}`}>{title.name}</Link>{" "}
+        <Link to={`/wants/${want.id}`}>{withoutYear(title.name, title.year)}</Link>{" "}
         <span className="name-year">
           {title.year != null && <span className="muted">({title.year}) </span>}
           <KindTag kind={title.kind} />

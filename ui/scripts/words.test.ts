@@ -18,6 +18,7 @@ import {
   jobWord,
   TRACKER_STATE_WORDS,
   levelWords,
+  nameAndYear,
   newestFirst,
   notFoundLabel,
   partWord,
@@ -44,6 +45,7 @@ import {
   WARNING_CLOSED_LABEL,
   WARNING_KIND_LABEL,
   warningWord,
+  withoutYear,
 } from "../src/words.ts";
 
 test("a Span reads as the server reads it, and the rest is refused naming the form", () => {
@@ -468,5 +470,15 @@ test("a film's one missing file reads Not found, a show's are counted, none read
   assert.equal(notFoundLabel("show", 1), "1 not found");
   assert.equal(notFoundLabel("show", 3), "3 not found");
   assert.equal(notFoundLabel("show", 0), undefined);
+});
+
+// #572: a source may name a show "The Quiet Harbor (2018)" to tell it from an older namesake.
+test("a name that carries its year shows the year once", () => {
+  assert.equal(nameAndYear("The Quiet Harbor (2018)", 2018), "The Quiet Harbor (2018)");
+  assert.equal(nameAndYear("The Quiet Harbor", 2018), "The Quiet Harbor (2018)");
+  assert.equal(nameAndYear("The Quiet Harbor (2015)", 2018), "The Quiet Harbor (2015) (2018)");
+  assert.equal(nameAndYear("The Quiet Harbor (2018)", null), "The Quiet Harbor (2018)");
+  assert.equal(withoutYear("The Quiet Harbor (2018)", 2018), "The Quiet Harbor");
+  assert.equal(withoutYear("The Quiet Harbor (UK)", 2018), "The Quiet Harbor (UK)");
 });
 

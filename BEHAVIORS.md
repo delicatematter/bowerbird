@@ -35,10 +35,10 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Tests: `a_film_is_in_the_library_wanted_or_absent`; `titles_filter_page_and_count`
   - Code: `want::fulfill`; Held in `want::titles` (#340)
   - Mutated: audited with 1.6
-- **1.9** One search field on every page finds a film or show by name as you type. It looks first among what Bowerbird already knows, then on the metadata source. One you have or asked for opens its page. Asking for a new one starts on the profile you last asked with, or 4k-preferred if you never asked. Changing the profile of something you already have does not change that starting profile.
-  - Tests: `each_user_starts_on_4k_then_their_own_last_pick`
+- **1.9** One search field on every page finds a film or show by name as you type. It looks first among what Bowerbird already knows, then on the metadata source. One you have or asked for opens its page. Asking for a new one starts on the profile you last asked with, or 4k-preferred if you never asked. Changing the profile of something you already have does not change that starting profile. A film or show shows its year once, on every page, even when the metadata source's name already ends in it.
+  - Tests: `each_user_starts_on_4k_then_their_own_last_pick`; `a_name_and_year_shows_the_year_once`; `ui/scripts/words.test.ts`
   - Waits on #456: the search field
-  - Code: `SearchBar` (`ui/src/search.tsx`), `title_search` `local`
+  - Code: `SearchBar` (`ui/src/search.tsx`), `title_search` `local`; `withoutYear`, `nameAndYear` (`ui/src/words.ts`)
 - **1.10** The library shows only films and shows with a file on disk. One you asked for with nothing arrived yet shows only among your requests. It joins the library when its first file arrives, and leaves when its last file is gone.
   - Tests: `titles_filter_page_and_count`
   - Code: `want::IN_LIBRARY` in `want::titles` (#340)
@@ -270,8 +270,8 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Waits on #456: the rest
 - **8.10** A library folder must exist and be readable when it is added or moved. It may not lie inside another library folder or overlap Bowerbird's own folders. Such a setup is refused. A drive that comes to overlap later is not scanned, and nothing on it is written or deleted.
   - Tests: `a_media_path_overlapping_an_own_folder_or_another_media_path_is_refused`; `nothing_is_placed_in_a_media_path_that_now_overlaps_an_own_folder`
-- **8.11** Bowerbird never renames or moves what is already in your library. A new file joins the folder its film or show already has. A folder Bowerbird creates always carries the year, as in `Title (Year)`. It also carries the film or show's id when another shares its name and year and is listed before it. An upgrade or removal of a file that was moved acts on it where it is now.
-  - Tests: `existing_folders_are_kept_and_new_ones_have_the_year`; `only_a_later_namesake_gets_an_id_and_it_reads_back`; `an_upgrade_replaces_a_moved_file_where_it_is_now`; `a_removal_deletes_a_moved_file_where_it_is_now`; `a_deleted_file_is_upgraded_as_none_and_a_removal_names_it_files_not_found`; `an_upgrade_whose_scan_is_refused_goes_on_as_for_a_gone_file`
+- **8.11** Bowerbird never renames or moves what is already in your library. A new file joins the folder its film or show already has. A folder Bowerbird creates always carries the year, as in `Title (Year)`. The year is there once, even when the metadata source's name ends in it. It also carries the film or show's id when another shares its name and year and is listed before it. An upgrade or removal of a file that was moved acts on it where it is now.
+  - Tests: `existing_folders_are_kept_and_new_ones_have_the_year`; `a_name_that_carries_its_year_gets_it_once`; `only_a_later_namesake_gets_an_id_and_it_reads_back`; `an_upgrade_replaces_a_moved_file_where_it_is_now`; `a_removal_deletes_a_moved_file_where_it_is_now`; `a_deleted_file_is_upgraded_as_none_and_a_removal_names_it_files_not_found`; `an_upgrade_whose_scan_is_refused_goes_on_as_for_a_gone_file`
   - Code: `naming::placed_path` (`bowerbird-library/src/naming.rs`); `Engine::find_moved` (`bowerbird-engine/src/engine.rs`)
   - Mutated: year not required; existing folder not kept; no scan before placing (the old folder is made again and the moved copy stays); no scan before a removal (the moved file stays, named not found); a folder no longer on disk still joined
 - **8.12** After the first account is made, Bowerbird asks where the media is and when to first look at it. The library fills at that time. You can skip this step and find it again later. The import step can start Bowerbird in Shadow, which keeps the Radarr and Sonarr given there. A setup that does not choose runs Active.

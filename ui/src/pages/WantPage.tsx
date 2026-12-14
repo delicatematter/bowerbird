@@ -50,10 +50,12 @@ import {
   episodeCode,
   episodesLabel,
   isShow,
+  nameAndYear,
   partNumbers,
   scopeLabel,
   shortTimeLabel,
   timeLabel,
+  withoutYear,
 } from "../words";
 import { MediaPathValue, touchesTitle } from "./TitlePage";
 import { WarningItem } from "./Warnings";
@@ -110,7 +112,7 @@ export function WantPage({ wantId }: { wantId: string }) {
         </Link>
         <div>
           <h1>
-            <Link to={titlePath}>{title.name}</Link>
+            <Link to={titlePath}>{withoutYear(title.name, title.year)}</Link>
           </h1>
           <p className="meta">
             <KindTag kind={title.kind} />
@@ -341,8 +343,7 @@ function MatchPicker({ want, onMatched }: { want: Want; onMatched: () => void })
           <dl className="fields">
             <dt>Searched</dt>
             <dd>
-              {title.name}
-              {title.year != null && ` (${title.year})`}
+              {nameAndYear(title.name, title.year)}
             </dd>
             <dt>Found</dt>
             <dd>{countOf(0, title.kind)}</dd>

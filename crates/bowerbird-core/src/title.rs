@@ -158,6 +158,22 @@ pub fn split_qualifier(name: &str) -> Option<(&str, Option<u16>)> {
     Some((bare.trim_end(), year))
 }
 
+/// `name` without a trailing " (2018)" that repeats `year`, to sit beside the year.
+pub fn without_year(name: &str, year: Option<u16>) -> &str {
+    match split_qualifier(name) {
+        Some((bare, Some(named))) if Some(named) == year => bare,
+        _ => name,
+    }
+}
+
+/// "Heat (1995)": the year once, though the source's name may carry it already.
+pub fn name_and_year(name: &str, year: Option<u16>) -> String {
+    match year {
+        Some(year) => format!("{} ({year})", without_year(name, Some(year))),
+        None => name.to_owned(),
+    }
+}
+
 /// A Title's ids in outside databases. Indexers search by them, so a match does not
 /// hang on how a name is spelled.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
@@ -295,7 +311,7 @@ fn ascii_spelling(c: char) -> Option<&'static str> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Kind, Numbering, comparable, split_qualifier};
+    use super::{Kind, Numbering, comparable, name_and_year, split_qualifier};
     use crate::plugin::TitleFacts;
     use crate::tag::{Tag, classify};
 
@@ -397,6 +413,24 @@ mod tests {
             "Copper (US) Street",
         ] {
             assert_eq!(split_qualifier(name), None, "{name}");
+        }
+    }
+
+    #[test]
+    fn a_name_and_year_shows_the_year_once() {
+        let cases = [
+            ("Quiet Harbor (2018)", Some(2018), "Quiet Harbor (2018)"),
+            ("Quiet Harbor", Some(2018), "Quiet Harbor (2018)"),
+            (
+                "Quiet Harbor (2015)",
+                Some(2018),
+                "Quiet Harbor (2015) (2018)",
+            ),
+            ("Quiet Harbor (US)", Some(2018), "Quiet Harbor (US) (2018)"),
+            ("Quiet Harbor (2018)", None, "Quiet Harbor (2018)"),
+        ];
+        for (name, year, said) in cases {
+            assert_eq!(name_and_year(name, year), said, "{name}");
         }
     }
 

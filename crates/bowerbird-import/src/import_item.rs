@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Component, Path, PathBuf};
 
 use bowerbird_core::id::{MediaPathId, ProfileId, TitleId};
+use bowerbird_core::title::name_and_year;
 use bowerbird_core::{
     Event, ExternalIds, FileNumbering, Kind, Library, LibraryPath, LoggedEvent, PartNumber,
     PartState, Scope, Tag, TagOrigin, Title, WantState, date,
@@ -323,10 +324,7 @@ fn holders(connection: &Connection, files: &[FoundFile]) -> Result<Vec<Title>, S
 
 /// `Name (2009) · tvdb 7`, as a person tells one Title from another.
 fn described(title: &Title) -> String {
-    let mut said = title.name.clone();
-    if let Some(year) = title.year {
-        said.push_str(&format!(" ({year})"));
-    }
+    let mut said = name_and_year(&title.name, title.year);
     let ExternalIds {
         tmdb_id,
         imdb_id,

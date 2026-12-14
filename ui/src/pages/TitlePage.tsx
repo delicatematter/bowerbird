@@ -87,6 +87,8 @@ import {
   titleState,
   NOT_FOUND,
   notFoundLabel,
+  nameAndYear,
+  withoutYear,
 } from "../words";
 import { ProfileSetting } from "../profile-select";
 import { type Frame, framesOf } from "../frames";
@@ -202,7 +204,7 @@ export function TitlePage(props: { titleId: string; onTab: (lit: LitTab) => void
           <Poster name={title.name} url={title.poster} />
         </div>
         <div>
-          <h1>{title.name}</h1>
+          <h1>{withoutYear(title.name, title.year)}</h1>
           <p className="meta">
             <KindTag kind={title.kind} />
             {title.year != null ? <span className="figure">{title.year}</span> : "Year unknown"}
@@ -362,8 +364,7 @@ function Unmatched({ title }: { title: Title }) {
       <p className="want-line">
         <StatePill state="needs_pick" label="Not found" />
         <span className="muted">
-          Searched: {attempt.name}
-          {attempt.year != null && ` (${attempt.year})`}
+          Searched: {nameAndYear(attempt.name, attempt.year)}
         </span>
       </p>
     );
@@ -769,8 +770,7 @@ function Remove({ title, wanted }: { title: Title; wanted: boolean }) {
     <div className="remove">
       {plan ? (
         <Confirm as="div" back="Keep it" busy={busy} onBack={confirm.back}>
-          Remove {title.name}
-          {title.year != null && ` (${title.year})`}?{" "}
+          Remove {nameAndYear(title.name, title.year)}?{" "}
           {plan.files === 0
             ? "No files on disk."
             : plan.deletes_files

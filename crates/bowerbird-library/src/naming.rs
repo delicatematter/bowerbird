@@ -5,6 +5,8 @@ use bowerbird_core::{
     LibraryPath, Modifier, ParsedRelease, Part, Quality, Resolution, Source, Title,
 };
 
+use bowerbird_core::title::without_year;
+
 use crate::folder_id;
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -38,7 +40,9 @@ pub fn placed_path(
     let Some(part) = parts.first() else {
         return Err(NamingError(format!("no Part of {} to name", title.name)));
     };
+    // An episode file carries no year, so it keeps the name whole.
     let name = clip(&safe(&title.name), TITLE_BYTES).to_owned();
+    let bare = clip(&safe(without_year(&title.name, title.year)), TITLE_BYTES).to_owned();
     let year = title.year.map(|year| year.to_string()).unwrap_or_default();
     let quality = quality_name(parsed.quality).unwrap_or_default();
     let padded = |n: Option<u32>| n.map(|n| format!("{n:02}")).unwrap_or_default();
@@ -51,7 +55,7 @@ pub fn placed_path(
             padded(part.season),
             episode_numbers(parts).unwrap_or_default()
         ),
-        None => format!("{name} ({year}) [{quality}]"),
+        None => format!("{bare} ({year}) [{quality}]"),
     };
     let file = format!("{}.{extension}", tidy(&file)?);
     let folder = match existing {
@@ -70,7 +74,7 @@ pub fn placed_path(
         }
         None => {
             let id = folder_id::suffix(title).unwrap_or_default();
-            format!("{}{id}", tidy(&format!("{name} ({year})"))?)
+            format!("{}{id}", tidy(&format!("{bare} ({year})"))?)
         }
     };
     if let Some(season) = part.season {
@@ -226,6 +230,28 @@ mod tests {
         assert_eq!(
             special.unwrap().as_str(),
             "Severance (2022)/Season 00/Severance - S00E03 [WEBDL-1080p].mkv"
+        );
+    }
+
+    /// A source may put the year in the name to tell namesakes apart (#572).
+    #[test]
+    fn a_name_that_carries_its_year_gets_it_once() {
+        let parsed = ShowParser.parse("Quiet.Harbor.2018.S01E02.1080p.WEB-DL.DDP5.1.H.264-GROUP");
+        let show = Title {
+            kind: Kind::Show,
+            ..title("Quiet Harbor (2018)", Some(2018))
+        };
+        let path = placed_path(&show, &[&part(Some(1), Some(2))], &parsed, "mkv", None);
+        assert_eq!(
+            path.unwrap().as_str(),
+            "Quiet Harbor (2018)/Season 01/Quiet Harbor (2018) - S01E02 [WEBDL-1080p].mkv"
+        );
+        let parsed = FilmParser.parse("Quiet.Harbor.2018.1080p.BluRay.x264-GROUP");
+        let film = title("Quiet Harbor (2018)", Some(2018));
+        let path = placed_path(&film, &[&part(None, None)], &parsed, "mkv", None);
+        assert_eq!(
+            path.unwrap().as_str(),
+            "Quiet Harbor (2018)/Quiet Harbor (2018) [Bluray-1080p].mkv"
         );
     }
 

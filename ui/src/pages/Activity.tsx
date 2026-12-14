@@ -32,6 +32,7 @@ import {
   episodeCode,
   episodesLabel,
   jobWord,
+  nameAndYear,
   pillClass,
   partNumbers,
   scanWords,
@@ -484,8 +485,7 @@ function JobRow({ job }: { job: JobSummary }) {
 function TitleName({ title, to }: { title: Title; to?: string }) {
   return (
     <Link to={to ?? `/titles/${title.id}`}>
-      {title.name}
-      {title.year != null && ` (${title.year})`}
+      {nameAndYear(title.name, title.year)}
     </Link>
   );
 }

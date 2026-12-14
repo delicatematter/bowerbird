@@ -13,7 +13,7 @@ use bowerbird_core::plugin::{
     TitleMetadata, Unchecked,
 };
 use bowerbird_core::tag::classify;
-use bowerbird_core::title::comparable;
+use bowerbird_core::title::{comparable, name_and_year};
 use bowerbird_core::{
     AbsoluteNumbers, Announced, Caller, Choosing, CollectedRelease, Event, EventBus, ExternalIds,
     FileNumbering, Judged, Kind, LoggedEvent, Missed, Namesakes, NotSearched, Part, PartActivity,
@@ -1266,10 +1266,7 @@ pub fn rematch(
         )));
     }
     refuse_match(&transaction, &record, metadata, SameBy::IdOrName)?;
-    let was = match record.year {
-        Some(year) => format!("{} ({year})", record.name),
-        None => record.name.clone(),
-    };
+    let was = name_and_year(&record.name, record.year);
     record.year = metadata.year;
     record.ids = metadata.ids.clone();
     record.poster = None;

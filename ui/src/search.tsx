@@ -49,6 +49,7 @@ import {
   kindWord,
   errorWords,
   isShow,
+  withoutYear,
 } from "./words";
 
 const FOCUS = "bowerbird:focus-search";
@@ -451,7 +452,7 @@ function ResultRow(props: { id: string; row: Row; active: boolean; added?: Added
           <Poster name={title.name} url={title.poster} small />
           <span className="result-words">
             <span>
-              <span className="card-name">{title.name}</span>{" "}
+              <span className="card-name">{withoutYear(title.name, title.year)}</span>{" "}
               <span className="muted">({title.year ?? "year unknown"})</span> <KindTag kind={title.kind} />
             </span>
             {!known && title.original_name && title.original_name !== title.name && (
@@ -476,7 +477,7 @@ function FoundFailed(props: { error: OperationError; name: string; year?: number
       <div className="actions">
         {(["film", "show"] as Kind[]).map((kind) => (
           <button key={kind} type="button" onClick={() => props.onPick({ kind, name, year })}>
-            Add “{name}”{year ? ` (${year})` : ""} as {kindWord(kind).toLowerCase()}
+            Add “{withoutYear(name, year)}”{year ? ` (${year})` : ""} as {kindWord(kind).toLowerCase()}
           </button>
         ))}
       </div>
@@ -543,7 +544,7 @@ export function AddDialog(props: {
         <div className="dialog-head">
           <Poster name={pick.name} url={pick.poster} small />
           <div>
-            <h2>{pick.name}</h2>
+            <h2>{withoutYear(pick.name, pick.year)}</h2>
             <p className="meta">
               <KindTag kind={kind} />
               {pick.year != null ? <span className="figure">{pick.year}</span> : "Year unknown"}
