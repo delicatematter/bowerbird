@@ -33,7 +33,7 @@ jobs:
     # ci-image.yml builds it, and the PR that changes its inputs pins the new tag@digest
     # here, in image.yml and in advisories.yml (docs/architecture/ci.md).
     container:
-      image: ghcr.io/delicatematter/bowerbird-ci:66b12c2f58572d54@sha256:0c325d81007e654c202360920343abef2395c7cf7126c704feb937d1c4973013
+      image: ghcr.io/delicatematter/bowerbird-ci:188ac3d80d231535@sha256:fa3ed2fff131bb916ab0a9910d0221ae59edd381f6fa2d95105bbf3aa59601b2
       credentials:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}
@@ -85,6 +85,10 @@ jobs:
       - name: cargo deny
         if: ${{ !cancelled() }}
         run: cargo deny --locked check
+
+      - name: cargo machete
+        if: ${{ !cancelled() }}
+        run: cargo machete
 
       - name: cargo clippy
         if: ${{ !cancelled() }}

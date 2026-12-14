@@ -11,6 +11,8 @@ RUSTUP_VERSION=1.29.3
 RUSTUP_SHA256=b1c8cb14e30889e7e2999e6b69e62d9e9b9ffc0f4df8180564d306d9680e6c55
 DENY_VERSION=0.22.3
 DENY_SHA256=f035cdae94653ba549241b4ef9e442b35649e9f7f5c1ee462381571763a9ff8c
+MACHETE_VERSION=v0.10.1
+MACHETE_SHA256=785d381985140ffa172246d82089adeb7f2eb9c774d961c48f77a4494023afb5
 # Assembles and pushes images without Docker (image.yml, ci-image.yml).
 CRANE_VERSION=v0.22.1
 CRANE_SHA256=0ab7a1d6932a213aed964ce97666c3077fe691c8606413674a8b3e0b9ec4cda0
@@ -23,9 +25,8 @@ fetch() { # fetch <url> <sha256> <file>
 
 # gcc + libc6-dev: host build scripts and proc-macros link with `cc`.
 # musl-tools: musl-gcc, which cc-rs uses for the musl target's C code.
-# age: tests/start.rs opens a Secret with the real CLI.
 apt-get update -qq
-apt-get install -y -qq --no-install-recommends gcc libc6-dev musl-tools file age
+apt-get install -y -qq --no-install-recommends gcc libc6-dev musl-tools file
 apt-get clean
 rm -rf /var/lib/apt/lists/*
 
@@ -48,6 +49,10 @@ rm -rf "$RUSTUP_HOME/downloads" "$RUSTUP_HOME/tmp"
 fetch "https://github.com/EmbarkStudios/cargo-deny/releases/download/$DENY_VERSION/cargo-deny-$DENY_VERSION-x86_64-unknown-linux-musl.tar.gz" "$DENY_SHA256" "$tmp/deny.tgz"
 tar -xzf "$tmp/deny.tgz" -C "$CARGO_HOME/bin" --strip-components=1 --no-same-owner \
   "cargo-deny-$DENY_VERSION-x86_64-unknown-linux-musl/cargo-deny"
+
+fetch "https://github.com/bnjbvr/cargo-machete/releases/download/$MACHETE_VERSION/cargo-machete-$MACHETE_VERSION-x86_64-unknown-linux-musl.tar.gz" "$MACHETE_SHA256" "$tmp/machete.tgz"
+tar -xzf "$tmp/machete.tgz" -C "$CARGO_HOME/bin" --strip-components=1 --no-same-owner \
+  "cargo-machete-$MACHETE_VERSION-x86_64-unknown-linux-musl/cargo-machete"
 
 fetch "https://github.com/google/go-containerregistry/releases/download/$CRANE_VERSION/go-containerregistry_Linux_x86_64.tar.gz" "$CRANE_SHA256" "$tmp/crane.tgz"
 tar -xzf "$tmp/crane.tgz" -C /usr/local/bin --no-same-owner crane
