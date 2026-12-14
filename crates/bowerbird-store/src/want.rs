@@ -335,7 +335,7 @@ pub fn new_want_users(
 
 /// [`add`] in the caller's transaction, for `title_id` when given rather than the Title
 /// `input` names, adding `tags`; publish the Events after commit.
-pub(crate) fn add_in(
+pub fn add_in(
     transaction: &Connection,
     input: NewWant,
     title_id: Option<TitleId>,
@@ -1883,22 +1883,54 @@ fn change_scope(
     by: &str,
 ) -> Result<Rescoped, StoreError> {
     let transaction = connection.transaction()?;
-    let before = get(&transaction, id)?;
-    let scope = fitted(before.title.kind, &scope_of(&before.scope))?;
-    let (unskipped, skipped) = set_scope(&transaction, id, &scope, today, moves)?;
-    let want = get(&transaction, id)?;
-    if before.scope == scope && unskipped.is_empty() && skipped.is_empty() {
+    let (rescoped, logged) = change_scope_in(&transaction, id, scope_of, today, moves, by)?;
+    if !rescoped.changed || commit == Commit::Plan {
         // Dropping the transaction rolls it back.
-        return Ok(Rescoped {
+        return Ok(rescoped);
+    }
+    transaction.commit()?;
+    publish(bus, logged);
+    Ok(rescoped)
+}
+
+/// [`widen`] in the caller's transaction, answering the Events to publish after commit:
+/// none when the Want already had that Scope and no Part moved.
+pub fn widen_in(
+    transaction: &Connection,
+    id: &WantId,
+    asked: &Scope,
+    today: &str,
+    by: &str,
+) -> Result<Vec<LoggedEvent>, StoreError> {
+    let widened = |before: &Scope| before.widened(asked);
+    let (_, logged) = change_scope_in(transaction, id, widened, today, Moves::Unskip, by)?;
+    Ok(logged)
+}
+
+fn change_scope_in(
+    transaction: &Connection,
+    id: &WantId,
+    scope_of: impl FnOnce(&Scope) -> Scope,
+    today: &str,
+    moves: Moves,
+    by: &str,
+) -> Result<(Rescoped, Vec<LoggedEvent>), StoreError> {
+    let before = get(transaction, id)?;
+    let scope = fitted(before.title.kind, &scope_of(&before.scope))?;
+    let (unskipped, skipped) = set_scope(transaction, id, &scope, today, moves)?;
+    if before.scope == scope && unskipped.is_empty() && skipped.is_empty() {
+        let unchanged = Rescoped {
             want: before,
             unskipped,
             skipped,
             fulfilled: false,
             changed: false,
-        });
+        };
+        return Ok((unchanged, Vec::new()));
     }
+    let want = get(transaction, id)?;
     let mut logged = vec![event_log::append(
-        &transaction,
+        transaction,
         &Event::WantRescoped {
             by: by.to_owned(),
             want,
@@ -1906,22 +1938,16 @@ fn change_scope(
             skipped: skipped.clone(),
         },
     )?];
-    let fulfilled = fulfil(&transaction, &want_title(&transaction, id)?)?;
+    let fulfilled = fulfil(transaction, &want_title(transaction, id)?)?;
     let rescoped = Rescoped {
-        want: snapshot(&transaction, id, &fulfilled)?,
+        want: snapshot(transaction, id, &fulfilled)?,
         unskipped,
         skipped,
         fulfilled: count_fulfilled(&fulfilled) > 0,
         changed: true,
     };
-    if commit == Commit::Plan {
-        // Dropping the transaction rolls it back.
-        return Ok(rescoped);
-    }
     logged.extend(fulfilled);
-    transaction.commit()?;
-    publish(bus, logged);
-    Ok(rescoped)
+    Ok((rescoped, logged))
 }
 
 fn want_title(connection: &Connection, id: &WantId) -> Result<TitleId, StoreError> {

@@ -18,9 +18,11 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::Mutex;
 
 use crate::arr::{ApiKey, Arr, ArrAccess, Listed};
-use crate::import_item::{ImportCounts, MediaPaths, SkippedItem, find_files, import_item};
+use crate::import_item::{
+    ImportCounts, MediaPaths, SkippedItem, find_files, import_item, want_scope,
+};
 use crate::import_source::ImportSource;
-use crate::monitored::SourceItem;
+use crate::monitored::{SourceFile, SourceItem};
 use crate::root_folder::{RootFolderFound, RootFolders};
 use crate::source_profile::ProfileMapped;
 
@@ -114,7 +116,7 @@ pub struct SourceFound {
     /// Films or shows.
     pub titles: u32,
     pub files: u32,
-    /// Monitored with something it has no file of.
+    /// Monitored: gets its one Want.
     pub wanted: u32,
     /// Files under no Media path of the Library.
     pub outside: u32,
@@ -228,7 +230,7 @@ impl Shared {
         };
         let changed = counts.titles_added
             + counts.wants_added
-            + counts.titles_set
+            + counts.never_upgrade
             + counts.files_adopted
             + counts.files_moved
             + counts.tags_added;
@@ -239,7 +241,7 @@ impl Shared {
                 shows: counts.shows,
                 titles_added: counts.titles_added,
                 wants_added: counts.wants_added,
-                titles_set: counts.titles_set,
+                titles_set: counts.never_upgrade,
                 files_adopted: counts.files_adopted,
                 files_outside: counts.files_outside,
                 tags_added: counts.tags_added,
@@ -374,7 +376,7 @@ pub struct ImportCheck(Arc<Shared>);
 impl Operation for ImportCheck {
     const NAME: &'static str = "import_check";
     const DESCRIPTION: &'static str = "Read a Radarr, a Sonarr or both and count what an \
-        import would find: films or shows, files, those monitored with something missing, \
+        import would find: films or shows, files, those monitored that get a Want, \
         files under no Media path of the Library, each root folder with the Media path it matches, \
         and each quality profile in use with the Profile its items take and how they differ. \
         Changes nothing anywhere; the API key is used for this call only and never kept.";
@@ -407,18 +409,13 @@ impl Operation for ImportCheck {
                 let item = item?;
                 folders.extend(item.root_folder.clone());
                 counts.files += count(item.files.len());
-                let outside = item.files.iter();
-                counts.outside += count(
-                    outside
-                        .filter(|f| media_paths.locate(&f.path).is_none())
-                        .count(),
-                );
-                let wanted = item.monitored
-                    && match &item.show {
-                        None => !item.has_file,
-                        Some(show) => !show.wanted_parts().is_empty(),
-                    };
-                counts.wanted += u32::from(wanted);
+                let outside: Vec<SourceFile> = (item.files.iter())
+                    .filter(|f| media_paths.locate(&f.path).is_none())
+                    .cloned()
+                    .collect();
+                counts.outside += count(outside.len());
+                let held_inside = item.files.len() > outside.len();
+                counts.wanted += u32::from(want_scope(&item, &outside, held_inside).is_some());
             }
             counts.root_folders = root_folders.found(folders.iter().map(PathBuf::as_path));
             match arr.source() {
@@ -438,10 +435,10 @@ impl Operation for ImportRun {
         Library, once: each film and show becomes a Title with its ids, the files it has \
         under a Media path are adopted where they lie (a file under no Media path is counted and \
         listed, never moved), its tags become Tags, its root folder's Media path becomes its pick \
-        unless it has one, and what it monitors and has no file of becomes a Want under the \
-        Profile its quality profile maps to (profile_id when it has none, or one that allows \
-        nothing with a resolution); held with nothing missing, the Title takes that Profile, and \
-        unmonitored, never upgrade. A Title a scan made for the same files takes the ids rather \
+        unless it has one, and each monitored film or show gets its one Want, its Scope what the \
+        source monitors, under the Profile its quality profile maps to (profile_id when it has \
+        none, or one that allows nothing with a resolution); a Title with a Want widens it, a \
+        cancelled one stays cancelled; unmonitored and held, never upgrade. A Title a scan made for the same files takes the ids rather \
         than a second being made; a file a scan put on a Title of other ids moves to the right \
         one (files_moved). Nothing is written to Radarr or Sonarr. Answers at once; import_get \
         shows its counts as it goes, and each film or show skipped with its reason. \

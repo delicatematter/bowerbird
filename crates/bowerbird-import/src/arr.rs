@@ -463,12 +463,13 @@ mod tests {
     use std::path::Path;
 
     use bowerbird_core::plugin::{TitleFacts, TitleMetadata};
-    use bowerbird_core::{EventBus, Scope, Selection};
-    use bowerbird_store::want;
+    use bowerbird_core::{EventBus, Library, Scope, Selection};
+    use bowerbird_store::{StoreError, want};
 
     use bowerbird_core::id::{MediaPathId, ProfileId};
 
     use super::*;
+    use crate::import_item::{FoundFile, ImportCounts, MediaPaths};
     use crate::root_folder::RootFolders;
     use axum::http::StatusCode;
     use axum::response::IntoResponse as _;
@@ -608,7 +609,7 @@ mod tests {
         );
     }
 
-    /// Sonarr's daily and anime series come in as shows with that Tag, which a refresh keeps.
+    /// Sonarr's daily and anime series come in as shows with that Tag, which a match keeps.
     #[tokio::test]
     async fn a_daily_and_an_anime_series_import_as_shows_with_the_tag() {
         let sonarr = arr(ImportSource::Sonarr).await;
@@ -654,7 +655,9 @@ mod tests {
                     };
                     let bus = EventBus::default();
                     let day = "2026-12-13";
-                    want::refresh_title(connection, &bus, &title.id, &metadata, day)?;
+                    // Each is monitored, so its Want takes the first match.
+                    let held = want::of_title(connection, &title.id)?.expect("its Want");
+                    want::match_title(connection, &bus, &held.id, &metadata, None, day, None)?;
                     let title = want::title(connection, &title.id)?;
                     let tag = title.numbering().tag().map(|tag| tag.as_str().to_owned());
                     numbered.push((title.name, title.kind, tag));
@@ -707,14 +710,12 @@ mod tests {
         // Paper Town: season 2 monitored with none of its episodes, season 3 whole.
         let paper_town = monitoring(30);
         assert_eq!(paper_town.scope(&BTreeSet::new()), chosen(&[3]));
-        assert!(paper_town.wanted_parts().is_empty());
         assert_eq!(shows[&30].files.len(), 10);
 
         // Quiet Office: season 2 monitored but none of its episodes, none held; season 3
         // not aired; an episode of a season 4 the series does not list.
         let quiet_office = monitoring(89);
         assert_eq!(quiet_office.scope(&BTreeSet::new()), chosen(&[3]));
-        assert!(quiet_office.wanted_parts().is_empty());
 
         // The Nightly Example: 5 of season 2's 8 episodes, chosen one by one.
         let nightly = monitoring(189).scope(&BTreeSet::new());
@@ -733,8 +734,6 @@ mod tests {
             specials: false,
         };
         assert_eq!(lie.scope(&BTreeSet::new()), all);
-        let missing: Vec<u32> = lie.wanted_parts().iter().map(|p| p.season).collect();
-        assert_eq!(missing, [2, 3, 3, 4]);
         assert_eq!(shows[&238].files.len(), 13);
         // Its files outside every Media path: only those four are asked for.
         let files = shows[&238].files.iter();
@@ -743,7 +742,8 @@ mod tests {
             panic!("chosen by episode");
         };
         assert!(seasons.is_empty());
-        assert_eq!(parts, lie.wanted_parts());
+        let seasons: Vec<u32> = parts.iter().map(|part| part.season).collect();
+        assert_eq!(seasons, [2, 3, 3, 4]);
 
         // Flatmates: not monitored; two files each hold two episodes.
         let flatmates = &shows[&224];
@@ -789,6 +789,111 @@ mod tests {
                 "Example HD 5 1080p",
                 "Example Ultra 2 4k",
             ]
+        );
+    }
+
+    /// `find_files` without the disk: under `/movies` or `/tv`, and the rest.
+    fn located(item: &SourceItem) -> (Vec<FoundFile>, Vec<SourceFile>) {
+        let library: Library = serde_json::from_value(serde_json::json!({
+            "media_paths": [{"id": "movies", "path": "/movies"}, {"id": "tv", "path": "/tv"}],
+        }))
+        .unwrap();
+        let media_paths = MediaPaths::of(Some(&library));
+        let (mut found, mut outside) = (Vec::new(), Vec::new());
+        for file in &item.files {
+            match media_paths.locate(&file.path) {
+                Some((media_path_id, path)) => found.push(FoundFile {
+                    media_path_id,
+                    path,
+                    bytes: 1000,
+                    episodes: file.episodes.clone(),
+                }),
+                None => outside.push(file.clone()),
+            }
+        }
+        (found, outside)
+    }
+
+    fn import_all(
+        connection: &mut rusqlite::Connection,
+        items: &[SourceItem],
+    ) -> Result<(ImportCounts, u32), StoreError> {
+        let mut counts = ImportCounts::default();
+        for item in items {
+            let (found, outside) = located(item);
+            let transaction = connection.transaction()?;
+            let profile = ProfileId::new("hd");
+            let brought = crate::import_item::import_item(
+                &transaction,
+                item,
+                &found,
+                &outside,
+                &profile,
+                "local",
+            )?;
+            transaction.commit()?;
+            counts.add(&brought.counts);
+        }
+        let events = connection.query_row("SELECT count(*) FROM event", [], |row| row.get(0))?;
+        Ok((counts, events))
+    }
+
+    /// Every monitored film and show its one Want, whatever it holds; a second run changes
+    /// nothing.
+    #[tokio::test]
+    async fn each_monitored_item_gets_its_one_want() {
+        let radarr = arr(ImportSource::Radarr).await;
+        let listed = radarr.list().await.unwrap();
+        let mut items: Vec<SourceItem> = radarr.items(listed).map(Result::unwrap).collect().await;
+        items.extend(shows_with_episodes().await.into_values());
+        let dir = tempfile::tempdir().unwrap();
+        let store = bowerbird_store::testing::store(&dir);
+        let (first, again, wants) = store
+            .call(move |connection| {
+                let (first, events) = import_all(connection, &items)?;
+                let (again, events_again) = import_all(connection, &items)?;
+                assert!(events > 0);
+                assert_eq!(events, events_again, "a second run logs nothing");
+                let mut wants = BTreeMap::new();
+                for item in &items {
+                    let title =
+                        want::find(connection, item.kind, &item.name, item.year, &item.ids)?;
+                    let held = match &title {
+                        Some(title) => want::of_title(connection, &title.id)?,
+                        None => None,
+                    };
+                    let year = item.year.map_or(String::new(), |year| format!(" ({year})"));
+                    wants.insert(format!("{}{year}", item.name), held.map(|held| held.scope));
+                }
+                Ok((first, again, wants))
+            })
+            .await
+            .unwrap();
+        let film = Scope {
+            selection: Selection::All,
+            future: false,
+            specials: false,
+        };
+        let wanted = |name: &str| wants[name].clone();
+        assert_eq!(wanted("Paper Town (1997)"), Some(chosen(&[3])), "future on");
+        assert_eq!(wanted("Metropolis (1927)"), Some(film.clone()), "held");
+        assert_eq!(wanted("Charade (1963)"), Some(film), "missing");
+        assert_eq!(wanted("Nosferatu (1922)"), None, "not monitored");
+        assert_eq!(wanted("Flatmates (1994)"), None, "not monitored");
+        assert_eq!(
+            wanted("The Adventures of Prince Achmed (1926)"),
+            None,
+            "held outside every Media path"
+        );
+        assert_eq!(
+            (first.wants_added, first.never_upgrade),
+            (10, 3),
+            "{first:?}"
+        );
+        assert_eq!(
+            (again.titles_added, again.wants_added, again.never_upgrade),
+            (0, 0, 0),
+            "{again:?}"
         );
     }
 

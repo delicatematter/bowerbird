@@ -25,11 +25,11 @@
 **Because:** a Radarr or Sonarr may sort by root folder and use no tags (#531). A pick says where the source kept a Title without inventing a Tag the rules would then have to name. The folder's name is the source's word; the mapping only names a Media path, files still count at the path the source gives.
 **Revisit if:** sources' root folders stop lining up with Media paths one to one.
 
-### Wanted is what the source monitors and has no file of
-**Chose:** a monitored film without a file, or a show with a monitored episode without one (or that follows new seasons), gets a Want under the Profile its quality profile maps to; a Profile a person already gave the Title stands. A show's Want leaves out the episodes whose files lie outside every Media path, so a season held elsewhere is chosen by episode. Held with nothing missing, the Title takes the Profile; unmonitored and held, never upgrade.
-**Over:** Takeover's rule that the Library decides what is missing.
-**Because:** a file outside every Media path is still the person's (another disk, another mount); wanting it would fetch a second copy.
-**Revisit if:** people ask for what lies outside to be fetched into a Media path.
+### Every monitored item gets its one Want
+**Chose:** each monitored film or show gets its one Want whatever it holds, its Scope what the source monitors less what lies outside every Media path, under the Profile its quality profile maps to; a Profile a person chose stands. A Title with a Want widens it; a cancelled one stays cancelled. Unmonitored and held: never upgrade.
+**Over:** a Want only for what is missing, and a Profile with no Want for what is held (what ran before one Want per Title, #1057).
+**Because:** a held Title with no Want had nothing saying why it was or was not finished, and a done Want blocked the import from asking for episodes outside its Scope (#1172). A person's cancel is a decision about this Title, as a chosen Profile is; a file outside every Media path is still the person's, and wanting it would fetch a second copy. A Want a person narrowed without cancelling widens back to what the source monitors: telling a narrowing from a Scope that was never wider needs a record of who set it, which nothing keeps.
+**Revisit if:** people ask for what lies outside to be fetched into a Media path, want an import to undo a cancel, or complain a re-import undid their narrowing.
 
 ### Each quality profile maps to the nearest built-in Profile
 **Chose:** a source's quality profile maps by what it allows. SD allowed: `any`. Otherwise by the top resolution it aims at (the cutoff, when upgrades are on): 2160p with 1080p allowed is `4k-preferred`, 2160p alone `4k`, 1080p or lower `1080p`. Where the Profile takes something the source does not, or the other way round, `import_check` says how (`unlike`). Only a profile that allows nothing with a resolution, or an item with none, takes `profile_id`.
@@ -38,7 +38,7 @@
 **Revisit if:** sources use profiles none of the built-ins is near, and people want a Config Profile picked at import.
 
 ### A run only adds
-**Chose:** a Title with a Want, a Profile or never-upgrade keeps it; a path the Library has any row for, gone ones too, is left, unless a Title of other ids holds it (see 'The source's ids win over a scan's guess'); a Tag is added only where the Title has no row for it, so one a person removed stays removed; a removed Title is skipped, and so is anything without a TMDB, TVDB or IMDb id. Each skip keeps its reason (`skipped_by`, and per item in `import_get`).
+**Chose:** a Title's Profile or never-upgrade stays, and its Want only widens; a path the Library has any row for, gone ones too, is left, unless a Title of other ids holds it (see 'The source's ids win over a scan's guess'); a Tag is added only where the Title has no row for it, so one a person removed stays removed; a removed Title is skipped, and so is anything without a TMDB, TVDB or IMDb id. Each skip keeps its reason (`skipped_by`, and per item in `import_get`).
 **Over:** Takeover's re-run changing Wants and Profiles to match the source.
 **Because:** after the import Bowerbird is the source of truth; running it again only finishes a run that stopped, or picks up what the source gained.
 **Revisit if:** someone wants a second run to overwrite.

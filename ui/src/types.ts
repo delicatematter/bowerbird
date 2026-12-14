@@ -482,13 +482,12 @@ export type ImportCounts = {
   /** Under no Media path: counted, never moved. */
   files_outside: number;
   films: number;
+  never_upgrade: number;
   shows: number;
   /** Films and shows left out, by reason. */
   skipped_by: Record<string, number>;
   tags_added: number;
   titles_added: number;
-  /** Titles given the Profile, with nothing missing, or set never to upgrade. */
-  titles_set: number;
   wants_added: number;
 };
 
@@ -1281,7 +1280,7 @@ export type LoggedEvent = {
   shows: number;
   tags_added: number;
   titles_added: number;
-  /** Given the Profile, or set never to upgrade. */
+  /** Set never to upgrade. */
   titles_set: number;
   wants_added: number;
 });
@@ -2390,7 +2389,7 @@ export type SourceFound = {
   root_folders: RootFolderFound[];
   /** Films or shows. */
   titles: number;
-  /** Monitored with something it has no file of. */
+  /** Monitored: gets its one Want. */
   wanted: number;
 };
 

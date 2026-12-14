@@ -102,24 +102,6 @@ impl ShowMonitoring {
             specials: false,
         }
     }
-
-    /// Every episode the source monitors and has no file of.
-    pub fn wanted_parts(&self) -> BTreeSet<PartNumber> {
-        let mut parts = BTreeSet::new();
-        for season in &self.seasons {
-            for episode in season
-                .episodes
-                .iter()
-                .filter(|e| e.monitored && !e.has_file)
-            {
-                parts.insert(PartNumber {
-                    season: season.number,
-                    number: episode.number,
-                });
-            }
-        }
-        parts
-    }
 }
 
 #[cfg(test)]
@@ -259,23 +241,5 @@ mod tests {
         let all = [(0, 1), (1, 1), (1, 2), (2, 1), (2, 2)]
             .map(|(season, number)| PartNumber { season, number });
         assert_eq!(show.scope(&BTreeSet::from(all)), chosen(&[], &[], true));
-    }
-
-    #[test]
-    fn wanted_parts_are_monitored_episodes_without_a_file() {
-        let mut show = ShowMonitoring {
-            seasons: vec![
-                season(1, true, &[true, false, true]),
-                season(2, false, &[true]),
-            ],
-            follow: false,
-        };
-        show.seasons[0].episodes[2].has_file = true;
-        let parts: Vec<(u32, u32)> = show
-            .wanted_parts()
-            .into_iter()
-            .map(|p| (p.season, p.number))
-            .collect();
-        assert_eq!(parts, [(1, 1), (2, 1)]);
     }
 }

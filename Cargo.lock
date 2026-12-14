@@ -545,6 +545,7 @@ dependencies = [
  "bowerbird-cache",
  "bowerbird-core",
  "bowerbird-http",
+ "bowerbird-import",
  "bowerbird-indexers",
  "bowerbird-library",
  "bowerbird-metadata",

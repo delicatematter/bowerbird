@@ -250,7 +250,7 @@ function resultRows(counts: ImportCounts): [string, number][] {
   const rows: [string, number][] = [
     ["Titles added", counts.titles_added],
     ["Wants added", counts.wants_added],
-    ["Profiles set", counts.titles_set],
+    ["Never upgrade", counts.never_upgrade],
     ["Files adopted", counts.files_adopted],
     ["Files known", counts.files_known],
     ["Files moved", counts.files_moved],

@@ -7,7 +7,7 @@ use std::path::{Component, Path, PathBuf};
 use bowerbird_core::id::{MediaPathId, ProfileId, TitleId};
 use bowerbird_core::{
     Event, ExternalIds, FileNumbering, Kind, Library, LibraryPath, LoggedEvent, PartNumber,
-    PartState, Tag, TagOrigin, Title,
+    PartState, Scope, Tag, TagOrigin, Title, WantState, date,
 };
 use bowerbird_library::{adopt_known, media_file};
 use bowerbird_store::StoreError;
@@ -27,8 +27,7 @@ pub struct ImportCounts {
     pub done: u32,
     pub titles_added: u32,
     pub wants_added: u32,
-    /// Titles given the Profile, with nothing missing, or set never to upgrade.
-    pub titles_set: u32,
+    pub never_upgrade: u32,
     pub files_adopted: u32,
     /// Already in the Library.
     pub files_known: u32,
@@ -47,7 +46,7 @@ impl ImportCounts {
     pub fn add(&mut self, other: &Self) {
         self.titles_added += other.titles_added;
         self.wants_added += other.wants_added;
-        self.titles_set += other.titles_set;
+        self.never_upgrade += other.never_upgrade;
         self.files_adopted += other.files_adopted;
         self.files_known += other.files_known;
         self.files_moved += other.files_moved;
@@ -68,11 +67,12 @@ bowerbird_core::text_enum! {
         NoIds = "no_ids",
         /// Removed from the Library here.
         Removed = "removed",
-        /// Nothing missing, and its files lie under no Media path or are not on disk.
+        /// Nothing to want, and its files lie under no Media path or are not on disk.
         FilesElsewhere = "files_elsewhere",
         /// Not monitored, and no file of it here.
         Unmonitored = "unmonitored",
-        /// Monitored with nothing missing, and no file.
+        /// Monitored with nothing to ask for: a show with no season, episode or new season,
+        /// or a film the source has a file of but lists none.
         NothingWanted = "nothing_wanted",
     }
 }
@@ -176,6 +176,22 @@ pub fn find_files(
     (found, outside, not_found)
 }
 
+/// The Scope of the item's one Want; `None` when unmonitored, a show with nothing left once
+/// the episodes of `outside` are left out, or a film held only outside every Media path.
+/// `held_inside`: some of its files lie under a Media path.
+pub fn want_scope(item: &SourceItem, outside: &[SourceFile], held_inside: bool) -> Option<Scope> {
+    if !item.monitored {
+        return None;
+    }
+    let Some(show) = &item.show else {
+        return (!item.has_file || held_inside).then(Scope::default);
+    };
+    let outside = outside
+        .iter()
+        .flat_map(|file| file.episodes.iter().copied());
+    Some(show.scope(&outside.collect())).filter(|scope| !scope.is_empty())
+}
+
 /// Brings one item in, in the caller's transaction; a second run changes nothing but what is
 /// new. A Title already holding the files takes the item's ids (see docs/architecture/import.md).
 /// A show's Want leaves out the episodes of `outside`; a film's Want ignores it.
@@ -191,11 +207,8 @@ pub fn import_item(
     if ids.is_empty() {
         return Ok(Brought::skipped(SkipReason::NoIds));
     }
-    let asks = item.monitored
-        && match &item.show {
-            None => !item.has_file,
-            Some(show) => show.follow || !show.wanted_parts().is_empty(),
-        };
+    let scope = want_scope(item, outside, !files.is_empty());
+    let monitors = scope.is_some();
     let mut brought = Brought::default();
     let found = want::find(connection, item.kind, &item.name, item.year, ids)?;
     let joined = match &found {
@@ -212,7 +225,7 @@ pub fn import_item(
         // Its failed tries by name would hold back the match its ids now make.
         bowerbird_metadata::clear_attempt(connection, &holder.id)?;
         holder.id
-    } else if found.is_some() || asks || !files.is_empty() {
+    } else if found.is_some() || monitors || !files.is_empty() {
         let picked = want::picked_title(connection, item.kind, &item.name, item.year, ids)?;
         let Some((title_id, created)) = picked else {
             return Ok(Brought::skipped(SkipReason::Removed));
@@ -248,64 +261,40 @@ pub fn import_item(
         )?);
     }
     let title = want::title(connection, &title_id)?;
-    let open = want::of_title(connection, &title_id)?;
-    // #1066: returns on a done Want too; that Want's Scope should widen to the item's
-    // monitored Parts.
-    if open.is_some() {
-        return Ok(brought);
-    }
-    let counts = &mut brought.counts;
-    let available = available(connection, &title_id)?;
-    if !item.monitored {
-        if untouched(&title) && !available.is_empty() {
+    let held = want::of_title(connection, &title_id)?;
+    let Some(scope) = scope else {
+        if held.is_none() && untouched(&title) && holds_any(connection, &title_id)? {
             let change = want::TitleChange {
                 never_upgrade: Some(true),
                 ..want::TitleChange::default()
             };
             want::set_title_in(connection, &title_id, &change)?;
-            counts.titles_set = 1;
+            brought.counts.never_upgrade = 1;
         }
         return Ok(brought);
-    }
-    let missing = match &item.show {
-        // A film's one Part has no season or number.
-        None => !item.has_file && available.is_empty(),
-        Some(show) => show
-            .wanted_parts()
-            .iter()
-            .any(|part| !available.contains(&Some(*part))),
     };
-    if missing {
-        let outside_parts = outside
-            .iter()
-            .flat_map(|file| file.episodes.iter().copied());
-        let outside_parts = outside_parts.collect();
-        let new = want::NewWant {
-            kind: item.kind,
-            name: item.name.clone(),
-            year: item.year,
-            ids: ids.clone(),
-            scope: item
-                .show
-                .as_ref()
-                .map(|show| show.scope(&outside_parts))
-                .unwrap_or_default(),
-            // A Profile a person chose stands.
-            profile_id: title
-                .profile_id
-                .clone()
-                .unwrap_or_else(|| profile_id.clone()),
-        };
-        want::ask_in(connection, new, Some(title_id))?;
-        counts.wants_added = 1;
-    } else if untouched(&title) {
-        // #1066: a show's `follow` becomes the `future` of the Want made here.
-        let change = want::TitleChange {
-            profile_id: Some(profile_id.clone()),
-            never_upgrade: None,
-        };
-        want::set_title_in(connection, &title_id, &change)?;
-        counts.titles_set = 1;
+    match held {
+        // A person's cancel stands.
+        Some(held) if held.state == WantState::Cancelled => {}
+        Some(held) => {
+            let today = date::today();
+            let widened = want::widen_in(connection, &held.id, &scope, &today, by)?;
+            brought.logged.extend(widened);
+        }
+        None => {
+            let new = want::NewWant {
+                kind: item.kind,
+                name: item.name.clone(),
+                year: item.year,
+                ids: ids.clone(),
+                scope,
+                // A Profile a person chose stands.
+                profile_id: title.profile_id.unwrap_or_else(|| profile_id.clone()),
+            };
+            let (_, logged) = want::add_in(connection, new, Some(title_id), &[], by)?;
+            brought.logged.extend(logged);
+            brought.counts.wants_added = 1;
+        }
     }
     Ok(brought)
 }
@@ -351,22 +340,9 @@ fn untouched(title: &Title) -> bool {
     title.profile_id.is_none() && !title.never_upgrade
 }
 
-/// The Title's available Parts; a film's is `None`.
-fn available(
-    connection: &Connection,
-    title_id: &TitleId,
-) -> Result<BTreeSet<Option<PartNumber>>, StoreError> {
+fn holds_any(connection: &Connection, title_id: &TitleId) -> Result<bool, StoreError> {
     let parts = want::parts(connection, title_id)?;
-    let available = parts
-        .into_iter()
-        .filter(|part| part.state == PartState::Available)
-        .map(|part| {
-            Some(PartNumber {
-                season: part.season?,
-                number: part.number?,
-            })
-        });
-    Ok(available.collect())
+    Ok(parts.iter().any(|part| part.state == PartState::Available))
 }
 
 /// Adopts the files the Library has no row for, and moves to the Title those another Title
@@ -608,10 +584,10 @@ mod tests {
                     first.titles_added,
                     first.files_adopted,
                     first.wants_added,
-                    first.titles_set,
+                    first.never_upgrade,
                     first.skipped_by.values().sum::<u32>()
                 ),
-                (4, 3, 2, 2, 1),
+                (4, 3, 3, 1, 1),
                 "{first:?}"
             );
             assert_eq!(first.tags_added, 3, "one Tag each for the films: {first:?}");
@@ -626,7 +602,7 @@ mod tests {
             )?
             .0;
             let named: Vec<&str> = wants.iter().map(|w| w.want.title.name.as_str()).collect();
-            assert_eq!(named, ["Up", "Breaking Bad"]);
+            assert_eq!(named, ["The Matrix", "Up", "Breaking Bad"]);
             let matrix = want::find(
                 connection,
                 Kind::Film,
@@ -638,7 +614,7 @@ mod tests {
             assert_eq!(
                 matrix.profile_id,
                 Some(ProfileId::new("1080p")),
-                "held: upgraded"
+                "held and monitored: wanted"
             );
             assert!(matrix.tags.iter().any(|tag| tag.as_str() == "4k-kids"));
             let gump = want::find(
@@ -696,7 +672,7 @@ mod tests {
                 )?
                 .0
                 .len(),
-                2
+                3
             );
             Ok(())
         })
@@ -943,6 +919,88 @@ mod tests {
                 ..ImportCounts::default()
             };
             assert_eq!(again, unchanged, "a second run changes nothing");
+            Ok(())
+        })
+        .await;
+    }
+
+    /// Copper Street ended after S01E01, S01E02 and S02E01; the import holds season 1.
+    fn ended(connection: &mut Connection, title_id: &TitleId) -> Result<(), StoreError> {
+        use bowerbird_core::plugin::{PartMetadata, ReleaseDates, ShowStatus, TitleMetadata};
+        let episode = |season, number| PartMetadata {
+            season: Some(season),
+            number: Some(number),
+            release_dates: ReleaseDates {
+                air: Some("2010-03-01".into()),
+                ..ReleaseDates::default()
+            },
+            ..PartMetadata::default()
+        };
+        let metadata = TitleMetadata {
+            kind: Kind::Show,
+            name: "Copper Street".into(),
+            year: Some(2009),
+            ids: copper_street().ids,
+            parts: vec![episode(1, 1), episode(1, 2), episode(2, 1)],
+            poster: None,
+            aliases: Vec::new(),
+            original_name: None,
+            overview: None,
+            status: Some(ShowStatus::Ended),
+            facts: Default::default(),
+        };
+        let held = want::of_title(connection, title_id)?.unwrap();
+        let bus = bowerbird_core::EventBus::default();
+        want::match_title(
+            connection,
+            &bus,
+            &held.id,
+            &metadata,
+            None,
+            "2026-12-14",
+            None,
+        )?;
+        Ok(())
+    }
+
+    fn state(connection: &Connection, title_id: &TitleId) -> WantState {
+        want::of_title(connection, title_id).unwrap().unwrap().state
+    }
+
+    /// A done Want widens to what the source monitors and reopens; a cancelled one stays
+    /// cancelled.
+    #[tokio::test]
+    async fn an_import_widens_a_done_want_and_leaves_a_cancelled_one() {
+        with_store(|connection| {
+            let mut item = copper_street();
+            let show = item.show.as_mut().unwrap();
+            show.seasons.push(SeasonMonitoring {
+                number: 2,
+                monitored: false,
+                episodes: vec![EpisodeMonitoring {
+                    number: 1,
+                    monitored: false,
+                    has_file: false,
+                }],
+            });
+            run(connection, &[(item.clone(), copper_street_files())]);
+            let title = by_tvdb(connection, COPPER_STREET);
+            ended(connection, &title.id)?;
+            assert_eq!(state(connection, &title.id), WantState::Available);
+
+            let show = item.show.as_mut().unwrap();
+            show.seasons[1].monitored = true;
+            show.seasons[1].episodes[0].monitored = true;
+            let items = [(item, copper_street_files())];
+            let again = run(connection, &items);
+            assert_eq!(again.wants_added, 0, "the same Want");
+            assert_eq!(state(connection, &title.id), WantState::Missing, "reopened");
+
+            let held = want::of_title(connection, &title.id)?.unwrap();
+            let bus = bowerbird_core::EventBus::default();
+            want::cancel(connection, &bus, &held.id, "local")?;
+            run(connection, &items);
+            assert_eq!(state(connection, &title.id), WantState::Cancelled);
             Ok(())
         })
         .await;

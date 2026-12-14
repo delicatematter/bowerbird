@@ -402,7 +402,7 @@ pub enum Event {
         shows: u32,
         titles_added: u32,
         wants_added: u32,
-        /// Given the Profile, or set never to upgrade.
+        /// Set never to upgrade.
         titles_set: u32,
         files_adopted: u32,
         files_outside: u32,
