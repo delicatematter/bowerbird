@@ -1,5 +1,5 @@
 #!/bin/sh
-# Adds rows of a kind made after 28a893cc, written by the build that adds it (README):
+# Adds rows of a kind made after 4ae39ba5, written by the build that adds it (README):
 #   sh extend.sh <bowerbird binary> <kind> <operation> '<input JSON>' [<operation> '<input JSON>' ...]
 # <kind> is an Event's name or a new table. Only that kind's new rows are kept: starting a
 # build also runs Schedules and may rewrite older rows, which stay as the older build wrote them.
@@ -34,7 +34,7 @@ kill "$pid"
 wait "$pid" || true
 
 if grep -q "^CREATE TABLE $kind " "$here/store.sql"; then
-  echo "$kind is a table 28a893cc has: its rows are that build's" >&2
+  echo "$kind is a table 4ae39ba5 has: its rows are that build's" >&2
   exit 1
 elif [ "$(sqlite3 "$db" "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = '$kind'")" = 1 ]; then
   rows=$(sqlite3 "$db" ".schema $kind" ".mode insert $kind" "SELECT * FROM $kind")

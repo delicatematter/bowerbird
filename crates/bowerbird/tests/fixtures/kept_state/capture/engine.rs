@@ -1,4 +1,4 @@
-//! `bowerbird-engine` at 28a893cc, a child of `job.rs`: the Want matched, two Jobs with their
+//! `bowerbird-engine` at 4ae39ba5, a child of `job.rs`: the Want matched, two Jobs with their
 //! Parts, a step of every `StepDetail`, a Refusal, collected Releases, a placing file and a
 //! seen Release, then one of each Event kind the operations in `capture.sh` do not log.
 

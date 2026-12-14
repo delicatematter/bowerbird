@@ -927,7 +927,7 @@ mod tests {
     #![allow(clippy::unwrap_used, reason = "tests")]
     use super::*;
 
-    /// A row stored before `title_ids` existed still reads: the store is frozen at 28a893cc.
+    /// A row stored before `title_ids` existed still reads: the store is frozen at 4ae39ba5.
     #[test]
     fn a_warning_stored_without_title_ids_decodes() {
         let body = r#"{"id":"warning_0VdityugBYurizRqt","kind":"read_only","title_id":null,

@@ -1,4 +1,4 @@
-//! `bowerbird-indexers` at 28a893cc, a child of `sign_in_hold.rs`: the `example` Indexer's
+//! `bowerbird-indexers` at 4ae39ba5, a child of `sign_in_hold.rs`: the `example` Indexer's
 //! form sign-in held, as a refused sign-in keeps it.
 
 use std::path::PathBuf;

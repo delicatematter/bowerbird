@@ -265,7 +265,7 @@ mod tests {
 
     #[test]
     fn counts_only_on_the_causes_that_have_them() {
-        // As 28a893cc wrote them: every cause carried the counts, zero where unused.
+        // As 4ae39ba5 wrote them: every cause carried the counts, zero where unused.
         let missing = decoded(&json!({
             "path": "/library/standup", "at": "2026-12-13T20:46:06Z", "cause": "missing",
             "reason": "the folder is not there", "hint": "mount it",

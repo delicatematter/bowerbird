@@ -1,4 +1,4 @@
-//! `bowerbird-library` at 28a893cc, a child of `scan_refusal.rs`: the `standup` Media path's
+//! `bowerbird-library` at 4ae39ba5, a child of `scan_refusal.rs`: the `standup` Media path's
 //! scan refused, as a scan of a folder that is not there keeps it.
 
 use std::path::{Path, PathBuf};

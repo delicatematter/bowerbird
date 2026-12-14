@@ -1,11 +1,11 @@
 #!/bin/sh
-# Writes store.sql, state/, secrets/ and key/ beside this script as 28a893cc writes them. Run
-# it from the root of a checkout of 28a893cc (README). Needs curl, jq and sqlite3.
+# Writes store.sql, state/, secrets/ and key/ beside this script as 4ae39ba5 writes them. Run
+# it from the root of a checkout of 4ae39ba5 (README). Needs curl, jq and sqlite3.
 # The fixed /tmp path keeps the Media paths in Config the same on every capture.
 set -eu
 here=$(cd "$(dirname "$0")/.." && pwd)
-[ "$(git rev-parse HEAD)" = 28a893cc8de58a9af0d08ded780e7a92e844519c ] || {
-  echo "capture.sh runs only in a checkout of 28a893cc" >&2
+[ "$(git rev-parse HEAD)" = 4ae39ba562f2eb79a3a00be1af19d5116ab4096e ] || {
+  echo "capture.sh runs only in a checkout of 4ae39ba5" >&2
   exit 1
 }
 cargo build -p bowerbird

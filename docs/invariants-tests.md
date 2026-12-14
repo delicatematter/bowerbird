@@ -1,6 +1,6 @@
 # Invariants and #159 against their tests
 
-Each invariant in [`INVARIANTS.md`](../INVARIANTS.md) and each statement in [#159](https://github.com/delicatematter/bowerbird/issues/159), and the Aims, with the code that makes it true and the test that fails when it breaks. **Mutated** names the change made to that code to watch the test fail; a test that still passes with the behaviour removed proves nothing. Rows without one were checked by reading the test; "also N" means statement N's mutation also broke this statement's test. Audited on main at 5ae283e (#307).
+Each invariant in [`INVARIANTS.md`](../INVARIANTS.md) and each statement in [#159](https://github.com/delicatematter/bowerbird/issues/159), and the Aims, with the code that makes it true and the test that fails when it breaks. **Mutated** names the change made to that code to watch the test fail; a test that still passes with the behaviour removed proves nothing. Rows without one were checked by reading the test; "also N" means statement N's mutation also broke this statement's test. Audited on main at caa8ec1 (#307).
 
 A change that moves one of these behaviours updates its row.
 

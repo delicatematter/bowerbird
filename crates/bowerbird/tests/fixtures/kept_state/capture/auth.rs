@@ -1,4 +1,4 @@
-//! `bowerbird-auth` at 28a893cc, a child of `token.rs`: two Tokens as MCP login adds them,
+//! `bowerbird-auth` at 4ae39ba5, a child of `token.rs`: two Tokens as MCP login adds them,
 //! one revoked.
 
 use std::path::PathBuf;
