@@ -3,7 +3,7 @@
 ### An Indexer is a script, and nothing else ([#532](https://github.com/delicatematter/bowerbird/issues/532))
 **Chose:** the `indexer` kind lives in `bowerbird-indexers` and names its `script`; there is no protocol choice. A file still carrying `protocol`, `api_key` or `categories` is refused as an unknown field.
 **Over:** keeping Torznab beside scripts for Prowlarr and Jackett; the kind in core.
-**Because:** the built-in scripts cover the trackers in use. A second protocol costs a crate, fields hidden per protocol in Settings, and checks that each protocol's fields stay off the other. Core cannot name a `Secret` or a `RateLimit` without depending on settings and the HTTP client.
+**Because:** Torznab is itself a script, and an agent adds a script for any other site (#917). A second protocol costs a crate, fields hidden per protocol in Settings, and checks that each protocol's fields stay off the other. Core cannot name a `Secret` or a `RateLimit` without depending on settings and the HTTP client.
 **Revisit if:** a site's answers cannot be described by a script.
 
 ### Indexer scripts convert, Bowerbird fetches ([#327](https://github.com/delicatematter/bowerbird/issues/327))
@@ -23,6 +23,12 @@
 **Over:** versioning the contract; snapshotting the whole answer.
 **Because:** scripts live in the operator's Config, not here, and `Listing` and the header refuse unknown fields, so a removal breaks a saved script only when its Indexer next runs. Doc text and type names break no script. Limits are numbers the host tunes and serves live. A lowered limit fails a script loudly, as a limit hit, not silently.
 **Revisit if:** a contract change must break scripts. Then Bowerbird has to tell the operator which saved scripts it breaks.
+
+### Agents add Indexer scripts ([#917](https://github.com/delicatematter/bowerbird/issues/917))
+**Chose:** an agent adds a script for any site through operations alone: it reads `indexer_script_contract`, tests with `indexer_test` on recorded answers and then live for one page, and saves an `indexer_script` Config item. It runs on the same host and under the same limits as a built-in. No fixtures are stored for an added script: `indexer_response` gives the answers to test on. [`docs/indexer-scripts.md`](../indexer-scripts.md) walks it with a made-up site, and a test runs every block on that page.
+**Over:** built-in scripts only, so each new site waits for a new Bowerbird; a store or folder of its own for added scripts; a version field.
+**Because:** a product decision. Config already has one write path that logs its Caller, and the contract only grows, so there is no version to check. The guide's site is made up, as #434 ruled out for shipped scripts: it proves nothing about a real site, only that the page matches the operations.
+**Revisit if:** a site needs what the contract lacks (a host function, a sign-in `login` cannot describe). Add it; the contract only grows.
 
 ### Every Site request: hosts only, no redirect, markers filled on the wire
 **Chose:** the URL's host must be in the header's `hosts` or the Indexer's `url`; the request goes out unfollowed (a 3xx reaches `parse`), under the Indexer's Rate limit; markers are filled as it leaves and every Access value, plain or percent-encoded, is marked again in the status line, headers and body before `parse` sees them. A body over the Script host's 4 MiB string limit (`ScriptLimits::max_string_size`) fails the request. A Release link is fetched as any Indexer's link, redirects followed by hand (below), each hop on the Hosts or a magnet. A magnet Listing is dropped `bad_link` unless every marker in it sits in a `tr=` tracker on the Hosts: nothing fetches a magnet, but its markers are filled before the Download client announces to whatever it names. Hosts match by exact name, so a script lists a tracker's download subdomain too.
@@ -93,7 +99,7 @@
 ### Built-in scripts are named for their site ([#434](https://github.com/delicatematter/bowerbird/issues/434))
 **Chose:** three built-in scripts, `tracker_one`, `tracker_two` and `tracker_three`, each with its site's `name`, `url`, `hosts` and, where a source states one, a `rate_limit`. Each header cites its public source, and every field, path and category comes from there; a `rate_limit` stricter than the source's names why in the script (tracker_one: #468). `tests/script_protocol.rs` configures its own scripts against a site of its own to test the protocol.
 **Over:** scripts per wire shape named for no site; example scripts for made-up shapes.
-**Because:** the project chose to name the trackers. A script per site can hold its host, categories and limit, so adding one is picking it in Settings and giving its Secret files. A shape script proved nothing about any site.
+**Because:** the project chose to name the trackers. Other sites are added as Config scripts (#917, above). A script per site can hold its host, categories and limit, so adding one is picking it in Settings and giving its Secret files. A shape script proved nothing about any site.
 
 | Script | Sign-in | Rate limit | Proven |
 |---|---|---|---|

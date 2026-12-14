@@ -1,0 +1,268 @@
+# Add an Indexer script
+
+How an agent adds a site Bowerbird ships no script for. You need a Token and the operations, nothing else: no new build of Bowerbird. The script runs under the same limits as a built-in one.
+
+Every JSON block below is the input of the operation named above it, or its answer. `SCRIPT` stands for the script of step 2, sent as JSON. A test, [`adding_an_indexer_script.rs`](../crates/bowerbird/src/adding_an_indexer_script.rs), runs the blocks in order against a site of its own, so this page stays true.
+
+## 1. Read the contract
+
+Call `indexer_script_contract`. It gives the functions a script defines, what each gets and returns, the host functions it can call, the failures it throws, the limits, and the schema of the header.
+
+For a worked example, ask for a built-in script's YAML: `{"built_in": "tracker_three"}` (HTML pages and a sign-in form) or `{"built_in": "tracker_one"}` (JSON and a key).
+
+## 2. Write the script
+
+The example is a made-up site with a JSON API and a key. `GET api/torrents?page=1` lists its newest torrents, with the key in an `x-api-key` header. `q` or `imdb` searches. A wrong key answers 401.
+
+A script is one `indexer_script` Config item: a header of data, and the Rhai `source`.
+
+<!-- example: script -->
+```yaml
+name: Example Tracker
+url: https://tracker.example/
+access: [api_key]
+plain_params: [id]
+search: [film, show]
+source: |
+  fn feed_request(feed) {
+      torrents(feed.url, #{}, feed.next)
+  }
+
+  fn search_request(query) {
+      let ask = #{ q: query.name };
+      let tag = episode_tag(query);
+      if tag != () {
+          ask.q += " " + tag;
+      } else if query.ids.imdb_id != () {
+          ask = #{ imdb: query.ids.imdb_id };
+      }
+      torrents(query.url, ask, query.next)
+  }
+
+  fn torrents(base, ask, next) {
+      let page = if next == () { 1 } else { next };
+      ask.page = page;
+      #{
+          url: url(base, "api/torrents", ask),
+          headers: #{ "x-api-key": access("api_key") },
+          state: page,
+      }
+  }
+
+  fn parse(response) {
+      if response.status == 401 {
+          throw signed_out("the key was refused");
+      }
+      if response.status != 200 {
+          throw site_said("HTTP " + response.status);
+      }
+      let page = response.json();
+      if type_of(page) != "map" || type_of(page.torrents) != "array" {
+          throw changed("no torrents list");
+      }
+      let base = response.url.split("api/")[0];
+      let listings = [];
+      for row in page.torrents {
+          listings.push(#{
+              name: row.name,
+              link: url(base, "download", #{ id: row.id, key: access("api_key") }),
+              site_id: row.id,
+              bytes: row.size,
+              seeders: number(row.seeders),
+              leechers: number(row.leechers),
+              published_at: from_unix(row.added),
+              ids: #{ imdb_id: row.imdb },
+          });
+      }
+      #{ listings: listings, next: if response.state < page.pages { response.state + 1 } }
+  }
+```
+
+What is easy to miss:
+
+- `access("api_key")` is a marker, not the key. Bowerbird puts the key in as the request leaves, and swaps it back to the marker in the answer before `parse` sees it.
+- A request's `state` comes back as `response.state`. `next` comes back to `feed_request` or `search_request` as `next` for the following page.
+- A Feed page lists the newest first, and each Listing has a `published_at`. A poll stops at the newest Release it saw last time.
+- A link's query values are markers, or are named in `plain_params`. Any other value drops the Listing, so a key can never be stored.
+- Throw a failure when the page is not a list of torrents. Bowerbird reads each one differently: the contract says how.
+
+## 3. Test on a recorded answer
+
+`indexer_test` with `script` and `responses` runs `parse` on answers you hand it. It calls no site. A script that would not save comes back in `errors`, and nothing runs.
+
+<!-- example: indexer_test recorded -->
+```json
+{
+  "script": SCRIPT,
+  "responses": [{
+    "function": "feed_request",
+    "response": {
+      "status": 200,
+      "url": "https://tracker.example/api/torrents?page=1",
+      "headers": {"content-type": "application/json"},
+      "body": "{\"page\": 1, \"pages\": 2, \"torrents\": [{\"id\": 102, \"name\": \"Made.Up.Show.S01E02.1080p.WEB-DL-NOONE\", \"size\": 1503238553, \"seeders\": 12, \"leechers\": \"3\", \"added\": 1797129580, \"imdb\": null}, {\"id\": 101, \"name\": \"Made Up Film 2024 2160p WEB-DL-NOONE\", \"size\": 9663676416, \"seeders\": 40, \"added\": 1797129400, \"imdb\": \"tt0000001\"}]}",
+      "state": 1
+    }
+  }]
+}
+```
+
+The answer, cut to what matters here:
+
+<!-- example: indexer_test recorded answer -->
+```json
+{
+  "responses": [{
+    "function": "feed_request",
+    "yields": {
+      "listings": [
+        {
+          "name": "Made.Up.Show.S01E02.1080p.WEB-DL-NOONE",
+          "link": "https://tracker.example/download?id=102&key=⟦access:api_key:pct⟧",
+          "leechers": 3,
+          "published_at": "2026-12-13T02:39:40Z"
+        },
+        {
+          "name": "Made Up Film 2024 2160p WEB-DL-NOONE",
+          "leechers": null,
+          "ids": {"imdb_id": "tt0000001"}
+        }
+      ],
+      "next": 2,
+      "dropped": {}
+    }
+  }]
+}
+```
+
+`:pct` on a marker means the key goes in percent-encoded. A thrown failure comes back as `{"failure": "changed"}`. The script's own error comes back as `error`, with its line.
+
+## 4. Set the Secrets
+
+An Indexer names its Secrets under `indexer.<its id>.`. Any other name is refused. Set them first, so the live test in step 5 can use them. A value is never shown again.
+
+<!-- example: settings_save secrets -->
+```json
+{"secrets": {"indexer.example.access.api_key": "made-up-key"}}
+```
+
+## 5. Test live, one page
+
+`indexer_test` with `indexer_id`, `script` and `indexer` calls the site for an Indexer that is not saved yet. It reads one page. It waits for the Rate limit of `indexer_id` and counts against its daily quota, as a saved Indexer would. Use `feed: true` for the Feed's first page, or `query` for a search.
+
+<!-- example: indexer_test live -->
+```json
+{
+  "indexer_id": "example",
+  "script": SCRIPT,
+  "indexer": {
+    "script": "example",
+    "url": "https://tracker.example/",
+    "access": {"api_key": "indexer.example.access.api_key"}
+  },
+  "feed": true
+}
+```
+
+The answer lists the Releases found, and each Listing with the fields it gave or why it was dropped. Then `indexer_response` shows what was sent and what came back, keys as markers:
+
+<!-- example: indexer_response -->
+```json
+{"indexer_id": "example"}
+```
+
+Each entry there can go into `responses` in step 3. Keep a few that matter (a full page, an empty search, a refused key), so the next fix is tested on what the site really says.
+
+## 6. Save
+
+Save the script first, then the Indexer that uses it, in two `settings_save` calls ([#1163](https://github.com/delicatematter/bowerbird/issues/1163)). Each applies at once.
+
+<!-- example: settings_save script -->
+```json
+{"config": [{"kind": "indexer_script", "id": "example", "item": SCRIPT}]}
+```
+
+<!-- example: settings_save indexer -->
+```json
+{"config": [{"kind": "indexer", "id": "example", "item": {
+  "script": "example",
+  "url": "https://tracker.example/",
+  "access": {"api_key": "indexer.example.access.api_key"}
+}}]}
+```
+
+`indexer_list` now shows the script with `origin` `added` and who saved it. A script saved under a built-in's id runs in its place (`replaces_builtin`). To change a script, send it whole again. To remove it, send `"item": null`.
+
+## 7. Watch the first Feed poll
+
+The `feed_poll` Schedule polls every Feed. To poll now:
+
+<!-- example: schedule_run -->
+```json
+{"schedule_id": "feed_poll"}
+```
+
+Then `feed_list` shows how it went. A first poll reads one page.
+
+<!-- example: feed_list answer -->
+```json
+{"feeds": [{"indexer_id": "example", "error": null, "failing": null, "seen": 2, "dropped": {}}]}
+```
+
+If `failing` is set, `warning_list` has an `indexer_failing` Warning that says why. Read the answer with `indexer_response`, fix the script, test it as in step 3, and save it again. A good poll or search clears it.
+
+## What Bowerbird holds every script to
+
+The same for a built-in script and an added one. The numbers are in the contract's `limits`.
+
+| Limit | What happens |
+|---|---|
+| Hosts | A request or link reaches only the header's `hosts` and the host of the Indexer's `url`. A request follows no redirect: the 3xx reaches `parse`. |
+| Secrets | The script sees markers only. An Indexer names only Secrets under `indexer.<its id>.`. |
+| Rate limit | Every request, sign-in step and link fetch waits its turn. The Indexer's `rate_limit` wins, else the script's, else `limits.rate_limit`. A `per_day` quota resets at 00:00 UTC. |
+| Pages | A Feed poll reads at most `limits.feed_pages`, a first poll one. A search reads the Indexer's `max_pages`. A live `indexer_test` of an unsaved Indexer reads one. |
+| Sign-ins | At most `limits.sign_ins_per_day` a UTC day. A refused one is not tried again until a person acts (below). |
+| Each call | Operations, time, string and response sizes are capped. Past one, the call fails. |
+| Listings | A Listing that breaks the contract is dropped and counted. A page with more than half dropped fails. |
+| Errors | The script's own error, or a limit hit, makes the Indexer failing (`changed`), with a Warning. |
+
+## A site with a sign-in form
+
+The header gains `sign_in: [form]` and the cookie that proves a sign-in worked, `session_cookie`. The Indexer then gives `username` and `password` Secrets. The script gains `login`. It returns one request at a time and `()` once signed in. Bowerbird sends each request and keeps the cookies. The script never sees them.
+
+<!-- example: login -->
+```rhai
+fn login(sign_in) {
+    let response = sign_in.response;
+    if response == () {
+        return #{
+            method: "POST",
+            url: url(sign_in.url, "login"),
+            form: #{ user: access("username"), pass: access("password") },
+        };
+    }
+    if response.status == 302 {
+        return ();
+    }
+    let page = response.html();
+    if page.first("#captcha") != () {
+        throw challenge("a CAPTCHA");
+    }
+    throw signed_out(page.text(".error") ?? "the form came back");
+}
+```
+
+With `session_cookie: sid`, the `()` signs in only if the site set `sid`. Test it on recorded answers as in step 3, with `"function": "login"`. On a page with a CAPTCHA it yields `{"failure": "challenge"}`.
+
+### When the site asks for a CAPTCHA or a second factor
+
+Bowerbird never answers one.
+
+1. `login` throws `challenge`. The sign-in stops there.
+2. Bowerbird holds the sign-in. The hold is stored, so a restart keeps it. It sends no more sign-ins for this Indexer.
+3. Its Feed polls and searches fail: `signed out: the site asks for a CAPTCHA`. The Indexer is failing, with an `indexer_failing` Warning. `indexer_list` shows the hold.
+4. A person signs in to the site in a browser and, if the site allows it, turns off the CAPTCHA or second factor for the account.
+5. They clear the hold: Clear hold on Settings > Indexers, or `sign_in_hold_clear`. Changing the Indexer's password clears it too.
+6. The next poll or search signs in once.
+
+A wrong password is held the same way, after one try. If the site asks for a CAPTCHA at every sign-in, Bowerbird cannot use it.

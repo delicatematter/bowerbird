@@ -479,8 +479,9 @@ pub struct FeedList {
 impl Operation for FeedList {
     const NAME: &'static str = "feed_list";
     const DESCRIPTION: &'static str = "List each Indexer's Feed: whether the worker follows \
-        it, when it last polled, how many new Releases that poll saw and matched, and whether \
-        a gap is open (Releases may have been missed, so the comb is catching up).";
+        it, when it last polled, how many new Releases that poll saw and matched, the Listings \
+        it dropped, its `error`, why the Indexer is `failing`, and whether a gap is open \
+        (Releases may have been missed, so the comb is catching up).";
     const READ_ONLY: bool = true;
     type Input = NoInput;
     type Output = FeedListOutput;

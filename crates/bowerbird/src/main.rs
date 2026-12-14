@@ -1,4 +1,6 @@
 #[cfg(test)]
+mod adding_an_indexer_script;
+#[cfg(test)]
 mod caller_events;
 #[cfg(test)]
 mod described;
