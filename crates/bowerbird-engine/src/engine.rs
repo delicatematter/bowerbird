@@ -11,9 +11,9 @@ use bowerbird_core::id::{
 };
 use bowerbird_core::plugin::{
     ClientDownload, ClientDownloadId, ClientState, Container, DestinationPath, DownloadClient,
-    DownloadFile, DownloadProgress, DownloadState, FailingCause, FetchedLink, Placed,
-    PlacementMethod, Processed, RemoveFiles, Retire, SearchQuery, SourcePath, Stuck, StuckKind,
-    Unchecked, unchecked,
+    DownloadFile, DownloadProgress, DownloadState, FailingCause, FetchedLink, IndexerProtocol,
+    Placed, PlacementMethod, Processed, RemoveFiles, Retire, SearchQuery, SourcePath, Stuck,
+    StuckKind, Unchecked, unchecked,
 };
 use bowerbird_core::{
     ErrorKind, Event, EventBus, Frequency, Incomplete, Kind, Library, LibraryPath, Mode,
@@ -2644,33 +2644,31 @@ impl Engine {
         };
         for (id, indexer) in &indexers {
             let step = format!("indexer {id}");
-            match indexer.search(&query).await {
-                Ok(releases) => {
-                    let reason = format!("{} Releases", releases.len());
-                    let mut step = NewStepResult::new(Stage::Search, step, StepOutcome::Ok, reason);
-                    step.detail = Some(Box::new(StepDetail::Searched {
-                        indexer_ids: vec![id.clone()],
-                        releases: releases.len(),
-                        feed: false,
-                    }));
-                    steps.push(step);
-                    found.extend(releases.into_iter().map(Ok));
-                    self.indexer_worked(id, Worked::Read).await;
-                }
-                Err(error) => {
-                    found.push(Err(id.clone()));
-                    if let Some(cause) = failing_cause(&error) {
-                        self.indexer_failed(id, cause, error.message.clone()).await;
-                    }
-                    let mut step = NewStepResult::failed(Stage::Search, step, error);
-                    step.detail = Some(Box::new(StepDetail::Searched {
-                        indexer_ids: vec![id.clone()],
-                        releases: 0,
-                        feed: false,
-                    }));
-                    steps.push(step);
-                }
+            let Some(first) = self
+                .search_on(id, indexer.as_ref(), &query, &step, steps)
+                .await
+            else {
+                found.push(Err(id.clone()));
+                continue;
+            };
+            // A Tracker names an anime episode by its Absolute number or as `SxxEyy`:
+            // when the first finds nothing that holds it, ask the second (BEHAVIORS.md 3.4).
+            // A failed second search leaves the Tracker counted as searched: it answered.
+            let mut second = Vec::new();
+            if query.absolute.is_some() && !any_held(title, held, parts, &first).await {
+                let asked = SearchQuery {
+                    absolute: None,
+                    ..query.clone()
+                };
+                let step = format!("indexer {id} (SxxEyy)");
+                second = (self
+                    .search_on(id, indexer.as_ref(), &asked, &step, steps)
+                    .await)
+                    .unwrap_or_default();
+                // A Tracker that ignores the episode tag answers the same twice.
+                second.retain(|release| first.iter().all(|seen| seen.id != release.id));
             }
+            found.extend(first.into_iter().chain(second).map(Ok));
         }
         if indexers.is_empty() && offered.is_empty() {
             steps.push(NewStepResult::new(
@@ -2690,6 +2688,44 @@ impl Engine {
             "gathered Releases"
         );
         (found, indexers.into_keys().collect())
+    }
+
+    /// One search of `indexer`, recorded as a Search step; `None` when it failed.
+    async fn search_on(
+        &self,
+        id: &IndexerId,
+        indexer: &dyn IndexerProtocol,
+        query: &SearchQuery,
+        step: &str,
+        steps: &mut Vec<NewStepResult>,
+    ) -> Option<Vec<Release>> {
+        match indexer.search(query).await {
+            Ok(releases) => {
+                let reason = format!("{} Releases", releases.len());
+                let mut step = NewStepResult::new(Stage::Search, step, StepOutcome::Ok, reason);
+                step.detail = Some(Box::new(StepDetail::Searched {
+                    indexer_ids: vec![id.clone()],
+                    releases: releases.len(),
+                    feed: false,
+                }));
+                steps.push(step);
+                self.indexer_worked(id, Worked::Read).await;
+                Some(releases)
+            }
+            Err(error) => {
+                if let Some(cause) = failing_cause(&error) {
+                    self.indexer_failed(id, cause, error.message.clone()).await;
+                }
+                let mut step = NewStepResult::failed(Stage::Search, step, error);
+                step.detail = Some(Box::new(StepDetail::Searched {
+                    indexer_ids: vec![id.clone()],
+                    releases: 0,
+                    feed: false,
+                }));
+                steps.push(step);
+                None
+            }
+        }
     }
 
     /// Whether the Indexer turned down a link within the last ten minutes: its Jobs wait
@@ -5465,6 +5501,29 @@ fn search_query(title: &Title, held: &[Part], parts: &[Part]) -> SearchQuery {
             .filter(|_| numbering == Numbering::Absolute)
             .and_then(|part| decide::absolute_number(part, parts)),
     }
+}
+
+/// Whether any of `releases` holds a Part of `held` (`decide::held`).
+async fn any_held(title: &Title, held: &[Part], parts: &[Part], releases: &[Release]) -> bool {
+    let parser = bowerbird_parser::for_kind(title.kind);
+    let job_parts: Vec<PartId> = held.iter().map(|part| part.id.clone()).collect();
+    let parts = parts.to_vec();
+    let names: Vec<String> = releases
+        .iter()
+        .map(|release| release.name.clone())
+        .collect();
+    // Decide parses and judges every Release: CPU work.
+    let checked = tokio::task::spawn_blocking(move || {
+        names
+            .iter()
+            .any(|name| decide::held(&parser.parse(name), &job_parts, &parts).is_ok())
+    })
+    .await;
+    checked.unwrap_or_else(|error| {
+        tracing::error!(%error, "checking which Releases hold the Part");
+        // Held skips the second search: no quota spent on a guess.
+        true
+    })
 }
 
 /// Due Parts as Jobs to start, in queue order: a Title's missing Parts grouped by

@@ -162,6 +162,12 @@
 **Because:** anime batches are named `(01-12)`, so an `S01` search misses them; one search per episode costs a season's worth of Tracker quota and still misses the batch.
 **Revisit if:** a long-running show's name search returns so many Releases that the season's Releases fall past the pages read.
 
+### One anime episode: Absolute number first, `SxxEyy` only if needed ([#1422](https://github.com/delicatematter/bowerbird/issues/1422))
+**Chose:** a Job for one episode of a show tagged `anime` asks each Tracker by its Absolute number. It asks that Tracker again as `SxxEyy` only when no Release found holds the episode (`decide::held`). At most two searches per Tracker.
+**Over:** always asking both ways; asking again only when the first search found no Release at all.
+**Because:** a Tracker names an episode one way or the other, so asking both always doubles the quota spent. A substring search for `05` also matches `S01E05`, and full-text search drops words shorter than its minimum (MySQL's `ft_min_word_len` is 4), so "found something" does not mean "found the episode".
+**Revisit if:** a Tracker's answers to the first search hold the episode only as a pack that loses to a single.
+
 ### A full season wins, but never for one missing episode
 **Chose:** a season pack is taken only when it fills more than one missing episode of its season (in the Scope, with no file, not downloading under another Job). It takes every missing episode and, of those with a file, only what it upgrades. Episodes another Job holds stay with it: one downloading is not counted, one still searching is counted but not taken. With one missing the pack is ruled out and that episode's own Release is waited for, unless a person takes it by hand.
 **Over:** refusing a pack that holds another Job's episode; cancelling those Jobs; replacing every file of the season with the pack's.
