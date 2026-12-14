@@ -9,6 +9,7 @@ use bowerbird_core::id::{IndexerId, PartId, ProfileId, ReleaseId, TitleId};
 use bowerbird_core::plugin::{Dropped, IndexerProtocol};
 use bowerbird_core::title::comparable;
 use bowerbird_core::{Event, Kind, Nudge, Part, Release, Title};
+use bowerbird_rules::IndexerPriorities;
 use bowerbird_store::{StoreError, event_log, want};
 
 use crate::decide::{self, Judged, Wanted};
@@ -33,10 +34,10 @@ struct Target {
 
 /// What a Target's Profile accepted from a Feed.
 struct Accepted {
-    /// The Parts the best holds.
-    held: Vec<PartId>,
     judged: Vec<Judged>,
     choose_after: i64,
+    /// Read once per pass, so a Config change cannot split it.
+    priorities: IndexerPriorities,
 }
 
 /// Every Target by each of its names as `comparable` writes them, so a poll looks each
@@ -328,10 +329,11 @@ impl Engine {
     }
 
     /// Hands the Releases the Target's Profile accepts to its Job, which collects them or,
-    /// not yet judged, judges them with what it was offered (#847); without one, starts a Job
-    /// with them. Answers those that went to a Job. The Job is written only while its
-    /// Title's Profile, its `choose_at` and its state are as read: otherwise they are judged
-    /// again on a fresh read, so a Profile change that committed meanwhile governs (#674).
+    /// not yet judged, judges them with what it was offered (#847); without one, starts the
+    /// Jobs [`decide::jobs`] splits them into. Answers those that went to a Job. The Job is
+    /// written only while its Title's Profile, its `choose_at` and its state are as read:
+    /// otherwise they are judged again on a fresh read, so a Profile change that committed
+    /// meanwhile governs (#674).
     async fn offer(
         &self,
         mut target: Target,
@@ -340,24 +342,29 @@ impl Engine {
     ) -> Result<Vec<ReleaseId>, StoreError> {
         loop {
             let Some(Accepted {
-                held,
                 judged,
                 choose_after,
+                priorities,
             }) = self.accepted(&target, releases.clone()).await?
             else {
                 return Ok(Vec::new());
             };
-            let ids: Vec<_> = judged.iter().map(|j| j.release.id.clone()).collect();
             let Some(row) = target.job.clone() else {
-                let offered = judged.into_iter().map(|judged| judged.release).collect();
-                let start = vec![(target.title.id.clone(), held)];
-                if self.start_jobs(start, offered).await? == 0 {
-                    return Ok(Vec::new());
+                let mut started = Vec::new();
+                for (held, judged) in decide::jobs(judged, &priorities) {
+                    let ids = judged.iter().map(|j| j.release.id.clone());
+                    let ids: Vec<_> = ids.collect();
+                    let offered = judged.into_iter().map(|judged| judged.release).collect();
+                    let start = vec![(target.title.id.clone(), held.clone())];
+                    if self.start_jobs(start, offered).await? > 0 {
+                        tracing::info!(title_id = %target.title.id, title = %target.title.name,
+                            parts = ?held, "a Feed offered something wanted");
+                        started.extend(ids);
+                    }
                 }
-                tracing::info!(title_id = %target.title.id, title = %target.title.name,
-                    "a Feed offered something wanted");
-                return Ok(ids);
+                return Ok(started);
             };
+            let ids: Vec<_> = judged.iter().map(|j| j.release.id.clone()).collect();
             let collect = row.job.collecting().then(|| {
                 let published = |judged: &Judged| {
                     (judged.release.published_at.as_deref())
@@ -366,7 +373,7 @@ impl Engine {
                 };
                 let ranking = Ranking {
                     kind: target.title.kind,
-                    priorities: decide::priorities(self.inner.plugins.indexers.as_ref()),
+                    priorities,
                 };
                 decide::collect(
                     &judged,
@@ -423,8 +430,8 @@ impl Engine {
         }
     }
 
-    /// Decide over the Releases for the Target: the Parts the best holds and every
-    /// accepted Release, which the Job judges again with its step results.
+    /// Decide over the Releases for the Target: every accepted Release, which the Job
+    /// judges again with its step results.
     async fn accepted(
         &self,
         target: &Target,
@@ -462,10 +469,11 @@ impl Engine {
                 by_hand: false,
             };
             let parser = bowerbird_parser::for_kind(title.kind);
-            decide::decide(parser, &profile, &wanted, &priorities, releases)
+            let decided = decide::decide(parser, &profile, &wanted, &priorities, releases);
+            (decided, priorities)
         })
         .await;
-        let (judged, best) = match decided {
+        let ((judged, best), priorities) = match decided {
             Ok(decided) => decided,
             Err(error) => {
                 tracing::warn!(title = %target.title.name, %error,
@@ -473,18 +481,17 @@ impl Engine {
                 return Ok(None);
             }
         };
-        let Some((best, _)) = best else {
+        if best.is_none() {
             return Ok(None);
-        };
-        let held = judged[best].held.clone();
+        }
         let judged = judged
             .into_iter()
             .filter(|judged| judged.outcome == StepOutcome::Accepted)
             .collect();
         Ok(Some(Accepted {
-            held,
             judged,
             choose_after,
+            priorities,
         }))
     }
 

@@ -1299,7 +1299,6 @@ async fn a_renamed_show_matches_either_name_and_keeps_its_folder() {
         .unwrap();
     assert_eq!(title.name, "The Night Ferry");
 
-    // One upload a Feed pass: a pass starts one Job per Title (#1017).
     for (at, name) in [
         (15, "Night.Ferry.S01E02.1080p.WEB-DL-GROUP"),
         (30, "The.Night.Ferry.S01E03.1080p.WEB-DL-GROUP"),
@@ -1331,6 +1330,116 @@ async fn a_renamed_show_matches_either_name_and_keeps_its_folder() {
             folder.join("The Night Ferry - S01E03 [WEBDL-1080p].mkv"),
         ]
     );
+}
+
+/// Issue #1017: one Feed pass brings an upload of each of two missing episodes. Each gets
+/// its own Job and both are placed, also when each episode's best upload is one the client
+/// will not take.
+#[tokio::test]
+async fn one_feed_pass_with_two_episodes_starts_a_job_for_each() {
+    for bad_first in [false, true] {
+        let h = harness(false);
+        let indexer = FakeFeed::new(true);
+        let protocol: Arc<dyn IndexerProtocol> = indexer.clone();
+        let all = BTreeMap::from([(IndexerId::new("fake"), protocol)]);
+        let engine = h.world.engine_in(
+            h.settings.clone(),
+            Plugins {
+                metadata_source: show("Lantern Bay", 2),
+                indexers: Arc::new(move || all.clone()),
+                ..h.plugins.clone()
+            },
+            common::placement(&[("shows", h.path("films"))]),
+        );
+        tokio::time::pause();
+        let start = common::now();
+        engine.follow(start).await;
+        let bus = h.bus.clone();
+        h.store
+            .call(move |connection| {
+                let input = NewWant {
+                    kind: Kind::Show,
+                    name: "Lantern Bay".into(),
+                    year: Some(2022),
+                    ids: ExternalIds::default(),
+                    scope: Scope::default(),
+                    profile_id: ProfileId::new("hd"),
+                };
+                want::add(connection, &bus, input, "local")
+            })
+            .await
+            .unwrap();
+        engine.pace().await;
+        engine.tick().await.unwrap();
+        assert_eq!(h.client.added(), [], "the search finds nothing");
+
+        // With no target, the larger wins: the 1080p is each episode's best.
+        let mut uploads = vec![
+            sized("Lantern.Bay.S01E01.1080p.WEB-DL-GROUP", 2 * GB),
+            sized("Lantern.Bay.S01E02.1080p.WEB-DL-GROUP", 2 * GB),
+        ];
+        if bad_first {
+            for upload in &uploads {
+                h.client.fail_adds_of(
+                    &upload.name,
+                    OperationError::new(ErrorKind::InvalidInput, "not a torrent"),
+                );
+            }
+            uploads.push(sized("Lantern.Bay.S01E01.720p.WEB-DL-GROUP", GB));
+            uploads.push(sized("Lantern.Bay.S01E02.720p.WEB-DL-GROUP", GB));
+        }
+        // A refused add sends its Job back to search, which finds the uploads too.
+        indexer.find(uploads.clone());
+        indexer.publish(uploads);
+        engine.follow(start + 15 * 60).await;
+        engine.tick().await.unwrap();
+        let added: Vec<String> = h.client.added().into_iter().map(|r| r.name).collect();
+        let taken: Vec<&str> = if bad_first {
+            vec![
+                "Lantern.Bay.S01E01.720p.WEB-DL-GROUP",
+                "Lantern.Bay.S01E02.720p.WEB-DL-GROUP",
+            ]
+        } else {
+            vec![
+                "Lantern.Bay.S01E01.1080p.WEB-DL-GROUP",
+                "Lantern.Bay.S01E02.1080p.WEB-DL-GROUP",
+            ]
+        };
+        for name in &taken {
+            assert!(added.iter().any(|a| a == name), "{bad_first}: {added:?}");
+        }
+        assert_eq!(added.len(), if bad_first { 4 } else { 2 }, "{added:?}");
+
+        for (episode, name) in taken.iter().enumerate() {
+            let index = added.iter().position(|a| a == name).unwrap();
+            h.client.complete(
+                &ClientDownloadId::new(format!("fake-{}", index + 1)),
+                vec![DownloadFile {
+                    path: PathBuf::from(format!("/downloads/Lantern.Bay.S01E0{}.mkv", episode + 1)),
+                    bytes: if bad_first { GB } else { 2 * GB },
+                }],
+            );
+        }
+        engine.tick().await.unwrap();
+        let mut placed: Vec<PathBuf> = h
+            .placer
+            .destinations()
+            .iter()
+            .map(|d| d.as_path().to_owned())
+            .collect();
+        placed.sort();
+        let folder = h.path("films/Lantern Bay (2022)/Season 01");
+        let resolution = if bad_first { "720p" } else { "1080p" };
+        assert_eq!(
+            placed,
+            [
+                folder.join(format!("Lantern Bay - S01E01 [WEBDL-{resolution}].mkv")),
+                folder.join(format!("Lantern Bay - S01E02 [WEBDL-{resolution}].mkv")),
+            ],
+            "{bad_first}"
+        );
+        tokio::time::resume();
+    }
 }
 
 /// Issue #118: a whole season missing is one Job that asks for the season, takes the pack

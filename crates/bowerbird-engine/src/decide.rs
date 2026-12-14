@@ -167,6 +167,26 @@ pub(crate) fn decide(
     (judged, best)
 }
 
+/// The Jobs accepted Releases start, one Part in one Job (#1017): the best Release's Parts
+/// get a Job with every Release that holds any of them, and the rest go round again. A
+/// Release holding two episodes outranks the single ones, so it and they share one Job.
+pub(crate) fn jobs(
+    accepted: Vec<Judged>,
+    priorities: &IndexerPriorities,
+) -> Vec<(Vec<PartId>, Vec<Judged>)> {
+    let mut left = accepted;
+    let mut jobs = Vec::new();
+    while let Some(best) = left.iter().max_by_key(|judged| judged.rank(priorities)) {
+        let parts = best.held.clone();
+        let (holding, rest): (Vec<_>, Vec<_>) = left
+            .into_iter()
+            .partition(|judged| judged.held.iter().any(|part| parts.contains(part)));
+        jobs.push((parts, holding));
+        left = rest;
+    }
+    jobs
+}
+
 /// What a collecting Job keeps of `accepted`: each with when it came out, by `published`,
 /// and the choice `choose_after` seconds after the first of them.
 pub(crate) fn collect<'a>(
