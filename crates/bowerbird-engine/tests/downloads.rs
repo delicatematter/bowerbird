@@ -62,6 +62,7 @@ async fn downloading(
         plugins,
         world.library_config.clone(),
         Default::default(),
+        bowerbird_core::Mode::Active,
     );
     let mut titles = Vec::new();
     for n in 0..count {
@@ -380,6 +381,7 @@ async fn with_nothing_in_fetch_an_open_page_asks_nothing() {
         world.plugins(),
         world.library_config.clone(),
         Default::default(),
+        bowerbird_core::Mode::Active,
     );
     tokio::time::pause();
     let reader = engine.clone();

@@ -192,6 +192,8 @@ fn app(
     let indexers: Arc<Indexers> = Arc::new(move || built.indexers());
     let download_settings: bowerbird_engine::DownloadSettings = settings.section()?;
     let statting = bowerbird_library::gauges::Statting::default();
+    // #1236: read from `serve.mode`, which lands with Shadow's stop point.
+    let mode = bowerbird_core::Mode::default();
     // Before the store area's operations: a repeated want_add changes a Profile through it.
     let engine = Engine::new(
         engine_settings,
@@ -208,6 +210,7 @@ fn app(
         ),
         library_config.clone(),
         statting.clone(),
+        mode,
     );
     let served = engine.served();
     bowerbird_metadata::register(
@@ -218,6 +221,7 @@ fn app(
         &library_config,
         &caches,
         &served,
+        mode,
     )?;
     bowerbird_store::register(
         &mut registry,

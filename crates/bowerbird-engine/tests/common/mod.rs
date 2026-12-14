@@ -20,7 +20,7 @@ use bowerbird_core::plugin::{
     IndexerProtocol, PartMetadata, ReleaseDates, TitleFacts, TitleMetadata,
 };
 use bowerbird_core::{
-    DownloadLink, EventBus, ExternalIds, Kind, Library, MediaPath, PartState, PlacementRule,
+    DownloadLink, EventBus, ExternalIds, Kind, Library, MediaPath, Mode, PartState, PlacementRule,
     Profile, Registry, Release, Revision, Scope, Storage, Want, Warning, WarningKind,
 };
 use bowerbird_engine::{
@@ -42,6 +42,8 @@ pub struct World {
     pub placer: Arc<FakePlacer>,
     pub library_config: LibraryConfig,
     pub indexer_settings: TrackerSettings,
+    /// What every Engine and registry of this World runs in.
+    pub mode: Mode,
 }
 
 impl World {
@@ -73,6 +75,7 @@ impl World {
             placer: Arc::new(FakePlacer::default()),
             library_config,
             indexer_settings: TrackerSettings::default(),
+            mode: Mode::default(),
         }
     }
 
@@ -131,6 +134,7 @@ impl World {
             plugins,
             library_config,
             Default::default(),
+            self.mode,
         )
     }
 
@@ -165,7 +169,10 @@ impl World {
             profiles,
             self.library_config.config(),
             &bowerbird_store::want::Served {
-                unplaceable_of: media_path_storage::unplaceable_of(self.library_config.clone()),
+                unplaceable_of: media_path_storage::unplaceable_of(
+                    self.library_config.clone(),
+                    self.mode,
+                ),
                 has_indexer: Arc::new(|| true),
                 judged_of: bowerbird_engine::judged_of(profiles.clone()),
             },

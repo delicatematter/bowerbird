@@ -2359,6 +2359,7 @@ async fn a_miss_says_how_many_indexers_were_asked() {
             &bowerbird_store::want::Served {
                 unplaceable_of: bowerbird_library::media_path_storage::unplaceable_of(
                     h.library_config.clone(),
+                    bowerbird_core::Mode::Active,
                 ),
                 has_indexer: Arc::new(|| true),
                 judged_of: bowerbird_engine::judged_of(h.plugins.profiles.clone()),

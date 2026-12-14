@@ -8,7 +8,7 @@ use std::sync::Arc;
 use bowerbird_core::id::{MediaPathId, TitleId};
 use bowerbird_core::plugin::{PlacementMethod, StorageProbe};
 use bowerbird_core::{
-    CallContext, ErrorKind, Library, LoggedEvent, NoInput, Operation, OperationError,
+    CallContext, ErrorKind, Library, LoggedEvent, Mode, NoInput, Operation, OperationError,
     PlacementRule, Storage, Tag, Title, WarningKind, date,
 };
 use bowerbird_store::record::{decode, encode};
@@ -122,12 +122,17 @@ pub fn record(
     Ok(logged)
 }
 
-/// The Media paths of `library` whose last probe found their path read-only.
+/// The Media paths of `library` whose last probe found their path read-only. None in Shadow,
+/// where no Probe runs, so a stale row from an Active run counts for nothing.
 fn read_only_media_paths(
     connection: &Connection,
     library: &Library,
+    mode: Mode,
 ) -> Result<BTreeSet<MediaPathId>, StoreError> {
     let mut read_only = BTreeSet::new();
+    if mode.is_shadow() {
+        return Ok(read_only);
+    }
     for media_path in &library.media_paths {
         let id = &media_path.id;
         if get(connection, id)?.is_some_and(|probe| probe.read_only_at(&media_path.path)) {
@@ -174,10 +179,11 @@ pub struct MediaPathOffer {
 pub fn offers_with_state(
     connection: &Connection,
     library: &Library,
+    mode: Mode,
     title: &Title,
     choice: Option<&MediaPathChoice>,
 ) -> Result<Vec<MediaPathOffer>, StoreError> {
-    let read_only = read_only_media_paths(connection, library)?;
+    let read_only = read_only_media_paths(connection, library, mode)?;
     Ok(media_path_choice::offered(library, title, choice)
         .into_iter()
         .map(|media_path_id| MediaPathOffer {
@@ -189,12 +195,12 @@ pub fn offers_with_state(
 
 /// Why a Title is [`Unplaceable`]: `want_add` refuses it, and a Want on a read-only Media path
 /// reads `read_only`.
-pub fn unplaceable_of(library_config: LibraryConfig) -> UnplaceableOf {
+pub fn unplaceable_of(library_config: LibraryConfig, mode: Mode) -> UnplaceableOf {
     Arc::new(move |connection, title| {
         let Some(library) = library_config.library() else {
             return Ok(None);
         };
-        let read_only = read_only_media_paths(connection, &library)?;
+        let read_only = read_only_media_paths(connection, &library, mode)?;
         unplaceable_title(connection, &library, &read_only, title)
     })
 }
@@ -204,9 +210,10 @@ pub fn unplaceable_of(library_config: LibraryConfig) -> UnplaceableOf {
 pub fn unplaceable(
     connection: &Connection,
     library: &Library,
+    mode: Mode,
     title_ids: &BTreeSet<TitleId>,
 ) -> Result<BTreeMap<TitleId, Unplaceable>, StoreError> {
-    let read_only = read_only_media_paths(connection, library)?;
+    let read_only = read_only_media_paths(connection, library, mode)?;
     let mut unplaceable = BTreeMap::new();
     for title_id in title_ids {
         let title = want::title(connection, title_id)?;

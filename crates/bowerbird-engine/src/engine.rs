@@ -16,7 +16,7 @@ use bowerbird_core::plugin::{
     Unchecked, unchecked,
 };
 use bowerbird_core::{
-    ErrorKind, Event, EventBus, Kind, Library, LibraryPath, NotSearched, Nudge, Numbering,
+    ErrorKind, Event, EventBus, Kind, Library, LibraryPath, Mode, NotSearched, Nudge, Numbering,
     OperationError, Part, PartState, RefusalCause, Release, Title, TorrentHashes, Want,
     WarningKind, date,
 };
@@ -107,6 +107,7 @@ pub(crate) struct Inner {
     pub(crate) bus: EventBus,
     pub(crate) plugins: Plugins,
     pub(crate) library_config: LibraryConfig,
+    pub(crate) mode: Mode,
     scan: LibraryScan,
     wake: Notify,
     search_pacer: Mutex<Pacer>,
@@ -348,6 +349,7 @@ impl Engine {
         plugins: Plugins,
         library_config: LibraryConfig,
         statting: gauges::Statting,
+        mode: Mode,
     ) -> Self {
         let scan = LibraryScan::new(
             store.clone(),
@@ -380,6 +382,7 @@ impl Engine {
                 bus,
                 plugins,
                 library_config,
+                mode,
                 wake: Notify::new(),
             }),
         }
@@ -388,23 +391,27 @@ impl Engine {
     /// The worker, for the life of the process. Only `serve` starts it.
     pub fn start(&self) {
         let poll = Duration::from_secs(self.inner.settings.poll_interval_seconds.max(1));
-        // Apart from Jobs: probing a slow disk never holds them up.
-        let library = self.clone();
-        let mut changes = self.inner.library_config.config().clone();
-        // Read now: a path added from here on is one to scan.
-        let mut probes = MediaPathProbes {
-            library: self.inner.library_config.library(),
-            ..MediaPathProbes::default()
-        };
-        tokio::spawn(async move {
-            loop {
-                library.probe_media_paths(&mut probes).await;
-                tokio::select! {
-                    Ok(()) = changes.changed() => {}
-                    () = tokio::time::sleep(poll) => {}
+        // A probe writes a file into each Media path, and creates a new one's folder: Shadow
+        // writes nothing there.
+        if !self.inner.mode.is_shadow() {
+            // Apart from Jobs: probing a slow disk never holds them up.
+            let library = self.clone();
+            let mut changes = self.inner.library_config.config().clone();
+            // Read now: a path added from here on is one to scan.
+            let mut probes = MediaPathProbes {
+                library: self.inner.library_config.library(),
+                ..MediaPathProbes::default()
+            };
+            tokio::spawn(async move {
+                loop {
+                    library.probe_media_paths(&mut probes).await;
+                    tokio::select! {
+                        Ok(()) = changes.changed() => {}
+                        () = tokio::time::sleep(poll) => {}
+                    }
                 }
-            }
-        });
+            });
+        }
         // Apart too, every second: a large library fills in at the budget's pace, not one
         // batch per poll.
         let adopted = self.clone();
@@ -1099,6 +1106,7 @@ impl Engine {
         want::Served {
             unplaceable_of: bowerbird_library::media_path_storage::unplaceable_of(
                 self.inner.library_config.clone(),
+                self.inner.mode,
             ),
             has_indexer: crate::plugins::has_indexer(Arc::clone(&plugins.indexers)),
             judged_of: judged_of(plugins.profiles.clone()),
@@ -1565,9 +1573,10 @@ impl Engine {
         let Some(library) = self.inner.library_config.library() else {
             return Ok(BTreeMap::new());
         };
+        let mode = self.inner.mode;
         self.inner
             .store
-            .call(move |c| media_path_storage::unplaceable(c, &library, &title_ids))
+            .call(move |c| media_path_storage::unplaceable(c, &library, mode, &title_ids))
             .await
     }
 
@@ -4311,7 +4320,8 @@ impl Engine {
     /// refuses stays on disk and is named in `kept`; the Title is removed all the same.
     /// With deleting, the whole removal is refused, plan too, while a Media path of its files
     /// may not be mounted.
-    /// A plan changes nothing and says what removing would do.
+    /// A plan changes nothing and says what removing would do. In Shadow, deleting refuses
+    /// any removal, plan too, whether or not the Title has files.
     pub async fn remove_title(
         &self,
         title_id: TitleId,
@@ -4320,6 +4330,12 @@ impl Engine {
     ) -> Result<TitleRemoval, OperationError> {
         let plan = commit == want::Commit::Plan;
         let delete = self.inner.settings.delete_removed_files;
+        if delete && self.inner.mode.is_shadow() {
+            return Err(
+                OperationError::new(ErrorKind::Conflict, "Shadow deletes no files")
+                    .with_hint("turn engine.delete_removed_files off, then remove again"),
+            );
+        }
         let library_config = self.inner.library_config.clone();
         let (title, files, cleared, kept, logged, removed) = self
             .inner

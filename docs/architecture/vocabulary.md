@@ -12,7 +12,7 @@ Columns: the term as prose uses it, the Rust type, and the `snake_case` form for
 | Want | `Want`, `WantId`, `WantDetail`, `WantSort` | `want`, `want_id` | A Title's one request, for its whole life: a Scope, under the Title's Profile. `WantDetail` is a Want as `want_get` and `want_list` serve it. |
 | Change | `engine::Changed` | `change` | What a write changed and did, in a few words, on its Event and its answer; null when nothing changed. A write without one says why in `EXEMPT` (`repeats.rs`). Not a Config change. |
 | Not searched | `NotSearched` | `not_searched`, `no_indexer`, `not_placeable` | Why a Want's Parts cannot be searched now. |
-| Unplaceable | `Unplaceable`, `UnplaceableOf`, `NoMediaPath` | `unplaceable`, `no_media_path` | A Title whose files have nowhere to go: its Media path is read-only, or no Media path takes it. Nothing is added, searched or placed for it. Its Want is `not_placeable`. |
+| Unplaceable | `Unplaceable`, `UnplaceableOf`, `NoMediaPath` | `unplaceable`, `no_media_path` | A Title whose files have nowhere to go: its Media path is read-only (never in Shadow), or no Media path takes it. Nothing is added, searched or placed for it. Its Want is `not_placeable`. |
 | Held | `TitleSummary::held`, `want::IN_LIBRARY` | `held` | A Title with at least one live media file: what the Library is (#340). |
 | Removed | `Title::removed` | `removed`, `removed_at`, `title_remove`, `title_removed` | A Title taken out of the Library: hidden from lists and never adopted again by a scan. Asked for again, it adopts at once the files it left on disk that are still as recorded. |
 | Title | `Title`, `TitleId`, `TitleSummary`, `PartCounts`, `TitleSort` | `title`, `title_id`, `title_list`, `title_get`, `metadata_at` | The film or show a Want points at, or one a scan adopted. `TitleSummary` is a Title with its `PartCounts` as `title_list` and `title_get` serve it. |
@@ -225,7 +225,7 @@ Rust `Stage`, column `stage`. Fixed, in this order.
 | Placement | `Placement` | `placement` | One file put at a destination, atomically, by the first Placement method that works. Not a Placement rule. |
 | Placement method | `PlacementMethod` | `method` | How a file got there: `block_share`, `reflink`, `hardlink`, `copy`, or `move` (only of a file in an Unpack folder). |
 | Storage, filesystem preset | `Storage`, `FilesystemPreset` | `storage`, `filesystem` | The Placement methods tried on a path, in order; a preset (`zfs`, `btrfs`, `xfs`, `plain`) names an order. Not the Store. |
-| Probe | `StorageProbe`, `Placer::probe`, `MediaPathProbe` | `media_path_storage`, `read_only` | Placing a small file once by each method in a Media path, to learn what works there and whether it is read-only. |
+| Probe | `StorageProbe`, `Placer::probe`, `MediaPathProbe` | `media_path_storage`, `read_only` | Placing a small file once by each method in a Media path, to learn what works there and whether it is read-only. Never run in Shadow. |
 | Guard | `bowerbird_library::guard`, `Guard`, `Clearance`, `Overwrite` | `guard` | The one way a file under a Media path is deleted or placed. [file-safety.md](file-safety.md). |
 | Own folders, overlap | `OwnFolders` | `overlap` | Bowerbird's own folders, which no Media path may hold or lie in. |
 | Placing file | `DestinationPath::placing_path`, `is_placing_name`, `bowerbird_engine` module `placing` | `placing` | The hidden `.<name>.bowerbird-<job id>` a placement writes before naming the destination. |

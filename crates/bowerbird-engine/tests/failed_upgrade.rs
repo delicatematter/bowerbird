@@ -193,6 +193,7 @@ async fn lib(holder: Holder, failure: Failure) -> Lib {
         plugins,
         world.library_config.clone(),
         Default::default(),
+        bowerbird_core::Mode::Active,
     );
     let (title, part) = match holder {
         Holder::Film => {

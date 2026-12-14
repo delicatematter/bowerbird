@@ -241,7 +241,18 @@ fn test_code_is_found() {
 
 /// Every place outside `mode.rs` that asks which mode Bowerbird runs in, with how many times
 /// and why.
-const MODE_ASKED: &[(&str, usize, &str)] = &[];
+const MODE_ASKED: &[(&str, usize, &str)] = &[
+    (
+        "crates/bowerbird-engine/src/engine.rs",
+        2,
+        "start spawns no Probe; remove_title refuses to delete files",
+    ),
+    (
+        "crates/bowerbird-library/src/media_path_storage.rs",
+        1,
+        "read_only_media_paths answers none",
+    ),
+];
 
 /// How often `code` asks the mode, in Rust or, for `ui/`, as the word `"shadow"`.
 fn mode_asks(relative: &str, code: &str) -> usize {

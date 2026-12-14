@@ -45,6 +45,7 @@ async fn surface() -> Surface {
         &bowerbird_store::want::Served {
             unplaceable_of: bowerbird_library::media_path_storage::unplaceable_of(
                 bowerbird_library::LibraryConfig::new(libraries.clone()),
+                bowerbird_core::Mode::Active,
             ),
             has_indexer: Arc::new(|| true),
             judged_of: bowerbird_store::testing::nothing_judged(),
@@ -67,6 +68,7 @@ async fn surface() -> Surface {
         &library_config,
         &caches,
         &bowerbird_store::testing::served(),
+        bowerbird_core::Mode::Active,
     )
     .unwrap();
     Surface {

@@ -675,7 +675,7 @@ impl Operation for WarningAnswerOp {
         }
         let bus = inner.bus.clone();
         let by = context.caller.to_string();
-        let unplaceable_of = unplaceable_of(inner.library_config.clone());
+        let unplaceable_of = unplaceable_of(inner.library_config.clone(), inner.mode);
         let answer = input.answer;
         let answered = inner
             .store
@@ -1476,9 +1476,9 @@ impl Operation for TitleRemove {
         from lists, its Want is cancelled, and a scan no longer takes its files in. Its files \
         are deleted only when engine.delete_removed_files is on; otherwise they stay on disk. \
         Call with plan: true first to tell the person which. With deleting on, it is refused \
-        while a Media path of its files is empty or unreadable, which may be a drive not \
-        mounted. want_add brings it back. On a Title removed already it changes nothing: \
-        `change` null.";
+        in Shadow and while a Media path of its files is empty or unreadable, which may be a \
+        drive not mounted. want_add brings it back. On a Title removed already it changes \
+        nothing: `change` null.";
     type Input = TitleRemoveInput;
     type Output = TitleRemoveOutput;
 

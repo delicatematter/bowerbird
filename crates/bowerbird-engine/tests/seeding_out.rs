@@ -100,6 +100,7 @@ async fn fetching(world: &World, setup: Setup) -> (Engine, WantId) {
         plugins,
         world.library_config.clone(),
         Default::default(),
+        bowerbird_core::Mode::Active,
     );
     let (want, _) = world
         .matched_film("Heron", 2020, "up", PartState::Missing, None)

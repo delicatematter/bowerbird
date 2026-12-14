@@ -5,8 +5,8 @@ use bowerbird_core::id::{PartId, TitleId, WantId};
 use bowerbird_core::plugin::{MetadataSource, ShowType, TitleMetadata, TitleQuery};
 use bowerbird_core::tag::classify;
 use bowerbird_core::{
-    CallContext, ErrorKind, EventBus, ExternalIds, Kind, Nudge, Operation, OperationError, Part,
-    Registry, RegistryError, Tag, Title, Want, WantState,
+    CallContext, ErrorKind, EventBus, ExternalIds, Kind, Mode, Nudge, Operation, OperationError,
+    Part, Registry, RegistryError, Tag, Title, Want, WantState,
 };
 use bowerbird_library::media_path_storage::{self, MediaPathOffer};
 use bowerbird_library::{LibraryConfig, MediaPathChoice, TitleMediaPaths, media_path_choice};
@@ -30,6 +30,7 @@ pub enum RegisterError {
 }
 
 /// `served` serves `known`'s Want state as `want_list` does.
+#[allow(clippy::too_many_arguments, reason = "one per service it reads")]
 pub fn register(
     registry: &mut Registry,
     source: &Arc<dyn MetadataSource>,
@@ -38,6 +39,7 @@ pub fn register(
     library_config: &LibraryConfig,
     caches: &Caches,
     served: &Served,
+    mode: Mode,
 ) -> Result<(), RegisterError> {
     let searched = searched_cache(caches)?;
     registry
@@ -52,6 +54,7 @@ pub fn register(
             store: store.clone(),
             library_config: library_config.clone(),
             served: served.clone(),
+            mode,
         })?
         .register(WantMatch {
             source: Arc::clone(source),
@@ -266,6 +269,7 @@ pub struct TitleLookup {
     store: Store,
     library_config: LibraryConfig,
     served: Served,
+    mode: Mode,
 }
 
 impl Operation for TitleLookup {
@@ -317,7 +321,7 @@ impl Operation for TitleLookup {
         };
         let metadata = title.clone();
         let served = self.served.clone();
-        let library_config = self.library_config.clone();
+        let (library_config, mode) = (self.library_config.clone(), self.mode);
         let (known, media_path_choice, media_paths, has) = self
             .store
             .call(move |connection| {
@@ -343,6 +347,7 @@ impl Operation for TitleLookup {
                 let offers = media_path_storage::offers_with_state(
                     connection,
                     &library,
+                    mode,
                     &title,
                     choice.as_ref(),
                 )?;

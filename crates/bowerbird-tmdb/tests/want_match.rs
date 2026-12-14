@@ -82,6 +82,7 @@ async fn a_pending_want_becomes_a_title_with_one_part() {
                 bowerbird_library::LibraryConfig::new(
                     tokio::sync::watch::channel(Arc::new(std::collections::BTreeMap::new())).1,
                 ),
+                bowerbird_core::Mode::Active,
             ),
             has_indexer: Arc::new(|| true),
             judged_of: bowerbird_store::testing::nothing_judged(),
@@ -103,6 +104,7 @@ async fn a_pending_want_becomes_a_title_with_one_part() {
         &no_library_config(),
         &caches,
         &bowerbird_store::testing::served(),
+        bowerbird_core::Mode::Active,
     )
     .unwrap();
 
@@ -176,6 +178,7 @@ async fn without_a_key_it_says_what_to_set() {
         &no_library_config(),
         &caches,
         &bowerbird_store::testing::served(),
+        bowerbird_core::Mode::Active,
     )
     .unwrap();
     let found = call(

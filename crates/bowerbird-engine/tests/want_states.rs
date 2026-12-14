@@ -184,6 +184,7 @@ async fn with_its_only_indexer_removed_a_want_reads_no_indexer_until_nothing_is_
         &bowerbird_store::want::Served {
             unplaceable_of: bowerbird_library::media_path_storage::unplaceable_of(
                 world.library_config.clone(),
+                world.mode,
             ),
             has_indexer: bowerbird_engine::has_indexer(Arc::clone(&indexers)),
             judged_of: bowerbird_engine::judged_of(profiles()),
@@ -302,7 +303,10 @@ fn every_registry(world: &World, indexers: Arc<Indexers>) -> Registry {
     };
     let engine = world.engine(world.settings(), plugins.clone());
     let served = want::Served {
-        unplaceable_of: media_path_storage::unplaceable_of(world.library_config.clone()),
+        unplaceable_of: media_path_storage::unplaceable_of(
+            world.library_config.clone(),
+            world.mode,
+        ),
         has_indexer: bowerbird_engine::has_indexer(Arc::clone(&indexers)),
         judged_of: bowerbird_engine::judged_of(profiles()),
     };
@@ -330,6 +334,7 @@ fn every_registry(world: &World, indexers: Arc<Indexers>) -> Registry {
         &world.library_config,
         &bowerbird_cache::Caches::new(world.path("cache")),
         &served,
+        world.mode,
     )
     .unwrap();
     registry
