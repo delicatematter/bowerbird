@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::config::{ConfigKind, ValidationError};
+use crate::config::{ConfigKind, ValidationError, entry_field};
 use crate::id::{ConfigItemId, LibraryId, MediaPathId, ProfileId};
 use crate::storage::Storage;
 use crate::tag::Tag;
@@ -157,17 +157,10 @@ impl ConfigKind for Library {
         let mut seen: Vec<&MediaPathId> = Vec::new();
         for (index, media_path) in self.media_paths.iter().enumerate() {
             let id = &media_path.id;
-            // A refused id is named by its place: what was typed may be a secret (invariant 6).
-            let field = match ConfigItemId::try_new(id.as_str()) {
-                Ok(_) => format!("media_paths.{id}"),
-                Err(message) => {
-                    errors.push(ValidationError::new(
-                        format!("media_paths.{index}.id"),
-                        message,
-                    ));
-                    format!("media_paths.{index}")
-                }
-            };
+            let field = entry_field("media_paths", index, Some(id.as_str()));
+            if let Err(message) = ConfigItemId::try_new(id.as_str()) {
+                errors.push(ValidationError::new(format!("{field}.id"), message));
+            }
             // Operations and errors address a Media path by its id.
             if seen.contains(&id) {
                 errors.push(ValidationError::new(field.clone(), "taken"));

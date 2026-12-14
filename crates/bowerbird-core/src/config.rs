@@ -84,6 +84,16 @@ pub fn nests(a: &ConfigItemId, b: &ConfigItemId) -> bool {
     under(a.as_str(), b.as_str()) || under(b.as_str(), a.as_str())
 }
 
+/// A list entry's field: by its `id`, as a Media path is, so a refusal names it however the
+/// list is ordered; by its place when it has none or `id` is not a valid one, since what was
+/// typed may be a secret (invariant 6).
+pub fn entry_field(list: &str, index: usize, id: Option<&str>) -> String {
+    match id {
+        Some(id) if ConfigItemId::try_new(id).is_ok() => format!("{list}.{id}"),
+        _ => format!("{list}.{index}"),
+    }
+}
+
 text_enum! {
     pub enum ConfigAction ("config action") {
         Create = "create",
