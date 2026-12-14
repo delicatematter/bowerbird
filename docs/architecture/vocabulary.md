@@ -60,6 +60,7 @@ Columns: the term as prose uses it, the Rust type, and the `snake_case` form for
 | Release id | `ReleaseId`, `ReleaseId::with_site_id` | `release_id` | A Release's stable id, hashed from its Tracker's id, name and Site id. |
 | Download | | `download` | A Release handed to a download client. |
 | Job | `Job`, `JobId`, `JobSummary`, `Placed` | `job`, `job_id`, `job_part` | One attempt to get Parts through the Stages. `JobSummary` is a Job as `job_list` serves it. |
+| Offered | `JobRow::fed` | `job.offered`, `job.found_by` | Releases a Job judges instead of searching: a Feed's, or those the Job `found_by` names found. Only a Feed's wait before choosing. |
 | Take by hand | `Engine::take` | `release_name` on `want_search`, `job.take` | A person names one Release for a Want, and a Job judges it alone. |
 | Fold | `Job::searches` | `searches` | A failed Job that chose nothing replacing the same failed Job before it. |
 | Searched at | `WantDetail::searched_at`, `want::set_searched` | `part.searched_at`, `searched_at` | When a Job last asked the Trackers for a Part, or took a Feed's Releases for it. |
@@ -350,7 +351,7 @@ The data the plugin-point traits take and return. `Release`, `ParsedRelease`, `P
 
 | Term | Rust | snake_case | Meaning |
 |---|---|---|---|
-| Feed | `Feed`, `IndexerProtocol::feed_page` | `feed`, `feed_list`, `feed_poll`, `job.offered` | An Indexer's list of its newest Releases, polled by the `feed_poll` Schedule. |
+| Feed | `Feed`, `IndexerProtocol::feed_page` | `feed`, `feed_list`, `feed_poll` | An Indexer's list of its newest Releases, polled by the `feed_poll` Schedule. |
 | Cursor | `Cursor` | `cursor` | The newest Release a Feed's last complete poll processed. |
 | Gap | `Event::FeedGap` | `gap_open`, `feed_gap` | A poll that did not reach its Cursor within 10 pages. |
 | Comb | | `trackers.comb` | The worker's slow search over everything missing or wanting better. |
