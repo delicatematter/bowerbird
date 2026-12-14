@@ -236,6 +236,37 @@ async fn a_wanted_film_comes_from_the_feed_with_no_search() {
     assert_eq!(h.jobs().await, 2, "the search and the Feed's Job");
 }
 
+/// #1297: what a Feed shows for a Title with an open Want and Decide turns down is kept,
+/// so a comparison can judge it again; what it takes, and what names no wanted Title, is not.
+#[tokio::test(start_paused = true)]
+async fn a_feed_release_turned_down_for_a_wanted_title_is_kept() {
+    let h = harness(FakeFeed::new(true));
+    let start = now();
+    h.engine.follow(start).await;
+    let want = h.wanted("Dune", 2021).await;
+    h.run(start).await;
+
+    h.publish(&[
+        "Nobody.Asked.2020.1080p.WEB-DL-X",
+        "Dune.1984.1080p.WEB-DL-X",
+        "Dune.2021.1080p.WEB-DL-GROUP",
+    ]);
+    h.engine.follow(start + 15 * MINUTE).await;
+    let title_id = h
+        .store
+        .call(move |c| Ok(want::get(c, &want)?.title.id))
+        .await
+        .unwrap();
+    let kept = h
+        .store
+        .call(move |c| bowerbird_store::feed_reject::for_title(c, &title_id))
+        .await
+        .unwrap();
+    let names: Vec<&str> = kept.iter().map(|reject| reject.name.as_str()).collect();
+    assert_eq!(names, ["Dune.1984.1080p.WEB-DL-X"]);
+    assert_eq!(kept[0].indexer_id.as_str(), "tracker");
+}
+
 #[tokio::test]
 async fn a_poll_pages_back_to_its_cursor_and_a_gap_opens_past_the_bound() {
     let h = harness(FakeFeed::new(true));

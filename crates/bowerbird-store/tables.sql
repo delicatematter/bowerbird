@@ -33,3 +33,16 @@ WHEN old.happened_at > strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-1 day')
 BEGIN
     SELECT RAISE(ABORT, 'the event log is append-only');
 END;
+
+-- A Feed Release Decide turned down for a Title with an open Want, so the comparison can
+-- judge it again; `body` is its `FeedReject`. Retention deletes rows after 14 days; at most
+-- 200 per Title. No foreign key: Retention, not the Title, decides when a row goes.
+CREATE TABLE IF NOT EXISTS feed_reject (
+    title_id TEXT NOT NULL,
+    release_id TEXT NOT NULL,
+    seen_at TEXT NOT NULL,
+    body TEXT NOT NULL CHECK (json_valid(body)),
+    PRIMARY KEY (title_id, release_id)
+) STRICT;
+
+CREATE INDEX IF NOT EXISTS feed_reject_seen_at ON feed_reject (seen_at);

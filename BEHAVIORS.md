@@ -111,6 +111,10 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Tests: `every_built_in_script_yields_its_fixtures_listings`; `an_indexer_without_its_secret_is_off_and_with_it_ready`; #1056: `a_sign_in_that_sets_pass_reads_the_feed`, `a_sign_in_that_sets_no_pass_is_held_and_never_posted_again`, `a_sign_in_that_sets_no_pass_cookie_is_held_and_never_posted_again`; `ui/scripts/tracker-add.test.ts`; `ui/scripts/words.test.ts`
   - Code: `offeredScripts`, `newTracker` (`ui/src/tracker-add.ts`); `trackerState` (`ui/src/words.ts`) reads one missing from `tracker_list` as off
   - Mutated: a script taken by a Tracker's `script` still offered
+- **3.9** When a feed shows a release for a film or show you asked for and Bowerbird turns it down, Bowerbird keeps that release for 14 days. It keeps at most 200 for each film or show. #1241 reads them. Its links keep their keys hidden.
+  - Tests: `a_feed_release_turned_down_for_a_wanted_title_is_kept`; `a_title_keeps_its_newest_up_to_the_cap`; `feed_rejects_go_after_14_days_even_when_history_is_kept_forever`; `every_kept_feed_reject_decodes`
+  - Code: `feed_reject` (`bowerbird-store/src/feed_reject.rs`), `Engine::keep_rejects` (`bowerbird-engine/src/follow.rs`)
+  - Mutated: every judged release kept, the taken one too
 
 ## 4. Choosing a release
 

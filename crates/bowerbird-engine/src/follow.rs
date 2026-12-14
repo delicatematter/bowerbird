@@ -10,6 +10,7 @@ use bowerbird_core::plugin::{Dropped, IndexerProtocol};
 use bowerbird_core::title::comparable;
 use bowerbird_core::{Event, Kind, Nudge, Part, Release, Title};
 use bowerbird_rules::IndexerPriorities;
+use bowerbird_store::feed_reject::{self, FeedReject};
 use bowerbird_store::{StoreError, event_log};
 use bowerbird_wants::want;
 
@@ -346,7 +347,7 @@ impl Engine {
                 judged,
                 choose_after,
                 priorities,
-            }) = self.accepted(&target, releases.clone()).await?
+            }) = self.accepted(&target, releases.clone(), now).await?
             else {
                 return Ok(Vec::new());
             };
@@ -432,11 +433,13 @@ impl Engine {
     }
 
     /// Decide over the Releases for the Target: every accepted Release, which the Job
-    /// judges again with its step results.
+    /// judges again with its step results. The rejected become Feed rejects while the
+    /// Title's Want is open.
     async fn accepted(
         &self,
         target: &Target,
         releases: Vec<Release>,
+        now: i64,
     ) -> Result<Option<Accepted>, StoreError> {
         let profile = match self.inner.plugins.profiles.compiled(&target.profile_id) {
             Ok(profile) => profile,
@@ -484,6 +487,7 @@ impl Engine {
                 return Ok(None);
             }
         };
+        self.keep_rejects(&target.title.id, &judged, now).await;
         if best.is_none() {
             return Ok(None);
         }
@@ -496,6 +500,32 @@ impl Engine {
             choose_after,
             priorities,
         }))
+    }
+
+    /// A failure is logged, not passed on: it must not stop the Feed's Releases being judged.
+    async fn keep_rejects(&self, title_id: &TitleId, judged: &[Judged], now: i64) {
+        let rejects: Vec<FeedReject> = judged
+            .iter()
+            .filter(|judged| judged.outcome == StepOutcome::Rejected)
+            .map(|judged| FeedReject::of(title_id, &judged.release, now))
+            .collect();
+        if rejects.is_empty() {
+            return;
+        }
+        let id = title_id.clone();
+        let kept = self
+            .inner
+            .store
+            .call(move |c| {
+                if want::is_open(c, &id)? {
+                    feed_reject::keep(c, &rejects)?;
+                }
+                Ok(())
+            })
+            .await;
+        if let Err(error) = kept {
+            tracing::error!(%title_id, %error, "keeping a Feed's rejected Releases");
+        }
     }
 
     /// Every Title with missing Parts, files its open Want's Profile wants better than, or

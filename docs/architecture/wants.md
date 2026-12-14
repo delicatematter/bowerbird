@@ -67,6 +67,7 @@ What goes, daily unless said; a setting of `0s` keeps for ever:
 | Finished Jobs, with their Parts and steps | after `retention.jobs` (`90d`) | running, seeding or seeding out; of a Title with an open Want or Warning; refused; with a placing file; a Part's latest |
 | A Part's latest Job's judged-Release steps | after `retention.jobs` | its search, choose, download client, placer, refuse, guard and needs help steps |
 | Seen Release ids | at each Feed poll, after 14 days | |
+| Feed rejects | after 14 days; past 200 for a Title, the oldest at once | |
 | Schedule runs | at each run of that Schedule, past the newest 10 | |
 
 ### A Part's latest Job loses its judged Releases
@@ -74,6 +75,12 @@ What goes, daily unless said; a setting of `0s` keeps for ever:
 **Over:** keeping them, about 50 MB a year at 5,000 Titles that no age ever pruned; deleting the Job, which the worker's search schedule reads.
 **Because:** only the Job story's Seen and Ruled out tables read them once a Job ended. The choose step still names the Release taken and counts those judged; `missed` reads that step, `release_explain` judges the Releases it is given, and `refusal::back_to_work` reads a stopped Job, which stays whole. At 50,000 Jobs of 17 steps and 200,000 Events, the first run took 6.7 s in batches of 500, a day's run after it 150 ms.
 **Revisit if:** something needs an old Job's judgments.
+
+### A Feed reject keeps the Release, not its verdict
+**Chose:** `feed_reject` keeps a Feed Release Decide turned down for a Title with an open Want: its Tracker, name, size, seeders and links, for 14 days, at most 200 per Title (#1297). Kept in Active and in Shadow.
+**Over:** keeping nothing, so the comparison (#1241) reads a Release Bowerbird saw as never seen; keeping the Rule's verdict too.
+**Because:** the comparison asks why Bowerbird passed on what Sonarr or Radarr took, and only the Release lets `release_explain` answer that again. It judges at read time, so a stored verdict would only go stale. A row is about 500 bytes with its index. A busy Feed shows about 860 Releases a day (the Tracker Two fixture: 100 in 2.8 hours), so at most about 430 KB a day per Tracker even if all of them were turned down for wanted Titles. The cap holds one Tracker page's 16 Releases of one show from three Trackers four times over.
+**Revisit if:** a busy Title keeps hitting the cap, or the comparison needs the verdict as it was at the poll.
 
 ### Retention logs one Event a day at most
 **Chose:** the Schedule runs daily and logs `history_pruned` only when an Event or a Job went, never `schedule_ran`. Trimming alone logs nothing; the run's outcome counts it and names a Sink holding Events past `retention.events`.

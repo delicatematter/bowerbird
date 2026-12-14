@@ -2,6 +2,7 @@
 //! tables as [`Tables`] and run SQL through [`Store::call`].
 
 pub mod event_log;
+pub mod feed_reject;
 pub mod old_kinds;
 pub mod record;
 mod store;

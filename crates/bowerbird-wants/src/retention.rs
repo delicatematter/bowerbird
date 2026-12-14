@@ -7,8 +7,8 @@ use rusqlite::Connection;
 
 use crate::retention_settings::RetentionSettings;
 use crate::want::open_want;
-use bowerbird_store::event_log;
 use bowerbird_store::{Store, StoreError};
+use bowerbird_store::{event_log, feed_reject};
 
 /// Rows one batch deletes at most.
 pub const BATCH: u32 = 500;
@@ -198,8 +198,8 @@ impl Retention {
         }
     }
 
-    /// Deletes what `retention.events` and `retention.jobs` let go, and logs
-    /// `history_pruned` when an Event or a Job went.
+    /// Deletes what `retention.events` and `retention.jobs` let go and Feed rejects past
+    /// [`feed_reject::KEPT_FOR`], and logs `history_pruned` when an Event or a Job went.
     pub async fn prune(&self, now: i64) -> Result<Pruned, StoreError> {
         let pruned = self.prune_batches(now).await?;
         if pruned.events + pruned.jobs > 0 {
@@ -221,6 +221,9 @@ impl Retention {
         let events_before = cutoff(now, self.settings.events);
         self.store
             .call(move |c| forget_credentials(c, now, events_before))
+            .await?;
+        let rejects_before = now.saturating_sub(feed_reject::KEPT_FOR);
+        self.batches(move |c| feed_reject::prune(c, rejects_before, BATCH))
             .await?;
         if let Some(before) = cutoff(now, self.settings.jobs) {
             pruned.jobs = self.batches(move |c| prune_jobs(c, before, BATCH)).await?;
@@ -637,5 +640,45 @@ mod tests {
             .unwrap();
         assert_eq!(names, ["feed_gap", "history_pruned"]);
         assert_eq!(oldest, Some(date::timestamp(now - 2 * DAY)));
+    }
+
+    #[tokio::test]
+    async fn feed_rejects_go_after_14_days_even_when_history_is_kept_forever() {
+        let dir = tempfile::tempdir().unwrap();
+        let forever = RetentionSettings {
+            events: Span::ZERO,
+            jobs: Span::ZERO,
+        };
+        let retention = Retention::new(store(&dir), EventBus::default(), forever);
+        let now = date::now_seconds();
+        let title = bowerbird_core::id::TitleId::generate();
+        let seen = |name: &str, at: i64| {
+            let indexer_id = bowerbird_core::id::IndexerId::new("tracker");
+            feed_reject::FeedReject {
+                title_id: title.clone(),
+                release_id: bowerbird_core::id::ReleaseId::of(&indexer_id, name),
+                indexer_id,
+                name: name.into(),
+                bytes: None,
+                seeders: None,
+                link: bowerbird_core::DownloadLink::marked("magnet:?", &Default::default()),
+                info_url: None,
+                seen_at: at,
+            }
+        };
+        let rejects = [seen("Old", now - 15 * DAY), seen("Recent", now - 13 * DAY)];
+        retention
+            .store
+            .call(move |c| feed_reject::keep(c, &rejects))
+            .await
+            .unwrap();
+        retention.prune(now).await.unwrap();
+        let left = retention
+            .store
+            .call(move |c| feed_reject::for_title(c, &title))
+            .await
+            .unwrap();
+        let names: Vec<_> = left.into_iter().map(|reject| reject.name).collect();
+        assert_eq!(names, ["Recent"]);
     }
 }
