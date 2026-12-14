@@ -151,9 +151,10 @@ pub(crate) struct JobRecord {
     pub alternatives: Vec<Release>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shadowed_at: Option<String>,
-    /// Its Parts' live files at its first Shadow pick: a file not among them appeared since.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub shadowed_over: Vec<MediaFileId>,
+    /// Its Parts' live files at Decide: a file not among them appeared since. An older
+    /// build wrote none at Decide, and none for a Shadow pick over no file.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shadowed_over: Option<Vec<MediaFileId>>,
 }
 
 /// A Download refused or cancelled once complete: nothing is placed from it, and it stays in
@@ -194,7 +195,7 @@ impl JobRecord {
             replaced: self.replaced,
             replaced_files: self.replaced_files,
             alternatives: self.alternatives,
-            shadowed_over: self.shadowed_over,
+            shadowed_over: self.shadowed_over.unwrap_or_default(),
         }
     }
 }
@@ -630,7 +631,7 @@ pub(crate) fn start_in(
                 seeding_out: Vec::new(),
                 alternatives: Vec::new(),
                 shadowed_at: None,
-                shadowed_over: Vec::new(),
+                shadowed_over: None,
             },
         )?;
         for (part_id, state) in parts {
@@ -651,6 +652,15 @@ pub(crate) fn start_in(
     }
     metrics::counter!("bowerbird_jobs_started_total").increment(jobs.len() as u64);
     Ok(jobs)
+}
+
+fn live_files(connection: &Connection, parts: &[PartId]) -> Result<Vec<MediaFileId>, StoreError> {
+    let mut ids = Vec::new();
+    for part_id in parts {
+        let live = media_file::live(connection, part_id)?;
+        ids.extend(live.into_iter().map(|file| file.id));
+    }
+    Ok(ids)
 }
 
 fn hold(connection: &Connection, job_id: &JobId, part_id: &PartId) -> Result<(), StoreError> {
@@ -739,23 +749,19 @@ pub(crate) fn apply(
         Alternatives::Set(alternatives) => record.alternatives = alternatives,
         Alternatives::Drop(ids) => record.alternatives.retain(|known| !ids.contains(&known.id)),
     }
+    // Taken on every new Release at Fetch, Decide included, so a file adopted before the first
+    // Shadow round counts as new (#1315).
     if transition.shadowed {
-        // A better pick keeps the first pick's files: one that appeared between them still
-        // ends the wait.
-        // #1315: taken here, not at Decide, so a file adopted in between counts as there.
-        if record.shadowed_at.is_none() {
-            record.shadowed_over.clear();
-            for part_id in &job.part_ids {
-                let live = media_file::live(transaction, part_id)?;
-                record
-                    .shadowed_over
-                    .extend(live.into_iter().map(|file| file.id));
-            }
+        if record.shadowed_at.is_none() && record.shadowed_over.is_none() {
+            record.shadowed_over = Some(live_files(transaction, &job.part_ids)?);
         }
         record.shadowed_at = Some(date::timestamp(now));
+    } else if transition.stage == Stage::Fetch && transition.release.is_some() {
+        let parts = transition.parts.as_ref().unwrap_or(&job.part_ids);
+        record.shadowed_over = Some(live_files(transaction, parts)?);
     } else if transition.stage != Stage::Fetch {
         record.shadowed_at = None;
-        record.shadowed_over.clear();
+        record.shadowed_over = None;
     }
     record.updated_at = date::timestamp(now);
     in_flight::forget(transaction, &job.id)?;
@@ -1897,38 +1903,40 @@ mod tests {
     }
 
     /// A Shadow pick's `shadowed_at` and `shadowed_over` read back; a record written before
-    /// Shadow has neither (#1292).
+    /// Shadow has neither (#1292). One decided over no file says so (#1315).
     #[tokio::test]
     async fn a_shadow_pick_reads_back_and_an_older_record_has_none() {
         let dir = tempfile::tempdir().unwrap();
         let store = testing::store(&dir);
-        let (older, shadowed) = store
+        let (older, shadowed, decided) = store
             .call(|c| {
                 let (id, _) = started(c)?;
                 let older = read(c, &id)?;
-                c.execute(
-                    r#"UPDATE job SET body = json_set(body,
-                         '$.shadowed_at', '2026-12-14T10:00:00Z',
-                         '$.shadowed_over', json('["media_file_0VdmV2s9Qk3RtYbZa"]'))
-                     WHERE id = ?1"#,
-                    [&id],
-                )?;
-                Ok((older, read(c, &id)?))
+                let set = |body: &str| {
+                    let sql = format!("UPDATE job SET body = json_set(body, {body}) WHERE id = ?1");
+                    c.execute(&sql, [&id])?;
+                    read(c, &id)
+                };
+                let shadowed = set(r#"'$.shadowed_at', '2026-12-14T10:00:00Z',
+                       '$.shadowed_over', json('["media_file_0VdmV2s9Qk3RtYbZa"]')"#)?;
+                let decided = set(r#"'$.shadowed_at', NULL, '$.shadowed_over', json('[]')"#)?;
+                Ok((older, shadowed, decided))
             })
             .await
             .unwrap();
-        assert_eq!((older.shadowed_at, older.shadowed_over), (None, Vec::new()));
+        assert_eq!((older.shadowed_at, older.shadowed_over), (None, None));
         assert_eq!(
             (shadowed.shadowed_at, shadowed.shadowed_over),
             (
                 Some("2026-12-14T10:00:00Z".to_owned()),
-                vec![
+                Some(vec![
                     "media_file_0VdmV2s9Qk3RtYbZa"
                         .parse::<MediaFileId>()
                         .unwrap()
-                ]
+                ])
             )
         );
+        assert_eq!(decided.shadowed_over, Some(Vec::new()));
     }
 
     /// What a Job seeds out is read back after a restart in the shape it is stored (#990),

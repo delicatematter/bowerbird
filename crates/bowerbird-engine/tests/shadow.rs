@@ -500,3 +500,28 @@ async fn a_season_pick_waits_for_the_episodes_still_without_a_file() {
     assert_eq!(h.only_job().await["job"]["state"], "cancelled");
     assert_eq!(h.fetched(), Vec::<String>::new());
 }
+
+/// #1315: a file adopted between Decide and the first Shadow round was not there at the pick,
+/// so it ends the wait. A new Profile decides outside the worker's round.
+#[tokio::test(start_paused = true)]
+async fn a_file_adopted_between_decide_and_the_shadow_round_ends_the_wait() {
+    let h = Harness::shadow(false);
+    let (_, title_id) = wanted(&h, now()).await;
+    let start = now();
+    h.feed(&[HD], start).await;
+    let job = h.only_job().await;
+    assert_ne!(job["job"]["choose_at"], Value::Null, "choosing: {job}");
+    let set = json!({ "title_id": title_id, "profile_id": "uhd" });
+    h.call("title_set", set).await;
+    let job = h.only_job().await;
+    assert_eq!(job["job"]["release_name"], HD, "decided: {job}");
+    assert_eq!(job["job"]["shadowed_at"], Value::Null, "not yet recorded");
+
+    h.placed_by_arr(&[FILM_HD.into()], 2).await;
+    h.run(start + MINUTE).await;
+    assert_eq!(h.shadowed().await.len(), 1);
+    h.run(start + 2 * MINUTE).await;
+    let job = h.only_job().await;
+    assert_eq!(job["job"]["state"], "cancelled", "{job}");
+    assert_eq!(h.fetched(), Vec::<String>::new());
+}

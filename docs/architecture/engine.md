@@ -193,9 +193,9 @@
 **Revisit if:** the Compare page needs the Level of every pick.
 
 ### A waiting Shadow pick takes a better Release and ends on a new file ([#1237](https://github.com/delicatematter/bowerbird/issues/1237))
-**Chose:** a better alternative becomes the pick at once; the Job ends only on a file that was not there at its first pick.
+**Chose:** a better alternative becomes the pick at once; the Job ends only on a file that was not there when it decided.
 **Over:** waiting `choose_after_hours` for a better pick; ending on any live file.
-**Because:** a pick is not a download, so a wait would only delay the Compare line. An upgrade pick holds a file from the start, so only a new file can end it. Dropping judged alternatives keeps the 20 kept for a later Release. The cost: one stored list per waiting Job, and a Part with a file stays held until the Job's other Parts get theirs. A file replaced at its own path counts as new only when its size changed (library.md).
+**Because:** a pick is not a download, so a wait would only delay the Compare line. An upgrade pick holds a file from the start, so only a new file can end it. Dropping judged alternatives keeps the 20 kept for a later Release. The cost: one stored list per decided Job, Active ones included, and a Part with a file stays held until the Job's other Parts get theirs. A file replaced at its own path counts as new only when its size changed (library.md).
 **Revisit if:** a waiting season pack should let go of each episode as its file appears.
 
 ### A refused Release sends the Job back to Search
