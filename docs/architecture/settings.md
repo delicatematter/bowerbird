@@ -102,7 +102,6 @@ Every key below needs a restart or is locked. "Read once at start (#n)" names th
 | `serve.listen` | next start; locked | could leave no way in |
 | `auth.oidc` | next start; locked | could lock everyone out |
 | `auth.public_url` | next start; locked | could lock everyone out |
-| `observability.log_level` | restart | Read once at start (#1308) |
 
 ### A restart waits 3 seconds and the server counts it
 **Chose:** `serve` holds a restart for `RESTART_HOLD`, a constant, from the first save that needs it, and sends a `restarting` Nudge each second; a later save does not move it. `settings_save` answers `restart_in`; `system_info.started_at` tells the new process from the old.
@@ -111,7 +110,7 @@ Every key below needs a restart or is locked. "Read once at start (#n)" names th
 **Revisit if:** saves that restart come often enough that 3 seconds each matters.
 
 ### Locked keys are the section's to name
-**Chose:** `SettingsSection::LOCKED` lists keys no operation may change, each with a reason; a key the environment sets is locked too, since a saved value would not apply. They show their value as text; inside a locked group only the group says locked. The table above lists them.
+**Chose:** `SettingsSection::LOCKED` lists keys no operation may change, each with a reason; a key the environment or `--log-level` sets is locked too, since a saved value would not apply. They show their value as text; inside a locked group only the group says locked. The table above lists them.
 **Over:** one list in the settings crate.
 **Because:** the crate knows which of its keys could lock a person out or point the store elsewhere.
 

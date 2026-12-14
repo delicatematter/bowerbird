@@ -468,7 +468,7 @@ fn qbittorrent_is_the_only_download_client() {
 /// Each struct, by file, with a field whose type is a settings section: a copy taken at
 /// start, which a save that applies at once cannot reach. A `Live<S>` field is no copy.
 const SECTION_COPIED: &[(&str, &str)] = &[
-    // Serve and observability restart.
+    // `serve.mode` restarts.
     ("crates/bowerbird/src/main.rs", "Loaded"),
     // Built from one value and rebuilt at the first use after a save (#1307, settings.md).
     (

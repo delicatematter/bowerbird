@@ -479,7 +479,7 @@ The Sonarr and Radarr Shadow runs beside. Crate `bowerbird-compare`; the engine 
 | Script host | `ScriptHost`, `ScriptLimits` | `script_host`, `script_check` | Compiles Scripts and runs them under limits. |
 | Host function | `host_functions`, `HOST_FUNCTIONS` | | A Rust function the Script host hands to Scripts: their only way to reach outside. |
 | Entry function | `ScriptFunction` | `function` | The Script function a caller names. |
-| Settings | `Settings` | `settings` | How the process runs: `settings.yaml` and the environment, which wins. Not the UI's Settings. |
+| Settings | `Settings` | `settings` | How the process runs: `settings.yaml`, the environment, which wins over it, and `--log-level`, which wins over both. Not the UI's Settings. |
 | Settings section | `SettingsSection`, `<Area>Settings` | | Part of the Settings under its own top-level key. |
 | State folder | `Folders::state` | `/state`, `--state-folder` | The database, `config/` and `settings.yaml`. |
 | Secret | `Secrets`, `SecretName`, `Plaintext`, `Event::SecretSaved`, `Event::SecretRemoved` | `secrets`, `secret_list`, `secret_remove`, `secret_saved`, `secret_removed`, `<name>.sealed`, `bowerbird secret` | A value sealed at rest, one `.sealed` file each; a field holds its name. |
@@ -487,7 +487,7 @@ The Sonarr and Radarr Shadow runs beside. Crate `bowerbird-compare`; the engine 
 | Secret input | | `writeOnly` | An Operation input sent, never answered back. |
 | URL field | `url_field::check` | `url`, `qbittorrent.url`, `auth.public_url`, `auth.oidc.issuer` | An address held in Config or settings: http or https, no userinfo, query or fragment. |
 | Effective settings | `Effective` | | The Settings after every section is claimed. |
-| Origin | `Origin` | `origin` | Where a setting's value came from: default, file or environment. |
+| Origin | `Origin`, `Settings::set_by_flag` | `origin` | Where a setting's value came from: default, file, environment or flag. |
 | Saved settings | `SavedSettings`, `SETTINGS_FILE`, `Event::SettingsSaved`, `Exit::Restart` | `settings_get`, `settings_save`, `settings.yaml`, `settings_saved`, `restarting` | Settings, Config and Secrets changed through `settings_save`. |
 | Restart hold | `RESTART_HOLD`, `Nudge::Restarting`, `SavedSettings::restart_in` | `restart_in`, `restarting` (Nudge), `started_at` (`system_info`) | The 3 seconds between a save that needs a restart and the restart, counted down on every open page. |
 | Restart line | `RestartWatch`, `useRestartLine`, `restarted` (UI) | | The line under the header on every open page: the restart countdown, "Connecting…", "Offline" and "Back online". |
@@ -511,6 +511,7 @@ The Sonarr and Radarr Shadow runs beside. Crate `bowerbird-compare`; the engine 
 | Config action | `ConfigAction` | `action` | `create`, `update` or `delete`. |
 | Validation error | `ValidationError`, `ItemError`, `SaveFieldError` | `errors`, `field` | Why an item is refused, naming the field. |
 | Observability | `Observability`, `ObservabilitySettings` | `observability` | Logs and metrics. |
+| Log level | `LogLevel` | `log_level`, `--log-level` | The lowest level of Bowerbird's own lines written: `debug`, `info`, `warn`, `error` or `fatal`. Not a Profile's Level. |
 | Gauges | `SetGauges`, `ScrapeRecorder`, `<area>::gauges::set` | `/metrics` | Metrics read from the store or memory at each scrape. [metrics.md](../metrics.md). |
 | Health probe | | `/livez`, `/health` | Unauthenticated liveness and store checks. |
 | Memory cache | `MemoryCache` | `memory_cache` | Values kept in the process, lost at a restart. |

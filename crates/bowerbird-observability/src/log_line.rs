@@ -1,79 +1,149 @@
-//! The log line a log reader can forward: fields in docs/architecture/observability.md.
+//! The JSON log line a log reader can forward: fields in docs/architecture/observability.md.
 
 use std::backtrace::Backtrace;
 use std::fmt;
 
+use serde_json::{Map, Value};
+use tracing::field::{Field, Visit};
 use tracing::{Event, Subscriber};
 use tracing_subscriber::Layer;
-use tracing_subscriber::fmt::format::Writer;
-use tracing_subscriber::fmt::{FmtContext, FormatEvent, FormatFields, MakeWriter};
+use tracing_subscriber::fmt::format::{JsonFields, Writer};
+use tracing_subscriber::fmt::time::{FormatTime as _, SystemTime};
+use tracing_subscriber::fmt::{FmtContext, FormatEvent, FormattedFields, MakeWriter};
 use tracing_subscriber::registry::LookupSpan;
 
 use bowerbird_http::redact_names;
 
-/// One JSON object per line, with the code location and the build.
-pub(crate) fn json_layer<S, W>(writer: W, commit: &str) -> impl Layer<S> + use<S, W>
+/// The panic hook's target. The filter always passes it and the line says `FATAL`.
+pub(crate) const PANIC_TARGET: &str = "bowerbird::panic";
+
+/// One JSON object per line. Public for tests.
+pub fn json_layer<S, W>(writer: W, commit: &str) -> impl Layer<S> + use<S, W>
 where
     S: Subscriber + for<'a> LookupSpan<'a>,
     W: for<'w> MakeWriter<'w> + Send + Sync + 'static,
 {
-    let build = format!(
-        "\"version\":{},\"commit\":{},",
-        serde_json::Value::from(env!("CARGO_PKG_VERSION")),
-        serde_json::Value::from(commit),
-    );
     tracing_subscriber::fmt::layer()
-        .json()
-        .with_file(true)
-        .with_line_number(true)
+        .fmt_fields(JsonFields::new())
+        .event_format(Line {
+            commit: commit.to_owned(),
+        })
         .with_writer(writer)
-        .map_event_format(|json| WithBuild { json, build })
 }
 
-/// The JSON format, with the build's fields spliced in after the opening brace: the
-/// formatter has no way to add a fixed field.
-struct WithBuild<F> {
-    json: F,
-    build: String,
+/// The library's JSON format nests fields and has its own names: this writes
+/// OpenTelemetry's, flat.
+struct Line {
+    commit: String,
 }
 
-impl<S, N, F> FormatEvent<S, N> for WithBuild<F>
+impl<S> FormatEvent<S, JsonFields> for Line
 where
     S: Subscriber + for<'a> LookupSpan<'a>,
-    N: for<'a> FormatFields<'a> + 'static,
-    F: FormatEvent<S, N>,
 {
     fn format_event(
         &self,
-        ctx: &FmtContext<'_, S, N>,
+        ctx: &FmtContext<'_, S, JsonFields>,
         mut writer: Writer<'_>,
         event: &Event<'_>,
     ) -> fmt::Result {
-        let mut line = String::new();
-        self.json.format_event(ctx, Writer::new(&mut line), event)?;
-        match line.strip_prefix('{') {
-            Some(rest) => {
-                writer.write_char('{')?;
-                writer.write_str(&self.build)?;
-                writer.write_str(rest)
+        let mut line = Map::new();
+        // Outer spans first, so an inner span's field or the event's wins.
+        for span in ctx
+            .event_scope()
+            .into_iter()
+            .flat_map(|scope| scope.from_root())
+        {
+            let extensions = span.extensions();
+            let stored = extensions.get::<FormattedFields<JsonFields>>();
+            if let Some(Ok(Value::Object(fields))) = stored.map(|f| serde_json::from_str(f)) {
+                line.extend(fields);
             }
-            // Unreachable: the JSON formatter always opens with `{`.
-            None => writer.write_str(&line),
         }
+        event.record(&mut Fields(&mut line));
+        let metadata = event.metadata();
+        let mut timestamp = String::new();
+        SystemTime.format_time(&mut Writer::new(&mut timestamp))?;
+        let level = match metadata.target() {
+            PANIC_TARGET => "FATAL",
+            _ => metadata.level().as_str(),
+        };
+        line.insert("timestamp".to_owned(), timestamp.into());
+        line.insert("level".to_owned(), level.into());
+        // A panic's hook names where the panic was.
+        if let Some(file) = metadata.file() {
+            line.entry("code.file.path").or_insert(file.into());
+        }
+        if let Some(number) = metadata.line() {
+            line.entry("code.line.number").or_insert(number.into());
+        }
+        line.insert("service.name".to_owned(), "bowerbird".into());
+        line.insert(
+            "service.version".to_owned(),
+            env!("CARGO_PKG_VERSION").into(),
+        );
+        line.insert("commit".to_owned(), self.commit.as_str().into());
+        let text = serde_json::to_string(&line).map_err(|_| fmt::Error)?;
+        writeln!(writer, "{text}")
     }
 }
 
-/// A panic on any thread or task becomes one ERROR line, in place of the standard
-/// library's text. What follows is unchanged: a task's panic ends the task, and one on the
-/// main thread ends the process. `Observability::init` installs it; this is public for tests.
+/// An event's fields as JSON values, `error` under OpenTelemetry's name.
+struct Fields<'a>(&'a mut Map<String, Value>);
+
+impl Fields<'_> {
+    fn insert(&mut self, field: &Field, value: Value) {
+        let name = match field.name() {
+            "error" => "exception.message",
+            name => name,
+        };
+        self.0.insert(name.to_owned(), value);
+    }
+}
+
+impl Visit for Fields<'_> {
+    fn record_debug(&mut self, field: &Field, value: &dyn fmt::Debug) {
+        self.insert(field, format!("{value:?}").into());
+    }
+
+    fn record_str(&mut self, field: &Field, value: &str) {
+        self.insert(field, value.into());
+    }
+
+    fn record_i64(&mut self, field: &Field, value: i64) {
+        self.insert(field, value.into());
+    }
+
+    fn record_u64(&mut self, field: &Field, value: u64) {
+        self.insert(field, value.into());
+    }
+
+    fn record_f64(&mut self, field: &Field, value: f64) {
+        self.insert(field, value.into());
+    }
+
+    fn record_bool(&mut self, field: &Field, value: bool) {
+        self.insert(field, value.into());
+    }
+}
+
+/// A panic on any thread or task becomes one FATAL line, in place of the standard library's
+/// text. What follows is unchanged: a task's panic ends the task, and one on the main thread
+/// ends the process. `Observability::init` installs it; this is public for tests.
 pub fn log_panics() {
     std::panic::set_hook(Box::new(|info| {
         let message = info.payload_as_str().unwrap_or("a panic with no message");
-        let location = info.location().map(ToString::to_string);
+        let location = info.location();
+        // Braces: after `target:` the macro reads a leading string as the message.
         tracing::error!(
-            error = %redact_names(message),
-            location = location.as_deref(),
-            backtrace = %Backtrace::force_capture(),
+            target: PANIC_TARGET,
+            {
+                "exception.type" = "panic",
+                "exception.message" = %redact_names(message),
+                "exception.stacktrace" = %Backtrace::force_capture(),
+                "code.file.path" = location.map(|l| l.file()),
+                "code.line.number" = location.map(|l| l.line()),
+            },
             "panicked",
         );
     }));
@@ -84,6 +154,7 @@ mod tests {
     use std::io;
     use std::sync::{Arc, Mutex};
 
+    use serde_json::json;
     use tracing_subscriber::layer::SubscriberExt as _;
 
     use super::*;
@@ -102,36 +173,50 @@ mod tests {
         }
     }
 
-    #[test]
-    fn an_error_line_carries_every_documented_field() {
+    fn line(log: impl FnOnce()) -> Value {
         let lines = Lines::default();
         let writer = lines.clone();
         let subscriber =
             tracing_subscriber::registry().with(json_layer(move || writer.clone(), "abc123"));
-        tracing::subscriber::with_default(subscriber, || {
+        tracing::subscriber::with_default(subscriber, log);
+        let text = String::from_utf8(lines.0.lock().unwrap().clone()).unwrap();
+        serde_json::from_str(text.trim()).unwrap()
+    }
+
+    #[test]
+    fn an_info_line_carries_the_service_and_the_span() {
+        let line = line(|| {
+            let _span = tracing::info_span!("operation", operation = "wants_add").entered();
+            tracing::info!(want_id = 7, "added");
+        });
+        for (field, value) in [
+            ("level", json!("INFO")),
+            ("message", json!("added")),
+            ("want_id", json!(7)),
+            ("operation", json!("wants_add")),
+            ("code.file.path", json!(file!())),
+            ("service.name", json!("bowerbird")),
+            ("service.version", json!(env!("CARGO_PKG_VERSION"))),
+            ("commit", json!("abc123")),
+        ] {
+            assert_eq!(line[field], value, "{field} in {line}");
+        }
+        assert!(line["code.line.number"].is_u64(), "{line}");
+        assert!(line["timestamp"].as_str().unwrap().ends_with('Z'), "{line}");
+    }
+
+    #[test]
+    fn an_error_line_carries_its_exception() {
+        let line = line(|| {
             tracing::error!(
                 error = "internal: the disk is gone",
-                kind = "internal",
+                "exception.type" = "internal",
                 "x failed"
             );
         });
-        let text = String::from_utf8(lines.0.lock().unwrap().clone()).unwrap();
-        let line: serde_json::Value = serde_json::from_str(text.trim()).unwrap();
-        for field in [
-            "/timestamp",
-            "/level",
-            "/target",
-            "/filename",
-            "/line_number",
-            "/version",
-            "/commit",
-            "/fields/message",
-            "/fields/error",
-            "/fields/kind",
-        ] {
-            assert!(line.pointer(field).is_some(), "{field} in {line}");
-        }
         assert_eq!(line["level"], "ERROR");
-        assert_eq!(line["commit"], "abc123");
+        assert_eq!(line["exception.message"], "internal: the disk is gone");
+        assert_eq!(line["exception.type"], "internal");
+        assert_eq!(line.get("error"), None, "{line}");
     }
 }

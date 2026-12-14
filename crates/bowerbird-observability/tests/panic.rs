@@ -4,6 +4,8 @@
 use std::io;
 use std::sync::{Arc, Mutex};
 
+use tracing_subscriber::layer::SubscriberExt as _;
+
 #[derive(Clone, Default)]
 struct Lines(Arc<Mutex<Vec<u8>>>);
 
@@ -19,13 +21,13 @@ impl io::Write for Lines {
 }
 
 #[test]
-fn a_panicking_task_is_one_error_line() {
+fn a_panicking_task_is_one_fatal_line() {
     let lines = Lines::default();
     let writer = lines.clone();
-    let subscriber = tracing_subscriber::fmt()
-        .json()
-        .with_writer(move || writer.clone())
-        .finish();
+    let subscriber = tracing_subscriber::registry().with(bowerbird_observability::json_layer(
+        move || writer.clone(),
+        "abc123",
+    ));
     let _default = tracing::subscriber::set_default(subscriber);
     bowerbird_observability::log_panics();
     // One thread, so the task panics where the subscriber is set.
@@ -47,21 +49,18 @@ fn a_panicking_task_is_one_error_line() {
     let [line] = lines.as_slice() else {
         panic!("one line: {text}");
     };
-    assert_eq!(line["level"], "ERROR");
-    let fields = &line["fields"];
+    assert_eq!(line["level"], "FATAL");
+    assert_eq!(line["exception.type"], "panic");
     assert_eq!(
-        fields["error"],
+        line["exception.message"],
         "reading https://tracker.test/rss?passkey=REDACTED"
     );
+    assert_eq!(line["code.file.path"], file!(), "where it panicked: {line}");
     assert!(
-        fields["location"].as_str().unwrap().contains("panic.rs"),
-        "{line}"
-    );
-    assert!(
-        fields["backtrace"]
+        line["exception.stacktrace"]
             .as_str()
             .unwrap()
-            .contains("a_panicking_task_is_one_error_line"),
+            .contains("a_panicking_task_is_one_fatal_line"),
         "{line}"
     );
 }

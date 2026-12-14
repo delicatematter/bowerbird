@@ -84,9 +84,9 @@ impl ScriptHost {
             .set_max_modules(0)
             .set_module_resolver(DummyModuleResolver::new())
             .disable_symbol("eval")
-            .on_print(|text| tracing::debug!(target: "script", "{text}"))
+            .on_print(|text| tracing::debug!("{text}"))
             .on_debug(|text, source, position| {
-                tracing::debug!(target: "script", ?source, %position, "{text}");
+                tracing::debug!(?source, %position, "{text}");
             })
             .on_progress(|operations| {
                 if operations % CLOCK_EVERY_OPERATIONS != 0 {

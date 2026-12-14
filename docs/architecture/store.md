@@ -39,7 +39,7 @@
 **Chose:** one `rusqlite::Connection` behind a `std::sync::Mutex`, every call through `spawn_blocking`.
 **Over:** a connection pool (`r2d2`), or `tokio-rusqlite`.
 **Because:** SQLite allows one writer anyway, and our reads are small. Twenty lines of our own beat a dependency.
-**Revisit if:** a long read (a UI listing, an export) visibly stalls writes; then add read-only connections. At full size the longest hold is a scan's commit, about 210 ms (measured at 565 Titles); `bowerbird_store::sql=debug` logs such waits with their caller.
+**Revisit if:** a long read (a UI listing, an export) visibly stalls writes; then add read-only connections. At full size the longest hold is a scan's commit, about 210 ms (measured at 565 Titles); the `debug` log level logs such waits with their caller.
 
 ### One process opens the store
 **Chose:** `serve` opens the file and runs every `tables.sql` as it starts, so a bad path or an outdated store fails the start. No busy timeout, no `IMMEDIATE` open, no lock across processes.

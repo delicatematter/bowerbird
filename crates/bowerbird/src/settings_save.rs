@@ -1481,6 +1481,7 @@ async fn a_live_key_saved_restarts_nothing() {
         ("tmdb.rate_limit.calls", json!("60/m")),
         ("tmdb.rate_limit.burst", json!(10)),
         ("tmdb.rate_limit.quota", json!("1000/d")),
+        ("observability.log_level", json!("debug")),
     ];
     let dir = tempfile::tempdir().expect("temp dir");
     let app = start(dir.path());

@@ -130,9 +130,9 @@ impl Store {
     /// Runs `f` on the connection on tokio's blocking pool, never on the async runtime.
     /// Wrap writes that belong together in `connection.transaction()`.
     ///
-    /// With [`SQL_LOG_TARGET`] at `debug`, a call that waited for or held the connection
-    /// over [`SLOW_CALL`] is logged with where it came from: the one connection makes a
-    /// slow writer everyone's wait.
+    /// At the `debug` log level, a call that waited for or held the connection over
+    /// [`SLOW_CALL`] is logged with where it came from: the one connection makes a slow
+    /// writer everyone's wait.
     #[track_caller]
     pub fn call<T, F>(&self, f: F) -> impl Future<Output = Result<T, StoreError>> + use<T, F>
     where
@@ -151,7 +151,6 @@ impl Store {
                 let held = asked.elapsed() - waited;
                 if waited + held >= SLOW_CALL {
                     tracing::debug!(
-                        target: SQL_LOG_TARGET,
                         waited_ms = waited.as_millis() as u64,
                         held_ms = held.as_millis() as u64,
                         %caller,
@@ -165,29 +164,20 @@ impl Store {
     }
 }
 
-/// The log target that times SQL: `debug` logs statements over [`SLOW_STATEMENT`],
-/// `trace` every one.
-pub const SQL_LOG_TARGET: &str = "bowerbird_store::sql";
-
 const SLOW_STATEMENT: Duration = Duration::from_millis(10);
 const SLOW_CALL: Duration = Duration::from_millis(100);
 
-/// Registered only when the target is on at open, so a normal run pays nothing per
-/// statement. The filter is read once: changing `log_level` needs a restart.
+/// Registered at every open, since the log level changes without a restart: each statement
+/// pays one callback.
 fn time_statements(connection: &mut Connection) -> Result<(), StoreError> {
-    if !tracing::enabled!(target: SQL_LOG_TARGET, tracing::Level::DEBUG) {
-        return Ok(());
-    }
     connection.trace_v2(
         TraceEventCodes::SQLITE_TRACE_PROFILE,
         Some(|event: TraceEvent<'_>| {
-            if let TraceEvent::Profile(statement, took) = event {
+            if let TraceEvent::Profile(statement, took) = event
+                && took >= SLOW_STATEMENT
+            {
                 let ms = took.as_secs_f64() * 1000.0;
-                if took >= SLOW_STATEMENT {
-                    tracing::debug!(target: SQL_LOG_TARGET, ms, sql = %statement.sql(), "slow statement");
-                } else {
-                    tracing::trace!(target: SQL_LOG_TARGET, ms, sql = %statement.sql(), "statement");
-                }
+                tracing::debug!(ms, sql = %statement.sql(), "slow statement");
             }
         }),
     )?;

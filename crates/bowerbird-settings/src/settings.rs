@@ -125,6 +125,8 @@ pub enum Origin {
     Default,
     File(PathBuf),
     Environment(String),
+    /// A command-line flag, like `--log-level`.
+    Flag(String),
 }
 
 impl fmt::Display for Origin {
@@ -133,6 +135,7 @@ impl fmt::Display for Origin {
             Self::Default => f.write_str("default"),
             Self::File(path) => write!(f, "file {}", path.display()),
             Self::Environment(name) => write!(f, "environment {name}"),
+            Self::Flag(name) => write!(f, "flag {name}"),
         }
     }
 }
@@ -157,12 +160,12 @@ pub enum SettingsError {
     },
 }
 
-/// An environment variable, kept raw until its section's schema gives it a type.
+/// An environment variable or a flag, kept raw until its section's schema gives it a type.
 #[derive(Debug, Clone)]
 struct Override {
     path: Vec<String>,
     raw: String,
-    name: String,
+    origin: Origin,
 }
 
 /// The merged sources, before and while sections are claimed; [`Effective`] is the result.
@@ -259,7 +262,7 @@ impl Settings {
                     .map(str::to_lowercase)
                     .collect(),
                 raw,
-                name,
+                origin: Origin::Environment(name),
             })
             .collect();
         Self::of(Sources {
@@ -278,6 +281,16 @@ impl Settings {
             unknown: BTreeMap::new(),
             not_secret_names: BTreeMap::new(),
         }
+    }
+
+    /// Sets dotted `key` from `flag`: it wins over the environment and locks the key. Call
+    /// before its section is claimed.
+    pub fn set_by_flag(&mut self, flag: &str, key: &str, raw: String) {
+        self.sources.overrides.push(Override {
+            path: key.split('.').map(str::to_owned).collect(),
+            raw,
+            origin: Origin::Flag(flag.to_owned()),
+        });
     }
 
     /// The state folder, which relative paths in every section resolve against.
@@ -448,7 +461,7 @@ impl Settings {
             }
         }
         for (key, origin) in &origins {
-            if matches!(origin, Origin::Environment(_)) {
+            if matches!(origin, Origin::Environment(_) | Origin::Flag(_)) {
                 locked.insert(key.clone(), format!("set by {origin}"));
             }
         }
@@ -490,7 +503,7 @@ impl Settings {
         for item in &self.sources.overrides {
             let key = item.path.join(".");
             origins.retain(|k: &String, _| !k.starts_with(&format!("{key}.")));
-            origins.insert(key, Origin::Environment(item.name.clone()));
+            origins.insert(key, item.origin.clone());
         }
         origins
     }
@@ -763,6 +776,18 @@ mod tests {
         assert!(!effective.locked.contains_key("serve.listen"));
         assert_eq!(effective.configured["serve"]["workers"], json!(3));
         assert!(effective.schema["properties"]["serve"].is_object());
+    }
+
+    #[test]
+    fn a_flag_wins_over_the_environment_and_locks_its_key() {
+        let mut s = settings(
+            "serve:\n  name: file\n",
+            &[("BOWERBIRD_SERVE__NAME", "environment")],
+        );
+        s.set_by_flag("--name", "serve.name", "flag".to_owned());
+        assert_eq!(s.section::<ServeSettings>().unwrap().get().name, "flag");
+        let effective = s.finish().unwrap();
+        assert_eq!(effective.locked["serve.name"], "set by flag --name");
     }
 
     #[test]

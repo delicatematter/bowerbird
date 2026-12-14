@@ -77,8 +77,8 @@ pub async fn serves_again(serving: &mut Serving) -> Option<String> {
 /// The address a `serving` log line names.
 fn serving_address(line: &str) -> Option<String> {
     let logged: Value = serde_json::from_str(line).ok()?;
-    if logged["fields"]["message"] != "serving" {
+    if logged["message"] != "serving" {
         return None;
     }
-    logged["fields"]["listen"].as_str().map(str::to_owned)
+    logged["listen"].as_str().map(str::to_owned)
 }

@@ -10,20 +10,18 @@ use axum::http::Method;
 use axum::middleware::Next;
 use axum::response::Response;
 use axum::routing::get;
+use bowerbird_settings::Live;
 use metrics_exporter_prometheus::{BuildError, Matcher, PrometheusBuilder, PrometheusHandle};
-use tracing::Level;
-use tracing_subscriber::EnvFilter;
-use tracing_subscriber::filter;
+use tracing_subscriber::filter::{LevelFilter, Targets};
 use tracing_subscriber::layer::SubscriberExt as _;
 use tracing_subscriber::util::{SubscriberInitExt as _, TryInitError};
+use tracing_subscriber::{Registry, reload};
 
-use crate::log_line::{json_layer, log_panics};
-use crate::observability_settings::ObservabilitySettings;
+use crate::log_line::{PANIC_TARGET, json_layer, log_panics};
+use crate::observability_settings::{LogLevel, ObservabilitySettings};
 
 #[derive(Debug, thiserror::Error)]
 pub enum ObservabilityError {
-    #[error("log_level: {0}")]
-    LogLevel(#[from] tracing_subscriber::filter::ParseError),
     #[error("installing the log subscriber: {0}")]
     Subscriber(#[from] TryInitError),
     #[error("installing the metrics recorder: {0}")]
@@ -85,25 +83,24 @@ pub struct Observability {
 }
 
 impl Observability {
-    /// Installs the process-wide log subscriber, metrics recorder and panic hook. Call once,
-    /// as soon as settings load. `commit` is the build's, for every JSON line.
+    /// Installs the process-wide log subscriber, metrics recorder and panic hook, and follows
+    /// the saved log level. Call once, inside the runtime, as soon as settings load. `commit`
+    /// is the build's, for every JSON line.
     pub fn init(
-        settings: &ObservabilitySettings,
+        settings: Live<ObservabilitySettings>,
         commit: &str,
     ) -> Result<Self, ObservabilityError> {
-        let filter = EnvFilter::try_new(&settings.log_level)?;
+        let (filter, handle) = reload::Layer::new(filter(settings.get().log_level));
         let json = !io::stderr().is_terminal();
         let text_layer = (!json).then(|| tracing_subscriber::fmt::layer().with_writer(io::stderr));
         let json_layer = json.then(|| json_layer(io::stderr, commit));
         tracing_subscriber::registry()
             .with(filter)
-            .with(filter::filter_fn(|metadata| {
-                logged(metadata.target(), metadata.level())
-            }))
             .with(text_layer)
             .with(json_layer)
             .try_init()?;
         log_panics();
+        tokio::spawn(follow(settings, handle));
         let metrics = builder()?.install_recorder()?;
         // Registered, so they render empty before their first sample. Not the HTTP one: its
         // series are per method, and an unlabeled one would stay at 0.
@@ -120,11 +117,26 @@ impl Observability {
     }
 }
 
-/// rmcp logs whole MCP requests below warn, `settings_save`'s Secrets included, and any
-/// caller can save `log_level`: no filter may raise it.
-fn logged(target: &str, level: &Level) -> bool {
-    let rmcp = target == "rmcp" || target.starts_with("rmcp::");
-    !rmcp || *level <= Level::WARN
+/// `level` for Bowerbird's own lines. Dependencies' are held at WARN: rmcp logs whole MCP
+/// requests below it, `settings_save`'s Secrets included.
+fn filter(level: LogLevel) -> Targets {
+    let own = level.own();
+    Targets::new()
+        .with_default(own.min(LevelFilter::WARN))
+        .with_target("bowerbird", own)
+        .with_target(PANIC_TARGET, LevelFilter::ERROR)
+}
+
+/// Swaps the filter for each saved level: the next line obeys it.
+async fn follow(
+    mut settings: Live<ObservabilitySettings>,
+    handle: reload::Handle<Targets, Registry>,
+) {
+    while settings.changed().await {
+        if let Err(error) = handle.reload(filter(settings.get().log_level)) {
+            tracing::error!(%error, "applying the log level");
+        }
+    }
 }
 
 /// The last read of the gauges, rendered.
@@ -194,17 +206,90 @@ mod tests {
     use std::sync::Mutex;
 
     use axum::body::Body;
+    use bowerbird_settings::{SavedSettings, Settings};
     use tower::ServiceExt as _;
+    use tracing::Level;
 
     use super::*;
 
+    /// One line per level of ours, two of a dependency's and a panic's.
     #[test]
-    fn rmcp_never_logs_below_warn() {
-        assert!(!logged("rmcp", &Level::INFO));
-        assert!(!logged("rmcp::service", &Level::TRACE));
-        assert!(logged("rmcp::service", &Level::WARN));
-        assert!(logged("rmcpx", &Level::TRACE), "another crate");
-        assert!(logged("bowerbird_rest", &Level::TRACE));
+    fn each_level_writes_what_it_says() {
+        let written = |level: LogLevel| {
+            let targets = filter(level);
+            [
+                ("bowerbird_wants", Level::DEBUG),
+                ("bowerbird_wants", Level::INFO),
+                ("bowerbird_wants", Level::WARN),
+                ("bowerbird_wants", Level::ERROR),
+                ("bowerbird_script::host", Level::DEBUG),
+                ("rmcp::service", Level::INFO),
+                ("rmcp::service", Level::WARN),
+                (PANIC_TARGET, Level::ERROR),
+            ]
+            .into_iter()
+            .filter(|(target, at)| targets.would_enable(target, at))
+            .map(|(target, at)| format!("{target} {at}"))
+            .collect::<Vec<_>>()
+        };
+        let ours = ["DEBUG", "INFO", "WARN", "ERROR"].map(|at| format!("bowerbird_wants {at}"));
+        let script = "bowerbird_script::host DEBUG".to_owned();
+        let rmcp = "rmcp::service WARN".to_owned();
+        let panic = "bowerbird::panic ERROR".to_owned();
+        assert_eq!(
+            written(LogLevel::Debug),
+            [&ours[..], &[script, rmcp.clone(), panic.clone()]].concat()
+        );
+        assert_eq!(
+            written(LogLevel::Info),
+            [&ours[1..], &[rmcp.clone(), panic.clone()]].concat()
+        );
+        assert_eq!(
+            written(LogLevel::Warn),
+            [&ours[2..], &[rmcp, panic.clone()]].concat()
+        );
+        assert_eq!(
+            written(LogLevel::Error),
+            [&ours[3..], std::slice::from_ref(&panic)].concat()
+        );
+        assert_eq!(written(LogLevel::Fatal), [panic]);
+    }
+
+    #[test]
+    fn an_unknown_level_is_refused_naming_the_five() {
+        for value in ["\"trace\"", "\"info,rmcp=warn\""] {
+            let error = serde_json::from_str::<LogLevel>(value).unwrap_err();
+            assert!(
+                error
+                    .to_string()
+                    .contains("`debug`, `info`, `warn`, `error`, `fatal`"),
+                "{error}"
+            );
+        }
+    }
+
+    /// #1308: a saved level applies to the next line, with no restart.
+    #[tokio::test]
+    async fn a_saved_level_applies_to_the_next_line() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut settings = Settings::load(dir.path()).unwrap();
+        let live = settings.section::<ObservabilitySettings>().unwrap();
+        let saved = SavedSettings::new(settings.finish().unwrap());
+        let (layer, handle) = reload::Layer::new(filter(live.get().log_level));
+        let subscriber = tracing_subscriber::registry().with(layer);
+        let _default = tracing::subscriber::set_default(subscriber);
+        tokio::spawn(follow(live, handle));
+        let debug_on = || tracing::enabled!(target: "bowerbird_wants", Level::DEBUG);
+        assert!(!debug_on());
+
+        let set = [("observability.log_level".to_owned(), "debug".into())];
+        let prepared = saved.prepare(set.into(), Vec::new()).unwrap();
+        saved.commit(prepared).unwrap();
+        assert!(!saved.restarting());
+        for _ in 0..10 {
+            tokio::task::yield_now().await;
+        }
+        assert!(debug_on());
     }
 
     async fn scrape(router: &Router) -> String {

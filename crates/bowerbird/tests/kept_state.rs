@@ -328,7 +328,7 @@ async fn old_kinds_start_as_show_with_the_tag() {
     assert_eq!(rewritten.len(), 1, "one line: {rewritten:?}");
     let line: Value = serde_json::from_str(&rewritten[0]).unwrap();
     assert_eq!(
-        (&line["fields"]["daily"], &line["fields"]["anime"]),
+        (&line["daily"], &line["anime"]),
         (&json!(1), &json!(1)),
         "{line}"
     );

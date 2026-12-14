@@ -314,9 +314,9 @@ impl Registry {
             let kind = error.kind.as_str();
             match error.kind {
                 ErrorKind::Internal | ErrorKind::Unavailable => {
-                    tracing::error!(%error, kind, "{} failed", spec.name);
+                    tracing::error!(%error, "exception.type" = kind, "{} failed", spec.name);
                 }
-                _ => tracing::warn!(%error, kind, "{} failed", spec.name),
+                _ => tracing::warn!(%error, "exception.type" = kind, "{} failed", spec.name),
             }
         }
         result

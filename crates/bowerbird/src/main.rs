@@ -55,7 +55,7 @@ use bowerbird_rules::Profiles;
 use bowerbird_schedules::Schedules;
 use bowerbird_script::ScriptHost;
 use bowerbird_secrets::Secrets;
-use bowerbird_settings::{Settings, SettingsError, SettingsSection};
+use bowerbird_settings::{Live, Settings, SettingsError, SettingsSection};
 use bowerbird_store::{Store, Tables};
 use bowerbird_wants::Retention;
 use clap::{Arg, Command, value_parser};
@@ -373,6 +373,9 @@ fn plugins(
     }
 }
 
+/// The one setting with a flag (#1348).
+const LOG_LEVEL: &str = "log-level";
+
 fn command() -> Command {
     let mut command = Command::new("bowerbird")
         .version(format!(
@@ -381,7 +384,13 @@ fn command() -> Command {
             system::COMMIT
         ))
         .about("Finds, fetches and files media: serves REST, MCP and the UI over HTTP.")
-        .subcommand(secret_command::command());
+        .subcommand(secret_command::command())
+        .arg(
+            Arg::new(LOG_LEVEL)
+                .long(LOG_LEVEL)
+                .value_name("LEVEL")
+                .help("debug, info, warn, error or fatal; wins over BOWERBIRD_OBSERVABILITY__LOG_LEVEL and settings.yaml"),
+        );
     for (flag, default, help) in folders::FLAGS {
         command = command.arg(
             Arg::new(flag)
@@ -403,7 +412,7 @@ fn at_start<S: SettingsSection + Clone>(settings: &mut Settings) -> Result<S, Se
 
 /// Claims the start's own sections; `settings` keeps the rest for `app`.
 pub(crate) struct Loaded {
-    observability: ObservabilitySettings,
+    observability: Live<ObservabilitySettings>,
     serve: ServeSettings,
     pub(crate) settings: Settings,
 }
@@ -411,7 +420,7 @@ pub(crate) struct Loaded {
 impl Loaded {
     pub(crate) fn new(mut settings: Settings) -> anyhow::Result<Self> {
         Ok(Self {
-            observability: at_start(&mut settings)?,
+            observability: settings.section()?,
             serve: at_start(&mut settings)?,
             settings,
         })
@@ -447,12 +456,21 @@ async fn run() -> anyhow::Result<Exit> {
         tokio::task::spawn_blocking(move || Secrets::open(&opening.key, &opening.secrets))
             .await??;
     let state = folders.state.clone();
+    let log_level = args.get_one::<String>(LOG_LEVEL).cloned();
     let Loaded {
         observability,
         serve,
         settings,
-    } = tokio::task::spawn_blocking(move || Loaded::new(Settings::load(&state)?)).await??;
-    let observability = Observability::init(&observability, system::COMMIT)?;
+    } = tokio::task::spawn_blocking(move || {
+        let mut settings = Settings::load(&state)?;
+        if let Some(level) = log_level {
+            let flag = format!("--{LOG_LEVEL}");
+            settings.set_by_flag(&flag, "observability.log_level", level);
+        }
+        Loaded::new(settings)
+    })
+    .await??;
+    let observability = Observability::init(observability, system::COMMIT)?;
     secrets.log_opened();
     renamed.log();
     rewritten.log();

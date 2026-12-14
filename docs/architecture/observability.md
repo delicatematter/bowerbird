@@ -24,12 +24,24 @@
 **Because:** forwarding is the deployment's job. A log reader picks the ERROR lines and sends them wherever the project wants, Sentry included.
 **Revisit if:** a deployment has no way to read the process's logs.
 
-### A panic is one ERROR line
-**Chose:** a panic hook writes the panic as one ERROR line, with a backtrace from `std::backtrace`. Unwinding goes on as before: a task's panic ends the task, one on the main thread ends the process.
+### A panic is one FATAL line
+**Chose:** a panic hook writes the panic as one line at `FATAL`, with a backtrace from `std::backtrace`. The logging library has no FATAL level, so the hook logs at ERROR under its own target, `bowerbird::panic`. The filter always passes that target and the line formatter writes its level as `FATAL`. Unwinding goes on as before: a task's panic ends the task, one on the main thread ends the process.
 **Over:** the standard library's text on stderr, which a JSON reader cannot parse.
-**Because:** a reader that forwards ERROR lines then forwards panics too. The release binary is stripped, so its frames show addresses, not names.
-A panic while the hook formats aborts with no line, and one the log filter drops leaves no trace.
+**Because:** OpenTelemetry's top severity is FATAL, and a panic is written at every level. The release binary is stripped, so its frames show addresses, not names. On a terminal the text line still says ERROR.
+A panic while the hook formats aborts with no line.
 **Revisit if:** panics in release need readable frames.
+
+### Five log levels; dependencies held at WARN
+**Chose:** `observability.log_level` is `debug`, `info` (the default), `warn`, `error` or `fatal`, for Bowerbird's own lines. A dependency's line is written only when it is WARN or higher and the level writes it. `--log-level` wins over `BOWERBIRD_OBSERVABILITY__LOG_LEVEL`, which wins over the file. A save applies to the next line through the library's reload handle. No old filter string is read.
+**Over:** the library's filter syntax, per crate.
+**Because:** rmcp logs whole MCP requests below WARN, `settings_save`'s Secrets included, and any caller can save the level. One word is all an operator has to learn.
+**Revisit if:** a dependency's own DEBUG lines are needed to find a fault.
+
+### SQL timing is on at every open
+**Chose:** each connection registers SQLite's profile callback; the `debug` level writes statements over 10 ms.
+**Over:** registering it only when `debug` is on at open.
+**Because:** the level changes without a restart. The cost is one callback per statement.
+**Revisit if:** the callback shows in store latency.
 
 ### Probes are routes, not operations
 **Chose:** `/livez` and `/health` as plain routes outside auth, beside `/metrics`. `/health` answers a bare 503 when the store does not; `/livez` fails once the store is poisoned, since only a restart clears that.
@@ -63,20 +75,31 @@ A panic while the hook formats aborts with no line, and one the log filter drops
 
 ## The log line
 
-On a terminal, lines are text. Otherwise each line is one JSON object. A log reader can rely on these fields:
+On a terminal, lines are text. Otherwise each line is one flat JSON object. Field names follow OpenTelemetry's semantic conventions for logs.
 
-| Field | Holds |
+| Field | OpenTelemetry | Holds |
+|---|---|---|
+| `timestamp` | Timestamp | When, in RFC 3339, UTC. |
+| `level` | SeverityText | `DEBUG`, `INFO`, `WARN`, `ERROR` or `FATAL`. |
+| `message` | Body | What happened, like `wants_add failed` or `panicked`. Group errors by it. |
+| `exception.type` | `exception.type` | The error kind, like `internal`, where the error has one; `panic` for a panic. |
+| `exception.message` | `exception.message` | A line's `error` field, renamed: the text with its causes where the error writes them. A panic's message. |
+| `exception.stacktrace` | `exception.stacktrace` | A panic's backtrace, as text. |
+| `code.file.path`, `code.line.number` | the same | Where the line was written; for a panic, where it panicked. |
+| `service.name` | `service.name` | `bowerbird`. |
+| `service.version` | `service.version` | The version, as `system_info` reports it. |
+| `commit` | | The build's commit. |
+| any other | | Bowerbird's own fields, like `want_id`, and those of the operation the line belongs to (`operation`, `caller`), under their own names. |
+
+| `log_level` | Writes |
 |---|---|
-| `timestamp` | When, in RFC 3339, UTC. |
-| `level` | `ERROR`, `WARN`, `INFO`, `DEBUG` or `TRACE`. |
-| `fields.message` | What failed, like `wants_add failed` or `panicked`. Group errors by it. |
-| `target` | The Rust module that wrote the line. |
-| `filename`, `line_number` | Where in the code the line was written. |
-| `version`, `commit` | The build, as `system_info` reports it. |
-| `fields.error` | The error's text, with its causes where the error writes them. For a panic, the panic's message. |
-| `fields.kind` | The error kind, like `internal`, where the error has one. |
-| `fields.location`, `fields.backtrace` | A panic's: where it happened, and the backtrace as text. |
-| `span`, `spans` | The operation and caller the line belongs to, when there is one. |
+| `debug` | Everything of ours. |
+| `info` | Ours from INFO up. The default. |
+| `warn` | WARN and up. |
+| `error` | ERROR and up. |
+| `fatal` | Panics alone. |
+
+At every level, a dependency's line is written only from WARN up, and a panic is always written.
 
 No field holds a Secret or a link with a credential in it. Errors are redacted where they are made; a panic's message is redacted as it is logged.
 

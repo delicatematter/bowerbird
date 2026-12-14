@@ -51,7 +51,7 @@
   "settings: local": "The same place as Bowerbird sees it, like `/data/torrents`.",
   "settings: metadata.films": "Where to look up films.",
   "settings: metadata.shows": "Where to look up shows.",
-  "settings: observability.log_level": "How much to log: `info`, or `debug` for more.",
+  "settings: observability.log_level": "The lowest level of Bowerbird's own lines to write.",
   "settings: qbittorrent.category": "The qBittorrent category its downloads go in.",
   "settings: qbittorrent.login": "qBittorrent's Web UI user name and password.",
   "settings: qbittorrent.login.password": "qBittorrent's Web UI password.",
