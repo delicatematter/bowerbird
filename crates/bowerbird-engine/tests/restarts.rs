@@ -17,14 +17,14 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use bowerbird_core::fake::{FakeDownloadClient, FakeFeed, FakeMetadataSource};
-use bowerbird_core::id::{IndexerId, JobId, ProfileId, ReleaseId};
+use bowerbird_core::id::{IndexerId, JobId, ProfileId};
 use bowerbird_core::plugin::{
     ClientDownload, ClientDownloadId, Container, ContainerReader, DestinationPath, DownloadClient,
     DownloadFile, FetchedLink, IndexerProtocol, PartMetadata, Placed, PlacementMethod, Placer,
     Processed, Processor, ReadFailure, ReleaseDates, RemoveFiles, Retire, SourcePath, StorageProbe,
     TitleMetadata,
 };
-use bowerbird_core::{DownloadLink, ExternalIds, Kind, OperationError, Release, Scope};
+use bowerbird_core::{ExternalIds, Kind, OperationError, Release, Scope};
 use bowerbird_engine::{Engine, EngineSettings, Job, JobState, Plugins, Stage};
 use bowerbird_library::OwnFolders;
 use bowerbird_placer::FilePlacer;
@@ -217,23 +217,7 @@ impl std::ops::Deref for Show {
 }
 
 fn release(name: &str) -> Release {
-    Release {
-        id: ReleaseId::of(&IndexerId::new("fake"), name),
-        indexer_id: IndexerId::new("fake"),
-        name: name.into(),
-        link: DownloadLink::marked(
-            "magnet:?xt=urn:btih:secret",
-            &bowerbird_core::Access::default(),
-        ),
-        bytes: Some(1),
-        seeders: Some(5),
-        peers: None,
-        published_at: None,
-        ids: ExternalIds::default(),
-        info_url: None,
-        info_hash: None,
-        seed_rule: None,
-    }
+    common::release_from("fake", name)
 }
 
 /// Gravel Harbor (2024), one aired episode; the Indexer has it at 1080p and 720p.

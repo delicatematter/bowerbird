@@ -271,7 +271,7 @@ async fn a_failing_indexer_leaves_the_others_working() {
         .matched_film("Quillon", 2019, "hd", PartState::Missing, None)
         .await;
     let wanted = "Quillon.2019.1080p.WEB-DL-GROUP";
-    other.publish([common::release(wanted, 5)]);
+    other.publish([common::release_from("fake", wanted)]);
 
     let failing = site.poll(&broken, start + 15 * MINUTE).await;
     let cause = "unknown field `seeder`";

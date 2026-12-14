@@ -26,7 +26,7 @@ use bowerbird_engine::{Engine, EngineSettings, Indexers, JobState, Plugins};
 use bowerbird_library::{LibraryScanOutput, MediaPathChooser, OwnFolders, Unmatchable};
 use bowerbird_placer::FilePlacer;
 use bowerbird_store::want::{self, Commit, NewWant};
-use common::{World, release};
+use common::{World, release_from};
 use tokio::sync::watch;
 
 /// Verify reads 1h52m and a 1920x800 picture.
@@ -288,7 +288,7 @@ impl Lib {
     /// Download with one video written under `downloads/`.
     async fn upgrade(&self, title: &TitleId, name: &str) {
         let found = format!("{name}.1080p.WEB-DL-GROUP");
-        *self.offered.lock().unwrap() = vec![release(&found, 5)];
+        *self.offered.lock().unwrap() = vec![release_from("fake", &found)];
         let mut jobs = self.engine.search_title(title.clone()).await.unwrap();
         assert_eq!(jobs.len(), 1, "{name}: an upgrade starts");
         let job = jobs.remove(0);

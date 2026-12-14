@@ -15,11 +15,11 @@ mod common;
 use std::sync::Arc;
 
 use bowerbird_core::fake::{FakeFeed, FakeMetadataSource};
-use bowerbird_core::id::{IndexerId, ProfileId, ReleaseId};
+use bowerbird_core::id::ProfileId;
 use bowerbird_core::plugin::{
     ClientDownloadId, DownloadFile, PartMetadata, ReleaseDates, TitleMetadata,
 };
-use bowerbird_core::{DownloadLink, ExternalIds, Kind, Release, Scope};
+use bowerbird_core::{ExternalIds, Kind, Release, Scope};
 use bowerbird_engine::{Engine, Plugins};
 use bowerbird_library::OwnFolders;
 use bowerbird_placer::FilePlacer;
@@ -180,21 +180,7 @@ impl Show {
 }
 
 fn release(name: &str) -> Release {
-    let indexer = IndexerId::new("tracker");
-    Release {
-        id: ReleaseId::of(&indexer, name),
-        indexer_id: indexer,
-        name: name.into(),
-        link: DownloadLink::marked("magnet:?xt=urn:btih:00", &bowerbird_core::Access::default()),
-        bytes: Some(1),
-        seeders: Some(5),
-        peers: None,
-        published_at: None,
-        ids: ExternalIds::default(),
-        info_url: None,
-        info_hash: None,
-        seed_rule: None,
-    }
+    common::release_from("tracker", name)
 }
 
 const DOUBLE_720: &str = "Moss Lane - S02E05-E06 [WEBDL-720p].mkv";

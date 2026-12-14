@@ -11,14 +11,14 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use bowerbird_core::fake::{FakeContainerReader, FakeFeed, FakeMetadataSource, FakeProcessor};
-use bowerbird_core::id::{IndexerId, PartId, ProfileId, ReleaseId, TitleId, WantId};
+use bowerbird_core::id::{IndexerId, PartId, ProfileId, TitleId, WantId};
 use bowerbird_core::plugin::{
     ClientDownloadId, ContainerReader, DownloadFile, IndexerProtocol, MetadataSource, PartMetadata,
     Processor, ReleaseDates, TitleMetadata,
 };
 use bowerbird_core::{
-    DownloadLink, ErrorKind, Event, ExternalIds, Kind, OperationError, PartState, Release, Scope,
-    TagOrigin, Want, WantState,
+    ErrorKind, Event, ExternalIds, Kind, OperationError, PartState, Release, Scope, TagOrigin,
+    Want, WantState,
 };
 use bowerbird_engine::{
     Engine, EngineSettings, Indexers, Job, JobState, Plugins, Stage, StepOutcome, StepResult,
@@ -87,28 +87,14 @@ fn no_indexers() -> Arc<Indexers> {
 
 const GB: u64 = 1_000_000_000;
 
-/// Of a byte, which only a Level with no size range takes.
 fn release(name: &str) -> Release {
-    sized(name, 1)
+    common::release_from("fake", name)
 }
 
 fn sized(name: &str, bytes: u64) -> Release {
     Release {
-        id: ReleaseId::of(&IndexerId::new("fake"), name),
-        indexer_id: IndexerId::new("fake"),
-        name: name.into(),
-        link: DownloadLink::marked(
-            "magnet:?xt=urn:btih:secret",
-            &bowerbird_core::Access::default(),
-        ),
         bytes: Some(bytes),
-        seeders: Some(5),
-        peers: None,
-        published_at: None,
-        ids: ExternalIds::default(),
-        info_url: None,
-        info_hash: None,
-        seed_rule: None,
+        ..release(name)
     }
 }
 

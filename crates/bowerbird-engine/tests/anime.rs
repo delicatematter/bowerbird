@@ -8,13 +8,12 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use bowerbird_core::fake::{FakeFeed, FakeMetadataSource};
-use bowerbird_core::id::{IndexerId, ProfileId, ReleaseId};
+use bowerbird_core::id::ProfileId;
 use bowerbird_core::plugin::{
     ClientDownloadId, DownloadFile, PartMetadata, ReleaseDates, TitleMetadata,
 };
 use bowerbird_core::{
-    DownloadLink, ExternalIds, Kind, PartNumber, PartState, Release, Scope, Selection, Tag,
-    TagOrigin, WantState,
+    ExternalIds, Kind, PartNumber, PartState, Release, Scope, Selection, Tag, TagOrigin, WantState,
 };
 use bowerbird_engine::Plugins;
 use bowerbird_store::want::{self, NewWant};
@@ -55,23 +54,9 @@ fn metadata() -> TitleMetadata {
 }
 
 fn release(name: &str) -> Release {
-    let indexer = IndexerId::new("tracker");
     Release {
-        id: ReleaseId::of(&indexer, name),
-        indexer_id: indexer,
-        name: name.to_owned(),
-        link: DownloadLink::marked(
-            "magnet:?xt=urn:btih:secret",
-            &bowerbird_core::Access::default(),
-        ),
         bytes: None,
-        seeders: Some(5),
-        peers: None,
-        published_at: None,
-        ids: ExternalIds::default(),
-        info_url: None,
-        info_hash: None,
-        seed_rule: None,
+        ..common::release_from("tracker", name)
     }
 }
 

@@ -10,9 +10,9 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
 use bowerbird_core::fake::FakeFeed;
-use bowerbird_core::id::{IndexerId, ReleaseId, WantId};
+use bowerbird_core::id::{IndexerId, WantId};
 use bowerbird_core::plugin::IndexerProtocol;
-use bowerbird_core::{DownloadLink, Event, ExternalIds, PartState, Release, WantDetail};
+use bowerbird_core::{Event, PartState, Release, WantDetail};
 use bowerbird_engine::{Engine, EngineSettings, Feed, IndexerSettings, Indexers, Plugins};
 use bowerbird_store::want;
 use common::{World, now};
@@ -20,24 +20,7 @@ use common::{World, now};
 const MINUTE: i64 = 60;
 const HOUR: i64 = 3600;
 fn release(name: &str) -> Release {
-    let indexer = IndexerId::new("tracker");
-    Release {
-        id: ReleaseId::of(&indexer, name),
-        indexer_id: indexer,
-        name: name.into(),
-        link: DownloadLink::marked(
-            "magnet:?xt=urn:btih:secret",
-            &bowerbird_core::Access::default(),
-        ),
-        bytes: Some(1),
-        seeders: Some(5),
-        peers: None,
-        published_at: None,
-        ids: ExternalIds::default(),
-        info_url: None,
-        info_hash: None,
-        seed_rule: None,
-    }
+    common::release_from("tracker", name)
 }
 
 struct Harness {

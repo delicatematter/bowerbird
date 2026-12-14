@@ -17,12 +17,12 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use bowerbird_core::fake::{FakeFeed, FakeMetadataSource};
-use bowerbird_core::id::{IndexerId, JobId, ProfileId, ReleaseId, TitleId};
+use bowerbird_core::id::{JobId, ProfileId, TitleId};
 use bowerbird_core::plugin::{
     ClientDownloadId, DestinationPath, DownloadFile, PartMetadata, Placed, PlacementMethod, Placer,
     ReleaseDates, Retire, SourcePath, StorageProbe, TitleMetadata,
 };
-use bowerbird_core::{DownloadLink, ExternalIds, Kind, OperationError, Release, Scope, Selection};
+use bowerbird_core::{ExternalIds, Kind, OperationError, Release, Scope, Selection};
 use bowerbird_engine::{Engine, EngineSettings, Plugins};
 use bowerbird_library::OwnFolders;
 use bowerbird_placer::FilePlacer;
@@ -113,21 +113,9 @@ fn metadata(episodes: u32, special: bool) -> TitleMetadata {
 }
 
 fn release(short: &str) -> Release {
-    let indexer = IndexerId::new("tracker");
-    let name = format!("Paper.Lanterns.{short}.WEB-DL-X");
     Release {
-        id: ReleaseId::of(&indexer, &name),
-        indexer_id: indexer,
-        name,
-        link: DownloadLink::marked("magnet:?xt=urn:btih:00", &bowerbird_core::Access::default()),
         bytes: None,
-        seeders: Some(5),
-        peers: None,
-        published_at: None,
-        ids: ExternalIds::default(),
-        info_url: None,
-        info_hash: None,
-        seed_rule: None,
+        ..common::release_from("tracker", &format!("Paper.Lanterns.{short}.WEB-DL-X"))
     }
 }
 

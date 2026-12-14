@@ -18,9 +18,7 @@ use bowerbird_core::plugin::{
     ClientDownloadId, Container, ContainerReader, DownloadFigures, DownloadFile, DownloadState,
     FeedPage, FetchedLink, IndexerProtocol, PageToken, Picture, ReadFailure, SearchQuery,
 };
-use bowerbird_core::{
-    DownloadLink, ExternalIds, OperationError, PartState, Release, Want, WantDetail, date,
-};
+use bowerbird_core::{OperationError, PartState, Release, Want, WantDetail, date};
 use bowerbird_engine::{Engine, EngineSettings, Indexers, Plugins};
 use bowerbird_library::media_file;
 use bowerbird_store::want;
@@ -47,24 +45,13 @@ fn profile(levels: Value, choose_after_hours: f64) -> Value {
 
 /// `Dune.2021.2160p.BluRay-{group}` of `gb` GB, published at `at`.
 fn offer(group: &str, resolution: &str, gb: u64, at: i64) -> Release {
-    let indexer = IndexerId::new("tracker");
-    let name = format!("Dune.2021.{resolution}.BluRay.x265-{group}");
     Release {
-        id: ReleaseId::of(&indexer, &name),
-        indexer_id: indexer,
-        name,
-        link: DownloadLink::marked(
-            "magnet:?xt=urn:btih:secret",
-            &bowerbird_core::Access::default(),
-        ),
         bytes: Some(gb * GB),
-        seeders: Some(5),
-        peers: None,
         published_at: Some(date::timestamp(at)),
-        ids: ExternalIds::default(),
-        info_url: None,
-        info_hash: None,
-        seed_rule: None,
+        ..common::release_from(
+            "tracker",
+            &format!("Dune.2021.{resolution}.BluRay.x265-{group}"),
+        )
     }
 }
 

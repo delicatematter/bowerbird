@@ -13,13 +13,11 @@ use std::sync::Arc;
 
 use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::fake::FakeMetadataSource;
-use bowerbird_core::id::{IndexerId, ProfileId, ReleaseId, WantId};
+use bowerbird_core::id::{ProfileId, WantId};
 use bowerbird_core::plugin::{
     ClientDownloadId, DownloadFile, PartMetadata, ReleaseDates, TitleMetadata,
 };
-use bowerbird_core::{
-    DownloadLink, ExternalIds, Kind, PartState, Release, Scope, WantDetail, WantState,
-};
+use bowerbird_core::{ExternalIds, Kind, PartState, Release, Scope, WantDetail, WantState};
 use bowerbird_engine::{Engine, Plugins};
 use bowerbird_store::want::{self, NewWant};
 use common::World;
@@ -375,24 +373,9 @@ fn name(short: &str) -> String {
 }
 
 fn release(short: &str) -> Release {
-    let indexer = IndexerId::new("tracker");
-    let name = name(short);
     Release {
-        id: ReleaseId::of(&indexer, &name),
-        indexer_id: indexer,
-        name,
-        link: DownloadLink::marked(
-            "magnet:?xt=urn:btih:secret",
-            &bowerbird_core::Access::default(),
-        ),
         bytes: None,
-        seeders: Some(5),
-        peers: None,
-        published_at: None,
-        ids: ExternalIds::default(),
-        info_url: None,
-        info_hash: None,
-        seed_rule: None,
+        ..common::release_from("tracker", &name(short))
     }
 }
 

@@ -14,16 +14,14 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use bowerbird_core::fake::{FakeFeed, FakeMetadataSource};
-use bowerbird_core::id::{
-    IndexerId, ProfileId, ReleaseId, StepResultId, TitleId, UserId, WarningId,
-};
+use bowerbird_core::id::{ProfileId, StepResultId, TitleId, UserId, WarningId};
 use bowerbird_core::plugin::{
     ClientDownloadId, ClientState, DownloadFigures, DownloadFile, DownloadState, PartMetadata,
     ReleaseDates, TitleMetadata, TorrentFile,
 };
 use bowerbird_core::{
-    CallContext, Caller, DownloadLink, ErrorKind, Event, ExternalIds, InfoHash, Kind,
-    OperationError, PartState, RefusalCause, Registry, Release, Scope, TorrentHashes, WarningKind,
+    CallContext, Caller, ErrorKind, Event, ExternalIds, InfoHash, Kind, OperationError, PartState,
+    RefusalCause, Registry, Release, Scope, TorrentHashes, WarningKind,
 };
 use bowerbird_engine::{Engine, Plugins};
 use bowerbird_store::want::{self, NewWant};
@@ -60,21 +58,9 @@ fn names(of: Of) -> [&'static str; 2] {
 
 fn release(name: &str, info_hash: Option<&InfoHash>) -> Release {
     Release {
-        id: ReleaseId::of(&IndexerId::new("fake"), name),
-        indexer_id: IndexerId::new("fake"),
-        name: name.into(),
-        link: DownloadLink::marked(
-            "magnet:?xt=urn:btih:0000000000000000000000000000000000000001",
-            &bowerbird_core::Access::default(),
-        ),
         bytes: Some(4 * GB),
-        seeders: Some(5),
-        peers: None,
-        published_at: None,
-        ids: ExternalIds::default(),
-        info_url: None,
         info_hash: info_hash.cloned(),
-        seed_rule: None,
+        ..common::release_from("fake", name)
     }
 }
 

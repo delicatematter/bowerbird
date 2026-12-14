@@ -10,11 +10,11 @@ mod common;
 use std::sync::Arc;
 
 use bowerbird_core::fake::{FakeFeed, FakeProcessor};
-use bowerbird_core::id::{IndexerId, ReleaseId, WantId};
+use bowerbird_core::id::{IndexerId, WantId};
 use bowerbird_core::plugin::{
     ClientDownloadId, ContainerReader, DownloadFigures, DownloadFile, DownloadState, Processor,
 };
-use bowerbird_core::{DownloadLink, ExternalIds, PartState, Release, SeedRule, date};
+use bowerbird_core::{PartState, Release, SeedRule, date};
 use bowerbird_engine::{DownloadSettings, Engine, EngineSettings, Plugins};
 use bowerbird_store::WantSettings;
 use bowerbird_store::want;
@@ -38,21 +38,9 @@ fn id() -> ClientDownloadId {
 
 fn release(name: &str, bytes: u64, seed_rule: Option<SeedRule>) -> Release {
     Release {
-        id: ReleaseId::of(&IndexerId::new("fake"), name),
-        indexer_id: IndexerId::new("fake"),
-        name: name.to_owned(),
-        link: DownloadLink::marked(
-            &format!("magnet:?xt=urn:btih:{:040x}", 1),
-            &bowerbird_core::Access::default(),
-        ),
         bytes: Some(bytes),
-        seeders: Some(5),
-        peers: None,
-        published_at: None,
-        ids: ExternalIds::default(),
-        info_url: None,
-        info_hash: None,
         seed_rule,
+        ..common::release_from("fake", name)
     }
 }
 
@@ -386,10 +374,10 @@ async fn stalled_part_way_is_removed_at_once() {
 /// `name` from `indexer`; every twin is the same torrent, one info hash.
 fn twin(indexer: &str, name: &str, bytes: u64) -> Release {
     Release {
-        id: ReleaseId::of(&IndexerId::new(indexer), name),
-        indexer_id: IndexerId::new(indexer),
+        bytes: Some(bytes),
         info_hash: Some(format!("{:040x}", 7).parse().unwrap()),
-        ..release(name, bytes, Some(hours_72()))
+        seed_rule: Some(hours_72()),
+        ..common::release_from(indexer, name)
     }
 }
 

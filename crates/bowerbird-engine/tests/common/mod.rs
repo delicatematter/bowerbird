@@ -329,15 +329,20 @@ pub fn job_and_steps(output: &serde_json::Value) -> (Job, Vec<StepResult>) {
     )
 }
 
-/// A Release of a byte from Indexer `fake`, which only a Level with no size range takes.
-pub fn release(name: &str, seeders: u32) -> Release {
+/// A byte with five seeders, which only a Level with no size range takes; its link reads
+/// `secret`, so a test can check no answer leaks it.
+pub fn release_from(indexer: &str, name: &str) -> Release {
+    let indexer = IndexerId::new(indexer);
     Release {
-        id: ReleaseId::of(&IndexerId::new("fake"), name),
-        indexer_id: IndexerId::new("fake"),
+        id: ReleaseId::of(&indexer, name),
+        indexer_id: indexer,
         name: name.into(),
-        link: DownloadLink::marked("magnet:?xt=urn:btih:00", &bowerbird_core::Access::default()),
+        link: DownloadLink::marked(
+            "magnet:?xt=urn:btih:secret",
+            &bowerbird_core::Access::default(),
+        ),
         bytes: Some(1),
-        seeders: Some(seeders),
+        seeders: Some(5),
         peers: None,
         published_at: None,
         ids: ExternalIds::default(),

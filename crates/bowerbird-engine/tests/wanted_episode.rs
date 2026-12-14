@@ -12,11 +12,11 @@ mod common;
 use std::sync::Arc;
 
 use bowerbird_core::fake::{FakeFeed, FakeMetadataSource};
-use bowerbird_core::id::{IndexerId, ProfileId, ReleaseId, WantId};
+use bowerbird_core::id::{ProfileId, WantId};
 use bowerbird_core::plugin::{
     ClientDownloadId, DownloadFile, PartMetadata, ReleaseDates, TitleMetadata,
 };
-use bowerbird_core::{DownloadLink, ExternalIds, Kind, Release, Scope};
+use bowerbird_core::{ExternalIds, Kind, Release, Scope};
 use bowerbird_engine::{Engine, Plugins};
 use bowerbird_store::want::{self, NewWant};
 use common::World;
@@ -43,23 +43,9 @@ fn mkv(seconds: u32, width: u16, height: u16) -> Vec<u8> {
 }
 
 fn release(name: &str, bytes: u64) -> Release {
-    let indexer = IndexerId::new("tracker");
     Release {
-        id: ReleaseId::of(&indexer, name),
-        indexer_id: indexer,
-        name: name.into(),
-        link: DownloadLink::marked(
-            "magnet:?xt=urn:btih:secret",
-            &bowerbird_core::Access::default(),
-        ),
         bytes: Some(bytes),
-        seeders: Some(5),
-        peers: None,
-        published_at: None,
-        ids: ExternalIds::default(),
-        info_url: None,
-        info_hash: None,
-        seed_rule: None,
+        ..common::release_from("tracker", name)
     }
 }
 

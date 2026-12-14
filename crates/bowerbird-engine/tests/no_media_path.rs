@@ -9,11 +9,11 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use bowerbird_core::fake::FakeFeed;
-use bowerbird_core::id::{IndexerId, LibraryId, ReleaseId};
+use bowerbird_core::id::LibraryId;
 use bowerbird_core::plugin::{ClientDownloadId, DownloadFile, IndexerProtocol};
 use bowerbird_core::{
-    CallContext, Caller, DownloadLink, ErrorKind, Event, ExternalIds, Kind, Library, PartState,
-    PlacementRule, Release, WarningKind,
+    CallContext, Caller, ErrorKind, Event, Kind, Library, PartState, PlacementRule, Release,
+    WarningKind,
 };
 use bowerbird_engine::{Engine, Plugins};
 use bowerbird_library::MediaPathChooser;
@@ -46,24 +46,7 @@ fn taking(world: &World, kinds: &[Kind]) -> Arc<BTreeMap<LibraryId, Library>> {
 }
 
 fn release(name: &str) -> Release {
-    let indexer = IndexerId::new("fake");
-    Release {
-        id: ReleaseId::of(&indexer, name),
-        indexer_id: indexer,
-        name: name.into(),
-        link: DownloadLink::marked(
-            "magnet:?xt=urn:btih:abc",
-            &bowerbird_core::Access::default(),
-        ),
-        bytes: Some(1),
-        seeders: Some(5),
-        peers: None,
-        published_at: None,
-        ids: ExternalIds::default(),
-        info_url: None,
-        info_hash: None,
-        seed_rule: None,
-    }
+    common::release_from("fake", name)
 }
 
 fn engine(world: &World, feed: &Arc<FakeFeed>) -> Engine {

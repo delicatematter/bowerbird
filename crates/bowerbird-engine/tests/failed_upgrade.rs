@@ -23,7 +23,7 @@ use bowerbird_core::plugin::{
     PlacementMethod, Placer, Retire, SourcePath, StorageProbe,
 };
 use bowerbird_core::want::{FileNumbering, PartNumber};
-use bowerbird_core::{ExternalIds, Kind, OperationError, PartState, Scope};
+use bowerbird_core::{ExternalIds, Kind, OperationError, PartState, Release, Scope};
 use bowerbird_engine::{
     DownloadSettings, Engine, EngineSettings, Indexers, Job, JobState, Plugins, StepResult,
 };
@@ -31,7 +31,7 @@ use bowerbird_library::OwnFolders;
 use bowerbird_placer::{FilePlacer, PlacementError};
 use bowerbird_store::WantSettings;
 use bowerbird_store::want::{self, NewWant};
-use common::{World, read, release};
+use common::{World, read, release_from};
 use futures::future::BoxFuture;
 
 const OLD: &[u8] = b"the 720p copy, on disk before the upgrade";
@@ -150,8 +150,11 @@ async fn lib(holder: Holder, failure: Failure) -> Lib {
     world.placement = world.placement.clone().with_own_folders(own_folders);
     // More seeders: `GROUP` is taken first.
     let found = vec![
-        release(&format!("{}.1080p.WEB-DL-GROUP", holder.name()), 9),
-        release(&format!("{}.1080p.WEB-DL-OTHER", holder.name()), 5),
+        Release {
+            seeders: Some(9),
+            ..release_from("fake", &format!("{}.1080p.WEB-DL-GROUP", holder.name()))
+        },
+        release_from("fake", &format!("{}.1080p.WEB-DL-OTHER", holder.name())),
     ];
     let indexers: Arc<Indexers> = Arc::new(move || {
         let indexer: Arc<dyn IndexerProtocol> = FakeFeed::finding(found.clone());

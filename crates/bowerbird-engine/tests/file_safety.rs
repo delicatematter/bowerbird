@@ -31,7 +31,7 @@ use bowerbird_library::OwnFolders;
 use bowerbird_placer::{FilePlacer, PlacementError};
 use bowerbird_process::Unpack;
 use bowerbird_store::want::{self, Commit};
-use common::{World, read, release};
+use common::{World, read, release_from};
 use futures::future::BoxFuture;
 
 const OLD: &[u8] = b"the 720p film, on disk before Bowerbird";
@@ -153,7 +153,8 @@ impl Lib {
 
     /// The first half of [`Self::upgrade`]: the Job, its Download added.
     async fn start_upgrade(&self, title_id: &TitleId, name: &str) -> Job {
-        *self.offered.lock().unwrap() = vec![release(&format!("{name}.1080p.WEB-DL-GROUP"), 5)];
+        *self.offered.lock().unwrap() =
+            vec![release_from("fake", &format!("{name}.1080p.WEB-DL-GROUP"))];
         let mut jobs = self.engine.search_title(title_id.clone()).await.unwrap();
         assert_eq!(jobs.len(), 1, "an upgrade starts");
         self.engine.tick().await.unwrap();
@@ -671,7 +672,7 @@ async fn a_download_saved_inside_the_library_is_neither_placed_nor_deleted() {
         .call(move |c| want::set_part_state(c, &other, PartState::Missing))
         .await
         .unwrap();
-    *lib.offered.lock().unwrap() = vec![release("Arrival.2016.1080p.WEB-DL-GROUP", 5)];
+    *lib.offered.lock().unwrap() = vec![release_from("fake", "Arrival.2016.1080p.WEB-DL-GROUP")];
     let jobs = lib.engine.search_title(arrival.clone()).await.unwrap();
     lib.engine.tick().await.unwrap();
     let id = ClientDownloadId::new(format!("fake-{}", lib.client.added().len()));
@@ -719,7 +720,10 @@ async fn a_download_whose_files_bowerbird_cannot_see_keeps_them() {
             .call(move |c| want::set_part_state(c, &part, PartState::Missing))
             .await
             .unwrap();
-        *lib.offered.lock().unwrap() = vec![release(&format!("{name}.2016.1080p.WEB-DL-GROUP"), 5)];
+        *lib.offered.lock().unwrap() = vec![release_from(
+            "fake",
+            &format!("{name}.2016.1080p.WEB-DL-GROUP"),
+        )];
         let jobs = lib.engine.search_title(title.clone()).await.unwrap();
         lib.engine.tick().await.unwrap();
         let id = ClientDownloadId::new(format!("fake-{}", lib.client.added().len()));

@@ -9,11 +9,11 @@ use std::sync::Arc;
 
 use bowerbird_core::fake::FakeContainerReader;
 use bowerbird_core::fake::FakeFeed;
-use bowerbird_core::id::{IndexerId, MediaPathId, ProfileId, ReleaseId, TitleId, WarningId};
+use bowerbird_core::id::{MediaPathId, ProfileId, TitleId, WarningId};
 use bowerbird_core::plugin::{IndexerProtocol, PlacementMethod, StorageProbe};
 use bowerbird_core::{
-    CallContext, Caller, DownloadLink, ErrorKind, Event, ExternalIds, Kind, OperationError,
-    PartState, Quality, Registry, Release, Revision, Want, WarningAnswer, WarningKind,
+    CallContext, Caller, ErrorKind, Event, ExternalIds, Kind, OperationError, PartState, Quality,
+    Registry, Release, Revision, Want, WarningAnswer, WarningKind,
 };
 use bowerbird_engine::{Engine, Plugins};
 use bowerbird_library::media_file::{self, LibraryPath, NewMediaFile};
@@ -395,24 +395,7 @@ async fn a_want_whose_media_path_turned_read_only_reads_read_only_until_it_can_w
 }
 
 fn release(name: &str) -> Release {
-    let indexer = IndexerId::new("fake");
-    Release {
-        id: ReleaseId::of(&indexer, name),
-        indexer_id: indexer,
-        name: name.into(),
-        link: DownloadLink::marked(
-            "magnet:?xt=urn:btih:abc",
-            &bowerbird_core::Access::default(),
-        ),
-        bytes: Some(1),
-        seeders: Some(5),
-        peers: None,
-        published_at: None,
-        ids: ExternalIds::default(),
-        info_url: None,
-        info_hash: None,
-        seed_rule: None,
-    }
+    common::release_from("fake", name)
 }
 
 #[tokio::test]

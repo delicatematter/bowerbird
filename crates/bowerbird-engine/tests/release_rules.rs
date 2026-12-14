@@ -10,8 +10,15 @@ mod common;
 use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::{PartState, Release};
 use bowerbird_engine::Plugins;
-use common::{World, release};
+use common::World;
 use serde_json::{Value, json};
+
+fn release(name: &str, seeders: u32) -> Release {
+    Release {
+        seeders: Some(seeders),
+        ..common::release_from("fake", name)
+    }
+}
 
 /// What one search for Dune (2021) under a 1080p Profile took, and its Job's steps.
 struct Decided {

@@ -13,11 +13,11 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use bowerbird_core::fake::FakeFeed;
-use bowerbird_core::id::{IndexerId, ReleaseId, TitleId};
+use bowerbird_core::id::TitleId;
 use bowerbird_core::plugin::{
     ClientDownloadId, DownloadFigures, DownloadFile, DownloadProgress, DownloadState,
 };
-use bowerbird_core::{DownloadLink, ExternalIds, Nudge, PartState, Release, SeedRule, date};
+use bowerbird_core::{Nudge, PartState, Release, SeedRule, date};
 use bowerbird_engine::{AfterPlacing, DownloadSettings, Engine, Plugins};
 use bowerbird_store::WantSettings;
 use bowerbird_store::want;
@@ -30,23 +30,9 @@ fn name(n: usize) -> String {
 }
 
 fn release(n: usize, seed_rule: Option<SeedRule>) -> Release {
-    let name = format!("{}.2020.1080p.WEB-DL-GROUP", name(n));
     Release {
-        id: ReleaseId::of(&IndexerId::new("fake"), &name),
-        indexer_id: IndexerId::new("fake"),
-        name,
-        link: DownloadLink::marked(
-            &format!("magnet:?xt=urn:btih:{n:040x}"),
-            &bowerbird_core::Access::default(),
-        ),
-        bytes: Some(1),
-        seeders: Some(5),
-        peers: None,
-        published_at: None,
-        ids: ExternalIds::default(),
-        info_url: None,
-        info_hash: None,
         seed_rule,
+        ..common::release_from("fake", &format!("{}.2020.1080p.WEB-DL-GROUP", name(n)))
     }
 }
 

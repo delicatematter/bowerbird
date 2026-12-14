@@ -7,11 +7,9 @@ mod common;
 use std::sync::Arc;
 
 use bowerbird_core::fake::FakeFeed;
-use bowerbird_core::id::{EventId, IndexerId, ReleaseId};
+use bowerbird_core::id::EventId;
 use bowerbird_core::plugin::{ClientState, IndexerProtocol};
-use bowerbird_core::{
-    DownloadLink, ErrorKind, Event, ExternalIds, OperationError, PartState, Release, WarningKind,
-};
+use bowerbird_core::{ErrorKind, Event, OperationError, PartState, Release, WarningKind};
 use bowerbird_engine::{Engine, Plugins};
 use bowerbird_store::{event_log, warning};
 use common::World;
@@ -34,24 +32,7 @@ fn engine(world: &World, feed: &Arc<FakeFeed>, client: bool) -> Engine {
 }
 
 fn release(name: &str) -> Release {
-    let indexer = IndexerId::new("fake");
-    Release {
-        id: ReleaseId::of(&indexer, name),
-        indexer_id: indexer,
-        name: name.into(),
-        link: DownloadLink::marked(
-            "magnet:?xt=urn:btih:abc",
-            &bowerbird_core::Access::default(),
-        ),
-        bytes: Some(1),
-        seeders: Some(5),
-        peers: None,
-        published_at: None,
-        ids: ExternalIds::default(),
-        info_url: None,
-        info_hash: None,
-        seed_rule: None,
-    }
+    common::release_from("fake", name)
 }
 
 #[tokio::test]
