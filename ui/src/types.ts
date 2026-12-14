@@ -2488,11 +2488,17 @@ export type StepDetail = {
   ruled_out_words: string | null;
   /** Every Rule's Decision, rejects included. */
   rules: RuleDecision[];
-  /** `per_hour` is over a running time assumed, the metadata source giving none. */
+  /**
+   * `per_hour` is over a running time assumed, the metadata source giving none; false
+   * without a `per_hour`.
+   */
   running_assumed: boolean;
   /** Absent when the Indexer did not say. */
   seeders: number | null;
-  /** Bytes per Part it holds; absent when the Indexer did not say. */
+  /**
+   * Bytes per Part it holds, the whole Release when it holds none; absent when the
+   * Indexer did not say.
+   */
   size: number | null;
 } | {
   /** Distinct names among the accepted, the chosen included. */

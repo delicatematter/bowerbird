@@ -44,7 +44,7 @@ pub(crate) struct Judged {
     pub lacked: Option<String>,
     /// From the name: 2 and up for a PROPER or REPACK.
     pub revision: u8,
-    /// Size per Part it holds.
+    /// Size per Part it holds; with none held, the whole Release.
     pub quality: Quality,
     /// Its whole size against the running time of every Part it holds.
     pub measured: Measured,
@@ -130,6 +130,20 @@ pub(crate) fn running_of(kind: Kind, running: &HashMap<PartId, u32>, parts: &[Pa
 /// A file's running-time share of its Release's bytes.
 pub(crate) fn share(bytes: Option<u64>, release: Running, file: Running) -> Option<u64> {
     bytes.map(|b| b * u64::from(file.minutes) / u64::from(release.minutes))
+}
+
+/// A Release refused for its Parts measured over the episodes it names, so it reads the
+/// same size per hour in every Job. With a running time unknown, it has a size and no size
+/// per hour: an assumed length would make up a rate.
+fn own_measure(parsed: &ParsedRelease, wanted: &Wanted<'_>, bytes: Option<u64>) -> Measured {
+    let named: Vec<PartId> = (episodes_named(parsed, wanted.parts).into_iter())
+        .map(|part| part.id.clone())
+        .collect();
+    let running = wanted.running_of(&named);
+    Measured {
+        bytes: bytes.filter(|_| !running.assumed),
+        running,
+    }
 }
 
 /// Read from the Indexers in Config even when a Feed offered the Releases, so a Feed's
@@ -392,16 +406,14 @@ fn judge(
     let mut held = match held(&parsed, wanted.job_parts, wanted.parts) {
         Ok(held) => held,
         Err(reason) => {
-            let measured = Measured {
-                bytes: release.bytes,
-                running: wanted.running_of(wanted.job_parts),
-            };
+            let quality = parsed.quality.with_size(release.bytes);
+            let measured = own_measure(&parsed, wanted, release.bytes);
             return refused(
                 release,
                 reason,
                 RuledOut::Parts,
                 Vec::new(),
-                parsed.quality,
+                quality,
                 measured,
             );
         }
@@ -716,23 +728,7 @@ pub(crate) fn held(
     if !named {
         return Err("names no episode".into());
     }
-    let absolutes = AbsoluteNumbers::from_parts(parts);
-    let holds = |other: &&Part| -> bool {
-        if pack {
-            return other.season.is_some_and(|s| parsed.seasons.contains(&s));
-        }
-        if let Some(date) = &parsed.air_date {
-            return other.release_dates.air.as_ref() == Some(date);
-        }
-        if !parsed.numbers.is_empty() {
-            return other.season.is_some_and(|s| parsed.seasons.contains(&s))
-                && other.number.is_some_and(|n| parsed.numbers.contains(&n));
-        }
-        absolutes
-            .of(other.season, other.number)
-            .is_some_and(|n| parsed.absolute_numbers.contains(&n))
-    };
-    let held: Vec<&Part> = parts.iter().filter(holds).collect();
+    let held = episodes_named(parsed, parts);
     if !held.iter().any(|part| job_parts.contains(&part.id)) {
         return Err(match own.as_slice() {
             [part] => format!("does not hold {}", label(part)),
@@ -758,6 +754,29 @@ pub(crate) fn held(
         }
     }
     Ok(held.iter().map(|part| part.id.clone()).collect())
+}
+
+/// The episodes among `parts` that `parsed` names: a season pack's season, an air date,
+/// episode numbers or Absolute numbers.
+fn episodes_named<'a>(parsed: &ParsedRelease, parts: &'a [Part]) -> Vec<&'a Part> {
+    let pack = parsed.is_season_pack();
+    let absolutes = AbsoluteNumbers::from_parts(parts);
+    let holds = |other: &&Part| -> bool {
+        if pack {
+            return other.season.is_some_and(|s| parsed.seasons.contains(&s));
+        }
+        if let Some(date) = &parsed.air_date {
+            return other.release_dates.air.as_ref() == Some(date);
+        }
+        if !parsed.numbers.is_empty() {
+            return other.season.is_some_and(|s| parsed.seasons.contains(&s))
+                && other.number.is_some_and(|n| parsed.numbers.contains(&n));
+        }
+        absolutes
+            .of(other.season, other.number)
+            .is_some_and(|n| parsed.absolute_numbers.contains(&n))
+    };
+    parts.iter().filter(holds).collect()
 }
 
 /// `part`'s Absolute number among `parts`.

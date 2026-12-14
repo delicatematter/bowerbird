@@ -259,7 +259,8 @@ pub enum StepDetail {
         /// unknown.
         #[serde(default)]
         per_hour: Option<String>,
-        /// `per_hour` is over a running time assumed, the metadata source giving none.
+        /// `per_hour` is over a running time assumed, the metadata source giving none; false
+        /// without a `per_hour`.
         #[serde(default)]
         running_assumed: bool,
         /// How many Parts it holds: more than one is a season pack or multi-episode file.
@@ -268,7 +269,8 @@ pub enum StepDetail {
         revision: u8,
         /// Absent when the Indexer did not say.
         seeders: Option<u32>,
-        /// Bytes per Part it holds; absent when the Indexer did not say.
+        /// Bytes per Part it holds, the whole Release when it holds none; absent when the
+        /// Indexer did not say.
         size: Option<u64>,
         /// Absent when accepted.
         ruled_out: Option<RuledOut>,

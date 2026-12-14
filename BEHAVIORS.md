@@ -63,10 +63,10 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Tests: `better_is_a_higher_level_or_on_target_where_the_file_is_not`; `better_is_a_higher_level_or_on_target_once`; `a_higher_level_replaces_a_lower_once_choosing_time_passed` (`crates/bowerbird-engine/tests/choosing.rs`); `without_a_target_a_higher_level_still_replaces`
   - Code: `CompiledProfile::upgrade`
   - Mutated: lower Level better; same Level better when the file is on target
-- **2.4** Sizes are per hour of running time, so one level fits an episode and a long film alike.
-  - Tests: `nothing_outside_every_levels_range_meets_one`; `on_target_is_within_the_tolerance`; `the_edge_of_the_tolerance_is_on_target` and every examples row of choosing.md (`crates/bowerbird-engine/tests/choosing.rs`)
-  - Code: `CompiledProfile::fit`, the on-target test
-  - Mutated: tolerance `<=` made `<`
+- **2.4** Sizes are per hour of running time, so one level fits an episode and a long film alike. A release ruled out for its episodes is measured over the episodes it names, so it reads the same in every job; when one's running time is unknown it shows its size and no size per hour.
+  - Tests: `nothing_outside_every_levels_range_meets_one`; `on_target_is_within_the_tolerance`; `the_edge_of_the_tolerance_is_on_target` and every examples row of choosing.md (`crates/bowerbird-engine/tests/choosing.rs`); `a_release_for_other_episodes_reads_its_own_size_per_hour` (`crates/bowerbird-engine/tests/size_per_hour.rs`)
+  - Code: `CompiledProfile::fit`, the on-target test; `own_measure` (`bowerbird-engine/src/decide.rs`)
+  - Mutated: tolerance `<=` made `<`; a release ruled out for its episodes measured over the job's episodes
 - **2.5** Within a level, a file close to its target size is never replaced. So a 23 GB 4K copy never replaces a 22 GB one. In a level with no target size, any file in the range is kept.
   - Tests: `a_file_on_target_is_never_replaced_within_its_level`; `closer_but_still_off_target_replaces_nothing`; `a_proper_of_what_is_held_is_not_better`; `without_a_target_a_file_in_range_is_kept` (`crates/bowerbird-rules/src/compiled_profile.rs` and `crates/bowerbird-engine/tests/choosing.rs`)
   - Mutated: also 2.3

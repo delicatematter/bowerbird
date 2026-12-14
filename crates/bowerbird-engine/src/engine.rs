@@ -6011,7 +6011,7 @@ pub(crate) fn judged_step(judged: &Judged, profile: &CompiledProfile) -> NewStep
             .measured
             .bytes_per_hour()
             .map(|bytes| profile.per_hour(judged.level(), bytes)),
-        running_assumed: judged.measured.running.assumed,
+        running_assumed: judged.measured.bytes.is_some() && judged.measured.running.assumed,
         parts: judged.held.len(),
         revision: judged.revision,
         seeders: judged.release.seeders,
