@@ -392,7 +392,7 @@ Bringing over what a person's Radarr and Sonarr hold: once, or every hour in Sha
 | Term | Rust | snake_case | Meaning |
 |---|---|---|---|
 | Import | `Importer`, `import_item`, `ImportCounts`, `ImportState`, `Event::ImportFinished`, `Nudge::Import` | `import_check`, `import_run`, `import_get`, `counts`, `files_moved`, `import_finished` | Reading a Radarr, a Sonarr or both into the Library, once or every hour in Shadow (Compare poller), never writing to them. [import.md](import.md). |
-| Import source | `ImportSource`, `ApiKey` | `radarr`, `sonarr`, `radarr_url`, `radarr_api_key`, `sonarr_url`, `sonarr_api_key` | Radarr (films) or Sonarr (shows), read over its v3 API; the key the Import is given is never stored. |
+| Import source | `ImportSource`, `ApiKey` | `radarr`, `sonarr`, `radarr_url`, `radarr_api_key`, `sonarr_url`, `sonarr_api_key` | Radarr (films) or Sonarr (shows), read over its v3 API. The Import never stores its key; a Compare connection stores its own. |
 | Source item | `SourceItem`, `SourceFile`, `ShowMonitoring` | `monitored` | A film or show as its source holds it. |
 | Skip reason | `SkipReason`, `SkippedItem` | `skipped`, `skipped_by`, `no_ids`, `removed`, `files_elsewhere`, `unmonitored`, `nothing_wanted` | Why a run left a film or show out, kept per item in `import_get`. Not the Part state `skipped`. |
 | Root folder | `SourceItem::root_folder`, `RootFolders`, `RootFolderFound` | `root_folders`, `radarr_root_folders`, `sonarr_root_folders` | The folder a source keeps a film or show under, as the source sees it. Not a Media path. |
@@ -401,17 +401,34 @@ Bringing over what a person's Radarr and Sonarr hold: once, or every hour in Sha
 
 ## Compare
 
-The Sonarr and Radarr Shadow runs beside. Crate `bowerbird-compare`; the engine never calls it.
+Compare: in Shadow, Bowerbird's picks set against what Sonarr and Radarr grabbed. Crate `bowerbird-compare`; the engine never calls it. [compare.md](compare.md).
 
 | Term | Rust | snake_case | Meaning |
 |---|---|---|---|
-| Compare connection | `CompareSettings`, `Connection` | `compare.sonarr.url`, `compare.sonarr.api_key`, `compare.radarr.url`, `compare.radarr.api_key` | A stored Sonarr or Radarr: its address in settings, its key a Secret under `compare.`. On Settings > Connections; setup's Start in Shadow saves it with `serve.mode`. |
+| Compare connection | `CompareSettings`, `Connection` | `compare` (the settings section), `compare.sonarr.url`, `compare.sonarr.api_key`, `compare.radarr.url`, `compare.radarr.api_key` | A stored Sonarr or Radarr: its address in settings, its key a Secret under `compare.`. On Settings > Connections; setup's Start in Shadow saves it with `serve.mode`. |
 | Compare test | `Arr::reach`, `Reached` | `compare_test`, `ready`, `down`, `refused`, `wrong_app` | One call to a stored connection's `/api/v3/system/status`, answered in the Client state's words; `wrong_app`: something else answered. |
 | Compare poller | `Poller`, `POLL_EVERY`, `IMPORT_EVERY` | | Shadow's own loop: reads each stored connection's history every 15 minutes and runs the Import again every hour. Not a Schedule. |
 | Compare record | `CompareRecord`, `RecordKind`, `ComparedPart` | `compare_record`, `grabbed`, `imported`, `failed`, `deleted` | One record of their history the comparison reads, keyed by source and their record id; `deleted`: their file replaced by an upgrade. |
 | Read point | `compare_record::read_to` | `compare_read`, `read_to` | How far a source's history is read: its newest record, or when reading began. |
-| Compare row | `CompareRow`, `CompareOutcome`, `CompareCounts`, `CompareFirst`, `OurLine`, `TheirLine` | `compare_list`, `same`, `different`, `missed`, `ours`, `first` | One film, or a run of episodes, joined by TMDB id or by TVDB id with season and episode. Its word says how the two sides' latest picks compare. `missed` is not Decide's Missed. |
-| Why missed | `CompareMissCause`, `CompareMissCounts` | `missed_by`, `not_wanted`, `not_matched`, `refused`, `ruled_out`, `choosing`, `not_seen` | Why Bowerbird picked nothing where they grabbed, read at the time of the call. |
+| Compare row | `CompareRow`, `CompareFirst`, `OurLine`, `TheirLine` | `compare_list`, `first` | One film, or a run of episodes, joined by TMDB id or by TVDB id with season and episode. `first`: which side picked first, and by how long. |
+| Compare outcome | `CompareOutcome`, `CompareCounts` | `outcome`, `same`, `different`, `missed`, `ours` | A Compare row's one word, below. |
+| Why missed | `CompareMissCause`, `CompareMissCounts` | `missed_by`, `not_wanted`, `not_matched`, `refused`, `ruled_out`, `choosing`, `not_seen` | Why Bowerbird picked nothing where they grabbed, read at the time of the call. The first that holds, below. |
+
+| Outcome | snake_case | When |
+|---|---|---|
+| Same | `same` | Both picked, and their latest picks have the same name, case aside. |
+| Different | `different` | Both picked, and their latest picks differ. |
+| Missed | `missed` | They grabbed, and Bowerbird picked nothing. Not Decide's Missed. |
+| Ours | `ours` | Bowerbird picked, and they grabbed nothing. |
+
+| Why missed | snake_case | When |
+|---|---|---|
+| Not wanted | `not_wanted` | No Title or no Want has the id, its Want is cancelled, or the Part is outside the Want's Scope. |
+| Not matched | `not_matched` | Its Want waits for a metadata match. |
+| Refused | `refused` | A Refusal names their Release. |
+| Ruled out | `ruled_out` | A Job judged their Release and took another or none. |
+| Choosing | `choosing` | A Job judged their Release and is still choosing. |
+| Not seen | `not_seen` | No Refusal or Job judgment of the Part names their Release ([#1383](https://github.com/delicatematter/bowerbird/issues/1383): a Feed's rejects too). |
 
 ## Operations and surfaces
 

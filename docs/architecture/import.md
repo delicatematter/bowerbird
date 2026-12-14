@@ -1,7 +1,7 @@
 # Import
 
 ### Radarr and Sonarr are read once, at setup; only Shadow follows them
-**Chose:** an Import (`import_check`, `import_run`, and the setup step after media paths) reads them once. In Shadow, the Compare poller runs it again at start and every hour over the stored connections. Address and API key come in the call's input and live in memory for that call or run; no setting, table, Event or answer holds them. The keys are secret inputs (`writeOnly`). Only Shadow stores a connection: settings `compare`, the key a Secret (`bowerbird-compare`).
+**Chose:** an Import (`import_check`, `import_run`, and the setup step after media paths) reads them once. In Shadow, the Compare poller runs it again over the stored connections: once each first answers, then every hour ([compare.md](compare.md)). Address and API key come in the call's input and live in memory for that call or run; no setting, table, Event or answer holds them. The keys are secret inputs (`writeOnly`). Only Shadow stores a connection: settings `compare`, the key a Secret (`bowerbird-compare`).
 **Over:** Takeover's `takeover.radarr`/`takeover.sonarr` settings with a key Secret, run any number of times as a plan and an apply; storing the Import's own key for every setup.
 **Because:** a product decision. Bowerbird replaces them, so the link matters once; a stored key is a secret kept for nothing. Shadow (#1234) runs beside them for a while and reads them every few minutes, so there the key earns its keep.
 **Revisit if:** people keep Radarr or Sonarr running beside Bowerbird for long outside Shadow.
@@ -66,25 +66,3 @@
 **Over:** scanning first.
 **Because:** the import adopts what Radarr and Sonarr know with their ids; the scan then finds those files known and adopts the rest by name. The other way round, each such Title is matched by name first, at the metadata source's pace, some waiting for a pick.
 **Revisit if:** the scan learns to read Radarr's and Sonarr's own files (`.nfo`) as well as the import does.
-
-### Shadow reads their history by time, not by page
-**Chose:** every 15 minutes the Compare poller asks `/api/v3/history/since` from a minute before the newest record it read (or, the first time, when it began), keeps each record once by source and id, and moves `compare_read` in the same transaction. It also runs the Import (see the first decision).
-**Over:** the paged `/api/v3/history`, resumed by page number.
-**Because:** a restart or a new build must neither read a record twice nor skip one. Pages are offsets: deleting a series deletes its history and shifts every later page, so a resumed read skips records. A time is a key, and the minute's overlap covers a record written late in the same second. A quarter hour of history is a small answer.
-**Revisit if:** a poller is down for long enough that one answer gets large (it is read whole, up to 256 MiB).
-
-### What Shadow keeps of a history record
-**Chose:** `grabbed`, `downloadFolderImported` (`imported`), `downloadFailed` (`failed`) and a file deleted for `Upgrade` (`deleted`), each with the ids that join it, the release name, Quality, indexer name, `guid`, `downloadUrl`, info URL and download id; links with their secret parameters redacted. Renames, ignored downloads, folder imports and other deletes are left out.
-**Because:** Missed must say whether Bowerbird saw their Release (#1234), matched by the site's own id where they give one, else by name. A Prowlarr or tracker link carries a key or passkey, which the store must not hold.
-
-### Why a grab was missed, from what Bowerbird stores
-**Chose:** `compare_list` looks up their grabbed Release by name, case aside, in the Part's Refusals and in its Jobs' `rule chain` steps. A match reads Refused, Ruled out or Choosing. No match reads Not seen.
-**Over:** also looking it up in `release_seen`; asking `release_explain` now, as #1234 first had it.
-**Because:** `release_explain` judges with today's Rules, and the stored step says why it lost when it was judged. The `release_seen` ids hash our Tracker id and the site's torrent id, and their history gives neither. A Feed's rejected Releases are kept since #1297, and [#1383](https://github.com/delicatematter/bowerbird/issues/1383) reads them; until it lands, such a Release reads Not seen.
-**Revisit if:** #1383 lands.
-
-### A pick just before the window still counts
-**Chose:** `compare_list` reads both sides from a day before `since`. A row needs a pick inside the window.
-**Over:** reading only the window.
-**Because:** a Bowerbird pick at 23:50 and a grab at 00:10 would read Missed in a window that starts at midnight.
-**Revisit if:** the two sides often pick more than a day apart.
