@@ -8,7 +8,7 @@ use crate::{Span, ValidationError};
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SeedingRule {
-    /// Bowerbird removes this Tracker's placed downloads.
+    /// Bowerbird removes this Tracker's downloads.
     ///
     /// Off, Unmanaged: the client's own limits apply.
     pub managed: bool,

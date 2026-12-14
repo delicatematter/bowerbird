@@ -134,7 +134,7 @@
 **Revisit if:** a reader needs the site's word for what a Release is.
 
 ### A Listing carries only what Bowerbird judges by ([#439](https://github.com/delicatematter/bowerbird/issues/439))
-**Chose:** no `download_factor`, `upload_factor` or `flags`; `seed_rule` stays, for seeding to wait on (#699).
+**Chose:** no `download_factor`, `upload_factor`, `flags` or `seed_rule` (#1228: only the Tracker states a seeding rule).
 **Over:** carrying a site's freeleech and internal/scene marks in case a rule wants them.
 **Because:** nothing judges them. A script still filling a removed field is refused, naming it.
 **Revisit if:** a stated behaviour prefers freeleech or internal releases.

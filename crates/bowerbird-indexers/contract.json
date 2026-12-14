@@ -310,31 +310,6 @@
                     "null"
                   ]
                 },
-                "seed_rule": {
-                  "anyOf": [
-                    {
-                      "additionalProperties": false,
-                      "properties": {
-                        "min_hours": {
-                          "type": [
-                            "number",
-                            "null"
-                          ]
-                        },
-                        "min_ratio": {
-                          "type": [
-                            "number",
-                            "null"
-                          ]
-                        }
-                      },
-                      "type": "object"
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ]
-                },
                 "seeders": {
                   "type": [
                     "integer",

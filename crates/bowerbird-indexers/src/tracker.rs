@@ -48,7 +48,7 @@ pub struct Tracker {
     /// lower number is taken. A Tracker without a number comes after every one that has one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub priority: Option<u32>,
-    /// When Bowerbird removes this Tracker's placed downloads.
+    /// When Bowerbird removes this Tracker's downloads.
     ///
     /// If empty, Unmanaged.
     #[serde(default, skip_serializing_if = "Option::is_none")]

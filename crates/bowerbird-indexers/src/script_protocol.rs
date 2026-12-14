@@ -20,7 +20,7 @@ use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use url::Url;
 
-use crate::listing::{Checked, Contract, Hosts, Listing, ListingIds, ListingPage, ListingSeedRule};
+use crate::listing::{Checked, Contract, Hosts, Listing, ListingIds, ListingPage};
 use crate::protocol_input::{FeedInput, LoginInput, SearchInput};
 use crate::recent_responses::RecentResponses;
 use crate::sign_in::{Jar, SIGN_IN_STEPS, SIGN_INS_PER_DAY, SiteSessions};
@@ -877,7 +877,7 @@ pub(crate) fn wrong_field(page: &Value) -> Option<String> {
     })
 }
 
-/// Why `field` alone does not read; `ids` and `seed_rule` by their own fields.
+/// Why `field` alone does not read; `ids` by its own fields.
 fn field_error(field: &str, value: &Value) -> Option<String> {
     fn first<T: DeserializeOwned>(prefix: &str, value: &Value) -> Option<String> {
         value.as_object()?.iter().find_map(|(key, item)| {
@@ -888,7 +888,6 @@ fn field_error(field: &str, value: &Value) -> Option<String> {
     }
     let nested = match field {
         "ids" => first::<ListingIds>("ids", value),
-        "seed_rule" => first::<ListingSeedRule>("seed_rule", value),
         _ => None,
     };
     nested.or_else(|| {

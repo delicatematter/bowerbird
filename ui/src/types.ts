@@ -283,10 +283,10 @@ export type DownloadSummary = {
   reported_state: string | null;
   /** `None` also when the client cannot tell, e.g. no peers. */
   seconds_left: number | null;
-  /** The site's hit-and-run rule while it holds the Download. */
-  seed_rule: SeedRule | null;
   /** Connected peers that have every piece. */
   seeders: number | null;
+  /** While it seeds for its Job: its Tracker's rule, which removes it. */
+  seeding: SeedingRule | null;
   /**
    * RFC 3339, UTC: when it began seeding for its Job, placed from or refused or cancelled
    * once complete.
@@ -298,7 +298,7 @@ export type DownloadSummary = {
 };
 
 /** Why the contract check dropped a Listing. */
-export type DropReason = "no_name" | "no_link" | "bad_link" | "no_published_at" | "bad_published_at" | "bad_bytes" | "bad_peers" | "bad_info_url" | "bad_info_hash" | "bad_number";
+export type DropReason = "no_name" | "no_link" | "bad_link" | "no_published_at" | "bad_published_at" | "bad_bytes" | "bad_peers" | "bad_info_url" | "bad_info_hash";
 
 /**
  * A user's email, trimmed and lowercased. Checked loosely: one `@` with something on
@@ -811,8 +811,6 @@ export type Listing = {
   name: string | null;
   /** RFC 3339. Required on a Feed page: the Cursor stops on it. */
   published_at: string | null;
-  /** The site's hit-and-run rule; seeding waits for it. */
-  seed_rule: ListingSeedRule | null;
   /** Absent is unknown, `0` is none; never defaulted. */
   seeders: number | null;
   /** The site's own torrent id; joins the Release id (rule C). */
@@ -840,15 +838,6 @@ export type ListingReport = {
   name: string | null;
   /** The Listing fields the script filled, e.g. `ids.imdb_id`. */
   read: string[];
-};
-
-/**
- * The script's `seed_rule`, strict where the stored `SeedRule` may not be: a misspelt
- * term would otherwise drop the site's rule unseen.
- */
-export type ListingSeedRule = {
-  min_hours: number | null;
-  min_ratio: number | null;
 };
 
 /** An Event as the event log holds it. What the bus carries and Sinks send. */
@@ -1824,8 +1813,6 @@ export type Release = {
   peers: number | null;
   /** RFC 3339, UTC. */
   published_at: string | null;
-  /** The site's hit-and-run rule; none where the site states none. */
-  seed_rule: SeedRule | null;
   seeders: number | null;
 };
 
@@ -2191,18 +2178,9 @@ export type SecretUse = {
   id?: ConfigItemId | null;
 };
 
-/**
- * A site's hit-and-run rule: seed to `min_ratio` or for `min_hours`, whichever comes
- * first. A Download is removed only once it is met.
- */
-export type SeedRule = {
-  min_hours: number | null;
-  min_ratio: number | null;
-};
-
 export type SeedingRule = {
   /**
-   * Bowerbird removes this Tracker's placed downloads.
+   * Bowerbird removes this Tracker's downloads.
    * 
    * Off, Unmanaged: the client's own limits apply.
    */
@@ -2771,7 +2749,7 @@ export type Tracker = {
    */
   script: TrackerScriptId;
   /**
-   * When Bowerbird removes this Tracker's placed downloads.
+   * When Bowerbird removes this Tracker's downloads.
    * 
    * If empty, Unmanaged.
    */
@@ -3411,7 +3389,7 @@ export type RefusalClearOutput = {
 export type RefusalListOutput = {
   /** Newest first. */
   refusals: Refusal[];
-  /** The `client_download_id`s of those still seeding until their site's seed rule is met. */
+  /** The `client_download_id`s of those still seeding out in the client. */
   seeding: ClientDownloadId[];
 };
 

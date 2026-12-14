@@ -25,7 +25,7 @@ pub use html::HtmlNode;
 pub use indexers::Indexers;
 pub use listing::{
     Checked, Contract, Hosts, Listing, ListingDrop, ListingIds, ListingPage, ListingReport,
-    ListingSeedRule, SiteText,
+    SiteText,
 };
 pub use operations::{
     IndexerResponse, IndexerResponseInput, IndexerResponseOutput, IndexerTest, IndexerTestInput,

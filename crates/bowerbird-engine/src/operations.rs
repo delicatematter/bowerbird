@@ -1,6 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
-use std::time::Duration;
 
 use bowerbird_core::SeedingRule;
 use bowerbird_core::id::{
@@ -10,8 +9,7 @@ use bowerbird_core::plugin::{ClientDownload, ClientDownloadId, ClientState};
 use bowerbird_core::{
     CallContext, ErrorKind, EventBus, Kind, LibraryPath, Limit, NoInput, NotSearched, Offset,
     Operation, OperationError, Page, Part, PartNumber, PartState, Quality, Registry, RegistryError,
-    ReplacedFile, Resolution, SeedRule, Tag, Title, Want, Warning, WarningAnswer, WarningKind,
-    date,
+    ReplacedFile, Resolution, Tag, Title, Want, Warning, WarningAnswer, WarningKind, date,
 };
 use bowerbird_library::LibraryConfig;
 use bowerbird_library::media_file::{self, MediaFile};
@@ -30,7 +28,6 @@ use crate::job::{self, Job, JobRow, JobState, StepResult};
 use crate::match_attempt::{self, MatchAttempt};
 use crate::plugins::SeedingRules;
 use crate::refusal::{self, Refusal};
-use crate::seeding;
 
 pub fn register(
     registry: &mut Registry,
@@ -122,8 +119,8 @@ pub struct DownloadSummary {
     /// RFC 3339, UTC: when it began seeding for its Job, placed from or refused or cancelled
     /// once complete.
     pub seeding_since: Option<String>,
-    /// The site's hit-and-run rule while it holds the Download.
-    pub seed_rule: Option<SeedRule>,
+    /// While it seeds for its Job: its Tracker's rule, which removes it.
+    pub seeding: Option<SeedingRule>,
 }
 
 pub struct DownloadList {
@@ -134,7 +131,7 @@ impl Operation for DownloadList {
     const NAME: &'static str = "download_list";
     const DESCRIPTION: &'static str = "Whether the download client answers, and the \
         Downloads in its category by name, a page at a time, each with the Job and Title that \
-        hold it, and the `seed_rule` that keeps a seeding one. `client`: `off` with no \
+        hold it, and the `seeding` rule of a seeding one's Tracker. `client`: `off` with no \
         qbittorrent.url or no password for its login, `down` for any other failure (no answer, \
         an error status, or an answer it cannot read), `refused` when it refuses the login.";
     const READ_ONLY: bool = true;
@@ -193,9 +190,7 @@ fn held_by(
         job_id: JobId,
         title_id: TitleId,
         seeding_since: Option<String>,
-        seeding: Option<(SeedRule, Duration)>,
-        placed: bool,
-        rule: SeedingRule,
+        seeding: Option<SeedingRule>,
     }
     let mut holders: HashMap<ClientDownloadId, Holder> = HashMap::new();
     for row in job::running(connection)? {
@@ -207,8 +202,6 @@ fn held_by(
                     title_id: row.job.title_id,
                     seeding_since: None,
                     seeding: None,
-                    placed: false,
-                    rule: SeedingRule::UNMANAGED,
                 },
             );
         }
@@ -220,9 +213,7 @@ fn held_by(
                 job_id: seeding.job_id,
                 title_id: seeding.title_id,
                 seeding_since: Some(date::timestamp(seeding.since)),
-                seeding: seeding.seed_rule.map(|rule| (rule, seeding.seeded)),
-                rule: (seeding.indexer_id.as_ref()).map_or(SeedingRule::UNMANAGED, rules),
-                placed: seeding.placed,
+                seeding: Some((seeding.indexer_id.as_ref()).map_or(SeedingRule::UNMANAGED, rules)),
             },
         );
     }
@@ -235,23 +226,15 @@ fn held_by(
                 job_id: None,
                 title: None,
                 seeding_since: None,
-                seed_rule: None,
+                seeding: None,
             });
             continue;
         };
-        // One seeding out is held by its rule alone.
-        let seed_rule = holder
-            .seeding
-            .filter(|(rule, seeded)| {
-                !holder.placed
-                    || seeding::held_by_rule(&holder.rule, rule, download.figures.ratio, *seeded)
-            })
-            .map(|(rule, _)| rule);
         summaries.push(DownloadSummary {
             title: Some(title_of(connection, &mut titles, &holder.title_id)?),
             job_id: Some(holder.job_id),
             seeding_since: holder.seeding_since,
-            seed_rule,
+            seeding: holder.seeding,
             download,
         });
     }
@@ -272,7 +255,7 @@ pub struct RefusalListInput {
 pub struct RefusalListOutput {
     /// Newest first.
     pub refusals: Vec<Refusal>,
-    /// The `client_download_id`s of those still seeding until their site's seed rule is met.
+    /// The `client_download_id`s of those still seeding out in the client.
     pub seeding: Vec<ClientDownloadId>,
 }
 

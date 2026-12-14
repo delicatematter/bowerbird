@@ -806,6 +806,26 @@ async fn a_page_failing_the_contract_fails_closed_with_its_reason() {
     }
 }
 
+/// #1228 removed the Listing's `seed_rule`: only the Tracker states a seeding rule.
+#[tokio::test]
+async fn a_listing_still_filling_seed_rule_is_refused_naming_it() {
+    let script = MISSPELT.replace("seeder: 5", "seed_rule: #{ min_hours: 72.0 }");
+    let run = Run::new(&[("other", &script)]).await;
+    let error = run.indexer("other").feed_page(None).await.unwrap_err();
+    assert_eq!(error.kind, ErrorKind::Unavailable, "{error:?}");
+    assert_eq!(
+        error.indexer_failing,
+        Some(FailingCause::Changed),
+        "{error:?}"
+    );
+    assert!(
+        error
+            .message
+            .contains(r#"seed_rule: {"min_hours":72.0}: unknown field `seed_rule`"#),
+        "{error:?}"
+    );
+}
+
 /// `public-json` broken as a script slips: the error names the script, the function, the
 /// field and the value, and `indexer_response` keeps the response to repair it from.
 #[tokio::test]

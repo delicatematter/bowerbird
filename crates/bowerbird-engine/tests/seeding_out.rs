@@ -1,5 +1,6 @@
-//! A Download its Job lets go of unplaced (#990): a complete one keeps seeding until its
-//! site's seed rule is met, whatever refused or cancelled it; an incomplete one goes at once.
+//! A Download its Job lets go of unplaced (#990, #1228): a complete one follows its Tracker's
+//! rule as a placed one does, whatever refused or cancelled it; an incomplete one goes at
+//! once.
 #![allow(
     clippy::unwrap_used,
     reason = "test helpers, outside #[test] functions"
@@ -14,37 +15,52 @@ use bowerbird_core::id::{IndexerId, WantId};
 use bowerbird_core::plugin::{
     ClientDownloadId, ContainerReader, DownloadFigures, DownloadFile, DownloadState, Processor,
 };
-use bowerbird_core::{PartState, Release, SeedRule, Span, date};
-use bowerbird_engine::{DownloadSettings, Engine, EngineSettings, Plugins};
+use bowerbird_core::{PartState, Release, SeedingRule, SeedingWhen, Span, date};
+use bowerbird_engine::{DownloadSettings, Engine, EngineSettings, Plugins, SeedingRules};
 use bowerbird_store::WantSettings;
 use bowerbird_store::want;
-use common::World;
+use common::{Saved, World, fixed};
 use rusqlite::OptionalExtension;
 use serde_json::{Value, json};
 
 const HOUR: i64 = 3600;
+const DAY: i64 = 24 * HOUR;
 const GB: u64 = 1_000_000_000;
 
-fn hours_72() -> SeedRule {
-    SeedRule {
-        min_ratio: None,
-        min_hours: Some(72.0),
+fn hours(hours: u64) -> SeedingRule {
+    SeedingRule {
+        managed: true,
+        ratio: None,
+        seed_time: Some(Span::from_seconds(hours * 3600)),
+        when: SeedingWhen::Any,
     }
+}
+
+fn hours_72() -> Arc<SeedingRules> {
+    fixed(hours(72))
+}
+
+/// `seed_time: 0s`: removed at once.
+fn at_once() -> Arc<SeedingRules> {
+    fixed(hours(0))
+}
+
+fn unmanaged() -> Arc<SeedingRules> {
+    fixed(SeedingRule::UNMANAGED)
 }
 
 fn id() -> ClientDownloadId {
     ClientDownloadId::new("fake-1")
 }
 
-fn release(name: &str, bytes: u64, seed_rule: Option<SeedRule>) -> Release {
+fn release(name: &str, bytes: u64) -> Release {
     Release {
         bytes: Some(bytes),
-        seed_rule,
         ..common::release_from("fake", name)
     }
 }
 
-/// How the film's one Release is fetched and judged.
+/// How the film's one Release is fetched and judged, and its Tracker's rule.
 struct Setup {
     release: Release,
     /// Found with it, but ranked below.
@@ -54,18 +70,20 @@ struct Setup {
     reader: Option<Arc<dyn ContainerReader>>,
     processor: Option<Arc<dyn Processor>>,
     downloads: DownloadSettings,
+    rules: Arc<SeedingRules>,
 }
 
 impl Setup {
-    fn new(bytes: u64, seed_rule: Option<SeedRule>) -> Self {
+    fn new(bytes: u64, rules: Arc<SeedingRules>) -> Self {
         Self {
-            release: release("Heron.2020.1080p.WEB-DL-GROUP", bytes, seed_rule),
+            release: release("Heron.2020.1080p.WEB-DL-GROUP", bytes),
             others: Vec::new(),
             resolution: "1080p",
             place_unchecked: true,
             reader: None,
             processor: None,
             downloads: DownloadSettings::default(),
+            rules,
         }
     }
 }
@@ -84,6 +102,7 @@ async fn fetching(world: &World, setup: Setup) -> (Engine, WantId) {
         }})),
         container_reader: setup.reader.unwrap_or(default.container_reader.clone()),
         processor: setup.processor,
+        seeding_rules: setup.rules,
         ..default
     };
     let settings = EngineSettings {
@@ -129,6 +148,10 @@ fn not_on_disk(path: &str, bytes: u64) -> DownloadFile {
     }
 }
 
+fn sample() -> Vec<DownloadFile> {
+    vec![not_on_disk("/downloads/Heron/Sample/heron.sample.mkv", 1)]
+}
+
 async fn refusal_cause(world: &World) -> Option<String> {
     world
         .store
@@ -171,83 +194,101 @@ async fn seeds_out_after(world: World, setup: Setup, files: Vec<DownloadFile>, c
     engine.tick_at(start + 71 * HOUR).await.unwrap();
     assert_eq!(world.client.removed(), [], "{cause}: 71 of 72 hours");
 
-    let restarted = world.engine(world.settings(), world.plugins());
+    let plugins = Plugins {
+        seeding_rules: hours_72(),
+        ..world.plugins()
+    };
+    let restarted = world.engine(world.settings(), plugins);
     restarted.tick_at(start + 72 * HOUR).await.unwrap();
-    assert_eq!(world.client.removed(), [id()], "{cause}: rule met");
+    assert_eq!(world.client.removed(), [id()], "{cause}: seed time met");
 }
 
 #[tokio::test]
-async fn far_smaller_than_promised_seeds_out_its_rule() {
+async fn far_smaller_than_promised_seeds_out_its_tracker_s_seed_time() {
     let world = World::new();
     let files = vec![not_on_disk("/downloads/Heron/heron.mkv", 1)];
-    seeds_out_after(world, Setup::new(8 * GB, Some(hours_72())), files, "short").await;
+    seeds_out_after(world, Setup::new(8 * GB, hours_72()), files, "short").await;
 }
 
 #[tokio::test]
-async fn only_a_sample_seeds_out_its_rule() {
+async fn only_a_sample_seeds_out_its_tracker_s_seed_time() {
     let world = World::new();
-    let files = vec![not_on_disk("/downloads/Heron/Sample/heron.sample.mkv", 1)];
-    seeds_out_after(world, Setup::new(1, Some(hours_72())), files, "no_video").await;
+    seeds_out_after(world, Setup::new(1, hours_72()), sample(), "no_video").await;
 }
 
 #[tokio::test]
-async fn a_disc_image_not_placed_seeds_out_its_rule() {
+async fn a_disc_image_not_placed_seeds_out_its_tracker_s_seed_time() {
     let world = World::new();
     let files = vec![not_on_disk("/downloads/Heron/heron.iso", 1)];
     let setup = Setup {
         place_unchecked: false,
-        ..Setup::new(1, Some(hours_72()))
+        ..Setup::new(1, hours_72())
     };
     seeds_out_after(world, setup, files, "unchecked").await;
 }
 
 #[tokio::test]
-async fn a_sample_verify_reads_seeds_out_its_rule() {
+async fn a_sample_verify_reads_seeds_out_its_tracker_s_seed_time() {
     let world = World::new();
     let sample = include_bytes!("fixtures/synthetic/sample-1m30s-1920x1080.mkv");
     let files = vec![on_disk(&world, "heron.mkv", sample)];
     let setup = Setup {
         place_unchecked: false,
         reader: Some(Arc::new(bowerbird_process::HeaderReader)),
-        ..Setup::new(sample.len() as u64, Some(hours_72()))
+        ..Setup::new(sample.len() as u64, hours_72())
     };
     seeds_out_after(world, setup, files, "verify").await;
 }
 
 #[tokio::test]
-async fn the_wrong_resolution_seeds_out_its_rule() {
+async fn the_wrong_resolution_seeds_out_its_tracker_s_seed_time() {
     let world = World::new();
     let film = include_bytes!("fixtures/synthetic/film-1h52m-1920x800.avi");
     let files = vec![on_disk(&world, "Heron/heron.avi", film)];
     let setup = Setup {
-        release: release(
-            "Heron.2020.2160p.WEB-DL-GROUP",
-            film.len() as u64,
-            Some(hours_72()),
-        ),
+        release: release("Heron.2020.2160p.WEB-DL-GROUP", film.len() as u64),
         resolution: "2160p",
         place_unchecked: false,
         reader: Some(Arc::new(bowerbird_process::HeaderReader)),
-        ..Setup::new(1, None)
+        ..Setup::new(1, hours_72())
     };
     seeds_out_after(world, setup, files, "verify").await;
 }
 
 #[tokio::test]
-async fn an_encrypted_archive_seeds_out_its_rule() {
+async fn an_encrypted_archive_seeds_out_its_tracker_s_seed_time() {
     let world = World::new();
     let files = vec![on_disk(&world, "Heron/heron.rar", b"Rar!")];
     let setup = Setup {
         processor: Some(Arc::new(FakeProcessor::refusing("encrypted"))),
-        ..Setup::new(4, Some(hours_72()))
+        ..Setup::new(4, hours_72())
     };
     seeds_out_after(world, setup, files, "processor").await;
 }
 
 #[tokio::test]
+async fn a_refused_sample_under_unmanaged_is_still_seeding_out_after_30_days() {
+    let world = World::new();
+    let (engine, want_id) = fetching(&world, Setup::new(1, unmanaged())).await;
+    world.client.complete(&id(), sample());
+    let start = common::now();
+    engine.tick_at(start).await.unwrap();
+    assert_eq!(refusal_cause(&world).await.as_deref(), Some("no_video"));
+
+    engine.tick_at(start + 30 * DAY).await.unwrap();
+    assert_eq!(world.client.removed(), []);
+    let listed = call(&world, &engine, "download_list", json!({})).await;
+    let download = &listed["items"][0];
+    assert!(download["seeding_since"].is_string(), "{listed}");
+    assert_eq!(download["seeding"], json!({"managed": false}), "{listed}");
+    let refusals = call(&world, &engine, "refusal_list", json!({"want_id": want_id})).await;
+    assert_eq!(refusals["seeding"], json!(["fake-1"]), "{refusals}");
+}
+
+#[tokio::test]
 async fn a_refused_download_shows_seeding_until_removed() {
     let world = World::new();
-    let (engine, want_id) = fetching(&world, Setup::new(8 * GB, Some(hours_72()))).await;
+    let (engine, want_id) = fetching(&world, Setup::new(8 * GB, hours_72())).await;
     world
         .client
         .complete(&id(), vec![not_on_disk("/downloads/heron.mkv", 1)]);
@@ -257,7 +298,7 @@ async fn a_refused_download_shows_seeding_until_removed() {
     let listed = call(&world, &engine, "download_list", json!({})).await;
     let download = &listed["items"][0];
     assert!(download["seeding_since"].is_string(), "{listed}");
-    assert_eq!(download["seed_rule"]["min_hours"], 72.0, "{listed}");
+    assert_eq!(download["seeding"]["seed_time"], "3d", "{listed}");
     let refusals = call(&world, &engine, "refusal_list", json!({"want_id": want_id})).await;
     assert_eq!(refusals["seeding"], json!(["fake-1"]), "{refusals}");
 
@@ -267,14 +308,25 @@ async fn a_refused_download_shows_seeding_until_removed() {
 }
 
 #[tokio::test]
-async fn refused_with_no_rule_is_removed_at_once() {
+async fn refused_under_a_seed_time_of_0s_is_removed_at_once() {
     let world = World::new();
-    let (engine, _) = fetching(&world, Setup::new(8 * GB, None)).await;
-    world
-        .client
-        .complete(&id(), vec![not_on_disk("/downloads/heron.mkv", 1)]);
+    let (engine, _) = fetching(&world, Setup::new(1, at_once())).await;
+    world.client.complete(&id(), sample());
     engine.tick_at(common::now()).await.unwrap();
     assert_eq!(world.client.removed(), [id()]);
+}
+
+#[tokio::test]
+async fn a_refused_download_whose_tracker_is_removed_is_left() {
+    let saved = Saved::new(hours(72));
+    let world = World::new();
+    let (engine, _) = fetching(&world, Setup::new(1, saved.rules())).await;
+    world.client.complete(&id(), sample());
+    let start = common::now();
+    engine.tick_at(start).await.unwrap();
+    saved.set(None);
+    engine.tick_at(start + 30 * DAY).await.unwrap();
+    assert_eq!(world.client.removed(), []);
 }
 
 async fn cancel(world: &World, want_id: &WantId) {
@@ -286,19 +338,23 @@ async fn cancel(world: &World, want_id: &WantId) {
         .unwrap();
 }
 
-#[tokio::test]
-async fn cancelled_after_completing_seeds_out_its_rule() {
+/// Cancelled once its Download completed, unseen by the Job, which is still in Fetch.
+async fn cancelled_complete(rules: Arc<SeedingRules>) -> (World, Engine, i64) {
     let world = World::new();
-    let (engine, want_id) = fetching(&world, Setup::new(1, Some(hours_72()))).await;
-    // Complete in the client, not yet seen by the Job, which is still in Fetch.
+    let (engine, want_id) = fetching(&world, Setup::new(1, rules)).await;
     world
         .client
         .complete(&id(), vec![not_on_disk("/downloads/heron.mkv", 1)]);
     cancel(&world, &want_id).await;
     let start = common::now();
     engine.tick_at(start).await.unwrap();
-    assert_eq!(world.client.removed(), [], "kept at once");
+    (world, engine, start)
+}
 
+#[tokio::test]
+async fn cancelled_after_completing_seeds_out_its_tracker_s_seed_time() {
+    let (world, engine, start) = cancelled_complete(hours_72()).await;
+    assert_eq!(world.client.removed(), [], "kept at once");
     engine.tick_at(start + 71 * HOUR).await.unwrap();
     assert_eq!(world.client.removed(), [], "71 of 72 hours");
     engine.tick_at(start + 72 * HOUR).await.unwrap();
@@ -306,68 +362,94 @@ async fn cancelled_after_completing_seeds_out_its_rule() {
 }
 
 #[tokio::test]
-async fn cancelled_before_completing_is_removed_at_once() {
-    let world = World::new();
-    let (engine, want_id) = fetching(&world, Setup::new(1, Some(hours_72()))).await;
-    let half = DownloadFigures {
-        bytes: Some(100),
-        bytes_done: Some(50),
-        ..DownloadFigures::default()
-    };
-    world
-        .client
-        .set_status(&id(), DownloadState::Downloading, 0.5, half);
-    cancel(&world, &want_id).await;
-    engine.tick_at(common::now()).await.unwrap();
-    assert_eq!(world.client.removed(), [id()]);
-}
-
-/// Stuck with `done` of 100 bytes and replaced: nothing or part, it is incomplete and goes
-/// at once.
-async fn stalled(done: u64) {
-    let world = World::new();
-    let setup = Setup {
-        others: vec![release("Heron.2020.1080p.WEB-DL-OTHER", 1, None)],
-        downloads: DownloadSettings {
-            replace_not_started_after: Span::ZERO,
-            replace_stalled_after: Span::ZERO,
-        },
-        ..Setup::new(1, Some(hours_72()))
-    };
-    let (engine, _) = fetching(&world, setup).await;
-    let figures = DownloadFigures {
-        bytes: Some(100),
-        bytes_done: Some(done),
-        ..DownloadFigures::default()
-    };
-    world.client.set_status(
-        &id(),
-        DownloadState::Downloading,
-        done as f32 / 100.0,
-        figures,
-    );
-    // The first tick starts the clock; the next finds it past the zero limit.
-    tokio::time::pause();
-    engine.tick_at(common::now()).await.unwrap();
-    tokio::time::advance(std::time::Duration::from_secs(60)).await;
-    engine.tick_at(common::now()).await.unwrap();
-    tokio::time::resume();
-    let cause = if done == 0 { "not_started" } else { "stalled" };
-    assert_eq!(
-        refusal_cause(&world).await.as_deref(),
-        Some(cause),
-        "refused"
-    );
-    assert_eq!(world.client.removed(), [id()], "{done} bytes");
+async fn cancelled_after_completing_under_unmanaged_is_left_after_30_days() {
+    let (world, engine, start) = cancelled_complete(unmanaged()).await;
+    engine.tick_at(start + 30 * DAY).await.unwrap();
+    assert_eq!(world.client.removed(), []);
 }
 
 #[tokio::test]
-async fn stalled_at_nothing_is_removed_at_once() {
+async fn cancelled_after_completing_under_a_seed_time_of_0s_is_removed_at_once() {
+    let (world, _, _) = cancelled_complete(at_once()).await;
+    assert_eq!(world.client.removed(), [id()]);
+}
+
+#[tokio::test]
+async fn cancelled_after_completing_whose_tracker_is_removed_is_left() {
+    let saved = Saved::new(hours(72));
+    let (world, engine, start) = cancelled_complete(saved.rules()).await;
+    saved.set(None);
+    engine.tick_at(start + 30 * DAY).await.unwrap();
+    assert_eq!(world.client.removed(), []);
+}
+
+#[tokio::test]
+async fn cancelled_before_completing_is_removed_at_once_under_every_rule() {
+    for rules in [unmanaged(), hours_72(), at_once()] {
+        let world = World::new();
+        let (engine, want_id) = fetching(&world, Setup::new(1, rules)).await;
+        let half = DownloadFigures {
+            bytes: Some(100),
+            bytes_done: Some(50),
+            ..DownloadFigures::default()
+        };
+        world
+            .client
+            .set_status(&id(), DownloadState::Downloading, 0.5, half);
+        cancel(&world, &want_id).await;
+        engine.tick_at(common::now()).await.unwrap();
+        assert_eq!(world.client.removed(), [id()]);
+    }
+}
+
+/// Stuck with `done` of 100 bytes and replaced: nothing or part, it is incomplete and goes
+/// at once, whatever its Tracker's rule.
+async fn stalled(done: u64) {
+    for rules in [unmanaged(), hours_72(), at_once()] {
+        let world = World::new();
+        let setup = Setup {
+            others: vec![release("Heron.2020.1080p.WEB-DL-OTHER", 1)],
+            downloads: DownloadSettings {
+                replace_not_started_after: Span::ZERO,
+                replace_stalled_after: Span::ZERO,
+            },
+            ..Setup::new(1, rules)
+        };
+        let (engine, _) = fetching(&world, setup).await;
+        let figures = DownloadFigures {
+            bytes: Some(100),
+            bytes_done: Some(done),
+            ..DownloadFigures::default()
+        };
+        world.client.set_status(
+            &id(),
+            DownloadState::Downloading,
+            done as f32 / 100.0,
+            figures,
+        );
+        // The first tick starts the clock; the next finds it past the zero limit.
+        tokio::time::pause();
+        engine.tick_at(common::now()).await.unwrap();
+        tokio::time::advance(std::time::Duration::from_secs(60)).await;
+        engine.tick_at(common::now()).await.unwrap();
+        tokio::time::resume();
+        let cause = if done == 0 { "not_started" } else { "stalled" };
+        assert_eq!(
+            refusal_cause(&world).await.as_deref(),
+            Some(cause),
+            "refused"
+        );
+        assert_eq!(world.client.removed(), [id()], "{done} bytes");
+    }
+}
+
+#[tokio::test]
+async fn stalled_at_nothing_is_removed_at_once_under_every_rule() {
     stalled(0).await;
 }
 
 #[tokio::test]
-async fn stalled_part_way_is_removed_at_once() {
+async fn stalled_part_way_is_removed_at_once_under_every_rule() {
     stalled(50).await;
 }
 
@@ -376,14 +458,14 @@ fn twin(indexer: &str, name: &str, bytes: u64) -> Release {
     Release {
         bytes: Some(bytes),
         info_hash: Some(format!("{:040x}", 7).parse().unwrap()),
-        seed_rule: Some(hours_72()),
         ..common::release_from(indexer, name)
     }
 }
 
-/// A Job's first Release, from `fake`, completes far smaller than promised and is refused.
-/// The Job then takes its twin from `other`, published at `start` and chosen `choose_after`
-/// hours later, which the client answers with the same Download.
+/// A Job's first Release, from `fake` (72 hours of seed time), completes far smaller than
+/// promised and is refused. The Job then takes its twin from `other` (Unmanaged), published
+/// at `start` and chosen `choose_after` hours later, which the client answers with the same
+/// Download.
 async fn refused_then_twin(world: &World, twin_bytes: u64, choose_after: i64) -> (Engine, i64) {
     let start = common::now();
     let first = Release {
@@ -403,6 +485,10 @@ async fn refused_then_twin(world: &World, twin_bytes: u64, choose_after: i64) ->
             "levels": [{ "resolution": "1080p" }],
             "choose_after": format!("{choose_after}h"),
         }})),
+        seeding_rules: Arc::new(|indexer: &IndexerId| match indexer.as_str() {
+            "fake" => hours(72),
+            _ => SeedingRule::UNMANAGED,
+        }),
         ..world.plugins()
     };
     let settings = EngineSettings {
@@ -473,6 +559,6 @@ async fn a_seeding_out_download_its_job_placed_from_again_is_not_removed() {
     assert_eq!(
         world.client.removed(),
         [],
-        "kept to seed, as placed ones are"
+        "kept under the placed Release's Tracker"
     );
 }

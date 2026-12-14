@@ -402,7 +402,8 @@ async fn a_download_far_smaller_than_promised_tries_the_next() {
         };
         offered.world.client.complete(&id(1), vec![file]);
         offered.tick().await;
-        assert_eq!(offered.world.client.removed(), [id(1)], "{of:?}");
+        // Complete, and its Tracker Unmanaged: left in the client to seed (#1228).
+        assert_eq!(offered.world.client.removed(), [], "{of:?}");
         offered
             .assert_next_tried(RefusalCause::Short, "0.9 GB of 4.0 GB")
             .await;

@@ -28,6 +28,7 @@ import {
   scanNews,
   scopeLabel,
   scriptSavedWords,
+  seedingWords,
   seasonsLabel,
   shortTimeLabel,
   sizeBytes,
@@ -436,4 +437,11 @@ test("a film's one missing file reads Not found, a show's are counted, none read
   assert.equal(notFoundLabel("show", 1), "1 not found");
   assert.equal(notFoundLabel("show", 3), "3 not found");
   assert.equal(notFoundLabel("show", 0), undefined);
+});
+
+test("a Tracker's seeding rule reads in one short line", () => {
+  assert.equal(seedingWords({ managed: false }), "Unmanaged");
+  assert.equal(seedingWords({ managed: true, ratio: 2, seed_time: "5d" }), "ratio 2 · 5d");
+  assert.equal(seedingWords({ managed: true, ratio: 2, seed_time: "5d", when: "all" }), "ratio 2 + 5d");
+  assert.equal(seedingWords({ managed: true, seed_time: "3d" }), "3d");
 });

@@ -144,11 +144,11 @@
 **Because:** the worker already owns every Job transition and the client calls. A cancelled Job never searched to the end, so a Part back in its Scope is searched at once.
 **Revisit if:** private trackers count a partial download as a snatch (see below).
 
-### A complete Download nothing was placed from seeds out its rule ([#990](https://github.com/delicatematter/bowerbird/issues/990))
-**Chose:** when a Job lets go of its Download unplaced (refused for any reason, or cancelled), one decision (`Engine::let_go`) says what happens. A complete Download whose Release has a `seed_rule` stays in the client, listed in the Job's `seeding_out`, and the seeding sweep removes it once the rule is met; no `downloads` setting applies to it. An incomplete one, or one with no rule, is removed at once. Neither path removes a Download a Job still holds, running with it or placed from it and seeding, the letting-go Job included ([#1044](https://github.com/delicatematter/bowerbird/issues/1044)): the entry is forgotten and the last holder removes it.
-**Over:** removing every unplaced Download at once; keeping incomplete ones too; keeping the entry until the holder lets go.
-**Because:** a full download removed early is a hit-and-run on a private tracker. Trackers count a snatch when a download completes, and an incomplete torrent cannot seed what it lacks. The client's disk holds the files until the rule is met. The client keeps one Download per info hash, so a refused Job that takes the same torrent from another Indexer gets the same Download back. The holder's own rule then decides, so two rules never race over one Download.
-**Revisit if:** a site counts a partial download as a snatch, or a site's rule must be assumed where it states none.
+### A complete Download nothing was placed from follows its Tracker's rule ([#990](https://github.com/delicatematter/bowerbird/issues/990), [#1228](https://github.com/delicatematter/bowerbird/issues/1228))
+**Chose:** when a Job lets go of its Download unplaced (refused for any reason, or cancelled), one decision (`Engine::let_go`) says what happens. A complete one stays in the client, listed in the Job's `seeding_out`, and the seeding sweep treats it as a placed one, with seed time counted from the let-go: Unmanaged never removes it, Managed removes it once its conditions are met. A Tracker gone from Config is Unmanaged. One a rule removes at once (`seed_time: 0s`) and an incomplete one are removed now. Neither path removes a Download a Job still holds, running with it or placed from it and seeding, the letting-go Job included ([#1044](https://github.com/delicatematter/bowerbird/issues/1044)): the entry is forgotten and the last holder removes it.
+**Over:** removing every unplaced Download at once; keeping incomplete ones too; a rule of the site's own for unplaced ones.
+**Because:** a full download removed early is a hit-and-run on a private tracker. Trackers count a snatch when a download completes, and an incomplete torrent cannot seed what it lacks. The cost is disk: under Unmanaged, a refused sample stays until the client's own limits or a person remove it, as Unmanaged says. The client keeps one Download per info hash, so a refused Job that takes the same torrent from another Indexer gets the same Download back. The holder's Tracker then decides, so two rules never race over one Download.
+**Revisit if:** a site counts a partial download as a snatch.
 
 ### A Job takes every Part its Release holds
 **Chose:** a Job holds a set of Parts (`job_part`). A season's missing, due episodes are one Job that searches for the season when there is more than one. Decide ranks accepted Releases by Parts held, then Level and closeness to its target, then Revision; the Job keeps what the winner holds and the rest go back to `missing`. A Release holding a `skipped` Part, or another Job's, is refused; one holding an `available` Part must be an upgrade for each, and must hold every Part that Part's multi-episode file holds. A multi-episode file is one media file row per Part, removed only when no Part still lives in it.
@@ -246,11 +246,11 @@
 **Because:** a saved rule applies from the next round to every download of that Tracker, old ones included, with no stored copy to edit. Counting from placing, not the client's seeding time, works with any client.
 **Revisit if:** a client reports its own seeding time and sites count from completion.
 
-### A site's hit-and-run rule holds every removal ([#699](https://github.com/delicatematter/bowerbird/issues/699))
-**Chose:** the Release's `seed_rule`, kept on its Job, must be met before its Tracker's rule removes the Download: its `min_ratio` or its `min_hours`, whichever first. Hours count from placing, like `seed_time`, or from the refusal or cancel for one nothing was placed from (above).
-**Over:** both terms at once; the client's own seeding time.
-**Because:** a hit-and-run costs the account, while a Download kept a little longer costs only disk. A ratio the client does not report never meets the rule, so such a Download waits for the hours. No built-in Indexer fills `seed_rule`: none of their recorded answers states a rule.
-**Revisit if:** a site states a rule that needs both terms, or counts from the download's completion rather than placing.
+### Only the Tracker states a seeding rule ([#699](https://github.com/delicatematter/bowerbird/issues/699), [#1228](https://github.com/delicatematter/bowerbird/issues/1228))
+**Chose:** no rule from a site's Listings; a stored `seed_rule` key is ignored.
+**Over:** a Listing's `seed_rule` that every removal waited for.
+**Because:** see indexers.md, [A seeding rule lives only on its Tracker](indexers.md#a-seeding-rule-lives-only-on-its-tracker-1217). No built-in script filled `seed_rule`.
+**Revisit if:** a site states its rule in its answers and the project wants it read.
 
 ### One list of the category every round
 **Chose:** each worker round ends with one `list` of the client's category, after the Jobs moved: it gives `/metrics` the client's answer, speeds, transferred bytes and complete Downloads (metrics.md), and the seeding sweep its ratios.

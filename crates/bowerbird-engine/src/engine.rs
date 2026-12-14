@@ -845,10 +845,10 @@ impl Engine {
         }
     }
 
-    /// Removes each Download left seeding for a Job once it has seeded enough, with its
-    /// files: a placed one as its Tracker's rule says now, one seeding out its rule as soon
-    /// as the rule is met. Only Downloads a Job added are tracked, and the client removes only
-    /// those in its own category. `listed` is this round's read of the category.
+    /// Removes each Download left seeding for a Job, placed or seeding out, with its files
+    /// once its Tracker's rule says so now. Only Downloads a Job added are tracked, and the
+    /// client removes only those in its own category. `listed` is this round's read of the
+    /// category.
     async fn end_seeding(
         &self,
         now: i64,
@@ -874,7 +874,6 @@ impl Engine {
                 stage,
                 client_download_id: id,
                 seeded,
-                seed_rule,
                 indexer_id,
                 placed,
                 ..
@@ -890,17 +889,10 @@ impl Engine {
                 },
                 None => None,
             };
-            let reason = if placed {
-                let rule = indexer_id
-                    .as_ref()
-                    .map_or(SeedingRule::UNMANAGED, |id| rules(id));
-                seeding::removal(&rule, seed_rule.as_ref(), ratio, seeded)
-            } else {
-                seed_rule
-                    .as_ref()
-                    .and_then(|rule| seeding::seeded_out(rule, ratio, seeded))
-            };
-            let Some(reason) = reason else {
+            let rule = indexer_id
+                .as_ref()
+                .map_or(SeedingRule::UNMANAGED, |id| rules(id));
+            let Some(reason) = seeding::removal(&rule, ratio, seeded) else {
                 continue;
             };
             // One it seeds out may be what the Job itself took again: it counts as a holder.
@@ -947,9 +939,10 @@ impl Engine {
     }
 
     /// What becomes of a Download its Job lets go of with nothing placed from it: the one
-    /// decision behind every refusal and cancel. A `complete` one seeds out its Release's
-    /// rule and goes in `end_seeding`; any other is removed now. `Err` while the client is
-    /// unreachable.
+    /// decision behind every refusal and cancel. A `complete` one seeds out under its
+    /// Tracker's rule, as a placed one does, and goes in `end_seeding`; one the rule removes
+    /// at once (`seed_time: 0s`), or an incomplete one, is removed now. `Err` while the client
+    /// is unreachable.
     async fn let_go(
         &self,
         job_id: &JobId,
@@ -958,23 +951,31 @@ impl Engine {
         complete: bool,
         stage: Stage,
     ) -> Result<LetGo, OperationError> {
-        let kept = release.and_then(|release| {
-            let rule = seeding::seed_out(release.seed_rule.as_ref(), complete)?;
-            Some(NewSeedingOut {
-                client_download_id: id.clone(),
-                indexer_id: release.indexer_id.clone(),
-                seed_rule: rule.clone(),
-            })
+        // Trackers count a snatch at completion: removing a complete one early is a
+        // hit-and-run, and an incomplete one cannot seed what it lacks.
+        let kept = release.filter(|_| complete).and_then(|release| {
+            let rule = (self.inner.plugins.seeding_rules)(&release.indexer_id);
+            seeding::removal(&rule, None, Duration::ZERO)
+                .is_none()
+                .then(|| (rule.managed, release.indexer_id.clone()))
         });
-        if let Some(kept) = kept {
+        if let Some((managed, indexer_id)) = kept {
+            let detail = if managed {
+                "kept: Managed"
+            } else {
+                "kept: Unmanaged"
+            };
             return Ok(LetGo {
                 step: Some(NewStepResult::new(
                     stage,
                     "download client",
                     StepOutcome::Ok,
-                    "kept: seeding until its seed rule is met",
+                    detail,
                 )),
-                seed_out: Some(kept),
+                seed_out: Some(NewSeedingOut {
+                    client_download_id: id.clone(),
+                    indexer_id,
+                }),
             });
         }
         let removed = self.remove_download(Some(job_id), id).await?;

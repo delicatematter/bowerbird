@@ -304,7 +304,6 @@ mod tests {
             ids: ExternalIds::default(),
             info_url: None,
             info_hash: None,
-            seed_rule: None,
         }
     }
 

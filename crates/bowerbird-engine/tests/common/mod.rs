@@ -440,7 +440,6 @@ pub fn release_from(indexer: &str, name: &str) -> Release {
         ids: ExternalIds::default(),
         info_url: None,
         info_hash: None,
-        seed_rule: None,
     }
 }
 
@@ -452,4 +451,44 @@ pub fn read(path: &Path) -> Vec<u8> {
 /// Real now: the store stamps Jobs with its own clock, so a test clock starts here.
 pub fn now() -> i64 {
     bowerbird_core::date::now_seconds()
+}
+
+/// A Managed Tracker rule with `days` of seed time.
+pub fn managed(
+    ratio: Option<f64>,
+    days: Option<u32>,
+    when: bowerbird_core::SeedingWhen,
+) -> bowerbird_core::SeedingRule {
+    bowerbird_core::SeedingRule {
+        managed: true,
+        ratio,
+        seed_time: days.map(bowerbird_core::Span::days),
+        when,
+    }
+}
+
+/// Every Tracker's rule is `rule`.
+pub fn fixed(rule: bowerbird_core::SeedingRule) -> Arc<bowerbird_engine::SeedingRules> {
+    Arc::new(move |_| rule.clone())
+}
+
+/// The one Tracker's rule as Config holds it now: `None` once the Tracker is removed.
+#[derive(Clone)]
+pub struct Saved(Arc<std::sync::Mutex<Option<bowerbird_core::SeedingRule>>>);
+
+impl Saved {
+    pub fn new(rule: bowerbird_core::SeedingRule) -> Self {
+        Self(Arc::new(std::sync::Mutex::new(Some(rule))))
+    }
+
+    pub fn set(&self, rule: Option<bowerbird_core::SeedingRule>) {
+        *self.0.lock().unwrap() = rule;
+    }
+
+    pub fn rules(&self) -> Arc<bowerbird_engine::SeedingRules> {
+        let saved = self.clone();
+        Arc::new(move |_| {
+            (saved.0.lock().unwrap().clone()).unwrap_or(bowerbird_core::SeedingRule::UNMANAGED)
+        })
+    }
 }

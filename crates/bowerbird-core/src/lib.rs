@@ -62,7 +62,7 @@ pub use parsed_release::{
 pub use part::{AbsoluteNumbers, Part, PartState};
 pub use profile::{Level, LevelResolution, Profile};
 pub use refusal_cause::RefusalCause;
-pub use release::{DownloadLink, InfoHash, Release, SeedRule};
+pub use release::{DownloadLink, InfoHash, Release};
 pub use seeding_rule::{SeedingRule, SeedingWhen};
 pub use size::{Percent, Rate, Size};
 pub use span::Span;

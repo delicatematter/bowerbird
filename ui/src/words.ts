@@ -32,7 +32,7 @@ import type {
   Revision,
   ScheduleName,
   ScriptOrigin,
-  SeedRule,
+  SeedingRule,
   Title,
   TitleFile,
   TitleSeason,
@@ -775,19 +775,11 @@ function gbRange(min: number | null, max: number | null, unit: string): string {
   return "any size";
 }
 
-/** "30 minutes", "1 hour", "6 hours". */
-function hoursWords(hours: number): string {
-  if (hours < 1) return `${Math.round(hours * 60)} minutes`;
-  return `${hours} ${hours === 1 ? "hour" : "hours"}`;
-}
-
-/** A site's unmet hit-and-run rule: "until ratio 1 or 72 hours". */
-export function seedRuleWords(rule: SeedRule): string {
-  const terms = [
-    rule.min_ratio != null && `ratio ${rule.min_ratio}`,
-    rule.min_hours != null && hoursWords(rule.min_hours),
-  ].filter(Boolean);
-  return `until ${terms.join(" or ")}`;
+/** A Tracker's seeding rule: "Unmanaged", "ratio 2 · 5d" under any, "ratio 2 + 5d" under all. */
+export function seedingWords(rule: SeedingRule): string {
+  if (!rule.managed) return "Unmanaged";
+  const terms = [rule.ratio != null && `ratio ${rule.ratio}`, rule.seed_time].filter(Boolean);
+  return terms.join(rule.when === "all" ? " + " : " · ");
 }
 
 /** A Warning's kind as its pill, beside the subject it names (Title, source, Tracker, Media path). */

@@ -4,7 +4,7 @@ use bowerbird_core::id::{IndexerId, ReleaseId};
 use bowerbird_core::plugin::{DropReason, Dropped};
 use bowerbird_core::title::imdb_id;
 use bowerbird_core::{
-    Access, DownloadLink, ExternalIds, InfoHash, Release, SecretMarker, SeedRule, mark_unlisted,
+    Access, DownloadLink, ExternalIds, InfoHash, Release, SecretMarker, mark_unlisted,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -42,9 +42,6 @@ pub struct Listing {
     /// file whose hash differs refuses the Release.
     #[serde(default)]
     pub info_hash: Option<String>,
-    /// The site's hit-and-run rule; seeding waits for it.
-    #[serde(default)]
-    pub seed_rule: Option<ListingSeedRule>,
 }
 
 /// What one Site response yields. `next` is handed back unchanged as the next page's
@@ -84,17 +81,6 @@ pub struct ListingIds {
     pub tmdb_id: Option<i64>,
     #[serde(default)]
     pub tvdb_id: Option<i64>,
-}
-
-/// The script's `seed_rule`, strict where the stored `SeedRule` may not be: a misspelt
-/// term would otherwise drop the site's rule unseen.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct ListingSeedRule {
-    #[serde(default)]
-    pub min_ratio: Option<f64>,
-    #[serde(default)]
-    pub min_hours: Option<f64>,
 }
 
 /// The only hosts an Indexer's requests and links may reach, lowercased.
@@ -204,7 +190,6 @@ impl Listing {
     /// The fields given, as `indexer_test` names them.
     fn read(&self) -> Vec<String> {
         let ids = self.ids.clone().unwrap_or_default();
-        let seed_rule = self.seed_rule.clone().unwrap_or_default();
         [
             ("name", self.name.is_some()),
             ("link", self.link.is_some()),
@@ -218,8 +203,6 @@ impl Listing {
             ("ids.tvdb_id", ids.tvdb_id.is_some()),
             ("info_url", self.info_url.is_some()),
             ("info_hash", self.info_hash.is_some()),
-            ("seed_rule.min_ratio", seed_rule.min_ratio.is_some()),
-            ("seed_rule.min_hours", seed_rule.min_hours.is_some()),
         ]
         .into_iter()
         .filter(|(_, given)| *given)
@@ -369,20 +352,6 @@ impl Contract<'_> {
             })?),
             None => None,
         };
-        let terms = listing.seed_rule.unwrap_or_default();
-        let numbers = [
-            ("seed_rule.min_ratio", terms.min_ratio),
-            ("seed_rule.min_hours", terms.min_hours),
-        ];
-        for (field, number) in numbers {
-            if let Some(number) = number.filter(|n| !n.is_finite() || *n < 0.0) {
-                return Err(ListingDrop::new(
-                    DropReason::BadNumber,
-                    field,
-                    Some(number.to_string()),
-                ));
-            }
-        }
         let listed = listing.ids.unwrap_or_default();
         let positive = |id: Option<i64>| {
             id.and_then(|id| u64::try_from(id).ok())
@@ -409,55 +378,10 @@ impl Contract<'_> {
             },
             info_url,
             info_hash,
-            seed_rule: (terms.min_ratio.is_some() || terms.min_hours.is_some()).then_some(
-                SeedRule {
-                    min_ratio: terms.min_ratio,
-                    min_hours: terms.min_hours,
-                },
-            ),
         })
     }
 }
 
 fn is_http(url: &str) -> bool {
     Url::parse(url).is_ok_and(|url| matches!(url.scheme(), "http" | "https"))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn checked(seed_rule: serde_json::Value) -> Option<SeedRule> {
-        let listing: Listing = serde_json::from_value(serde_json::json!({
-            "name": "Film 2020", "link": "magnet:?xt=urn:btih:a", "seed_rule": seed_rule,
-        }))
-        .unwrap();
-        let contract = Contract {
-            indexer_id: &IndexerId::new("site"),
-            access: &Access::default(),
-            hosts: &Hosts::default(),
-            plain_params: &[],
-            feed: false,
-            counted: false,
-        };
-        let mut checked = contract.check(vec![listing]);
-        checked.releases.pop().unwrap().seed_rule
-    }
-
-    #[test]
-    fn the_site_s_seed_rule_reaches_the_release() {
-        assert_eq!(
-            checked(serde_json::json!({"min_hours": 72})),
-            Some(SeedRule {
-                min_ratio: None,
-                min_hours: Some(72.0)
-            })
-        );
-        assert_eq!(
-            checked(serde_json::json!({})),
-            None,
-            "a rule naming nothing"
-        );
-        assert_eq!(checked(serde_json::Value::Null), None);
-    }
 }
