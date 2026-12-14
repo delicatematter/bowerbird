@@ -8,6 +8,7 @@ import {
   Pager,
   WantPill,
   announceChange,
+  libraryTab,
   toOperationError,
   useAction,
   useChoices,
@@ -98,7 +99,7 @@ export function WarningSubject({ warning }: { warning: Warning }) {
   if (warning.indexer_id) return <Link to="/settings/indexers">{warning.indexer_id}</Link>;
   if (warning.kind === "client_unavailable") return <Link to="/settings/downloads">{DOWNLOAD_CLIENT}</Link>;
   if (warning.kind === "no_media_path") return <Link to="/settings/library">{unplacedWords(warning)}</Link>;
-  return <Link to="/settings/disk">{warning.media_path_id}</Link>;
+  return <Link to={libraryTab(warning.media_path_id ?? "")}>{warning.media_path_id}</Link>;
 }
 
 const DOWNLOAD_CLIENT = "Download client";

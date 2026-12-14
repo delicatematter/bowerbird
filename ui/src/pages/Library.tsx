@@ -26,6 +26,7 @@ import { WarningLines } from "./Warnings";
 import { PART_STATE_LABEL, UNCHECKED_WORD, countOf, helpLabel, pillClass, sizeLabel, titleState } from "../words";
 import { countedFrames } from "../frames";
 import { tagOf } from "../placement-rules";
+import { ScanHead } from "../scan";
 
 const PAGE = 60;
 const TABS = "title_list:media_paths";
@@ -280,6 +281,7 @@ export function Library() {
             {filtered && all !== undefined ? `${total} of ${countOf(all, "title")}` : countOf(total, "title")}
           </span>
         )}
+        <ScanHead key={filters.mediaPath} mediaPath={filters.mediaPath} />
       </div>
       <WarningLines />
       <div className="toolbar library-filters">
@@ -338,11 +340,7 @@ export function Library() {
             </button>
           </Empty>
         ) : (
-          <Empty title="Library empty">
-            <Link to="/settings/disk" className="button">
-              Scan disk
-            </Link>
-          </Empty>
+          <Empty title="Library empty" />
         )
       )}
       <ul className="grid">

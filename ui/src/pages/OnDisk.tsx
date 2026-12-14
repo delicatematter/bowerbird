@@ -1,11 +1,10 @@
-import { Fragment, useEffect, useState, type ReactNode } from "react";
+import { Fragment } from "react";
 import { call } from "../api";
 import { Ago, Empty, ErrorBox, Loading, useAction, useLoad, useMediaPaths } from "../common";
-import { Confirm, useConfirm } from "../confirm";
-import { onChange } from "../live";
 import { Link } from "../router";
-import type { MediaPathHeld, MediaPathStatus, ScanRefusal } from "../types";
-import { scanNews, scanWords, sizeLabel, timeLabel, tookLabel, whenLabel } from "../words";
+import type { MediaPathHeld, MediaPathStatus } from "../types";
+import { scanNews, sizeLabel, timeLabel, tookLabel, whenLabel } from "../words";
+import { Refused, ScanState, useScanning } from "../scan";
 import { loadSchedules, schedulesChanged } from "./Schedules";
 
 /** The places on disk and their scans. */
@@ -25,46 +24,6 @@ export function OnDisk() {
         <Scans />
       )}
     </section>
-  );
-}
-
-type Running = Record<string, boolean>;
-
-/** Which Media paths are being scanned, from the Live stream's `scan` nudges. */
-export function useScanning(): Running {
-  const [running, setRunning] = useState<Running>({});
-  useEffect(
-    () =>
-      onChange((change) => {
-        if (change.kind === "nudge" && change.nudge.name === "scan") {
-          const { media_path_id, running: now } = change.nudge;
-          setRunning((before) => ({ ...before, [media_path_id]: now }));
-        }
-      }),
-    [],
-  );
-  return running;
-}
-
-/** A Media path's scan: running, refused, or what the last one found. */
-export function ScanState({ media_path, running }: { media_path: MediaPathStatus; running: boolean }) {
-  const last = media_path.last_scan;
-  if (running) return <span className="pill">Scanning…</span>;
-  if (media_path.refused) {
-    return (
-      <span className="trouble">
-        Scan refused <Ago at={media_path.refused.at} />
-      </span>
-    );
-  }
-  if (!last) return <span className="muted">Not scanned</span>;
-  return (
-    <>
-      {scanWords(last)}{" "}
-      <span className="muted">
-        · scanned <Ago at={last.at} />
-      </span>
-    </>
   );
 }
 
@@ -214,60 +173,5 @@ function ScanSchedule() {
         )}
       </dd>
     </dl>
-  );
-}
-
-/** Why the latest scan of a place changed nothing there, and what to do about it. */
-function Refused(props: { media_path: MediaPathStatus; refused: ScanRefusal; busy: boolean; onScanAnyway: () => void }) {
-  const { media_path, refused, busy, onScanAnyway } = props;
-  const confirm = useConfirm();
-  const overridable = refused.cause === "too_many_gone" || refused.cause === "empty";
-  const what: Record<ScanRefusal["cause"], ReactNode> = {
-    too_many_gone: (
-      <>
-        {refused.gone} of {refused.recorded} files missing, limit {refused.max_gone_percent}%
-      </>
-    ),
-    empty: <>Empty, {refused.recorded} files recorded</>,
-    missing: (
-      <>
-        Folder missing: <code>{media_path.path}</code>
-      </>
-    ),
-    unreadable: (
-      <>
-        Unreadable: <code>{media_path.path}</code>: {refused.reason}
-      </>
-    ),
-    overlap: <>Overlap: {refused.reason}</>,
-    failed: <>Failed: {refused.reason}</>,
-  };
-  return (
-    <div className="disk-media-path-refused" role="alert">
-      <p>
-        {what[refused.cause]}
-        {media_path.last_scan && (
-          <span className="muted">
-            {" "}
-            · last good scan <Ago at={media_path.last_scan.at} />
-          </span>
-        )}
-      </p>
-      {overridable &&
-        (confirm.asking ? (
-          <Confirm back="Back" busy={busy} onBack={confirm.back}>
-            Mark {refused.gone} files gone? Each raises a File gone Warning.{" "}
-            <button type="button" className="danger" disabled={busy} onClick={onScanAnyway}>
-              {busy ? "Scanning…" : "Mark them gone"}
-            </button>
-          </Confirm>
-        ) : (
-          <p>
-            <button ref={confirm.opener} type="button" onClick={() => confirm.ask(true)}>
-              Scan anyway…
-            </button>
-          </p>
-        ))}
-    </div>
   );
 }

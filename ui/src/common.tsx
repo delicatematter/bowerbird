@@ -333,6 +333,9 @@ export function WantPill({ state, to }: { state: WantState; to?: string }) {
 /** A Media path's panel in Settings > Library. */
 export const mediaPathPage = (media_path: MediaPathId) => `/settings/library?media_path=${encodeURIComponent(media_path)}`;
 
+/** A Media path's Library tab. */
+export const libraryTab = (media_path: MediaPathId) => `/?media_path=${encodeURIComponent(media_path)}`;
+
 /** The read-only Media path a Want waits on, for a row with no Media path of its own. */
 export function ReadOnlyMediaPathLink({ media_path }: { media_path?: MediaPathId | null }) {
   if (!media_path) return null;

@@ -11,7 +11,7 @@ import { AddBox, FieldEditor, HelpMark, SecretNamesUnder, defaults, useDraft, ty
 import { at, withAt } from "../tree";
 import type { LiveMessage } from "../live";
 import HOMES from "../settings-homes.json";
-import { ScanState, useScanning } from "./OnDisk";
+import { ScanState, useScanning } from "../scan";
 import type {
   ConfigListOutput,
   ConfigSchemaOutput,

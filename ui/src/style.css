@@ -605,6 +605,35 @@ main {
   margin: 28px 0 10px;
 }
 
+/* The Library's scan: state and Scan at the head's end, on one line that ellipsizes. */
+.library-scan {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: flex-end;
+  gap: 8px 12px;
+  min-width: 0;
+  margin-left: auto;
+}
+
+.page-head:has(.library-scan) .count {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.library-scan-state {
+  overflow: hidden;
+  min-width: 0;
+  color: var(--mute);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.library-scan .confirm {
+  flex-basis: 100%;
+  justify-content: flex-end;
+}
+
 .page-head + .section-title,
 .page-head + .section-head {
   margin-top: 8px;
@@ -3083,6 +3112,25 @@ button.help-mark:focus-visible {
   .download-rest {
     flex-basis: 100%;
     white-space: normal;
+  }
+
+  /* Figures under "Library", Scan after them. */
+  .page-head:has(.library-scan) {
+    flex-wrap: wrap;
+  }
+
+  .library-scan {
+    flex-basis: 100%;
+    justify-content: flex-start;
+    margin-left: 0;
+  }
+
+  .library-scan-state {
+    white-space: normal;
+  }
+
+  .library-scan .confirm {
+    justify-content: flex-start;
   }
 
   .save-bar.top {

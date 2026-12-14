@@ -5,7 +5,7 @@
     "reason": "TMDB API terms require this notice (#330)."
   },
   {
-    "file": "src/pages/OnDisk.tsx",
+    "file": "src/scan.tsx",
     "text": "Mark x files gone? Each raises a File gone Warning.",
     "reason": "A destructive action's consequence, kept as a sentence (docs/architecture/ui.md)."
   },
