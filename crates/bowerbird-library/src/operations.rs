@@ -15,8 +15,9 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::gauges::Statting;
+use crate::library_config::LibraryConfig;
 use crate::library_scan::{LibraryScan, LibraryUnmatched, no_library};
-use crate::media_path_choice::{MediaPathChoice, MediaPathChooser};
+use crate::media_path_choice::MediaPathChoice;
 use crate::media_path_storage::MediaPathList;
 use crate::unmatched::{LibraryAdopt, LibraryIgnore};
 
@@ -24,7 +25,7 @@ pub fn register(
     registry: &mut Registry,
     store: &Store,
     bus: &EventBus,
-    placement: &MediaPathChooser,
+    library_config: &LibraryConfig,
     reader: Arc<dyn ContainerReader>,
     statting: &Statting,
 ) -> Result<(), RegistryError> {
@@ -32,12 +33,12 @@ pub fn register(
         .register(LibraryScan::new(
             store.clone(),
             bus.clone(),
-            placement.clone(),
+            library_config.clone(),
             reader,
         ))?
         .register(MediaPathList {
             store: store.clone(),
-            placement: placement.clone(),
+            library_config: library_config.clone(),
             statting: statting.clone(),
         })?
         .register(LibraryUnmatched {
@@ -46,12 +47,12 @@ pub fn register(
         .register(LibraryAdopt {
             store: store.clone(),
             bus: bus.clone(),
-            placement: placement.clone(),
+            library_config: library_config.clone(),
         })?
         .register(LibraryIgnore {
             store: store.clone(),
             bus: bus.clone(),
-            placement: placement.clone(),
+            library_config: library_config.clone(),
         })?
         .register(TagList {
             store: store.clone(),
@@ -66,7 +67,7 @@ pub fn register(
         }))?
         .register(PlacementExplain {
             store: store.clone(),
-            placement: placement.clone(),
+            library_config: library_config.clone(),
         })?;
     Ok(())
 }
@@ -227,7 +228,7 @@ pub struct PlacementExplainOutput {
 
 pub struct PlacementExplain {
     store: Store,
-    placement: MediaPathChooser,
+    library_config: LibraryConfig,
 }
 
 impl Operation for PlacementExplain {
@@ -254,7 +255,7 @@ impl Operation for PlacementExplain {
                 Ok((title, placed))
             })
             .await?;
-        let library = self.placement.library().ok_or_else(no_library)?;
+        let library = self.library_config.library().ok_or_else(no_library)?;
         let choice = crate::media_path_choice::choose(&library, &title, &placed);
         Ok(PlacementExplainOutput { title, choice })
     }

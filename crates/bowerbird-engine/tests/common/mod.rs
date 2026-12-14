@@ -25,7 +25,7 @@ use bowerbird_engine::{
     DownloadSettings, Engine, EngineSettings, IndexerSettings, Indexers, Job, Plugins, StepResult,
 };
 use bowerbird_library::media_file::{self, NewMediaFile};
-use bowerbird_library::{MediaPathChooser, media_path_storage};
+use bowerbird_library::{LibraryConfig, media_path_storage};
 use bowerbird_rules::Profiles;
 use bowerbird_store::want::{self, NewWant};
 use bowerbird_store::{Store, StoreError, WantSettings, warning};
@@ -38,7 +38,7 @@ pub struct World {
     pub bus: EventBus,
     pub client: Arc<FakeDownloadClient>,
     pub placer: Arc<FakePlacer>,
-    pub placement: MediaPathChooser,
+    pub library_config: LibraryConfig,
     pub indexer_settings: IndexerSettings,
 }
 
@@ -62,14 +62,14 @@ impl World {
                 std::fs::create_dir_all(path).unwrap();
             }
         }
-        let placement = placement(&media_paths);
+        let library_config = library_config(&media_paths);
         Self {
             dir,
             store,
             bus: EventBus::default(),
             client: Arc::new(FakeDownloadClient::default()),
             placer: Arc::new(FakePlacer::default()),
-            placement,
+            library_config,
             indexer_settings: IndexerSettings::default(),
         }
     }
@@ -109,7 +109,7 @@ impl World {
 
     /// A fresh Engine over the World's store: a restart, when one ran before.
     pub fn engine(&self, settings: EngineSettings, plugins: Plugins) -> Engine {
-        self.engine_in(settings, plugins, self.placement.clone())
+        self.engine_in(settings, plugins, self.library_config.clone())
     }
 
     /// [`World::engine`] over another Library.
@@ -117,7 +117,7 @@ impl World {
         &self,
         settings: EngineSettings,
         plugins: Plugins,
-        placement: MediaPathChooser,
+        library_config: LibraryConfig,
     ) -> Engine {
         Engine::new(
             settings,
@@ -127,7 +127,7 @@ impl World {
             self.store.clone(),
             self.bus.clone(),
             plugins,
-            placement,
+            library_config,
             Default::default(),
         )
     }
@@ -161,8 +161,8 @@ impl World {
             &self.store,
             &self.bus,
             profiles,
-            self.placement.config(),
-            &media_path_storage::unplaceable_of(self.placement.clone()),
+            self.library_config.config(),
+            &media_path_storage::unplaceable_of(self.library_config.clone()),
             &(Arc::new(Default::default) as want::IndexerPrioritiesOf),
             &(Arc::new(|| true) as want::HasIndexer),
             bowerbird_auth::NEW_WANT_PROFILES,
@@ -249,11 +249,11 @@ impl World {
 }
 
 /// A Library of `media_paths`, the first taking every film and show, the rest none.
-pub fn placement(media_paths: &[(&str, PathBuf)]) -> MediaPathChooser {
-    MediaPathChooser::new(watch::channel(library(media_paths)).1)
+pub fn library_config(media_paths: &[(&str, PathBuf)]) -> LibraryConfig {
+    LibraryConfig::new(watch::channel(library(media_paths)).1)
 }
 
-/// The Config items of [`placement`]'s Library.
+/// The Config items of [`library_config`]'s Library.
 pub fn library(media_paths: &[(&str, PathBuf)]) -> Arc<BTreeMap<LibraryId, Library>> {
     let every = |kind| PlacementRule {
         kind,

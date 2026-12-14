@@ -16,9 +16,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::episode_matcher;
 use crate::film_matcher::is_main_video;
+use crate::library_config::LibraryConfig;
 use crate::library_scan::{no_library, no_media_path};
 use crate::media_file::{self, Adopted, NewMediaFile};
-use crate::media_path_choice::MediaPathChooser;
 
 /// The Media path's ignored paths; a folder covers everything under it.
 pub(crate) struct Ignored(HashSet<String>);
@@ -66,10 +66,10 @@ fn check_path(path: &LibraryPath) -> Result<(), OperationError> {
 }
 
 fn media_path_dir(
-    placement: &MediaPathChooser,
+    library_config: &LibraryConfig,
     media_path_id: &MediaPathId,
 ) -> Result<std::path::PathBuf, OperationError> {
-    let library = placement.library().ok_or_else(no_library)?;
+    let library = library_config.library().ok_or_else(no_library)?;
     let media_path = library
         .media_path(media_path_id)
         .ok_or_else(|| no_media_path(&library, media_path_id))?;
@@ -106,7 +106,7 @@ pub struct LibraryAdoptOutput {
 pub struct LibraryAdopt {
     pub(crate) store: Store,
     pub(crate) bus: EventBus,
-    pub(crate) placement: MediaPathChooser,
+    pub(crate) library_config: LibraryConfig,
 }
 
 impl Operation for LibraryAdopt {
@@ -138,7 +138,7 @@ impl Operation for LibraryAdopt {
                 "a film needs its year: remakes share names",
             ));
         }
-        let media_path = media_path_dir(&self.placement, &input.media_path_id)?;
+        let media_path = media_path_dir(&self.library_config, &input.media_path_id)?;
         let file = media_path.join(input.path.as_str());
         let bytes = tokio::task::spawn_blocking(move || std::fs::metadata(&file))
             .await
@@ -338,7 +338,7 @@ pub struct LibraryIgnoreOutput {
 pub struct LibraryIgnore {
     pub(crate) store: Store,
     pub(crate) bus: EventBus,
-    pub(crate) placement: MediaPathChooser,
+    pub(crate) library_config: LibraryConfig,
 }
 
 impl Operation for LibraryIgnore {
@@ -358,7 +358,7 @@ impl Operation for LibraryIgnore {
         input: LibraryIgnoreInput,
     ) -> Result<LibraryIgnoreOutput, OperationError> {
         check_path(&input.path)?;
-        media_path_dir(&self.placement, &input.media_path_id)?;
+        media_path_dir(&self.library_config, &input.media_path_id)?;
         let by = context.caller.to_string();
         let bus = self.bus.clone();
         self.store

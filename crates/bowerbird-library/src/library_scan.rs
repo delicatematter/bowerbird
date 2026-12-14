@@ -26,10 +26,10 @@ use crate::film_matcher::{
     self, Clues, Unmatchable, is_disc_file, is_disc_folder, is_main_video, named_folder, regex,
 };
 use crate::gauges::{self, Scanned};
+use crate::library_config::LibraryConfig;
 use crate::media_file::{
     self, Adopted, Adoption, FoundEpisode, FoundFilm, FoundShow, Header, Piece, ToReadAgain,
 };
-use crate::media_path_choice::MediaPathChooser;
 use crate::recognise;
 use crate::scan_refusal::{self, GoneCounts, ScanRefusal, ScanRefusalCause};
 use crate::unmatched;
@@ -111,7 +111,7 @@ pub struct Unmatched {
 pub struct LibraryScan {
     store: Store,
     bus: EventBus,
-    placement: MediaPathChooser,
+    library_config: LibraryConfig,
     /// Reads what a file says about itself when its name places nothing.
     reader: Arc<dyn ContainerReader>,
 }
@@ -170,13 +170,13 @@ impl LibraryScan {
     pub fn new(
         store: Store,
         bus: EventBus,
-        placement: MediaPathChooser,
+        library_config: LibraryConfig,
         reader: Arc<dyn ContainerReader>,
     ) -> Self {
         Self {
             store,
             bus,
-            placement,
+            library_config,
             reader,
         }
     }
@@ -184,7 +184,7 @@ impl LibraryScan {
     /// Scans `media_path_id`, or every Media path one at a time. A Media path that refuses is reported in
     /// its `refused` and the rest go on; only when every Media path refused is it an error.
     pub async fn scan(&self, input: LibraryScanInput) -> Result<LibraryScanOutput, OperationError> {
-        let Some(library) = self.placement.library() else {
+        let Some(library) = self.library_config.library() else {
             return Err(no_library());
         };
         let LibraryScanInput {
@@ -220,7 +220,7 @@ impl LibraryScan {
         }
         // Config refused this at load; a symlink changed since is caught here.
         let overlaps = {
-            let (own, library) = (self.placement.own_folders().clone(), library.clone());
+            let (own, library) = (self.library_config.own_folders().clone(), library.clone());
             tokio::task::spawn_blocking(move || own.overlaps(&library))
                 .await
                 .map_err(|e| OperationError::new(ErrorKind::Internal, e.to_string()))?
@@ -2418,11 +2418,11 @@ mod tests {
         };
         let items = BTreeMap::from([(bowerbird_core::id::LibraryId::new(Library::ID), library)]);
         let (_, receiver) = tokio::sync::watch::channel(Arc::new(items));
-        let placement = MediaPathChooser::new(receiver);
+        let library_config = LibraryConfig::new(receiver);
         LibraryScan::new(
             store.clone(),
             EventBus::default(),
-            placement,
+            library_config,
             Arc::new(reader),
         )
     }
@@ -3131,7 +3131,7 @@ mod tests {
         let scan = scanner(&store, &media_paths, Tagged(BTreeMap::new()));
         let own = OwnFolders::state(dir.path()).with("the cache folder", &cache);
         let scan = LibraryScan {
-            placement: scan.placement.clone().with_own_folders(own),
+            library_config: scan.library_config.clone().with_own_folders(own),
             ..scan
         };
         let scanned = scan.scan(LibraryScanInput::default()).await.unwrap();
@@ -3156,7 +3156,7 @@ mod tests {
 
         let listed = MediaPathList {
             store: store.clone(),
-            placement: scan.placement.clone(),
+            library_config: scan.library_config.clone(),
             statting: Default::default(),
         }
         .call(
@@ -3198,14 +3198,14 @@ mod tests {
             async move {
                 let list = MediaPathList {
                     store: store.clone(),
-                    placement: scan.placement.clone(),
+                    library_config: scan.library_config.clone(),
                     statting: Default::default(),
                 };
                 let caller = CallContext {
                     caller: Caller::User(bowerbird_core::id::UserId::generate()),
                 };
                 let listed = list.call(caller, NoInput {}).await.unwrap();
-                let library = scan.placement.library();
+                let library = scan.library_config.library();
                 let recorder = PrometheusBuilder::new().build_recorder();
                 let handle = recorder.handle();
                 store
@@ -3274,7 +3274,7 @@ mod tests {
         let scan = scanner(&store, &[("restarted", films)], Tagged(BTreeMap::new()));
         let list = MediaPathList {
             store: store.clone(),
-            placement: scan.placement.clone(),
+            library_config: scan.library_config.clone(),
             statting: Default::default(),
         };
         let last = || async {
@@ -3355,12 +3355,12 @@ mod tests {
             })
             .await
             .unwrap();
-        let list = |placement: MediaPathChooser| {
+        let list = |library_config: LibraryConfig| {
             let store = store.clone();
             async move {
                 let listed = MediaPathList {
                     store,
-                    placement,
+                    library_config,
                     statting: Default::default(),
                 }
                 .call(
@@ -3386,7 +3386,7 @@ mod tests {
             bytes,
         };
         assert_eq!(
-            list(scan.placement.clone()).await,
+            list(scan.library_config.clone()).await,
             [
                 ("films".to_owned(), held(1, 2, 4000)),
                 ("shows".to_owned(), held(1, 2, 1800)),
@@ -3395,13 +3395,13 @@ mod tests {
             ]
         );
 
-        let mut library = scan.placement.library().unwrap();
+        let mut library = scan.library_config.library().unwrap();
         library
             .media_paths
             .retain(|media_path| media_path.id.as_str() != "shows");
         let items = BTreeMap::from([(bowerbird_core::id::LibraryId::new(Library::ID), library)]);
         let (_, receiver) = tokio::sync::watch::channel(Arc::new(items));
-        let without = MediaPathChooser::new(receiver);
+        let without = LibraryConfig::new(receiver);
         LibraryScan::new(
             store.clone(),
             EventBus::default(),
@@ -3431,7 +3431,7 @@ mod tests {
         fs::remove_dir(&media_paths[2].1).unwrap();
         let listed = MediaPathList {
             store: store.clone(),
-            placement: without,
+            library_config: without,
             statting: Default::default(),
         }
         .call(
@@ -3465,7 +3465,7 @@ mod tests {
         let (_, receiver) = tokio::sync::watch::channel(Arc::new(BTreeMap::new()));
         let listed = MediaPathList {
             store: store_in(dir.path()),
-            placement: MediaPathChooser::new(receiver),
+            library_config: LibraryConfig::new(receiver),
             statting: Default::default(),
         }
         .call(
@@ -3974,7 +3974,7 @@ mod tests {
         let adopt = LibraryAdopt {
             store: store.clone(),
             bus: EventBus::default(),
-            placement: scanner.placement.clone(),
+            library_config: scanner.library_config.clone(),
         };
         let adopted = adopt
             .call(
@@ -3999,7 +3999,7 @@ mod tests {
         let ignore = LibraryIgnore {
             store: store.clone(),
             bus: EventBus::default(),
-            placement: scanner.placement.clone(),
+            library_config: scanner.library_config.clone(),
         };
         ignore
             .call(
@@ -4043,7 +4043,7 @@ mod tests {
         let ignore = LibraryIgnore {
             store: store.clone(),
             bus: EventBus::default(),
-            placement: scanner.placement.clone(),
+            library_config: scanner.library_config.clone(),
         };
         let call = |path: &str, undo: bool| {
             let input = LibraryIgnoreInput {

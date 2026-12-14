@@ -43,7 +43,7 @@ impl Show {
         let mut world = World::with_media_paths(|dir| vec![("shows", dir.join("shows"))]);
         let own_folders = OwnFolders::state(world.dir.path())
             .with("engine.workspace_dir", world.path("workspaces"));
-        world.placement = world.placement.clone().with_own_folders(own_folders);
+        world.library_config = world.library_config.clone().with_own_folders(own_folders);
         let episode = |number: u32| PartMetadata {
             absolute: None,
             running_minutes: None,

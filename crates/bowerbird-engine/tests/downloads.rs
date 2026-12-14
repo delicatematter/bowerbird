@@ -60,7 +60,7 @@ async fn downloading(
         world.store.clone(),
         world.bus.clone(),
         plugins,
-        world.placement.clone(),
+        world.library_config.clone(),
         Default::default(),
     );
     let mut titles = Vec::new();
@@ -378,7 +378,7 @@ async fn with_nothing_in_fetch_an_open_page_asks_nothing() {
         world.store.clone(),
         world.bus.clone(),
         world.plugins(),
-        world.placement.clone(),
+        world.library_config.clone(),
         Default::default(),
     );
     tokio::time::pause();

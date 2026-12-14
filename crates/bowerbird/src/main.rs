@@ -148,14 +148,14 @@ fn app(
         bowerbird_library::validate_library(&own_folders),
         bowerbird_library::library_on_save,
     )?;
-    let placement =
-        bowerbird_library::MediaPathChooser::new(libraries.clone()).with_own_folders(own_folders);
+    let library_config =
+        bowerbird_library::LibraryConfig::new(libraries.clone()).with_own_folders(own_folders);
     bowerbird_metadata::register(
         &mut registry,
         &metadata_source,
         &store,
         &bus,
-        &placement,
+        &library_config,
         &caches,
     )?;
     let profiles = Profiles::new(config.kind()?);
@@ -170,7 +170,14 @@ fn app(
     engine_settings.adopted_calls_per_minute =
         engine_settings.adopted_calls_per_minute.min(metadata_limit);
     let indexer_settings: bowerbird_engine::IndexerSettings = settings.section()?;
-    bowerbird_import::register(&mut registry, &http, &store, &bus, &profiles, &placement)?;
+    bowerbird_import::register(
+        &mut registry,
+        &http,
+        &store,
+        &bus,
+        &profiles,
+        &library_config,
+    )?;
     let indexer_scripts = bowerbird_indexers::IndexerScripts::new(
         config.kind_validated(bowerbird_indexers::validate_indexer_script(&scripts))?,
     );
@@ -204,7 +211,7 @@ fn app(
             profiles.clone(),
             download_client,
         ),
-        placement.clone(),
+        library_config.clone(),
         statting.clone(),
     );
     bowerbird_store::register(
@@ -213,7 +220,7 @@ fn app(
         &bus,
         &profiles,
         &libraries,
-        &bowerbird_library::media_path_storage::unplaceable_of(placement.clone()),
+        &bowerbird_library::media_path_storage::unplaceable_of(library_config.clone()),
         &bowerbird_engine::indexer_priorities_of(Arc::clone(&indexers)),
         &bowerbird_engine::has_indexer(Arc::clone(&indexers)),
         bowerbird_auth::NEW_WANT_PROFILES,
@@ -224,7 +231,7 @@ fn app(
         &mut registry,
         &store,
         &bus,
-        &placement,
+        &library_config,
         Arc::new(bowerbird_process::HeaderReader),
         &statting,
     )?;

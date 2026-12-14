@@ -16,7 +16,7 @@ use bowerbird_core::{
     WarningKind,
 };
 use bowerbird_engine::{Engine, Plugins};
-use bowerbird_library::MediaPathChooser;
+use bowerbird_library::LibraryConfig;
 use common::World;
 use serde_json::json;
 use tokio::sync::watch;
@@ -27,7 +27,7 @@ type LibrarySender = watch::Sender<Arc<BTreeMap<LibraryId, Library>>>;
 fn world_taking(kinds: &[Kind]) -> (World, LibrarySender) {
     let mut world = World::new();
     let (config, receiver) = watch::channel(taking(&world, kinds));
-    world.placement = MediaPathChooser::new(receiver);
+    world.library_config = LibraryConfig::new(receiver);
     (world, config)
 }
 

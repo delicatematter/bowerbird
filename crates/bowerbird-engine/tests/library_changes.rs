@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use bowerbird_core::id::MediaPathId;
 use bowerbird_core::{Event, Nudge};
-use bowerbird_library::MediaPathChooser;
+use bowerbird_library::LibraryConfig;
 use bowerbird_store::event_log;
 use common::{World, library};
 use tokio::sync::watch;
@@ -19,8 +19,8 @@ async fn scan_after_adding_shows(world: &World, wait: Duration) -> Option<MediaP
     let shows = ("shows", world.path("shows"));
     std::fs::create_dir_all(&shows.1).unwrap();
     let (config, receiver) = watch::channel(library(std::slice::from_ref(&films)));
-    let placement = MediaPathChooser::new(receiver);
-    let engine = world.engine_in(world.settings(), world.plugins(), placement);
+    let library_config = LibraryConfig::new(receiver);
+    let engine = world.engine_in(world.settings(), world.plugins(), library_config);
     let mut nudges = world.bus.subscribe_nudges();
     engine.start();
 

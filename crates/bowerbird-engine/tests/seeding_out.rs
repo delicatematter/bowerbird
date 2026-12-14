@@ -98,7 +98,7 @@ async fn fetching(world: &World, setup: Setup) -> (Engine, WantId) {
         world.store.clone(),
         world.bus.clone(),
         plugins,
-        world.placement.clone(),
+        world.library_config.clone(),
         Default::default(),
     );
     let (want, _) = world

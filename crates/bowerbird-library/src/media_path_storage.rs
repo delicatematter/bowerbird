@@ -20,8 +20,9 @@ use rusqlite::{Connection, OptionalExtension};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use crate::library_config::LibraryConfig;
 use crate::media_file::{self, MediaPathHeld};
-use crate::media_path_choice::{self, MediaPathChoice, MediaPathChooser, MediaPathReason};
+use crate::media_path_choice::{self, MediaPathChoice, MediaPathReason};
 use crate::scan_refusal::{self, ScanRefusal};
 
 /// A Media path's last probe.
@@ -188,9 +189,9 @@ pub fn offers_with_state(
 
 /// Why a Title is [`Unplaceable`]: `want_add` refuses it, and a Want on a read-only Media path
 /// reads `read_only`.
-pub fn unplaceable_of(placement: MediaPathChooser) -> UnplaceableOf {
+pub fn unplaceable_of(library_config: LibraryConfig) -> UnplaceableOf {
     Arc::new(move |connection, title| {
-        let Some(library) = placement.library() else {
+        let Some(library) = library_config.library() else {
             return Ok(None);
         };
         let read_only = read_only_media_paths(connection, &library)?;
@@ -356,7 +357,7 @@ pub struct MediaPathStatus {
 
 pub struct MediaPathList {
     pub(crate) store: Store,
-    pub(crate) placement: MediaPathChooser,
+    pub(crate) library_config: LibraryConfig,
     pub(crate) statting: crate::gauges::Statting,
 }
 
@@ -389,7 +390,7 @@ impl Operation for MediaPathList {
         _: CallContext,
         _: NoInput,
     ) -> Result<MediaPathListOutput, OperationError> {
-        let Some(library) = self.placement.library() else {
+        let Some(library) = self.library_config.library() else {
             let tags = self
                 .store
                 .call(|connection| tag::in_use(connection))
@@ -427,7 +428,7 @@ impl Operation for MediaPathList {
             .await?;
         let mut spaces = crate::gauges::spaces(&library, &self.statting).await;
         let mut overlaps = {
-            let (own, library) = (self.placement.own_folders().clone(), library.clone());
+            let (own, library) = (self.library_config.own_folders().clone(), library.clone());
             tokio::task::spawn_blocking(move || own.overlaps(&library))
                 .await
                 .map_err(|e| OperationError::new(ErrorKind::Internal, e.to_string()))?

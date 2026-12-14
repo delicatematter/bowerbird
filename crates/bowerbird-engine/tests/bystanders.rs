@@ -23,7 +23,7 @@ use bowerbird_core::plugin::{ClientDownloadId, DownloadFile, IndexerProtocol};
 use bowerbird_core::want::{FileNumbering, PartNumber};
 use bowerbird_core::{ExternalIds, Kind, PartState, Release, Scope};
 use bowerbird_engine::{Engine, EngineSettings, Indexers, JobState, Plugins};
-use bowerbird_library::{LibraryScanOutput, MediaPathChooser, OwnFolders, Unmatchable};
+use bowerbird_library::{LibraryConfig, LibraryScanOutput, OwnFolders, Unmatchable};
 use bowerbird_placer::FilePlacer;
 use bowerbird_store::want::{self, Commit, NewWant};
 use common::{World, release_from};
@@ -181,8 +181,8 @@ impl Lib {
         }
         let own_folders = OwnFolders::state(world.dir.path())
             .with("engine.workspace_dir", world.path("workspaces"));
-        world.placement = MediaPathChooser::new(watch::channel(Arc::new(libraries)).1)
-            .with_own_folders(own_folders);
+        world.library_config =
+            LibraryConfig::new(watch::channel(Arc::new(libraries)).1).with_own_folders(own_folders);
         let offered = Arc::new(Mutex::new(Vec::<Release>::new()));
         let shared = Arc::clone(&offered);
         let indexers: Arc<Indexers> = Arc::new(move || {

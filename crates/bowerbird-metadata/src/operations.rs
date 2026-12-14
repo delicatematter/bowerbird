@@ -9,7 +9,7 @@ use bowerbird_core::{
     Registry, RegistryError, Tag, Title, Want, WantState,
 };
 use bowerbird_library::media_path_storage::{self, MediaPathOffer, unplaceable_of};
-use bowerbird_library::{MediaPathChoice, MediaPathChooser, TitleMediaPaths, media_path_choice};
+use bowerbird_library::{LibraryConfig, MediaPathChoice, TitleMediaPaths, media_path_choice};
 use bowerbird_store::want::UnplaceableOf;
 use bowerbird_store::{Store, StoreError, want};
 use rusqlite::Connection;
@@ -33,7 +33,7 @@ pub fn register(
     source: &Arc<dyn MetadataSource>,
     store: &Store,
     bus: &EventBus,
-    placement: &MediaPathChooser,
+    library_config: &LibraryConfig,
     caches: &Caches,
 ) -> Result<(), RegisterError> {
     let searched = searched_cache(caches)?;
@@ -42,13 +42,13 @@ pub fn register(
             source: Arc::clone(source),
             store: store.clone(),
             searched,
-            unplaceable_of: unplaceable_of(placement.clone()),
+            unplaceable_of: unplaceable_of(library_config.clone()),
         })?
         .register(TitleLookup {
             source: Arc::clone(source),
             store: store.clone(),
-            placement: placement.clone(),
-            unplaceable_of: unplaceable_of(placement.clone()),
+            library_config: library_config.clone(),
+            unplaceable_of: unplaceable_of(library_config.clone()),
         })?
         .register(WantMatch {
             source: Arc::clone(source),
@@ -271,7 +271,7 @@ pub struct TitleLookupOutput {
 pub struct TitleLookup {
     source: Arc<dyn MetadataSource>,
     store: Store,
-    placement: MediaPathChooser,
+    library_config: LibraryConfig,
     unplaceable_of: UnplaceableOf,
 }
 
@@ -324,7 +324,7 @@ impl Operation for TitleLookup {
         };
         let metadata = title.clone();
         let unplaceable_of = self.unplaceable_of.clone();
-        let placement = self.placement.clone();
+        let library_config = self.library_config.clone();
         let (known, media_path_choice, media_paths, has) = self
             .store
             .call(move |connection| {
@@ -343,7 +343,7 @@ impl Operation for TitleLookup {
                     None => None,
                 };
                 let (title, placed) = stored.unwrap_or((unsaved, TitleMediaPaths::default()));
-                let Some(library) = placement.library() else {
+                let Some(library) = library_config.library() else {
                     return Ok((known, None, Vec::new(), title.tags));
                 };
                 let choice = media_path_choice::choose(&library, &title, &placed);

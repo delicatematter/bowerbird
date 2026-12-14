@@ -369,7 +369,7 @@ async fn a_want_whose_media_path_turned_read_only_reads_read_only_until_it_can_w
         &mut registry,
         &world.store,
         &world.bus,
-        &world.placement,
+        &world.library_config,
         Arc::new(FakeContainerReader),
         &Default::default(),
     )

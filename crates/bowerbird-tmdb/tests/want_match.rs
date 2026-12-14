@@ -78,7 +78,7 @@ async fn a_pending_want_becomes_a_title_with_one_part() {
         &profiles,
         &tokio::sync::watch::channel(Arc::new(std::collections::BTreeMap::new())).1,
         &bowerbird_library::media_path_storage::unplaceable_of(
-            bowerbird_library::MediaPathChooser::new(
+            bowerbird_library::LibraryConfig::new(
                 tokio::sync::watch::channel(Arc::new(std::collections::BTreeMap::new())).1,
             ),
         ),
@@ -96,7 +96,7 @@ async fn a_pending_want_becomes_a_title_with_one_part() {
         &source,
         &store,
         &bus,
-        &no_placement(),
+        &no_library_config(),
         &caches,
     )
     .unwrap();
@@ -168,7 +168,7 @@ async fn without_a_key_it_says_what_to_set() {
         &source,
         &store,
         &EventBus::default(),
-        &no_placement(),
+        &no_library_config(),
         &caches,
     )
     .unwrap();
@@ -182,7 +182,7 @@ async fn without_a_key_it_says_what_to_set() {
 }
 
 /// Without a Library, title_lookup places nothing.
-fn no_placement() -> bowerbird_library::MediaPathChooser {
+fn no_library_config() -> bowerbird_library::LibraryConfig {
     let libraries = tokio::sync::watch::channel(Arc::new(std::collections::BTreeMap::new())).1;
-    bowerbird_library::MediaPathChooser::new(libraries)
+    bowerbird_library::LibraryConfig::new(libraries)
 }

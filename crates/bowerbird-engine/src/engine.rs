@@ -23,8 +23,8 @@ use bowerbird_core::{
 use bowerbird_library::guard::{self, Clearance, Cleared, Guard, Overwrite};
 use bowerbird_library::media_file::Header;
 use bowerbird_library::{
-    FEATURE_LENGTH, FilesName, LibraryScan, LibraryScanInput, LibraryScanOutput, MediaFile,
-    MediaPathChoice, MediaPathChooser, NewMediaFile, TitleMediaPaths, gauges, media_file,
+    FEATURE_LENGTH, FilesName, LibraryConfig, LibraryScan, LibraryScanInput, LibraryScanOutput,
+    MediaFile, MediaPathChoice, NewMediaFile, TitleMediaPaths, gauges, media_file,
     media_path_storage, naming,
 };
 use bowerbird_metadata::{Matched, NoMatch};
@@ -107,7 +107,7 @@ pub(crate) struct Inner {
     pub(crate) store: Store,
     pub(crate) bus: EventBus,
     pub(crate) plugins: Plugins,
-    pub(crate) placement: MediaPathChooser,
+    pub(crate) library_config: LibraryConfig,
     scan: LibraryScan,
     wake: Notify,
     search_pacer: Mutex<Pacer>,
@@ -347,13 +347,13 @@ impl Engine {
         store: Store,
         bus: EventBus,
         plugins: Plugins,
-        placement: MediaPathChooser,
+        library_config: LibraryConfig,
         statting: gauges::Statting,
     ) -> Self {
         let scan = LibraryScan::new(
             store.clone(),
             bus.clone(),
-            placement.clone(),
+            library_config.clone(),
             plugins.container_reader.clone(),
         );
         Self {
@@ -380,7 +380,7 @@ impl Engine {
                 store,
                 bus,
                 plugins,
-                placement,
+                library_config,
                 wake: Notify::new(),
             }),
         }
@@ -391,10 +391,10 @@ impl Engine {
         let poll = Duration::from_secs(self.inner.settings.poll_interval_seconds.max(1));
         // Apart from Jobs: probing a slow disk never holds them up.
         let library = self.clone();
-        let mut changes = self.inner.placement.config().clone();
+        let mut changes = self.inner.library_config.config().clone();
         // Read now: a path added from here on is one to scan.
         let mut probes = MediaPathProbes {
-            library: self.inner.placement.library(),
+            library: self.inner.library_config.library(),
             ..MediaPathProbes::default()
         };
         tokio::spawn(async move {
@@ -461,7 +461,7 @@ impl Engine {
     /// scan step scans it, after Import (import.md).
     async fn probe_media_paths(&self, probes: &mut MediaPathProbes) {
         const RETRY: Duration = Duration::from_secs(600);
-        let Some(library) = self.inner.placement.library() else {
+        let Some(library) = self.inner.library_config.library() else {
             return;
         };
         let mut added = Vec::new();
@@ -636,7 +636,7 @@ impl Engine {
     /// Scans every Media path: the `library_scan` Schedule's run. One refusing Media path is logged by
     /// the scan and does not stop the others. `None` while the Library has no Media path.
     pub async fn scan_library(&self) -> Result<Option<LibraryScanOutput>, OperationError> {
-        if self.inner.placement.library().is_none() {
+        if self.inner.library_config.library().is_none() {
             return Ok(None);
         }
         self.inner
@@ -1568,7 +1568,7 @@ impl Engine {
 
     /// [`media_path_storage::warn_no_media_path`], with the Library as Config holds it now.
     async fn warn_no_media_path(&self) -> Result<(), StoreError> {
-        let Some(library) = self.inner.placement.library() else {
+        let Some(library) = self.inner.library_config.library() else {
             return Ok(());
         };
         let logged = self
@@ -1592,7 +1592,7 @@ impl Engine {
         &self,
         title_ids: BTreeSet<TitleId>,
     ) -> Result<BTreeMap<TitleId, want::Unplaceable>, StoreError> {
-        let Some(library) = self.inner.placement.library() else {
+        let Some(library) = self.inner.library_config.library() else {
             return Ok(BTreeMap::new());
         };
         self.inner
@@ -2112,7 +2112,7 @@ impl Engine {
         let job = job.clone();
         let job_id = job.id.clone();
         let offered = running.offered.clone();
-        let placement = self.inner.placement.clone();
+        let library_config = self.inner.library_config.clone();
         // The Profile, `choose_at` or what a Feed offered may have moved while this judged
         // outside the store (#397, #847).
         let applied = self
@@ -2126,7 +2126,8 @@ impl Engine {
                 {
                     return Ok(None);
                 }
-                let applied = job::apply(&transaction, &job, transition, Some(&placement), now)?;
+                let applied =
+                    job::apply(&transaction, &job, transition, Some(&library_config), now)?;
                 transaction.commit()?;
                 Ok(Some(applied))
             })
@@ -3532,7 +3533,7 @@ impl Engine {
                 )));
             }
         };
-        let Some(library) = self.inner.placement.library() else {
+        let Some(library) = self.inner.library_config.library() else {
             return Ok(Some("no Library in config".into()));
         };
         let kept = tokio::task::spawn_blocking(move || {
@@ -3543,7 +3544,7 @@ impl Engine {
     }
 
     async fn inside_library(&self, files: Vec<DownloadFile>) -> Option<String> {
-        let library = self.inner.placement.library()?;
+        let library = self.inner.library_config.library()?;
         tokio::task::spawn_blocking(move || {
             guard::inside_library(&library, files.iter().map(|file| file.path.as_path()))
         })
@@ -3872,7 +3873,10 @@ impl Engine {
         let media_path_id = choice.media_path_id;
         // A failed check refuses: placing where it may not is what it guards against.
         let guard = {
-            let (library, own) = (library.clone(), self.inner.placement.own_folders().clone());
+            let (library, own) = (
+                library.clone(),
+                self.inner.library_config.own_folders().clone(),
+            );
             self.inner
                 .store
                 .call(move |c| Guard::new(c, library, &own))
@@ -4320,7 +4324,7 @@ impl Engine {
         };
         let library = self
             .inner
-            .placement
+            .library_config
             .library()
             .ok_or_else(|| "no Library in config".to_owned())?;
         let choice = bowerbird_library::media_path_choice::choose(&library, title, &placed)
@@ -4343,7 +4347,7 @@ impl Engine {
     ) -> Result<TitleRemoval, OperationError> {
         let plan = commit == want::Commit::Plan;
         let delete = self.inner.settings.delete_removed_files;
-        let placement = self.inner.placement.clone();
+        let library_config = self.inner.library_config.clone();
         let (title, files, cleared, kept, logged, removed) = self
             .inner
             .store
@@ -4365,9 +4369,11 @@ impl Engine {
                 let mut kept = Vec::new();
                 if delete {
                     let going: Vec<MediaFileId> = live.iter().map(|f| f.id.clone()).collect();
-                    let guard = placement
+                    let guard = library_config
                         .library()
-                        .map(|library| Guard::new(&transaction, library, placement.own_folders()))
+                        .map(|library| {
+                            Guard::new(&transaction, library, library_config.own_folders())
+                        })
                         .transpose()?;
                     if let Some(refused) = guard
                         .as_ref()
@@ -4450,7 +4456,7 @@ impl Engine {
         &self,
         files: impl Iterator<Item = (&'a MediaPathId, &'a str)>,
     ) -> Vec<PathBuf> {
-        let Some(library) = self.inner.placement.library() else {
+        let Some(library) = self.inner.library_config.library() else {
             return Vec::new();
         };
         let mut absolute = Vec::new();
@@ -4525,7 +4531,7 @@ impl Engine {
     /// Removes `job`'s Unpack folder from every Media path, or with `None`, every one there:
     /// only at startup, before the worker places anything, when any is a crash's leftover.
     pub async fn remove_unpack_folders(&self, job: Option<&JobId>) {
-        let Some(library) = self.inner.placement.library() else {
+        let Some(library) = self.inner.library_config.library() else {
             return;
         };
         let job = job.cloned();
@@ -4645,7 +4651,7 @@ impl Engine {
     async fn warn_beside(&self, title: &Title, file: &NewMediaFile) -> Result<(), StoreError> {
         let Some(media_path) = self
             .inner
-            .placement
+            .library_config
             .library()
             .and_then(|library| library.media_path(&file.media_path_id).cloned())
         else {

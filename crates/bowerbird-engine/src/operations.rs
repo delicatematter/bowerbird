@@ -11,8 +11,9 @@ use bowerbird_core::{
     ReplacedFile, Resolution, SeedRule, Tag, Title, Want, WantState, Warning, WarningAnswer,
     WarningKind, date,
 };
+use bowerbird_library::LibraryConfig;
 use bowerbird_library::media_file::{self, MediaFile};
-use bowerbird_library::media_path_choice::{self, MediaPathChooser};
+use bowerbird_library::media_path_choice;
 use bowerbird_library::media_path_storage::{self, unplaceable_of};
 use bowerbird_rules::Profiles;
 use bowerbird_store::want::{
@@ -51,13 +52,13 @@ pub fn register(
         })?
         .register(TitleList {
             store: store.clone(),
-            placement: engine.inner.placement.clone(),
-            unplaceable_of: unplaceable_of(engine.inner.placement.clone()),
+            library_config: engine.inner.library_config.clone(),
+            unplaceable_of: unplaceable_of(engine.inner.library_config.clone()),
             profiles: engine.inner.plugins.profiles.clone(),
         })?
         .register(TitleGet {
             store: store.clone(),
-            unplaceable_of: unplaceable_of(engine.inner.placement.clone()),
+            unplaceable_of: unplaceable_of(engine.inner.library_config.clone()),
             profiles: engine.inner.plugins.profiles.clone(),
         })?
         .register(FeedList {
@@ -676,7 +677,7 @@ impl Operation for WarningAnswerOp {
         }
         let bus = inner.bus.clone();
         let by = context.caller.to_string();
-        let unplaceable_of = unplaceable_of(inner.placement.clone());
+        let unplaceable_of = unplaceable_of(inner.library_config.clone());
         let answer = input.answer;
         let answered = inner
             .store
@@ -840,7 +841,7 @@ pub struct MediaPathTitles {
 
 pub struct TitleList {
     store: Store,
-    placement: MediaPathChooser,
+    library_config: LibraryConfig,
     unplaceable_of: UnplaceableOf,
     profiles: Profiles,
 }
@@ -871,7 +872,7 @@ impl Operation for TitleList {
         input: TitleListInput,
     ) -> Result<TitleListOutput, OperationError> {
         let offset = input.offset;
-        let library = self.placement.library();
+        let library = self.library_config.library();
         let asked = input.media_path_id;
         let mut filter = TitleFilter {
             kinds: input.kinds,

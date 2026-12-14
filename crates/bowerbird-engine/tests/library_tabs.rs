@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use bowerbird_core::id::{LibraryId, MediaPathId, ProfileId};
 use bowerbird_core::{CallContext, Caller, ExternalIds, Kind, Library, Scope, Tag, TagOrigin};
-use bowerbird_library::MediaPathChooser;
+use bowerbird_library::LibraryConfig;
 use bowerbird_store::{tag, want};
 use common::World;
 use serde_json::{Value, json};
@@ -54,7 +54,7 @@ async fn call(world: &World, input: Value) -> Value {
 #[tokio::test]
 async fn a_title_is_under_the_media_path_it_belongs_to() {
     let mut world = World::new();
-    world.placement = MediaPathChooser::new(watch::channel(library()).1);
+    world.library_config = LibraryConfig::new(watch::channel(library()).1);
     let made = [
         Made {
             name: "Animals",

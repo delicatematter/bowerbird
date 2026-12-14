@@ -157,7 +157,7 @@ impl Harness {
             &self.catalogue,
             &self.store,
             &self.bus,
-            &self.placement,
+            &self.library_config,
             &bowerbird_cache::Caches::new("cache".into()),
         )
         .unwrap();

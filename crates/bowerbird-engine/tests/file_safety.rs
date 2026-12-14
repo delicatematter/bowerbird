@@ -75,7 +75,7 @@ fn lib_with(
     });
     let own_folders =
         OwnFolders::state(world.dir.path()).with("the cache folder", world.path("cache"));
-    world.placement = world.placement.clone().with_own_folders(own_folders);
+    world.library_config = world.library_config.clone().with_own_folders(own_folders);
     let offered = Arc::new(Mutex::new(Vec::<Release>::new()));
     let shared = Arc::clone(&offered);
     let indexers: Arc<Indexers> = Arc::new(move || {

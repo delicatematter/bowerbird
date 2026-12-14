@@ -147,7 +147,7 @@ async fn lib(holder: Holder, failure: Failure) -> Lib {
     let mut world = World::with_media_paths(|dir| vec![("media", dir.join("media"))]);
     let own_folders =
         OwnFolders::state(world.dir.path()).with("engine.workspace_dir", world.path("workspaces"));
-    world.placement = world.placement.clone().with_own_folders(own_folders);
+    world.library_config = world.library_config.clone().with_own_folders(own_folders);
     // More seeders: `GROUP` is taken first.
     let found = vec![
         Release {
@@ -191,7 +191,7 @@ async fn lib(holder: Holder, failure: Failure) -> Lib {
         world.store.clone(),
         world.bus.clone(),
         plugins,
-        world.placement.clone(),
+        world.library_config.clone(),
         Default::default(),
     );
     let (title, part) = match holder {

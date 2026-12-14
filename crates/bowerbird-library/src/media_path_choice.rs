@@ -5,19 +5,12 @@ use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 use bowerbird_core::id::MediaPathId;
-use bowerbird_core::{KindReceiver, Library, PlacementRule, SaveItems, Title, ValidationError};
+use bowerbird_core::{Library, PlacementRule, SaveItems, Title, ValidationError};
 pub use bowerbird_store::want::TitleMediaPaths;
 use schemars::JsonSchema;
 use serde::Serialize;
 
 use crate::own_folders::OwnFolders;
-
-/// Chooses a Media path for a Title from the one Library's Config. Cheap to clone.
-#[derive(Clone)]
-pub struct MediaPathChooser {
-    libraries: KindReceiver<Library>,
-    own_folders: OwnFolders,
-}
 
 /// Where a Title's files go, and why.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
@@ -41,37 +34,6 @@ bowerbird_core::text_enum! {
         Picked = "picked",
         /// The first Media path with a placement rule the Title matches.
         Rule = "rule",
-    }
-}
-
-impl MediaPathChooser {
-    pub fn new(libraries: KindReceiver<Library>) -> Self {
-        Self {
-            libraries,
-            own_folders: OwnFolders::default(),
-        }
-    }
-
-    /// The folders no Media path may overlap; none unless given.
-    pub fn with_own_folders(self, own_folders: OwnFolders) -> Self {
-        Self {
-            own_folders,
-            ..self
-        }
-    }
-
-    pub fn own_folders(&self) -> &OwnFolders {
-        &self.own_folders
-    }
-
-    /// The one Library, as Config holds it now.
-    pub fn library(&self) -> Option<Library> {
-        Library::of(&self.libraries.borrow()).cloned()
-    }
-
-    /// Changes as Config applies them.
-    pub fn config(&self) -> &KindReceiver<Library> {
-        &self.libraries
     }
 }
 

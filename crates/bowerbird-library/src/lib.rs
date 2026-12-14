@@ -9,6 +9,7 @@ mod film_matcher;
 pub mod folder_id;
 pub mod gauges;
 pub mod guard;
+mod library_config;
 mod library_scan;
 pub mod media_file;
 pub mod media_path_choice;
@@ -25,6 +26,7 @@ pub use absent::{Absent, absent};
 pub use bowerbird_store::want::TitleSummary;
 pub use files_name::{FilesName, files_name};
 pub use film_matcher::{Unmatchable, is_main_video, is_sample};
+pub use library_config::LibraryConfig;
 pub use library_scan::{
     CHECK_MOUNTED, FEATURE_LENGTH, LibraryScan, LibraryScanInput, LibraryScanOutput,
     LibraryUnmatched, LibraryUnmatchedInput, LibraryUnmatchedOutput, MediaPathScan,
@@ -32,8 +34,7 @@ pub use library_scan::{
 };
 pub use media_file::{Adopted, MediaFile, NewMediaFile, TABLES};
 pub use media_path_choice::{
-    MediaPathChoice, MediaPathChooser, MediaPathReason, TitleMediaPaths, library_on_save,
-    validate_library,
+    MediaPathChoice, MediaPathReason, TitleMediaPaths, library_on_save, validate_library,
 };
 pub use operations::{
     PlacementExplainInput, PlacementExplainOutput, TagInput, TagListInput, TagListOutput, register,

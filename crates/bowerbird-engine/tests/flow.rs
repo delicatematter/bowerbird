@@ -545,7 +545,7 @@ async fn a_job_whose_placing_failed_reads_needs_help() {
             indexers: indexers(vec![release("Dune.2021.1080p.WEB-DL")]),
             ..h.plugins.clone()
         },
-        common::placement(&[("films", h.path("not-mounted"))]),
+        common::library_config(&[("films", h.path("not-mounted"))]),
     );
     let jobs = engine.search(want_id.clone()).await.unwrap();
     engine.tick().await.unwrap();
@@ -809,7 +809,7 @@ async fn upgrades_climb_the_levels_to_the_target_and_retire_the_old_file() {
             indexers,
             ..h.plugins.clone()
         },
-        common::placement(&[("films", library.clone())]),
+        common::library_config(&[("films", library.clone())]),
     );
     let live = || {
         h.store.call(|c| {
@@ -1059,7 +1059,7 @@ async fn copper_street(h: &Harness, indexer: &Arc<FakeFeed>) -> (Engine, Want) {
             indexers: Arc::new(move || all.clone()),
             ..h.plugins.clone()
         },
-        common::placement(&[("shows", h.path("shows"))]),
+        common::library_config(&[("shows", h.path("shows"))]),
     );
     let bus = h.bus.clone();
     let want = h
@@ -1143,7 +1143,7 @@ async fn a_show_episode_goes_from_want_to_its_season_folder() {
                 indexers: Arc::new(move || all.clone()),
                 ..h.plugins.clone()
             },
-            common::placement(&[("shows", h.path("films"))]),
+            common::library_config(&[("shows", h.path("films"))]),
         )
     };
     let engine = shows(show("Severance", 1));
@@ -1294,7 +1294,7 @@ async fn a_chosen_season_fetches_its_episode_announced_later() {
                 indexers: Arc::new(move || all.clone()),
                 ..h.plugins.clone()
             },
-            common::placement(&[("shows", h.path("films"))]),
+            common::library_config(&[("shows", h.path("films"))]),
         )
     };
     let engine = shows(show_source(
@@ -1430,7 +1430,7 @@ impl ShowLife {
                 indexers: Arc::new(move || all.clone()),
                 ..self.h.plugins.clone()
             },
-            common::placement(&[("shows", self.h.path("films"))]),
+            common::library_config(&[("shows", self.h.path("films"))]),
         )
     }
 
@@ -1695,7 +1695,7 @@ async fn a_renamed_show_matches_either_name_and_keeps_its_folder() {
                 indexers: Arc::new(move || all.clone()),
                 ..h.plugins.clone()
             },
-            common::placement(&[("shows", h.path("films"))]),
+            common::library_config(&[("shows", h.path("films"))]),
         )
     };
     let start = common::now();
@@ -1798,7 +1798,7 @@ async fn one_feed_pass_with_two_episodes_starts_a_job_for_each() {
                 indexers: Arc::new(move || all.clone()),
                 ..h.plugins.clone()
             },
-            common::placement(&[("shows", h.path("films"))]),
+            common::library_config(&[("shows", h.path("films"))]),
         );
         tokio::time::pause();
         let start = common::now();
@@ -1914,7 +1914,7 @@ async fn a_season_pack_goes_from_want_to_three_placed_files() {
             indexers: Arc::new(move || all.clone()),
             ..h.plugins.clone()
         },
-        common::placement(&[("shows", h.path("films"))]),
+        common::library_config(&[("shows", h.path("films"))]),
     );
     let bus = h.bus.clone();
     let want = h
@@ -2006,7 +2006,7 @@ async fn a_show_added_tagged_daily_is_searched_by_air_date() {
             indexers: Arc::new(move || all.clone()),
             ..h.plugins.clone()
         },
-        common::placement(&[("shows", h.path("films"))]),
+        common::library_config(&[("shows", h.path("films"))]),
     );
     let registry = h.world.registry_with(&h.plugins.profiles, &engine);
     let context = bowerbird_core::CallContext {
@@ -2234,7 +2234,7 @@ async fn an_upgrade_beside_a_second_film_leaves_it_and_warns() {
             indexers: indexers(vec![sized("Dune.2021.1080p.WEB-DL-GROUP", 6 * GB)]),
             ..h.plugins.clone()
         },
-        common::placement(&[("films", library.clone())]),
+        common::library_config(&[("films", library.clone())]),
     );
 
     let jobs = engine.search_title(title_id.clone()).await.unwrap();
@@ -2304,8 +2304,8 @@ async fn a_miss_says_how_many_indexers_were_asked() {
             &h.store,
             &h.bus,
             &h.plugins.profiles,
-            h.placement.config(),
-            &bowerbird_library::media_path_storage::unplaceable_of(h.placement.clone()),
+            h.library_config.config(),
+            &bowerbird_library::media_path_storage::unplaceable_of(h.library_config.clone()),
             &(Arc::new(Default::default) as bowerbird_store::want::IndexerPrioritiesOf),
             &(Arc::new(|| true) as bowerbird_store::want::HasIndexer),
             bowerbird_auth::NEW_WANT_PROFILES,
@@ -2356,8 +2356,8 @@ async fn with_no_indexer_operations_say_why_nothing_is_searched() {
             &h.store,
             &h.bus,
             &h.plugins.profiles,
-            h.placement.config(),
-            &bowerbird_library::media_path_storage::unplaceable_of(h.placement.clone()),
+            h.library_config.config(),
+            &bowerbird_library::media_path_storage::unplaceable_of(h.library_config.clone()),
             &bowerbird_engine::indexer_priorities_of(indexers.clone()),
             &bowerbird_engine::has_indexer(indexers),
             bowerbird_auth::NEW_WANT_PROFILES,

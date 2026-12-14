@@ -9,7 +9,7 @@ use bowerbird_core::{
     RegistryError, date,
 };
 use bowerbird_http::{HttpClient, RateLimit, RateLimitKey};
-use bowerbird_library::MediaPathChooser;
+use bowerbird_library::LibraryConfig;
 use bowerbird_rules::Profiles;
 use bowerbird_store::{Store, event_log};
 use futures::StreamExt;
@@ -44,7 +44,7 @@ pub fn register(
     store: &Store,
     bus: &EventBus,
     profiles: &Profiles,
-    placement: &MediaPathChooser,
+    library_config: &LibraryConfig,
 ) -> Result<(), RegistryError> {
     for source in [ImportSource::Radarr, ImportSource::Sonarr] {
         http.set_rate_limit(
@@ -57,7 +57,7 @@ pub fn register(
         store: store.clone(),
         bus: bus.clone(),
         profiles: profiles.clone(),
-        placement: placement.clone(),
+        library_config: library_config.clone(),
         state: Mutex::default(),
     });
     registry
@@ -72,7 +72,7 @@ struct Shared {
     store: Store,
     bus: EventBus,
     profiles: Profiles,
-    placement: MediaPathChooser,
+    library_config: LibraryConfig,
     state: Mutex<ImportState>,
 }
 
@@ -176,7 +176,7 @@ impl Shared {
                 input.sonarr_root_folders,
             ),
         ];
-        let library = self.placement.library();
+        let library = self.library_config.library();
         let mut arrs = Vec::new();
         for (source, url, api_key, root_folders) in given {
             if url.is_none() && api_key.is_none() {
@@ -200,7 +200,7 @@ impl Shared {
     }
 
     fn media_paths(&self) -> MediaPaths {
-        MediaPaths::of(self.placement.library().as_ref())
+        MediaPaths::of(self.library_config.library().as_ref())
     }
 
     /// Each item in turn, in its own transaction: a run stopped part way keeps what it

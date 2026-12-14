@@ -224,7 +224,7 @@ fn registry(
         &bus,
         &bowerbird_rules::Profiles::builtin(),
         &tokio::sync::watch::channel(Arc::new(std::collections::BTreeMap::new())).1,
-        &bowerbird_library::media_path_storage::unplaceable_of(no_placement()),
+        &bowerbird_library::media_path_storage::unplaceable_of(no_library_config()),
         &(Arc::new(Default::default) as bowerbird_store::want::IndexerPrioritiesOf),
         &(Arc::new(|| true) as bowerbird_store::want::HasIndexer),
         bowerbird_auth::NEW_WANT_PROFILES,
@@ -234,8 +234,15 @@ fn registry(
     .unwrap();
     let tmdb = Tmdb::new(settings, HttpClient::new().unwrap(), caches, secrets).unwrap();
     let source: Arc<dyn MetadataSource> = Arc::new(tmdb);
-    bowerbird_metadata::register(&mut registry, &source, store, &bus, &no_placement(), caches)
-        .unwrap();
+    bowerbird_metadata::register(
+        &mut registry,
+        &source,
+        store,
+        &bus,
+        &no_library_config(),
+        caches,
+    )
+    .unwrap();
     registry
 }
 
@@ -255,7 +262,7 @@ fn seasons_parts(got: &Value) -> Value {
 }
 
 /// Without a Library, title_lookup places nothing.
-fn no_placement() -> bowerbird_library::MediaPathChooser {
+fn no_library_config() -> bowerbird_library::LibraryConfig {
     let libraries = tokio::sync::watch::channel(Arc::new(std::collections::BTreeMap::new())).1;
-    bowerbird_library::MediaPathChooser::new(libraries)
+    bowerbird_library::LibraryConfig::new(libraries)
 }

@@ -13,7 +13,7 @@ use bowerbird_core::{
     ErrorKind, Event, Kind, LoggedEvent, Missed, OperationError, PartState, Quality, Release,
     ReplacedFile, SeedRule, date, text_enum,
 };
-use bowerbird_library::MediaPathChooser;
+use bowerbird_library::LibraryConfig;
 use bowerbird_library::NewMediaFile;
 use bowerbird_library::guard::{self, Clearance, Cleared, Guard};
 use bowerbird_library::media_file;
@@ -658,7 +658,7 @@ pub(crate) fn apply(
     transaction: &Connection,
     job: &Job,
     transition: Transition,
-    placement: Option<&MediaPathChooser>,
+    library_config: Option<&LibraryConfig>,
     now: i64,
 ) -> Result<Applied, StoreError> {
     let ended = transition.state != JobState::Running;
@@ -734,11 +734,13 @@ pub(crate) fn apply(
     let mut retired = Vec::new();
     let mut refused = Vec::new();
     let mut replaced: Vec<ReplacedFile> = Vec::new();
-    let guard = match placement {
-        Some(placement) if transition.retire && !transition.media_files.is_empty() => placement
-            .library()
-            .map(|library| Guard::new(transaction, library, placement.own_folders()))
-            .transpose()?,
+    let guard = match library_config {
+        Some(library_config) if transition.retire && !transition.media_files.is_empty() => {
+            library_config
+                .library()
+                .map(|library| Guard::new(transaction, library, library_config.own_folders()))
+                .transpose()?
+        }
         _ => None,
     };
     for file in &transition.media_files {
