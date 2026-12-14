@@ -201,6 +201,7 @@ mod tests {
                     &dune_metadata,
                     None,
                     today,
+                    &want::adopts_nothing(),
                     None,
                 )?;
                 let dune_part = want::film_part(connection, &dune.title.id)?;
@@ -219,6 +220,7 @@ mod tests {
                     &future_metadata,
                     None,
                     today,
+                    &want::adopts_nothing(),
                     None,
                 )?;
                 want::add(
@@ -285,6 +287,7 @@ mod tests {
                     &metadata,
                     None,
                     "2026-12-11",
+                    &want::adopts_nothing(),
                     None,
                 )?;
                 let mut record = want::read_want(connection, &dune.id)?;

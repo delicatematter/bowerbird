@@ -8,6 +8,7 @@ use bowerbird_core::{
     CallContext, ErrorKind, EventBus, ExternalIds, Kind, Mode, Nudge, Operation, OperationError,
     Part, Registry, RegistryError, Tag, Title, Want, WantState,
 };
+use bowerbird_library::media_file;
 use bowerbird_library::media_path_storage::{self, MediaPathOffer};
 use bowerbird_library::{LibraryConfig, MediaPathChoice, TitleMediaPaths, media_path_choice};
 use bowerbird_store::want::Served;
@@ -60,6 +61,7 @@ pub fn register(
             source: Arc::clone(source),
             store: store.clone(),
             bus: bus.clone(),
+            library_config: library_config.clone(),
         })?
         .register(TitleRefresh {
             source: Arc::clone(source),
@@ -401,6 +403,7 @@ pub struct WantMatch {
     source: Arc<dyn MetadataSource>,
     store: Store,
     bus: EventBus,
+    library_config: LibraryConfig,
 }
 
 impl Operation for WantMatch {
@@ -465,6 +468,7 @@ impl Operation for WantMatch {
         };
         let today = bowerbird_core::date::today();
         let bus = self.bus.clone();
+        let adopt_kept_of = media_file::adopt_kept_of(self.library_config.clone());
         Ok(self
             .store
             .call(move |connection| {
@@ -475,6 +479,7 @@ impl Operation for WantMatch {
                     &matched.metadata,
                     matched.namesakes,
                     &today,
+                    &adopt_kept_of,
                     Some(&by),
                 )?;
                 let parts = want::parts(connection, &want.title.id)?;

@@ -1734,6 +1734,7 @@ mod tests {
                     &metadata,
                     None,
                     &match_today,
+                    &want::adopts_nothing(),
                     None,
                 )?;
                 for part in want::parts(connection, &want.title.id)? {

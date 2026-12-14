@@ -1,6 +1,6 @@
 //! #1233: a Title removed with its file left on disk, then asked for again, adopts that file
-//! at once; a stranger's file at the same name is still refused. The real Placer and real
-//! scans over a temp folder.
+//! at once; a stranger's file at the same name is still refused. A Title a Want is
+//! matched to adopts it too (#1257). The real Placer and real scans over a temp folder.
 #![allow(
     clippy::unwrap_used,
     reason = "test helpers, outside #[test] functions"
@@ -16,12 +16,17 @@ use std::io::{Read, Write};
 use std::path::Path;
 use std::sync::Arc;
 
-use bowerbird_core::fake::FakeFeed;
+use bowerbird_core::fake::{FakeFeed, FakeMetadataSource};
 use bowerbird_core::id::{MediaPathId, TitleId, UserId};
-use bowerbird_core::plugin::{ClientDownloadId, DownloadFile};
-use bowerbird_core::{CallContext, Caller, LibraryPath, PartState, Registry, Release};
+use bowerbird_core::plugin::{
+    ClientDownloadId, DownloadFile, MetadataSource, PartMetadata, ReleaseDates, TitleFacts,
+    TitleMetadata,
+};
+use bowerbird_core::{
+    CallContext, Caller, ExternalIds, Kind, LibraryPath, PartState, Registry, Release,
+};
 use bowerbird_engine::{Engine, Plugins};
-use bowerbird_library::media_file;
+use bowerbird_library::{media_file, media_path_storage};
 use bowerbird_placer::FilePlacer;
 use bowerbird_rules::Profiles;
 use bowerbird_store::want;
@@ -280,21 +285,97 @@ async fn a_strangers_file_at_the_kept_files_path_is_neither_adopted_nor_replaced
     );
 }
 
+impl Harness {
+    /// [`PLACED`] on disk, adopted by a scan: a Title with no Want.
+    async fn adopted(&mut self) {
+        let path = self.world.path("films").join(PLACED);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        write(&path, "found on disk", 2);
+        let scanned = self.engine.scan_library().await.unwrap().unwrap();
+        let adopted = &scanned.media_paths[&MediaPathId::new("films")].first_adopted;
+        self.title_id = Some(adopted[0].title_id.clone());
+    }
+}
+
 /// A Title a scan adopted has no Want; asked for after its removal, it adopts its kept file
 /// all the same.
 #[tokio::test(start_paused = true)]
 async fn an_adopted_title_asked_for_after_its_removal_adopts_its_kept_file() {
     let mut h = Harness::new();
-    let path = h.world.path("films").join(PLACED);
-    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-    write(&path, "found on disk", 2);
-    let scanned = h.engine.scan_library().await.unwrap().unwrap();
-    let adopted = &scanned.media_paths[&MediaPathId::new("films")].first_adopted;
-    h.title_id = Some(adopted[0].title_id.clone());
+    h.adopted().await;
     h.remove_keeping_the_file().await;
 
     h.ask_again().await;
     assert_eq!(h.state().await, PartState::Available);
     assert_eq!(h.world.live().await, [format!("films:{PLACED}")]);
     assert_eq!(h.unmatched().await, []);
+}
+
+/// A Want matched to a removed Title takes it back with its kept file.
+#[tokio::test(start_paused = true)]
+async fn a_want_matched_to_a_removed_title_adopts_its_kept_file() {
+    let mut h = Harness::new();
+    h.adopted().await;
+    h.remove_keeping_the_file().await;
+    let source: Arc<dyn MetadataSource> = Arc::new(FakeMetadataSource {
+        titles: vec![moss_lane()],
+    });
+    let served = want::Served {
+        unplaceable_of: media_path_storage::unplaceable_of(
+            h.world.library_config.clone(),
+            h.world.mode,
+        ),
+        has_indexer: Arc::new(|| true),
+        judged_of: bowerbird_engine::judged_of(profiles()),
+    };
+    bowerbird_metadata::register(
+        &mut h.registry,
+        &source,
+        &h.world.store,
+        &h.world.bus,
+        &h.world.library_config,
+        &bowerbird_cache::Caches::new(h.world.path("cache")),
+        &served,
+        h.world.mode,
+    )
+    .unwrap();
+
+    // Misspelt, so it names a Title of its own until the match.
+    let asked = json!({"kind": "show", "name": "Mos Lane", "year": 2019, "profile_id": "top"});
+    let want = h.call("want_add", asked).await;
+    let matched = json!({"want_id": want["id"], "tmdb_id": 7});
+    let matched = h.call("want_match", matched).await;
+    assert_eq!(matched["want"]["title"]["id"], json!(h.title_id));
+    assert_eq!(h.state().await, PartState::Available);
+    assert_eq!(h.world.live().await, [format!("films:{PLACED}")]);
+    assert_eq!(h.unmatched().await, []);
+}
+
+/// Moss Lane as a metadata source has it.
+fn moss_lane() -> TitleMetadata {
+    TitleMetadata {
+        kind: Kind::Show,
+        name: "Moss Lane".into(),
+        year: Some(2019),
+        ids: ExternalIds {
+            tmdb_id: Some(7),
+            ..ExternalIds::default()
+        },
+        parts: vec![PartMetadata {
+            season: Some(1),
+            number: Some(1),
+            release_dates: ReleaseDates {
+                air: Some("2019-01-01".into()),
+                ..ReleaseDates::default()
+            },
+            running_minutes: Some(60),
+            ..PartMetadata::default()
+        }],
+        poster: None,
+        aliases: Vec::new(),
+        original_name: None,
+        overview: None,
+        status: None,
+        facts: TitleFacts::default(),
+    }
 }

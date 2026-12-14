@@ -291,8 +291,16 @@ pub fn import_item(
                 // A Profile a person chose stands.
                 profile_id: title.profile_id.unwrap_or_else(|| profile_id.clone()),
             };
-            // #1257: adopting a removed Title's kept files goes here, as in `want::add_picked`.
-            let (_, logged) = want::add_in(connection, new, Some(title_id), &[], by)?;
+            let (_, logged) = want::add_in(
+                connection,
+                new,
+                Some(title_id),
+                &[],
+                // An import never brings a removed Title back (`SkipReason::Removed`): nothing
+                // kept to adopt.
+                &want::adopts_nothing(),
+                by,
+            )?;
             brought.logged.extend(logged);
             brought.counts.wants_added = 1;
         }
@@ -553,6 +561,26 @@ mod tests {
             total.add(&brought.counts);
         }
         total
+    }
+
+    /// An import never brings a removed Title back, so it has no kept files to adopt (#1257):
+    /// asking for it again is a person's call.
+    #[tokio::test]
+    async fn an_import_leaves_a_removed_title_removed() {
+        with_store(|connection| {
+            let item = film("Gull Harbour", 41, true, None);
+            run(connection, &[(item.clone(), Vec::new())]);
+            let title = want::find(connection, item.kind, &item.name, item.year, &item.ids)?;
+            let title_id = title.unwrap().id;
+            want::remove_title(connection, &title_id, "local")?;
+
+            let file = found("Gull Harbour (1999)/Gull Harbour (1999).mkv", &[]);
+            let again = run(connection, &[(item, vec![file])]);
+            assert_eq!(again.skipped_by, BTreeMap::from([(SkipReason::Removed, 1)]));
+            assert!(want::title(connection, &title_id)?.removed);
+            Ok(())
+        })
+        .await;
     }
 
     #[tokio::test]
@@ -959,6 +987,7 @@ mod tests {
             &metadata,
             None,
             "2026-12-14",
+            &want::adopts_nothing(),
             None,
         )?;
         Ok(())

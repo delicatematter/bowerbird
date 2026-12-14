@@ -700,7 +700,16 @@ mod tests {
                     let day = "2026-12-13";
                     // Each is monitored, so its Want takes the first match.
                     let held = want::of_title(connection, &title.id)?.expect("its Want");
-                    want::match_title(connection, &bus, &held.id, &metadata, None, day, None)?;
+                    want::match_title(
+                        connection,
+                        &bus,
+                        &held.id,
+                        &metadata,
+                        None,
+                        day,
+                        &want::adopts_nothing(),
+                        None,
+                    )?;
                     let title = want::title(connection, &title.id)?;
                     let tag = title.numbering().tag().map(|tag| tag.as_str().to_owned());
                     numbered.push((title.name, title.kind, tag));

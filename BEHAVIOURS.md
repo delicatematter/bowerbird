@@ -27,9 +27,10 @@ A pull request that changes a behaviour edits its statement here. Under each sta
   - Tests: `a_fulfilled_want_stays_done_and_is_logged_once`; `a_show_is_done_once_it_ends_and_reopens_when_it_returns`; `an_ended_show_is_done_without_a_dropped_or_undated_episode`; `a_dropped_part_lets_its_want_be_done_and_a_relisted_one_reopens_it`; `a_dropped_part_raises_no_still_wanted_and_settles_an_open_one`; `want_get_of_a_deleted_want_answers_its_last_snapshot`; `a_done_wants_old_events_and_jobs_go_and_an_open_ones_stay`; one core test per row of #1057's done table, `a_film_held_is_done_at_once_whatever_its_quality` to `a_dropped_part_counts_only_with_a_file`
   - Code: `want::fulfil` (`bowerbird-store/src/want.rs`); `WantProgress::done`, `Scope::closed`, `counts_toward_done` (`bowerbird-core/src/want.rs`)
   - Mutated: refresh not calling `fulfil`
-- **1.7** Removing a film or show from the library hides it and a scan will not take it in again; asking for it again brings it back, with the files it left on disk.
-  - Tests: `a_removed_title_is_hidden_and_not_adopted`; `a_removed_title_stays_removed`; `a_removed_title_asked_again_adopts_its_kept_file_at_once`; `a_strangers_file_at_the_kept_files_path_is_neither_adopted_nor_replaced`
-  - Waits on #1257: an import or a Warning's answer bringing it back
+- **1.7** Removing a film or show from the library hides it and neither a scan nor an import will take it in again; asking for it again, or matching a request to it, brings it back, with the files it left on disk.
+  - Tests: `a_removed_title_is_hidden_and_not_adopted`; `a_removed_title_stays_removed`; `an_import_leaves_a_removed_title_removed`; `a_removed_title_asked_again_adopts_its_kept_file_at_once`; `a_want_matched_to_a_removed_title_adopts_its_kept_file`; `a_strangers_file_at_the_kept_files_path_is_neither_adopted_nor_replaced`
+  - Code: `want::bring_back`
+  - Mutated: `adopts_nothing` passed to `want_match`; the import's two `SkipReason::Removed` checks off
 - **1.8** A film is always exactly one of these: in the library, asked for, or neither.
   - Tests: `a_film_is_in_the_library_wanted_or_absent`; `titles_filter_page_and_count`
   - Code: `want::fulfil`; Held in `want::titles` (#340)

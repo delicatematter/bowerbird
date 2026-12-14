@@ -236,7 +236,7 @@ pub type UnplaceableOf =
     Arc<dyn Fn(&Connection, &Title) -> Result<Option<Unplaceable>, StoreError> + Send + Sync>;
 
 /// [`add`], with what a person picked; nothing is added when `unplaceable_of` finds the Title
-/// unplaceable. A removed Title's files still on disk are adopted first.
+/// unplaceable.
 pub fn add_picked(
     connection: &mut Connection,
     bus: &EventBus,
@@ -247,19 +247,7 @@ pub fn add_picked(
     by: &str,
 ) -> Result<Want, StoreError> {
     let transaction = connection.transaction()?;
-    let named = Named {
-        kind: input.kind,
-        name: &input.name,
-        year: input.year,
-        ids: &input.ids,
-    };
-    // The Title add_in finds; adopted first, so the Want is judged with its files.
-    if let Some(title_id) = find_title(&transaction, &named, None, SameBy::IdOrName)?
-        && read_title(&transaction, &title_id)?.removed_at.is_some()
-    {
-        adopt_kept_of(&transaction, &title_id)?;
-    }
-    let (id, logged) = add_in(&transaction, input, None, &picked.tags, by)?;
+    let (id, logged) = add_in(&transaction, input, None, &picked.tags, adopt_kept_of, by)?;
     let want = snapshot(&transaction, &id, &logged)?;
     if let Some(media_path_id) = &picked.media_path_id {
         pick_media_path(&transaction, &want.title.id, media_path_id)?;
@@ -367,9 +355,10 @@ pub fn add_in(
     input: NewWant,
     title_id: Option<TitleId>,
     tags: &[Tag],
+    adopt_kept_of: &AdoptKeptOf,
     by: &str,
 ) -> Result<(WantId, Vec<LoggedEvent>), StoreError> {
-    let asked = ask_in(transaction, input, title_id)?;
+    let asked = ask_in(transaction, input, title_id, adopt_kept_of)?;
     let title_id = read_want(transaction, &asked.want_id)?.title_id;
     for added in tags {
         tag::set(transaction, &title_id, added, TagOrigin::Added)?;
@@ -402,6 +391,22 @@ pub struct Asked {
     pub created: bool,
 }
 
+/// Takes a removed Title back into the Library, first adopting the files it left on disk:
+/// otherwise each is fetched again and the Guard calls it a stranger's (#1233).
+/// True when it was removed.
+fn bring_back(
+    connection: &Connection,
+    adopt_kept_of: &AdoptKeptOf,
+    title: &mut TitleRecord,
+) -> Result<bool, StoreError> {
+    if title.removed_at.is_none() {
+        return Ok(false);
+    }
+    adopt_kept_of(connection, &title.id)?;
+    title.removed_at = None;
+    Ok(true)
+}
+
 /// [`add`] in the caller's transaction, logging nothing: for a caller that logs one Event
 /// for many. Asks for `title_id` when given rather than the Title `input` names. A Title
 /// with a Want widens it, as [`widen`] does.
@@ -409,6 +414,7 @@ pub fn ask_in(
     transaction: &Connection,
     input: NewWant,
     title_id: Option<TitleId>,
+    adopt_kept_of: &AdoptKeptOf,
 ) -> Result<Asked, StoreError> {
     let scope = fitted(input.kind, &input.scope)?;
     let named = Named {
@@ -431,7 +437,8 @@ pub fn ask_in(
     let mut title = read_title(transaction, &title_id)?;
     title.profile_id = Some(input.profile_id.clone());
     title.never_upgrade = false;
-    title.removed_at = None;
+    // Before its Want is written, so the Want is judged with its files.
+    bring_back(transaction, adopt_kept_of, &mut title)?;
     // Asked (again), perhaps with ids now: the worker tries once more, even on a Title an
     // earlier match left waiting for a pick.
     title.needs_pick = false;
@@ -505,9 +512,7 @@ pub fn ask_again(
     let want = read_want(&transaction, id)?;
     let mut title = read_title(&transaction, &want.title_id)?;
     let mut said = Vec::new();
-    if title.removed_at.is_some() {
-        adopt_kept_of(&transaction, &title.id)?;
-        title.removed_at = None;
+    if bring_back(&transaction, adopt_kept_of, &mut title)? {
         title.needs_pick = false;
         said.push("back in the library".to_owned());
     }
@@ -610,7 +615,12 @@ fn publish(bus: &EventBus, logged: Vec<LoggedEvent>) {
 /// each `missing` or `unreleased` by its release dates on `today`. When the metadata names
 /// another Title that is the same, the Want moves to that one and its own empty Title is
 /// dropped. Publishes `want_matched`, and `want_fulfilled` when everything is already on
-/// disk; the Want returned is then the one that went.
+/// disk; the Want returned is then the one that went. A removed Title it moves to is
+/// brought back with its kept files.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "adoption is the library area's, passed in as a handle"
+)]
 pub fn match_title(
     connection: &mut Connection,
     bus: &EventBus,
@@ -618,6 +628,7 @@ pub fn match_title(
     metadata: &TitleMetadata,
     namesakes: Option<Namesakes>,
     today: &str,
+    adopt_kept_of: &AdoptKeptOf,
     by: Option<&str>,
 ) -> Result<Want, StoreError> {
     let transaction = connection.transaction()?;
@@ -649,7 +660,7 @@ pub fn match_title(
         let own = read_title(&transaction, &want.title.id)?;
         let mut taken = read_title(&transaction, &same)?;
         taken.profile_id = own.profile_id.clone();
-        taken.removed_at = None;
+        bring_back(&transaction, adopt_kept_of, &mut taken)?;
         taken.never_upgrade = false;
         taken.picked_media_path_id = own
             .picked_media_path_id
@@ -4678,6 +4689,7 @@ mod tests {
                             &film_metadata("2021-11-23"),
                             None,
                             TODAY,
+                            &adopts_nothing(),
                             None,
                         )?;
                         want = Some(matched);
@@ -4722,6 +4734,7 @@ mod tests {
                 &show_metadata(),
                 None,
                 TODAY,
+                &adopts_nothing(),
                 None,
             )?;
             assert_eq!(want.state, WantState::Missing);
@@ -4823,6 +4836,7 @@ mod tests {
                 &show_metadata(),
                 None,
                 TODAY,
+                &adopts_nothing(),
                 None,
             )?;
             let p = parts(connection, &want.title.id)?;
@@ -4851,7 +4865,16 @@ mod tests {
             metadata.parts.push(episode(0, 1, "2021-12-01"));
             metadata.parts.push(episode(0, 2, "2021-12-02"));
             let want = add(connection, &bus, show(Scope::default()), "local")?;
-            let want = match_title(connection, &bus, &want.id, &metadata, None, TODAY, None)?;
+            let want = match_title(
+                connection,
+                &bus,
+                &want.id,
+                &metadata,
+                None,
+                TODAY,
+                &adopts_nothing(),
+                None,
+            )?;
             let p = parts(connection, &want.title.id)?;
             let id = |season, number| {
                 let part = p
@@ -4889,6 +4912,7 @@ mod tests {
                 &show_metadata(),
                 None,
                 TODAY,
+                &adopts_nothing(),
                 None,
             )?;
             assert_eq!(want.progress.parts, 2);
@@ -4959,6 +4983,7 @@ mod tests {
                 &show_metadata(),
                 None,
                 TODAY,
+                &adopts_nothing(),
                 None,
             )?;
             let title_id = want.title.id.clone();
@@ -5011,6 +5036,7 @@ mod tests {
                 &show_metadata(),
                 None,
                 TODAY,
+                &adopts_nothing(),
                 None,
             )?;
             let parts = parts(connection, &want.title.id)?;
@@ -5080,7 +5106,16 @@ mod tests {
             let want = add(connection, &bus, show(chosen(&[1], &[], false)), "local")?;
             let mut metadata = show_metadata();
             metadata.status = Some(ShowStatus::Ended);
-            let want = match_title(connection, &bus, &want.id, &metadata, None, TODAY, None)?;
+            let want = match_title(
+                connection,
+                &bus,
+                &want.id,
+                &metadata,
+                None,
+                TODAY,
+                &adopts_nothing(),
+                None,
+            )?;
             let title_id = want.title.id.clone();
             let s1 = parts(connection, &title_id)?;
             place(connection, &s1[0].id)?;
@@ -5123,7 +5158,16 @@ mod tests {
             let mut metadata = show_metadata();
             metadata.name = "Night Ferry".into();
             metadata.aliases = vec!["Nattfärjan".into()];
-            let want = match_title(connection, &bus, &want.id, &metadata, None, TODAY, None)?;
+            let want = match_title(
+                connection,
+                &bus,
+                &want.id,
+                &metadata,
+                None,
+                TODAY,
+                &adopts_nothing(),
+                None,
+            )?;
             let title_id = want.title.id.clone();
             assert_eq!(want.title.name, "Night Ferry");
 
@@ -5160,7 +5204,16 @@ mod tests {
             let bus = EventBus::default();
             let want = add(connection, &bus, show(chosen(&[1], &[], false)), "local")?;
             let mut metadata = show_metadata();
-            let want = match_title(connection, &bus, &want.id, &metadata, None, TODAY, None)?;
+            let want = match_title(
+                connection,
+                &bus,
+                &want.id,
+                &metadata,
+                None,
+                TODAY,
+                &adopts_nothing(),
+                None,
+            )?;
             let before = parts(connection, &want.title.id)?;
             metadata.parts.clear();
             let refused = refresh_title(connection, &bus, &want.title.id, &metadata, TODAY);
@@ -5183,7 +5236,16 @@ mod tests {
             for (absolute, part) in (1..).zip(&mut metadata.parts) {
                 part.absolute = Some(absolute * 10);
             }
-            let want = match_title(connection, &bus, &want.id, &metadata, None, TODAY, None)?;
+            let want = match_title(
+                connection,
+                &bus,
+                &want.id,
+                &metadata,
+                None,
+                TODAY,
+                &adopts_nothing(),
+                None,
+            )?;
             let title_id = want.title.id.clone();
             let held = parts(connection, &title_id)?
                 .into_iter()
@@ -5283,6 +5345,7 @@ mod tests {
                 &show_metadata(),
                 None,
                 TODAY,
+                &adopts_nothing(),
                 None,
             )?;
             let again = add(
@@ -5318,6 +5381,7 @@ mod tests {
                 &show_metadata(),
                 None,
                 TODAY,
+                &adopts_nothing(),
                 None,
             );
             assert!(
@@ -5376,6 +5440,7 @@ mod tests {
                 &show_metadata(),
                 None,
                 TODAY,
+                &adopts_nothing(),
                 None,
             )?;
             let title_id = want.title.id.clone();
@@ -5580,6 +5645,7 @@ mod tests {
                 &film_metadata("2026-06-01"),
                 None,
                 TODAY,
+                &adopts_nothing(),
                 None,
             )?;
             assert_eq!(
@@ -5683,7 +5749,16 @@ mod tests {
             let want = add(connection, &bus, show(chosen(&[1], &[], false)), "local")?;
             let mut metadata = show_metadata();
             metadata.status = Some(ShowStatus::Ended);
-            let want = match_title(connection, &bus, &want.id, &metadata, None, TODAY, None)?;
+            let want = match_title(
+                connection,
+                &bus,
+                &want.id,
+                &metadata,
+                None,
+                TODAY,
+                &adopts_nothing(),
+                None,
+            )?;
             let title_id = want.title.id.clone();
             edit_want(connection, &want.id, |want| {
                 want.matched_at = Some("2025-01-01T00:00:00Z".into());
@@ -5721,6 +5796,7 @@ mod tests {
                     &film_metadata("2026-06-01"),
                     None,
                     TODAY,
+                    &adopts_nothing(),
                     None,
                 )?;
                 edit_want(connection, &want.id, |want| {
@@ -5773,6 +5849,7 @@ mod tests {
                 &film_metadata("2099-01-01"),
                 None,
                 TODAY,
+                &adopts_nothing(),
                 None,
             )?;
             let sooner = add(connection, &bus, named("Arrival"), "local")?;
@@ -5784,7 +5861,16 @@ mod tests {
                 },
                 ..film_metadata("2098-06-01")
             };
-            match_title(connection, &bus, &sooner.id, &arrival, None, TODAY, None)?;
+            match_title(
+                connection,
+                &bus,
+                &sooner.id,
+                &arrival,
+                None,
+                TODAY,
+                &adopts_nothing(),
+                None,
+            )?;
             let ids = |sort, offset| -> Result<Vec<WantId>, StoreError> {
                 let wants = listed(connection, sort, offset)?;
                 Ok(wants.into_iter().map(|want| want.want.id).collect())
@@ -6145,6 +6231,7 @@ mod tests {
                 &film_metadata("2021-11-23"),
                 None,
                 TODAY,
+                &adopts_nothing(),
                 None,
             )?;
             assert_eq!(matched.title.id, adopted);
@@ -6189,6 +6276,7 @@ mod tests {
                 &film_metadata("2021-11-23"),
                 None,
                 TODAY,
+                &adopts_nothing(),
                 None,
             )?;
             assert_eq!(matched.title.id, adopted);
@@ -6216,6 +6304,7 @@ mod tests {
                 &show_metadata(),
                 None,
                 TODAY,
+                &adopts_nothing(),
                 None,
             )?;
             let title = want.title.id;
@@ -6334,6 +6423,7 @@ mod tests {
                 &show_metadata(),
                 None,
                 TODAY,
+                &adopts_nothing(),
                 None,
             )?;
             let title = want.title.id;
@@ -6438,6 +6528,7 @@ mod tests {
                     &show_metadata(),
                     None,
                     TODAY,
+                    &adopts_nothing(),
                     None,
                 )?;
                 let title_id = &want.title.id;

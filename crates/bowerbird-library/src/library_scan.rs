@@ -3990,8 +3990,16 @@ mod tests {
                         want.title.name
                     );
                     let bus = EventBus::default();
-                    let want =
-                        want::match_title(connection, &bus, &want.id, &metadata, None, day, None)?;
+                    let want = want::match_title(
+                        connection,
+                        &bus,
+                        &want.id,
+                        &metadata,
+                        None,
+                        day,
+                        &want::adopts_nothing(),
+                        None,
+                    )?;
                     assert_eq!(want.title.kind, Kind::Show);
                     // The scan's guess is added, so the match's Classifier keeps it.
                     let numbering = want.title.numbering().tag();

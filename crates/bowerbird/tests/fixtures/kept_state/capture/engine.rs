@@ -128,6 +128,7 @@ fn capture(connection: &mut Connection) -> Result<(), StoreError> {
             facts: Default::default(),
         },
         "2026-12-13",
+        &want::adopts_nothing(),
         None,
     )?;
     let salt = title_named(connection, "Salt Meridian");

@@ -215,7 +215,16 @@ async fn done_season_1(world: &World, registry: &Registry) -> Value {
     world
         .store
         .call(move |c| {
-            let want = want::match_title(c, &bus, &id, &listed(), None, &date::today(), None)?;
+            let want = want::match_title(
+                c,
+                &bus,
+                &id,
+                &listed(),
+                None,
+                &date::today(),
+                &want::adopts_nothing(),
+                None,
+            )?;
             let s01e01: PartId = want::parts(c, &want.title.id)?[0].id.clone();
             want::set_part_state(c, &s01e01, bowerbird_core::PartState::Available)?;
             let quality = json!({"source": "web_dl", "resolution": "1080p"}).to_string();

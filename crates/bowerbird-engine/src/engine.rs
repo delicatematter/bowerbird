@@ -1137,12 +1137,21 @@ impl Engine {
                 let bus = self.inner.bus.clone();
                 let today = date::today();
                 let (id, title) = (want_id.clone(), title_id.clone());
+                let adopt_kept_of = media_file::adopt_kept_of(self.inner.library_config.clone());
                 let matched = self
                     .inner
                     .store
                     .call(move |c| {
-                        let want =
-                            want::match_title(c, &bus, &id, &metadata, namesakes, &today, None)?;
+                        let want = want::match_title(
+                            c,
+                            &bus,
+                            &id,
+                            &metadata,
+                            namesakes,
+                            &today,
+                            &adopt_kept_of,
+                            None,
+                        )?;
                         bowerbird_metadata::clear_attempt(c, &title)?;
                         Ok(want)
                     })

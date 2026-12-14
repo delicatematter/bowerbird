@@ -323,7 +323,16 @@ impl World {
                 };
                 let want = want::add(c, &bus, new, "local")?;
                 let today = bowerbird_core::date::today();
-                want::match_title(c, &bus, &want.id, &metadata, None, &today, None)
+                want::match_title(
+                    c,
+                    &bus,
+                    &want.id,
+                    &metadata,
+                    None,
+                    &today,
+                    &want::adopts_nothing(),
+                    None,
+                )
             })
             .await
             .unwrap()

@@ -187,7 +187,7 @@
 **Revisit if:** a scan of a cold spinning-disk Media path takes long enough to matter every few hours.
 
 ### A removed Title asked for again adopts its kept files at once
-**Chose:** `want_add` on a removed Title makes each of its gone rows live again, in the same transaction, when the Guard finds at its path a regular file of the recorded size that no other Title's live row holds (`media_file::adopt_kept`). Its Part goes `available` and the path leaves the unmatched list. Any other file there is a stranger's.
+**Chose:** asking for a removed Title again (`want_add`, or a match onto it) makes each of its gone rows live again, in the same transaction, through the one `want::bring_back`, when the Guard finds at its path a regular file of the recorded size that no other Title's live row holds (`media_file::adopt_kept`). Its Part goes `available` and the path leaves the unmatched list. Any other file there is a stranger's.
 **Over:** the Placer taking a gone row's path as the Part's own; scanning the Title's folders at `want_add`.
 **Because:** otherwise the kept files read `removed` until the next scan, and a fresh Release under the same name is refused by the Guard, so every Part needs help (#1233). Recognising them only at Place still downloads what is held; a scan reads a whole Media path to settle one Title.
 **Revisit if:** files a removal kept are often changed on disk before the Title is asked for again; #1220's pairing by size and header could judge them then.
