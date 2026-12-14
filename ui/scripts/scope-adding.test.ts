@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { asked, inScope, scopeAdding, seasonClick, seasonInScope } from "../src/scope-adding.ts";
+import { asked, asks, inScope, scopeAdding, seasonClick, seasonInScope, showClick } from "../src/scope-adding.ts";
 import type { Part, PartNumber, PartState, Scope } from "../src/types.ts";
 
 const season = (n: number, states: PartState[]) => ({
@@ -97,6 +97,21 @@ test("Specials read on only when the Scope takes them", () => {
 
 test("an episode asked for names only that episode", () => {
   assert.deepEqual(asked({ season: 3, number: 4 }), { future: false, selection: { seasons: [], parts: [{ season: 3, number: 4 }] } });
+});
+
+test("no Want or a cancelled one asks again through the Add dialog", () => {
+  assert.equal(asks({ state: "cancelled" }), true);
+  assert.equal(asks(null), true);
+  assert.equal(asks({ state: "missing" }), false);
+});
+
+test("an open Want's clicks call want_add or want_rescope", () => {
+  const scope = want({ seasons: [3], parts: [] });
+  assert.deepEqual(showClick(scope, show, { season: 3, number: 1 }), { operation: "want_add", scope: asked({ season: 3, number: 1 }) });
+  assert.deepEqual(showClick(scope, show, { season: 3 }), {
+    operation: "want_rescope",
+    scope: { ...scope, selection: { seasons: [], parts: [] } },
+  });
 });
 
 test("inScope agrees with the server's Scope::includes", () => {

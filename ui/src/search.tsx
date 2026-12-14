@@ -478,8 +478,6 @@ export function AddDialog(props: {
   profileId?: string;
   /** Episodes in the Library, from the Title page. */
   held?: PartNumber[];
-  /** The Title has a Want, which `want_add` changes. */
-  changing?: boolean;
   onAdd: (pick: Pick, profileId: string, scope?: Scope, mediaPathId?: string) => void;
   onClose: () => void;
   adding: boolean;
@@ -530,7 +528,6 @@ export function AddDialog(props: {
       if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
     };
   }, []);
-  const verb = props.changing ? "Change" : "Add";
 
   // In the body: inside the header's stacking context the backdrop could not cover the page.
   return createPortal(
@@ -541,7 +538,7 @@ export function AddDialog(props: {
         className="dialog add-dialog"
         role="dialog"
         aria-modal="true"
-        aria-label={`${verb} ${pick.name}`}
+        aria-label={`Add ${pick.name}`}
         onKeyDown={(e) => {
           const target = e.target as HTMLElement;
           if (e.key === "Escape") {
@@ -621,7 +618,7 @@ export function AddDialog(props: {
         )}
         <div className="actions">
           <button type="submit" className="primary" disabled={!ready}>
-            {verb}
+            Add
           </button>
           <button type="button" onClick={onClose}>
             Cancel

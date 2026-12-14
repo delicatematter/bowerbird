@@ -1,6 +1,27 @@
 // Apart from scope.tsx, with type-only imports, so `node --test` strips them and runs its
 // test without a bundler.
-import type { Part, PartNumber, Scope } from "./types";
+import type { Part, PartNumber, Scope, WantState } from "./types";
+
+/**
+ * Whether the Title page asks for its Title through the Add dialog: it has no Want, or a
+ * cancelled one, which want_add widens back.
+ */
+export function asks<W extends { state: WantState }>(
+  want: W | null | undefined,
+): want is null | undefined | (W & { state: "cancelled" }) {
+  return !want || want.state === "cancelled";
+}
+
+/** What a click on a season or episode of a show with an open Want calls. */
+export function showClick(
+  scope: Scope,
+  seasons: { season: number | null }[],
+  target: { season: number; number?: number },
+): { operation: "want_add" | "want_rescope"; scope: Scope } {
+  if (target.number !== undefined) return { operation: "want_add", scope: asked(target) };
+  const numbers = seasons.flatMap((group) => (group.season == null ? [] : [group.season]));
+  return seasonClick(scope, target.season, numbers);
+}
 
 /**
  * Whether a known episode is in the Scope's Selection; `future` only reaches later ones. The

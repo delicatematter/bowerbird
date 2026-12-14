@@ -23,7 +23,7 @@ import { Confirm, useConfirm } from "../confirm";
 import { type LiveMessage, liveDownload, named, rereadsTitle, useNow } from "../live";
 import { Link, navigate } from "../router";
 import { AddDialog, SearchLink, addWant, type Pick } from "../search";
-import { asked, scopeAdding, seasonClick, seasonInScope } from "../scope-adding";
+import { asks, scopeAdding, seasonInScope, showClick } from "../scope-adding";
 import type {
   MatchAttempt,
   TitleRefreshOutput,
@@ -144,17 +144,16 @@ export function TitlePage(props: { titleId: string; onTab: (lit: LitTab) => void
   // want_add finds the Title by its ids; without them it is the Match panel's to settle.
   const { tmdb_id, tvdb_id, imdb_id } = title.ids;
   const wantable = !title.needs_pick && (tmdb_id != null || tvdb_id != null || imdb_id != null);
-  const numbers = seasons.flatMap((group) => (group.season == null ? [] : [group.season]));
   const wantedSeason = (group: TitleSeason) => !!want && group.season != null && seasonInScope(want.scope, group.season);
-  // With no Want yet the dialog asks for its Profile; a Want's own stands.
+  const askable = wantable && asks(want);
+  // Asking opens the dialog for a Profile; an open Want's own stands.
   const onWant = wantable
     ? (target: { season: number; number?: number }) => {
-        if (!want) {
+        if (asks(want)) {
           setAsking({ scope: scopeAdding(seasons, target, { selection: "all", future: false }) });
           return undefined;
         }
-        if (target.number !== undefined) return addWant(pick, undefined, asked(target));
-        const click = seasonClick(want.scope, target.season, numbers);
+        const click = showClick(want.scope, seasons, target);
         return click.operation === "want_add"
           ? addWant(pick, undefined, click.scope)
           : call<WantRescopeOutput>("want_rescope", { want_id: want.id, scope: click.scope });
@@ -223,7 +222,7 @@ export function TitlePage(props: { titleId: string; onTab: (lit: LitTab) => void
           {wantable && (!want || want.matched) && !rematching && (
             <ChangeMatch title={title} onOpen={() => setRematching(true)} />
           )}
-          <Remove title={title} wanted={!!want} />
+          <Remove title={title} wanted={!asks(want)} />
           <TagEditor title={title} />
         </div>
         <Facts
@@ -233,8 +232,8 @@ export function TitlePage(props: { titleId: string; onTab: (lit: LitTab) => void
           files={files}
           gone={gone}
           upgrades={upgrades}
-          onWant={wantable && !want ? () => setAsking({}) : undefined}
-          onAsk={wantable && !want ? (scope) => setAsking({ scope }) : undefined}
+          onWant={askable ? () => setAsking({}) : undefined}
+          onAsk={askable ? (scope) => setAsking({ scope }) : undefined}
         />
       </header>
 
@@ -249,7 +248,6 @@ export function TitlePage(props: { titleId: string; onTab: (lit: LitTab) => void
           held={parts.flatMap(({ season, number, state }) =>
             season != null && number != null && state === "available" ? [{ season, number }] : [],
           )}
-          changing={!!want}
           adding={adding.pending}
           error={adding.error}
           onAdd={(chosen, profileId, scope, mediaPathId) =>
@@ -517,6 +515,11 @@ function Facts(props: {
           <dd className="film-state">
             <WantWord want={want} />
             {part && <ReleaseDate part={part} />}
+            {part?.state === "skipped" && onWant && (
+              <button type="button" onClick={onWant}>
+                Want
+              </button>
+            )}
           </dd>
         </>
       ) : show ? (
@@ -645,7 +648,7 @@ export function MediaPathValue({ title }: { title: Title }) {
   );
 }
 
-/** The Want's `future`. Without a Want, turning it on asks for one. */
+/** The Want's `future`. Without a Want, or with a cancelled one, turning it on asks. */
 function NewEpisodes({ want, onAsk }: { want: TitleGetOutput["want"]; onAsk?: (scope: Scope) => void }) {
   const action = useAction();
   const [wanted, setWanted] = useState<boolean>();
@@ -653,7 +656,7 @@ function NewEpisodes({ want, onAsk }: { want: TitleGetOutput["want"]; onAsk?: (s
   // The box shows the click at once, and the server's value once it answers or refuses.
   useEffect(() => setWanted(undefined), [future, action.error]);
   const toggle = (on: boolean) => {
-    if (!want) {
+    if (asks(want)) {
       onAsk?.({ selection: { seasons: [], parts: [] }, future: on });
       return;
     }
@@ -667,7 +670,7 @@ function NewEpisodes({ want, onAsk }: { want: TitleGetOutput["want"]; onAsk?: (s
         <Switch
           on={wanted ?? future}
           label="Get new episodes"
-          disabled={action.pending || (!want && !onAsk)}
+          disabled={action.pending || (asks(want) && !onAsk)}
           onChange={toggle}
         />
         <span>Get new episodes</span>
