@@ -4,7 +4,9 @@ name: ci-image
 # the toolchain baked in, the job container of ci.yml and image.yml. The PR that changes its
 # inputs builds it and pins the digest (docs/architecture/ci.md).
 on:
+  # closed: cancels the PR's run; its job skips.
   pull_request:
+    types: [opened, synchronize, reopened, closed]
     paths:
       - .github/ci-image/**
       - .github/workflows/ci-image.yml
@@ -17,7 +19,8 @@ permissions:
   packages: write
 
 concurrency:
-  group: ci-image-${{ github.ref }}
+  # Keyed on the PR number, as in ci.yml.
+  group: ci-image-${{ github.event_name == 'pull_request' && format('refs/pull/{0}/merge', github.event.pull_request.number) || github.ref }}
   cancel-in-progress: true
 
 env:
@@ -28,6 +31,7 @@ env:
 jobs:
   image:
     name: CI image
+    if: ${{ github.event.action != 'closed' }}
     runs-on: ${{ vars.CI_RUNNER }}
     timeout-minutes: 30
     container:

@@ -3,7 +3,7 @@
 ### Every job runs on the self-hosted runner
 **Chose:** `runs-on: ${{ vars.CI_RUNNER }}` for every job, its label kept in a repository variable, enforced by `.github/check-runs-on.sh` as ci.yml's first step. It is line-based and fails closed: anything but exactly that expression fails, including literal labels, lists, matrices, other expressions and reusable-workflow jobs.
 **Over:** GitHub-hosted runners for anything; the label written in each workflow.
-**Because:** every agent shares one GitHub account; hosted minutes and rate limits would block CI. The self-hosted runner runs two jobs at a time, so a new job costs everyone queue time.
+**Because:** every agent shares one GitHub account; hosted minutes and rate limits would block CI. The self-hosted runner runs four jobs at a time, so a new job costs everyone queue time.
 **Revisit if:** a job needs something the self-hosted runner cannot give (another OS or arch); widen the script on purpose.
 
 ### CI builds everything for musl
@@ -46,7 +46,7 @@
 ### Renovate updates dependencies, and an agent merges
 **Chose:** `renovate.json`, run by the operator's Renovate: one weekly PR each for cargo and pnpm minor and patch updates, one for everything that changes the CI image tag (actions, the toolchain, the image's base, install.sh's tools, pnpm itself), majors alone, the lock files refreshed weekly, no hourly PR cap. An npm update waits until the release is a day old, because pnpm 12's default refuses younger ones; until then the Dependency Dashboard lists it as pending. Automerge is off: an agent reviews and merges each PR ([AGENTS.md](../../AGENTS.md) rule 5).
 **Over:** Dependabot, which cannot group the CI image's inputs or read install.sh; automerge on green from the start.
-**Because:** grouping keeps the queue to a few PRs on a runner with two slots, and a CI image PR has to be finished by hand anyway: sha256s in install.sh, then the repin above. Renovate cannot compute either. Its default cap of two PRs an hour held the rest of a Monday's PRs for a week.
+**Because:** grouping keeps the queue to a few PRs on a runner with four slots, and a CI image PR has to be finished by hand anyway: sha256s in install.sh, then the repin above. Renovate cannot compute either. Its default cap of two PRs an hour held the rest of a Monday's PRs for a week.
 **Revisit if:** the repository is public and CI has been green for a week; then turn automerge on for non-major updates.
 
 ### :main moves to any newer build on main
@@ -54,3 +54,9 @@
 **Over:** moving `:main` only when the build's commit is still main's tip when it pushes; and copying on every push run, keeping the tip check for dispatch only, because re-running an old push run would then move `:main` backwards.
 **Because:** a build takes long enough that main has nearly always moved on, so on a busy day `:main` stayed on an old build.
 **Revisit if:** image runs stop being serialized by the `image` concurrency group; the read-compare-copy then races.
+
+### A closed PR's runs are cancelled; main's newest push waits
+**Chose:** ci.yml and ci-image.yml also run on `pull_request: closed`. That run joins the PR's concurrency group, which cancels the PR's queued or running run, and its job skips. Main's ci and image runs keep GitHub's default: one run in progress, one pending, and a newer push replaces only the pending one.
+**Over:** a workflow calling `gh run cancel` with an `actions: write` token; `queue: max` on main, which runs every push in turn and never catches up.
+**Because:** merged PRs' runs held runner slots while live runs waited. Once a main run leaves pending, nothing cancels it, so a new main run starts as each one ends; a run waiting for a runner already counts as in progress. One pending run is GitHub's default ([concurrency docs](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency)). PR groups are keyed on the PR number, because a merged PR's closed run has `github.ref` = `refs/heads/main` and would otherwise join main's group. Main cannot go ahead of PR runs: GitHub has no priority between runs on one runner set.
+**Revisit if:** the runner budget grows; then a runner set for main alone gives it priority.
