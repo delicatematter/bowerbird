@@ -1356,7 +1356,7 @@ mod tests {
         let miss = missed(&judged, &job_id(1), &[part_id(1)], &profile, 1, Vec::new());
         let words = miss.words;
         assert!(
-            words.ends_with("closest Blu-ray 2160p remux 33.0 GB/h, max 28 GB/h"),
+            words.ends_with("closest Blu-ray 2160p remux 33GB/h, max 28GB/h"),
             "{words}"
         );
         let (judged, _) = run_film(
@@ -1386,9 +1386,9 @@ mod tests {
         let Some(crate::job::StepDetail::Judged { per_hour, .. }) = step.detail.as_deref() else {
             panic!("not a judged step");
         };
-        assert_eq!(per_hour.as_deref(), Some("28.1 GB/h"));
+        assert_eq!(per_hour.as_deref(), Some("28.1GB/h"));
         let lacked = judged[0].lacked.as_deref().unwrap_or_default();
-        assert!(lacked.starts_with("28.1 GB/h, max 28 GB/h"), "{lacked}");
+        assert!(lacked.starts_with("28.1GB/h, max 28GB/h"), "{lacked}");
     }
 
     /// #476: when every Indexer asked failed, the miss names them, not "Nothing on offer".

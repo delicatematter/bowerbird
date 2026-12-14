@@ -75,7 +75,7 @@ pub struct ExplainedRelease {
     /// The Level it meets, 1 being best; absent when the Profile refuses it.
     pub level: Option<usize>,
     pub on_target: bool,
-    /// `17.5 GB/h`, to the decimals its Level's range is saved with; absent when the size is
+    /// A Rate, `17.5GB/h`, to the places its Level's ends have; absent when the size is
     /// unknown.
     pub per_hour: Option<String>,
     /// Size per Part included.
@@ -448,7 +448,7 @@ mod tests {
         assert_eq!(
             ranked[1].why,
             "not better: level 1, 1080p, as on disk, and neither is on target \
-             (6.0 GB/h against 7.0 GB/h on disk)"
+             (6GB/h against 7GB/h on disk)"
         );
     }
 

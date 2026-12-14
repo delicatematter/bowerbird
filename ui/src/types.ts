@@ -39,7 +39,7 @@ export type Audio = "aac" | "ac3" | "eac3" | "dts" | "dts_hd" | "dts_x" | "trueh
 export type BestMissed = {
   /**
    * When it met no Level, why, read after its Quality, with the numbers for the Title in
-   * hand: `32.9 GB/h, max 28 GB/h`.
+   * hand: `32.9GB/h, max 28GB/h`.
    */
   lacked: string | null;
   /** Size per Part. */
@@ -409,7 +409,7 @@ export type ExplainedRelease = {
   on_target: boolean;
   parsed: ParsedRelease;
   /**
-   * `17.5 GB/h`, to the decimals its Level's range is saved with; absent when the size is
+   * A Rate, `17.5GB/h`, to the places its Level's ends have; absent when the size is
    * unknown.
    */
   per_hour: string | null;
@@ -1502,7 +1502,7 @@ export type Missed = {
   unsearched: IndexerId[];
   /**
    * `lead`, then the closest Release and the Indexers not searched: `No release fits
-   * 4k-bluray · closest Blu-ray 2160p remux 32.9 GB/h, max 28 GB/h`.
+   * 4k-bluray · closest Blu-ray 2160p remux 32.9GB/h, max 28GB/h`.
    */
   words: string;
 };
@@ -2461,8 +2461,8 @@ export type StepDetail = {
   /** How many Parts it holds: more than one is a season pack or multi-episode file. */
   parts: number;
   /**
-   * `17.5 GB/h`, to the decimals its Level's range is saved with; absent when the size
-   * is unknown.
+   * A Rate, `17.5GB/h`, to the places its Level's ends have; absent when the size is
+   * unknown.
    */
   per_hour: string | null;
   /** 2 and up for a PROPER or REPACK. */
@@ -3491,7 +3491,7 @@ export type ProfileCheckOutput = {
   levels: LevelCheck[];
   on_target: boolean;
   /**
-   * `17.5 GB/h`, to the decimals its Level's range is saved with; absent when the size is
+   * A Rate, `17.5GB/h`, to the places its Level's ends have; absent when the size is
    * unknown.
    */
   per_hour: string | null;

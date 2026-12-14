@@ -2,6 +2,7 @@
 //! and answers. `ui/src/words.ts` writes the typed data the same way.
 
 use crate::parsed_release::{Audio, Codec, Hdr, Modifier, Quality, Source};
+use crate::size::{Rate, Size};
 
 /// `Blu-ray 2160p remux`, or `quality unknown` without a source, resolution or modifier.
 pub fn quality_lead(quality: &Quality) -> String {
@@ -45,51 +46,40 @@ pub fn size(bytes: u64) -> String {
     in_unit(bytes, unit(bytes))
 }
 
-/// Measured bytes per hour of running time: `17.5 GB/h`, `525.0 MB/h`.
-pub fn per_hour(bytes_per_hour: u64) -> String {
-    format!("{}/h", size(bytes_per_hour))
-}
-
-/// A Profile Level's size as saved: `2.22 GB/h`, `28 GB/h`. Rounded, a file could read as
-/// inside a range it is outside (#828).
-pub fn gb_per_hour(gb: f64) -> String {
-    format!("{gb} GB/h")
-}
-
-/// Measured bytes per hour beside a Level's range: in GB/h to as many decimals as either
-/// end is saved with (at least one), rounded away from an end it misses, so `2.234` beside
-/// `max 2.23` reads `2.24 GB/h`, never `2.2` or `2.23` (#844).
-pub fn per_hour_within(bytes_per_hour: u64, (min, max): (Option<f64>, Option<f64>)) -> String {
-    // Ends to 12 significant digits, as the UI's `gb` writes them, so a filled-in end's
-    // float noise adds no decimals.
-    let decimals = [min, max]
+/// Measured bytes per hour, rounded to write beside a Level's ends: one decimal in its own
+/// unit, or as many places as an end has, and away from an end it misses, so `2.234GB/h`
+/// beside `max 2.23GB/h` reads `2.24GB/h`, never `2.23GB/h` (#844).
+pub fn per_hour(bytes: u64, (min, max): (Option<Rate>, Option<Rate>)) -> Rate {
+    let (min, max) = (min.map(Rate::bytes), max.map(Rate::bytes));
+    let step = [min, max]
         .into_iter()
         .flatten()
-        .map(|end| {
-            let end: f64 = format!("{end:.11e}").parse().unwrap_or(end);
-            end.to_string()
-                .split_once('.')
-                .map_or(0, |(_, after)| after.len())
-        })
-        .fold(1, usize::max);
-    #[allow(clippy::cast_precision_loss, reason = "bytes per hour fit an f64")]
-    let gb = bytes_per_hour as f64 / GB as f64;
-    #[allow(
-        clippy::cast_possible_truncation,
-        clippy::cast_possible_wrap,
-        reason = "12 significant digits leave under 20 decimals"
-    )]
-    let scale = 10f64.powi(decimals as i32);
-    // Judging allows the same 1e-9 slack, so a figure within it of an end is inside; the
-    // 1e-6 keeps `2.24 * 100 = 224.00000000000003` from ceiling to 225.
-    let shown = if max.is_some_and(|max| gb > max + 1e-9) {
-        (gb * scale - 1e-6).ceil()
-    } else if min.is_some_and(|min| gb < min - 1e-9) {
-        (gb * scale + 1e-6).floor()
+        .filter(|&end| end > 0)
+        .map(place)
+        .fold(unit(bytes).0 / 10, u64::min)
+        .max(1);
+    // Judging allows one byte of slack, so a figure within it of an end is inside.
+    let shown = if max.is_some_and(|max| bytes > max.saturating_add(1)) {
+        bytes.div_ceil(step).saturating_mul(step)
+    } else if min.is_some_and(|min| bytes.saturating_add(1) < min) {
+        bytes / step * step
     } else {
-        (gb * scale).round()
-    } / scale;
-    format!("{shown:.decimals$} GB/h")
+        let near = bytes.saturating_add(step / 2) / step * step;
+        let near = min.map_or(near, |min| near.max(min));
+        max.map_or(near, |max| near.min(max))
+    };
+    Rate::per_hour(Size::from_bytes(shown))
+}
+
+/// The largest power of ten that divides `bytes`, which is more than 0.
+fn place(bytes: u64) -> u64 {
+    let mut place = 1u64;
+    while let Some(next) = place.checked_mul(10)
+        && bytes.is_multiple_of(next)
+    {
+        place = next;
+    }
+    place
 }
 
 /// Two sizes in the unit of the larger, so they compare at a glance: `0.7 GB` and
@@ -187,28 +177,22 @@ mod tests {
     use crate::parsed_release::Resolution;
 
     #[test]
-    fn a_level_size_reads_as_saved() {
-        assert_eq!(gb_per_hour(2.22), "2.22 GB/h");
-        assert_eq!(gb_per_hour(28.0), "28 GB/h");
-    }
-
-    #[test]
-    fn a_measured_size_reads_on_the_side_of_the_range_it_is_on() {
-        let band = (Some(1.5), Some(2.23));
-        assert_eq!(per_hour_within(2_234_000_000, band), "2.24 GB/h");
-        assert_eq!(per_hour_within(2_240_000_000, band), "2.24 GB/h");
-        assert_eq!(
-            per_hour_within(1_130_000_000, (Some(1.14), None)),
-            "1.13 GB/h"
-        );
-        assert_eq!(per_hour_within(2_230_000_000, band), "2.23 GB/h");
-        assert_eq!(per_hour_within(2_226_000_000, band), "2.23 GB/h");
-        assert_eq!(per_hour_within(1_499_000_000, band), "1.49 GB/h");
-        assert_eq!(
-            per_hour_within(28_040_000_000, (None, Some(28.0))),
-            "28.1 GB/h"
-        );
-        assert_eq!(per_hour_within(525_000_000, (None, None)), "0.5 GB/h");
+    fn a_measured_rate_reads_on_the_side_of_the_range_it_is_on() {
+        let rate = |text: &str| text.parse::<Rate>().ok();
+        let band = (rate("1.5GB/h"), rate("2.23GB/h"));
+        let shown = |bytes, ends| per_hour(bytes, ends).to_string();
+        assert_eq!(shown(2_234_000_000, band), "2.24GB/h");
+        assert_eq!(shown(2_240_000_000, band), "2.24GB/h");
+        assert_eq!(shown(1_130_000_000, (rate("1.14GB/h"), None)), "1.13GB/h");
+        assert_eq!(shown(2_230_000_000, band), "2.23GB/h");
+        assert_eq!(shown(2_230_000_001, band), "2.23GB/h");
+        assert_eq!(shown(2_226_000_000, band), "2.23GB/h");
+        assert_eq!(shown(1_499_000_000, band), "1.49GB/h");
+        assert_eq!(shown(28_040_000_000, (None, rate("28GB/h"))), "28.1GB/h");
+        assert_eq!(shown(699_950_000, (rate("700MB/h"), None)), "699.9MB/h");
+        assert_eq!(shown(17_530_000_000, (None, None)), "17.5GB/h");
+        assert_eq!(shown(525_040_000, (None, None)), "525MB/h");
+        assert_eq!(shown(512, (None, None)), "512B/h");
     }
 
     #[test]

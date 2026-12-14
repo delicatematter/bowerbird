@@ -152,7 +152,7 @@ function AttemptStory({ steps, choosing }: { steps: StepResult[]; choosing?: Cho
                 <tr>
                   <th>Release</th>
                   <th>Size</th>
-                  <th>GB/h</th>
+                  <th>Per hour</th>
                   <th>Level</th>
                   <th>Seeders</th>
                   <th>Won on</th>
@@ -164,7 +164,7 @@ function AttemptStory({ steps, choosing }: { steps: StepResult[]; choosing?: Cho
                     <code className="release">{chosenStep.release_name}</code>
                   </td>
                   <td data-label="Size" className="num">{picked ? sizeWords(picked.judged) : "–"}</td>
-                  <td data-label="GB/h" className="num">{picked ? perHourWords(picked.judged) : "–"}</td>
+                  <td data-label="Per hour" className="num">{picked ? perHourWords(picked.judged) : "–"}</td>
                   <td data-label="Level">
                     level {chosen.level} of {chosen.levels}
                     {chosen.largest ? ", largest" : chosen.on_target ? ", on target" : ", off target"}
@@ -195,7 +195,7 @@ const sizeWords = (judged: Judged) =>
 
 /** Marked when the metadata gave no running time and one was assumed. */
 const perHourWords = (judged: Judged) =>
-  judged.per_hour == null ? "–" : `${judged.per_hour.replace(/ GB\/h$/, "")}${judged.running_assumed ? " (assumed)" : ""}`;
+  judged.per_hour == null ? "–" : `${judged.per_hour}${judged.running_assumed ? " (assumed)" : ""}`;
 
 function Seen(props: { steps: StepResult[]; offered: Offered[]; picked?: Offered; distinct: number }) {
   const { steps, offered, picked, distinct } = props;
@@ -213,7 +213,7 @@ function Seen(props: { steps: StepResult[]; offered: Offered[]; picked?: Offered
           <tr>
             <th>Release</th>
             <th>Size</th>
-            <th>GB/h</th>
+            <th>Per hour</th>
             <th>Level</th>
             <th>Seeders</th>
             <th>Tracker</th>
@@ -226,7 +226,7 @@ function Seen(props: { steps: StepResult[]; offered: Offered[]; picked?: Offered
                 <code className="release">{o.name}</code>
               </td>
               <td data-label="Size" className="num">{sizeWords(o.judged)}</td>
-              <td data-label="GB/h" className="num">{perHourWords(o.judged)}</td>
+              <td data-label="Per hour" className="num">{perHourWords(o.judged)}</td>
               <td data-label="Level">
                 {o.judged.level_name ?? "none"}
                 {o.judged.on_target && ", on target"}

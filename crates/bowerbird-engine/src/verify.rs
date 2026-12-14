@@ -372,7 +372,7 @@ mod tests {
         assert_eq!(
             verified(60 * 60, known, Some(&floor)),
             Err(
-                "1h 0m, 1920x1080: Blu-ray 1080p meets no level of hd: 1.0 GB/h, min 1.5 GB/h"
+                "1h 0m, 1920x1080: Blu-ray 1080p meets no level of hd: 1GB/h, min 1.5GB/h"
                     .to_owned()
             ),
             "the claimed resolution, measured over the real running time"

@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use crate::config::{ConfigKind, ValidationError};
 use crate::id::ProfileId;
 use crate::parsed_release::{Resolution, Source};
-use crate::size::{Percent, Rate};
+use crate::size::{Percent, Rate, Size};
 use crate::span::Span;
 use crate::text_enum;
 
@@ -41,8 +41,8 @@ pub struct Profile {
 /// One rung of a Profile. Sizes are per hour of running time.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-// The editor's columns in the order a Level is read out ("1080p 2.5 to 10 GB/h, target 5"),
-// not the schema's alphabetical one.
+// The editor's columns in the order a Level is read out
+// ("1080p 2.5GB/h to 10GB/h, target 5GB/h"), not the schema's alphabetical one.
 #[schemars(extend("x-order" = ["resolution", "min", "max", "target"]))]
 pub struct Level {
     /// The resolution this Level takes.
@@ -104,10 +104,19 @@ impl Level {
 
     /// The range in GB per hour, each end `None` for no limit.
     pub fn range(&self) -> (Option<f64>, Option<f64>) {
-        let target = self.target_gb();
-        let min = self.min.map(Rate::gb_per_hour).or(target.map(|t| t / 2.0));
-        let max = self.max.map(Rate::gb_per_hour).or(target.map(|t| t * 2.0));
-        (min, max)
+        let (min, max) = self.ends();
+        (min.map(Rate::gb_per_hour), max.map(Rate::gb_per_hour))
+    }
+
+    /// The ends as Rates, a missing one filled from the target: half it, or double it.
+    pub fn ends(&self) -> (Option<Rate>, Option<Rate>) {
+        let scaled = |by: fn(u64) -> u64| {
+            (self.target).map(|t| Rate::per_hour(Size::from_bytes(by(t.bytes()))))
+        };
+        (
+            self.min.or(scaled(|bytes| bytes / 2)),
+            self.max.or(scaled(|bytes| bytes.saturating_mul(2))),
+        )
     }
 
     /// No target, or one past the max (as stored Profiles may write "the largest on offer"):

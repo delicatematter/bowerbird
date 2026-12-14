@@ -1,7 +1,7 @@
 use bowerbird_core::id::ProfileId;
 use bowerbird_core::words;
 use bowerbird_core::{
-    Level, LevelResolution, Profile, Quality, Resolution, Source, Span, ValidationError,
+    Level, LevelResolution, Profile, Quality, Rate, Resolution, Source, Span, ValidationError,
 };
 use schemars::JsonSchema;
 use serde::Serialize;
@@ -39,11 +39,11 @@ pub enum Unmet {
     /// Over the max of the nearest Level of its resolution, best being 0.
     Over {
         level: usize,
-        max: f64,
+        max: Rate,
     },
     Under {
         level: usize,
-        min: f64,
+        min: Rate,
     },
     /// Its size is unknown, and every Level of its resolution has a range.
     Unsized {
@@ -151,10 +151,9 @@ impl CompiledProfile {
 
     /// Measured bytes per hour, written to compare with `level`'s range, as in the UI.
     pub fn per_hour(&self, level: Option<usize>, bytes_per_hour: u64) -> String {
-        match level.and_then(|index| self.levels.get(index)) {
-            Some(level) => words::per_hour_within(bytes_per_hour, level.range()),
-            None => words::per_hour(bytes_per_hour),
-        }
+        let ends =
+            (level.and_then(|index| self.levels.get(index))).map_or((None, None), Level::ends);
+        words::per_hour(bytes_per_hour, ends).to_string()
     }
 
     /// Seconds after a better release's publish time at which to choose.
@@ -173,7 +172,7 @@ impl CompiledProfile {
             if !level.resolution.takes(quality.resolution, quality.source) {
                 continue;
             }
-            let (min, max) = level.range();
+            let (min, max) = level.ends();
             let Some(per_hour) = measured.gb_per_hour() else {
                 if min.is_none() && max.is_none() {
                     return Ok(self.fitted(index, None));
@@ -181,11 +180,17 @@ impl CompiledProfile {
                 nearest.get_or_insert((f64::INFINITY, Unmet::Unsized { level: index }));
                 continue;
             };
-            let over = max.filter(|max| per_hour > *max + EPSILON);
-            let under = min.filter(|min| per_hour < *min - EPSILON);
+            let over = max.filter(|max| per_hour > max.gb_per_hour() + EPSILON);
+            let under = min.filter(|min| per_hour < min.gb_per_hour() - EPSILON);
             let missed = match (over, under) {
-                (Some(max), _) => Some((per_hour - max, Unmet::Over { level: index, max })),
-                (None, Some(min)) => Some((min - per_hour, Unmet::Under { level: index, min })),
+                (Some(max), _) => Some((
+                    per_hour - max.gb_per_hour(),
+                    Unmet::Over { level: index, max },
+                )),
+                (None, Some(min)) => Some((
+                    min.gb_per_hour() - per_hour,
+                    Unmet::Under { level: index, min },
+                )),
                 (None, None) => None,
             };
             match missed {
@@ -314,7 +319,7 @@ impl CompiledProfile {
         }
     }
 
-    /// Read after the Quality, short as a page shows it: `32.9 GB/h, max 30 GB/h`. The
+    /// Read after the Quality, short as a page shows it: `32.9GB/h, max 30GB/h`. The
     /// Level is the one for its resolution, which the Quality already says.
     pub fn unmet_words(&self, unmet: Unmet, measured: Measured) -> String {
         let size = measured
@@ -330,12 +335,8 @@ impl CompiledProfile {
             Unmet::PreRelease(source) => format!("a {source}: always refused"),
             Unmet::NoLevel(Some(resolution)) => format!("no level for {resolution}"),
             Unmet::NoLevel(None) => "of unknown resolution, which no level takes".to_owned(),
-            Unmet::Over { max, .. } => {
-                format!("{size}max {}{assumed}", words::gb_per_hour(max))
-            }
-            Unmet::Under { min, .. } => {
-                format!("{size}min {}{assumed}", words::gb_per_hour(min))
-            }
+            Unmet::Over { max, .. } => format!("{size}max {max}{assumed}"),
+            Unmet::Under { min, .. } => format!("{size}min {min}{assumed}"),
             Unmet::Unsized { level } => format!(
                 "of unknown size, and {} has a size range",
                 self.level_name(level)
@@ -359,17 +360,16 @@ impl CompiledProfile {
             .map(|(index, level)| {
                 let met = fit.is_ok_and(|fit| fit.level == index);
                 let on_target = met && fit.is_ok_and(|fit| fit.on_target);
-                let (min, max) = level.range();
+                let (min, max) = level.ends();
                 let why = if let Some(refused) = &refused {
                     refused.clone()
                 } else if met && level.takes_largest() {
                     "meets it; the largest in range wins".to_owned()
-                } else if let (true, Some(target)) = (met, level.target_gb()) {
+                } else if let (true, Some(target)) = (met, level.target) {
                     format!(
-                        "meets it, {} target ({}, {} for {running})",
+                        "meets it, {} target ({target}, {} for {running})",
                         if on_target { "on" } else { "off" },
-                        words::gb_per_hour(target),
-                        words::size(bytes(target * hours))
+                        words::size(bytes(target.gb_per_hour() * hours))
                     )
                 } else if fit.is_ok_and(|fit| fit.level < index) {
                     "a better level is met first".to_owned()
@@ -381,20 +381,18 @@ impl CompiledProfile {
                 } else if let (None, true) = (per_hour, min.is_some() || max.is_some()) {
                     "of unknown size, and it has a size range".to_owned()
                 } else if let (Some(size), Some(max)) = (per_hour, max)
-                    && size > max
+                    && size > max.gb_per_hour()
                 {
                     format!(
-                        "over its max of {} ({} for {running})",
-                        words::gb_per_hour(max),
-                        words::size(bytes(max * hours))
+                        "over its max of {max} ({} for {running})",
+                        words::size(bytes(max.gb_per_hour() * hours))
                     )
                 } else if let (Some(size), Some(min)) = (per_hour, min)
-                    && size < min
+                    && size < min.gb_per_hour()
                 {
                     format!(
-                        "under its min of {} ({} for {running})",
-                        words::gb_per_hour(min),
-                        words::size(bytes(min * hours))
+                        "under its min of {min} ({} for {running})",
+                        words::size(bytes(min.gb_per_hour() * hours))
                     )
                 } else {
                     "not met".to_owned()
@@ -526,7 +524,7 @@ mod tests {
                 61,
                 Err(Unmet::Over {
                     level: 0,
-                    max: 30.0,
+                    max: "30GB/h".parse().unwrap(),
                 }),
             ),
             (
@@ -534,7 +532,7 @@ mod tests {
                 19,
                 Err(Unmet::Under {
                     level: 0,
-                    min: 10.0,
+                    min: "10GB/h".parse().unwrap(),
                 }),
             ),
             (hd(), 12, Ok(1)),
@@ -767,11 +765,11 @@ mod tests {
         ] }));
         assert_eq!(
             why(&aimed, 5.0),
-            "meets it, on target (5 GB/h, 10.0 GB for 2 h)"
+            "meets it, on target (5GB/h, 10.0 GB for 2 h)"
         );
         assert_eq!(
             why(&aimed, 8.0),
-            "meets it, off target (5 GB/h, 10.0 GB for 2 h)"
+            "meets it, off target (5GB/h, 10.0 GB for 2 h)"
         );
     }
 
@@ -780,10 +778,7 @@ mod tests {
         let profile = four_k();
         let measured = film(66);
         let unmet = profile.fit(&uhd(), measured).unwrap_err();
-        assert_eq!(
-            profile.unmet_words(unmet, measured),
-            "33.0 GB/h, max 30 GB/h"
-        );
+        assert_eq!(profile.unmet_words(unmet, measured), "33GB/h, max 30GB/h");
         let assumed = Measured {
             bytes: Some(GB),
             running: Running::assumed_for(Kind::Show, 1),
@@ -791,7 +786,7 @@ mod tests {
         let unmet = profile.fit(&hd(), assumed).unwrap_err();
         assert_eq!(
             profile.unmet_words(unmet, assumed),
-            "1.3 GB/h, min 2.5 GB/h, running time assumed"
+            "1.3GB/h, min 2.5GB/h, running time assumed"
         );
         let unmet = profile
             .fit(

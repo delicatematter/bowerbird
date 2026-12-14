@@ -65,6 +65,11 @@ No settings key held a size or a share. A Profile or `library.yaml` written with
 **Over:** keeping the parts as written, as a Span does; binary units; a number of bytes; rewriting kept refusals in SQL at open, as removed Kinds are.
 **Because:** a product decision. No SQL reads a refusal's limit, so rewriting it as it is read is enough. Bytes, not a float of GB, keep a Rate exact; writing it in the largest unit means no second form of the same value to keep.
 
+### A reason writes a Rate as the Rate writes itself
+**Chose:** a reason or a Job step writes a Level's end and a measured size per hour as a `Rate`: `818.1MB/h, min 1.5GB/h` (#1322).
+**Over:** a float of GB with its own writer, which put `0.7 GB/h` in a reason beside `700MB/h` in the Profile editor; rewriting stored reasons.
+**Because:** one form for one value.
+
 ### A count per time is a Frequency, and a quota counts a day
 **Chose:** a count per length of time is a `Frequency`, a whole count, `/` and a Span, the `1` of a one-unit Span left out: `4/h`, `10/m`, `1/2h` (#1281). Renamed, with no alias:
 

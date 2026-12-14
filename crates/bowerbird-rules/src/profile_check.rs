@@ -41,7 +41,7 @@ pub struct ProfileCheckOutput {
     /// What the Levels were given, size per Part.
     pub quality: Quality,
     pub running: Running,
-    /// `17.5 GB/h`, to the decimals its Level's range is saved with; absent when the size is
+    /// A Rate, `17.5GB/h`, to the places its Level's ends have; absent when the size is
     /// unknown.
     pub per_hour: Option<String>,
     /// The Level it meets, 1 being best; absent when the Profile would refuse it.

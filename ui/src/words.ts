@@ -725,49 +725,69 @@ export function uncheckedLabel(file: TitleFile): string | undefined {
   return `${label}: ${sizeLabel(file.bytes, whole)} of ${sizeLabel(whole)}`;
 }
 
-/** A Level's size as saved, trailing zeros dropped: "2.22", "28". Rounding could show a file inside a range it is outside (#828). */
+/** A film's size in GB, trailing zeros dropped: "2.22", "28". */
 const gb = (n: number) => String(Number(n.toPrecision(12)));
 
-/**
- * "2160p 11 to 28 GB/h, target 16", or without a target "2160p 11 to 28 GB/h"; for a running
- * time, sizes: "2160p 10 to 113 GB, target 23 GB".
- */
-export function levelWords(level: LevelSummary, minutes?: number | null): string {
-  const resolution = level.resolution === "any" ? "" : `${level.resolution} `;
-  const { min_gb, max_gb, target_gb } = level.two_hours;
-  // The server's two hours' worth, defaults filled in, scaled.
-  const scale = minutes ? minutes / 120 : 1 / 2;
-  // A film's sizes are worked out, not saved: whole from 10 GB, else one decimal.
-  const at = (n: number) => {
-    if (!minutes) return n * scale;
-    const film = n * scale;
-    return film >= 10 ? Math.round(film) : Math.round(film * 10) / 10;
-  };
-  const unit = minutes ? " GB" : "";
-  const range = gbRange(min_gb == null ? null : at(min_gb), max_gb == null ? null : at(max_gb), unit || " GB/h");
-  const target = target_gb == null ? "" : `, target ${gb(at(target_gb))}${unit}`;
-  return `${resolution}${range}${target}`;
+/** Bytes per hour as `Rate` writes itself, in the largest unit it fills: "700MB/h", "2.22GB/h". */
+export function rateLabel(bytesPerHour: number): string {
+  const bytes = Math.round(bytesPerHour);
+  if (bytes === 0) return "0GB/h";
+  const [unit, power] = Object.entries(SIZE_POWERS).find(([, power]) => bytes >= 10 ** power) ?? ["B", 0];
+  return `${Number((bytes / 10 ** power).toFixed(power))}${unit}/h`;
+}
+
+/** A Level's ends in bytes per hour, defaults filled in. */
+function levelEnds(level?: LevelSummary): [number | null, number | null] {
+  const end = (twoHours?: number | null) => (twoHours == null ? null : Math.round((twoHours / 2) * 1e9));
+  return [end(level?.two_hours.min_gb), end(level?.two_hours.max_gb)];
 }
 
 /**
- * Measured GB/h beside `level`'s range as `levelWords` writes it: as many decimals as either end
- * (at least one), rounded away from an end it misses, so 2.234 beside "up to 2.23" reads "2.24"
- * (#844). `words::per_hour_within` on the server.
+ * "2160p 4GB/h to 45GB/h, target 9GB/h", or without a target "2160p 4GB/h to 45GB/h"; for a
+ * running time, sizes: "2160p 10 to 113 GB, target 23 GB".
+ */
+export function levelWords(level: LevelSummary, minutes?: number | null): string {
+  const resolution = level.resolution === "any" ? "" : `${level.resolution} `;
+  if (!minutes) {
+    const [min, max] = levelEnds(level);
+    const target = level.two_hours.target_gb;
+    const targetWords = target == null ? "" : `, target ${rateLabel((target / 2) * 1e9)}`;
+    return `${resolution}${range(min, max, rateLabel, "")}${targetWords}`;
+  }
+  const { min_gb, max_gb, target_gb } = level.two_hours;
+  // The server's two hours' worth, defaults filled in, scaled. A film's sizes are worked out,
+  // not saved: whole from 10 GB, else one decimal.
+  const at = (n: number) => {
+    const film = (n * minutes) / 120;
+    return film >= 10 ? Math.round(film) : Math.round(film * 10) / 10;
+  };
+  const sizes = range(min_gb == null ? null : at(min_gb), max_gb == null ? null : at(max_gb), gb, " GB");
+  const target = target_gb == null ? "" : `, target ${gb(at(target_gb))} GB`;
+  return `${resolution}${sizes}${target}`;
+}
+
+/**
+ * Measured bytes per hour beside `level`'s ends as `words::per_hour` on the server writes it: one
+ * decimal in its own unit, or as many places as the ends have, rounded away from an end it misses,
+ * so 2.234GB/h beside "to 2.23GB/h" reads "2.24GB/h" (#844).
  */
 export function perHourWithin(bytesPerHour: number, level?: LevelSummary): string {
-  const ends = level ? [level.two_hours.min_gb, level.two_hours.max_gb] : [null, null];
-  const [min, max] = ends.map((end) => (end == null ? null : end / 2));
-  const decimals = Math.max(1, ...[min, max].map((end) => (end == null ? 0 : (gb(end).split(".")[1] ?? "").length)));
-  const value = bytesPerHour / 1e9;
-  const scale = 10 ** decimals;
-  // Judging allows the same 1e-9 slack, so a figure within it of an end is inside.
-  const round =
-    max != null && value > max + 1e-9
-      ? (n: number) => Math.ceil(n - 1e-6)
-      : min != null && value < min - 1e-9
-        ? (n: number) => Math.floor(n + 1e-6)
-        : Math.round;
-  return (round(value * scale) / scale).toFixed(decimals);
+  const bytes = Math.round(bytesPerHour);
+  const [min, max] = levelEnds(level);
+  const own = ([1e9, 1e6, 1e3].find((unit) => bytes >= unit) ?? 1) / 10;
+  const place = (end: number) => {
+    let place = 1;
+    while (place < 1e15 && end % (place * 10) === 0) place *= 10;
+    return place;
+  };
+  const ends = [min, max].filter((end): end is number => end != null && end > 0);
+  const step = Math.max(1, Math.min(own, ...ends.map(place)));
+  // Judging allows one byte of slack, so a figure within it of an end is inside.
+  let shown: number;
+  if (max != null && bytes > max + 1) shown = Math.ceil(bytes / step) * step;
+  else if (min != null && bytes + 1 < min) shown = Math.floor(bytes / step) * step;
+  else shown = Math.min(Math.max(Math.round(bytes / step) * step, min ?? 0), max ?? Infinity);
+  return rateLabel(shown);
 }
 
 /** A Profile's Levels, best first, on one line; in GB for a film's `minutes` when known. */
@@ -776,10 +796,10 @@ export function profileWords(profile: ProfileSummary, minutes?: number | null): 
 }
 
 /** "10 to 30 GB", "from 10 GB", "up to 30 GB", or "any size". */
-function gbRange(min: number | null, max: number | null, unit: string): string {
-  if (min != null && max != null && min > 0) return `${gb(min)} to ${gb(max)}${unit}`;
-  if (min != null && min > 0) return `from ${gb(min)}${unit}`;
-  if (max != null) return `up to ${gb(max)}${unit}`;
+function range(min: number | null, max: number | null, write: (n: number) => string, unit: string): string {
+  if (min != null && max != null && min > 0) return `${write(min)} to ${write(max)}${unit}`;
+  if (min != null && min > 0) return `from ${write(min)}${unit}`;
+  if (max != null) return `up to ${write(max)}${unit}`;
   return "any size";
 }
 

@@ -106,6 +106,10 @@ impl Rate {
         Self { per_hour: size }
     }
 
+    pub const fn bytes(self) -> u64 {
+        self.per_hour.bytes()
+    }
+
     /// For a Level's arithmetic, which is in GB per hour.
     #[allow(clippy::cast_precision_loss, reason = "exact to 2^53 bytes, 9 PB")]
     pub fn gb_per_hour(self) -> f64 {
