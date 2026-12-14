@@ -93,10 +93,10 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Waits on #456: the rest
   - Code: `want::available`, `want::available_done`, `CompiledProfile::upgrade_level`
   - Mutated: partly: no test that the comb takes upgrades in turn
-- **3.4** When more than one episode of a season is missing, the season is searched as one, so a season pack can be taken. A show tagged daily is searched one episode at a time, by air date. A show tagged anime is also searched by absolute episode number. A season of it is searched by the show's name alone, so a batch numbered across seasons can be taken.
-  - Tests: `a_season_s_missing_episodes_are_one_search`; `a_season_of_an_anime_is_found_by_name_and_placed_by_absolute_number`
-  - Code: `search_query`, `episode_matcher::match_files`
-  - Mutated: season grouping off; Absolute numbers not matched
+- **3.4** When more than one episode of a season is missing, the season is searched as one, so a season pack can be taken. A show tagged daily is searched one episode at a time, by air date. It takes the release dated that day. When you ask for a show, the web UI offers daily. It is on already for a talk or news show. A show tagged anime is also searched by absolute episode number. A season of it is searched by the show's name alone, so a batch numbered across seasons can be taken.
+  - Tests: `a_season_s_missing_episodes_are_one_search`; `a_season_of_an_anime_is_found_by_name_and_placed_by_absolute_number`; `a_show_added_tagged_daily_is_searched_by_air_date`; `a_daily_show_takes_the_release_dated_its_air_date`; `title_lookup_shows_a_known_titles_stored_tags`; `ui/scripts/daily-tag.test.ts`
+  - Code: `search_query`, `episode_matcher::match_files`, `decide::held`, `dailyBox`
+  - Mutated: season grouping off; Absolute numbers not matched; `decide::held` taking any dated Part for a dated Release; the daily box ignoring `suggested_tags`
 - **3.5** A search you ask for in the web UI or through an agent runs at once, whatever the schedule.
   - Tests: `a_want_goes_from_pending_to_fulfilled`; `want_search_for_a_title_searches_a_held_episode_its_profile_wants_better_than`
   - Code: `Engine::search`, what `want_search` runs
@@ -326,5 +326,5 @@ A pull request that changes a behavior edits its statement here. Under each stat
 - **10.3** There is no usenet. Downloads are torrents through qBittorrent only.
   - Tests: `qbittorrent_is_the_only_download_client`
   - Mutated: a second `impl DownloadClient` beside qBittorrent's
-- **10.7** The web UI asks for every show as an ordinary one. Numbering a talk or news show by air date, or an anime by absolute episode number, is not offered until it works on a real one.
-  - Waits on #466: a real daily show; #465: a real anime
+- **10.7** The web UI does not offer numbering an anime by absolute episode number until it works on a real one. Daily, by air date, is offered (3.4).
+  - Waits on #465: a real anime

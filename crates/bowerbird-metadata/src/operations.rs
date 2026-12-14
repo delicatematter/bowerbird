@@ -253,7 +253,7 @@ pub struct TitleLookupInput {
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct TitleLookupOutput {
     pub title: TitleMetadata,
-    /// What the Classifier makes of it.
+    /// Its Tags: the stored Title's when Bowerbird has it, else what the Classifier makes of it.
     pub tags: Vec<Tag>,
     /// Where its files would go, the placement rule that chose it, and every Media path with a
     /// rule it matches. Null without a Library, or when no Media path takes it.
@@ -278,7 +278,8 @@ pub struct TitleLookup {
 impl Operation for TitleLookup {
     const NAME: &'static str = "title_lookup";
     const DESCRIPTION: &'static str = "Fetch one film or show from the metadata source, \
-        storing nothing: its episodes and release dates, the Tags the Classifier gives it, \
+        storing nothing: its episodes and release dates, its Tags (the stored Title's when \
+        Bowerbird has it, else the Classifier's), \
         the Media path its files would go to and the placement rule that chose it (null when \
         no Media path takes it), those want_add may be given instead, and the \
         Tags its show type suggests. The preview before want_add. Takes title_search's ids \
@@ -301,7 +302,7 @@ impl Operation for TitleLookup {
             OperationError::new(ErrorKind::InvalidInput, "pass tmdb_id, tvdb_id or imdb_id")
         })?;
         let title = self.source.lookup(input.kind, &ids).await?;
-        let tags: Vec<Tag> = classify(title.kind, title.year, &title.facts)
+        let classified: Vec<Tag> = classify(title.kind, title.year, &title.facts)
             .into_iter()
             .collect();
         // Never stored: the Media path choice reads only its Tags.
@@ -317,7 +318,7 @@ impl Operation for TitleLookup {
             never_upgrade: false,
             removed: false,
             needs_pick: false,
-            tags: tags.clone(),
+            tags: classified,
             show_type: title.facts.show_type,
             status: title.status,
             namesakes: None,
@@ -325,7 +326,7 @@ impl Operation for TitleLookup {
         let metadata = title.clone();
         let served = self.served.clone();
         let (library_config, mode) = (self.library_config.clone(), self.mode);
-        let (known, media_path_choice, media_paths, has) = self
+        let (known, media_path_choice, media_paths, tags) = self
             .store
             .call(move |connection| {
                 let mut found = [Found {
@@ -363,7 +364,7 @@ impl Operation for TitleLookup {
             .map(ShowType::suggested_tags)
             .unwrap_or_default()
             .into_iter()
-            .filter(|tag| !has.contains(tag))
+            .filter(|tag| !tags.contains(tag))
             .collect();
         Ok(TitleLookupOutput {
             title,

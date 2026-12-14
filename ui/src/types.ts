@@ -3886,7 +3886,7 @@ export type TitleLookupOutput = {
    * Only offered; pass them to want_add's `tags` or tag_add to take them.
    */
   suggested_tags: Tag[];
-  /** What the Classifier makes of it. */
+  /** Its Tags: the stored Title's when Bowerbird has it, else what the Classifier makes of it. */
   tags: Tag[];
   title: TitleMetadata;
 };

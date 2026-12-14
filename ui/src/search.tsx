@@ -7,6 +7,7 @@ import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 
 import { Dialog } from "./form";
 import { call, type OperationError } from "./api";
 import { MetadataLine } from "./attribution";
+import { Help } from "./help";
 import {
   ErrorBox,
   KindTag,
@@ -19,11 +20,13 @@ import {
   useChoices,
   useLoad,
 } from "./common";
+import { dailyBox } from "./daily-tag";
 import { mediaPathPick } from "./media-path-pick";
 import { ProfileSelect } from "./profile-select";
 import { navigate, useLocation } from "./router";
 import { ScopePicker, ScopePreview, episodesOf } from "./scope";
 import { scopeCounts } from "./scope-adding";
+import { Switch } from "./switch";
 import type {
   ExternalIds,
   PartNumber,
@@ -31,13 +34,22 @@ import type {
   Known,
   Kind,
   Scope,
+  Tag,
   TitleLookupOutput,
   TitleMetadata,
   TitleSearchOutput,
   Want,
   WantMatchOutput,
 } from "./types";
-import { GONE_LABEL, PART_STATE_LABEL, WANT_STATE_LABEL, kindWord, errorWords, isShow } from "./words";
+import {
+  GONE_LABEL,
+  NUMBERING_TAG_HELP,
+  PART_STATE_LABEL,
+  WANT_STATE_LABEL,
+  kindWord,
+  errorWords,
+  isShow,
+} from "./words";
 
 const FOCUS = "bowerbird:focus-search";
 /** #346: the local answer at every key, the metadata source after this pause. */
@@ -88,7 +100,13 @@ type Added = { status: "adding" } | { status: "added"; want: Want } | { status: 
 const failedOf = (added?: Added) => (added?.status === "failed" ? added.error : undefined);
 
 /** The Want is saved even when matching fails: it shows as not matched, and Bowerbird retries. */
-export async function addWant(pick: Pick, profileId?: string, scope?: Scope, mediaPathId?: string): Promise<{ want: Want }> {
+export async function addWant(
+  pick: Pick,
+  profileId?: string,
+  scope?: Scope,
+  mediaPathId?: string,
+  tags?: Tag[],
+): Promise<{ want: Want }> {
   const want = await call<Want>("want_add", {
     kind: pick.kind,
     name: pick.name,
@@ -97,6 +115,7 @@ export async function addWant(pick: Pick, profileId?: string, scope?: Scope, med
     scope: isShow(pick.kind) ? scope : undefined,
     profile_id: profileId,
     media_path_id: mediaPathId,
+    tags,
   });
   // The add may have changed the user's New Want Profile: the next Add dialog must not start on the old one.
   forget("profile_list");
@@ -223,11 +242,11 @@ export function SearchBar() {
     setOpen(true);
     input.current?.focus();
   };
-  const add = (pick: Pick, profileId: string, scope?: Scope, mediaPathId?: string) => {
+  const add = (pick: Pick, profileId: string, scope?: Scope, mediaPathId?: string, tags?: Tag[]) => {
     const key = keyOf(pick);
     if (added[key]?.status === "adding" || added[key]?.status === "added") return;
     setAdded((now) => ({ ...now, [key]: { status: "adding" } }));
-    addWant(pick, profileId, scope, mediaPathId).then(
+    addWant(pick, profileId, scope, mediaPathId, tags).then(
       (done) => {
         setAdded((now) => ({ ...now, [key]: { status: "added", ...done } }));
         closeDialog();
@@ -468,8 +487,8 @@ function FoundFailed(props: { error: OperationError; name: string; year?: number
 /**
  * Adding a Want: the Profile this person used last (else the Library's default), for a show its
  * episodes (`scope` when opened from a season or episode), and the Media path when there is more
- * than one or it is read-only, as `title_lookup` offers them. Enter adds, Escape cancels; closing
- * returns focus to what opened it.
+ * than one or it is read-only, and for a show the `daily` Tag, as `title_lookup` offers them.
+ * Enter adds, Escape cancels; closing returns focus to what opened it.
  */
 export function AddDialog(props: {
   pick: Pick;
@@ -478,14 +497,14 @@ export function AddDialog(props: {
   profileId?: string;
   /** Episodes in the Library, from the Title page. */
   held?: PartNumber[];
-  onAdd: (pick: Pick, profileId: string, scope?: Scope, mediaPathId?: string) => void;
+  onAdd: (pick: Pick, profileId: string, scope?: Scope, mediaPathId?: string, tags?: Tag[]) => void;
   onClose: () => void;
   adding: boolean;
   /** Why the last Add was refused. */
   error?: OperationError;
 }) {
   const { onAdd, onClose, adding, error } = props;
-  // #465 (anime), #466 (daily): each Tag is offered here once it is proved on a real show.
+  // #465: offer `anime` once proved on a real show.
   const { pick } = props;
   const { kind } = pick;
   const show = isShow(kind);
@@ -501,10 +520,12 @@ export function AddDialog(props: {
   const [profile, setProfile] = useState<string | undefined>(props.profileId);
   const [scope, setScope] = useState<Scope>(props.scope ?? { selection: "all", future: true });
   const [media_path, setMediaPath] = useState<string>();
+  const [daily, setDaily] = useState<boolean>();
   const looked = lookup.status === "ready" ? lookup.value : undefined;
   const held = props.held ?? [];
   const episodes = episodesOf(looked?.title.parts ?? [], held);
   const { wanted, skipped } = scopeCounts(scope, episodes);
+  const dailyShow = dailyBox(looked, daily);
   const chosen = profile ?? (choices.status === "ready" ? choices.value.new_want_profile_id : undefined);
   const choice = looked?.media_path_choice;
   const offered = looked && choice ? mediaPathPick(looked.media_paths, choice) : undefined;
@@ -545,7 +566,9 @@ export function AddDialog(props: {
           )
         )
       }
-      onSubmit={() => chosen && onAdd(pick, chosen, show ? scope : undefined, mediaPathId)}
+      onSubmit={() =>
+        chosen && onAdd(pick, chosen, show ? scope : undefined, mediaPathId, show && dailyShow.checked ? ["daily"] : undefined)
+      }
       onClose={onClose}
     >
       <dl className="facts">
@@ -583,6 +606,16 @@ export function AddDialog(props: {
                   )}
                 </>
               )}
+            </dd>
+          </>
+        )}
+        {show && (
+          <>
+            <dt>
+              Daily <Help text={NUMBERING_TAG_HELP.daily} about="Daily" />
+            </dt>
+            <dd>
+              <Switch on={dailyShow.checked} label="Daily" disabled={dailyShow.fixed} onChange={setDaily} />
             </dd>
           </>
         )}

@@ -259,9 +259,9 @@ export function TitlePage(props: { titleId: string; onTab: (lit: LitTab) => void
           )}
           adding={adding.pending}
           error={adding.error}
-          onAdd={(chosen, profileId, scope, mediaPathId) =>
+          onAdd={(chosen, profileId, scope, mediaPathId, tags) =>
             adding.run(
-              () => addWant(chosen, profileId, scope, mediaPathId),
+              () => addWant(chosen, profileId, scope, mediaPathId, tags),
               () => setAsking(undefined),
             )
           }

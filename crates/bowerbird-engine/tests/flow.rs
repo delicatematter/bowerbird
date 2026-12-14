@@ -2089,6 +2089,55 @@ async fn a_show_added_tagged_daily_is_searched_by_air_date() {
     }
 }
 
+/// #466: each episode of a show tagged `daily` is searched by its air date and takes the
+/// Release dated that day, though the stand-in Tracker answers both dates to each search.
+#[tokio::test(start_paused = true)]
+async fn a_daily_show_takes_the_release_dated_its_air_date() {
+    const DATED: [&str; 2] = [
+        "Night.Desk.Tonight.2024.03.02.1080p.WEB-DL-GROUP",
+        "Night.Desk.Tonight.2024.03.01.1080p.WEB-DL-GROUP",
+    ];
+    let h = harness(false);
+    let indexer = FakeFeed::finding(DATED.into_iter().map(release).collect());
+    let protocol: Arc<dyn IndexerProtocol> = indexer.clone();
+    let all = BTreeMap::from([(IndexerId::new("fake"), protocol)]);
+    let engine = h.world.engine_in(
+        h.settings.clone(),
+        Plugins {
+            metadata_source: show_source(
+                ("Night Desk Tonight", 2019, 900_021),
+                ShowStatus::Continuing,
+                &[(1, 1, Some("2024-03-01")), (1, 2, Some("2024-03-02"))],
+            ),
+            indexers: Arc::new(move || all.clone()),
+            ..h.plugins.clone()
+        },
+        common::library_config(&[("shows", h.path("films"))]),
+    );
+    let registry = h.world.registry_with(&h.plugins.profiles, &engine);
+    let context = bowerbird_core::CallContext {
+        caller: bowerbird_core::Caller::User(bowerbird_core::id::UserId::generate()),
+    };
+    let input = serde_json::json!({
+        "kind": "show", "name": "Night Desk Tonight", "year": 2019, "profile_id": "hd",
+        "tags": ["daily"],
+    });
+    registry.call(context, "want_add", input).await.unwrap();
+
+    engine.pace().await;
+    engine.tick().await.unwrap();
+    let mut dates: Vec<Option<String>> =
+        indexer.queries().into_iter().map(|q| q.air_date).collect();
+    dates.sort();
+    assert_eq!(
+        dates,
+        [Some("2024-03-01".into()), Some("2024-03-02".into())]
+    );
+    let mut added: Vec<String> = h.client.added().into_iter().map(|r| r.name).collect();
+    added.sort();
+    assert_eq!(added, [DATED[1], DATED[0]]);
+}
+
 /// One Download of real files under the Harness's directory, read by `HeaderReader`: the
 /// first Job's steps, the cause of its Refusal if any, and the media files' `unchecked`.
 async fn read_and_place(

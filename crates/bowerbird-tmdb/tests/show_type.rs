@@ -203,6 +203,21 @@ async fn title_lookup_takes_ids_as_want_add_does() {
     assert_eq!(nested, flat);
 }
 
+/// #466: a Title Bowerbird has shows its stored Tags, so the add dialog sees `daily` taken.
+#[tokio::test]
+async fn title_lookup_shows_a_known_titles_stored_tags() {
+    let bowerbird = surface().await;
+    let add = json!({"kind": "show", "name": "The Opposition with Jordan Klepper",
+                     "ids": {"tmdb_id": 973606}, "profile_id": "1080p", "tags": ["daily"]});
+    let want = bowerbird.call("want_add", add).await;
+    bowerbird
+        .call("want_match", json!({"want_id": want["id"]}))
+        .await;
+    let preview = bowerbird.lookup(973606).await;
+    assert!(has_tag(&preview["tags"], "daily"), "{}", preview["tags"]);
+    assert_eq!(preview["suggested_tags"], json!([]));
+}
+
 /// #868: `title_refresh` reads nested ids as it reads flat ones; the entry a Title is already
 /// matched to is refused the same way for both.
 #[tokio::test]
