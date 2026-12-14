@@ -10,7 +10,6 @@ bowerbird-cache.workspace = true
 bowerbird-core.workspace = true
 bowerbird-http.workspace = true
 futures.workspace = true
-schemars.workspace = true
 serde.workspace = true
 
 [dev-dependencies]
