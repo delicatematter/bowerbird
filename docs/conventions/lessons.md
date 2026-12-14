@@ -25,7 +25,7 @@ What has bitten us, one line each, and what to do instead. Lessons, not rules: n
 
 - The same rule written twice drifted apart (#676, #648, #643, #700, #707): one function; the server serves the result a page needs.
 - Merged changes left the old word or behaviour in docs and operation descriptions (#458, #605; #1108 left Want states' "for an hour" after the stall limits went to days; #1199's review renamed `refused` to `refusals` and `want_get`'s description kept the old name): the pull request fixes every text it makes false.
-- A #159 statement was rewritten to match faulty code (#651): where code and #159 disagree, file the fault.
+- A #159 statement was rewritten to match faulty code (#651): where code and [`BEHAVIOURS.md`](../../BEHAVIOURS.md) disagree, file the fault.
 
 ## Outside services
 
@@ -40,4 +40,4 @@ What has bitten us, one line each, and what to do instead. Lessons, not rules: n
 - A Media path filter fine on the sample took 72 s at 5,000 Titles (#649), and a new index made the Title page's files walk every live file (#704): a page's queries and every new index go in [`query_plans.rs`](../../crates/bowerbird/src/query_plans.rs), which fails a plan that walks a growing table.
 - Two green pull requests can make main red together: rebase onto current main and run the full gate on the exact tree you push before merging.
 - A check nobody had seen fail reported wrong (#659, #697): show a new check failing on its fault before trusting it. A per-test tracing `set_default` lost a log line whenever another test thread hit its callsite first (#1088): capture through the global subscriber in [`logs.rs`](../../crates/bowerbird/src/logs.rs).
-- Inbound and outbound Webhooks, Profile `except`, MPEG-TS parsers and script helpers no script called took four PRs and about 3,500 lines to delete (#748, #749, #750, #915): build only what #159 or the issue asks for, against a real answer.
+- Inbound and outbound Webhooks, Profile `except`, MPEG-TS parsers and script helpers no script called took four PRs and about 3,500 lines to delete (#748, #749, #750, #915): build only what `BEHAVIOURS.md` or the issue asks for, against a real answer.

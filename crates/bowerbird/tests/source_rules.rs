@@ -1,6 +1,7 @@
 //! Rules about the workspace's own source that clippy cannot state.
 #![allow(clippy::unwrap_used, reason = "a failure should be loud")]
 
+use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -100,6 +101,126 @@ fn no_test_sleeps() {
         slept.is_empty(),
         "wait for a condition or a fake clock instead: {slept:#?}"
     );
+}
+
+/// Every test function in the workspace's crates, by name. A heuristic: any `fn` after
+/// `#[test]` or `#[tokio::test]`, with other attributes or comments between.
+fn test_names() -> BTreeSet<String> {
+    let mut names = BTreeSet::new();
+    for (_, text) in sources(&["src", "tests"]) {
+        let mut attributed = false;
+        let mut open_attribute = 0usize;
+        for line in text.lines().map(str::trim) {
+            if open_attribute > 0 || line.starts_with("#[") {
+                if open_attribute == 0 {
+                    attributed |= line == "#[test]" || line.starts_with("#[tokio::test");
+                }
+                let depth = open_attribute + line.matches('[').count();
+                open_attribute = depth.saturating_sub(line.matches(']').count());
+            } else if let Some(name) = fn_name(line) {
+                if attributed {
+                    names.insert(name.to_owned());
+                }
+                attributed = false;
+            } else if !line.is_empty() && !line.starts_with("//") {
+                attributed = false;
+            }
+        }
+    }
+    names
+}
+
+fn fn_name(line: &str) -> Option<&str> {
+    let rest = line.split_once("fn ")?.1;
+    let end = rest.find(|c: char| !(c.is_alphanumeric() || c == '_'))?;
+    Some(&rest[..end])
+}
+
+/// What is wrong with each statement of BEHAVIOURS.md: none names a test, or a test or
+/// file it names is not in the workspace. A statement no test can hold yet says
+/// `Waits on #<issue>`; a struck one (`- ~~**n.n**`) needs neither.
+fn behaviour_faults(
+    text: &str,
+    tests: &BTreeSet<String>,
+    exists: impl Fn(&str) -> bool,
+) -> Vec<String> {
+    let mut faults = Vec::new();
+    let mut statements: Vec<(String, Vec<&str>)> = Vec::new();
+    for line in text.lines() {
+        if let Some(rest) = line.strip_prefix("- **") {
+            let number = rest.split_once("**").map_or(rest, |(n, _)| n);
+            statements.push((number.to_owned(), Vec::new()));
+        } else if line.starts_with("- ~~**") {
+            statements.push((String::new(), Vec::new()));
+        } else if let (Some(item), Some((_, lines))) =
+            (line.strip_prefix("  - "), statements.last_mut())
+        {
+            lines.push(item);
+        }
+    }
+    let mut seen = BTreeSet::new();
+    for (number, lines) in statements.iter().filter(|(n, _)| !n.is_empty()) {
+        if !seen.insert(number) {
+            faults.push(format!("{number}: numbered twice"));
+        }
+        let waits = lines.iter().any(|line| {
+            line.strip_prefix("Waits on #").is_some_and(|rest| {
+                rest.split(|c: char| !c.is_ascii_digit())
+                    .next()
+                    .is_some_and(|n| !n.is_empty())
+            })
+        });
+        let named: Vec<&str> = lines
+            .iter()
+            .filter_map(|line| line.strip_prefix("Tests: "))
+            .flat_map(|line| line.split('`').skip(1).step_by(2))
+            .collect();
+        if named.is_empty() && !waits {
+            faults.push(format!("{number}: names no test and waits on no issue"));
+        }
+        for name in named {
+            let found = if name.contains('/') {
+                exists(name)
+            } else {
+                tests.contains(name)
+            };
+            if !found {
+                faults.push(format!("{number}: no test `{name}` in the workspace"));
+            }
+        }
+    }
+    faults
+}
+
+/// BEHAVIOURS.md ties each statement to the tests that hold it (#1216).
+#[test]
+fn every_behaviour_names_tests_that_exist() {
+    let workspace = workspace();
+    let text = fs::read_to_string(workspace.join("BEHAVIOURS.md")).unwrap();
+    let faults = behaviour_faults(&text, &test_names(), |path| workspace.join(path).is_file());
+    assert!(faults.is_empty(), "BEHAVIOURS.md: {faults:#?}");
+}
+
+#[test]
+fn behaviour_faults_are_found() {
+    let tests = BTreeSet::from(["a_test".to_owned()]);
+    let text = "- **1.1** Held.\n  - Tests: `a_test`; `ui/x.test.ts`\n\
+        - **1.2** Waits.\n  - Waits on #456: a local run\n\
+        - ~~**1.3** Struck.~~\n\
+        - **1.4** Untested.\n  - Code: `a_test`\n\
+        - **1.5** Renamed.\n  - Tests: `a_tset`\n\
+        - **1.6** No number.\n  - Waits on #\n\
+        - **1.1** Twice.\n  - Tests: `a_test`\n";
+    assert_eq!(
+        behaviour_faults(text, &tests, |path| path == "ui/x.test.ts"),
+        [
+            "1.4: names no test and waits on no issue",
+            "1.5: no test `a_tset` in the workspace",
+            "1.6: names no test and waits on no issue",
+            "1.1: numbered twice",
+        ]
+    );
+    assert!(test_names().contains("behaviour_faults_are_found"));
 }
 
 #[test]
