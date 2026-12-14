@@ -14,7 +14,7 @@ For a worked example, ask for a built-in script's YAML: `{"built_in": "tracker_t
 
 The example is a made-up site with a JSON API and a key. `GET api/torrents?page=1` lists its newest torrents, with the key in an `x-api-key` header. `q` or `imdb` searches. A wrong key answers 401.
 
-A script is one `indexer_script` Config item: a header of data, and the Rhai `source`.
+A script is one `tracker_script` Config item: a header of data, and the Rhai `source`.
 
 <!-- example: script -->
 ```yaml
@@ -139,11 +139,11 @@ The answer, cut to what matters here:
 
 ## 4. Set the Secrets
 
-An Indexer names its Secrets under `indexer.<its id>.`. Any other name is refused. Set them first, so the live test in step 5 can use them. A value is never shown again.
+An Indexer names its Secrets under `tracker.<its id>.`. Any other name is refused. Set them first, so the live test in step 5 can use them. A value is never shown again.
 
 <!-- example: settings_save secrets -->
 ```json
-{"secrets": {"indexer.example.access.api_key": "made-up-key"}}
+{"secrets": {"tracker.example.access.api_key": "made-up-key"}}
 ```
 
 ## 5. Test live, one page
@@ -158,7 +158,7 @@ An Indexer names its Secrets under `indexer.<its id>.`. Any other name is refuse
   "indexer": {
     "script": "example",
     "url": "https://tracker.example/",
-    "access": {"api_key": "indexer.example.access.api_key"}
+    "access": {"api_key": "tracker.example.access.api_key"}
   },
   "feed": true
 }
@@ -180,11 +180,11 @@ Save the script and the Indexer that uses it in one `settings_save`. Both apply 
 <!-- example: settings_save -->
 ```json
 {"config": [
-  {"kind": "indexer_script", "id": "example", "item": SCRIPT},
-  {"kind": "indexer", "id": "example", "item": {
+  {"kind": "tracker_script", "id": "example", "item": SCRIPT},
+  {"kind": "tracker", "id": "example", "item": {
     "script": "example",
     "url": "https://tracker.example/",
-    "access": {"api_key": "indexer.example.access.api_key"}
+    "access": {"api_key": "tracker.example.access.api_key"}
   }}
 ]}
 ```
@@ -216,7 +216,7 @@ The same for a built-in script and an added one. The numbers are in the contract
 | Limit | What happens |
 |---|---|
 | Hosts | A request or link reaches only the header's `hosts` and the host of the Indexer's `url`. A request follows no redirect: the 3xx reaches `parse`. |
-| Secrets | The script sees markers only. An Indexer names only Secrets under `indexer.<its id>.`. |
+| Secrets | The script sees markers only. An Indexer names only Secrets under `tracker.<its id>.`. |
 | Rate limit | Every request, sign-in step and link fetch waits its turn. The Indexer's `rate_limit` wins, else the script's, else `limits.rate_limit`. A `per_day` quota resets at 00:00 UTC. |
 | Pages | A Feed poll reads at most `limits.feed_pages`, a first poll one. A search reads the Indexer's `max_pages`. A live `indexer_test` of an unsaved Indexer reads one. |
 | Sign-ins | At most `limits.sign_ins_per_day` a UTC day. A refused one is not tried again until a person acts (below). |

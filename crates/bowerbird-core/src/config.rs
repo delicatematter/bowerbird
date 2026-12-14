@@ -114,7 +114,7 @@ pub fn foreign_secrets<'a, F: Into<String>>(
         .collect()
 }
 
-/// Ids where one is the other's prefix up to a `.` share Secret names: `indexer.one.access.`
+/// Ids where one is the other's prefix up to a `.` share Secret names: `tracker.one.access.`
 /// is `one`'s and `one.access`'s alike.
 pub fn nests(a: &ConfigItemId, b: &ConfigItemId) -> bool {
     let under = |a: &str, b: &str| a.strip_prefix(b).is_some_and(|rest| rest.starts_with('.'));

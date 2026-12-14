@@ -26,6 +26,7 @@ mod settings_homes;
 #[cfg(test)]
 mod settings_save;
 mod system;
+mod tracker_rename;
 #[cfg(test)]
 mod ui_types;
 #[cfg(test)]
@@ -161,7 +162,7 @@ fn app(
         .unwrap_or(1);
     engine_settings.adopted_calls_per_minute =
         engine_settings.adopted_calls_per_minute.min(metadata_limit);
-    let indexer_settings: bowerbird_engine::IndexerSettings = settings.section()?;
+    let indexer_settings: bowerbird_engine::TrackerSettings = settings.section()?;
     bowerbird_import::register(
         &mut registry,
         &http,
@@ -173,7 +174,7 @@ fn app(
     let indexer_scripts = bowerbird_indexers::IndexerScripts::new(
         config.kind_validated(bowerbird_indexers::validate_indexer_script(&scripts))?,
     );
-    let indexers = config.kind_validated::<bowerbird_indexers::Indexer>(
+    let indexers = config.kind_validated::<bowerbird_indexers::Tracker>(
         bowerbird_indexers::validate_indexer(indexer_scripts.clone()),
     )?;
     let built = Arc::new(bowerbird_indexers::Indexers::new(
@@ -397,6 +398,8 @@ async fn run() -> anyhow::Result<Exit> {
     };
     // Before any Secret is in memory.
     bowerbird_secrets::forbid_core_dumps().context("turning core dumps off")?;
+    let renaming = folders.clone();
+    let renamed = tokio::task::spawn_blocking(move || tracker_rename::run(&renaming)).await??;
     let opening = folders.clone();
     let secrets =
         tokio::task::spawn_blocking(move || Secrets::open(&opening.key, &opening.secrets))
@@ -410,6 +413,7 @@ async fn run() -> anyhow::Result<Exit> {
     // Lives until `run` returns: dropping it flushes pending error reports.
     let observability = Observability::init(&observability, &secrets)?;
     secrets.log_opened();
+    renamed.log();
     let with = secrets.clone();
     // After logging is up: the Config load warns of each item it leaves out.
     let App {

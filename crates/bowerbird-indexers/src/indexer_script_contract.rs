@@ -1,7 +1,7 @@
 //! `indexer_script_contract`: what an agent writes an Indexer script against, built from
 //! the tables and constants the host enforces, so it cannot drift from them.
 
-use bowerbird_core::id::IndexerScriptId;
+use bowerbird_core::id::TrackerScriptId;
 use bowerbird_core::{CallContext, ErrorKind, Operation, OperationError};
 use bowerbird_http::RateLimit;
 use bowerbird_script::ScriptLimits;
@@ -10,16 +10,16 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::host_functions::{FAILURES, HOST_FUNCTIONS, REGEX_BYTES, UNTYPED_ERROR};
-use crate::indexer::{MAX_PAGES, default_max_pages};
-use crate::indexer_script::{BUILT_IN, FUNCTIONS, IndexerScript, read_schema};
 use crate::sign_in::{SIGN_IN_STEPS, SIGN_INS_PER_DAY};
+use crate::tracker::{MAX_PAGES, default_max_pages};
+use crate::tracker_script::{BUILT_IN, FUNCTIONS, TrackerScript, read_schema};
 
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct IndexerScriptContractInput {
     /// A built-in script whose YAML to include in `built_in`, e.g. `tracker_three`. Unset: none.
     #[serde(default)]
-    pub built_in: Option<IndexerScriptId>,
+    pub built_in: Option<TrackerScriptId>,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -35,7 +35,7 @@ pub struct IndexerScriptContractOutput {
     /// What any other error makes the Indexer read.
     pub other_errors: String,
     pub limits: ScriptContractLimits,
-    /// The JSON Schema of an `indexer_script` Config item: the header, and the Rhai
+    /// The JSON Schema of a `tracker_script` Config item: the header, and the Rhai
     /// `source` defining the functions.
     pub header: Value,
     /// The scripts Bowerbird ships, as worked examples.
@@ -104,11 +104,11 @@ pub struct ScriptContractLimits {
 
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct ScriptContractBuiltIn {
-    pub id: IndexerScriptId,
+    pub id: TrackerScriptId,
     pub name: Option<String>,
     /// Of `yaml`.
     pub bytes: usize,
-    /// As shipped, an `indexer_script` Config item; only for the one asked for in
+    /// As shipped, a `tracker_script` Config item; only for the one asked for in
     /// `built_in`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub yaml: Option<&'static str>,
@@ -122,7 +122,7 @@ pub struct IndexerScriptContract {
 
 impl Operation for IndexerScriptContract {
     const NAME: &'static str = "indexer_script_contract";
-    const DESCRIPTION: &'static str = "What an Indexer script is written against, for adding one for a site Bowerbird ships no script for: the functions a script defines (when each is called, when it is required, the JSON Schema of its one input and of what it returns), the host functions it can call, the failures it throws and what each makes the Indexer read, the limits Bowerbird holds every script to, and the JSON Schema of an `indexer_script` Config item (`header`). `built_in` lists the scripts Bowerbird ships; name one in the input's `built_in` to get its YAML as a worked example. A script is saved with settings_save as an `indexer_script` Config item, and an Indexer names it in `script`.";
+    const DESCRIPTION: &'static str = "What an Indexer script is written against, for adding one for a site Bowerbird ships no script for: the functions a script defines (when each is called, when it is required, the JSON Schema of its one input and of what it returns), the host functions it can call, the failures it throws and what each makes the Indexer read, the limits Bowerbird holds every script to, and the JSON Schema of a `tracker_script` Config item (`header`). `built_in` lists the scripts Bowerbird ships; name one in the input's `built_in` to get its YAML as a worked example. A script is saved with settings_save as a `tracker_script` Config item, and an Indexer names it in `script`.";
     const READ_ONLY: bool = true;
     type Input = IndexerScriptContractInput;
     type Output = IndexerScriptContractOutput;
@@ -139,7 +139,7 @@ impl Operation for IndexerScriptContract {
 impl IndexerScriptContract {
     fn contract(
         &self,
-        asked: Option<&IndexerScriptId>,
+        asked: Option<&TrackerScriptId>,
     ) -> Result<IndexerScriptContractOutput, OperationError> {
         let built_in = built_in_scripts(asked)?;
         let script = self.script_limits.clone();
@@ -186,14 +186,14 @@ impl IndexerScriptContract {
                 selector_bytes: crate::html::MAX_SELECTOR,
                 regex_bytes: REGEX_BYTES,
             },
-            header: read_schema::<IndexerScript>(),
+            header: read_schema::<TrackerScript>(),
             built_in,
         })
     }
 }
 
 fn built_in_scripts(
-    asked: Option<&IndexerScriptId>,
+    asked: Option<&TrackerScriptId>,
 ) -> Result<Vec<ScriptContractBuiltIn>, OperationError> {
     if let Some(id) = asked
         && !BUILT_IN
@@ -206,10 +206,10 @@ fn built_in_scripts(
                 .with_hint(format!("the built-in scripts: {}", ids.join(", "))),
         );
     }
-    let built_in = crate::indexer_script::built_in();
+    let built_in = crate::tracker_script::built_in();
     let scripts = BUILT_IN.iter().map(|&(id, yaml)| ScriptContractBuiltIn {
-        id: IndexerScriptId::new(id),
-        name: (built_in.get(&IndexerScriptId::new(id))).and_then(|script| script.name.clone()),
+        id: TrackerScriptId::new(id),
+        name: (built_in.get(&TrackerScriptId::new(id))).and_then(|script| script.name.clone()),
         bytes: yaml.len(),
         yaml: asked
             .is_some_and(|asked| asked.as_str() == id)
@@ -240,7 +240,7 @@ mod tests {
             script_limits: ScriptLimits::default(),
             feed_pages: 10,
         };
-        operation.contract(asked.map(IndexerScriptId::new).as_ref())
+        operation.contract(asked.map(TrackerScriptId::new).as_ref())
     }
 
     /// `name` and its parameter count from `name(a: A, b: B) -> R` or a property's
@@ -329,7 +329,7 @@ mod tests {
             assert_eq!(function.input, input, "{name}");
             assert_eq!(function.output, output, "{name}");
         }
-        assert_eq!(served.header, read_schema::<IndexerScript>());
+        assert_eq!(served.header, read_schema::<TrackerScript>());
     }
 
     #[test]

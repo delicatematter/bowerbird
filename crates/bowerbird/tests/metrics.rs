@@ -75,13 +75,13 @@ async fn a_small_run_scrapes_every_new_name_with_a_true_value() {
     let library = json!({"kind": "library", "id": "library", "item": {
         "media_paths": [{"id": "films", "path": media, "placement": [{"kind": "film"}]}],
     }});
-    let indexer = json!({"kind": "indexer", "id": "one", "item": {
+    let indexer = json!({"kind": "tracker", "id": "one", "item": {
         "script": "tracker_one",
         "url": "http://127.0.0.1:1/",
-        "access": {"api_key": "indexer.one.access.api_key"},
+        "access": {"api_key": "tracker.one.access.api_key"},
         "rate_limit": {"per_minute": 60, "burst": 5, "per_day": 100},
     }});
-    let secrets = json!({"indexer.one.access.api_key": "dummy"});
+    let secrets = json!({"tracker.one.access.api_key": "dummy"});
     let (status, answer) = client
         .call(
             "settings_save",

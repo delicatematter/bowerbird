@@ -75,7 +75,7 @@ mod tests {
     #[test]
     fn names_are_a_safe_file_stem() {
         for good in [
-            "indexer.one.access.api_key",
+            "tracker.one.access.api_key",
             "qbittorrent.password",
             "a",
             "0-x",

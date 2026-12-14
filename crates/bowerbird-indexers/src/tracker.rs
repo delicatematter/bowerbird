@@ -1,16 +1,16 @@
 use std::collections::BTreeMap;
 
-use bowerbird_core::id::{IndexerId, IndexerScriptId};
+use bowerbird_core::id::{IndexerId, TrackerScriptId};
 use bowerbird_core::{ConfigKind, ValidationError, url_field};
 use bowerbird_http::RateLimit;
 use bowerbird_secrets::SecretName;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-/// An Indexer, defined in `config/indexers/<id>.yaml`.
+/// A Tracker, defined in `config/trackers/<id>.yaml`.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct Indexer {
+pub struct Tracker {
     /// The site's address.
     ///
     /// Bowerbird may always reach this host, as well as the hosts its script lists.
@@ -18,7 +18,7 @@ pub struct Indexer {
     /// The script that talks to this site.
     ///
     /// A built-in one or one of your own.
-    pub script: IndexerScriptId,
+    pub script: TrackerScriptId,
     /// The keys or passwords this site needs.
     ///
     /// Each under the name its script gives it, like `api_key`. Each is kept as a Secret, and the
@@ -59,9 +59,9 @@ pub(crate) fn default_max_pages() -> u32 {
     3
 }
 
-impl ConfigKind for Indexer {
-    const KEY: &'static str = "indexer";
-    const FOLDER: &'static str = "indexers";
+impl ConfigKind for Tracker {
+    const KEY: &'static str = "tracker";
+    const FOLDER: &'static str = "trackers";
     type Id = IndexerId;
 
     fn validate(&self) -> Vec<ValidationError> {

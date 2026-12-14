@@ -18,8 +18,10 @@ impl From<SaveError> for OperationError {
         match error {
             SaveError::Conflict => Self::new(ErrorKind::Conflict, error.to_string())
                 .with_hint("read settings_get again and save once more"),
-            SaveError::File(_) => Self::new(ErrorKind::Unavailable, error.to_string())
-                .with_hint("fix settings.yaml in the state folder"),
+            SaveError::File(_) | SaveError::BothSections { .. } => {
+                Self::new(ErrorKind::Unavailable, error.to_string())
+                    .with_hint("fix settings.yaml in the state folder")
+            }
             SaveError::Io { .. } => Self::new(ErrorKind::Unavailable, error.to_string())
                 .with_hint("check that the state folder exists and is writable"),
             SaveError::Serialize(_) | SaveError::Poisoned => {

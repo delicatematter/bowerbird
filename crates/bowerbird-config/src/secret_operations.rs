@@ -17,7 +17,7 @@ use crate::secret_fields::secret_fields;
 /// What names a Secret.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
 pub struct SecretUse {
-    /// A Config kind (`indexer`), `settings`, or what Bowerbird keeps itself (`session`).
+    /// A Config kind (`tracker`), `settings`, or what Bowerbird keeps itself (`session`).
     pub by: String,
     /// The Config item.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -178,11 +178,11 @@ mod tests {
     #[test]
     fn a_use_reads_as_what_and_where() {
         let item = SecretUse {
-            by: "indexer".to_owned(),
+            by: "tracker".to_owned(),
             id: Some(ConfigItemId::try_new("one").unwrap()),
             field: Some("access.api_key".to_owned()),
         };
-        assert_eq!(item.to_string(), "indexer one access.api_key");
+        assert_eq!(item.to_string(), "tracker one access.api_key");
         let own = SecretUse {
             by: "session".to_owned(),
             id: None,

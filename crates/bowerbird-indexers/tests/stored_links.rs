@@ -11,11 +11,11 @@ use axum::Router;
 use axum::extract::{Path, RawQuery, State};
 use axum::http::StatusCode;
 use axum::routing::get;
-use bowerbird_core::id::{IndexerId, IndexerScriptId, UserId};
+use bowerbird_core::id::{IndexerId, TrackerScriptId, UserId};
 use bowerbird_core::plugin::{DropReason, FetchedLink, IndexerProtocol};
 use bowerbird_core::{CallContext, Caller, EventBus, Registry};
 use bowerbird_http::HttpClient;
-use bowerbird_indexers::{Indexer, IndexerScript, IndexerScripts, Indexers, TABLES};
+use bowerbird_indexers::{IndexerScripts, Indexers, TABLES, Tracker, TrackerScript};
 use bowerbird_script::{ScriptHost, ScriptLimits};
 use bowerbird_secrets::{Plaintext, SecretName};
 use bowerbird_store::Store;
@@ -89,13 +89,13 @@ async fn a_key_under_an_unlisted_name_is_never_stored_and_a_path_key_is_marked()
         .set(name, Plaintext::new(KEY.to_owned()))
         .await
         .unwrap();
-    let indexer: Indexer = serde_json::from_value(json!({
+    let indexer: Tracker = serde_json::from_value(json!({
         "script": "site", "url": url, "max_pages": 1,
         "rate_limit": {"per_minute": 6000, "burst": 100},
         "access": {"api_key": "key"},
     }))
     .unwrap();
-    let script: IndexerScript = serde_saphyr::from_str(SCRIPT).unwrap();
+    let script: TrackerScript = serde_saphyr::from_str(SCRIPT).unwrap();
     let config = watch::channel(Arc::new(BTreeMap::from([(
         IndexerId::new("site"),
         indexer,
@@ -103,7 +103,7 @@ async fn a_key_under_an_unlisted_name_is_never_stored_and_a_path_key_is_marked()
     .1;
     let scripts = IndexerScripts::new(
         watch::channel(Arc::new(BTreeMap::from([(
-            IndexerScriptId::new("site"),
+            TrackerScriptId::new("site"),
             script,
         )])))
         .1,

@@ -13,14 +13,14 @@ use axum::middleware::{self, Next};
 use axum::response::Response;
 use axum::routing::get;
 use bowerbird_core::id::UserId;
-use bowerbird_core::id::{IndexerId, IndexerScriptId, ReleaseId};
+use bowerbird_core::id::{IndexerId, ReleaseId, TrackerScriptId};
 use bowerbird_core::plugin::{DropReason, FailingCause, FetchedLink, IndexerProtocol, SearchQuery};
 use bowerbird_core::{
     Access, CallContext, Caller, ErrorKind, EventBus, ExternalIds, Kind, OperationError, Registry,
 };
 use bowerbird_http::HttpClient;
 use bowerbird_indexers::{
-    Contract, Hosts, Indexer, IndexerScript, IndexerScripts, Indexers, Listing, SiteText, TABLES,
+    Contract, Hosts, IndexerScripts, Indexers, Listing, SiteText, TABLES, Tracker, TrackerScript,
 };
 use bowerbird_script::{ScriptHost, ScriptLimits};
 use bowerbird_secrets::{Plaintext, SecretName};
@@ -242,7 +242,7 @@ impl Run {
         let (dir, secrets) = bowerbird_secrets::testing::secrets();
         for (name, value) in [
             ("key", KEY),
-            ("indexer.draft.key", KEY),
+            ("tracker.draft.key", KEY),
             ("username", "ada"),
             ("password", "correct horse"),
         ] {
@@ -253,12 +253,12 @@ impl Run {
         let secret = |name: &str| json!(name);
         let mut host = ScriptHost::new(ScriptLimits::default());
         bowerbird_indexers::register_host_functions(host.engine_mut());
-        let configured: BTreeMap<IndexerScriptId, IndexerScript> = [("public-json", PUBLIC_JSON)]
+        let configured: BTreeMap<TrackerScriptId, TrackerScript> = [("public-json", PUBLIC_JSON)]
             .iter()
             .chain(scripts)
             .map(|(id, yaml)| {
                 (
-                    IndexerScriptId::new(*id),
+                    TrackerScriptId::new(*id),
                     serde_saphyr::from_str(yaml).unwrap(),
                 )
             })
@@ -274,7 +274,7 @@ impl Run {
             ("challenged", "other", &form),
             ("tokened", "token", &form),
         ] {
-            let indexer: Indexer = serde_json::from_value(json!({
+            let indexer: Tracker = serde_json::from_value(json!({
                 "script": script,
                 "url": url,
                 "max_pages": 2,
@@ -810,10 +810,10 @@ async fn a_page_failing_the_contract_fails_closed_with_its_reason() {
 /// field and the value, and `indexer_response` keeps the response to repair it from.
 #[tokio::test]
 async fn a_broken_script_names_the_field_and_value() {
-    let public: IndexerScript = serde_saphyr::from_str(PUBLIC_JSON).unwrap();
+    let public: TrackerScript = serde_saphyr::from_str(PUBLIC_JSON).unwrap();
     let yaml = |source: String| {
         // JSON is YAML.
-        serde_json::to_string(&IndexerScript {
+        serde_json::to_string(&TrackerScript {
             source,
             ..public.clone()
         })
@@ -1223,7 +1223,7 @@ fn unsaved(run: &Run, more: Value) -> Value {
 }
 
 fn script(yaml: &str) -> Value {
-    serde_json::to_value(serde_saphyr::from_str::<IndexerScript>(yaml).unwrap()).unwrap()
+    serde_json::to_value(serde_saphyr::from_str::<TrackerScript>(yaml).unwrap()).unwrap()
 }
 
 /// The site always offers a next search page; one turn per 200 ms with no burst.
@@ -1299,7 +1299,7 @@ async fn an_unsaved_script_whose_hosts_omit_the_site_fails_before_sending() {
     assert_eq!(run.arrived.load(Ordering::SeqCst), 0);
 }
 
-/// `key` is set but another's; `indexer.draft.key` is its own.
+/// `key` is set but another's; `tracker.draft.key` is its own.
 #[tokio::test]
 async fn an_unsaved_indexer_names_only_secrets_under_its_own_id() {
     let run = Run::new(&[]).await;
@@ -1316,18 +1316,18 @@ async fn an_unsaved_indexer_names_only_secrets_under_its_own_id() {
         refused["errors"],
         json!([{
             "field": "indexer.access.api_key",
-            "message": "Secret key is not this item's: name one under indexer.draft.",
+            "message": "Secret key is not this item's: name one under tracker.draft.",
         }])
     );
     let unset = run
-        .call("indexer_test", keyed("indexer.draft.unset"))
+        .call("indexer_test", keyed("tracker.draft.unset"))
         .await
         .unwrap_err();
     assert!(unset.message.contains("is not set"), "{unset:?}");
     assert_eq!(run.arrived.load(Ordering::SeqCst), 0);
 
     let page = run
-        .call("indexer_test", keyed("indexer.draft.key"))
+        .call("indexer_test", keyed("tracker.draft.key"))
         .await
         .unwrap();
     assert_eq!(page["releases"].as_array().unwrap().len(), 1, "{page}");

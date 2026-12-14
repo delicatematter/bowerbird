@@ -727,12 +727,12 @@ async fn a_newer_build_reads_every_kept_row() {
     assert_eq!(
         items,
         [
-            "indexer/one",
-            "indexer/example",
-            "indexer_script/example",
             "jellyfin_sink/home",
             "library/library",
             "profile/kept-hd",
+            "tracker/one",
+            "tracker/example",
+            "tracker_script/example",
         ],
         "Config items; the old build's webhook_sinks/hook.yaml is dropped at load (#915)"
     );
@@ -803,4 +803,156 @@ async fn a_newer_build_reads_every_kept_row() {
         unread.is_empty(),
         "rows this build cannot read: {unread:#?}"
     );
+}
+
+/// The copy's `settings.yaml` with the old build's `indexers` section.
+fn with_old_comb(dir: &Path) {
+    let settings = dir.join("state/settings.yaml");
+    let mut yaml = std::fs::read_to_string(&settings).unwrap();
+    yaml.push_str("indexers:\n  comb_per_hour: 2\n");
+    std::fs::write(&settings, yaml).unwrap();
+}
+
+/// Each file of Config, `settings.yaml` and the Secrets, by path.
+fn kept_files(dir: &Path) -> Vec<(PathBuf, Vec<u8>)> {
+    fn walk(path: &Path, found: &mut Vec<(PathBuf, Vec<u8>)>) {
+        if path.is_dir() {
+            for entry in std::fs::read_dir(path).unwrap() {
+                walk(&entry.unwrap().path(), found);
+            }
+        } else if path.exists() {
+            found.push((path.to_owned(), std::fs::read(path).unwrap()));
+        }
+    }
+    let mut found = Vec::new();
+    for path in ["state/config", "state/settings.yaml", "secrets"] {
+        walk(&dir.join(path), &mut found);
+    }
+    found.sort();
+    found
+}
+
+/// #1224: starts on `dir`, which then holds the old build's Indexers as Trackers alone, each
+/// loaded with its Secrets.
+async fn starts_with_trackers(dir: &Path) {
+    let log = Arc::new(Mutex::new(Vec::new()));
+    let bowerbird = started(dir, &log).await;
+    for old in ["state/config/indexers", "state/config/indexer_scripts"] {
+        assert!(!dir.join(old).exists(), "{old} is left");
+    }
+    let old_secrets: Vec<String> = std::fs::read_dir(dir.join("secrets"))
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .filter(|name| name.starts_with("indexer."))
+        .collect();
+    assert_eq!(old_secrets, Vec::<String>::new(), "old Secret files");
+
+    let config = bowerbird.call("config_list", json!({})).await;
+    let mut trackers = Vec::new();
+    for kind in config["kinds"].as_array().unwrap() {
+        let name = kind["kind"].as_str().unwrap();
+        for item in kind["items"].as_array().unwrap() {
+            if name.starts_with("tracker") {
+                assert_eq!(item["errors"], json!([]), "Config: {item}");
+                trackers.push(format!("{name}/{}", item["id"].as_str().unwrap()));
+            }
+        }
+    }
+    trackers.sort();
+    assert_eq!(
+        trackers,
+        ["tracker/one", "tracker/example", "tracker_script/example"],
+        "Trackers in Config"
+    );
+
+    let secrets = bowerbird.call("secret_list", json!({})).await;
+    let names: BTreeSet<&str> = secrets["secrets"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|secret| secret["name"].as_str().unwrap())
+        .collect();
+    for name in [
+        "tracker.one.access.api_key",
+        "tracker.example.access.username",
+        "tracker.example.access.password",
+    ] {
+        assert!(names.contains(name), "{name} in {secrets}");
+    }
+
+    let settings = bowerbird.call("settings_get", json!({})).await;
+    assert_eq!(
+        settings["values"]["trackers"]["comb_per_hour"],
+        json!(2.0),
+        "{settings}"
+    );
+}
+
+#[tokio::test]
+async fn the_first_start_renames_indexers_to_trackers_once() {
+    let dir = fixture_copy();
+    with_old_comb(dir.path());
+    starts_with_trackers(dir.path()).await;
+    let renamed = kept_files(dir.path());
+    starts_with_trackers(dir.path()).await;
+    assert!(
+        kept_files(dir.path()) == renamed,
+        "a second start changed a file"
+    );
+}
+
+/// A start that stopped after renaming the Secrets is finished by the next.
+#[tokio::test]
+async fn a_start_after_only_the_secrets_were_renamed_ends_up_the_same() {
+    let dir = fixture_copy();
+    with_old_comb(dir.path());
+    let secrets = dir.path().join("secrets");
+    for entry in std::fs::read_dir(&secrets).unwrap() {
+        let path = entry.unwrap().path();
+        let name = path.file_name().unwrap().to_string_lossy().into_owned();
+        if let Some(rest) = name.strip_prefix("indexer.") {
+            std::fs::rename(&path, secrets.join(format!("tracker.{rest}"))).unwrap();
+        }
+    }
+    starts_with_trackers(dir.path()).await;
+}
+
+#[tokio::test]
+async fn an_old_and_a_new_tracker_of_one_id_stop_the_start_naming_both() {
+    let dir = fixture_copy();
+    let trackers = dir.path().join("state/config/trackers");
+    std::fs::create_dir_all(&trackers).unwrap();
+    std::fs::write(
+        trackers.join("one.yaml"),
+        "script: tracker_one\nurl: http://127.0.0.1:9/\n",
+    )
+    .unwrap();
+    let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_bowerbird"));
+    for folder in common::FOLDERS {
+        command
+            .arg(format!("--{folder}-folder"))
+            .arg(dir.path().join(folder));
+    }
+    let mut child = command
+        .env("BOWERBIRD_SERVE__LISTEN", "127.0.0.1:0")
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut stderr = child.stderr.take().unwrap();
+    let (sent, read) = std::sync::mpsc::channel();
+    // Until the pipe closes, which is when the process exits.
+    std::thread::spawn(move || {
+        let mut text = String::new();
+        let _ = std::io::Read::read_to_string(&mut stderr, &mut text);
+        let _ = sent.send(text);
+    });
+    let Ok(stderr) = read.recv_timeout(std::time::Duration::from_secs(20)) else {
+        child.kill().unwrap();
+        panic!("Bowerbird started with both files");
+    };
+    assert!(!child.wait().unwrap().success(), "{stderr}");
+    for path in ["config/indexers/one.yaml", "config/trackers/one.yaml"] {
+        assert!(stderr.contains(path), "{path} named in: {stderr}");
+    }
 }

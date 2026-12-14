@@ -602,8 +602,8 @@ export const SCHEDULE_WORDS: Record<ScheduleName, string> = {
 
 /** `many`: the vocabulary's name, plural. `one`: one item, as in "the Jellyfin server jellyfin". */
 const CONFIG_KIND_WORDS: Record<string, { many: string; one: string }> = {
-  indexer: { many: "Indexers", one: "indexer" },
-  indexer_script: { many: "Indexer scripts", one: "indexer script" },
+  tracker: { many: "Indexers", one: "indexer" },
+  tracker_script: { many: "Indexer scripts", one: "indexer script" },
   profile: { many: "Profiles", one: "Profile" },
   library: { many: "Library", one: "Library" },
   jellyfin_sink: { many: "Jellyfin sinks", one: "Jellyfin server" },

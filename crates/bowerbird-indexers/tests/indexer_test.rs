@@ -7,10 +7,10 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
 
-use bowerbird_core::id::{IndexerId, IndexerScriptId, UserId};
+use bowerbird_core::id::{IndexerId, TrackerScriptId, UserId};
 use bowerbird_core::{CallContext, Caller, EventBus, Registry};
 use bowerbird_http::HttpClient;
-use bowerbird_indexers::{Indexer, IndexerScript, IndexerScripts, Indexers, TABLES, built_in};
+use bowerbird_indexers::{IndexerScripts, Indexers, TABLES, Tracker, TrackerScript, built_in};
 use bowerbird_script::{ScriptHost, ScriptLimits};
 use bowerbird_store::Store;
 use serde_json::{Value, json};
@@ -21,13 +21,13 @@ use tokio::sync::watch;
 /// they publish on.
 fn registry() -> (Registry, EventBus, TempDir) {
     let dir = tempfile::tempdir().unwrap();
-    let indexer: Indexer = serde_json::from_value(json!({
+    let indexer: Tracker = serde_json::from_value(json!({
         "script": "tracker_three", "url": "https://tracker-three.example/",
     }))
     .unwrap();
     let mut host = ScriptHost::new(ScriptLimits::default());
     bowerbird_indexers::register_host_functions(host.engine_mut());
-    let none: BTreeMap<IndexerScriptId, IndexerScript> = BTreeMap::new();
+    let none: BTreeMap<TrackerScriptId, TrackerScript> = BTreeMap::new();
     let indexers = Indexers::new(
         watch::channel(Arc::new(BTreeMap::from([(IndexerId::new("alpha"), indexer)]))).1,
         IndexerScripts::new(watch::channel(Arc::new(none)).1),

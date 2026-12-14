@@ -12,7 +12,7 @@ mod secret_operations;
 
 pub use config::{
     Change, Config, ConfigError, Item, ItemError, ItemSecret, KindItems, KindReceiver, Saved,
-    Written, rewrite_before_load,
+    Written, move_before_load, rewrite_before_load,
 };
 pub use operations::{register, register_save};
 pub use secret_operations::{SecretEntry, SecretListOutput, SecretUse};

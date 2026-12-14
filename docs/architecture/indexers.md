@@ -1,7 +1,7 @@
 # Indexers
 
 ### An Indexer is a script, and nothing else ([#532](https://github.com/delicatematter/bowerbird/issues/532))
-**Chose:** the `indexer` kind lives in `bowerbird-indexers` and names its `script`; there is no protocol choice. A file still carrying `protocol`, `api_key` or `categories` is refused as an unknown field.
+**Chose:** the `tracker` kind lives in `bowerbird-indexers` and names its `script`; there is no protocol choice. A file still carrying `protocol`, `api_key` or `categories` is refused as an unknown field.
 **Over:** keeping Torznab beside scripts for Prowlarr and Jackett; the kind in core.
 **Because:** Torznab is itself a script, and an agent adds a script for any other site (#917). A second protocol costs a crate, fields hidden per protocol in Settings, and checks that each protocol's fields stay off the other. Core cannot name a `Secret` or a `RateLimit` without depending on settings and the HTTP client.
 **Revisit if:** a site's answers cannot be described by a script.
@@ -157,7 +157,7 @@
 **Revisit if:** a recorded test must prove a host the Indexer's `url` alone allows.
 
 ### `indexer_test` calls a site live for an unsaved Indexer under its id's limits ([#918](https://github.com/delicatematter/bowerbird/issues/918))
-**Chose:** an unsaved `indexer` or `script` runs under `indexer_id`'s Rate limit, quota and Sign-in hold, and names only Secrets under `indexer.<indexer_id>.`. With no saved Indexer of that id, its `rate_limit`, else the script's, stays set on the id.
+**Chose:** an unsaved `indexer` or `script` runs under `indexer_id`'s Rate limit, quota and Sign-in hold, and names only Secrets under `tracker.<indexer_id>.`. With no saved Indexer of that id, its `rate_limit`, else the script's, stays set on the id.
 **Over:** a throwaway Rate limit per call; letting an unsaved item name any Secret.
 **Because:** invariant 4: a limit made per call would grant a fresh burst on every call. An Indexer saved later under that id inherits its count. Naming another item's Secret would send it to an address the caller picked, which Config already refuses (#854).
 **Revisit if:** agents test many throwaway ids and the leftover limits clutter `rate_limit_keys`.

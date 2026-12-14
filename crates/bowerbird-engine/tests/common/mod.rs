@@ -24,7 +24,7 @@ use bowerbird_core::{
     Profile, Registry, Release, Revision, Scope, Storage, Want, Warning, WarningKind,
 };
 use bowerbird_engine::{
-    DownloadSettings, Engine, EngineSettings, IndexerSettings, Indexers, Job, Plugins, StepResult,
+    DownloadSettings, Engine, EngineSettings, Indexers, Job, Plugins, StepResult, TrackerSettings,
 };
 use bowerbird_library::media_file::{self, NewMediaFile};
 use bowerbird_library::{LibraryConfig, media_path_storage};
@@ -41,7 +41,7 @@ pub struct World {
     pub client: Arc<FakeDownloadClient>,
     pub placer: Arc<FakePlacer>,
     pub library_config: LibraryConfig,
-    pub indexer_settings: IndexerSettings,
+    pub indexer_settings: TrackerSettings,
 }
 
 impl World {
@@ -72,7 +72,7 @@ impl World {
             client: Arc::new(FakeDownloadClient::default()),
             placer: Arc::new(FakePlacer::default()),
             library_config,
-            indexer_settings: IndexerSettings::default(),
+            indexer_settings: TrackerSettings::default(),
         }
     }
 

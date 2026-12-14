@@ -147,7 +147,7 @@ pub struct SettingsSaveInput {
     #[serde(default)]
     pub config: Vec<Change>,
     /// Secrets to set, by name: lower case letters, digits, `.`, `_` and `-`, e.g.
-    /// `indexer.one.access.api_key`. Trailing line endings are dropped; never shown again.
+    /// `tracker.one.access.api_key`. Trailing line endings are dropped; never shown again.
     #[serde(default)]
     #[schemars(extend("writeOnly" = true))]
     pub secrets: BTreeMap<SecretName, Plaintext>,

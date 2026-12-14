@@ -39,7 +39,7 @@ export function Indexers() {
   const listed = useLoad("indexer_list", () => call<IndexerListOutput>("indexer_list"), indexerChanged);
   const configured = useLoad(
     "config_list:indexer",
-    () => call<ConfigListOutput>("config_list", { kind: "indexer" }),
+    () => call<ConfigListOutput>("config_list", { kind: "tracker" }),
     configApplied,
   );
   const feeds = useLoad(
@@ -57,7 +57,7 @@ export function Indexers() {
   const saved = configured.value.kinds[0]?.items ?? [];
   const items = [
     ...saved.map((item) => ({ id: item.id, item: item.item })),
-    ...Object.values(draft.items).filter((d) => d.kind === "indexer"),
+    ...Object.values(draft.items).filter((d) => d.kind === "tracker"),
   ];
   const taken = new Set(items.flatMap(({ id, item }) => [id, at(item, "script")]));
   const offered = scripts.filter((script) => script.name && !taken.has(script.id));
@@ -72,7 +72,7 @@ export function Indexers() {
   return (
     <section>
       <ConfigKind
-        kind="indexer"
+        kind="tracker"
         page
         count={
           saved.length > 0 && (
@@ -92,7 +92,7 @@ export function Indexers() {
               <li key={script.id}>
                 {script.name}
                 {script.origin !== "builtin" && <Origin script={script} />}
-                <button type="button" aria-label={`Add ${script.name}`} onClick={() => draft.setItem("indexer", script.id, newIndexer(script), undefined)}>
+                <button type="button" aria-label={`Add ${script.name}`} onClick={() => draft.setItem("tracker", script.id, newIndexer(script), undefined)}>
                   Add
                 </button>
               </li>
@@ -101,7 +101,7 @@ export function Indexers() {
         </>
       )}
       <ConfigKind
-        kind="indexer_script"
+        kind="tracker_script"
         state={(id) => {
           // Undefined for a file Config refused, so ConfigItem still shows it ignored.
           const script = scripts.find((s) => s.id === id && s.origin !== "builtin");

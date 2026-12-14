@@ -11,7 +11,7 @@ use serde_json::{Map, Value};
 use tokio::sync::watch;
 
 use crate::field::{Field, Shape, fields_of};
-use crate::settings::{Effective, Origin, SettingsError};
+use crate::settings::{Effective, Origin, SETTINGS_FILE, SettingsError};
 
 /// The refusal of a key no setting has.
 pub const NO_SUCH_SETTING: &str = "no such setting";
@@ -37,6 +37,12 @@ pub enum SaveError {
     Serialize(String),
     #[error("an earlier save panicked")]
     Poisoned,
+    #[error("{} sets both {old} and {new}: keep {new}", path.display())]
+    BothSections {
+        path: PathBuf,
+        old: String,
+        new: String,
+    },
 }
 
 /// A save checked against every section and ready to write.
@@ -338,6 +344,29 @@ fn remove_path(tree: &mut Map<String, Value>, key: &str) {
             tree.remove(head);
         }
     }
+}
+
+/// Renames the section `old` of [`SETTINGS_FILE`] in `state` to `new`, before settings load:
+/// for a section the operator renamed. `true` when it wrote. A file setting both is refused.
+/// Blocks on file I/O.
+pub fn rename_section_before_load(state: &Path, old: &str, new: &str) -> Result<bool, SaveError> {
+    let mut file = crate::settings::read_file(state)?;
+    let Some(section) = file.remove(old) else {
+        return Ok(false);
+    };
+    let path = state.join(SETTINGS_FILE);
+    if file.contains_key(new) {
+        return Err(SaveError::BothSections {
+            path,
+            old: old.to_owned(),
+            new: new.to_owned(),
+        });
+    }
+    file.insert(new.to_owned(), section);
+    let body =
+        serde_saphyr::to_string(&file).map_err(|error| SaveError::Serialize(error.to_string()))?;
+    write_atomically(&path, &format!("{HEADER}{body}"))?;
+    Ok(true)
 }
 
 /// Write beside, then rename: a reader sees the old file or the new one, never half.

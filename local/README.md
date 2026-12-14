@@ -33,7 +33,7 @@ Type a Secret on its field in Settings, or send one from a file without showing 
 read -rs PASSWORD
 SESSION=$(jq -n --arg password "$PASSWORD" '{email: "<your email>", password: $password}' \
   | curl -fsS --json @- http://127.0.0.1:7979/auth/sign-in | jq -r .session)
-jq -Rs '{secrets: {"indexer.tracker_one.access.api_key": .}}' < file \
+jq -Rs '{secrets: {"tracker.tracker_one.access.api_key": .}}' < file \
   | curl -fsS -H "Authorization: Bearer $SESSION" --json @- http://127.0.0.1:7979/api/v1/operations/settings_save
 ```
 
@@ -41,12 +41,12 @@ Or offline, with Bowerbird stopped: `age -r <recipient> -o ~/.config/bowerbird-l
 
 ## Indexers
 
-Settings > Indexers > Trackers: Add, the key in its field, Save. Or copy the tracker's example into `~/.config/bowerbird-local/state/config/indexers/` and set its Secrets. An Indexer whose Secret is not set reads Off and Bowerbird starts without it.
+Settings > Indexers > Trackers: Add, the key in its field, Save. Or copy the tracker's example into `~/.config/bowerbird-local/state/config/trackers/` and set its Secrets. An Indexer whose Secret is not set reads Off and Bowerbird starts without it.
 
 | Tracker | Secrets | Example |
 |---|---|---|
-| Tracker One | `indexer.tracker_one.access.api_key` | [`indexers/tracker_one.yaml.example`](indexers/tracker_one.yaml.example) |
-| Tracker Two | `indexer.tracker_two.access.username`, `.password` | [`indexers/tracker_two.yaml.example`](indexers/tracker_two.yaml.example) |
-| Tracker Three | `indexer.tracker_three.access.username`, `.password` | [`indexers/tracker_three.yaml.example`](indexers/tracker_three.yaml.example) |
+| Tracker One | `tracker.tracker_one.access.api_key` | [`trackers/tracker_one.yaml.example`](trackers/tracker_one.yaml.example) |
+| Tracker Two | `tracker.tracker_two.access.username`, `.password` | [`trackers/tracker_two.yaml.example`](trackers/tracker_two.yaml.example) |
+| Tracker Three | `tracker.tracker_three.access.username`, `.password` | [`trackers/tracker_three.yaml.example`](trackers/tracker_three.yaml.example) |
 
 Prowlarr and Bowerbird behind one public address count together against a tracker's limits.

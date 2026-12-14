@@ -39,7 +39,6 @@ use crate::decide::{self, Held, Judged, Wanted};
 use crate::download_settings::DownloadSettings;
 use crate::engine_settings::EngineSettings;
 use crate::feed::{self, Worked};
-use crate::indexer_settings::IndexerSettings;
 use crate::job::{
     self, Alternatives, CollectMode, Job, JobRow, JobState, NewSeedingOut, NewStepResult, Ranking,
     Stage, Starts, StepDetail, StepOutcome, Transition,
@@ -52,6 +51,7 @@ use crate::plugins::Plugins;
 use crate::refusal::{self, NewRefusal, Refused};
 use crate::seeding;
 use crate::stall::{self, Watch};
+use crate::tracker_settings::TrackerSettings;
 use crate::transfer::{self, Transfer};
 use crate::verify;
 
@@ -102,7 +102,7 @@ pub(crate) struct Inner {
     pub(crate) settings: EngineSettings,
     pub(crate) downloads: DownloadSettings,
     wants: WantSettings,
-    pub(crate) indexer_settings: IndexerSettings,
+    pub(crate) indexer_settings: TrackerSettings,
     pub(crate) store: Store,
     pub(crate) bus: EventBus,
     pub(crate) plugins: Plugins,
@@ -342,7 +342,7 @@ impl Engine {
         settings: EngineSettings,
         downloads: DownloadSettings,
         wants: WantSettings,
-        indexer_settings: IndexerSettings,
+        indexer_settings: TrackerSettings,
         store: Store,
         bus: EventBus,
         plugins: Plugins,

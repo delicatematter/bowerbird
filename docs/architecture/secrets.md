@@ -32,7 +32,7 @@ The deployer's key options:
 **Because:** one start-up check finds a wrong key, and nothing on the request path reads disk.
 
 ### A field holds a name
-**Chose:** settings and Config name a Secret (`qbittorrent.password`); a page sends the value in `settings_save`'s `secrets` and the field's name, defaulting to its place (`indexer.<id>.<field>` in Config). Remove on a field clears the name, and after Save the page calls `secret_remove` for the Secret, which keeps one anything else names (#786). Delete is refused while anything names it.
+**Chose:** settings and Config name a Secret (`qbittorrent.password`); a page sends the value in `settings_save`'s `secrets` and the field's name, defaulting to its place (`tracker.<id>.<field>` in Config). Remove on a field clears the name, and after Save the page calls `secret_remove` for the Secret, which keeps one anything else names (#786). Delete is refused while anything names it.
 **Over:** the value in the field.
 **Because:** a Config item or settings file can then be shown, diffed and committed whole.
 

@@ -67,7 +67,7 @@ fn config(dir: &Path, store: &Store) -> Config {
             .unwrap(),
     );
     config
-        .kind_validated::<bowerbird_indexers::Indexer>(bowerbird_indexers::validate_indexer(
+        .kind_validated::<bowerbird_indexers::Tracker>(bowerbird_indexers::validate_indexer(
             indexer_scripts,
         ))
         .unwrap();
@@ -156,35 +156,35 @@ fn cases(dir: &Path) -> Vec<(&'static str, &'static str, String)> {
                 library("[{id: a, path: /m}]")
             ),
         ),
-        ("indexer", "i", indexer(&format!("max_pages: {TYPED}"))),
-        ("indexer", "i", indexer(&format!("feed: {TYPED}"))),
-        ("indexer", "i", indexer(&format!("rate_limit: {TYPED}"))),
-        ("indexer", "i", indexer(&format!("priority: {TYPED}"))),
+        ("tracker", "i", indexer(&format!("max_pages: {TYPED}"))),
+        ("tracker", "i", indexer(&format!("feed: {TYPED}"))),
+        ("tracker", "i", indexer(&format!("rate_limit: {TYPED}"))),
+        ("tracker", "i", indexer(&format!("priority: {TYPED}"))),
         (
-            "indexer",
+            "tracker",
             "i",
             format!("url: https://a.example/\nscript: {TYPED}\n"),
         ),
-        ("indexer", "i", format!("url: {TYPED}\nscript: tracker_three\n")),
-        ("indexer_script", "s", script(&format!("hosts: [{TYPED}/]"))),
+        ("tracker", "i", format!("url: {TYPED}\nscript: tracker_three\n")),
+        ("tracker_script", "s", script(&format!("hosts: [{TYPED}/]"))),
         (
-            "indexer_script",
+            "tracker_script",
             "s",
             script(&format!("access: ['{TYPED}!']")),
         ),
-        ("indexer_script", "s", script(&format!("search: [{TYPED}]"))),
+        ("tracker_script", "s", script(&format!("search: [{TYPED}]"))),
         (
-            "indexer_script",
+            "tracker_script",
             "s",
             script(&format!("sign_in: [{TYPED}]")),
         ),
         (
-            "indexer_script",
+            "tracker_script",
             "s",
             script(&format!("categories: {{'1': {TYPED}}}")),
         ),
         (
-            "indexer_script",
+            "tracker_script",
             "s",
             script(&format!("rate_limit: {{per_minute: {TYPED}}}")),
         ),
@@ -212,8 +212,8 @@ fn folder(kind: &str) -> &'static str {
     match kind {
         "profile" => "profiles",
         "library" => "library",
-        "indexer" => "indexers",
-        "indexer_script" => "indexer_scripts",
+        "tracker" => "trackers",
+        "tracker_script" => "tracker_scripts",
         _ => "jellyfin_sinks",
     }
 }

@@ -5,8 +5,8 @@
   },
   "profiles": { "settings": [], "config": ["profile"] },
   "indexers": {
-    "settings": ["indexers"],
-    "config": ["indexer", "indexer_script"]
+    "settings": ["trackers"],
+    "config": ["tracker", "tracker_script"]
   },
   "downloads": {
     "settings": ["qbittorrent", "downloads"],

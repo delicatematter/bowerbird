@@ -147,14 +147,14 @@ async fn a_secret_name_under_its_section_loads() {
 async fn a_value_in_a_config_items_secret_field_is_never_answered_or_logged() {
     let dir = tempfile::tempdir().expect("temp dir");
     crate::folders::Folders::under(dir.path());
-    let indexers = dir.path().join("state/config/indexers");
+    let indexers = dir.path().join("state/config/trackers");
     std::fs::create_dir_all(&indexers).expect("indexers folder");
     for value in TYPED {
         let id = format!("i{}", value.len());
         let item = json!({
             "script": "tracker_three",
             "url": "http://127.0.0.1:1/",
-            "access": {"username": format!("indexer.{id}.access.username"), "password": typed(value)},
+            "access": {"username": format!("tracker.{id}.access.username"), "password": typed(value)},
         });
         std::fs::write(indexers.join(format!("{id}.yaml")), item.to_string()).expect("item");
     }
@@ -166,7 +166,7 @@ async fn a_value_in_a_config_items_secret_field_is_never_answered_or_logged() {
         assert!(!logged.contains(value), "{logged}");
         assert!(!all.contains(value), "{all}");
     }
-    let listed = call(&app, "config_list", json!({"kind": "indexer"})).await;
+    let listed = call(&app, "config_list", json!({"kind": "tracker"})).await;
     let fields: Vec<&str> = listed["kinds"][0]["items"]
         .as_array()
         .expect("items")

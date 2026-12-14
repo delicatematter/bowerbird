@@ -14,7 +14,7 @@ use bowerbird_core::id::{IndexerId, WantId};
 use bowerbird_core::plugin::IndexerProtocol;
 use bowerbird_core::{Event, PartState, Release, WantDetail};
 use bowerbird_engine::{
-    Engine, EngineSettings, Feed, IndexerSettings, Indexers, MissingSearch, Plugins,
+    Engine, EngineSettings, Feed, Indexers, MissingSearch, Plugins, TrackerSettings,
 };
 use bowerbird_store::want;
 use common::{World, now};
@@ -44,9 +44,9 @@ impl std::ops::Deref for Harness {
 fn harness(indexer: Arc<FakeFeed>) -> Harness {
     harness_with(
         indexer,
-        IndexerSettings {
+        TrackerSettings {
             feed_max_pages: 3,
-            ..IndexerSettings::default()
+            ..TrackerSettings::default()
         },
     )
 }
@@ -55,14 +55,14 @@ fn harness(indexer: Arc<FakeFeed>) -> Harness {
 fn without_comb(indexer: Arc<FakeFeed>) -> Harness {
     harness_with(
         indexer,
-        IndexerSettings {
+        TrackerSettings {
             comb_per_hour: 0.0,
-            ..IndexerSettings::default()
+            ..TrackerSettings::default()
         },
     )
 }
 
-fn harness_with(indexer: Arc<FakeFeed>, indexer_settings: IndexerSettings) -> Harness {
+fn harness_with(indexer: Arc<FakeFeed>, indexer_settings: TrackerSettings) -> Harness {
     let mut world = World::new();
     world.indexer_settings = indexer_settings;
     let engine = engine(&world, &indexer);

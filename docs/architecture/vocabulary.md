@@ -53,7 +53,8 @@ Columns: the term as prose uses it, the Rust type, and the `snake_case` form for
 | Media file | `MediaFile`, `MediaFileId`, `Header` | `media_file`, `media_file_id`, `running_seconds`, `width`, `height` | A file in a Media path that stores a Part. Its Header is its stored length and picture size. |
 | Judged size | `MediaFile::judged_bytes` | `judged_bytes` | What a Level measures a media file by: a placed file's share of its Release's size, an adopted file's own bytes. |
 | Piece | `Piece` | `piece` | One file of a film stored in several (`cd1`, `cd2`). |
-| Indexer | `Indexer`, `IndexerId` | `indexer`, `indexer_id` | A source that answers a query with Releases, with a Feed unless turned off; defined in Config, naming its Indexer script. |
+| Tracker | `Tracker`, `IndexerId` | `tracker`, `indexer_id` | What is configured: one site, its Secrets under `tracker.<id>.`, its Tracker script and its Rate limit. Config kind `tracker`. Kept under the old word: `IndexerId`, `indexer_id`, the Warning kind `indexer_failing`, the metric names. |
+| Indexer | `Indexers` | | The service inside Bowerbird that answers a query with Releases from a Tracker, and follows its Feed unless turned off. |
 | Release | `Release` | `release` | One offering found by an Indexer; may hold several Parts. |
 | Rank | `Rank` | `decided_by` | How Decide orders acceptable Releases, best first. |
 | Release id | `ReleaseId`, `ReleaseId::with_site_id` | `release_id` | A Release's stable id, hashed from its Indexer, name and Site id. |
@@ -202,11 +203,11 @@ Rust `Stage`, column `stage`. Fixed, in this order.
 
 | Term | Rust | snake_case | Meaning |
 |---|---|---|---|
-| Engine | `Engine`, `EngineSettings`, `IndexerSettings` | `engine` | Walks Jobs through the Stages; its worker runs inside `serve`. Crate `bowerbird-engine`. |
+| Engine | `Engine`, `EngineSettings`, `TrackerSettings` | `engine` | Walks Jobs through the Stages; its worker runs inside `serve`. Crate `bowerbird-engine`. |
 | Worker round | `Engine::pace`, `pacing` (`Pacer`, `Backoff`) | `bowerbird_worker_rounds_total` | One pass of the worker's Jobs loop, every 30 s or when an operation wakes it. Its timing is "pace", never "schedule". |
 | Plugins | `Plugins` | | The plugins Jobs run over, chosen once in `main.rs`. |
 | Mode: Active, Shadow | `bowerbird_core::Mode`, `Mode::is_shadow` | | The run mode, which is not `CollectMode`. What Shadow does is invariant 7. |
-| Indexers | `Indexers` | | The Indexers in Config, asked at every Search. |
+| Indexers | `Indexers` | | One Indexer per Tracker in Config, asked at every Search. |
 | Stuck: not started, stalled | `Stuck`, `StuckKind`, `stall::Limits` | `stuck`, `not_started`, `stalled`, `since` | A running Download with no byte yet, or no new one since some. Only time the client says `downloading` counts. Pages show it with how long. |
 | Replace a stuck Download | `DownloadSettings::replace_not_started_after_days`, `replace_stalled_after_days` | `downloads.replace_not_started_after_days`, `downloads.replace_stalled_after_days` | Past its limit, a stuck Download is removed and its Release refused only once another fitting Release is found, which starts at once. |
 | Alternatives | `JobRecord::alternatives`, `Alternatives`, `JudgedAlternatives` | `alternatives` | Other fitting Releases a fetching Job knows, from its Decide and later Feeds; looked at first when its Download is stuck. |
@@ -261,11 +262,10 @@ Rust `Stage`, column `stage`. Fixed, in this order.
 | Radarr's metadata service | `RadarrMetadata`, `RadarrMetadataSettings` | `radarr_metadata` | Radarr's keyless public service, for films; not a person's own Radarr. Crate `bowerbird-radarr-metadata`. `RadarrMetadataSettings` holds constants, not a Settings section. |
 | Indexer state | `IndexerState`, `indexerState` (ui) | `off`, `sign_in_held`, `paused`, `failing`, `down`, `signed_in`, `ready` | One word for an Indexer on Settings > Indexers, the first that holds. |
 | Indexer protocol | `IndexerProtocol` | | What the engine asks of an Indexer: a query into Releases, a Feed page, a Release's link. |
-| Indexer script | `IndexerScript`, `IndexerScriptId`, `ScriptIndexer` | `indexer_script`, `script`, `indexer_script_contract` | A header and the Rhai source that convert a site's pages into Listings; built in (`tracker_one`, `tracker_two`, `tracker_three`) or Config, where an agent adds one ([indexer-scripts.md](../indexer-scripts.md)). Bowerbird sends every request. |
+| Tracker script | `TrackerScript`, `TrackerScriptId`, `ScriptIndexer` | `tracker_script`, `script`, `indexer_script_contract` | A header and the Rhai source that convert a site's pages into Listings; built in (`tracker_one`, `tracker_two`, `tracker_three`) or Config, where an agent adds one ([indexer-scripts.md](../indexer-scripts.md)). Bowerbird sends every request. |
 | Indexer test | `IndexerTest`, `IndexerTestInput` | `indexer_test` | Running an Indexer script without saving it: on Recorded responses, or live (one page for an unsaved Indexer). `script` and `indexer` are unsaved items; `feed` reads the Feed's first page instead of searching. |
 | Script origin | `ScriptOrigin` | `origin`: `builtin`, `added`, `replaces_builtin` | Whether an Indexer script is shipped, a Config item with a new id, or a Config item run in place of the built-in of its id. Not a setting's Origin. |
 | Script contract | `IndexerScriptContract`, `ScriptContractFunction`, `ScriptContractHostFunction`, `ScriptContractFailure`, `ScriptContractLimits`, `ScriptContractBuiltIn` | `indexer_script_contract` | What an Indexer script is written against, served from the tables the host registers and enforces. Not the Contract check. |
-| Tracker | | | Settings > Indexers' word for a named Indexer script no Indexer uses yet. |
 | Sign-in | `SignIn` | `sign_in`, `form` | How an Indexer script's site knows who is asking: the form `login` posts. Not a Sign-in method. |
 | Site session | `SiteSessions`, `SiteSession`, `SIGN_INS_PER_DAY` | `⟦access:session.<cookie>⟧`, `session_cookie` | The cookies a form Sign-in got, kept in memory per Indexer; the script's `session_cookie` is the one that proves it worked. Not a Session. |
 | Sign-in hold | `SignInHold`, `HoldWhy`, `SignInHoldRecord` | `sign_in_hold`, `sign_in_hold_clear`, `sign_in_hold_cleared`, `since`, `why` | No form Sign-in is tried for an Indexer until a person clears it. |
@@ -345,7 +345,7 @@ The data the plugin-point traits take and return. `Release`, `ParsedRelease`, `P
 | Feed | `Feed`, `IndexerProtocol::feed_page` | `feed`, `feed_list`, `feed_poll`, `job.offered` | An Indexer's list of its newest Releases, polled by the `feed_poll` Schedule. |
 | Cursor | `Cursor` | `cursor` | The newest Release a Feed's last complete poll processed. |
 | Gap | `Event::FeedGap` | `gap_open`, `feed_gap` | A poll that did not reach its Cursor within 10 pages. |
-| Comb | | `indexers.comb_per_hour` | The worker's slow search over everything missing or wanting better. |
+| Comb | | `trackers.comb_per_hour` | The worker's slow search over everything missing or wanting better. |
 | Seen | `feed::SEEN_FOR` | `release_seen` | A Release id a Feed showed: not judged again for 14 days. |
 | Daily quota | `RateLimit::per_day`, `Quota`, `QuotaToday` | `per_day`, `quota`, `used`, `reserved`, `left`, `resets_at` | Calls an Indexer may take from 00:00 UTC to the next. |
 | Category | | `categories`, `site_categories`, `every_category` | A site's own word in an Indexer script's header, mapped to a Kind. A Release carries none. |

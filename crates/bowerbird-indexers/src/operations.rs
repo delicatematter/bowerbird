@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use bowerbird_auth::{CallerName, caller_names};
 use bowerbird_core::ConfigKind;
-use bowerbird_core::id::{IndexerId, IndexerScriptId};
+use bowerbird_core::id::{IndexerId, TrackerScriptId};
 use bowerbird_core::plugin::{Dropped, SearchQuery};
 use bowerbird_core::{
     CallContext, ErrorKind, EventBus, NoInput, Operation, OperationError, Registry, RegistryError,
@@ -13,8 +13,6 @@ use bowerbird_store::event_log;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::indexer::Indexer;
-use crate::indexer_script::{IndexerScript, ScriptOrigin, SignIn, check_source};
 use crate::indexer_script_contract::IndexerScriptContract;
 use crate::indexers::Indexers;
 use crate::listing::ListingReport;
@@ -22,6 +20,8 @@ use crate::recent_responses::RecentResponse;
 use crate::recorded::{RecordedResponse, TestedResponse, run_recorded};
 use crate::sign_in::Standing;
 use crate::sign_in_hold::SignInHold;
+use crate::tracker::Tracker;
+use crate::tracker_script::{ScriptOrigin, SignIn, TrackerScript, check_source};
 
 /// `feed_pages`: the most Feed pages one poll reads, which the engine holds.
 pub fn register(
@@ -60,7 +60,7 @@ pub struct IndexerListOutput {
 /// What a new Indexer using the script starts from.
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct ListedScript {
-    pub id: IndexerScriptId,
+    pub id: TrackerScriptId,
     pub name: Option<String>,
     pub url: Option<String>,
     /// What a new Indexer using it is held to: the script's, else 10 a minute, 5 at once.
@@ -118,7 +118,7 @@ pub struct IndexerList {
 
 impl Operation for IndexerList {
     const NAME: &'static str = "indexer_list";
-    const DESCRIPTION: &'static str = "Every Indexer in Config with its Rate limit and, with a `per_day`, its daily quota: calls made today (`used`), calls `reserved` (charged ahead of a restart without knowing they were made: at most one burst per restart, and they count until the reset), calls `left` and when it resets (00:00 UTC). A restart never grants a call. Each also says, from what Bowerbird holds without calling the site, whether a form sign-in's session is held, its Sign-in hold (since when, why, and the error calls fail with), and until when its Rate limit refuses calls. Also every Indexer script with its site's name and address, its Sign-ins, its Rate limit, the Access names a new Indexer gives, and its `origin`: `builtin` (shipped in Bowerbird), `added` (a Config item, `config_list` kind `indexer_script`, with an id no built-in has) or `replaces_builtin` (a Config item run in place of the built-in of its id; deleting the item brings the built-in back); for the last two, who saved it (`by`, a name) and when (`saved_at`).";
+    const DESCRIPTION: &'static str = "Every Indexer in Config with its Rate limit and, with a `per_day`, its daily quota: calls made today (`used`), calls `reserved` (charged ahead of a restart without knowing they were made: at most one burst per restart, and they count until the reset), calls `left` and when it resets (00:00 UTC). A restart never grants a call. Each also says, from what Bowerbird holds without calling the site, whether a form sign-in's session is held, its Sign-in hold (since when, why, and the error calls fail with), and until when its Rate limit refuses calls. Also every Indexer script with its site's name and address, its Sign-ins, its Rate limit, the Access names a new Indexer gives, and its `origin`: `builtin` (shipped in Bowerbird), `added` (a Config item, `config_list` kind `tracker_script`, with an id no built-in has) or `replaces_builtin` (a Config item run in place of the built-in of its id; deleting the item brings the built-in back); for the last two, who saved it (`by`, a name) and when (`saved_at`).";
     const READ_ONLY: bool = true;
     type Input = NoInput;
     type Output = IndexerListOutput;
@@ -151,7 +151,7 @@ impl Operation for IndexerList {
         }
         let (saved, callers) = (self.indexers.store())
             .call(|connection| {
-                let saved = event_log::config_saved(connection, IndexerScript::KEY)?;
+                let saved = event_log::config_saved(connection, TrackerScript::KEY)?;
                 let bys = saved.values().map(|saved| saved.by.as_str());
                 let callers = caller_names(connection, date::now_seconds(), bys)?;
                 Ok((saved, callers))
@@ -198,13 +198,13 @@ pub struct IndexerTestInput {
     /// query's Kind: to find where a site files a Title its Kind's search misses.
     #[serde(default)]
     pub every_category: bool,
-    /// An unsaved Indexer script, as an `indexer_script` Config item holds it: the header
+    /// An unsaved Indexer script, as a `tracker_script` Config item holds it: the header
     /// and `source`.
     #[serde(default)]
-    pub script: Option<IndexerScript>,
-    /// An unsaved `indexer` Config item for `indexer_id`, called live; not with `responses`.
+    pub script: Option<TrackerScript>,
+    /// An unsaved `tracker` Config item for `indexer_id`, called live; not with `responses`.
     #[serde(default)]
-    pub indexer: Option<Indexer>,
+    pub indexer: Option<Tracker>,
     /// Site responses to run the script on instead of calling the site: entries of
     /// `indexer_response`, or fixtures, each a `function` and its `response`.
     #[serde(default)]
@@ -234,7 +234,7 @@ pub struct IndexerTest {
 
 impl Operation for IndexerTest {
     const NAME: &'static str = "indexer_test";
-    const DESCRIPTION: &'static str = "Test an Indexer script, under the same limits as a saved one, saving nothing. Live: with `indexer_id` and `query` (a search) or `feed: true` (the first Feed page), call its site and answer the Releases found and each Listing the pages gave, with why the contract check dropped any; secrets show as markers, such as `⟦access:api_key⟧`. To try one before saving, give `script` (header and `source`, as an `indexer_script` Config item holds it), `indexer` (an `indexer` Config item for `indexer_id`), or both, in place of the saved one, which need not exist. An unsaved Indexer reads one page, reaches only its script's `hosts` and its `url`, and names only Secrets already set under `indexer.<indexer_id>.` (`settings_save`'s `secrets`). A live call waits under `indexer_id`'s Rate limit and counts against its quota and sign-ins: the saved Indexer's, else the unsaved one's `rate_limit`, else the script's. `indexer_response` then shows the request and response, to save as `responses`. Recorded, with no network: with `responses` (each a `function` and the Site `response` it got, as `indexer_response` serves them), run `parse` on each, or `login` for a `login` one, and answer per response what it `yields`: the Listing page (`listings`, `next`, `dropped`) with each Listing's report; the typed failure thrown (`failure`); `login`'s next Site `request`, null once signed in; or the script's own `error`, with its line where known. A request to a host outside the script's `hosts` and the response's host is an `error`. The script is `script`, else that of `indexer_id`; each response's `function` says which request it answered. An unsaved `script` or `indexer` is first checked as `settings_save` would; its `errors` come back and nothing runs.";
+    const DESCRIPTION: &'static str = "Test an Indexer script, under the same limits as a saved one, saving nothing. Live: with `indexer_id` and `query` (a search) or `feed: true` (the first Feed page), call its site and answer the Releases found and each Listing the pages gave, with why the contract check dropped any; secrets show as markers, such as `⟦access:api_key⟧`. To try one before saving, give `script` (header and `source`, as a `tracker_script` Config item holds it), `indexer` (a `tracker` Config item for `indexer_id`), or both, in place of the saved one, which need not exist. An unsaved Indexer reads one page, reaches only its script's `hosts` and its `url`, and names only Secrets already set under `tracker.<indexer_id>.` (`settings_save`'s `secrets`). A live call waits under `indexer_id`'s Rate limit and counts against its quota and sign-ins: the saved Indexer's, else the unsaved one's `rate_limit`, else the script's. `indexer_response` then shows the request and response, to save as `responses`. Recorded, with no network: with `responses` (each a `function` and the Site `response` it got, as `indexer_response` serves them), run `parse` on each, or `login` for a `login` one, and answer per response what it `yields`: the Listing page (`listings`, `next`, `dropped`) with each Listing's report; the typed failure thrown (`failure`); `login`'s next Site `request`, null once signed in; or the script's own `error`, with its line where known. A request to a host outside the script's `hosts` and the response's host is an `error`. The script is `script`, else that of `indexer_id`; each response's `function` says which request it answered. An unsaved `script` or `indexer` is first checked as `settings_save` would; its `errors` come back and nothing runs.";
     const READ_ONLY: bool = true;
     type Input = IndexerTestInput;
     type Output = IndexerTestOutput;

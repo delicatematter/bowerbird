@@ -20,22 +20,22 @@ use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use url::Url;
 
-use crate::indexer::Indexer;
-use crate::indexer_script::IndexerScript;
 use crate::listing::{Checked, Contract, Hosts, Listing, ListingIds, ListingPage, ListingSeedRule};
 use crate::protocol_input::{FeedInput, LoginInput, SearchInput};
 use crate::recent_responses::RecentResponses;
 use crate::sign_in::{Jar, SIGN_IN_STEPS, SIGN_INS_PER_DAY, SiteSessions};
 use crate::sign_in_hold::{Hold, HoldWhy};
 use crate::site_request::{SiteMethod, SiteRequest, SiteResponse};
+use crate::tracker::Tracker;
+use crate::tracker_script::TrackerScript;
 
 const REPAIR: &str = "the Indexer script is out of step with its site: check it with indexer_test";
 
 /// One configured Indexer, built with its script.
 pub struct ScriptIndexer {
     indexer_id: IndexerId,
-    indexer: Indexer,
-    script: IndexerScript,
+    indexer: Tracker,
+    script: TrackerScript,
     compiled: Arc<Script>,
     host: Arc<ScriptHost>,
     http: HttpClient,
@@ -51,7 +51,7 @@ pub struct ScriptIndexer {
 /// An Indexer with the values of the Secrets its `access` names.
 pub struct WithAccess {
     pub id: IndexerId,
-    pub indexer: Indexer,
+    pub indexer: Tracker,
     /// By Access name.
     pub values: BTreeMap<String, Plaintext>,
 }
@@ -70,7 +70,7 @@ impl ScriptIndexer {
             indexer,
             values,
         }: WithAccess,
-        script: IndexerScript,
+        script: TrackerScript,
         host: Arc<ScriptHost>,
         http: HttpClient,
         responses: RecentResponses,

@@ -121,7 +121,7 @@ async fn the_page_adds_a_working_indexer() {
     let body = recorded["responses"][0]["response"]["body"]
         .as_str()
         .expect("a body");
-    let key = secrets["secrets"]["indexer.example.access.api_key"]
+    let key = secrets["secrets"]["tracker.example.access.api_key"]
         .as_str()
         .expect("the key");
     let url = site(body.to_owned(), key.to_owned()).await;

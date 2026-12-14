@@ -7,9 +7,9 @@ use std::sync::Arc;
 
 use axum::Router;
 use axum::response::Response;
-use bowerbird_core::id::{IndexerId, IndexerScriptId};
+use bowerbird_core::id::{IndexerId, TrackerScriptId};
 use bowerbird_http::HttpClient;
-use bowerbird_indexers::{Indexer, IndexerScript, IndexerScripts, Indexers, TABLES};
+use bowerbird_indexers::{IndexerScripts, Indexers, TABLES, Tracker, TrackerScript};
 use bowerbird_script::{ScriptHost, ScriptLimits};
 use bowerbird_secrets::Secrets;
 use bowerbird_store::Store;
@@ -46,7 +46,7 @@ pub fn indexers(script: &str, id: &IndexerId, url: &str) -> (Indexers, TempDir) 
 /// with its Secrets.
 pub fn open(script: &str, id: &IndexerId, url: &str, dir: &Path) -> (Indexers, Secrets) {
     let secrets = Secrets::open(&dir.join("key"), &dir.join("secrets")).unwrap();
-    let indexer: Indexer = serde_json::from_value(json!({
+    let indexer: Tracker = serde_json::from_value(json!({
         "script": script, "url": url, "max_pages": 1,
         "rate_limit": {"per_minute": 6000, "burst": 100},
         "access": {"username": "username", "password": "password"},
@@ -54,7 +54,7 @@ pub fn open(script: &str, id: &IndexerId, url: &str, dir: &Path) -> (Indexers, S
     .unwrap();
     let mut host = ScriptHost::new(ScriptLimits::default());
     bowerbird_indexers::register_host_functions(host.engine_mut());
-    let none: BTreeMap<IndexerScriptId, IndexerScript> = BTreeMap::new();
+    let none: BTreeMap<TrackerScriptId, TrackerScript> = BTreeMap::new();
     let http = HttpClient::new().unwrap();
     let indexers = Indexers::new(
         watch::channel(Arc::new(BTreeMap::from([(id.clone(), indexer)]))).1,

@@ -49,6 +49,8 @@ pub enum ConfigError {
     Io { path: PathBuf, source: io::Error },
     #[error("cannot write config item as YAML: {0}")]
     Serialize(String),
+    #[error("{} and {} both exist: keep one", old.display(), new.display())]
+    Both { old: PathBuf, new: PathBuf },
     #[error(transparent)]
     Store(#[from] StoreError),
     #[error(transparent)]
@@ -77,7 +79,7 @@ impl From<ConfigError> for OperationError {
             ConfigError::Store(error) => error.into(),
             ConfigError::Settings(error) => error.into(),
             ConfigError::Secrets(error) => error.into(),
-            ConfigError::Duplicate(_) | ConfigError::Serialize(_) => {
+            ConfigError::Duplicate(_) | ConfigError::Serialize(_) | ConfigError::Both { .. } => {
                 Self::new(ErrorKind::Internal, error.to_string())
             }
         }
@@ -1076,6 +1078,72 @@ pub fn rewrite_before_load<K: ConfigKind>(
     Ok(true)
 }
 
+/// Moves each item in the folder `from` of `config_dir` into `K::FOLDER`, before Config
+/// loads it: for a kind the operator renamed. `rewrite` gives an item its new shape from its
+/// id, or `None` to move the file as it is. `from` goes once nothing but dotfiles is left. A crash
+/// can leave an item in both folders: when the new file is what this move writes, the old one
+/// goes; any other pair stops, naming both. The ids moved. Blocks on file I/O.
+pub fn move_before_load<K: ConfigKind>(
+    config_dir: &Path,
+    from: &str,
+    rewrite: impl Fn(&str, &Value) -> Option<Value>,
+) -> Result<Vec<String>, ConfigError> {
+    let old_folder = config_dir.join(from);
+    let new_folder = config_dir.join(K::FOLDER);
+    let io_error = |path: &Path| {
+        let path = path.to_owned();
+        move |source| ConfigError::Io { path, source }
+    };
+    let entries = match fs::read_dir(&old_folder) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(source) => return Err(io_error(&old_folder)(source)),
+    };
+    let mut items = Vec::new();
+    for entry in entries {
+        let path = entry.map_err(io_error(&old_folder))?.path();
+        let name = path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or_default();
+        if let Some(id) = name.strip_suffix(&format!(".{EXTENSION}"))
+            && !name.starts_with('.')
+        {
+            items.push((id.to_owned(), path));
+        }
+    }
+    items.sort();
+    let mut moved = Vec::new();
+    for (id, old) in items {
+        let new = new_folder.join(format!("{id}.{EXTENSION}"));
+        let text = fs::read_to_string(&old).map_err(io_error(&old))?;
+        let rewritten = match parse(&text).content {
+            Ok(item) => rewrite(&id, &item).map(|item| render(&item)),
+            Err(_) => None,
+        }
+        .transpose()?;
+        let wanted = rewritten.as_deref().unwrap_or(&text);
+        match fs::read_to_string(&new) {
+            Ok(there) if there == wanted => {}
+            Ok(_) => return Err(ConfigError::Both { old, new }),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                write_atomically(&new, wanted)?;
+            }
+            Err(source) => return Err(io_error(&new)(source)),
+        }
+        confined::remove_file(config_dir, &old).map_err(io_error(&old))?;
+        moved.push(id);
+    }
+    let mut left = fs::read_dir(&old_folder).map_err(io_error(&old_folder))?;
+    // Dotfiles left are a crashed save's temporary files; anything else is someone's.
+    let kept =
+        left.any(|entry| entry.is_ok_and(|e| !e.file_name().to_string_lossy().starts_with('.')));
+    if !kept {
+        confined::remove_dir_all(config_dir, &old_folder).map_err(io_error(&old_folder))?;
+    }
+    Ok(moved)
+}
+
 /// `None` when the file does not exist.
 fn read_file(path: &Path) -> Result<Option<File>, ConfigError> {
     let text = match fs::read_to_string(path) {
@@ -1088,11 +1156,15 @@ fn read_file(path: &Path) -> Result<Option<File>, ConfigError> {
             });
         }
     };
+    Ok(Some(parse(&text)))
+}
+
+fn parse(text: &str) -> File {
     // A snippet would quote the file.
     let options = serde_saphyr::options! { with_snippet: false };
-    let content = serde_saphyr::from_str_with_options::<Value>(&text, options)
+    let content = serde_saphyr::from_str_with_options::<Value>(text, options)
         .map_err(|error| ValidationError::new("", format!("not valid YAML: {error}")));
-    Ok(Some(File { content }))
+    File { content }
 }
 
 /// Write beside, then rename: a reader sees the old file or the new one, never half.

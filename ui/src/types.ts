@@ -493,123 +493,8 @@ export type ImportCounts = {
   wants_added: number;
 };
 
-/** An Indexer, defined in `config/indexers/<id>.yaml`. */
-export type Indexer = {
-  /**
-   * The keys or passwords this site needs.
-   * 
-   * Each under the name its script gives it, like `api_key`. Each is kept as a Secret, and the
-   * script never sees its value.
-   */
-  access?: Record<string, SecretName>;
-  /**
-   * Check this site's newest releases regularly.
-   * 
-   * It takes any that are wanted. When off, Missing search searches it for what is missing
-   * instead.
-   */
-  feed?: boolean;
-  /** The most pages of results to read per search. */
-  max_pages?: number;
-  /**
-   * Breaks ties: the lower number wins.
-   * 
-   * When two releases are equally good, seeders included, the one from the Indexer with the
-   * lower number is taken. An Indexer without a number comes after every one that has one.
-   */
-  priority?: number | null;
-  /**
-   * How often to call this site.
-   * 
-   * If empty, the limit its script sets, or else 10 requests a minute with at most 5 at once.
-   */
-  rate_limit?: RateLimit | null;
-  /**
-   * The script that talks to this site.
-   * 
-   * A built-in one or one of your own.
-   */
-  script: IndexerScriptId;
-  /**
-   * The site's address.
-   * 
-   * Bowerbird may always reach this host, as well as the hosts its script lists.
-   */
-  url: string;
-};
-
-/** An Indexer's id: its Config item's name. */
+/** A Tracker's id: its Config item's name. */
 export type IndexerId = string;
-
-/**
- * A script per site: a header of data and the Rhai functions of the script protocol, in
- * `config/indexer_scripts/<id>.yaml` or built in. The header is data so it can be checked
- * before anything runs.
- */
-export type IndexerScript = {
-  /**
-   * Other keys or passwords the script needs, by name.
-   * 
-   * Those for `sign_in` are not listed here. Each Indexer that uses this script fills them in.
-   */
-  access?: string[];
-  /** The site's own categories, each for films or shows. */
-  categories?: Record<string, Kind>;
-  /**
-   * The only other hosts the script may reach.
-   * 
-   * It may contact or link to these and the host of the Indexer's `url`. Write each name in
-   * full, like `api.tracker.example`.
-   */
-  hosts?: string[];
-  /**
-   * Secrets the site puts in its download links, like a passkey.
-   * 
-   * Each is written `name=value`. They are read from the site's answers and hidden like any
-   * other Secret.
-   */
-  link_access?: string[];
-  /**
-   * The site's name as pages show it, like `Tracker One`.
-   * 
-   * A script with a name is offered under Trackers. One without is not.
-   */
-  name?: string | null;
-  /** Non-secret query values in links and pages, like `id`. */
-  plain_params?: string[];
-  /**
-   * The default limit for Indexers that use this script.
-   * 
-   * If empty, 10 requests a minute with at most 5 at once.
-   */
-  rate_limit?: RateLimit | null;
-  /**
-   * What the site can be searched for: films, shows or both.
-   * 
-   * If empty, it is never searched.
-   */
-  search?: Kind[];
-  /** The cookie a working sign-in sets, like `session`. */
-  session_cookie?: string | null;
-  /** `[form]` when the site wants a user name and password. */
-  sign_in?: SignIn[];
-  /**
-   * The script itself, in Rhai.
-   * 
-   * `feed_request`, `search_request` and `login` build the requests to the site, and `parse`
-   * reads its answers.
-   */
-  source: string;
-  /**
-   * The site's address, filled in for each new Indexer.
-   * 
-   * It becomes the `url` of each new Indexer that uses this script.
-   */
-  url?: string | null;
-};
-
-/** An Indexer script's id: its Config item's name, or a built-in script's. */
-export type IndexerScriptId = string;
 
 /**
  * A torrent's v1 id: SHA-1 of its `info` dictionary, lowercase hex as qBittorrent
@@ -881,7 +766,7 @@ export type ListedScript = {
    * Absent for a built-in script, and once Retention pruned that Event.
    */
   by?: CallerName | null;
-  id: IndexerScriptId;
+  id: TrackerScriptId;
   name: string | null;
   origin: ScriptOrigin;
   /** What a new Indexer using it is held to: the script's, else 10 a minute, 5 at once. */
@@ -2102,10 +1987,10 @@ export type ScriptCheckCall = {
 export type ScriptContractBuiltIn = {
   /** Of `yaml`. */
   bytes: number;
-  id: IndexerScriptId;
+  id: TrackerScriptId;
   name: string | null;
   /**
-   * As shipped, an `indexer_script` Config item; only for the one asked for in
+   * As shipped, a `tracker_script` Config item; only for the one asked for in
    * `built_in`.
    */
   yaml?: string | null;
@@ -2251,7 +2136,7 @@ export type SecretName = string;
 
 /** What names a Secret. */
 export type SecretUse = {
-  /** A Config kind (`indexer`), `settings`, or what Bowerbird keeps itself (`session`). */
+  /** A Config kind (`tracker`), `settings`, or what Bowerbird keeps itself (`session`). */
   by: string;
   /** The item's dotted field, or the setting's key. */
   field?: string | null;
@@ -2774,6 +2659,121 @@ export type Token = {
 /** A Token's id, `token_` and 17 letters or digits. */
 export type TokenId = string;
 
+/** A Tracker, defined in `config/trackers/<id>.yaml`. */
+export type Tracker = {
+  /**
+   * The keys or passwords this site needs.
+   * 
+   * Each under the name its script gives it, like `api_key`. Each is kept as a Secret, and the
+   * script never sees its value.
+   */
+  access?: Record<string, SecretName>;
+  /**
+   * Check this site's newest releases regularly.
+   * 
+   * It takes any that are wanted. When off, Missing search searches it for what is missing
+   * instead.
+   */
+  feed?: boolean;
+  /** The most pages of results to read per search. */
+  max_pages?: number;
+  /**
+   * Breaks ties: the lower number wins.
+   * 
+   * When two releases are equally good, seeders included, the one from the Indexer with the
+   * lower number is taken. An Indexer without a number comes after every one that has one.
+   */
+  priority?: number | null;
+  /**
+   * How often to call this site.
+   * 
+   * If empty, the limit its script sets, or else 10 requests a minute with at most 5 at once.
+   */
+  rate_limit?: RateLimit | null;
+  /**
+   * The script that talks to this site.
+   * 
+   * A built-in one or one of your own.
+   */
+  script: TrackerScriptId;
+  /**
+   * The site's address.
+   * 
+   * Bowerbird may always reach this host, as well as the hosts its script lists.
+   */
+  url: string;
+};
+
+/**
+ * A script per site: a header of data and the Rhai functions of the script protocol, in
+ * `config/tracker_scripts/<id>.yaml` or built in. The header is data so it can be checked
+ * before anything runs.
+ */
+export type TrackerScript = {
+  /**
+   * Other keys or passwords the script needs, by name.
+   * 
+   * Those for `sign_in` are not listed here. Each Indexer that uses this script fills them in.
+   */
+  access?: string[];
+  /** The site's own categories, each for films or shows. */
+  categories?: Record<string, Kind>;
+  /**
+   * The only other hosts the script may reach.
+   * 
+   * It may contact or link to these and the host of the Indexer's `url`. Write each name in
+   * full, like `api.tracker.example`.
+   */
+  hosts?: string[];
+  /**
+   * Secrets the site puts in its download links, like a passkey.
+   * 
+   * Each is written `name=value`. They are read from the site's answers and hidden like any
+   * other Secret.
+   */
+  link_access?: string[];
+  /**
+   * The site's name as pages show it, like `Tracker One`.
+   * 
+   * A script with a name is offered under Trackers. One without is not.
+   */
+  name?: string | null;
+  /** Non-secret query values in links and pages, like `id`. */
+  plain_params?: string[];
+  /**
+   * The default limit for Indexers that use this script.
+   * 
+   * If empty, 10 requests a minute with at most 5 at once.
+   */
+  rate_limit?: RateLimit | null;
+  /**
+   * What the site can be searched for: films, shows or both.
+   * 
+   * If empty, it is never searched.
+   */
+  search?: Kind[];
+  /** The cookie a working sign-in sets, like `session`. */
+  session_cookie?: string | null;
+  /** `[form]` when the site wants a user name and password. */
+  sign_in?: SignIn[];
+  /**
+   * The script itself, in Rhai.
+   * 
+   * `feed_request`, `search_request` and `login` build the requests to the site, and `parse`
+   * reads its answers.
+   */
+  source: string;
+  /**
+   * The site's address, filled in for each new Indexer.
+   * 
+   * It becomes the `url` of each new Indexer that uses this script.
+   */
+  url?: string | null;
+};
+
+/** A Tracker script's id: its Config item's name, or a built-in script's. */
+export type TrackerScriptId = string;
+
 /**
  * What a Level's numbers mean to a person: for a two-hour film, in GB; absent for no
  * limit or no target (a Level that takes the largest in range has no target).
@@ -3166,7 +3166,7 @@ export type IndexerScriptContractOutput = {
   /** The functions a script defines, each taking one input. */
   functions: ScriptContractFunction[];
   /**
-   * The JSON Schema of an `indexer_script` Config item: the header, and the Rhai
+   * The JSON Schema of a `tracker_script` Config item: the header, and the Rhai
    * `source` defining the functions.
    */
   header: unknown;
@@ -4164,7 +4164,7 @@ export type IndexerResponseInput = {
 
 export type IndexerScriptContractInput = {
   /** A built-in script whose YAML to include in `built_in`, e.g. `tracker_three`. Unset: none. */
-  built_in?: IndexerScriptId | null;
+  built_in?: TrackerScriptId | null;
 };
 
 export type IndexerTestInput = {
@@ -4175,8 +4175,8 @@ export type IndexerTestInput = {
   every_category?: boolean;
   /** Read the first Feed page instead of searching. */
   feed?: boolean;
-  /** An unsaved `indexer` Config item for `indexer_id`, called live; not with `responses`. */
-  indexer?: Indexer | null;
+  /** An unsaved `tracker` Config item for `indexer_id`, called live; not with `responses`. */
+  indexer?: Tracker | null;
   /**
    * Saved, or the unsaved `indexer`. With `responses`, a saved one's script runs unless
    * `script` is given, and `login` is handed its `url`.
@@ -4190,10 +4190,10 @@ export type IndexerTestInput = {
    */
   responses?: RecordedResponse[] | null;
   /**
-   * An unsaved Indexer script, as an `indexer_script` Config item holds it: the header
+   * An unsaved Indexer script, as a `tracker_script` Config item holds it: the header
    * and `source`.
    */
-  script?: IndexerScript | null;
+  script?: TrackerScript | null;
 };
 
 export type JobGetInput = {
@@ -4402,7 +4402,7 @@ export type SettingsSaveInput = {
   reset?: string[];
   /**
    * Secrets to set, by name: lower case letters, digits, `.`, `_` and `-`, e.g.
-   * `indexer.one.access.api_key`. Trailing line endings are dropped; never shown again.
+   * `tracker.one.access.api_key`. Trailing line endings are dropped; never shown again.
    */
   secrets?: Record<string, string>;
   /**

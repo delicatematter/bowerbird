@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 /// When the worker asks Indexers: following their Feeds, searching, and the comb.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
-pub struct IndexerSettings {
+pub struct TrackerSettings {
     /// Constant: the most pages of an Indexer's Feed one poll reads while looking for the
     /// newest Release it saw last time. Not finding it opens a gap.
     #[serde(skip)]
@@ -29,7 +29,7 @@ pub struct IndexerSettings {
     pub comb_min_interval_hours: f64,
 }
 
-impl Default for IndexerSettings {
+impl Default for TrackerSettings {
     fn default() -> Self {
         Self {
             feed_max_pages: 10,
@@ -41,7 +41,7 @@ impl Default for IndexerSettings {
     }
 }
 
-impl IndexerSettings {
+impl TrackerSettings {
     /// Seconds between two comb searches, faster while catching up; `None` while off.
     pub(crate) fn comb_spacing(&self, catching_up: bool) -> Option<i64> {
         let per_hour = if catching_up {
@@ -74,15 +74,15 @@ fn seconds(seconds: f64) -> i64 {
     seconds.round() as i64
 }
 
-impl SettingsSection for IndexerSettings {
-    const KEY: &'static str = "indexers";
+impl SettingsSection for TrackerSettings {
+    const KEY: &'static str = "trackers";
 
     fn validate(&self) -> Vec<ValidationError> {
         if self.comb_per_hour.is_finite() && self.comb_per_hour >= 0.0 {
             return Vec::new();
         }
         vec![ValidationError::new(
-            "indexers.comb_per_hour",
+            "trackers.comb_per_hour",
             "must be a number 0 or more",
         )]
     }

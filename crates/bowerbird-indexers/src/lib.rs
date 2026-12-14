@@ -4,8 +4,6 @@
 mod gauges;
 mod host_functions;
 mod html;
-mod indexer;
-mod indexer_script;
 mod indexer_script_contract;
 mod indexers;
 mod link_access;
@@ -19,14 +17,11 @@ mod sign_in;
 mod sign_in_hold;
 mod site_request;
 mod stored_rate_limits;
+mod tracker;
+mod tracker_script;
 
 pub use host_functions::register_host_functions;
 pub use html::HtmlNode;
-pub use indexer::Indexer;
-pub use indexer_script::{
-    IndexerScript, IndexerScripts, ScriptOrigin, SignIn, built_in, check_source,
-    validate_indexer_script,
-};
 pub use indexer_script_contract::{
     IndexerScriptContract, IndexerScriptContractInput, IndexerScriptContractOutput,
     ScriptContractBuiltIn, ScriptContractFailure, ScriptContractFunction,
@@ -49,6 +44,11 @@ pub use sign_in::{SIGN_INS_PER_DAY, SiteSessions};
 pub use sign_in_hold::{HoldWhy, SignInHold};
 pub use site_request::{SiteMethod, SiteRequest, SiteResponse};
 pub use stored_rate_limits::{StoredRateLimits, TABLES};
+pub use tracker::Tracker;
+pub use tracker_script::{
+    IndexerScripts, ScriptOrigin, SignIn, TrackerScript, built_in, check_source,
+    validate_indexer_script,
+};
 
 use bowerbird_core::{InSave, SaveItems, ValidationError};
 
@@ -56,10 +56,10 @@ use bowerbird_core::{InSave, SaveItems, ValidationError};
 /// save, and gives the Access of the script and of one of its Sign-ins.
 pub fn validate_indexer(
     scripts: IndexerScripts,
-) -> impl Fn(&Indexer, &SaveItems) -> Vec<ValidationError> + Send + Sync + 'static {
+) -> impl Fn(&Tracker, &SaveItems) -> Vec<ValidationError> + Send + Sync + 'static {
     move |indexer, save_items| {
         let script_id = &indexer.script;
-        let script = match save_items.get::<IndexerScript>(script_id) {
+        let script = match save_items.get::<TrackerScript>(script_id) {
             Some(InSave::Saved(script)) => Some(script),
             Some(InSave::Deleted) => scripts.built_in(script_id),
             Some(InSave::Refused) => return Vec::new(),

@@ -18,8 +18,8 @@
 
 use std::path::{Path, PathBuf};
 
-use bowerbird_core::id::IndexerScriptId;
-use bowerbird_indexers::{IndexerScript, RecordedResponse, built_in, run_recorded};
+use bowerbird_core::id::TrackerScriptId;
+use bowerbird_indexers::{RecordedResponse, TrackerScript, built_in, run_recorded};
 use bowerbird_script::{Script, ScriptHost, ScriptLimits};
 use serde_json::{Value, json};
 use url::Url;
@@ -35,7 +35,7 @@ fn host() -> ScriptHost {
 }
 
 /// What the script makes of a fixture's response, as `run_recorded` says.
-fn yields(host: &ScriptHost, script: &IndexerScript, fixture: &Value) -> Value {
+fn yields(host: &ScriptHost, script: &TrackerScript, fixture: &Value) -> Value {
     let compiled = host.compile(&script.source).unwrap();
     let recorded: RecordedResponse = serde_json::from_value(fixture.clone()).unwrap();
     serde_json::to_value(run_recorded(host, &compiled, script, None, &recorded).yields).unwrap()
@@ -43,7 +43,7 @@ fn yields(host: &ScriptHost, script: &IndexerScript, fixture: &Value) -> Value {
 
 /// Hosts of the response and its Listings' links that are not the script's own: a
 /// recording keeps whatever host it was made against, such as a mirror's.
-fn foreign_hosts(script: &IndexerScript, url: &Value, yields: &Value) -> Vec<String> {
+fn foreign_hosts(script: &TrackerScript, url: &Value, yields: &Value) -> Vec<String> {
     let own: Vec<String> = (script.url.iter())
         .filter_map(|url| Url::parse(url).ok()?.host_str().map(str::to_owned))
         .chain(script.hosts.iter().cloned())
@@ -102,7 +102,7 @@ fn every_built_in_script_yields_its_fixtures_listings() {
 #[test]
 fn tracker_three_asks_for_the_next_page_by_number() {
     let host = host();
-    let script = &built_in()[&IndexerScriptId::new("tracker_three")];
+    let script = &built_in()[&TrackerScriptId::new("tracker_three")];
     let compiled = host.compile(&script.source).unwrap();
     let feed = json!({ "url": "https://tracker-three.example/", "next": 2, "categories": ["hd"] });
     let request: Value = host.call(&compiled, "feed_request", &feed).unwrap();
@@ -117,7 +117,7 @@ fn tracker_three_asks_for_the_next_page_by_number() {
 /// `categories`.
 fn tracker_three_search(categories: &[&str]) -> (Vec<String>, String) {
     let host = host();
-    let script = &built_in()[&IndexerScriptId::new("tracker_three")];
+    let script = &built_in()[&TrackerScriptId::new("tracker_three")];
     let compiled = host.compile(&script.source).unwrap();
     let query = json!({
         "kind": "film", "name": "Oppenheimer", "ids": { "imdb_id": "tt15398776" },
@@ -165,7 +165,7 @@ fn ludwig_filter(
 }
 
 fn tracker_one(host: &ScriptHost) -> Script {
-    let script = &built_in()[&IndexerScriptId::new("tracker_one")];
+    let script = &built_in()[&TrackerScriptId::new("tracker_one")];
     host.compile(&script.source).unwrap()
 }
 

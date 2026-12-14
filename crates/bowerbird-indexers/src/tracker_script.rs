@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use bowerbird_core::id::IndexerScriptId;
+use bowerbird_core::id::TrackerScriptId;
 use bowerbird_core::{ConfigKind, Kind, KindReceiver, SaveItems, ValidationError, url_field};
 use bowerbird_http::RateLimit;
 use bowerbird_script::ScriptHost;
@@ -47,11 +47,11 @@ impl SignIn {
 }
 
 /// A script per site: a header of data and the Rhai functions of the script protocol, in
-/// `config/indexer_scripts/<id>.yaml` or built in. The header is data so it can be checked
+/// `config/tracker_scripts/<id>.yaml` or built in. The header is data so it can be checked
 /// before anything runs.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct IndexerScript {
+pub struct TrackerScript {
     /// The site's name as pages show it, like `Tracker One`.
     ///
     /// A script with a name is offered under Trackers. One without is not.
@@ -108,7 +108,7 @@ pub struct IndexerScript {
     pub source: String,
 }
 
-impl IndexerScript {
+impl TrackerScript {
     /// Whether an Indexer using it signs in with the site's form.
     pub fn signs_in(&self) -> bool {
         self.sign_in.contains(&SignIn::Form)
@@ -130,10 +130,10 @@ impl IndexerScript {
     }
 }
 
-impl ConfigKind for IndexerScript {
-    const KEY: &'static str = "indexer_script";
-    const FOLDER: &'static str = "indexer_scripts";
-    type Id = IndexerScriptId;
+impl ConfigKind for TrackerScript {
+    const KEY: &'static str = "tracker_script";
+    const FOLDER: &'static str = "tracker_scripts";
+    type Id = TrackerScriptId;
 
     fn validate(&self) -> Vec<ValidationError> {
         let mut errors = Vec::new();
@@ -278,7 +278,7 @@ fn schema<T: JsonSchema>(settings: SchemaSettings) -> serde_json::Value {
 }
 
 /// The source compiles and defines each function the header calls for, with one parameter.
-pub fn check_source(scripts: &ScriptHost, script: &IndexerScript) -> Vec<ValidationError> {
+pub fn check_source(scripts: &ScriptHost, script: &TrackerScript) -> Vec<ValidationError> {
     let compiled = match scripts.compile(&script.source) {
         Ok(compiled) => compiled,
         Err(error) => return vec![ValidationError::new("source", error.to_string())],
@@ -323,7 +323,7 @@ pub fn check_source(scripts: &ScriptHost, script: &IndexerScript) -> Vec<Validat
 /// For `Config::kind_validated`.
 pub fn validate_indexer_script(
     scripts: &Arc<ScriptHost>,
-) -> impl Fn(&IndexerScript, &SaveItems) -> Vec<ValidationError> + Send + Sync + 'static {
+) -> impl Fn(&TrackerScript, &SaveItems) -> Vec<ValidationError> + Send + Sync + 'static {
     let scripts = Arc::clone(scripts);
     move |script, _: &SaveItems| check_source(&scripts, script)
 }
@@ -346,34 +346,34 @@ pub(crate) const BUILT_IN: [(&str, &str); 3] = [
 /// its id.
 #[derive(Clone)]
 pub struct IndexerScripts {
-    config: KindReceiver<IndexerScript>,
-    built_in: Arc<BTreeMap<IndexerScriptId, IndexerScript>>,
+    config: KindReceiver<TrackerScript>,
+    built_in: Arc<BTreeMap<TrackerScriptId, TrackerScript>>,
 }
 
 impl IndexerScripts {
-    pub fn new(config: KindReceiver<IndexerScript>) -> Self {
+    pub fn new(config: KindReceiver<TrackerScript>) -> Self {
         Self {
             config,
             built_in: Arc::new(built_in()),
         }
     }
 
-    pub fn get(&self, id: &IndexerScriptId) -> Option<IndexerScript> {
+    pub fn get(&self, id: &TrackerScriptId) -> Option<TrackerScript> {
         let configured = self.config.borrow().get(id).cloned();
         configured.or_else(|| self.built_in(id))
     }
 
-    pub(crate) fn built_in(&self, id: &IndexerScriptId) -> Option<IndexerScript> {
+    pub(crate) fn built_in(&self, id: &TrackerScriptId) -> Option<TrackerScript> {
         self.built_in.get(id).cloned()
     }
 
     /// Changes whenever a save replaces the Config items.
-    pub fn config(&self) -> &KindReceiver<IndexerScript> {
+    pub fn config(&self) -> &KindReceiver<TrackerScript> {
         &self.config
     }
 
     /// Every script by id, a Config item over the built-in one of its id.
-    pub fn all(&self) -> BTreeMap<IndexerScriptId, (IndexerScript, ScriptOrigin)> {
+    pub fn all(&self) -> BTreeMap<TrackerScriptId, (TrackerScript, ScriptOrigin)> {
         let mut all: BTreeMap<_, _> = (self.built_in.iter())
             .map(|(id, script)| (id.clone(), (script.clone(), ScriptOrigin::Builtin)))
             .collect();
@@ -390,12 +390,12 @@ impl IndexerScripts {
 }
 
 /// A built-in script that fails to read is left out and logged; a test holds them all.
-pub fn built_in() -> BTreeMap<IndexerScriptId, IndexerScript> {
+pub fn built_in() -> BTreeMap<TrackerScriptId, TrackerScript> {
     let mut scripts = BTreeMap::new();
     for (id, yaml) in BUILT_IN {
-        match serde_saphyr::from_str::<IndexerScript>(yaml) {
+        match serde_saphyr::from_str::<TrackerScript>(yaml) {
             Ok(script) => {
-                scripts.insert(IndexerScriptId::new(id), script);
+                scripts.insert(TrackerScriptId::new(id), script);
             }
             Err(error) => tracing::error!(script = id, %error, "a built-in Indexer script"),
         }
@@ -425,14 +425,14 @@ mod tests {
     #[test]
     fn a_header_naming_a_removed_kind_is_refused() {
         assert!(
-            serde_saphyr::from_str::<IndexerScript>("search: [show, daily_show]\nsource: ''")
+            serde_saphyr::from_str::<TrackerScript>("search: [show, daily_show]\nsource: ''")
                 .is_err()
         );
     }
 
     #[test]
     fn an_indexer_gives_the_scripts_access_and_its_sign_ins() {
-        let tracker_two = &built_in()[&IndexerScriptId::new("tracker_two")];
+        let tracker_two = &built_in()[&TrackerScriptId::new("tracker_two")];
         let given = |names: &'static [&'static str]| move |name: &str| names.contains(&name);
         let cases: [(&[&str], &[&str]); 4] = [
             (&["username", "password", "cookie"], &[]),
@@ -447,7 +447,7 @@ mod tests {
                 "{names:?}"
             );
         }
-        let one = &built_in()[&IndexerScriptId::new("tracker_one")];
+        let one = &built_in()[&TrackerScriptId::new("tracker_one")];
         assert_eq!(
             one.missing_access(given(&[])),
             ["api_key"],
@@ -459,7 +459,7 @@ mod tests {
     #[test]
     fn the_header_calls_for_its_functions() {
         let host = ScriptHost::new(ScriptLimits::default());
-        let script = IndexerScript {
+        let script = TrackerScript {
             name: None,
             url: None,
             rate_limit: None,
@@ -491,7 +491,7 @@ mod tests {
                 "source: define fn login(input): the header calls for it",
             ]
         );
-        let no_form = IndexerScript {
+        let no_form = TrackerScript {
             sign_in: Vec::new(),
             session_cookie: Some("session".to_owned()),
             ..script

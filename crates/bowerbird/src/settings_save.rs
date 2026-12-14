@@ -12,9 +12,9 @@ fn start(dir: &Path) -> crate::App {
 /// An Indexer on the built-in `tracker_three` script, and the Secrets it names, to save with it.
 fn tracker_three() -> (Value, Value) {
     let access =
-        json!({"username": "indexer.ok.access.username", "password": "indexer.ok.access.password"});
-    let indexer = json!({"kind": "indexer", "id": "ok", "item": {"script": "tracker_three", "url": "http://127.0.0.1:1/", "access": access}});
-    let secrets = json!({"indexer.ok.access.username": "x", "indexer.ok.access.password": "x"});
+        json!({"username": "tracker.ok.access.username", "password": "tracker.ok.access.password"});
+    let indexer = json!({"kind": "tracker", "id": "ok", "item": {"script": "tracker_three", "url": "http://127.0.0.1:1/", "access": access}});
+    let secrets = json!({"tracker.ok.access.username": "x", "tracker.ok.access.password": "x"});
     (indexer, secrets)
 }
 
@@ -32,7 +32,7 @@ async fn call(app: &crate::App, name: &str, input: Value) -> Value {
 async fn one_refused_value_saves_nothing_and_a_good_save_outlasts_a_restart() {
     let dir = tempfile::tempdir().expect("temp dir");
     let app = start(dir.path());
-    let bad_indexer = json!({"kind": "indexer", "id": "broken", "item": {"max_pages": 2}});
+    let bad_indexer = json!({"kind": "tracker", "id": "broken", "item": {"max_pages": 2}});
     let answer = call(
         &app,
         "settings_save",
@@ -55,7 +55,7 @@ async fn one_refused_value_saves_nothing_and_a_good_save_outlasts_a_restart() {
         "{refused:?}"
     );
     assert!(
-        refused.iter().any(|(kind, _)| *kind == "indexer"),
+        refused.iter().any(|(kind, _)| *kind == "tracker"),
         "{refused:?}"
     );
     let view = call(&app, "settings_get", json!({})).await;
@@ -351,7 +351,7 @@ async fn a_secret_value_typed_as_its_name_is_refused_unechoed() {
     const VALUE: &str = "0123456789abcdef0123456789abcdef";
     let dir = tempfile::tempdir().expect("temp dir");
     let app = start(dir.path());
-    let indexer = json!({"kind": "indexer", "id": "one", "item": {
+    let indexer = json!({"kind": "tracker", "id": "one", "item": {
         "script": "tracker_one",
         "url": "http://127.0.0.1:1/",
         "access": {"api_key": VALUE},
@@ -363,7 +363,7 @@ async fn a_secret_value_typed_as_its_name_is_refused_unechoed() {
         .collect();
     assert_eq!(fields, ["tmdb.api_key", "access.api_key"], "{answer}");
     assert!(!answer.to_string().contains(VALUE), "echoed: {answer}");
-    let listed = call(&app, "config_list", json!({"kind": "indexer"})).await;
+    let listed = call(&app, "config_list", json!({"kind": "tracker"})).await;
     assert_eq!(listed["kinds"][0]["items"], json!([]), "{listed}");
 }
 
@@ -375,19 +375,19 @@ async fn a_secret_saved_later_is_in_force_at_once_and_never_echoed() {
     let dir = tempfile::tempdir().expect("temp dir");
     hand_written(
         dir.path(),
-        "indexers",
+        "trackers",
         "one",
-        "script: tracker_one\nurl: http://127.0.0.1:1/\naccess:\n  api_key: indexer.one.access.api_key\n",
+        "script: tracker_one\nurl: http://127.0.0.1:1/\naccess:\n  api_key: tracker.one.access.api_key\n",
     );
     let app = start(dir.path());
-    let listed = call(&app, "config_list", json!({"kind": "indexer"})).await;
+    let listed = call(&app, "config_list", json!({"kind": "tracker"})).await;
     let errors = &listed["kinds"][0]["items"][0]["errors"];
     assert!(errors.to_string().contains("is not set"), "{listed}");
 
-    let secrets = json!({"indexer.one.access.api_key": VALUE});
+    let secrets = json!({"tracker.one.access.api_key": VALUE});
     let answer = call(&app, "settings_save", json!({ "secrets": secrets })).await;
     assert_eq!(answer["errors"], json!([]), "{answer}");
-    let listed = call(&app, "config_list", json!({"kind": "indexer"})).await;
+    let listed = call(&app, "config_list", json!({"kind": "tracker"})).await;
     assert_eq!(
         listed["kinds"][0]["items"][0]["errors"],
         json!([]),
@@ -397,7 +397,7 @@ async fn a_secret_saved_later_is_in_force_at_once_and_never_echoed() {
     for text in [answer.to_string(), listed.to_string(), secrets.to_string()] {
         assert!(!text.contains(VALUE), "echoed: {text}");
     }
-    let used_by = &secrets["secrets"][0]["used_by"][0];
+    let used_by = &secrets["secrets"][1]["used_by"][0];
     assert_eq!(used_by["id"], "one", "{secrets}");
 }
 
@@ -408,9 +408,9 @@ async fn an_indexer_without_its_secret_is_off_and_with_it_ready() {
     let dir = tempfile::tempdir().expect("temp dir");
     hand_written(
         dir.path(),
-        "indexers",
+        "trackers",
         "ok",
-        "script: tracker_three\nurl: http://127.0.0.1:1/\naccess:\n  username: indexer.ok.access.username\n  password: indexer.ok.access.password\n",
+        "script: tracker_three\nurl: http://127.0.0.1:1/\naccess:\n  username: tracker.ok.access.username\n  password: tracker.ok.access.password\n",
     );
     let app = start(dir.path());
     let (_, secrets) = tracker_three();
@@ -471,11 +471,11 @@ async fn a_secret_in_use_is_refused_and_an_unused_one_removed() {
         json!([{"kind": null, "id": null, "field": "session-signing-key", "message": "session-signing-key is Bowerbird's own Secret: it is never set"}]),
         "{answer}"
     );
-    let (kind, message, hint) = refused("indexer.ok.access.password").await;
+    let (kind, message, hint) = refused("tracker.ok.access.password").await;
     assert_eq!(kind, bowerbird_core::ErrorKind::Conflict);
     assert_eq!(
         message,
-        "Secret indexer.ok.access.password is used by indexer ok access.password"
+        "Secret tracker.ok.access.password is used by tracker ok access.password"
     );
     assert_eq!(
         hint.as_deref(),
@@ -493,9 +493,9 @@ async fn a_secret_in_use_is_refused_and_an_unused_one_removed() {
     assert_eq!(
         names,
         [
-            "indexer.ok.access.password",
-            "indexer.ok.access.username",
-            "session-signing-key"
+            "session-signing-key",
+            "tracker.ok.access.password",
+            "tracker.ok.access.username",
         ]
     );
 }
@@ -700,8 +700,8 @@ async fn a_script_and_its_indexer_save_in_one_call() {
     let plain = script("Example");
     let mut needs_key = plain.clone();
     needs_key["access"] = json!(["api_key"]);
-    let script = |item: &Value| json!({"kind": "indexer_script", "id": "example", "item": item});
-    let indexer = json!({"kind": "indexer", "id": "example", "item": {
+    let script = |item: &Value| json!({"kind": "tracker_script", "id": "example", "item": item});
+    let indexer = json!({"kind": "tracker", "id": "example", "item": {
         "script": "example", "url": "http://127.0.0.1:1/",
     }});
     // No Secrets: setting one reloads every kind, which would hide the order they load in.
@@ -734,7 +734,7 @@ async fn a_script_and_its_indexer_save_in_one_call() {
         let (answer, indexers) = saved(changes).await;
         let errors = answer["errors"].as_array().expect("errors");
         assert!(
-            !errors.is_empty() && errors.iter().all(|e| e["kind"] == "indexer_script"),
+            !errors.is_empty() && errors.iter().all(|e| e["kind"] == "tracker_script"),
             "{answer}"
         );
         assert_eq!(indexers, json!([]), "{indexers}");
@@ -749,8 +749,8 @@ async fn a_script_change_is_checked_against_its_saved_indexers() {
     let plain = script("Example");
     let mut needs_key = plain.clone();
     needs_key["access"] = json!(["api_key"]);
-    let script = |id: &str, item: &Value| json!({"kind": "indexer_script", "id": id, "item": item});
-    let indexer = |item: Value| json!({"kind": "indexer", "id": "mine", "item": item});
+    let script = |id: &str, item: &Value| json!({"kind": "tracker_script", "id": id, "item": item});
+    let indexer = |item: Value| json!({"kind": "tracker", "id": "mine", "item": item});
     let using = |id: &str| json!({"script": id, "url": "http://127.0.0.1:1/"});
     // Saves the script `id` and the Indexer `mine` using it, then sends `save`; answers each
     // refusal as "kind id field".
@@ -771,11 +771,11 @@ async fn a_script_change_is_checked_against_its_saved_indexers() {
     let none = Vec::<String>::new();
 
     let save = json!({"config": [deleted]});
-    assert_eq!(errors_after("example", save).await, ["indexer mine script"]);
+    assert_eq!(errors_after("example", save).await, ["tracker mine script"]);
     let save = json!({"config": [changed]});
     assert_eq!(
         errors_after("example", save).await,
-        ["indexer mine access.api_key"]
+        ["tracker mine access.api_key"]
     );
 
     for config in [
@@ -789,10 +789,10 @@ async fn a_script_change_is_checked_against_its_saved_indexers() {
         );
     }
     let mut keyed = using("example");
-    keyed["access"] = json!({"api_key": "indexer.mine.access.api_key"});
+    keyed["access"] = json!({"api_key": "tracker.mine.access.api_key"});
     let save = json!({
         "config": [changed, indexer(keyed)],
-        "secrets": {"indexer.mine.access.api_key": "x"},
+        "secrets": {"tracker.mine.access.api_key": "x"},
     });
     assert_eq!(errors_after("example", save).await, none);
 
@@ -801,8 +801,8 @@ async fn a_script_change_is_checked_against_its_saved_indexers() {
     assert_eq!(
         errors_after("tracker_three", save).await,
         [
-            "indexer mine access.username",
-            "indexer mine access.password"
+            "tracker mine access.username",
+            "tracker mine access.password"
         ]
     );
 }
@@ -845,8 +845,8 @@ async fn an_added_script_names_its_saver_and_a_removed_replacement_restores_the_
     };
 
     save(json!([
-        {"kind": "indexer_script", "id": "example-tracker", "item": script("Example Tracker")},
-        {"kind": "indexer_script", "id": "tracker_three", "item": script("Not Tracker Three")},
+        {"kind": "tracker_script", "id": "example-tracker", "item": script("Example Tracker")},
+        {"kind": "tracker_script", "id": "tracker_three", "item": script("Not Tracker Three")},
     ]))
     .await;
     let listed = scripts().await;
@@ -868,7 +868,7 @@ async fn an_added_script_names_its_saver_and_a_removed_replacement_restores_the_
         "{built_in}"
     );
 
-    save(json!([{"kind": "indexer_script", "id": "tracker_three", "item": null}])).await;
+    save(json!([{"kind": "tracker_script", "id": "tracker_three", "item": null}])).await;
     let tracker_three = &scripts().await["tracker_three"];
     assert_eq!(tracker_three["origin"], "builtin", "{tracker_three}");
     assert_eq!(tracker_three["name"], "Tracker Three", "{tracker_three}");
@@ -888,13 +888,13 @@ async fn a_url_carrying_a_credential_is_refused_unechoed() {
     let items = |url: &str| {
         [
             (
-                "indexer",
-                "indexers",
+                "tracker",
+                "trackers",
                 json!({"script": "tracker_three", "url": url}),
             ),
             (
-                "indexer_script",
-                "indexer_scripts",
+                "tracker_script",
+                "tracker_scripts",
                 json!({"url": url, "source": ""}),
             ),
             (
@@ -990,4 +990,19 @@ async fn a_url_carrying_a_credential_is_refused_unechoed() {
             assert!(!error.contains(SECRET), "{error}");
         }
     }
+}
+
+/// #1224: the old kind is gone, with no alias.
+#[tokio::test]
+async fn the_old_indexer_kind_is_unknown() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let app = start(dir.path());
+    let (mut old, _) = tracker_three();
+    old["kind"] = json!("indexer");
+    let answer = call(&app, "settings_save", json!({"config": [old]})).await;
+    let message = answer["errors"][0]["message"].as_str().unwrap_or_default();
+    assert!(
+        message.starts_with("unknown config kind indexer;"),
+        "{answer}"
+    );
 }
