@@ -17,7 +17,7 @@ use bowerbird_core::plugin::{
 };
 use bowerbird_core::{
     ErrorKind, Event, EventBus, Kind, Library, LibraryPath, Mode, NotSearched, Nudge, Numbering,
-    OperationError, Part, PartState, RefusalCause, Release, Title, TorrentHashes, Want,
+    OperationError, Part, PartState, Quality, RefusalCause, Release, Title, TorrentHashes, Want,
     WarningKind, date,
 };
 use bowerbird_library::guard::{self, Clearance, Cleared, Guard, Overwrite};
@@ -27,7 +27,7 @@ use bowerbird_library::{
     MediaPathChoice, NewMediaFile, TitleMediaPaths, gauges, media_file, media_path_storage, naming,
 };
 use bowerbird_metadata::{Matched, NoMatch};
-use bowerbird_rules::{CompiledProfile, Measured, Profiles};
+use bowerbird_rules::{CompiledProfile, Measured, Profiles, Running};
 use bowerbird_store::want::{self, TitleChange, WantedPart};
 use bowerbird_store::warning::{self, NewWarning, Subject};
 use bowerbird_store::{Store, StoreError, WantSettings, event_log};
@@ -3975,14 +3975,21 @@ impl Engine {
         // corrects the resolution from the container. Every video is verified before any
         // is placed, so a refused Release leaves nothing in the Library.
         let parser = bowerbird_parser::for_kind(title.kind);
-        let running_id = title.id.clone();
-        let running = self
+        let parts = wanted.clone();
+        let inputs = match self
             .inner
             .store
-            .call(move |c| want::running_minutes(c, &running_id))
+            .call(move |c| decide_inputs(c, &parts))
             .await
-            .unwrap_or_default();
-        let release_running = decide::running_of(title.kind, &running, &held_ids);
+        {
+            Ok(inputs) => inputs,
+            Err(error) => {
+                steps.push(NewStepResult::failed(Stage::Place, "store", error.into()));
+                return Placing::NeedsHelp(steps);
+            }
+        };
+        let running = &inputs.running;
+        let release_running = decide::running_of(title.kind, running, &held_ids);
         let mut verified = Vec::with_capacity(videos.len());
         for (path, parts) in videos {
             let labels: Vec<String> = parts.iter().map(|part| decide::label(part)).collect();
@@ -4007,7 +4014,7 @@ impl Engine {
             steps.push(matched);
             let mut parsed = parser.parse(&release.name);
             let part_ids: Vec<PartId> = parts.iter().map(|part| part.id.clone()).collect();
-            let file_running = decide::running_of(title.kind, &running, &part_ids);
+            let file_running = decide::running_of(title.kind, running, &part_ids);
             let judged_bytes = decide::share(release.bytes, release_running, file_running);
             let own_bytes = files
                 .iter()
@@ -4029,6 +4036,7 @@ impl Engine {
             // would drop the file below the Level that took it (#873). Verify measures it
             // over the container's running time.
             let (claimed, measured) = sized(judged_bytes.or(own_bytes));
+            let mut claim = (claimed, measured);
             let mut unchecked_why = None;
             let mut header = Header::default();
             let checked = match plugins.container_reader.read(&path).await {
@@ -4037,7 +4045,7 @@ impl Engine {
                     verify::verify(title.kind, &container, claimed, measured, profile)
                         .map(|v| {
                             parsed.quality = v.quality;
-                            v.reason
+                            (v.reason, v.quality, v.measured)
                         })
                         .map_err(|reason| (RefusalCause::Verify, reason))
                 }
@@ -4047,7 +4055,10 @@ impl Engine {
                     if self.inner.settings.place_unchecked {
                         // The file's own size: the Release's share would re-pass Decide's check.
                         let (claimed, measured) = sized(own_bytes);
+                        // Sized alike, so a left-out sample is never "below the claim" (#873).
+                        claim = (claimed, measured);
                         verify::size_only(why, claimed, measured, profile)
+                            .map(|reason| (reason, claimed, measured))
                             .map_err(|reason| (RefusalCause::Verify, reason))
                     } else {
                         let reason = verify::unchecked_reason(why).to_owned();
@@ -4059,6 +4070,15 @@ impl Engine {
                     format!("{}: {error}", verify::unchecked_reason(error.why)),
                 )),
             };
+            let checked = checked.and_then(|(reason, quality, measured)| {
+                let short = profile.and_then(|profile| {
+                    falls_short(profile, &inputs, &part_ids, claim, &quality, measured)
+                });
+                match short {
+                    Some(why) => Err((RefusalCause::Verify, why)),
+                    None => Ok(reason),
+                }
+            });
             match checked {
                 Ok(reason) => {
                     steps.push(NewStepResult::new(
@@ -4924,7 +4944,7 @@ pub(crate) fn decide_inputs(
     };
     let kind = want::title(connection, &first.title_id)?.kind;
     let done = want::is_done(connection, &first.title_id)?;
-    let running = want::running_minutes(connection, &first.title_id)?;
+    let mut running = want::running_minutes(connection, &first.title_id)?;
     let mut files = HashMap::new();
     let mut sharing = HashMap::new();
     let available = parts
@@ -4939,6 +4959,10 @@ pub(crate) fn decide_inputs(
             part.id.clone(),
             held_file(&file, &part.id, &others, kind, &running),
         );
+        // A replacement is judged over the running time the file held was measured at.
+        if let (true, Some(minutes)) = (others.is_empty(), own_running(&file)) {
+            running.insert(part.id.clone(), minutes);
+        }
         if !others.is_empty() {
             sharing.insert(part.id.clone(), others);
         }
@@ -4952,8 +4976,46 @@ pub(crate) fn decide_inputs(
     })
 }
 
+/// Why a file, as Verify measured it, is refused though Decide took its Release: it meets
+/// a lower Level than the Release claimed, or it does not better the file a Part holds.
+/// Let in, the next like Release would replace it, and so on without end (#1210).
+fn falls_short(
+    profile: &CompiledProfile,
+    inputs: &DecideInputs,
+    parts: &[PartId],
+    (claimed, claimed_measured): (Quality, Measured),
+    quality: &Quality,
+    measured: Measured,
+) -> Option<String> {
+    let fit = profile.fit(quality, measured).ok()?;
+    if let Ok(said) = profile.fit(&claimed, claimed_measured)
+        && fit.level > said.level
+    {
+        return Some(format!(
+            "measured {quality}, {}, below the {} the Release claimed",
+            profile.level_name(fit.level),
+            profile.level_name(said.level)
+        ));
+    }
+    parts.iter().find_map(|part_id| {
+        let held = inputs.on_disk.get(part_id)?;
+        let refusal = decide::betters(profile, inputs.done, held, &fit).refusal()?;
+        Some(format!("measured {quality}: {refusal}"))
+    })
+}
+
+/// The minutes a file runs by its container, unless it is a piece of a video.
+fn own_running(file: &media_file::MediaFile) -> Option<u32> {
+    let seconds = file
+        .header
+        .running_seconds
+        .filter(|_| file.piece.is_none())?;
+    Some((seconds / 60).max(1))
+}
+
 /// A file measured as a Release is: its bytes over the running time of every Part it holds,
-/// its Quality's size per Part.
+/// its Quality's size per Part. A file whose container gave its running time is measured
+/// over that, as Verify measured it, so it is held at the Level it was let in at.
 fn held_file(
     file: &media_file::MediaFile,
     part_id: &PartId,
@@ -4970,7 +5032,8 @@ fn held_file(
         quality: file.quality.with_size(Some(bytes / count)),
         measured: Measured {
             bytes: Some(bytes),
-            running: decide::running_of(kind, running, &parts),
+            running: own_running(file)
+                .map_or_else(|| decide::running_of(kind, running, &parts), Running::known),
         },
     }
 }

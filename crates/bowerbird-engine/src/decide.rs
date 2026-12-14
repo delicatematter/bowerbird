@@ -13,7 +13,7 @@ use bowerbird_core::{
 };
 use bowerbird_rules::{
     ChainDecision, CompiledProfile, DecidedBy, Fit, IndexerPriorities, Measured, Rank, Running,
-    Unmet,
+    Unmet, Upgrade,
 };
 use bowerbird_store::want::IndexerPrioritiesOf;
 
@@ -660,15 +660,21 @@ fn upgrade(
         let other = find(other).map_or_else(|| format!("part {other}"), label);
         return Err(named(format!("its file also holds {other}")));
     }
-    let upgrade = if wanted.done {
-        profile.upgrade_level(&on_disk.quality, on_disk.measured, fit)
-    } else {
-        profile.upgrade(&on_disk.quality, on_disk.measured, fit)
-    };
+    let upgrade = betters(profile, wanted.done, on_disk, fit);
     if let Some(refusal) = upgrade.refusal() {
         return Err(named(refusal));
     }
     Ok(Some(named(upgrade.reason)))
+}
+
+/// Whether `fit` betters the file held. Placement asks this too, so a file is let in only
+/// as Decide would have taken it (#1210). A done Want takes only a higher Level.
+pub(crate) fn betters(profile: &CompiledProfile, done: bool, held: &Held, fit: &Fit) -> Upgrade {
+    if done {
+        profile.upgrade_level(&held.quality, held.measured, fit)
+    } else {
+        profile.upgrade(&held.quality, held.measured, fit)
+    }
 }
 
 /// The Parts a Release holds, at least one of the Job's among them, or why it is

@@ -6,10 +6,11 @@ use bowerbird_core::plugin::{Container, Unchecked};
 use bowerbird_core::{Kind, Quality};
 use bowerbird_rules::{CompiledProfile, Measured, Running};
 
-/// The Quality to record and why it passed.
+/// The Quality to record, what it was measured at, and why it passed.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct Verified {
     pub quality: Quality,
+    pub measured: Measured,
     pub reason: String,
 }
 
@@ -78,7 +79,11 @@ pub(crate) fn verify(
         }
         _ => format!("{runs}, {size}"),
     };
-    Ok(Verified { quality, reason })
+    Ok(Verified {
+        quality,
+        measured,
+        reason,
+    })
 }
 
 /// What an Unchecked video is, for a step result or a Refusal.

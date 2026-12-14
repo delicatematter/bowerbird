@@ -117,12 +117,12 @@ impl Harness {
 
     /// From here every placed video is read as Dune: checked, not only sized.
     fn read_containers(&mut self) {
-        self.engine = engine_with(
-            &self.world,
-            &self.indexers,
-            &self.profiles,
-            Arc::new(ReadsDune),
-        );
+        self.read_containers_as(Reads::DUNE);
+    }
+
+    /// From here every placed video is read as `reads`.
+    fn read_containers_as(&mut self, reads: Reads) {
+        self.engine = engine_with(&self.world, &self.indexers, &self.profiles, Arc::new(reads));
     }
 
     /// The episode's file on disk: `gb` GB of `resolution`.
@@ -468,19 +468,33 @@ fn engine_with(
     world.engine(settings, plugins)
 }
 
-/// Every container is a two-hour 2160p film.
-struct ReadsDune;
+/// Every container runs `hours` with a `width` by `height` picture.
+#[derive(Clone, Copy)]
+struct Reads {
+    hours: u64,
+    width: u32,
+    height: u32,
+}
 
-impl ContainerReader for ReadsDune {
+impl Reads {
+    /// A two-hour 2160p film.
+    const DUNE: Self = Self {
+        hours: 2,
+        width: 3840,
+        height: 1600,
+    };
+}
+
+impl ContainerReader for Reads {
     fn read<'a>(
         &'a self,
         _: &'a std::path::Path,
     ) -> BoxFuture<'a, Result<Option<Container>, ReadFailure>> {
         let container = Container {
-            duration: Some(Duration::from_secs(2 * HOUR as u64)),
+            duration: Some(Duration::from_secs(self.hours * HOUR as u64)),
             picture: Some(Picture {
-                width: 3840,
-                height: 1600,
+                width: self.width,
+                height: self.height,
             }),
             ..Container::default()
         };
@@ -1697,6 +1711,135 @@ async fn a_file_placed_without_its_sample_holds_the_level_that_took_it() {
     assert_eq!(replaced["bytes"], json!(19 * GB));
     assert_eq!(replaced["quality"]["resolution"], "2160p");
     assert_eq!(replaced["path"], old);
+}
+
+/// #1210: a Release that says 1080p, 4 GB/h over the episode's two hours, is a 2160p file
+/// running four, 2 GB/h. It is held as Verify measured it, at the 2160p Level, so the
+/// Want wants nothing better; measured over two hours it would be over 2160p's max, meet
+/// no Level, and every like Release would replace it.
+#[tokio::test(start_paused = true)]
+async fn a_file_is_held_at_the_level_it_measured_not_the_one_claimed() {
+    let levels = json!([{"resolution": "2160p", "max_gb_per_hour": 3},
+                        {"resolution": "1080p", "max_gb_per_hour": 6}]);
+    let mut h = Harness::new(Way::Feed, profile(levels, 0.0)).await;
+    h.read_containers_as(Reads {
+        hours: 4,
+        ..Reads::DUNE
+    });
+    let start = now();
+    h.at(start, vec![offer("A", "1080p", 8, start)]).await;
+    h.place(start + HOUR, 8).await;
+    assert_eq!(h.judged().await, (json!(1), json!(false)));
+
+    let later = start + WEEK;
+    h.at(later, vec![offer("B", "1080p", 8, later)]).await;
+    h.at(later + HOUR, Vec::new()).await;
+    assert_eq!(h.taken(), ["Dune.S01E01.1080p.BluRay.x265-A"]);
+}
+
+/// #1210: a Release that says 2160p holds a 1080p file. Placed, it would meet the 1080p
+/// Level, an open Want would want better, and the next Release saying 2160p would replace
+/// it with another 1080p file, again and again. Each such Release is refused for the Part
+/// once, and never taken again.
+#[tokio::test(start_paused = true)]
+async fn a_file_below_the_level_its_release_claimed_is_refused_and_never_taken_again() {
+    let levels = json!([{"resolution": "2160p"}, {"resolution": "1080p"}]);
+    let mut h = Harness::new(Way::Feed, profile(levels, 0.0)).await;
+    h.read_containers_as(Reads {
+        width: 1920,
+        height: 800,
+        ..Reads::DUNE
+    });
+    let start = now();
+    h.at(start, vec![offer("A", "2160p", 20, start)]).await;
+    h.complete(start + HOUR, 20).await;
+    let later = start + WEEK;
+    h.at(later, vec![offer("A", "2160p", 20, later)]).await;
+    h.at(later, vec![offer("B", "2160p", 20, later)]).await;
+    h.complete(later + HOUR, 20).await;
+    let latest = later + WEEK;
+    h.at(latest, vec![offer("A", "2160p", 20, latest)]).await;
+    h.at(latest, vec![offer("B", "2160p", 20, latest)]).await;
+    h.at(latest + HOUR, Vec::new()).await;
+
+    assert_eq!(
+        h.taken(),
+        [
+            "Dune.S01E01.2160p.BluRay.x265-A",
+            "Dune.S01E01.2160p.BluRay.x265-B"
+        ]
+    );
+    assert_eq!(h.jobs("succeeded").await, 0, "nothing placed");
+    let refused: Vec<String> = h
+        .store
+        .call(|c| {
+            let mut statement =
+                c.prepare("SELECT json_extract(body, '$.reason') FROM refusal ORDER BY id")?;
+            let reasons = statement.query_map([], |r| r.get(0))?;
+            Ok(reasons.collect::<Result<_, _>>()?)
+        })
+        .await
+        .unwrap();
+    assert_eq!(refused.len(), 2, "{refused:?}");
+    assert!(
+        refused[0].ends_with("level 2, 1080p, below the level 1, 2160p the Release claimed"),
+        "{refused:?}"
+    );
+}
+
+/// #1210: a 40 GB Release is on target over the two hours the 30 GB file held runs, so it
+/// is taken to replace it; its own file runs three hours, 13.3 GB/h, no better than the
+/// 15 GB/h held. Placed, the next like Release would replace it in turn. It is refused.
+#[tokio::test(start_paused = true)]
+async fn a_replacement_that_measures_no_better_than_the_file_held_is_refused() {
+    let mut h = Harness::new(Way::Feed, profile(json!([uhd()]), 0.0)).await;
+    h.read_containers();
+    let start = now();
+    h.at(start, vec![offer("A", "2160p", 30, start)]).await;
+    h.place(start + HOUR, 30).await;
+    assert_eq!(h.judged().await, (json!(1), json!(true)), "off target");
+
+    h.read_containers_as(Reads {
+        hours: 3,
+        ..Reads::DUNE
+    });
+    let later = start + WEEK;
+    h.at(later, vec![offer("B", "2160p", 40, later)]).await;
+    h.complete(later + HOUR, 40).await;
+    assert_eq!(h.jobs("succeeded").await, 1, "only A placed");
+    let reason: String = h
+        .store
+        .call(|c| {
+            Ok(c.query_row(
+                "SELECT json_extract(body, '$.reason') FROM refusal",
+                [],
+                |r| r.get(0),
+            )?)
+        })
+        .await
+        .unwrap();
+    assert!(reason.contains("not better"), "{reason}");
+}
+
+/// #1210: the 50 GB file held runs three hours, 16.7 GB/h, off target. A 40 GB Release is
+/// on target over the metadata's two hours, but 13.3 GB/h over the three the file held
+/// runs, no better. It is never taken.
+#[tokio::test(start_paused = true)]
+async fn a_replacement_is_judged_over_the_running_time_of_the_file_held() {
+    let mut h = Harness::new(Way::Feed, profile(json!([uhd()]), 0.0)).await;
+    h.read_containers_as(Reads {
+        hours: 3,
+        ..Reads::DUNE
+    });
+    let start = now();
+    h.at(start, vec![offer("A", "2160p", 50, start)]).await;
+    h.place(start + HOUR, 50).await;
+    assert_eq!(h.judged().await, (json!(1), json!(true)), "off target");
+
+    let later = start + WEEK;
+    h.at(later, vec![offer("B", "2160p", 40, later)]).await;
+    h.at(later + HOUR, Vec::new()).await;
+    assert_eq!(h.taken(), ["Dune.S01E01.2160p.BluRay.x265-A"]);
 }
 
 /// An unread video is held to its own size: the same 19 GB film is 9.5 GB/h, under `uhd`.

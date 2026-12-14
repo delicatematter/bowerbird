@@ -20,6 +20,7 @@ A Profile is a short list of levels, best first, each a resolution with a size r
 3. A release is **better** than what is held when it meets a higher level, or meets the same level and is on target while the held file is not. A file on target is never replaced within its level.
 4. When a better release first appears, Bowerbird does not take it at once. It collects what else appears and chooses `choose_after_hours` later, counted from when that release was published.
 5. It takes the highest level on offer; within it, on target first, then closest to `target_gb_per_hour`.
+6. A file held is **measured** over its own running time when its container gives one, a placed one at the resolution Verify read. A placed file that measures below the level its release claimed, or no better than the file it would replace, is refused for that Part, and its release is never taken again. A release to replace a held file is judged over that file's running time.
 
 At equal distance, or in a level with no target, the larger wins.
 
@@ -118,6 +119,7 @@ Earlier versions: [the long first brainstorm](https://github.com/delicatematter/
 | A Want added after release chooses at once | the clock runs from the publish time, which is long past |
 | After distance and size: a proper or repack, then seeders by magnitude, then the Indexer's priority, then the Release id | a proper fixes a broken release; seeders in magnitudes (10 against 12 is no difference) decide speed; the id makes the order the same every run. A proper is never a reason to download again: it changes no level and no target |
 | A running time comes from the metadata source, a film's and each episode's; a season pack's is the sum of its episodes. Unknown, a film is taken as 120 minutes and an episode as 45, and the reason says it was assumed | sizes are per hour, so a guess is needed; a typical length errs least, and saying so lets a person check |
+| A file is held, and its replacement judged, at what Verify measured, and a file short of what its release claimed is refused ([#1210](https://github.com/delicatematter/bowerbird/issues/1210)) | judged on what it claimed, a file that measures outside its level is replaced by the next release like it, and that one too, without end. Refusing a file one level below its claim can leave a Part empty that the lower level would fill; a release that misstates its resolution is not trusted with the Part |
 | A level with no target has no on-target zone: nothing within it replaces what it holds | there is no sweet spot to get closer to, so a replacement there would only download again |
 | Season packs are judged per episode: a pack is taken when the episodes it fills or betters number more than one, and replaces only those | a full season still wins for a missing season, but not for one missing episode; an episode already good enough is not downloaded again |
 | Nothing collected is kept past the choice, and at most 100 per Part, the best by Decide's rank without the Parts rung | a choice needs few, and a Feed that floods one title must not grow the store |
