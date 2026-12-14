@@ -257,7 +257,6 @@ pub fn import_item(
                 by: by.map(str::to_owned),
                 title: want::title(connection, &title_id)?,
                 change,
-                choose_at: None,
             },
         )?);
     }

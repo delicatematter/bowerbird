@@ -1,6 +1,6 @@
 # Choosing among releases
 
-A Profile is a short list of levels, best first, each a resolution with a size range and a target size in GB per hour of running time, plus how long to collect releases before choosing. Bowerbird takes only a release that meets a level, and once something better than what is held appears, it waits `choose_after` from that release's publish time and takes the highest level on offer, on target first, then closest to target.
+A Profile is a short list of levels, best first, each a resolution with a size range and a target size in GB per hour of running time, plus how long to collect releases before choosing. Bowerbird takes only a release that meets a level, and once a Feed brings something better than what is held, it waits `choose_after` from that release's publish time and takes the highest level on offer, on target first, then closest to target. A search chooses at once.
 
 **Status:** decided ([#329](https://github.com/delicatematter/bowerbird/issues/329)); built in [#335](https://github.com/delicatematter/bowerbird/issues/335).
 
@@ -18,7 +18,7 @@ A Profile is a short list of levels, best first, each a resolution with a size r
 1. A release **meets** a level when it has that resolution and its size is between that level's min and max. A release that meets none is not taken, however long nothing else appears.
 2. A release or file is **on target** when its size is within `tolerance` of `target`. Everything on target counts as equally good.
 3. A release is **better** than what is held when it meets a higher level, or meets the same level and is on target while the held file is not. A file on target is never replaced within its level.
-4. When a better release first appears, Bowerbird does not take it at once. It collects what else appears and chooses `choose_after` later, counted from when that release was published.
+4. When a Feed first brings a better release, Bowerbird does not take it at once. It collects what else appears and chooses `choose_after` later, counted from when that release was published. A search takes the best it found at once.
 5. It takes the highest level on offer; within it, on target first, then closest to `target`.
 6. A file held is **measured** over its own running time when its container gives one, a placed one at the resolution Verify read. A placed file that measures below the level its release claimed, or no better than the file it would replace, is refused for that Part, and its release is never taken again. A release to replace a held file is judged over that file's running time.
 
@@ -123,4 +123,4 @@ Earlier versions: [the long first brainstorm](https://github.com/delicatematter/
 | A level with no target has no on-target zone: nothing within it replaces what it holds | there is no sweet spot to get closer to, so a replacement there would only download again |
 | Season packs are judged per episode: a pack is taken when the episodes it fills or betters number more than one, and replaces only those | a full season still wins for a missing season, but not for one missing episode; an episode already good enough is not downloaded again |
 | Nothing collected is kept past the choice, and at most 100 per Part, the best by Decide's rank without the Parts rung | a choice needs few, and a Feed that floods one title must not grow the store |
-| A Profile change while collecting judges what was collected again, with the new levels and `choose_after` counted from the same publish times; it does not search again ([#370](https://github.com/delicatematter/bowerbird/issues/370)) | a change takes effect at once and costs no Tracker call. What the old Profile turned down was never collected, so if nothing collected fits the new one the Job fails and the Part, missing again, is searched at once |
+| A Profile change while collecting judges what was collected again with the new levels and takes the best at once; it does not search again ([#370](https://github.com/delicatematter/bowerbird/issues/370), [#1386](https://github.com/delicatematter/bowerbird/issues/1386)) | a change is an ask, and an ask ends the wait. It costs no Tracker call. What the old Profile turned down was never collected, so if nothing collected fits the new one the Job fails and the Part, missing again, is searched at once |

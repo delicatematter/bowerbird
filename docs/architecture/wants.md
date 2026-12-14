@@ -3,7 +3,7 @@
 ### Titles, Parts, Wants and Warnings have their own crate
 **Chose:** `bowerbird-wants` holds their tables, reads, writes and operations, with Tags, the gauges and Retention, whose pruning depends on open Wants. It sits above the store and below library, metadata, import and the engine. The store keeps the connection, the open checks and the event log (#445).
 **Over:** keeping them in the store crate; putting them in the engine, which acts on them most.
-**Because:** library, metadata, import and the engine all write Wants, so the domain must sit below all of them. In the store it made one crate of the connection and the whole domain. The cost: `want_add` still cannot reach a Metadata source or the engine, so `SetProfileOf`, `MatchAtOf` and `Served` still cross in as functions.
+**Because:** library, metadata, import and the engine all write Wants, so the domain must sit below all of them. In the store it made one crate of the connection and the whole domain. The cost: `want_add` still cannot reach a Metadata source or the engine, so `AskAgainOf`, `MatchAtOf` and `Served` still cross in as functions.
 **Revisit if:** one area becomes the only writer of Wants.
 
 ### A Part's state is read from expression indexes; joins to files start at the Part

@@ -854,6 +854,30 @@ async fn a_stuck_pack_is_replaced_once_singles_cover_every_episode() {
     let mut added = offered.added();
     added.sort();
     assert_eq!(added, [pack.to_owned(), single(1), single(2), single(3)]);
+    // They judged what the replaced Job found, and say so, not the Feed (#1339).
+    let searched: Vec<(String, String, bool)> = offered
+        .world
+        .store
+        .call(|c| {
+            let mut statement = c.prepare(
+                "SELECT json_extract(body, '$.step'), json_extract(body, '$.reason'),
+                     json_extract(body, '$.detail.feed') FROM step_result
+                 WHERE json_extract(body, '$.detail.name') = 'searched'
+                     AND json_extract(body, '$.step') NOT LIKE 'indexer %'",
+            )?;
+            let rows = statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)));
+            Ok(rows?.collect::<Result<_, _>>()?)
+        })
+        .await
+        .unwrap();
+    assert_eq!(searched.len(), 2, "{searched:?}");
+    for (step, reason, feed) in searched {
+        assert!(step.starts_with("job "), "{step}");
+        assert_eq!(
+            (reason.as_str(), feed),
+            ("3 Releases another Job found", false)
+        );
+    }
     tokio::time::resume();
 }
 

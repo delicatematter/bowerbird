@@ -190,7 +190,7 @@ async fn with_its_only_tracker_removed_a_want_reads_no_tracker_until_nothing_is_
             judged_of: bowerbird_engine::judged_of(profiles()),
         },
         &bowerbird_engine::indexer_priorities_of(Arc::clone(&indexers)),
-        &bowerbird_wants::testing::no_profile_change(),
+        &bowerbird_wants::testing::no_ask_again(),
         &bowerbird_wants::testing::no_match_at(),
         &bowerbird_library::media_file::adopt_kept_of(world.library_config.clone()),
     )
@@ -318,7 +318,7 @@ fn every_registry(world: &World, indexers: Arc<Indexers>) -> Registry {
         world.library_config.config(),
         &served,
         &bowerbird_engine::indexer_priorities_of(indexers),
-        &bowerbird_wants::testing::no_profile_change(),
+        &bowerbird_wants::testing::no_ask_again(),
         &bowerbird_wants::testing::no_match_at(),
         &bowerbird_library::media_file::adopt_kept_of(world.library_config.clone()),
     )

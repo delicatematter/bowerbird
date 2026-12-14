@@ -16,7 +16,7 @@
   "library: storage": "How files are put here.",
   "library: storage.filesystem": "The filesystem this path is on, or Probe to check.",
   "library: tags": "The Title must have all these Tags.",
-  "profile: choose_after": "How long to wait for better releases before choosing.",
+  "profile: choose_after": "How long a Feed's release waits for better before choosing.",
   "profile: description": "A note for people, shown but never acted on.",
   "profile: levels": "The releases to take, best first.",
   "profile: max": "The largest file, per hour of running time.",

@@ -361,7 +361,6 @@ pub fn add_in(
             by,
             want,
             change: "asked again".into(),
-            choose_at: None,
         }
     };
     let mut logged = vec![event_log::append(transaction, &event)?];
@@ -554,7 +553,6 @@ pub fn ask_again(
             by: Some(by.to_owned()),
             want: changed.clone(),
             change: change.clone(),
-            choose_at: None,
         },
     )?;
     transaction.commit()?;
@@ -562,13 +560,13 @@ pub fn ask_again(
     Ok((changed, Some(change)))
 }
 
-/// Gives an open Want another Profile as `want_set` does: Jobs choosing for it are judged
-/// again and its missing Parts searched. Answers the Want and its `want_changed` change. The
-/// engine area gives it: only it judges and searches.
-pub type SetProfileOf = Arc<
+/// What a repeated want_add does that only the engine can: with a Profile, gives the Want
+/// that Profile as `want_set` does; with none, searches what the Want takes now, as
+/// `want_search` does. Answers the Want and what it did, as `want_changed` says it.
+pub type AskAgainOf = Arc<
     dyn Fn(
             WantId,
-            ProfileId,
+            Option<ProfileId>,
             String,
         ) -> futures::future::BoxFuture<
             'static,
@@ -737,7 +735,6 @@ pub fn mark_needs_pick(
             by: by.map(str::to_owned),
             want,
             change: "needs a pick".into(),
-            choose_at: None,
         },
     )?;
     transaction.commit()?;
@@ -1170,7 +1167,6 @@ fn refresh_in(
                 by: None,
                 title: record.title(),
                 change: format!("renamed from {old}"),
-                choose_at: None,
             },
         )?);
     }
@@ -1380,7 +1376,6 @@ fn log_matched(
             by: by.map(str::to_owned),
             title: title.clone(),
             change,
-            choose_at: None,
         },
     )?;
     Ok((title, logged))
@@ -1418,7 +1413,6 @@ pub fn mark_adopted_needs_pick_in(
             by: by.map(str::to_owned),
             title,
             change: "needs a pick".into(),
-            choose_at: None,
         },
     )?))
 }
@@ -2163,7 +2157,6 @@ pub fn fulfil(connection: &Connection, title_id: &TitleId) -> Result<Vec<LoggedE
             by: None,
             want,
             change: "reopened".into(),
-            choose_at: None,
         }
     };
     logged.push(event_log::append(connection, &event)?);

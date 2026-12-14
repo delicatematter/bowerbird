@@ -18,7 +18,7 @@ use crate::decide::{self, Judged, Wanted};
 use crate::engine::failing_cause;
 use crate::engine::{Engine, decide_inputs, missing_or_wanting_better, wanting_a_higher_level};
 use crate::feed::{self, Cursor, Feed, Read, Worked};
-use crate::job::{self, CollectMode, JobRow, Ranking, StepOutcome};
+use crate::job::{self, JobRow, Ranking, StepOutcome};
 
 /// A Title with something a Release could bring: missing Parts, or files its Profile wants
 /// better than.
@@ -393,14 +393,7 @@ impl Engine {
                     kind: target.title.kind,
                     priorities,
                 };
-                decide::collect(
-                    &judged,
-                    published,
-                    choose_after,
-                    now,
-                    CollectMode::Add,
-                    ranking,
-                )
+                decide::collect(&judged, published, choose_after, now, ranking)
             });
             let offered: Vec<Release> = judged.into_iter().map(|judged| judged.release).collect();
             let (parts, profile_id) = (target.wanted.clone(), target.profile_id.clone());

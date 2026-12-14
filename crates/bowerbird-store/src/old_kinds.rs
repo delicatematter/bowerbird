@@ -57,7 +57,7 @@ mod tests {
         assert_eq!(want.title.tags, [tag("2020s"), tag("daily"), tag("show")]);
         assert_eq!(want.title.numbering(), Numbering::AirDate);
 
-        let changed = r#"{"name":"title_changed","by":"user_0VdiXxBmOlyfS6ISf","title":{"id":"title_0VdiXxLs7yxtqtXi1","kind":"anime","name":"Ember Blade","year":null,"ids":{"tmdb_id":null,"imdb_id":null,"tvdb_id":null},"profile_id":"1080p","never_upgrade":false,"follow":true,"removed":false,"needs_pick":false,"tags":["anime","show"]},"change":"kind show → anime","choose_at":null}"#;
+        let changed = r#"{"name":"title_changed","by":"user_0VdiXxBmOlyfS6ISf","title":{"id":"title_0VdiXxLs7yxtqtXi1","kind":"anime","name":"Ember Blade","year":null,"ids":{"tmdb_id":null,"imdb_id":null,"tvdb_id":null},"profile_id":"1080p","never_upgrade":false,"follow":true,"removed":false,"needs_pick":false,"tags":["anime","show"]},"change":"kind show → anime"}"#;
         let Event::TitleChanged { title, change, .. } = event(changed).unwrap() else {
             panic!("title_changed");
         };

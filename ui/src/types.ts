@@ -965,13 +965,8 @@ export type LoggedEvent = {
 } | {
   /** The Caller, as `Caller` displays; none when Bowerbird did it. */
   by: string | null;
-  /** What changed and what it did, e.g. `profile 4k → hd · choosing`. */
+  /** What changed and what it did, e.g. `profile hd → 4k · searching 1 for better`. */
   change: string;
-  /**
-   * When a Job the change judged again chooses, the earliest if several; `change`
-   * then ends in `choosing`.
-   */
-  choose_at: string | null;
   name: "want_changed";
   want: Want;
 } | {
@@ -992,8 +987,6 @@ export type LoggedEvent = {
    * `renamed from <old>`.
    */
   change: string;
-  /** As `want_changed`'s. */
-  choose_at: string | null;
   name: "title_changed";
   title: Title;
 } | {
@@ -1671,10 +1664,10 @@ export type PlacementRule = {
  */
 export type Profile = {
   /**
-   * How long to wait for better releases before choosing.
+   * How long a Feed's release waits for better before choosing.
    * 
-   * Counted from the first better release. 0s takes the first release that meets a Level. If
-   * empty, 1h.
+   * Counted from the first better release's publish time. A search never waits: it chooses
+   * at once. 0s takes the first release that meets a Level. If empty, 1h.
    */
   choose_after?: Span | null;
   /**
@@ -1708,10 +1701,10 @@ export type ProfileId = string;
  */
 export type ProfileInput = {
   /**
-   * How long to wait for better releases before choosing.
+   * How long a Feed's release waits for better before choosing.
    * 
-   * Counted from the first better release. 0s takes the first release that meets a Level. If
-   * empty, 1h.
+   * Counted from the first better release's publish time. A search never waits: it chooses
+   * at once. 0s takes the first release that meets a Level. If empty, 1h.
    */
   choose_after?: Span | null;
   /**
@@ -3948,11 +3941,6 @@ export type TitleSetOutput = {
    */
   change: string | null;
   /**
-   * RFC 3339: when the earliest Job judged again under the new Profile chooses, while it
-   * collects.
-   */
-  choose_at: string | null;
-  /**
    * The Jobs a new Profile judged again or started, for missing Parts and held files it
    * wants better than, as they stand after.
    */
@@ -4147,11 +4135,6 @@ export type WantSetOutput = {
    * not searched: no Tracker`; null when the call changed nothing.
    */
   change: string | null;
-  /**
-   * RFC 3339: when the earliest Job judged again under the new Profile chooses, while it
-   * collects.
-   */
-  choose_at: string | null;
   /**
    * The Jobs a new Profile judged again or started, for missing Parts and held files it
    * wants better than, as they stand after.

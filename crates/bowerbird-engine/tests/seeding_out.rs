@@ -15,7 +15,9 @@ use bowerbird_core::id::{IndexerId, WantId};
 use bowerbird_core::plugin::{
     ClientDownloadId, ContainerReader, DownloadFigures, DownloadFile, DownloadState, Processor,
 };
-use bowerbird_core::{PartState, Release, SeedingRule, SeedingWhen, Span, date};
+use bowerbird_core::{
+    ErrorKind, OperationError, PartState, Release, SeedingRule, SeedingWhen, Span, date,
+};
 use bowerbird_engine::{DownloadSettings, Engine, EngineSettings, Plugins, SeedingRules};
 use bowerbird_settings::Live;
 use bowerbird_wants::WantSettings;
@@ -464,10 +466,10 @@ fn twin(indexer: &str, name: &str, bytes: u64) -> Release {
 }
 
 /// A Job's first Release, from `fake` (72 hours of seed time), completes far smaller than
-/// promised and is refused. The Job then takes its twin from `other` (Unmanaged), published
-/// at `start` and chosen `choose_after` hours later, which the client answers with the same
-/// Download.
-async fn refused_then_twin(world: &World, twin_bytes: u64, choose_after: i64) -> (Engine, i64) {
+/// promised and is refused. The Job at once takes its twin from `other` (Unmanaged), which
+/// the client answers with the same Download once it takes adds again. `rechecking`: the
+/// client checks the files meanwhile, so the twin's Job fetches.
+async fn refused_then_twin(world: &World, twin_bytes: u64, rechecking: bool) -> (Engine, i64) {
     let start = common::now();
     let first = Release {
         published_at: Some(date::timestamp(start - 1000 * HOUR)),
@@ -484,7 +486,6 @@ async fn refused_then_twin(world: &World, twin_bytes: u64, choose_after: i64) ->
         ]),
         profiles: common::profiles(json!({"up": {
             "levels": [{ "resolution": "1080p" }],
-            "choose_after": format!("{choose_after}h"),
         }})),
         seeding_rules: Arc::new(|indexer: &IndexerId| match indexer.as_str() {
             "fake" => hours(72),
@@ -508,21 +509,27 @@ async fn refused_then_twin(world: &World, twin_bytes: u64, choose_after: i64) ->
     world
         .client
         .complete(&id(), vec![not_on_disk("/downloads/Heron/heron.mkv", 1)]);
+    let down = OperationError::new(ErrorKind::Unavailable, "connection refused");
+    world.client.fail_adds(Some(down));
     engine.tick_at(start).await.unwrap();
     assert_eq!(
         refusal_cause(world).await.as_deref(),
         Some("short"),
         "refused short"
     );
-    // Rechecking: the twin's Job fetches, as it would while the client checks the files.
-    world.client.set_status(
-        &id(),
-        DownloadState::Downloading,
-        0.5,
-        DownloadFigures::default(),
-    );
-    engine.tick_at(start + choose_after * HOUR).await.unwrap();
-    assert_eq!(world.client.added().len(), 2, "the twin added");
+    if rechecking {
+        world.client.set_status(
+            &id(),
+            DownloadState::Downloading,
+            0.5,
+            DownloadFigures::default(),
+        );
+    }
+    world.client.fail_adds(None);
+    engine.tick_at(start).await.unwrap();
+    let added = world.client.added();
+    assert_eq!(added.len(), 3, "the twin, refused while down, then added");
+    assert_eq!(added[2].indexer_id, IndexerId::new("other"), "{added:?}");
     (engine, start)
 }
 
@@ -540,7 +547,7 @@ async fn job(world: &World) -> Value {
 #[tokio::test]
 async fn a_seeding_out_download_its_running_job_fetches_again_is_not_removed() {
     let world = World::new();
-    let (engine, start) = refused_then_twin(&world, 8 * GB, 71).await;
+    let (engine, start) = refused_then_twin(&world, 8 * GB, true).await;
     engine.tick_at(start + 72 * HOUR).await.unwrap();
     let job = job(&world).await;
     assert_eq!(job["state"], "running", "{job}");
@@ -552,7 +559,7 @@ async fn a_seeding_out_download_its_running_job_fetches_again_is_not_removed() {
 #[tokio::test]
 async fn a_seeding_out_download_its_job_placed_from_again_is_not_removed() {
     let world = World::new();
-    let (engine, start) = refused_then_twin(&world, 1, 0).await;
+    let (engine, start) = refused_then_twin(&world, 1, false).await;
     let job = job(&world).await;
     assert_eq!(job["state"], "succeeded", "{job}");
     assert!(job["seeding_since"].is_string(), "{job}");

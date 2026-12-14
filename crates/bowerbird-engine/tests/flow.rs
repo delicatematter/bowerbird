@@ -1692,9 +1692,10 @@ async fn an_ended_show_is_done_without_a_dropped_or_undated_episode() {
     assert!(searched.is_empty(), "S02E05 is not searched");
     engine.tick().await.unwrap();
     assert_eq!(life.state().await, WantState::Available);
-    assert!(
-        life.plan(&engine).await.is_empty(),
-        "a done Want searches nothing, not even for better"
+    assert_eq!(
+        life.plan(&engine).await,
+        [(2, 4)],
+        "an ask searches a done Want only for a higher Level (#1365), never the dropped S02E05"
     );
 }
 
@@ -2416,7 +2417,7 @@ async fn a_miss_says_how_many_indexers_were_asked() {
                 judged_of: bowerbird_engine::judged_of(h.plugins.profiles.clone()),
             },
             &(Arc::new(Default::default) as bowerbird_wants::want::IndexerPrioritiesOf),
-            &bowerbird_wants::testing::no_profile_change(),
+            &bowerbird_wants::testing::no_ask_again(),
             &bowerbird_wants::testing::no_match_at(),
             &bowerbird_library::media_file::adopt_kept_of(h.library_config.clone()),
         )
@@ -2467,7 +2468,7 @@ async fn with_no_tracker_operations_say_why_nothing_is_searched() {
             h.library_config.config(),
             &engine.served(),
             &bowerbird_engine::indexer_priorities_of(indexers.clone()),
-            &engine.set_profile_of(),
+            &engine.ask_again_of(),
             &engine.match_at_of(),
             &bowerbird_library::media_file::adopt_kept_of(h.library_config.clone()),
         )

@@ -44,8 +44,8 @@ use crate::download_settings::DownloadSettings;
 use crate::engine_settings::EngineSettings;
 use crate::feed::{self, Worked};
 use crate::job::{
-    self, Alternatives, CollectMode, Job, JobRow, JobState, NewSeedingOut, NewStepResult, Ranking,
-    SHADOW_STEP, Stage, Starts, StepDetail, StepOutcome, Transition,
+    self, Alternatives, Job, JobRow, JobState, NewSeedingOut, NewStepResult, Ranking, SHADOW_STEP,
+    Stage, Starts, StepDetail, StepOutcome, Transition,
 };
 use crate::live_progress::Fetching;
 use crate::match_attempt;
@@ -99,9 +99,6 @@ pub struct Changed {
     pub jobs: Vec<Job>,
     /// Why a new Profile searched nothing; null when it searched or the Profile stayed.
     pub not_searched: Option<NotSearched>,
-    /// RFC 3339: when the earliest Job judged again under the new Profile chooses, while it
-    /// collects.
-    pub choose_at: Option<String>,
 }
 
 pub(crate) struct Inner {
@@ -308,13 +305,13 @@ pub enum MissingSearch {
 /// What [`Engine::search_and_decide`] judges and whether it may go on choosing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Judging {
-    /// The Indexers' or the Feed's Releases with what was collected; collects when
-    /// something better appeared.
+    /// The Indexers' Releases, or those `offered`, with what was collected. Only a Feed's
+    /// collects when something better appeared; any other chooses at once.
     Search,
-    /// `choose_at` has come: chooses from what was collected.
+    /// A Feed's `choose_at` has come: chooses from what was collected.
     Choose,
-    /// The Profile changed while choosing: judges what was collected under the new one
-    /// and chooses, or collects on with `choose_at` from its `choose_after`.
+    /// The Profile changed while choosing: judges what was collected under the new one and
+    /// chooses at once.
     NewProfile,
 }
 
@@ -1773,8 +1770,8 @@ impl Engine {
         Ok(jobs)
     }
 
-    /// Starts a Job for each group [`search_now`] gives, now. Only an open Want gets
-    /// upgrades.
+    /// Starts a Job for each group [`search_now`] gives, now, and ends a Feed Job's wait for
+    /// the Title (`job::ask`).
     pub async fn search_title(&self, title_id: TitleId) -> Result<Vec<Job>, OperationError> {
         self.check_placeable(&title_id).await?;
         let profiles = self.inner.plugins.profiles.clone();
@@ -1784,8 +1781,22 @@ impl Engine {
             .call(move |c| {
                 let transaction = c.transaction()?;
                 let title = want::title(&transaction, &title_id)?;
+                // Asking ends a Feed's wait: its Job searches now and chooses at once.
+                let mut jobs = Vec::new();
+                for row in job::running(&transaction)? {
+                    if row.job.title_id == title_id && job::ask(&transaction, &row.job.id)? {
+                        jobs.push(job::get(&transaction, &row.job.id)?.job);
+                    }
+                }
                 let groups = search_now(&transaction, &profiles, &title)?;
-                let jobs = job::start_in(&transaction, &title_id, &groups, &[], None)?;
+                jobs.extend(job::start_in(
+                    &transaction,
+                    &title_id,
+                    &groups,
+                    &[],
+                    None,
+                    None,
+                )?);
                 transaction.commit()?;
                 Ok(jobs)
             })
@@ -1825,8 +1836,8 @@ impl Engine {
     }
 
     /// `title_set`, and `want_set` through [`Engine::set_profile`]. A new Profile is in effect
-    /// at once (BEHAVIORS.md 2.8): a Job choosing for the Title is judged again under it, which
-    /// chooses now or moves `choose_at`, and what [`search_now`] gives is searched like any
+    /// at once (BEHAVIORS.md 2.8): a Job choosing for the Title is judged again under it and
+    /// chooses at once, and what [`search_now`] gives is searched like any
     /// search, through the Indexers' rate limits, not when the comb reaches it. `want_changed`
     /// says what it did when the Title has a Want, `title_changed` otherwise; a call that
     /// changes nothing logs nothing. A running Download is left to finish.
@@ -1949,7 +1960,6 @@ impl Engine {
                 };
                 let mut did = Vec::new();
                 let mut jobs = Vec::new();
-                let mut choose_at: Option<i64> = None;
                 let mut events = Vec::new();
                 let mut nudges = Vec::new();
                 for (running, _, transition) in rejudged {
@@ -1957,14 +1967,7 @@ impl Engine {
                     if !job::get(&transaction, &running.job.id)?.job.choosing() {
                         continue;
                     }
-                    match &transition.collect {
-                        Some(collect) => {
-                            if choose_at.is_none_or(|at| collect.choose_at < at) {
-                                choose_at = Some(collect.choose_at);
-                            }
-                        }
-                        None => did.push(rejudged_words(&transition)),
-                    }
+                    did.push(rejudged_words(&transition));
                     // A Decide transition places nothing, so retires no file.
                     let applied = job::apply(&transaction, &running.job, transition, None, now)?;
                     events.extend(applied.events);
@@ -1974,7 +1977,7 @@ impl Engine {
                 }
                 if search {
                     let groups = search_now(&transaction, &profiles, &title)?;
-                    let started = job::start_in(&transaction, &title_id, &groups, &[], None)?;
+                    let started = job::start_in(&transaction, &title_id, &groups, &[], None, None)?;
                     did.extend(searching_words(&parts, &started));
                     nudges.extend(started.iter().map(|job| job.id.clone()));
                     jobs.extend(started);
@@ -1986,38 +1989,26 @@ impl Engine {
                     if downloading > 0 {
                         did.push(format!("{downloading} downloading, unchanged"));
                     }
-                    // Last: the page follows it with `choose_at` in the viewer's zone (#736).
-                    if choose_at.is_some() {
-                        did.push("choosing".into());
-                    }
                     if did.is_empty() {
                         did.push("nothing to do".into());
                     }
                     let from = before.profile_id.as_ref().map_or("none", ProfileId::as_str);
                     format!("profile {from} → {to} · {}", did.join(" · "))
                 });
-                let choose_at = choose_at.map(date::timestamp);
                 let want = want::of_title(&transaction, &title_id)?;
                 let by = Some(by);
                 let changed = Changed {
                     change: said.clone().or_else(|| settings.clone()),
                     jobs,
                     not_searched: unsearched,
-                    choose_at: choose_at.clone(),
                 };
                 let event = match (said, settings) {
                     (Some(change), _) => Some(match want {
-                        Some(want) => Event::WantChanged {
-                            by,
-                            want,
-                            change,
-                            choose_at,
-                        },
+                        Some(want) => Event::WantChanged { by, want, change },
                         None => Event::TitleChanged {
                             by,
                             title: title.clone(),
                             change,
-                            choose_at,
                         },
                     }),
                     // A change that changed nothing logs nothing.
@@ -2025,7 +2016,6 @@ impl Engine {
                         by,
                         title: title.clone(),
                         change,
-                        choose_at: None,
                     }),
                 };
                 if let Some(event) = event {
@@ -2070,16 +2060,46 @@ impl Engine {
         Ok((want, changed))
     }
 
-    /// [`Engine::set_profile`] for a repeated want_add, which the store area registers.
-    pub fn set_profile_of(&self) -> want::SetProfileOf {
+    /// [`Engine::set_profile`], or with no Profile [`Engine::search_title`], for a repeated
+    /// want_add, which the store area registers.
+    pub fn ask_again_of(&self) -> want::AskAgainOf {
         let engine = self.clone();
         Arc::new(move |want_id, profile_id, by| {
             let engine = engine.clone();
             Box::pin(async move {
-                let (want, changed) = engine.set_profile(want_id, profile_id, by).await?;
-                Ok((want, changed.change))
+                match profile_id {
+                    Some(profile_id) => {
+                        let (want, changed) = engine.set_profile(want_id, profile_id, by).await?;
+                        Ok((want, changed.change))
+                    }
+                    None => engine.search_asked(want_id).await,
+                }
             })
         })
+    }
+
+    /// [`Engine::search`] for a Want asked for again, with what it started in words, or why
+    /// it started nothing.
+    async fn search_asked(
+        &self,
+        want_id: WantId,
+    ) -> Result<(Want, Option<String>), OperationError> {
+        let title_id = self.matched_title(want_id.clone()).await?;
+        let change = match self.not_searched(&title_id).await? {
+            Some(why) => Some(format!("not searched: {}", why.words())),
+            None => {
+                let id = title_id.clone();
+                let parts = self.inner.store.call(move |c| want::parts(c, &id)).await?;
+                let started = self.search_title(title_id).await?;
+                searching_words(&parts, &started)
+            }
+        };
+        let want = self
+            .inner
+            .store
+            .call(move |c| want::get(c, &want_id))
+            .await?;
+        Ok((want, change))
     }
 
     async fn advance(
@@ -2114,10 +2134,12 @@ impl Engine {
             }
             (_, Stage::Search | Stage::Decide, _, _) => {
                 let choose_at = running.job.choose_at.as_deref().and_then(date::seconds);
+                // Only a Feed's Releases wait (BEHAVIORS.md 4.6); an asked Job's `offered` is
+                // emptied, so it searches.
                 let judging = match choose_at {
-                    Some(at) if at > now => return Ok(Advanced::Waiting),
-                    Some(_) => Judging::Choose,
-                    None => Judging::Search,
+                    Some(at) if running.fed() && at > now => return Ok(Advanced::Waiting),
+                    Some(_) if running.fed() => Judging::Choose,
+                    _ => Judging::Search,
                 };
                 profile_judged = Some(title.profile_id.clone());
                 Some(
@@ -2243,8 +2265,8 @@ impl Engine {
     }
 
     /// Run again from the top after a restart: searching twice is harmless, and the step
-    /// results of a half-done run were never written. Once choosing, it searches no more:
-    /// at `choose_at` it chooses from what it collected.
+    /// results of a half-done run were never written. A Feed's Job, once choosing, searches
+    /// no more: at `choose_at` it chooses from what it collected.
     async fn search_and_decide(
         &self,
         running: &JobRow,
@@ -2254,7 +2276,8 @@ impl Engine {
         now: i64,
         judging: Judging,
     ) -> Transition {
-        let (job, offered, take) = (&running.job, &running.offered, running.take.clone());
+        let (job, take) = (&running.job, running.take.clone());
+        let fed = running.fed();
         let plugins = &self.inner.plugins;
         let priorities = decide::priorities(plugins.indexers.as_ref());
         let ranking = Ranking {
@@ -2300,7 +2323,15 @@ impl Engine {
             releases.extend(collected.into_iter().map(|kept| kept.release));
         } else {
             let (found, searched) = self
-                .gather(title, held, &parts, offered, take.as_deref(), &mut steps)
+                .gather(
+                    title,
+                    held,
+                    &parts,
+                    &running.offered,
+                    running.found_by.as_ref(),
+                    take.as_deref(),
+                    &mut steps,
+                )
                 .await;
             asked = searched;
             found.into_iter().for_each(|found| match found {
@@ -2492,20 +2523,15 @@ impl Engine {
             } => (best, level, distinct, acceptable, detail, alternatives),
         };
         let chosen = &judged[best];
-        if judging != Judging::Choose && !by_hand {
+        if judging == Judging::Search && fed {
             let published = |judged: &Judged| {
                 (judged.release.published_at.as_deref())
                     .and_then(date::seconds)
                     .or_else(|| first_seen.get(&judged.release.id).copied())
                     .unwrap_or(now)
             };
-            let mode = if judging == Judging::NewProfile {
-                CollectMode::Replace
-            } else {
-                CollectMode::Add
-            };
             let accepted = (judged.iter()).filter(|judged| judged.outcome == StepOutcome::Accepted);
-            let collect = decide::collect(accepted, published, choose_after, now, mode, ranking);
+            let collect = decide::collect(accepted, published, choose_after, now, ranking);
             if collect.choose_at > now {
                 let at = date::timestamp(collect.choose_at);
                 let mut step = NewStepResult::new(
@@ -2567,14 +2593,17 @@ impl Engine {
         }
     }
 
-    /// The Releases a Feed offered, or each Indexer's search: `Err` names an Indexer that
-    /// could not be searched. Records a Search step for each; answers the Indexers searched.
+    /// The Releases a Feed or the Job `found_by` offered, or each Indexer's search: `Err`
+    /// names an Indexer that could not be searched. Records a Search step for each; answers
+    /// the Indexers searched.
+    #[allow(clippy::too_many_arguments, reason = "the Job's facts a search reads")]
     async fn gather(
         &self,
         title: &Title,
         held: &[Part],
         parts: &[Part],
         offered: &[Release],
+        found_by: Option<&JobId>,
         take: Option<&str>,
         steps: &mut Vec<NewStepResult>,
     ) -> (Vec<Result<Release, IndexerId>>, BTreeSet<IndexerId>) {
@@ -2594,16 +2623,21 @@ impl Engine {
                 .map(|release| release.indexer_id.to_string())
                 .collect();
             from.dedup();
-            let mut step = NewStepResult::new(
-                Stage::Search,
-                format!("feed {}", from.join(", ")),
-                StepOutcome::Ok,
-                format!("{} Releases from the Feed", offered.len()),
-            );
+            let (step, reason) = match found_by {
+                Some(job_id) => (
+                    format!("job {job_id}"),
+                    format!("{} Releases another Job found", offered.len()),
+                ),
+                None => (
+                    format!("feed {}", from.join(", ")),
+                    format!("{} Releases from the Feed", offered.len()),
+                ),
+            };
+            let mut step = NewStepResult::new(Stage::Search, step, StepOutcome::Ok, reason);
             step.detail = Some(Box::new(StepDetail::Searched {
                 indexer_ids: from.iter().map(|id| IndexerId::new(id.as_str())).collect(),
                 releases: offered.len(),
-                feed: true,
+                feed: found_by.is_none(),
             }));
             steps.push(step);
             found.extend(offered.iter().cloned().map(Ok));
@@ -3326,7 +3360,7 @@ impl Engine {
         }
         let mut steps = Vec::new();
         let (found, _) = self
-            .gather(title, held, &parts, &[], None, &mut steps)
+            .gather(title, held, &parts, &[], None, None, &mut steps)
             .await;
         let mut releases: Vec<Release> = found.into_iter().filter_map(Result::ok).collect();
         for known in known {
@@ -5384,7 +5418,7 @@ pub(crate) fn failing_cause(error: &OperationError) -> Option<FailingCause> {
 /// Parts the chosen Release leaves out start one Job on the other accepted Releases, with
 /// no new search (#465). One group, unlike the replace path's one per Part, so two Jobs
 /// never take the same double. `None` when `chosen` holds every Part, or nothing else
-/// fits the rest. #1339: the new Job says they came from the Feed.
+/// fits the rest.
 fn let_go_starts(job_parts: &[PartId], chosen: &Judged, judged: &[Judged]) -> Option<Starts> {
     let left: Vec<PartId> = (job_parts.iter())
         .filter(|part| !chosen.held.contains(part))
@@ -5655,7 +5689,8 @@ pub(crate) fn wanting_better(
 }
 
 /// Every available Part of a done Want whose file is below its Profile's top Level: what a
-/// Feed Release may still replace. Never searched, so it costs no request to an Indexer.
+/// Feed Release may still replace. The schedule never searches for it, so it costs no
+/// request to an Indexer.
 pub(crate) fn wanting_a_higher_level(
     connection: &rusqlite::Connection,
     profiles: &Profiles,
@@ -5663,20 +5698,29 @@ pub(crate) fn wanting_a_higher_level(
     let mut compiled = HashMap::new();
     let mut wanted = Vec::new();
     for part in want::available_done(connection)? {
-        let Some(file) = on_disk(connection, &part.part)? else {
-            continue;
-        };
-        let profile = compiled
-            .entry(part.profile_id.clone())
-            .or_insert_with_key(|id| profiles.compiled(id).ok());
-        if profile
-            .as_ref()
-            .is_some_and(|profile| profile.wants_higher_level(&file.quality, file.measured))
-        {
+        if wants_higher_level(connection, profiles, &mut compiled, &part)? {
             wanted.push(part);
         }
     }
     Ok(wanted)
+}
+
+/// Whether the Part's file is below its Profile's top Level: all a done Want takes.
+fn wants_higher_level(
+    connection: &rusqlite::Connection,
+    profiles: &Profiles,
+    compiled: &mut HashMap<ProfileId, Option<CompiledProfile>>,
+    part: &WantedPart,
+) -> Result<bool, StoreError> {
+    let Some(file) = on_disk(connection, &part.part)? else {
+        return Ok(false);
+    };
+    let profile = compiled
+        .entry(part.profile_id.clone())
+        .or_insert_with_key(|id| profiles.compiled(id).ok());
+    Ok(profile
+        .as_ref()
+        .is_some_and(|profile| profile.wants_higher_level(&file.quality, file.measured)))
 }
 
 /// Whether the Part's Profile still wants better than its file. A Profile that is gone or
@@ -5777,10 +5821,10 @@ pub fn judged_of(profiles: Profiles) -> want::JudgedOf {
     })
 }
 
-/// What searching the Title now starts, as [`missing_or_wanting_better`] judges it for the
-/// comb: its missing Parts grouped as the worker groups them, and, while its Want is open,
-/// each available Part its Profile wants better than its file, alone. Parts a running Job
-/// holds are left out. The store's thread only.
+/// What searching the Title now starts: its missing Parts grouped as the worker groups
+/// them, and each available Part its Want still takes better than its file, alone: while
+/// the Want is open, what its Profile wants better; once done, only a higher Level (#1365).
+/// Parts a running Job holds are left out. The store's thread only.
 fn search_now(
     connection: &rusqlite::Connection,
     profiles: &Profiles,
@@ -5794,6 +5838,7 @@ fn search_now(
     let mut upgrades = Vec::new();
     let mut compiled = HashMap::new();
     let open = want::is_open(connection, &title.id)?;
+    let done = want::is_done(connection, &title.id)?;
     for part in &parts {
         if job::held_elsewhere(connection, None, &part.id)?.is_some() {
             continue;
@@ -5804,12 +5849,17 @@ fn search_now(
             (PartState::Missing, _) if searched.contains(&part.id) => {
                 missing.push(part.id.clone());
             }
-            (PartState::Available, Some(profile_id)) if open && !title.removed => {
+            (PartState::Available, Some(profile_id)) if (open || done) && !title.removed => {
                 let wanted = WantedPart {
                     profile_id: profile_id.clone(),
                     part: part.clone(),
                 };
-                if wants_better(connection, profiles, &mut compiled, &wanted)? {
+                let better = if open {
+                    wants_better(connection, profiles, &mut compiled, &wanted)?
+                } else {
+                    wants_higher_level(connection, profiles, &mut compiled, &wanted)?
+                };
+                if better {
                     upgrades.push(vec![part.id.clone()]);
                 }
             }

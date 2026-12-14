@@ -24,10 +24,10 @@ pub struct Profile {
     /// One that fits none is never taken.
     #[serde(default)]
     pub levels: Vec<Level>,
-    /// How long to wait for better releases before choosing.
+    /// How long a Feed's release waits for better before choosing.
     ///
-    /// Counted from the first better release. 0s takes the first release that meets a Level. If
-    /// empty, 1h.
+    /// Counted from the first better release's publish time. A search never waits: it chooses
+    /// at once. 0s takes the first release that meets a Level. If empty, 1h.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub choose_after: Option<Span>,
     /// How far off target a file may be.

@@ -52,7 +52,7 @@ async fn surface() -> Surface {
             judged_of: bowerbird_wants::testing::nothing_judged(),
         },
         &(Arc::new(Default::default) as bowerbird_wants::want::IndexerPrioritiesOf),
-        &bowerbird_wants::testing::no_profile_change(),
+        &bowerbird_wants::testing::no_ask_again(),
         &bowerbird_wants::testing::no_match_at(),
         &bowerbird_wants::want::adopts_nothing(),
     )

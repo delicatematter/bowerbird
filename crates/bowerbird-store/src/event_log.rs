@@ -368,7 +368,6 @@ mod tests {
                 by: None,
                 title: title.clone(),
                 change: "never upgrade on".into(),
-                choose_at: None,
             },
             Event::WantCancelled {
                 by: "user_a".into(),

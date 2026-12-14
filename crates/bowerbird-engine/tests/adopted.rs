@@ -335,7 +335,6 @@ async fn an_exact_tie_takes_the_sources_first() {
             by: None,
             title,
             change: "matched: 1 of 2 with this name and year".into(),
-            choose_at: None,
         }
     );
 }

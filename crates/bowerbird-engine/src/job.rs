@@ -119,9 +119,13 @@ pub(crate) struct JobRecord {
     pub state: JobState,
     /// The chosen Release. Its link holds Secret markers, never a key.
     pub release: Option<Release>,
-    /// Releases a Feed offered: Search judges these instead of asking the Indexers.
-    /// Emptied once a Release is chosen, so a Refusal searches for real.
+    /// Releases a Feed or another Job found: Search judges these instead of asking the
+    /// Indexers. Emptied once a Release is chosen, so a Refusal searches for real, and when a
+    /// person asks for a search, so it searches.
     pub offered: Vec<Release>,
+    /// The Job whose search found `offered`; none when a Feed did.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub found_by: Option<JobId>,
     /// The name of the one Release a person asked for (`want_search` with `release_name`):
     /// Search judges only that, and a season pack is taken even for one missing episode.
     /// Kept after a choice: if that Release is refused, the Job ends rather than search wider.
@@ -191,6 +195,7 @@ impl JobRecord {
             },
             release: self.release,
             offered: self.offered,
+            found_by: self.found_by,
             take: self.take,
             replaced: self.replaced,
             replaced_files: self.replaced_files,
@@ -389,8 +394,9 @@ impl NewStepResult {
 pub(crate) struct JobRow {
     pub job: Job,
     pub release: Option<Release>,
-    /// What a Feed offered it; Search asks the Indexers when empty.
+    /// What a Feed or `found_by` offered it; Search asks the Indexers when empty.
     pub offered: Vec<Release>,
+    pub found_by: Option<JobId>,
     /// The one Release a person asked for by name.
     pub take: Option<String>,
     /// The media files its placements replaced.
@@ -459,18 +465,8 @@ pub(crate) struct CollectedRecord {
 pub(crate) struct Collect {
     pub choose_at: i64,
     pub releases: Vec<Collected>,
-    pub mode: CollectMode,
     /// Orders a Part's Releases when more than `COLLECTED_PER_PART` are kept.
     pub ranking: Ranking,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum CollectMode {
-    /// Adds to what was kept; `choose_at` only moves earlier.
-    Add,
-    /// Re-judged under a new Profile: what was kept and when it chooses are replaced, since
-    /// a later `choose_after` must move the choice later too.
-    Replace,
 }
 
 /// Where one advance leaves the Job, its Parts and the event log, written together.
@@ -526,7 +522,8 @@ pub(crate) enum Alternatives {
     Drop(Vec<ReleaseId>),
 }
 
-/// One Job per group, each judging `offered` instead of searching.
+/// One Job per group, each judging `offered`, which the Job starting them found, instead of
+/// searching.
 #[derive(Debug)]
 pub(crate) struct Starts {
     pub groups: Vec<Vec<PartId>>,
@@ -569,8 +566,9 @@ pub(crate) struct Applied {
 /// One Job per group of the Title's Parts given, each `running` at Search, for the
 /// Title's Want if it has one. A `missing` Part goes `searching`; an `available` one is
 /// an upgrade and stays `available`. Parts that already have a running Job, or are in any
-/// other state, are left out of their group. `offered` is what a Feed found for them,
-/// judged instead of a search, `take` the one Release a person asked for.
+/// other state, are left out of their group. `offered` is what a Feed, or the Job
+/// `found_by`, found for them, judged instead of a search, `take` the one Release a person
+/// asked for.
 pub(crate) fn start(
     connection: &mut Connection,
     title_id: &TitleId,
@@ -579,7 +577,7 @@ pub(crate) fn start(
     take: Option<&str>,
 ) -> Result<Vec<Job>, StoreError> {
     let transaction = connection.transaction()?;
-    let jobs = start_in(&transaction, title_id, groups, offered, take)?;
+    let jobs = start_in(&transaction, title_id, groups, offered, None, take)?;
     transaction.commit()?;
     Ok(jobs)
 }
@@ -590,6 +588,7 @@ pub(crate) fn start_in(
     title_id: &TitleId,
     groups: &[Vec<PartId>],
     offered: &[Release],
+    found_by: Option<&JobId>,
     take: Option<&str>,
 ) -> Result<Vec<Job>, StoreError> {
     let want_id = want::of_title(transaction, title_id)?.map(|want| want.id);
@@ -619,6 +618,7 @@ pub(crate) fn start_in(
                 state: JobState::Running,
                 release: None,
                 offered: offered.to_vec(),
+                found_by: found_by.cloned(),
                 take: take.map(str::to_owned),
                 client_download_id: None,
                 seeding_since: None,
@@ -935,6 +935,7 @@ pub(crate) fn apply(
             &job.title_id,
             &starts.groups,
             &starts.offered,
+            Some(&job.id),
             None,
         )?
         .into_iter()
@@ -1563,23 +1564,19 @@ fn invalid(index: usize, error: impl std::error::Error + Send + Sync + 'static) 
 const COLLECTED_PER_PART: usize = 100;
 
 /// Keeps `collect`'s Releases for each of `parts` and moves the Job's choice to
-/// `choose_at`, or leaves it where it was if that is earlier. [`CollectMode::Replace`] replaces both.
+/// `choose_at`, or leaves it where it was if that is earlier.
 pub(crate) fn collect(
     connection: &Connection,
     job_id: &JobId,
     parts: &[PartId],
     collect: &Collect,
 ) -> Result<(), StoreError> {
-    let replace = collect.mode == CollectMode::Replace;
-    if replace {
-        forget_collected(connection, parts)?;
-    }
     let mut job = read(connection, job_id)?;
     let later = match job.choose_at.as_deref() {
         None => true,
         Some(at) => date::seconds(at).is_some_and(|at| at > collect.choose_at),
     };
-    if replace || later {
+    if later {
         job.choose_at = Some(date::timestamp(collect.choose_at));
         write(connection, &job)?;
     }
@@ -1729,12 +1726,17 @@ pub(crate) fn joinable(connection: &Connection) -> Result<Vec<JobRow>, StoreErro
 }
 
 impl JobRow {
+    /// Its Releases came from a Feed: only these wait before choosing (BEHAVIORS.md 4.6).
+    pub(crate) fn fed(&self) -> bool {
+        !self.offered.is_empty() && self.found_by.is_none()
+    }
+
     /// A Feed started it and the worker has not yet written what it judged.
     pub(crate) fn unjudged(&self) -> bool {
         self.job.state == JobState::Running
             && self.job.stage == Stage::Search
             && self.job.choose_at.is_none()
-            && !self.offered.is_empty()
+            && self.fed()
     }
 
     /// Downloading its Release: a Feed's Releases become its `alternatives`.
@@ -1777,6 +1779,21 @@ pub(crate) fn offer(
         }
         write(connection, &record)?;
     }
+    Ok(true)
+}
+
+/// A person or an agent asked for a search while the Feed's Job waits to choose or to judge:
+/// it forgets what the Feed offered, so it searches now and chooses at once, among what it
+/// collected too. Answers whether it was such a Job.
+pub(crate) fn ask(connection: &Connection, job_id: &JobId) -> Result<bool, StoreError> {
+    let row = get(connection, job_id)?;
+    let waiting = row.job.choosing() || row.unjudged();
+    if !waiting || !row.fed() {
+        return Ok(false);
+    }
+    let mut record = read(connection, job_id)?;
+    record.offered.clear();
+    write(connection, &record)?;
     Ok(true)
 }
 
@@ -2131,7 +2148,6 @@ mod tests {
                     collect: Some(Collect {
                         choose_at: 1_781_300_000,
                         releases: written,
-                        mode: CollectMode::Add,
                         ranking: ranking(),
                     }),
                     ..transition(Stage::Decide)
@@ -2183,7 +2199,6 @@ mod tests {
                     let keep = Collect {
                         choose_at: 1_767_300_000,
                         releases: vec![kept(at)],
-                        mode: CollectMode::Add,
                         ranking: ranking(),
                     };
                     collect(c, &id, std::slice::from_ref(part), &keep)?;

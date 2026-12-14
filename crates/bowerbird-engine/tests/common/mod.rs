@@ -179,7 +179,7 @@ impl World {
     pub fn registry(&self, profiles: &Profiles) -> Registry {
         self.registry_changing(
             profiles,
-            &bowerbird_wants::testing::no_profile_change(),
+            &bowerbird_wants::testing::no_ask_again(),
             &bowerbird_wants::testing::no_match_at(),
         )
     }
@@ -187,7 +187,7 @@ impl World {
     /// [`World::registry`] with `engine`'s operations, as the binary has them.
     pub fn registry_with(&self, profiles: &Profiles, engine: &Engine) -> Registry {
         let mut registry =
-            self.registry_changing(profiles, &engine.set_profile_of(), &engine.match_at_of());
+            self.registry_changing(profiles, &engine.ask_again_of(), &engine.match_at_of());
         bowerbird_engine::register(&mut registry, engine, &self.store).unwrap();
         registry
     }
@@ -195,7 +195,7 @@ impl World {
     fn registry_changing(
         &self,
         profiles: &Profiles,
-        set_profile_of: &want::SetProfileOf,
+        ask_again_of: &want::AskAgainOf,
         match_at_of: &want::MatchAtOf,
     ) -> Registry {
         let mut registry = Registry::default();
@@ -214,7 +214,7 @@ impl World {
                 judged_of: bowerbird_engine::judged_of(profiles.clone()),
             },
             &(Arc::new(Default::default) as want::IndexerPrioritiesOf),
-            set_profile_of,
+            ask_again_of,
             match_at_of,
             &bowerbird_library::media_file::adopt_kept_of(self.library_config.clone()),
         )

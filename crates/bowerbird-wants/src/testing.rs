@@ -20,14 +20,15 @@ pub fn keep_nowhere() -> KeepReadOnly {
     Arc::new(|_, _| Ok(()))
 }
 
-/// Refuses a Profile change: for a test whose want_add never names a new Profile for an
-/// open Want. The engine's [`crate::want::SetProfileOf`] needs a running engine.
-pub fn no_profile_change() -> crate::want::SetProfileOf {
+/// Refuses what only the engine does: for a test whose want_add never names a new Profile
+/// for a Want nor reopens a done one. The engine's [`crate::want::AskAgainOf`] needs a
+/// running engine.
+pub fn no_ask_again() -> crate::want::AskAgainOf {
     Arc::new(|_, _, _| {
         Box::pin(async {
             Err(bowerbird_core::OperationError::new(
                 bowerbird_core::ErrorKind::Internal,
-                "this test has no engine to change a Profile",
+                "this test has no engine to change a Profile or search",
             ))
         })
     })

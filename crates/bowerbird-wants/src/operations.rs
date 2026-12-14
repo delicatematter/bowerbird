@@ -28,7 +28,7 @@ pub fn register(
     libraries: &KindReceiver<Library>,
     served: &want::Served,
     priorities_of: &want::IndexerPrioritiesOf,
-    set_profile_of: &want::SetProfileOf,
+    ask_again_of: &want::AskAgainOf,
     match_at_of: &want::MatchAtOf,
     adopt_kept_of: &want::AdoptKeptOf,
 ) -> Result<(), RegistryError> {
@@ -39,7 +39,7 @@ pub fn register(
             profiles: profiles.clone(),
             libraries: libraries.clone(),
             served: served.clone(),
-            set_profile_of: set_profile_of.clone(),
+            ask_again_of: ask_again_of.clone(),
             match_at_of: match_at_of.clone(),
             adopt_kept_of: adopt_kept_of.clone(),
         })?
@@ -138,7 +138,7 @@ pub struct WantAdd {
     profiles: Profiles,
     libraries: KindReceiver<Library>,
     served: want::Served,
-    set_profile_of: want::SetProfileOf,
+    ask_again_of: want::AskAgainOf,
     match_at_of: want::MatchAtOf,
     adopt_kept_of: want::AdoptKeptOf,
 }
@@ -347,6 +347,7 @@ impl WantAdd {
             })
             .await?;
         let mut said: Vec<String> = change.into_iter().collect();
+        let was_done = want.state == WantState::Available;
         let asked = match input.scope {
             None if want.scope.is_empty() => Some(Scope::default()),
             asked => asked,
@@ -368,9 +369,13 @@ impl WantAdd {
             None if want.title.profile_id.is_none() => Some(self.new_want_profile(context).await?),
             None => None,
         };
+        // Asking is the sign it is wanted now: a reopened Want's held files its Profile wants
+        // better are searched at once (#1365), as a new Profile's are.
+        let reopened =
+            was_done && !matches!(want.state, WantState::Available | WantState::Cancelled);
         // A Scope with nothing missing fulfills the Want: its Title takes the Profile all the same.
-        if let Some(profile_id) = new_profile {
-            let (set, change) = (self.set_profile_of)(want.id.clone(), profile_id, by).await?;
+        if new_profile.is_some() || reopened {
+            let (set, change) = (self.ask_again_of)(want.id.clone(), new_profile, by).await?;
             said.extend(change);
             want = set;
         }

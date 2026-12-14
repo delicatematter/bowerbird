@@ -59,11 +59,8 @@ pub enum Event {
         /// The Caller, as `Caller` displays; none when Bowerbird did it.
         by: Option<String>,
         want: Want,
-        /// What changed and what it did, e.g. `profile 4k → hd · choosing`.
+        /// What changed and what it did, e.g. `profile hd → 4k · searching 1 for better`.
         change: String,
-        /// When a Job the change judged again chooses, the earliest if several; `change`
-        /// then ends in `choosing`.
-        choose_at: Option<String>,
     },
     /// The Want became done: nothing more can come into its Scope and every Part it counts
     /// is in the Library. Logged once each time. `parts` are what it got, as they are now.
@@ -87,8 +84,6 @@ pub enum Event {
         /// (`profile hd → 4k · searching 1 for better`), `never upgrade on`, `matched`,
         /// `renamed from <old>`.
         change: String,
-        /// As `want_changed`'s.
-        choose_at: Option<String>,
     },
     /// A person or agent gave the Title the Tag; `title` is after the change.
     TagAdded {
