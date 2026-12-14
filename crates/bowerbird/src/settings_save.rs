@@ -309,7 +309,7 @@ async fn a_saved_setting_restarts_serve_and_is_in_force_after() {
     )
     .await;
     assert_eq!(answer["restarting"], false, "Config applies without one");
-    assert!(!*serve.borrow());
+    assert!(serve.borrow().is_none());
 
     let values = json!({
         "downloads.replace_stalled_after": "3d12h",
@@ -317,7 +317,7 @@ async fn a_saved_setting_restarts_serve_and_is_in_force_after() {
     let answer = call(&app, "settings_save", json!({ "values": values })).await;
     assert_eq!(answer["errors"], json!([]), "{answer}");
     assert_eq!(answer["restarting"], true);
-    assert!(*serve.borrow(), "serve's signal to restart");
+    assert!(serve.borrow().is_some(), "serve's signal to restart");
     let view = call(&app, "settings_get", json!({})).await;
     assert_eq!(view["restarting"], true);
 
@@ -1318,7 +1318,7 @@ async fn a_saved_mode_restarts_serve_and_the_next_start_runs_in_it() {
         json!([{"field": "serve.mode", "id": null, "kind": null, "message": "one of active, shadow"}]),
         "{refused}"
     );
-    assert!(!*serve.borrow());
+    assert!(serve.borrow().is_none());
 
     let answer = call(
         &app,
@@ -1357,7 +1357,7 @@ async fn setup_started_in_shadow_keeps_its_mode_and_connection_after_the_restart
     let answer = call(&app, "settings_save", save).await;
     assert_eq!(answer["errors"], json!([]), "{answer}");
     assert_eq!(answer["restarting"], true, "{answer}");
-    assert!(*serve.borrow(), "the save restarts serve");
+    assert!(serve.borrow().is_some(), "the save restarts serve");
 
     drop((serve, app));
     let restarted = start(dir.path());

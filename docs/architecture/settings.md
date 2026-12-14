@@ -81,6 +81,12 @@ No settings key held a size or a share. A Profile or `library.yaml` written with
 **Because:** almost every section is read once into a long-lived handle, so live reload would be one mechanism per key in every crate; a restart is one for all. Sessions, the Live stream and Jobs survive it, and `exec` needs no supervisor.
 **Revisit if:** a restart costs more than a few seconds, or saves come often enough (agents) that each restart's fresh Rate limit allowance adds up to bursts.
 
+### A restart waits 3 seconds and the server counts it
+**Chose:** `serve` holds a restart for `RESTART_HOLD`, a constant, from the first save that needs it, and sends a `restarting` Nudge each second; a later save does not move it. `settings_save` answers `restart_in`; `system_info.started_at` tells the new process from the old.
+**Over:** restarting at once, and the page counting down on its own clock.
+**Because:** every open page, not only the saver's, sees the restart coming, and a page with a wrong clock still shows the server's count. `version`, `commit` and `mode` are the same after an `exec`.
+**Revisit if:** saves that restart come often enough that 3 seconds each matters.
+
 ### Locked keys are the section's to name
 **Chose:** `SettingsSection::LOCKED` lists keys no operation may change, each with a reason; a key the environment sets is locked too, since a saved value would not apply. Locked: `serve.listen`, `auth.oidc`, `auth.public_url`. They show their value as text; inside a locked group only the group says locked.
 **Over:** one list in the settings crate.

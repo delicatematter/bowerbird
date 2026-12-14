@@ -52,6 +52,9 @@ pub enum Nudge {
         schedule_id: ScheduleId,
         running: bool,
     },
+    /// `serve` restarts to apply a save in `seconds`: sent each second of the hold, to
+    /// every open page.
+    Restarting { seconds: u32 },
 }
 
 /// Room for a burst; a subscriber that falls further behind gets `Lagged` and should

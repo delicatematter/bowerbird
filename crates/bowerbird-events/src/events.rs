@@ -6,7 +6,7 @@ use axum::Router;
 use bowerbird_auth::Auth;
 use bowerbird_config::KindReceiver;
 use bowerbird_core::id::{ConfigItemId, EventId};
-use bowerbird_core::{ConfigKind, EventBus};
+use bowerbird_core::{ConfigKind, EventBus, Nudge};
 use bowerbird_http::HttpClient;
 use bowerbird_secrets::Secrets;
 use bowerbird_store::{Store, StoreError};
@@ -71,6 +71,12 @@ impl Events {
     pub fn live_closer(&self) -> impl FnOnce() + Send + 'static {
         let live = self.live.clone();
         move || live.close()
+    }
+
+    /// Sends `nudge` to every open Live stream when called.
+    pub fn nudger(&self) -> impl Fn(Nudge) + Send + Sync + 'static {
+        let bus = self.runner.bus.clone();
+        move |nudge| bus.nudge(nudge)
     }
 
     /// How many Live streams are open when called.

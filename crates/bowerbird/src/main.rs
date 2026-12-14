@@ -91,6 +91,7 @@ fn app(
     secrets: Secrets,
     keyless: Keyless,
     mode: Mode,
+    started_at: i64,
 ) -> anyhow::Result<App> {
     let mut registry = Registry::default();
     bowerbird_parser::register(&mut registry)?;
@@ -277,7 +278,7 @@ fn app(
     );
     bowerbird_schedules::register(&mut registry, &schedules)?;
     let events = Events::new(jellyfin_sinks, store.clone(), bus, http, secrets);
-    system::register(&mut registry, mode)?;
+    system::register(&mut registry, mode, started_at)?;
     // Last: it rejects any section no crate claimed above.
     let saved = Arc::new(bowerbird_settings::SavedSettings::new(settings.finish()?));
     bowerbird_settings::register(&mut registry, &saved)?;
@@ -417,6 +418,7 @@ impl Loaded {
 }
 
 async fn run() -> anyhow::Result<Exit> {
+    let started_at = bowerbird_core::date::now_seconds();
     // Help and version exit here, before any folder is touched.
     let args = command().get_matches();
     let [state, secrets, cache, key] = folders::FLAGS
@@ -459,7 +461,16 @@ async fn run() -> anyhow::Result<Exit> {
         compare,
     } = tokio::task::spawn_blocking({
         let mode = serve.mode;
-        move || app(settings, &folders, with, Keyless::default(), mode)
+        move || {
+            app(
+                settings,
+                &folders,
+                with,
+                Keyless::default(),
+                mode,
+                started_at,
+            )
+        }
     })
     .await??;
     warn_left_out(saved.running());
@@ -514,6 +525,7 @@ pub(crate) fn try_app_in(dir: &std::path::Path, keyless: Keyless) -> anyhow::Res
         secrets,
         keyless,
         loaded.serve.mode,
+        bowerbird_core::date::now_seconds(),
     )?;
     warn_left_out(app.saved.running());
     Ok(app)

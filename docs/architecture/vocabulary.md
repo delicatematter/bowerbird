@@ -485,6 +485,7 @@ The Sonarr and Radarr Shadow runs beside. Crate `bowerbird-compare`; the engine 
 | Effective settings | `Effective` | | The Settings after every section is claimed. |
 | Origin | `Origin` | `origin` | Where a setting's value came from: default, file or environment. |
 | Saved settings | `SavedSettings`, `SETTINGS_FILE`, `Event::SettingsSaved`, `Exit::Restart` | `settings_get`, `settings_save`, `settings.yaml`, `settings_saved`, `restarting` | Settings, Config and Secrets changed through `settings_save`. |
+| Restart hold | `RESTART_HOLD`, `Nudge::Restarting`, `SavedSettings::restart_in` | `restart_in`, `restarting` (Nudge), `started_at` (`system_info`) | The 3 seconds between a save that needs a restart and the restart, counted down on every open page. |
 | Unknown key | `Effective::unknown`, `drop_unknown` | | A key in a file no Field names: warned of and dropped. |
 | Field | `Field`, `Shape`, `fields_of` | `fields`, `shape`, `locked`, `description`, `x-order` | One key of a settings section or Config kind as an input sees it. |
 | Draft | `DraftProvider`, `useDraft` (UI) | | A Settings subpage's, or one list item's form's, unsaved edits. |

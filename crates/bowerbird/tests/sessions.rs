@@ -14,7 +14,7 @@ use reqwest::StatusCode;
 use serde_json::{Value, json};
 
 mod common;
-use common::{serve, write_settings};
+use common::{serve, serving_address, write_settings};
 
 const EMAIL: &str = "test@example.com";
 /// MCP login's issuer; the test reaches the server at its real address.
@@ -61,6 +61,25 @@ impl Bowerbird {
         let (child, url) = serve(&self.dir, &[], &self.log).await;
         self.child = child;
         self.url = url;
+    }
+
+    /// Waits for the process to serve again after an in-place restart, and follows it.
+    async fn served_again(&mut self) {
+        let within = std::time::Duration::from_secs(20);
+        let mut every = tokio::time::interval(std::time::Duration::from_millis(100));
+        let again = tokio::time::timeout(within, async {
+            loop {
+                every.tick().await;
+                let served: Vec<String> = (self.log.lock().unwrap().iter())
+                    .filter_map(|line| serving_address(line))
+                    .collect();
+                if let [_, .., last] = served.as_slice() {
+                    return last.clone();
+                }
+            }
+        });
+        let address = (again.await).unwrap_or_else(|_| panic!("not serving again in {within:?}"));
+        self.url = format!("http://{address}");
     }
 
     async fn post(&self, path: &str, bearer: Option<&str>, body: Value) -> (StatusCode, String) {
@@ -430,4 +449,36 @@ async fn a_user_and_a_token_read_back_the_same_after_a_restart() {
     assert_eq!(users_after, users_before);
     let (_, tokens_after) = bowerbird.post(tokens, Some(&session), json!({})).await;
     assert_eq!(tokens_after, tokens_before);
+}
+
+/// #1310: a save that needs a restart runs the binary again in place after the hold; the
+/// new process answers another `started_at`, and the Session still works.
+#[tokio::test]
+async fn a_saved_setting_restarts_the_binary_in_place() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut bowerbird = Bowerbird::start(dir.path()).await;
+    let session = bowerbird.session("/auth/setup", "first horse").await;
+    let info = "/api/v1/operations/system_info";
+    let (status, body) = bowerbird.post(info, Some(&session), json!({})).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let before: Value = serde_json::from_str(&body).unwrap();
+
+    let set = json!({"values": {"retention.jobs": "5d"}});
+    let (status, body) = bowerbird
+        .post("/api/v1/operations/settings_save", Some(&session), set)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let answer: Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(answer["restarting"], true, "{body}");
+    assert_eq!(answer["restart_in"], 3, "{body}");
+
+    bowerbird.served_again().await;
+    let (status, body) = bowerbird.post(info, Some(&session), json!({})).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let after: Value = serde_json::from_str(&body).unwrap();
+    let started_at = |info: &Value| info["started_at"].as_str().unwrap().to_owned();
+    assert!(
+        started_at(&after) > started_at(&before),
+        "{before} then {after}"
+    );
 }

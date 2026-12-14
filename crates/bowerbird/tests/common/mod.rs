@@ -68,7 +68,8 @@ pub async fn serve(
     (child, format!("http://{address}"))
 }
 
-fn serving_address(line: &str) -> Option<String> {
+/// The address a `serving` log line names.
+pub fn serving_address(line: &str) -> Option<String> {
     let logged: Value = serde_json::from_str(line).ok()?;
     if logged["fields"]["message"] != "serving" {
         return None;

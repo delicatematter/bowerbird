@@ -39,7 +39,7 @@ export function rereadsDownloadList(change: LiveMessage): boolean {
 export function rereadsLibrary(change: LiveMessage, shown: (clientDownloadId: string) => boolean): boolean {
   if (change.kind === "nudge") {
     const { nudge } = change;
-    if (nudge.name === "feed" || nudge.name === "downloads") return false;
+    if (nudge.name === "feed" || nudge.name === "downloads" || nudge.name === "restarting") return false;
     if (nudge.name === "download") return !shown(nudge.download.client_download_id);
     return true;
   }

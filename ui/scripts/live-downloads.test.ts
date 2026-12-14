@@ -50,6 +50,7 @@ test("the Library re-reads on a Download it does not show, never on a batch", ()
   assert.equal(rereadsLibrary({ kind: "nudge", nudge: { name: "download", download: progress() } }, shown), false);
   assert.equal(rereadsLibrary({ kind: "nudge", nudge: { name: "download", download: other } }, shown), true);
   assert.equal(rereadsLibrary({ kind: "nudge", nudge: { name: "job", job_id: "job_x" } }, shown), true);
+  assert.equal(rereadsLibrary({ kind: "nudge", nudge: { name: "restarting", seconds: 3 } }, shown), false);
 });
 
 test("the newest copy in a batch is drawn over a page's own, until a reload", () => {

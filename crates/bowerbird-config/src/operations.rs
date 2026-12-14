@@ -173,6 +173,9 @@ pub struct SettingsSaveOutput {
     pub settings: Vec<String>,
     /// `serve` is restarting to apply the save; settings_get says when done.
     pub restarting: bool,
+    /// Seconds until that restart begins; absent when `restarting` is false.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub restart_in: Option<u32>,
     /// The Config items written: they apply at once. An item saved as it was is left out.
     pub config: Vec<Written>,
     /// The Secrets whose value changed.
@@ -224,7 +227,7 @@ fn config_item_words(config: &Config, key: &str, message: String) -> String {
 
 impl Operation for SettingsSave {
     const NAME: &'static str = "settings_save";
-    const DESCRIPTION: &'static str = "The one write for settings, Config items and Secrets, all or nothing, every refused value by its key. `values` and `reset` change settings (settings_get describes each key); they are written to settings.yaml in the state folder, under the environment (a key an environment variable sets is locked), and a running `serve` restarts itself to apply them (`restarting`). `config` creates, replaces or deletes whole Config items (config_schema describes each kind, config_list holds the items to edit); they apply at once; a new or moved Media path's folder must exist and be readable. `secrets` sets Secrets by name, encrypted into the secrets folder and in force at once; a setting or Config field then names the Secret, never its value: a Config item only one under `<kind>.<id>.`, a setting only one under its section (`qbittorrent.`). secret_list lists Secrets, secret_remove removes one; Bowerbird's own Secrets are never set. A key no field names is refused. The answer lists only what changed: a save that changes nothing answers `change` null, logs nothing and starts no restart. A save that refused anything wrote nothing and is an error result over MCP, with every refusal in `errors`.";
+    const DESCRIPTION: &'static str = "The one write for settings, Config items and Secrets, all or nothing, every refused value by its key. `values` and `reset` change settings (settings_get describes each key); they are written to settings.yaml in the state folder, under the environment (a key an environment variable sets is locked), and a running `serve` restarts itself to apply them (`restarting`): the restart begins `restart_in` seconds after the answer, and calls are refused until the new process listens (system_info `started_at` changes). `config` creates, replaces or deletes whole Config items (config_schema describes each kind, config_list holds the items to edit); they apply at once; a new or moved Media path's folder must exist and be readable. `secrets` sets Secrets by name, encrypted into the secrets folder and in force at once; a setting or Config field then names the Secret, never its value: a Config item only one under `<kind>.<id>.`, a setting only one under its section (`qbittorrent.`). secret_list lists Secrets, secret_remove removes one; Bowerbird's own Secrets are never set. A key no field names is refused. The answer lists only what changed: a save that changes nothing answers `change` null, logs nothing and starts no restart. A save that refused anything wrote nothing and is an error result over MCP, with every refusal in `errors`.";
     type Input = SettingsSaveInput;
     type Output = SettingsSaveOutput;
 
@@ -335,6 +338,7 @@ impl Operation for SettingsSave {
                 errors,
                 settings: Vec::new(),
                 restarting: false,
+                restart_in: None,
                 config: Vec::new(),
                 secrets: Vec::new(),
                 change: None,
@@ -357,6 +361,7 @@ impl Operation for SettingsSave {
             errors,
             settings: saved.settings,
             restarting: settings.restarting(),
+            restart_in: settings.restart_in(),
             config: saved.config,
             secrets: saved.secrets,
         })

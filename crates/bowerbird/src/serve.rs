@@ -1,6 +1,7 @@
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
 use anyhow::Context as _;
 use axum::Router;
@@ -10,7 +11,7 @@ use axum::middleware;
 use axum::response::Response;
 use axum::routing::get;
 use bowerbird_auth::Auth;
-use bowerbird_core::{Mode, Registry};
+use bowerbird_core::{Mode, Nudge, Registry};
 use bowerbird_engine::Engine;
 use bowerbird_events::Events;
 use bowerbird_indexers::Indexers;
@@ -23,6 +24,8 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use tokio::net::TcpListener;
 use tokio::signal::{self, unix::SignalKind};
+use tokio::sync::watch;
+use tokio::time::Instant;
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
@@ -87,22 +90,12 @@ pub async fn serve(
     tracing::info!(%listen, "serving");
     // Held until the last answer is sent: while one is, a save answers `restarting`.
     let holder = saved.restart();
-    let mut saved_restart = holder.clone();
     let restart = Arc::new(AtomicBool::new(false));
     axum::serve(listener, router)
         .with_graceful_shutdown({
-            let close_live = events.live_closer();
+            let until = until_shutdown(events, holder.clone());
             let restart = Arc::clone(&restart);
-            async move {
-                tokio::select! {
-                    () = shutdown_signal() => {}
-                    Ok(_) = saved_restart.wait_for(|restart| *restart) => {
-                        tracing::info!("restarting to apply saved settings");
-                        restart.store(true, Ordering::Relaxed);
-                    }
-                }
-                close_live();
-            }
+            async move { restart.store(until.await, Ordering::Relaxed) }
         })
         .await?;
     drop(holder);
@@ -111,6 +104,45 @@ pub async fn serve(
     } else {
         crate::Exit::Done
     })
+}
+
+/// Ends every Live stream and resolves, true to restart: on SIGTERM or Ctrl-C at once, or
+/// at the restart a save set, after [`count_down`].
+fn until_shutdown(
+    events: &Events,
+    mut restart_at: watch::Receiver<Option<Instant>>,
+) -> impl Future<Output = bool> + Send + 'static {
+    let close_live = events.live_closer();
+    let nudge = events.nudger();
+    async move {
+        let held = async {
+            let Ok(Some(at)) = restart_at.wait_for(Option::is_some).await.map(|at| *at) else {
+                // `saved` outlives `serve`: never reached.
+                return std::future::pending().await;
+            };
+            tracing::info!("restarting to apply saved settings");
+            count_down(nudge, at).await;
+        };
+        let restart = tokio::select! {
+            () = shutdown_signal() => false,
+            () = held => true,
+        };
+        close_live();
+        restart
+    }
+}
+
+/// One `restarting` Nudge a second until `at`, so a page shows the server's count and
+/// does no clock arithmetic.
+async fn count_down(nudge: impl Fn(Nudge), at: Instant) {
+    loop {
+        let seconds = bowerbird_settings::seconds_until(at);
+        if seconds == 0 {
+            return;
+        }
+        nudge(Nudge::Restarting { seconds });
+        tokio::time::sleep_until(at - Duration::from_secs(u64::from(seconds - 1))).await;
+    }
 }
 
 /// Every route `serve` answers. Outside sign-in only the probes, `metrics`, the sign-in
@@ -835,5 +867,98 @@ mod tests {
         );
         let (status, body) = send(&router, get(None)).await;
         assert_eq!(status, StatusCode::UNAUTHORIZED, "{body}");
+    }
+
+    /// The `seconds` of each `restarting` Nudge the stream carries within `wait`, and when
+    /// it came in tenths of a second: timers round up to the millisecond.
+    async fn countdown_within(
+        stream: &mut axum::body::BodyDataStream,
+        wait: Duration,
+    ) -> Vec<(u64, u128)> {
+        use futures::StreamExt as _;
+        let from = Instant::now();
+        let mut seen = Vec::new();
+        let _ = tokio::time::timeout(wait, async {
+            while let Some(chunk) = stream.next().await {
+                let chunk = chunk.unwrap();
+                for line in String::from_utf8_lossy(&chunk).lines() {
+                    let Some(data) = line.strip_prefix("data: ") else {
+                        continue;
+                    };
+                    let data: serde_json::Value = serde_json::from_str(data).unwrap();
+                    if data["name"] == "restarting" {
+                        seen.push((
+                            data["seconds"].as_u64().unwrap(),
+                            from.elapsed().as_millis() / 100,
+                        ));
+                    }
+                }
+            }
+        })
+        .await;
+        seen
+    }
+
+    /// #1310: a save that needs a restart answers when it begins, every open page counts
+    /// it down a second at a time, and a save during the hold does not move it.
+    #[tokio::test]
+    async fn a_restart_waits_three_seconds_counting_down_on_the_live_stream() {
+        let dir = tempfile::tempdir().unwrap();
+        let crate::App {
+            registry,
+            auth,
+            events,
+            store,
+            saved,
+            ..
+        } = crate::app_in(dir.path());
+        let router = super::router(Arc::new(registry), auth, &events, store, Router::new());
+        let session = session_of(&router, "ada@example.com").await;
+        let save = |values: serde_json::Value| {
+            let path = format!("{}/settings_save", bowerbird_rest::OPERATIONS_PATH);
+            post(&path, &session, values)
+        };
+        // Paused time does not auto-advance during Store::call's spawn_blocking.
+        tokio::time::pause();
+        let mut until = tokio::spawn(until_shutdown(&events, saved.restart()));
+        let mut stream = open_live(&router, &session).await;
+
+        let (status, body) = send(&router, save(json!({"secrets": {"spare.key": "x"}}))).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let answer: serde_json::Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(answer["restarting"], false, "{answer}");
+        assert!(answer.get("restart_in").is_none(), "{answer}");
+        let wait = Duration::from_secs(10);
+        assert_eq!(countdown_within(&mut stream, wait).await, [], "no restart");
+        assert!(!until.is_finished());
+
+        let restart = json!({"values": {"retention.jobs": "5d"}});
+        let (status, body) = send(&router, save(restart)).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let answer: serde_json::Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(answer["restart_in"], 3, "{answer}");
+        let saved_at = Instant::now();
+        let second = Duration::from_secs(1);
+        let early = countdown_within(&mut stream, second + second / 2).await;
+        assert_eq!(early, [(3, 0), (2, 10)]);
+
+        let again = json!({"values": {"retention.jobs": "6d"}});
+        let (status, body) = send(&router, save(again)).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let answer: serde_json::Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(answer["restart_in"], 2, "the seconds left: {answer}");
+        let last = countdown_within(&mut stream, second).await;
+        assert_eq!(last, [(1, 5)], "at 2 s, not moved by the save");
+        let left = saved_at + 3 * second - Duration::from_millis(1);
+        assert!(
+            tokio::time::timeout_at(left, &mut until).await.is_err(),
+            "not before the hold ends"
+        );
+        assert!(until.await.unwrap(), "restarts");
+        assert_eq!(saved_at.elapsed().as_millis() / 100, 30, "nor after");
+        assert!(
+            ends_within(&mut stream, second).await,
+            "the Live stream ends"
+        );
     }
 }

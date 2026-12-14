@@ -282,10 +282,10 @@ A pull request that changes a behaviour edits its statement here. Under each sta
   - Tests: `every_spelling_is_marked_and_filled_back`; `a_marked_link_is_filled_and_its_redirect_to_a_magnet_followed`; `the_indexers_own_values_are_marked_wherever_they_sit`
   - Code: `DownloadLink::marked`, `IndexerProtocol::fetch_link`, `bowerbird_http::redact`
   - Mutated: not mutated against these tests
-- **9.8** Every setting can be changed on the settings pages too and takes effect as soon as it is saved, Bowerbird restarting itself to apply it; the few that could lock you out change only in its settings file, and where Bowerbird keeps its data is set only when it is started.
-  - Tests: `a_saved_setting_restarts_serve_and_is_in_force_after`; `one_refused_value_saves_nothing_and_a_good_save_outlasts_a_restart`; `locked_keys_are_refused`; `every_setting_and_config_kind_has_one_settings_subpage`
+- **9.8** Every setting can be changed on the settings pages too and takes effect as soon as it is saved, Bowerbird restarting itself to apply it 3 seconds later; the few that could lock you out change only in its settings file, and where Bowerbird keeps its data is set only when it is started.
+  - Tests: `a_saved_setting_restarts_serve_and_is_in_force_after`; `a_restart_waits_three_seconds_counting_down_on_the_live_stream`; `a_saved_setting_restarts_the_binary_in_place`; `one_refused_value_saves_nothing_and_a_good_save_outlasts_a_restart`; `locked_keys_are_refused`; `every_setting_and_config_kind_has_one_settings_subpage`
   - Code: `ui/src/settings-homes.json` puts each setting on its page
-  - Mutated: not mutated against these tests
+  - Mutated: a save during the hold moving the restart: `a_restart_waits_three_seconds_counting_down_on_the_live_stream` failed
 - **9.9** The history names who did each thing: a person by name, an agent by its token's name, or Bowerbird itself.
   - Tests: `each_write_names_its_caller_by_session_and_by_token`; `adding_or_changing_a_user_logs_who_did_it`; `a_removed_user_and_their_token_keep_their_names`
 - **9.10** One key opens every secret: whoever installs Bowerbird provides it, or gives an empty folder where the first start makes it; Bowerbird refuses to start when the key its secrets need is missing, and never makes a new one over existing secrets.

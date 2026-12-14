@@ -3,12 +3,14 @@ use std::fs;
 use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use std::time::Duration;
 
 use bowerbird_core::{ValidationError, confined};
 use schemars::JsonSchema;
 use serde::Serialize;
 use serde_json::{Map, Value};
 use tokio::sync::watch;
+use tokio::time::Instant;
 
 use crate::field::{Field, Shape, fields_of};
 use crate::settings::{Effective, Origin, SETTINGS_FILE, SettingsError};
@@ -16,13 +18,24 @@ use crate::settings::{Effective, Origin, SETTINGS_FILE, SettingsError};
 /// The refusal of a key no setting has.
 pub const NO_SUCH_SETTING: &str = "no such setting";
 
+/// How long `serve` waits between a save that needs a restart and the restart, so every
+/// open page can count it down.
+pub const RESTART_HOLD: Duration = Duration::from_secs(3);
+
+/// Whole seconds until `at`, rounded up: what a countdown shows.
+pub fn seconds_until(at: Instant) -> u32 {
+    let left = at.saturating_duration_since(Instant::now());
+    u32::try_from(left.as_millis().div_ceil(1000)).unwrap_or(u32::MAX)
+}
+
 /// The settings this process runs with, and those the file holds since its last save: what
 /// the next start reads.
 pub struct SavedSettings {
     running: Effective,
     next: Mutex<Effective>,
-    /// Whether a save made the next start differ from what this process runs with.
-    restart: watch::Sender<bool>,
+    /// When `serve` restarts: set by the first save that made the next start differ from
+    /// what this process runs with.
+    restart: watch::Sender<Option<Instant>>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -97,19 +110,26 @@ impl SavedSettings {
         Self {
             next: Mutex::new(running.clone()),
             running,
-            restart: watch::Sender::new(false),
+            restart: watch::Sender::new(None),
         }
     }
 
-    /// Turns true once a save changes a value this process runs with. `serve` holds one
-    /// and restarts on it; without a holder nothing restarts and the next start applies it.
-    pub fn restart(&self) -> watch::Receiver<bool> {
+    /// Turns to the moment of the restart, [`RESTART_HOLD`] after the save that changed a
+    /// value this process runs with. `serve` holds one and restarts on it; without a holder
+    /// nothing restarts and the next start applies it.
+    pub fn restart(&self) -> watch::Receiver<Option<Instant>> {
         self.restart.subscribe()
     }
 
     /// Whether a save is waiting on a restart that a `serve` in this process is making.
     pub fn restarting(&self) -> bool {
-        *self.restart.borrow() && self.restart.receiver_count() > 0
+        self.restart.borrow().is_some() && self.restart.receiver_count() > 0
+    }
+
+    /// Seconds until that restart, while [`Self::restarting`].
+    pub fn restart_in(&self) -> Option<u32> {
+        let at = (*self.restart.borrow())?;
+        self.restarting().then(|| seconds_until(at))
     }
 
     pub fn running(&self) -> &Effective {
@@ -228,9 +248,12 @@ impl SavedSettings {
         write_atomically(&next.path(), &format!("{HEADER}{body}"))?;
         *next = prepared.next;
         // Latched: once `serve` is going down, a save back to the running values still
-        // answers `restarting`.
-        let restart = self.restarting() || next.configured != self.running.configured;
-        self.restart.send_replace(restart);
+        // answers `restarting`, and a later save does not move the restart.
+        if !self.restarting() {
+            let restart = next.configured != self.running.configured;
+            self.restart
+                .send_replace(restart.then(|| Instant::now() + RESTART_HOLD));
+        }
         Ok(prepared.keys)
     }
 }
@@ -529,7 +552,7 @@ mod tests {
         let restart = saved.restart();
         save(&saved, json!({"radarr.workers": 1}), &[]).unwrap();
         assert!(
-            !*restart.borrow(),
+            restart.borrow().is_none(),
             "the value it runs with: nothing to restart for"
         );
         save(
@@ -538,7 +561,7 @@ mod tests {
             &[],
         )
         .unwrap();
-        assert!(*restart.borrow());
+        assert!(restart.borrow().is_some());
         let view = saved.view().unwrap();
         assert_eq!(view.values["radarr"]["workers"], 5);
         assert!(view.restarting);

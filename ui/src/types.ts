@@ -3509,6 +3509,8 @@ export type SettingsSaveOutput = {
   config: Written[];
   /** Nothing was written while any are here. */
   errors: SaveFieldError[];
+  /** Seconds until that restart begins; absent when `restarting` is false. */
+  restart_in?: number | null;
   /** `serve` is restarting to apply the save; settings_get says when done. */
   restarting: boolean;
   /** The Secrets whose value changed. */
@@ -3539,6 +3541,11 @@ export type SystemInfoOutput = {
   commit: string;
   /** The mode this process started in; a saved change applies at the restart it causes. */
   mode: Mode;
+  /**
+   * RFC 3339, UTC: when this process started. `version`, `commit` and `mode` stay the
+   * same over a restart; this does not.
+   */
+  started_at: string;
   version: string;
 };
 
@@ -4882,6 +4889,9 @@ export type Nudge = {
   name: "schedule";
   running: boolean;
   schedule_id: ScheduleId;
+} | {
+  name: "restarting";
+  seconds: number;
 };
 
 /** The one error every surface renders. `hint` is the suggested fix, for agents. */
