@@ -12,7 +12,7 @@ use bowerbird_core::{
     WarningKind, date,
 };
 use bowerbird_library::media_file::{self, MediaFile};
-use bowerbird_library::media_path_choice::MediaPathChooser;
+use bowerbird_library::media_path_choice::{self, MediaPathChooser};
 use bowerbird_library::media_path_storage::{self, unplaceable_of};
 use bowerbird_rules::Profiles;
 use bowerbird_store::want::{
@@ -876,18 +876,13 @@ impl Operation for TitleList {
         input: TitleListInput,
     ) -> Result<TitleListOutput, OperationError> {
         let offset = input.offset;
-        let media_paths = self
-            .placement
-            .library()
-            .map(|library| library.media_paths)
-            .unwrap_or_default();
+        let library = self.placement.library();
+        let asked = input.media_path_id;
         let mut filter = TitleFilter {
             kinds: input.kinds,
             name: input.name.filter(|name| !name.trim().is_empty()),
             held: input.held,
             tags: input.tags,
-            media_paths,
-            media_path_id: input.media_path_id,
             min_resolution: input.min_resolution,
             below_resolution: input.below_resolution,
             resolution_unknown: input.resolution_unknown,
@@ -898,10 +893,9 @@ impl Operation for TitleList {
         };
         let unplaceable_of = self.unplaceable_of.clone();
         let profiles = self.profiles.clone();
-        let order: Vec<MediaPathId> = filter
-            .media_paths
+        let order: Vec<MediaPathId> = library
             .iter()
-            .map(|media_path| media_path.id.clone())
+            .flat_map(|library| library.media_path_ids().cloned())
             .collect();
         let (page, mut counts) = self
             .store
@@ -912,6 +906,22 @@ impl Operation for TitleList {
                         .map(|wanted| wanted.part.title_id)
                         .collect();
                     filter.title_ids = Some(title_ids.into_iter().collect());
+                }
+                // Placed here, not in SQL, so a tab never disagrees with where files go.
+                let mut counts: HashMap<Option<MediaPathId>, u32> = HashMap::new();
+                let mut under = Vec::new();
+                for (title, placed) in want::titles_to_place(connection, &filter)? {
+                    let chosen = library
+                        .as_ref()
+                        .and_then(|library| media_path_choice::choose(library, &title, &placed))
+                        .map(|choice| choice.media_path_id);
+                    if chosen == asked {
+                        under.push(title.id);
+                    }
+                    *counts.entry(chosen).or_default() += 1;
+                }
+                if asked.is_some() {
+                    filter.title_ids = Some(under);
                 }
                 let mut page = want::titles(connection, &filter)?;
                 for summary in &mut page.titles {
@@ -927,7 +937,6 @@ impl Operation for TitleList {
                         summary.want_state = Some(state.on_read_only_media_path());
                     }
                 }
-                let counts = want::titles_by_media_path(connection, &filter)?;
                 Ok((page, counts))
             })
             .await?;

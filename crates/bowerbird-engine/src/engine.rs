@@ -4263,7 +4263,7 @@ impl Engine {
         let placed = match self
             .inner
             .store
-            .call(move |connection| media_file::media_paths_of_title(connection, &id))
+            .call(move |connection| want::media_paths_of_title(connection, &id))
             .await
         {
             Ok(placed) => placed,

@@ -9,9 +9,7 @@ use bowerbird_core::{
     Registry, RegistryError, Tag, Title, Want, WantState,
 };
 use bowerbird_library::media_path_storage::{self, MediaPathOffer, unplaceable_of};
-use bowerbird_library::{
-    MediaPathChoice, MediaPathChooser, TitleMediaPaths, media_file, media_path_choice,
-};
+use bowerbird_library::{MediaPathChoice, MediaPathChooser, TitleMediaPaths, media_path_choice};
 use bowerbird_store::want::UnplaceableOf;
 use bowerbird_store::{Store, StoreError, want};
 use rusqlite::Connection;
@@ -341,7 +339,7 @@ impl Operation for TitleLookup {
                 let stored = match &known {
                     Some(known) => Some((
                         want::title(connection, &known.title_id)?,
-                        media_file::media_paths_of_title(connection, &known.title_id)?,
+                        want::media_paths_of_title(connection, &known.title_id)?,
                     )),
                     None => None,
                 };

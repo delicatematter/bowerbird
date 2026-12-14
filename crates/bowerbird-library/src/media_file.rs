@@ -19,7 +19,6 @@ use serde::{Deserialize, Serialize};
 
 use crate::film_matcher::{Identified, Unmatchable};
 use crate::library_scan::Unmatched;
-use crate::media_path_choice::TitleMediaPaths;
 use crate::naming::ExistingFolder;
 
 pub const TABLES: Tables = Tables {
@@ -1040,27 +1039,6 @@ pub fn held_by_media_path(
         by_media_path: held,
         all: total,
     })
-}
-
-/// The Media path holding the Title's newest live file, where its next ones go too, and the one
-/// picked for it.
-pub fn media_paths_of_title(
-    connection: &Connection,
-    title_id: &TitleId,
-) -> Result<TitleMediaPaths, StoreError> {
-    let current = connection
-        .query_row(
-            "SELECT media_file.media_path_id FROM media_file JOIN part ON part.id = media_file.part_id
-             WHERE part.title_id = ?1 AND json_extract(media_file.body, '$.replaced_by') IS NULL
-                 AND json_extract(media_file.body, '$.gone_at') IS NULL
-             ORDER BY media_file.id DESC LIMIT 1",
-            [title_id],
-            |row| row.get::<_, String>(0),
-        )
-        .optional()?
-        .map(MediaPathId::new);
-    let picked = want::picked_media_path(connection, title_id)?;
-    Ok(TitleMediaPaths { current, picked })
 }
 
 /// Where the Title's live files in `media_path_id` already are, for the Part's next file: its

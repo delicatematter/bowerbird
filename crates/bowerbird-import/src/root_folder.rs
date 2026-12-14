@@ -105,7 +105,7 @@ impl RootFolders {
 pub(crate) mod tests {
     use bowerbird_core::id::ProfileId;
     use bowerbird_core::{ExternalIds, Kind};
-    use bowerbird_library::{MediaPathReason, TitleMediaPaths, media_path_choice};
+    use bowerbird_library::{MediaPathReason, media_path_choice};
     use bowerbird_store::want;
 
     use super::*;
@@ -170,8 +170,8 @@ pub(crate) mod tests {
                     let ids = &item.ids;
                     let title = want::find(connection, item.kind, &item.name, item.year, ids)?
                         .expect("imported");
-                    let picked = want::picked_media_path(connection, &title.id)?;
-                    titles.push((title, picked));
+                    let placed = want::media_paths_of_title(connection, &title.id)?;
+                    titles.push((title, placed));
                 }
                 Ok(titles)
             })
@@ -180,12 +180,8 @@ pub(crate) mod tests {
         let standup = Tag::new("standup").unwrap();
         titles
             .iter()
-            .map(|(title, picked)| {
-                let placed = TitleMediaPaths {
-                    current: None,
-                    picked: picked.clone(),
-                };
-                let choice = media_path_choice::choose(&library, title, &placed).unwrap();
+            .map(|(title, placed)| {
+                let choice = media_path_choice::choose(&library, title, placed).unwrap();
                 (
                     choice.media_path_id.to_string(),
                     choice.reason,

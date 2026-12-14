@@ -16,7 +16,6 @@ use serde::{Deserialize, Serialize};
 
 use crate::gauges::Statting;
 use crate::library_scan::{LibraryScan, LibraryUnmatched, no_library};
-use crate::media_file;
 use crate::media_path_choice::{MediaPathChoice, MediaPathChooser};
 use crate::media_path_storage::MediaPathList;
 use crate::unmatched::{LibraryAdopt, LibraryIgnore};
@@ -251,7 +250,7 @@ impl Operation for PlacementExplain {
             .store
             .call(move |connection| {
                 let title = want::title(connection, &input.title_id)?;
-                let placed = media_file::media_paths_of_title(connection, &title.id)?;
+                let placed = want::media_paths_of_title(connection, &title.id)?;
                 Ok((title, placed))
             })
             .await?;

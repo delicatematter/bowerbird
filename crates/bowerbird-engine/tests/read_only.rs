@@ -539,7 +539,7 @@ async fn a_gone_file_is_wanted_again_in_its_own_root_and_never_a_read_only_one()
     assert_ne!(wants["items"][0]["state"], "read_only", "{wants:#}");
     let picked = world
         .store
-        .call(move |c| want::picked_media_path(c, &die_hard))
+        .call(move |c| want::media_paths_of_title(c, &die_hard).map(|placed| placed.picked))
         .await
         .unwrap();
     assert_eq!(picked, Some(MediaPathId::new("extra")));

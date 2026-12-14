@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 
 use bowerbird_core::id::MediaPathId;
 use bowerbird_core::{KindReceiver, Library, PlacementRule, Title, ValidationError};
+pub use bowerbird_store::want::TitleMediaPaths;
 use schemars::JsonSchema;
 use serde::Serialize;
 
@@ -41,15 +42,6 @@ bowerbird_core::text_enum! {
         /// The first Media path with a placement rule the Title matches.
         Rule = "rule",
     }
-}
-
-/// What the store knows of a Title's Media path.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct TitleMediaPaths {
-    /// The Media path its live files are in.
-    pub current: Option<MediaPathId>,
-    /// The Media path a person picked at want_add.
-    pub picked: Option<MediaPathId>,
 }
 
 impl MediaPathChooser {

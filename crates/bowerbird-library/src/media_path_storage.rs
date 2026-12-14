@@ -144,7 +144,7 @@ fn unplaceable_title(
     read_only: &BTreeSet<MediaPathId>,
     title: &Title,
 ) -> Result<Option<Unplaceable>, StoreError> {
-    let placed = media_file::media_paths_of_title(connection, &title.id)?;
+    let placed = want::media_paths_of_title(connection, &title.id)?;
     let Some(choice) = media_path_choice::choose(library, title, &placed) else {
         return Ok(Some(Unplaceable::NoMediaPath(NoMediaPath {
             kind: title.kind,

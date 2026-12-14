@@ -152,10 +152,10 @@ This says what a page shows. How to word it: [writing.md](../conventions/writing
 **Revisit if:** people want "any of these Tags", or a filter per season of a show.
 
 ### Library tabs are the Media paths
-**Chose:** Everything, then one tab per Media path in the Library's order, named by its id and showing how many Titles the other filters leave under it, 0 included (#957). A Title is under the Media path `media_path_choice::choose` gives it: where its files are, else its pick, else the first rule it matches. A Title under none is only in Everything. The store works it out in SQL from the Media paths passed as JSON, so a tab pages like any filter.
-**Over:** a tab per Tag a placement rule names (#787): with rules of several Tags no one Tag stands for a Media path; dropping the Media path filter as #396 did: that filter was where files sit, the tab is where a Title belongs, files or not; a tab only once a Title is under it: an empty Media path would vanish from the row.
-**Because:** a product decision. The tabs are the places the person named, in the order they set.
-**Revisit if:** a Library has so many Media paths the row no longer fits.
+**Chose:** Everything, then one tab per Media path in the Library's order, named by its id and showing how many Titles the other filters leave under it, 0 included (#957). A Title is under the Media path `media_path_choice::choose` gives it: where its files are, else its pick, else the first rule it matches. A Title under none is only in Everything (#1125).
+**Over:** the store placing them again in SQL, which nothing kept in step with `choose`; a tab per Tag a placement rule names (#787): with rules of several Tags no one Tag stands for a Media path; dropping the Media path filter as #396 did: that filter was where files sit, the tab is where a Title belongs, files or not; a tab only once a Title is under it: an empty Media path would vanish from the row.
+**Because:** a product decision. The tabs are the places the person named, in the order they set. At 5,000 Titles, 50,000 Parts and 60,000 files (release build, median of 9) a held page with its counts took 218 ms with SQL placing and takes 62 ms with `choose`.
+**Revisit if:** a Library has so many Media paths the row no longer fits, or a page with its counts passes 100 ms.
 
 ### The search bar asks `title_search` twice, film and show
 **Chose:** two kind-specific `title_search` calls, `film` and `show`, at once.

@@ -47,9 +47,13 @@ const fn walk_of(table: &'static str, by: &'static str) -> Walk {
     Walk { table, by }
 }
 
-/// Every filter reads the body: the counts by Media path, the count and the page.
+/// Every filter reads the body: the Titles placed for the counts by Media path, the count and
+/// the page.
 const LIBRARY: &[Walk] = &[
-    walk_of("title", "AS under, count(*) FROM title"),
+    walk_of(
+        "title",
+        "ORDER BY media_file.id DESC LIMIT 1) FROM title WHERE",
+    ),
     walk_of("title", "SELECT count(*) FROM title"),
     walk_of("title", "SELECT title.id AS page_id FROM title"),
 ];
