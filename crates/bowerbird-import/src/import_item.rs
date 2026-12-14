@@ -2,6 +2,7 @@
 //! it holds under a Media path, its Tags, and a Want or Profile for what it monitors.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::convert::Infallible;
 use std::path::{Component, Path, PathBuf};
 
 use bowerbird_core::id::{MediaPathId, ProfileId, TitleId};
@@ -39,6 +40,8 @@ pub struct ImportCounts {
     pub files_outside: u32,
     /// Recorded by the source, not on disk.
     pub files_not_found: u32,
+    /// Under a Media path that may not be mounted: held, so nothing is wanted for them.
+    pub files_absent: u32,
     pub tags_added: u32,
     /// Films and shows left out, by reason.
     pub skipped_by: BTreeMap<SkipReason, u32>,
@@ -54,6 +57,7 @@ impl ImportCounts {
         self.files_moved += other.files_moved;
         self.files_outside += other.files_outside;
         self.files_not_found += other.files_not_found;
+        self.files_absent += other.files_absent;
         self.tags_added += other.tags_added;
         for (reason, n) in &other.skipped_by {
             *self.skipped_by.entry(*reason).or_default() += n;
@@ -128,6 +132,17 @@ impl MediaPaths {
         Self(media_paths)
     }
 
+    /// The absent Media paths, as the scan reads them: missing, unreadable, or listing nothing.
+    /// A Media path the source names a file in counts as recorded. Blocks on file I/O.
+    pub fn absent(&self) -> BTreeSet<MediaPathId> {
+        let recorded = || Ok::<_, Infallible>(1);
+        let absent = self
+            .0
+            .iter()
+            .filter(|(_, path)| matches!(bowerbird_library::absent(path, recorded), Ok(Some(_))));
+        absent.map(|(id, _)| id.clone()).collect()
+    }
+
     /// The Media path holding `path`, and the path inside it. A path with `..` lies under none.
     pub fn locate(&self, path: &Path) -> Option<(MediaPathId, LibraryPath)> {
         self.0.iter().find_map(|(id, media_path)| {
@@ -153,55 +168,81 @@ pub struct FoundFile {
     pub episodes: Vec<PartNumber>,
 }
 
-/// Where each of the item's files is: under a Media path and on disk, under none, or missing.
-/// Reads the disk: call it off the async runtime.
+/// Where each of an item's files is.
+#[derive(Debug, Default)]
+pub struct Located {
+    /// Under a Media path and on disk.
+    pub found: Vec<FoundFile>,
+    /// Under no Media path.
+    pub outside: Vec<SourceFile>,
+    /// Under a Media path that may not be mounted, so held there.
+    pub absent: Vec<(MediaPathId, SourceFile)>,
+    /// Under a Media path and not on disk.
+    pub not_found: u32,
+}
+
+impl Located {
+    /// The files whose episodes the Want leaves out: held where Bowerbird cannot see them.
+    pub fn left_out(&self) -> Vec<SourceFile> {
+        let absent = self.absent.iter().map(|(_, file)| file);
+        self.outside.iter().chain(absent).cloned().collect()
+    }
+}
+
+/// Where each of the item's files is; `absent` from [`MediaPaths::absent`]. Reads the
+/// disk: call it off the async runtime.
 pub fn find_files(
     media_paths: &MediaPaths,
+    absent: &BTreeSet<MediaPathId>,
     files: &[SourceFile],
-) -> (Vec<FoundFile>, Vec<SourceFile>, u32) {
-    let (mut found, mut outside, mut not_found) = (Vec::new(), Vec::new(), 0);
+) -> Located {
+    let mut located = Located::default();
     for file in files {
         let Some((media_path_id, path)) = media_paths.locate(&file.path) else {
-            outside.push(file.clone());
+            located.outside.push(file.clone());
             continue;
         };
+        if absent.contains(&media_path_id) {
+            located.absent.push((media_path_id, file.clone()));
+            continue;
+        }
         match std::fs::metadata(&file.path) {
-            Ok(meta) if meta.is_file() => found.push(FoundFile {
+            Ok(meta) if meta.is_file() => located.found.push(FoundFile {
                 media_path_id,
                 path,
                 bytes: meta.len(),
                 episodes: file.episodes.clone(),
             }),
-            _ => not_found += 1,
+            _ => located.not_found += 1,
         }
     }
-    (found, outside, not_found)
+    located
 }
 
 /// The Scope of the item's one Want; `None` when unmonitored, a show with nothing left once
-/// the episodes of `outside` are left out, or a film held only outside every Media path.
-/// `held_inside`: some of its files lie under a Media path.
-pub fn want_scope(item: &SourceItem, outside: &[SourceFile], held_inside: bool) -> Option<Scope> {
+/// the episodes of `left_out` are left out, or a film held only where Bowerbird cannot see
+/// ([`Located::left_out`]). `held_inside`: some of its files are on disk under a Media path.
+pub fn want_scope(item: &SourceItem, left_out: &[SourceFile], held_inside: bool) -> Option<Scope> {
     if !item.monitored {
         return None;
     }
     let Some(show) = &item.show else {
         return (!item.has_file || held_inside).then(Scope::default);
     };
-    let outside = outside
+    let left_out = left_out
         .iter()
         .flat_map(|file| file.episodes.iter().copied());
-    Some(show.scope(&outside.collect())).filter(|scope| !scope.is_empty())
+    Some(show.scope(&left_out.collect())).filter(|scope| !scope.is_empty())
 }
 
 /// Brings one item in, in the caller's transaction; a second run changes nothing but what is
 /// new. A Title already holding the files takes the item's ids (see docs/architecture/import.md).
-/// A show's Want leaves out the episodes of `outside`; a film's Want ignores it.
+/// A show's Want leaves out the episodes of `left_out` ([`Located::left_out`]).
 pub fn import_item(
     connection: &Connection,
     item: &SourceItem,
     files: &[FoundFile],
-    outside: &[SourceFile],
+    left_out: &[SourceFile],
     profile_id: &ProfileId,
     by: Option<&str>,
 ) -> Result<Brought, StoreError> {
@@ -209,7 +250,7 @@ pub fn import_item(
     if ids.is_empty() {
         return Ok(Brought::skipped(SkipReason::NoIds));
     }
-    let scope = want_scope(item, outside, !files.is_empty());
+    let scope = want_scope(item, left_out, !files.is_empty());
     let monitors = scope.is_some();
     let mut brought = Brought::default();
     let found = want::find(connection, item.kind, &item.name, item.year, ids)?;

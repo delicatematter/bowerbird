@@ -287,6 +287,10 @@ A pull request that changes a behavior edits its statement here. Under each stat
 - **8.15** In Shadow, Bowerbird reads the stored Sonarr's and Radarr's history every 15 minutes. It keeps what each grabbed, imported, failed and deleted for an upgrade, each record once. After a restart or a new build, it goes on from where it was. Every hour, and as soon as each first answers, it imports from them again. So a film or show they start to monitor is asked for. A profile you changed, or a request you cancelled, stays as you left it. A source that stops answering is logged once, without its address or key. In Active, Bowerbird asks them nothing.
   - Tests: `a_first_poll_keeps_every_record_once_and_a_second_keeps_no_duplicate`; `a_restart_mid_read_goes_on_from_where_each_source_was`; `the_hourly_import_gives_a_new_film_its_want_and_keeps_a_persons_changes`; `a_source_that_answers_late_is_imported_at_once`; `a_refused_key_warns_once_and_the_next_poll_that_works_logs_nothing`; `the_compare_poller_runs_only_in_shadow`; `every_kept_compare_record_decodes`
   - Mutated: no overlap before the newest record (the read point tests fail); a WARN on every failing poll (the refused test fails)
+- **8.16** An import may run while a library place looks unmounted: its folder is missing or unreadable, or it lists nothing. Then the files Radarr or Sonarr say are there count as held. Nothing there is asked for because of the import. The import counts those files as not mounted and raises the warning a scan raises. Once the place is back, the next import takes the files in as usual. Films and shows alike.
+  - Tests: `an_import_while_a_media_path_is_not_mounted_wants_nothing_held_there`; `once_the_media_path_is_back_the_usual_rules_apply`; `a_mounted_media_path_missing_one_file_is_not_unmounted`
+  - Code: `MediaPaths::absent`, `Located::left_out` (`bowerbird-import`)
+  - Mutated: `find_files` not setting aside a file under an unmounted Media path (the show wants every season, and no warning is raised)
 
 ## 9. Safety and access
 

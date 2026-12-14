@@ -573,6 +573,8 @@ export type HoldWhy = "refused" | "unanswered";
 export type ImportCounts = {
   /** Films and shows brought in so far. */
   done: number;
+  /** Under a Media path that may not be mounted: held, so nothing is wanted for them. */
+  files_absent: number;
   files_adopted: number;
   /** Already in the Library. */
   files_known: number;
@@ -2432,6 +2434,8 @@ export type Source = "cam" | "telesync" | "telecine" | "workprint" | "dvd" | "tv
 
 /** What one source holds. */
 export type SourceFound = {
+  /** Files under a Media path that may not be mounted: held, so not wanted. */
+  absent: number;
   files: number;
   /** Files under no Media path of the Library. */
   outside: number;

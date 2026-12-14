@@ -412,6 +412,19 @@ fn absent_refusal(absent: &Absent, max_gone: u8) -> ScanRefusal {
     ScanRefusal::new(cause, reason, hint)
 }
 
+/// Keeps the refusal a scan makes of an absent Media path and raises its Warning, for an
+/// Import that found it absent. Run it under the store's lock.
+pub fn refuse_absent(
+    connection: &mut Connection,
+    media_path_id: &MediaPathId,
+    path: &Path,
+    absent: &Absent,
+    max_gone: u8,
+) -> Result<Vec<bowerbird_core::LoggedEvent>, StoreError> {
+    let refusal = absent_refusal(absent, max_gone);
+    scan_refusal::refused(connection, media_path_id, path, &refusal)
+}
+
 /// Says a Media path's scan ended even when the call is dropped mid-scan (a client gone), so
 /// the Library page does not show it scanning forever.
 struct Scanning<'a> {

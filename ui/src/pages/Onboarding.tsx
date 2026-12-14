@@ -228,6 +228,7 @@ function foundRows(titles: string, found: SourceFound): [string, number][] {
     ["Files", found.files],
     ["Wanted", found.wanted],
     ["Outside every Media path", found.outside],
+    ["Not mounted", found.absent],
   ];
 }
 
@@ -250,6 +251,7 @@ function resultRows(counts: ImportCounts): [string, number][] {
     ["Files moved", counts.files_moved],
     ["Outside every Media path", counts.files_outside],
     ["Not on disk", counts.files_not_found],
+    ["Not mounted", counts.files_absent],
     ["Tags added", counts.tags_added],
     ...skipped.map(([reason, n]): [string, number] => [SKIP_LABEL[reason], n]),
   ];

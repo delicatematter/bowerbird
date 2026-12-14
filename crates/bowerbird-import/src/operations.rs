@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::pin::pin;
 use std::sync::Arc;
@@ -9,7 +9,7 @@ use bowerbird_core::{
     RegistryError, date,
 };
 use bowerbird_http::{HttpClient, RateLimit, RateLimitKey};
-use bowerbird_library::LibraryConfig;
+use bowerbird_library::{LibraryConfig, media_file};
 use bowerbird_rules::Profiles;
 use bowerbird_store::{Store, event_log};
 use futures::StreamExt;
@@ -129,6 +129,8 @@ pub struct SourceFound {
     pub wanted: u32,
     /// Files under no Media path of the Library.
     pub outside: u32,
+    /// Files under a Media path that may not be mounted: held, so not wanted.
+    pub absent: u32,
     /// Its root folders by path.
     pub root_folders: Vec<RootFolderFound>,
     /// Its quality profiles in use, each with the Profile its items take.
@@ -247,13 +249,21 @@ impl Shared {
         by: Option<String>,
     ) {
         let media_paths = self.media_paths();
+        let mut held_absent = BTreeMap::new();
         let error = match self.list(arrs).await {
             Ok(sources) => {
-                self.bring_all(sources, &media_paths, &profile_id, by.as_deref())
-                    .await
+                let brought = self.bring_all(
+                    sources,
+                    &media_paths,
+                    &profile_id,
+                    by.as_deref(),
+                    &mut held_absent,
+                );
+                brought.await
             }
             Err(failed) => Some(failed.message),
         };
+        self.refuse_absent_paths(held_absent).await;
         let counts = {
             let mut state = self.state.lock().await;
             state.running = false;
@@ -312,14 +322,21 @@ impl Shared {
         Ok(sources)
     }
 
-    /// Why it stopped short, if it did.
+    /// Why it stopped short, if it did. `held_absent` counts, by Media path, the files
+    /// held under one that may not be mounted.
     async fn bring_all(
         &self,
         sources: Vec<(Arr, RootFolders, Listed)>,
         media_paths: &MediaPaths,
         profile_id: &ProfileId,
         by: Option<&str>,
+        held_absent: &mut BTreeMap<MediaPathId, usize>,
     ) -> Option<String> {
+        let in_paths = media_paths.clone();
+        let absent = match tokio::task::spawn_blocking(move || in_paths.absent()).await {
+            Ok(absent) => absent,
+            Err(failed) => return Some(failed.to_string()),
+        };
         for (arr, root_folders, listed) in sources {
             let profiles = listed.profiles();
             let mut items = pin!(arr.items(listed));
@@ -331,7 +348,12 @@ impl Shared {
                         let profile_id = mapped
                             .and_then(|mapped| mapped.profile_id.as_ref())
                             .unwrap_or(profile_id);
-                        self.bring(item, media_paths, profile_id, by).await
+                        let brought = self.bring(item, media_paths, &absent, profile_id, by);
+                        brought.await.map(|held| {
+                            for media_path_id in held {
+                                *held_absent.entry(media_path_id).or_default() += 1;
+                            }
+                        })
                     }
                     Err(failed) => Err(failed),
                 };
@@ -343,18 +365,24 @@ impl Shared {
         None
     }
 
+    /// The Media path of each of the item's files held under one that may not be mounted.
     async fn bring(
         &self,
         item: SourceItem,
         media_paths: &MediaPaths,
+        absent: &BTreeSet<MediaPathId>,
         profile_id: &ProfileId,
         by: Option<&str>,
-    ) -> Result<(), OperationError> {
+    ) -> Result<Vec<MediaPathId>, OperationError> {
         let (media_paths, files) = (media_paths.clone(), item.files.clone());
-        let (found, outside, not_found) =
-            tokio::task::spawn_blocking(move || find_files(&media_paths, &files))
+        let absent = absent.clone();
+        let located =
+            tokio::task::spawn_blocking(move || find_files(&media_paths, &absent, &files))
                 .await
                 .map_err(|e| OperationError::new(ErrorKind::Internal, e.to_string()))?;
+        let left_out = located.left_out();
+        let (found, outside) = (located.found, located.outside);
+        let held_absent: Vec<MediaPathId> = located.absent.into_iter().map(|(id, _)| id).collect();
         let (profile_id, by) = (profile_id.clone(), by.map(str::to_owned));
         let (kind, name, year) = (item.kind, item.name.clone(), item.year);
         let paths = outside.iter().take(LISTED);
@@ -368,7 +396,7 @@ impl Shared {
                     &transaction,
                     &item,
                     &found,
-                    &outside,
+                    &left_out,
                     &profile_id,
                     by.as_deref(),
                 )?;
@@ -381,7 +409,8 @@ impl Shared {
         }
         let mut counts = brought.counts;
         counts.files_outside = files_outside;
-        counts.files_not_found = not_found;
+        counts.files_not_found = located.not_found;
+        counts.files_absent = count(held_absent.len());
         let done = {
             let mut state = self.state.lock().await;
             state.counts.add(&counts);
@@ -403,7 +432,43 @@ impl Shared {
         if done % NUDGE_EVERY == 0 {
             self.bus.nudge(Nudge::Import { running: true });
         }
-        Ok(())
+        Ok(held_absent)
+    }
+
+    /// Raises the scan's `scan_refused` Warning for each Media path the run held files under
+    /// as not mounted, unless it reads mounted again by now.
+    async fn refuse_absent_paths(&self, held_absent: BTreeMap<MediaPathId, usize>) {
+        let Some(library) = self.library_config.library() else {
+            return;
+        };
+        let max_gone = library.max_gone_whole();
+        for (media_path_id, held) in held_absent {
+            let Some(path) = library.media_path(&media_path_id).map(|m| m.path.clone()) else {
+                continue;
+            };
+            let id = media_path_id.clone();
+            let refused = self
+                .store
+                .call(move |connection| {
+                    let recorded = || media_file::live_paths(connection, &id).map(|p| p.len());
+                    let recorded = || recorded().map(|recorded| recorded.max(held));
+                    let Some(absent) = bowerbird_library::absent(&path, recorded)? else {
+                        return Ok(Vec::new());
+                    };
+                    bowerbird_library::refuse_absent(connection, &id, &path, &absent, max_gone)
+                })
+                .await;
+            match refused {
+                Ok(logged) => {
+                    for event in logged {
+                        self.bus.publish(event);
+                    }
+                }
+                Err(failed) => {
+                    tracing::warn!(media_path = %media_path_id, error = %failed, "raising scan_refused failed");
+                }
+            }
+        }
     }
 }
 
@@ -431,6 +496,10 @@ impl Operation for ImportCheck {
     ) -> Result<ImportFound, OperationError> {
         let (arrs, _) = self.0.arrs(input)?;
         let media_paths = self.0.media_paths();
+        let in_paths = media_paths.clone();
+        let absent = tokio::task::spawn_blocking(move || in_paths.absent())
+            .await
+            .map_err(|e| OperationError::new(ErrorKind::Internal, e.to_string()))?;
         let mut found = ImportFound {
             radarr: None,
             sonarr: None,
@@ -449,13 +518,25 @@ impl Operation for ImportCheck {
                 let item = item?;
                 folders.extend(item.root_folder.clone());
                 counts.files += count(item.files.len());
-                let outside: Vec<SourceFile> = (item.files.iter())
-                    .filter(|f| media_paths.locate(&f.path).is_none())
+                let (mut outside, mut held_absent) = (0, 0);
+                let left_out: Vec<SourceFile> = (item.files.iter())
+                    .filter(|f| match media_paths.locate(&f.path) {
+                        None => {
+                            outside += 1;
+                            true
+                        }
+                        Some((id, _)) if absent.contains(&id) => {
+                            held_absent += 1;
+                            true
+                        }
+                        Some(_) => false,
+                    })
                     .cloned()
                     .collect();
-                counts.outside += count(outside.len());
-                let held_inside = item.files.len() > outside.len();
-                counts.wanted += u32::from(want_scope(&item, &outside, held_inside).is_some());
+                counts.outside += outside;
+                counts.absent += held_absent;
+                let held_inside = item.files.len() > left_out.len();
+                counts.wanted += u32::from(want_scope(&item, &left_out, held_inside).is_some());
             }
             counts.root_folders = root_folders.found(folders.iter().map(PathBuf::as_path));
             match arr.source() {
@@ -474,12 +555,14 @@ impl Operation for ImportRun {
     const DESCRIPTION: &'static str = "Bring what a Radarr, a Sonarr or both hold into the \
         Library, once: each film and show becomes a Title with its ids, the files it has \
         under a Media path are adopted where they lie (a file under no Media path is counted and \
-        listed, never moved), its tags become Tags, its root folder's Media path becomes its pick \
-        unless it has one, and each monitored film or show gets its one Want, its Scope what the \
-        source monitors, under the Profile its quality profile maps to (profile_id when it has \
-        none, or one that allows nothing with a resolution); a Title with a Want widens it, a \
-        cancelled one stays cancelled; unmonitored and held, never upgrade. A Title a scan made for the same files takes the ids rather \
-        than a second being made; a file a scan put on a Title of other ids moves to the right \
+        listed, never moved; one under a Media path that may not be mounted counts as held, \
+        nothing is wanted for it and the scan's scan_refused Warning is raised), its tags \
+        become Tags, its root folder's Media path becomes its pick unless it has one, and \
+        each monitored film or show gets its one Want, its Scope what the source monitors, \
+        under the Profile its quality profile maps to (profile_id when it has none, or one \
+        that allows nothing with a resolution); a Title with a Want widens it, a cancelled \
+        one stays cancelled; unmonitored and held, never upgrade. A Title a scan made for the \
+        same files takes the ids rather than a second being made; a file a scan put on a Title of other ids moves to the right \
         one (files_moved). Nothing is written to Radarr or Sonarr. Answers at once; import_get \
         shows its counts as it goes, and each film or show skipped with its reason. \
         Running it again adds only what is new. Refused while one runs. The API key lives \
