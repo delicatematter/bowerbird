@@ -18,6 +18,12 @@
 **Because:** agents add their own scripts (#917), and a second copy of the contract drifts from what the host does.
 **Revisit if:** the built-in scripts get small enough to ship whole.
 
+### The Script contract only grows ([#921](https://github.com/delicatematter/bowerbird/issues/921))
+**Chose:** `crates/bowerbird-indexers/contract.json` holds the functions (when required, input and output schemas), host function and failure signatures, and the header schema. `the_contract_only_grows` fails on anything removed or retyped, and on any addition until the file is rewritten. Doc text, type names and `limits` are left out.
+**Over:** versioning the contract; snapshotting the whole answer.
+**Because:** scripts live in the operator's Config, not here, and `Listing` and the header refuse unknown fields, so a removal breaks a saved script only when its Indexer next runs. Doc text and type names break no script. Limits are numbers the host tunes and serves live. A lowered limit fails a script loudly, as a limit hit, not silently.
+**Revisit if:** a contract change must break scripts. Then Bowerbird has to tell the operator which saved scripts it breaks.
+
 ### Every Site request: hosts only, no redirect, markers filled on the wire
 **Chose:** the URL's host must be in the header's `hosts` or the Indexer's `url`; the request goes out unfollowed (a 3xx reaches `parse`), under the Indexer's Rate limit; markers are filled as it leaves and every Access value, plain or percent-encoded, is marked again in the status line, headers and body before `parse` sees them. A body over the Script host's 4 MiB string limit (`ScriptLimits::max_string_size`) fails the request. A Release link is fetched as any Indexer's link, redirects followed by hand (below), each hop on the Hosts or a magnet. A magnet Listing is dropped `bad_link` unless every marker in it sits in a `tr=` tracker on the Hosts: nothing fetches a magnet, but its markers are filled before the Download client announces to whatever it names. Hosts match by exact name, so a script lists a tracker's download subdomain too.
 **Over:** the shared client's redirect following; trusting the script with values.

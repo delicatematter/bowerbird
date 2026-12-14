@@ -1,0 +1,684 @@
+{
+  "failures": [
+    "signed_out(message: string) -> map",
+    "site_said(message: string) -> map",
+    "changed(message: string) -> map",
+    "challenge(message: string) -> map"
+  ],
+  "functions": {
+    "feed_request": {
+      "input": {
+        "properties": {
+          "categories": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "next": {},
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "url",
+          "next",
+          "categories"
+        ],
+        "type": "object"
+      },
+      "output": {
+        "additionalProperties": false,
+        "properties": {
+          "body": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "form": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "headers": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "default": {},
+            "type": "object"
+          },
+          "json": {},
+          "method": {
+            "enum": [
+              "GET",
+              "POST"
+            ],
+            "type": "string"
+          },
+          "query": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "default": {},
+            "type": "object"
+          },
+          "state": {},
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "url"
+        ],
+        "type": "object"
+      },
+      "required": "always"
+    },
+    "login": {
+      "input": {
+        "properties": {
+          "response": {
+            "anyOf": [
+              {
+                "properties": {
+                  "body": {
+                    "type": "string"
+                  },
+                  "headers": {
+                    "additionalProperties": {
+                      "type": "string"
+                    },
+                    "type": "object"
+                  },
+                  "state": true,
+                  "status": {
+                    "maximum": 65535,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "url": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "status",
+                  "url",
+                  "headers",
+                  "body",
+                  "state"
+                ],
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "url",
+          "response"
+        ],
+        "type": "object"
+      },
+      "output": {
+        "anyOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "body": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "form": {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "headers": {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "default": {},
+                "type": "object"
+              },
+              "json": {},
+              "method": {
+                "enum": [
+                  "GET",
+                  "POST"
+                ],
+                "type": "string"
+              },
+              "query": {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "default": {},
+                "type": "object"
+              },
+              "state": {},
+              "url": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "url"
+            ],
+            "type": "object"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "required": "when the header's `sign_in` has `form`"
+    },
+    "parse": {
+      "input": {
+        "properties": {
+          "body": {
+            "type": "string"
+          },
+          "headers": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "state": true,
+          "status": {
+            "maximum": 65535,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "url",
+          "headers",
+          "body",
+          "state"
+        ],
+        "type": "object"
+      },
+      "output": {
+        "additionalProperties": false,
+        "properties": {
+          "listings": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "bytes": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "ids": {
+                  "anyOf": [
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "imdb_id": {
+                          "anyOf": [
+                            {
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "integer"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "tmdb_id": {
+                          "type": [
+                            "integer",
+                            "null"
+                          ]
+                        },
+                        "tvdb_id": {
+                          "type": [
+                            "integer",
+                            "null"
+                          ]
+                        }
+                      },
+                      "type": "object"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "info_hash": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "info_url": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "leechers": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "link": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "name": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "published_at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "seed_rule": {
+                  "anyOf": [
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "min_hours": {
+                          "type": [
+                            "number",
+                            "null"
+                          ]
+                        },
+                        "min_ratio": {
+                          "type": [
+                            "number",
+                            "null"
+                          ]
+                        }
+                      },
+                      "type": "object"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "seeders": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "site_id": {
+                  "anyOf": [
+                    {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "integer"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "next": {}
+        },
+        "required": [
+          "listings"
+        ],
+        "type": "object"
+      },
+      "required": "always"
+    },
+    "search_request": {
+      "input": {
+        "properties": {
+          "absolute": {
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "air_date": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "categories": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "ids": {
+            "properties": {
+              "imdb_id": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "tmdb_id": {
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "tvdb_id": {
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "tmdb_id",
+              "imdb_id",
+              "tvdb_id"
+            ],
+            "type": "object"
+          },
+          "kind": {
+            "enum": [
+              "film",
+              "show"
+            ],
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "next": {},
+          "number": {
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "season": {
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "site_categories": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "url": {
+            "type": "string"
+          },
+          "year": {
+            "maximum": 65535,
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "kind",
+          "name",
+          "year",
+          "ids",
+          "season",
+          "number",
+          "air_date",
+          "absolute",
+          "url",
+          "categories",
+          "site_categories",
+          "next"
+        ],
+        "type": "object"
+      },
+      "output": {
+        "additionalProperties": false,
+        "properties": {
+          "body": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "form": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "headers": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "default": {},
+            "type": "object"
+          },
+          "json": {},
+          "method": {
+            "enum": [
+              "GET",
+              "POST"
+            ],
+            "type": "string"
+          },
+          "query": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "default": {},
+            "type": "object"
+          },
+          "state": {},
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "url"
+        ],
+        "type": "object"
+      },
+      "required": "when the header's `search` names a Kind"
+    }
+  },
+  "header": {
+    "additionalProperties": false,
+    "properties": {
+      "access": {
+        "default": [],
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "categories": {
+        "additionalProperties": {
+          "enum": [
+            "film",
+            "show"
+          ],
+          "type": "string"
+        },
+        "default": {},
+        "type": "object"
+      },
+      "hosts": {
+        "default": [],
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "link_access": {
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "name": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "plain_params": {
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "rate_limit": {
+        "anyOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "burst": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "per_day": {
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "per_minute": {
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "per_minute",
+              "burst"
+            ],
+            "type": "object"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "search": {
+        "default": [],
+        "items": {
+          "enum": [
+            "film",
+            "show"
+          ],
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "session_cookie": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "sign_in": {
+        "default": [],
+        "items": {
+          "oneOf": [
+            {
+              "const": "form",
+              "type": "string"
+            }
+          ]
+        },
+        "type": "array"
+      },
+      "source": {
+        "type": "string"
+      },
+      "url": {
+        "type": [
+          "string",
+          "null"
+        ]
+      }
+    },
+    "required": [
+      "source"
+    ],
+    "type": "object"
+  },
+  "host_functions": [
+    "json(response: SiteResponse) -> map | array",
+    "html(response: SiteResponse) -> HtmlNode",
+    "node.name -> string",
+    "select(node: HtmlNode, selector: string) -> array of HtmlNode",
+    "first(node: HtmlNode, selector: string) -> HtmlNode | ()",
+    "text(node: HtmlNode) -> string | ()",
+    "text(node: HtmlNode, selector: string) -> string | ()",
+    "attr(node: HtmlNode, name: string) -> string | ()",
+    "attr(node: HtmlNode, selector: string, name: string) -> string | ()",
+    "from_unix(seconds: int) -> string | ()",
+    "date(text: string, format: string) -> string",
+    "date(text: string, format: string, zone: string) -> string",
+    "size(text: string) -> int | ()",
+    "number(value: int | string | ()) -> int | ()",
+    "regex_match(text: string, regex: string) -> bool",
+    "regex_captures(text: string, regex: string) -> array of string | ()",
+    "url(base: string, path: string) -> string",
+    "url(base: string, path: string, query: map) -> string",
+    "url_encode(text: string) -> string",
+    "episode_tag(query: map) -> string | ()",
+    "access(name: string) -> string"
+  ]
+}

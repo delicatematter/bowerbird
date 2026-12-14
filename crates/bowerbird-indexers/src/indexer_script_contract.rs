@@ -219,6 +219,9 @@ fn built_in_scripts(
 }
 
 #[cfg(test)]
+mod only_grows;
+
+#[cfg(test)]
 mod tests {
     use std::collections::BTreeSet;
 
@@ -230,7 +233,9 @@ mod tests {
     use crate::protocol_input::{FeedInput, LoginInput, SearchInput};
     use crate::site_request::{SiteRequest, SiteResponse};
 
-    fn contract(asked: Option<&str>) -> Result<IndexerScriptContractOutput, OperationError> {
+    pub(super) fn contract(
+        asked: Option<&str>,
+    ) -> Result<IndexerScriptContractOutput, OperationError> {
         let operation = IndexerScriptContract {
             script_limits: ScriptLimits::default(),
             feed_pages: 10,
