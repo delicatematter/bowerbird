@@ -244,6 +244,7 @@ export function Library() {
         <div className="page-head">
           <h1>Library</h1>
           <span className="count">{unmatchedWords(unmatched).join(" · ")}</span>
+          <ScanHead mediaPath="" figures={false} />
         </div>
         <WarningLines />
         <UnmatchedTab tabs={tabRow} />

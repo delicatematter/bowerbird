@@ -68,8 +68,9 @@ function ScanAnyway(props: { refused: GoneCounts; busy: boolean; onScanAnyway: (
 /**
  * The Library head's scan: what one Media path holds, its free space and last scan, and Scan;
  * with no `mediaPath`, every Media path's totals and Scan for all. A refusal shows on its own tab.
+ * Without `figures`, only Scan and its error.
  */
-export function ScanHead({ mediaPath }: { mediaPath: string }) {
+export function ScanHead({ mediaPath, figures = true }: { mediaPath: string; figures?: boolean }) {
   const loaded = useMediaPaths();
   const running = useScanning();
   const scan = useAction();
@@ -93,7 +94,7 @@ export function ScanHead({ mediaPath }: { mediaPath: string }) {
   return (
     <div className="library-scan">
       <span className="library-scan-state" role="status">
-        {countOf(held.files, "file")} · {sizeLabel(held.bytes)}
+        {figures && <>{countOf(held.files, "file")} · {sizeLabel(held.bytes)}</>}
         {refused ? (
           <>
             {" · "}
@@ -112,7 +113,7 @@ export function ScanHead({ mediaPath }: { mediaPath: string }) {
             )}
           </>
         ) : (
-          <>
+          figures && <>
             {one?.free_bytes != null && one.total_bytes != null && (
               <> · {sizeLabel(one.free_bytes)} free of {sizeLabel(one.total_bytes)}</>
             )}
@@ -126,7 +127,7 @@ export function ScanHead({ mediaPath }: { mediaPath: string }) {
             )}
           </>
         )}
-        {error && <span className="trouble"> · {errorWords(error)}</span>}
+        {error && <span className="trouble">{figures && " · "}{errorWords(error)}</span>}
       </span>
       {refused && overridable(refused) ? (
         <ScanAnyway refused={refused} busy={scan.pending} onScanAnyway={() => start(true)} />

@@ -88,7 +88,7 @@ This says what a page shows. How to word it: [writing.md](../conventions/writing
 **Because:** #491: two places showed each path and the map editor left a blank column beside each Media path's keys. #842: an open `storage` group with its probe sentence made three Media paths a screen and a half; the override is rarely set. #956: arrows work by keyboard and on a phone with no drag code. A catch-all served from saved Config would lag the unsaved order and rules it checks, so the page works it out.
 
 ### The scan lives in the Library
-**Chose:** no Settings page of its own for the scan and what no Title holds. The scan sits in the Library head, per Media path tab; what waits for a person is the Library's Unmatched tab. `/settings/disk` is an unknown address. A Media path's panel in Settings > Library shows no scan.
+**Chose:** no Settings page of its own for the scan and what no Title holds. The scan sits in the Library head, per Media path tab; what waits for a person is the Library's Unmatched tab, whose head has Scan for all. `/settings/disk` is an unknown address. A Media path's panel in Settings > Library shows no scan.
 **Over:** Settings > On disk beside the Library; a redirect from its old address.
 **Because:** the project's call (#967): two pages showed one Library. A scan changes what the Library holds, so it belongs on that page. The not-found page links to the Library.
 
