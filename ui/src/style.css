@@ -558,7 +558,7 @@ button.switch[aria-checked="true"]:hover:not(:disabled)::before {
   color: var(--ink);
 }
 
-.live-down {
+.restart-line {
   margin: 0;
   padding: 6px var(--gutter);
   background: var(--graphite);

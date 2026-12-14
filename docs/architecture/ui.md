@@ -25,9 +25,9 @@
 **Revisit if:** re-reads per Event show up in load. At 565 Titles being matched the Library re-reads its page about once a second, each a few milliseconds of server time.
 
 ### A Live stream down is quiet, then polls
-**Chose:** reconnect with backoff from the last Event seen; while down, every page re-reads every 20 s; the header says so only after 15 s down.
-**Over:** a connection indicator always on.
-**Because:** a restart or a blip should go unseen.
+**Chose:** reconnect with backoff from the last Event seen. While down, every page re-reads every 20 s. The line under the header says "Connecting…" only after 15 s down. A planned restart shows at once: the line counts the server's `restarting` Nudges, then says "Connecting…". It says "Back online" when `system_info` answers (after a countdown, only with a new `started_at`), and goes 1 s later. 60 s without an answer is "Offline". If `system_info` answers while the stream stays down, the line goes and the 20 s re-reads carry on.
+**Over:** a connection indicator always on; a dialog for the restart; counting down on the browser's clock.
+**Because:** a blip should go unseen, but a restart someone asked for should not. Only `started_at` tells the new process from the old one.
 
 ### One Live stream per browser, in a SharedWorker
 **Chose:** a SharedWorker (`live-worker.ts`) holds the only stream and passes its messages to every tab of the origin; a browser without SharedWorker (Chrome on Android) opens one per tab. The stream stays open while any tab is signed in, hidden ones included.

@@ -6,10 +6,11 @@ import { ErrorBox, announceChange, toOperationError, useLoad } from "./common";
 import { ProfileSelect } from "./profile-select";
 import { secretTyped, type SecretTyping } from "./secret-typed";
 import { Switch } from "./switch";
+import { restarted } from "./live";
 import { setLeaveGuard } from "./router";
 import { Help } from "./help";
 import { at, withAt } from "./tree";
-import type { Field, SaveFieldError, SecretListOutput, SettingsGetOutput, SettingsSaveOutput } from "./types";
+import type { Field, SaveFieldError, SecretListOutput, SettingsSaveOutput } from "./types";
 import { choiceWords, groupWords, percentValue, rateBytes, sizeLabel, spanSeconds } from "./words";
 
 function canonical(value: unknown): unknown {
@@ -86,16 +87,6 @@ export function useDraft(): Draft {
 
 const LEAVE = "Leave without saving?";
 
-/** Until the new process answers `restarting: false`; a minute without one is a failed restart. */
-export async function restarted(): Promise<void> {
-  for (let tries = 0; tries < 60; tries++) {
-    await new Promise((resolve) => setTimeout(resolve, 1000));
-    const view = await call<SettingsGetOutput>("settings_get", {}).catch(() => undefined);
-    if (view && !view.restarting) return;
-  }
-  throw new Error("Restart failed");
-}
-
 /**
  * Holds one page's edits, and its Save buttons at the top right and at the bottom. With `onSaved` it holds one form's
  * edits instead: the form draws its own Save (`DraftDialog`, `DraftPage`), and `onSaved` follows a save nothing refused.
@@ -108,7 +99,6 @@ export function DraftProvider({ children, onSaved }: { children: ReactNode; onSa
   const [errors, setErrors] = useState<SaveFieldError[]>([]);
   const [saving, setSaving] = useState(false);
   const [failed, setFailed] = useState<OperationError>();
-  const [restarting, setRestarting] = useState(false);
   const [done, setDone] = useState(0);
   const changes = Object.keys(settings).length + Object.keys(items).length + Object.keys(secrets).length;
 
@@ -200,8 +190,7 @@ export function DraftProvider({ children, onSaved }: { children: ReactNode; onSa
         setForgotten([]);
         setDone((n) => n + 1);
         announceChange();
-        if (saved.restarting) setRestarting(true);
-        const applied = saved.restarting ? restarted().finally(() => setRestarting(false)) : Promise.resolve();
+        const applied = saved.restarting ? restarted(saved.restart_in ?? 0) : Promise.resolve();
         if (!saved.restarting && forgotten.length === 0) return;
         void applied
           .then(() => removeUnused(forgotten))
@@ -213,26 +202,20 @@ export function DraftProvider({ children, onSaved }: { children: ReactNode; onSa
   };
 
   const bar = (where: string) =>
-    restarting ? (
-      <div className={`save-bar ${where}`}>
-        <span className="pill">Restarting…</span>
-      </div>
-    ) : (
-      changes > 0 && (
+    changes > 0 && (
       <div className={`save-bar ${where}`}>
         <span className="changed-count">{changes} changed</span>
         <button type="button" className="primary" disabled={saving} onClick={save}>
           Save
         </button>
       </div>
-      )
     );
 
   // Enter in a Field saves, as in a form; one in a form of its own, or an Add box, is not ours.
   const enter = (event: KeyboardEvent) => {
     const input = event.target;
     if (event.key !== "Enter" || event.defaultPrevented || event.nativeEvent.isComposing) return;
-    if (!(input instanceof HTMLInputElement) || input.form || !input.closest(".field") || changes === 0 || saving || restarting) return;
+    if (!(input instanceof HTMLInputElement) || input.form || !input.closest(".field") || changes === 0 || saving) return;
     event.preventDefault();
     save();
   };

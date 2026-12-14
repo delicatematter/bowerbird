@@ -1,9 +1,8 @@
 import { useState, type FormEvent } from "react";
 import { call, type OperationError } from "../api";
 import { ErrorBox, Loading, toOperationError, useAction, useChoices, useLibraryConfig, useLoad, useMediaPaths } from "../common";
-import type { LiveMessage } from "../live";
+import { restarted, type LiveMessage } from "../live";
 import { startInShadow, type Given, type Source } from "../compare-connection";
-import { restarted } from "../fields";
 import { MediaPathForm, ruleWords, type NewMediaPath } from "../media-path-form";
 import { ONBOARDING_PATH, STEPS, stepAt, type Step } from "../onboarding";
 import { ProfileSelect } from "../profile-select";
@@ -273,7 +272,6 @@ function ImportStep({ onNext }: { onNext: () => void }) {
   const [error, setError] = useState<OperationError>();
   const [shadow, setShadow] = useState(false);
   const [refused, setRefused] = useState<SaveFieldError[]>([]);
-  const [restarting, setRestarting] = useState(false);
   const save = useAction();
   if (choices.status === "loading" || run.status === "loading" || media_paths.status === "loading") return <Loading />;
   if (choices.status === "failed") return <ErrorBox error={choices.error} />;
@@ -331,10 +329,7 @@ function ImportStep({ onNext }: { onNext: () => void }) {
         const saved = await call<SettingsSaveOutput>("settings_save", saving);
         setRefused(saved.errors);
         if (saved.errors.length > 0) return false;
-        if (saved.restarting) {
-          setRestarting(true);
-          await restarted().finally(() => setRestarting(false));
-        }
+        if (saved.restarting) await restarted(saved.restart_in ?? 0);
         return true;
       },
       (done) => done && onNext(),
@@ -436,13 +431,9 @@ function ImportStep({ onNext }: { onNext: () => void }) {
         <button type="submit" className="primary" disabled={busy !== undefined || state.running || save.pending}>
           Import
         </button>{" "}
-        {restarting ? (
-          <span className="pill">Restarting…</span>
-        ) : (
-          <button type="button" disabled={state.running || save.pending} onClick={next}>
-            {ran || shadow ? "Next" : "Skip"}
-          </button>
-        )}
+        <button type="button" disabled={state.running || save.pending} onClick={next}>
+          {ran || shadow ? "Next" : "Skip"}
+        </button>
       </p>
       {ran && (
         <section className="import-run" aria-label="Import">

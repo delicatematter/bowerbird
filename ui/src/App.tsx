@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { SESSION_KEY, SIGNED_OUT } from "./api";
 import { session, signOut } from "./auth";
 import { ErrorBox, Loading, NotFound, forgetLoaded, toOperationError, useLoad } from "./common";
-import { startLive, useLiveDown } from "./live";
+import { startLive, useRestartLine } from "./live";
 import { Activity } from "./pages/Activity";
 import { Library } from "./pages/Library";
 import { ProfilePage } from "./pages/Profiles";
@@ -63,7 +63,7 @@ export function App() {
 function Shell({ user, onChanged }: { user: User; onChanged: () => void }) {
   const { path } = useLocation();
   useEffect(startLive, []);
-  const down = useLiveDown();
+  const line = useRestartLine();
   const onboarding = useLoad("onboarding_get", loadOnboarding, onboardingChanged);
   const opens = onboarding.status === "ready" && opensOnboarding(onboarding.value, path);
   useEffect(() => {
@@ -98,9 +98,9 @@ function Shell({ user, onChanged }: { user: User; onChanged: () => void }) {
           <SignOut onDone={onChanged} />
         </span>
       </header>
-      {down && (
-        <p className="live-down" role="status">
-          Reconnecting…
+      {line && (
+        <p className="restart-line" role="status">
+          {line}
         </p>
       )}
       <main>

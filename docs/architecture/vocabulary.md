@@ -486,6 +486,7 @@ The Sonarr and Radarr Shadow runs beside. Crate `bowerbird-compare`; the engine 
 | Origin | `Origin` | `origin` | Where a setting's value came from: default, file or environment. |
 | Saved settings | `SavedSettings`, `SETTINGS_FILE`, `Event::SettingsSaved`, `Exit::Restart` | `settings_get`, `settings_save`, `settings.yaml`, `settings_saved`, `restarting` | Settings, Config and Secrets changed through `settings_save`. |
 | Restart hold | `RESTART_HOLD`, `Nudge::Restarting`, `SavedSettings::restart_in` | `restart_in`, `restarting` (Nudge), `started_at` (`system_info`) | The 3 seconds between a save that needs a restart and the restart, counted down on every open page. |
+| Restart line | `RestartWatch`, `useRestartLine`, `restarted` (UI) | | The line under the header on every open page: the restart countdown, "Connecting…", "Offline" and "Back online". |
 | Unknown key | `Effective::unknown`, `drop_unknown` | | A key in a file no Field names: warned of and dropped. |
 | Live section | `Live`, `Settings::section` | | A Settings section's value in force. A save publishes it unless it changes a Restart key. A section's counterpart to Kind receiver. |
 | Restart key | `SettingsSection::RESTART`, `Field::restarts` | `restarts` | A setting that only a restart of `serve` applies, with why. |

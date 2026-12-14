@@ -3519,7 +3519,7 @@ export type SettingsSaveOutput = {
   errors: SaveFieldError[];
   /** Seconds until that restart begins; absent when `restarting` is false. */
   restart_in?: number | null;
-  /** `serve` is restarting to apply the save; settings_get says when done. */
+  /** `serve` is restarting to apply the save; a new `system_info.started_at` says when done. */
   restarting: boolean;
   /** The Secrets whose value changed. */
   secrets: SecretName[];

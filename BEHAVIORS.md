@@ -290,10 +290,10 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Tests: `every_spelling_is_marked_and_filled_back`; `a_marked_link_is_filled_and_its_redirect_to_a_magnet_followed`; `the_indexers_own_values_are_marked_wherever_they_sit`
   - Code: `DownloadLink::marked`, `IndexerProtocol::fetch_link`, `bowerbird_http::redact`
   - Mutated: not mutated against these tests
-- **9.8** Every setting can also be changed on the settings pages. It takes effect as soon as it is saved: Bowerbird restarts itself 3 seconds later to apply it. The few settings that could lock you out change only in the settings file. Where Bowerbird keeps its data is set only when it starts.
-  - Tests: `a_saved_setting_restarts_serve_and_is_in_force_after`; `a_restart_waits_three_seconds_counting_down_on_the_live_stream`; `a_saved_setting_restarts_the_binary_in_place`; `one_refused_value_saves_nothing_and_a_good_save_outlasts_a_restart`; `locked_keys_are_refused`; `every_setting_and_config_kind_has_one_settings_subpage`
+- **9.8** Every setting can also be changed on the settings pages. It takes effect as soon as it is saved: Bowerbird restarts itself 3 seconds later to apply it. The few settings that could lock you out change only in the settings file. Where Bowerbird keeps its data is set only when it starts. Every open page counts the restart down and says when Bowerbird is back.
+  - Tests: `a_saved_setting_restarts_serve_and_is_in_force_after`; `a_restart_waits_three_seconds_counting_down_on_the_live_stream`; `ui/scripts/restart-line.test.ts`; `a_saved_setting_restarts_the_binary_in_place`; `one_refused_value_saves_nothing_and_a_good_save_outlasts_a_restart`; `locked_keys_are_refused`; `every_setting_and_config_kind_has_one_settings_subpage`
   - Code: `ui/src/settings-homes.json` puts each setting on its page
-  - Mutated: a save during the hold moving the restart: `a_restart_waits_three_seconds_counting_down_on_the_live_stream` failed
+  - Mutated: a save during the hold moving the restart: `a_restart_waits_three_seconds_counting_down_on_the_live_stream` failed; the old process counting as Back online, and every loss showing at once: each failed `ui/scripts/restart-line.test.ts`
 - **9.9** The history names who did each thing: a person by name, an agent by its token's name, or Bowerbird itself.
   - Tests: `each_write_names_its_caller_by_session_and_by_token`; `adding_or_changing_a_user_logs_who_did_it`; `a_removed_user_and_their_token_keep_their_names`
 - **9.10** One key opens every secret. Whoever installs Bowerbird gives it, or gives an empty folder where the first start makes it. Bowerbird refuses to start when the key its secrets need is missing. It never makes a new key over existing secrets.

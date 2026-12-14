@@ -171,7 +171,7 @@ pub struct SettingsSaveOutput {
     /// The settings keys whose value in settings.yaml changed: one it already held, or a
     /// reset of one it lacks, is left out.
     pub settings: Vec<String>,
-    /// `serve` is restarting to apply the save; settings_get says when done.
+    /// `serve` is restarting to apply the save; a new `system_info.started_at` says when done.
     pub restarting: bool,
     /// Seconds until that restart begins; absent when `restarting` is false.
     #[serde(skip_serializing_if = "Option::is_none")]

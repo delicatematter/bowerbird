@@ -2,10 +2,11 @@
 // listen through `useLoad`; nothing here knows a page. The connection itself is shared by
 // every tab (live-hub.ts).
 import { useEffect, useState } from "react";
-import { SESSION_KEY, sessionEnded, sessionValue } from "./api";
+import { SESSION_KEY, call, sessionEnded, sessionValue } from "./api";
 import { Hub, type HubMessage, type LiveMessage, type TabMessage } from "./live-hub";
 import { keepDownloads } from "./live-downloads";
-import type { LoggedEvent } from "./types";
+import { RestartWatch } from "./restart-line";
+import type { LoggedEvent, SystemInfoOutput } from "./types";
 
 export type { LiveMessage } from "./live-hub";
 export { liveDownload, liveSummary, rereadsDownloadList, rereadsLibrary, rereadsTitle } from "./live-downloads";
@@ -22,11 +23,13 @@ export function emit(change: LiveMessage) {
   for (const listener of listeners) listener(change);
 }
 
-let downSince: number | null = null;
-const statusListeners = new Set<() => void>();
+let watch: RestartWatch | undefined;
+let line: string | undefined;
+const lineListeners = new Set<() => void>();
 
 function receive(message: HubMessage) {
   if (message.kind === "live") {
+    if (message.change.kind === "nudge" && message.change.nudge.name === "restarting") watch?.restarting(message.change.nudge.seconds);
     emit(message.change);
     return;
   }
@@ -35,12 +38,20 @@ function receive(message: HubMessage) {
     if (sessionValue() === message.session) sessionEnded();
     return;
   }
-  downSince = message.since;
-  notifyStatus();
+  watch?.down(message.since);
 }
 
-function notifyStatus() {
-  for (const listener of statusListeners) listener();
+function showLine(words: string | undefined) {
+  line = words;
+  for (const listener of lineListeners) listener();
+}
+
+const askStarted = () => call<SystemInfoOutput>("system_info", {}, AbortSignal.timeout(5000)).then((info) => info.started_at);
+
+// A tab that missed the Nudges re-reads too; the stream may still be waiting out its backoff.
+function backOnline() {
+  emit({ kind: "reload" });
+  followSession();
 }
 
 /** Where this tab's messages to the hub go: the SharedWorker's port, or an in-tab hub. */
@@ -94,6 +105,8 @@ function onStorage(event: StorageEvent) {
 
 /** Joins the stream for a signed-in Shell; the returned function leaves it. */
 export function startLive(): () => void {
+  watch = new RestartWatch(askStarted, showLine, backOnline);
+  watch.start();
   port ??= hubPort();
   port(start());
   window.addEventListener("pagehide", onPageHide);
@@ -104,27 +117,29 @@ export function startLive(): () => void {
     window.removeEventListener("pageshow", onPageShow);
     window.removeEventListener("storage", onStorage);
     port?.("stop");
-    downSince = null;
-    notifyStatus();
+    watch?.stop();
+    watch = undefined;
+    showLine(undefined);
   };
 }
 
-/** Only a stream down for a while is worth mentioning; a blip reconnects unseen. */
-const QUIET_MS = 15_000;
-
-export function useLiveDown(): boolean {
+/** The restart line's words; undefined: no line. */
+export function useRestartLine(): string | undefined {
   const [, render] = useState(0);
   useEffect(() => {
     const update = () => render((n) => n + 1);
-    statusListeners.add(update);
-    // Down already, or soon: look again once the quiet time has passed.
-    const timer = setInterval(update, 5000);
+    lineListeners.add(update);
     return () => {
-      statusListeners.delete(update);
-      clearInterval(timer);
+      lineListeners.delete(update);
     };
   }, []);
-  return downSince !== null && Date.now() - downSince > QUIET_MS;
+  return line;
+}
+
+/** Until the new process answers after a save that restarts; `seconds` is its `restart_in`. */
+export function restarted(seconds: number): Promise<void> {
+  if (!watch) throw new Error("restarted() outside a signed-in Shell");
+  return watch.restarted(seconds);
 }
 
 /** The ids an Event names, so a page re-reads only what it shows. */
