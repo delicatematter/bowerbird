@@ -2,7 +2,7 @@
 
 Every fixture under `recorded-5.3.1/` was recorded from the real qBittorrent v5.3.1 (Web API 2.16.2), the image `local/` pins.
 
-`hand-written/torrents_info_seeding.json` and `torrents_files.json`: a finished single-file private torrent while it seeds (`stalledUP`, `eta` 8640000, `ratio` 0), in the shape 5.3.1 sends with `tracker` and `comment` empty. Name, hash and sizes are invented; the rest is #527's values.
+Written by hand, not recorded: `hand-written/torrents_info_seeding.json` and `torrents_files.json`. They hold a finished single-file private torrent while it seeds (`stalledUP`, `eta` 8640000, `ratio` 0), in the shape 5.3.1 sends with `tracker` and `comment` empty. Name, hash and sizes are invented; the rest is #527's values.
 
 Every file in `recorded-5.3.1/` is as the Fixture scrubber leaves it; a new answer goes through it: `cargo run -p bowerbird-http --features testing --example scrub -- crates/bowerbird-qbittorrent/tests/fixtures/recorded-5.3.1 <answer.json>...`.
 
