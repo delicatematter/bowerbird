@@ -297,9 +297,9 @@ pub fn import_item(
         want::ask_in(connection, new, Some(title_id))?;
         counts.wants_added = 1;
     } else if untouched(&title) {
+        // #1066: a show's `follow` becomes the `future` of the Want made here.
         let change = want::TitleChange {
             profile_id: Some(profile_id.clone()),
-            follow: item.show.as_ref().map(|show| show.follow),
             never_upgrade: None,
         };
         want::set_title_in(connection, &title_id, &change)?;

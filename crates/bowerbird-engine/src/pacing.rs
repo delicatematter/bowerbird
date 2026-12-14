@@ -122,7 +122,7 @@ pub(crate) fn match_due_at(attempted_at: i64, attempts: u32, backoff: Backoff) -
 /// The least time between two refreshes of an ended show: it rarely changes.
 pub(crate) const ENDED_REST: i64 = 7 * 86_400;
 
-/// When a followed show is due for a refresh, given the start of the last `title_refresh`
+/// When a show is due for a refresh, given the start of the last `title_refresh`
 /// run: if this process last refreshed it (`last_at`) before then, or never. An ended
 /// show rests [`ENDED_REST`] between refreshes; one of unknown status counts as continuing.
 pub(crate) fn refresh_due_at(

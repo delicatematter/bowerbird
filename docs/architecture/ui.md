@@ -232,7 +232,7 @@ This says what a page shows. How to word it: [writing.md](../conventions/writing
 ### Activity folds runs of Title Events, and hides none
 **Chose:** three or more `title_changed`, `title_removed`, `want_added`, `want_matched` or `want_cancelled` in a row, by one Caller, read as one line ("Updated 17 Titles", or "media path wanted 17 Titles" when a Caller did it) at the newest one's time, opening to each.
 **Over:** leaving `title_changed` out of Activity.
-**Because:** a scan's matches are each a Title gaining its name, poster and Profile, and the same Event carries a person's Profile or Follow change; folding keeps them in the history without one first scan filling the first screen.
+**Because:** a scan's matches are each a Title gaining its name, poster and Profile, and the same Event carries a person's Profile change; folding keeps them in the history without one first scan filling the first screen.
 **Revisit if:** another Event kind comes in runs.
 
 ### A destructive action asks in place, focused on the safe choice

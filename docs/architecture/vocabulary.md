@@ -12,8 +12,7 @@ Columns: the term as prose uses it, the Rust type, and the `snake_case` form for
 | Want | `Want`, `WantId`, `WantDetail`, `WantSort` | `want`, `want_id` | A request for what a Title is missing, with a Scope. `WantDetail` is a Want as `want_get` and `want_list` serve it. |
 | Change | `engine::Changed` | `change` | What a write changed and did, in a few words, on its Event and its answer; null when nothing changed. A write without one says why in `EXEMPT` (`repeats.rs`). Not a Config change. |
 | Not searched | `NotSearched` | `not_searched`, `no_indexer`, `not_placeable` | Why a Want's Parts cannot be searched now. |
-| Unplaceable | `Unplaceable`, `UnplaceableOf`, `NoMediaPath` | `unplaceable`, `no_media_path` | A Title whose files have nowhere to go: its Media path is read-only, or no Media path takes it. Nothing is added, followed, searched or placed for it. Its Want is `not_placeable`. |
-| Follow | `Title::follow` | `follow` | A show whose newly announced episodes get a Want on their own. |
+| Unplaceable | `Unplaceable`, `UnplaceableOf`, `NoMediaPath` | `unplaceable`, `no_media_path` | A Title whose files have nowhere to go: its Media path is read-only, or no Media path takes it. Nothing is added, searched or placed for it. Its Want is `not_placeable`. |
 | Held | `TitleSummary::held`, `want::IN_LIBRARY` | `held` | A Title with at least one live media file: what the Library is (#340). |
 | Removed | `Title::removed` | `removed`, `removed_at`, `title_remove`, `title_removed` | A Title taken out of the Library: hidden from lists and never adopted again by a scan. |
 | Title | `Title`, `TitleId`, `TitleSummary`, `PartCounts`, `TitleSort` | `title`, `title_id`, `title_list`, `title_get`, `metadata_at` | The film or show a Want points at, or one a scan adopted. `TitleSummary` is a Title with its `PartCounts` as `title_list` and `title_get` serve it. |
@@ -43,7 +42,7 @@ Columns: the term as prose uses it, the Rust type, and the `snake_case` form for
 | Running time | `Running`, `PartMetadata::running_minutes`, `Measured` | `running_minutes`, `running` | A Part's length in minutes; sizes are measured per hour of it. |
 | Tolerance percent | `Profile::tolerance_percent` | `tolerance_percent` | How far from the target still counts as On target. |
 | Library | `Library`, `LibraryId` | `library` | The one catalogue of everything Bowerbird holds (invariant 1), and its Config item `config/library/library.yaml`. |
-| Adopted Profile | `Library::adopted_profile`, `Library::adopted_follow` | `adopted_profile`, `adopted_follow`, `profiled` | The Profile a scan gives a Held Title that has none and is not Never upgrade. |
+| Adopted Profile | `Library::adopted_profile` | `adopted_profile`, `profiled` | The Profile a scan gives a Held Title that has none and is not Never upgrade. |
 | Never upgrade | `Title::never_upgrade` | `never_upgrade` | A Title with no Profile on purpose. |
 | Media path | `MediaPath`, `MediaPathId`, `MediaPathTitles` | `media_paths`, `media_path_id` | A place on disk the Library spans; the Library lists them in order, and the Library page has a tab for each. A Title is under the one the Media path choice gives it. |
 | Absent (Media path) | `Absent`, `absent` | | A Media path that may be a drive not mounted: its folder does not exist or does not read, or lists only hidden names and dangling symlinks while media files are recorded there. The scan, the Guard and title removal all ask `absent`; nothing in an absent Media path is written or removed, and its files are counted gone only when a scan of an empty one has `confirm_gone`. Empty with nothing recorded is present. The scan gives it as a Scan refusal. |
@@ -79,7 +78,7 @@ Columns: the term as prose uses it, the Rust type, and the `snake_case` form for
 
 ## Want lifecycle
 
-A Want has no state column: it exists while something it asked for is missing.
+A Want has no state column: it exists while something it asked for is missing or its Scope may still grow (not Closed).
 
 | Step | Meaning |
 |---|---|
@@ -91,7 +90,7 @@ A Want has no state column: it exists while something it asked for is missing.
 | State | `WantState`: the one word a Want reads as; see Want states. |
 | New Want Profile | `UserRecord.new_want_profile_id`, `want::NewWantProfiles`: a user's Profile for a new Want, the one their last `want_add` named, else `4k-preferred`. |
 | Fulfilled | Done (`WantProgress::done`, state In library): `fulfil` deletes the Want (#1060), Event `want_fulfilled`. |
-| Cancel | `want_cancel`, Event `want_cancelled`: the Want is deleted (#1060: it stays, Cancelled) and the show stops being followed. |
+| Cancel | `want_cancel`, Event `want_cancelled`: the Want is deleted (#1060: it stays, Cancelled). |
 
 ## Matching
 

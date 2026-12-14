@@ -62,7 +62,7 @@
 ### Removed Kinds are rewritten in SQL at open, read as show in the log
 **Chose:** each open turns a Title of the removed Kind `daily_show` or `anime` into `show` with the Tag `daily` or `anime` as `added` (over `removed` too), and the same Kinds in `match_attempt`'s candidates into `show` (#930). The log keeps what it logged: every Event read takes such a Title in `title`, `want.title` or `warning.title` as `show` with the Tag (#931).
 **Over:** an alias on `Kind`; rewriting the log; the same rule as config.md's [A removed key is rewritten once, before load](config.md#a-removed-key-is-rewritten-once-before-load).
-**Because:** `followed_shows`, `title_list`'s `kinds`, the gauges and `match_attempt` read `$.kind` in SQL, which an alias never reaches. An alias on `Kind` would let every input take the old words again. The log is history, so it is read, not rewritten. `added`, since the Classifier no longer gives the Tag from the Kind and the Kind numbered the show before #927.
+**Because:** `refreshed_shows`, `title_list`'s `kinds`, the gauges and `match_attempt` read `$.kind` in SQL, which an alias never reaches. An alias on `Kind` would let every input take the old words again. The log is history, so it is read, not rewritten. `added`, since the Classifier no longer gives the Tag from the Kind and the Kind numbered the show before #927.
 **Revisit if:** no kept store or Event log can still hold the removed Kinds.
 
 ### Open refuses a store whose tables differ

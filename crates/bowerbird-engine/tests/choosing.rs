@@ -1410,7 +1410,7 @@ async fn title_set_without_a_new_profile_says_what_changed() {
         Some("never upgrade on")
     );
     let logged = h.events("title_changed").await;
-    set(json!({ "follow": false, "never_upgrade": true })).await;
+    set(json!({ "never_upgrade": true })).await;
     assert_eq!(
         h.events("title_changed").await,
         logged,

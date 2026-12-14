@@ -35,11 +35,11 @@
 **Because:** Part state, Scope included, is per Title (see "Scope is stored as Part states"). Adding up Scopes needs to know when each Part was announced to each Want. A Want not yet matched only shows to be the same at match (no ids, a misspelt name), so match refuses there and the reason waits for an agent.
 **Revisit if:** people want two Profiles for one film.
 
-### A Want exists only while something is missing
-**Chose:** a Want is deleted once every Part in its Scope is `available`, or when cancelled; `want_fulfilled` and `want_cancelled` carry the Want as it was. Profile and Follow live on the Title, so upgrades and newly announced episodes need no Want: a followed show gets a fresh Want, scoped to the new episodes, when the refresh finds them. Jobs keep `title_id` and a nullable `want_id` with no foreign key, as history.
-**Over:** a Want kept forever with derived states (`fulfilled`, `waiting`, `paused`) and the Profile on the Want.
-**Because:** #159 1.6: the list of Wants is the list of what is missing, and a show waiting for nothing has no Want. Pause went too: cancel and ask again does the same with less to explain. A cancel unfollows the show, or the next refresh would raise a new Want for what was just cancelled.
-**Revisit if:** people need to look up past Wants beyond the event log.
+### New episodes join the one Want
+**Chose:** `future` is stored on the Want. A Want whose Scope may still grow (`Scope::closed`) stays while everything is held, and a refresh adds the new Parts to it. A Title with no Want takes no new Part. A done or cancelled Want is still deleted until #1060; `want_fulfilled` and `want_cancelled` carry it as it was. The Profile stays on the Title. Jobs keep `title_id` and a nullable `want_id` with no foreign key, as history.
+**Over:** `follow` on the Title, with a fresh Want for each batch of new episodes.
+**Because:** the project (#1057): one show has one Want for life, so its Scope keeps what was asked, past seasons included, and its id stays.
+**Revisit if:** people want two Profiles for one show.
 
 ### "Still wanted?" is a Warning, not a state
 **Chose:** after `wants.ask_after_days` (default 180) with nothing found for Parts that are out, the worker raises one `still_wanted` Warning per Want; searching continues. `keep` restarts the clock from the answer, `cancel` cancels. A Warning is its own table and Events, answered and then deleted; it names a Title, maybe a Want, and Parts; a `scan_refused` names a Media path instead (library.md).

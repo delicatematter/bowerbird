@@ -150,12 +150,13 @@ pub struct WantAdd {
 impl Operation for WantAdd {
     const NAME: &'static str = "want_add";
     const DESCRIPTION: &'static str = "Ask for a Title. The Want lasts until everything it \
-        asks for is in the Library, then goes; the Title keeps its Profile, and a show with \
-        future on is followed. A Title already known (adopted by a scan, removed, or wanted \
-        before) is reused. One with an open Want answers that Want with `existed` true, and \
-        changes only what the call names that differs, logged as its own operation would \
-        (`profile_id` as want_set, `scope` as want_rescope); `change` says what, null when \
-        nothing did, and then nothing is logged. Its files go to the Media path holding its \
+        asks for is in the Library and its Scope cannot grow, then goes; the Title keeps its \
+        Profile. A show's episodes announced later join its Want when `future` is on. A \
+        Title already known (adopted by a scan, removed, or wanted before) is reused. One \
+        with an open Want answers that Want with `existed` true, and changes only what the \
+        call names that differs, logged as its own operation would (`profile_id` as \
+        want_set, `scope` as want_rescope); `change` says what, null when nothing did, and \
+        then nothing is logged. Its files go to the Media path holding its \
         narrowest Tag unless media_path_id names another; nothing is added while that Media \
         path is read-only (a conflict naming it and the next step). A Title holding \
         everything asked for, under another Profile, is a conflict: title_set changes its \
@@ -681,9 +682,9 @@ impl Operation for WantRescope {
     const NAME: &'static str = "want_rescope";
     const DESCRIPTION: &'static str = "Change which Parts a Want covers. Parts outside become \
         skipped, Parts back inside take their real state; media files, Jobs and history stay. \
-        future also sets whether the show is followed. A Scope with nothing missing fulfils \
-        the Want. Use plan to see which Parts would move. The Scope it has already, moving \
-        no Part, changes nothing: `change` null.";
+        A Scope with nothing missing that cannot grow fulfils the Want. Use plan to see which \
+        Parts would move. The Scope it has already, moving no Part, changes nothing: `change` \
+        null.";
     type Input = WantRescopeInput;
     type Output = WantRescopeOutput;
 
@@ -741,8 +742,8 @@ pub struct WantCancel {
 impl Operation for WantCancel {
     const NAME: &'static str = "want_cancel";
     const DESCRIPTION: &'static str = "Withdraw a Want: it is gone, a running Job stops at \
-        its next step, and a show stops being followed. Files already in the Library stay. \
-        Returns the Want as it was.";
+        its next step, and a show's new episodes are no longer taken. Files already in the \
+        Library stay. Returns the Want as it was.";
     type Input = WantCancelInput;
     type Output = Want;
 

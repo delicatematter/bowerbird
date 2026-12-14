@@ -73,8 +73,6 @@ pub struct Title {
     /// No Profile on purpose, set by a person or an Import: the Library's
     /// `adopted_profile` passes it by.
     pub never_upgrade: bool,
-    /// A show's newly announced episodes are wanted by themselves.
-    pub follow: bool,
     /// Taken out of the Library: hidden from lists, and a scan does not take its files in.
     pub removed: bool,
     /// Several of the metadata source's Titles fit its name and the source's first does not

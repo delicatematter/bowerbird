@@ -652,11 +652,11 @@ impl Engine {
         })
     }
 
-    /// The `title_refresh` run started at `since`: every followed show not refreshed since
-    /// is due, paced with matches. Answers how many shows are followed.
-    pub async fn refresh_followed(&self, since: i64) -> Result<usize, StoreError> {
+    /// The `title_refresh` run started at `since`: every show to refresh and not refreshed
+    /// since is due, paced with matches. Answers how many shows there are.
+    pub async fn refresh_shows_since(&self, since: i64) -> Result<usize, StoreError> {
         *self.inner.refresh_since.lock().await = Some(since);
-        let shows = self.inner.store.call(|c| want::followed_shows(c)).await?;
+        let shows = self.inner.store.call(|c| want::refreshed_shows(c)).await?;
         self.inner.wake.notify_one();
         Ok(shows.len())
     }
@@ -1341,7 +1341,7 @@ impl Engine {
         let Some(since) = *self.inner.refresh_since.lock().await else {
             return Ok(());
         };
-        let shows = self.inner.store.call(|c| want::followed_shows(c)).await?;
+        let shows = self.inner.store.call(|c| want::refreshed_shows(c)).await?;
         let mut refreshed = self.inner.refreshed.lock().await;
         refreshed.retain(|id, _| shows.iter().any(|title| title.id == *id));
         let due = pacing::due(
@@ -1394,8 +1394,7 @@ impl Engine {
             Ok(refreshed) if refreshed.added.is_empty() && refreshed.redated.is_empty() => Ok(()),
             Ok(refreshed) => {
                 tracing::info!(%title_id, added = refreshed.added.len(),
-                    redated = refreshed.redated.len(), wanted = refreshed.wanted.is_some(),
-                    "refreshed a show");
+                    redated = refreshed.redated.len(), "refreshed a show");
                 Ok(())
             }
             // A Want asked for again, not matched yet.
@@ -1764,21 +1763,6 @@ impl Engine {
     ) -> Result<(Title, Changed), OperationError> {
         if let Some(profile_id) = &change.profile_id {
             bowerbird_store::check_profile(&self.inner.plugins.profiles, profile_id)?;
-        }
-        if change.follow == Some(true) {
-            // Only starting to follow makes Wants, which want_add refuses for an unplaceable Title.
-            let unplaceable_of = media_path_storage::unplaceable_of(self.inner.placement.clone());
-            let id = title_id.clone();
-            self.inner
-                .store
-                .call(move |c| {
-                    let title = want::title(c, &id)?;
-                    if title.follow {
-                        return Ok(());
-                    }
-                    want::refuse_unplaceable(c, &unplaceable_of, &title)
-                })
-                .await?;
         }
         loop {
             let set = self.try_set_title(title_id.clone(), change.clone(), by.clone());
@@ -5061,17 +5045,12 @@ fn search_now(
     Ok(groups)
 }
 
-/// What `title_set` changed besides the Profile: `follow on`, `never upgrade off`.
+/// What `title_set` changed besides the Profile: `never upgrade on`.
 fn settings_words(before: &Title, after: &Title) -> Option<String> {
-    let on = |yes: bool| if yes { "on" } else { "off" };
-    let mut words = Vec::new();
-    if before.follow != after.follow {
-        words.push(format!("follow {}", on(after.follow)));
-    }
-    if before.never_upgrade != after.never_upgrade {
-        words.push(format!("never upgrade {}", on(after.never_upgrade)));
-    }
-    (!words.is_empty()).then(|| words.join(" · "))
+    (before.never_upgrade != after.never_upgrade).then(|| {
+        let on = if after.never_upgrade { "on" } else { "off" };
+        format!("never upgrade {on}")
+    })
 }
 
 /// What `started` searches, for an Event: `parts` are the Title's as they were before.
@@ -5297,7 +5276,6 @@ mod tests {
             aliases: Vec::new(),
             profile_id: None,
             never_upgrade: false,
-            follow: false,
             removed: false,
             needs_pick: false,
             tags,

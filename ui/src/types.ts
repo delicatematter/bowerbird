@@ -985,7 +985,7 @@ export type LoggedEvent = {
   by: string | null;
   /**
    * What changed, in words: a new Profile and what it did, as `want_changed` says it
-   * (`profile hd → 4k · searching 1 for better`), `follow on`, `matched`,
+   * (`profile hd → 4k · searching 1 for better`), `never upgrade on`, `matched`,
    * `renamed from <old>`.
    */
   change: string;
@@ -1798,8 +1798,6 @@ export type RefreshedTitle = {
    * `parts_unlisted` Warning names them.
    */
   unlisted: PartId[];
-  /** The Want a followed show got for its new episodes. */
-  wanted: WantId | null;
 };
 
 export type Refusal = {
@@ -2505,8 +2503,6 @@ export type Title = {
    * titles. A Release under any of them is the Title's.
    */
   aliases?: string[];
-  /** A show's newly announced episodes are wanted by themselves. */
-  follow: boolean;
   id: TitleId;
   /** Empty until a metadata source matches the Title. */
   ids: ExternalIds;
@@ -3455,8 +3451,6 @@ export type TagAddOutput = {
    * so: nothing is logged.
    */
   change: string | null;
-  /** A show's newly announced episodes are wanted by themselves. */
-  follow: boolean;
   id: TitleId;
   /** Empty until a metadata source matches the Title. */
   ids: ExternalIds;
@@ -3511,8 +3505,6 @@ export type TagRemoveOutput = {
    * so: nothing is logged.
    */
   change: string | null;
-  /** A show's newly announced episodes are wanted by themselves. */
-  follow: boolean;
   id: TitleId;
   /** Empty until a metadata source matches the Title. */
   ids: ExternalIds;
@@ -4461,7 +4453,7 @@ export type TitleRefreshInput = {
   imdb_id?: string | null;
   /**
    * Refresh this Title, or match it (see `tmdb_id`).
-   * Without it, every matched show that is followed or has a Want.
+   * Without it, every matched show whose Want may still grow.
    */
   title_id?: TitleId | null;
   /**
@@ -4497,8 +4489,6 @@ export type TitleSearchInput = {
 };
 
 export type TitleSetInput = {
-  /** A show only: want newly announced episodes by themselves. */
-  follow?: boolean | null;
   /**
    * True: no Profile on purpose, so it is never upgraded and no scan gives it the
    * Library's `adopted_profile`. False clears that. Not with `profile_id`.

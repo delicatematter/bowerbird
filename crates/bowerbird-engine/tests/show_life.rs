@@ -492,7 +492,7 @@ async fn a_pack_missing_an_episode_places_the_rest_and_a_later_search_finds_it()
         "{:?}",
         show.states().await
     );
-    assert!(!show.wanted().await, "fulfilled");
+    assert!(show.wanted().await, "the show may get more");
 }
 
 #[tokio::test]
@@ -548,7 +548,7 @@ async fn a_wanted_special_is_placed_under_season_00() {
             "S01E03 available",
         ]
     );
-    assert!(!show.wanted().await, "fulfilled");
+    assert!(show.wanted().await, "the show may get more");
 }
 
 /// A single upgrades one episode, then a pack from the Feed the four left at 720p. Each new

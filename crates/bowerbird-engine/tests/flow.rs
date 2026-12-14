@@ -18,7 +18,7 @@ use bowerbird_core::plugin::{
 };
 use bowerbird_core::{
     DownloadLink, ErrorKind, Event, ExternalIds, Kind, OperationError, PartState, Release, Scope,
-    TagOrigin, Want,
+    TagOrigin, Want, WantState,
 };
 use bowerbird_engine::{
     Engine, EngineSettings, Indexers, Job, JobState, Plugins, Stage, StepOutcome, StepResult,
@@ -1127,9 +1127,9 @@ async fn a_show_named_with_its_country_is_taken_from_the_feed() {
 }
 
 /// Issues #89 and #84: the worker matches a show, searches its one episode by season and
-/// number, takes the Release that holds it, and places it in its season folder. A refresh
-/// later adds the episode announced since.
-#[tokio::test]
+/// number, takes the Release that holds it, and places it in its season folder. #1059: the
+/// Want stays while the show runs, and the episode a refresh finds later joins it.
+#[tokio::test(start_paused = true)]
 async fn a_show_episode_goes_from_want_to_its_season_folder() {
     let h = harness(false);
     let indexer = FakeFeed::finding(vec![
@@ -1201,13 +1201,13 @@ async fn a_show_episode_goes_from_want_to_its_season_folder() {
         h.path("films/Severance (2022)/Season 01/Severance - S01E01 [WEBDL-1080p].mkv")
     );
 
-    assert_eq!(h.want(want.id).await, None, "fulfilled, so gone");
+    let held = h.want(want.id.clone()).await.unwrap();
+    assert_eq!(held.state, WantState::MayReturn);
 
-    // E02 announced since: the show is followed, so a title_refresh run gives it a Want and
-    // the worker searches it.
+    // E02 announced since: the Want's `future` takes it, and the worker searches it.
     let later = shows(show("Severance", 2));
     later
-        .refresh_followed(bowerbird_core::date::now_seconds())
+        .refresh_shows_since(bowerbird_core::date::now_seconds())
         .await
         .unwrap();
     later.pace().await;
@@ -1225,6 +1225,154 @@ async fn a_show_episode_goes_from_want_to_its_season_folder() {
             (Some(2), PartState::Searching)
         ]
     );
+    let wants: Vec<WantId> = h
+        .store
+        .call(|c| {
+            let mut statement = c.prepare("SELECT id FROM want")?;
+            let ids = statement.query_map([], |row| row.get(0))?;
+            Ok(ids.collect::<Result<_, _>>()?)
+        })
+        .await
+        .unwrap();
+    assert_eq!(wants, [want.id], "the same Want, and no other");
+}
+
+/// A running show with these episodes, each aired.
+fn harbour_lights(episodes: &[(u32, u32)]) -> Arc<dyn MetadataSource> {
+    let episode = |&(season, number): &(u32, u32)| PartMetadata {
+        absolute: None,
+        running_minutes: None,
+        season: Some(season),
+        number: Some(number),
+        name: None,
+        release_dates: ReleaseDates {
+            air: Some("2025-03-01".into()),
+            ..ReleaseDates::default()
+        },
+    };
+    Arc::new(FakeMetadataSource {
+        titles: vec![TitleMetadata {
+            kind: Kind::Show,
+            status: Some(bowerbird_core::plugin::ShowStatus::Continuing),
+            name: "Harbour Lights".into(),
+            year: Some(2023),
+            ids: ExternalIds {
+                tmdb_id: Some(900_001),
+                tvdb_id: Some(900_002),
+                ..ExternalIds::default()
+            },
+            parts: episodes.iter().map(episode).collect(),
+            poster: None,
+            aliases: Vec::new(),
+            original_name: None,
+            overview: None,
+            facts: Default::default(),
+        }],
+    })
+}
+
+/// Issue #1011: a chosen season is the whole season. With new episodes off, its Want stays
+/// while it is the last season listed, so an episode of it announced later joins and is
+/// fetched; one of the next season is not.
+#[tokio::test(start_paused = true)]
+async fn a_chosen_season_fetches_its_episode_announced_later() {
+    let h = harness(false);
+    let indexer = FakeFeed::finding(vec![
+        release("Harbour.Lights.S03E01.1080p.WEB-DL-GROUP"),
+        release("Harbour.Lights.S03E02.1080p.WEB-DL-GROUP"),
+        release("Harbour.Lights.S04E01.1080p.WEB-DL-GROUP"),
+    ]);
+    let protocol: Arc<dyn IndexerProtocol> = indexer.clone();
+    let all = BTreeMap::from([(IndexerId::new("fake"), protocol)]);
+    let shows = |metadata_source| {
+        let all = all.clone();
+        h.world.engine_in(
+            h.settings.clone(),
+            Plugins {
+                metadata_source,
+                indexers: Arc::new(move || all.clone()),
+                ..h.plugins.clone()
+            },
+            common::placement(&[("shows", h.path("films"))]),
+        )
+    };
+    let engine = shows(harbour_lights(&[(2, 1), (3, 1)]));
+    let bus = h.bus.clone();
+    let want = h
+        .store
+        .call(move |connection| {
+            let input = NewWant {
+                kind: Kind::Show,
+                name: "Harbour Lights".into(),
+                year: Some(2023),
+                ids: ExternalIds::default(),
+                scope: Scope {
+                    selection: bowerbird_core::Selection::Chosen {
+                        seasons: [3].into(),
+                        parts: Default::default(),
+                    },
+                    future: false,
+                    specials: false,
+                },
+                profile_id: ProfileId::new("hd"),
+            };
+            want::add(connection, &bus, input, "local")
+        })
+        .await
+        .unwrap();
+
+    engine.pace().await;
+    engine.tick().await.unwrap();
+    assert_eq!(
+        h.client.added()[0].name,
+        "Harbour.Lights.S03E01.1080p.WEB-DL-GROUP"
+    );
+    h.client.complete(
+        &ClientDownloadId::new("fake-1"),
+        vec![DownloadFile {
+            path: PathBuf::from("/downloads/Harbour.Lights.S03E01/Harbour.Lights.S03E01.mkv"),
+            bytes: 1000,
+        }],
+    );
+    engine.tick().await.unwrap();
+    let held = h.want(want.id.clone()).await.unwrap();
+    assert_eq!(held.state, WantState::MayReturn, "season 3 may still grow");
+
+    let later = shows(harbour_lights(&[(2, 1), (3, 1), (3, 2), (4, 1)]));
+    later
+        .refresh_shows_since(bowerbird_core::date::now_seconds())
+        .await
+        .unwrap();
+    later.pace().await;
+    later.tick().await.unwrap();
+    let title_id = want.title.id.clone();
+    let parts = h
+        .store
+        .call(move |c| want::parts(c, &title_id))
+        .await
+        .unwrap();
+    let states: Vec<(Option<u32>, Option<u32>, PartState)> = parts
+        .iter()
+        .map(|p| (p.season, p.number, p.state))
+        .collect();
+    assert_eq!(
+        states,
+        [
+            (Some(2), Some(1), PartState::Skipped),
+            (Some(3), Some(1), PartState::Available),
+            (Some(3), Some(2), PartState::Downloading),
+            (Some(4), Some(1), PartState::Skipped),
+        ]
+    );
+    let added: Vec<String> = h.client.added().into_iter().map(|r| r.name).collect();
+    assert_eq!(
+        added,
+        [
+            "Harbour.Lights.S03E01.1080p.WEB-DL-GROUP",
+            "Harbour.Lights.S03E02.1080p.WEB-DL-GROUP"
+        ]
+    );
+    assert_eq!(h.want(want.id.clone()).await.unwrap().id, want.id);
 }
 
 /// Issue #1012: the source renames a followed show. A refresh takes the new name, a Feed
@@ -1288,7 +1436,7 @@ async fn a_renamed_show_matches_either_name_and_keeps_its_folder() {
     // The search for the new episodes finds nothing: the Feed brings them.
     indexer.find(Vec::new());
     let later = shows(show("The Night Ferry", 3));
-    later.refresh_followed(start).await.unwrap();
+    later.refresh_shows_since(start).await.unwrap();
     later.pace().await;
     later.tick().await.unwrap();
     let title_id = want.title.id;
@@ -1535,7 +1683,8 @@ async fn a_season_pack_goes_from_want_to_three_placed_files() {
         .await
         .unwrap();
     assert_eq!(media_files, 3);
-    assert_eq!(h.want(want.id).await, None, "fulfilled, so gone");
+    let held = h.want(want.id).await.unwrap();
+    assert_eq!(held.state, WantState::MayReturn, "the show may get more");
 }
 
 /// #929: `want_add` with the Tag `daily` gives the show that Tag as a person's, and its

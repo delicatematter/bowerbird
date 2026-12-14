@@ -17,7 +17,9 @@ use bowerbird_core::id::{IndexerId, ProfileId, ReleaseId, WantId};
 use bowerbird_core::plugin::{
     ClientDownloadId, DownloadFile, PartMetadata, ReleaseDates, TitleMetadata,
 };
-use bowerbird_core::{DownloadLink, ExternalIds, Kind, PartState, Release, Scope, WantDetail};
+use bowerbird_core::{
+    DownloadLink, ExternalIds, Kind, PartState, Release, Scope, WantDetail, WantState,
+};
 use bowerbird_engine::{Engine, Plugins};
 use bowerbird_store::want::{self, NewWant};
 use common::World;
@@ -90,7 +92,7 @@ async fn five_singles_beat_the_pack() {
     .run()
     .await;
     assert_eq!(library.available, 5, "five files, one per episode");
-    assert!(library.fulfilled, "the Want is done");
+    assert_eq!(library.state, Some(WantState::MayReturn), "everything held");
 }
 
 #[tokio::test]
@@ -364,7 +366,7 @@ async fn the_only_release_a_full_season_is_said_and_taken_by_hand() {
     run.finish().await;
     assert_eq!(run.taken(), ["S10.1080p"]);
     let library = run.library().await;
-    assert!(library.fulfilled);
+    assert_eq!(library.state, Some(WantState::MayReturn));
     assert_eq!(library.available, 5, "four kept, the fifth from the pack");
 }
 
@@ -419,7 +421,8 @@ impl std::ops::Deref for Run {
 /// What the Library holds once a script ends: its available Parts, kept ones included.
 struct Placed {
     available: usize,
-    fulfilled: bool,
+    /// The Want's; `None` once it is gone.
+    state: Option<WantState>,
 }
 
 impl Script {
@@ -637,27 +640,25 @@ impl Run {
 
     async fn library(&self) -> Placed {
         let id = self.want_id.clone();
-        let (fulfilled, available) = self
+        let (state, available) = self
             .store
             .call(move |c| {
-                let fulfilled = matches!(
-                    want::get(c, &id),
-                    Err(bowerbird_store::StoreError::NotFound(_))
-                );
+                let state = match want::get(c, &id) {
+                    Ok(want) => Some(want.state),
+                    Err(bowerbird_store::StoreError::NotFound(_)) => None,
+                    Err(error) => return Err(error),
+                };
                 let available: i64 = c.query_row(
                     "SELECT count(*) FROM part WHERE json_extract(body, '$.state') = ?1",
                     [PartState::Available.as_str()],
                     |r| r.get(0),
                 )?;
-                Ok((fulfilled, available))
+                Ok((state, available))
             })
             .await
             .unwrap();
         let available = usize::try_from(available).unwrap();
-        Placed {
-            available,
-            fulfilled,
-        }
+        Placed { available, state }
     }
 }
 

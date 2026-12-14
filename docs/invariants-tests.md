@@ -70,7 +70,7 @@ A change that moves one of these behaviours updates its row.
 | 6.1 | | `out_at_the_digital_or_physical_date`; `cinema_only_is_out_after_ninety_days` | |
 | 6.2 | | `an_episode_is_out_the_day_after_it_airs` | the day added dropped |
 | 6.3 | | none: local run (#456) | |
-| 6.4 | | `a_followed_show_gets_a_want_for_a_new_episode`; `a_show_becomes_a_part_per_episode_and_refresh_adds_new_ones` | |
+| 6.4 | | `a_new_episode_joins_the_one_want_and_without_one_is_skipped`; `a_show_becomes_a_part_per_episode_and_refresh_adds_new_ones` | |
 | 7.1 | `refusal::back_to_work`, `refusal_clear { keep }` | `ten_refusals_in_a_row_and_the_eleventh_is_taken`; `a_part_an_old_build_stopped_after_refusals_goes_back_to_work` | no limit: an eleventh refused too |
 | 7.2 | | `an_upgrade_under_the_same_name_finishes_after_a_crash_at_each_point`; `an_upgrade_under_the_same_name_whose_rename_fails_keeps_the_old_file`; `placer` `a_failed_upgrade_under_the_same_name_keeps_the_held_file`; `upgrades_climb_the_levels_to_the_target_and_retire_the_old_file`; `a_restart_while_collecting_chooses_on_time` | |
 | 7.3 | | `nothing_acceptable_sends_the_part_back_to_missing` | |

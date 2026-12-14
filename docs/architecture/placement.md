@@ -13,7 +13,7 @@
 **Revisit if:** people want a re-placement operation that moves a Title.
 
 ### Nothing is placed where no rule says
-**Chose:** a Title no Media path takes (no rule it matches, no files in one, no pick) is unplaceable, as a read-only Media path's Title is: `want_add`, `title_set` `follow`, a `file_gone`'s `want` and a person's search refuse it, naming its Kind and Tags; the worker starts no Job for it, and a Job already downloaded waits before Place. Each pass keeps one `no_media_path` Warning for films and one for shows, listing the Titles of matched Wants, and closes it when none is left (#955).
+**Chose:** a Title no Media path takes (no rule it matches, no files in one, no pick) is unplaceable, as a read-only Media path's Title is: `want_add`, a `file_gone`'s `want` and a person's search refuse it, naming its Kind and Tags; the worker starts no Job for it, and a Job already downloaded waits before Place. Each pass keeps one `no_media_path` Warning for films and one for shows, listing the Titles of matched Wants, and closes it when none is left (#955).
 **Over:** sending it to the last Media path; a Warning per Title, or per Kind and Tags.
 **Because:** a guess puts files where nobody asked, and Bowerbird never moves them after. Removing a film rule would raise one Warning per film Want, and the Classifier's decade Tag splits nearly every Title into its own cause; rules match the Kind first, so the Kind is the cause a person fixes.
 **Revisit if:** Libraries grow rules narrow enough that one Warning for all films hides which rule is missing.
@@ -25,7 +25,7 @@
 **Revisit if:** a filesystem exposes per-file sharing cheaply.
 
 ### Refuse placement into a read-only Media path before fetching
-**Chose:** the Probe's `read_only` decides: `want_add`, `title_set` `follow` and a `file_gone`'s `want` refuse, and the worker starts no Job for, a Title whose Media path choice is read-only (#523, #773). A Probe that finds the Media path read-only raises its `read_only` Warning unless one is open or a person kept it; `keep` is marked on the probe row (`kept`), a Probe error carries it, and a Probe that writes there closes the Warning and clears it (#776, #799).
+**Chose:** the Probe's `read_only` decides: `want_add` and a `file_gone`'s `want` refuse, and the worker starts no Job for, a Title whose Media path choice is read-only (#523, #773). A Probe that finds the Media path read-only raises its `read_only` Warning unless one is open or a person kept it; `keep` is marked on the probe row (`kept`), a Probe error carries it, and a Probe that writes there closes the Warning and clears it (#776, #799).
 **Over:** refusing at placement, after the Download; a Warning per Want; raising it when a Job or a search is refused, which made the Warnings depend on which Title pages someone had opened.
 **Because:** a Download that cannot be placed only costs ratio and disk. Filtering after pacing would let an unplaceable Title head the comb's queue and spend every search. A Warning is raised by the state it describes, never by a read. A stored `keep` lets a Library kept read-only on purpose answer once, though the Probe retries every ten minutes and at each start; raising only on the change to read-only lost it to a Probe error between two read-only ones, and never raised one for a Media path already read-only when that rule came in.
 **Revisit if:** a narrower Tag the Classifier adds at match sends an accepted Title to a read-only Media path often enough to matter; the worker leaves it out, but `want_add` said yes.

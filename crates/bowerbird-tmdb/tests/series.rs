@@ -153,7 +153,7 @@ async fn a_show_becomes_a_part_per_episode_and_refresh_adds_new_ones() {
     let unchanged = call(&registry, "title_refresh", json!({"title_id": title["id"]})).await;
     assert_eq!(
         unchanged["refreshed"][0],
-        json!({"title_id": title["id"], "added": [], "redated": [], "unlisted": [], "wanted": null})
+        json!({"title_id": title["id"], "added": [], "redated": [], "unlisted": []})
     );
 
     // Wanted again after a cancel: the same Title, its finale still in the Library.

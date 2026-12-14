@@ -236,7 +236,6 @@ impl LibraryScan {
                 confirm_gone,
                 auto_adopt,
                 adopted_profile: library.adopted_profile.clone(),
-                adopted_follow: library.adopted_follow,
             };
             self.bus.nudge(Nudge::Scan {
                 media_path_id: media_path_id.clone(),
@@ -377,7 +376,6 @@ struct ScanOptions {
     confirm_gone: bool,
     auto_adopt: bool,
     adopted_profile: Option<ProfileId>,
-    adopted_follow: bool,
     /// Every placement rule takes shows, so a video outside a show folder is unmatched, never
     /// a film.
     shows_only: bool,
@@ -952,9 +950,7 @@ fn record_scan(
     }
     // Every Media path's Titles, not just this one's: Titles adopted before the setting was.
     let profiled = match &options.adopted_profile {
-        Some(profile_id) => {
-            want::give_adopted_profile(&transaction, profile_id, options.adopted_follow)?
-        }
+        Some(profile_id) => want::give_adopted_profile(&transaction, profile_id)?,
         None => Vec::new(),
     };
     adoption.known += walked.known_unplaced;
@@ -4371,7 +4367,6 @@ mod tests {
             .call(move |c| {
                 let change = want::TitleChange {
                     profile_id: Some(ProfileId::new("uhd")),
-                    follow: None,
                     never_upgrade: None,
                 };
                 want::set_title_in(c, &chosen, &change)
@@ -4380,18 +4375,14 @@ mod tests {
             .unwrap();
 
         let profiled = store
-            .call(|c| want::give_adopted_profile(c, &ProfileId::new("hd"), true))
+            .call(|c| want::give_adopted_profile(c, &ProfileId::new("hd")))
             .await
             .unwrap();
 
         assert_eq!(profiled.len(), 2, "Heat and the show");
         let title = |id: TitleId| store.call(move |c| want::title(c, &id));
         let heat = title(heat).await.unwrap();
-        assert_eq!(
-            (heat.profile_id.as_ref().map(ProfileId::as_str), heat.follow),
-            (Some("hd"), false),
-            "a film follows nothing"
-        );
+        assert_eq!(heat.profile_id.as_ref().map(ProfileId::as_str), Some("hd"));
         let dune = title(dune).await.unwrap();
         assert_eq!(dune.profile_id.as_ref().map(ProfileId::as_str), Some("uhd"));
         for unmatched in [arrival, solaris] {

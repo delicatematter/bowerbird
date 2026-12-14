@@ -718,9 +718,6 @@ pub struct TitleSetInput {
     /// The Profile upgrades and new episodes are looked for with.
     #[serde(default)]
     pub profile_id: Option<ProfileId>,
-    /// A show only: want newly announced episodes by themselves.
-    #[serde(default)]
-    pub follow: Option<bool>,
     /// True: no Profile on purpose, so it is never upgraded and no scan gives it the
     /// Library's `adopted_profile`. False clears that. Not with `profile_id`.
     #[serde(default)]
@@ -740,13 +737,11 @@ pub struct TitleSet {
 
 impl Operation for TitleSet {
     const NAME: &'static str = "title_set";
-    const DESCRIPTION: &'static str = "Change the Profile or the follow choice of a Title in \
-        the Library, or set it to never upgrade. A new Profile is in effect at once, as with \
-        want_set: a choice being collected for is judged again under it, and missing Parts and \
-        each held file it wants better than are searched for now. A followed show gets a Want \
-        for each newly announced episode; follow true is refused (a conflict, as want_add's) \
-        while its Media path is read-only. Leave out what stays. Answers the Title with what \
-        it did as want_changed (with a Want) or title_changed says it (`change`, null when \
+    const DESCRIPTION: &'static str = "Change the Profile of a Title in the Library, or set it \
+        to never upgrade. A new Profile is in effect at once, as with want_set: a choice being \
+        collected for is judged again under it, and missing Parts and each held file it wants \
+        better than are searched for now. Leave out what stays. Answers the Title with what it \
+        did as want_changed (with a Want) or title_changed says it (`change`, null when \
         nothing changed), the Jobs it judged again or started, and `not_searched` (`no_indexer`, \
         `not_placeable`) when a new Profile searched nothing.";
     type Input = TitleSetInput;
@@ -765,7 +760,6 @@ impl Operation for TitleSet {
         }
         let change = want::TitleChange {
             profile_id: input.profile_id,
-            follow: input.follow,
             never_upgrade: input.never_upgrade,
         };
         let (title, changed) = self

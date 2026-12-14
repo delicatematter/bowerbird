@@ -65,14 +65,14 @@ async fn writes(app: &crate::App, caller: &Caller, show: &str) -> (Vec<(String, 
         json!({"want_id": want_id, "profile_id": "any"}),
     )
     .await;
+    call(app, caller, "want_cancel", json!({"want_id": want_id})).await;
     call(
         app,
         caller,
         "title_set",
-        json!({"title_id": title_id, "follow": true}),
+        json!({"title_id": title_id, "profile_id": "1080p"}),
     )
     .await;
-    call(app, caller, "want_cancel", json!({"want_id": want_id})).await;
     call(app, caller, "title_remove", json!({"title_id": title_id})).await;
     let secret = format!("spare.{}", show.to_lowercase());
     call(
@@ -122,8 +122,8 @@ async fn each_write_names_its_caller_by_session_and_by_token() {
                 "want_added",
                 "want_rescoped",
                 "want_changed",
-                "title_changed",
                 "want_cancelled",
+                "title_changed",
                 "title_removed",
                 "secret_saved",
                 "secret_removed",

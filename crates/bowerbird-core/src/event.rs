@@ -74,14 +74,14 @@ pub enum Event {
         by: String,
         want: Want,
     },
-    /// A Title changed: its Profile or follow choice, a match of one a scan adopted,
+    /// A Title changed: its Profile, a match of one a scan adopted,
     /// several it could be, or a refresh that renamed it.
     TitleChanged {
         /// The Caller, as `Caller` displays; none when Bowerbird did it.
         by: Option<String>,
         title: Title,
         /// What changed, in words: a new Profile and what it did, as `want_changed` says it
-        /// (`profile hd → 4k · searching 1 for better`), `follow on`, `matched`,
+        /// (`profile hd → 4k · searching 1 for better`), `never upgrade on`, `matched`,
         /// `renamed from <old>`.
         change: String,
         /// As `want_changed`'s.
@@ -527,7 +527,6 @@ mod tests {
             aliases: Vec::new(),
             profile_id: None,
             never_upgrade: false,
-            follow: false,
             removed: false,
             needs_pick: false,
             tags: Vec::new(),

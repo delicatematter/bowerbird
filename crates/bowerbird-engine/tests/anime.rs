@@ -14,7 +14,7 @@ use bowerbird_core::plugin::{
 };
 use bowerbird_core::{
     DownloadLink, ExternalIds, Kind, PartNumber, PartState, Release, Scope, Selection, Tag,
-    TagOrigin,
+    TagOrigin, WantState,
 };
 use bowerbird_engine::Plugins;
 use bowerbird_store::want::{self, NewWant};
@@ -156,14 +156,14 @@ async fn a_season_of_an_anime_is_found_by_name_and_placed_by_absolute_number() {
 
     let title_id = want.title.id.clone();
     let id = want.id.clone();
-    let (states, fulfilled) = world
+    let (states, state) = world
         .store
         .call(move |c| {
             let states: Vec<(Option<u32>, Option<u32>, PartState)> = want::parts(c, &title_id)?
                 .into_iter()
                 .map(|p| (p.season, p.number, p.state))
                 .collect();
-            Ok((states, want::get(c, &id).is_err()))
+            Ok((states, want::get(c, &id)?.state))
         })
         .await
         .unwrap();
@@ -177,5 +177,5 @@ async fn a_season_of_an_anime_is_found_by_name_and_placed_by_absolute_number() {
         ],
         "{states:?}"
     );
-    assert!(fulfilled, "the Want is done");
+    assert_eq!(state, WantState::MayReturn, "season 2 is the last listed");
 }

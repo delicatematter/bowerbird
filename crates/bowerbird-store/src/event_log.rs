@@ -323,7 +323,6 @@ mod tests {
             aliases: Vec::new(),
             profile_id: None,
             never_upgrade: false,
-            follow: false,
             removed: false,
             needs_pick: false,
             tags: Vec::new(),
@@ -366,7 +365,7 @@ mod tests {
             Event::TitleChanged {
                 by: None,
                 title: title.clone(),
-                change: "follow".into(),
+                change: "never upgrade on".into(),
                 choose_at: None,
             },
             Event::WantCancelled {

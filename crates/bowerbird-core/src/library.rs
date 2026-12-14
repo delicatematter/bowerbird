@@ -37,11 +37,10 @@ pub struct Library {
     /// If empty, they are never upgraded. A Profile already given is never replaced.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub adopted_profile: Option<ProfileId>,
-    /// Also get new episodes of shows found on disk.
-    ///
-    /// For a show a scan gives `adopted_profile`, each new episode as it is announced. When off,
-    /// only the episodes already there are upgraded.
+    // #1063: unread and kept out of Settings until a scan's Profile makes a Want, whose
+    // `future` it becomes. Kept so a person's choice survives until then.
     #[serde(default)]
+    #[schemars(skip)]
     pub adopted_follow: bool,
 }
 
@@ -172,12 +171,6 @@ impl ConfigKind for Library {
                 ));
             }
         }
-        if self.adopted_follow && self.adopted_profile.is_none() {
-            errors.push(ValidationError::new(
-                "adopted_follow",
-                "following fetches new episodes, which needs adopted_profile",
-            ));
-        }
         errors
     }
 }
@@ -244,7 +237,6 @@ mod tests {
             aliases: Vec::new(),
             profile_id: None,
             never_upgrade: false,
-            follow: false,
             removed: false,
             needs_pick: false,
             tags: tags.iter().filter_map(|tag| Tag::new(tag)).collect(),

@@ -186,13 +186,13 @@ mod tests {
             profile_id: None,
             never_upgrade: false,
             picked_media_path_id: None,
-            follow: true,
             removed_at: None,
             needs_pick: false,
             metadata_at: None,
             tags: BTreeMap::from([(tag("show"), TagOrigin::Classifier)]),
             namesakes: None,
             named_by_folder: false,
+            follow: None,
         };
         want::write_title(&connection, &today).unwrap();
         connection

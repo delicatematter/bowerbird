@@ -149,7 +149,6 @@ mod tests {
             aliases: aliases.iter().map(|a| (*a).to_owned()).collect(),
             profile_id: None,
             never_upgrade: false,
-            follow: false,
             removed: false,
             needs_pick: false,
             tags: Vec::new(),

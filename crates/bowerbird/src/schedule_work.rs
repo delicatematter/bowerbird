@@ -86,13 +86,10 @@ fn title_refresh(e: Engine) -> Work {
         let engine = e.clone();
         async move {
             let shows = engine
-                .refresh_followed(run.started_at)
+                .refresh_shows_since(run.started_at)
                 .await
                 .map_err(|e| e.to_string())?;
-            Ok(Outcome::nothing_if(
-                shows == 0,
-                count(shows, "followed show"),
-            ))
+            Ok(Outcome::nothing_if(shows == 0, count(shows, "show")))
         }
     })
 }
@@ -227,7 +224,7 @@ mod tests {
         assert_eq!(outcome("feed_poll"), "no Feed");
         assert_eq!(outcome("missing_search"), "no Indexer");
         assert_eq!(outcome("library_scan"), "1 new");
-        assert_eq!(outcome("title_refresh"), "0 followed shows");
+        assert_eq!(outcome("title_refresh"), "0 shows");
         assert_eq!(outcome("retention"), "0 Events and 0 Jobs pruned");
         let titles = call(&registry, "title_list", json!({})).await;
         assert_eq!(titles["total"], 1, "the scan took it in: {titles}");

@@ -315,7 +315,6 @@ impl Operation for TitleLookup {
             aliases: Vec::new(),
             profile_id: None,
             never_upgrade: false,
-            follow: false,
             removed: false,
             needs_pick: false,
             tags: tags.clone(),
@@ -491,7 +490,7 @@ impl Operation for WantMatch {
 #[serde(deny_unknown_fields)]
 pub struct TitleRefreshInput {
     /// Refresh this Title, or match it (see `tmdb_id`).
-    /// Without it, every matched show that is followed or has a Want.
+    /// Without it, every matched show whose Want may still grow.
     #[serde(default)]
     pub title_id: Option<TitleId>,
     /// The entry to match the Title to, from match_attempt_list's candidates or
@@ -525,8 +524,6 @@ pub struct RefreshedTitle {
     pub added: Vec<PartId>,
     /// Parts whose release dates changed; their states did not.
     pub redated: Vec<PartId>,
-    /// The Want a followed show got for its new episodes.
-    pub wanted: Option<WantId>,
     /// Parts held on disk the source does not list; their files stay, and a
     /// `parts_unlisted` Warning names them.
     pub unlisted: Vec<PartId>,
@@ -546,7 +543,7 @@ pub struct TitleRefresh {
 
 impl Operation for TitleRefresh {
     const NAME: &'static str = "title_refresh";
-    const DESCRIPTION: &'static str = "Fetch matched Titles again from the metadata source: adds newly announced episodes as Parts (skipped unless the Want's Scope takes future ones, or without a Want the show is followed, which gives them a Want) and updates changed release dates, leaving existing Parts' states alone. A Title the source renamed takes the new name and keeps the old one as an alias; its folder on disk keeps the old name. A Title a library scan adopted and nothing has matched yet is matched here, with tmdb_id (or tvdb_id or imdb_id) when its name fits several. With tmdb_id (or tvdb_id or imdb_id) a matched Title is matched to that entry instead: its name, year and ids follow it, its files stay where they are on the Parts of the same season and number, a held Part the entry does not list gets a parts_unlisted Warning, and its Want, Profile, Media path and folder stay. Refused while a Part is being fetched.";
+    const DESCRIPTION: &'static str = "Fetch matched Titles again from the metadata source: adds newly announced episodes as Parts (skipped unless the Want's Scope takes them) and updates changed release dates, leaving existing Parts' states alone. A Title the source renamed takes the new name and keeps the old one as an alias; its folder on disk keeps the old name. A Title a library scan adopted and nothing has matched yet is matched here, with tmdb_id (or tvdb_id or imdb_id) when its name fits several. With tmdb_id (or tvdb_id or imdb_id) a matched Title is matched to that entry instead: its name, year and ids follow it, its files stay where they are on the Parts of the same season and number, a held Part the entry does not list gets a parts_unlisted Warning, and its Want, Profile, Media path and folder stay. Refused while a Part is being fetched.";
     type Input = TitleRefreshInput;
     type Output = TitleRefreshOutput;
 
@@ -615,7 +612,6 @@ impl TitleRefresh {
                 title_id: title_id.clone(),
                 added: refreshed.added,
                 redated: refreshed.redated,
-                wanted: refreshed.wanted,
                 unlisted: refreshed.unlisted,
             }],
             failed: Vec::new(),
@@ -707,7 +703,6 @@ impl TitleRefresh {
                 title_id: title_id.clone(),
                 added,
                 redated: Vec::new(),
-                wanted: None,
                 unlisted: Vec::new(),
             }],
             failed: Vec::new(),
@@ -760,7 +755,7 @@ pub async fn refresh(
         }
         None => {
             store
-                .call(|connection| want::followed_shows(connection))
+                .call(|connection| want::refreshed_shows(connection))
                 .await?
         }
     };
@@ -794,7 +789,6 @@ pub async fn refresh(
             title_id,
             added: refreshed.added,
             redated: refreshed.redated,
-            wanted: refreshed.wanted,
             unlisted: refreshed.unlisted,
         });
     }

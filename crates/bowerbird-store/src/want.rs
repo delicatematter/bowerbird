@@ -19,8 +19,8 @@ use bowerbird_core::title::comparable;
 use bowerbird_core::{
     AbsoluteNumbers, Announced, Caller, CollectedRelease, Collecting, Event, EventBus, ExternalIds,
     FileNumbering, Kind, LoggedEvent, Missed, Namesakes, NotSearched, Part, PartActivity,
-    PartChange, PartNumber, PartState, Resolution, RunningJob, Scope, Selection, Tag, TagOrigin,
-    Title, Want, WantDetail, WantFacts, WantProgress, WantState, WarningKind, date,
+    PartChange, PartState, Resolution, RunningJob, Scope, Selection, Tag, TagOrigin, Title, Want,
+    WantDetail, WantFacts, WantProgress, WantState, WarningKind, date,
 };
 use bowerbird_rules::{Fit, IndexerPriorities, Profiles, Rank};
 use rusqlite::types::Type;
@@ -400,7 +400,7 @@ pub fn ask_in(
     input: NewWant,
     title_id: Option<TitleId>,
 ) -> Result<Asked, StoreError> {
-    check_scope(input.kind, &input.scope)?;
+    let scope = fitted(input.kind, &input.scope)?;
     let named = Named {
         kind: input.kind,
         name: &input.name,
@@ -421,7 +421,6 @@ pub fn ask_in(
     let mut title = read_title(transaction, &title_id)?;
     title.profile_id = Some(input.profile_id.clone());
     title.never_upgrade = false;
-    title.follow = follows(input.kind, &input.scope);
     title.removed_at = None;
     // Asked (again), perhaps with ids now: the worker tries once more, even on a Title an
     // earlier match left waiting for a pick.
@@ -430,14 +429,14 @@ pub fn ask_in(
     match held_by(transaction, &title_id, None)? {
         Some(id) => {
             let today = date::today();
-            set_scope(transaction, &id, &input.scope, &today)?;
+            set_scope(transaction, &id, &scope, &today)?;
             Ok(Asked {
                 want_id: id,
                 created: false,
             })
         }
         None => {
-            let want = WantRecord::new(title_id, &input.scope, None);
+            let want = WantRecord::new(title_id, &scope, None);
             write_want(transaction, &want)?;
             Ok(Asked {
                 want_id: want.id,
@@ -566,11 +565,6 @@ pub type SetProfileOf = Arc<
         + Sync,
 >;
 
-/// A show with `future` on follows: its newly announced episodes are wanted by themselves.
-fn follows(kind: Kind, scope: &Scope) -> bool {
-    kind.is_show() && scope.future
-}
-
 /// The Want as it is, or as its `want_fulfilled` left it when that is among `logged`.
 fn snapshot(
     connection: &Connection,
@@ -636,7 +630,6 @@ pub fn match_title(
         let own = read_title(&transaction, &want.title.id)?;
         let mut taken = read_title(&transaction, &same)?;
         taken.profile_id = own.profile_id.clone();
-        taken.follow = own.follow;
         taken.removed_at = None;
         taken.never_upgrade = false;
         taken.picked_media_path_id = own
@@ -1020,8 +1013,6 @@ pub struct Refreshed {
     pub added: Vec<PartId>,
     /// Parts whose release dates changed.
     pub redated: Vec<PartId>,
-    /// The Want a followed show got for its new episodes.
-    pub wanted: Option<WantId>,
     /// Parts with a file on disk the metadata does not list; a `parts_unlisted`
     /// Warning names them.
     pub unlisted: Vec<PartId>,
@@ -1030,8 +1021,7 @@ pub struct Refreshed {
 /// Brings a matched Title's name and Parts up to date with its metadata. A renamed Title
 /// keeps its old name as an alias and publishes `title_changed`. A Part the metadata has
 /// and the Title lacks (by season and number) is added as [`Announced::Later`]: its Want's
-/// Scope decides, or without a Want whether the Title is followed. A followed show with no
-/// Want gets one for its new episodes, with the Title's Profile. An existing Part only
+/// Scope decides, and without a Want it is `skipped`. An existing Part only
 /// gets its new release dates, never a new state, since it may be mid-Job or in the
 /// Library. Parts the metadata dropped stay: a file may hold one.
 pub fn refresh_title(
@@ -1051,7 +1041,7 @@ pub fn refresh_title(
 
 /// [`refresh_title`] in the caller's transaction; publish the Events after commit.
 /// `announced` is when Parts the Title lacks became known: [`Announced::Before`] at a first
-/// match, so following a show never fetches its back catalogue.
+/// match, so `future` never takes a show's back catalogue.
 fn refresh_in(
     transaction: &Connection,
     title_id: &TitleId,
@@ -1059,7 +1049,6 @@ fn refresh_in(
     announced: Announced,
     today: &str,
 ) -> Result<(Refreshed, Vec<LoggedEvent>), StoreError> {
-    let title = title(transaction, title_id)?;
     let want = match held_by(transaction, title_id, None)? {
         Some(id) => Some(get(transaction, &id)?),
         None => None,
@@ -1094,16 +1083,17 @@ fn refresh_in(
             },
         )?);
     }
-    let followed = Scope {
+    // No Want: no Scope takes the new Parts.
+    let unwanted = Scope {
         selection: Selection::Chosen {
             seasons: BTreeSet::new(),
             parts: BTreeSet::new(),
         },
-        future: title.follow,
+        future: false,
         specials: false,
     };
-    let scope = want.as_ref().map_or(&followed, |want| &want.scope);
-    let mut refreshed = merge_parts(transaction, title_id, scope, metadata, announced, today)?;
+    let scope = want.as_ref().map_or(&unwanted, |want| &want.scope);
+    let refreshed = merge_parts(transaction, title_id, scope, metadata, announced, today)?;
     let want_id = want.as_ref().map(|want| &want.id);
     logged.extend(warn_unlisted(
         transaction,
@@ -1111,43 +1101,6 @@ fn refresh_in(
         want_id,
         &refreshed.unlisted,
     )?);
-    if want.is_none() && !title.removed {
-        let new = parts(transaction, title_id)?
-            .into_iter()
-            .filter(|part| refreshed.added.contains(&part.id) && part.state != PartState::Skipped);
-        let numbers: BTreeSet<PartNumber> = new
-            .filter_map(|part| {
-                Some(PartNumber {
-                    season: part.season?,
-                    number: part.number?,
-                })
-            })
-            .collect();
-        if !numbers.is_empty() && title.profile_id.is_some() {
-            let scope = Scope {
-                selection: Selection::Chosen {
-                    seasons: BTreeSet::new(),
-                    parts: numbers,
-                },
-                future: true,
-                specials: false,
-            };
-            let record = WantRecord::new(
-                title_id.clone(),
-                &scope,
-                Some(date::timestamp(date::now_seconds())),
-            );
-            write_want(transaction, &record)?;
-            let id = record.id;
-            let want = get(transaction, &id)?;
-            // The followed show wants it, not whoever refreshed.
-            logged.push(event_log::append(
-                transaction,
-                &Event::WantAdded { by: None, want },
-            )?);
-            refreshed.wanted = Some(id);
-        }
-    }
     Ok((refreshed, logged))
 }
 
@@ -1416,15 +1369,13 @@ const ADOPTED_UNMATCHED: &str = concat!(
 );
 
 /// Gives `profile_id` to every matched Title the Library holds that has no Profile and is
-/// not set to never upgrade, and a show `follow`, through [`set_title_in`]; one logged
-/// `title_changed` each, to publish
-/// after commit. An unmatched or `needs_pick` Title is known only by a guessed name, so a
+/// not set to never upgrade, through [`set_title_in`]; one logged `title_changed` each, to
+/// publish after commit. An unmatched or `needs_pick` Title is known only by a guessed name, so a
 /// Release for another film could fit it and replace the person's file: it waits until
 /// matched, and the next scan profiles it.
 pub fn give_adopted_profile(
     transaction: &Connection,
     profile_id: &ProfileId,
-    follow: bool,
 ) -> Result<Vec<LoggedEvent>, StoreError> {
     let ids = {
         let mut statement = transaction.prepare(concat!(
@@ -1439,24 +1390,17 @@ pub fn give_adopted_profile(
     };
     let mut logged = Vec::with_capacity(ids.len());
     for id in ids {
-        let kind = title(transaction, &id)?.kind;
         let change = TitleChange {
             profile_id: Some(profile_id.clone()),
-            follow: Some(follow && kind.is_show()),
             never_upgrade: None,
         };
-        let follows = change.follow == Some(true);
         let title = set_title_in(transaction, &id, &change)?;
-        let mut said = format!("profile none → {profile_id}");
-        if follows {
-            said.push_str(" · follow on");
-        }
         logged.push(event_log::append(
             transaction,
             &Event::TitleChanged {
                 by: None,
                 title,
-                change: said,
+                change: format!("profile none → {profile_id}"),
                 choose_at: None,
             },
         )?);
@@ -1692,9 +1636,10 @@ impl Unlisted {
     }
 }
 
-/// Matched shows still in the Library that are followed or have a matched Want, oldest
-/// first: the ones a refresh looks at.
-pub fn followed_shows(connection: &Connection) -> Result<Vec<Title>, StoreError> {
+/// Matched shows still in the Library with a matched Want. [`fulfil`] deletes a Want only
+/// once its Scope is closed and done, so each has episodes to come or still missing, whose
+/// dates a refresh keeps current. Oldest first: the ones a refresh looks at.
+pub fn refreshed_shows(connection: &Connection) -> Result<Vec<Title>, StoreError> {
     titles_where(
         connection,
         "json_extract(title.body, '$.kind') != ?1
@@ -1702,9 +1647,8 @@ pub fn followed_shows(connection: &Connection) -> Result<Vec<Title>, StoreError>
              OR json_extract(title.body, '$.ids.tvdb_id') IS NOT NULL
              OR json_extract(title.body, '$.ids.imdb_id') IS NOT NULL)
          AND json_extract(title.body, '$.removed_at') IS NULL
-         AND (json_extract(title.body, '$.follow')
-             OR EXISTS (SELECT 1 FROM want WHERE want.title_id = title.id
-                 AND json_extract(want.body, '$.matched_at') IS NOT NULL))
+         AND EXISTS (SELECT 1 FROM want WHERE want.title_id = title.id
+             AND json_extract(want.body, '$.matched_at') IS NOT NULL)
          ORDER BY title.id",
         [Kind::Film.as_str()],
     )
@@ -1743,14 +1687,17 @@ pub enum Commit {
     Apply,
 }
 
-/// A film has one Part, so only `"all"` fits it.
-fn check_scope(kind: Kind, scope: &Scope) -> Result<(), StoreError> {
+/// `scope` as a Want of `kind` keeps it: a film has nothing announced later.
+fn fitted(kind: Kind, scope: &Scope) -> Result<Scope, StoreError> {
     if kind == Kind::Film && scope.selection != Selection::All {
         return Err(StoreError::Conflict(
             "a film is one Part; its selection is \"all\"".into(),
         ));
     }
-    Ok(())
+    Ok(Scope {
+        future: scope.future && kind.is_show(),
+        ..scope.clone()
+    })
 }
 
 /// What a Scope change did, or would do.
@@ -1791,7 +1738,7 @@ impl Rescoped {
 
 /// Sets the Want's Scope and moves its Parts into or out of `skipped`; media files, Jobs
 /// and history stay. Every Part counts as [`Announced::Before`] from now on. A Scope with
-/// nothing missing fulfils the Want.
+/// nothing missing fulfils the Want once it cannot grow.
 pub fn rescope(
     connection: &mut Connection,
     bus: &EventBus,
@@ -1803,17 +1750,10 @@ pub fn rescope(
 ) -> Result<Rescoped, StoreError> {
     let transaction = connection.transaction()?;
     let before = get(&transaction, id)?;
-    check_scope(before.title.kind, &scope)?;
+    let scope = fitted(before.title.kind, &scope)?;
     let (unskipped, skipped) = set_scope(&transaction, id, &scope, today)?;
-    let mut title = read_title(&transaction, &before.title.id)?;
-    title.follow = follows(before.title.kind, &scope);
-    write_title(&transaction, &title)?;
     let want = get(&transaction, id)?;
-    if before.scope == scope
-        && before.title.follow == title.follow
-        && unskipped.is_empty()
-        && skipped.is_empty()
-    {
+    if before.scope == scope && unskipped.is_empty() && skipped.is_empty() {
         // Dropping the transaction rolls it back.
         return Ok(Rescoped {
             want: before,
@@ -1869,6 +1809,7 @@ fn set_scope(
     let mut want = read_want(connection, id)?;
     want.selection = scope.selection.clone();
     want.specials = scope.specials;
+    want.future = Some(scope.future);
     write_want(connection, &want)?;
     if want.matched_at.is_none() {
         return Ok((Vec::new(), Vec::new()));
@@ -1935,7 +1876,7 @@ fn refuse_held(
     )))
 }
 
-/// When the Title's matched Want has nothing missing, deletes it and logs
+/// When the Title's matched Want is done ([`WantProgress::done`]), deletes it and logs
 /// `want_fulfilled` with the Parts it got. Either way a `still_wanted` Warning none of
 /// whose Parts is still waiting closes. Every caller that can complete a Want or move a
 /// Part off waiting calls this in its own transaction.
@@ -1945,11 +1886,12 @@ pub fn fulfil(connection: &Connection, title_id: &TitleId) -> Result<Vec<LoggedE
         return Ok(logged);
     };
     let want = get(connection, &id)?;
-    // #1060: passes whether the Scope is closed once Done is a state, not a deletion.
-    if !want.matched || !want.progress.done(true) {
+    let parts = parts(connection, title_id)?;
+    let closed = want.scope.closed(want.title.status, &parts);
+    if !want.matched || !want.progress.done(closed) {
         return Ok(logged);
     }
-    let got: Vec<Part> = parts(connection, title_id)?
+    let got: Vec<Part> = parts
         .into_iter()
         .filter(|part| part.state == PartState::Available)
         .collect();
@@ -2015,7 +1957,7 @@ fn let_go(
 }
 
 /// Withdraws a Want: it is deleted, nothing more is searched or fetched for it, a running
-/// Job stops, and what is in the Library stays. A show stops being followed.
+/// Job stops, and what is in the Library stays.
 pub fn cancel(
     connection: &mut Connection,
     bus: &EventBus,
@@ -2043,9 +1985,6 @@ pub(crate) fn cancel_in(
         },
     )?];
     logged.extend(let_go(connection, &want.id, &want.title.id)?);
-    let mut title = read_title(connection, &want.title.id)?;
-    title.follow = false;
-    write_title(connection, &title)?;
     Ok(logged)
 }
 
@@ -2072,14 +2011,12 @@ pub fn fulfilled(connection: &Connection, id: &WantId) -> Result<Want, StoreErro
 #[derive(Debug, Clone, Default)]
 pub struct TitleChange {
     pub profile_id: Option<ProfileId>,
-    pub follow: Option<bool>,
     /// `Some(true)` drops the Profile; a `profile_id` clears it too.
     pub never_upgrade: Option<bool>,
 }
 
-/// Changes a Title's Profile or whether it is followed, in the caller's transaction,
-/// logging nothing: the caller logs `title_changed`. Its Want, if any, follows along:
-/// same Profile, and `future` as followed.
+/// Changes a Title's Profile, in the caller's transaction, logging nothing: the caller
+/// logs `title_changed`. Its Want, if any, looks with that Profile.
 pub fn set_title_in(
     transaction: &Connection,
     id: &TitleId,
@@ -2091,11 +2028,6 @@ pub fn set_title_in(
             "{} is removed; want_add brings it back",
             title.name
         )));
-    }
-    if change.follow == Some(true) && !title.kind.is_show() {
-        return Err(StoreError::Conflict(
-            "only a show has new episodes to follow".into(),
-        ));
     }
     let never_upgrade = match (&change.profile_id, change.never_upgrade) {
         (Some(_), _) => false,
@@ -2113,9 +2045,7 @@ pub fn set_title_in(
     } else {
         change.profile_id.clone().or(title.profile_id.clone())
     };
-    // Following wants new episodes, which needs a Profile to look with.
-    let follow = change.follow.unwrap_or(title.follow) && profile_id.is_some();
-    if profile_id.is_none() && (change.never_upgrade.is_none() || change.follow == Some(true)) {
+    if profile_id.is_none() && change.never_upgrade.is_none() {
         return Err(StoreError::Conflict(format!(
             "{} has no Profile; give profile_id",
             title.name
@@ -2123,13 +2053,12 @@ pub fn set_title_in(
     }
     let mut record = read_title(transaction, id)?;
     record.profile_id = profile_id;
-    record.follow = follow;
     record.never_upgrade = never_upgrade;
     write_title(transaction, &record)?;
     Ok(record.title())
 }
 
-/// Takes the Title out of the Library: hidden from lists, no longer followed, and a scan
+/// Takes the Title out of the Library: hidden from lists, no longer refreshed, and a scan
 /// leaves its files alone. Its Want is cancelled. Run in the caller's transaction, which
 /// deletes files when settings permit; the returned Events are logged, to publish after
 /// commit.
@@ -2144,7 +2073,6 @@ pub fn remove_title(
         logged.extend(cancel_in(connection, &want, by)?);
     }
     let mut title = read_title(connection, id)?;
-    title.follow = false;
     title.removed_at = title
         .removed_at
         .or_else(|| Some(date::timestamp(date::now_seconds())));
@@ -3358,13 +3286,13 @@ fn insert_title(connection: &Connection, named: &Named<'_>) -> Result<TitleId, S
         profile_id: None,
         never_upgrade: false,
         picked_media_path_id: None,
-        follow: false,
         removed_at: None,
         needs_pick: false,
         metadata_at: None,
         tags: BTreeMap::new(),
         namesakes: None,
         named_by_folder: false,
+        follow: None,
     };
     // What the Classifier can say from Kind and year alone, before any metadata.
     tag::replace_classified(
@@ -3697,8 +3625,6 @@ pub(crate) struct TitleRecord {
     pub never_upgrade: bool,
     /// The Media path a person picked at want_add; files already in a Media path win over it.
     pub picked_media_path_id: Option<MediaPathId>,
-    /// A show whose newly announced episodes get a Want by themselves.
-    pub follow: bool,
     /// Taken out of the Library; a scan does not take its files in again.
     pub removed_at: Option<String>,
     /// The name matched several Titles and nothing narrowed them: the worker stops trying
@@ -3718,6 +3644,9 @@ pub(crate) struct TitleRecord {
     /// Created from an id in a folder's name ([`title_for_folder_id`]).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub named_by_folder: bool,
+    /// The removed `follow` setting, kept unread so #1062 can move it onto the Want.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub follow: Option<bool>,
 }
 
 impl TitleRecord {
@@ -3739,7 +3668,6 @@ impl TitleRecord {
             aliases: self.aliases.clone(),
             profile_id: self.profile_id.clone(),
             never_upgrade: self.never_upgrade,
-            follow: self.follow,
             removed: self.removed_at.is_some(),
             needs_pick: self.needs_pick,
             tags: self
@@ -3902,14 +3830,17 @@ fn parts_where(
     Ok(records.into_iter().map(|record| record.part).collect())
 }
 
-/// A Want as stored. [`Want`] adds its Title and progress; its Scope's `future` is the
-/// Title's `follow`, its only home.
+/// A Want as stored. [`Want`] adds its Title and progress.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct WantRecord {
     pub id: WantId,
     pub title_id: TitleId,
     pub selection: Selection,
     pub specials: bool,
+    /// The Scope's `future`. `None` in a record written while it lived on the Title as
+    /// `follow`; read as false (#1062: the first start fills it in).
+    #[serde(default)]
+    pub future: Option<bool>,
     /// `None` until a metadata source matches the Title.
     pub matched_at: Option<String>,
     /// When a person last said it is still wanted; the next ask waits from here.
@@ -3924,20 +3855,25 @@ impl WantRecord {
             title_id,
             selection: scope.selection.clone(),
             specials: scope.specials,
+            future: Some(scope.future),
             matched_at,
             kept_at: None,
             added_at: date::timestamp(date::now_seconds()),
         }
     }
 
+    fn scope(&self) -> Scope {
+        Scope {
+            selection: self.selection.clone(),
+            future: self.future.unwrap_or(false),
+            specials: self.specials,
+        }
+    }
+
     fn into_want(self, connection: &Connection, title: &TitleRecord) -> Result<Want, StoreError> {
         let progress = WantProgress::of(activity(connection, &title.id)?.into_values());
         let matched = self.matched_at.is_some();
-        let scope = Scope {
-            selection: self.selection,
-            future: title.follow,
-            specials: self.specials,
-        };
+        let scope = self.scope();
         // #1064: the client Warning, Indexers, Media paths, Profile and stuck Downloads,
         // and each held file's `Judged` in `activity`.
         let facts = WantFacts {
@@ -4092,13 +4028,13 @@ mod tests {
             profile_id: None,
             never_upgrade: false,
             picked_media_path_id: None,
-            follow: false,
             removed_at: None,
             needs_pick: false,
             metadata_at: None,
             tags: BTreeMap::new(),
             namesakes: None,
             named_by_folder: false,
+            follow: None,
         }
     }
 
@@ -4588,7 +4524,6 @@ mod tests {
                 Some(ProfileId::new("hd")),
                 "the Profile stays"
             );
-            assert!(!title.follow, "future was off");
             assert_eq!(
                 states(connection, &title_id),
                 [
@@ -4621,7 +4556,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_followed_show_gets_a_want_for_a_new_episode() {
+    async fn a_new_episode_joins_the_one_want_and_without_one_is_skipped() {
         with_store(|connection| {
             let bus = EventBus::default();
             let want = add(connection, &bus, show(chosen(&[1], &[], true)), "local")?;
@@ -4635,60 +4570,92 @@ mod tests {
                 None,
             )?;
             let title_id = want.title.id.clone();
-            for part in parts(connection, &title_id)? {
-                if part.state == PartState::Missing {
-                    place(connection, &part.id)?;
-                }
-            }
-            assert!(
-                of_title(connection, &title_id)?.is_none(),
-                "waiting for nothing"
-            );
-            assert!(title(connection, &title_id)?.follow);
 
             let mut metadata = show_metadata();
-            let refreshed = refresh_title(connection, &bus, &title_id, &metadata, TODAY)?;
-            assert_eq!(refreshed.wanted, None, "nothing new");
-
             metadata.parts.push(episode(3, 2, "2099-01-08"));
             let refreshed = refresh_title(connection, &bus, &title_id, &metadata, TODAY)?;
-            let wanted = refreshed.wanted.expect("a Want for S03E02");
-            let new = get(connection, &wanted)?;
-            assert!(new.matched);
-            assert_eq!(
-                new.title.profile_id,
-                Some(ProfileId::new("hd")),
-                "the Title's Profile"
-            );
-            assert_eq!(new.scope, chosen(&[], &[(3, 2)], true));
-            assert_eq!(new.progress.unreleased, 1);
-            let s3e2 = parts(connection, &title_id)?
-                .into_iter()
-                .find(|part| part.number == Some(2) && part.season == Some(3))
-                .unwrap();
-            assert_eq!(s3e2.state, PartState::Unreleased);
-            set_part_state(connection, &s3e2.id, PartState::Missing)?;
-            place(connection, &s3e2.id)?;
-            assert!(of_title(connection, &title_id)?.is_none(), "in, so gone");
-
-            let unfollowed = set_title_in(
-                connection,
-                &title_id,
-                &TitleChange {
-                    profile_id: None,
-                    follow: Some(false),
-                    never_upgrade: None,
-                },
-            )?;
-            assert!(!unfollowed.follow);
-            metadata.parts.push(episode(3, 3, "2099-01-15"));
-            let refreshed = refresh_title(connection, &bus, &title_id, &metadata, TODAY)?;
-            assert_eq!(refreshed.wanted, None, "not followed");
             assert_eq!(refreshed.added.len(), 1);
             assert_eq!(
                 part(connection, &refreshed.added[0])?.state,
-                PartState::Skipped
+                PartState::Unreleased
             );
+            let same = of_title(connection, &title_id)?.expect("the Want stays");
+            assert_eq!(same.id, want.id);
+            assert_eq!(same.scope, chosen(&[1], &[], true), "future takes it");
+            assert_eq!(same.progress.unreleased, 1);
+            let wants: u32 =
+                connection.query_row("SELECT COUNT(*) FROM want", [], |row| row.get(0))?;
+            assert_eq!(wants, 1);
+
+            cancel(connection, &bus, &want.id, "local")?;
+            metadata.parts.push(episode(3, 3, "2099-01-15"));
+            let refreshed = refresh_title(connection, &bus, &title_id, &metadata, TODAY)?;
+            assert_eq!(
+                part(connection, &refreshed.added[0])?.state,
+                PartState::Skipped,
+                "no Want"
+            );
+            assert!(of_title(connection, &title_id)?.is_none());
+            Ok(())
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    async fn a_closed_want_waiting_on_an_unreleased_episode_is_still_refreshed() {
+        with_store(|connection| {
+            let bus = EventBus::default();
+            let want = add(
+                connection,
+                &bus,
+                show(chosen(&[], &[(3, 1)], false)),
+                "local",
+            )?;
+            let want = match_title(
+                connection,
+                &bus,
+                &want.id,
+                &show_metadata(),
+                None,
+                TODAY,
+                None,
+            )?;
+            let parts = parts(connection, &want.title.id)?;
+            assert!(want.scope.closed(want.title.status, &parts));
+            assert_eq!(want.progress.unreleased, 1);
+            let shows = refreshed_shows(connection)?;
+            assert_eq!(shows.len(), 1, "its air date can still move");
+            assert_eq!(shows[0].id, want.title.id);
+            Ok(())
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    async fn a_title_body_with_follow_and_a_want_body_without_future_still_read() {
+        with_store(|connection| {
+            let bus = EventBus::default();
+            let want = add(connection, &bus, show(chosen(&[1], &[], true)), "local")?;
+            let title_id = want.title.id.clone();
+            connection.execute(
+                "UPDATE title SET body = json_set(body, '$.follow', json('true')) WHERE id = ?1",
+                [&title_id],
+            )?;
+            connection.execute(
+                "UPDATE want SET body = json_remove(body, '$.future') WHERE id = ?1",
+                [&want.id],
+            )?;
+
+            assert_eq!(read_want(connection, &want.id)?.future, None);
+            assert!(!get(connection, &want.id)?.scope.future, "read as off");
+            let record = read_title(connection, &title_id)?;
+            write_title(connection, &record)?;
+            let follow: String = connection.query_row(
+                "SELECT json_type(body, '$.follow') FROM title WHERE id = ?1",
+                [&title_id],
+                |row| row.get(0),
+            )?;
+            assert_eq!(follow, "true", "a write keeps the key for #1062");
             Ok(())
         })
         .await;
@@ -4955,7 +4922,6 @@ mod tests {
                 ],
                 "the file stays; the rest is no longer wanted, so a running Job stops"
             );
-            assert!(!title(connection, &title_id)?.follow);
             assert!(matches!(
                 cancel(connection, &bus, &want.id, "local"),
                 Err(StoreError::NotFound(_))
@@ -5563,13 +5529,13 @@ mod tests {
             profile_id: None,
             never_upgrade: false,
             picked_media_path_id: None,
-            follow: false,
             removed_at: None,
             needs_pick: false,
             metadata_at: None,
             tags: BTreeMap::new(),
             namesakes: None,
             named_by_folder: false,
+            follow: None,
         };
         let named = |name, year, ids| Named {
             kind: Kind::Film,

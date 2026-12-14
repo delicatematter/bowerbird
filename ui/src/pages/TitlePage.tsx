@@ -44,6 +44,7 @@ import type {
   TitleRemoveOutput,
   TitleSetOutput,
   Job,
+  WantRescopeOutput,
   WantSearchOutput,
   Warning,
 } from "../types";
@@ -140,7 +141,7 @@ export function TitlePage(props: { titleId: string; onTab: (lit: LitTab) => void
   // want_add finds the Title by its ids; without them it is the Match panel's to settle.
   const { tmdb_id, tvdb_id, imdb_id } = title.ids;
   const wantable = !title.needs_pick && (tmdb_id != null || tvdb_id != null || imdb_id != null);
-  const base: Scope = want?.scope ?? { selection: "all", future: title.follow };
+  const base: Scope = want?.scope ?? { selection: "all", future: false };
   const onWant = wantable
     ? (target: { season: number; number?: number }) => setAsking({ scope: scopeAdding(seasons, target, base) })
     : undefined;
@@ -218,6 +219,7 @@ export function TitlePage(props: { titleId: string; onTab: (lit: LitTab) => void
           gone={gone}
           upgrades={upgrades}
           onWant={wantable && !want ? () => setAsking({}) : undefined}
+          onAsk={wantable && !want ? (scope) => setAsking({ scope }) : undefined}
         />
       </header>
 
@@ -481,8 +483,9 @@ function Facts(props: {
   gone: Map<string, string>;
   upgrades: Map<string, Job>;
   onWant?: () => void;
+  onAsk?: (scope: Scope) => void;
 }) {
-  const { summary, want, parts, files, gone, upgrades, onWant } = props;
+  const { summary, want, parts, files, gone, upgrades, onWant, onAsk } = props;
   const { title, downloads } = summary;
   const show = isShow(title.kind);
   const part = show ? undefined : parts[0];
@@ -573,9 +576,9 @@ function Facts(props: {
       </dd>
       {show && (
         <>
-          <dt>Follow</dt>
+          <dt>New episodes</dt>
           <dd>
-            <Follow title={title} />
+            <NewEpisodes want={want} onAsk={onAsk} />
           </dd>
         </>
       )}
@@ -606,19 +609,31 @@ export function MediaPathValue({ title }: { title: Title }) {
   );
 }
 
-function Follow({ title }: { title: Title }) {
+/** The Want's `future`. Without a Want, turning it on asks for one. */
+function NewEpisodes({ want, onAsk }: { want: TitleGetOutput["want"]; onAsk?: (scope: Scope) => void }) {
   const action = useAction();
   const [wanted, setWanted] = useState<boolean>();
+  const future = want?.scope.future ?? false;
   // The box shows the click at once, and the server's value once it answers or refuses.
-  useEffect(() => setWanted(undefined), [title.follow, action.error]);
-  const toggle = (follow: boolean) => {
-    setWanted(follow);
-    action.run(() => call<TitleSetOutput>("title_set", { title_id: title.id, follow }));
+  useEffect(() => setWanted(undefined), [future, action.error]);
+  const toggle = (on: boolean) => {
+    if (!want) {
+      onAsk?.({ selection: { seasons: [], parts: [] }, future: on });
+      return;
+    }
+    setWanted(on);
+    const scope = { ...want.scope, future: on };
+    action.run(() => call<WantRescopeOutput>("want_rescope", { want_id: want.id, scope }));
   };
   return (
     <>
       <label className="check">
-        <Switch on={wanted ?? title.follow} label="Get new episodes" disabled={action.pending} onChange={toggle} />
+        <Switch
+          on={wanted ?? future}
+          label="Get new episodes"
+          disabled={action.pending || (!want && !onAsk)}
+          onChange={toggle}
+        />
         <span>Get new episodes</span>
       </label>
       {action.error && <ErrorBox error={action.error} />}
