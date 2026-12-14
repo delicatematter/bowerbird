@@ -15,8 +15,14 @@
 ### Show numbering as flat fields on the Parsed release
 **Chose:** `seasons`, `numbers`, `absolute_numbers` and `air_date` on `ParsedRelease`, empty for a film; a season pack is seasons with no Part named (`is_season_pack`). One `ShowParser` for every show Kind.
 **Over:** a numbering enum (episodes, pack, daily, absolute), or one parser per Kind.
-**Because:** names mix forms (`S01E05 - 005` is both standard and absolute), so the Matcher should see everything the name says and pick what its Kind trusts. Sonarr keeps only the absolute number there; we keep both on purpose.
+**Because:** names mix forms (`S01E05 - 005` is both standard and absolute), so the Matcher should see everything the name says and pick what its Kind trusts, except that a season and number win (see anime's `S2 - 04` below). Sonarr keeps only the absolute number there; we keep both on purpose.
 **Revisit if:** a Kind needs a reading that contradicts another's on the same name, e.g. `Show EP11` as Part 11 of season 1 rather than absolute 11.
+
+### Anime's `S2 - 04` is season 2, episode 4
+**Chose:** a plain season then a dashed or bracketed number (`Show S2 - 04`, `Show - S02 - 04`, `Show S2 [04]`) gives that Part number, whatever the Title's Numbering. A bare number of three digits or more after the season (`Show S19 873`) stays an Absolute number, and `S19` stays in the title.
+**Over:** Sonarr's reading, `S2` in the title and 4 as the Absolute number.
+**Because:** our Matcher places an anime file by its Absolute number, so Sonarr's reading puts the 4th episode of season 2 on the show's 4th episode overall (#1086).
+**Revisit if:** groups number `S2 - 16` counting across seasons, so files miss their Parts.
 
 ### Unclear numbering is no numbering
 **Chose:** a date that reads two ways (`04-07-2019`) gives no air date; a partial season (`S02 Part 1`, `Vol.2`) keeps its `season_part` and is not a season pack, nor is a lone `OVA` or `Special` (season 0, nothing else).

@@ -297,6 +297,29 @@ mod tests {
         );
     }
 
+    /// #1086: a season in the name beats an Absolute Numbering.
+    #[test]
+    fn an_anime_season_and_number_fill_that_part() {
+        let all_parts: Vec<Part> = (1..=6)
+            .map(|n| part(n, 1, n.try_into().unwrap()))
+            .chain((1..=6).map(|n| part(n + 6, 2, n.try_into().unwrap())))
+            .collect();
+        let files = [
+            file("/dl/b/[Group] Frieren S2 - 04 (1080p).mkv", 100),
+            file("/dl/b/[Group] Frieren S2 - 05 (1080p).mkv", 100),
+        ];
+        let mut anime = title();
+        anime.tags.extend(Tag::new("anime"));
+        assert_eq!(
+            matched_as(&anime, &all_parts, &all_parts, &files),
+            [
+                (10, files[0].path.display().to_string()),
+                (11, files[1].path.display().to_string()),
+            ],
+            "S02E04 and S02E05, not the 4th and 5th overall"
+        );
+    }
+
     #[test]
     fn absolute_numbers_count_only_for_a_show_tagged_anime() {
         let parsed = ShowParser.parse("[SubsPlease] Frieren - 13 (1080p) [ABCD1234].mkv");

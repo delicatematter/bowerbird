@@ -425,12 +425,14 @@ fn seasons(words: &Words<'_>, i: usize) -> Option<Numbering> {
         }
     }
 
-    // Anime's `Show S2 - 19`, `Show S19 873`, `Show S5 [08]`: the season is part of the title.
+    // Anime's `Show S2 - 19` and `Show S5 [08]` count within the season. `Show S19 873` is a
+    // long run's absolute count, so its season stays in the title.
     let plain_season = end == i + 1 && SEASON.is_match(words.text(i)?);
     if plain_season {
         let dashed = words.dash(end);
         let at = end + usize::from(dashed);
-        let absolute = match words.text(at) {
+        let bracketed = words.gap(end - 1).contains('[');
+        let numbered = match words.text(at) {
             Some(t) if dashed && EPISODE_WORD.is_match(t) => {
                 words.text(at + 1).and_then(sequence).map(|n| (n, at + 2))
             }
@@ -438,13 +440,21 @@ fn seasons(words: &Words<'_>, i: usize) -> Option<Numbering> {
                 PART_RUN.captures(t).map(|c| (vec![parse(&c[2])], at + 1))
             }
             Some(t) => sequence(t)
-                .filter(|_| dashed || t.len() >= 3 || words.gap(end - 1).contains('['))
+                .filter(|_| dashed || bracketed)
                 .filter(|_| !words.decimal(at))
                 .map(|n| (n, at + 1)),
             None => None,
         };
-        if let Some((numbers, after)) = absolute {
-            return Some(Numbering::absolute(at, after, numbers));
+        // A range (`S1-2 - 05`) names no one season, so its number stays absolute.
+        match (numbered, &seasons[..]) {
+            (Some((numbers, after)), [season]) => {
+                return Some(Numbering::part(i, after, *season, numbers));
+            }
+            (Some((numbers, after)), _) => return Some(Numbering::absolute(at, after, numbers)),
+            (None, _) => {}
+        }
+        if let Some(numbers) = words.text(at).filter(|t| t.len() >= 3).and_then(sequence) {
+            return Some(Numbering::absolute(at, at + 1, numbers));
         }
     }
 
@@ -669,7 +679,9 @@ fn absolute_around(words: &Words<'_>, found: &mut Numbering) {
         && let Some(numbers) = words.text(at - 1).and_then(sequence)
     {
         let dashed = at >= 2 && words.dash(at - 2);
-        if dashed || (words.anime && words.words[at - 1].text.len() >= 3) {
+        // An undashed number before anime's `S3 - 02` is the title's: `Psycho 100 S3 - 02`.
+        let title_before_season = words.text(found.start).is_some_and(|t| SEASON.is_match(t));
+        if dashed || (words.anime && words.words[at - 1].text.len() >= 3 && !title_before_season) {
             found.absolute_numbers = numbers;
             found.start = at - 1;
             return;
@@ -935,5 +947,57 @@ mod tests {
         // No later dashed number, so the first one stands.
         let titled = ShowParser.parse("Show - 01 Episode Title");
         assert_eq!(titled.absolute_numbers, [1], "{titled:?}");
+    }
+
+    /// #1086: a season before an anime's number counts that number within the season.
+    #[test]
+    fn a_season_before_an_anime_number_keeps_it() {
+        for (name, season) in [
+            ("Frieren S2 - 04.mkv", 2),
+            ("[Group] Frieren S1 - 04 (1080p).mkv", 1),
+            ("[Group] Frieren - S02 - 04 [1080p].mkv", 2),
+            ("[Group] Frieren S2 [04][1080p].mkv", 2),
+            ("[Group] Frieren S2 - EP04 [1080p].mkv", 2),
+            ("[Group] Frieren S2 - Episode 4 (1080p).mkv", 2),
+        ] {
+            let parsed = ShowParser.parse(name);
+            assert_eq!(parsed.title(), Some("Frieren"), "{name}: {parsed:?}");
+            let numbering = (parsed.seasons, parsed.numbers, parsed.absolute_numbers);
+            assert_eq!(numbering, (vec![season], vec![4], vec![]), "{name}");
+        }
+    }
+
+    #[test]
+    fn a_number_without_a_season_stays_absolute() {
+        for (name, title, absolute) in [
+            ("[Group] Frieren - 04 (1080p).mkv", "Frieren", 4),
+            ("[Group] Teams2 - 04 [1080p].mkv", "Teams2", 4),
+            // A bare three-digit number after the season is a long run's count.
+            ("Long Show S19 873", "Long Show S19", 873),
+        ] {
+            let parsed = ShowParser.parse(name);
+            assert_eq!(parsed.title(), Some(title), "{name}: {parsed:?}");
+            let numbering = (parsed.seasons, parsed.numbers, parsed.absolute_numbers);
+            assert_eq!(numbering, (vec![], vec![], vec![absolute]), "{name}");
+        }
+    }
+
+    /// #1086 keeps the absolute number beside a spaced `S01 E05`.
+    #[test]
+    fn a_spaced_season_and_number_keep_the_absolute_beside_them() {
+        for name in ["Show S01 E05 - 005", "Show - 05 - S01 E05"] {
+            let parsed = ShowParser.parse(name);
+            assert_eq!(parsed.title(), Some("Show"), "{name}: {parsed:?}");
+            let numbering = (parsed.seasons, parsed.numbers, parsed.absolute_numbers);
+            assert_eq!(numbering, (vec![1], vec![5], vec![5]), "{name}");
+        }
+    }
+
+    #[test]
+    fn a_season_range_before_a_number_keeps_it_absolute() {
+        let parsed = ShowParser.parse("Show S1-2 - 05");
+        assert_eq!(parsed.title(), Some("Show S1-2"), "{parsed:?}");
+        let numbering = (parsed.seasons, parsed.numbers, parsed.absolute_numbers);
+        assert_eq!(numbering, (vec![], vec![], vec![5]));
     }
 }
