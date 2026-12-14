@@ -152,6 +152,23 @@ fn unlisted(show: &TitleMetadata, on_disk: &[(u32, u32)]) -> Vec<(u32, u32)> {
         .collect()
 }
 
+/// A Near match may lack at most 1 in this many of the episodes on disk, all in seasons
+/// after its last: a source files a newer season under a separate show, while a namesake
+/// lacks far more.
+const MOST_UNLISTED_PER: usize = 50;
+
+/// Whether a Near match lacking `unlisted` is still the show (metadata.md, rule 7).
+fn only_newer_seasons(
+    show: &TitleMetadata,
+    unlisted: &[(u32, u32)],
+    on_disk: &[(u32, u32)],
+) -> bool {
+    !unlisted.is_empty()
+        && unlisted.len() * MOST_UNLISTED_PER <= on_disk.len()
+        && (show.parts.iter().filter_map(|part| part.season).max())
+            .is_some_and(|last| unlisted.iter().all(|&(season, _)| season > last))
+}
+
 /// The one of `agree` whose episodes include every `(season, episode)` in `on_disk`,
 /// looked up one by one. `Ok(None)` when none or several do, or there are too many to
 /// look up. A result the source no longer knows does not fit.
@@ -413,7 +430,10 @@ pub async fn find_adopted(
         },
     };
     let unlisted = unlisted(&matched.metadata, on_disk);
-    if near && let Some((season, episode)) = unlisted.first() {
+    if near
+        && !only_newer_seasons(&matched.metadata, &unlisted, on_disk)
+        && let Some((season, episode)) = unlisted.first()
+    {
         let reason = format!(
             "{}: Near match, lacks {} of {} episodes on disk, S{season:02}E{episode:02} first",
             label(&matched.metadata),
@@ -1283,5 +1303,57 @@ mod tests {
             .unwrap_err();
         assert!(miss.needs_pick, "{miss:?}");
         assert_eq!(miss.candidates.len(), 2);
+    }
+
+    /// Every episode of seasons 1 to `seasons` of `episodes` each, then `extra`.
+    fn episodes(seasons: u32, episodes: u32, extra: &[(u32, u32)]) -> Vec<(u32, u32)> {
+        let listed = (1..=seasons).flat_map(|season| (1..=episodes).map(move |n| (season, n)));
+        listed.chain(extra.iter().copied()).collect()
+    }
+
+    /// #1194: the source files the newest season under a separate show.
+    #[tokio::test]
+    async fn a_near_match_lacking_a_few_episodes_of_a_newer_season_is_taken() {
+        let source = Shows {
+            shows: vec![show("Copper Street (2005)", 2005, 60, 9, 17)],
+            ..Shows::default()
+        };
+        let on_disk = episodes(9, 17, &[(10, 1), (10, 2)]);
+        assert_eq!(on_disk.len(), 155);
+        let matched = adopted_show(&source, "Copper Street", "Copper Street", &on_disk).await;
+        assert_eq!(matched.ok(), Some(60));
+
+        // The same 2 inside the last season it lists: a question.
+        let on_disk = episodes(9, 17, &[(9, 18), (9, 19)]);
+        let miss = adopted_show(&source, "Copper Street", "Copper Street", &on_disk)
+            .await
+            .unwrap_err();
+        assert!(miss.needs_pick, "{miss:?}");
+        assert_eq!(
+            miss.reason,
+            "Copper Street (2005): Near match, lacks 2 of 155 episodes on disk, S09E18 first"
+        );
+
+        // Past 1 in 50: 4 of 155.
+        let on_disk = episodes(9, 17, &[(10, 1), (10, 2), (10, 3), (10, 4)]);
+        let miss = adopted_show(&source, "Copper Street", "Copper Street", &on_disk).await;
+        assert!(miss.is_err_and(|miss| miss.needs_pick));
+    }
+
+    #[tokio::test]
+    async fn a_namesake_listing_fewer_seasons_than_the_files_span_is_a_question() {
+        let source = Shows {
+            shows: vec![show("Copper Street (2027)", 2027, 61, 1, 17)],
+            ..Shows::default()
+        };
+        let on_disk = episodes(9, 17, &[(10, 1), (10, 2)]);
+        let miss = adopted_show(&source, "Copper Street", "Copper Street", &on_disk)
+            .await
+            .unwrap_err();
+        assert!(miss.needs_pick, "{miss:?}");
+        assert_eq!(
+            miss.reason,
+            "Copper Street (2027): Near match, lacks 138 of 155 episodes on disk, S02E01 first"
+        );
     }
 }

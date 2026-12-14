@@ -1,5 +1,5 @@
-//! A made-up Library holding every matching fault two scans of a real one found (#1031,
-//! #1032, #1033, #1042, #1181 to #1184), scanned and matched by the worker. Each folder's
+//! A made-up Library holding every matching fault three scans of a real one found (#1031,
+//! #1032, #1033, #1042, #1181 to #1184, #1194), scanned and matched by the worker. Each folder's
 //! outcome is asserted together, so a change that fixes one by breaking another fails.
 #![allow(
     clippy::unwrap_used,
@@ -17,9 +17,9 @@ use std::sync::Arc;
 use bowerbird_core::id::TitleId;
 use bowerbird_core::plugin::{MetadataSource, PartMetadata, TitleMetadata, TitleQuery};
 use bowerbird_core::title::{comparable, split_qualifier};
-use bowerbird_core::{ErrorKind, ExternalIds, Kind, OperationError, Title};
+use bowerbird_core::{ErrorKind, ExternalIds, Kind, OperationError, Title, WarningKind};
 use bowerbird_engine::Plugins;
-use bowerbird_store::want;
+use bowerbird_store::{want, warning};
 use common::{World, now};
 use futures::future::{self, BoxFuture, FutureExt};
 
@@ -138,6 +138,8 @@ fn catalogue() -> Catalogue {
         show("4 Body Problem", 2024, 20, 1, &[]),
         // #1184: a far-future number is part of the name.
         show("Glass City 2099", 2024, 21, 1, &[]),
+        // #1194: the source files season 8 under a separate show.
+        show("Brass Avenue (2005)", 2005, 24, 7, &[]),
     ])
 }
 
@@ -205,6 +207,25 @@ const LIBRARY: &[(&str, &[&str], Option<u64>)] = &[
     ),
 ];
 
+/// [`LIBRARY`] and #1194's folder: 153 episodes the source lists, and 2 of a season after
+/// its last.
+fn library() -> Vec<(&'static str, Vec<String>, Option<u64>)> {
+    let mut library: Vec<_> = (LIBRARY.iter())
+        .map(|(folder, files, id)| (*folder, files.iter().map(|&f| f.into()).collect(), *id))
+        .collect();
+    let listed = (1..=6).flat_map(|season| (1..=24).map(move |n| (season, n)));
+    let episodes = listed
+        .chain((1..=9).map(|n| (7, n)))
+        .chain([(8, 1), (8, 2)]);
+    let files = episodes
+        .map(|(season, n)| {
+            format!("Season {season:02}/Brass Avenue (2005) - S{season:02}E{n:02}.mkv")
+        })
+        .collect();
+    library.push(("Brass Avenue", files, Some(24)));
+    library
+}
+
 /// The Title holding the file at `path` under the Media path.
 async fn title_at(world: &World, path: String) -> Title {
     world
@@ -225,8 +246,9 @@ async fn title_at(world: &World, path: String) -> Title {
 #[tokio::test]
 async fn every_folder_of_the_library_matches_as_its_case_says() {
     let world = World::new();
-    for (folder, files, _) in LIBRARY {
-        for file in *files {
+    let library = library();
+    for (folder, files, _) in &library {
+        for file in files {
             let path = world.path(format!("films/{folder}/{file}"));
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
             std::fs::write(&path, b"video").unwrap();
@@ -251,14 +273,26 @@ async fn every_folder_of_the_library_matches_as_its_case_says() {
     engine.match_adopted_at(now()).await.unwrap();
 
     let mut outcomes = Vec::new();
-    for (folder, files, _) in LIBRARY {
+    for (folder, files, _) in &library {
         let title = title_at(&world, format!("{folder}/{}", files[0])).await;
         let matched = (!title.needs_pick).then_some(title.ids.tmdb_id).flatten();
         outcomes.push((*folder, matched));
     }
-    let expected: Vec<(&str, Option<u64>)> = LIBRARY
+    let expected: Vec<(&str, Option<u64>)> = library
         .iter()
         .map(|(folder, _, id)| (*folder, *id))
         .collect();
     assert_eq!(outcomes, expected);
+
+    let warnings = world.store.call(|c| warning::list(c)).await.unwrap();
+    let unlisted: Vec<&str> = (warnings.iter())
+        .filter(|w| w.kind == WarningKind::PartsUnlisted)
+        .map(|w| w.message.as_str())
+        .collect();
+    assert_eq!(unlisted.len(), 1, "{unlisted:?}");
+    assert!(
+        unlisted[0].contains("S08E01") && unlisted[0].contains("S08E02"),
+        "#1194: {}",
+        unlisted[0]
+    );
 }

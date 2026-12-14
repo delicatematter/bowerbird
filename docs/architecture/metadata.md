@@ -32,11 +32,11 @@
 4. Only when no result is exact: the name without the source's trailing year or country ("Copper Street (2009)"), or an alias, with the year. A show with no year keeps its suffixed namesakes beside the exact one (#1031).
 5. Only when nothing has the year: a year one off.
 6. Of several from 4 and 5, the only one listing every episode on disk wins, at most 8 looked up; else a question.
-7. One from 4 or 5 is a Near match. For a Title a scan adopted, its files outrank it: a different name they give is searched, and an exact match there wins while another Near match makes a question. A Near match that does not list every episode on disk is a question.
+7. One from 4 or 5 is a Near match. For a Title a scan adopted, its files outrank it: a different name they give is searched, and an exact match there wins while another Near match makes a question. A Near match that does not list every episode on disk is a question, unless those it lacks are at most 1 in 50 of them and all in seasons after its last; they get the `parts_unlisted` Warning.
 8. When nothing agrees, the files' name is searched once under the same list.
 
 **Over:** an alias or suffix as the equal of an exact name; a cap of 3 lookups; taking a Near match the files contradict.
-**Because:** scans found an alias or suffix tying with an exact match (many Titles asked), 4 and many country namesakes never checked (many files), a suffix match beating the files' name (many files on the wrong show), and the many show's many files on its 1975 namesake before #1031. Weaker evidence counts only when stronger is absent, and a wrong Title is worse than a question. A lookup is one call, paced by the Call budget; many covers a show listed in half a dozen countries, and past that the reason says so.
+**Because:** scans found an alias or suffix tying with an exact match (many Titles asked), 4 and many country namesakes never checked (many files), a suffix match beating the files' name (many files on the wrong show), and the many show's many files on its 1975 namesake before #1031. A third scan found a long show asked because the source files its newest season under a separate show (#1194); a namesake from another decade lacks episodes inside its own seasons, or many more. Weaker evidence counts only when stronger is absent, and a wrong Title is worse than a question. A lookup is one call, paced by the Call budget; many covers a show listed in half a dozen countries, and past that the reason says so.
 **Revisit if:** a library shows this list ranking a right result below a wrong one: change the list, not a rule beside it.
 
 ### Show and film tests run on answers recorded from TMDB
