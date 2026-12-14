@@ -4761,11 +4761,13 @@ impl Engine {
     /// may not be mounted.
     /// A plan changes nothing and says what removing would do. In Shadow, deleting refuses
     /// any removal, plan too, whether or not the Title has files.
+    /// An apply given its plan's `deletes_files` refuses when deleting has changed since.
     pub async fn remove_title(
         &self,
         title_id: TitleId,
         commit: want::Commit,
         by: String,
+        shown_deletes: Option<bool>,
     ) -> Result<TitleRemoval, OperationError> {
         let plan = commit == want::Commit::Plan;
         let delete = self.inner.settings.get().delete_removed_files;
@@ -4774,6 +4776,14 @@ impl Engine {
                 OperationError::new(ErrorKind::Conflict, "Shadow deletes no files")
                     .with_hint("turn engine.delete_removed_files off, then remove again"),
             );
+        }
+        if !plan && shown_deletes.is_some_and(|shown| shown != delete) {
+            let now = if delete {
+                "deleting was turned on since the plan; nothing removed"
+            } else {
+                "deleting was turned off since the plan; nothing removed"
+            };
+            return Err(OperationError::new(ErrorKind::Conflict, now).with_hint("remove again"));
         }
         // A plan changes nothing, so it does not scan.
         let files_not_found = if delete {

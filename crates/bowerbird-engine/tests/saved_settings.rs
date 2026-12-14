@@ -70,7 +70,7 @@ async fn delete_removed_files_applies_to_the_next_removal() {
 
     saving.save("engine.delete_removed_files", json!(true));
     engine
-        .remove_title(want.title.id, Commit::Apply, "local".into())
+        .remove_title(want.title.id, Commit::Apply, "local".into(), None)
         .await
         .unwrap();
     assert!(!video.exists());

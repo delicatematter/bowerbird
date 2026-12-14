@@ -750,10 +750,20 @@ function Remove({ title, wanted }: { title: Title; wanted: boolean }) {
   const action = useAction();
   const busy = action.pending;
   const error = action.error;
-  const run = (planOnly: boolean) =>
+  const ask = () =>
+    action.run(() => call<TitleRemoveOutput>("title_remove", { title_id: title.id, plan: true }), confirm.ask);
+  // A refused apply closes the confirm, so "Remove…" plans again.
+  const apply = (shown: TitleRemoveOutput) =>
     action.run(
-      () => call<TitleRemoveOutput>("title_remove", { title_id: title.id, plan: planOnly }),
-      (done) => (planOnly ? confirm.ask(done) : navigate("/")),
+      () =>
+        call<TitleRemoveOutput>("title_remove", {
+          title_id: title.id,
+          deletes_files: shown.deletes_files,
+        }).catch((e: unknown) => {
+          confirm.done();
+          throw e;
+        }),
+      () => navigate("/"),
     );
   return (
     <div className="remove">
@@ -777,12 +787,12 @@ function Remove({ title, wanted }: { title: Title; wanted: boolean }) {
               </ul>
             </>
           )}
-          <button type="button" className="danger" disabled={busy} onClick={() => run(false)}>
+          <button type="button" className="danger" disabled={busy} onClick={() => apply(plan)}>
             {busy ? "Removing…" : plan.deletes_files && plan.files > 0 ? "Remove and delete files" : "Remove"}
           </button>
         </Confirm>
       ) : (
-        <button ref={confirm.opener} type="button" className="danger" disabled={busy} onClick={() => run(true)}>
+        <button ref={confirm.opener} type="button" className="danger" disabled={busy} onClick={ask}>
           Remove…
         </button>
       )}

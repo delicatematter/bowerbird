@@ -429,7 +429,7 @@ async fn a_file_known_under_two_titles_is_never_deleted() {
 
         let removed = lib
             .engine
-            .remove_title(other_title, Commit::Apply, "local".into())
+            .remove_title(other_title, Commit::Apply, "local".into(), None)
             .await
             .unwrap();
         // Nested Media paths delete nothing either (#992).
@@ -559,7 +559,7 @@ async fn removing_a_title_deletes_its_videos_and_nothing_else() {
 
     let plan = lib
         .engine
-        .remove_title(title.clone(), Commit::Plan, "local".into())
+        .remove_title(title.clone(), Commit::Plan, "local".into(), None)
         .await
         .unwrap();
     assert_eq!((plan.files, plan.deletes_files), (1, true));
@@ -568,13 +568,49 @@ async fn removing_a_title_deletes_its_videos_and_nothing_else() {
         "a plan deleted"
     );
     lib.engine
-        .remove_title(title, Commit::Apply, "local".into())
+        .remove_title(title, Commit::Apply, "local".into(), None)
         .await
         .unwrap();
     assert!(!lib.path(format!("films/{OLD_PATH}")).exists());
     for path in beside {
         assert_eq!(read(&lib.path(path)), path.as_bytes(), "{path}");
     }
+}
+
+/// #1384: a plan said the files stay; `delete_removed_files` was then saved on. The apply
+/// carrying that plan deletes nothing and removes nothing; planned again, it deletes.
+#[tokio::test]
+async fn an_apply_refuses_when_deleting_changed_since_its_plan() {
+    const FILM: &str = "Copper Harbor (2019)/Copper Harbor (2019).mkv";
+    let lib = lib(|_| Vec::new(), false);
+    let (engine, saving) = lib.world.saving_engine(Plugins {
+        placer: Arc::new(FilePlacer),
+        ..lib.world.plugins()
+    });
+    let (title, part) = lib.film("Copper Harbor", 2019).await;
+    lib.write(&format!("films/{FILM}"), OLD);
+    lib.row("films", FILM, &part).await;
+    let remove = |commit, shown| engine.remove_title(title.clone(), commit, "local".into(), shown);
+    let plan = remove(Commit::Plan, None).await.unwrap();
+    assert_eq!((plan.files, plan.deletes_files), (1, false));
+
+    saving.save("engine.delete_removed_files", serde_json::json!(true));
+    let refused = remove(Commit::Apply, Some(plan.deletes_files))
+        .await
+        .err()
+        .unwrap();
+    assert!(refused.message.contains("nothing removed"), "{refused:?}");
+    assert_eq!(read(&lib.path(format!("films/{FILM}"))), OLD);
+    let id = title.clone();
+    let kept = lib.store.call(move |c| want::title(c, &id)).await.unwrap();
+    assert!(!kept.removed, "the Title was removed");
+
+    let plan = remove(Commit::Plan, None).await.unwrap();
+    assert!(plan.deletes_files);
+    remove(Commit::Apply, Some(plan.deletes_files))
+        .await
+        .unwrap();
+    assert!(!lib.path(format!("films/{FILM}")).exists());
 }
 
 /// BEHAVIORS.md 1.7, 8.5: by default removing a Title hides it and deletes nothing.
@@ -587,7 +623,7 @@ async fn removing_a_title_keeps_its_files_unless_settings_permit() {
 
     let removed = lib
         .engine
-        .remove_title(title, Commit::Apply, "local".into())
+        .remove_title(title, Commit::Apply, "local".into(), None)
         .await
         .unwrap();
     assert!(!removed.deletes_files);
@@ -609,14 +645,14 @@ async fn removing_a_title_again_changes_nothing() {
 
     let removed = lib
         .engine
-        .remove_title(title.clone(), Commit::Apply, "local".into())
+        .remove_title(title.clone(), Commit::Apply, "local".into(), None)
         .await
         .unwrap();
     assert!(removed.change.as_deref() == Some("removed") && removed.title.removed);
     let logged = events().await.unwrap();
     let again = lib
         .engine
-        .remove_title(title, Commit::Apply, "local".into())
+        .remove_title(title, Commit::Apply, "local".into(), None)
         .await
         .unwrap();
     assert!(again.change.is_none() && again.title.removed);
@@ -633,7 +669,7 @@ async fn removing_a_title_without_deleting_goes_ahead_on_an_empty_media_path() {
 
     let removal = lib
         .engine
-        .remove_title(title, Commit::Apply, "local".into())
+        .remove_title(title, Commit::Apply, "local".into(), None)
         .await
         .unwrap();
     assert_eq!(removal.change.as_deref(), Some("removed"));
@@ -691,7 +727,7 @@ async fn a_download_saved_inside_the_library_is_neither_placed_nor_deleted() {
         }],
     );
     lib.engine
-        .remove_title(arrival, Commit::Apply, "local".into())
+        .remove_title(arrival, Commit::Apply, "local".into(), None)
         .await
         .unwrap();
     lib.engine.tick().await.unwrap();
@@ -741,7 +777,7 @@ async fn a_download_whose_files_bowerbird_cannot_see_keeps_them() {
             }],
         );
         lib.engine
-            .remove_title(title, Commit::Apply, "local".into())
+            .remove_title(title, Commit::Apply, "local".into(), None)
             .await
             .unwrap();
         lib.engine.tick().await.unwrap();
@@ -908,7 +944,7 @@ async fn removing_a_title_deletes_nothing_in_a_media_path_that_now_overlaps_an_o
 
     let removed = lib
         .engine
-        .remove_title(title, Commit::Apply, "local".into())
+        .remove_title(title, Commit::Apply, "local".into(), None)
         .await
         .unwrap();
     assert!(removed.title.removed);
@@ -947,7 +983,7 @@ async fn removing_a_title_follows_no_symlink_out_of_the_media_path() {
     ] {
         let removed = lib
             .engine
-            .remove_title(title, Commit::Apply, "local".into())
+            .remove_title(title, Commit::Apply, "local".into(), None)
             .await
             .unwrap();
         assert!(removed.title.removed);
@@ -1055,7 +1091,7 @@ async fn removing_a_title_from_an_absent_media_path_is_refused() {
         for commit in [Commit::Plan, Commit::Apply] {
             let Err(refused) = lib
                 .engine
-                .remove_title(title.clone(), commit, "local".into())
+                .remove_title(title.clone(), commit, "local".into(), None)
                 .await
             else {
                 panic!("{case}: removed from an absent Media path");
@@ -1105,7 +1141,7 @@ async fn removing_a_title_goes_ahead_beside_an_absent_or_empty_media_path() {
 
     let removal = lib
         .engine
-        .remove_title(title, Commit::Apply, "local".into())
+        .remove_title(title, Commit::Apply, "local".into(), None)
         .await
         .unwrap();
     assert_eq!(removal.change.as_deref(), Some("removed · 1 file deleted"));

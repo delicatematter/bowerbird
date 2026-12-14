@@ -283,7 +283,7 @@ async fn a_removal_deletes_a_moved_file_where_it_is_now() {
     for title in lib.titles.clone() {
         let removal = lib
             .engine
-            .remove_title(title, Commit::Apply, "local".into())
+            .remove_title(title, Commit::Apply, "local".into(), None)
             .await
             .unwrap();
         assert_eq!(
@@ -314,7 +314,12 @@ async fn a_deleted_file_is_upgraded_as_none_and_a_removal_names_it_files_not_fou
         } else {
             let removal = lib
                 .engine
-                .remove_title(lib.titles[which].clone(), Commit::Apply, "local".into())
+                .remove_title(
+                    lib.titles[which].clone(),
+                    Commit::Apply,
+                    "local".into(),
+                    None,
+                )
                 .await
                 .unwrap();
             assert_eq!(

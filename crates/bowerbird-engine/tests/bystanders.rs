@@ -380,7 +380,7 @@ async fn a_scan_an_upgrade_and_a_removal_change_only_their_own_files() {
     lib.upgrade(&severance, "Severance.S01E01").await;
     let removal = lib
         .engine
-        .remove_title(arrival, Commit::Apply, "local".into())
+        .remove_title(arrival, Commit::Apply, "local".into(), None)
         .await
         .unwrap();
     assert_eq!(removal.kept, Vec::<String>::new());

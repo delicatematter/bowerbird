@@ -4760,6 +4760,8 @@ export type TitleRefreshInput = {
 };
 
 export type TitleRemoveInput = {
+  /** The plan's `deletes_files`: the apply refuses when deleting changed since. */
+  deletes_files?: boolean | null;
   /** Say what removing would do, change nothing. */
   plan?: boolean;
   title_id: TitleId;

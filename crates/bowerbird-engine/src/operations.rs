@@ -1436,6 +1436,8 @@ pub struct TitleRemoveInput {
     /// Say what removing would do, change nothing.
     #[serde(default)]
     pub plan: bool,
+    /// The plan's `deletes_files`: the apply refuses when deleting changed since.
+    pub deletes_files: Option<bool>,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -1467,7 +1469,8 @@ impl Operation for TitleRemove {
     const DESCRIPTION: &'static str = "Take a film or show out of the Library: it is hidden \
         from lists, its Want is cancelled, and a scan no longer takes its files in. Its files \
         are deleted only when engine.delete_removed_files is on; otherwise they stay on disk. \
-        Call with plan: true first to tell the person which. With deleting on, it is refused \
+        Call with plan: true first to tell the person which, then apply with the plan's \
+        deletes_files: it refuses if deleting changed since. With deleting on, it is refused \
         in Shadow and while a Media path of its files is empty or unreadable, which may be a \
         drive not mounted. want_add brings it back. On a Title removed already it changes \
         nothing: `change` null.";
@@ -1486,7 +1489,12 @@ impl Operation for TitleRemove {
         };
         let removal = self
             .engine
-            .remove_title(input.title_id, commit, context.caller.to_string())
+            .remove_title(
+                input.title_id,
+                commit,
+                context.caller.to_string(),
+                input.deletes_files,
+            )
             .await?;
         Ok(TitleRemoveOutput {
             title: removal.title,
