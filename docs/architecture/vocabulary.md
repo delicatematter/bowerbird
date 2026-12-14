@@ -103,7 +103,7 @@ One Want per Title, for the Title's whole life: never deleted, never replaced. I
 | Term | Rust | snake_case | Meaning |
 |---|---|---|---|
 | Match | `bowerbird_metadata::find`, `find_for_adopted`, `want::match_adopted`, `want::rematch` | `want_match`, `want_matched`, `title_refresh` | A Metadata source filling in an unmatched Title and adding its Parts, or a person moving a matched Title to another entry. Not the Matcher. |
-| Call budget | `CallBudget`, `EngineSettings::adopted_calls_per_minute` | | The source requests a minute the worker spends matching adopted Titles, counted past the File cache. |
+| Call budget | `CallBudget`, `EngineSettings::adopted_calls` | | How often the worker may ask the source while matching adopted Titles, a Frequency counted past the File cache. |
 | Lookup | `MetadataSource::lookup` | `title_lookup` | Fetching one Title with its Parts from the source by id, storing nothing. |
 | Known | `Known`, `want::KnownTitle` | `known` | A search candidate that is already a Title. |
 | Local search | crate `bowerbird-metadata`, module `local` | `title_search` with `local: true` | What Bowerbird already knows by a name, without asking the source. |

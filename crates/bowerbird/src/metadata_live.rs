@@ -86,7 +86,7 @@ async fn the_source_choice_and_tmdb_apply_at_the_next_call() {
     assert_eq!(sent_keys.lock().unwrap().len(), 2, "TMDB is not asked");
 
     // The adopted cap is the lower of the chosen sources': TMDB's while it serves shows.
-    let keyless = source.calls_per_minute().unwrap();
+    let keyless = source.calls_allowed().unwrap();
     save(
         &saved,
         json!({"metadata.shows": "tmdb", "tmdb.rate_limit": {"calls": "7/m", "burst": 20}}),
@@ -99,7 +99,7 @@ async fn the_source_choice_and_tmdb_apply_at_the_next_call() {
     })
     .await
     .expect("the watcher applies the new limit");
-    assert_eq!(source.calls_per_minute(), Some(7));
+    assert_eq!(source.calls_allowed(), Some("7/m".parse().unwrap()));
     save(&saved, json!({"metadata.shows": "skyhook"}));
-    assert_eq!(source.calls_per_minute(), Some(keyless));
+    assert_eq!(source.calls_allowed(), Some(keyless));
 }

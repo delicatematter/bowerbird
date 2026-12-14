@@ -2,7 +2,7 @@ use std::collections::HashMap;
 
 use bowerbird_cache::{CacheError, Caches};
 use bowerbird_core::plugin::{MetadataSource, MetadataSourceName, TitleMetadata, TitleQuery};
-use bowerbird_core::{ErrorKind, ExternalIds, Kind, OperationError};
+use bowerbird_core::{ErrorKind, ExternalIds, Frequency, Kind, OperationError};
 use bowerbird_http::{HttpClient, MetadataClient, RateLimitKey, SourceKey};
 use bowerbird_secrets::{Plaintext, Secrets};
 use bowerbird_settings::Live;
@@ -278,8 +278,8 @@ impl MetadataSource for Tmdb {
         self.api_key().err()
     }
 
-    fn calls_per_minute(&self) -> Option<u32> {
-        Some(self.client.calls_per_minute())
+    fn calls_allowed(&self) -> Option<Frequency> {
+        Some(self.client.calls_allowed())
     }
 }
 

@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use bowerbird_core::plugin::{MetadataSource, MetadataSourceName, TitleMetadata, TitleQuery};
-use bowerbird_core::{ErrorKind, EventBus, ExternalIds, Kind, OperationError};
+use bowerbird_core::{ErrorKind, EventBus, ExternalIds, Frequency, Kind, OperationError};
 use bowerbird_settings::Live;
 use bowerbird_store::Store;
 use bowerbird_wants::warning;
@@ -74,10 +74,10 @@ impl MetadataSource for Sources {
     }
 
     /// The lower of the two chosen sources'.
-    fn calls_per_minute(&self) -> Option<u32> {
-        let films = self.films().calls_per_minute();
-        let shows = self.shows().calls_per_minute();
-        films.into_iter().chain(shows).min()
+    fn calls_allowed(&self) -> Option<Frequency> {
+        let films = self.films().calls_allowed();
+        let shows = self.shows().calls_allowed();
+        films.into_iter().chain(shows).reduce(Frequency::slower)
     }
 }
 
@@ -179,7 +179,7 @@ impl MetadataSource for Watched {
         self.source.unusable()
     }
 
-    fn calls_per_minute(&self) -> Option<u32> {
-        self.source.calls_per_minute()
+    fn calls_allowed(&self) -> Option<Frequency> {
+        self.source.calls_allowed()
     }
 }

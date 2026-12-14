@@ -5,7 +5,6 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use bowerbird_core::SeedingRule;
 use bowerbird_core::confined;
 use bowerbird_core::id::{
     IndexerId, JobId, MediaFileId, MediaPathId, PartId, ProfileId, ReleaseId, TitleId, WantId,
@@ -17,9 +16,9 @@ use bowerbird_core::plugin::{
     Unchecked, unchecked,
 };
 use bowerbird_core::{
-    ErrorKind, Event, EventBus, Incomplete, Kind, Library, LibraryPath, Mode, NotSearched, Nudge,
-    Numbering, OperationError, Part, PartState, Quality, RefusalCause, Release, Size, Title,
-    TorrentHashes, Want, WarningKind, date,
+    ErrorKind, Event, EventBus, Frequency, Incomplete, Kind, Library, LibraryPath, Mode,
+    NotSearched, Nudge, Numbering, OperationError, Part, PartState, Quality, RefusalCause, Release,
+    SeedingRule, Size, Title, TorrentHashes, Want, WarningKind, date,
 };
 use bowerbird_library::guard::{self, Clearance, Cleared, Guard, Overwrite};
 use bowerbird_library::media_file::Header;
@@ -1250,7 +1249,7 @@ impl Engine {
     /// resumes where it stopped.
     pub async fn match_adopted_at(&self, now: i64) -> Result<(), StoreError> {
         let mut budget = self.inner.adopted_budget.lock().await;
-        budget.set_per_minute(self.adopted_cap());
+        budget.set_calls(self.adopted_cap());
         if !budget.has_room(now) {
             return Ok(());
         }
@@ -1283,10 +1282,10 @@ impl Engine {
     }
 
     /// Below the chosen sources' Rate limits as they stand now: a save may change either.
-    fn adopted_cap(&self) -> u32 {
-        let own = self.inner.settings.get().adopted_calls_per_minute;
-        let source = self.inner.plugins.metadata_source.calls_per_minute();
-        source.map_or(own, |source| own.min(source))
+    fn adopted_cap(&self) -> Frequency {
+        let own = self.inner.settings.get().adopted_calls;
+        let source = self.inner.plugins.metadata_source.calls_allowed();
+        source.map_or(own, |source| own.slower(source))
     }
 
     /// The metadata source calls it took, and how matching went.

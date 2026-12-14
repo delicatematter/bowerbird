@@ -43,6 +43,16 @@ impl Frequency {
     pub fn in_span(self, span: Span) -> u64 {
         u64::from(self.count) * span.seconds() / self.per.seconds().max(1)
     }
+
+    /// Whichever allows fewer in the same Span.
+    pub fn slower(self, other: Self) -> Self {
+        let per_time = |a: Self, b: Self| u128::from(a.count) * u128::from(b.per.seconds());
+        if per_time(other, self) < per_time(self, other) {
+            other
+        } else {
+            self
+        }
+    }
 }
 
 impl fmt::Display for Frequency {
@@ -118,6 +128,14 @@ mod tests {
         assert_eq!(frequency("120/m").in_span(Span::minutes(1)), 120);
         assert_eq!(frequency("600/h").in_span(Span::minutes(1)), 10);
         assert_eq!(frequency("1/h").in_span(Span::minutes(1)), 0);
+    }
+
+    #[test]
+    fn the_slower_has_fewer_in_the_same_time() {
+        let slower = |a: &str, b: &str| frequency(a).slower(frequency(b)).to_string();
+        assert_eq!(slower("100/m", "1/s"), "1/s");
+        assert_eq!(slower("1/s", "100/m"), "1/s");
+        assert_eq!(slower("60/m", "2/s"), "60/m");
     }
 
     #[test]

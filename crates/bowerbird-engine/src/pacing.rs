@@ -3,7 +3,7 @@
 
 use bowerbird_core::id::PartId;
 use bowerbird_core::plugin::ShowStatus;
-use bowerbird_core::{Numbering, Part, PartState};
+use bowerbird_core::{Frequency, Numbering, Part, PartState};
 
 use crate::job::JobState;
 
@@ -242,14 +242,16 @@ impl Pacer {
     }
 }
 
-/// Calls to a service, refilled at `per_minute` up to `burst`: a token bucket. Spending may
+/// Calls to a service, refilled at `calls` up to `burst`: a token bucket. Spending may
 /// overdraw it, since a call's cost is known only after it (a show's seasons); the debt is
 /// waited out before the next.
 #[derive(Debug)]
 pub(crate) struct CallBudget {
-    /// Thousandths of a call gained per second.
-    refill: i64,
-    /// Thousandths of a call.
+    /// Calls gained per `per` seconds; a count of 0 reads as 1, as the HTTP rate limiter
+    /// reads it.
+    count: i64,
+    /// The unit: a call is `per` of them, so a second refills exactly `count`.
+    per: i64,
     burst: i64,
     available: i64,
     /// Unix seconds of the last refill; `None` until first asked, so it starts full.
@@ -257,19 +259,25 @@ pub(crate) struct CallBudget {
 }
 
 impl CallBudget {
-    pub fn new(per_minute: u32, burst: u32) -> Self {
-        let burst = i64::from(burst.max(1)) * 1000;
-        Self {
-            refill: refill(per_minute),
-            burst,
-            available: burst,
+    pub fn new(calls: Frequency, burst: u32) -> Self {
+        let mut budget = Self {
+            count: 1,
+            per: 1,
+            burst: i64::from(burst.max(1)),
+            available: 0,
             at: None,
-        }
+        };
+        budget.set_calls(calls);
+        budget.available = budget.burst * budget.per;
+        budget
     }
 
-    /// From now on it refills at `per_minute`; what it holds stays.
-    pub fn set_per_minute(&mut self, per_minute: u32) {
-        self.refill = refill(per_minute);
+    /// From now on it refills at `calls`; what it holds stays.
+    pub fn set_calls(&mut self, calls: Frequency) {
+        let per = calls.per().as_i64().max(1);
+        self.available = self.available.saturating_mul(per) / self.per;
+        self.count = i64::from(calls.count().max(1));
+        self.per = per;
     }
 
     /// Whether one more call fits at `now`.
@@ -277,21 +285,17 @@ impl CallBudget {
         let elapsed = self.at.map_or(0, |at| now.saturating_sub(at).max(0));
         self.available = self
             .available
-            .saturating_add(elapsed.saturating_mul(self.refill))
-            .min(self.burst);
+            .saturating_add(elapsed.saturating_mul(self.count))
+            .min(self.burst.saturating_mul(self.per));
         self.at = Some(self.at.map_or(now, |at| at.max(now)));
-        self.available >= 1000
+        self.available >= self.per
     }
 
     pub fn spend(&mut self, calls: u32) {
         self.available = self
             .available
-            .saturating_sub(i64::from(calls).saturating_mul(1000));
+            .saturating_sub(i64::from(calls).saturating_mul(self.per));
     }
-}
-
-fn refill(per_minute: u32) -> i64 {
-    (i64::from(per_minute.max(1)) * 1000 / 60).max(1)
 }
 
 #[cfg(test)]
@@ -519,7 +523,7 @@ mod tests {
 
     #[test]
     fn a_call_budget_refills_by_the_minute_and_waits_out_an_overdraw() {
-        let mut budget = CallBudget::new(120, 3);
+        let mut budget = CallBudget::new("120/m".parse().unwrap(), 3);
         let mut spent = 0;
         while budget.has_room(0) {
             budget.spend(1);
@@ -539,14 +543,23 @@ mod tests {
     }
 
     #[test]
-    fn a_lower_rate_refills_slower_and_keeps_what_is_left() {
-        let mut budget = CallBudget::new(120, 3);
+    fn a_slower_frequency_refills_slower_and_keeps_what_is_left() {
+        let mut budget = CallBudget::new("120/m".parse().unwrap(), 3);
         assert!(budget.has_room(0));
         budget.spend(3);
         assert!(budget.has_room(1), "two a second");
-        budget.set_per_minute(30);
+        budget.set_calls("30/m".parse().unwrap());
         budget.spend(2);
         assert!(!budget.has_room(2), "one every two seconds now");
         assert!(budget.has_room(3));
+    }
+
+    #[test]
+    fn a_slow_frequency_is_not_rounded_up() {
+        let mut budget = CallBudget::new("1/h".parse().unwrap(), 1);
+        assert!(budget.has_room(0));
+        budget.spend(1);
+        assert!(!budget.has_room(3599));
+        assert!(budget.has_room(3600));
     }
 }

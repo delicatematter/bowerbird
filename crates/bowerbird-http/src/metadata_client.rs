@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use bowerbird_cache::{CacheError, Caches, FileCache};
 use bowerbird_core::plugin::MetadataSourceName;
-use bowerbird_core::{ErrorKind, OperationError, Span};
+use bowerbird_core::{ErrorKind, Frequency, OperationError};
 use reqwest::{Method, StatusCode, Url};
 use serde::de::DeserializeOwned;
 
@@ -55,10 +55,9 @@ impl MetadataClient {
         self.sent.load(Ordering::Relaxed)
     }
 
-    /// Its Rate limit's calls a minute now.
-    pub fn calls_per_minute(&self) -> u32 {
-        let calls = self.http.rate_limit(&self.key).calls;
-        u32::try_from(calls.in_span(Span::minutes(1))).unwrap_or(u32::MAX)
+    /// Its Rate limit's `calls` now.
+    pub fn calls_allowed(&self) -> Frequency {
+        self.http.rate_limit(&self.key).calls
     }
 
     pub async fn get<T: DeserializeOwned>(

@@ -1,3 +1,4 @@
+use bowerbird_core::{Frequency, Span};
 use bowerbird_settings::SettingsSection;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -21,10 +22,10 @@ pub struct EngineSettings {
     /// matches of new Wants, so many Wants never burst at the Indexers or the metadata source.
     #[serde(skip)]
     pub start_spacing_seconds: u64,
-    /// Constant: metadata source calls a minute spent matching adopted Titles, apart from
-    /// Wants; capped at each round to the source's Rate limit.
+    /// Constant: metadata source calls spent matching adopted Titles, apart from Wants;
+    /// capped at each round to the source's Rate limit.
     #[serde(skip)]
-    pub adopted_calls_per_minute: u32,
+    pub adopted_calls: Frequency,
     /// Also delete the video files when removing a film or show.
     ///
     /// Subtitles, artwork and folders stay. When off, its files stay on disk.
@@ -43,7 +44,7 @@ impl Default for EngineSettings {
             match_interval_minutes: 60,
             match_max_interval_minutes: 24 * 60,
             start_spacing_seconds: 60,
-            adopted_calls_per_minute: 100,
+            adopted_calls: Frequency::new(100, Span::minutes(1)),
             delete_removed_files: false,
             place_unchecked: false,
         }
@@ -67,7 +68,7 @@ impl EngineSettings {
 
     /// A few calls at once at most: the source's own burst is for Wants.
     pub(crate) fn adopted_budget(&self) -> CallBudget {
-        CallBudget::new(self.adopted_calls_per_minute, 10)
+        CallBudget::new(self.adopted_calls, 10)
     }
 }
 

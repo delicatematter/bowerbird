@@ -3,6 +3,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::date;
+use crate::frequency::Frequency;
 use crate::operation::OperationError;
 use crate::tag::Tag;
 use crate::text_enum;
@@ -38,8 +39,8 @@ pub trait MetadataSource: Send + Sync {
         None
     }
 
-    /// Calls a minute its Rate limit allows now; `None` without one.
-    fn calls_per_minute(&self) -> Option<u32> {
+    /// Its Rate limit's `calls` now; `None` without one.
+    fn calls_allowed(&self) -> Option<Frequency> {
         None
     }
 }

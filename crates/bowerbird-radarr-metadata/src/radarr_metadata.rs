@@ -1,6 +1,6 @@
 use bowerbird_cache::{CacheError, Caches};
 use bowerbird_core::plugin::{MetadataSource, MetadataSourceName, TitleMetadata, TitleQuery};
-use bowerbird_core::{ErrorKind, ExternalIds, Kind, OperationError};
+use bowerbird_core::{ErrorKind, ExternalIds, Frequency, Kind, OperationError};
 use bowerbird_http::{HttpClient, MetadataClient};
 use futures::FutureExt as _;
 use futures::future::BoxFuture;
@@ -98,8 +98,8 @@ impl MetadataSource for RadarrMetadata {
         self.client.requests_sent()
     }
 
-    fn calls_per_minute(&self) -> Option<u32> {
-        Some(self.client.calls_per_minute())
+    fn calls_allowed(&self) -> Option<Frequency> {
+        Some(self.client.calls_allowed())
     }
 
     /// `/search` answers the same Movie as `/movie/{id}`.
