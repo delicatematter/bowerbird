@@ -1,0 +1,181 @@
+// The one dialog and the one form page: a list's Add and Edit open one of them, never a form on the list (#1218).
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { createPortal } from "react-dom";
+import { ErrorBox } from "./common";
+import { useDraft } from "./fields";
+import { Link, navigate } from "./router";
+
+type FormProps = {
+  /** What Save reads: "Save", "Add". */
+  submit: string;
+  /** False keeps Save disabled. */
+  ready?: boolean;
+  busy?: boolean;
+  /** Beside Save and Cancel: what refused the whole save. */
+  actions?: ReactNode;
+  onSubmit: () => void;
+  children: ReactNode;
+};
+
+/** Enter in a field submits, as in a form whose focus may be on the form itself; a field that took it first keeps it. */
+function enterSubmits(event: KeyboardEvent<HTMLFormElement>) {
+  const target = event.target as HTMLElement;
+  if (event.key !== "Enter" || event.defaultPrevented || event.nativeEvent.isComposing) return;
+  if (target.closest("button, select, textarea, a")) return;
+  event.preventDefault();
+  event.currentTarget.requestSubmit();
+}
+
+function Buttons(props: FormProps & { onCancel: () => void }) {
+  return (
+    <div className="actions form-actions">
+      <button type="submit" className="primary" disabled={props.busy || props.ready === false}>
+        {props.submit}
+      </button>
+      <button type="button" onClick={props.onCancel}>
+        Cancel
+      </button>
+      {props.actions}
+    </div>
+  );
+}
+
+/**
+ * Over the page: Cancel, Escape and a click beside it close it, asking first when `dirty`; focus
+ * comes back to what opened it. `head` replaces the plain heading.
+ */
+export function Dialog(props: FormProps & { label: string; head?: ReactNode; className?: string; dirty?: boolean; onClose: () => void }) {
+  const form = useRef<HTMLFormElement>(null);
+  // Read while rendering: by the effect, a field's autoFocus has taken it.
+  const [opener] = useState(() => document.activeElement);
+  useEffect(() => {
+    const root = document.documentElement;
+    const overflow = root.style.overflow;
+    root.style.overflow = "hidden";
+    // The page behind takes no focus while it is open.
+    const app = document.getElementById("root");
+    app?.setAttribute("inert", "");
+    if (!form.current?.contains(document.activeElement)) form.current?.focus();
+    return () => {
+      root.style.overflow = overflow;
+      app?.removeAttribute("inert");
+      if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
+    };
+  }, []);
+  const close = () => {
+    if (!props.dirty || window.confirm("Close without saving?")) props.onClose();
+  };
+  // In the body: inside the header's stacking context the backdrop could not cover the page.
+  return createPortal(
+    <div className="dialog-backdrop" onPointerDown={(event) => event.target === event.currentTarget && close()}>
+      <form
+        ref={form}
+        tabIndex={-1}
+        // Our refusals show beside the field; the browser's own would stop Save before them.
+        noValidate
+        className={`dialog${props.className ? ` ${props.className}` : ""}`}
+        role="dialog"
+        aria-modal="true"
+        aria-label={props.label}
+        onKeyDown={(event) => {
+          if (event.key === "Escape" && !event.defaultPrevented) {
+            event.preventDefault();
+            event.stopPropagation();
+            close();
+            return;
+          }
+          enterSubmits(event);
+        }}
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (!props.busy && props.ready !== false) props.onSubmit();
+        }}
+      >
+        {props.head ?? (
+          <div className="dialog-head">
+            <h2>{props.label}</h2>
+          </div>
+        )}
+        <div className="dialog-scroll">{props.children}</div>
+        <Buttons {...props} onCancel={close} />
+      </form>
+    </div>,
+    document.body,
+  );
+}
+
+/** A thing with sections, on its own address: back to its list above the heading, Cancel goes back there. */
+export function FormPage(props: FormProps & { title: ReactNode; side?: ReactNode; back: { to: string; label: string } }) {
+  return (
+    <form
+      className="form-page"
+      noValidate
+      onKeyDown={enterSubmits}
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (!props.busy && props.ready !== false) props.onSubmit();
+      }}
+    >
+      <p className="form-page-back">
+        <Link to={props.back.to}>← {props.back.label}</Link>
+      </p>
+      <div className="page-head">
+        <h1>{props.title}</h1>
+        {props.side}
+      </div>
+      {props.children}
+      <Buttons {...props} onCancel={() => navigate(props.back.to)} />
+    </form>
+  );
+}
+
+/** What refused a Draft's save as a whole, and how many fields it refused. */
+function Refusals() {
+  const draft = useDraft();
+  return (
+    <>
+      {draft.errors.length > 0 && <span className="trouble">{draft.errors.length} not saved</span>}
+      {draft.failed && <ErrorBox error={draft.failed} />}
+    </>
+  );
+}
+
+type DraftForm = Omit<FormProps, "busy" | "actions" | "onSubmit">;
+
+/** A Dialog over a form `DraftProvider`: Save sends its Draft. */
+export function DraftDialog(props: DraftForm & { label: string; dirty?: boolean; onClose: () => void }) {
+  const draft = useDraft();
+  return (
+    <Dialog
+      {...props}
+      dirty={props.dirty ?? draft.changes > 0}
+      ready={props.ready !== false && draft.changes > 0}
+      busy={draft.saving}
+      actions={<Refusals />}
+      onSubmit={draft.save}
+    />
+  );
+}
+
+/** A FormPage over a form `DraftProvider`; leaving it unsaved asks through the Draft's guard. */
+export function DraftPage(props: DraftForm & { title: ReactNode; side?: ReactNode; back: { to: string; label: string } }) {
+  const draft = useDraft();
+  return (
+    <FormPage
+      {...props}
+      ready={props.ready !== false && draft.changes > 0}
+      busy={draft.saving}
+      actions={<Refusals />}
+      onSubmit={draft.save}
+    />
+  );
+}
+
+/** The one way into a list's form, at the list's head. */
+export function AddButton(props: { thing: string; onClick: () => void }) {
+  return (
+    <button type="button" className="primary add-button" onClick={props.onClick}>
+      Add {props.thing}
+    </button>
+  );
+}

@@ -1,11 +1,21 @@
-import { useState, type FormEvent } from "react";
+import { useState } from "react";
 import { call, type OperationError } from "../api";
 import { ErrorBox, Loading, toOperationError, useChoices } from "../common";
+import { navigate } from "../router";
 import type { ProfileCheckOutput, ProfileSummary } from "../types";
 import { countOf, profileWords, qualityLabel } from "../words";
-import { ConfigKind, type Seed } from "./SettingsBlocks";
+import { ConfigItemForm, ConfigList, type Seed } from "./SettingsBlocks";
 
-/** Each Profile as fields, its Levels as rows. Saving a built-in one makes a Config Profile of its id. */
+const PROFILES = "/settings/profiles";
+/** The add page's address; a Profile of that name would hide behind it, so the add form refuses it. */
+const NEW = "new";
+
+/** A Profile has sections, Levels and the Check: it opens on its own page. */
+export const profilePage = (id?: string) => `${PROFILES}/${encodeURIComponent(id ?? NEW)}`;
+
+const seed = (profile: ProfileSummary): Seed => ({ id: profile.id, label: "Built in", item: profile.item });
+
+/** Each Profile as a row. Saving a built-in one makes a Config Profile of its id. */
 export function Profiles() {
   const loaded = useChoices();
   return (
@@ -13,9 +23,10 @@ export function Profiles() {
       {loaded.status === "loading" && <Loading />}
       {loaded.status === "failed" && <ErrorBox error={loaded.error} />}
       {loaded.status === "ready" && (
-        <ConfigKind
+        <ConfigList
           kind="profile"
           page
+          pageOf={profilePage}
           seeds={loaded.value.profiles.filter((profile) => profile.origin === "builtin").map(seed)}
           summary={(id) => {
             const profile = loaded.value.profiles.find((p) => p.id === id);
@@ -31,14 +42,32 @@ export function Profiles() {
               )
             );
           }}
-          extra={(id) => loaded.value.profiles.some((p) => p.id === id) && <Check profile={id} />}
         />
       )}
     </section>
   );
 }
 
-const seed = (profile: ProfileSummary): Seed => ({ id: profile.id, label: "Built in", item: profile.item });
+/** One Profile's page, or the add page at `profilePage()`. */
+export function ProfilePage({ id }: { id: string }) {
+  const loaded = useChoices();
+  if (loaded.status === "loading") return <Loading />;
+  if (loaded.status === "failed") return <ErrorBox error={loaded.error} />;
+  const adding = id === NEW;
+  return (
+    <ConfigItemForm
+      key={id}
+      kind="profile"
+      id={adding ? undefined : id}
+      seeds={loaded.value.profiles.filter((profile) => profile.origin === "builtin").map(seed)}
+      reserved={[NEW]}
+      back={{ to: PROFILES, label: "Profiles" }}
+      onDone={() => navigate(PROFILES)}
+    >
+      {!adding && loaded.value.profiles.some((p) => p.id === id) && <Check profile={id} />}
+    </ConfigItemForm>
+  );
+}
 
 function Check({ profile }: { profile: string }) {
   const [name, setName] = useState("");
@@ -46,8 +75,7 @@ function Check({ profile }: { profile: string }) {
   const [minutes, setMinutes] = useState("");
   const [result, setResult] = useState<ProfileCheckOutput>();
   const [error, setError] = useState<OperationError>();
-  const check = (event: FormEvent) => {
-    event.preventDefault();
+  const check = () => {
     if (!name.trim()) return;
     setError(undefined);
     const input: Record<string, unknown> = { profile_id: profile, release_name: name.trim() };
@@ -62,7 +90,16 @@ function Check({ profile }: { profile: string }) {
   };
   return (
     <>
-      <form className="toolbar" onSubmit={check}>
+      <h2 className="section-title">Check</h2>
+      {/* Inside the Profile's form: Enter here checks, it does not save. */}
+      <div
+        className="toolbar"
+        onKeyDown={(event) => {
+          if (event.key !== "Enter") return;
+          event.preventDefault();
+          check();
+        }}
+      >
         <input
           type="search"
           placeholder="Release name"
@@ -87,10 +124,10 @@ function Check({ profile }: { profile: string }) {
           value={minutes}
           onChange={(event) => setMinutes(event.target.value)}
         />
-        <button type="submit" disabled={!name.trim()}>
+        <button type="button" disabled={!name.trim()} onClick={check}>
           Check
         </button>
-      </form>
+      </div>
       {error && <ErrorBox error={error} />}
       {result && (
         <div className="check-result">

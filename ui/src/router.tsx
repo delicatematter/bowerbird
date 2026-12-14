@@ -21,8 +21,11 @@ window.addEventListener("popstate", (event) => {
   shown = location.pathname + location.search;
 });
 
-export function setLeaveGuard(guard: (() => boolean) | null) {
+/** Returns the guard it replaced, so a form inside a page can put the page's back. */
+export function setLeaveGuard(guard: (() => boolean) | null): (() => boolean) | null {
+  const before = leaving;
   leaving = guard;
+  return before;
 }
 
 export function navigate(to: string) {

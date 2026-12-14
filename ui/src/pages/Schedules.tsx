@@ -1,8 +1,9 @@
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { call } from "../api";
 import { ErrorBox, Loading, useAction, useLoad } from "../common";
+import { Dialog } from "../form";
 import { type LiveMessage, useNow } from "../live";
-import type { Schedule, ScheduleListOutput, Span } from "../types";
+import type { Schedule, ScheduleListOutput } from "../types";
 import { SCHEDULE_WORDS, shortTimeLabel, spanError, spanSeconds, timeLabel } from "../words";
 import { Help } from "../help";
 import { Switch } from "../switch";
@@ -47,30 +48,22 @@ export function Schedules() {
 }
 
 function Row({ schedule }: { schedule: Schedule }) {
-  const set = useAction();
   const run = useAction();
-  const [saved, setSaved] = useState(false);
+  const [editing, setEditing] = useState(false);
   const last = schedule.runs[0];
   const running = schedule.running_since !== null || run.pending;
-  // Nothing is disabled while saving: disabling the focused control drops keyboard focus.
-  const change = (input: { on?: boolean; when?: Span }) => {
-    setSaved(false);
-    set.run(() => call("schedule_set", { schedule_id: schedule.id, ...input }), () => setSaved(true));
-  };
+  const name = SCHEDULE_WORDS[schedule.name];
   return (
     <tr data-schedule={schedule.name}>
-      <td className="nowrap">
-        {SCHEDULE_WORDS[schedule.name]}
-        <Help text={schedule.description} about={SCHEDULE_WORDS[schedule.name]} />
+      <td className="nowrap row-name">
+        {name}
+        <Help text={schedule.description} about={name} />
       </td>
-      <td>
-        <Switch on={schedule.on} label={`${SCHEDULE_WORDS[schedule.name]} on`} onChange={(on) => change({ on })} />
+      <td data-label="On">
+        <span className={schedule.on ? "pill" : "pill pill-off"}>{schedule.on ? "on" : "off"}</span>
       </td>
-      <td>
-        <WhenEditor when={schedule.when} pending={set.pending} onSave={(when) => change({ when })}>
-          {set.pending ? <span className="muted">Saving…</span> : saved && <span className="muted">Saved</span>}
-        </WhenEditor>
-        {set.error && <ErrorBox error={set.error} />}
+      <td className="nowrap" data-label="Every">
+        {schedule.when}
       </td>
       <td className="muted" data-label="Last run">
         {running ? (
@@ -87,22 +80,76 @@ function Row({ schedule }: { schedule: Schedule }) {
       <td className="muted nowrap" data-label="Next run">
         {schedule.next_run_at ? <At at={schedule.next_run_at} /> : "off"}
       </td>
-      <td className="nowrap run">
-        <button
-          type="button"
-          disabled={running}
-          onClick={() => run.run(() => call("schedule_run", { schedule_id: schedule.id }))}
-        >
+      <td className="nowrap row-actions">
+        <button type="button" aria-label={`Edit ${name}`} onClick={() => setEditing(true)}>
+          Edit
+        </button>
+        <button type="button" disabled={running} onClick={() => run.run(() => call("schedule_run", { schedule_id: schedule.id }))}>
           Run now
         </button>
         {run.error && <ErrorBox error={run.error} />}
       </td>
+      {editing && <ScheduleDialog schedule={schedule} onClose={() => setEditing(false)} />}
     </tr>
   );
 }
 
+/** On or off and how often, saved together. */
+function ScheduleDialog({ schedule, onClose }: { schedule: Schedule; onClose: () => void }) {
+  const set = useAction();
+  const [on, setOn] = useState(schedule.on);
+  const [every, setEvery] = useState(schedule.when);
+  const [error, setError] = useState<string>();
+  const name = SCHEDULE_WORDS[schedule.name];
+  const when = every.trim();
+  const dirty = on !== schedule.on || when !== schedule.when;
+  const save = () => {
+    const wrong = everyError(when);
+    setError(wrong);
+    if (wrong) return;
+    set.run(() => call("schedule_set", { schedule_id: schedule.id, on, when }), onClose);
+  };
+  return (
+    <Dialog
+      label={name}
+      submit="Save"
+      dirty={dirty}
+      ready={dirty}
+      busy={set.pending}
+      actions={set.error && <ErrorBox error={set.error} />}
+      onSubmit={save}
+      onClose={onClose}
+    >
+      <div className="field" data-key="on">
+        <span className="field-key">
+          <code>on</code>
+        </span>
+        <div className="field-value">
+          <Switch on={on} label={`${name} on`} onChange={setOn} />
+        </div>
+      </div>
+      <div className={`field${error ? " invalid" : ""}`} data-key="when">
+        <span className="field-key">
+          <code>when</code>
+        </span>
+        <div className="field-value when-editor">
+          <EveryInput
+            every={every}
+            invalid={error !== undefined}
+            onEvery={(next) => {
+              setEvery(next);
+              setError(undefined);
+            }}
+          />
+          {error && <span className="field-error">{error}</span>}
+        </div>
+      </div>
+    </Dialog>
+  );
+}
+
 /** A Schedule's `when`, like `6h`. */
-export function EveryInput(props: { every: string; onEvery: (every: string) => void; onBlur?: () => void; invalid?: boolean }) {
+export function EveryInput(props: { every: string; onEvery: (every: string) => void; invalid?: boolean }) {
   return (
     <input
       type="text"
@@ -113,7 +160,6 @@ export function EveryInput(props: { every: string; onEvery: (every: string) => v
       spellCheck={false}
       value={props.every}
       onChange={(event) => props.onEvery(event.target.value)}
-      onBlur={props.onBlur}
     />
   );
 }
@@ -135,45 +181,3 @@ function At({ at }: { at: string }) {
   );
 }
 
-/** Edited in place: saves on Enter or when the field is left. */
-function WhenEditor(props: { when: Span; pending: boolean; onSave: (when: Span) => void; children?: ReactNode }) {
-  const { when } = props;
-  const [typed, setTyped] = useState(when);
-  const [error, setError] = useState<string>();
-  // Enter, then leaving the field, would send the same change twice.
-  const sent = useRef<Span | undefined>(undefined);
-  // A live `schedule_changed` may move `props.when` under the field.
-  useEffect(() => {
-    setTyped(when);
-    setError(undefined);
-  }, [when]);
-  const save = () => {
-    const next = typed.trim();
-    const wrong = everyError(next);
-    setError(wrong);
-    if (wrong || next === when) return;
-    if (props.pending && sent.current === next) return;
-    sent.current = next;
-    props.onSave(next);
-  };
-  return (
-    <form
-      className="when-editor"
-      onSubmit={(event) => {
-        event.preventDefault();
-        save();
-      }}
-    >
-      <EveryInput
-        every={typed}
-        invalid={error !== undefined}
-        onEvery={(next) => {
-          setTyped(next);
-          setError(undefined);
-        }}
-        onBlur={save}
-      />
-      {error ? <span className="field-error">{error}</span> : props.children}
-    </form>
-  );
-}

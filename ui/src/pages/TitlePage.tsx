@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { call } from "../api";
 import {
   DownloadBar,
@@ -20,6 +20,7 @@ import {
   type Loaded,
 } from "../common";
 import { Confirm, useConfirm } from "../confirm";
+import { Dialog } from "../form";
 import { type LiveMessage, liveDownload, named, rereadsTitle, useNow } from "../live";
 import { Link, navigate } from "../router";
 import { AddDialog, SearchLink, addWant, type Pick } from "../search";
@@ -445,14 +446,16 @@ function TagEditor({ title }: { title: Title }) {
   useEffect(() => {
     if (action.error) setRemoving([]);
   }, [action.error]);
-  const add = (event: FormEvent) => {
-    event.preventDefault();
+  const [adding, setAdding] = useState(false);
+  const adder = useAction();
+  const close = () => {
+    setAdding(false);
+    setTyped("");
+    adder.clear();
+  };
+  const add = () => {
     const tag = typed.trim();
-    if (!tag) return;
-    action.run(
-      () => call<Title>("tag_add", { title_id: title.id, tag }),
-      () => setTyped(""),
-    );
+    if (tag) adder.run(() => call<Title>("tag_add", { title_id: title.id, tag }), close);
   };
   const origins = useLoad(
     `tag_list:${title.id}:${title.tags.join(",")}`,
@@ -487,13 +490,31 @@ function TagEditor({ title }: { title: Title }) {
           <Tags tags={added} onRemove={remove} pending={removing} help={help} />
         </div>
       )}
-      <form className="toolbar" onSubmit={add}>
-        <input placeholder="Add a tag" value={typed} onChange={(event) => setTyped(event.target.value)} />
-        <button type="submit" disabled={!typed.trim() || action.pending}>
-          Add
-        </button>
-      </form>
+      <button type="button" onClick={() => setAdding(true)}>
+        Add tag
+      </button>
       {action.error && <ErrorBox error={action.error} />}
+      {adding && (
+        <Dialog
+          label="Add tag"
+          submit="Add"
+          dirty={typed !== ""}
+          ready={typed.trim() !== ""}
+          busy={adder.pending}
+          actions={adder.error && <ErrorBox error={adder.error} />}
+          onSubmit={add}
+          onClose={close}
+        >
+          <div className="field" data-key="tag">
+            <label className="field-key" htmlFor="new-tag">
+              <code>tag</code>
+            </label>
+            <div className="field-value">
+              <input id="new-tag" autoFocus required value={typed} onChange={(event) => setTyped(event.target.value)} />
+            </div>
+          </div>
+        </Dialog>
+      )}
     </div>
   );
 }

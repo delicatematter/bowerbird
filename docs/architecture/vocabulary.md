@@ -474,7 +474,8 @@ The Sonarr and Radarr Shadow runs beside. Crate `bowerbird-compare`; the engine 
 | Saved settings | `SavedSettings`, `SETTINGS_FILE`, `Event::SettingsSaved`, `Exit::Restart` | `settings_get`, `settings_save`, `settings.yaml`, `settings_saved`, `restarting` | Settings, Config and Secrets changed through `settings_save`. |
 | Unknown key | `Effective::unknown`, `drop_unknown` | | A key in a file no Field names: warned of and dropped. |
 | Field | `Field`, `Shape`, `fields_of` | `fields`, `shape`, `locked`, `description`, `x-order` | One key of a settings section or Config kind as an input sees it. |
-| Draft | `DraftProvider`, `useDraft` (UI) | | A Settings subpage's unsaved edits. |
+| Draft | `DraftProvider`, `useDraft` (UI) | | A Settings subpage's, or one list item's form's, unsaved edits. |
+| Item form | `Dialog`, `DraftDialog`, `FormPage`, `DraftPage` (UI) | `/settings/profiles/<id>` | What a list's Add and Edit open: a dialog for a few fields, or a page for a thing with sections; never a form on the list. |
 | Store | `Store` | `store` | The one SQLite file holding state and the event log. |
 | Tables | `Tables`, `TABLES` | `tables.sql` | One area's `CREATE ... IF NOT EXISTS` statements, run at every open. |
 | Document | | `body` | A table whose row is an id, a few fixed columns and `body`, its Record as JSON. |

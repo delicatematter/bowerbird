@@ -5,6 +5,7 @@ import { ErrorBox, Loading, NotFound, forgetLoaded, toOperationError, useLoad } 
 import { startLive, useLiveDown } from "./live";
 import { Activity } from "./pages/Activity";
 import { Library } from "./pages/Library";
+import { ProfilePage } from "./pages/Profiles";
 import { AUTHORIZE_PAGE, ChooseName, Consent, SETUP_PAGE, Setup, SignIn } from "./pages/SignIn";
 import { TitlePage, type LitTab } from "./pages/TitlePage";
 import { WantPage } from "./pages/WantPage";
@@ -189,6 +190,8 @@ function Page(props: {
   if (settings && isSettingsPage(settings)) return <SettingsSubpage page={settings} user={user} onChanged={onChanged} />;
   const warning = /^\/settings\/warnings\/(warning_[0-9A-Za-z]+)$/.exec(path);
   if (warning?.[1]) return <WarningPage key={warning[1]} warningId={warning[1]} />;
+  const profile = /^\/settings\/profiles\/([^/]+)$/.exec(path)?.[1];
+  if (profile) return <ProfilePage id={decodeURIComponent(profile)} />;
   const title = /^\/titles\/(title_[0-9A-Za-z]+)$/.exec(path);
   if (title?.[1]) return <TitlePage key={title[1]} titleId={title[1]} onTab={onTitleTab} />;
   const want = /^\/wants\/(want_[0-9A-Za-z]+)$/.exec(path);

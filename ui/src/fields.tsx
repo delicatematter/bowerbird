@@ -65,6 +65,11 @@ type Draft = {
   setSecret: (name: string, value: string | undefined) => void;
   /** A Secret a field stopped naming: removed after Save unless something still names it. */
   forgetSecret: (name: string) => void;
+  changes: number;
+  saving: boolean;
+  /** A save that failed as a whole, not by field. */
+  failed?: OperationError;
+  save: () => void;
 };
 
 const DraftContext = createContext<Draft | null>(null);
@@ -87,8 +92,11 @@ async function restarted(): Promise<void> {
   throw new Error("Restart failed");
 }
 
-/** Holds one page's edits, and its Save buttons at the top right and at the bottom. */
-export function DraftProvider({ children }: { children: ReactNode }) {
+/**
+ * Holds one page's edits, and its Save buttons at the top right and at the bottom. With `onSaved` it holds one form's
+ * edits instead: the form draws its own Save (`DraftDialog`, `DraftPage`), and `onSaved` follows a save nothing refused.
+ */
+export function DraftProvider({ children, onSaved }: { children: ReactNode; onSaved?: () => void }) {
   const [settings, setSettings] = useState<Record<string, unknown>>({});
   const [items, setItems] = useState<Record<string, ItemDraft>>({});
   const [secrets, setSecrets] = useState<Record<string, string>>({});
@@ -97,18 +105,24 @@ export function DraftProvider({ children }: { children: ReactNode }) {
   const [saving, setSaving] = useState(false);
   const [failed, setFailed] = useState<OperationError>();
   const [restarting, setRestarting] = useState(false);
+  const [done, setDone] = useState(0);
   const changes = Object.keys(settings).length + Object.keys(items).length + Object.keys(secrets).length;
 
   useEffect(() => {
     if (changes === 0) return;
     const unload = (event: BeforeUnloadEvent) => event.preventDefault();
     window.addEventListener("beforeunload", unload);
-    setLeaveGuard(() => window.confirm(LEAVE));
+    const before = setLeaveGuard(() => window.confirm(LEAVE));
     return () => {
       window.removeEventListener("beforeunload", unload);
-      setLeaveGuard(null);
+      setLeaveGuard(before);
     };
   }, [changes]);
+
+  // After the guard above is gone, so leaving a saved form does not ask.
+  useEffect(() => {
+    if (done > 0) onSaved?.();
+  }, [done]);
 
   // An error is about the value it was given: a new one, or a reset, drops it.
   const near = (a: string, b: string) => a === b || a.startsWith(`${b}.`) || b.startsWith(`${a}.`);
@@ -180,6 +194,7 @@ export function DraftProvider({ children }: { children: ReactNode }) {
         setItems({});
         setSecrets({});
         setForgotten([]);
+        setDone((n) => n + 1);
         announceChange();
         if (saved.restarting) setRestarting(true);
         const applied = saved.restarting ? restarted().finally(() => setRestarting(false)) : Promise.resolve();
@@ -219,14 +234,20 @@ export function DraftProvider({ children }: { children: ReactNode }) {
   };
 
   return (
-    <DraftContext.Provider value={{ settings, items, secrets, errors, setSetting, setItem, setSecret, forgetSecret }}>
-      <div className="draft" onKeyDown={enter}>
-        {bar("top")}
-        {failed && <ErrorBox error={failed} />}
-        {children}
-        {errors.length > 0 && <p className="trouble">{errors.length} not saved</p>}
-        {bar("bottom")}
-      </div>
+    <DraftContext.Provider
+      value={{ settings, items, secrets, errors, setSetting, setItem, setSecret, forgetSecret, changes, saving, failed, save }}
+    >
+      {onSaved ? (
+        children
+      ) : (
+        <div className="draft" onKeyDown={enter}>
+          {bar("top")}
+          {failed && <ErrorBox error={failed} />}
+          {children}
+          {errors.length > 0 && <p className="trouble">{errors.length} not saved</p>}
+          {bar("bottom")}
+        </div>
+      )}
     </DraftContext.Provider>
   );
 }
@@ -683,7 +704,7 @@ function ListInput(props: {
   }
   const set = (index: number, next: unknown) => props.onChange(items.map((old, i) => (i === index ? next : old)));
   const remove = (index: number) => props.onChange(items.filter((_, i) => i !== index));
-  const add = <AddButton label={props.label} disabled={props.disabled} onAdd={() => props.onChange([...items, defaults(item)])} />;
+  const add = <AddEntryButton label={props.label} disabled={props.disabled} onAdd={() => props.onChange([...items, defaults(item)])} />;
   if (item.shape === "group") {
     return (
       <div className="table-scroll" role="group" aria-label={props.label} aria-describedby={props.describedBy}>
@@ -878,7 +899,7 @@ export function AddBox(props: {
   );
 }
 
-function AddButton(props: { label: string; disabled: boolean; onAdd: () => void }) {
+function AddEntryButton(props: { label: string; disabled: boolean; onAdd: () => void }) {
   return (
     <button type="button" aria-label={`Add to ${props.label}`} disabled={props.disabled} onClick={props.onAdd}>
       Add

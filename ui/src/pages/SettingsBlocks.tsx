@@ -1,13 +1,15 @@
 // What a Settings subpage edits of Config and the settings: only the keys and Config kinds
 // `settings-homes.json` gives it, each drawn from its Field.
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { call } from "../api";
+import { ApiError, call, type OperationError } from "../api";
 import { Confirm, useConfirm } from "../confirm";
-import { Empty, ErrorBox, Loading, useLibraryConfig, useLoad, useMediaPaths } from "../common";
-import { MediaPathForm, ruleWords, type NewMediaPath } from "../media-path-form";
-import { RULE_KINDS, catchAlls, moved, ruleOf, tagSuggestions, type RuleKind } from "../placement-rules";
-import { useLocation } from "../router";
-import { AddBox, FieldEditor, HelpMark, SecretNamesUnder, defaults, useDraft, type Access } from "../fields";
+import { Empty, ErrorBox, Loading, announceChange, toOperationError, useAction, useLibraryConfig, useLoad, useMediaPaths } from "../common";
+import { ruleWords } from "../media-path-form";
+import { DEFAULT_TAKES, rulesOf } from "../media-path-takes";
+import { RULE_KINDS, catchAlls, moved, put, ruleOf, tagSuggestions, type RuleKind } from "../placement-rules";
+import { Link, navigate, useLocation } from "../router";
+import { AddBox, DraftProvider, FieldEditor, HelpMark, SecretNamesUnder, defaults, same, useDraft, type Access } from "../fields";
+import { AddButton, DraftDialog, DraftPage } from "../form";
 import { at, withAt } from "../tree";
 import type { LiveMessage } from "../live";
 import HOMES from "../settings-homes.json";
@@ -19,10 +21,19 @@ import type {
   Item,
   MediaPathStatus,
   PlacementRule,
-  SaveFieldError,
   SettingsGetOutput,
+  SettingsSaveOutput,
 } from "../types";
-import { PLACEMENT_METHOD_LABEL, PLACEMENT_METHOD_WORDS, configKindMany, configKindOne, countOf, groupWords, kindWord } from "../words";
+import {
+  PLACEMENT_METHOD_LABEL,
+  PLACEMENT_METHOD_WORDS,
+  configItemWords,
+  configKindMany,
+  configKindOne,
+  countOf,
+  groupWords,
+  kindWord,
+} from "../words";
 import { Help } from "../help";
 
 export type SettingsPage = keyof typeof HOMES;
@@ -98,13 +109,11 @@ function Values({ page }: { page: SettingsPage }) {
   );
 }
 
-/** The Config items of `page`'s kinds, each a set of fields. */
+/** The Config items of `page`'s kinds: the one Library item as its fields, every other kind as rows. */
 export function ConfigItems({ page }: { page: SettingsPage }) {
   return (
     <>
-      {HOMES[page].config.map((kind) => (
-        <ConfigKind key={kind} kind={kind} />
-      ))}
+      {HOMES[page].config.map((kind) => (kind === LIBRARY ? <ConfigKind key={kind} kind={kind} /> : <ConfigList key={kind} kind={kind} />))}
     </>
   );
 }
@@ -116,7 +125,8 @@ const mapping = (value: unknown) =>
   value !== null && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined;
 
 /** The Library item's `media_paths`, in order. */
-const mediaPathList = (value: unknown) => (Array.isArray(value) ? value.filter((entry) => mapping(entry) !== undefined) : undefined);
+const mediaPathList = (value: unknown) =>
+  Array.isArray(value) ? (value.filter((entry) => mapping(entry) !== undefined) as Record<string, unknown>[]) : undefined;
 
 const idOf = (mediaPath: unknown) => {
   const id = at(mediaPath, "id");
@@ -126,18 +136,34 @@ const idOf = (mediaPath: unknown) => {
 /** A built-in item a Config item of the same id would replace, such as a built-in Profile. */
 export type Seed = { id: string; item: unknown; label: string };
 
+/** A new item of `fields`: each key with a default, or one it needs. */
+function blank(fields: Field[]): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const field of fields) {
+    const value = defaults(field);
+    if (value !== null || field.required) out[field.key] = value;
+  }
+  return out;
+}
+
+/** Config items saved at once, without the page's Draft; a refusal throws its words. */
+async function saveItems(config: { kind: string; id: string; item: unknown }[]): Promise<void> {
+  const saved = await call<SettingsSaveOutput>("settings_save", { values: {}, reset: [], config, secrets: {} });
+  if (saved.errors.length > 0) {
+    throw new ApiError({ kind: "invalid_input", message: saved.errors.map((error) => error.message).join("; ") });
+  }
+}
+
 /**
- * Every item of `kind`, editable, with a way to add one; `summary` goes beside each saved item's name, `extra` under
- * it, `state` beside each one on disk, and then no `ignored` pill. `inForce` is what an unset field holds.
- * `page`: the kind is its page, so its label is the page heading, with `count` and Add beside it, not a second heading.
+ * Every item of `kind` as open fields, with a way to add one, for the one Library item and the Trackers tab
+ * (#1229: the Tracker list and page replace it there). `state` goes beside each item on disk, and then no `ignored`
+ * pill; `inForce` is what an unset field holds. `page`: the kind is its page, so its label is the page heading, with
+ * `count` and Add beside it.
  */
 export function ConfigKind(props: {
   kind: string;
   page?: boolean;
   count?: ReactNode;
-  seeds?: Seed[];
-  summary?: (id: string) => ReactNode;
-  extra?: (id: string) => ReactNode;
   state?: (id: string) => ReactNode;
   inForce?: (id: string, item: unknown, field: Field) => ReactNode;
 }) {
@@ -164,26 +190,17 @@ export function ConfigKind(props: {
   const found = list.value.kinds[0];
   const folder = found?.folder ?? kind;
   const onDisk = new Map((found?.items ?? []).map((item) => [item.id, item]));
-  const seeds = new Map((props.seeds ?? []).map((seed) => [seed.id, seed]));
   const added = Object.values(draft.items)
-    .filter((d) => d.kind === kind && !onDisk.has(d.id) && !seeds.has(d.id))
+    .filter((d) => d.kind === kind && !onDisk.has(d.id))
     .map((d) => d.id);
-  const ids = [...new Set([...onDisk.keys(), ...seeds.keys(), ...added])];
-  const blank = () => {
-    const out: Record<string, unknown> = {};
-    for (const field of fields) {
-      const value = defaults(field);
-      if (value !== null || field.required) out[field.key] = value;
-    }
-    return out;
-  };
+  const ids = [...new Set([...onDisk.keys(), ...added])];
   const add =
     kind !== LIBRARY ? (
-      <AddBox what={one} label={`New ${one} name`} placeholder="Name" taken={ids} onAdd={(id) => draft.setItem(kind, id, blank(), undefined)} />
+      <AddBox what={one} label={`New ${one} name`} placeholder="Name" taken={ids} onAdd={(id) => draft.setItem(kind, id, blank(fields), undefined)} />
     ) : (
       ids.length === 0 && (
         <div className="toolbar add-item">
-          <button type="button" onClick={() => draft.setItem(kind, LIBRARY, blank(), undefined)}>
+          <button type="button" onClick={() => draft.setItem(kind, LIBRARY, blank(fields), undefined)}>
             Add {one}
           </button>
         </div>
@@ -211,10 +228,7 @@ export function ConfigKind(props: {
           folder={folder}
           fields={fields}
           file={onDisk.get(id)}
-          seed={seeds.get(id)}
           open={ids.length === 1}
-          summary={onDisk.has(id) || seeds.has(id) ? props.summary?.(id) : undefined}
-          extra={onDisk.has(id) || seeds.has(id) ? props.extra?.(id) : undefined}
           state={onDisk.has(id) ? props.state?.(id) : undefined}
           inForce={props.inForce}
         />
@@ -257,53 +271,27 @@ function ItemPanel(props: {
   folder: string;
   fields: Field[];
   file?: Item;
-  seed?: Seed;
-  summary?: ReactNode;
-  extra?: ReactNode;
   state?: ReactNode;
   inForce?: (id: string, item: unknown, field: Field) => ReactNode;
 }) {
-  const { kind, id, fields, file, seed, inForce } = props;
+  const { kind, id, file } = props;
   const draft = useDraft();
   const drafted = draft.items[`${kind}/${id}`];
-  // Not on disk: a built-in it would replace, or a new one with nothing to go back to.
-  const original = file ? (file.item ?? null) : seed ? seed.item : undefined;
-  const item = drafted ? drafted.item : original;
+  const original = file ? (file.item ?? null) : undefined;
   const removed = drafted !== undefined && drafted.item === null;
   const errors = draft.errors.filter((error) => error.kind === kind && error.id === id);
-  const access: Access = {
-    read: (key) => ({ value: at(item, key), original: at(original, key) }),
-    write: (key, value) => draft.setItem(kind, id, withAt(item, key, value), file || seed ? original : undefined),
-    pinned: (key) => at(item, key) !== undefined,
-    errorOf: (key) => errors.find((error) => error.field === key)?.message,
-    // Each Media path is edited in its own panel (`MediaPaths`).
-    shows: (field) => !(kind === LIBRARY && field.key === "media_paths"),
-    inForce: inForce && ((field) => inForce(id, item, field)),
-    media_paths: kind === LIBRARY ? (mediaPathList(at(item, "media_paths")) ?? []).map(idOf) : undefined,
-  };
-  const remove = () => {
-    // A new item is only dropped: null against null leaves no draft.
-    draft.setItem(kind, id, null, file ? original : null);
-  };
   return (
     <Fold
       className={`panel config-item${drafted ? " changed" : ""}`}
       data={{ "data-item": `${kind}/${id}` }}
-      open={props.open || (!file && !seed) || errors.length > 0 || (file?.errors.length ?? 0) > 0}
-      title={
-        <>
-          {id}
-          {props.summary && <span className="fold-summary">{props.summary}</span>}
-        </>
-      }
+      open={props.open || !file || errors.length > 0 || (file?.errors.length ?? 0) > 0}
+      title={id}
       side={
         <span className="muted">
           {file ? (
             <code>
               {props.folder}/{id}.yaml
             </code>
-          ) : seed ? (
-            seed.label
           ) : (
             "new"
           )}
@@ -315,15 +303,53 @@ function ItemPanel(props: {
               Undo
             </button>
           ) : (
-            (file || !seed) && (
-              <button type="button" className="link" aria-label={`Remove ${kind} ${id}`} onClick={remove}>
-                Remove
-              </button>
-            )
+            <button
+              type="button"
+              className="link"
+              aria-label={`Remove ${kind} ${id}`}
+              // A new item is only dropped: null against null leaves no draft.
+              onClick={() => draft.setItem(kind, id, null, file ? original : null)}
+            >
+              Remove
+            </button>
           )}
         </span>
       }
     >
+      {!removed && <ItemFields kind={kind} id={id} fields={props.fields} file={file} inForce={props.inForce} />}
+    </Fold>
+  );
+}
+
+/** One Config item's fields in the nearest Draft, with what refused it, on disk or in the last save. */
+function ItemFields(props: {
+  kind: string;
+  id: string;
+  fields: Field[];
+  file?: Item;
+  seed?: Seed;
+  inForce?: (id: string, item: unknown, field: Field) => ReactNode;
+}) {
+  const { kind, id, fields, file, seed, inForce } = props;
+  const draft = useDraft();
+  const drafted = draft.items[`${kind}/${id}`];
+  // Not on disk: a built-in it would replace, or a new one with nothing to go back to.
+  const original = file ? (file.item ?? null) : seed ? seed.item : undefined;
+  const item = drafted ? drafted.item : original;
+  const errors = draft.errors.filter((error) => error.kind === kind && error.id === id);
+  const access: Access = {
+    // A new item has nothing to differ from: none of its fields reads as changed.
+    read: (key) => ({ value: at(item, key), original: at(original === undefined ? item : original, key) }),
+    write: (key, value) => draft.setItem(kind, id, withAt(item, key, value), file || seed ? original : undefined),
+    pinned: (key) => at(item, key) !== undefined,
+    errorOf: (key) => errors.find((error) => error.field === key)?.message,
+    // Each Media path is edited in its own dialog (`MediaPaths`).
+    shows: (field) => !(kind === LIBRARY && field.key === "media_paths"),
+    inForce: inForce && ((field) => inForce(id, item, field)),
+    media_paths: kind === LIBRARY ? (mediaPathList(at(item, "media_paths")) ?? []).map(idOf) : undefined,
+  };
+  return (
+    <>
       {file && file.errors.length > 0 && (
         <ul className="config-errors">
           {file.errors.map((error, index) => (
@@ -340,80 +366,300 @@ function ItemPanel(props: {
             {error.field && <code>{error.field}</code>} {error.message}
           </p>
         ))}
-      {!removed && (file?.item !== null || drafted) && (
+      {(file?.item !== null || drafted) && (
         <SecretNamesUnder value={`${kind}.${id}.`}>
           {fields.map((field) => (
             <FieldEditor key={field.key} field={field} access={access} />
           ))}
         </SecretNamesUnder>
       )}
-      {!removed && file && file.item === null && !drafted && <p className="trouble">not valid YAML</p>}
-      {props.extra}
-    </Fold>
+      {file && file.item === null && !drafted && <p className="trouble">not valid YAML</p>}
+    </>
   );
 }
 
-/** The one place each Media path is edited: its fields from the Library item and its probe. */
+/**
+ * Every item of `kind` as a row, Add at the head. `summary` goes beside each item's name. `page`: the kind is its
+ * page, so its label is the page heading. `pageOf`: the form opens on its own page at `pageOf(id)`, `pageOf()` to add,
+ * not in a dialog.
+ */
+export function ConfigList(props: { kind: string; page?: boolean; seeds?: Seed[]; summary?: (id: string) => ReactNode; pageOf?: (id?: string) => string }) {
+  const { kind, pageOf } = props;
+  const list = useLoad(`config_list:${kind}`, () => call<ConfigListOutput>("config_list", { kind }), configApplied);
+  const [open, setOpen] = useState<{ id?: string }>();
+  const one = configKindOne(kind) ?? kind;
+  const many = configKindMany(kind) ?? kind;
+  const add = <AddButton thing={one} onClick={() => (pageOf ? navigate(pageOf()) : setOpen({}))} />;
+  const head = props.page ? (
+    <div className="page-head">
+      <h1>{many}</h1>
+      {add}
+    </div>
+  ) : (
+    <div className="list-head">
+      <h2 className="section-title">{many}</h2>
+      {add}
+    </div>
+  );
+  if (list.status !== "ready") {
+    return (
+      <>
+        {head}
+        {list.status === "failed" ? <ErrorBox error={list.error} /> : <Loading />}
+      </>
+    );
+  }
+  const found = list.value.kinds[0];
+  const folder = found?.folder ?? kind;
+  const onDisk = new Map((found?.items ?? []).map((item) => [item.id, item]));
+  const seeds = new Map((props.seeds ?? []).map((seed) => [seed.id, seed]));
+  const ids = [...new Set([...onDisk.keys(), ...seeds.keys()])];
+  return (
+    <>
+      {head}
+      {ids.length === 0 ? (
+        <Empty title={`No ${many}`} />
+      ) : (
+        <table className="list stack config-rows">
+          <tbody>
+            {ids.map((id) => (
+              <ConfigRow
+                key={id}
+                kind={kind}
+                id={id}
+                folder={folder}
+                file={onDisk.get(id)}
+                seed={seeds.get(id)}
+                summary={props.summary && (props.summary(id) ?? null)}
+                editTo={pageOf?.(id)}
+                onEdit={() => setOpen({ id })}
+              />
+            ))}
+          </tbody>
+        </table>
+      )}
+      {open && <ConfigItemForm kind={kind} id={open.id} seeds={props.seeds} onDone={() => setOpen(undefined)} />}
+    </>
+  );
+}
+
+function ConfigRow(props: {
+  kind: string;
+  id: string;
+  folder: string;
+  file?: Item;
+  seed?: Seed;
+  /** Undefined when the list has no summaries, so no row draws the cell. */
+  summary?: ReactNode;
+  /** Its page's address; without one, Edit opens a dialog through `onEdit`. */
+  editTo?: string;
+  onEdit: () => void;
+}) {
+  const { kind, id, file, seed } = props;
+  const confirm = useConfirm();
+  const action = useAction();
+  const where = file ? (
+    <code>
+      {props.folder}/{id}.yaml
+    </code>
+  ) : (
+    seed?.label
+  );
+  return (
+    <tr data-item={`${kind}/${id}`}>
+      <td className="row-name">{id}</td>
+      {props.summary !== undefined && <td>{props.summary}</td>}
+      <td className="muted" data-label="File">
+        {where}
+        {file && file.errors.length > 0 && <span className="pill pill-trouble">{file.item === null ? "not valid YAML" : "ignored"}</span>}
+      </td>
+      <td className="row-actions">
+        {props.editTo ? (
+          <Link to={props.editTo} className="button">
+            Edit
+          </Link>
+        ) : (
+          <button type="button" aria-label={`Edit ${id}`} onClick={props.onEdit}>
+            Edit
+          </button>
+        )}
+        {/* A built-in has no file to remove. */}
+        {file &&
+          (confirm.asking ? (
+            <Confirm as="span" back="Keep" busy={action.pending} onBack={confirm.back}>
+              Remove {id}?{" "}
+              <button
+                type="button"
+                className="danger"
+                disabled={action.pending}
+                onClick={() => action.run(() => saveItems([{ kind, id, item: null }]), confirm.done)}
+              >
+                Remove
+              </button>
+            </Confirm>
+          ) : (
+            <button ref={confirm.opener} type="button" aria-label={`Remove ${id}`} onClick={() => confirm.ask(true)}>
+              Remove
+            </button>
+          ))}
+        {action.error && <ErrorBox error={action.error} />}
+      </td>
+    </tr>
+  );
+}
+
+/**
+ * Add (no `id`) or edit one item of `kind`, in a dialog, or with `back` on its own page; `children` go under its
+ * fields. `onDone` follows a save nothing refused, and Cancel.
+ */
+export function ConfigItemForm(props: {
+  kind: string;
+  id?: string;
+  seeds?: Seed[];
+  back?: { to: string; label: string };
+  /** Words the add form refuses as a name, beside those taken: an address of the kind's pages. */
+  reserved?: string[];
+  onDone: () => void;
+  children?: ReactNode;
+}) {
+  return (
+    <DraftProvider onSaved={props.onDone}>
+      <ItemForm {...props} />
+    </DraftProvider>
+  );
+}
+
+function ItemForm(props: Parameters<typeof ConfigItemForm>[0]) {
+  const { kind, back, onDone } = props;
+  const list = useLoad(`config_list:${kind}`, () => call<ConfigListOutput>("config_list", { kind }), configApplied);
+  const schema = useLoad("config_schema", () => call<ConfigSchemaOutput>("config_schema", {}), false);
+  const draft = useDraft();
+  const [name, setName] = useState("");
+  const one = configKindOne(kind) ?? kind;
+  const adding = props.id === undefined;
+  const id = props.id ?? name.trim();
+  const fields = schema.status === "ready" ? (schema.value.fields[kind] ?? []) : undefined;
+  const found = list.status === "ready" ? list.value.kinds[0] : undefined;
+  const file = adding ? undefined : found?.items.find((item) => item.id === id);
+  const seed = adding ? undefined : props.seeds?.find((s) => s.id === id);
+  const taken = adding && ((found?.items ?? []).some((item) => item.id === id) || (props.seeds ?? []).some((s) => s.id === id) || !!props.reserved?.includes(id));
+  // Typing its name drafts a new item, each field at its default, so Save can send it with nothing else changed.
+  const rename = (typed: string) => {
+    const to = typed.trim();
+    setName(typed);
+    if (to === id || !fields) return;
+    const item = draft.items[`${kind}/${id}`]?.item ?? blank(fields);
+    draft.setItem(kind, id, null, null);
+    draft.setItem(kind, to, item, undefined);
+  };
+  const failed = list.status === "failed" ? list.error : schema.status === "failed" ? schema.error : undefined;
+  const body = failed ? (
+    <ErrorBox error={failed} />
+  ) : !fields || list.status !== "ready" ? (
+    <Loading />
+  ) : (
+    <>
+      {adding && (
+        <div className={`field${taken ? " invalid" : ""}`} data-key="id">
+          <label className="field-key" htmlFor={`${kind}-new-name`}>
+            Name
+          </label>
+          <div className="field-value">
+            <input id={`${kind}-new-name`} type="text" autoFocus required value={name} onChange={(event) => rename(event.target.value)} />
+            {taken && <span className="field-error">taken</span>}
+          </div>
+        </div>
+      )}
+      <ItemFields kind={kind} id={id} fields={fields} file={file} seed={seed} />
+      {props.children}
+    </>
+  );
+  const drafted = draft.items[`${kind}/${id}`];
+  const dirty = adding ? name !== "" || (fields !== undefined && !same(drafted?.item, blank(fields))) : draft.changes > 0;
+  const ready = !!fields && id !== "" && !taken;
+  const label = adding ? `Add ${one}` : configItemWords(kind, id) ?? id;
+  return back ? (
+    <DraftPage title={adding ? label : id} side={seed && !file && <span className="muted">{seed.label}</span>} back={back} submit={adding ? "Add" : "Save"} ready={ready}>
+      {body}
+    </DraftPage>
+  ) : (
+    <DraftDialog label={label} dirty={dirty} submit={adding ? "Add" : "Save"} ready={ready} onClose={onDone}>
+      {body}
+    </DraftDialog>
+  );
+}
+
+/** Each Media path as a row, in Config's order, and the one form that adds and edits one. */
 export function MediaPaths() {
   const loaded = useMediaPaths();
   const list = useLibraryConfig();
   const schema = useLoad("config_schema", () => call<ConfigSchemaOutput>("config_schema", {}), false);
-  const draft = useDraft();
+  // The page's Draft: unsaved edits of the Library item's own fields.
+  const page = useDraft();
   const shown = useLocation().query.get("media_path");
-  // The panel last moved, so its arrow keeps focus after React reorders the panels.
+  const [open, setOpen] = useState<{ id?: string }>();
+  const [refused, setRefused] = useState<OperationError>();
+  // A move or removal shows at once, and the next one builds on it before the save's reload.
+  const [sent, setSent] = useState<Record<string, unknown>[]>();
+  // Saves go one after another, so a quick second move is not lost to the first.
+  const queue = useRef<{ last: Promise<void>; waiting: number }>({ last: Promise.resolve(), waiting: 0 });
+  // The row last moved, so its arrow keeps focus after React reorders the rows.
   const [moving, setMoving] = useState<Moving>();
+  const savedItem = list.status === "ready" ? list.value.kinds[0]?.items.find((entry) => entry.id === LIBRARY) : undefined;
+  useEffect(() => {
+    if (queue.current.waiting === 0) setSent(undefined);
+  }, [list.status === "ready" ? list.value : undefined]);
   const failed = [loaded, list, schema].find((load) => load.status === "failed");
+  // A page edit of the Library item holds the Media paths of when it began: a save here puts the new ones in it.
+  // A save returns after later renders: read the Draft as it is then, and compare against what was saved.
+  const latest = useRef(page);
+  latest.current = page;
+  const rebase = (media_paths: Record<string, unknown>[]) => {
+    const drafted = latest.current.items[`${LIBRARY}/${LIBRARY}`];
+    const saved = { ...mapping(savedItem?.item), media_paths };
+    if (drafted?.item) latest.current.setItem(LIBRARY, LIBRARY, { ...mapping(drafted.item), media_paths }, saved);
+  };
   const body = () => {
     if (failed?.status === "failed") return <ErrorBox error={failed.error} />;
     if (loaded.status !== "ready" || list.status !== "ready" || schema.status !== "ready") return <Loading />;
-    const file = list.value.kinds[0]?.items.find((entry) => entry.id === LIBRARY);
-    const original = file?.item ?? undefined;
-    const drafted = draft.items[`${LIBRARY}/${LIBRARY}`];
-    const item = drafted ? drafted.item : original;
-    const media_paths = mediaPathList(at(item, "media_paths"));
-    const was = mediaPathList(at(original, "media_paths")) ?? [];
     const mediaPathField = schema.value.fields.library?.find((field) => field.key === "media_paths")?.item ?? undefined;
+    const saved = mediaPathList(at(savedItem?.item, "media_paths"));
+    const media_paths = sent ?? saved;
     const statuses = loaded.value.media_paths;
-    // Config's order; one removed in the draft stays in view to undo.
-    const ids = [
-      ...new Set([...(media_paths ?? []).map(idOf), ...was.map(idOf), ...statuses.map((status) => status.media_path_id)]),
-    ];
-    const errors = draft.errors.filter((error) => error.kind === LIBRARY && error.id === LIBRARY);
-    const setMediaPath = (id: string, media_path: unknown) => {
-      const next = [...(media_paths ?? [])];
-      const index = next.findIndex((entry) => idOf(entry) === id);
-      if (media_path === undefined) {
-        if (index >= 0) next.splice(index, 1);
-      } else if (index >= 0) {
-        next[index] = media_path;
-      } else {
-        // An undo puts it back where it was; a new one goes first.
-        const old = was.findIndex((entry) => idOf(entry) === id);
-        next.splice(Math.max(0, Math.min(old, next.length)), 0, media_path);
-      }
-      const library = { ...mapping(item), media_paths: next };
-      draft.setItem(LIBRARY, LIBRARY, library, file ? original : undefined);
-    };
+    const ids = [...new Set([...(media_paths ?? []).map(idOf), ...statuses.map((status) => status.media_path_id)])];
     const order = (media_paths ?? []).map(idOf);
+    const save = (next: Record<string, unknown>[]) => {
+      setSent(next);
+      setRefused(undefined);
+      const item = { ...mapping(savedItem?.item), media_paths: next };
+      queue.current.waiting++;
+      queue.current.last = queue.current.last
+        .then(() => saveItems([{ kind: LIBRARY, id: LIBRARY, item }]))
+        .then(
+          () => {
+            rebase(next);
+            announceChange();
+          },
+          (error: unknown) => {
+            setRefused(toOperationError(error));
+            setSent(undefined);
+          },
+        )
+        .finally(() => queue.current.waiting--);
+    };
     const move = (id: string, by: -1 | 1) => {
-      const library = { ...mapping(item), media_paths: moved(media_paths ?? [], order.indexOf(id), by) };
-      draft.setItem(LIBRARY, LIBRARY, library, file ? original : undefined);
+      save(moved(media_paths ?? [], order.indexOf(id), by));
       setMoving((last) => ({ id, by, n: (last?.n ?? 0) + 1 }));
     };
-    const rulesOf = (entry: unknown) => (Array.isArray(at(entry, "placement")) ? (at(entry, "placement") as PlacementRule[]) : []);
+    const rulesIn = (entry: unknown) => (Array.isArray(at(entry, "placement")) ? (at(entry, "placement") as PlacementRule[]) : []);
     const catchAll = catchAlls(
       media_paths
-        ? media_paths.map((entry) => ({ id: idOf(entry), placement: rulesOf(entry) }))
+        ? media_paths.map((entry) => ({ id: idOf(entry), placement: rulesIn(entry) }))
         : statuses.map((status) => ({ id: status.media_path_id, placement: status.placement })),
     );
-    const whole = errors.filter((error) => error.field === "media_paths");
     return (
       <>
-        {whole.map((error, index) => (
-          <p key={index} className="field-error">
-            {error.message}
-          </p>
-        ))}
+        {refused && <ErrorBox error={refused} />}
         {ids.length > 0 && (
           <p className="placement-catch-alls">
             {RULE_KINDS.map((kind) => (
@@ -424,41 +670,58 @@ export function MediaPaths() {
             ))}
           </p>
         )}
-        <div className="media-paths">
-          {ids.map((id) => (
-            <MediaPathPanel
-              key={id}
-              id={id}
-              up={order.indexOf(id) > 0 ? () => move(id, -1) : undefined}
-              down={order.includes(id) && order.indexOf(id) < order.length - 1 ? () => move(id, 1) : undefined}
-              moved={moving?.id === id ? moving : undefined}
-              onFocused={() => setMoving(undefined)}
-              tags={loaded.value.tags}
-              status={statuses.find((status) => status.media_path_id === id)}
-              field={media_paths && mediaPathField}
-              value={media_paths?.find((entry) => idOf(entry) === id)}
-              was={was.find((entry) => idOf(entry) === id)}
-              errors={errors.filter((error) => error.field === `media_paths.${id}` || error.field.startsWith(`media_paths.${id}.`))}
-              onChange={(media_path) => setMediaPath(id, media_path)}
-              shown={shown === id}
-            />
-          ))}
-        </div>
-        {media_paths && mediaPathField && (
-          <MediaPathForm
-            key={ids.join(" ")}
-            className="media-path-form"
-            taken={ids}
-            refused={[]}
-            onAdd={(media_path: NewMediaPath) => setMediaPath(media_path.id, media_path)}
+        {ids.length === 0 ? (
+          <Empty title="No Media paths" />
+        ) : (
+          <table className="list stack media-paths">
+            <tbody>
+              {ids.map((id) => {
+                const status = statuses.find((s) => s.media_path_id === id);
+                const entry = media_paths?.find((e) => idOf(e) === id);
+                return (
+                  <MediaPathRow
+                    key={id}
+                    id={id}
+                    path={typeof at(entry, "path") === "string" ? (at(entry, "path") as string) : status?.path}
+                    rules={entry ? rulesIn(entry) : (status?.placement ?? [])}
+                    up={order.indexOf(id) > 0 ? () => move(id, -1) : undefined}
+                    down={order.includes(id) && order.indexOf(id) < order.length - 1 ? () => move(id, 1) : undefined}
+                    moved={moving?.id === id ? moving : undefined}
+                    onFocused={() => setMoving(undefined)}
+                    status={status}
+                    editable={entry !== undefined && mediaPathField !== undefined}
+                    onEdit={() => setOpen({ id })}
+                    onRemove={() => save((media_paths ?? []).filter((other) => idOf(other) !== id))}
+                    shown={shown === id}
+                  />
+                );
+              })}
+            </tbody>
+          </table>
+        )}
+        {open && mediaPathField && (
+          <MediaPathDialog
+            id={open.id}
+            field={mediaPathField}
+            file={savedItem}
+            tags={loaded.value.tags}
+            onDone={(next) => {
+              setOpen(undefined);
+              if (next) rebase(next);
+            }}
           />
         )}
       </>
     );
   };
+  // An unreadable Library file is fixed on disk, not here.
+  const addable = list.status === "ready" && schema.status === "ready" && savedItem?.item !== null;
   return (
     <>
-      <h2 className="section-title">Media paths</h2>
+      <div className="list-head">
+        <h2 className="section-title">Media paths</h2>
+        {addable && <AddButton thing="Media path" onClick={() => setOpen({})} />}
+      </div>
       {body()}
     </>
   );
@@ -467,30 +730,28 @@ export function MediaPaths() {
 /** A Media path's move; `n` makes each one new, so a second move the same way refocuses too. */
 type Moving = { id: string; by: -1 | 1; n: number };
 
-function MediaPathPanel(props: {
+function MediaPathRow(props: {
   id: string;
+  path?: string;
+  rules: PlacementRule[];
   /** Moves it one place up or down the order; absent at that end. */
   up?: () => void;
   down?: () => void;
   /** Its last move, to keep focus on that arrow; `onFocused` once it has. */
   moved?: Moving;
   onFocused: () => void;
-  /** What a rule's Tags may name. */
-  tags: string[];
   /** Absent for a Media path not saved yet. */
   status?: MediaPathStatus;
-  /** A Media path's Field; absent while the Library item cannot be edited here. */
-  field?: Field;
-  value: unknown;
-  was: unknown;
-  errors: SaveFieldError[];
-  onChange: (media_path: unknown) => void;
+  /** In the Library item, so Edit and Remove change it. */
+  editable: boolean;
+  onEdit: () => void;
+  onRemove: () => void;
   shown: boolean;
 }) {
-  const { id, status, field, value, was, errors, onChange, shown, up, down } = props;
-  const panel = useRef<HTMLDivElement>(null);
+  const { id, status, shown, up, down } = props;
+  const row = useRef<HTMLTableRowElement>(null);
   useEffect(() => {
-    if (shown) panel.current?.scrollIntoView({ block: "start" });
+    if (shown) row.current?.scrollIntoView({ block: "start" });
   }, [shown]);
   const upButton = useRef<HTMLButtonElement>(null);
   const downButton = useRef<HTMLButtonElement>(null);
@@ -503,9 +764,7 @@ function MediaPathPanel(props: {
     const other = props.moved.by < 0 ? downButton.current : upButton.current;
     (toward && !toward.disabled ? toward : other)?.focus();
     props.onFocused();
-  }, [props.moved]);
-  const removed = was !== undefined && value === undefined;
-  const added = was === undefined && value !== undefined;
+  }, [props.moved, atTop, atBottom]);
   const confirm = useConfirm();
   const held = status && status.held.files > 0 ? status.held : undefined;
   // The server gives no effective methods only to a Media path its probe found read-only.
@@ -515,19 +774,6 @@ function MediaPathPanel(props: {
   const fromConfig = status?.storage.filesystem != null;
   // Without Config or a probe the methods are only a default guess: say nothing about them.
   const known = status && first && (fromConfig || probe?.found != null);
-  const errorOf = (key: string) => errors.find((error) => error.field === `media_paths.${id}.${key}`)?.message;
-  const access: Access = {
-    read: (key) => ({ value: at(value, key), original: at(was, key) }),
-    write: (key, next) => onChange(withAt(value, key, next)),
-    pinned: (key) => at(value, key) !== undefined,
-    errorOf,
-  };
-  const storage = field?.fields.find((child) => child.key === "storage");
-  const placementField = field?.fields.find((child) => child.key === "placement");
-  const rules = (Array.isArray(at(value ?? was, "placement")) ? at(value ?? was, "placement") : status?.placement ?? []) as PlacementRule[];
-  const filesystem = storage?.fields.find((child) => child.key === "storage.filesystem");
-  const [storageOpen, setStorageOpen] = useState(at(value, "storage.filesystem") != null);
-  const showStorage = storageOpen || errors.some((error) => error.field.startsWith(`media_paths.${id}.storage`));
   const placement = readOnly ? (
     <span className="pill pill-trouble">Read-only</span>
   ) : known ? (
@@ -539,125 +785,177 @@ function MediaPathPanel(props: {
   );
   const detail = probe?.error || (known && first ? PLACEMENT_METHOD_WORDS[first] : undefined);
   return (
-    <div className={`panel config-item media-path-panel${removed || added ? " changed" : ""}`} ref={panel} data-media-path={id}>
-      <div className="panel-head">
-        {field && !removed && !(atTop && atBottom) && (
-          <span className="move">
+    <tr ref={row} data-media-path={id}>
+      <td className="move">
+        {props.editable && !(atTop && atBottom) && (
+          <>
             <button ref={upButton} type="button" className="link" aria-label={`Move ${id} up`} disabled={atTop} onClick={up}>
               ↑
             </button>
             <button ref={downButton} type="button" className="link" aria-label={`Move ${id} down`} disabled={atBottom} onClick={down}>
               ↓
             </button>
-          </span>
+          </>
         )}
-        <h2>{id}</h2>
-        <span className="muted">
-          {status && (
-            <>
-              {filesystem && !removed ? (
-                <button type="button" className="link placement" aria-expanded={showStorage} onClick={() => setStorageOpen(!showStorage)}>
-                  {placement}
-                  <span className="caret" aria-hidden="true" />
-                </button>
-              ) : (
-                <span className="placement">{placement}</span>
-              )}
-              <Help text={detail || undefined} about={`${id} placement`} />
-            </>
-          )}
-          {added && <span className="pill">new</span>}
-          {removed && <span className="pill pill-trouble">removed</span>}
-          {field &&
-            (removed ? (
-              <button type="button" className="link" onClick={() => onChange(was)}>
-                Undo
-              </button>
-            ) : confirm.asking ? (
-              <Confirm as="span" back="Keep" onBack={confirm.back}>
-                Remove {id}?
-                {held && (
-                  <>
-                    {" "}
-                    {countOf(held.titles, "Title")} · {countOf(held.files, "file")} · stays on disk
-                  </>
-                )}{" "}
-                <button
-                  type="button"
-                  className="danger"
-                  onClick={() => {
-                    confirm.done();
-                    onChange(undefined);
-                  }}
-                >
-                  Remove
-                </button>
-              </Confirm>
-            ) : (
+      </td>
+      <td className="row-name">{id}</td>
+      <td data-label="path">{props.path && <code className="media-path-path">{props.path}</code>}</td>
+      <td data-label="placement">
+        <RuleChips rules={props.rules} />
+      </td>
+      <td className="nowrap" data-label="Method">
+        {status && (
+          <>
+            <span className="placement">{placement}</span>
+            <Help text={detail || undefined} about={`${id} placement`} />
+          </>
+        )}
+      </td>
+      <td className="row-actions">
+        {props.editable &&
+          (confirm.asking ? (
+            <Confirm as="span" back="Keep" onBack={confirm.back}>
+              Remove {id}?
+              {held && (
+                <>
+                  {" "}
+                  {countOf(held.titles, "Title")} · {countOf(held.files, "file")} · stays on disk
+                </>
+              )}{" "}
               <button
-                ref={confirm.opener}
                 type="button"
-                className="link"
-                aria-label={`Remove Media path ${id}`}
-                onClick={() => (status ? confirm.ask(true) : onChange(undefined))}
+                className="danger"
+                onClick={() => {
+                  confirm.done();
+                  props.onRemove();
+                }}
               >
                 Remove
               </button>
-            ))}
-        </span>
-      </div>
-      {errors
-        .filter((error) => error.field === `media_paths.${id}`)
-        .map((error, index) => (
-          <p key={index} className="field-error">
-            {error.message}
-          </p>
-        ))}
-      {field && !removed ? (
-        <>
-          {field.fields
-            .filter((child) => child !== storage && child !== placementField && child.key !== "id")
-            .map((child) => (
-              <FieldEditor key={child.key} field={child} access={access} />
-            ))}
-          {placementField && (
-            <Rules
-              id={id}
-              field={placementField}
-              rules={rules}
-              tags={props.tags}
-              errors={errors.filter((error) => error.field.startsWith(`media_paths.${id}.placement`)).map((error) => error.message)}
-              onChange={(next) => onChange(withAt(value, "placement", next))}
-            />
-          )}
-          {showStorage && filesystem && <FieldEditor field={filesystem} access={access} />}
-        </>
-      ) : (
-        status && (
-          <>
-            <dl className="fields">
-              <dt>Path</dt>
-              <dd>
-                <code>{status.path}</code>
-              </dd>
-            </dl>
-            {placementField && <Rules id={id} field={placementField} rules={rules} tags={props.tags} />}
-          </>
-        )
-      )}
-    </div>
+            </Confirm>
+          ) : (
+            <>
+              <button type="button" aria-label={`Edit Media path ${id}`} onClick={props.onEdit}>
+                Edit
+              </button>
+              <button ref={confirm.opener} type="button" aria-label={`Remove Media path ${id}`} onClick={() => confirm.ask(true)}>
+                Remove
+              </button>
+            </>
+          ))}
+      </td>
+    </tr>
   );
 }
 
-/** A Media path's placement rules, one chip each, in order; with `onChange`, each removable and one more addable. */
-function Rules(props: {
-  id: string;
-  field: Field;
-  rules: PlacementRule[];
-  tags: string[];
-  errors?: string[];
-  onChange?: (rules: PlacementRule[]) => void;
-}) {
+/**
+ * Add (no `id`) or edit one Media path: it saves the Library item with it in place, or first when new. `onDone` has
+ * the Media paths saved, or nothing on Cancel.
+ */
+function MediaPathDialog(props: { id?: string; field: Field; file?: Item; tags: string[]; onDone: (saved?: Record<string, unknown>[]) => void }) {
+  const latest = useRef<Record<string, unknown>[] | undefined>(undefined);
+  return (
+    <DraftProvider onSaved={() => props.onDone(latest.current)}>
+      <MediaPathFields {...props} latest={latest} />
+    </DraftProvider>
+  );
+}
+
+function MediaPathFields(props: Parameters<typeof MediaPathDialog>[0] & { latest: { current?: Record<string, unknown>[] } }) {
+  const { field, file } = props;
+  const draft = useDraft();
+  const adding = props.id === undefined;
+  // None saved yet: the first Media path makes the Library item.
+  const base = mapping(file?.item) ?? { media_paths: [] };
+  const was = mediaPathList(at(base, "media_paths")) ?? [];
+  const drafted = mediaPathList(at(draft.items[`${LIBRARY}/${LIBRARY}`]?.item, "media_paths"));
+  const [added, setAdded] = useState<Record<string, unknown>>({ id: "", path: "", placement: rulesOf(DEFAULT_TAKES) });
+  const id = adding ? idOf(added) : (props.id ?? "");
+  const before = was.find((entry) => idOf(entry) === id);
+  const value = adding ? added : (drafted?.find((entry) => idOf(entry) === id) ?? before);
+  const taken = adding && was.some((entry) => idOf(entry) === id);
+  const write = (next: Record<string, unknown>) => {
+    if (adding) setAdded(next);
+    const media_paths = put(was, next);
+    props.latest.current = media_paths;
+    draft.setItem(LIBRARY, LIBRARY, { ...base, media_paths }, file ? base : undefined);
+  };
+  const errors = draft.errors.filter((error) => error.kind === LIBRARY && error.id === LIBRARY);
+  const own = `media_paths.${id}`;
+  const errorOf = (key: string) => errors.find((error) => error.field === `${own}.${key}`)?.message;
+  const access: Access = {
+    read: (key) => ({ value: at(value, key), original: at(adding ? value : before, key) }),
+    write: (key, next) => write(withAt(value, key, next) as Record<string, unknown>),
+    pinned: (key) => at(value, key) !== undefined,
+    errorOf,
+  };
+  const storage = field.fields.find((child) => child.key === "storage");
+  const placementField = field.fields.find((child) => child.key === "placement");
+  const filesystem = storage?.fields.find((child) => child.key === "storage.filesystem");
+  const rules = (Array.isArray(at(value, "placement")) ? at(value, "placement") : []) as PlacementRule[];
+  const elsewhere = errors.filter((error) => error.field === "" || error.field === "media_paths" || error.field === own);
+  const nameError = taken ? "taken" : errorOf("id");
+  return (
+    <DraftDialog
+      label={adding ? "Add Media path" : `Media path ${id}`}
+      dirty={adding ? !same(added, { id: "", path: "", placement: rulesOf(DEFAULT_TAKES) }) : draft.changes > 0}
+      submit={adding ? "Add" : "Save"}
+      ready={id !== "" && !taken}
+      onClose={() => props.onDone()}
+    >
+      {elsewhere.map((error, index) => (
+        <p key={index} className="field-error">
+          {error.message}
+        </p>
+      ))}
+      {adding && (
+        <div className={`field${nameError ? " invalid" : ""}`} data-key="id">
+          <span className="field-key">
+            <code>id</code>
+            <HelpMark field={field.fields.find((child) => child.key === "id") ?? field} name="id" />
+          </span>
+          <div className="field-value">
+            <input type="text" aria-label="id" autoFocus required value={id} onChange={(event) => write({ ...added, id: event.target.value.trim() })} />
+            {nameError && <span className="field-error">{nameError}</span>}
+          </div>
+        </div>
+      )}
+      {field.fields
+        .filter((child) => child !== storage && child !== placementField && child.key !== "id")
+        .map((child) => (
+          <FieldEditor key={child.key} field={child} access={access} />
+        ))}
+      {placementField && (
+        <Rules
+          id={id}
+          field={placementField}
+          rules={rules}
+          tags={props.tags}
+          errors={errors.filter((error) => error.field.startsWith(`${own}.placement`)).map((error) => error.message)}
+          onChange={(next) => write(withAt(value, "placement", next) as Record<string, unknown>)}
+        />
+      )}
+      {filesystem && <FieldEditor field={filesystem} access={access} />}
+    </DraftDialog>
+  );
+}
+
+/** Placement rules as chips, in order. */
+function RuleChips({ rules }: { rules: PlacementRule[] }) {
+  if (rules.length === 0) return <span className="muted">—</span>;
+  return (
+    <ul className="tags">
+      {rules.map((rule, index) => (
+        <li key={`${index} ${ruleWords(rule)}`} className="tag">
+          {ruleWords(rule)}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** A Media path's placement rules as chips, each removable, and one more addable. */
+function Rules(props: { id: string; field: Field; rules: PlacementRule[]; tags: string[]; errors: string[]; onChange: (rules: PlacementRule[]) => void }) {
   const { id, field, rules, onChange } = props;
   const [adding, setAdding] = useState(false);
   return (
@@ -673,37 +971,34 @@ function Rules(props: {
             {rules.map((rule, index) => (
               <li key={`${index} ${ruleWords(rule)}`} className="tag">
                 {ruleWords(rule)}
-                {onChange && (
-                  <button
-                    type="button"
-                    className="link"
-                    aria-label={`Remove the rule ${ruleWords(rule)}`}
-                    onClick={() => onChange(rules.filter((_, other) => other !== index))}
-                  >
-                    ×
-                  </button>
-                )}
+                <button
+                  type="button"
+                  className="link"
+                  aria-label={`Remove the rule ${ruleWords(rule)}`}
+                  onClick={() => onChange(rules.filter((_, other) => other !== index))}
+                >
+                  ×
+                </button>
               </li>
             ))}
           </ul>
         )}
-        {onChange &&
-          (adding ? (
-            <RuleForm
-              id={id}
-              tags={props.tags}
-              onAdd={(rule) => {
-                onChange([...rules, rule]);
-                setAdding(false);
-              }}
-              onCancel={() => setAdding(false)}
-            />
-          ) : (
-            <button type="button" className="link" onClick={() => setAdding(true)}>
-              + Rule
-            </button>
-          ))}
-        {props.errors?.map((error) => (
+        {adding ? (
+          <RuleForm
+            id={id}
+            tags={props.tags}
+            onAdd={(rule) => {
+              onChange([...rules, rule]);
+              setAdding(false);
+            }}
+            onCancel={() => setAdding(false)}
+          />
+        ) : (
+          <button type="button" className="link" onClick={() => setAdding(true)}>
+            + Rule
+          </button>
+        )}
+        {props.errors.map((error) => (
           <span key={error} className="field-error">
             {error}
           </span>
@@ -713,20 +1008,23 @@ function Rules(props: {
   );
 }
 
-/** A new rule: a Kind, then Tags suggested from those Titles have. Its own form, so Enter adds the rule, not saves the page. */
+/** A new rule: a Kind, then Tags suggested from those Titles have. Enter adds the rule, not saves the form; Escape drops it alone. */
 function RuleForm(props: { id: string; tags: string[]; onAdd: (rule: PlacementRule) => void; onCancel: () => void }) {
   const [kind, setKind] = useState<RuleKind>("film");
   const [typed, setTyped] = useState("");
   const list = `rule-tags-${props.id}`;
   return (
-    <form
+    <div
       className="rule-form"
-      onSubmit={(event) => {
-        event.preventDefault();
-        props.onAdd(ruleOf(kind, typed));
-      }}
       onKeyDown={(event) => {
-        if (event.key === "Escape") props.onCancel();
+        if (event.key === "Enter" && !(event.target instanceof HTMLButtonElement)) {
+          event.preventDefault();
+          props.onAdd(ruleOf(kind, typed));
+        } else if (event.key === "Escape") {
+          event.preventDefault();
+          event.stopPropagation();
+          props.onCancel();
+        }
       }}
     >
       <select aria-label="Kind" value={kind} autoFocus onChange={(event) => setKind(event.target.value as RuleKind)}>
@@ -742,14 +1040,15 @@ function RuleForm(props: { id: string; tags: string[]; onAdd: (rule: PlacementRu
           <option key={suggestion} value={suggestion} />
         ))}
       </datalist>
-      <button type="submit">Add</button>
+      <button type="button" onClick={() => props.onAdd(ruleOf(kind, typed))}>
+        Add
+      </button>
       <button type="button" className="link" onClick={props.onCancel}>
         Cancel
       </button>
-    </form>
+    </div>
   );
 }
-
 /** Where a setting's value comes from, its file by name; the full path on hover. */
 function Origin({ origin }: { origin: string | undefined }) {
   if (!origin) return null;

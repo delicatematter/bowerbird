@@ -1,46 +1,78 @@
-import { useState, type FormEvent } from "react";
+import { useState } from "react";
 import { call } from "../api";
 import { Empty, ErrorBox, Loading, useAction, useLoad } from "../common";
 import { Confirm, useConfirm } from "../confirm";
 import { session, signIn } from "../auth";
+import { AddButton, Dialog } from "../form";
 import { followSession, type LiveMessage } from "../live";
 import type { Token, TokenListOutput, User, UserListOutput } from "../types";
 import { dateLabel } from "../words";
 
 /** Your display name and password, how people sign in and who can, and the Tokens agents got through MCP login. */
 export function Account({ user, onChanged }: { user: User; onChanged: () => void }) {
+  const [editing, setEditing] = useState<"name" | "password">();
   return (
     <section>
       <div className="page-head">
         <h1>Sign-in and Tokens</h1>
         <span className="muted">{user.email}</span>
       </div>
-      <div className="account-rows">
-        <DisplayName user={user} onChanged={onChanged} />
-        <Password user={user} onChanged={onChanged} />
-      </div>
+      <dl className="fields account-rows">
+        <dt>Name</dt>
+        <dd>
+          {user.display_name}
+          <button type="button" onClick={() => setEditing("name")}>
+            Edit
+          </button>
+        </dd>
+        <dt>Password</dt>
+        <dd>
+          <span className={user.password ? "pill" : "pill pill-off"}>{user.password ? "Set" : "Unset"}</span>
+          <button type="button" onClick={() => setEditing("password")}>
+            {user.password ? "Change" : "Set"}
+          </button>
+        </dd>
+      </dl>
+      {editing === "name" && <NameDialog user={user} onChanged={onChanged} onClose={() => setEditing(undefined)} />}
+      {editing === "password" && <PasswordDialog user={user} onChanged={onChanged} onClose={() => setEditing(undefined)} />}
       <Users user={user} />
       <Tokens />
     </section>
   );
 }
 
-function DisplayName({ user, onChanged }: { user: User; onChanged: () => void }) {
+function NameDialog({ user, onChanged, onClose }: { user: User; onChanged: () => void; onClose: () => void }) {
   const [name, setName] = useState(user.display_name ?? "");
-  const { pending: busy, error, run } = useAction();
-  const save = (event: FormEvent) => {
-    event.preventDefault();
-    run(() => call<User>("user_set", { display_name: name }), onChanged);
-  };
+  const { pending, error, run } = useAction();
+  const dirty = name.trim() !== (user.display_name ?? "");
   return (
-    <form className="toolbar" onSubmit={save}>
-      <label htmlFor="display-name">Name</label>
-      <input id="display-name" required value={name} onChange={(e) => setName(e.target.value)} />
-      <button type="submit" disabled={busy || name.trim() === (user.display_name ?? "")}>
-        Save
-      </button>
-      {error && <ErrorBox error={error} />}
-    </form>
+    <Dialog
+      label="Name"
+      submit="Save"
+      dirty={dirty}
+      ready={dirty && name.trim() !== ""}
+      busy={pending}
+      actions={error && <ErrorBox error={error} />}
+      onSubmit={() =>
+        run(
+          () => call<User>("user_set", { display_name: name }),
+          () => {
+            onChanged();
+            onClose();
+          },
+        )
+      }
+      onClose={onClose}
+    >
+      <div className="field" data-key="display_name">
+        <label className="field-key" htmlFor="display-name">
+          <code>display_name</code>
+        </label>
+        <div className="field-value">
+          <input id="display-name" autoFocus required value={name} onChange={(e) => setName(e.target.value)} />
+        </div>
+      </div>
+    </Dialog>
   );
 }
 
@@ -48,51 +80,68 @@ function DisplayName({ user, onChanged }: { user: User; onChanged: () => void })
  * A new password ends every Session of the user, this one too: the page signs in again with it,
  * then re-reads the session, since a 401 meanwhile may have shown sign-in.
  */
-function Password({ user, onChanged }: { user: User; onChanged: () => void }) {
+function PasswordDialog({ user, onChanged, onClose }: { user: User; onChanged: () => void; onClose: () => void }) {
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
-  const { pending: busy, error, run } = useAction();
-  const save = (event: FormEvent) => {
-    event.preventDefault();
-    run(async () => {
-      await call<User>("user_set", user.password ? { password: next, current_password: current } : { password: next });
-      await signIn(user.email, next);
-      followSession();
-    }, () => {
-      setCurrent("");
-      setNext("");
-      onChanged();
-    });
-  };
+  const { pending, error, run } = useAction();
+  const save = () =>
+    run(
+      async () => {
+        await call<User>("user_set", user.password ? { password: next, current_password: current } : { password: next });
+        await signIn(user.email, next);
+        followSession();
+      },
+      () => {
+        onChanged();
+        onClose();
+      },
+    );
   return (
-    <form className="toolbar" onSubmit={save}>
-      <label htmlFor={user.password ? "password-current" : "password-new"}>Password</label>
+    <Dialog
+      label="Password"
+      submit="Save"
+      dirty={current !== "" || next !== ""}
+      ready={next !== ""}
+      busy={pending}
+      actions={error && <ErrorBox error={error} />}
+      onSubmit={save}
+      onClose={onClose}
+    >
       {user.password && (
-        <input
-          id="password-current"
-          type="password"
-          required
-          autoComplete="current-password"
-          placeholder="Current"
-          value={current}
-          onChange={(e) => setCurrent(e.target.value)}
-        />
+        <div className="field" data-key="current_password">
+          <label className="field-key" htmlFor="password-current">
+            <code>current_password</code>
+          </label>
+          <div className="field-value">
+            <input
+              id="password-current"
+              type="password"
+              autoFocus
+              required
+              autoComplete="current-password"
+              value={current}
+              onChange={(e) => setCurrent(e.target.value)}
+            />
+          </div>
+        </div>
       )}
-      <input
-        id="password-new"
-        aria-label="New password"
-        type="password"
-        required
-        autoComplete="new-password"
-        placeholder="New"
-        value={next}
-        onChange={(e) => setNext(e.target.value)}
-      />
-      <button type="submit" disabled={busy || next === ""}>
-        Save
-      </button>
-      {error && <ErrorBox error={error} />}
-    </form>
+      <div className="field" data-key="password">
+        <label className="field-key" htmlFor="password-new">
+          <code>password</code>
+        </label>
+        <div className="field-value">
+          <input
+            id="password-new"
+            type="password"
+            autoFocus={!user.password}
+            required
+            autoComplete="new-password"
+            value={next}
+            onChange={(e) => setNext(e.target.value)}
+          />
+        </div>
+      </div>
+    </Dialog>
   );
 }
 
@@ -103,22 +152,24 @@ function Users({ user }: { user: User }) {
   const methods = useLoad("session:methods", session, false);
   const people = useLoad("user_list", () => call<UserListOutput>("user_list", {}), userChanged);
   const remove = useAction();
+  const [adding, setAdding] = useState(false);
   return (
     <>
-      <h2 className="section-head">Sign-in</h2>
+      <div className="list-head">
+        <h2 className="section-head">Sign-in</h2>
+        <AddButton thing="user" onClick={() => setAdding(true)} />
+      </div>
       {methods.status === "ready" && (
         <dl className="fields">
           <dt>Methods</dt>
-          <dd>
-            {methods.value.oidc ? `password, ${methods.value.oidc} (SSO)` : "password"}
-          </dd>
+          <dd>{methods.value.oidc ? `password, ${methods.value.oidc} (SSO)` : "password"}</dd>
         </dl>
       )}
       {remove.error && <ErrorBox error={remove.error} />}
       {people.status === "loading" && <Loading />}
       {people.status === "failed" && <ErrorBox error={people.error} />}
       {people.status === "ready" && (
-        <table className="stack">
+        <table className="list stack">
           <thead>
             <tr>
               <th>Email</th>
@@ -130,12 +181,12 @@ function Users({ user }: { user: User }) {
           <tbody>
             {people.value.users.map((person) => (
               <tr key={person.id}>
-                <td>{person.email}</td>
+                <td className="row-name">{person.email}</td>
                 <td data-label="Name">{person.display_name ?? <span className="muted">–</span>}</td>
                 <td className="muted" data-label="Added">
                   {dateLabel(person.added_at)}
                 </td>
-                <td>
+                <td className="row-actions">
                   {person.id !== user.id && (
                     <AskFirst
                       label="Remove"
@@ -151,50 +202,50 @@ function Users({ user }: { user: User }) {
           </tbody>
         </table>
       )}
-      <AddUser passwordNeeded={methods.status === "ready" && !methods.value.oidc} />
+      {adding && <AddUserDialog passwordNeeded={methods.status === "ready" && !methods.value.oidc} onClose={() => setAdding(false)} />}
     </>
   );
 }
 
-function AddUser({ passwordNeeded }: { passwordNeeded: boolean }) {
+function AddUserDialog({ passwordNeeded, onClose }: { passwordNeeded: boolean; onClose: () => void }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const { pending: busy, error, run } = useAction();
-  const add = (event: FormEvent) => {
-    event.preventDefault();
-    run(
-      () => call<User>("user_add", password === "" ? { email } : { email, password }),
-      () => {
-        setEmail("");
-        setPassword("");
-      },
-    );
-  };
+  const { pending, error, run } = useAction();
   return (
-    <form className="toolbar" onSubmit={add}>
-      <input
-        aria-label="Email"
-        type="email"
-        required
-        autoComplete="off"
-        placeholder="Email"
-        value={email}
-        onChange={(e) => setEmail(e.target.value)}
-      />
-      <input
-        aria-label="Password"
-        type="password"
-        required={passwordNeeded}
-        autoComplete="new-password"
-        placeholder="Password"
-        value={password}
-        onChange={(e) => setPassword(e.target.value)}
-      />
-      <button type="submit" disabled={busy || email.trim() === ""}>
-        Add user
-      </button>
-      {error && <ErrorBox error={error} />}
-    </form>
+    <Dialog
+      label="Add user"
+      submit="Add"
+      dirty={email !== "" || password !== ""}
+      ready={email.trim() !== "" && (!passwordNeeded || password !== "")}
+      busy={pending}
+      actions={error && <ErrorBox error={error} />}
+      onSubmit={() => run(() => call<User>("user_add", password === "" ? { email } : { email, password }), onClose)}
+      onClose={onClose}
+    >
+      <div className="field" data-key="email">
+        <label className="field-key" htmlFor="user-email">
+          <code>email</code>
+        </label>
+        <div className="field-value">
+          <input id="user-email" type="email" autoFocus required autoComplete="off" value={email} onChange={(e) => setEmail(e.target.value)} />
+        </div>
+      </div>
+      <div className="field" data-key="password">
+        <label className="field-key" htmlFor="user-password">
+          <code>password</code>
+        </label>
+        <div className="field-value">
+          <input
+            id="user-password"
+            type="password"
+            required={passwordNeeded}
+            autoComplete="new-password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+          />
+        </div>
+      </div>
+    </Dialog>
   );
 }
 
@@ -220,7 +271,7 @@ function Tokens() {
         (loaded.value.tokens.length === 0 ? (
           <Empty title="No Tokens" />
         ) : (
-          <table className="stack">
+          <table className="list stack">
             <thead>
               <tr>
                 <th>Name</th>

@@ -2174,7 +2174,7 @@ input.span {
   border-color: var(--red);
 }
 
-.schedules .nowrap {
+td.nowrap {
   white-space: nowrap;
 }
 
@@ -2193,18 +2193,15 @@ input.span {
 /* ---- Media paths and Unmatched */
 
 .media-paths {
-  display: grid;
-  gap: 12px;
   margin-bottom: 12px;
 }
 
-.media-paths .panel {
-  margin: 0;
+.media-paths td[data-label="placement"] {
+  min-width: 16rem;
 }
 
-/* Each key beside its value, as wide as its name. */
-.media-path-panel .field {
-  grid-template-columns: auto minmax(0, 1fr);
+.media-path-path {
+  overflow-wrap: anywhere;
 }
 
 .placement-catch-alls {
@@ -2215,9 +2212,10 @@ input.span {
   color: var(--dim);
 }
 
-.media-path-panel .panel-head .move {
-  display: inline-flex;
-  gap: 2px;
+td.move {
+  width: 68px;
+  padding-inline: 6px;
+  white-space: nowrap;
 }
 
 .move button.link {
@@ -2251,7 +2249,7 @@ input.span {
 
 .rule-form select,
 .rule-form input,
-.rule-form button[type="submit"] {
+.rule-form button:not(.link) {
   min-height: 30px;
   font-size: 13px;
 }
@@ -2259,59 +2257,6 @@ input.span {
 .rule-form input {
   flex: 1 1 10rem;
   min-width: 0;
-}
-
-button.placement {
-  gap: 8px;
-  color: var(--ink);
-  font-weight: 400;
-}
-
-/* Add a Media path: one row on a wide screen, wrapping as it narrows. */
-.media-path-form {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  gap: 10px 12px;
-  margin: 0 0 8px;
-}
-
-.media-path-form label {
-  display: flex;
-  flex: 1 1 9rem;
-  flex-direction: column;
-  gap: 6px;
-  min-width: 0;
-  color: var(--dim);
-  font-size: 13px;
-}
-
-.media-path-form label.path {
-  flex: 3 1 18rem;
-}
-
-.media-path-form label input,
-.media-path-form label select {
-  color: var(--ink);
-}
-
-.media-path-form label.check,
-.media-path-form > button {
-  flex: 0 0 auto;
-  align-self: flex-end;
-}
-
-.media-path-form label.check {
-  flex-direction: row;
-  align-items: center;
-  min-height: 40px;
-  color: var(--ink);
-  font-size: 15px;
-}
-
-.media-path-form > p {
-  flex-basis: 100%;
-  margin: 0;
 }
 
 .disk-files {
@@ -2502,15 +2447,6 @@ button.fold:hover {
 
 .fold code {
   font-size: inherit;
-}
-
-.fold-summary {
-  flex: 1 1 10rem;
-  min-width: 0;
-  color: var(--mute);
-  font: 400 13px var(--text);
-  text-align: left;
-  white-space: normal;
 }
 
 .panel-head > .muted {
@@ -2791,27 +2727,25 @@ button.help-mark:focus-visible {
   background: rgb(0 0 0 / 0.7);
 }
 
-/* Within the backdrop's padding, so the actions stay in view while the seasons scroll. */
-.dialog.add-dialog {
-  display: flex;
-  flex-direction: column;
-  max-height: calc(90vh - 16px);
-}
-
-.add-dialog .actions {
+.dialog .actions {
   align-items: center;
 }
 
 .dialog-scroll {
+  display: grid;
+  gap: 12px;
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
 }
 
+/* Within the backdrop's padding, so Save and Cancel stay in view while the fields scroll. */
 .dialog {
-  display: grid;
+  display: flex;
+  flex-direction: column;
+  max-height: calc(90vh - 16px);
   gap: 12px;
-  width: min(36rem, 100%);
+  width: min(40rem, 100%);
   padding: 20px 24px;
   border-radius: var(--radius);
   background: var(--graphite);
@@ -3039,6 +2973,24 @@ button.help-mark:focus-visible {
     height: 44px;
   }
 
+  /* A dialog is the whole screen. */
+  .dialog-backdrop {
+    padding: 0;
+  }
+
+  .dialog {
+    width: 100%;
+    min-height: 100dvh;
+    max-height: 100dvh;
+    padding: 16px;
+    border-radius: 0;
+  }
+
+  .dialog-scroll {
+    flex: 1;
+    align-content: start;
+  }
+
   .account a {
     display: none;
   }
@@ -3053,32 +3005,8 @@ button.help-mark:focus-visible {
     min-width: 0;
   }
 
-  /* Name, storage and Remove on one line; the scan state under them. */
-  .media-path-panel .panel-head {
-    align-items: baseline;
-  }
-
-  .media-path-panel .panel-head > .muted {
-    display: contents;
-  }
-
-  .media-path-panel .panel-head h2 {
-    flex: 1;
-  }
-
-  .media-path-panel .panel-head .move {
-    gap: 0;
-    margin-left: -8px;
-  }
-
   .move button.link {
     width: 26px;
-  }
-
-  .media-path-panel .panel-head [role="status"],
-  .media-path-panel .panel-head .confirm {
-    order: 1;
-    flex-basis: 100%;
   }
 
   .download-rest {
@@ -3290,9 +3218,9 @@ button.help-mark:focus-visible {
     grid-column: 1 / -1;
   }
 
-  /* Run now sits beside the interval. */
-  .schedules .run {
-    grid-row: 2;
+  /* Edit and Run now sit beside the name. */
+  .schedules .row-actions {
+    grid-row: 1;
     grid-column: 2;
   }
 
@@ -3338,15 +3266,94 @@ button.help-mark:focus-visible {
   overflow-wrap: anywhere;
 }
 
-/* Sign-in and Tokens: Name and Password line up. */
-.account-rows {
-  margin-bottom: 20px;
+.account-rows dd {
+  display: flex;
+  align-items: center;
+  gap: 12px;
 }
 
-.account-rows .toolbar {
-  margin-bottom: 10px;
+/* ---- A list's rows, and the dialog or page its Add and Edit open (#1218) */
+
+.list-head {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
 }
 
-.account-rows label {
-  min-width: 7rem;
+.list-head > :first-child {
+  margin-right: auto;
+}
+
+.page-head .add-button {
+  margin-left: auto;
+}
+
+.list-head .add-button,
+.page-head .add-button {
+  align-self: center;
+}
+
+.row-name {
+  font-weight: 600;
+}
+
+td.row-actions {
+  width: 1%;
+  white-space: nowrap;
+  text-align: right;
+}
+
+.row-actions > * + * {
+  margin-left: 8px;
+}
+
+.row-actions .confirm {
+  display: inline-flex;
+  margin: 0;
+}
+
+.config-rows {
+  margin-bottom: 12px;
+}
+
+.dialog .field {
+  grid-template-columns: minmax(120px, 11rem) minmax(0, 1fr);
+}
+
+.dialog .field:first-child {
+  border-top: 0;
+}
+
+/* On a phone the key sits above its value, and a row's actions take a line of their own. */
+@media (max-width: 40rem) {
+  .dialog .field {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
+  }
+
+  .stack td.row-actions {
+    width: auto;
+    gap: 8px;
+    padding-top: 6px;
+  }
+
+  .stack .row-actions > * + * {
+    margin-left: 0;
+  }
+}
+
+.dialog .form-actions {
+  margin-top: 4px;
+}
+
+.form-page {
+  max-width: 72rem;
+}
+
+.form-page-back {
+  margin: 0 0 4px;
+}
+
+.form-page .form-actions {
+  margin-top: 20px;
 }

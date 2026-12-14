@@ -4,7 +4,7 @@
 // shows its state and opens it; any other opens the add dialog. Every step is an operation
 // an agent calls the same way.
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { createPortal } from "react-dom";
+import { Dialog } from "./form";
 import { call, type OperationError } from "./api";
 import { MetadataLine } from "./attribution";
 import {
@@ -514,47 +514,11 @@ export function AddDialog(props: {
   const mediaPathId = picked !== choice?.media_path_id ? picked : undefined;
   const unwritable = !!offered && offered.preselected === undefined;
   const ready = !!chosen && lookup.status !== "loading" && !adding && !unwritable;
-  const form = useRef<HTMLFormElement>(null);
-  // The dialog holds the keys from the start, so Enter adds without a click. The page behind
-  // stays put while it is open.
-  useEffect(() => {
-    const opener = document.activeElement;
-    const media_path = document.documentElement;
-    const overflow = media_path.style.overflow;
-    media_path.style.overflow = "hidden";
-    form.current?.focus();
-    return () => {
-      media_path.style.overflow = overflow;
-      if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
-    };
-  }, []);
-
-  // In the body: inside the header's stacking context the backdrop could not cover the page.
-  return createPortal(
-    <div className="dialog-backdrop" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
-      <form
-        ref={form}
-        tabIndex={-1}
-        className="dialog add-dialog"
-        role="dialog"
-        aria-modal="true"
-        aria-label={`Add ${pick.name}`}
-        onKeyDown={(e) => {
-          const target = e.target as HTMLElement;
-          if (e.key === "Escape") {
-            e.preventDefault();
-            e.stopPropagation();
-            onClose();
-          } else if (e.key === "Enter" && !target.closest("button, select, textarea")) {
-            e.preventDefault();
-            e.currentTarget.requestSubmit();
-          }
-        }}
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (ready && chosen) onAdd(pick, chosen, show ? scope : undefined, mediaPathId);
-        }}
-      >
+  return (
+    <Dialog
+      label={`Add ${pick.name}`}
+      className="add-dialog"
+      head={
         <div className="dialog-head">
           <Poster name={pick.name} url={pick.poster} small />
           <div>
@@ -565,78 +529,72 @@ export function AddDialog(props: {
             </p>
           </div>
         </div>
-        <dl className="facts">
-          <dt>
-            <label htmlFor="add-profile">Profile</label>
-          </dt>
-          <dd>{chosen !== undefined && <ProfileSelect id="add-profile" value={chosen} onChange={setProfile} minutes={filmMinutes} />}</dd>
-          {offered && (offered.offers.length > 1 || offered.preselected !== choice?.media_path_id) && (
-            <>
-              <dt>
-                <label htmlFor="add-media-path">Media path</label>
-              </dt>
-              <dd>
-                {!offered.fixed && offered.offers.length > 1 ? (
-                  <select
-                    id="add-media_path"
-                    value={picked ?? choice?.media_path_id}
-                    disabled={unwritable}
-                    onChange={(e) => setMediaPath(e.target.value)}
-                  >
-                    {offered.offers.map(({ media_path_id: id, read_only }) => (
-                      <option key={id} value={id} disabled={read_only}>
-                        {read_only ? `${id} · Read-only` : id}
-                      </option>
-                    ))}
-                  </select>
-                ) : (
-                  <>
-                    {choice?.media_path_id}
-                    {offered.offers[0]?.read_only && (
-                      <>
-                        {" "}
-                        <span className="pill pill-trouble">Read-only</span>
-                      </>
-                    )}
-                  </>
-                )}
-              </dd>
-            </>
-          )}
-        </dl>
-        {lookup.status === "failed" && <ErrorBox error={lookup.error} />}
-        {show && (
+      }
+      submit="Add"
+      ready={ready}
+      actions={
+        /* Files already in a read-only Media path: its pill is the reason, though others may be writable. */
+        unwritable ? (
+          !offered?.fixed && <span className="field-error">No writable media_path</span>
+        ) : (
+          error &&
+          !adding && (
+            <span className="field-error" role="alert">
+              {errorWords(error)}
+            </span>
+          )
+        )
+      }
+      onSubmit={() => chosen && onAdd(pick, chosen, show ? scope : undefined, mediaPathId)}
+      onClose={onClose}
+    >
+      <dl className="facts">
+        <dt>
+          <label htmlFor="add-profile">Profile</label>
+        </dt>
+        <dd>{chosen !== undefined && <ProfileSelect id="add-profile" value={chosen} onChange={setProfile} minutes={filmMinutes} />}</dd>
+        {offered && (offered.offers.length > 1 || offered.preselected !== choice?.media_path_id) && (
           <>
-            {lookup.status === "loading" && <Loading />}
-            {lookup.status !== "loading" && (
-              <div className="dialog-scroll">
-                <ScopePicker episodes={episodes} scope={scope} onChange={setScope} />
-              </div>
-            )}
-            {episodes.length > 0 && <ScopePreview wanted={wanted} skipped={skipped} />}
+            <dt>
+              <label htmlFor="add-media-path">Media path</label>
+            </dt>
+            <dd>
+              {!offered.fixed && offered.offers.length > 1 ? (
+                <select
+                  id="add-media_path"
+                  value={picked ?? choice?.media_path_id}
+                  disabled={unwritable}
+                  onChange={(e) => setMediaPath(e.target.value)}
+                >
+                  {offered.offers.map(({ media_path_id: id, read_only }) => (
+                    <option key={id} value={id} disabled={read_only}>
+                      {read_only ? `${id} · Read-only` : id}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <>
+                  {choice?.media_path_id}
+                  {offered.offers[0]?.read_only && (
+                    <>
+                      {" "}
+                      <span className="pill pill-trouble">Read-only</span>
+                    </>
+                  )}
+                </>
+              )}
+            </dd>
           </>
         )}
-        <div className="actions">
-          <button type="submit" className="primary" disabled={!ready}>
-            Add
-          </button>
-          <button type="button" onClick={onClose}>
-            Cancel
-          </button>
-          {/* Files already in a read-only Media path: its pill is the reason, though others may be writable. */}
-          {unwritable ? (
-            !offered?.fixed && <span className="field-error">No writable media_path</span>
-          ) : (
-            error &&
-            !adding && (
-              <span className="field-error" role="alert">
-                {errorWords(error)}
-              </span>
-            )
-          )}
-        </div>
-      </form>
-    </div>,
-    document.body,
+      </dl>
+      {lookup.status === "failed" && <ErrorBox error={lookup.error} />}
+      {show && (
+        <>
+          {lookup.status === "loading" && <Loading />}
+          {lookup.status !== "loading" && <ScopePicker episodes={episodes} scope={scope} onChange={setScope} />}
+          {episodes.length > 0 && <ScopePreview wanted={wanted} skipped={skipped} />}
+        </>
+      )}
+    </Dialog>
   );
 }
