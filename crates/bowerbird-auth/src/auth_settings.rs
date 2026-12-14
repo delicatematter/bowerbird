@@ -33,6 +33,8 @@ impl Default for AuthSettings {
 
 impl SettingsSection for AuthSettings {
     const KEY: &'static str = "auth";
+    const RESTART: &'static [(&'static str, &'static str)] =
+        &[("token_lifetime", "Read once at start (#1305)")];
     const LOCKED: &'static [(&'static str, &'static str)] = &[
         ("oidc", "could lock everyone out"),
         ("public_url", "could lock everyone out"),

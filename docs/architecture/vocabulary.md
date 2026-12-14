@@ -487,7 +487,9 @@ The Sonarr and Radarr Shadow runs beside. Crate `bowerbird-compare`; the engine 
 | Saved settings | `SavedSettings`, `SETTINGS_FILE`, `Event::SettingsSaved`, `Exit::Restart` | `settings_get`, `settings_save`, `settings.yaml`, `settings_saved`, `restarting` | Settings, Config and Secrets changed through `settings_save`. |
 | Restart hold | `RESTART_HOLD`, `Nudge::Restarting`, `SavedSettings::restart_in` | `restart_in`, `restarting` (Nudge), `started_at` (`system_info`) | The 3 seconds between a save that needs a restart and the restart, counted down on every open page. |
 | Unknown key | `Effective::unknown`, `drop_unknown` | | A key in a file no Field names: warned of and dropped. |
-| Field | `Field`, `Shape`, `fields_of` | `fields`, `shape`, `locked`, `description`, `x-order` | One key of a settings section or Config kind as an input sees it. |
+| Live section | `Live`, `Settings::section` | | A Settings section's value in force. A save publishes it unless it changes a Restart key. A section's counterpart to Kind receiver. |
+| Restart key | `SettingsSection::RESTART`, `Field::restarts` | `restarts` | A setting that only a restart of `serve` applies, with why. |
+| Field | `Field`, `Shape`, `fields_of` | `fields`, `shape`, `locked`, `restarts`, `description`, `x-order` | One key of a settings section or Config kind as an input sees it. |
 | Draft | `DraftProvider`, `useDraft` (UI) | | A Settings subpage's, or one list item's form's, unsaved edits. |
 | Item form | `Dialog`, `DraftDialog`, `FormPage`, `DraftPage` (UI) | `/settings/profiles/<id>` | What a list's Add and Edit open: a dialog for a few fields, or a page for a thing with sections; never a form on the list. |
 | Store | `Store` | `store` | The one SQLite file holding state and the event log. |

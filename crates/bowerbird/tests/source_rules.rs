@@ -465,6 +465,126 @@ fn qbittorrent_is_the_only_download_client() {
     assert_eq!(variants, ["Torrent(TorrentFile),", "Magnet(FilledLink),"]);
 }
 
+/// Each struct, by file, with a field whose type is a settings section: a copy taken at
+/// start, which a save that applies at once cannot reach.
+///
+/// Copies of single fields out of a section are not seen here:
+/// `crates/bowerbird-auth/src/auth.rs` Inner's `token_lifetime` (#1305) and
+/// `crates/bowerbird-tmdb/src/tmdb.rs` Tmdb's `api_key` and rate limit (#1306).
+const SECTION_COPIED: &[(&str, &str)] = &[
+    // Serve and observability restart.
+    ("crates/bowerbird/src/main.rs", "Loaded"),
+    // #1304
+    ("crates/bowerbird-engine/src/engine.rs", "Inner"),
+    // #1305
+    ("crates/bowerbird-store/src/retention.rs", "Retention"),
+    // #1305
+    ("crates/bowerbird-compare/src/operations.rs", "Shared"),
+    // #1305
+    ("crates/bowerbird-compare/src/poller.rs", "Poller"),
+    // #1307
+    (
+        "crates/bowerbird-qbittorrent/src/qbittorrent.rs",
+        "Qbittorrent",
+    ),
+];
+
+/// Whether `line` names `word` whole, not inside a longer name.
+fn names_whole(line: &str, word: &str) -> bool {
+    let part_of_name = |c: char| c.is_alphanumeric() || c == '_';
+    line.match_indices(word).any(|(at, _)| {
+        let before = line[..at].chars().next_back();
+        let after = line[at + word.len()..].chars().next();
+        !before.is_some_and(part_of_name) && !after.is_some_and(part_of_name)
+    })
+}
+
+/// The structs in `code` with a field whose type names one of `types`.
+fn holders(code: &str, types: &BTreeSet<String>) -> Vec<String> {
+    let holds = |line: &str| types.iter().any(|name| names_whole(line, name));
+    let mut found = Vec::new();
+    let mut inside: Option<(String, i64)> = None;
+    for line in code.lines() {
+        let line = line.trim();
+        if let Some((name, depth)) = &mut inside {
+            if *depth == 1 && holds(line) && !found.contains(name) {
+                found.push(name.clone());
+            }
+            *depth += line.matches('{').count() as i64 - line.matches('}').count() as i64;
+            if *depth <= 0 {
+                inside = None;
+            }
+            continue;
+        }
+        let Some((_, rest)) = line.split_once("struct ") else {
+            continue;
+        };
+        if !(line.starts_with("struct ") || line.starts_with("pub")) {
+            continue;
+        }
+        let name: String = (rest.chars())
+            .take_while(|c| c.is_alphanumeric() || *c == '_')
+            .collect();
+        if line.ends_with('{') {
+            inside = Some((name, 1));
+        } else if holds(rest) {
+            found.push(name);
+        }
+    }
+    found
+}
+
+/// A component reads its section through `Live<S>` at use, or rebuilds on a change, so a
+/// save applies at once (docs/architecture/settings.md). A struct with a field whose type
+/// is a section fails here until it joins `SECTION_COPIED`.
+#[test]
+fn no_section_is_copied_at_start() {
+    let product: Vec<(String, String)> = sources(&["src"])
+        .into_iter()
+        .map(|(relative, text)| {
+            let end = tests_start(&text).unwrap_or(text.len());
+            (relative, text[..end].to_owned())
+        })
+        .collect();
+    let types: BTreeSet<String> = (product.iter())
+        .flat_map(|(_, code)| code.lines())
+        .filter_map(|line| line.split_once("SettingsSection for ")?.1.split(' ').next())
+        // A section is `<Area>Settings`; a test's own section may be named otherwise.
+        .filter(|name| name.ends_with("Settings"))
+        .map(str::to_owned)
+        .collect();
+    assert!(types.contains("ServeSettings"), "{types:?}");
+    let mut found = Vec::new();
+    for (relative, code) in &product {
+        for name in holders(code, &types) {
+            found.push((relative.clone(), name));
+        }
+    }
+    found.sort();
+    let mut listed: Vec<(String, String)> = (SECTION_COPIED.iter())
+        .map(|(file, name)| ((*file).to_owned(), (*name).to_owned()))
+        .collect();
+    listed.sort();
+    assert_eq!(found, listed, "a struct copies a settings section");
+}
+
+#[test]
+fn section_holders_are_found() {
+    let types = BTreeSet::from(["TmdbSettings".to_owned()]);
+    let code = "pub struct Held {
+            settings: TmdbSettings,
+            inner: Inner,
+        }
+        struct Wrapped(Arc<TmdbSettings>);
+        pub(crate) struct Other {
+            settings: OtherTmdbSettings,
+        }
+        fn new(settings: TmdbSettings) -> Self {
+            Self { settings }
+        }";
+    assert_eq!(holders(code, &types), ["Held", "Wrapped"]);
+}
+
 #[test]
 fn unlimited_sends_are_found() {
     let code = "let a = self.send(&request, kind, jar).await;

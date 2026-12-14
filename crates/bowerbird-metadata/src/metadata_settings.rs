@@ -68,4 +68,8 @@ impl Default for MetadataSettings {
 
 impl SettingsSection for MetadataSettings {
     const KEY: &'static str = "metadata";
+    const RESTART: &'static [(&'static str, &'static str)] = &[
+        ("films", "Read once at start (#1306)"),
+        ("shows", "Read once at start (#1306)"),
+    ];
 }

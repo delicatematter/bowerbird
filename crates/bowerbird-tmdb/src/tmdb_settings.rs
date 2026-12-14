@@ -45,4 +45,10 @@ impl Default for TmdbSettings {
 
 impl SettingsSection for TmdbSettings {
     const KEY: &'static str = "tmdb";
+    const RESTART: &'static [(&'static str, &'static str)] = &[
+        ("api_key", "Read once at start (#1306)"),
+        ("rate_limit.per_minute", "Read once at start (#1306)"),
+        ("rate_limit.burst", "Read once at start (#1306)"),
+        ("rate_limit.per_day", "Read once at start (#1306)"),
+    ];
 }

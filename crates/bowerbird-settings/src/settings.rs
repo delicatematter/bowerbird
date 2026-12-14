@@ -1,8 +1,10 @@
+use std::any::Any;
 use std::collections::BTreeMap;
 use std::fmt;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use bowerbird_core::ValidationError;
 use schemars::generate::SchemaSettings;
@@ -10,6 +12,7 @@ use schemars::{JsonSchema, SchemaGenerator};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
+use tokio::sync::watch;
 
 use bowerbird_secrets::SecretName;
 
@@ -26,13 +29,19 @@ const ENV_SEPARATOR: &str = "__";
 /// fills in defaults and a typo is an error. Hold a secret as its
 /// `bowerbird_secrets::SecretName`. A field no operator would change is `#[serde(skip)]`: its
 /// default is the constant.
-pub trait SettingsSection: Serialize + DeserializeOwned + JsonSchema + Default {
+pub trait SettingsSection:
+    Serialize + DeserializeOwned + JsonSchema + Default + Send + Sync + 'static
+{
     /// snake_case; the environment form is its upper case, e.g. `BOWERBIRD_SERVE__LISTEN`.
     const KEY: &'static str;
 
     /// Keys under this section that no operation may change, each with why: the file and
     /// the environment still set them.
     const LOCKED: &'static [(&'static str, &'static str)] = &[];
+
+    /// Keys a save restarts `serve` for, each with why, in at most 60 characters. A save of
+    /// any other key applies at once through [`Live`].
+    const RESTART: &'static [(&'static str, &'static str)] = &[];
 
     /// Checks serde cannot express. Each error's `field` is the full dotted key.
     fn validate(&self) -> Vec<ValidationError> {
@@ -41,6 +50,61 @@ pub trait SettingsSection: Serialize + DeserializeOwned + JsonSchema + Default {
 
     /// Join each relative path onto the state folder (`Path::join` keeps absolute ones).
     fn resolve_paths(&mut self, _state: &Path) {}
+}
+
+/// A section's value in force: the start's, then each save that applies at once.
+#[derive(Debug)]
+pub struct Live<S>(watch::Receiver<Arc<S>>);
+
+impl<S> Live<S> {
+    pub fn get(&self) -> Arc<S> {
+        Arc::clone(&self.0.borrow())
+    }
+
+    /// Waits for a value this handle has not seen; `false` once none can come.
+    pub async fn changed(&mut self) -> bool {
+        self.0.changed().await.is_ok()
+    }
+}
+
+/// A built section, an `Arc<S>`, its type erased so the claims of every section sit in one
+/// list.
+type Built = Arc<dyn Any + Send + Sync>;
+
+/// One claimed section: how a save builds it again and where it is published.
+#[derive(Clone)]
+struct Claim {
+    key: &'static str,
+    build: fn(&mut Settings) -> Result<(), Vec<SettingsError>>,
+    /// The section's `watch::Sender<Arc<S>>`.
+    sender: Arc<dyn Any + Send + Sync>,
+    publish: fn(&(dyn Any + Send + Sync), Built),
+}
+
+impl fmt::Debug for Claim {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_tuple("Claim").field(&self.key).finish()
+    }
+}
+
+impl Claim {
+    fn of<S: SettingsSection>(sender: watch::Sender<Arc<S>>) -> Self {
+        Self {
+            key: S::KEY,
+            build: |settings| settings.build::<S>().map(drop),
+            sender: Arc::new(sender),
+            publish: |sender, built| {
+                // Both were made for `S` by `of::<S>` and its `build`, so neither fails.
+                let sender = sender.downcast_ref::<watch::Sender<Arc<S>>>();
+                match (sender, built.downcast::<S>()) {
+                    (Some(sender), Ok(section)) => {
+                        sender.send_replace(section);
+                    }
+                    _ => debug_assert!(false, "a Claim's sender and value are not its section's"),
+                }
+            },
+        }
+    }
 }
 
 /// Where a value came from, so an error points at what to fix.
@@ -116,12 +180,6 @@ impl Sources {
     }
 }
 
-type Claim = fn(&mut Settings) -> Result<(), Vec<SettingsError>>;
-
-fn claim<S: SettingsSection>(settings: &mut Settings) -> Result<(), Vec<SettingsError>> {
-    settings.claim::<S>().map(drop)
-}
-
 #[derive(Debug)]
 struct Claimed {
     /// As set, before paths resolve: what a page edits.
@@ -129,6 +187,8 @@ struct Claimed {
     default: Value,
     schema: Value,
     locked: &'static [(&'static str, &'static str)],
+    restarts: &'static [(&'static str, &'static str)],
+    built: Built,
 }
 
 /// [`SETTINGS_FILE`] in `state` as a map of sections; none when it does not exist. Blocks.
@@ -213,14 +273,17 @@ impl Settings {
         &self.sources.state
     }
 
-    /// Claims section `S`: its merged, typed value. Call once per section, before
-    /// [`Settings::finish`].
-    pub fn section<S: SettingsSection>(&mut self) -> Result<S, SettingsError> {
-        self.claim::<S>().map_err(|mut errors| errors.remove(0))
+    /// Claims section `S`: its merged, typed value, and each save's that applies at once.
+    /// Call once per section, before [`Settings::finish`].
+    pub fn section<S: SettingsSection>(&mut self) -> Result<Live<S>, SettingsError> {
+        let section = self.build::<S>().map_err(|mut errors| errors.remove(0))?;
+        let (sender, receiver) = watch::channel(section);
+        self.sources.claims.push(Claim::of(sender));
+        Ok(Live(receiver))
     }
 
-    /// [`Self::section`] with every error, never none.
-    fn claim<S: SettingsSection>(&mut self) -> Result<S, Vec<SettingsError>> {
+    /// `S` from the sources, with every error, never none.
+    fn build<S: SettingsSection>(&mut self) -> Result<Arc<S>, Vec<SettingsError>> {
         if self.claimed.contains_key(S::KEY) {
             return Err(vec![SettingsError::Invalid {
                 key: S::KEY.to_owned(),
@@ -228,7 +291,6 @@ impl Settings {
                 message: "section claimed twice".to_owned(),
             }]);
         }
-        self.sources.claims.push(claim::<S>);
         let schema = self.generator.subschema_for::<S>().to_value();
         let definitions = self.generator.definitions().clone();
         let fields = fields_of(&schema, &definitions, S::KEY, None);
@@ -314,6 +376,7 @@ impl Settings {
         let configured = value(&section)?;
         let default = value(&S::default())?;
         section.resolve_paths(&self.sources.state);
+        let section = Arc::new(section);
         self.claimed.insert(
             S::KEY,
             Claimed {
@@ -321,6 +384,8 @@ impl Settings {
                 default,
                 schema,
                 locked: S::LOCKED,
+                restarts: S::RESTART,
+                built: Arc::clone(&section) as Built,
             },
         );
         Ok(section)
@@ -356,12 +421,18 @@ impl Settings {
         let mut defaults = Map::new();
         let mut properties = Map::new();
         let mut locked = BTreeMap::new();
+        let mut restarts = BTreeMap::new();
+        let mut sections = BTreeMap::new();
         for (key, claimed) in std::mem::take(&mut self.claimed) {
             configured.insert(key.to_owned(), claimed.configured);
             defaults.insert(key.to_owned(), claimed.default);
             properties.insert(key.to_owned(), claimed.schema);
+            sections.insert(key, claimed.built);
             for (inner, why) in claimed.locked {
                 locked.insert(format!("{key}.{inner}"), (*why).to_owned());
+            }
+            for (inner, why) in claimed.restarts {
+                restarts.insert(format!("{key}.{inner}"), (*why).to_owned());
             }
         }
         for (key, origin) in &origins {
@@ -387,8 +458,10 @@ impl Settings {
             configured,
             defaults,
             locked,
+            restarts,
             unknown: self.unknown,
             not_secret_names: self.not_secret_names,
+            sections,
             sources: self.sources,
         })
     }
@@ -478,6 +551,8 @@ pub struct Effective {
     pub defaults: Map<String, Value>,
     /// Dotted key to why no operation may change it or anything under it.
     pub locked: BTreeMap<String, String>,
+    /// Dotted key to why a save that changes it, or anything under it, restarts `serve`.
+    pub restarts: BTreeMap<String, String>,
     /// Keys the file sets that no Field names, as after an upgrade removed or renamed one:
     /// logged at start and left out; the next save writes the file without them.
     pub unknown: BTreeMap<String, Origin>,
@@ -485,6 +560,8 @@ pub struct Effective {
     /// in (invariant 6). Logged at start by key alone and left out; the next save writes the
     /// file without them.
     pub not_secret_names: BTreeMap<String, Origin>,
+    /// Each section built, paths resolved: what [`Self::publish`] sends.
+    sections: BTreeMap<&'static str, Built>,
     sources: Sources,
 }
 
@@ -509,11 +586,11 @@ impl Effective {
     pub fn with_file(&self, file: Map<String, Value>) -> Result<Self, Vec<SettingsError>> {
         let mut sources = self.sources.clone();
         sources.file = file;
-        let claims = std::mem::take(&mut sources.claims);
+        let claims = sources.claims.clone();
         let mut settings = Settings::of(sources);
         let mut errors = Vec::new();
-        for claim in claims {
-            if let Err(mut more) = claim(&mut settings) {
+        for claim in &claims {
+            if let Err(mut more) = (claim.build)(&mut settings) {
                 errors.append(&mut more);
             }
         }
@@ -521,6 +598,14 @@ impl Effective {
             return Err(errors);
         }
         settings.finish().map_err(|error| vec![error])
+    }
+
+    /// Sends section `key` as built here to every [`Live`] of it.
+    pub(crate) fn publish(&self, key: &str) {
+        let claim = self.sources.claims.iter().find(|claim| claim.key == key);
+        if let (Some(claim), Some(built)) = (claim, self.sections.get(key)) {
+            (claim.publish)(claim.sender.as_ref(), Arc::clone(built));
+        }
     }
 }
 
@@ -649,7 +734,7 @@ mod tests {
                 ("BOWERBIRD_SETTINGS", "not a setting"),
             ],
         );
-        let serve: ServeSettings = s.section().unwrap();
+        let serve = s.section::<ServeSettings>().unwrap().get();
         assert_eq!(serve.listen, SocketAddr::from(([0, 0, 0, 0], 1)));
         assert_eq!(serve.name, "123", "string fields stay strings");
         assert_eq!(serve.workers, 3);
@@ -720,7 +805,7 @@ mod tests {
             }
         }
         let mut s = settings("example:\n  path: s.db\n  absolute: /elsewhere/s.db\n", &[]);
-        let example: ExampleSettings = s.section().unwrap();
+        let example = s.section::<ExampleSettings>().unwrap().get();
         assert_eq!(example.path, PathBuf::from("/state/s.db"));
         assert_eq!(example.absolute, PathBuf::from("/elsewhere/s.db"));
         let effective = s.finish().unwrap();
@@ -731,7 +816,7 @@ mod tests {
     fn absent_section_is_default() {
         let mut s = settings("", &[]);
         assert_eq!(
-            s.section::<ServeSettings>().unwrap(),
+            *s.section::<ServeSettings>().unwrap().get(),
             ServeSettings::default()
         );
     }

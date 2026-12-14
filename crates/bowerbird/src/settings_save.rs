@@ -1377,3 +1377,89 @@ async fn setup_started_in_shadow_keeps_its_mode_and_connection_after_the_restart
         assert!(!text.contains(KEY), "echoed: {text}");
     }
 }
+
+/// The table in docs/architecture/settings.md is what a person reads of which keys a save
+/// restarts for and which none changes: every `RESTART` and `LOCKED` entry with its reason,
+/// and nothing else.
+#[tokio::test]
+async fn restart_list_matches_the_docs() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let app = start(dir.path());
+    let running = app.saved.running();
+    let mut code: Vec<(String, &str, String)> = Vec::new();
+    for (key, why) in &running.restarts {
+        code.push((key.clone(), "restart", why.clone()));
+    }
+    for (key, why) in &running.locked {
+        let set_by_environment = matches!(
+            running.origins.get(key),
+            Some(bowerbird_settings::Origin::Environment(_))
+        );
+        if !set_by_environment {
+            code.push((key.clone(), "next start; locked", why.clone()));
+        }
+    }
+    code.sort();
+    for (key, _, why) in &code {
+        let length = why.chars().count();
+        assert!((1..=60).contains(&length), "{key}: {length} characters");
+    }
+
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/architecture/settings.md");
+    let text = std::fs::read_to_string(path).expect("settings.md");
+    let (_, entry) = (text.split_once("### A save applies live")).expect("the entry");
+    let entry = entry.split("\n### ").next().unwrap_or_default();
+    let mut docs: Vec<(String, &str, String)> = (entry.lines())
+        .filter(|line| line.starts_with("| `"))
+        .filter_map(|line| {
+            let cells: Vec<&str> = line.trim_matches('|').split('|').map(str::trim).collect();
+            let [key, applies, why] = cells.as_slice() else {
+                return None;
+            };
+            Some((
+                key.trim_matches('`').to_owned(),
+                *applies,
+                (*why).to_owned(),
+            ))
+        })
+        .collect();
+    docs.sort();
+    assert_eq!(docs, code);
+}
+
+fn saveable_leaves(fields: &[bowerbird_settings::Field], out: &mut Vec<String>) {
+    for field in fields {
+        if !field.fields.is_empty() {
+            saveable_leaves(&field.fields, out);
+        } else if field.locked.is_none() && field.restarts.is_none() {
+            out.push(field.key.clone());
+        }
+    }
+}
+
+/// A key on no restart or lock list applies at once. Each row of `live` saves one; a
+/// saveable key with no row fails here, so a new key is placed on purpose.
+#[tokio::test]
+async fn a_live_key_saved_restarts_nothing() {
+    // #1304 to #1308 add a row for each key they take off the restart list.
+    let live: Vec<(&str, Value)> = Vec::new();
+    let dir = tempfile::tempdir().expect("temp dir");
+    let app = start(dir.path());
+    let serve = app.saved.restart();
+    let mut saveable = Vec::new();
+    saveable_leaves(&app.saved.view().expect("view").fields, &mut saveable);
+    let unlisted: Vec<&String> = (saveable.iter())
+        .filter(|key| !live.iter().any(|(listed, _)| listed == key))
+        .collect();
+    assert!(unlisted.is_empty(), "no row in `live`: {unlisted:?}");
+
+    for (key, value) in live {
+        let answer = call(&app, "settings_save", json!({"values": {key: value}})).await;
+        assert_eq!(answer["errors"], json!([]), "{key}: {answer}");
+        assert_eq!(answer["restarting"], false, "{key}");
+        assert!(serve.borrow().is_none(), "{key}");
+        let view = call(&app, "settings_get", json!({})).await;
+        let pointer = format!("/values/{}", key.replace('.', "/"));
+        assert_eq!(view.pointer(&pointer), Some(&value), "{key}");
+    }
+}

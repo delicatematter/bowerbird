@@ -75,11 +75,47 @@ No settings key held a size or a share. A Profile or `library.yaml` written with
 **Over:** validating the changed keys against the JSON Schema.
 **Because:** a start that refuses the file is the failure to prevent, and only the start's own code knows every rule.
 
-### A save restarts `serve`
-**Chose:** a save that changes a value the process runs with makes `serve` `exec` itself in place; `restarting` says so until it answers again. Config items apply at once through their receivers.
-**Over:** each reader taking its section from a watch channel, as Config receivers do; exiting and leaving the restart to a supervisor.
-**Because:** almost every section is read once into a long-lived handle, so live reload would be one mechanism per key in every crate; a restart is one for all. Sessions, the Live stream and Jobs survive it, and `exec` needs no supervisor: only `/proc` and `execve`, which a read-only root with no capabilities, no new privileges and default seccomp allows (`tests/restart.rs`; under a runtime, #1314). A refused exec exits non-zero after the save is written, so a restart policy is the fallback, not the mechanism.
-**Revisit if:** a restart costs more than a few seconds, or saves come often enough (agents) that each restart's fresh Rate limit allowance adds up to bursts.
+### A save applies live; a restart is declared per key
+**Chose:** each section is one watch channel; `Settings::section` hands out `Live<S>`, and a component reads it at use or rebuilds on `changed()`. A save publishes each section it changed, built by the same claim a start runs. A key a section names on `RESTART`, with a reason of at most 60 characters, makes the save `exec` `serve` in place instead and publish nothing, so no reader sees half a save; `restarting` says so until it answers again. A locked key changes only by a hand edit, and a save after one restarts too. Config items apply at once through their receivers.
+**Over:** a restart for every save; an `RwLock` or `arc-swap` per section; exiting and leaving the restart to a supervisor.
+**Because:** restarts are kept to a minimum, components reading settings rather than copies, and an explicit list of what still restarts and why. A watch channel is what Config kinds already use. Sessions, the Live stream and Jobs survive the `exec`, and it needs no supervisor: only `/proc` and `execve`, which a read-only root with no capabilities, no new privileges and default seccomp allows (`tests/restart.rs`; under a runtime, #1314). A refused exec exits non-zero after the save is written, so a restart policy is the fallback, not the mechanism.
+**Revisit if:** a restart key starts changing often.
+
+Every key below needs a restart or is locked. "Read once at start (#n)" names the issue that makes the key apply live. A key an environment variable sets is locked as well, and no save changes it.
+
+| Key | Applies | Why |
+|---|---|---|
+| `serve.mode` | restart | Shadow is read once at start |
+| `serve.listen` | next start; locked | could leave no way in |
+| `engine.delete_removed_files` | restart | Read once at start (#1304) |
+| `engine.place_unchecked` | restart | Read once at start (#1304) |
+| `downloads.replace_not_started_after` | restart | Read once at start (#1304) |
+| `downloads.replace_stalled_after` | restart | Read once at start (#1304) |
+| `trackers.comb_per_hour` | restart | Read once at start (#1304) |
+| `wants.ask_after` | restart | Read once at start (#1304) |
+| `retention.events` | restart | Read once at start (#1305) |
+| `retention.jobs` | restart | Read once at start (#1305) |
+| `compare.sonarr.url` | restart | Read once at start (#1305) |
+| `compare.sonarr.api_key` | restart | Read once at start (#1305) |
+| `compare.radarr.url` | restart | Read once at start (#1305) |
+| `compare.radarr.api_key` | restart | Read once at start (#1305) |
+| `auth.token_lifetime` | restart | Read once at start (#1305) |
+| `auth.oidc` | next start; locked | could lock everyone out |
+| `auth.public_url` | next start; locked | could lock everyone out |
+| `metadata.films` | restart | Read once at start (#1306) |
+| `metadata.shows` | restart | Read once at start (#1306) |
+| `tmdb.api_key` | restart | Read once at start (#1306) |
+| `tmdb.rate_limit.per_minute` | restart | Read once at start (#1306) |
+| `tmdb.rate_limit.burst` | restart | Read once at start (#1306) |
+| `tmdb.rate_limit.per_day` | restart | Read once at start (#1306) |
+| `qbittorrent.url` | restart | Read once at start (#1307) |
+| `qbittorrent.login.username` | restart | Read once at start (#1307) |
+| `qbittorrent.login.password` | restart | Read once at start (#1307) |
+| `qbittorrent.category` | restart | Read once at start (#1307) |
+| `qbittorrent.save_path` | restart | Read once at start (#1307) |
+| `qbittorrent.path_mappings` | restart | Read once at start (#1307) |
+| `observability.log_level` | restart | Read once at start (#1308) |
+| `observability.sentry_dsn` | restart | The error reporter starts once |
 
 ### A restart waits 3 seconds and the server counts it
 **Chose:** `serve` holds a restart for `RESTART_HOLD`, a constant, from the first save that needs it, and sends a `restarting` Nudge each second; a later save does not move it. `settings_save` answers `restart_in`; `system_info.started_at` tells the new process from the old.
@@ -88,7 +124,7 @@ No settings key held a size or a share. A Profile or `library.yaml` written with
 **Revisit if:** saves that restart come often enough that 3 seconds each matters.
 
 ### Locked keys are the section's to name
-**Chose:** `SettingsSection::LOCKED` lists keys no operation may change, each with a reason; a key the environment sets is locked too, since a saved value would not apply. Locked: `serve.listen`, `auth.oidc`, `auth.public_url`. They show their value as text; inside a locked group only the group says locked.
+**Chose:** `SettingsSection::LOCKED` lists keys no operation may change, each with a reason; a key the environment sets is locked too, since a saved value would not apply. They show their value as text; inside a locked group only the group says locked. The table above lists them.
 **Over:** one list in the settings crate.
 **Because:** the crate knows which of its keys could lock a person out or point the store elsewhere.
 
@@ -103,9 +139,9 @@ No settings key held a size or a share. A Profile or `library.yaml` written with
 **Because:** a new key appears on its page without a UI change, agents read the same description, and the generated types keep the UI honest. What the walker cannot say (one of several objects) is `any`, edited as JSON.
 
 ### Secrets by name
-**Chose:** a secret field holds a Secret's name ([secrets.md](secrets.md#a-field-holds-a-name)); its value is read when used, so one set later is in force at once, except `observability.sentry_dsn`, read at start.
+**Chose:** a secret field holds a Secret's name ([secrets.md](secrets.md#a-field-holds-a-name)); its value is read when used, so a Secret set later is in force at once. Changing which Secret a key names is a save like any other; `observability.sentry_dsn`'s value is read once at start.
 **Over:** `{env: NAME}` and `{file: PATH}` references resolved at load.
-**Because:** a page can then set a key without a restart or a file on the host, and settings are shown whole.
+**Because:** a page can then set a Secret without a restart or a file on the host, and settings are shown whole.
 
 ### YAML through serde-saphyr
 **Chose:** `serde-saphyr`.

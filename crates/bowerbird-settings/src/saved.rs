@@ -33,8 +33,11 @@ pub fn seconds_until(at: Instant) -> u32 {
 pub struct SavedSettings {
     running: Effective,
     next: Mutex<Effective>,
-    /// When `serve` restarts: set by the first save that made the next start differ from
-    /// what this process runs with.
+    /// Every section as published last, before paths resolve: the start's, then each save
+    /// that applied at once. Locked after `next`.
+    in_force: Mutex<Map<String, Value>>,
+    /// When `serve` restarts: set by the first save that changed a key only a restart
+    /// applies.
     restart: watch::Sender<Option<Instant>>,
 }
 
@@ -77,14 +80,15 @@ impl Prepared {
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct SettingsView {
     /// One `group` per section: each key's shape, default, choices or range, description,
-    /// and `locked` with why when no save may change it.
+    /// `locked` with why when no save may change it, and `restarts` with why when a save
+    /// that changes it restarts `serve`.
     pub fields: Vec<Field>,
     /// Every section as the next start reads it, before paths resolve.
     pub values: Map<String, Value>,
     /// Where each value that is not a default came from, by dotted key: `file
     /// <path>` (settings.yaml, which settings_save writes) or `environment <NAME>` (locked).
     pub origins: BTreeMap<String, String>,
-    /// A save changed a value this process runs with, and `serve` is restarting to apply
+    /// A save changed a key whose field has `restarts`, and `serve` is restarting to apply
     /// it.
     pub restarting: bool,
 }
@@ -109,14 +113,15 @@ impl SavedSettings {
     pub fn new(running: Effective) -> Self {
         Self {
             next: Mutex::new(running.clone()),
+            in_force: Mutex::new(running.configured.clone()),
             running,
             restart: watch::Sender::new(None),
         }
     }
 
-    /// Turns to the moment of the restart, [`RESTART_HOLD`] after the save that changed a
-    /// value this process runs with. `serve` holds one and restarts on it; without a holder
-    /// nothing restarts and the next start applies it.
+    /// Turns to the moment of the restart, [`RESTART_HOLD`] after a save that changed a key
+    /// on a section's `RESTART` or `LOCKED` list. `serve` holds one and restarts on it;
+    /// without a holder nothing restarts and the next start applies it.
     pub fn restart(&self) -> watch::Receiver<Option<Instant>> {
         self.restart.subscribe()
     }
@@ -178,12 +183,7 @@ impl SavedSettings {
                 continue;
             }
             // A key above a locked one would replace it with its parent.
-            let above = format!("{key}.");
-            if let Some((_, why)) = next.locked.iter().find(|(locked, _)| {
-                *locked == key
-                    || locked.starts_with(&above)
-                    || key.starts_with(&format!("{locked}."))
-            }) {
+            if let Some(why) = listed(key, &next.locked) {
                 errors.push(ValidationError::new(key, format!("locked: {why}")));
             }
         }
@@ -245,12 +245,27 @@ impl SavedSettings {
             serde_saphyr::to_string(prepared.next.file())
                 .map_err(|error| SaveError::Serialize(error.to_string()))?
         };
+        let mut in_force = self.in_force.lock().map_err(|_| SaveError::Poisoned)?;
         write_atomically(&next.path(), &format!("{HEADER}{body}"))?;
         *next = prepared.next;
+        let mut changed = Vec::new();
+        changed_keys("", &in_force, &next.configured, &mut changed);
         // Latched: once `serve` is going down, a save back to the running values still
-        // answers `restarting`, and a later save does not move the restart.
+        // answers `restarting`, and a later save does not move the restart. A save that
+        // restarts publishes nothing: no reader sees half of it. A locked key changes only by
+        // a hand edit, which a restart applies.
         if !self.restarting() {
-            let restart = next.configured != self.running.configured;
+            let restart = changed.iter().any(|key| {
+                listed(key, &next.restarts).is_some() || listed(key, &next.locked).is_some()
+            });
+            if !restart {
+                for (section, value) in &next.configured {
+                    if in_force.get(section) != Some(value) {
+                        next.publish(section);
+                    }
+                }
+                in_force.clone_from(&next.configured);
+            }
             self.restart
                 .send_replace(restart.then(|| Instant::now() + RESTART_HOLD));
         }
@@ -263,6 +278,39 @@ impl Prepared {
     pub fn values(&self) -> &Map<String, Value> {
         &self.next.configured
     }
+}
+
+/// Each dotted key whose value differs between `old` and `new`, at the first level where it
+/// does: a whole list, or a group set to null.
+fn changed_keys(
+    prefix: &str,
+    old: &Map<String, Value>,
+    new: &Map<String, Value>,
+    out: &mut Vec<String>,
+) {
+    for name in old
+        .keys()
+        .chain(new.keys().filter(|name| !old.contains_key(*name)))
+    {
+        let key = format!("{prefix}{name}");
+        match (old.get(name), new.get(name)) {
+            (Some(Value::Object(old)), Some(Value::Object(new))) => {
+                changed_keys(&format!("{key}."), old, new, out);
+            }
+            (old, new) if old != new => out.push(key),
+            _ => {}
+        }
+    }
+}
+
+/// Why `listed` names `key`, a key inside it, or a key around it.
+fn listed<'a>(key: &str, listed: &'a BTreeMap<String, String>) -> Option<&'a String> {
+    listed.iter().find_map(|(entry, why)| {
+        let related = entry == key
+            || entry.starts_with(&format!("{key}."))
+            || key.starts_with(&format!("{entry}."));
+        related.then_some(why)
+    })
 }
 
 /// Another save, or a hand edit, since `prepared` read the file: writing would lose it.
@@ -295,27 +343,41 @@ fn fields(effective: &Effective) -> Vec<Field> {
     let defaults = Value::Object(effective.defaults.clone());
     let mut fields = fields_of(&schema, definitions, "", Some(&defaults));
     for field in &mut fields {
-        mark(field, &effective.locked);
+        mark(field, &effective.locked, &effective.restarts);
     }
     fields
 }
 
-fn mark(field: &mut Field, locked: &BTreeMap<String, String>) {
+fn mark(field: &mut Field, locked: &BTreeMap<String, String>, restarts: &BTreeMap<String, String>) {
     if field.locked.is_none() {
         field.locked = locked.get(&field.key).cloned();
     }
-    let inherited = field.locked.clone();
-    for child in &mut field.fields {
-        child.locked = inherited.clone();
-        mark(child, locked);
+    if field.restarts.is_none() {
+        field.restarts = restarts.get(&field.key).cloned();
     }
-    // A list, map or value of many shapes is saved whole: locked if anything in it is.
-    if matches!(field.shape, Shape::List | Shape::Map | Shape::Any) && field.locked.is_none() {
-        let inside = format!("{}.", field.key);
-        field.locked = locked
-            .iter()
-            .find(|(key, _)| key.starts_with(&inside))
-            .map(|(_, why)| why.clone());
+    for child in &mut field.fields {
+        child.locked.clone_from(&field.locked);
+        child.restarts.clone_from(&field.restarts);
+        mark(child, locked, restarts);
+    }
+    // A list, map or value of many shapes is saved whole: marked if anything in it is.
+    if matches!(field.shape, Shape::List | Shape::Map | Shape::Any) {
+        let inside = |listed: &BTreeMap<String, String>| {
+            let inside = format!("{}.", field.key);
+            (listed.iter())
+                .find(|(key, _)| key.starts_with(&inside))
+                .map(|(_, why)| why.clone())
+        };
+        if field.locked.is_none() {
+            field.locked = inside(locked);
+        }
+        if field.restarts.is_none() {
+            field.restarts = inside(restarts);
+        }
+    }
+    // No save changes a locked key, an environment variable's included.
+    if field.locked.is_some() {
+        field.restarts = None;
     }
 }
 
@@ -461,7 +523,7 @@ mod tests {
     use serde_json::json;
 
     use super::*;
-    use crate::{SETTINGS_FILE, Settings, SettingsSection};
+    use crate::{Live, SETTINGS_FILE, Settings, SettingsSection};
 
     #[derive(Debug, Serialize, Deserialize, JsonSchema)]
     #[serde(default, deny_unknown_fields)]
@@ -499,6 +561,8 @@ mod tests {
     impl SettingsSection for Radarr {
         const KEY: &'static str = "radarr";
         const LOCKED: &'static [(&'static str, &'static str)] = &[("path", "moves the store")];
+        const RESTART: &'static [(&'static str, &'static str)] =
+            &[("workers", "Read once at start")];
 
         fn validate(&self) -> Vec<ValidationError> {
             if self.workers > 10 {
@@ -520,11 +584,15 @@ mod tests {
 
     /// As a start reads them: the file and `BOWERBIRD_RADARR__LIMIT__BURST`.
     fn start(dir: &Path) -> Result<SavedSettings, SettingsError> {
+        start_live(dir).map(|(saved, _)| saved)
+    }
+
+    fn start_live(dir: &Path) -> Result<(SavedSettings, Live<Radarr>), SettingsError> {
         let environment = [("BOWERBIRD_RADARR__LIMIT__BURST".to_owned(), "7".to_owned())];
         let file = fs::read_to_string(dir.join(SETTINGS_FILE)).ok();
         let mut settings = Settings::from_sources(dir, file.as_deref(), environment)?;
-        settings.section::<Radarr>()?;
-        Ok(SavedSettings::new(settings.finish()?))
+        let live = settings.section::<Radarr>()?;
+        Ok((SavedSettings::new(settings.finish()?), live))
     }
 
     fn started(text: &str) -> (tempfile::TempDir, SavedSettings) {
@@ -585,6 +653,52 @@ mod tests {
         assert_eq!(view.values["radarr"]["workers"], 5);
         assert_eq!(view.values["radarr"]["client"], "http://client");
         assert!(!view.restarting);
+    }
+
+    #[tokio::test]
+    async fn a_save_applies_at_once_unless_it_changes_a_restart_key() {
+        let fresh = || {
+            let dir = tempfile::tempdir().unwrap();
+            write(dir.path(), FILE);
+            let (saved, live) = start_live(dir.path()).unwrap();
+            (dir, saved, live)
+        };
+        let (_dir, saved, mut live) = fresh();
+        let serve = saved.restart();
+        let view = saved.view().unwrap();
+        let radarr = view.fields.iter().find(|f| f.key == "radarr").unwrap();
+        let restarts = |key: &str| {
+            let field = radarr.fields.iter().find(|f| f.key == key).unwrap();
+            field.restarts.clone()
+        };
+        assert_eq!(
+            restarts("radarr.workers").as_deref(),
+            Some("Read once at start")
+        );
+        assert_eq!(restarts("radarr.url"), None);
+        assert_eq!(restarts("radarr.path"), None, "locked instead");
+
+        save(&saved, json!({"radarr.url": "http://live"}), &[]).unwrap();
+        assert!(live.changed().await);
+        assert_eq!(live.get().url, "http://live");
+        assert!(serve.borrow().is_none(), "applied at once");
+
+        save(&saved, json!({"radarr.workers": 5}), &[]).unwrap();
+        assert!(serve.borrow().is_some());
+        assert_eq!(live.get().workers, 1, "a restart applies it");
+        save(&saved, json!({"radarr.url": "http://after"}), &[]).unwrap();
+        assert_eq!(live.get().url, "http://live", "the restart is pending");
+
+        let (_dir, saved, live) = fresh();
+        let serve = saved.restart();
+        save(
+            &saved,
+            json!({"radarr.url": "http://half", "radarr.workers": 5}),
+            &[],
+        )
+        .unwrap();
+        assert!(serve.borrow().is_some());
+        assert_eq!(live.get().url, "http://file", "nothing of it is published");
     }
 
     /// Reset on a key the file set wrote null over it once, and turned the download client off

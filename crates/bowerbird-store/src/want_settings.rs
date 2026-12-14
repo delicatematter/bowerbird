@@ -29,4 +29,6 @@ impl WantSettings {
 
 impl bowerbird_settings::SettingsSection for WantSettings {
     const KEY: &'static str = "wants";
+    const RESTART: &'static [(&'static str, &'static str)] =
+        &[("ask_after", "Read once at start (#1304)")];
 }

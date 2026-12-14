@@ -47,6 +47,8 @@ impl Default for ServeSettings {
 
 impl SettingsSection for ServeSettings {
     const KEY: &'static str = "serve";
+    const RESTART: &'static [(&'static str, &'static str)] =
+        &[("mode", "Shadow is read once at start")];
     const LOCKED: &'static [(&'static str, &'static str)] = &[("listen", "could leave no way in")];
 }
 

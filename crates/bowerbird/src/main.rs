@@ -49,7 +49,7 @@ use bowerbird_rules::Profiles;
 use bowerbird_schedules::Schedules;
 use bowerbird_script::ScriptHost;
 use bowerbird_secrets::Secrets;
-use bowerbird_settings::Settings;
+use bowerbird_settings::{Settings, SettingsError, SettingsSection};
 use bowerbird_store::{Retention, Store, Tables};
 use clap::{Arg, Command, value_parser};
 
@@ -84,7 +84,7 @@ struct App {
 }
 
 /// Every crate with operations exposes `register`; add one line here per crate, passing
-/// `settings.section()?` when it has a settings section.
+/// `at_start(&mut settings)?` when it has a settings section.
 fn app(
     mut settings: Settings,
     folders: &Folders,
@@ -112,7 +112,7 @@ fn app(
     // crates take a clone at registration.
     let http = HttpClient::new()?;
     let download_client = bowerbird_qbittorrent::Qbittorrent::new(
-        settings.section()?,
+        at_start(&mut settings)?,
         http.clone(),
         secrets.clone(),
     )?
@@ -133,14 +133,14 @@ fn app(
         keyless,
     )?;
     let auth = Auth::new(
-        settings.section()?,
+        at_start(&mut settings)?,
         store.clone(),
         bus.clone(),
         secrets.clone(),
     )?;
     bowerbird_auth::register(&mut registry, &auth)?;
-    let retention = Retention::new(store.clone(), bus.clone(), settings.section()?);
-    let mut engine_settings: bowerbird_engine::EngineSettings = settings.section()?;
+    let retention = Retention::new(store.clone(), bus.clone(), at_start(&mut settings)?);
+    let mut engine_settings: bowerbird_engine::EngineSettings = at_start(&mut settings)?;
     let own_folders = own_folders.with("the Config folder", config_dir.clone());
     if bowerbird_config::rewrite_before_load::<bowerbird_core::Library>(
         &config_dir,
@@ -173,7 +173,7 @@ fn app(
     let library_config =
         bowerbird_library::LibraryConfig::new(libraries.clone()).with_own_folders(own_folders);
     let profiles = Profiles::new(config.kind()?);
-    let wants: bowerbird_store::WantSettings = settings.section()?;
+    let wants: bowerbird_store::WantSettings = at_start(&mut settings)?;
     bowerbird_rules::register(&mut registry, &profiles)?;
     // Adopted Titles never queue a metadata source's limit past what it allows.
     let metadata_limit = metadata_keys
@@ -183,10 +183,10 @@ fn app(
         .unwrap_or(1);
     engine_settings.adopted_calls_per_minute =
         engine_settings.adopted_calls_per_minute.min(metadata_limit);
-    let indexer_settings: bowerbird_engine::TrackerSettings = settings.section()?;
+    let indexer_settings: bowerbird_engine::TrackerSettings = at_start(&mut settings)?;
     let importer = bowerbird_import::Importer::new(&http, &store, &bus, &profiles, &library_config);
     bowerbird_import::register(&mut registry, &importer)?;
-    let compare: bowerbird_compare::CompareSettings = settings.section()?;
+    let compare: bowerbird_compare::CompareSettings = at_start(&mut settings)?;
     bowerbird_compare::register(&mut registry, compare.clone(), &http, &secrets)?;
     let indexer_scripts = bowerbird_indexers::IndexerScripts::new(
         config.kind_validated(bowerbird_indexers::validate_indexer_script(&scripts))?,
@@ -211,7 +211,7 @@ fn app(
         })
     });
     let indexers: Arc<Indexers> = Arc::new(move || built.indexers());
-    let download_settings: bowerbird_engine::DownloadSettings = settings.section()?;
+    let download_settings: bowerbird_engine::DownloadSettings = at_start(&mut settings)?;
     let statting = bowerbird_library::gauges::Statting::default();
     let compare = mode
         .is_shadow()
@@ -311,8 +311,8 @@ fn metadata_source(
     keyless: Keyless,
 ) -> anyhow::Result<(Arc<dyn MetadataSource>, Vec<RateLimitKey>)> {
     use bowerbird_metadata::{FilmSource, MetadataSettings, ShowSource, Sources, Watched};
-    let chosen: MetadataSettings = settings.section()?;
-    let tmdb: bowerbird_tmdb::TmdbSettings = settings.section()?;
+    let chosen: MetadataSettings = at_start(settings)?;
+    let tmdb: bowerbird_tmdb::TmdbSettings = at_start(settings)?;
     let Keyless { radarr, skyhook } = keyless;
     let tmdb: Arc<dyn MetadataSource> = Arc::new(bowerbird_tmdb::Tmdb::new(
         tmdb,
@@ -400,6 +400,11 @@ fn command() -> Command {
     command
 }
 
+/// Claims section `S` and copies its value at start, for a component that keeps the copy.
+fn at_start<S: SettingsSection + Clone>(settings: &mut Settings) -> Result<S, SettingsError> {
+    Ok(S::clone(&settings.section::<S>()?.get()))
+}
+
 /// Claims the start's own sections; `settings` keeps the rest for `app`.
 pub(crate) struct Loaded {
     observability: ObservabilitySettings,
@@ -410,8 +415,8 @@ pub(crate) struct Loaded {
 impl Loaded {
     pub(crate) fn new(mut settings: Settings) -> anyhow::Result<Self> {
         Ok(Self {
-            observability: settings.section()?,
-            serve: settings.section()?,
+            observability: at_start(&mut settings)?,
+            serve: at_start(&mut settings)?,
             settings,
         })
     }

@@ -75,6 +75,8 @@ pub struct Field {
     pub item: Option<Box<Field>>,
     /// Why no operation changes it; absent when one can.
     pub locked: Option<String>,
+    /// Why a save that changes it restarts `serve`; absent when a save applies it at once.
+    pub restarts: Option<String>,
     /// What it takes, in the words a refused value gets: "a whole number, at least 0".
     pub expects: String,
 }
@@ -458,6 +460,7 @@ impl Walker<'_> {
             fields: Vec::new(),
             item: None,
             locked: None,
+            restarts: None,
             expects: String::new(),
         };
         if depth > MAX_DEPTH {

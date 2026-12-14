@@ -432,6 +432,8 @@ export type Field = {
   pattern: string | null;
   /** An item without it is refused. */
   required: boolean;
+  /** Why a save that changes it restarts `serve`; absent when a save applies it at once. */
+  restarts: string | null;
   shape: Shape;
 };
 
@@ -3487,7 +3489,8 @@ export type SecretRemoveOutput = null;
 export type SettingsGetOutput = {
   /**
    * One `group` per section: each key's shape, default, choices or range, description,
-   * and `locked` with why when no save may change it.
+   * `locked` with why when no save may change it, and `restarts` with why when a save
+   * that changes it restarts `serve`.
    */
   fields: Field[];
   /**
@@ -3496,7 +3499,7 @@ export type SettingsGetOutput = {
    */
   origins: Record<string, string>;
   /**
-   * A save changed a value this process runs with, and `serve` is restarting to apply
+   * A save changed a key whose field has `restarts`, and `serve` is restarting to apply
    * it.
    */
   restarting: boolean;

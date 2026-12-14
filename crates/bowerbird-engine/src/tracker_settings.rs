@@ -76,6 +76,8 @@ fn seconds(seconds: f64) -> i64 {
 
 impl SettingsSection for TrackerSettings {
     const KEY: &'static str = "trackers";
+    const RESTART: &'static [(&'static str, &'static str)] =
+        &[("comb_per_hour", "Read once at start (#1304)")];
 
     fn validate(&self) -> Vec<ValidationError> {
         if self.comb_per_hour.is_finite() && self.comb_per_hour >= 0.0 {

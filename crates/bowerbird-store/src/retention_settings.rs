@@ -28,6 +28,10 @@ impl Default for RetentionSettings {
 
 impl bowerbird_settings::SettingsSection for RetentionSettings {
     const KEY: &'static str = "retention";
+    const RESTART: &'static [(&'static str, &'static str)] = &[
+        ("events", "Read once at start (#1305)"),
+        ("jobs", "Read once at start (#1305)"),
+    ];
 
     // The event table's trigger refuses to delete an Event younger than a day.
     fn validate(&self) -> Vec<bowerbird_core::ValidationError> {

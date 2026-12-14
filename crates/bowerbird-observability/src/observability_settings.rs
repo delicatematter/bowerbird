@@ -28,4 +28,8 @@ impl Default for ObservabilitySettings {
 
 impl SettingsSection for ObservabilitySettings {
     const KEY: &'static str = "observability";
+    const RESTART: &'static [(&'static str, &'static str)] = &[
+        ("log_level", "Read once at start (#1308)"),
+        ("sentry_dsn", "The error reporter starts once"),
+    ];
 }

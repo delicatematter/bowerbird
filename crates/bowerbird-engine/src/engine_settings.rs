@@ -84,4 +84,8 @@ fn backoff(first_minutes: u64, max_minutes: u64) -> Backoff {
 
 impl SettingsSection for EngineSettings {
     const KEY: &'static str = "engine";
+    const RESTART: &'static [(&'static str, &'static str)] = &[
+        ("delete_removed_files", "Read once at start (#1304)"),
+        ("place_unchecked", "Read once at start (#1304)"),
+    ];
 }
