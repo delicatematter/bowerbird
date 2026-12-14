@@ -100,7 +100,6 @@ const progress = (more: Partial<WantProgress>): WantProgress => ({
   downloading: 0,
   missing: 0,
   needs_help: 0,
-  off_profile: 0,
   parts: 0,
   processing: 0,
   queued: 0,
@@ -127,7 +126,7 @@ const line = (state: WantState, more: Partial<Parameters<typeof wantLine>[0]> = 
   );
 
 test("a Want's second line: what is missing, to upgrade and next", () => {
-  const p = progress({ parts: 20, available: 15, missing: 2, unreleased: 3, wants_better: 2, off_profile: 1 });
+  const p = progress({ parts: 20, available: 15, missing: 2, unreleased: 3, wants_better: 3 });
   assert.deepEqual(line("unreleased", { progress: p, out_date: "2027-01-14" }).words, [
     "2 missing",
     "3 to upgrade",
@@ -261,14 +260,14 @@ test("Proper and Repack only for a redone release", () => {
   assert.equal(revisionWord({ version: 2, repack: true }), "Repack");
 });
 
-test("a held file's upgrade word: none without a Profile, then Upgrade, Top or Never", () => {
+test("a held file's upgrade word: none without a Profile, then Upgrade or Top", () => {
   const file = (level: number | null, wants_better: boolean) => ({ level, wants_better }) as TitleFile;
   assert.equal(upgradeWord(file(null, false), false), undefined);
   assert.equal(upgradeWord(file(2, true), true)?.word, "Upgrade");
   assert.equal(upgradeWord(file(1, false), true)?.word, "Top");
   assert.equal(upgradeWord(file(2, false), true), undefined, "a cancelled Want's file is not Top");
-  assert.equal(upgradeWord(file(null, false), true)?.word, "Never");
-  assert.equal(upgradeWord(file(null, true), true)?.word, "Upgrade", "a cam is always replaced");
+  assert.equal(upgradeWord(file(null, false), true), undefined, "nor one meeting no Level");
+  assert.equal(upgradeWord(file(null, true), true)?.word, "Upgrade", "meeting no Level");
 });
 
 test("a Level reads in GB/h, or in GB for a film's running time", () => {

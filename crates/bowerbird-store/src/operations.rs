@@ -460,8 +460,7 @@ impl Operation for WantList {
         first; `states` keeps only those states, by default all but available (done) and \
         cancelled. `name` \
         keeps those whose name contains it; `sort: out` puts the soonest `out_date` first. \
-        `progress.wants_better` and `off_profile` count held files a better Release would \
-        replace. `needs_pick`: pass the chosen tmdb_id to want_match. `missed` says why the \
+        `progress.wants_better` counts held files a better Release would replace. `needs_pick`: pass the chosen tmdb_id to want_match. `missed` says why the \
         last search of a missing one took nothing; `refusals` counts the Releases refused for \
         those. `match_at`: when the worker's match is due.";
     const READ_ONLY: bool = true;

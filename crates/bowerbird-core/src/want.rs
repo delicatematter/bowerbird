@@ -403,12 +403,9 @@ pub struct WantProgress {
     pub unreleased: u32,
     pub needs_help: u32,
     /// Of `available`, those whose file the Profile wants better: below its top Level, off
-    /// its target, or a cam.
+    /// its target, a cam, or meeting no Level.
     #[serde(default)]
     pub wants_better: u32,
-    /// Of `available`, those whose file meets no Level of the Profile.
-    #[serde(default)]
-    pub off_profile: u32,
 }
 
 /// What a held file is under its Want's Profile, as `judge_held` decides.
@@ -418,8 +415,6 @@ pub enum Judged {
     #[default]
     GoodEnough,
     WantsBetter,
-    /// Meets no Level of the Profile and is kept: nothing searches for better.
-    OffProfile,
 }
 
 /// A Part's state and what its running Job adds to it: the one rule pages and Wants count
@@ -477,7 +472,6 @@ impl WantProgress {
                 match part.judged {
                     Judged::GoodEnough => {}
                     Judged::WantsBetter => progress.wants_better += 1,
-                    Judged::OffProfile => progress.off_profile += 1,
                 }
             }
             let count = match part.state {
@@ -650,11 +644,10 @@ mod tests {
             "choosing": 0, "downloading": 0, "queued": 0, "processing": 0, "unreleased": 0,
             "needs_help": 0}"#;
         let progress: WantProgress = serde_json::from_str(stored).unwrap();
-        assert_eq!((progress.wants_better, progress.off_profile), (0, 0));
+        assert_eq!(progress.wants_better, 0);
         assert!(progress.done(true));
         let to_upgrade = WantProgress {
             wants_better: 1,
-            off_profile: 1,
             ..progress
         };
         assert!(to_upgrade.done(true), "quality plays no part");
@@ -676,7 +669,7 @@ mod tests {
         };
         let progress = WantProgress::of([
             judged(Available, Judged::WantsBetter),
-            judged(Available, Judged::OffProfile),
+            judged(Available, Judged::WantsBetter),
             judged(Missing, Judged::WantsBetter),
             PartActivity {
                 counts: false,
@@ -689,8 +682,7 @@ mod tests {
                 parts: 3,
                 available: 2,
                 missing: 1,
-                wants_better: 1,
-                off_profile: 1,
+                wants_better: 2,
                 ..WantProgress::default()
             }
         );
@@ -708,7 +700,6 @@ mod tests {
                     f.closed = false;
                     p.available = 1;
                     p.wants_better = 1;
-                    p.off_profile = 1;
                     p.parts += 1;
                 },
                 WantState::MayReturn,
@@ -770,16 +761,6 @@ mod tests {
             ..WantProgress::default()
         };
         assert_eq!(WantState::of(&blocked, &better), WantState::NoIndexer);
-        let kept = WantProgress {
-            wants_better: 0,
-            off_profile: 1,
-            ..better
-        };
-        assert_eq!(
-            WantState::of(&blocked, &kept),
-            WantState::MayReturn,
-            "nothing searches for a kept file"
-        );
         let done = WantFacts {
             closed: true,
             ..blocked
@@ -945,7 +926,7 @@ mod tests {
 
     #[test]
     fn a_film_held_is_done_at_once_whatever_its_quality() {
-        for judged in [Judged::GoodEnough, Judged::WantsBetter, Judged::OffProfile] {
+        for judged in [Judged::GoodEnough, Judged::WantsBetter] {
             let held = a_film(Available).judged(judged);
             assert_eq!(reads(&FILM, None, &[held]), WantState::Available);
         }
@@ -1038,7 +1019,7 @@ mod tests {
         assert_eq!(reads(&episodes, RUNNING, &next), WantState::Unreleased);
         let better = [
             ep(1, 2, Available).judged(Judged::WantsBetter),
-            ep(1, 3, Available).judged(Judged::OffProfile),
+            ep(1, 3, Available).judged(Judged::WantsBetter),
         ];
         assert_eq!(reads(&episodes, RUNNING, &better), WantState::Available);
     }

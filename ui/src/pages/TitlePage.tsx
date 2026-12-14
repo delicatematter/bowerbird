@@ -1168,7 +1168,7 @@ function UpgradePill({ file, profiled }: { file: TitleFile; profiled: boolean })
   if (!judged) return null;
   return (
     <>
-      <span className={pillClass(judged.tone)}>{judged.word}</span>
+      <span className="pill">{judged.word}</span>
       <Help text={file.level != null ? `Level ${file.level}` : "No level"} about={judged.word} />
     </>
   );

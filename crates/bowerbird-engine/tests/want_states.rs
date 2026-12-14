@@ -25,8 +25,8 @@ fn profiles() -> Profiles {
     }))
 }
 
-/// A file below the top Level and a cam want better; a kept file meeting no Level is off
-/// profile. None keeps a Want open.
+/// A file below the top Level, a cam and a file meeting no Level want better. None keeps a
+/// Want open.
 #[tokio::test]
 async fn want_get_counts_held_files_a_better_release_would_replace() {
     let world = World::new();
@@ -65,8 +65,7 @@ async fn want_get_counts_held_files_a_better_release_would_replace() {
     let got = call(&registry, "want_get", json!({"want_id": show.id})).await;
     let progress = &got["want"]["progress"];
     assert_eq!(progress["available"], 4, "{got}");
-    assert_eq!(progress["wants_better"], 2, "{got}");
-    assert_eq!(progress["off_profile"], 1, "{got}");
+    assert_eq!(progress["wants_better"], 3, "{got}");
     assert_eq!(got["want"]["state"], "may_return", "{got}");
 }
 
@@ -215,8 +214,8 @@ async fn with_its_only_indexer_removed_a_want_reads_no_indexer_until_nothing_is_
         .unwrap();
     assert_eq!(
         state().await,
-        "may_return",
-        "a kept file is not searched for"
+        "no_indexer",
+        "a file meeting no Level is searched for (#1057)"
     );
 }
 

@@ -1386,7 +1386,7 @@ mod tests {
                 assert_eq!(judged[0].ruled_out, Some(RuledOut::NotUpgrade));
             }
         }
-        // A scan took this in under a plain name and size: no Level, so nothing replaces it.
+        // #1057: a plain name meets no Level, so any Level replaces it.
         let plain = on_disk("Dune (2021).mkv", 60);
         let (judged, best) = run_film(
             &profile,
@@ -1394,9 +1394,9 @@ mod tests {
             &HashMap::new(),
             vec![sized("Dune.2021.2160p.WEB-DL-B", 40)],
         );
-        assert_eq!(best, None, "{judged:?}");
+        assert!(best.is_some(), "{judged:?}");
         assert!(
-            judged[0].reason.contains("it is kept"),
+            judged[0].reason.contains("meets no Level"),
             "{}",
             judged[0].reason
         );

@@ -35,12 +35,11 @@
 **Because:** the Release and its file then meet the same Level, and a Profile change judges both alike.
 **Revisit if:** Releases are judged on their files' sizes before the fetch.
 
-### A file that meets no Level is never replaced
-**Chose:** a media file that meets no Level of its Profile, by resolution or by size, is kept; only a cam or the like is replaced.
-**Over:** treating it as below every Level.
-**Because:** a scan adopts plainly named files, such as `Dune (2021) 2160p.mkv`, which may be remuxes over a Level's max, and replacing deletes the old file. A file that meets no Level cannot be shown worse, and changing a Title's Profile must not make its files replaceable. A 720p file under `4k-preferred` stays until a person replaces it or adds a Level for it.
+### A file that meets no Level is below every Level
+**Chose:** a media file that meets no Level of its Profile, by resolution or by size, is upgraded like a file below the top Level: an open Want searches for it and takes a Release of any Level, a done one takes any Level from a Feed. A Release that meets no Level is still never taken.
+**Over:** keeping such a file and never replacing it.
+**Because:** a product decision. A file the scan adopted under a plain name may be a remux over a Level's max, and replacing deletes it; a person who wants it kept sets the Title to never upgrade.
 **Revisit if:** quality is probed from the media rather than read from the name.
-#1192 replaces this: since #1057 an open Want replaces such a file, and a done one takes any Level for it from a Feed.
 
 ### External ids outrank the name
 **Chose:** `title_match` compares the Release's External ids with the Title's first: one id that differs refuses, one that agrees accepts with no name or year check. Without a shared id, the name must equal the Title's or an alias.

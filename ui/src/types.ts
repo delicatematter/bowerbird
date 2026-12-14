@@ -2614,11 +2614,9 @@ export type TitleFile = {
   declared_bytes?: number | null;
   height?: number | null;
   id: MediaFileId;
-  /** Set when it meets no Level of the Profile, which keeps it, never replaced: says why. */
-  kept: string | null;
   /**
    * The Level of the Title's Profile its Part's file meets, 1 the best; null without a
-   * Profile, or when it meets none, which is never replaced.
+   * Profile, or when it meets none.
    */
   level: number | null;
   media_path_id: MediaPathId;
@@ -2635,6 +2633,8 @@ export type TitleFile = {
    * adopted one, like every adopted file, was not checked.
    */
   unchecked: Unchecked | null;
+  /** Why it meets no Level of the Profile, when it meets none. */
+  unmet: string | null;
   /**
    * Its Want's Profile still looks for better than it: an open Want's for any upgrade,
    * which the comb searches for; a done one's only for a higher Level, from a Feed.
@@ -2894,8 +2894,6 @@ export type WantProgress = {
   /** Out, and nothing running for it. */
   missing: number;
   needs_help: number;
-  /** Of `available`, those whose file meets no Level of the Profile. */
-  off_profile: number;
   /** Parts in scope. */
   parts: number;
   processing: number;
@@ -2908,7 +2906,7 @@ export type WantProgress = {
   unreleased: number;
   /**
    * Of `available`, those whose file the Profile wants better: below its top Level, off
-   * its target, or a cam.
+   * its target, a cam, or meeting no Level.
    */
   wants_better: number;
 };

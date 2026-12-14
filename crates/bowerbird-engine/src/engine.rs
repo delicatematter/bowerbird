@@ -1730,9 +1730,7 @@ impl Engine {
     /// chooses now or moves `choose_at`, and what [`search_now`] gives is searched like any
     /// search, through the Indexers' rate limits, not when the comb reaches it. `want_changed`
     /// says what it did when the Title has a Want, `title_changed` otherwise; a call that
-    /// changes nothing logs nothing. A running
-    /// Download is left to finish, and a held file that meets no Level is never replaced
-    /// (#159 2.6).
+    /// changes nothing logs nothing. A running Download is left to finish.
     pub async fn set_title(
         &self,
         title_id: TitleId,
@@ -5032,18 +5030,15 @@ pub(crate) struct HeldJudgement {
     /// The Level it meets, 0 the best; `None` when it meets none.
     pub level: Option<usize>,
     pub wants_better: bool,
-    /// That it meets no Level and is kept, and why.
-    pub kept: Option<String>,
+    /// Why it meets no Level; never set for a cam, which meets none either.
+    pub unmet: Option<String>,
 }
 
 impl HeldJudgement {
-    /// A cam meets no Level but is replaced, so it wants better; off profile is only a kept
-    /// file. No file or no Profile leaves it good enough: nothing to judge.
+    /// No file or no Profile leaves it good enough: nothing to judge.
     fn judged(&self) -> bowerbird_core::Judged {
         if self.wants_better {
             bowerbird_core::Judged::WantsBetter
-        } else if self.kept.is_some() {
-            bowerbird_core::Judged::OffProfile
         } else {
             bowerbird_core::Judged::GoodEnough
         }
@@ -5066,16 +5061,15 @@ pub(crate) fn judge_held(
         return Ok(HeldJudgement::default());
     };
     let wants_better = profile.wants_better(&file.quality, file.measured);
-    let (level, kept) = match profile.fit(&file.quality, file.measured) {
+    let (level, unmet) = match profile.fit(&file.quality, file.measured) {
         Ok(fit) => (Some(fit.level), None),
-        // A cam meets no Level either, but is replaced.
-        Err(_) if wants_better => (None, None),
+        Err(bowerbird_rules::Unmet::PreRelease(_)) => (None, None),
         Err(unmet) => (None, Some(profile.unmet_words(unmet, file.measured))),
     };
     Ok(HeldJudgement {
         level,
         wants_better,
-        kept,
+        unmet,
     })
 }
 

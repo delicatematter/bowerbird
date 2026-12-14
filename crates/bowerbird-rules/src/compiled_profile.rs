@@ -228,39 +228,33 @@ impl CompiledProfile {
     }
 
     /// Whether a better release is still looked for, by an open Want; a done one's is
-    /// [`CompiledProfile::wants_higher_level`]. Never for a file that meets no Level:
-    /// a scan may have taken a remux in under a plain name, and replacing deletes it.
+    /// [`CompiledProfile::wants_higher_level`]. A file that meets no Level, a cam among them,
+    /// always wants better (#1057).
     pub fn wants_better(&self, on_disk: &Quality, measured: Measured) -> bool {
-        if pre_release(on_disk).is_some() {
-            return true;
-        }
         match self.fit(on_disk, measured) {
             Ok(fit) => fit.level > 0 || (!fit.on_target && self.can_be_on_target(fit.level)),
-            Err(_) => false,
+            Err(_) => true,
         }
     }
 
-    /// Whether a Release may still move the file up a Level: all a done Want takes, from a
-    /// Feed only; an open Want's is [`CompiledProfile::wants_better`]. #1192: a file that
-    /// meets no Level is kept here too.
+    /// Whether a Release may still move the file up a Level, or to any Level from none: all
+    /// a done Want takes, from a Feed only; an open Want's is [`CompiledProfile::wants_better`].
     pub fn wants_higher_level(&self, on_disk: &Quality, measured: Measured) -> bool {
-        pre_release(on_disk).is_some() || self.fit(on_disk, measured).is_ok_and(|fit| fit.level > 0)
+        !self.fit(on_disk, measured).is_ok_and(|fit| fit.level == 0)
     }
 
-    /// [`CompiledProfile::upgrade`] for a done Want: only a higher Level is better.
+    /// [`CompiledProfile::upgrade`] for a done Want: only a higher Level is better, and any
+    /// Level for a file that meets none.
     pub fn upgrade_level(&self, on_disk: &Quality, measured: Measured, candidate: &Fit) -> Upgrade {
         let upgrade = self.upgrade(on_disk, measured, candidate);
-        if !upgrade.is_upgrade || pre_release(on_disk).is_some() {
-            return upgrade;
-        }
         match self.fit(on_disk, measured) {
-            Ok(held) if candidate.level < held.level => upgrade,
-            Ok(_) => Upgrade::no(format!(
-                "{}, as on disk, and the Want is done: only a higher Level",
-                self.level_name(candidate.level)
-            )),
-            // #1192: replacing a file that meets no Level goes here.
-            Err(_) => Upgrade::no("the file on disk meets no Level, so it is kept".to_owned()),
+            Ok(held) if upgrade.is_upgrade && candidate.level >= held.level => {
+                Upgrade::no(format!(
+                    "{}, as on disk, and the Want is done: only a higher Level",
+                    self.level_name(candidate.level)
+                ))
+            }
+            _ => upgrade,
         }
     }
 
@@ -279,9 +273,8 @@ impl CompiledProfile {
         let held = match self.fit(on_disk, measured) {
             Ok(held) => held,
             Err(unmet) => {
-                return Upgrade::no(format!(
-                    "the file on disk ({on_disk}) meets no Level of {}, so it is kept: {}",
-                    self.id,
+                return Upgrade::yes(format!(
+                    "{new_name} replaces a file that meets no Level ({on_disk}, {})",
                     self.unmet_words(unmet, measured)
                 ));
             }
@@ -744,16 +737,27 @@ mod tests {
         assert!(profile.upgrade(&held, at(3.0), &offered).is_upgrade);
     }
 
+    /// #1057, question C: a file that meets no Level is replaced by one that meets any, by an
+    /// open Want and a done one alike.
     #[test]
-    fn without_a_target_a_file_outside_its_levels_range_is_kept() {
+    fn a_file_outside_every_level_is_replaced_by_any_level() {
         let profile = plain();
-        let offered = profile.fit(&hd(), at(5.0)).unwrap();
+        let low = profile.fit(
+            &FilmParser.parse("Dune.2021.720p.WEB-DL-A").quality,
+            at(2.0),
+        );
+        let offered = low.unwrap();
         for size in [0.5, 12.0] {
-            assert!(!profile.wants_better(&hd(), at(size)), "{size}");
+            assert!(profile.wants_better(&hd(), at(size)), "{size}");
+            assert!(profile.wants_higher_level(&hd(), at(size)), "{size}");
             let upgrade = profile.upgrade(&hd(), at(size), &offered);
-            assert!(!upgrade.is_upgrade, "{size}");
+            assert!(upgrade.is_upgrade, "{size}");
             assert!(upgrade.reason.contains("meets no Level"), "{upgrade:?}");
+            assert!(profile.upgrade_level(&hd(), at(size), &offered).is_upgrade);
         }
+        let held = profile.fit(&hd(), at(2.7)).unwrap();
+        assert!(!profile.wants_higher_level(&hd(), at(2.7)), "top Level");
+        assert!(!profile.upgrade_level(&hd(), at(2.7), &held).is_upgrade);
     }
 
     #[test]

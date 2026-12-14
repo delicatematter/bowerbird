@@ -142,7 +142,7 @@ Rust `WantState` (`WantState::of`, from `WantFacts` and `WantProgress`), field `
 
 "Something to search" is a Part choosing, searching or missing, or, while the Want is not done, a held file its Profile wants better.
 
-**Good enough** (`Judged`, `want::JudgedOf`): a held file at the Profile's top Level, and on its target where it has one, else in range. Otherwise it wants better (a cam too), or meets no Level and is kept (#1192: an open Want replaces it). Counted (`wants_better`, `off_profile`), never what keeps a Want open.
+**Good enough** (`Judged`, `want::JudgedOf`): a held file at the Profile's top Level, and on its target where it has one, else in range. Otherwise it wants better: below the top Level, off target, a cam, or meeting no Level. Counted (`wants_better`), never what keeps a Want open.
 
 ## Part states
 
@@ -326,7 +326,7 @@ The data the plugin-point traits take and return. `Release`, `ParsedRelease`, `P
 | Profile origin | `ProfileOrigin`, `ProfileSummary` | `origin`, `profile_list` | Where a Profile is defined: `builtin` or `config`. Not a setting's Origin. |
 | Profiles | `Profiles`, `CompiledProfile` | | Every Profile by id, compiled. |
 | Profile check | `ProfileCheck`, `LevelCheck` | `profile_check`, `release_name`, `part_count`, `lacked`, `why` | Judging a release name or Quality against a Profile, Level by Level. |
-| Upgrade | `CompiledProfile::upgrade`, `CompiledProfile::upgrade_level`, `Upgrade` | `upgrade`, `is_upgrade`, `upgrading`, `wants_better`, `kept` | A Release that replaces a media file of a Want: while it is open, a higher Level, or on target where the file is not; once done, only a higher Level, from a Feed. A Title with no Want, or a cancelled one, is never upgraded. |
+| Upgrade | `CompiledProfile::upgrade`, `CompiledProfile::upgrade_level`, `Upgrade` | `upgrade`, `is_upgrade`, `upgrading`, `wants_better`, `unmet` | A Release that replaces a media file of a Want: while it is open, a higher Level, on target where the file is not, or any Level for a file meeting none; once done, only a higher Level, or any for a file meeting none, from a Feed. A Title with no Want, or a cancelled one, is never upgraded. |
 | Client download id | `ClientDownloadId` | `client_download_id` | A download client's own id for a Download. |
 | Info hash | `InfoHash`, `Release::info_hash`, `TorrentHashes` | `info_hash`, `info_hashes` | A torrent's v1 id, lowercase hex; for v2 or hybrid, the SHA-256 one cut to 20 bytes (#457). A hybrid has both; `TorrentHashes` is the hashes a torrent file carries. |
 | Download figures | `DownloadFigures` | `reported_state`, `bytes`, `bytes_done`, `bytes_per_second`, `upload_bytes_per_second`, `seconds_left`, `seeders`, `leechers`, `bytes_downloaded`, `bytes_uploaded`, `ratio` | What a client reports of a Download beyond state and progress. |

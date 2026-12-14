@@ -215,8 +215,7 @@ export function wantLine(
     else if (progress.missing > 0) words.push(`${progress.missing} missing`);
   }
   // A done Want is never searched for better, only offered a higher Level from a Feed.
-  const upgrade = progress.wants_better + progress.off_profile;
-  if (upgrade > 0 && state !== "available") words.push(`${upgrade} to upgrade`);
+  if (progress.wants_better > 0 && state !== "available") words.push(`${progress.wants_better} to upgrade`);
   if (want.out_date) words.push(`${isShow(want.title.kind) ? "next" : "out"} ${dateLabel(want.out_date)}`);
   if (state !== "missing") return { words, refused: 0 };
   if (want.searched_at) words.push(`searched ${shortTimeLabel(want.searched_at, now)}`);
@@ -394,16 +393,14 @@ export function containerLabel(path: string): string | undefined {
 
 /**
  * A held file as its Title's Profile judges it (`title_get`): Upgrade while a better one is looked
- * for, Top at the Profile's best, Never when it meets no Level, which is never replaced. None
- * without a Profile (the Profile select says never upgrade), or below the top with nothing looked
- * for (a cancelled Want).
+ * for, Top at the Profile's best. None without a Profile (the Profile select says never upgrade),
+ * or with nothing looked for (a cancelled Want).
  */
-export function upgradeWord(file: TitleFile, profiled: boolean): { word: string; tone?: Tone } | undefined {
+export function upgradeWord(file: TitleFile, profiled: boolean): { word: string } | undefined {
   if (!profiled) return undefined;
   if (file.wants_better) return { word: "Upgrade" };
   if (file.level === 1) return { word: "Top" };
-  if (file.level != null) return undefined;
-  return { word: "Never", tone: "off" };
+  return undefined;
 }
 
 export const pad = (n: number) => String(n).padStart(2, "0");

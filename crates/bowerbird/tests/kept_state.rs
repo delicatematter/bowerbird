@@ -662,7 +662,20 @@ async fn a_newer_build_reads_every_kept_row() {
 
     let jobs = bowerbird.call("job_list", json!({})).await;
     let jobs = jobs["items"].as_array().unwrap();
-    assert_eq!(jobs.len(), count(&store, "job"), "every Job: {jobs:?}");
+    // The comb may start one more: Glass Harbour's empty files meet no Level, so its open
+    // Want searches for better.
+    let listed: Vec<&str> = jobs.iter().filter_map(|job| job["id"].as_str()).collect();
+    let mut kept = store.prepare("SELECT id FROM job").unwrap();
+    let kept: Vec<String> = kept
+        .query_map([], |row| row.get(0))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    assert!(!kept.is_empty());
+    assert!(jobs.len() <= kept.len() + 1, "{jobs:?}");
+    for id in &kept {
+        assert!(listed.contains(&id.as_str()), "Job {id}: {jobs:?}");
+    }
     for job in jobs {
         bowerbird
             .call("job_get", json!({"job_id": job["id"]}))

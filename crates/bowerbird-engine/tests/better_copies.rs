@@ -70,6 +70,11 @@ impl Harness {
 
     /// `part` held as a two-hour 1080p file of 6 GB: off the 1080p target.
     async fn hold(&self, part: PartId, path: &str) {
+        self.hold_at(part, path, "1080p").await;
+    }
+
+    /// [`Harness::hold`] at `resolution`: at 720p it meets no Level of `two`.
+    async fn hold_at(&self, part: PartId, path: &str, resolution: &'static str) {
         let path = path.to_owned();
         let on_disk = self.world.path("films").join(&path);
         std::fs::create_dir_all(on_disk.parent().unwrap()).unwrap();
@@ -82,8 +87,9 @@ impl Harness {
                     "UPDATE part SET body = json_set(body, '$.running_minutes', 120) WHERE id = ?1",
                     [&part],
                 )?;
-                let quality = r#"{"source":"web_dl","resolution":"1080p","modifier":null}"#;
-                common::hold(c, &part, "films", &path, 6 * GB, quality)?;
+                let quality =
+                    format!(r#"{{"source":"web_dl","resolution":"{resolution}","modifier":null}}"#);
+                common::hold(c, &part, "films", &path, 6 * GB, &quality)?;
                 // As a placement does, so no pace sees it open first.
                 let title_id = want::part(c, &part)?.title_id;
                 want::fulfil(c, &title_id)?;
@@ -95,12 +101,17 @@ impl Harness {
 
     /// A film Want under `two`, its file held: Done.
     async fn done_film(&self) -> (WantId, TitleId) {
+        self.done_film_at("1080p").await
+    }
+
+    /// [`Harness::done_film`], its file at `resolution`.
+    async fn done_film_at(&self, resolution: &'static str) -> (WantId, TitleId) {
         let (want, part) = self
             .world
             .matched_film("Arrow Lake", 2019, "two", PartState::Missing, Some(120))
             .await;
-        self.hold(part, "Arrow Lake (2019)/Arrow Lake (2019).mkv")
-            .await;
+        let path = "Arrow Lake (2019)/Arrow Lake (2019).mkv";
+        self.hold_at(part, path, resolution).await;
         self.run(now()).await;
         assert_eq!(
             self.state(&want.title.id).await,
@@ -350,6 +361,87 @@ async fn the_combs_hour_is_four_searches_whatever_the_librarys_size() {
         }
         assert_eq!(h.indexer.searches(), 4, "{episodes} episodes");
     }
+}
+
+/// An open Want's file that meets no Level is searched by the comb and
+/// replaced by a Release meeting any Level, never by one meeting none.
+#[tokio::test(start_paused = true)]
+async fn an_open_wants_file_meeting_no_level_is_searched_and_replaced() {
+    let h = Harness::new();
+    let start = now();
+    let want = h
+        .world
+        .matched_show("Copper Street", 2019, "two", &[(1, 1)], Some(120))
+        .await;
+    let title_id = want.title.id.clone();
+    let parts = h.world.store.call(move |c| want::parts(c, &title_id));
+    let part = parts.await.unwrap().remove(0).id;
+    let path = "Copper Street (2019)/Season 01/Copper Street - S01E01.mkv";
+    h.hold_at(part, path, "720p").await;
+    h.run(start).await;
+    assert_eq!(h.state(&want.title.id).await, WantState::MayReturn);
+    assert!(h.judged(&want.title.id).await.2, "title_list lists it");
+
+    h.indexer
+        .find(vec![release("Copper.Street.S01E01.720p.WEB-DL-GROUP", 6)]);
+    h.comb_a_day(start).await;
+    assert_eq!(h.indexer.searches(), 1);
+    assert!(h.taken().is_empty(), "a Release meeting no Level");
+
+    let fitting = "Copper.Street.S01E01.1080p.WEB-DL-GROUP";
+    h.indexer.find(vec![release(fitting, 6)]);
+    h.comb_a_day(start + DAY).await;
+    assert_eq!(h.indexer.searches(), 2);
+    assert_eq!(h.taken(), [fitting]);
+}
+
+/// A done Want's file that meets no Level takes any Level from a Feed, and is never searched.
+#[tokio::test(start_paused = true)]
+async fn a_done_wants_file_meeting_no_level_takes_any_level_from_a_feed_only() {
+    let h = Harness::new();
+    let start = now();
+    h.engine.follow(start).await;
+    let (_, title_id) = h.done_film_at("720p").await;
+    assert_eq!(h.judged(&title_id).await, (Value::Null, json!(true), true));
+
+    let fitting = "Arrow.Lake.2019.1080p.WEB-DL-GROUP";
+    h.indexer.find(vec![release(fitting, 6)]);
+    h.comb_a_day(start).await;
+    assert_eq!(h.indexer.searches(), 0, "no comb for a done Want");
+    assert!(h.taken().is_empty());
+
+    let no_level = "Arrow.Lake.2019.720p.WEB-DL-GROUP";
+    h.feed(start + DAY, vec![release(no_level, 6)]).await;
+    assert!(h.taken().is_empty(), "a Release meeting no Level");
+    h.feed(start + DAY + 15 * MINUTE, vec![release(fitting, 6)])
+        .await;
+    assert_eq!(h.taken(), [fitting], "below the top Level");
+    assert_eq!(h.indexer.searches(), 0);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_cancelled_wants_file_meeting_no_level_is_never_replaced() {
+    let h = Harness::new();
+    let start = now();
+    h.engine.follow(start).await;
+    let (want_id, title_id) = h.done_film_at("720p").await;
+    let bus = h.world.bus.clone();
+    h.world
+        .store
+        .call(move |c| want::cancel(c, &bus, &want_id, "local"))
+        .await
+        .unwrap();
+    assert_eq!(
+        h.judged(&title_id).await,
+        (Value::Null, json!(false), false)
+    );
+
+    let fitting = "Arrow.Lake.2019.1080p.WEB-DL-GROUP";
+    h.indexer.find(vec![release(fitting, 6)]);
+    h.comb_a_day(start).await;
+    h.feed(start + DAY, vec![release(fitting, 6)]).await;
+    assert!(h.taken().is_empty());
+    assert_eq!(h.indexer.searches(), 0);
 }
 
 /// A scan's `adopted_profile` gives an adopted film its one Want, Done at once: it is

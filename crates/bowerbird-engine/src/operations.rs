@@ -1051,13 +1051,13 @@ pub struct TitleFile {
     #[serde(flatten)]
     pub file: MediaFile,
     /// The Level of the Title's Profile its Part's file meets, 1 the best; null without a
-    /// Profile, or when it meets none, which is never replaced.
+    /// Profile, or when it meets none.
     pub level: Option<u32>,
     /// Its Want's Profile still looks for better than it: an open Want's for any upgrade,
     /// which the comb searches for; a done one's only for a higher Level, from a Feed.
     pub wants_better: bool,
-    /// Set when it meets no Level of the Profile, which keeps it, never replaced: says why.
-    pub kept: Option<String>,
+    /// Why it meets no Level of the Profile, when it meets none.
+    pub unmet: Option<String>,
 }
 
 pub struct TitleGet {
@@ -1084,7 +1084,7 @@ impl Operation for TitleGet {
         `declared_bytes`, the size its container says) \
         and how the Title's Profile \
         judges it: the `level` it meets and `wants_better`, true when an upgrade is searched \
-        for, or `kept`, why it meets no Level and so is never replaced; `upgrading` as in title_list, and per served Part in `upgrades` (the Part and the \
+        for, and `unmet`, why it meets no Level; `upgrading` as in title_list, and per served Part in `upgrades` (the Part and the \
         running Job upgrading it).";
     const READ_ONLY: bool = true;
     type Input = TitleGetInput;
@@ -1217,7 +1217,7 @@ fn judged(
                 level: judgement
                     .level
                     .map(|level| u32::try_from(level + 1).unwrap_or(u32::MAX)),
-                // A done Want takes only a higher Level, from a Feed (a cam meets none).
+                // A done Want takes only a higher Level, or any for a file meeting none.
                 wants_better: if open {
                     judgement.wants_better
                 } else {
@@ -1225,7 +1225,7 @@ fn judged(
                         .level
                         .map_or(judgement.wants_better, |level| level > 0)
                 },
-                kept: judgement.kept,
+                unmet: judgement.unmet,
             }
         })
         .collect())

@@ -187,7 +187,7 @@ This says what a page shows. How to word it: [writing.md](../conventions/writing
 **Revisit if:** removing gains choices per call (delete or keep), when the plan becomes a question.
 
 ### A held film's upgrade word comes from `title_get`
-**Chose:** beside the Profile, one word from `title_get`'s `wants_better` and `level`: Upgrade, Top, or Never when the file meets no Level; none without a Profile.
+**Chose:** beside the Profile, one word from `title_get`'s `wants_better` and `level`: Upgrade or Top; none without a Profile or with nothing looked for.
 **Over:** the page judging the file against the Profile's Levels.
 **Because:** the judgement is the comb's (`CompiledProfile::wants_better`), and a page copy would drift.
 **Revisit if:** the page needs the judgement of a Profile the Title does not have.

@@ -1266,9 +1266,9 @@ async fn title_get_says_whether_the_profile_wants_better_than_the_held_file() {
     assert_eq!(judged().await, (Value::Null, json!(false)), "no Profile");
 }
 
-/// #868: a held file that meets no Level says why it is kept, not only `level: null`.
+/// #868: a held file that meets no Level says why, not only `level: null`.
 #[tokio::test]
-async fn title_get_says_why_a_file_meeting_no_level_is_kept() {
+async fn title_get_says_why_a_file_meets_no_level() {
     let profiles = json!({
         "p": profile(json!([{"resolution": "720p"}]), 1.0),
         "s": profile(json!([{"resolution": "1080p"}]), 1.0),
@@ -1284,7 +1284,7 @@ async fn title_get_says_why_a_file_meeting_no_level_is_kept() {
             .await
             .unwrap();
         let file = &got["media_files"][0];
-        (file["level"].clone(), file["kept"].clone())
+        (file["level"].clone(), file["unmet"].clone())
     };
     assert_eq!(file().await, (json!(1), Value::Null), "p: met");
     h.set_title_profile("s").await;
@@ -1728,12 +1728,12 @@ async fn a_file_placed_on_target_is_not_fetched_again() {
 }
 
 /// An adopted file is measured by its own size: 19 GB is under `uhd`, so it meets no Level
-/// and is never replaced.
+/// and an open Want wants better.
 #[tokio::test]
 async fn an_adopted_file_outside_every_level_meets_none() {
     let h = Harness::new(Way::Search, profile(json!([uhd()]), 1.0)).await;
     h.hold("2160p", 19).await;
-    assert_eq!(h.judged().await, (Value::Null, json!(false)));
+    assert_eq!(h.judged().await, (Value::Null, json!(true)));
 }
 
 /// A Feed's Release in a later pass, while the Job a Feed started waits for the worker,
