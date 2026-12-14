@@ -1,0 +1,7 @@
+{
+  "site": ["url", "access"],
+  "script": ["script"],
+  "rate_limit": ["rate_limit"],
+  "seeding": ["seeding"],
+  "searching": ["feed", "max_pages", "priority"]
+}

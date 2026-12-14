@@ -3,7 +3,7 @@
 // than the window, naming the elements that stick out (#409), when a panel head's title and
 // side overlap (#715), or on a console error or uncaught exception. Pages: the Library and its
 // filters, Wants, every Want and every Title page, Activity with every Job's story open, every
-// Warning, every Settings page, the search panel and the add dialog. It also fails when a Title
+// Warning, every Settings page and Tracker page, the search panel and the add dialog. It also fails when a Title
 // card's poster does not load. `--shots <dir>` saves each page at every `--widths` width; `--only
 // <prefix>` checks only the pages whose name starts with it, such as `settings` (the search
 // pages call the metadata services). Needs a running Bowerbird with something in it, such as a
@@ -216,10 +216,11 @@ async function main() {
     })`);
     if (status >= 400) throw new Error(`setup or sign-in answered ${status}`);
 
-    const [titles, wants, warnings] = await Promise.all([
+    const [titles, wants, warnings, trackers] = await Promise.all([
       tab.call("title_list", { limit: 500 }),
       tab.call("want_list", { limit: 500 }),
       tab.call("warning_list", { limit: 50 }),
+      tab.call("config_list", { kind: "tracker" }),
     ]);
     const pages = [
       { name: "library", path: "/" },
@@ -233,6 +234,8 @@ async function main() {
       ...wants.items.map((want) => ({ name: `want-${want.title.name}`, path: `/wants/${want.id}` })),
       ...warnings.items.map((warning) => ({ name: `warning-${warning.kind}`, path: `/settings/warnings/${warning.id}` })),
       ...SETTINGS.map((page) => ({ name: `settings-${page}`, path: `/settings/${page}` })),
+      { name: "settings-tracker-new", path: "/settings/trackers/new" },
+      ...(trackers.kinds[0]?.items ?? []).map(({ id }) => ({ name: `settings-tracker-${id}`, path: `/settings/trackers/${encodeURIComponent(id)}` })),
       { name: "search", path: "/", search: "severance" },
       // `add` is the result's KindTag (KIND_LABEL): a show's dialog holds the episode switch and seasons.
       { name: "add-dialog-film", path: "/", search: "breaking bad", add: "Film" },

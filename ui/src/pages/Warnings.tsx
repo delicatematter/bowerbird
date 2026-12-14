@@ -20,6 +20,7 @@ import { Confirm, useConfirm } from "../confirm";
 import type { LiveMessage } from "../live";
 import { ProfileSelect } from "../profile-select";
 import { Link } from "../router";
+import { trackerPage, useConfigList } from "./Trackers";
 import type { Warning, WarningAnswer, WarningDetail, WarningListOutput } from "../types";
 import {
   METADATA_SOURCE_LABEL,
@@ -87,6 +88,7 @@ export function Warnings() {
 
 /** What a Warning is about, by name, linked to its page: a Title, Metadata source, Tracker or Media path. */
 export function WarningSubject({ warning }: { warning: Warning }) {
+  const trackers = useConfigList("tracker");
   const { title } = warning;
   if (title) {
     return (
@@ -96,7 +98,10 @@ export function WarningSubject({ warning }: { warning: Warning }) {
   if (warning.metadata_source) {
     return <Link to="/settings/metadata">{METADATA_SOURCE_LABEL[warning.metadata_source]}</Link>;
   }
-  if (warning.indexer_id) return <Link to="/settings/trackers">{warning.indexer_id}</Link>;
+  if (warning.indexer_id) {
+    const saved = trackers.status === "ready" && !!trackers.value.kinds[0]?.items.some((item) => item.id === warning.indexer_id);
+    return <Link to={saved ? trackerPage(warning.indexer_id) : "/settings/trackers"}>{warning.indexer_id}</Link>;
+  }
   if (warning.kind === "client_unavailable") return <Link to="/settings/downloads">{DOWNLOAD_CLIENT}</Link>;
   if (warning.kind === "no_media_path") return <Link to="/settings/library">{unplacedWords(warning)}</Link>;
   return <Link to={libraryTab(warning.media_path_id ?? "")}>{warning.media_path_id}</Link>;

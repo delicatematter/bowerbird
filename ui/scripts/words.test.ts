@@ -421,6 +421,22 @@ test("an added Tracker script says who saved it and when; a built-in one does no
   assert.equal(scriptSavedWords({}, now), null);
 });
 
+test("a Tracker's seeding rule reads as #1217's decision table names it", () => {
+  assert.equal(seedingWords({ managed: false }), "Unmanaged");
+  // Conditions saved under Unmanaged are not followed.
+  assert.equal(seedingWords({ managed: false, ratio: 2, seed_time: "5d" }), "Unmanaged");
+  assert.equal(seedingWords({ managed: true, ratio: 2, seed_time: "5d", when: "any" }), "ratio 2 · 5d");
+  assert.equal(seedingWords({ managed: true, ratio: 2, seed_time: "5d", when: "all" }), "ratio 2 + 5d");
+  for (const when of ["any", "all"] as const) {
+    assert.equal(seedingWords({ managed: true, ratio: 1.5, when }), "ratio 1.5", when);
+    assert.equal(seedingWords({ managed: true, seed_time: "1d12h", when }), "1d12h", when);
+  }
+  // `0s` is how a person asks for at once (#1217).
+  assert.equal(seedingWords({ managed: true, seed_time: "0s" }), "At once");
+  assert.equal(seedingWords({ managed: true, ratio: 2, seed_time: "0s", when: "any" }), "At once");
+  assert.equal(seedingWords({ managed: true, ratio: 2, seed_time: "0s", when: "all" }), "ratio 2");
+});
+
 test("an ended Job reads what became of its files (#906)", () => {
   const ended = (placed: "held" | "replaced" | "gone" | null) =>
     jobWord({ state: "succeeded", stage: "place", placed }, false).word;
@@ -439,9 +455,3 @@ test("a film's one missing file reads Not found, a show's are counted, none read
   assert.equal(notFoundLabel("show", 0), undefined);
 });
 
-test("a Tracker's seeding rule reads in one short line", () => {
-  assert.equal(seedingWords({ managed: false }), "Unmanaged");
-  assert.equal(seedingWords({ managed: true, ratio: 2, seed_time: "5d" }), "ratio 2 · 5d");
-  assert.equal(seedingWords({ managed: true, ratio: 2, seed_time: "5d", when: "all" }), "ratio 2 + 5d");
-  assert.equal(seedingWords({ managed: true, seed_time: "3d" }), "3d");
-});

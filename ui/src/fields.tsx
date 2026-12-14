@@ -866,7 +866,7 @@ function AnyInput(props: { value: unknown; disabled: boolean; label: string; des
 }
 
 /** A new id or key, added by Enter or its button; one empty or in `taken` is not. */
-export function AddBox(props: {
+function AddBox(props: {
   /** What it adds: the button reads "Add {what}". */
   what: string;
   label: string;

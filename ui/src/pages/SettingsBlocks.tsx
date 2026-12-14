@@ -8,7 +8,7 @@ import { ruleWords } from "../media-path-form";
 import { DEFAULT_TAKES, rulesOf } from "../media-path-takes";
 import { RULE_KINDS, catchAlls, moved, put, ruleOf, tagSuggestions, type RuleKind } from "../placement-rules";
 import { Link, navigate, useLocation } from "../router";
-import { AddBox, DraftProvider, FieldEditor, HelpMark, SecretNamesUnder, defaults, same, useDraft, type Access } from "../fields";
+import { DraftProvider, FieldEditor, HelpMark, SecretNamesUnder, defaults, same, useDraft, type Access } from "../fields";
 import { AddButton, DraftDialog, DraftPage } from "../form";
 import { at, withAt } from "../tree";
 import type { LiveMessage } from "../live";
@@ -20,6 +20,7 @@ import type {
   Item,
   MediaPathStatus,
   PlacementRule,
+  SaveFieldError,
   SettingsGetOutput,
   SettingsSaveOutput,
 } from "../types";
@@ -112,7 +113,7 @@ function Values({ page }: { page: SettingsPage }) {
 export function ConfigItems({ page }: { page: SettingsPage }) {
   return (
     <>
-      {HOMES[page].config.map((kind) => (kind === LIBRARY ? <ConfigKind key={kind} kind={kind} /> : <ConfigList key={kind} kind={kind} />))}
+      {HOMES[page].config.map((kind) => (kind === LIBRARY ? <LibraryItem key={kind} /> : <ConfigList key={kind} kind={kind} />))}
     </>
   );
 }
@@ -146,46 +147,23 @@ function blank(fields: Field[]): Record<string, unknown> {
 }
 
 /** Config items saved at once, without the page's Draft; a refusal throws its words. */
-async function saveItems(config: { kind: string; id: string; item: unknown }[]): Promise<void> {
+export async function saveItems(config: { kind: string; id: string; item: unknown }[]): Promise<void> {
   const saved = await call<SettingsSaveOutput>("settings_save", { values: {}, reset: [], config, secrets: {} });
   if (saved.errors.length > 0) {
     throw new ApiError({ kind: "invalid_input", message: saved.errors.map((error) => error.message).join("; ") });
   }
 }
 
-/**
- * Every item of `kind` as open fields, with a way to add one, for the one Library item and the Trackers tab
- * (#1229: the Tracker list and page replace it there). `state` goes beside each item on disk, and then no `ignored`
- * pill; `inForce` is what an unset field holds. `page`: the kind is its page, so its label is the page heading, with
- * `count` and Add beside it.
- */
-export function ConfigKind(props: {
-  kind: string;
-  page?: boolean;
-  count?: ReactNode;
-  state?: (id: string) => ReactNode;
-  inForce?: (id: string, item: unknown, field: Field) => ReactNode;
-}) {
-  const { kind } = props;
+/** The one Library item as open fields, with a way to add it. */
+function LibraryItem() {
+  const kind = LIBRARY;
   const list = useLoad(`config_list:${kind}`, () => call<ConfigListOutput>("config_list", { kind }), configApplied);
   const schema = useLoad("config_schema", () => call<ConfigSchemaOutput>("config_schema", {}), false);
   const draft = useDraft();
-  if (list.status !== "ready" || schema.status !== "ready") {
-    const body =
-      list.status === "failed" ? <ErrorBox error={list.error} /> : schema.status === "failed" ? <ErrorBox error={schema.error} /> : <Loading />;
-    return props.page ? (
-      <>
-        <div className="page-head">
-          <h1>{configKindMany(kind)}</h1>
-        </div>
-        {body}
-      </>
-    ) : (
-      body
-    );
-  }
+  if (list.status === "failed") return <ErrorBox error={list.error} />;
+  if (schema.status === "failed") return <ErrorBox error={schema.error} />;
+  if (list.status !== "ready" || schema.status !== "ready") return <Loading />;
   const fields = schema.value.fields[kind] ?? [];
-  const one = configKindOne(kind);
   const found = list.value.kinds[0];
   const folder = found?.folder ?? kind;
   const onDisk = new Map((found?.items ?? []).map((item) => [item.id, item]));
@@ -193,46 +171,22 @@ export function ConfigKind(props: {
     .filter((d) => d.kind === kind && !onDisk.has(d.id))
     .map((d) => d.id);
   const ids = [...new Set([...onDisk.keys(), ...added])];
-  const add =
-    kind !== LIBRARY ? (
-      <AddBox what={one} label={`New ${one} name`} placeholder="Name" taken={ids} onAdd={(id) => draft.setItem(kind, id, blank(fields), undefined)} />
-    ) : (
-      ids.length === 0 && (
-        <div className="toolbar add-item">
-          <button type="button" onClick={() => draft.setItem(kind, LIBRARY, blank(fields), undefined)}>
-            Add {one}
-          </button>
-        </div>
-      )
-    );
   return (
     <>
-      {props.page ? (
-        <div className="page-head">
-          <h1>{configKindMany(kind)}</h1>
-          {props.count}
-          {add}
-        </div>
-      ) : (
-        <h2 className="section-title">
-          {configKindMany(kind)} <span className="muted">· config/{folder}/</span>
-        </h2>
-      )}
+      <h2 className="section-title">
+        {configKindMany(kind)} <span className="muted">· config/{folder}/</span>
+      </h2>
       {ids.length === 0 && <Empty title="None set up" />}
       {ids.map((id) => (
-        <ItemPanel
-          key={id}
-          kind={kind}
-          id={id}
-          folder={folder}
-          fields={fields}
-          file={onDisk.get(id)}
-          open={ids.length === 1}
-          state={onDisk.has(id) ? props.state?.(id) : undefined}
-          inForce={props.inForce}
-        />
+        <ItemPanel key={id} kind={kind} id={id} folder={folder} fields={fields} file={onDisk.get(id)} open={ids.length === 1} />
       ))}
-      {!props.page && add}
+      {ids.length === 0 && (
+        <div className="toolbar add-item">
+          <button type="button" onClick={() => draft.setItem(kind, LIBRARY, blank(fields), undefined)}>
+            Add {configKindOne(kind)}
+          </button>
+        </div>
+      )}
     </>
   );
 }
@@ -270,8 +224,6 @@ function ItemPanel(props: {
   folder: string;
   fields: Field[];
   file?: Item;
-  state?: ReactNode;
-  inForce?: (id: string, item: unknown, field: Field) => ReactNode;
 }) {
   const { kind, id, file } = props;
   const draft = useDraft();
@@ -294,8 +246,7 @@ function ItemPanel(props: {
           ) : (
             "new"
           )}
-          {props.state}
-          {file && file.errors.length > 0 && !props.state && <span className="pill pill-trouble">ignored</span>}
+          {file && file.errors.length > 0 && <span className="pill pill-trouble">ignored</span>}
           {removed && <span className="pill pill-trouble">removed</span>}{" "}
           {removed ? (
             <button type="button" className="link" onClick={() => draft.setItem(kind, id, original, original)}>
@@ -315,21 +266,17 @@ function ItemPanel(props: {
         </span>
       }
     >
-      {!removed && <ItemFields kind={kind} id={id} fields={props.fields} file={file} inForce={props.inForce} />}
+      {!removed && <ItemFields kind={kind} id={id} fields={props.fields} file={file} />}
     </Fold>
   );
 }
 
-/** One Config item's fields in the nearest Draft, with what refused it, on disk or in the last save. */
-function ItemFields(props: {
-  kind: string;
-  id: string;
-  fields: Field[];
-  file?: Item;
-  seed?: Seed;
-  inForce?: (id: string, item: unknown, field: Field) => ReactNode;
-}) {
-  const { kind, id, fields, file, seed, inForce } = props;
+/**
+ * How a Config item's fields read and write it in the nearest Draft. `item` is as edited; `errors` what the last save
+ * refused of it. `seed`: a built-in it would replace.
+ */
+export function useItemAccess(props: { kind: string; id: string; file?: Item; seed?: Seed; inForce?: (item: unknown, field: Field) => ReactNode }) {
+  const { kind, id, file, seed, inForce } = props;
   const draft = useDraft();
   const drafted = draft.items[`${kind}/${id}`];
   // Not on disk: a built-in it would replace, or a new one with nothing to go back to.
@@ -344,9 +291,14 @@ function ItemFields(props: {
     errorOf: (key) => errors.find((error) => error.field === key)?.message,
     // Each Media path is edited in its own dialog (`MediaPaths`).
     shows: (field) => !(kind === LIBRARY && field.key === "media_paths"),
-    inForce: inForce && ((field) => inForce(id, item, field)),
+    inForce: inForce && ((field) => inForce(item, field)),
     media_paths: kind === LIBRARY ? (mediaPathList(at(item, "media_paths")) ?? []).map(idOf) : undefined,
   };
+  return { access, item, drafted, errors };
+}
+
+/** What refused a Config item, on disk or in the last save, that no field of `fields` shows beside it. */
+export function ItemErrors({ file, errors, fields }: { file?: Item; errors: SaveFieldError[]; fields: Field[] }) {
   return (
     <>
       {file && file.errors.length > 0 && (
@@ -365,6 +317,17 @@ function ItemFields(props: {
             {error.field && <code>{error.field}</code>} {error.message}
           </p>
         ))}
+    </>
+  );
+}
+
+/** One Config item's fields in the nearest Draft, with what refused it, on disk or in the last save. */
+function ItemFields(props: { kind: string; id: string; fields: Field[]; file?: Item; seed?: Seed }) {
+  const { kind, id, fields, file } = props;
+  const { access, drafted, errors } = useItemAccess(props);
+  return (
+    <>
+      <ItemErrors file={file} errors={errors} fields={fields} />
       {(file?.item !== null || drafted) && (
         <SecretNamesUnder value={`${kind}.${id}.`}>
           {fields.map((field) => (

@@ -260,7 +260,7 @@ Bowerbird never answers one.
 2. Bowerbird holds the sign-in. The hold is stored, so a restart keeps it. It sends no more sign-ins for this Indexer.
 3. Its Feed polls and searches fail: `signed out: the site asks for a CAPTCHA`. The Indexer is failing, with an `indexer_failing` Warning. `tracker_list` shows the hold.
 4. A person signs in to the site in a browser and, if the site allows it, turns off the CAPTCHA or second factor for the account.
-5. They clear the hold: Clear hold on Settings > Trackers, or `sign_in_hold_clear`. Changing the Indexer's password clears it too.
+5. They clear the hold: Clear hold on the Tracker's page in Settings > Trackers, or `sign_in_hold_clear`. Changing the Indexer's password clears it too.
 6. The next poll or search signs in once.
 
 A wrong password is held the same way, after one try. If the site asks for a CAPTCHA at every sign-in, Bowerbird cannot use it.

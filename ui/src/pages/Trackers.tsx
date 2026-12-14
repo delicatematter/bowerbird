@@ -1,187 +1,217 @@
+// Settings > Trackers: rows only (#1218). A Tracker is added and edited on its own page (TrackerPage.tsx), and
+// `ui/scripts/tracker-list.test.ts` fails on an input drawn here.
+import type { ReactNode } from "react";
 import { call } from "../api";
 import { ErrorBox, Loading, useAction, useLoad } from "../common";
 import { Confirm, useConfirm } from "../confirm";
-import { useDraft } from "../fields";
+import { AddButton } from "../form";
+import { Help } from "../help";
 import type { LiveMessage } from "../live";
-import type {
-  ConfigListOutput,
-  Feed,
-  FeedListOutput,
-  Field,
-  TrackerListOutput,
-  ListedTracker,
-  ListedScript,
-  RateLimit,
-  SignInHold,
-} from "../types";
+import { Link, navigate } from "../router";
+import { at } from "../tree";
+import type { ConfigListOutput, Feed, FeedListOutput, Item, ListedScript, ListedTracker, TrackerListOutput } from "../types";
 import {
-  HOLD_WHY_WORDS,
+  SCRIPT_ORIGIN_WORDS,
   TRACKER_STATE_WORDS,
+  pillClass,
+  scriptSavedWords,
+  seedingWords,
   trackerOn,
   trackerState,
-  SCRIPT_ORIGIN_WORDS,
-  scriptSavedWords,
-  shortTimeLabel,
-  pillClass,
   type TrackerState,
   type Tone,
 } from "../words";
-import { ConfigKind, SettingValues } from "./SettingsBlocks";
-import { Help } from "../help";
-import { at } from "../tree";
-import { newTracker, offeredScripts } from "../tracker-add";
+import { saveItems } from "./SettingsBlocks";
+
+const TRACKERS = "/settings/trackers";
+/** The add page's address. */
+export const NEW_TRACKER = "new";
+
+export const trackerPage = (id?: string) => `${TRACKERS}/${encodeURIComponent(id ?? NEW_TRACKER)}`;
 
 const configApplied = (change: LiveMessage) => change.kind === "event" && change.event.name === "config_applied";
 const trackerChanged = (change: LiveMessage) =>
   change.kind === "event" && ["config_applied", "sign_in_hold_cleared"].includes(change.event.name);
 
-/** Each Tracker in Config with its state, then the named scripts no Tracker uses yet, then the scripts and settings. */
-export function Trackers() {
-  const listed = useLoad("tracker_list", () => call<TrackerListOutput>("tracker_list"), trackerChanged);
-  const configured = useLoad(
-    "config_list:tracker",
-    () => call<ConfigListOutput>("config_list", { kind: "tracker" }),
-    configApplied,
-  );
-  const feeds = useLoad(
+export const useTrackerList = () => useLoad("tracker_list", () => call<TrackerListOutput>("tracker_list"), trackerChanged);
+export const useConfigList = (kind: "tracker" | "tracker_script") =>
+  useLoad(`config_list:${kind}`, () => call<ConfigListOutput>("config_list", { kind }), configApplied);
+export const useFeeds = () =>
+  useLoad(
     "feed_list",
     () => call<FeedListOutput>("feed_list"),
-    (change) =>
-      (change.kind === "nudge" && change.nudge.name === "feed") ||
-      (change.kind === "event" && change.event.name === "config_applied"),
+    (change) => (change.kind === "nudge" && change.nudge.name === "feed") || configApplied(change),
   );
-  const draft = useDraft();
-  if (listed.status === "loading" || configured.status === "loading") return <Loading />;
+
+/** A Tracker's name: its script's site `name`, else its id. */
+export function trackerName(id: string, item: unknown, scripts: ListedScript[]): string {
+  return scripts.find((script) => script.id === at(item, "script"))?.name ?? id;
+}
+
+/** Each Tracker in Config as a row, then the scripts saved in Config. */
+export function Trackers() {
+  const listed = useTrackerList();
+  const configured = useConfigList("tracker");
+  const feeds = useFeeds();
+  const head = (count?: ReactNode) => (
+    <div className="page-head">
+      <h1>Trackers</h1>
+      {count}
+      <AddButton thing="Tracker" onClick={() => navigate(trackerPage())} />
+    </div>
+  );
   if (listed.status === "failed") return <ErrorBox error={listed.error} />;
   if (configured.status === "failed") return <ErrorBox error={configured.error} />;
+  if (listed.status !== "ready" || configured.status !== "ready") {
+    return (
+      <section>
+        {head()}
+        <Loading />
+      </section>
+    );
+  }
   const { trackers, scripts } = listed.value;
   const saved = configured.value.kinds[0]?.items ?? [];
-  const items = [
-    ...saved.map((item) => ({ id: item.id, item: item.item })),
-    ...Object.values(draft.items).filter((d) => d.kind === "tracker"),
-  ];
-  const offered = offeredScripts(scripts, items);
   const listedOf = (id: string) => trackers.find((tracker) => tracker.id === id);
   const feedOf = (id: string) => (feeds.status === "ready" ? feeds.value.feeds.find((f) => f.indexer_id === id) : undefined);
   const on = saved.filter((item) => trackerOn(trackerState(listedOf(item.id), feedOf(item.id)))).length;
-  const inForce = (id: string, item: unknown, field: Field) => {
-    if (field.key !== "rate_limit") return undefined;
-    const limit = listedOf(id)?.rate_limit ?? scripts.find((script) => script.id === at(item, "script"))?.rate_limit;
-    return limit && rateLimitWords(limit);
-  };
   return (
     <section>
-      <ConfigKind
-        kind="tracker"
-        page
-        count={
-          saved.length > 0 && (
-            <span className="count">
-              {on} of {saved.length} on
-            </span>
-          )
-        }
-        state={(id) => <StateWords listed={listedOf(id)} feed={feedOf(id)} />}
-        inForce={inForce}
-      />
-      {offered.length > 0 && (
-        <>
-          <h2 className="section-title">Add tracker</h2>
-          <ul className="toolbar trackers">
-            {offered.map((script) => (
-              <li key={script.id}>
-                {script.name}
-                {script.origin !== "builtin" && <Origin script={script} />}
-                <button type="button" aria-label={`Add ${script.name}`} onClick={() => draft.setItem("tracker", script.id, newTracker(script), undefined)}>
-                  Add
-                </button>
-              </li>
-            ))}
-          </ul>
-        </>
+      {head(
+        saved.length > 0 && (
+          <span className="count">
+            {on} of {saved.length} on
+          </span>
+        ),
       )}
-      <ConfigKind
-        kind="tracker_script"
-        state={(id) => {
-          // Undefined for a file Config refused, so ConfigItem still shows it ignored.
-          const script = scripts.find((s) => s.id === id && s.origin !== "builtin");
-          return script && <Saved script={script} />;
-        }}
-      />
-      <SettingValues page="trackers" />
+      {saved.length > 0 && (
+        <table className="list stack tracker-rows">
+          <thead>
+            <tr>
+              <th>Name</th>
+              <th>State</th>
+              <th>Script</th>
+              <th>Seeding</th>
+              <th>Feed</th>
+            </tr>
+          </thead>
+          <tbody>
+            {saved.map((file) => (
+              <TrackerRow key={file.id} file={file} listed={listedOf(file.id)} feed={feedOf(file.id)} scripts={scripts} />
+            ))}
+          </tbody>
+        </table>
+      )}
+      <Scripts scripts={scripts} />
     </section>
   );
 }
 
-function Origin({ script }: { script: ListedScript }) {
-  return <span className="pill">{SCRIPT_ORIGIN_WORDS[script.origin]}</span>;
-}
-
-/** A Config script's origin, and who saved it when. */
-function Saved({ script }: { script: ListedScript }) {
-  const saved = scriptSavedWords(script, Date.now());
+function TrackerRow({ file, listed, feed, scripts }: { file: Item; listed?: ListedTracker; feed?: Feed; scripts: ListedScript[] }) {
+  const to = trackerPage(file.id);
+  const scriptId = at(file.item, "script");
+  const script = scripts.find((s) => s.id === scriptId);
+  const feedOn = at(file.item, "feed") !== false;
   return (
-    <>
-      <Origin script={script} />
-      {saved && <span>{saved}</span>}
-    </>
+    <tr
+      className="row-link"
+      data-item={`tracker/${file.id}`}
+      onClick={(event) => {
+        if (!(event.target as HTMLElement).closest("a, button")) navigate(to);
+      }}
+    >
+      <td className="row-name">
+        <Link to={to}>{trackerName(file.id, file.item, scripts)}</Link>
+      </td>
+      <td data-label="State">
+        <StateWord listed={listed} feed={feed} />
+        {file.errors.length > 0 && <span className="pill pill-trouble">{file.item === null ? "not valid YAML" : "ignored"}</span>}
+      </td>
+      <td data-label="Script">
+        {typeof scriptId === "string" && <code>{scriptId}</code>}{" "}
+        {script && script.origin !== "builtin" && <span className="pill">{SCRIPT_ORIGIN_WORDS[script.origin]}</span>}
+      </td>
+      <td data-label="Seeding">{listed && seedingWords(listed.seeding)}</td>
+      <td data-label="Feed">{feedOn ? "on" : "off"}</td>
+    </tr>
   );
-}
-
-function rateLimitWords(limit: RateLimit): string {
-  const words = [`${limit.per_minute} per minute`, `burst ${limit.burst}`];
-  if (limit.per_day != null) words.push(`${limit.per_day} per day`);
-  return words.join(" · ");
 }
 
 const TONE: Partial<Record<TrackerState, Tone>> = { off: "off", sign_in_held: "trouble", failing: "trouble" };
 
-/** The state word, why and since when a sign-in is held, until when a pause lasts, and today's quota. */
-function StateWords({ listed, feed }: { listed: ListedTracker | undefined; feed: Feed | undefined }) {
+/** The state word, and why behind a question mark. */
+export function StateWord({ listed, feed }: { listed: ListedTracker | undefined; feed: Feed | undefined }) {
   const state = trackerState(listed, feed);
   const why = state === "sign_in_held" ? listed?.sign_in_hold?.message : state === "failing" ? feed?.failing : state === "down" ? feed?.error : null;
   return (
     <>
       <span className={pillClass(TONE[state])}>{TRACKER_STATE_WORDS[state]}</span>
       <Help text={why ?? undefined} about={TRACKER_STATE_WORDS[state]} />
-      {state === "sign_in_held" && listed?.sign_in_hold && <Held id={listed.id} hold={listed.sign_in_hold} />}
-      {state === "paused" && listed?.refused_until && <span>until {shortTimeLabel(listed.refused_until, Date.now())}</span>}
-      {listed?.quota && (
-        <span>
-          {listed.quota.used} used{listed.quota.reserved > 0 && `, ${listed.quota.reserved} reserved`}, {listed.quota.left} of {listed.quota.per_day} left today
-        </span>
-      )}
     </>
   );
 }
 
-/** Clearing a Sign-in hold: the next poll or search signs in once. */
-function Held({ id, hold }: { id: string; hold: SignInHold }) {
-  const confirm = useConfirm();
-  const action = useAction();
+/** Each `tracker_script` item, added or replacing a built-in one. No editor: agents write them (#917). */
+function Scripts({ scripts }: { scripts: ListedScript[] }) {
+  const configured = useConfigList("tracker_script");
+  if (configured.status === "failed") return <ErrorBox error={configured.error} />;
+  if (configured.status !== "ready") return null;
+  const items = configured.value.kinds[0]?.items ?? [];
+  if (items.length === 0) return null;
   return (
     <>
-      <span>
-        {HOLD_WHY_WORDS[hold.why]} since {shortTimeLabel(hold.since, Date.now())}
-      </span>
-      {confirm.asking ? (
-        <Confirm as="span" back="Keep held" busy={action.pending} onBack={confirm.back}>
-          Clear hold?{" "}
-          <button
-            type="button"
-            className="danger"
-            disabled={action.pending}
-            onClick={() => action.run(() => call("sign_in_hold_clear", { indexer_id: id }), confirm.done)}
-          >
-            Clear hold
-          </button>
-        </Confirm>
-      ) : (
-        <button ref={confirm.opener} type="button" aria-label={`Clear ${id}'s hold`} onClick={() => confirm.ask(true)}>
-          Clear hold…
-        </button>
-      )}
-      {action.error && <ErrorBox error={action.error} />}
+      <h2 className="section-title">Scripts</h2>
+      <table className="list stack config-rows">
+        <tbody>
+          {items.map((file) => (
+            <ScriptRow key={file.id} file={file} script={scripts.find((s) => s.id === file.id && s.origin !== "builtin")} />
+          ))}
+        </tbody>
+      </table>
     </>
+  );
+}
+
+function ScriptRow({ file, script }: { file: Item; script?: ListedScript }) {
+  const confirm = useConfirm();
+  const action = useAction();
+  const saved = script && scriptSavedWords(script, Date.now());
+  return (
+    <tr data-item={`tracker_script/${file.id}`}>
+      <td className="row-name">
+        <code>{file.id}</code>
+      </td>
+      <td data-label="Origin">
+        {/* Undefined for a file Config refused. */}
+        {script ? (
+          <span className="pill">{SCRIPT_ORIGIN_WORDS[script.origin]}</span>
+        ) : (
+          <span className="pill pill-trouble">{file.item === null ? "not valid YAML" : "ignored"}</span>
+        )}
+      </td>
+      <td className="muted" data-label="Saved">
+        {saved}
+      </td>
+      <td className="row-actions">
+        {confirm.asking ? (
+          <Confirm as="span" back="Keep" busy={action.pending} onBack={confirm.back}>
+            Remove {file.id}?{" "}
+            <button
+              type="button"
+              className="danger"
+              disabled={action.pending}
+              onClick={() => action.run(() => saveItems([{ kind: "tracker_script", id: file.id, item: null }]), confirm.done)}
+            >
+              Remove
+            </button>
+          </Confirm>
+        ) : (
+          <button ref={confirm.opener} type="button" aria-label={`Remove ${file.id}`} onClick={() => confirm.ask(true)}>
+            Remove…
+          </button>
+        )}
+        {action.error && <ErrorBox error={action.error} />}
+      </td>
+    </tr>
   );
 }

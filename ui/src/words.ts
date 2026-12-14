@@ -775,13 +775,6 @@ function gbRange(min: number | null, max: number | null, unit: string): string {
   return "any size";
 }
 
-/** A Tracker's seeding rule: "Unmanaged", "ratio 2 · 5d" under any, "ratio 2 + 5d" under all. */
-export function seedingWords(rule: SeedingRule): string {
-  if (!rule.managed) return "Unmanaged";
-  const terms = [rule.ratio != null && `ratio ${rule.ratio}`, rule.seed_time].filter(Boolean);
-  return terms.join(rule.when === "all" ? " + " : " · ");
-}
-
 /** A Warning's kind as its pill, beside the subject it names (Title, source, Tracker, Media path). */
 export const WARNING_KIND_LABEL: Record<WarningKind, string> = {
   still_wanted: "Still wanted?",
@@ -861,6 +854,19 @@ export const SCRIPT_ORIGIN_WORDS: Record<ScriptOrigin, string> = {
 export function scriptSavedWords(script: Pick<ListedScript, "by" | "saved_at">, now: number): string | null {
   if (!script.by || !script.saved_at) return null;
   return `${script.by.name}, ${shortTimeLabel(script.saved_at, now)}`;
+}
+
+/**
+ * A Tracker's seeding rule: Unmanaged, At once, or its conditions joined by `·` under any and `+` under all
+ * (`ratio 2 · 5d`). A `0s` seed time is met at once: under any it is the whole rule, under all it adds nothing.
+ */
+export function seedingWords(rule: SeedingRule): string {
+  if (!rule.managed) return "Unmanaged";
+  const all = rule.when === "all";
+  const atOnce = rule.seed_time != null && spanSeconds(rule.seed_time) === 0;
+  if (atOnce && (!all || rule.ratio == null)) return "At once";
+  const terms = [rule.ratio != null && `ratio ${rule.ratio}`, !atOnce && rule.seed_time].filter(Boolean);
+  return terms.join(all ? " + " : " · ");
 }
 
 export const HOLD_WHY_WORDS: Record<HoldWhy, string> = {

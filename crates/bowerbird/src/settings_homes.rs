@@ -97,3 +97,33 @@ async fn every_setting_and_config_kind_has_one_settings_subpage() {
         "each Config kind on exactly one page in ui/src/settings-homes.json"
     );
 }
+
+/// A Tracker's page draws only the Fields its sections name, so a new one would be missing from it.
+#[tokio::test]
+async fn every_tracker_field_has_one_section_on_its_page() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../ui/src/tracker-sections.json");
+    let text = fs::read_to_string(&path).expect("tracker-sections.json is readable");
+    let sections: BTreeMap<String, Vec<String>> = serde_json::from_str(&text).expect("it parses");
+    let (_dir, app) = crate::test_app();
+    let context = CallContext {
+        caller: Caller::User(bowerbird_core::id::UserId::generate()),
+    };
+    let schemas = app
+        .registry
+        .call(context, "config_schema", json!({}))
+        .await
+        .expect("config_schema answers");
+    let mut fields: Vec<&str> = schemas["fields"]["tracker"]
+        .as_array()
+        .expect("the tracker kind has Fields")
+        .iter()
+        .map(|field| field["key"].as_str().expect("a Field has a key"))
+        .collect();
+    fields.sort_unstable();
+    let mut drawn: Vec<&str> = sections.values().flatten().map(String::as_str).collect();
+    drawn.sort_unstable();
+    assert_eq!(
+        drawn, fields,
+        "each tracker Field in exactly one section of ui/src/tracker-sections.json"
+    );
+}

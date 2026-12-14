@@ -4,10 +4,7 @@
     "config": ["library"]
   },
   "profiles": { "settings": [], "config": ["profile"] },
-  "trackers": {
-    "settings": ["trackers"],
-    "config": ["tracker", "tracker_script"]
-  },
+  "trackers": { "settings": [], "config": ["tracker", "tracker_script"] },
   "downloads": {
     "settings": ["qbittorrent", "downloads"],
     "config": []
@@ -16,7 +13,7 @@
     "settings": ["metadata", "tmdb"],
     "config": []
   },
-  "schedules": { "settings": [], "config": [] },
+  "schedules": { "settings": ["trackers.comb_per_hour"], "config": [] },
   "account": { "settings": ["auth"], "config": [] },
   "connections": { "settings": ["compare"], "config": ["jellyfin_sink"] },
   "warnings": { "settings": ["wants.ask_after"], "config": [] },
