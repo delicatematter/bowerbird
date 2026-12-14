@@ -1483,6 +1483,17 @@ export type Missed = {
 
 export type Modifier = "screener" | "regional" | "remux" | "disc" | "raw";
 
+/**
+ * Where the metadata source placed a Title among the results sharing its Kind, name and
+ * year. A folder Bowerbird makes for any but the first carries the Title's id.
+ */
+export type Namesakes = {
+  /** How many share the name and year, this one included. */
+  of: number;
+  /** 1 for the source's first. */
+  place: number;
+};
+
 /** Why no Job searches for a Title. */
 export type NotSearched = "no_indexer" | "not_placeable";
 
@@ -2503,9 +2514,11 @@ export type Title = {
   ids: ExternalIds;
   kind: Kind;
   name: string;
+  /** Set when a search placed it at its match; absent when it was only looked up by id. */
+  namesakes?: Namesakes | null;
   /**
-   * Its name fits several of the metadata source's Titles and no year or id narrows
-   * them: nothing matches it on its own until someone picks one.
+   * Several of the metadata source's Titles fit its name and the source's first does not
+   * settle it: nothing matches it on its own until someone picks one.
    */
   needs_pick: boolean;
   /**
@@ -3451,9 +3464,11 @@ export type TagAddOutput = {
   ids: ExternalIds;
   kind: Kind;
   name: string;
+  /** Set when a search placed it at its match; absent when it was only looked up by id. */
+  namesakes?: Namesakes | null;
   /**
-   * Its name fits several of the metadata source's Titles and no year or id narrows
-   * them: nothing matches it on its own until someone picks one.
+   * Several of the metadata source's Titles fit its name and the source's first does not
+   * settle it: nothing matches it on its own until someone picks one.
    */
   needs_pick: boolean;
   /**
@@ -3505,9 +3520,11 @@ export type TagRemoveOutput = {
   ids: ExternalIds;
   kind: Kind;
   name: string;
+  /** Set when a search placed it at its match; absent when it was only looked up by id. */
+  namesakes?: Namesakes | null;
   /**
-   * Its name fits several of the metadata source's Titles and no year or id narrows
-   * them: nothing matches it on its own until someone picks one.
+   * Several of the metadata source's Titles fit its name and the source's first does not
+   * settle it: nothing matches it on its own until someone picks one.
    */
   needs_pick: boolean;
   /**

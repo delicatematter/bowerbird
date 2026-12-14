@@ -24,4 +24,5 @@ tracing.workspace = true
 workspace = true
 
 [dev-dependencies]
+bowerbird-core = { workspace = true, features = ["fake"] }
 tempfile.workspace = true

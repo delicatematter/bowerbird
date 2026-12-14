@@ -57,7 +57,7 @@ pub use release::{DownloadLink, InfoHash, Release, SeedRule};
 pub use storage::{FilesystemPreset, Storage};
 pub use tag::{Tag, TagOrigin};
 pub use text_enum::UnknownVariant;
-pub use title::{ExternalIds, Kind, Numbering, Title};
+pub use title::{ExternalIds, Kind, Namesakes, Numbering, Title};
 pub use torrent_hashes::TorrentHashes;
 pub use want::{
     Announced, CollectedRelease, Collecting, FileNumbering, Judged, NotSearched, PartActivity,

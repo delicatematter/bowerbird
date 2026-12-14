@@ -329,6 +329,7 @@ mod tests {
             tags: Vec::new(),
             show_type: None,
             status: None,
+            namesakes: None,
         }
     }
 

@@ -13,7 +13,7 @@ use bowerbird_core::plugin::{
     ClientDownload, ClientDownloadId, ClientState, Container, DestinationPath, DownloadClient,
     DownloadFile, DownloadProgress, DownloadState, FailingCause, FetchedLink, Placed,
     PlacementMethod, Processed, RemoveFiles, Retire, SearchQuery, SourcePath, Stuck, StuckKind,
-    TitleMetadata, Unchecked, unchecked,
+    Unchecked, unchecked,
 };
 use bowerbird_core::{
     ErrorKind, Event, EventBus, Kind, Library, NotSearched, Nudge, Numbering, OperationError, Part,
@@ -26,7 +26,7 @@ use bowerbird_library::{
     MediaPathChoice, MediaPathChooser, NewMediaFile, TitleMediaPaths, gauges, media_file,
     media_path_storage, naming,
 };
-use bowerbird_metadata::NoMatch;
+use bowerbird_metadata::{Matched, NoMatch};
 use bowerbird_rules::{CompiledProfile, Measured, Profiles};
 use bowerbird_store::want::{self, TitleChange, WantedPart};
 use bowerbird_store::warning::{self, NewWarning, Subject};
@@ -1074,10 +1074,13 @@ impl Engine {
     /// and it is not tried again.
     async fn match_want(&self, want: Want, now: i64) -> Result<(), StoreError> {
         let source = self.inner.plugins.metadata_source.as_ref();
-        let found = bowerbird_metadata::find(source, &want.title, &[]).await;
+        let found = bowerbird_metadata::find_for_want(source, &want.title).await;
         let (want_id, title_id) = (want.id, want.title.id);
         let unmatched = match found {
-            Ok(metadata) => {
+            Ok(Matched {
+                metadata,
+                namesakes,
+            }) => {
                 let bus = self.inner.bus.clone();
                 let today = date::today();
                 let (id, title) = (want_id.clone(), title_id.clone());
@@ -1085,7 +1088,8 @@ impl Engine {
                     .inner
                     .store
                     .call(move |c| {
-                        let want = want::match_title(c, &bus, &id, &metadata, &today, None)?;
+                        let want =
+                            want::match_title(c, &bus, &id, &metadata, namesakes, &today, None)?;
                         bowerbird_metadata::clear_attempt(c, &title)?;
                         Ok(want)
                     })
@@ -1192,6 +1196,16 @@ impl Engine {
         } else {
             Vec::new()
         };
+        let id = title.id.clone();
+        let needs_place = match self
+            .inner
+            .store
+            .call(move |c| want::needs_place(c, &id))
+            .await
+        {
+            Ok(needs_place) => needs_place,
+            Err(error) => return (0, Err(error)),
+        };
         let source = self.inner.plugins.metadata_source.as_ref();
         // Other callers' requests meanwhile count too: on the safe side.
         let before = source.requests_sent();
@@ -1216,6 +1230,13 @@ impl Engine {
                     }
                 }
             }
+            // A Title from a folder id is placed, so a plain folder never joins a namesake.
+            Ok(Matched {
+                metadata,
+                namesakes: None,
+            }) if needs_place => bowerbird_metadata::with_namesakes(source, metadata)
+                .await
+                .map_err(NoMatch::from),
             found => found,
         };
         let calls = source.requests_sent().saturating_sub(before);
@@ -1226,11 +1247,14 @@ impl Engine {
     async fn settle_adopted(
         &self,
         title_id: TitleId,
-        found: Result<TitleMetadata, NoMatch>,
+        found: Result<Matched, NoMatch>,
         now: i64,
     ) -> Result<(), StoreError> {
         let unmatched = match found {
-            Ok(metadata) => {
+            Ok(Matched {
+                metadata,
+                namesakes,
+            }) => {
                 let bus = self.inner.bus.clone();
                 let today = date::today();
                 let id = title_id.clone();
@@ -1238,7 +1262,8 @@ impl Engine {
                     .inner
                     .store
                     .call(move |c| {
-                        let title = want::match_adopted(c, &bus, &id, &metadata, &today, None)?;
+                        let title =
+                            want::match_adopted(c, &bus, &id, &metadata, namesakes, &today, None)?;
                         bowerbird_metadata::clear_attempt(c, &id)?;
                         Ok(title)
                     })
@@ -5240,6 +5265,7 @@ mod tests {
             tags,
             show_type: None,
             status: None,
+            namesakes: None,
         }
     }
 

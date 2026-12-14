@@ -6,6 +6,12 @@
 **Because:** Radarr picked these folder names from TMDB, so they are the cleanest names on disk. The Parser treats `.` as a separator, which breaks `Mr. Smith`.
 **Revisit if:** Media paths arrive that were not organised by Radarr.
 
+### An id in a folder name names the Title
+**Chose:** the scan reads `[tmdbid-1]`, `[imdbid-tt1]`, `[tvdbid-1]`, `{tmdb-1}`, `{imdb-tt1}` and `{tvdb-1}` in a film or show folder's name, any case (`folder_id`). The first one counts, every one leaves the name. Only a Title carrying that id is the same, never one that merely shares the name, and the worker matches it by one lookup. The source judges whether the id fits the Kind: an IMDb id on a show is looked up like any (TMDB's `find`, Skyhook's `imdb:` search), and one the source does not know is a match attempt with its reason.
+**Over:** reading the name only; trusting the id only when the name agrees.
+**Because:** Jellyfin, Plex, Radarr and Sonarr write these forms, and an id is how two Titles with one name and year are told apart (#1042).
+**Revisit if:** another form turns up in real libraries.
+
 ### No year, no match
 **Chose:** a film with no year in its names, inside its container or in an `.nfo` beside it is reported `no_year` and not adopted.
 **Over:** adopting it by name alone.
@@ -173,6 +179,12 @@
 **Over:** placing every file at the fixed path.
 **Because:** never renaming or moving what exists includes not splitting a Title across a person's folder and ours on an upgrade (#159 8.11). `Title (Year)` keeps remakes apart.
 **Revisit if:** people want a rename-to-fixed-names operation.
+
+### A namesake's folder carries its id
+**Chose:** a folder Bowerbird makes for a Title whose `namesakes` place it after the source's first gets ` [tmdbid-1]` (a film) or ` [tvdbid-1]` (a show; its TMDB id when it has no TVDB id, its IMDb id when it has neither). The place is kept at the match, so the folder is decided when first made and later files join it; a Title matched without a place gets the plain folder.
+**Over:** an id on every folder; searching the source when the folder is made.
+**Because:** the plain name then means the source's first, as the scan reads it, so what Bowerbird writes reads back to the same Title. Ids on every folder would differ from Radarr's names beside them.
+**Revisit if:** two Titles still meet in one folder.
 
 ### A person settles an unmatched file by picking, not by renaming
 **Chose:** `library_adopt` records one video file as the picked Title's media file (found by the pick's ids, else name and year, else created) and `library_ignore` keeps a path and everything under it out of every scan. A scan drops from its unmatched list any path already recorded or ignored. Metadata comes after: the worker matches the Title in its turn, and the UI calls `title_refresh` at once so the person sees the result.

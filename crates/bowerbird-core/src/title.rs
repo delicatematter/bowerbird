@@ -83,8 +83,8 @@ pub struct Title {
     pub follow: bool,
     /// Taken out of the Library: hidden from lists, and a scan does not take its files in.
     pub removed: bool,
-    /// Its name fits several of the metadata source's Titles and no year or id narrows
-    /// them: nothing matches it on its own until someone picks one.
+    /// Several of the metadata source's Titles fit its name and the source's first does not
+    /// settle it: nothing matches it on its own until someone picks one.
     pub needs_pick: bool,
     /// The Classifier's, with what people added and without what they removed.
     pub tags: Vec<Tag>,
@@ -94,6 +94,25 @@ pub struct Title {
     /// A show's, as of the last match or refresh; absent when the source does not say.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub status: Option<ShowStatus>,
+    /// Set when a search placed it at its match; absent when it was only looked up by id.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub namesakes: Option<Namesakes>,
+}
+
+/// Where the metadata source placed a Title among the results sharing its Kind, name and
+/// year. A folder Bowerbird makes for any but the first carries the Title's id.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct Namesakes {
+    /// 1 for the source's first.
+    pub place: u32,
+    /// How many share the name and year, this one included.
+    pub of: u32,
+}
+
+impl Namesakes {
+    pub fn is_first(self) -> bool {
+        self.place == 1
+    }
 }
 
 impl Title {

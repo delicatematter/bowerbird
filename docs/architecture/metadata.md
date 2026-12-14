@@ -12,15 +12,21 @@
 **Because:** TMDB often has only a cinema date for older films, which would otherwise stay `unreleased` forever. An announced digital or physical date always wins over the 90 days.
 **Revisit if:** the Search stage wastes much time on films that are not out yet.
 
-### A name that fits several Titles waits for a pick
-**Chose:** `want_match` with no id and the worker share one rule (`bowerbird_metadata::pick`): take the one search result whose name or original name (as `title::comparable` sees them) and year, when the Want has one, agree. Several agreeing mark its Title `needs_pick`; the worker stops trying it until `want_match` gets an id or `want_add` asks again with ids it lacked.
-**Over:** the source's popularity order breaking a tie between same-named films.
-**Because:** a person should choose the film (#228); a wrong one costs a download nobody checked. Retrying an ambiguous name only asks the source the same question again. The original name counts because TMDB searches it too: asked for "La casa de papel" it answers Money Heist and a second show of that name, and the name alone took the second without asking (#116).
-**Revisit if:** many Wants sit in `needs_pick` with one obvious candidate.
+### An exact tie takes the source's first; anything else waits for a pick
+**Chose:** `want_match` with no id and the worker share one rule (`bowerbird_metadata::pick`). When several results have exactly the Title's name or original name (as `title::comparable` sees them) and its year, the source's first wins once the files on disk have not settled it (`find`, for shows); a show with no year needs only the name. A looser tie (a film with no year, a stripped suffix, an alias, a year off) marks the Title `needs_pick`; the worker stops trying it until `want_match` gets an id or `want_add` asks again with ids it lacked. The Title keeps `namesakes`, its place among those of its name and year; a wrong first is matched again with `title_refresh` and an id.
+**Over:** asking a person at every exact tie; the source's order breaking loose ties too.
+**Because:** a scan would leave many folders waiting on exact ties. This assumes that the source lists the best-known first. A near match (another year, another name) is still a person's call. The original name counts because TMDB searches it too (#116).
+**Revisit if:** a library shows the first of an exact tie wrong often.
+
+### A Want matched by id costs one more search
+**Chose:** `find_for_want`: after a lookup by id, one search for the found name and year places it among its namesakes. An adopted Title skips it, except one a folder id created (`named_by_folder`), and no file joins that one by name until it is placed first.
+**Over:** guessing "not shared"; searching again when the folder is made; searching for every adopted Title.
+**Because:** `want_add` from the UI passes ids, so a lookup alone never sees a namesake, and the less-known of two would get the plain folder its namesake owns. A plain folder means the source's first, so a Title a folder id made must not take its files before the source says it is the first. Other adopted Titles have their folders already.
+**Revisit if:** Wants arrive in bulk (an Import) and the extra search starves the budget.
 
 ### A name agrees loosely; a show of the same name must hold the files
 **Chose:** a name agrees without its source's suffix or by alias, a year one off counts when none has the year, and of several agreeing shows `find` takes the only one holding every episode on disk.
-**Over:** taking the result without a suffix; the source's first result (the project's call, not ours); matching episode counts loosely.
+**Over:** taking the result without a suffix; the source's first result for a loose tie (#1042 takes it only for an exact one); matching episode counts loosely.
 **Because:** the name without a suffix put a show's files on the many show of that name, and festival against release years left films unmatched (#1031, #1033). A wrong Title is worse than a question: two shows that could both hold the files stay a pick, listed agreeing first in the source's order.
 **Revisit if:** a source names shows with another suffix, or numbers episodes so differently that the right show is ruled out.
 

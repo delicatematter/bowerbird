@@ -85,7 +85,8 @@ A Want has no state column: it exists while something it asked for is missing.
 |---|---|
 | Ask | `want_add`, Event `want_added`. One Want per Title. |
 | Matched | `Want::matched`: a Metadata source confirmed the Title and added its Parts. |
-| Needs a pick | `Title::needs_pick`: its name fits several of the source's Titles; an id resolves it. |
+| Needs a pick | `Title::needs_pick`: several of the source's Titles fit its name and the source's first does not settle it; an id resolves it. |
+| Namesakes | `Title::namesakes`, `Namesakes`: where the source placed the Title among those sharing its Kind, name and year. Any but the first gets its id in a folder Bowerbird makes. |
 | Progress | `WantProgress`, `PartActivity`: its Parts in scope by state, counted at read. |
 | State | `WantState`: the one word a Want reads as; see Want states. |
 | New Want Profile | `UserRecord.new_want_profile_id`, `want::NewWantProfiles`: a user's Profile for a new Want, the one their last `want_add` named, else `4k-preferred`. |
@@ -102,6 +103,7 @@ A Want has no state column: it exists while something it asked for is missing.
 | Known | `Known`, `want::KnownTitle` | `known` | A search candidate that is already a Title. |
 | Local search | crate `bowerbird-metadata`, module `local` | `title_search` with `local: true` | What Bowerbird already knows by a name, without asking the source. |
 | Searched cache | Memory cache `searched_titles` | | The source's search answers, kept for Local search. |
+| Folder id | `bowerbird_library::folder_id` | | An id in a folder's name, as `[tmdbid-1]`: names the Title outright. |
 | Match attempt | `MatchAttempt` | `match_attempt`, `match_attempt_list`, `not_found`, `refused_until` | The last failed try to match a Title, with the candidates to pick from. |
 | Refresh | `want::refresh_title` | `title_refresh` | Asking the source again for a matched Title: new Parts, changed dates and a new name. |
 
@@ -111,7 +113,7 @@ Rust `WantState` (`WantState::of`, from `WantFacts` and `WantProgress`), field `
 
 | State | snake_case | When |
 |---|---|---|
-| Needs a pick | `needs_pick` | Its name fits several Titles. |
+| Needs a pick | `needs_pick` | Several Titles fit its name and the source's first does not settle it. |
 | Not matched | `not_matched` | No Metadata source has confirmed it yet. |
 | Needs help | `needs_help` | A Part is `needs_help`. |
 | Client down | `client_down` | A Part is queued or downloading while the `client_unavailable` Warning is open. #1064: not read yet. |

@@ -20,7 +20,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::attempt::leave_adopted_unmatched;
 use crate::local::{Query, SearchedCache, local, remember, searched_cache};
-use crate::pick::find;
+use crate::pick::{Matched, find, find_for_want, with_namesakes};
 
 #[derive(Debug, thiserror::Error)]
 pub enum RegisterError {
@@ -323,6 +323,7 @@ impl Operation for TitleLookup {
             tags: tags.clone(),
             show_type: title.facts.show_type,
             status: title.status,
+            namesakes: None,
         };
         let metadata = title.clone();
         let unplaceable_of = self.unplaceable_of.clone();
@@ -432,10 +433,23 @@ impl Operation for WantMatch {
                 format!("want {want_id} is already matched"),
             ));
         }
-        let metadata = match picked(input.tmdb_id, input.tvdb_id, input.imdb_id) {
-            Some(ids) => self.source.lookup(current.title.kind, &ids).await?,
-            None => match find(self.source.as_ref(), &current.title, &[]).await {
-                Ok(metadata) => metadata,
+        let source = self.source.as_ref();
+        let matched = match picked(input.tmdb_id, input.tvdb_id, input.imdb_id) {
+            Some(ids) => {
+                let metadata = source.lookup(current.title.kind, &ids).await?;
+                // Without its place a namesake would take the plain folder of the first.
+                with_namesakes(source, metadata)
+                    .await
+                    .map_err(|error| OperationError {
+                        message: format!(
+                            "found the pick, but the search for others of its name failed: {}",
+                            error.message
+                        ),
+                        ..error
+                    })?
+            }
+            None => match find_for_want(source, &current.title).await {
+                Ok(matched) => matched,
                 Err(miss) => {
                     if miss.needs_pick {
                         let (bus, id, by) = (self.bus.clone(), want_id.clone(), by.clone());
@@ -459,8 +473,15 @@ impl Operation for WantMatch {
         Ok(self
             .store
             .call(move |connection| {
-                let want =
-                    want::match_title(connection, &bus, &want_id, &metadata, &today, Some(&by))?;
+                let want = want::match_title(
+                    connection,
+                    &bus,
+                    &want_id,
+                    &matched.metadata,
+                    matched.namesakes,
+                    &today,
+                    Some(&by),
+                )?;
                 let parts = want::parts(connection, &want.title.id)?;
                 Ok(WantMatchOutput { want, parts })
             })
@@ -612,13 +633,17 @@ impl TitleRefresh {
         by: String,
     ) -> Result<TitleRefreshOutput, OperationError> {
         let id = title_id.clone();
-        let title = self
+        let (title, needs_place) = self
             .store
-            .call(move |connection| want::title(connection, &id))
+            .call(move |c| Ok((want::title(c, &id)?, want::needs_place(c, &id)?)))
             .await?;
+        let source = self.source.as_ref();
         let found = match picked_ids {
-            Some(ids) => self.source.lookup(title.kind, &ids).await?,
-            None => match find(self.source.as_ref(), &title, &[]).await {
+            Some(ids) => Matched {
+                metadata: source.lookup(title.kind, &ids).await?,
+                namesakes: None,
+            },
+            None => match find(source, &title, &[]).await {
                 Ok(found) => found,
                 Err(unmatched) => {
                     let (bus, id, miss, by) = (
@@ -645,13 +670,32 @@ impl TitleRefresh {
                 }
             },
         };
+        let found = match found {
+            Matched {
+                metadata,
+                namesakes: None,
+            } if needs_place => with_namesakes(source, metadata).await?,
+            found => found,
+        };
         let today = bowerbird_core::date::today();
         let (bus, id) = (self.bus.clone(), title_id.clone());
         let added = self
             .store
             .call(move |connection| {
                 let before = want::parts(connection, &id)?;
-                want::match_adopted(connection, &bus, &id, &found, &today, Some(&by))?;
+                let Matched {
+                    metadata,
+                    namesakes,
+                } = &found;
+                want::match_adopted(
+                    connection,
+                    &bus,
+                    &id,
+                    metadata,
+                    *namesakes,
+                    &today,
+                    Some(&by),
+                )?;
                 let after = want::parts(connection, &id)?;
                 Ok(after
                     .into_iter()

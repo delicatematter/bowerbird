@@ -1736,8 +1736,15 @@ mod tests {
                     },
                     "local",
                 )?;
-                let want =
-                    want::match_title(connection, &bus, &want.id, &metadata, &match_today, None)?;
+                let want = want::match_title(
+                    connection,
+                    &bus,
+                    &want.id,
+                    &metadata,
+                    None,
+                    &match_today,
+                    None,
+                )?;
                 for part in want::parts(connection, &want.title.id)? {
                     // S1E1 held as wanted; S0E2 held though nobody wanted it.
                     if matches!(

@@ -188,7 +188,15 @@ mod tests {
                 let today = "2026-12-11";
                 let (dune, dune_metadata) = film("Dune", 438631, "2021-10-22");
                 let dune = want::add(connection, &bus, dune, "local")?;
-                want::match_title(connection, &bus, &dune.id, &dune_metadata, today, None)?;
+                want::match_title(
+                    connection,
+                    &bus,
+                    &dune.id,
+                    &dune_metadata,
+                    None,
+                    today,
+                    None,
+                )?;
                 let dune_part = want::film_part(connection, &dune.title.id)?;
                 want::set_part_state(connection, &dune_part, PartState::Available)?;
                 connection.execute(
@@ -198,7 +206,15 @@ mod tests {
                 )?;
                 let (future, future_metadata) = film("Future", 1, "2099-01-01");
                 let future = want::add(connection, &bus, future, "local")?;
-                want::match_title(connection, &bus, &future.id, &future_metadata, today, None)?;
+                want::match_title(
+                    connection,
+                    &bus,
+                    &future.id,
+                    &future_metadata,
+                    None,
+                    today,
+                    None,
+                )?;
                 want::add(
                     connection,
                     &bus,
@@ -256,7 +272,15 @@ mod tests {
                 let bus = EventBus::default();
                 let (dune, metadata) = film("Dune", 438631, "2021-10-22");
                 let dune = want::add(connection, &bus, dune, "local")?;
-                want::match_title(connection, &bus, &dune.id, &metadata, "2026-12-11", None)?;
+                want::match_title(
+                    connection,
+                    &bus,
+                    &dune.id,
+                    &metadata,
+                    None,
+                    "2026-12-11",
+                    None,
+                )?;
                 let mut record = want::read_want(connection, &dune.id)?;
                 let two_hours_ago = bowerbird_core::date::now_seconds() - 7_200;
                 record.added_at = bowerbird_core::date::timestamp(two_hours_ago);

@@ -141,7 +141,15 @@ async fn switching_friends_between_sources_keeps_its_title_and_says_what_it_cann
                 },
                 "local",
             )?;
-            want::match_title(connection, &bus, &want.id, &metadata, "2026-12-12", None)
+            want::match_title(
+                connection,
+                &bus,
+                &want.id,
+                &metadata,
+                None,
+                "2026-12-12",
+                None,
+            )
         })
         .await
         .unwrap();

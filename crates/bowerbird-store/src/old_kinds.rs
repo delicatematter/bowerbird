@@ -157,6 +157,8 @@ mod tests {
             needs_pick: false,
             metadata_at: None,
             tags: BTreeMap::from([(tag("show"), TagOrigin::Classifier)]),
+            namesakes: None,
+            named_by_folder: false,
         };
         want::write_title(&connection, &today).unwrap();
         let attempt = r#"{"title_id":"title_0Vdgmkd00000Daily","attempts":1,"reason":"several fit","candidates":[{"kind":"daily_show","name":"The Nightly Desk"},{"kind":"film","name":"Desk"}],"not_found":false,"attempted_at":"2026-12-13T03:43:47Z","refused_until":null}"#;

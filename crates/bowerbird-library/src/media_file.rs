@@ -7,6 +7,7 @@ use std::path::Path;
 use bowerbird_core::FileNumbering;
 use bowerbird_core::id::{MediaFileId, MediaPathId, PartId, TitleId};
 use bowerbird_core::plugin::{Container, ReadFailure, Unchecked, unchecked};
+use bowerbird_core::title::comparable;
 use bowerbird_core::{
     ExternalIds, Kind, Numbering, Part, PartState, Quality, Resolution, Revision, TagOrigin, date,
 };
@@ -61,6 +62,8 @@ pub struct FoundFilm {
     /// What the file carries inside it, or beside it; an id finds a Title its name would
     /// not, such as one under a translated name.
     pub ids: ExternalIds,
+    /// Read from the folder's name ([`crate::folder_id`]): only the Title with this id is it.
+    pub folder_ids: Option<ExternalIds>,
 }
 
 /// One file of a film stored in several.
@@ -80,6 +83,8 @@ pub struct FoundShow {
     pub numbering: Numbering,
     pub name: String,
     pub year: Option<u16>,
+    /// Read from the folder's name ([`crate::folder_id`]): only the Title with this id is it.
+    pub folder_ids: Option<ExternalIds>,
     pub episodes: Vec<FoundEpisode>,
 }
 
@@ -145,14 +150,15 @@ pub fn adopt(
             adoption.leave(file.path, Unmatchable::AutoAdoptOff);
             continue;
         }
-        let Some((title_id, title_created)) = want::title_for(
-            connection,
-            Kind::Film,
-            &file.film.name,
-            Some(file.film.year),
-            &file.ids,
-        )?
-        else {
+        let (name, year) = (&file.film.name, Some(file.film.year));
+        let found = match &file.folder_ids {
+            Some(ids) => want::title_for_folder_id(connection, Kind::Film, name, year, ids)?,
+            None => match film_folder_title(connection, media_path_id, &file.path, name, year)? {
+                Some(id) => Some((id, false)),
+                None => want::title_for(connection, Kind::Film, name, year, &file.ids)?,
+            },
+        };
+        let Some((title_id, title_created)) = found else {
             adoption.leave(file.path, Unmatchable::Removed);
             continue;
         };
@@ -219,15 +225,21 @@ pub fn adopt(
             let (title_id, title_name, mut title_created) = match &title {
                 Some((id, name)) => (id.clone(), name.clone(), false),
                 None => {
+                    let (name, year) = (&show.name, show.year);
                     let found = match folder_title(connection, media_path_id, &show.folder)? {
                         Some(id) => Some((id, false)),
-                        None => want::title_for(
-                            connection,
-                            Kind::Show,
-                            &show.name,
-                            show.year,
-                            &ExternalIds::default(),
-                        )?,
+                        None => match &show.folder_ids {
+                            Some(ids) => {
+                                want::title_for_folder_id(connection, Kind::Show, name, year, ids)?
+                            }
+                            None => want::title_for(
+                                connection,
+                                Kind::Show,
+                                name,
+                                year,
+                                &ExternalIds::default(),
+                            )?,
+                        },
                     };
                     if let (Some((id, true)), Some(tag)) = (&found, show.numbering.tag()) {
                         tag::set(connection, id, &tag, TagOrigin::Added)?;
@@ -291,6 +303,28 @@ fn folder_title(
             |row| row.get(0),
         )
         .optional()?)
+}
+
+/// The film Title a file already known in `path`'s folder belongs to, when it has the
+/// file's name and year: a second file in a plain folder follows the first rather than
+/// whichever namesake its name finds. A folder of unrelated films matches none.
+fn film_folder_title(
+    connection: &Connection,
+    media_path_id: &MediaPathId,
+    path: &LibraryPath,
+    name: &str,
+    year: Option<u16>,
+) -> Result<Option<TitleId>, StoreError> {
+    let Some((folder, _)) = path.as_str().rsplit_once('/') else {
+        return Ok(None);
+    };
+    let Some(id) = folder_title(connection, media_path_id, &LibraryPath::new(folder))? else {
+        return Ok(None);
+    };
+    let title = want::title(connection, &id)?;
+    let same =
+        !title.kind.is_show() && title.year == year && comparable(&title.name) == comparable(name);
+    Ok(same.then_some(id))
 }
 
 impl Adoption {

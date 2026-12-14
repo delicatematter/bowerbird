@@ -737,6 +737,7 @@ mod tests {
             numbering: Numbering::Seasons,
             name: name.into(),
             year: None,
+            folder_ids: None,
             episodes: episodes
                 .iter()
                 .map(|&(path, number)| media_file::FoundEpisode {

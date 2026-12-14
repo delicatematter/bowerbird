@@ -94,6 +94,7 @@ mod tests {
             tags: Vec::new(),
             show_type: None,
             status: None,
+            namesakes: None,
         };
         let parsed = FilmParser.parse(name);
         ChainDecision::of(&Candidate {

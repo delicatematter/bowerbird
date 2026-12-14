@@ -3,6 +3,7 @@
 
 use bowerbird_core::{Modifier, ParsedRelease, Part, Quality, Resolution, Source, Title};
 
+use crate::folder_id;
 use crate::media_file::LibraryPath;
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -66,7 +67,10 @@ pub fn placed_path(
                 title.name
             )));
         }
-        None => tidy(&format!("{name} ({year})"))?,
+        None => {
+            let id = folder_id::suffix(title).unwrap_or_default();
+            format!("{}{id}", tidy(&format!("{name} ({year})"))?)
+        }
     };
     if let Some(season) = part.season {
         return Ok(LibraryPath::new(format!(
@@ -167,7 +171,7 @@ fn tidy(text: &str) -> Option<String> {
 mod tests {
     use bowerbird_core::id::{PartId, TitleId};
     use bowerbird_core::plugin::{DestinationPath, Parser, ReleaseDates};
-    use bowerbird_core::{ExternalIds, Kind, PartState};
+    use bowerbird_core::{ExternalIds, Kind, Namesakes, PartState};
     use bowerbird_parser::{FilmParser, ShowParser};
 
     use super::*;
@@ -189,6 +193,7 @@ mod tests {
             tags: Vec::new(),
             show_type: None,
             status: None,
+            namesakes: None,
         }
     }
 
@@ -382,7 +387,20 @@ mod tests {
             kind: Kind::Show,
             ..title("Severance", None)
         };
-        let cases: [Case; 9] = [
+        let placed = |place, kind, ids| Title {
+            kind,
+            ids,
+            namesakes: Some(Namesakes { place, of: 2 }),
+            ..title("Die Hard", Some(1988))
+        };
+        let ids = ExternalIds {
+            tmdb_id: Some(562),
+            imdb_id: Some("tt0095016".into()),
+            tvdb_id: Some(81_189),
+        };
+        let second = placed(2, Kind::Film, ids.clone());
+        let second_show = placed(2, Kind::Show, ids.clone());
+        let cases: [Case; 13] = [
             (
                 "an upgrade joins the person's folder, named by our pattern",
                 &title("Die Hard", Some(1988)),
@@ -454,6 +472,38 @@ mod tests {
                 &episode,
                 None,
                 Err(()),
+            ),
+            (
+                "the source's first of two with this name and year gets the plain folder",
+                &placed(1, Kind::Film, ids.clone()),
+                part(None, None),
+                &film,
+                None,
+                Ok("Die Hard (1988)/Die Hard (1988) [Remux-2160p].mkv"),
+            ),
+            (
+                "any other gets its id in the folder",
+                &second,
+                part(None, None),
+                &film,
+                None,
+                Ok("Die Hard (1988) [tmdbid-562]/Die Hard (1988) [Remux-2160p].mkv"),
+            ),
+            (
+                "a show's id is its TVDB id",
+                &second_show,
+                part(Some(2), Some(5)),
+                &episode,
+                None,
+                Ok("Die Hard (1988) [tvdbid-81189]/Season 02/Die Hard - S02E05 [WEBDL-1080p].mkv"),
+            ),
+            (
+                "a folder that exists is not renamed",
+                &second,
+                part(None, None),
+                &film,
+                folder("Die Hard (1988)"),
+                Ok("Die Hard (1988)/Die Hard (1988) [Remux-2160p].mkv"),
             ),
         ];
         for (case, title, part, parsed, existing, expected) in cases {

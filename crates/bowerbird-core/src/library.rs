@@ -264,6 +264,7 @@ mod tests {
             tags: tags.iter().filter_map(|tag| Tag::new(tag)).collect(),
             show_type: None,
             status: None,
+            namesakes: None,
         };
         assert!(rule.matches(&title(Kind::Show, &["show", "anime"])));
         assert!(rule.matches(&title(Kind::Anime, &["anime"])), "any show");

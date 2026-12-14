@@ -144,7 +144,11 @@ async fn a_pending_want_becomes_a_title_with_one_part() {
         .await
         .unwrap();
     assert_eq!(rematched["parts"].as_array().map(Vec::len), Some(1));
-    assert_eq!(hits.load(Ordering::SeqCst), 2, "one search, one film fetch");
+    assert_eq!(
+        hits.load(Ordering::SeqCst),
+        3,
+        "one search, one film fetch, and the rematch by id searches its name for namesakes"
+    );
 }
 
 #[tokio::test]

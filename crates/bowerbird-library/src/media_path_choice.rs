@@ -264,6 +264,7 @@ media_paths:
             tags: tags.iter().filter_map(|tag| Tag::new(tag)).collect(),
             show_type: None,
             status: None,
+            namesakes: None,
         }
     }
 

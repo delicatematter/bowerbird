@@ -18,9 +18,9 @@ use bowerbird_core::tag::classify;
 use bowerbird_core::title::comparable;
 use bowerbird_core::{
     AbsoluteNumbers, Announced, Caller, CollectedRelease, Collecting, Event, EventBus, ExternalIds,
-    FileNumbering, Kind, LoggedEvent, MediaPath, Missed, NotSearched, Part, PartActivity,
-    PartChange, PartNumber, PartState, Resolution, RunningJob, Scope, Selection, Tag, TagOrigin,
-    Title, Want, WantDetail, WantFacts, WantProgress, WantState, WarningKind, date,
+    FileNumbering, Kind, LoggedEvent, MediaPath, Missed, Namesakes, NotSearched, Part,
+    PartActivity, PartChange, PartNumber, PartState, Resolution, RunningJob, Scope, Selection, Tag,
+    TagOrigin, Title, Want, WantDetail, WantFacts, WantProgress, WantState, WarningKind, date,
 };
 use bowerbird_rules::{Fit, IndexerPriorities, Profiles, Rank};
 use rusqlite::types::Type;
@@ -278,7 +278,7 @@ pub fn refuse_held_in_full(connection: &Connection, new: &NewWant) -> Result<(),
         year: new.year,
         ids: &new.ids,
     };
-    let Some(id) = find_title(connection, &named, None)? else {
+    let Some(id) = find_title(connection, &named, None, SameBy::IdOrName)? else {
         return Ok(());
     };
     let title = title(connection, &id)?;
@@ -421,7 +421,7 @@ pub fn ask_in(
     };
     let found = match title_id {
         Some(id) => Some(id),
-        None => find_title(transaction, &named, None)?,
+        None => find_title(transaction, &named, None, SameBy::IdOrName)?,
     };
     let title_id = match found {
         Some(id) => {
@@ -473,7 +473,7 @@ pub fn open_want_of(
         year,
         ids,
     };
-    match find_title(connection, &named, None)? {
+    match find_title(connection, &named, None, SameBy::IdOrName)? {
         Some(title_id) => held_by(connection, &title_id, None),
         None => Ok(None),
     }
@@ -627,6 +627,7 @@ pub fn match_title(
     bus: &EventBus,
     id: &WantId,
     metadata: &TitleMetadata,
+    namesakes: Option<Namesakes>,
     today: &str,
     by: Option<&str>,
 ) -> Result<Want, StoreError> {
@@ -649,7 +650,12 @@ pub fn match_title(
         year: metadata.year,
         ids: &metadata.ids,
     };
-    if let Some(same) = find_title(&transaction, &named, Some(&want.title.id))? {
+    if let Some(same) = find_title(
+        &transaction,
+        &named,
+        Some(&want.title.id),
+        SameBy::placed(namesakes),
+    )? {
         refuse_held(&transaction, &same, Some(id))?;
         let own = read_title(&transaction, &want.title.id)?;
         let mut taken = read_title(&transaction, &same)?;
@@ -679,6 +685,7 @@ pub fn match_title(
     title.needs_pick = false;
     // A match replaces the aliases, so a wrong pick's do not linger; a refresh adds to them.
     title.aliases.clone_from(&metadata.aliases);
+    title.namesakes = namesakes;
     fill_in(&mut title, metadata);
     write_title(&transaction, &title)?;
     // A reused Title may hold Parts already: what a scan adopted, or an earlier Want's
@@ -1177,6 +1184,7 @@ pub fn match_adopted(
     bus: &EventBus,
     title_id: &TitleId,
     metadata: &TitleMetadata,
+    namesakes: Option<Namesakes>,
     today: &str,
     by: Option<&str>,
 ) -> Result<Title, StoreError> {
@@ -1199,7 +1207,12 @@ pub fn match_adopted(
         year: metadata.year,
         ids: &metadata.ids,
     };
-    if let Some(same) = find_title(&transaction, &named, Some(title_id))? {
+    if let Some(same) = find_title(
+        &transaction,
+        &named,
+        Some(title_id),
+        SameBy::placed(namesakes),
+    )? {
         return Err(StoreError::Conflict(format!(
             "title {same} is this {} already",
             metadata.kind
@@ -1212,6 +1225,7 @@ pub fn match_adopted(
     record.kind = metadata.kind;
     // A match replaces the aliases; the refresh below then adds the source's.
     record.aliases.clear();
+    record.namesakes = namesakes;
     write_title(&transaction, &record)?;
     let (_, mut logged) = refresh_in(&transaction, title_id, metadata, Announced::Before, today)?;
     let title = title(&transaction, title_id)?;
@@ -1220,7 +1234,7 @@ pub fn match_adopted(
         &Event::TitleChanged {
             by: by.map(str::to_owned),
             title: title.clone(),
-            change: "matched".into(),
+            change: matched_change(namesakes),
             choose_at: None,
         },
     )?);
@@ -1272,7 +1286,7 @@ pub fn rematch(
             record.name, metadata.kind
         )));
     }
-    if let Some(same) = find_title(&transaction, &named, Some(title_id))? {
+    if let Some(same) = find_title(&transaction, &named, Some(title_id), SameBy::IdOrName)? {
         return Err(StoreError::Conflict(format!(
             "title {same} is this {} already",
             metadata.kind
@@ -1300,6 +1314,8 @@ pub fn rematch(
     record.ids = metadata.ids.clone();
     record.poster = None;
     record.needs_pick = false;
+    // The old entry's place; the folder keeps its name either way.
+    record.namesakes = None;
     // The wrong entry's names would match its releases.
     record.aliases.clear();
     write_title(&transaction, &record)?;
@@ -1344,6 +1360,15 @@ pub fn rematch(
     transaction.commit()?;
     publish(bus, logged);
     Ok(refreshed)
+}
+
+fn matched_change(namesakes: Option<Namesakes>) -> String {
+    match namesakes {
+        Some(Namesakes { place, of }) if of > 1 => {
+            format!("matched: {place} of {of} with this name and year")
+        }
+        _ => "matched".into(),
+    }
 }
 
 /// Marks a Title a scan adopted as needing a pick, in the caller's transaction, and logs
@@ -2483,7 +2508,7 @@ pub fn find(
         year,
         ids,
     };
-    match find_title(connection, &named, None)? {
+    match find_title(connection, &named, None, SameBy::IdOrName)? {
         Some(id) => Ok(Some(title(connection, &id)?)),
         None => Ok(None),
     }
@@ -3128,10 +3153,52 @@ pub fn title_for(
         year,
         ids,
     };
-    match find_title(connection, &named, None)? {
+    found_or_new(connection, &named, SameBy::IdOrName)
+}
+
+/// [`title_for`] for ids read from a folder's name, which name the Title outright: only a
+/// Title carrying one of them is the same, never one that merely shares the name. A Title
+/// it creates is joined by name only once a search placed it first.
+pub fn title_for_folder_id(
+    connection: &Connection,
+    kind: Kind,
+    name: &str,
+    year: Option<u16>,
+    ids: &ExternalIds,
+) -> Result<Option<(TitleId, bool)>, StoreError> {
+    let named = Named {
+        kind,
+        name,
+        year,
+        ids,
+    };
+    match found_or_new(connection, &named, SameBy::IdOnly)? {
+        Some((id, true)) => {
+            let mut record = read_title(connection, &id)?;
+            record.named_by_folder = true;
+            write_title(connection, &record)?;
+            Ok(Some((id, true)))
+        }
+        found => Ok(found),
+    }
+}
+
+/// Whether a Title still needs a search to place it among its namesakes: one created from
+/// a folder id, until its match.
+pub fn needs_place(connection: &Connection, id: &TitleId) -> Result<bool, StoreError> {
+    let record = read_title(connection, id)?;
+    Ok(record.named_by_folder && record.namesakes.is_none())
+}
+
+fn found_or_new(
+    connection: &Connection,
+    named: &Named<'_>,
+    by: SameBy,
+) -> Result<Option<(TitleId, bool)>, StoreError> {
+    match find_title(connection, named, None, by)? {
         Some(id) if title(connection, &id)?.removed => Ok(None),
         Some(id) => Ok(Some((id, false))),
-        None => Ok(Some((insert_title(connection, &named)?, true))),
+        None => Ok(Some((insert_title(connection, named)?, true))),
     }
 }
 
@@ -3201,18 +3268,27 @@ struct Named<'a> {
 /// guess which a show is; a show's year counts only when both sides have one, since
 /// Sonarr's default folder name has none.
 fn is_same(existing: &TitleRecord, named: &Named<'_>) -> bool {
+    same_by_id(existing, named).unwrap_or_else(|| same_by_name(existing, named))
+}
+
+/// `None` when no id both sides carry decides.
+fn same_by_id(existing: &TitleRecord, named: &Named<'_>) -> Option<bool> {
     if existing.kind.is_show() != named.kind.is_show() {
-        return false;
+        return Some(false);
     }
     if let (Some(a), Some(b)) = (existing.ids.tmdb_id, named.ids.tmdb_id) {
-        return a == b;
+        return Some(a == b);
     }
     if let (Some(a), Some(b)) = (&existing.ids.imdb_id, &named.ids.imdb_id) {
-        return a == b;
+        return Some(a == b);
     }
     if let (Some(a), Some(b)) = (existing.ids.tvdb_id, named.ids.tvdb_id) {
-        return a == b;
+        return Some(a == b);
     }
+    None
+}
+
+fn same_by_name(existing: &TitleRecord, named: &Named<'_>) -> bool {
     let wanted = comparable(named.name);
     // A name with no letters or digits would match every other such name.
     let years = existing.year == named.year
@@ -3220,11 +3296,33 @@ fn is_same(existing: &TitleRecord, named: &Named<'_>) -> bool {
     !wanted.is_empty() && years && comparable(&existing.name) == wanted
 }
 
-/// The first Title by id [`is_same`] as `named`, other than `except`.
+/// What can make two Titles the same in [`find_title`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SameBy {
+    IdOrName,
+    /// An id in a folder name, or a namesake the source placed after its first: the name
+    /// belongs to the first.
+    IdOnly,
+}
+
+impl SameBy {
+    fn placed(namesakes: Option<Namesakes>) -> Self {
+        if namesakes.is_some_and(|n| !n.is_first()) {
+            Self::IdOnly
+        } else {
+            Self::IdOrName
+        }
+    }
+}
+
+/// The first Title by id [`is_same`] as `named`, other than `except`; one an id decides
+/// wins over one only the name does. A later namesake, or a Title from a folder id not yet
+/// placed, is never the same by name: a plain folder means the source's first.
 fn find_title(
     connection: &Connection,
     named: &Named<'_>,
     except: Option<&TitleId>,
+    by: SameBy,
 ) -> Result<Option<TitleId>, StoreError> {
     let ids = named.ids;
     let by_id = !ids.is_empty();
@@ -3249,14 +3347,24 @@ fn find_title(
         ),
         |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
     )?;
+    let mut by_its_name = None;
     for row in rows {
         let (id, body) = row?;
         let title: TitleRecord = record::decode("title", &id, &body)?;
-        if is_same(&title, named) {
-            return Ok(Some(title.id));
+        match same_by_id(&title, named) {
+            Some(true) => return Ok(Some(title.id)),
+            Some(false) => {}
+            None if by == SameBy::IdOrName
+                && by_its_name.is_none()
+                && !title.later_namesake()
+                && is_same(&title, named) =>
+            {
+                by_its_name = Some(title.id);
+            }
+            None => {}
         }
     }
-    Ok(None)
+    Ok(by_its_name)
 }
 
 fn insert_title(connection: &Connection, named: &Named<'_>) -> Result<TitleId, StoreError> {
@@ -3278,6 +3386,8 @@ fn insert_title(connection: &Connection, named: &Named<'_>) -> Result<TitleId, S
         needs_pick: false,
         metadata_at: None,
         tags: BTreeMap::new(),
+        namesakes: None,
+        named_by_folder: false,
     };
     // What the Classifier can say from Kind and year alone, before any metadata.
     tag::replace_classified(
@@ -3625,9 +3735,22 @@ pub(crate) struct TitleRecord {
     /// Every Tag with where it came from. A refresh replaces the Classifier's only;
     /// `removed` keeps one the Classifier would give from coming back.
     pub tags: BTreeMap<Tag, TagOrigin>,
+    /// See [`Namesakes`]; kept from the match, since the folder is named from it later.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub namesakes: Option<Namesakes>,
+    /// Created from an id in a folder's name ([`title_for_folder_id`]).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub named_by_folder: bool,
 }
 
 impl TitleRecord {
+    /// Not to be joined by name: placed after the source's first, or from a folder id and
+    /// not placed yet.
+    fn later_namesake(&self) -> bool {
+        self.namesakes
+            .map_or(self.named_by_folder, |namesakes| !namesakes.is_first())
+    }
+
     pub(crate) fn title(&self) -> Title {
         Title {
             id: self.id.clone(),
@@ -3650,6 +3773,7 @@ impl TitleRecord {
                 .collect(),
             show_type: self.show_type,
             status: self.status,
+            namesakes: self.namesakes,
         }
     }
 }
@@ -3996,7 +4120,30 @@ mod tests {
             needs_pick: false,
             metadata_at: None,
             tags: BTreeMap::new(),
+            namesakes: None,
+            named_by_folder: false,
         }
+    }
+
+    /// `namesakes` and `named_by_folder` are skipped when unset, so a body without them
+    /// must read back.
+    #[test]
+    fn a_title_stored_without_namesakes_reads() {
+        let id = TitleId::generate();
+        let placed = TitleRecord {
+            namesakes: Some(Namesakes { place: 2, of: 3 }),
+            named_by_folder: true,
+            ..bare_title(id.to_string(), Kind::Film, "Halloween")
+        };
+        let mut body: serde_json::Value =
+            serde_json::from_str(&record::encode(&placed).unwrap()).unwrap();
+        assert_eq!(body["namesakes"], serde_json::json!({"place": 2, "of": 3}));
+        assert_eq!(body["named_by_folder"], true);
+        let fields = body.as_object_mut().unwrap();
+        fields.remove("namesakes");
+        fields.remove("named_by_folder");
+        let bare: TitleRecord = record::decode("title", id.as_str(), &body.to_string()).unwrap();
+        assert_eq!((bare.namesakes, bare.named_by_folder), (None, false));
     }
 
     fn bare_part(id: String, title_id: String) -> Part {
@@ -4171,7 +4318,7 @@ mod tests {
             year: Some(2021),
             ids: &ExternalIds::default(),
         };
-        let Some(id) = find_title(connection, &named, None).unwrap() else {
+        let Some(id) = find_title(connection, &named, None, SameBy::IdOrName).unwrap() else {
             return Where::Absent;
         };
         let title = title(connection, &id).unwrap();
@@ -4229,6 +4376,7 @@ mod tests {
                             &bus,
                             &id,
                             &film_metadata("2021-11-23"),
+                            None,
                             TODAY,
                             None,
                         )?;
@@ -4294,7 +4442,15 @@ mod tests {
             let want = add(connection, &bus, show(Scope::default()), "local")?;
             assert_eq!(want.state, WantState::NotMatched);
             // S01E01, S01E02 and S02E01 out, S03E01 not.
-            let want = match_title(connection, &bus, &want.id, &show_metadata(), TODAY, None)?;
+            let want = match_title(
+                connection,
+                &bus,
+                &want.id,
+                &show_metadata(),
+                None,
+                TODAY,
+                None,
+            )?;
             assert_eq!(want.state, WantState::Missing);
             let p = parts(connection, &want.title.id)?;
             let read = |c: &Connection| get(c, &want.id).unwrap();
@@ -4481,7 +4637,15 @@ mod tests {
         with_store(|connection| {
             let bus = EventBus::default();
             let want = add(connection, &bus, show(Scope::default()), "local")?;
-            let want = match_title(connection, &bus, &want.id, &show_metadata(), TODAY, None)?;
+            let want = match_title(
+                connection,
+                &bus,
+                &want.id,
+                &show_metadata(),
+                None,
+                TODAY,
+                None,
+            )?;
             let p = parts(connection, &want.title.id)?;
             set_part_state(connection, &p[0].id, PartState::Skipped)?;
             set_part_state(connection, &p[2].id, PartState::Unreleased)?;
@@ -4508,7 +4672,7 @@ mod tests {
             metadata.parts.push(episode(0, 1, "2021-12-01"));
             metadata.parts.push(episode(0, 2, "2021-12-02"));
             let want = add(connection, &bus, show(Scope::default()), "local")?;
-            let want = match_title(connection, &bus, &want.id, &metadata, TODAY, None)?;
+            let want = match_title(connection, &bus, &want.id, &metadata, None, TODAY, None)?;
             let p = parts(connection, &want.title.id)?;
             let id = |season, number| {
                 let part = p
@@ -4539,7 +4703,15 @@ mod tests {
             let bus = EventBus::default();
             let want = add(connection, &bus, show(chosen(&[1], &[], false)), "local")?;
             assert!(!want.matched);
-            let want = match_title(connection, &bus, &want.id, &show_metadata(), TODAY, None)?;
+            let want = match_title(
+                connection,
+                &bus,
+                &want.id,
+                &show_metadata(),
+                None,
+                TODAY,
+                None,
+            )?;
             assert_eq!(want.progress.parts, 2);
             assert_eq!(want.progress.missing, 2);
             let title_id = want.title.id.clone();
@@ -4597,7 +4769,15 @@ mod tests {
         with_store(|connection| {
             let bus = EventBus::default();
             let want = add(connection, &bus, show(chosen(&[1], &[], true)), "local")?;
-            let want = match_title(connection, &bus, &want.id, &show_metadata(), TODAY, None)?;
+            let want = match_title(
+                connection,
+                &bus,
+                &want.id,
+                &show_metadata(),
+                None,
+                TODAY,
+                None,
+            )?;
             let title_id = want.title.id.clone();
             for part in parts(connection, &title_id)? {
                 if part.state == PartState::Missing {
@@ -4666,7 +4846,7 @@ mod tests {
             let mut metadata = show_metadata();
             metadata.name = "Night Ferry".into();
             metadata.aliases = vec!["Nattfärjan".into()];
-            let want = match_title(connection, &bus, &want.id, &metadata, TODAY, None)?;
+            let want = match_title(connection, &bus, &want.id, &metadata, None, TODAY, None)?;
             let title_id = want.title.id.clone();
             assert_eq!(want.title.name, "Night Ferry");
 
@@ -4706,7 +4886,7 @@ mod tests {
             for (absolute, part) in (1..).zip(&mut metadata.parts) {
                 part.absolute = Some(absolute * 10);
             }
-            let want = match_title(connection, &bus, &want.id, &metadata, TODAY, None)?;
+            let want = match_title(connection, &bus, &want.id, &metadata, None, TODAY, None)?;
             let title_id = want.title.id.clone();
             let held = parts(connection, &title_id)?
                 .into_iter()
@@ -4765,7 +4945,7 @@ mod tests {
             let mut metadata = show_metadata();
             metadata.name = "Lantern Hollow".into();
             metadata.parts = vec![episode(1, 1, "2024-03-01"), episode(1, 2, "2024-03-08")];
-            match_adopted(connection, &bus, &title_id, &metadata, TODAY, None)?;
+            match_adopted(connection, &bus, &title_id, &metadata, None, TODAY, None)?;
             let open = |connection: &Connection| {
                 warning::open_about(
                     connection,
@@ -4799,7 +4979,15 @@ mod tests {
         with_store(|connection| {
             let bus = EventBus::default();
             let first = add(connection, &bus, show(chosen(&[2], &[], false)), "local")?;
-            let first = match_title(connection, &bus, &first.id, &show_metadata(), TODAY, None)?;
+            let first = match_title(
+                connection,
+                &bus,
+                &first.id,
+                &show_metadata(),
+                None,
+                TODAY,
+                None,
+            )?;
             let again = add(
                 connection,
                 &bus,
@@ -4826,7 +5014,15 @@ mod tests {
                 "local",
             )?;
             assert_ne!(typo.title.id, first.title.id);
-            let refused = match_title(connection, &bus, &typo.id, &show_metadata(), TODAY, None);
+            let refused = match_title(
+                connection,
+                &bus,
+                &typo.id,
+                &show_metadata(),
+                None,
+                TODAY,
+                None,
+            );
             assert!(
                 matches!(refused, Err(StoreError::Conflict(_))),
                 "{refused:?}"
@@ -4869,7 +5065,15 @@ mod tests {
             assert_eq!(asked.title.kind, Kind::Show);
             assert_eq!(asked.title.numbering(), Numbering::AirDate);
             assert_eq!(change.as_deref(), Some("kind daily_show → show"));
-            let matched = match_title(connection, &bus, &want.id, &show_metadata(), TODAY, None)?;
+            let matched = match_title(
+                connection,
+                &bus,
+                &want.id,
+                &show_metadata(),
+                None,
+                TODAY,
+                None,
+            )?;
             assert_eq!(
                 matched.title.numbering(),
                 Numbering::AirDate,
@@ -4918,7 +5122,15 @@ mod tests {
         with_store(|connection| {
             let bus = EventBus::default();
             let want = add(connection, &bus, show(Scope::default()), "local")?;
-            let want = match_title(connection, &bus, &want.id, &show_metadata(), TODAY, None)?;
+            let want = match_title(
+                connection,
+                &bus,
+                &want.id,
+                &show_metadata(),
+                None,
+                TODAY,
+                None,
+            )?;
             let title_id = want.title.id.clone();
             let s1e1 = parts(connection, &title_id)?[0].id.clone();
             place(connection, &s1e1)?;
@@ -5100,6 +5312,7 @@ mod tests {
                 &bus,
                 &want.id,
                 &film_metadata("2026-06-01"),
+                None,
                 TODAY,
                 None,
             )?;
@@ -5208,6 +5421,7 @@ mod tests {
                     &bus,
                     &want.id,
                     &film_metadata("2026-06-01"),
+                    None,
                     TODAY,
                     None,
                 )?;
@@ -5259,6 +5473,7 @@ mod tests {
                 &bus,
                 &later.id,
                 &film_metadata("2099-01-01"),
+                None,
                 TODAY,
                 None,
             )?;
@@ -5271,7 +5486,7 @@ mod tests {
                 },
                 ..film_metadata("2098-06-01")
             };
-            match_title(connection, &bus, &sooner.id, &arrival, TODAY, None)?;
+            match_title(connection, &bus, &sooner.id, &arrival, None, TODAY, None)?;
             let ids = |sort, offset| -> Result<Vec<WantId>, StoreError> {
                 let wants = list(connection, None, sort, offset, 100)?.0;
                 Ok(wants.into_iter().map(|want| want.id).collect())
@@ -5548,6 +5763,8 @@ mod tests {
             needs_pick: false,
             metadata_at: None,
             tags: BTreeMap::new(),
+            namesakes: None,
+            named_by_folder: false,
         };
         let named = |name, year, ids| Named {
             kind: Kind::Film,
@@ -5632,6 +5849,7 @@ mod tests {
                 &bus,
                 &undated.id,
                 &film_metadata("2021-11-23"),
+                None,
                 TODAY,
                 None,
             )?;
@@ -5679,6 +5897,7 @@ mod tests {
                 &bus,
                 &undated.id,
                 &film_metadata("2021-11-23"),
+                None,
                 TODAY,
                 None,
             )?;
@@ -5700,7 +5919,15 @@ mod tests {
         with_store(|connection| {
             let bus = EventBus::default();
             let want = add(connection, &bus, show(chosen(&[2], &[], false)), "local")?;
-            let want = match_title(connection, &bus, &want.id, &show_metadata(), TODAY, None)?;
+            let want = match_title(
+                connection,
+                &bus,
+                &want.id,
+                &show_metadata(),
+                None,
+                TODAY,
+                None,
+            )?;
             let title = want.title.id;
             assert_eq!(
                 states(connection, &title),
@@ -5865,7 +6092,15 @@ mod tests {
             .call(move |connection| {
                 let bus = EventBus::default();
                 let want = add(connection, &bus, show(Scope::default()), "local")?;
-                match_title(connection, &bus, &want.id, &show_metadata(), TODAY, None)?;
+                match_title(
+                    connection,
+                    &bus,
+                    &want.id,
+                    &show_metadata(),
+                    None,
+                    TODAY,
+                    None,
+                )?;
                 let title_id = &want.title.id;
                 tag::set(
                     connection,

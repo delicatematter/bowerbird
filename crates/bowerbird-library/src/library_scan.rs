@@ -8,8 +8,8 @@ use std::time::{Duration, Instant};
 use bowerbird_core::id::{MediaPathId, PartId, ProfileId, TitleId};
 use bowerbird_core::plugin::{Container, ContainerReader, Parser, ReadFailure};
 use bowerbird_core::{
-    CallContext, ConfigKind, ErrorKind, Event, EventBus, Library, Limit, LoggedEvent, MediaPath,
-    Nudge, Numbering, Offset, Operation, OperationError, Page, ParsedRelease, PartState,
+    CallContext, ConfigKind, ErrorKind, Event, EventBus, ExternalIds, Library, Limit, LoggedEvent,
+    MediaPath, Nudge, Numbering, Offset, Operation, OperationError, Page, ParsedRelease, PartState,
     Resolution, WarningKind,
 };
 use bowerbird_parser::ShowParser;
@@ -20,7 +20,6 @@ use rusqlite::Connection;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::episode_matcher;
 use crate::files_name::{self, FilesName};
 use crate::film_matcher::{
     self, Clues, Unmatchable, is_disc_file, is_disc_folder, is_main_video, named_folder, regex,
@@ -34,6 +33,7 @@ use crate::media_path_choice::MediaPathChooser;
 use crate::recognise;
 use crate::scan_refusal::{self, ScanRefusal, ScanRefusalCause};
 use crate::unmatched;
+use crate::{episode_matcher, folder_id};
 
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -491,9 +491,11 @@ impl LibraryScan {
             }
             let read = recognise::read(reader, media_path, &film.path).await;
             let container = looked.read(&film.path, read);
-            film.ids = recognise::clues(container.as_ref(), media_path, &film.path)
-                .await
-                .ids;
+            if film.folder_ids.is_none() {
+                film.ids = recognise::clues(container.as_ref(), media_path, &film.path)
+                    .await
+                    .ids;
+            }
             film.film.parsed.quality.resolution = recognise::resolution(named, container.as_ref());
             for piece in film.pieces.iter().flatten() {
                 self.look(media_path, &piece.path, None, &mut looked).await;
@@ -514,7 +516,10 @@ impl LibraryScan {
             }
             let read = recognise::read(reader, media_path, &unplaced.path).await;
             let container = looked.read(&unplaced.path, read);
-            let clues = recognise::clues(container.as_ref(), media_path, &unplaced.path).await;
+            let mut clues = recognise::clues(container.as_ref(), media_path, &unplaced.path).await;
+            if let Some(ids) = &unplaced.folder_ids {
+                clues.ids.clone_from(ids);
+            }
             let identified = (clues != Default::default())
                 .then(|| film_matcher::identify(unplaced.folder.as_deref(), &unplaced.file, &clues))
                 .and_then(Result::ok);
@@ -532,6 +537,7 @@ impl LibraryScan {
                         pieces: unplaced.pieces,
                         film,
                         ids: clues.ids,
+                        folder_ids: unplaced.folder_ids,
                     });
                 }
                 None => walked.unmatched.push(Unmatched {
@@ -1218,7 +1224,9 @@ struct FoundResolution {
 #[derive(Debug)]
 struct Unplaced {
     path: LibraryPath,
+    /// Without its id, which is in `folder_ids`.
     folder: Option<String>,
+    folder_ids: Option<ExternalIds>,
     file: String,
     bytes: u64,
     pieces: Option<Vec<Piece>>,
@@ -1237,18 +1245,24 @@ impl Walked {
             None => file.to_owned(),
         };
         let path = LibraryPath::new(path);
-        match film_matcher::identify(folder, file, &Clues::default()) {
+        let (folder, folder_ids) = match folder.map(folder_id::read) {
+            Some((name, ids)) => (Some(name), ids),
+            None => (None, None),
+        };
+        match film_matcher::identify(folder.as_deref(), file, &Clues::default()) {
             Ok(film) => self.films.push(FoundFilm {
                 path,
                 bytes,
                 pieces,
                 film,
                 ids: Default::default(),
+                folder_ids,
             }),
             Err(reason @ (Unmatchable::NoTitle | Unmatchable::NoYear)) => {
                 self.unplaced.push(Unplaced {
                     path,
-                    folder: folder.map(str::to_owned),
+                    folder,
+                    folder_ids,
                     file: file.to_owned(),
                     bytes,
                     pieces,
@@ -1595,7 +1609,8 @@ fn show_folder(media_path: &Path, name: &str, inside: Vec<Entry>, walked: &mut W
         walked.unmatched(name, Unmatchable::NoVideo);
         return;
     }
-    let (show, year) = match named_folder(name) {
+    let (named, folder_ids) = folder_id::read(name);
+    let (show, year) = match named_folder(&named) {
         Some((show, year)) => (show, Some(year)),
         // A folder without a year takes the one its files agree on: it tells apart two
         // shows of one name.
@@ -1605,7 +1620,7 @@ fn show_folder(media_path: &Path, name: &str, inside: Vec<Entry>, walked: &mut W
                     FilesName::One { name, year } => (Some(name), year),
                     FilesName::Several(_) | FilesName::Nothing => (None, None),
                 };
-            let show = name.trim().trim_end_matches("()").trim_end();
+            let show = named.trim().trim_end_matches("()").trim_end();
             // A folder named `()` names nothing: the files' name, or unmatched.
             let show = match (show.is_empty(), files_name) {
                 (false, _) => show.to_owned(),
@@ -1653,6 +1668,7 @@ fn show_folder(media_path: &Path, name: &str, inside: Vec<Entry>, walked: &mut W
         numbering,
         name: show,
         year,
+        folder_ids,
         episodes,
     });
 }
@@ -3649,7 +3665,8 @@ mod tests {
                         want.title.name
                     );
                     let bus = EventBus::default();
-                    let want = want::match_title(connection, &bus, &want.id, &metadata, day, None)?;
+                    let want =
+                        want::match_title(connection, &bus, &want.id, &metadata, None, day, None)?;
                     assert_eq!(want.title.kind, Kind::Show);
                     // The scan's guess is added, so the match's Classifier keeps it.
                     let numbering = want.title.numbering().tag();
@@ -4310,5 +4327,91 @@ mod tests {
         assert_eq!(again.known, 3, "one per file");
         assert_eq!(unmatched_again, unmatched);
         assert_eq!(files(store, first.adopted).await, before);
+    }
+
+    /// #1042: an id in a folder's name keeps a namesake apart from the plain folder, and a
+    /// new file in a folder named with an id joins the Title with that id.
+    #[tokio::test]
+    async fn an_id_in_a_folder_name_is_its_own_title() {
+        let dir = tempfile::tempdir().unwrap();
+        let media_path = dir.path().join("media");
+        let plain = "Halloween (2007)/Halloween (2007).mkv";
+        let other = "Halloween (2007) [tmdbid-900001]/Halloween (2007) [Bluray-1080p].mkv";
+        let show = "Fargo {tvdb-269613}/Season 01/Fargo.S01E01.720p.mkv";
+        touch(&media_path, plain, 2000);
+        touch(&media_path, other, 2000);
+        touch(&media_path, show, 900);
+        let bus = EventBus::default();
+        let store = store_in(dir.path());
+        let titles = |store: Store, adopted: Vec<Adopted>| async move {
+            store
+                .call(move |c| {
+                    let mut titles = Vec::new();
+                    for adopted in adopted {
+                        let title = want::title(c, &adopted.title_id)?;
+                        titles.push((adopted.path.to_string(), title));
+                    }
+                    Ok(titles)
+                })
+                .await
+                .unwrap()
+        };
+        let (adoption, _) = scan(&store, &bus, &media_path).await;
+        let titles = titles(store.clone(), adoption.adopted).await;
+        let found: Vec<(&str, &str, Option<u16>, ExternalIds)> = titles
+            .iter()
+            .map(|(path, t)| (path.as_str(), t.name.as_str(), t.year, t.ids.clone()))
+            .collect();
+        let ids = |tmdb_id, tvdb_id| ExternalIds {
+            tmdb_id,
+            tvdb_id,
+            ..ExternalIds::default()
+        };
+        assert_eq!(
+            found,
+            vec![
+                (plain, "Halloween", Some(2007), ExternalIds::default()),
+                (other, "Halloween", Some(2007), ids(Some(900_001), None)),
+                (show, "Fargo", None, ids(None, Some(269_613))),
+            ]
+        );
+
+        let better = "Halloween (2007) [tmdbid-900001]/Halloween (2007) [Remux-2160p].mkv";
+        touch(&media_path, better, 9000);
+        let (again, _) = scan(&store, &bus, &media_path).await;
+        let joined: Vec<(&str, &TitleId)> = again
+            .adopted
+            .iter()
+            .map(|a| (a.path.as_str(), &a.title_id))
+            .collect();
+        assert_eq!(joined, vec![(better, &titles[1].1.id)]);
+    }
+
+    /// A plain folder added after the id folder is the source's first, not the namesake
+    /// the id folder made; a second file in it follows its folder.
+    #[tokio::test]
+    async fn a_plain_folder_never_joins_the_title_of_an_id_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let media_path = dir.path().join("media");
+        let other = "Halloween (2007) [tmdbid-900001]/Halloween (2007).mkv";
+        let plain = "Halloween (2007)/Halloween (2007).mkv";
+        let better = "Halloween (2007)/Halloween (2007) [Remux-2160p].mkv";
+        let bus = EventBus::default();
+        let store = store_in(dir.path());
+        let mut owners = Vec::new();
+        for path in [other, plain, better] {
+            touch(&media_path, path, 2000);
+            let (adoption, _) = scan(&store, &bus, &media_path).await;
+            let joined: Vec<(String, TitleId)> = (adoption.adopted.into_iter())
+                .map(|a| (a.path.to_string(), a.title_id))
+                .collect();
+            assert_eq!(joined.len(), 1, "{path}: {joined:?}");
+            owners.extend(joined);
+        }
+        let [(_, namesake), (_, first), (_, follows)] = owners.as_slice() else {
+            panic!("{owners:?}");
+        };
+        assert_ne!(namesake, first);
+        assert_eq!(first, follows);
     }
 }

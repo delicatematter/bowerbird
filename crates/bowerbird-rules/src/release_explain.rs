@@ -164,6 +164,7 @@ fn explain(
         tags: Vec::new(),
         show_type: None,
         status: None,
+        namesakes: None,
     };
     let on_disk = input.on_disk_name.as_deref().map(|name| {
         let quality = parser.parse(name).quality.with_size(input.on_disk_bytes);

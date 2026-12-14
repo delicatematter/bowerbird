@@ -29,7 +29,7 @@ A change that moves one of these behaviours updates its row.
 | # | Code | Test | Mutated or note |
 |---|---|---|---|
 | 1.1 | | none: local run (#456) | |
-| 1.2 | | `several_fits_wait_for_a_pick_and_take_one`; the rest: local run (#456) | No search before the match holds by shape: an unmatched Want has no Parts |
+| 1.2 | | `a_film_with_no_year_waits_for_a_pick_and_takes_one`, `an_exact_tie_takes_the_sources_first`; the rest: local run (#456) | No search before the match holds by shape: an unmatched Want has no Parts |
 | 1.3 | | `all_takes_known_parts_and_future_decides_later_ones`; `specials_join_a_whole_show_only_when_asked_or_chosen` | |
 | 1.4 | | `asking_again_changes_the_open_want`; `a_want_reuses_the_title_a_scan_adopted` | `refuse_held` let a second Want through |
 | 1.5 | | `cancelling_leaves_the_library_alone` | No pause: no operation offers one |
@@ -79,7 +79,7 @@ A change that moves one of these behaviours updates its row.
 | 7.6 | `warning::dismiss`, `warning::raise`, `warning::again` (`bowerbird-store/src/warning.rs`) | none: local run (#456) | |
 | 8.1 | | `adopts_film_folders_and_lists_the_rest`; `a_want_reuses_the_title_a_scan_adopted` | |
 | 8.2 | | `auto_adopt_off_lists_new_files_and_keeps_known_ones`; the rest: local run (#456) | |
-| 8.3 | | `identifies_films_on_disk`; `reads_an_nfo`; `identifies_films_by_what_they_carry`; the rest: local run (#456) | |
+| 8.3 | | `identifies_films_on_disk`; `reads_an_nfo`; `identifies_films_by_what_they_carry`; `an_id_in_a_folder_name_is_its_own_title`; `a_plain_folder_never_joins_the_title_of_an_id_folder`; the rest: local run (#456) | |
 | 8.4 | `library_scan` marks the Part skipped and raises `file_gone` | `a_deleted_file_raises_a_warning_and_is_not_wanted_again`; `a_removed_title_stays_removed`; `marking_gone_stops_at_an_empty_media_path_or_too_many`; `a_refused_media_path_raises_one_warning_until_a_scan_succeeds` | gone Part set missing |
 | 8.5 | `Engine::remove_title` (`delete_removed_files`), `want::cancel_in` | `bowerbird-engine/tests/file_safety.rs`; `removing_a_title_keeps_its_files_unless_settings_permit` (new); `removing_a_title_deletes_its_videos_and_nothing_else`; `cancelling_leaves_the_library_alone` | setting ignored, always delete (no test failed before the new one) |
 | 8.6 | | `bowerbird-engine/tests/adopted.rs` | |
@@ -87,7 +87,7 @@ A change that moves one of these behaviours updates its row.
 | 8.8 | | `the_adopted_profile_goes_to_titles_without_one_and_no_other` | |
 | 8.9 | | `a_numbered_set_is_one_film_only_when_certain`; `an_upgrade_beside_a_second_film_leaves_it_and_warns`; the rest: local run (#456) | |
 | 8.10 | | `a_media_path_overlapping_an_own_folder_or_another_media_path_is_refused`; `nothing_is_placed_in_a_media_path_that_now_overlaps_an_own_folder` | |
-| 8.11 | `naming::placed_path` (`bowerbird-library/src/naming.rs`) | `existing_folders_are_kept_and_new_ones_have_the_year` | year not required; existing folder not kept |
+| 8.11 | `naming::placed_path` (`bowerbird-library/src/naming.rs`) | `existing_folders_are_kept_and_new_ones_have_the_year`, `only_a_later_namesake_gets_an_id_and_it_reads_back` | year not required; existing folder not kept |
 | 9.2 | | `setup_first_then_sign_in`; `an_oidc_sign_in_adds_its_user_once_and_checks_the_id_token`; `an_agent_logs_in_calls_and_is_refused_after_revoke_or_its_days`; `a_token_from_mcp_login_outlives_a_restart_and_ends_at_revoke`; `nobody_resets_another_users_password` | also invariant 3 |
 | 9.3 | | none | No role exists to test |
 | 9.4 | | none: local run (#456) | |

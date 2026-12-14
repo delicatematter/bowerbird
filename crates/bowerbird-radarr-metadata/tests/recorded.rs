@@ -59,6 +59,7 @@ async fn a_film_matched_by_name_costs_one_request() {
         tags: Vec::new(),
         show_type: None,
         status: None,
+        namesakes: None,
     };
     let matched = bowerbird_metadata::find(&running.radarr, &title, &[])
         .await
@@ -69,7 +70,7 @@ async fn a_film_matched_by_name_costs_one_request() {
         .lookup(Kind::Film, &tmdb(438631))
         .await
         .unwrap();
-    assert_eq!(matched, looked_up, "the search answered it whole");
+    assert_eq!(matched.metadata, looked_up, "the search answered it whole");
 }
 
 #[tokio::test]
