@@ -231,6 +231,37 @@ async fn an_upgrade_deletes_the_parts_own_file_and_nothing_beside_it() {
     );
 }
 
+/// #995, #159 8.9: one Part held by two live rows is upgraded by one file. Every piece goes
+/// and the trailer beside them stays.
+#[tokio::test]
+async fn an_upgrade_of_a_film_in_pieces_replaces_every_piece() {
+    let lib = lib(|_| Vec::new(), false);
+    let (title, part) = lib.film("Dune", 2021).await;
+    let pieces = ["cd1", "cd2"].map(|piece| format!("Dune (2021)/Dune (2021) - {piece}.mkv"));
+    for piece in &pieces {
+        lib.write(&format!("films/{piece}"), OLD);
+        lib.row("films", piece, &part).await;
+    }
+    let trailer = "films/Dune (2021)/Dune (2021)-trailer.mkv";
+    lib.write(trailer, trailer.as_bytes());
+    lib.write("downloads/dune.mkv", NEW);
+
+    let (job, steps) = lib
+        .upgrade(&title, "Dune.2021", &["downloads/dune.mkv"])
+        .await;
+    assert_eq!(job.state, JobState::Succeeded, "{steps:#?}");
+    for piece in &pieces {
+        assert!(
+            !lib.path(format!("films/{piece}")).exists(),
+            "{piece} stayed"
+        );
+    }
+    assert_eq!(read(&lib.path(trailer)), trailer.as_bytes());
+    assert_eq!(read(&lib.path(format!("films/{NEW_PATH}"))), NEW);
+    assert_eq!(lib.live().await, [format!("films:{NEW_PATH}")]);
+    assert_eq!(lib.state(&part).await, PartState::Available);
+}
+
 #[tokio::test]
 async fn a_media_path_reached_through_a_symlink_is_upgraded_in_place() {
     let lib = lib(
