@@ -475,9 +475,9 @@ pub struct WantFacts {
     pub no_place: bool,
     /// Its Profile is gone from Config, so no file can be judged.
     pub profile_gone: bool,
-    /// A Download got part of the way and has made no progress for an hour.
+    /// A Download is [`StuckKind::Stalled`](crate::plugin::StuckKind::Stalled).
     pub stalled: bool,
-    /// A Download has had no byte for an hour.
+    /// A Download is [`StuckKind::NotStarted`](crate::plugin::StuckKind::NotStarted).
     pub not_started: bool,
 }
 

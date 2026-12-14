@@ -118,8 +118,8 @@ Rust `WantState` (`WantState::of`, from `WantFacts` and `WantProgress`), field `
 | No Indexer | `no_indexer` | It has something to search and no Indexer is set. #1064: not read yet. |
 | No place | `no_place` | It has something to search and no Media path takes it. #1064: not read yet. |
 | Off profile | `off_profile` | A held file meets no Level, or its Profile is gone. #1064: not read yet. |
-| Stalled | `stalled` | A Download got part of the way and has made no progress for an hour. #1064: not read yet. |
-| Not started | `not_started` | A Download has had no byte for an hour. #1064: not read yet. |
+| Stalled | `stalled` | A Download is Stuck, stalled. #1064: not read yet. |
+| Not started | `not_started` | A Download is Stuck, not started. #1064: not read yet. |
 | Downloading | `downloading` | A Part is downloading. |
 | Queued | `queued` | No Part downloading, and one whose Release is taken but not yet downloading. |
 | Processing | `processing` | A Part is processing. |
