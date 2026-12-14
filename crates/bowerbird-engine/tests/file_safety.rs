@@ -131,6 +131,16 @@ impl Lib {
             .unwrap()
     }
 
+    /// The `job_list` operation's answer, called as a user.
+    async fn job_list(&self, args: serde_json::Value) -> serde_json::Value {
+        let mut registry = bowerbird_core::Registry::default();
+        bowerbird_engine::register(&mut registry, &self.engine, &self.store).unwrap();
+        let context = bowerbird_core::CallContext {
+            caller: bowerbird_core::Caller::User(bowerbird_core::id::UserId::generate()),
+        };
+        registry.call(context, "job_list", args).await.unwrap()
+    }
+
     /// `relative` under the temp folder, with its folders.
     fn write(&self, relative: &str, bytes: &[u8]) -> PathBuf {
         let path = self.path(relative);
@@ -332,6 +342,59 @@ async fn a_file_put_back_where_an_upgrade_deleted_one_is_new() {
             assert_eq!(newest_job(&lib).await, (1, "cancelled".into()));
         }
     }
+}
+
+/// #1403: a file put back at the path an upgrade deleted takes the replaced row's place.
+/// The Job that placed the deleted file still reads Replaced.
+#[tokio::test]
+async fn an_earlier_jobs_file_reads_replaced_after_a_file_is_put_back_at_its_path() {
+    let lib = lib(|_| Vec::new(), false);
+    let (want, _) = lib
+        .matched_film("Dune", 2021, "up", PartState::Missing, None)
+        .await;
+    let title = want.title.id;
+    *lib.offered.lock().unwrap() = vec![release_from("fake", "Dune.2021.720p.WEB-DL-GROUP")];
+    let first = lib.engine.search_title(title.clone()).await.unwrap();
+    lib.engine.tick().await.unwrap();
+    lib.write("downloads/dune-720p.mkv", OLD);
+    let (first, steps) = lib.complete(&first[0], &["downloads/dune-720p.mkv"]).await;
+    assert_eq!(first.state, JobState::Succeeded, "{steps:#?}");
+    assert_eq!(lib.live().await, [format!("films:{OLD_PATH}")]);
+    // A held film's Want is done and takes no upgrade; this stands in for a Want that
+    // `want::fulfil` reopened.
+    lib.store
+        .call(|c| Ok(c.execute("UPDATE want SET body = json_remove(body, '$.done_at')", [])?))
+        .await
+        .unwrap();
+
+    lib.write("downloads/dune-1080p.mkv", NEW);
+    let (second, steps) = lib
+        .upgrade(&title, "Dune.2021", &["downloads/dune-1080p.mkv"])
+        .await;
+    assert_eq!(second.state, JobState::Succeeded, "{steps:#?}");
+
+    lib.write(&format!("films/{OLD_PATH}"), OLD);
+    lib.engine.scan_library().await.unwrap().unwrap();
+    assert_eq!(
+        lib.live().await,
+        [format!("films:{NEW_PATH}"), format!("films:{OLD_PATH}")]
+    );
+
+    let listed = lib.job_list(serde_json::json!({"title_id": title})).await;
+    let placed: Vec<_> = listed["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|job| (job["id"].clone(), job["placed"].clone()))
+        .collect();
+    assert_eq!(
+        placed,
+        [
+            (serde_json::json!(second.id), serde_json::json!("held")),
+            (serde_json::json!(first.id), serde_json::json!("replaced")),
+        ],
+        "{listed}"
+    );
 }
 
 /// How many Shadow picks were recorded, and the newest Job's state.
@@ -1427,15 +1490,7 @@ async fn a_placer_failure_reads_as_the_placers_error() {
     );
     assert_eq!(lib.state(&part).await, PartState::NeedsHelp);
 
-    let mut registry = bowerbird_core::Registry::default();
-    bowerbird_engine::register(&mut registry, &lib.engine, &lib.store).unwrap();
-    let context = bowerbird_core::CallContext {
-        caller: bowerbird_core::Caller::User(bowerbird_core::id::UserId::generate()),
-    };
-    let listed = registry
-        .call(context, "job_list", serde_json::json!({}))
-        .await
-        .unwrap();
+    let listed = lib.job_list(serde_json::json!({})).await;
     let last = &listed["items"][0]["last_step"];
     assert_eq!(last["step"], "placer", "{listed}");
     assert!(

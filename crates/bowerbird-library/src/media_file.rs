@@ -1070,7 +1070,6 @@ pub(crate) fn is_known(
 
 /// Deletes the Part's replaced row at `path`, for a file recorded there now: the table holds
 /// one row per path and Part. The upgrading Job keeps the replaced file as it was.
-/// #1403: `job::replaced_after` still reads the deleted row, so that Job's file reads Gone.
 fn make_room(
     connection: &Connection,
     media_path_id: &MediaPathId,

@@ -1459,7 +1459,8 @@ pub(crate) fn placed_after(
     Ok(found)
 }
 
-/// Whether a Job of the Title started after `id` replaced a file of the Part.
+/// Whether a Job of the Title started after `id` replaced a file of the Part. A replaced row
+/// that is gone counts for each Part that Job placed: see docs/architecture/library.md (#1403).
 pub(crate) fn replaced_after(
     connection: &Connection,
     title_id: &TitleId,
@@ -1468,9 +1469,11 @@ pub(crate) fn replaced_after(
 ) -> Result<bool, StoreError> {
     let found = connection.query_row(
         "SELECT EXISTS (SELECT 1 FROM job, json_each(job.body, '$.replaced') AS replaced
-             JOIN media_file ON media_file.id = replaced.value
-             WHERE job.title_id = ?1 AND media_file.part_id = ?2
-                 AND job.id > ?3)",
+             LEFT JOIN media_file ON media_file.id = replaced.value
+             WHERE job.title_id = ?1 AND job.id > ?3
+                 AND (media_file.part_id = ?2
+                     OR (media_file.id IS NULL AND EXISTS (SELECT 1 FROM job_part
+                         WHERE job_part.job_id = job.id AND job_part.part_id = ?2))))",
         (title_id, part_id, id),
         |row| row.get(0),
     )?;
