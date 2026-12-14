@@ -3320,7 +3320,7 @@ pub fn available(connection: &Connection) -> Result<Vec<WantedPart>, StoreError>
 }
 
 /// Every `available` Part whose Title's Want is done: a Feed Release may still move its file
-/// up a Level, and nothing searches for it.
+/// up a Level, and the comb never searches for it. Only an ask does (`search_now`).
 pub fn available_done(connection: &Connection) -> Result<Vec<WantedPart>, StoreError> {
     wanted(
         connection,
