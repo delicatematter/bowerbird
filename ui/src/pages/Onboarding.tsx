@@ -2,6 +2,8 @@ import { useState, type FormEvent } from "react";
 import { call, type OperationError } from "../api";
 import { ErrorBox, Loading, toOperationError, useAction, useChoices, useLibraryConfig, useLoad, useMediaPaths } from "../common";
 import type { LiveMessage } from "../live";
+import { startInShadow, type Given, type Source } from "../compare-connection";
+import { restarted } from "../fields";
 import { MediaPathForm, ruleWords, type NewMediaPath } from "../media-path-form";
 import { ONBOARDING_PATH, STEPS, stepAt, type Step } from "../onboarding";
 import { ProfileSelect } from "../profile-select";
@@ -199,7 +201,6 @@ function FirstScan() {
   );
 }
 
-type Source = "radarr" | "sonarr";
 const SOURCES: { source: Source; name: string; titles: string; placeholder: string }[] = [
   { source: "radarr", name: "Radarr", titles: "Films", placeholder: "http://radarr:7878" },
   { source: "sonarr", name: "Sonarr", titles: "Shows", placeholder: "http://sonarr:8989" },
@@ -256,13 +257,13 @@ function resultRows(counts: ImportCounts): [string, number][] {
   return rows.filter(([label, value]) => value > 0 || label === "Files adopted" || label === "Wants added");
 }
 
-/** Radarr and Sonarr, either or both: Check counts what they hold, Import brings it in. The key is sent with each call and kept nowhere. */
+/** Radarr and Sonarr, either or both: Check counts what they hold, Import brings it in. The key is sent with each call and kept only by Start in Shadow. */
 function ImportStep({ onNext }: { onNext: () => void }) {
   const choices = useChoices();
   const run = useLoad("import_get", () => call<ImportGetOutput>("import_get"), importChanged);
   const media_paths = useMediaPaths();
   const [mapped, setMapped] = useState<Record<Source, Record<string, string>>>({ radarr: {}, sonarr: {} });
-  const [given, setGiven] = useState<Record<Source, { url: string; api_key: string }>>({
+  const [given, setGiven] = useState<Given>({
     radarr: { url: "", api_key: "" },
     sonarr: { url: "", api_key: "" },
   });
@@ -270,6 +271,10 @@ function ImportStep({ onNext }: { onNext: () => void }) {
   const [found, setFound] = useState<ImportCheckOutput>();
   const [busy, setBusy] = useState<"check" | "import">();
   const [error, setError] = useState<OperationError>();
+  const [shadow, setShadow] = useState(false);
+  const [refused, setRefused] = useState<SaveFieldError[]>([]);
+  const [restarting, setRestarting] = useState(false);
+  const save = useAction();
   if (choices.status === "loading" || run.status === "loading" || media_paths.status === "loading") return <Loading />;
   if (choices.status === "failed") return <ErrorBox error={choices.error} />;
   if (run.status === "failed") return <ErrorBox error={run.error} />;
@@ -317,6 +322,24 @@ function ImportStep({ onNext }: { onNext: () => void }) {
     setFound(undefined);
   };
   const ran = state.finished_at !== null || state.running;
+  const next = () => {
+    const saving = startInShadow(shadow, given);
+    if (!saving) return onNext();
+    setRefused([]);
+    save.run(
+      async () => {
+        const saved = await call<SettingsSaveOutput>("settings_save", saving);
+        setRefused(saved.errors);
+        if (saved.errors.length > 0) return false;
+        if (saved.restarting) {
+          setRestarting(true);
+          await restarted().finally(() => setRestarting(false));
+        }
+        return true;
+      },
+      (done) => done && onNext(),
+    );
+  };
   return (
     <form className="sign-in-form import-step" onSubmit={submit}>
       {SOURCES.map(({ source, name, titles, placeholder }) => (
@@ -393,16 +416,33 @@ function ImportStep({ onNext }: { onNext: () => void }) {
         {beside("profile_id")}
       </label>
       {shown && !besideAny && field?.[0] !== "profile_id" && <ErrorBox error={shown} />}
+      <label className="check">
+        <Switch on={shadow} label="Start in Shadow" disabled={save.pending} onChange={setShadow} /> Start in Shadow
+      </label>
+      {refused.length > 0 && (
+        <div className="error-box" role="alert">
+          {refused.map((e) => (
+            <p key={e.field + e.message} className="error-message">
+              <code>{e.field}</code> {e.message}
+            </p>
+          ))}
+        </div>
+      )}
+      {save.error && <ErrorBox error={save.error} />}
       <p className="actions">
-        <button type="button" disabled={busy !== undefined || state.running} onClick={() => act("check")}>
+        <button type="button" disabled={busy !== undefined || state.running || save.pending} onClick={() => act("check")}>
           Check
         </button>{" "}
-        <button type="submit" className="primary" disabled={busy !== undefined || state.running}>
+        <button type="submit" className="primary" disabled={busy !== undefined || state.running || save.pending}>
           Import
         </button>{" "}
-        <button type="button" disabled={state.running} onClick={onNext}>
-          {ran ? "Next" : "Skip"}
-        </button>
+        {restarting ? (
+          <span className="pill">Restarting…</span>
+        ) : (
+          <button type="button" disabled={state.running || save.pending} onClick={next}>
+            {ran || shadow ? "Next" : "Skip"}
+          </button>
+        )}
       </p>
       {ran && (
         <section className="import-run" aria-label="Import">

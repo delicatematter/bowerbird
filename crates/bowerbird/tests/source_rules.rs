@@ -253,6 +253,11 @@ const MODE_ASKED: &[(&str, usize, &str)] = &[
         1,
         "read_only_media_paths answers none",
     ),
+    (
+        "ui/src/compare-connection.ts",
+        1,
+        "setup's Start in Shadow saves serve.mode",
+    ),
 ];
 
 /// How often `code` asks the mode, in Rust or, for `ui/`, as the word `"shadow"`.

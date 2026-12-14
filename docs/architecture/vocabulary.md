@@ -404,7 +404,7 @@ The Sonarr and Radarr Shadow runs beside. Crate `bowerbird-compare`; the engine 
 
 | Term | Rust | snake_case | Meaning |
 |---|---|---|---|
-| Compare connection | `CompareSettings`, `Connection` | `compare.sonarr.url`, `compare.sonarr.api_key`, `compare.radarr.url`, `compare.radarr.api_key` | A stored Sonarr or Radarr: its address in settings, its key a Secret under `compare.`. On Settings > Connections. |
+| Compare connection | `CompareSettings`, `Connection` | `compare.sonarr.url`, `compare.sonarr.api_key`, `compare.radarr.url`, `compare.radarr.api_key` | A stored Sonarr or Radarr: its address in settings, its key a Secret under `compare.`. On Settings > Connections; setup's Start in Shadow saves it with `serve.mode`. |
 | Compare test | `Arr::reach`, `Reached` | `compare_test`, `ready`, `down`, `refused`, `wrong_app` | One call to a stored connection's `/api/v3/system/status`, answered in the Client state's words; `wrong_app`: something else answered. |
 
 ## Operations and surfaces

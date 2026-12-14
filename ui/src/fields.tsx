@@ -87,7 +87,7 @@ export function useDraft(): Draft {
 const LEAVE = "Leave without saving?";
 
 /** Until the new process answers `restarting: false`; a minute without one is a failed restart. */
-async function restarted(): Promise<void> {
+export async function restarted(): Promise<void> {
   for (let tries = 0; tries < 60; tries++) {
     await new Promise((resolve) => setTimeout(resolve, 1000));
     const view = await call<SettingsGetOutput>("settings_get", {}).catch(() => undefined);

@@ -1336,3 +1336,44 @@ async fn a_saved_mode_restarts_serve_and_the_next_start_runs_in_it() {
     let info = call(&restarted, "system_info", json!({})).await;
     assert_eq!(info["mode"], "shadow", "{info}");
 }
+
+/// #1263: setup's Start in Shadow is one save of the mode and the Compare connection, and the
+/// next start runs in Shadow holding both.
+#[tokio::test]
+async fn setup_started_in_shadow_keeps_its_mode_and_connection_after_the_restart() {
+    const KEY: &str = "made-up-arr-key-1263";
+    let dir = tempfile::tempdir().expect("temp dir");
+    let app = start(dir.path());
+    let serve = app.saved.restart();
+    // As `startInShadow` (ui/src/compare-connection.ts) sends it, with Radarr alone given.
+    let save = json!({
+        "values": {
+            "serve.mode": "shadow",
+            "compare.radarr.url": "http://radarr:7878",
+            "compare.radarr.api_key": "compare.radarr.api_key",
+        },
+        "secrets": {"compare.radarr.api_key": KEY},
+    });
+    let answer = call(&app, "settings_save", save).await;
+    assert_eq!(answer["errors"], json!([]), "{answer}");
+    assert_eq!(answer["restarting"], true, "{answer}");
+    assert!(*serve.borrow(), "the save restarts serve");
+
+    drop((serve, app));
+    let restarted = start(dir.path());
+    let info = call(&restarted, "system_info", json!({})).await;
+    assert_eq!(info["mode"], "shadow", "{info}");
+    let view = call(&restarted, "settings_get", json!({})).await;
+    let compare = &view["values"]["compare"];
+    assert_eq!(compare["radarr"]["url"], "http://radarr:7878", "{view}");
+    assert_eq!(compare["radarr"]["api_key"], "compare.radarr.api_key");
+    let secrets = call(&restarted, "secret_list", json!({})).await;
+    let names: Vec<&str> = (secrets["secrets"].as_array().expect("secrets").iter())
+        .filter_map(|secret| secret["name"].as_str())
+        .filter(|name| name.starts_with("compare."))
+        .collect();
+    assert_eq!(names, ["compare.radarr.api_key"], "{secrets}");
+    for text in [answer.to_string(), view.to_string(), secrets.to_string()] {
+        assert!(!text.contains(KEY), "echoed: {text}");
+    }
+}
