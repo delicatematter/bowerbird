@@ -2,7 +2,7 @@
 //! Profile it meets, run the rule chain, pick the best. A Release that holds a Part with a
 //! media file on disk is accepted only when it is better than that file.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use bowerbird_core::id::{IndexerId, JobId, PartId};
@@ -105,6 +105,9 @@ pub(crate) struct Wanted<'a> {
     pub refused: &'a HashMap<PartId, Vec<Refused>>,
     /// Each Part's running time, where the metadata source gave one.
     pub running: &'a HashMap<PartId, u32>,
+    /// Parts another Job holds with a Shadow pick: found, as in Active they would be
+    /// downloading.
+    pub shadowed: &'a HashSet<PartId>,
     /// A person named the Release (`want_search` with `release_name`): a season pack is
     /// taken even for one missing episode.
     pub by_hand: bool,
@@ -524,7 +527,7 @@ impl PackParts {
                 pack.with_file.push(part.id.clone());
             } else if !elsewhere(part, wanted.job_parts) {
                 pack.missing.push(part.id.clone());
-            } else if part.state == PartState::Searching {
+            } else if part.state == PartState::Searching && !wanted.shadowed.contains(&part.id) {
                 pack.searched_elsewhere += 1;
             }
         }
@@ -902,6 +905,7 @@ mod tests {
             sharing: &HashMap::new(),
             refused,
             running: &running,
+            shadowed: &HashSet::new(),
             by_hand: false,
             done: false,
         };
@@ -941,6 +945,7 @@ mod tests {
             sharing,
             refused: &HashMap::new(),
             running: &HashMap::new(),
+            shadowed: &HashSet::new(),
             by_hand: false,
             done: false,
         };
@@ -966,6 +971,44 @@ mod tests {
             release_dates: ReleaseDates::default(),
             absolute: None,
         }
+    }
+
+    /// An episode another Job holds with a Shadow pick is found, as in Active it would be
+    /// downloading: one missing episode alone takes no pack (#1236).
+    #[test]
+    fn a_pack_counts_a_shadow_pick_elsewhere_as_found() {
+        let parts = [
+            part(9, Some(4), Some(1), PartState::Searching),
+            part(10, Some(4), Some(2), PartState::Searching),
+        ];
+        let show = Title {
+            kind: Kind::Show,
+            name: "Show".into(),
+            year: None,
+            ..title()
+        };
+        let judge_pack = |shadowed: &HashSet<PartId>| {
+            let wanted = Wanted {
+                title: &show,
+                job_parts: &[part_id(9)],
+                parts: &parts,
+                on_disk: &HashMap::new(),
+                sharing: &HashMap::new(),
+                refused: &HashMap::new(),
+                running: &HashMap::new(),
+                shadowed,
+                by_hand: false,
+                done: false,
+            };
+            let pack = vec![release("Show.S04.1080p.WEB-DL-G")];
+            let priorities = IndexerPriorities::new();
+            let (judged, _) = decide(&ShowParser, &by_resolution(), &wanted, &priorities, pack);
+            judged[0].outcome
+        };
+        let searched = judge_pack(&HashSet::new());
+        assert_eq!(searched, StepOutcome::Accepted, "S04E02 is still searched");
+        let shadowed = judge_pack(&HashSet::from([part_id(10)]));
+        assert_eq!(shadowed, StepOutcome::Rejected);
     }
 
     #[test]

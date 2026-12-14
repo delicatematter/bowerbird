@@ -40,7 +40,7 @@ use std::sync::Arc;
 use anyhow::Context as _;
 use bowerbird_auth::Auth;
 use bowerbird_core::plugin::{DownloadClient, MetadataSource, MetadataSourceName};
-use bowerbird_core::{EventBus, Registry};
+use bowerbird_core::{EventBus, Mode, Registry};
 use bowerbird_engine::{Engine, Indexers, Plugins, SeedingRules};
 use bowerbird_events::Events;
 use bowerbird_http::{HttpClient, RateLimitKey};
@@ -87,6 +87,7 @@ fn app(
     folders: &Folders,
     secrets: Secrets,
     keyless: Keyless,
+    mode: Mode,
 ) -> anyhow::Result<App> {
     let mut registry = Registry::default();
     bowerbird_parser::register(&mut registry)?;
@@ -206,8 +207,6 @@ fn app(
     let indexers: Arc<Indexers> = Arc::new(move || built.indexers());
     let download_settings: bowerbird_engine::DownloadSettings = settings.section()?;
     let statting = bowerbird_library::gauges::Statting::default();
-    // #1236: read from `serve.mode`, which lands with Shadow's stop point.
-    let mode = bowerbird_core::Mode::default();
     // Before the store area's operations: a repeated want_add changes a Profile through it.
     let engine = Engine::new(
         engine_settings,
@@ -270,7 +269,7 @@ fn app(
     );
     bowerbird_schedules::register(&mut registry, &schedules)?;
     let events = Events::new(jellyfin_sinks, store.clone(), bus, http, secrets);
-    system::register(&mut registry)?;
+    system::register(&mut registry, mode)?;
     // Last: it rejects any section no crate claimed above.
     let saved = Arc::new(bowerbird_settings::SavedSettings::new(settings.finish()?));
     bowerbird_settings::register(&mut registry, &saved)?;
@@ -448,8 +447,11 @@ async fn run() -> anyhow::Result<Exit> {
         schedules,
         store,
         saved,
-    } = tokio::task::spawn_blocking(move || app(settings, &folders, with, Keyless::default()))
-        .await??;
+    } = tokio::task::spawn_blocking({
+        let mode = serve.mode;
+        move || app(settings, &folders, with, Keyless::default(), mode)
+    })
+    .await??;
     warn_left_out(saved.running());
     serve::serve(
         Arc::new(registry),
@@ -492,8 +494,14 @@ pub(crate) fn try_app_in(dir: &std::path::Path, keyless: Keyless) -> anyhow::Res
     logs::install();
     let folders = Folders::under(dir);
     let secrets = Secrets::open(&folders.key, &folders.secrets)?;
-    let settings = Loaded::new(Settings::load(&folders.state)?)?.settings;
-    let app = app(settings, &folders, secrets, keyless)?;
+    let loaded = Loaded::new(Settings::load(&folders.state)?)?;
+    let app = app(
+        loaded.settings,
+        &folders,
+        secrets,
+        keyless,
+        loaded.serve.mode,
+    )?;
     warn_left_out(app.saved.running());
     Ok(app)
 }

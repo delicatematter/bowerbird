@@ -125,6 +125,17 @@ impl World {
         plugins: Plugins,
         library_config: LibraryConfig,
     ) -> Engine {
+        self.engine_as(self.mode, settings, plugins, library_config)
+    }
+
+    /// [`World::engine_in`], started in `mode`.
+    pub fn engine_as(
+        &self,
+        mode: Mode,
+        settings: EngineSettings,
+        plugins: Plugins,
+        library_config: LibraryConfig,
+    ) -> Engine {
         Engine::new(
             settings,
             DownloadSettings::default(),
@@ -135,7 +146,7 @@ impl World {
             plugins,
             library_config,
             Default::default(),
-            self.mode,
+            mode,
         )
     }
 

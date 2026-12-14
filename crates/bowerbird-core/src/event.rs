@@ -219,6 +219,26 @@ pub enum Event {
         release_id: ReleaseId,
         release_name: String,
     },
+    /// In Shadow, the Release a Job would fetch: nothing was fetched or added (invariant 7).
+    /// Why the others lost is in the Job's steps.
+    ReleaseShadowed {
+        job_id: JobId,
+        title: Title,
+        /// The Want the Job is for; none for an upgrade of a Title with no Want.
+        want_id: Option<WantId>,
+        parts: Vec<Part>,
+        release_id: ReleaseId,
+        release_name: String,
+        indexer_id: IndexerId,
+        /// `level 1, 2160p`, from Decide's step; none when no step of the Job judged it.
+        level_name: Option<String>,
+        /// Read from the name; `size` is bytes per Part.
+        quality: Quality,
+        /// The Release's bytes, when the Tracker said.
+        size: Option<u64>,
+        /// The earlier pick of the same Job this one replaces: always none until #1237.
+        replaces: Option<String>,
+    },
     /// Fetch handed the Release to the download client.
     ReleaseGrabbed {
         job_id: JobId,
@@ -433,6 +453,7 @@ impl Event {
             Self::WarningDismissed { .. } => "warning_dismissed",
             Self::ConfigApplied { .. } => "config_applied",
             Self::ReleaseChosen { .. } => "release_chosen",
+            Self::ReleaseShadowed { .. } => "release_shadowed",
             Self::ReleaseGrabbed { .. } => "release_grabbed",
             Self::ReleasePlaced { .. } => "release_placed",
             Self::ReleaseRefused { .. } => "release_refused",
@@ -499,6 +520,7 @@ impl Event {
             | Self::WarningRaised { .. }
             | Self::WarningClosed { .. }
             | Self::ReleaseChosen { .. }
+            | Self::ReleaseShadowed { .. }
             | Self::ReleaseGrabbed { .. }
             | Self::ReleasePlaced { .. }
             | Self::ReleaseRefused { .. }

@@ -127,6 +127,7 @@ Rust `WantState` (`WantState::of`, from `WantFacts` and `WantProgress`), field `
 | Stalled | `stalled` | A downloading Part's Download is Stuck, stalled. |
 | Not started | `not_started` | A downloading Part's Download is Stuck, not started. |
 | Downloading | `downloading` | A Part is downloading. |
+| Shadowed | `shadowed` | A Part's running Job holds a Shadow pick. |
 | Queued | `queued` | No Part downloading, and one whose Release is taken but not yet downloading. |
 | Processing | `processing` | A Part is processing. |
 | Choosing | `choosing` | A Job is collecting for a Part. |
@@ -179,7 +180,7 @@ Rust `JobState`, column `state`.
 
 | Job | Word |
 |---|---|
-| `running` | Its Stage's Want state: Searching, Choosing, Downloading (Queued while its Download waits), Processing |
+| `running` | Its Stage's Want state: Searching, Choosing, Downloading (Queued while its Download waits, Shadowed while it holds a Shadow pick), Processing |
 | `succeeded` | In library |
 | `failed`, `needs_help` | Needs help |
 | `failed`, otherwise | Failed |
@@ -206,7 +207,7 @@ Rust `Stage`, column `stage`. Fixed, in this order.
 | Engine | `Engine`, `EngineSettings`, `TrackerSettings` | `engine` | Walks Jobs through the Stages; its worker runs inside `serve`. Crate `bowerbird-engine`. |
 | Worker round | `Engine::pace`, `pacing` (`Pacer`, `Backoff`) | `bowerbird_worker_rounds_total` | One pass of the worker's Jobs loop, every 30 s or when an operation wakes it. Its timing is "pace", never "schedule". |
 | Plugins | `Plugins` | | The plugins Jobs run over, chosen once in `main.rs`. |
-| Mode: Active, Shadow | `bowerbird_core::Mode`, `Mode::is_shadow` | | The run mode, which is not `CollectMode`. What Shadow does is invariant 7. |
+| Mode: Active, Shadow | `bowerbird_core::Mode`, `Mode::is_shadow`, `ServeSettings::mode` | `serve.mode`, `active`, `shadow`, `mode` (`system_info`) | The run mode, which is not `CollectMode`. Active downloads what it picks. Shadow picks and records, and fetches and adds nothing. Read once at start (invariant 7). |
 | Indexers | `Indexers` | | One Indexer per Tracker in Config, asked at every Search. |
 | Stuck: not started, stalled | `Stuck`, `StuckKind`, `stall::Limits` | `stuck`, `not_started`, `stalled`, `since` | A running Download with no byte yet, or no new one since some. Only time the client says `downloading` counts. Pages show it with how long. |
 | Replace a stuck Download | `DownloadSettings::replace_not_started_after`, `replace_stalled_after` | `downloads.replace_not_started_after`, `downloads.replace_stalled_after` | Past its limit, a stuck Download is removed and its Release refused only once another fitting Release is found, which starts at once. |
@@ -444,6 +445,7 @@ The Sonarr and Radarr Shadow runs beside. Crate `bowerbird-compare`; the engine 
 | Release chosen, grabbed, placed | `Event::ReleaseChosen`, `ReleaseGrabbed`, `ReleasePlaced` | `release_chosen`, `release_grabbed`, `release_placed` | One Event per Job step from Decide to Place. |
 | Indexer failing | `FailingCause`, `WarningKind::IndexerFailing` | `indexer_failing`, `failing`, `failing_cause` | An Indexer that needs a person: refused, or its script out of step with its site or failing on its own. Not a Refusal. |
 | Release refused | `Event::ReleaseRefused` | `release_refused` | A Refusal. |
+| Shadow pick | `Event::ReleaseShadowed`, `Job::shadowed_at` | `release_shadowed`, `shadowed_at`, `replaces` (#1237) | In Shadow, the Release a Job would fetch, recorded instead; the Job waits at Fetch. A start in Active drops it and the Job searches again. |
 | Download replaced | `Event::DownloadReplaced` | `download_replaced`, `replacement` | A stuck Download removed, its Release refused, and the other Release started, in one Event. |
 | Part needs help | `Event::PartNeedsHelp` | `part_needs_help` | Logged before #1055, when too many Refusals in a row stopped a Part. No longer logged. |
 | Event log | | `event_log` | The `event` table: append-only but for Retention. |

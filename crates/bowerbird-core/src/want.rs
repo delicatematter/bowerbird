@@ -442,6 +442,9 @@ pub struct WantProgress {
     /// Its Release taken, its Download not started: not sent yet, or waiting in the client's
     /// queue.
     pub queued: u32,
+    /// Its Release picked in Shadow and never fetched.
+    #[serde(default)]
+    pub shadowed: u32,
     pub processing: u32,
     pub unreleased: u32,
     pub needs_help: u32,
@@ -469,6 +472,8 @@ pub struct PartActivity {
     pub choosing: bool,
     /// Its Release taken and its Download not started.
     pub queued: bool,
+    /// Searching, its Job holding a Shadow pick.
+    pub shadowed: bool,
     /// Its file, when `state` is `available`.
     pub judged: Judged,
     /// [`counts_toward_done`]: a Part that does not is left out of every count.
@@ -484,15 +489,19 @@ pub struct RunningJob {
     pub taken: bool,
     /// Its Download waits in the client's queue.
     pub in_queue: bool,
+    /// Its running Job holds a Release picked in Shadow (`shadowed_at`).
+    pub shadowed: bool,
 }
 
 impl PartActivity {
     pub fn new(state: PartState, job: RunningJob) -> Self {
+        let shadowed = state == PartState::Searching && job.shadowed;
         Self {
             state,
             choosing: state == PartState::Searching && job.collecting,
+            shadowed,
             queued: match state {
-                PartState::Searching => job.taken,
+                PartState::Searching => job.taken && !shadowed,
                 PartState::Downloading => job.in_queue,
                 _ => false,
             },
@@ -520,6 +529,7 @@ impl WantProgress {
             let count = match part.state {
                 PartState::Skipped => continue,
                 _ if part.choosing => &mut progress.choosing,
+                _ if part.shadowed => &mut progress.shadowed,
                 _ if part.queued => &mut progress.queued,
                 PartState::Available => &mut progress.available,
                 PartState::Missing => &mut progress.missing,
@@ -582,6 +592,8 @@ text_enum! {
         Stalled = "stalled",
         NotStarted = "not_started",
         Downloading = "downloading",
+        // A Part's Release picked in Shadow, nothing fetched.
+        Shadowed = "shadowed",
         // No Part downloading, and one or more whose Release is taken and Download not started.
         Queued = "queued",
         Processing = "processing",
@@ -622,6 +634,7 @@ impl WantState {
             (f.stalled, Self::Stalled),
             (f.not_started, Self::NotStarted),
             (p.downloading > 0, Self::Downloading),
+            (p.shadowed > 0, Self::Shadowed),
             (p.queued > 0, Self::Queued),
             (p.processing > 0, Self::Processing),
             (p.choosing > 0, Self::Choosing),
@@ -725,7 +738,7 @@ mod tests {
     #[test]
     fn a_want_reads_as_the_first_state_that_holds() {
         type Step = fn(&mut WantFacts, &mut WantProgress);
-        let steps: [(Step, WantState); 19] = [
+        let steps: [(Step, WantState); 20] = [
             (|_, _| {}, WantState::Cancelled),
             (|f, _| f.cancelled = false, WantState::Available),
             (
@@ -749,6 +762,7 @@ mod tests {
             (|_, p| p.choosing = 1, WantState::Choosing),
             (|_, p| p.processing = 1, WantState::Processing),
             (|_, p| p.queued = 1, WantState::Queued),
+            (|_, p| p.shadowed = 1, WantState::Shadowed),
             (|_, p| p.downloading = 1, WantState::Downloading),
             (|f, _| f.not_started = true, WantState::NotStarted),
             (|f, _| f.stalled = true, WantState::Stalled),
@@ -769,7 +783,7 @@ mod tests {
         let mut progress = WantProgress::default();
         for (row, (step, want)) in steps.into_iter().enumerate() {
             step(&mut facts, &mut progress);
-            assert_eq!(WantState::of(&facts, &progress), want, "row {}", 19 - row);
+            assert_eq!(WantState::of(&facts, &progress), want, "row {}", 20 - row);
         }
     }
 

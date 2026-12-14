@@ -1266,3 +1266,43 @@ async fn a_trackers_seeding_rule_is_refused_beside_its_field() {
     let answer = call(&app, "settings_save", save).await;
     assert_eq!(answer["errors"], json!([]), "at once: {answer}");
 }
+
+/// Invariant 7: the mode is read once at start, so saving it restarts `serve`; a store with
+/// no saved mode runs Active.
+#[tokio::test]
+async fn a_saved_mode_restarts_serve_and_the_next_start_runs_in_it() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let app = start(dir.path());
+    let info = call(&app, "system_info", json!({})).await;
+    assert_eq!(info["mode"], "active", "{info}");
+    let serve = app.saved.restart();
+
+    let refused = call(
+        &app,
+        "settings_save",
+        json!({"values": {"serve.mode": "passive"}}),
+    )
+    .await;
+    assert_eq!(
+        refused["errors"],
+        json!([{"field": "serve.mode", "id": null, "kind": null, "message": "one of active, shadow"}]),
+        "{refused}"
+    );
+    assert!(!*serve.borrow());
+
+    let answer = call(
+        &app,
+        "settings_save",
+        json!({"values": {"serve.mode": "shadow"}}),
+    )
+    .await;
+    assert_eq!(answer["errors"], json!([]), "{answer}");
+    assert_eq!(answer["restarting"], true);
+    let info = call(&app, "system_info", json!({})).await;
+    assert_eq!(info["mode"], "active", "the running process keeps its mode");
+
+    drop((serve, app));
+    let restarted = start(dir.path());
+    let info = call(&restarted, "system_info", json!({})).await;
+    assert_eq!(info["mode"], "shadow", "{info}");
+}

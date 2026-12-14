@@ -43,7 +43,7 @@ use crate::engine_settings::EngineSettings;
 use crate::feed::{self, Worked};
 use crate::job::{
     self, Alternatives, CollectMode, Job, JobRow, JobState, NewSeedingOut, NewStepResult, Ranking,
-    Stage, Starts, StepDetail, StepOutcome, Transition,
+    SHADOW_STEP, Stage, Starts, StepDetail, StepOutcome, Transition,
 };
 use crate::live_progress::Fetching;
 use crate::match_attempt;
@@ -2050,7 +2050,18 @@ impl Engine {
                 if !self.unplaceable(title_ids).await?.is_empty() {
                     return Ok(Advanced::Waiting);
                 }
-                self.fetch(job, &title, &held, release, now).await
+                // Invariant 7: the one place Shadow stops. Before any client check, so
+                // Shadow needs none.
+                if self.inner.mode.is_shadow() {
+                    if job.shadowed_at.is_some() {
+                        return Ok(Advanced::Waiting);
+                    }
+                    Some(self.shadow(job, &title, &held, release).await?)
+                } else if job.shadowed_at.is_some() {
+                    Some(shadow_pick_dropped())
+                } else {
+                    self.fetch(job, &title, &held, release, now).await
+                }
             }
             (_, Stage::Fetch, Some(release), Some(id)) => {
                 self.watch(running, &title, &held, release, id, polled, now)
@@ -2279,6 +2290,7 @@ impl Engine {
                 sharing: &inputs.sharing,
                 refused: &inputs.refused,
                 running: &inputs.running,
+                shadowed: &inputs.shadowed,
                 by_hand,
                 done: inputs.done,
             };
@@ -2646,6 +2658,63 @@ impl Engine {
             }
             Err(error) => tracing::error!(%error, "closing removed Indexers' Warnings"),
         }
+    }
+
+    /// The pick recorded as `release_shadowed`; the Job stays at Fetch, waiting.
+    async fn shadow(
+        &self,
+        job: &Job,
+        title: &Title,
+        held: &[Part],
+        release: &Release,
+    ) -> Result<Transition, StoreError> {
+        let (job_id, name) = (job.id.clone(), release.name.clone());
+        let judged = self
+            .inner
+            .store
+            .call(move |c| job::judged(c, &job_id, &name))
+            .await?;
+        let (level_name, size) = match judged {
+            Some(StepDetail::Judged {
+                level_name, size, ..
+            }) => (level_name, size),
+            _ => (None, None),
+        };
+        let parts = held.len().max(1) as u64;
+        let quality = bowerbird_parser::for_kind(title.kind)
+            .parse(&release.name)
+            .quality
+            .with_size(size.or(release.bytes.map(|bytes| bytes / parts)));
+        let event = Event::ReleaseShadowed {
+            job_id: job.id.clone(),
+            title: title.clone(),
+            want_id: job.want_id.clone(),
+            parts: held.to_vec(),
+            release_id: release.id.clone(),
+            release_name: release.name.clone(),
+            indexer_id: release.indexer_id.clone(),
+            level_name,
+            quality,
+            size: release.bytes,
+            replaces: None,
+        };
+        let mut step = NewStepResult::new(
+            Stage::Fetch,
+            SHADOW_STEP,
+            StepOutcome::Ok,
+            "nothing fetched",
+        );
+        step.release_name = Some(release.name.clone());
+        Ok(Transition {
+            events: vec![event],
+            shadowed: true,
+            ..ended(
+                Stage::Fetch,
+                JobState::Running,
+                PartState::Searching,
+                vec![step],
+            )
+        })
     }
 
     /// A crash between `add` and the write below adds the Release again on restart; a
@@ -3151,6 +3220,7 @@ impl Engine {
                 sharing: &inputs.sharing,
                 refused: &inputs.refused,
                 running: &inputs.running,
+                shadowed: &inputs.shadowed,
                 by_hand: false,
                 done: inputs.done,
             };
@@ -5076,13 +5146,14 @@ fn job_starts(
 }
 
 /// What Decide reads besides the Releases: each `available` Part's file, the Parts a
-/// multi-episode file shares, the Refusals of every Part, each Part's running time, and
-/// whether the Title's Want is done.
+/// multi-episode file shares, the Refusals of every Part, each Part's running time, the
+/// Parts held with a Shadow pick, and whether the Title's Want is done.
 pub(crate) struct DecideInputs {
     pub on_disk: HashMap<PartId, Held>,
     pub sharing: HashMap<PartId, Vec<PartId>>,
     pub refused: HashMap<PartId, Vec<Refused>>,
     pub running: HashMap<PartId, u32>,
+    pub shadowed: HashSet<PartId>,
     pub done: bool,
 }
 
@@ -5098,6 +5169,7 @@ pub(crate) fn decide_inputs(
             sharing: HashMap::new(),
             refused,
             running: HashMap::new(),
+            shadowed: HashSet::new(),
             done: false,
         });
     };
@@ -5130,11 +5202,18 @@ pub(crate) fn decide_inputs(
             sharing.insert(part.id.clone(), others);
         }
     }
+    let mut shadowed = HashSet::new();
+    for part in parts {
+        if want::shadowed(connection, &part.id)? {
+            shadowed.insert(part.id.clone());
+        }
+    }
     Ok(DecideInputs {
         on_disk: files,
         sharing,
         refused,
         running,
+        shadowed,
         done,
     })
 }
@@ -5532,6 +5611,7 @@ fn ended(
         alternatives: Alternatives::Keep,
         starts: None,
         warning: None,
+        shadowed: false,
     }
 }
 
@@ -5571,6 +5651,25 @@ fn refused(
         placed: None,
         incomplete: None,
     })
+}
+
+/// Started in Active after a Shadow run: nothing turns a Shadow pick into a download, so
+/// its Parts are decided afresh.
+fn shadow_pick_dropped() -> Transition {
+    Transition {
+        alternatives: Alternatives::Set(Vec::new()),
+        ..ended(
+            Stage::Search,
+            JobState::Running,
+            PartState::Searching,
+            vec![NewStepResult::new(
+                Stage::Fetch,
+                SHADOW_STEP,
+                StepOutcome::Ok,
+                "Shadow pick dropped",
+            )],
+        )
+    }
 }
 
 fn stopped(stop: Stop) -> Transition {

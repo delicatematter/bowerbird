@@ -488,13 +488,13 @@ pub struct WantList {
 
 impl Operation for WantList {
     const NAME: &'static str = "want_list";
-    const DESCRIPTION: &'static str = "List Wants in `state` order, those needing a person \
+    const DESCRIPTION: &'static str = "List Wants in `state` order, needing a person \
         first; `states` keeps only those states, by default all but available (done) and \
         cancelled. `name` \
         keeps those whose name contains it; `sort: out` puts the soonest `out_date` first. \
         `progress.wants_better` counts held files a better Release would replace. `needs_pick`: pass the chosen tmdb_id to want_match. `missed` says why the \
         last search of a missing one took nothing; `refusals` counts the Releases refused for \
-        those. `match_at`: when the worker's match is due.";
+        those. `match_at`: when the worker matches next.";
     const READ_ONLY: bool = true;
     type Input = WantListInput;
     type Output = WantListOutput;
@@ -581,6 +581,8 @@ pub struct DatedPart {
     pub choosing: bool,
     /// Its Release taken, its Download not started: its Want counts it `queued`.
     pub queued: bool,
+    /// Its Release picked in Shadow: its Want counts it `shadowed`.
+    pub shadowed: bool,
 }
 
 /// `parts` must be sorted by season, as `want::parts` returns them; `running` is
@@ -600,6 +602,7 @@ pub fn by_season(
             running_minutes: running.get(&part.id).copied(),
             choosing: adds.is_some_and(|a| a.choosing),
             queued: adds.is_some_and(|a| a.queued),
+            shadowed: adds.is_some_and(|a| a.shadowed),
             part,
         };
         match groups.last_mut() {

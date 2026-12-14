@@ -186,6 +186,12 @@
 **Because:** `searching` gates the readers that ask whether a Part still waits on a search (Warnings' `still_wanted`, a pack's `searched_elsewhere`); moving it earlier changes them for a window of one tick. The cost: a Job waiting in Fetch on a read-only Media path reads `queued`, not `read_only`.
 **Revisit if:** the read-only case is seen, or the Part needs the word stored.
 
+### A Shadow pick is a running Job held at Fetch ([#1234](https://github.com/delicatematter/bowerbird/issues/1234))
+**Chose:** in Shadow the Fetch arm records `release_shadowed` once, sets `shadowed_at` and waits. A start in Active sends such a Job back to Search. Leaving Fetch for Search forgets `choose_at`, so it searches rather than choose from what it collected and has since forgotten; a Refusal goes the same way. The Event's Level is read from the Job's `rule chain` step for the pick.
+**Over:** a terminal `shadowed` Job state; re-judging the pick at Fetch for its Level.
+**Because:** a running Job already holds its Parts against the comb, Decide and the Feed. Decide writes that step for every pick it makes. The cost: a stuck Download's replacement that a Feed offered later was never judged in a step, so its Event carries no Level.
+**Revisit if:** the Compare page needs the Level of every pick.
+
 ### A refused Release sends the Job back to Search
 **Chose:** a Refusal returns the Job to Search at once for the Parts still worth a try; Decide skips Releases refused for any Part they hold. When nothing acceptable is left the Job ends `failed`, and the Feed and the comb look again.
 **Over:** keeping the ranked Search results on the Job and taking the next one.

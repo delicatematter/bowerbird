@@ -1,6 +1,8 @@
 //! Operations about the running binary itself.
 
-use bowerbird_core::{CallContext, NoInput, Operation, OperationError, Registry, RegistryError};
+use bowerbird_core::{
+    CallContext, Mode, NoInput, Operation, OperationError, Registry, RegistryError,
+};
 use schemars::JsonSchema;
 use serde::Serialize;
 
@@ -11,8 +13,8 @@ pub const COMMIT: &str = match option_env!("BOWERBIRD_COMMIT") {
     None => "unknown",
 };
 
-pub fn register(registry: &mut Registry) -> Result<(), RegistryError> {
-    registry.register(SystemInfo)?;
+pub fn register(registry: &mut Registry, mode: Mode) -> Result<(), RegistryError> {
+    registry.register(SystemInfo { mode })?;
     Ok(())
 }
 
@@ -22,13 +24,17 @@ pub struct SystemInfoOutput {
     /// Git commit this binary was built from, or `unknown` when the build was not given
     /// `BOWERBIRD_COMMIT`.
     pub commit: &'static str,
+    /// The mode this process started in; a saved change applies at the restart it causes.
+    pub mode: Mode,
 }
 
-pub struct SystemInfo;
+pub struct SystemInfo {
+    mode: Mode,
+}
 
 impl Operation for SystemInfo {
     const NAME: &'static str = "system_info";
-    const DESCRIPTION: &'static str = "Version and build commit of this Bowerbird binary.";
+    const DESCRIPTION: &'static str = "Version, build commit and mode of this Bowerbird.";
     const READ_ONLY: bool = true;
     type Input = NoInput;
     type Output = SystemInfoOutput;
@@ -37,6 +43,7 @@ impl Operation for SystemInfo {
         Ok(SystemInfoOutput {
             version: env!("CARGO_PKG_VERSION"),
             commit: COMMIT,
+            mode: self.mode,
         })
     }
 }

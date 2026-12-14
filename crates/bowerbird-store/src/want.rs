@@ -948,7 +948,7 @@ pub fn activity(
 ) -> Result<HashMap<PartId, PartActivity>, StoreError> {
     let status = read_title(connection, title_id)?.status;
     // A Job's `Job::collecting`, and one in Fetch that has not reached the client.
-    let mut statement = connection.prepare(
+    let mut statement = connection.prepare(&format!(
         "SELECT part.id, part.body,
              EXISTS (SELECT 1 FROM job_part JOIN job ON job.id = job_part.job_id
                  WHERE job_part.part_id = part.id
@@ -960,14 +960,16 @@ pub fn activity(
                  AND json_extract(job.body, '$.state') = 'running'
                  AND json_extract(job.body, '$.stage') = 'fetch'
                  AND json_extract(job.body, '$.client_download_id') IS NULL),
-             coalesce(json_extract(part.body, '$.download.state') = 'queued', 0)
-         FROM part WHERE title_id = ?1",
-    )?;
+             coalesce(json_extract(part.body, '$.download.state') = 'queued', 0),
+             EXISTS ({SHADOWED_JOB} AND job_part.part_id = part.id)
+         FROM part WHERE title_id = ?1"
+    ))?;
     let rows = statement.query_map([title_id], |row| {
         let job = RunningJob {
             collecting: row.get(2)?,
             taken: row.get(3)?,
             in_queue: row.get(4)?,
+            shadowed: row.get(5)?,
         };
         Ok((row.get::<_, PartId>(0)?, row.get::<_, String>(1)?, job))
     })?;
@@ -982,6 +984,21 @@ pub fn activity(
         activity.insert(id, part);
     }
     Ok(activity)
+}
+
+/// A running Job with a Shadow pick, joined to its Parts; `activity` and `shadowed` add the Part.
+const SHADOWED_JOB: &str = "SELECT 1 FROM job_part JOIN job ON job.id = job_part.job_id
+    WHERE json_extract(job.body, '$.state') = 'running'
+    AND json_extract(job.body, '$.shadowed_at') IS NOT NULL";
+
+/// A running Job holds the Part with a Shadow pick. Such a Part counts as found: in Active
+/// it would be downloading.
+pub fn shadowed(connection: &Connection, part_id: &PartId) -> Result<bool, StoreError> {
+    Ok(connection.query_row(
+        &format!("SELECT EXISTS ({SHADOWED_JOB} AND job_part.part_id = ?1)"),
+        [part_id],
+        |row| row.get(0),
+    )?)
 }
 
 /// The Want of each of `title_ids` that has one, [`with_state`], by Title.

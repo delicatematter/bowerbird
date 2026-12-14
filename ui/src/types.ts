@@ -186,6 +186,8 @@ export type DatedPart = {
    * air date or Absolute number before any match.
    */
   season: number | null;
+  /** Its Release picked in Shadow: its Want counts it `shadowed`. */
+  shadowed: boolean;
   state: PartState;
   title_id: TitleId;
 };
@@ -535,6 +537,11 @@ export type Job = {
    * as this Job did folds into it, so a Part nothing finds keeps one Job, not one a day.
    */
   searches: number;
+  /**
+   * RFC 3339, UTC: when its Release was picked in Shadow and recorded, not fetched. A
+   * running Job at Fetch with this set waits.
+   */
+  shadowed_at: string | null;
   /** The Stage it is in, or ended in. */
   stage: Stage;
   /** RFC 3339, UTC. A folded Job's first search, and its last. */
@@ -603,6 +610,11 @@ export type JobSummary = {
    * as this Job did folds into it, so a Part nothing finds keeps one Job, not one a day.
    */
   searches: number;
+  /**
+   * RFC 3339, UTC: when its Release was picked in Shadow and recorded, not fetched. A
+   * running Job at Fetch with this set waits.
+   */
+  shadowed_at: string | null;
   /** The Stage it is in, or ended in. */
   stage: Stage;
   /** RFC 3339, UTC. A folded Job's first search, and its last. */
@@ -1010,6 +1022,24 @@ export type LoggedEvent = {
   /** The Want the Job is for; none for an upgrade of a Title with no Want. */
   want_id: WantId | null;
 } | {
+  indexer_id: IndexerId;
+  job_id: JobId;
+  /** `level 1, 2160p`, from Decide's step; none when no step of the Job judged it. */
+  level_name: string | null;
+  name: "release_shadowed";
+  parts: Part[];
+  /** Read from the name; `size` is bytes per Part. */
+  quality: Quality;
+  release_id: ReleaseId;
+  release_name: string;
+  /** The earlier pick of the same Job this one replaces: always none until #1237. */
+  replaces: string | null;
+  /** The Release's bytes, when the Tracker said. */
+  size: number | null;
+  title: Title;
+  /** The Want the Job is for; none for an upgrade of a Title with no Want. */
+  want_id: WantId | null;
+} | {
   client_download_id: ClientDownloadId;
   job_id: JobId;
   name: "release_grabbed";
@@ -1385,6 +1415,9 @@ export type Missed = {
    */
   words: string;
 };
+
+/** The run mode, not `CollectMode`. */
+export type Mode = "active" | "shadow";
 
 export type Modifier = "screener" | "regional" | "remux" | "disc" | "raw";
 
@@ -2939,6 +2972,8 @@ export type WantProgress = {
    */
   queued: number;
   searching: number;
+  /** Its Release picked in Shadow and never fetched. */
+  shadowed: number;
   unreleased: number;
   /**
    * Of `available`, those whose file the Profile wants better: below its top Level, off
@@ -2957,7 +2992,7 @@ export type WantSort = "state" | "out";
  * Where a Want stands, in one word: the first of these that holds, in this order, and
  * `want_list`'s order. Cancelled is read before every other.
  */
-export type WantState = "needs_pick" | "not_matched" | "needs_help" | "client_down" | "no_tracker" | "read_only" | "no_place" | "stalled" | "not_started" | "downloading" | "queued" | "processing" | "choosing" | "searching" | "missing" | "unreleased" | "may_return" | "available" | "cancelled";
+export type WantState = "needs_pick" | "not_matched" | "needs_help" | "client_down" | "no_tracker" | "read_only" | "no_place" | "stalled" | "not_started" | "downloading" | "shadowed" | "queued" | "processing" | "choosing" | "searching" | "missing" | "unreleased" | "may_return" | "available" | "cancelled";
 
 /**
  * Something a person should look at and decide on. Not a state of a Want: it stays open
@@ -3510,6 +3545,8 @@ export type SystemInfoOutput = {
    * `BOWERBIRD_COMMIT`.
    */
   commit: string;
+  /** The mode this process started in; a saved change applies at the restart it causes. */
+  mode: Mode;
   version: string;
 };
 

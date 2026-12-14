@@ -126,6 +126,7 @@ export const WANT_STATE_LABEL: Record<WantState, string> = {
   stalled: "Stalled",
   not_started: "Not started",
   downloading: "Downloading",
+  shadowed: "Shadowed",
   queued: "Queued",
   processing: "Processing",
   choosing: "Choosing",
@@ -149,6 +150,7 @@ export const WANT_STATE_HELP: Record<WantState, string> = {
   stalled: "A download stopped moving",
   not_started: "A download has had no data yet",
   downloading: "In the download client",
+  shadowed: "Bowerbird picked a release and downloaded nothing",
   queued: "Release taken, waiting for the download client",
   processing: "Unpacking, checking or moving into the Library",
   choosing: "Collecting releases to pick the best",
@@ -164,6 +166,7 @@ export const WANT_STATE_HELP: Record<WantState, string> = {
 const COUNTED: [keyof WantProgress, string][] = [
   ["needs_help", ""],
   ["downloading", "downloading"],
+  ["shadowed", "shadowed"],
   ["queued", "queued"],
   ["processing", "processing"],
   ["choosing", "choosing"],
@@ -254,10 +257,11 @@ export function seasonWords(
 
 /** A Part's word, as its Want counts it; the stream's `download`, when there is one, says whether it is queued. */
 export function partWord(
-  part: Pick<DatedPart, "state" | "choosing" | "queued">,
+  part: Pick<DatedPart, "state" | "choosing" | "queued" | "shadowed">,
   download?: Pick<DownloadProgress, "state"> & Partial<Pick<DownloadProgress, "stuck">>,
 ): string {
   if (part.choosing) return WANT_STATE_LABEL.choosing;
+  if (part.shadowed) return WANT_STATE_LABEL.shadowed;
   if (part.state === "downloading" && download?.stuck) return STUCK_LABEL[download.stuck.kind];
   const queued = part.state === "downloading" && download ? download.state === "queued" : part.queued;
   return queued ? WANT_STATE_LABEL.queued : PART_STATE_LABEL[part.state];
@@ -867,12 +871,13 @@ const JOB_STATE_LABEL: Record<Exclude<JobState, "running">, string> = {
 
 /** A Job's one word and its tone: a running one's Stage, an ended one's outcome. */
 export function jobWord(
-  job: Pick<JobSummary, "state" | "stage"> & Partial<Pick<JobSummary, "needs_help" | "placed">>,
+  job: Pick<JobSummary, "state" | "stage"> & Partial<Pick<JobSummary, "needs_help" | "placed" | "shadowed_at">>,
   queued: boolean,
 ): { word: string; tone?: Tone } {
   const placed = job.state === "succeeded" && job.placed ? PLACED_LABEL[job.placed] : undefined;
   if (placed) return placed;
   if (job.state === "running") {
+    if (job.shadowed_at) return { word: WANT_STATE_LABEL.shadowed };
     if (queued) return { word: DOWNLOAD_STATE_LABEL.queued };
     return { word: STAGE_LABEL[job.stage] };
   }

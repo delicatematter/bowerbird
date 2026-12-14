@@ -466,6 +466,7 @@ impl Engine {
                 sharing: &inputs.sharing,
                 refused: &inputs.refused,
                 running: &inputs.running,
+                shadowed: &inputs.shadowed,
                 by_hand: false,
                 done: inputs.done,
             };

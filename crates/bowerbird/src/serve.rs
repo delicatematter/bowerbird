@@ -10,7 +10,7 @@ use axum::middleware;
 use axum::response::Response;
 use axum::routing::get;
 use bowerbird_auth::Auth;
-use bowerbird_core::Registry;
+use bowerbird_core::{Mode, Registry};
 use bowerbird_engine::Engine;
 use bowerbird_events::Events;
 use bowerbird_indexers::Indexers;
@@ -29,12 +29,15 @@ use tokio::signal::{self, unix::SignalKind};
 pub struct ServeSettings {
     /// The address and port to serve pages, REST and MCP on.
     pub listen: SocketAddr,
+    /// Shadow picks Releases, fetches nothing.
+    pub mode: Mode,
 }
 
 impl Default for ServeSettings {
     fn default() -> Self {
         Self {
             listen: SocketAddr::from(([127, 0, 0, 1], 7979)),
+            mode: Mode::default(),
         }
     }
 }

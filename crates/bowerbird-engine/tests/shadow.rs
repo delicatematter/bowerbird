@@ -1,0 +1,308 @@
+//! Shadow's one stop point (invariant 7, #1236): a pick is recorded, nothing is fetched or
+//! added, and a restart in Active decides afresh.
+#![allow(
+    clippy::unwrap_used,
+    reason = "test helpers, outside #[test] functions"
+)]
+
+mod common;
+
+use std::sync::Arc;
+
+use bowerbird_core::fake::FakeFeed;
+use bowerbird_core::id::{TitleId, WantId};
+use bowerbird_core::{CallContext, Caller, Mode, PartState, Registry, Release};
+use bowerbird_engine::{Engine, Plugins};
+use bowerbird_store::warning;
+use common::{World, now};
+use serde_json::{Value, json};
+
+const MINUTE: i64 = 60;
+const HOUR: i64 = 3600;
+const DAY: i64 = 24 * HOUR;
+
+struct Harness {
+    world: World,
+    tracker: Arc<FakeFeed>,
+    profiles: Value,
+    engine: Engine,
+}
+
+impl std::ops::Deref for Harness {
+    type Target = World;
+
+    fn deref(&self) -> &World {
+        &self.world
+    }
+}
+
+/// `hd` takes any resolution after an hour of choosing; `uhd` wants 2160p, else 1080p.
+fn profiles() -> Value {
+    json!({
+        "hd": {"levels": [{"resolution": "any"}], "choose_after": "1h"},
+        "uhd": {"levels": [{"resolution": "2160p"}, {"resolution": "1080p"}],
+                "choose_after": "0s"},
+    })
+}
+
+impl Harness {
+    /// Shadow, with a download client only when `client`.
+    fn shadow(client: bool) -> Self {
+        let world = World::new();
+        let tracker = FakeFeed::new(true);
+        let profiles = profiles();
+        let mut h = Self {
+            engine: world.engine(world.settings(), world.plugins()),
+            world,
+            tracker,
+            profiles,
+        };
+        h.restart(Mode::Shadow, client);
+        h
+    }
+
+    /// A fresh Engine over the same store, as after a saved `serve.mode`.
+    fn restart(&mut self, mode: Mode, client: bool) {
+        let plugins = Plugins {
+            indexers: common::indexers(vec![("tracker", self.tracker.clone())]),
+            profiles: common::profiles(self.profiles.clone()),
+            download_client: client.then(|| self.world.client.clone() as _),
+            ..self.world.plugins()
+        };
+        let library = self.world.library_config.clone();
+        self.engine = self
+            .world
+            .engine_as(mode, self.world.settings(), plugins, library);
+    }
+
+    fn publish(&self, names: &[&str]) {
+        let releases: Vec<Release> = names
+            .iter()
+            .map(|name| common::release_from("tracker", name))
+            .collect();
+        self.tracker.publish(releases.clone());
+        self.tracker.find(releases);
+    }
+
+    /// The Feed polled, then every Job as far as it goes.
+    async fn run(&self, now: i64) {
+        self.engine.follow(now).await;
+        self.engine.pace_at(now).await;
+        self.engine.tick_at(now).await.unwrap();
+    }
+
+    fn fetched(&self) -> Vec<String> {
+        self.tracker.fetched.lock().unwrap().clone()
+    }
+
+    fn added(&self) -> Vec<String> {
+        self.client.added().into_iter().map(|r| r.name).collect()
+    }
+
+    async fn count(&self, sql: &'static str) -> i64 {
+        self.store
+            .call(move |c| Ok(c.query_row(sql, [], |r| r.get(0))?))
+            .await
+            .unwrap()
+    }
+
+    /// Every `release_shadowed` payload, oldest first.
+    async fn shadowed(&self) -> Vec<Value> {
+        self.store
+            .call(|c| {
+                let mut statement = c.prepare(
+                    "SELECT payload FROM event WHERE name = 'release_shadowed' ORDER BY seq",
+                )?;
+                let rows = statement.query_map([], |r| r.get::<_, String>(0))?;
+                Ok(rows.collect::<Result<Vec<_>, _>>()?)
+            })
+            .await
+            .unwrap()
+            .iter()
+            .map(|payload| serde_json::from_str(payload).unwrap())
+            .collect()
+    }
+
+    async fn call(&self, name: &str, input: Value) -> Value {
+        let profiles = common::profiles(self.profiles.clone());
+        let registry: Registry = self.registry_with(&profiles, &self.engine);
+        let caller = Caller::User(bowerbird_core::id::UserId::generate());
+        registry
+            .call(CallContext { caller }, name, input)
+            .await
+            .unwrap()
+    }
+
+    async fn only_job(&self) -> Value {
+        let job_id: String = self
+            .store
+            .call(|c| Ok(c.query_row("SELECT id FROM job ORDER BY id DESC", [], |r| r.get(0))?))
+            .await
+            .unwrap();
+        self.call("job_get", json!({ "job_id": job_id })).await
+    }
+}
+
+/// A missing film's Want: searched at once, finding nothing.
+async fn wanted(h: &Harness, start: i64) -> (WantId, TitleId) {
+    let (want, _) = h
+        .matched_film("Dune", 2021, "hd", PartState::Missing, None)
+        .await;
+    h.run(start).await;
+    (want.id, want.title.id)
+}
+
+const PICK: &str = "Dune.2021.2160p.WEB-DL-GROUP";
+
+#[tokio::test(start_paused = true)]
+async fn a_feed_pick_is_recorded_once_and_nothing_is_fetched_or_added() {
+    for client in [false, true] {
+        let h = Harness::shadow(client);
+        let start = now();
+        let (want_id, _) = wanted(&h, start).await;
+        h.publish(&[PICK, "Dune.2021.1080p.WEB-DL-OTHER"]);
+        h.run(start + 15 * MINUTE).await;
+        assert!(h.shadowed().await.is_empty(), "still choosing");
+
+        h.run(start + 15 * MINUTE + HOUR + MINUTE).await;
+        let shadowed = h.shadowed().await;
+        let [pick] = shadowed.as_slice() else {
+            panic!("client {client}: {shadowed:?}");
+        };
+        assert_eq!(pick["release_name"], PICK);
+        assert_eq!(pick["indexer_id"], "tracker");
+        assert_eq!(pick["level_name"], "level 1, any");
+        assert_eq!(pick["quality"]["resolution"], "2160p");
+        assert_eq!(pick["replaces"], Value::Null);
+        assert_eq!(h.fetched(), Vec::<String>::new(), "client {client}");
+        assert_eq!(h.added(), Vec::<String>::new(), "client {client}");
+        let got = h.call("want_get", json!({ "want_id": want_id })).await;
+        assert_eq!(got["want"]["state"], "shadowed", "client {client}: {got}");
+        assert_eq!(got["want"]["progress"]["shadowed"], 1);
+        assert_eq!(got["seasons"][0]["parts"][0]["shadowed"], true);
+
+        let job = h.only_job().await;
+        assert_eq!(job["job"]["stage"], "fetch");
+        assert!(job["job"]["shadowed_at"].is_string(), "{job}");
+        let steps = job["steps"].as_array().unwrap();
+        let judged: Vec<&Value> = steps
+            .iter()
+            .filter(|step| step["step"] == "rule chain")
+            .map(|step| &step["release_name"])
+            .collect();
+        assert_eq!(judged.len(), 2, "one per judged Release: {steps:?}");
+        assert!(steps.iter().any(|step| step["step"] == "choose"));
+
+        // Ten more rounds, then a comb pass a day on: nothing new, nothing fetched.
+        let jobs = h.count("SELECT count(*) FROM job").await;
+        let later = start + 2 * HOUR;
+        for round in 0..10 {
+            h.run(later + round * MINUTE).await;
+        }
+        let day = start + DAY + HOUR;
+        for offset in (0..HOUR).step_by(60) {
+            h.run(day + offset).await;
+        }
+        assert_eq!(h.shadowed().await.len(), 1, "client {client}");
+        assert_eq!(h.count("SELECT count(*) FROM job").await, jobs);
+        assert_eq!(h.fetched(), Vec::<String>::new());
+        assert_eq!(h.added(), Vec::<String>::new());
+    }
+}
+
+/// A held 1080p film whose Profile wants 2160p: the 2160p Release is the pick, and the
+/// file stays.
+#[tokio::test(start_paused = true)]
+async fn an_upgrade_pick_is_recorded_and_the_held_file_stays() {
+    let h = Harness::shadow(false);
+    let (want, part_id) = h
+        .matched_film("Dune", 2021, "uhd", PartState::Available, None)
+        .await;
+    h.store
+        .call(move |c| {
+            let quality = r#"{"source": "web_dl", "resolution": "1080p"}"#;
+            common::hold(
+                c,
+                &part_id,
+                "films",
+                "Dune (2021)/Dune (2021).mkv",
+                5,
+                quality,
+            )
+        })
+        .await
+        .unwrap();
+    let start = now();
+    h.run(start).await;
+    let held = h.live().await;
+
+    h.publish(&[PICK]);
+    h.run(start + 15 * MINUTE).await;
+    h.run(start + 16 * MINUTE).await;
+    let shadowed = h.shadowed().await;
+    let [pick] = shadowed.as_slice() else {
+        panic!("{shadowed:?}");
+    };
+    assert_eq!(pick["release_name"], PICK);
+    assert_eq!(pick["level_name"], "level 1, 2160p");
+    assert_eq!(h.live().await, held, "the file stays");
+    assert_eq!(h.fetched(), Vec::<String>::new());
+    let got = h.call("want_get", json!({ "want_id": want.id })).await;
+    assert_eq!(got["want"]["progress"]["available"], 1, "{got}");
+}
+
+/// A Shadow pick is found: no `still_wanted` asks about it, however long it waits.
+#[tokio::test(start_paused = true)]
+async fn a_shadow_pick_is_not_asked_about_as_still_wanted() {
+    let h = Harness::shadow(false);
+    let start = now();
+    wanted(&h, start).await;
+    h.publish(&[PICK]);
+    h.run(start + 15 * MINUTE).await;
+    h.run(start + 15 * MINUTE + HOUR + MINUTE).await;
+    assert_eq!(h.shadowed().await.len(), 1);
+    let bus = h.bus.clone();
+    let asked = h
+        .store
+        .call(move |c| {
+            c.execute(
+                "UPDATE part SET body = json_set(body, '$.release_dates.digital', '2026-01-01')",
+                [],
+            )?;
+            warning::ask_still_wanted(c, &bus, "2027-06-01", 30)
+        })
+        .await
+        .unwrap();
+    assert_eq!(asked, 0);
+}
+
+/// After a restart in Active, a Shadow pick goes back to Search and is decided afresh:
+/// the next rounds add a download.
+#[tokio::test(start_paused = true)]
+async fn a_restart_in_active_decides_afresh_and_adds() {
+    let mut h = Harness::shadow(false);
+    let start = now();
+    let (want_id, _) = wanted(&h, start).await;
+    h.publish(&[PICK]);
+    h.run(start + 15 * MINUTE).await;
+    h.run(start + 15 * MINUTE + HOUR + MINUTE).await;
+    assert_eq!(h.shadowed().await.len(), 1);
+
+    h.restart(Mode::Active, true);
+    let after = start + 3 * HOUR;
+    h.run(after).await;
+    let job = h.only_job().await;
+    let steps = job["steps"].as_array().unwrap();
+    assert!(
+        steps
+            .iter()
+            .any(|step| step["step"] == "shadow" && step["reason"] == "Shadow pick dropped"),
+        "{steps:?}"
+    );
+    for round in 1..=4 {
+        h.run(after + round * HOUR).await;
+    }
+    assert_eq!(h.added(), [PICK], "{}", h.only_job().await);
+    let got = h.call("want_get", json!({ "want_id": want_id })).await;
+    assert_ne!(got["want"]["state"], "shadowed", "{got}");
+}

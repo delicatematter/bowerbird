@@ -279,6 +279,7 @@ const NAME_LABEL: Record<EventName, string> = {
   warning_dismissed: "Warning dismissed",
   config_applied: "Config saved",
   release_chosen: "Chose",
+  release_shadowed: "Shadowed",
   release_grabbed: "Sent",
   release_placed: "Placed",
   release_refused: "Refused",
@@ -623,6 +624,14 @@ function describe(event: LoggedEvent, who: Who) {
         <>
           Chose <code>{event.release_name}</code> for <TitleName title={event.title} />
           {partsOf(event.parts)}
+        </>
+      );
+    case "release_shadowed":
+      return (
+        <>
+          Picked <code>{event.release_name}</code> for <TitleName title={event.title} />
+          {partsOf(event.parts)}
+          {event.level_name && <> · {event.level_name}</>}
         </>
       );
     case "release_grabbed":

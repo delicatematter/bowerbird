@@ -18,7 +18,7 @@ use bowerbird_core::plugin::{
     ClientDownloadId, Container, ContainerReader, DownloadFigures, DownloadFile, DownloadState,
     FeedPage, FetchedLink, IndexerProtocol, PageToken, Picture, ReadFailure, SearchQuery,
 };
-use bowerbird_core::{OperationError, Release, Want, WantDetail, WantState, date};
+use bowerbird_core::{ErrorKind, OperationError, Release, Want, WantDetail, WantState, date};
 use bowerbird_engine::{Engine, EngineSettings, Indexers, Plugins};
 use bowerbird_library::media_file;
 use bowerbird_store::want;
@@ -2002,4 +2002,25 @@ async fn an_upgrade_at_a_new_path_and_at_the_same_path_both_read_replaced() {
         .collect();
     let history: Vec<Value> = jobs.iter().map(|job| job["replaced"].clone()).collect();
     assert_eq!(activity, history, "Activity names what History does");
+}
+
+/// A Release refused after a collected choice sends its Job back to search afresh, not to
+/// choose again from what it collected and has since forgotten.
+#[tokio::test]
+async fn a_refusal_after_collecting_searches_afresh_and_takes_the_next() {
+    for way in [Way::Feed, Way::Search] {
+        let h = Harness::new(way, profile(json!([uhd()]), "1h")).await;
+        let start = now();
+        let (best, next) = (
+            offer("A", "2160p", 40, start),
+            offer("B", "2160p", 30, start),
+        );
+        let unreadable = OperationError::new(ErrorKind::InvalidInput, "cannot read the torrent");
+        let best_name = best.name.clone();
+        h.client.fail_adds_of(&best_name, unreadable);
+        h.at(start, vec![best, next.clone()]).await;
+        h.tick(start + HOUR + MINUTE).await;
+        h.tick(start + HOUR + 2 * MINUTE).await;
+        assert_eq!(h.taken(), [best_name.as_str(), &next.name], "{way:?}");
+    }
 }

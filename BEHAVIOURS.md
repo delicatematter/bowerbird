@@ -138,7 +138,7 @@ A pull request that changes a behaviour edits its statement here. Under each sta
   - Tests: `a_torrent_already_held_is_claimed_only_in_the_category`
   - Mutated: category check removed
 - **5.2** A release whose torrent file is not the one the indexer listed or that qBittorrent cannot read, or a download that disappears or arrives far smaller than promised, is given up on, that release is not chosen again, and the next best one is tried straight away, however many were given up on before; a download that never starts or stalls keeps going until another acceptable release is found, and only then is it removed and replaced; a fault on qBittorrent's side, such as a full disk, gives up on no release: the download waits until it is fixed.
-  - Tests: `a_torrent_file_other_than_the_listed_one_tries_the_next`; `an_add_the_client_refuses_tries_the_next`; `a_download_vanished_from_the_client_tries_the_next`; `a_download_far_smaller_than_promised_tries_the_next`; `a_link_that_answers_4xx_refuses_the_release`; `ten_refusals_in_a_row_and_the_eleventh_is_taken`; `a_download_stuck_with_nothing_else_stays_until_a_search_finds_one`; `a_download_stalled_part_way_is_replaced_after_seven_days`; `a_download_the_client_stops_on_its_own_error_waits` (`crates/bowerbird-engine/tests/download_faults.rs`)
+  - Tests: `a_torrent_file_other_than_the_listed_one_tries_the_next`; `an_add_the_client_refuses_tries_the_next`; `a_download_vanished_from_the_client_tries_the_next`; `a_download_far_smaller_than_promised_tries_the_next`; `a_link_that_answers_4xx_refuses_the_release`; `ten_refusals_in_a_row_and_the_eleventh_is_taken`; `a_download_stuck_with_nothing_else_stays_until_a_search_finds_one`; `a_download_stalled_part_way_is_replaced_after_seven_days`; `a_download_the_client_stops_on_its_own_error_waits` (`crates/bowerbird-engine/tests/download_faults.rs`); `a_refusal_after_collecting_searches_afresh_and_takes_the_next` (`crates/bowerbird-engine/tests/choosing.rs`)
   - Waits on #456: the rest
 - **5.3** Progress, speed and time left show in the web UI as qBittorrent last reported them, with how long ago, asked for again every few seconds while a page is open and only then, and every page updates itself as things happen, without reloading.
   - Tests: `a_fresh_stream_says_reload_at_the_newest_event_then_follows_the_log`; `a_reconnect_resumes_after_the_last_event_seen_in_order`; `running_downloads_are_read_every_two_seconds_only_while_a_live_stream_is_open`
@@ -164,6 +164,10 @@ A pull request that changes a behaviour edits its statement here. Under each sta
 - **5.9** After files are placed or deleted, Jellyfin is told which folders changed, so it rescans only those; if it cannot be reached it is told later.
   - Tests: `a_failure_keeps_the_changes_and_waits_longer_each_time`
   - Waits on #456: the rest
+- **5.10** In Shadow, Bowerbird chooses a release exactly as it would otherwise and records the pick, but fetches nothing from the indexer and adds nothing to qBittorrent: the request reads Shadowed, the pick is recorded once, and nothing else is searched for it; a held file stays. Started again in Active, it drops each pick and chooses afresh, then downloads.
+  - Tests: `a_feed_pick_is_recorded_once_and_nothing_is_fetched_or_added`; `an_upgrade_pick_is_recorded_and_the_held_file_stays`; `a_restart_in_active_decides_afresh_and_adds`; `a_shadow_pick_is_not_asked_about_as_still_wanted`; `a_pack_counts_a_shadow_pick_elsewhere_as_found`
+  - Code: the Fetch arm of `Engine::advance` (`bowerbird-engine/src/engine.rs`)
+  - Mutated: the Fetch arm's Shadow check made false; a Shadow pick counted as still searched
 
 ## 6. When things come out
 

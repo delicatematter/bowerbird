@@ -743,6 +743,10 @@ async fn a_newer_build_reads_every_kept_row() {
     );
     assert_eq!(downloads["replace_not_started_after"], "1d");
     assert_eq!(downloads["replace_stalled_after"], "7d");
+    // Invariant 7: a store from before the mode runs Active.
+    assert_eq!(settings["values"]["serve"]["mode"], "active", "{settings}");
+    let info = bowerbird.call("system_info", json!({})).await;
+    assert_eq!(info["mode"], "active", "{info}");
 
     let users = bowerbird.call("user_list", json!({})).await;
     assert_eq!(

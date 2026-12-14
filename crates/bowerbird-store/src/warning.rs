@@ -393,7 +393,9 @@ fn waiting(connection: &Connection, part: &Part) -> Result<bool, StoreError> {
         part.state,
         PartState::Missing | PartState::Searching | PartState::NeedsHelp
     );
-    Ok(wanted && !want::read_part(connection, &part.id)?.dropped)
+    Ok(wanted
+        && !want::read_part(connection, &part.id)?.dropped
+        && !want::shadowed(connection, &part.id)?)
 }
 
 /// Open Warnings of `kind` about `subject`, oldest first.

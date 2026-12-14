@@ -93,6 +93,9 @@ pub struct Job {
     /// better than what is held appeared. A running Job in Search or Decide with this set
     /// is collecting.
     pub choose_at: Option<String>,
+    /// RFC 3339, UTC: when its Release was picked in Shadow and recorded, not fetched. A
+    /// running Job at Fetch with this set waits.
+    pub shadowed_at: Option<String>,
 }
 
 impl Job {
@@ -143,6 +146,8 @@ pub(crate) struct JobRecord {
     /// Decide and the Feeds since. A stuck Download looks here before it searches.
     #[serde(default)]
     pub alternatives: Vec<Release>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shadowed_at: Option<String>,
 }
 
 /// A Download refused or cancelled once complete: nothing is placed from it, and it stays in
@@ -176,6 +181,7 @@ impl JobRecord {
                 started_at: self.started_at,
                 updated_at: self.updated_at,
                 choose_at: self.choose_at,
+                shadowed_at: self.shadowed_at,
             },
             release: self.release,
             offered: self.offered,
@@ -489,6 +495,8 @@ pub(crate) struct Transition {
     pub starts: Option<Starts>,
     /// Raised with the rest: a `file_incomplete` for the refused Release.
     pub warning: Option<NewWarning>,
+    /// Its Release is picked in Shadow: sets `shadowed_at`. A Job leaving Fetch forgets it.
+    pub shadowed: bool,
 }
 
 /// [`SeedingOut`] before it is dated.
@@ -526,6 +534,9 @@ pub(crate) const REFUSE_STEP: &str = "refuse";
 
 /// The Step that replaces a stuck Download with another Release.
 pub(crate) const REPLACE_STEP: &str = "replace";
+
+/// The Step that records a Shadow pick, or drops one in Active.
+pub(crate) const SHADOW_STEP: &str = "shadow";
 
 /// The Step that records a Part gone `needs_help`.
 pub(crate) const NEEDS_HELP_STEP: &str = "needs help";
@@ -608,6 +619,7 @@ pub(crate) fn start_in(
                 replaced_files: Vec::new(),
                 seeding_out: Vec::new(),
                 alternatives: Vec::new(),
+                shadowed_at: None,
             },
         )?;
         for (part_id, state) in parts {
@@ -683,6 +695,10 @@ pub(crate) fn apply(
         && !transition.media_files.is_empty()
         && (transition.client_download_id.is_some() || job.client_download_id.is_some());
     let mut record = read(transaction, &job.id)?;
+    // Back in Search after a pick, it searches afresh rather than choose from nothing.
+    if record.stage == Stage::Fetch && transition.stage == Stage::Search {
+        record.choose_at = None;
+    }
     record.stage = transition.stage;
     record.state = transition.state;
     if let Some(release) = &transition.release {
@@ -711,6 +727,11 @@ pub(crate) fn apply(
         _ if ended => record.alternatives.clear(),
         Alternatives::Keep => {}
         Alternatives::Set(alternatives) => record.alternatives = alternatives,
+    }
+    if transition.shadowed {
+        record.shadowed_at = Some(date::timestamp(now));
+    } else if transition.stage != Stage::Fetch {
+        record.shadowed_at = None;
     }
     record.updated_at = date::timestamp(now);
     if let Some(refused) = &transition.refused {
@@ -1453,6 +1474,19 @@ pub(crate) fn last_step(
         .transpose()
 }
 
+/// What the Job's newest `rule chain` step about `release_name` judged.
+pub(crate) fn judged(
+    connection: &Connection,
+    id: &JobId,
+    release_name: &str,
+) -> Result<Option<StepDetail>, StoreError> {
+    let judged = steps_of(connection, id, Some("rule chain"))?
+        .into_iter()
+        .rev()
+        .find(|step| step.release_name.as_deref() == Some(release_name));
+    Ok(judged.and_then(|step| step.detail))
+}
+
 /// In the order they were recorded.
 pub(crate) fn steps(connection: &Connection, id: &JobId) -> Result<Vec<StepResult>, StoreError> {
     steps_of(connection, id, None)
@@ -1797,6 +1831,7 @@ mod tests {
             alternatives: Alternatives::Keep,
             starts: None,
             warning: None,
+            shadowed: false,
         }
     }
 
