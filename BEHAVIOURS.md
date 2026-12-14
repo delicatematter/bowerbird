@@ -104,8 +104,8 @@ A pull request that changes a behaviour edits its statement here. Under each sta
   - Mutated: the page's Feed answer `seen` changed, and its `login` throwing `signed_out` for `challenge`: each failed the page test
 - **3.7** Following feeds, searching for what is missing, library scans, looking shows up again and deleting old history each run on a schedule that you can switch off, retime every so many minutes, hours or days, or run now from one page, without a restart.
   - Tests: `an_off_schedule_never_runs_but_run_now_still_does`; `retiming_moves_the_next_run_and_it_runs_at_its_new_time`; `reads_and_writes_a_whole_number_and_a_unit`; `run_now_does_the_work_each_schedule_names`
-- **3.8** Tracker One, Tracker Two and Tracker Three come built in: adding one is picking it by name on the settings page and giving its key or password, and one whose key is missing shows as off while Bowerbird starts without it.
-  - Tests: `every_built_in_script_yields_its_fixtures_listings`; `an_indexer_without_its_secret_is_off_and_with_it_ready`
+- **3.8** Tracker One, Tracker Two and Tracker Three come built in: adding one is picking it by name on the settings page and giving its key or password, and one whose key is missing shows as off while Bowerbird starts without it. Tracker Two and Tracker Three count a sign-in only when the site sets its `pass` cookie; one without it is held like a refused password.
+  - Tests: `every_built_in_script_yields_its_fixtures_listings`; `an_indexer_without_its_secret_is_off_and_with_it_ready`; #1056: `a_sign_in_that_sets_pass_reads_the_feed`, `a_sign_in_that_sets_no_pass_is_held_and_never_posted_again`, `a_sign_in_that_sets_no_pass_cookie_is_held_and_never_posted_again`
 
 ## 4. Choosing a release
 

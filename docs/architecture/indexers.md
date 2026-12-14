@@ -104,8 +104,8 @@
 | Script | Sign-in | Rate limit | Proven |
 |---|---|---|---|
 | `tracker_one` | none: `api_key` in the JSON-RPC params; `authkey`, `torrent_pass` are Link Access | 1 per 10 s, 100 a day (hourly cap: #468) | recorded searches (#477), episode and season searches (#550) |
-| `tracker_two` | `[form]` | the settings' | recorded sign-in (to `/t`'s sign-out link), Feed and a show search (#469); film searches by IMDb id across film, TV and Documentary, and searches of every category (#628); a Want to a placed file (#527) |
-| `tracker_three` | `[form]`; `key` is Link Access | the settings' | recorded sign-in, Feed and searches (#470); a Want to a placed file (#527) |
+| `tracker_two` | `[form]`; session cookie `pass` | the settings' | recorded sign-in (to `/t`'s sign-out link), Feed and a show search (#469); the cookies a sign-in sets (#1056); film searches by IMDb id across film, TV and Documentary, and searches of every category (#628); a Want to a placed file (#527) |
+| `tracker_three` | `[form]`; session cookie `pass`; `key` is Link Access | the settings' | recorded sign-in, Feed and searches (#470); the cookies a sign-in sets (#1056); a Want to a placed file (#527) |
 
 **Revisit if:** a source changes under a script (the cited commit is where to diff from).
 
