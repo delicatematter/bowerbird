@@ -147,7 +147,7 @@ async fn a_miniseries_is_tagged_and_placed_in_a_season_folder() {
     );
     let first: Part = serde_json::from_value(matched["parts"][0].clone()).unwrap();
     let parsed = bowerbird_parser::ShowParser.parse("Chernobyl.S01E01.1080p.WEB-DL-GROUP");
-    let path = placed_path(&title, &first, &parsed, "mkv", None).unwrap();
+    let path = placed_path(&title, &[&first], &parsed, "mkv", None).unwrap();
     assert!(
         path.as_str().starts_with("Chernobyl (2019)/Season 01/"),
         "{path:?}"

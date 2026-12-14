@@ -22,16 +22,20 @@ pub enum ExistingFolder {
 
 /// `Title (Year)/Title (Year) [Quality].<extension>`, or for a Part with a season
 /// `Title (Year)/Season 01/Title - S01E05 [Quality].<extension>`; relative to its Media
-/// path. `parsed` is the placed file's Release, for its quality. Inside `existing` when the
-/// Title has a folder already; a folder made anew needs the Title's year. A missing value
-/// drops its brackets.
+/// path. `parts` are the Parts the file holds, the first giving its season: two episodes
+/// are `S01E05-E06`. `parsed` is the placed file's Release, for its quality. Inside
+/// `existing` when the Title has a folder already; a folder made anew needs the Title's
+/// year. A missing value drops its brackets.
 pub fn placed_path(
     title: &Title,
-    part: &Part,
+    parts: &[&Part],
     parsed: &ParsedRelease,
     extension: &str,
     existing: Option<&ExistingFolder>,
 ) -> Result<LibraryPath, NamingError> {
+    let Some(part) = parts.first() else {
+        return Err(NamingError(format!("no Part of {} to name", title.name)));
+    };
     let name = clip(&safe(&title.name), TITLE_BYTES).to_owned();
     let year = title.year.map(|year| year.to_string()).unwrap_or_default();
     let quality = quality_name(parsed.quality).unwrap_or_default();
@@ -43,7 +47,7 @@ pub fn placed_path(
         Some(_) => format!(
             "{name} - S{}E{} [{quality}]",
             padded(part.season),
-            padded(part.number)
+            episode_numbers(parts).unwrap_or_default()
         ),
         None => format!("{name} ({year}) [{quality}]"),
     };
@@ -70,6 +74,27 @@ pub fn placed_path(
         )));
     }
     Ok(LibraryPath::new(format!("{folder}/{file}")))
+}
+
+/// `05`, or `05-E06` for a multi-episode file: the run form Jellyfin and Plex read. A longer
+/// run is first to last (`05-E08`); numbers with a gap are each written (`01-E03-E05`). The
+/// file sits in the first Part's season folder, so only that season's numbers are written.
+fn episode_numbers(parts: &[&Part]) -> Option<String> {
+    let season = parts.first()?.season;
+    let mut numbers: Vec<u32> = parts
+        .iter()
+        .filter(|part| part.season == season)
+        .filter_map(|part| part.number)
+        .collect();
+    numbers.sort_unstable();
+    numbers.dedup();
+    let (&first, &last) = (numbers.first()?, numbers.last()?);
+    let run = numbers.windows(2).all(|pair| pair[1] == pair[0] + 1);
+    if run && numbers.len() > 2 {
+        numbers = vec![first, last];
+    }
+    let written: Vec<String> = numbers.iter().map(|n| format!("{n:02}")).collect();
+    Some(written.join("-E"))
 }
 
 /// Radarr's quality names: what the films on disk carry and what the Parser reads back.
@@ -187,16 +212,63 @@ mod tests {
             kind: Kind::Show,
             ..title("Severance", Some(2022))
         };
-        let path = placed_path(&severance, &part(Some(2), Some(5)), &parsed, "mkv", None);
+        let path = placed_path(&severance, &[&part(Some(2), Some(5))], &parsed, "mkv", None);
         assert_eq!(
             path.unwrap().as_str(),
             "Severance (2022)/Season 02/Severance - S02E05 [WEBDL-1080p].mkv"
         );
-        let special = placed_path(&severance, &part(Some(0), Some(3)), &parsed, "mkv", None);
+        let special = placed_path(&severance, &[&part(Some(0), Some(3))], &parsed, "mkv", None);
         assert_eq!(
             special.unwrap().as_str(),
             "Severance (2022)/Season 00/Severance - S00E03 [WEBDL-1080p].mkv"
         );
+    }
+
+    /// A multi-episode file carries every one, and the name reads back to the same
+    /// episodes (#1013).
+    #[test]
+    fn a_multi_episode_file_names_them_all_and_reads_back() {
+        let moss_lane = Title {
+            kind: Kind::Show,
+            ..title("Moss Lane", Some(2021))
+        };
+        let cases: [(&str, &[u32], &str); 4] = [
+            ("Moss.Lane.S02E05.1080p.WEB-DL-GROUP", &[5], "S02E05"),
+            (
+                "Moss.Lane.S02E05E06.1080p.WEB-DL-GROUP",
+                &[5, 6],
+                "S02E05-E06",
+            ),
+            (
+                "Moss.Lane.S02E05-E08.1080p.WEB-DL-GROUP",
+                &[5, 6, 7, 8],
+                "S02E05-E08",
+            ),
+            (
+                "Moss.Lane.S02E01E03E05.1080p.WEB-DL-GROUP",
+                &[1, 3, 5],
+                "S02E01-E03-E05",
+            ),
+        ];
+        for (release, numbers, code) in cases {
+            let parsed = ShowParser.parse(release);
+            assert_eq!(parsed.numbers, numbers, "{release}");
+            let parts: Vec<Part> = numbers.iter().map(|&n| part(Some(2), Some(n))).collect();
+            let parts: Vec<&Part> = parts.iter().collect();
+            let path = placed_path(&moss_lane, &parts, &parsed, "mkv", None).unwrap();
+            let file = format!("Moss Lane - {code} [WEBDL-1080p].mkv");
+            assert_eq!(
+                path.as_str(),
+                format!("Moss Lane (2021)/Season 02/{file}"),
+                "{release}"
+            );
+            let back = ShowParser.parse(&file);
+            assert_eq!(
+                (back.seasons, back.numbers),
+                (vec![2], numbers.to_vec()),
+                "{file}"
+            );
+        }
     }
 
     #[test]
@@ -235,7 +307,7 @@ mod tests {
             let parsed = FilmParser.parse(release);
             let path = placed_path(
                 &title(name, year),
-                &part(None, None),
+                &[&part(None, None)],
                 &parsed,
                 extension,
                 None,
@@ -253,7 +325,7 @@ mod tests {
         for name in ["N".repeat(300), "Ü".repeat(150), "日本".repeat(60)] {
             let path = placed_path(
                 &title(&name, Some(2021)),
-                &part(None, None),
+                &[&part(None, None)],
                 &parsed,
                 "mkv",
                 None,
@@ -277,7 +349,7 @@ mod tests {
         let parsed = FilmParser.parse("x.mkv");
         let path = placed_path(
             &title("..", None),
-            &part(None, None),
+            &[&part(None, None)],
             &parsed,
             "mkv",
             Some(&ExistingFolder::Folder(LibraryPath::new("x"))),
@@ -385,7 +457,7 @@ mod tests {
             ),
         ];
         for (case, title, part, parsed, existing, expected) in cases {
-            let path = placed_path(title, &part, parsed, "mkv", existing.as_ref());
+            let path = placed_path(title, &[&part], parsed, "mkv", existing.as_ref());
             let path = path.as_ref().map(LibraryPath::as_str).map_err(|_| ());
             assert_eq!(path, expected, "{case}");
         }

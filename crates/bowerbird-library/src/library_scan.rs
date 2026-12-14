@@ -3391,6 +3391,15 @@ mod tests {
                     vec![numbered(2, 3), numbered(2, 4)],
                 )),
             ),
+            // The name Bowerbird writes for a multi-episode file (#1013).
+            (
+                "Moss Lane (2021)/Season 02/Moss Lane - S02E05-E06 [WEBDL-1080p].mkv",
+                Ok((
+                    "Moss Lane",
+                    Some(2021),
+                    vec![numbered(2, 5), numbered(2, 6)],
+                )),
+            ),
             (
                 "The Office (US)/Season 00/The Office (US) - S00E05.mkv",
                 Ok(("The Office (US)", None, vec![numbered(0, 5)])),
@@ -3490,6 +3499,7 @@ mod tests {
                 ("Frieren", Numbering::Absolute),
                 ("Harbour Lights", Numbering::Seasons),
                 ("Mixed", Numbering::Seasons),
+                ("Moss Lane", Numbering::Seasons),
                 ("Severance", Numbering::Seasons),
                 ("The Daily Show", Numbering::AirDate),
                 ("The Office (US)", Numbering::Seasons),

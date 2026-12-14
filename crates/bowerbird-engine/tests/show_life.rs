@@ -505,8 +505,8 @@ async fn a_double_episode_file_serves_both_parts() {
     );
     show.complete(&[("S01E04E05", Video::FullHd)]).await;
 
-    // #1013: named for its first episode only; the name should give both.
-    let file = episode(1, "S01E04", "1080p");
+    // The name gives both episodes (#1013).
+    let file = episode(1, "S01E04-E05", "1080p");
     assert_eq!(show.tree(), std::slice::from_ref(&file));
     assert_eq!(
         show.files().await,

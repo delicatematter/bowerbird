@@ -66,6 +66,12 @@
 **Because:** files Bowerbird places sit beside files Radarr placed, and the Parser reads both back to the same Quality on a rescan.
 **Revisit if:** the Parser stops reading these names.
 
+### A multi-episode file names every episode
+**Chose:** a file holding S02E05 and S02E06 is `Show - S02E05-E06 [Quality]`; a longer run is first to last (`S02E05-E08`), and numbers with a gap are each written (`S02E01-E03-E05`). A scan reads the name back to the same episodes. Files already on disk keep their names.
+**Over:** `S02E05E06`, or naming the first episode only.
+**Because:** `S02E05-E06` is the form Plex documents and Jellyfin reads, as a run from first to last; a name with the first episode only hides the second from them and from a person. Packed `E05E06` is one Plex does not list.
+**Revisit if:** a media server reads the run differently; a file holds episodes from two seasons (only the first season's numbers are written, since the file sits in its folder); or gap files turn up (Jellyfin reads `S02E01-E03-E05` as 1 to 5).
+
 ### A long title is cut, not the name around it
 **Chose:** the title in a name is at most 140 bytes, cut on a character boundary; year, quality, episode and extension stay whole.
 **Over:** cutting the whole name to fit, or refusing to place.
