@@ -55,13 +55,6 @@ const SWAP = new RegExp(
   "giu",
 );
 
-// Text that broke the guide before the check: debt that only shrinks (#975 empties it), unlike
-// copy-allow.json, which is permanent with a reason; never merge the two. KNOWN pins its
-// length, so adding an entry fails, and so does fixing one without lowering KNOWN.
-const KNOWN = 0;
-const offendersPath = join(ui, "scripts", "copy-offenders.json");
-const offenders = JSON.parse(readFileSync(offendersPath, "utf8"));
-
 // Tooltips written in Rust, by key; `cargo test` rewrites the file.
 const tooltipsPath = join(ui, "scripts", "tooltips.json");
 const tooltipsText = readFileSync(tooltipsPath, "utf8");
@@ -240,21 +233,15 @@ const lineOf = (code, at) => code.slice(0, at).split("\n").length;
 
 let failed = 0;
 const used = new Set();
-const known = new Set();
-const listed = (list, file, text) => list.find((entry) => entry.file === file && squash(entry.text) === text);
-
-/** Fails on `problems`, and on `plain` (the writing guide's) unless the text is a known offender. */
+/** Fails on `problems` and on `plain` (the writing guide's) unless copy-allow.json lists the text. */
 function judge(file, where, text, problems, plain) {
-  if (problems.length === 0 && plain.length === 0) return;
-  const allow = listed(allowed, file, text);
+  const left = [...problems, ...plain];
+  if (left.length === 0) return;
+  const allow = allowed.find((entry) => entry.file === file && squash(entry.text) === text);
   if (allow) {
     used.add(allow);
     return;
   }
-  const offender = plain.length > 0 ? listed(offenders, file, text) : undefined;
-  if (offender) known.add(offender);
-  const left = offender ? problems : [...problems, ...plain];
-  if (left.length === 0) return;
   failed++;
   console.error(`${where}: ${left.join("; ")}: ${text}`);
 }
@@ -303,20 +290,6 @@ for (const entry of allowed) {
     console.error(`${relative(ui, allowPath)}: no longer in ${entry.file}, remove it: ${entry.text}`);
   }
 }
-const offendersFile = relative(ui, offendersPath);
-for (const entry of offenders) {
-  if (!known.has(entry)) {
-    failed++;
-    console.error(`${offendersFile}: no longer an offender in ${entry.file}, remove it: ${entry.text}`);
-  }
-}
-if (offenders.length > KNOWN) {
-  failed++;
-  console.error(`${offendersFile}: ${offenders.length} entries, over ${KNOWN}: the list only shrinks; fix the text instead`);
-} else if (offenders.length < KNOWN) {
-  failed++;
-  console.error(`${offendersFile}: ${offenders.length} entries: set KNOWN in copy-check.mjs to ${offenders.length}`);
-}
 if (failed > 0) {
   console.error(
     `\n${failed} problem(s). Pages show names, states, numbers, times and actions; ` +
@@ -326,5 +299,5 @@ if (failed > 0) {
   process.exit(1);
 }
 console.log(
-  `copy-check: page text and tooltips pass (${allowed.length} allowed, ${offenders.length} known offenders)`,
+  `copy-check: page text and tooltips pass (${allowed.length} allowed)`,
 );

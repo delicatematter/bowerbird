@@ -12,7 +12,6 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "../..");
 const COPIED = [
   "ui/src",
   "ui/scripts/copy-allow.json",
-  "ui/scripts/copy-offenders.json",
   "ui/scripts/tooltips.json",
   "docs/conventions/writing.md",
 ];
@@ -74,17 +73,4 @@ test("a 200-character tooltip fails, on a page or from Rust", () => {
 test("the same text outside a tooltip is no tooltip", () => {
   const { status, errors } = check((copy) => page(copy, `<p>Wait ${"a".repeat(195)}</p>`));
   assert.equal(status, 0, errors);
-});
-
-test("a new entry in the known offenders fails, even for a real offender", () => {
-  const { status, errors } = check((copy) => {
-    page(copy, "<p>Saved, therefore done</p>");
-    const path = join(copy, "ui/scripts/copy-offenders.json");
-    const offenders = JSON.parse(readFileSync(path, "utf8"));
-    offenders.push({ file: "src/planted.tsx", text: "Saved, therefore done" });
-    writeFileSync(path, JSON.stringify(offenders));
-  });
-  assert.equal(status, 1);
-  assert.match(errors, /copy-offenders\.json: \d+ entries, over \d+: the list only shrinks/);
-  assert.doesNotMatch(errors, /src\/planted\.tsx/);
 });
