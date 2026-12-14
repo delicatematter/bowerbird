@@ -267,7 +267,7 @@ const NAME_LABEL: Record<EventName, string> = {
   want_matched: "Matched",
   want_rescoped: "Episodes changed",
   want_changed: "Want changed",
-  want_fulfilled: "Want in library",
+  want_fulfilled: `Want ${WANT_STATE_LABEL.available.toLowerCase()}`,
   want_cancelled: "Cancelled",
   title_changed: "Updated",
   tag_added: "Tagged",

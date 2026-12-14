@@ -1,7 +1,7 @@
 // node --test scripts/
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { Feed, LevelSummary, ListedIndexer, Title, TitleFile } from "../src/types.ts";
+import type { Feed, LevelSummary, ListedIndexer, Missed, Title, TitleFile, WantProgress, WantState } from "../src/types.ts";
 import {
   choiceWords,
   CLIENT_STATE_WORDS,
@@ -27,6 +27,9 @@ import {
   sizeLabel,
   titleState,
   upgradeWord,
+  wantLine,
+  WANT_STATE_HELP,
+  WANT_STATE_LABEL,
   WARNING_CLOSED_LABEL,
   WARNING_KIND_LABEL,
   warningWord,
@@ -65,6 +68,90 @@ test("a held film shows Upgrading while a Job upgrades it, a Download's percent 
   assert.deepEqual(titleState({ ...film, upgrading: true }), { word: "Upgrading" });
   const download = { state: "downloading", progress: 0.4, bytes: null } as Parameters<typeof titleState>[0]["downloads"][number];
   assert.equal(titleState({ ...film, upgrading: true, downloads: [download] }).word, "Downloading 40%");
+});
+
+test("a Library card reads its Want's word, a film's too", () => {
+  const card = {
+    title: { kind: "film" } as Title,
+    parts_out: 1,
+    parts_available: 1,
+    parts_unreleased: 0,
+    parts_needs_help: 0,
+    downloads: [],
+    upgrading: false,
+  };
+  assert.equal(titleState({ ...card, want_state: "available" }).word, "Done");
+  assert.equal(titleState({ ...card, want_state: "cancelled" }).word, "Cancelled");
+  assert.equal(titleState({ ...card, title: { kind: "show" } as Title, want_state: "may_return" }).word, "May return");
+});
+
+test("every Want state has a short word and a line behind its question mark", () => {
+  for (const [state, word] of Object.entries(WANT_STATE_LABEL)) {
+    assert.ok(word.split(" ").length <= 3, state);
+    assert.ok(WANT_STATE_HELP[state as WantState], state);
+  }
+  assert.deepEqual(Object.keys(WANT_STATE_HELP).sort(), Object.keys(WANT_STATE_LABEL).sort());
+  assert.equal(WANT_STATE_LABEL.available, "Done");
+});
+
+const progress = (more: Partial<WantProgress>): WantProgress => ({
+  available: 0,
+  choosing: 0,
+  downloading: 0,
+  missing: 0,
+  needs_help: 0,
+  off_profile: 0,
+  parts: 0,
+  processing: 0,
+  queued: 0,
+  searching: 0,
+  unreleased: 0,
+  wants_better: 0,
+  ...more,
+});
+const now = Date.parse("2026-12-14T12:00:00");
+const line = (state: WantState, more: Partial<Parameters<typeof wantLine>[0]> = {}) =>
+  wantLine(
+    {
+      state,
+      matched: true,
+      progress: progress({}),
+      out_date: null,
+      searched_at: null,
+      missed: [],
+      refusals: 0,
+      title: { kind: "show" },
+      ...more,
+    },
+    now,
+  );
+
+test("a Want's second line: what is missing, to upgrade and next", () => {
+  const p = progress({ parts: 20, available: 15, missing: 2, unreleased: 3, wants_better: 2, off_profile: 1 });
+  assert.deepEqual(line("unreleased", { progress: p, out_date: "2027-01-14" }).words, [
+    "2 missing",
+    "3 to upgrade",
+    "next 14 Jan 2027",
+  ]);
+  const all = progress({ parts: 24, available: 24, wants_better: 6 });
+  assert.deepEqual(line("may_return", { progress: all }).words, ["all 24 here", "6 to upgrade"]);
+  assert.deepEqual(line("available", { progress: all }).words, ["all 24 here"], "a done Want upgrades nothing");
+  assert.deepEqual(line("cancelled", { progress: all }).words, []);
+  assert.deepEqual(line("not_matched", { matched: false }).words, []);
+  assert.deepEqual(line("unreleased", { title: { kind: "film" }, out_date: "2027-03-02" }).words, ["out 2 Mar 2027"]);
+});
+
+test("a missing Want's line says what its last search saw, and how many were refused", () => {
+  const missed = { releases: 14 } as Missed;
+  const got = line("missing", {
+    progress: progress({ parts: 10, available: 8, missing: 2 }),
+    searched_at: "2026-12-14T09:12:00",
+    missed: [missed],
+    refusals: 3,
+  });
+  assert.deepEqual(got, { words: ["2 missing", "searched 09:12", "14 seen, none fit"], refused: 3 });
+  assert.deepEqual(line("missing", { missed: [{ releases: 0 } as Missed] }).words, ["none seen"]);
+  assert.equal(line("downloading", { refusals: 3 }).refused, 0, "only while nothing runs for it");
 });
 
 test("seasons newest first, an unnumbered group after them, Specials last", () => {

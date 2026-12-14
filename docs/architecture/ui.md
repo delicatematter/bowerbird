@@ -204,6 +204,12 @@ This says what a page shows. How to word it: [writing.md](../conventions/writing
 **Because:** the Wants list, the Want page, the Title page and search said different words for the same Want; and an agent reading `want_list` gets the word a person sees.
 **Revisit if:** a state needs a word per Part the list cannot give.
 
+### A season's switch widens or narrows the Want in one click
+**Chose:** a Switch per season on a show's page, on while the Scope takes the season whole. On calls `want_add` naming only that season; off calls `want_rescope` with every other season. The page reads `want_get` for the Want's word and second line.
+**Over:** the Add dialog per season, as before; serving `WantDetail` from `title_get`.
+**Because:** `want_add` widens to the union and keeps the Want's Profile, so a click needs no dialog. Only a show with no Want still opens it, for the Profile. `title_get`'s Want lacks the last search and the refusals, and its state misses No Indexer and No place (#1198).
+**Revisit if:** #1198 serves the full Want from `title_get`: drop the `want_get` read.
+
 ### Adding opens a dialog preselecting the New Want Profile
 **Chose:** a search result Bowerbird neither holds nor wants opens a dialog: Profile, for a show its Kind and episodes, the Media path when there are several; Enter adds, Escape cancels. The Profile is the user's New Want Profile, read from `profile_list`; on a Title that has a Profile, that one.
 **Over:** adding in one click with the default Profile and an expander for the rest; the Title page's dialog starting on the New Want Profile too.

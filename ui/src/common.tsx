@@ -12,11 +12,14 @@ import type {
   ProfileListOutput,
   MediaPathId,
   MediaPathListOutput,
+  WantDetail,
   WantState,
 } from "./types";
 import {
   kindWord,
   partWord,
+  wantLine,
+  WANT_STATE_HELP,
   WANT_STATE_LABEL,
   agoLabel,
   downloadWords,
@@ -327,7 +330,30 @@ export function StatePill({ state, label, to }: { state: PartState | WantState; 
 }
 
 export function WantPill({ state, to }: { state: WantState; to?: string }) {
-  return <StatePill state={state} label={WANT_STATE_LABEL[state]} to={to} />;
+  return (
+    <>
+      <StatePill state={state} label={WANT_STATE_LABEL[state]} to={to} />
+      <Help text={WANT_STATE_HELP[state]} about={WANT_STATE_LABEL[state]} />
+    </>
+  );
+}
+
+/** A Want's second line under its word. The refused count links to the Want's page, which lists them; on that page it is plain text. */
+export function WantLine({ want, linked = true }: { want: WantDetail; linked?: boolean }) {
+  const now = useNow();
+  const { words, refused } = wantLine(want, now);
+  if (words.length === 0 && refused === 0) return null;
+  return (
+    <span className="cell-note">
+      {words.join(" · ")}
+      {refused > 0 && (
+        <>
+          {words.length > 0 && " · "}
+          {linked ? <Link to={`/wants/${want.id}`}>{refused} refused</Link> : `${refused} refused`}
+        </>
+      )}
+    </span>
+  );
 }
 
 /** A Media path's panel in Settings > Library. */

@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { inScope, scopeAdding } from "../src/scope-adding.ts";
+import { asked, inScope, scopeAdding, seasonClick, seasonInScope } from "../src/scope-adding.ts";
 import type { Part, PartNumber, PartState, Scope } from "../src/types.ts";
 
 const season = (n: number, states: PartState[]) => ({
@@ -65,6 +65,39 @@ test("a season served without its Parts is all skipped: only the target joins", 
 const includesCases: { scope: Scope; part: PartNumber; in: boolean }[] = JSON.parse(
   readFileSync(new URL("../../crates/bowerbird-core/src/scope-includes.cases.json", import.meta.url), "utf8"),
 );
+
+const want = (selection: Scope["selection"], more: Partial<Scope> = {}): Scope => ({ selection, future: true, ...more });
+
+test("a season clicked on calls want_add with that season alone, leaving the Want's future", () => {
+  assert.deepEqual(seasonClick(want({ seasons: [1], parts: [] }), 2, [1, 2, 3]), {
+    operation: "want_add",
+    scope: { future: false, selection: { seasons: [2], parts: [] } },
+  });
+  // A cancelled Want's empty Scope, and a season with only some episodes asked, widen the same way.
+  assert.equal(seasonClick(want({ seasons: [], parts: [] }, { future: false }), 2, [2]).operation, "want_add");
+  assert.equal(seasonClick(want({ seasons: [], parts: [{ season: 2, number: 1 }] }), 2, [2]).operation, "want_add");
+});
+
+test("a season clicked off calls want_rescope with every other season it had", () => {
+  const chosen = want({ seasons: [1, 2], parts: [{ season: 2, number: 3 }, { season: 3, number: 1 }] });
+  assert.deepEqual(seasonClick(chosen, 2, [1, 2, 3]), {
+    operation: "want_rescope",
+    scope: { future: true, selection: { seasons: [1], parts: [{ season: 3, number: 1 }] } },
+  });
+  // `all` leaves Specials out unless it takes them.
+  assert.deepEqual(seasonClick(want("all"), 2, [0, 1, 2, 3]).scope.selection, { seasons: [1, 3], parts: [] });
+  assert.deepEqual(seasonClick(want("all", { specials: true }), 2, [0, 1, 2]).scope.selection, { seasons: [0, 1], parts: [] });
+});
+
+test("Specials read on only when the Scope takes them", () => {
+  assert.equal(seasonInScope(want("all"), 0), false);
+  assert.equal(seasonInScope(want("all", { specials: true }), 0), true);
+  assert.equal(seasonInScope(want({ seasons: [0], parts: [] }), 0), true);
+});
+
+test("an episode asked for names only that episode", () => {
+  assert.deepEqual(asked({ season: 3, number: 4 }), { future: false, selection: { seasons: [], parts: [{ season: 3, number: 4 }] } });
+});
 
 test("inScope agrees with the server's Scope::includes", () => {
   assert.ok(includesCases.length > 0);

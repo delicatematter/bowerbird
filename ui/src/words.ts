@@ -32,6 +32,7 @@ import type {
   ScheduleName,
   ScriptOrigin,
   SeedRule,
+  Title,
   TitleFile,
   TitleSeason,
   TitleSummary,
@@ -41,6 +42,7 @@ import type {
   StepResult,
   Unchecked,
   Unmatchable,
+  WantDetail,
   WantProgress,
   WantState,
   Warning,
@@ -130,9 +132,31 @@ export const WANT_STATE_LABEL: Record<WantState, string> = {
   missing: "Missing",
   unreleased: "Not out yet",
   may_return: "May return",
-  // #1065: reads "Done".
-  available: "In library",
+  available: "Done",
   cancelled: "Cancelled",
+};
+
+/** Each Want state's one line behind its question mark. */
+export const WANT_STATE_HELP: Record<WantState, string> = {
+  needs_pick: "Several matches for its name: pick one",
+  not_matched: "Not found in the metadata source yet",
+  needs_help: "A Processor, the Placer or the Guard stopped it",
+  client_down: "No answer from the download client",
+  no_indexer: "No Indexer set up to search",
+  read_only: "Its Media path takes no new files",
+  no_place: "No Media path takes it",
+  stalled: "A download stopped moving",
+  not_started: "A download has had no data yet",
+  downloading: "In the download client",
+  queued: "Release taken, waiting for the download client",
+  processing: "Unpacking, checking or moving into the Library",
+  choosing: "Collecting releases to pick the best",
+  searching: "Asking the Indexers now",
+  missing: "Out but not in the Library",
+  unreleased: "All out so far here, more to come",
+  may_return: "All here, the show may get more episodes",
+  available: "All here, and nothing more can come",
+  cancelled: "Nothing wanted, files kept",
 };
 
 /** A show's Parts by state after the one in the Library, the same words in lower case. */
@@ -159,7 +183,7 @@ export function countsWords(
   said?: string,
 ): string {
   const total = unit ? countOf(progress.parts, unit) : progress.parts;
-  const held = said === WANT_STATE_LABEL.available ? "" : " in library";
+  const held = said === PART_STATE_LABEL.available ? "" : " in library";
   return [`${progress.available} of ${total}${held}`, ...restWords(progress, said)].join(" · ");
 }
 
@@ -169,6 +193,36 @@ function restWords(progress: Partial<WantProgress>, said?: string): string[] {
     if (n === 0 || WANT_STATE_LABEL[field as WantState] === said) return [];
     return [field === "needs_help" ? helpLabel(n) : `${n} ${word}`];
   });
+}
+
+/**
+ * A Want's second line, the counts behind its word: `2 missing · 3 to upgrade · next 14 Jan
+ * 2027`, `searched 09:12 · 14 seen, none fit`. `refused`, shown apart as a link, is 0 when the
+ * line leaves it out. A running Download's bar says the rest.
+ */
+export function wantLine(
+  want: Pick<WantDetail, "state" | "matched" | "progress" | "out_date" | "searched_at" | "missed" | "refusals"> & {
+    title: Pick<Title, "kind">;
+  },
+  now: number,
+): { words: string[]; refused: number } {
+  const { state, progress } = want;
+  if (!want.matched || state === "cancelled") return { words: [], refused: 0 };
+  const words: string[] = [];
+  const out = progress.parts - progress.unreleased;
+  if (isShow(want.title.kind) && out > 0) {
+    if (progress.available >= out) words.push(`all ${out} here`);
+    else if (progress.missing > 0) words.push(`${progress.missing} missing`);
+  }
+  // A done Want is never searched for better, only offered a higher Level from a Feed.
+  const upgrade = progress.wants_better + progress.off_profile;
+  if (upgrade > 0 && state !== "available") words.push(`${upgrade} to upgrade`);
+  if (want.out_date) words.push(`${isShow(want.title.kind) ? "next" : "out"} ${dateLabel(want.out_date)}`);
+  if (state !== "missing") return { words, refused: 0 };
+  if (want.searched_at) words.push(`searched ${shortTimeLabel(want.searched_at, now)}`);
+  const missed = want.missed[0];
+  if (missed) words.push(missed.releases > 0 ? `${missed.releases} seen, none fit` : "none seen");
+  return { words, refused: want.refusals };
 }
 
 /** What `countsWords` lists after held of out, from the server's counts. */
@@ -780,7 +834,7 @@ export function warningAnswerLabel(kind: WarningKind, answer: WarningAnswer): st
 
 /** How a Job ended (vocabulary.md, Job outcome words). */
 const JOB_STATE_LABEL: Record<Exclude<JobState, "running">, string> = {
-  succeeded: WANT_STATE_LABEL.available,
+  succeeded: PART_STATE_LABEL.available,
   failed: "Failed",
   cancelled: "Cancelled",
 };
@@ -841,7 +895,7 @@ export function titleState(
     return { word: PART_STATE_LABEL.needs_help, tone: tone("needs_help") };
   }
   if (downloading) return { word: downloading };
-  if (title.kind !== "film" && summary.want_state) {
+  if (summary.want_state) {
     return { word: WANT_STATE_LABEL[summary.want_state], tone: tone(summary.want_state) };
   }
   if (out === 0) return { word: PART_STATE_LABEL.unreleased, tone: tone("unreleased") };

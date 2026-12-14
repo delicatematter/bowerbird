@@ -12,7 +12,7 @@ import {
   KindTag,
   Loading,
   Poster,
-  WantPill,
+  StatePill,
   announceChange,
   forget,
   toOperationError,
@@ -37,7 +37,7 @@ import type {
   Want,
   WantMatchOutput,
 } from "./types";
-import { GONE_LABEL, kindWord, errorWords, isShow } from "./words";
+import { GONE_LABEL, PART_STATE_LABEL, WANT_STATE_LABEL, kindWord, errorWords, isShow } from "./words";
 
 const FOCUS = "bowerbird:focus-search";
 /** #346: the local answer at every key, the metadata source after this pause. */
@@ -408,9 +408,10 @@ function ResultRow(props: { id: string; row: Row; active: boolean; added?: Added
   const { row, active, added } = props;
   const { title, known } = row.result;
   let state: ReactNode;
-  if (added?.status === "added") state = <WantPill state={added.want.state} />;
-  else if (known?.want_state) state = <WantPill state={known.want_state} />;
-  else if (known?.held) state = <WantPill state="available" />;
+  // Inside the row's button, which a question mark cannot be.
+  const wanted = added?.status === "added" ? added.want.state : known?.want_state;
+  if (wanted) state = <StatePill state={wanted} label={WANT_STATE_LABEL[wanted]} />;
+  else if (known?.held) state = <StatePill state="available" label={PART_STATE_LABEL.available} />;
   else
     state = (
       <span className="search-state">

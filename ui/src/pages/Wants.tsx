@@ -1,38 +1,50 @@
 import { MAX_PAGE, call } from "../api";
-import { Ago, DownloadBar, Empty, ErrorBox, KindTag, Loading, Pager, ReadOnlyMediaPathLink, WantPill, useLoad, useNameFilter, usePage } from "../common";
+import {
+  Ago,
+  DownloadBar,
+  Empty,
+  ErrorBox,
+  KindTag,
+  Loading,
+  Pager,
+  ReadOnlyMediaPathLink,
+  WantLine,
+  WantPill,
+  useLoad,
+  useNameFilter,
+  usePage,
+} from "../common";
 import { Link, redirect, useLocation } from "../router";
 import { SearchLink } from "../search";
-import type { DownloadProgress, JobListOutput, WantDetail, WantListOutput, WantSort } from "../types";
-import { countsWords, dateLabel, isShow } from "../words";
+import type { DownloadProgress, JobListOutput, WantDetail, WantListOutput, WantSort, WantState } from "../types";
+import { SHOWN, SORTS, addressOf, filterOf, statesOf, type Shown } from "../wants-filter";
+import { WANT_STATE_LABEL } from "../words";
 
 /** The queue: what is pending or on its way. A Want opens its own page; the Library is only what is held. */
 const PAGE = 50;
 
-const SORTS: { label: string; value: WantSort }[] = [
-  { label: "By state", value: "state" },
-  { label: "By out date", value: "out" },
-];
+const EVERY = Object.keys(WANT_STATE_LABEL) as WantState[];
 
-/** `/wants?name=…&sort=out`, the first page. */
-function addressOf(name: string, sort: WantSort): string {
-  const query = new URLSearchParams();
-  if (name) query.set("name", name);
-  if (sort !== "state") query.set("sort", sort);
-  const search = query.toString();
-  return search ? `/wants?${search}` : "/wants";
-}
+/** The count beside the heading. */
+const COUNTED: Record<Shown, string> = {
+  open: "open",
+  done: "done",
+  cancelled: "cancelled",
+  all: "in all",
+};
 
 export function Wants() {
   const { query } = useLocation();
   const page = usePage();
-  const name = query.get("name") ?? "";
-  const sort = SORTS.find((s) => s.value === query.get("sort"))?.value ?? "state";
-  const { typed, setTyped } = useNameFilter(name, (next) => redirect(addressOf(next, sort)));
+  const filter = filterOf(query);
+  const { name, shown, sort } = filter;
+  const { typed, setTyped, clear } = useNameFilter(name, (next) => redirect(addressOf({ ...filter, name: next })));
   const loaded = useLoad(
-    `wants:${name}:${sort}:${page}`,
+    `wants:${name}:${shown}:${sort}:${page}`,
     async () => {
+      const states = statesOf(shown, EVERY);
       const [{ items: wants, total }, { items: jobs }] = await Promise.all([
-        call<WantListOutput>("want_list", { name: name || undefined, sort, offset: page * PAGE, limit: PAGE }),
+        call<WantListOutput>("want_list", { name: name || undefined, states, sort, offset: page * PAGE, limit: PAGE }),
         call<JobListOutput>("job_list", { state: "running", limit: MAX_PAGE }),
       ]);
       const downloads = new Map<string, DownloadProgress[]>();
@@ -52,6 +64,7 @@ export function Wants() {
       return id !== undefined && ![...downloads.values()].flat().some((d) => d.client_download_id === id);
     },
   );
+  const filtered = !!name || shown !== "open";
 
   return (
     <section>
@@ -59,7 +72,7 @@ export function Wants() {
         <h1>Wants</h1>
         {loaded.status === "ready" && (
           <span className="count">
-            {loaded.value.total} {name ? "matching" : "open"}
+            {loaded.value.total} {name ? "matching" : COUNTED[shown]}
           </span>
         )}
       </div>
@@ -71,15 +84,37 @@ export function Wants() {
           value={typed}
           onChange={(event) => setTyped(event.target.value)}
         />
-        <select aria-label="Sort" value={sort} onChange={(event) => redirect(addressOf(name, event.target.value as WantSort))}>
+        <select
+          aria-label="State"
+          value={shown}
+          onChange={(event) => redirect(addressOf({ ...filter, shown: event.target.value as Shown }))}
+        >
+          {SHOWN.map((option) => (
+            <option key={option.value} value={option.value}>
+              {option.label}
+            </option>
+          ))}
+        </select>
+        <select
+          aria-label="Sort"
+          value={sort}
+          onChange={(event) => redirect(addressOf({ ...filter, sort: event.target.value as WantSort }))}
+        >
           {SORTS.map((option) => (
             <option key={option.value} value={option.value}>
               {option.label}
             </option>
           ))}
         </select>
-        {name && (
-          <button type="button" className="link clear-filters" onClick={() => setTyped("")}>
+        {filtered && (
+          <button
+            type="button"
+            className="link clear-filters"
+            onClick={() => {
+              clear();
+              redirect(addressOf({ name: "", shown: "open", sort }));
+            }}
+          >
             Clear
           </button>
         )}
@@ -87,7 +122,7 @@ export function Wants() {
       {loaded.status === "loading" && <Loading />}
       {loaded.status === "failed" && <ErrorBox error={loaded.error} />}
       {loaded.status === "ready" &&
-        (loaded.value.total === 0 && name ? (
+        (loaded.value.total === 0 && filtered ? (
           <Empty title="Nothing matches" />
         ) : loaded.value.total === 0 ? (
           <Empty title="Nothing wanted">
@@ -99,18 +134,13 @@ export function Wants() {
               <tr>
                 <th>Name</th>
                 <th>State</th>
-                <th>Out</th>
                 <th>Profile</th>
                 <th>Added</th>
               </tr>
             </thead>
             <tbody>
               {loaded.value.wants.map((want) => (
-                <WantRow
-                  key={want.id}
-                  want={want}
-                  downloads={loaded.value.downloads.get(want.id) ?? []}
-                />
+                <WantRow key={want.id} want={want} downloads={loaded.value.downloads.get(want.id) ?? []} />
               ))}
             </tbody>
           </table>
@@ -121,7 +151,7 @@ export function Wants() {
 }
 
 function WantRow({ want, downloads }: { want: WantDetail; downloads: DownloadProgress[] }) {
-  const { title, progress } = want;
+  const { title } = want;
   // The pill already says Queued; a show's many season Downloads would crowd the row, so one bar.
   const moving = downloads.filter((download) => download.state !== "queued").slice(0, 1);
   return (
@@ -138,18 +168,12 @@ function WantRow({ want, downloads }: { want: WantDetail; downloads: DownloadPro
           <span>
             <WantPill state={want.state} />
             <ReadOnlyMediaPathLink media_path={want.read_only_media_path} />
-            <MissingReason want={want} />
           </span>
           {moving.map((download) => (
             <DownloadBar key={download.client_download_id} download={download} compact />
           ))}
-          {isShow(title.kind) && want.matched && progress.parts > 0 && (
-            <span className="cell-note">{countsWords({ parts: progress.parts, available: progress.available })}</span>
-          )}
+          <WantLine want={want} />
         </div>
-      </td>
-      <td className="muted out" data-label="Out">
-        {want.out_date && dateLabel(want.out_date)}
       </td>
       <td className="profile" data-label="Profile">
         {want.title.profile_id}
@@ -159,19 +183,4 @@ function WantRow({ want, downloads }: { want: WantDetail; downloads: DownloadPro
       </td>
     </tr>
   );
-}
-
-/** The Want page's reason for Missing, lead words only: the page holds the rest. */
-function MissingReason({ want }: { want: WantDetail }) {
-  if (want.state !== "missing" || !want.matched) return null;
-  if (want.not_searched === "no_indexer") {
-    return (
-      <>
-        {" · "}
-        <Link to="/settings/indexers">No Indexer</Link>
-      </>
-    );
-  }
-  const last = want.missed[0];
-  return last ? <> · {last.lead}</> : null;
 }

@@ -11,6 +11,7 @@ import {
   NotFound,
   Poster,
   Tags,
+  WantLine,
   WantPill,
   announceChange,
   toOperationError,
@@ -58,7 +59,7 @@ import { MediaPathValue, touchesTitle } from "./TitlePage";
 import { WarningItem } from "./Warnings";
 
 /**
- * A Want: what it is after, how far it got, and what can change. Gone once cancelled.
+ * A Want: what it is after, how far it got, and what can change.
  */
 export function WantPage({ wantId }: { wantId: string }) {
   const [notice, setNotice] = useState<string>();
@@ -260,9 +261,11 @@ function Facts(props: { want: WantDetail; files: number; minutes?: number | null
   return (
     <dl className="facts">
       <dt>State</dt>
-      <dd>
-        <WantPill state={want.state} />
-        {want.state === "unreleased" && want.out_date && <span className="muted"> {dateLabel(want.out_date)}</span>}
+      <dd className="state-lines">
+        <span>
+          <WantPill state={want.state} />
+        </span>
+        <WantLine want={want} linked={false} />
       </dd>
       {children}
       {files > 0 && (

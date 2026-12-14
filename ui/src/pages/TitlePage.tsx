@@ -12,6 +12,7 @@ import {
   Poster,
   StatePill,
   Tags,
+  WantLine,
   WantPill,
   mediaPathPage,
   useAction,
@@ -22,7 +23,7 @@ import { Confirm, useConfirm } from "../confirm";
 import { type LiveMessage, liveDownload, named, rereadsTitle, useNow } from "../live";
 import { Link, navigate } from "../router";
 import { AddDialog, SearchLink, addWant, type Pick } from "../search";
-import { scopeAdding } from "../scope-adding";
+import { asked, scopeAdding, seasonClick, seasonInScope } from "../scope-adding";
 import type {
   MatchAttempt,
   TitleRefreshOutput,
@@ -44,6 +45,8 @@ import type {
   TitleRemoveOutput,
   TitleSetOutput,
   Job,
+  Want,
+  WantGetOutput,
   WantRescopeOutput,
   WantSearchOutput,
   Warning,
@@ -141,9 +144,21 @@ export function TitlePage(props: { titleId: string; onTab: (lit: LitTab) => void
   // want_add finds the Title by its ids; without them it is the Match panel's to settle.
   const { tmdb_id, tvdb_id, imdb_id } = title.ids;
   const wantable = !title.needs_pick && (tmdb_id != null || tvdb_id != null || imdb_id != null);
-  const base: Scope = want?.scope ?? { selection: "all", future: false };
+  const numbers = seasons.flatMap((group) => (group.season == null ? [] : [group.season]));
+  const wantedSeason = (group: TitleSeason) => !!want && group.season != null && seasonInScope(want.scope, group.season);
+  // With no Want yet the dialog asks for its Profile; a Want's own stands.
   const onWant = wantable
-    ? (target: { season: number; number?: number }) => setAsking({ scope: scopeAdding(seasons, target, base) })
+    ? (target: { season: number; number?: number }) => {
+        if (!want) {
+          setAsking({ scope: scopeAdding(seasons, target, { selection: "all", future: false }) });
+          return undefined;
+        }
+        if (target.number !== undefined) return addWant(pick, undefined, asked(target));
+        const click = seasonClick(want.scope, target.season, numbers);
+        return click.operation === "want_add"
+          ? addWant(pick, undefined, click.scope)
+          : call<WantRescopeOutput>("want_rescope", { want_id: want.id, scope: click.scope });
+      }
     : undefined;
   const ordered = newestFirst(seasons);
   // Served without Parts, a season holds and wants nothing: past one, they fold into a row.
@@ -280,6 +295,7 @@ export function TitlePage(props: { titleId: string; onTab: (lit: LitTab) => void
                   gone={gone}
                   upgrades={upgrades}
                   open={group === opened}
+                  wanted={wantedSeason(group)}
                   onWant={onWant}
                 />
               ))}
@@ -295,6 +311,7 @@ export function TitlePage(props: { titleId: string; onTab: (lit: LitTab) => void
                     gone={gone}
                     upgrades={upgrades}
                     open={false}
+                    wanted={wantedSeason(group)}
                     onWant={onWant}
                   />
                 ))}
@@ -498,7 +515,7 @@ function Facts(props: {
         <>
           <dt>State</dt>
           <dd className="film-state">
-            <WantPill state={want.state} to={`/wants/${want.id}`} />
+            <WantWord want={want} />
             {part && <ReleaseDate part={part} />}
           </dd>
         </>
@@ -583,6 +600,25 @@ function Facts(props: {
         </>
       )}
     </dl>
+  );
+}
+
+/** The Want's word and line as the Wants page reads them. #1198: `title_get` serves neither in full. */
+function WantWord({ want }: { want: Want }) {
+  const loaded = useLoad(
+    `want_get:${want.id}`,
+    () => call<WantGetOutput>("want_get", { want_id: want.id }),
+    (change) =>
+      change.kind === "event" ? change.event.name !== "feed_gap" : change.kind === "nudge" && change.nudge.name === "job",
+  );
+  const detail = loaded.status === "ready" ? loaded.value.want : undefined;
+  return (
+    <span className="state-lines">
+      <span>
+        <WantPill state={detail?.state ?? want.state} to={`/wants/${want.id}`} />
+      </span>
+      {detail && <WantLine want={detail} />}
+    </span>
   );
 }
 
@@ -837,37 +873,26 @@ function Season(
     titleId: string;
     group: TitleSeason;
     open: boolean;
-    onWant?: (target: { season: number; number?: number }) => void;
+    wanted: boolean;
+    onWant?: (target: { season: number; number?: number }) => Asked;
   },
 ) {
-  const { titleId, group, open, onWant, ...episodes } = props;
+  const { titleId, group, open, wanted, onWant, ...episodes } = props;
   const [opened, setOpened] = useState(open);
   const parts = group.parts;
   const count = (state: PartState) => parts?.filter((part) => part.state === state).length ?? 0;
   const season = group.season;
   const want = season != null && onWant ? (number?: number) => onWant({ season, number }) : undefined;
   const frames = parts && framesOf(parts.map((part) => FRAME_OF[part.state]));
-  const skipped = group.parts_total - group.parts_out - group.parts_unreleased;
   return (
     <details className="season" open={open} onToggle={(event) => setOpened(event.currentTarget.open)}>
       <summary>
         <h2>{seasonLabel(season)}</h2>
+        {want && <SeasonSwitch label={`Want ${seasonLabel(season)}`} on={wanted} onClick={() => want()} />}
         <span className="count">
           {seasonWords(group)}
           {group.bytes > 0 && ` · ${sizeLabel(group.bytes)}`}
         </span>
-        {want && skipped > 0 && (
-          <button
-            type="button"
-            className="season-want"
-            onClick={(e) => {
-              e.preventDefault(); // inside <summary>, a click would also fold it
-              want();
-            }}
-          >
-            Want
-          </button>
-        )}
         {parts && frames ? (
           <span className="strip">
             <Frames
@@ -894,10 +919,40 @@ function Season(
   );
 }
 
+/**
+ * Whether the Want takes a season whole. Shows the click at once and the server's value once
+ * it answers; a click that only opens the Add dialog changes nothing yet.
+ */
+function SeasonSwitch({ label, on, onClick }: { label: string; on: boolean; onClick: () => Asked }) {
+  const action = useAction();
+  const [clicked, setClicked] = useState<boolean>();
+  useEffect(() => setClicked(undefined), [on, action.error]);
+  return (
+    // Inside <summary>, a click would also fold the season.
+    <span className="season-want" onClick={(event) => event.preventDefault()}>
+      <Switch
+        on={clicked ?? on}
+        label={label}
+        disabled={action.pending}
+        onChange={(next) => {
+          const asking = onClick();
+          if (!asking) return;
+          setClicked(next);
+          action.run(() => asking);
+        }}
+      />
+      {action.error && <ErrorBox error={action.error} />}
+    </span>
+  );
+}
+
+/** The call a click made, or nothing when it opened the Add dialog. */
+type Asked = Promise<unknown> | undefined;
+
+type WantPart = (number?: number) => Asked;
+
 /** A season `title_get` served without its Parts: read once it opens. */
-function SeasonParts(
-  props: EpisodeProps & { titleId: string; season: number; want?: (number?: number) => void },
-) {
+function SeasonParts(props: EpisodeProps & { titleId: string; season: number; want?: WantPart }) {
   const { titleId, season, ...rest } = props;
   const loaded = useLoad(
     `title_get:${titleId}:season:${season}`,
@@ -918,54 +973,62 @@ function byPart(files: TitleFile[]): Map<string, TitleFile[]> {
   return filesByPart;
 }
 
-function Episodes(props: EpisodeProps & { parts: DatedPart[]; want?: (number?: number) => void }) {
+function Episodes(props: EpisodeProps & { parts: DatedPart[]; want?: WantPart }) {
   const { parts, filesByPart, downloadByPart, gone, upgrades, want } = props;
+  const action = useAction();
+  const ask = (number: number) => {
+    const asking = want?.(number);
+    if (asking) action.run(() => asking);
+  };
   return (
-    <table className="episodes">
-      <tbody>
-        {parts.map((part) => {
-          const download = part.state === "downloading" ? downloadByPart.get(part.id) : undefined;
-          const files = filesByPart.get(part.id) ?? [];
-          const upcoming = !part.out && part.state !== "available";
-          return (
-            <tr key={part.id} className={part.state === "skipped" ? "off" : upcoming ? "upcoming" : undefined}>
-              <td className="code">{episodeCode(part.season, part.number)}</td>
-              <td className="name">
-                <span title={part.name ?? undefined}>{part.name}</span>
-              </td>
-              <td className="state">
-                <PartWord part={part} download={download} gone={gone} upgrade={upgrades.get(part.id)} />
-              </td>
-              <td className="value">
-                {download ? (
-                  <InClient download={download} />
-                ) : files.length > 0 ? (
-                  <>
-                    {files.map((file) => (
-                      <span key={file.id} className="file">
-                        {fileLabel(file)}
-                        <Help text={fileHover(file)} about={fileLabel(file)} />
-                        {file.unchecked && ` · ${UNCHECKED_WORD[file.unchecked]}`}
-                      </span>
-                    ))}
-                    <UpgradeRelease upgrade={upgrades.get(part.id)} />
-                  </>
-                ) : (
-                  <ReleaseDate part={part} />
-                )}
-              </td>
-              <td className="act">
-                {want && part.state === "skipped" && part.number != null && (
-                  <button type="button" onClick={() => want(part.number ?? undefined)}>
-                    Want
-                  </button>
-                )}
-              </td>
-            </tr>
-          );
-        })}
-      </tbody>
-    </table>
+    <>
+      {action.error && <ErrorBox error={action.error} />}
+      <table className="episodes">
+        <tbody>
+          {parts.map((part) => {
+            const download = part.state === "downloading" ? downloadByPart.get(part.id) : undefined;
+            const files = filesByPart.get(part.id) ?? [];
+            const upcoming = !part.out && part.state !== "available";
+            return (
+              <tr key={part.id} className={part.state === "skipped" ? "off" : upcoming ? "upcoming" : undefined}>
+                <td className="code">{episodeCode(part.season, part.number)}</td>
+                <td className="name">
+                  <span title={part.name ?? undefined}>{part.name}</span>
+                </td>
+                <td className="state">
+                  <PartWord part={part} download={download} gone={gone} upgrade={upgrades.get(part.id)} />
+                </td>
+                <td className="value">
+                  {download ? (
+                    <InClient download={download} />
+                  ) : files.length > 0 ? (
+                    <>
+                      {files.map((file) => (
+                        <span key={file.id} className="file">
+                          {fileLabel(file)}
+                          <Help text={fileHover(file)} about={fileLabel(file)} />
+                          {file.unchecked && ` · ${UNCHECKED_WORD[file.unchecked]}`}
+                        </span>
+                      ))}
+                      <UpgradeRelease upgrade={upgrades.get(part.id)} />
+                    </>
+                  ) : (
+                    <ReleaseDate part={part} />
+                  )}
+                </td>
+                <td className="act">
+                  {want && part.state === "skipped" && part.number != null && (
+                    <button type="button" disabled={action.pending} onClick={() => part.number != null && ask(part.number)}>
+                      Want
+                    </button>
+                  )}
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </>
   );
 }
 

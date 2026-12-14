@@ -405,7 +405,7 @@ function Card({ summary }: { summary: TitleSummary }) {
   const fetched = running.reduce((sum, d) => sum + d.progress * d.part_ids.length, processing);
   const frames = countedFrames(base, available, fetchingParts, summary.want_state != null ? "wanted" : "empty");
   const state = titleState(summary);
-  // A held film's "In library" says nothing its file does not.
+  // A held film with no Want: its "In library" says nothing its file does not.
   const pill = !(film && state.word === PART_STATE_LABEL.available);
   return (
     <li>

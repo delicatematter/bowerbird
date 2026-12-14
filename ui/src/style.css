@@ -1716,11 +1716,15 @@ main {
 }
 
 /* Row height stays the table's. */
-.episodes .act button,
-.season-want {
+.episodes .act button {
   min-height: 28px;
   padding: 0 10px;
   font-size: 13px;
+}
+
+.season-want {
+  display: inline-flex;
+  align-items: center;
 }
 
 .film-state button {
@@ -2013,11 +2017,7 @@ tr.arrived {
   white-space: nowrap;
 }
 
-.wants .out {
-  white-space: nowrap;
-}
-
-.wants .state-lines {
+.state-lines {
   display: flex;
   flex-direction: column;
   gap: 4px;

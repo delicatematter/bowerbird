@@ -241,6 +241,48 @@ async fn asking_for_another_season_widens_the_done_want_and_reopens_it() {
     assert_eq!(widened["state"], "missing");
 }
 
+/// A show's page: a season switched on calls `want_add` with that season alone and no
+/// Profile, switched off `want_rescope` with the rest (#1065).
+#[tokio::test(start_paused = true)]
+async fn a_season_clicked_on_a_done_shows_page_reopens_it_and_off_closes_it() {
+    let world = World::new();
+    let (_engine, registry) = shows(&world);
+    let done = done_season_1(&world, &registry).await;
+    let title = &done["title"];
+    let click = json!({"kind": title["kind"], "name": title["name"], "year": title["year"],
+                       "ids": title["ids"], "scope": seasons(&[2])});
+    let listed = |states: Value| {
+        let registry = &registry;
+        async move {
+            let listed = call(registry, "want_list", json!({"states": states})).await;
+            listed["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|want| want["id"].clone())
+                .collect::<Vec<_>>()
+        }
+    };
+    assert_eq!(
+        listed(Value::Null).await,
+        Vec::<Value>::new(),
+        "Done is hidden"
+    );
+    assert_eq!(listed(json!(["available"])).await, [done["id"].clone()]);
+
+    let on = call(&registry, "want_add", click).await;
+    assert_eq!(on["id"], done["id"]);
+    assert_eq!(on["state"], "missing");
+    assert_eq!(on["title"]["profile_id"], "hd", "its own Profile");
+    assert_eq!(listed(Value::Null).await, [done["id"].clone()]);
+
+    let off = json!({"want_id": done["id"], "scope": seasons(&[1])});
+    let off = call(&registry, "want_rescope", off).await;
+    assert_eq!(off["want"]["id"], done["id"]);
+    assert_eq!(off["want"]["state"], "available");
+    assert_eq!(listed(Value::Null).await, Vec::<Value>::new());
+}
+
 /// Done does not read the files' quality (#1057); below the new Profile's top, a Feed may
 /// still move its files up a Level.
 #[tokio::test]

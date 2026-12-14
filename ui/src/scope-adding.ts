@@ -23,11 +23,47 @@ export function scopeCounts(scope: Scope, episodes: (PartNumber & { held?: boole
   return { wanted, skipped: open.length - wanted };
 }
 
+/** Whether a season is in the Scope whole: its switch on a show's page reads on. */
+export function seasonInScope(scope: Scope, season: number): boolean {
+  const selection = scope.selection;
+  if (selection === "all") return season !== 0 || !!scope.specials;
+  return selection.seasons.includes(season);
+}
+
+/**
+ * What want_add names to widen a Want by a season or one episode of it. It takes the union
+ * with the Want's Scope, so `future: false` leaves the Want's own.
+ */
+export function asked(target: { season: number; number?: number }): Scope {
+  const { season, number } = target;
+  const selection = number === undefined ? { seasons: [season], parts: [] } : { seasons: [], parts: [{ season, number }] };
+  return { future: false, selection };
+}
+
+/**
+ * The call a click on a show's season makes on its Want: on widens through want_add, off
+ * narrows through want_rescope, which sets the Scope exactly, so it lists every other season
+ * of `seasons` still in it.
+ */
+export function seasonClick(
+  scope: Scope,
+  season: number,
+  seasons: number[],
+): { operation: "want_add" | "want_rescope"; scope: Scope } {
+  if (!seasonInScope(scope, season)) return { operation: "want_add", scope: asked({ season }) };
+  const selection = scope.selection;
+  const kept =
+    selection === "all"
+      ? seasons.filter((n) => n !== season && seasonInScope(scope, n))
+      : selection.seasons.filter((n) => n !== season);
+  const parts = selection === "all" ? [] : selection.parts.filter((part) => part.season !== season);
+  return { operation: "want_rescope", scope: { ...scope, selection: { seasons: kept, parts } } };
+}
+
 /**
  * The Scope that adds `target` (a season, or one episode of it) to a show's Parts not
- * skipped. want_add widens the Want's Scope to the union with this one, so naming what is
- * held or wanted only makes the dialog count it (#1065 replaces this with clickable
- * seasons). A season goes whole, which takes its later
+ * skipped, for a show with no Want yet: naming what is held makes the dialog count it and
+ * keeps it in the new Want. A season goes whole, which takes its later
  * episodes, only when it is the target, or was whole before and is not all in the Library:
  * a held season goes by its episodes, so the picker does not show it as asked for. Its
  * later episodes then join only through `future`. A season without `parts` is all skipped,

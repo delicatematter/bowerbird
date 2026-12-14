@@ -92,7 +92,7 @@ A Want has no state column and is never deleted. Done and Cancelled are read (`W
 | Progress | `WantProgress`, `PartActivity`: its Parts in scope by state, counted at read. |
 | State | `WantState`: the one word a Want reads as; see Want states. |
 | New Want Profile | `UserRecord.new_want_profile_id`, `want::NewWantProfiles`: a user's Profile for a new Want, the one their last `want_add` named, else `4k-preferred`. |
-| Fulfilled | Done (`WantProgress::done`, state In library; `done_want!`, `want::is_done`, `want::available_done`, `Wanted.done`): a state, not a deletion. `fulfil` sets `WantRecord.done_at` and logs Event `want_fulfilled` once each time, and `want_changed` `reopened` when it stops being done. A scan's adopted Want, or one the first start makes, done at once gets `done_at` without `want_fulfilled`: nothing was fetched. |
+| Fulfilled | Done (`WantProgress::done`, state `available`; `done_want!`, `want::is_done`, `want::available_done`, `Wanted.done`): a state, not a deletion. `fulfil` sets `WantRecord.done_at` and logs Event `want_fulfilled` once each time, and `want_changed` `reopened` when it stops being done. A scan's adopted Want, or one the first start makes, done at once gets `done_at` without `want_fulfilled`: nothing was fetched. |
 | Cancel | `want_cancel`, Event `want_cancelled`: the Scope becomes empty (`Scope::nothing`) and the Want reads Cancelled. Asking again widens it back. |
 | Open | `open_want!`, `want::is_open`: neither done (`done_at`) nor cancelled (Scope empty); what want_list, the bowerbird_wants gauges, retention, still_wanted, the match loop and the comb read. Only an open Want's files are searched for better. |
 
@@ -133,7 +133,7 @@ Rust `WantState` (`WantState::of`, from `WantFacts` and `WantProgress`), field `
 | Missing | `missing` | A Part is missing. |
 | Not out yet | `unreleased` | Everything out is held, and a Part is not out yet. |
 | May return | `may_return` | Everything is held, and the Scope is not closed. |
-| In library | `available` | Done: the Scope is closed and every Part that counts is held, whatever its files' quality. |
+| Done | `available` | The Scope is closed and every Part that counts is held, whatever its files' quality. |
 | Cancelled | `cancelled` | The Scope is empty. |
 
 **Closed** (`Scope::closed`): nothing more can come into a Scope.
