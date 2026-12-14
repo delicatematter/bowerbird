@@ -9,6 +9,7 @@ import { Switch } from "./switch";
 import { restarted } from "./live";
 import { setLeaveGuard } from "./router";
 import { Help } from "./help";
+import { marks } from "./field-marks";
 import { at, withAt } from "./tree";
 import type { Field, SaveFieldError, SecretListOutput, SettingsSaveOutput } from "./types";
 import { choiceWords, groupWords, isFrequency, percentValue, rateBytes, spanSeconds } from "./words";
@@ -265,9 +266,9 @@ export type Access = {
 /** A condition's Switch before its value; off, the value is hidden. */
 type Check = { on: boolean; onChange: (on: boolean) => void };
 
-/** A Field and everything under it, labeled with its YAML key. `lockedAbove`: its group says locked, so it does not. */
-export function FieldEditor(props: { field: Field; access: Access; label?: string; lockedAbove?: boolean; check?: Check }) {
-  const { field, access, label, lockedAbove, check } = props;
+/** A Field and everything under it, labeled with its YAML key. `above`: the group it sits in. */
+export function FieldEditor(props: { field: Field; access: Access; label?: string; above?: Field; check?: Check }) {
+  const { field, access, label, above, check } = props;
   const about = useId();
   if (access.shows && !access.shows(field)) return null;
   const name = label ?? lastKey(field.key);
@@ -277,8 +278,10 @@ export function FieldEditor(props: { field: Field; access: Access; label?: strin
   const fallback = (v: unknown) => ((v === undefined || (v === null && field.shape === "choice")) && field.default != null ? field.default : v);
   const value = fallback(read.value);
   const original = fallback(read.original);
-  const lock = field.locked && !lockedAbove && <LockedPill why={field.locked} name={name} />;
-  if (field.shape === "group") return <Group field={field} access={access} name={name} value={value} about={described} lock={lock} />;
+  const marked = marks(field, above);
+  const lock = marked.locked && <LockedPill why={marked.locked} name={name} />;
+  const restarts = marked.restarts && <RestartsPill why={marked.restarts} name={name} />;
+  if (field.shape === "group") return <Group field={field} access={access} name={name} value={value} about={described} lock={lock} restarts={restarts} />;
   const changed = !same(value, original);
   const disabled = access.disabled || field.locked != null;
   const off = check && !check.on;
@@ -311,6 +314,7 @@ export function FieldEditor(props: { field: Field; access: Access; label?: strin
           <ResetButton field={field} value={value} disabled={disabled} pinned={!!access.pinned?.(field.key)} onReset={() => access.write(field.key, undefined)} />
         )}
         {lock}
+        {restarts}
         {access.note?.(field)}
         {error && <span className="field-error">{error}</span>}
       </div>
@@ -320,10 +324,20 @@ export function FieldEditor(props: { field: Field; access: Access; label?: strin
 
 function LockedPill({ why, name }: { why: string; name: string }) {
   return (
-    <>
+    <span className="field-mark">
       <span className="pill pill-off">locked</span>
       <Help text={why} about={`${name} locked`} />
-    </>
+    </span>
+  );
+}
+
+/** The word and its mark wrap as one, so the mark never lands alone on the next line. */
+function RestartsPill({ why, name }: { why: string; name: string }) {
+  return (
+    <span className="field-mark">
+      <span className="pill">Restarts</span>
+      <Help text={why} about={`${name} restarts`} />
+    </span>
   );
 }
 
@@ -378,8 +392,8 @@ function ResetButton(props: { field: Field; value: unknown; disabled: boolean; p
   );
 }
 
-function Group(props: { field: Field; access: Access; name: string; value: unknown; about?: string; lock: ReactNode }) {
-  const { field, access, name, value, about, lock } = props;
+function Group(props: { field: Field; access: Access; name: string; value: unknown; about?: string; lock: ReactNode; restarts: ReactNode }) {
+  const { field, access, name, value, about, lock, restarts } = props;
   const unset = value === null || value === undefined;
   const disabled = access.disabled || field.locked != null;
   // Unset: one row like any key.
@@ -400,6 +414,7 @@ function Group(props: { field: Field; access: Access; name: string; value: unkno
             </button>
           )}
           {lock}
+          {restarts}
         </div>
       </div>
     );
@@ -417,9 +432,10 @@ function Group(props: { field: Field; access: Access; name: string; value: unkno
           </button>
         )}
         {lock}
+        {restarts}
       </legend>
       {field.fields.map((child) => (
-        <FieldEditor key={child.key} field={child} access={access} lockedAbove={field.locked != null} />
+        <FieldEditor key={child.key} field={child} access={access} above={field} />
       ))}
     </fieldset>
   );

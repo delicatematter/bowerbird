@@ -2566,6 +2566,12 @@ button.help-mark:focus-visible {
   min-width: 10rem;
 }
 
+.field-mark {
+  display: inline-flex;
+  align-items: center;
+  white-space: nowrap;
+}
+
 .locked-value {
   font-family: var(--mono);
   font-size: 14px;
