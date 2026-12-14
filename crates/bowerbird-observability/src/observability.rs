@@ -11,28 +11,19 @@ use axum::middleware::Next;
 use axum::response::Response;
 use axum::routing::get;
 use metrics_exporter_prometheus::{BuildError, Matcher, PrometheusBuilder, PrometheusHandle};
-use sentry::integrations::tracing::{BreadcrumbLayer, ErrorLayer};
-use sentry::transports::ReqwestHttpTransportOptions;
-use sentry::{ClientInitGuard, ClientOptions, Transport, TransportOptions};
 use tracing::Level;
 use tracing_subscriber::EnvFilter;
-use tracing_subscriber::filter::{self, LevelFilter};
-use tracing_subscriber::layer::{Layer as _, SubscriberExt as _};
+use tracing_subscriber::filter;
+use tracing_subscriber::layer::SubscriberExt as _;
 use tracing_subscriber::util::{SubscriberInitExt as _, TryInitError};
 
-use bowerbird_secrets::{Plaintext, Secrets};
-
+use crate::log_line::{json_layer, log_panics};
 use crate::observability_settings::ObservabilitySettings;
 
 #[derive(Debug, thiserror::Error)]
 pub enum ObservabilityError {
     #[error("log_level: {0}")]
     LogLevel(#[from] tracing_subscriber::filter::ParseError),
-    // The parse error is not shown: it could echo the key.
-    #[error("sentry_dsn is not a valid DSN")]
-    SentryDsn,
-    #[error("error reporting: {0}")]
-    HttpClient(#[from] bowerbird_http::HttpError),
     #[error("installing the log subscriber: {0}")]
     Subscriber(#[from] TryInitError),
     #[error("installing the metrics recorder: {0}")]
@@ -88,45 +79,22 @@ fn builder() -> Result<PrometheusBuilder, BuildError> {
 /// several scrapers may each scrape every few seconds.
 const GAUGES_EVERY: Duration = Duration::from_secs(10);
 
-/// Keep it alive for the life of the process: dropping it flushes pending error reports.
+/// Holds the metrics handle `/metrics` renders.
 pub struct Observability {
     metrics: PrometheusHandle,
-    _sentry: Option<ClientInitGuard>,
 }
 
 impl Observability {
-    /// Installs the process-wide log subscriber, metrics recorder and, with a DSN, error
-    /// reporting. Call once, as soon as settings load.
+    /// Installs the process-wide log subscriber, metrics recorder and panic hook. Call once,
+    /// as soon as settings load. `commit` is the build's, for every JSON line.
     pub fn init(
         settings: &ObservabilitySettings,
-        secrets: &Secrets,
+        commit: &str,
     ) -> Result<Self, ObservabilityError> {
         let filter = EnvFilter::try_new(&settings.log_level)?;
         let json = !io::stderr().is_terminal();
         let text_layer = (!json).then(|| tracing_subscriber::fmt::layer().with_writer(io::stderr));
-        let json_layer = json.then(|| {
-            tracing_subscriber::fmt::layer()
-                .json()
-                .with_writer(io::stderr)
-        });
-        let dsn = settings
-            .sentry_dsn
-            .as_ref()
-            .map(|name| (name, secrets.get(name)));
-        let sentry = dsn
-            .as_ref()
-            .and_then(|(_, value)| value.as_ref())
-            .map(sentry_init)
-            .transpose()?;
-        // Error events become reports; info and warn ride along as breadcrumbs.
-        let breadcrumb_layer = sentry.is_some().then(|| {
-            BreadcrumbLayer::new().with_filter(filter::filter_fn(|metadata| {
-                matches!(*metadata.level(), Level::WARN | Level::INFO)
-            }))
-        });
-        let error_layer = sentry
-            .is_some()
-            .then(|| ErrorLayer::new().with_filter(LevelFilter::ERROR));
+        let json_layer = json.then(|| json_layer(io::stderr, commit));
         tracing_subscriber::registry()
             .with(filter)
             .with(filter::filter_fn(|metadata| {
@@ -134,22 +102,15 @@ impl Observability {
             }))
             .with(text_layer)
             .with(json_layer)
-            .with(breadcrumb_layer)
-            .with(error_layer)
             .try_init()?;
-        if let Some((name, None)) = dsn {
-            tracing::warn!("error reporting is off: Secret {name} is not set");
-        }
+        log_panics();
         let metrics = builder()?.install_recorder()?;
         // Registered, so they render empty before their first sample. Not the HTTP one: its
         // series are per method, and an unlabeled one would stay at 0.
         let _ = metrics::histogram!("bowerbird_operation_duration_seconds");
         let _ = metrics::histogram!("bowerbird_want_placed_seconds");
         metrics::gauge!("bowerbird_build_info", "version" => env!("CARGO_PKG_VERSION")).set(1.0);
-        Ok(Self {
-            metrics,
-            _sentry: sentry,
-        })
+        Ok(Self { metrics })
     }
 
     /// `GET /metrics` in the Prometheus text format. A scrape runs `set_gauges` first, at
@@ -226,31 +187,6 @@ pub async fn track_requests(request: Request, next: Next) -> Response {
     metrics::histogram!("bowerbird_http_request_duration_seconds", "method" => method)
         .record(started.elapsed());
     response
-}
-
-fn sentry_init(dsn: &Plaintext) -> Result<ClientInitGuard, ObservabilityError> {
-    let dsn: sentry::types::Dsn = dsn
-        .expose()
-        .parse()
-        .map_err(|_| ObservabilityError::SentryDsn)?;
-    let mut options = ClientOptions::default();
-    options.dsn = Some(dsn);
-    // Not `release_name!()`, which would name this crate; the version is workspace-wide.
-    options.release = Some(concat!("bowerbird@", env!("CARGO_PKG_VERSION")).into());
-    // `None` only without a DSN, which was set just above.
-    if let Some(transport_options) = TransportOptions::try_from_client_options(&options) {
-        let transport: Arc<dyn Transport> = Arc::new(
-            ReqwestHttpTransportOptions::from(transport_options)
-                .with_client(
-                    bowerbird_http::client_builder()?
-                        .build()
-                        .map_err(bowerbird_http::HttpError::Build)?,
-                )
-                .build(),
-        );
-        options.transport = Some(Arc::new(move |_: &ClientOptions| Arc::clone(&transport)));
-    }
-    Ok(sentry::init(options))
 }
 
 #[cfg(test)]

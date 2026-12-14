@@ -12,17 +12,24 @@
 **Because:** summary quantiles cannot be added up or compared across restarts; one per operation is 15 series (13 buckets, sum and count) for each of some 80 operations, about 1,200, for a number nobody alerts on. A slow operation shows in its log span.
 **Revisit if:** someone needs one operation's latency on a graph.
 
-### Only our faults become error reports
-**Chose:** `internal` and `unavailable` failures log at error, which Sentry turns into an error report; every other kind logs at warn and rides along as a breadcrumb.
-**Over:** reporting every failed operation.
-**Because:** an invalid input or a missing row is the caller's mistake; reporting it would bury real faults.
+### Only our faults log at error
+**Chose:** `internal` and `unavailable` failures log at error; every other kind logs at warn.
+**Over:** logging every failed operation at error.
+**Because:** an invalid input or a missing row is the caller's mistake. At error it would bury real faults in what a log reader forwards.
 **Revisit if:** a kind like `conflict` starts hiding our own bugs.
 
-### Sentry transport on a plain reqwest client
-**Chose:** `sentry` without default features, its reqwest transport with `rustls`, on a client from `bowerbird_http::client_builder` for the compiled-in media paths ([build.md](build.md#tls-media-paths-compiled-in)).
-**Over:** sentry's default transport, and the shared `HttpClient`.
-**Because:** the default links native-tls (hard rule 1, banned in `deny.toml`). The transport wants a bare `reqwest::Client`.
-**Revisit if:** error reports need the HTTP client's timeouts or settings.
+### Errors are log lines, nothing more
+**Chose:** every error and panic after start is one structured log line on stderr. Bowerbird sends errors nowhere else.
+**Over:** an error tracker's SDK built in, like Sentry.
+**Because:** forwarding is the deployment's job. A log reader picks the ERROR lines and sends them wherever the project wants, Sentry included.
+**Revisit if:** a deployment has no way to read the process's logs.
+
+### A panic is one ERROR line
+**Chose:** a panic hook writes the panic as one ERROR line, with a backtrace from `std::backtrace`. Unwinding goes on as before: a task's panic ends the task, one on the main thread ends the process.
+**Over:** the standard library's text on stderr, which a JSON reader cannot parse.
+**Because:** a reader that forwards ERROR lines then forwards panics too. The release binary is stripped, so its frames show addresses, not names.
+A panic while the hook formats aborts with no line, and one the log filter drops leaves no trace.
+**Revisit if:** panics in release need readable frames.
 
 ### Probes are routes, not operations
 **Chose:** `/livez` and `/health` as plain routes outside auth, beside `/metrics`. `/health` answers a bare 503 when the store does not; `/livez` fails once the store is poisoned, since only a restart clears that.
@@ -47,3 +54,22 @@
 **Over:** a Title, a path, or a Refusal's reason as a label.
 **Because:** each label value is a series kept forever; free text grows without bound.
 **Revisit if:** someone needs per-Title numbers: those belong in an operation, not a metric.
+
+## The log line
+
+On a terminal, lines are text. Otherwise each line is one JSON object. A log reader can rely on these fields:
+
+| Field | Holds |
+|---|---|
+| `timestamp` | When, in RFC 3339, UTC. |
+| `level` | `ERROR`, `WARN`, `INFO`, `DEBUG` or `TRACE`. |
+| `fields.message` | What failed, like `wants_add failed` or `panicked`. Group errors by it. |
+| `target` | The Rust module that wrote the line. |
+| `filename`, `line_number` | Where in the code the line was written. |
+| `version`, `commit` | The build, as `system_info` reports it. |
+| `fields.error` | The error's text, with its causes where the error writes them. For a panic, the panic's message. |
+| `fields.kind` | The error kind, like `internal`, where the error has one. |
+| `fields.location`, `fields.backtrace` | A panic's: where it happened, and the backtrace as text. |
+| `span`, `spans` | The operation and caller the line belongs to, when there is one. |
+
+No field holds a Secret or a link with a credential in it. Errors are redacted where they are made; a panic's message is redacted as it is logged.

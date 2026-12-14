@@ -198,7 +198,7 @@ impl Poller {
             Err(refused) => {
                 if warn {
                     // Its message may hold the address.
-                    tracing::warn!(kind = ?refused.kind, "compare import refused");
+                    tracing::warn!(kind = refused.kind.as_str(), "compare import refused");
                 }
                 return;
             }

@@ -115,7 +115,6 @@ Every key below needs a restart or is locked. "Read once at start (#n)" names th
 | `qbittorrent.save_path` | restart | Read once at start (#1307) |
 | `qbittorrent.path_mappings` | restart | Read once at start (#1307) |
 | `observability.log_level` | restart | Read once at start (#1308) |
-| `observability.sentry_dsn` | restart | The error reporter starts once |
 
 ### A restart waits 3 seconds and the server counts it
 **Chose:** `serve` holds a restart for `RESTART_HOLD`, a constant, from the first save that needs it, and sends a `restarting` Nudge each second; a later save does not move it. `settings_save` answers `restart_in`; `system_info.started_at` tells the new process from the old.
@@ -139,7 +138,7 @@ Every key below needs a restart or is locked. "Read once at start (#n)" names th
 **Because:** a new key appears on its page without a UI change, agents read the same description, and the generated types keep the UI honest. What the walker cannot say (one of several objects) is `any`, edited as JSON.
 
 ### Secrets by name
-**Chose:** a secret field holds a Secret's name ([secrets.md](secrets.md#a-field-holds-a-name)); its value is read when used, so a Secret set later is in force at once. Changing which Secret a key names is a save like any other; `observability.sentry_dsn`'s value is read once at start.
+**Chose:** a secret field holds a Secret's name ([secrets.md](secrets.md#a-field-holds-a-name)); its value is read when used, so one set later is in force at once.
 **Over:** `{env: NAME}` and `{file: PATH}` references resolved at load.
 **Because:** a page can then set a Secret without a restart or a file on the host, and settings are shown whole.
 

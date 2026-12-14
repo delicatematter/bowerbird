@@ -1,8 +1,10 @@
-//! Logs, metrics and error reporting for the whole process.
+//! Logs and metrics for the whole process.
 
+mod log_line;
 mod observability;
 mod observability_settings;
 
+pub use log_line::log_panics;
 pub use observability::{
     Observability, ObservabilityError, ScrapeRecorder, SetGauges, track_requests,
 };

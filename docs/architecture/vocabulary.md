@@ -506,7 +506,7 @@ The Sonarr and Radarr Shadow runs beside. Crate `bowerbird-compare`; the engine 
 | Save items | `SaveItems`, `InSave` | | A save's items as a kind's check sees them, before they are written. |
 | Config action | `ConfigAction` | `action` | `create`, `update` or `delete`. |
 | Validation error | `ValidationError`, `ItemError`, `SaveFieldError` | `errors`, `field` | Why an item is refused, naming the field. |
-| Observability | `Observability`, `ObservabilitySettings` | `observability` | Logs, metrics and error reports. |
+| Observability | `Observability`, `ObservabilitySettings` | `observability` | Logs and metrics. |
 | Gauges | `SetGauges`, `ScrapeRecorder`, `<area>::gauges::set` | `/metrics` | Metrics read from the store or memory at each scrape. [metrics.md](../metrics.md). |
 | Health probe | | `/livez`, `/health` | Unauthenticated liveness and store checks. |
 | Memory cache | `MemoryCache` | `memory_cache` | Values kept in the process, lost at a restart. |

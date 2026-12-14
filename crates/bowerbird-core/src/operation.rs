@@ -309,13 +309,14 @@ impl Registry {
         record(spec.name, &result, started.elapsed());
         if let Err(error) = &result {
             let _entered = span.enter();
-            // Error level becomes an error report, so only faults of ours use it, not caller
-            // mistakes. The message is the report's title: one issue per operation.
+            // A log reader forwards error lines, so only faults of ours use that level, not
+            // caller mistakes. The message groups them: one per operation.
+            let kind = error.kind.as_str();
             match error.kind {
                 ErrorKind::Internal | ErrorKind::Unavailable => {
-                    tracing::error!(%error, "{} failed", spec.name);
+                    tracing::error!(%error, kind, "{} failed", spec.name);
                 }
-                _ => tracing::warn!(%error, "{} failed", spec.name),
+                _ => tracing::warn!(%error, kind, "{} failed", spec.name),
             }
         }
         result

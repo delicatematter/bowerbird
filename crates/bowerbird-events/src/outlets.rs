@@ -117,7 +117,7 @@ impl Runner {
                 let wanted = Arc::clone(&sinks.borrow_and_update());
                 if let Err(error) = runner.reconcile(&mut running, &wanted, &start).await {
                     // The next save retries whatever did not start.
-                    tracing::error!(%error, kind = K::KEY, "starting sinks");
+                    tracing::error!(%error, sink_kind = K::KEY, "starting sinks");
                 }
             }
         });

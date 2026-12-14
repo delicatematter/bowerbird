@@ -457,8 +457,7 @@ async fn run() -> anyhow::Result<Exit> {
         serve,
         settings,
     } = tokio::task::spawn_blocking(move || Loaded::new(Settings::load(&state)?)).await??;
-    // Lives until `run` returns: dropping it flushes pending error reports.
-    let observability = Observability::init(&observability, &secrets)?;
+    let observability = Observability::init(&observability, system::COMMIT)?;
     secrets.log_opened();
     renamed.log();
     let with = secrets.clone();

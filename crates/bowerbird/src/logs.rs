@@ -26,8 +26,8 @@ pub(crate) fn install() {
     });
 }
 
-/// Every log line this thread writes between `capture` and `finish`, as the console and
-/// Sentry get them. Not `Send`: the capture is per thread.
+/// Every log line this thread writes between `capture` and `finish`, as the console gets
+/// them. Not `Send`: the capture is per thread.
 pub(crate) struct Logs(PhantomData<*const ()>);
 
 impl Logs {
