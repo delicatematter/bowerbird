@@ -48,8 +48,8 @@ pub struct NewWant {
 /// Adds a Want, unmatched until a metadata source matches it, and publishes `want_added`.
 /// It reuses a Title that is the same as the one named, such as one `library_scan` adopted
 /// or a Want before it held, so files on disk are not fetched again; a removed Title comes
-/// back. When the Title already has a Want, that Want takes this Scope and Profile
-/// instead (`want_changed`): one Want per Title.
+/// back. When the Title already has a Want, that Want widens to this Scope and takes this
+/// Profile (`want_changed`): one Want per Title.
 pub fn add(
     connection: &mut Connection,
     bus: &EventBus,
@@ -268,39 +268,6 @@ pub fn refuse_unplaceable(
     }
 }
 
-/// Refuses a Want for a Title that holds every Part it asks for, under a Profile other
-/// than the Title's: matched, it would end fulfilled having searched nothing. Changing a
-/// held Title's Profile is `title_set`'s, which searches for better at once (#640).
-pub fn refuse_held_in_full(connection: &Connection, new: &NewWant) -> Result<(), StoreError> {
-    let named = Named {
-        kind: new.kind,
-        name: &new.name,
-        year: new.year,
-        ids: &new.ids,
-    };
-    let Some(id) = find_title(connection, &named, None, SameBy::IdOrName)? else {
-        return Ok(());
-    };
-    let title = title(connection, &id)?;
-    if title.removed
-        || title.profile_id.as_ref() == Some(&new.profile_id)
-        || held_by(connection, &id, None)?.is_some()
-    {
-        return Ok(());
-    }
-    let asked: Vec<Part> = parts(connection, &id)?
-        .into_iter()
-        .filter(|part| new.scope.includes(part, Announced::Before))
-        .collect();
-    if asked.is_empty() || asked.iter().any(|part| part.state != PartState::Available) {
-        return Ok(());
-    }
-    Err(StoreError::Conflict(format!(
-        "{} is held: title_set gives it {} and searches for better",
-        title.name, new.profile_id
-    )))
-}
-
 /// Each user's New Want Profile, kept on their user record. The auth area gives it
 /// (`bowerbird_auth::NEW_WANT_PROFILES`): only it reads and writes that record.
 #[derive(Clone, Copy)]
@@ -389,12 +356,13 @@ pub(crate) fn add_in(
 #[derive(Debug)]
 pub struct Asked {
     pub want_id: WantId,
-    /// False when the Title's open Want was changed instead; [`fulfil`] it then.
+    /// False when the Title's Want was widened instead; [`fulfil`] it then.
     pub created: bool,
 }
 
 /// [`add`] in the caller's transaction, logging nothing: for a caller that logs one Event
-/// for many. Asks for `title_id` when given rather than the Title `input` names.
+/// for many. Asks for `title_id` when given rather than the Title `input` names. A Title
+/// with a Want widens it, as [`widen`] does.
 pub fn ask_in(
     transaction: &Connection,
     input: NewWant,
@@ -428,8 +396,8 @@ pub fn ask_in(
     write_title(transaction, &title)?;
     match held_by(transaction, &title_id, None)? {
         Some(id) => {
-            let today = date::today();
-            set_scope(transaction, &id, &scope, &today)?;
+            let widened = read_want(transaction, &id)?.scope().widened(&scope);
+            set_scope(transaction, &id, &widened, &date::today(), Moves::Unskip)?;
             Ok(Asked {
                 want_id: id,
                 created: false,
@@ -446,8 +414,8 @@ pub fn ask_in(
     }
 }
 
-/// The open Want of the Title named, if any: one a repeated want_add changes.
-pub fn open_want_of(
+/// The Want of the Title named, if any: the one a repeated want_add widens.
+pub fn want_of_named(
     connection: &Connection,
     kind: Kind,
     name: &str,
@@ -476,10 +444,11 @@ pub struct AskAgain {
     pub tags: Vec<Tag>,
 }
 
-/// Gives the open Want's Title what `again` names that differs, and logs it as one
-/// `want_changed`: ids it lacked (an unmatched Want then tries a match again), a Kind, a
-/// Media path, Tags it did not have as added. Answers the Want and the change, none when
-/// nothing differed: then nothing is written or logged. A new Media path is refused while it is read-only.
+/// Gives the Want's Title what `again` names that differs, and logs it as one
+/// `want_changed`: back in the library if removed, as [`ask_in`] does; ids it lacked (an
+/// unmatched Want then tries a match again), a Kind, a Media path, Tags it did not have as
+/// added. Answers the Want and the change, none when nothing differed: then nothing is
+/// written or logged. A new Media path is refused while it is read-only.
 pub fn ask_again(
     connection: &mut Connection,
     bus: &EventBus,
@@ -492,6 +461,11 @@ pub fn ask_again(
     let want = read_want(&transaction, id)?;
     let mut title = read_title(&transaction, &want.title_id)?;
     let mut said = Vec::new();
+    if title.removed_at.is_some() {
+        title.removed_at = None;
+        title.needs_pick = false;
+        said.push("back in the library".to_owned());
+    }
     if title.kind != again.kind {
         said.push(format!("kind {} → {}", title.kind, again.kind));
         tag::set_kind(&mut title, again.kind);
@@ -668,7 +642,13 @@ pub fn match_title(
         today,
     )?;
     let unlisted = warn_unlisted(&transaction, &want.title.id, Some(id), &merged.unlisted)?;
-    apply_scope(&transaction, &want.title.id, &want.scope, today)?;
+    apply_scope(
+        &transaction,
+        &want.title.id,
+        &want.scope,
+        today,
+        Moves::Both,
+    )?;
     let mut record = read_want(&transaction, id)?;
     record.matched_at = Some(date::timestamp(date::now_seconds()));
     write_want(&transaction, &record)?;
@@ -1713,9 +1693,10 @@ pub enum Commit {
     Apply,
 }
 
-/// `scope` as a Want of `kind` keeps it: a film has nothing announced later.
+/// `scope` as a Want of `kind` keeps it: a film has nothing announced later, and its one
+/// Part is all of it or, cancelled, nothing.
 fn fitted(kind: Kind, scope: &Scope) -> Result<Scope, StoreError> {
-    if kind == Kind::Film && scope.selection != Selection::All {
+    if kind == Kind::Film && scope.selection != Selection::All && !scope.is_empty() {
         return Err(StoreError::Conflict(
             "a film is one Part; its selection is \"all\"".into(),
         ));
@@ -1774,10 +1755,66 @@ pub fn rescope(
     commit: Commit,
     by: &str,
 ) -> Result<Rescoped, StoreError> {
+    change_scope(
+        connection,
+        bus,
+        id,
+        |_| scope,
+        today,
+        commit,
+        Moves::Both,
+        by,
+    )
+}
+
+/// [`rescope`] to the union of the Want's Scope and `asked`, which reopens it when done or
+/// cancelled. Parts only leave `skipped`: a held Part a cancel left `available` stays so.
+pub fn widen(
+    connection: &mut Connection,
+    bus: &EventBus,
+    id: &WantId,
+    asked: &Scope,
+    today: &str,
+    by: &str,
+) -> Result<Rescoped, StoreError> {
+    let widened = |before: &Scope| before.widened(asked);
+    change_scope(
+        connection,
+        bus,
+        id,
+        widened,
+        today,
+        Commit::Apply,
+        Moves::Unskip,
+        by,
+    )
+}
+
+/// Which way [`apply_scope`] may move a Part.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Moves {
+    Both,
+    Unskip,
+}
+
+#[allow(
+    clippy::too_many_arguments,
+    reason = "rescope and widen differ only in the Scope and the moves"
+)]
+fn change_scope(
+    connection: &mut Connection,
+    bus: &EventBus,
+    id: &WantId,
+    scope_of: impl FnOnce(&Scope) -> Scope,
+    today: &str,
+    commit: Commit,
+    moves: Moves,
+    by: &str,
+) -> Result<Rescoped, StoreError> {
     let transaction = connection.transaction()?;
     let before = get(&transaction, id)?;
-    let scope = fitted(before.title.kind, &scope)?;
-    let (unskipped, skipped) = set_scope(&transaction, id, &scope, today)?;
+    let scope = fitted(before.title.kind, &scope_of(&before.scope))?;
+    let (unskipped, skipped) = set_scope(&transaction, id, &scope, today, moves)?;
     let want = get(&transaction, id)?;
     if before.scope == scope && unskipped.is_empty() && skipped.is_empty() {
         // Dropping the transaction rolls it back.
@@ -1831,6 +1868,7 @@ fn set_scope(
     id: &WantId,
     scope: &Scope,
     today: &str,
+    moves: Moves,
 ) -> Result<(Vec<PartChange>, Vec<PartChange>), StoreError> {
     let mut want = read_want(connection, id)?;
     want.selection = scope.selection.clone();
@@ -1840,7 +1878,7 @@ fn set_scope(
     if want.matched_at.is_none() {
         return Ok((Vec::new(), Vec::new()));
     }
-    apply_scope(connection, &want.title_id, scope, today)
+    apply_scope(connection, &want.title_id, scope, today, moves)
 }
 
 /// Moves the Title's Parts into or out of `skipped` under `scope`, every Part counting as
@@ -1850,12 +1888,13 @@ fn apply_scope(
     title_id: &TitleId,
     scope: &Scope,
     today: &str,
+    moves: Moves,
 ) -> Result<(Vec<PartChange>, Vec<PartChange>), StoreError> {
     let (mut unskipped, mut skipped) = (Vec::new(), Vec::new());
     for part in parts(connection, title_id)? {
         let has_file = part.state == PartState::Skipped && has_file(connection, &part.id)?;
         let to = scope.resolve(&part, Announced::Before, has_file, today);
-        if to == part.state {
+        if to == part.state || (to == PartState::Skipped && moves == Moves::Unskip) {
             continue;
         }
         set_part_state(connection, &part.id, to)?;
@@ -1920,6 +1959,10 @@ pub fn fulfil(connection: &Connection, title_id: &TitleId) -> Result<Vec<LoggedE
     }
     record.done_at = done.then(|| date::timestamp(date::now_seconds()));
     write_want(connection, &record)?;
+    // A done Want narrowed to nothing is cancelled, not reopened.
+    if want.state == WantState::Cancelled {
+        return Ok(logged);
+    }
     let event = if done {
         let got: Vec<Part> = parts(connection, title_id)?
             .into_iter()
@@ -1966,17 +2009,21 @@ pub fn fulfil_all(connection: &mut Connection, bus: &EventBus) -> Result<u32, St
     Ok(count)
 }
 
-/// Deletes a cancelled Want. A Part with a live file is `available`, whatever the Scope
-/// said; any other Part not available is no longer wanted, so `skipped`, and a running Job
-/// for it stops at its next Step. Its open Warnings close rather than vanish by cascade, so
-/// the UI hears of it.
+/// Narrows the Want's Scope to nothing. A Part with a live file is `available`, whatever
+/// the Scope said, as for a Title nobody asked for; any other Part is `skipped`, and a
+/// running Job for it stops at its next Step. Its open Warnings close.
 fn let_go(
     connection: &Connection,
     id: &WantId,
     title_id: &TitleId,
 ) -> Result<Vec<LoggedEvent>, StoreError> {
     let logged = warning::close_of_want(connection, id)?;
-    connection.execute("DELETE FROM want WHERE id = ?1", [id])?;
+    let mut want = read_want(connection, id)?;
+    let nothing = Scope::nothing();
+    want.selection = nothing.selection;
+    want.specials = nothing.specials;
+    want.future = Some(nothing.future);
+    write_want(connection, &want)?;
     for part in parts(connection, title_id)? {
         if part.state == PartState::Available {
             continue;
@@ -1993,8 +2040,9 @@ fn let_go(
     Ok(logged)
 }
 
-/// Withdraws a Want: it is deleted, nothing more is searched or fetched for it, a running
-/// Job stops, and what is in the Library stays.
+/// Withdraws a Want: it stays, reading Cancelled, nothing more is searched or fetched for
+/// it, a running Job stops, and what is in the Library stays. Asking again widens it back.
+/// One cancelled already logs nothing.
 pub fn cancel(
     connection: &mut Connection,
     bus: &EventBus,
@@ -2002,8 +2050,7 @@ pub fn cancel(
     by: &str,
 ) -> Result<Want, StoreError> {
     let transaction = connection.transaction()?;
-    let want = get(&transaction, id)?;
-    let logged = cancel_in(&transaction, &want, by)?;
+    let (want, logged) = cancel_in(&transaction, id, by)?;
     transaction.commit()?;
     publish(bus, logged);
     Ok(want)
@@ -2011,18 +2058,24 @@ pub fn cancel(
 
 pub(crate) fn cancel_in(
     connection: &Connection,
-    want: &Want,
+    id: &WantId,
     by: &str,
-) -> Result<Vec<LoggedEvent>, StoreError> {
-    let mut logged = vec![event_log::append(
+) -> Result<(Want, Vec<LoggedEvent>), StoreError> {
+    let before = get(connection, id)?;
+    if before.scope.is_empty() {
+        return Ok((before, Vec::new()));
+    }
+    let mut logged = let_go(connection, id, &before.title.id)?;
+    let want = get(connection, id)?;
+    logged.push(event_log::append(
         connection,
         &Event::WantCancelled {
             by: by.to_owned(),
             want: want.clone(),
         },
-    )?];
-    logged.extend(let_go(connection, &want.id, &want.title.id)?);
-    Ok(logged)
+    )?);
+    logged.extend(fulfil(connection, &want.title.id)?);
+    Ok((want, logged))
 }
 
 /// What [`set_title_in`] changes; `None` keeps it.
@@ -2053,7 +2106,11 @@ pub fn set_title_in(
         (None, None) => title.never_upgrade,
     };
     let profile_id = if never_upgrade {
-        if held_by(transaction, id, None)?.is_some() {
+        if held_by(transaction, id, None)?
+            .map(|want| read_want(transaction, &want))
+            .transpose()?
+            .is_some_and(|want| !want.scope().is_empty())
+        {
             return Err(StoreError::Conflict(format!(
                 "{} has a Want, which looks with its Profile; want_cancel it first",
                 title.name
@@ -2087,8 +2144,7 @@ pub fn remove_title(
 ) -> Result<(Title, Vec<LoggedEvent>), StoreError> {
     let mut logged = Vec::new();
     if let Some(want_id) = held_by(connection, id, None)? {
-        let want = get(connection, &want_id)?;
-        logged.extend(cancel_in(connection, &want, by)?);
+        logged.extend(cancel_in(connection, &want_id, by)?.1);
     }
     let mut title = read_title(connection, id)?;
     title.removed_at = title
@@ -2121,6 +2177,26 @@ pub fn get(connection: &Connection, id: &WantId) -> Result<Want, StoreError> {
     let record = read_want(connection, id)?;
     let title = read_title(connection, &record.title_id)?;
     record.into_want(connection, &title)
+}
+
+/// A Want deleted when fulfilled or cancelled, before Wants stayed, as its last
+/// `want_fulfilled` or `want_cancelled` left it: Events, Jobs and Warnings still name it.
+pub fn last_logged(connection: &Connection, id: &WantId) -> Result<Want, StoreError> {
+    let not_found = || StoreError::NotFound(format!("want {id}"));
+    let payload: String = connection
+        .query_row(
+            "SELECT payload FROM event WHERE name IN ('want_fulfilled', 'want_cancelled')
+                 AND json_extract(payload, '$.want.id') = ?1
+             ORDER BY seq DESC LIMIT 1",
+            [id],
+            |row| row.get(0),
+        )
+        .optional()?
+        .ok_or_else(not_found)?;
+    match crate::old_kinds::event(&payload)? {
+        Event::WantFulfilled { want, .. } | Event::WantCancelled { want, .. } => Ok(want),
+        _ => Err(not_found()),
+    }
 }
 
 bowerbird_core::text_enum! {
@@ -2179,10 +2255,24 @@ pub fn list(
     Ok((wants, total))
 }
 
-/// Every Want when `?1` is null, else those whose Title's name is like it.
-/// Its name fits `?1`, and it is not done (#1064: a filter shows done ones).
-const LISTED: &str = "(?1 IS NULL OR json_extract(title.body, '$.name') LIKE ?1 ESCAPE '\\')
-    AND json_extract(want.body, '$.done_at') IS NULL";
+/// A Want neither done nor cancelled (its Scope empty, as [`Scope::is_empty`]), read from
+/// `want.body`. A macro, not a const, so `concat!` can build on it.
+macro_rules! open_want {
+    () => {
+        "(json_extract(want.body, '$.done_at') IS NULL
+         AND NOT (coalesce(json_extract(want.body, '$.future'), 0) = 0
+             AND coalesce(json_array_length(want.body, '$.selection.seasons'), 1) = 0
+             AND coalesce(json_array_length(want.body, '$.selection.parts'), 1) = 0))"
+    };
+}
+pub(crate) use open_want;
+
+/// Its name fits `?1`, or `?1` is null, and it is open (#1064: a filter shows done and
+/// cancelled ones).
+const LISTED: &str = concat!(
+    "(?1 IS NULL OR json_extract(title.body, '$.name') LIKE ?1 ESCAPE '\\') AND ",
+    open_want!()
+);
 
 /// Coarse groups of the Part states `WantState::of` reads, enough for SQL; #1064 sorts by the
 /// full order. ReadOnly sorts by its Parts: SQL cannot see the Probe.
@@ -2275,15 +2365,6 @@ pub fn of_title(connection: &Connection, title_id: &TitleId) -> Result<Option<Wa
         Some(id) => Ok(Some(get(connection, &id)?)),
         None => Ok(None),
     }
-}
-
-/// Still a Want: a cancelled one is deleted, and a new one gets a new id.
-pub fn exists(connection: &Connection, id: &WantId) -> Result<bool, StoreError> {
-    Ok(connection.query_row(
-        "SELECT EXISTS (SELECT 1 FROM want WHERE id = ?1)",
-        [id],
-        |row| row.get(0),
-    )?)
 }
 
 /// A Title Bowerbird has, with its Want and whether the Library holds it.
@@ -2966,13 +3047,16 @@ fn part_counts(
     Ok(counts)
 }
 
-/// Unmatched Wants the worker tries on its own: not waiting for a pick, oldest first.
+/// Unmatched Wants the worker tries on its own: not waiting for a pick or cancelled, oldest first.
 pub fn to_match(connection: &Connection) -> Result<Vec<Want>, StoreError> {
     wants_where(
         connection,
-        "json_extract(want.body, '$.matched_at') IS NULL
-         AND json_extract(title.body, '$.needs_pick') = 0
-         ORDER BY want.id",
+        concat!(
+            "json_extract(want.body, '$.matched_at') IS NULL
+         AND json_extract(title.body, '$.needs_pick') = 0 AND ",
+            open_want!(),
+            " ORDER BY want.id"
+        ),
         [],
     )
 }
@@ -4286,7 +4370,7 @@ mod tests {
         let title = title(connection, &id).unwrap();
         let wanted = of_title(connection, &id)
             .unwrap()
-            .is_some_and(|want| want.state != WantState::Available);
+            .is_some_and(|want| !matches!(want.state, WantState::Available | WantState::Cancelled));
         let held = !title.removed
             && parts(connection, &id)
                 .unwrap()
@@ -4320,11 +4404,11 @@ mod tests {
             (Match, Wanted),
             (Place, Library),
             (Remove, Absent),
-            (Ask, Wanted),
-            (Match, Library),
-            (Remove, Absent),
-            (Ask, Wanted),
+            // The same Want, matched already: done at once with the file held.
+            (Ask, Library),
             (Cancel, Library),
+            (Remove, Absent),
+            (Ask, Library),
         ];
         let seen = with_store(move |connection| {
             let bus = EventBus::default();
@@ -4645,9 +4729,10 @@ mod tests {
             assert_eq!(
                 part(connection, &refreshed.added[0])?.state,
                 PartState::Skipped,
-                "no Want"
+                "cancelled"
             );
-            assert!(of_title(connection, &title_id)?.is_none());
+            let cancelled = of_title(connection, &title_id)?.expect("the Want stays");
+            assert_eq!(cancelled.state, WantState::Cancelled);
             Ok(())
         })
         .await;
@@ -5027,7 +5112,8 @@ mod tests {
 
             let cancelled = cancel(connection, &bus, &want.id, "local")?;
             assert_eq!(cancelled.id, want.id);
-            assert!(of_title(connection, &title_id)?.is_none());
+            assert_eq!(cancelled.state, WantState::Cancelled);
+            assert_eq!(cancelled.scope, Scope::nothing());
             assert_eq!(
                 states(connection, &title_id),
                 [
@@ -5038,10 +5124,23 @@ mod tests {
                 ],
                 "the file stays; the rest is no longer wanted, so a running Job stops"
             );
-            assert!(matches!(
-                cancel(connection, &bus, &want.id, "local"),
-                Err(StoreError::NotFound(_))
-            ));
+            let logged = event_names(connection).len();
+            assert_eq!(cancel(connection, &bus, &want.id, "local")?, cancelled);
+            assert_eq!(event_names(connection).len(), logged, "cancelled already");
+
+            let again = add(connection, &bus, show(chosen(&[2], &[], false)), "local")?;
+            assert_eq!(again.id, want.id);
+            assert_eq!(again.scope, chosen(&[2], &[], false));
+            assert_eq!(
+                states(connection, &title_id),
+                [
+                    (1, 1, PartState::Available),
+                    (1, 2, PartState::Skipped),
+                    (2, 1, PartState::Missing),
+                    (3, 1, PartState::Skipped)
+                ],
+                "asking again widens; a held Part stays"
+            );
             Ok(())
         })
         .await;
@@ -5277,10 +5376,15 @@ mod tests {
                 &testing::keep_nowhere(),
                 "local",
             )?;
-            assert!(matches!(
-                get(connection, &want.id),
-                Err(StoreError::NotFound(_))
-            ));
+            assert_eq!(get(connection, &want.id)?.state, WantState::Cancelled);
+            edit_want(connection, &want.id, |want| {
+                want.kept_at = Some("2026-01-01T00:00:00Z".into());
+            })?;
+            assert_eq!(
+                warning::ask_still_wanted(connection, &bus, TODAY, 180)?,
+                0,
+                "a cancelled Want is not asked about"
+            );
             let names = event_names(connection);
             for name in ["warning_raised", "warning_answered", "want_cancelled"] {
                 assert!(names.contains(&name.to_owned()), "{name}: {names:?}");

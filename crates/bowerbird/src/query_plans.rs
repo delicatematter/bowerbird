@@ -58,9 +58,9 @@ const LIBRARY: &[Walk] = &[
     walk_of("title", "SELECT title.id AS page_id FROM title"),
 ];
 
-/// The page and its count read `done_at` and the name from the bodies, so they walk every
-/// Want, done ones too: one per Title asked for. `match_at` reads the Wants not matched, in
-/// the match pacer's order.
+/// The page and its count read whether a Want is open and its name from the bodies, so they
+/// walk every Want, done and cancelled ones too: one per Title asked for. `match_at` reads
+/// the Wants not matched, in the match pacer's order.
 const WANTS: &[Walk] = &[
     walk_of(
         "want",

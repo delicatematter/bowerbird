@@ -730,8 +730,6 @@ export type JobSummary = {
    * may be gone since.
    */
   want_id: WantId | null;
-  /** `want_id` is still a Want: one cancelled since is gone. */
-  want_open: boolean;
 };
 
 /**
@@ -3812,13 +3810,13 @@ export type WantAddOutput = {
   /** RFC 3339, UTC. */
   added_at: string;
   /**
-   * For an open Want, what changed as its Events say it, e.g. `profile hd → 4k-preferred
+   * For a Want it had, what changed as its Events say it, e.g. `profile hd → 4k-preferred
    * · searching`; null when nothing did.
    */
   change: string | null;
   /**
-   * The Title had this Want open already: the call changed only what it named that
-   * differed.
+   * The Title had this Want already: the call widened it and changed only what it named
+   * that differed.
    */
   existed: boolean;
   id: WantId;
@@ -3930,7 +3928,7 @@ export type WarningAnswerOutput = {
   title_removed: boolean;
   /**
    * The Want the answer left its Parts under: `want` on a `file_gone` (a new Want, or the
-   * Title's open one), `keep` on a `still_wanted`. Null otherwise.
+   * Title's one widened), `keep` on a `still_wanted`. Null otherwise.
    */
   want_id: WantId | null;
   /** As it was before the answer closed it. */
@@ -4605,13 +4603,13 @@ export type WantAddInput = {
   /** The Title's name as you would search for it, e.g. "Dune". */
   name: string;
   /**
-   * Default: the caller's New Want Profile, which profile_list names; an open Want keeps
+   * Default: the caller's New Want Profile, which profile_list names; a Want keeps
    * its own. Naming one makes it the New Want Profile of the caller's user, if any.
    */
   profile_id?: ProfileId | null;
   /**
-   * Which Parts to get. Default: all, and Parts announced later too; an open Want keeps
-   * its own. A film takes only "all".
+   * Which Parts to get. Default: all, and Parts announced later too. A Title's Want widens
+   * to it; with none named it keeps its own unless cancelled. A film takes only "all".
    */
   scope?: ScopeInput | null;
   /**

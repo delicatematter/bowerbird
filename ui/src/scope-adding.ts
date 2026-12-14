@@ -25,8 +25,9 @@ export function scopeCounts(scope: Scope, episodes: (PartNumber & { held?: boole
 
 /**
  * The Scope that adds `target` (a season, or one episode of it) to a show's Parts not
- * skipped. want_add replaces the Scope and skips every Part outside it, files or not, so
- * what is held or wanted must be named too. A season goes whole, which takes its later
+ * skipped. want_add widens the Want's Scope to the union with this one, so naming what is
+ * held or wanted only makes the dialog count it (#1065 replaces this with clickable
+ * seasons). A season goes whole, which takes its later
  * episodes, only when it is the target, or was whole before and is not all in the Library:
  * a held season goes by its episodes, so the picker does not show it as asked for. Its
  * later episodes then join only through `future`. A season without `parts` is all skipped,

@@ -156,14 +156,21 @@ async fn a_show_becomes_a_part_per_episode_and_refresh_adds_new_ones() {
         json!({"title_id": title["id"], "added": [], "redated": [], "unlisted": []})
     );
 
-    // Wanted again after a cancel: the same Title, its finale still in the Library.
+    // Wanted again after a cancel: the same Want, matched, its finale still in the Library.
     call(&registry, "want_cancel", json!({"want_id": want["id"]})).await;
     let again = json!({"kind": "show", "name": "severance", "scope": {"future": false},
                        "profile_id": "1080p"});
     let readded = call(&registry, "want_add", again).await;
-    let matched = call(&registry, "want_match", json!({"want_id": readded["id"]})).await;
-    assert_eq!(matched["want"]["title"]["id"], title["id"]);
-    assert_eq!(part(&matched["parts"], 2, 10)["state"], "available");
+    assert_eq!(readded["id"], want["id"]);
+    assert_eq!(readded["matched"], true);
+    let got = call(&registry, "want_get", json!({"want_id": readded["id"]})).await;
+    let season_2 = got["seasons"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|group| group["season"] == 2)
+        .unwrap();
+    assert_eq!(part(&season_2["parts"], 2, 10)["state"], "available");
 }
 
 /// #864: `want_get` serves the Parts in the Want's Scope; `skipped: true` serves the rest.

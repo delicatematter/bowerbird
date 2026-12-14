@@ -7,20 +7,25 @@ use bowerbird_core::{Kind, PartState, WarningKind};
 use rusqlite::Connection;
 
 use crate::store::StoreError;
+use crate::want::open_want;
 
 /// Sets every gauge of this area; `now` is Unix seconds. Every state, kind and Kind gets
 /// a value, 0 included, so a series drops to 0 rather than going stale.
 pub fn set(connection: &Connection, now: i64) -> Result<(), StoreError> {
     let (unmatched, needs_pick, matched, oldest): (i64, i64, i64, Option<i64>) = connection
         .query_row(
-            "SELECT coalesce(sum(matched IS NULL AND needs_pick = 0), 0),
+            concat!(
+                "SELECT coalesce(sum(matched IS NULL AND needs_pick = 0), 0),
                  coalesce(sum(matched IS NULL AND needs_pick = 1), 0),
                  coalesce(sum(matched IS NOT NULL), 0), min(unixepoch(added_at))
              FROM (SELECT json_extract(want.body, '$.matched_at') AS matched,
                      json_extract(title.body, '$.needs_pick') AS needs_pick,
                      json_extract(want.body, '$.added_at') AS added_at
                  FROM want JOIN title ON title.id = want.title_id
-                 WHERE json_extract(want.body, '$.done_at') IS NULL)",
+                 WHERE ",
+                open_want!(),
+                ")"
+            ),
             [],
             |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
         )?;

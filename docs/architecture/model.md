@@ -30,19 +30,19 @@
 **Revisit if:** remade shows whose folders carry no year get merged.
 
 ### One Want per Title
-**Chose:** a `UNIQUE` `want.title_id`; `want_add` for a Title with a Want changes that Want's Scope (and the Title's Profile) instead of refusing. Match onto a Title that already has a Want is refused. Match applies the Want's Scope to every Part the Title already has.
+**Chose:** a `UNIQUE` `want.title_id`; `want_add` for a Title with a Want widens that Want's Scope to the union of the old and the asked (and changes the Title's Profile) instead of refusing, which reopens it when done or cancelled. Widening only moves Parts out of `skipped`. Match onto a Title that already has a Want is refused. Match applies the Want's Scope to every Part the Title already has.
 **Over:** several Wants whose Scopes add up per Part.
 **Because:** Part state, Scope included, is per Title (see "Scope is stored as Part states"). Adding up Scopes needs to know when each Part was announced to each Want. A Want not yet matched only shows to be the same at match (no ids, a misspelt name), so match refuses there and the reason waits for an agent.
 **Revisit if:** people want two Profiles for one film.
 
 ### New episodes join the one Want
-**Chose:** `future` is stored on the Want. A Want whose Scope may still grow (`Scope::closed`) stays while everything is held, and a refresh adds the new Parts to it. A Title with no Want takes no new Part. A done Want stays; a cancelled one is still deleted until #1061, and `want_cancelled` carries it as it was. The Profile stays on the Title. Jobs keep `title_id` and a nullable `want_id` with no foreign key, as history.
+**Chose:** `future` is stored on the Want. A Want whose Scope may still grow (`Scope::closed`) stays while everything is held, and a refresh adds the new Parts to it. A Title with no Want takes no new Part. A done Want stays, and so does a cancelled one: its Scope is empty (`Scope::nothing`), its held Parts stay `available` and the rest go `skipped`. A Want deleted before Wants stayed answers `want_get` from its last `want_fulfilled` or `want_cancelled`. The Profile stays on the Title. Jobs keep `title_id` and a nullable `want_id` with no foreign key, as history.
 **Over:** `follow` on the Title, with a fresh Want for each batch of new episodes.
 **Because:** the project (#1057): one show has one Want for life, so its Scope keeps what was asked, past seasons included, and its id stays.
 **Revisit if:** people want two Profiles for one show.
 
 ### Done is read; `done_at` marks it for SQL
-**Chose:** a Want reads Done from its Scope, Parts and the Title's `status` at read (`WantState::of`). `fulfil` sets `WantRecord.done_at`, logging `want_fulfilled`, and clears it, logging `want_changed` `reopened`. `want_list`, the `bowerbird_wants` gauges and retention filter on `done_at`, so they lag until the next `fulfil`. A Part the source dropped is a flag on the Part (`dropped`), set and cleared by each refresh.
+**Chose:** a Want reads Done from its Scope, Parts and the Title's `status` at read (`WantState::of`). `fulfil` sets `WantRecord.done_at`, logging `want_fulfilled`, and clears it, logging `want_changed` `reopened`. `want_list`, the `bowerbird_wants` gauges, retention, `still_wanted` and the match loop read open Wants (`open_want!`: no `done_at`, and a Scope that is not empty), so done ones lag until the next `fulfil`. A Part the source dropped is a flag on the Part (`dropped`), set and cleared by each refresh.
 **Over:** a stored state; marking a dropped Part `skipped`.
 **Because:** a stored state goes stale whenever a Part, the status or the Scope moves; a stale `done_at` only delays an Event and a list. `skipped` means outside the Scope, and the next `apply_scope` would move it back (#1045).
 **Revisit if:** something must act the moment a Want becomes done, outside the callers of `fulfil`.

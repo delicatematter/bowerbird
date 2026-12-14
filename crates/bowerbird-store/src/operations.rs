@@ -99,11 +99,11 @@ pub struct WantAddInput {
     /// whatever its name.
     #[serde(default)]
     pub ids: ExternalIds,
-    /// Which Parts to get. Default: all, and Parts announced later too; an open Want keeps
-    /// its own. A film takes only "all".
+    /// Which Parts to get. Default: all, and Parts announced later too. A Title's Want widens
+    /// to it; with none named it keeps its own unless cancelled. A film takes only "all".
     #[serde(default)]
     pub scope: Option<Scope>,
-    /// Default: the caller's New Want Profile, which profile_list names; an open Want keeps
+    /// Default: the caller's New Want Profile, which profile_list names; a Want keeps
     /// its own. Naming one makes it the New Want Profile of the caller's user, if any.
     #[serde(default)]
     pub profile_id: Option<ProfileId>,
@@ -122,10 +122,10 @@ pub struct WantAddInput {
 pub struct WantAddOutput {
     #[serde(flatten)]
     pub want: Want,
-    /// The Title had this Want open already: the call changed only what it named that
-    /// differed.
+    /// The Title had this Want already: the call widened it and changed only what it named
+    /// that differed.
     pub existed: bool,
-    /// For an open Want, what changed as its Events say it, e.g. `profile hd → 4k-preferred
+    /// For a Want it had, what changed as its Events say it, e.g. `profile hd → 4k-preferred
     /// · searching`; null when nothing did.
     pub change: Option<String>,
     /// Why no Job will search for it, as want_get says.
@@ -149,18 +149,17 @@ pub struct WantAdd {
 
 impl Operation for WantAdd {
     const NAME: &'static str = "want_add";
-    const DESCRIPTION: &'static str = "Ask for a Title. The Want lasts until everything it \
-        asks for is in the Library and its Scope cannot grow, then goes; the Title keeps its \
-        Profile. A show's episodes announced later join its Want when `future` is on. A \
+    const DESCRIPTION: &'static str = "Ask for a Title. A Title has one Want for life: it \
+        reads done once everything it asks for is in the Library and its Scope cannot grow, \
+        and stays. A show's episodes announced later join its Want when `future` is on. A \
         Title already known (adopted by a scan, removed, or wanted before) is reused. One \
-        with an open Want answers that Want with `existed` true, and changes only what the \
-        call names that differs, logged as its own operation would (`profile_id` as \
-        want_set, `scope` as want_rescope); `change` says what, null when nothing did, and \
-        then nothing is logged. Its files go to the Media path holding its \
+        with a Want answers that Want with `existed` true: `scope` widens it to the union of \
+        the two, which reopens a done or cancelled one (a cancelled one asked with no `scope` \
+        takes the default), logged as want_rescoped; `profile_id` changes its Profile as \
+        want_set does. `change` says what changed, null when nothing did, and then nothing is \
+        logged. Its files go to the Media path holding its \
         narrowest Tag unless media_path_id names another; nothing is added while that Media \
-        path is read-only (a conflict naming it and the next step). A Title holding \
-        everything asked for, under another Profile, is a conflict: title_set changes its \
-        Profile. It answers at once: a Title not matched yet carries only what was given, and \
+        path is read-only (a conflict naming it and the next step). It answers at once: a Title not matched yet carries only what was given, and \
         gets its year, ids and Parts with want_matched when the worker matches it, one Want a \
         minute, so Wants added together wait their turn: `match_at` says when its turn is \
         due. want_match matches one now. \
@@ -203,12 +202,12 @@ impl Operation for WantAdd {
             input.year,
             input.ids.clone(),
         );
-        let open = self
+        let named = self
             .store
-            .call(move |connection| want::open_want_of(connection, kind, &name, year, &ids))
+            .call(move |connection| want::want_of_named(connection, kind, &name, year, &ids))
             .await?;
         let picked = input.profile_id.clone();
-        let mut output = match open {
+        let mut output = match named {
             Some(want_id) => self.again(&context, want_id, input).await?,
             None => self.add(&context, input).await?,
         };
@@ -240,6 +239,19 @@ impl WantAdd {
         NotSearched::of((self.has_indexer)(), false)
     }
 
+    async fn new_want_profile(&self, context: &CallContext) -> Result<ProfileId, StoreError> {
+        let (new_want_profiles, profiles, caller) = (
+            self.new_want_profiles,
+            self.profiles.clone(),
+            context.caller.clone(),
+        );
+        self.store
+            .call(move |connection| {
+                want::new_want_profile(connection, new_want_profiles, &profiles, &caller)
+            })
+            .await
+    }
+
     async fn add(
         &self,
         context: &CallContext,
@@ -247,18 +259,7 @@ impl WantAdd {
     ) -> Result<WantAddOutput, OperationError> {
         let profile_id = match input.profile_id {
             Some(profile_id) => profile_id,
-            None => {
-                let (new_want_profiles, profiles, caller) = (
-                    self.new_want_profiles,
-                    self.profiles.clone(),
-                    context.caller.clone(),
-                );
-                self.store
-                    .call(move |connection| {
-                        want::new_want_profile(connection, new_want_profiles, &profiles, &caller)
-                    })
-                    .await?
-            }
+            None => self.new_want_profile(context).await?,
         };
         let picked = want::Picked {
             media_path_id: input.media_path_id,
@@ -278,7 +279,6 @@ impl WantAdd {
         let want = self
             .store
             .call(move |connection| {
-                want::refuse_held_in_full(connection, &new)?;
                 want::add_picked(connection, &bus, new, &picked, &unplaceable_of, &by)
             })
             .await?;
@@ -291,7 +291,8 @@ impl WantAdd {
         })
     }
 
-    /// The Title's open Want, changed only where the call names something else.
+    /// The Title's Want, widened to the Scope named and changed only where the call names
+    /// something else. A cancelled one with no Scope named takes the default.
     async fn again(
         &self,
         context: &CallContext,
@@ -318,28 +319,27 @@ impl WantAdd {
             })
             .await?;
         let mut said: Vec<String> = change.into_iter().collect();
-        if let Some(scope) = input.scope.filter(|scope| *scope != want.scope) {
+        let asked = match input.scope {
+            None if want.scope.is_empty() => Some(Scope::default()),
+            asked => asked,
+        };
+        if let Some(asked) = asked {
             let (bus, id, asker) = (self.bus.clone(), want_id.clone(), by.clone());
-            let rescoped = self
+            let widened = self
                 .store
                 .call(move |connection| {
-                    want::rescope(
-                        connection,
-                        &bus,
-                        &id,
-                        scope,
-                        &date::today(),
-                        want::Commit::Apply,
-                        &asker,
-                    )
+                    want::widen(connection, &bus, &id, &asked, &date::today(), &asker)
                 })
                 .await?;
-            said.extend(rescoped.change());
-            want = rescoped.want;
+            said.extend(widened.change());
+            want = widened.want;
         }
-        let new_profile = input
-            .profile_id
-            .filter(|to| want.title.profile_id.as_ref() != Some(to));
+        let new_profile = match input.profile_id {
+            Some(to) => Some(to).filter(|to| want.title.profile_id.as_ref() != Some(to)),
+            // A cancelled Want's Title may since have been set to never upgrade.
+            None if want.title.profile_id.is_none() => Some(self.new_want_profile(context).await?),
+            None => None,
+        };
         // A Scope with nothing missing fulfils the Want: its Title takes the Profile all the same.
         if let Some(profile_id) = new_profile {
             let (set, change) = (self.set_profile_of)(want.id.clone(), profile_id, by).await?;
@@ -449,8 +449,8 @@ pub struct WantList {
 impl Operation for WantList {
     const NAME: &'static str = "want_list";
     const DESCRIPTION: &'static str = "List the open Wants in `state` order (needs a pick, not matched, needs help, downloading, processing, searching, missing or read-only, not out yet), or only those \
-        whose name contains `name`: what is still missing or on its way. A done Want is \
-        left out and a cancelled one is gone; its Title stays in the Library. `needs_pick` marks one whose name fits several Titles: pass the \
+        whose name contains `name`: what is still missing or on its way. A done or \
+        cancelled Want is left out. `needs_pick` marks one whose name fits several Titles: pass the \
         chosen tmdb_id to want_match. `read_only` marks one whose Media path (`read_only_media_path`) is \
         read-only: no Job starts for it. \
         `missed` says why the last search of a missing film or episode took nothing, in words \
@@ -588,7 +588,7 @@ pub struct WantGet {
 
 impl Operation for WantGet {
     const NAME: &'static str = "want_get";
-    const DESCRIPTION: &'static str = "Get one open Want: its Title, Profile, Scope and \
+    const DESCRIPTION: &'static str = "Get one Want: its Title, Profile, Scope and \
         progress, with the Parts in its Scope (`skipped: true` adds the rest), each with its \
         release dates, `out_date` and `running_minutes`; the Want's `out_date` is the soonest of its Parts not out yet. `needs_pick`: its name fits several Titles; \
         match_attempt_list has them, want_match with a tmdb_id picks one. \
@@ -597,7 +597,9 @@ impl Operation for WantGet {
         how many distinct releases, why each group was ruled out, and the best that missed; \
         `lead` in a few words, `words` with the closest release and the indexers not searched. \
         `not_searched`: why no Job searches for it, as want_list says. \
-        `match_at` is when the worker's match of one not matched is due.";
+        `match_at` is when the worker's match of one not matched is due. A Want deleted when \
+        fulfilled or cancelled, before Wants stayed, answers as its last want_fulfilled or \
+        want_cancelled left it, with no `seasons`.";
     const READ_ONLY: bool = true;
     type Input = WantGetInput;
     type Output = WantGetOutput;
@@ -613,7 +615,15 @@ impl Operation for WantGet {
         let mut output = self
             .store
             .call(move |connection| {
-                let mut want = WantDetail::from(want::get(connection, &input.want_id)?);
+                let mut want = match want::get(connection, &input.want_id) {
+                    Err(StoreError::NotFound(_)) => {
+                        return Ok(WantGetOutput {
+                            want: WantDetail::from(want::last_logged(connection, &input.want_id)?),
+                            seasons: Vec::new(),
+                        });
+                    }
+                    got => WantDetail::from(got?),
+                };
                 want::with_searched_at(connection, &mut want)?;
                 want::with_missed(connection, std::slice::from_mut(&mut want))?;
                 want::with_collecting(connection, &priorities, std::slice::from_mut(&mut want))?;
@@ -741,9 +751,10 @@ pub struct WantCancel {
 
 impl Operation for WantCancel {
     const NAME: &'static str = "want_cancel";
-    const DESCRIPTION: &'static str = "Withdraw a Want: it is gone, a running Job stops at \
-        its next step, and a show's new episodes are no longer taken. Files already in the \
-        Library stay. Returns the Want as it was.";
+    const DESCRIPTION: &'static str = "Withdraw a Want: its Scope becomes empty and it reads \
+        cancelled, a running Job stops at its next step, and a show's new episodes are no \
+        longer taken. Files already in the Library stay. want_add for the Title widens it \
+        again. Returns the Want cancelled; one cancelled already logs nothing.";
     type Input = WantCancelInput;
     type Output = Want;
 
@@ -1041,45 +1052,5 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(&got, heat_warning);
-    }
-
-    /// It would end fulfilled having searched nothing (#640).
-    #[tokio::test]
-    async fn a_want_for_a_held_title_under_another_profile_is_refused() {
-        let dir = tempfile::tempdir().unwrap();
-        let store = testing::store(&dir);
-        store
-            .call(|c| {
-                let heat = |profile: &str| want::NewWant {
-                    kind: Kind::Film,
-                    name: "Heat".into(),
-                    year: Some(1995),
-                    ids: ExternalIds::default(),
-                    scope: Scope::default(),
-                    profile_id: ProfileId::new(profile),
-                };
-                let (id, _) =
-                    want::title_for(c, Kind::Film, "Heat", Some(1995), &ExternalIds::default())?
-                        .unwrap();
-                let change = want::TitleChange {
-                    profile_id: Some(ProfileId::new("hd")),
-                    ..want::TitleChange::default()
-                };
-                want::set_title_in(c, &id, &change)?;
-                let part = want::film_part(c, &id)?;
-                want::set_part_state(c, &part, PartState::Available)?;
-
-                assert!(want::refuse_held_in_full(c, &heat("hd")).is_ok(), "same");
-                let refused = want::refuse_held_in_full(c, &heat("4k")).unwrap_err();
-                assert!(
-                    matches!(&refused, StoreError::Conflict(m) if m.contains("title_set")),
-                    "{refused}"
-                );
-                want::set_part_state(c, &part, PartState::Missing)?;
-                assert!(want::refuse_held_in_full(c, &heat("4k")).is_ok(), "missing");
-                Ok(())
-            })
-            .await
-            .unwrap();
     }
 }

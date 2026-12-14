@@ -8,16 +8,18 @@ use rusqlite::Connection;
 use crate::event_log;
 use crate::retention_settings::RetentionSettings;
 use crate::store::{Store, StoreError};
+use crate::want::open_want;
 
 /// Rows one batch deletes at most.
 pub const BATCH: u32 = 500;
 
 /// Deletes up to `limit` Events logged before `before` (Unix seconds); returns how many.
 /// Keeps the newest Event, so the log's last id still answers a Live stream, and every
-/// Event a Sink has not passed, or that names a Want not done, a Warning or a Refusal's Job.
+/// Event a Sink has not passed, or that names an open Want, a Warning or a Refusal's Job.
 pub fn prune_events(connection: &Connection, before: i64, limit: u32) -> Result<u64, StoreError> {
     let deleted = connection.execute(
-        "DELETE FROM event WHERE seq IN (
+        concat!(
+            "DELETE FROM event WHERE seq IN (
              SELECT seq FROM event
              WHERE happened_at < strftime('%Y-%m-%dT%H:%M:%SZ', ?1, 'unixepoch')
                AND seq < (SELECT max(seq) FROM event)
@@ -27,29 +29,36 @@ pub fn prune_events(connection: &Connection, before: i64, limit: u32) -> Result<
                                   1e18)
                AND coalesce(json_extract(payload, '$.want.id'),
                             json_extract(payload, '$.want_id'), '')
-                   NOT IN (SELECT id FROM want WHERE json_extract(body, '$.done_at') IS NULL)
+                   NOT IN (SELECT id FROM want WHERE ",
+            open_want!(),
+            ")
                AND coalesce(json_extract(payload, '$.warning.id'), '')
                    NOT IN (SELECT id FROM warning)
                AND coalesce(json_extract(payload, '$.job_id'), '')
                    NOT IN (SELECT job_id FROM refusal)
-             ORDER BY happened_at LIMIT ?2)",
+             ORDER BY happened_at LIMIT ?2)"
+        ),
         (before, limit),
     )?;
     Ok(deleted as u64)
 }
 
 /// A finished Job nothing still needs, ended before `?1` (Unix seconds).
-const UNNEEDED_JOB: &str = "
+const UNNEEDED_JOB: &str = concat!(
+    "
     json_extract(job.body, '$.state') != 'running'
     AND json_extract(job.body, '$.seeding_since') IS NULL
     AND coalesce(json_array_length(job.body, '$.seeding_out'), 0) = 0
     AND json_extract(job.body, '$.updated_at') < strftime('%Y-%m-%dT%H:%M:%SZ', ?1, 'unixepoch')
-    AND job.title_id NOT IN (SELECT title_id FROM want WHERE json_extract(body, '$.done_at') IS NULL)
+    AND job.title_id NOT IN (SELECT title_id FROM want WHERE ",
+    open_want!(),
+    ")
     AND job.title_id NOT IN (SELECT title_id FROM warning WHERE title_id IS NOT NULL)
     -- A Refusal references its Job.
     AND job.id NOT IN (SELECT job_id FROM refusal)
     -- Its placing file may still be on disk; the row goes once the file does.
-    AND job.id NOT IN (SELECT job_id FROM placing)";
+    AND job.id NOT IN (SELECT job_id FROM placing)"
+);
 
 /// A step judging one Release from one Indexer: most of a Job's rows. The engine's
 /// `judged_step` writes it; this crate cannot see that.

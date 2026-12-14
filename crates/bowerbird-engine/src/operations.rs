@@ -1258,8 +1258,6 @@ pub struct JobSummary {
     /// Its newest step result other than the bare `needs help` marker: what an ended Job
     /// ended on, and why.
     pub last_step: Option<StepResult>,
-    /// `want_id` is still a Want: one cancelled since is gone.
-    pub want_open: bool,
     /// The chosen Release's Indexer.
     pub indexer_id: Option<IndexerId>,
     /// The chosen Release's whole size, when the Indexer said.
@@ -1333,10 +1331,6 @@ fn summarize(connection: &Connection, rows: Vec<JobRow>) -> Result<Vec<JobSummar
     } in rows
     {
         let title = title_of(connection, &mut titles, &job.title_id)?;
-        let want_open = match &job.want_id {
-            Some(id) => want::exists(connection, id)?,
-            None => false,
-        };
         let parser = bowerbird_parser::for_kind(title.kind);
         summaries.push(JobSummary {
             placed: placed(connection, &job)?,
@@ -1357,7 +1351,6 @@ fn summarize(connection: &Connection, rows: Vec<JobRow>) -> Result<Vec<JobSummar
             needs_help: job::left_needs_help(connection, &job.id)?,
             last_step: job::last_step(connection, &job.id)?,
             part_numbers: part_numbers(connection, &job.part_ids)?,
-            want_open,
             job,
             title,
         });

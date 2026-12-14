@@ -460,7 +460,7 @@ function JobRow({ job }: { job: JobSummary }) {
       <button type="button" className="job-head" onClick={() => setOpen(!open)} aria-expanded={open}>
         <span className={pillClass(tone)}>{word}</span>
         <span className="job-name">
-          <TitleName title={job.title} to={job.want_open && job.want_id ? `/wants/${job.want_id}` : undefined} />
+          <TitleName title={job.title} to={job.want_id ? `/wants/${job.want_id}` : undefined} />
           {job.part_numbers.length > 0 && <b> {episodesLabel(job.part_numbers)}</b>}
           {phrase && <span className="job-phrase"> · {phrase}</span>}
           {job.release_name && <code className="release muted">{job.release_name}</code>}

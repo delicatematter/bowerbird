@@ -1,18 +1,22 @@
-//! A repeated `want_add` changes only what it names (#860).
+//! A repeated `want_add` widens the Title's one Want and changes only what it names (#860,
+//! #1061).
 #![allow(clippy::unwrap_used, reason = "tests")]
 
 mod common;
 
-use bowerbird_core::{CallContext, Caller, Registry};
-use bowerbird_engine::Plugins;
+use bowerbird_core::id::{PartId, WantId};
+use bowerbird_core::plugin::{PartMetadata, ReleaseDates, ShowStatus, TitleMetadata};
+use bowerbird_core::{CallContext, Caller, ExternalIds, Kind, Registry, date};
+use bowerbird_engine::{Engine, Plugins};
 use bowerbird_rules::Profiles;
+use bowerbird_store::want;
 use common::World;
 use serde_json::{Value, json};
 
 fn profiles() -> Profiles {
     common::profiles(json!({
         "hd": {"levels": [{"resolution": "1080p"}]},
-        "uhd": {"levels": [{"resolution": "2160p"}]},
+        "uhd": {"levels": [{"resolution": "2160p"}, {"resolution": "1080p"}]},
     }))
 }
 
@@ -131,4 +135,231 @@ async fn a_removed_kind_is_refused() {
         .await
         .unwrap_err();
     assert_eq!(error.kind, bowerbird_core::ErrorKind::InvalidInput);
+}
+
+async fn try_call(
+    registry: &Registry,
+    name: &str,
+    input: Value,
+) -> Result<Value, bowerbird_core::OperationError> {
+    let caller = Caller::User(bowerbird_core::id::UserId::generate());
+    registry.call(CallContext { caller }, name, input).await
+}
+
+const HARBOUR_LIGHTS: &str = "Harbour Lights";
+
+fn harbour_lights(scope: Value, profile_id: &str) -> Value {
+    json!({"kind": "show", "name": HARBOUR_LIGHTS, "year": 2023, "scope": scope,
+           "profile_id": profile_id})
+}
+
+fn seasons(seasons: &[u32]) -> Value {
+    json!({"selection": {"seasons": seasons, "parts": []}, "future": false})
+}
+
+/// A running show with two aired seasons of one episode each.
+fn listed() -> TitleMetadata {
+    let episode = |season| PartMetadata {
+        season: Some(season),
+        number: Some(1),
+        release_dates: ReleaseDates {
+            air: Some("2024-03-01".into()),
+            ..ReleaseDates::default()
+        },
+        ..PartMetadata::default()
+    };
+    TitleMetadata {
+        kind: Kind::Show,
+        status: Some(ShowStatus::Continuing),
+        name: HARBOUR_LIGHTS.into(),
+        year: Some(2023),
+        ids: ExternalIds {
+            tmdb_id: Some(900_001),
+            ..ExternalIds::default()
+        },
+        parts: vec![episode(1), episode(2)],
+        poster: None,
+        aliases: Vec::new(),
+        original_name: None,
+        overview: None,
+        facts: Default::default(),
+    }
+}
+
+/// Over `hd` (1080p) and `uhd` (2160p, then 1080p), with the engine's operations.
+fn shows(world: &World) -> (Engine, Registry) {
+    let engine = world.engine(
+        world.settings(),
+        Plugins {
+            profiles: profiles(),
+            ..world.plugins()
+        },
+    );
+    let registry = world.registry_with(&profiles(), &engine);
+    (engine, registry)
+}
+
+/// Season 1 asked for at `hd`, matched, and held at 1080p: done, since season 2 is listed.
+async fn done_season_1(world: &World, registry: &Registry) -> Value {
+    let added = call(registry, "want_add", harbour_lights(seasons(&[1]), "hd")).await;
+    let (bus, id) = (
+        world.bus.clone(),
+        serde_json::from_value::<WantId>(added["id"].clone()).unwrap(),
+    );
+    let held = world.path("films/Harbour Lights/S01E01.mkv");
+    std::fs::create_dir_all(held.parent().unwrap()).unwrap();
+    std::fs::write(&held, b"").unwrap();
+    world
+        .store
+        .call(move |c| {
+            let want = want::match_title(c, &bus, &id, &listed(), None, &date::today(), None)?;
+            let s01e01: PartId = want::parts(c, &want.title.id)?[0].id.clone();
+            want::set_part_state(c, &s01e01, bowerbird_core::PartState::Available)?;
+            let quality = json!({"source": "web_dl", "resolution": "1080p"}).to_string();
+            let path = "Harbour Lights/S01E01.mkv";
+            common::hold(c, &s01e01, "films", path, 2_000_000_000, &quality)?;
+            want::fulfil_all(c, &bus)?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+    let got = call(registry, "want_get", json!({"want_id": added["id"]})).await;
+    assert_eq!(got["want"]["state"], "available", "{got}");
+    got["want"].clone()
+}
+
+#[tokio::test]
+async fn asking_for_another_season_widens_the_done_want_and_reopens_it() {
+    let world = World::new();
+    let (_engine, registry) = shows(&world);
+    let done = done_season_1(&world, &registry).await;
+
+    let widened = call(&registry, "want_add", harbour_lights(seasons(&[2]), "hd")).await;
+    assert_eq!(widened["id"], done["id"]);
+    assert_eq!(widened["existed"], true);
+    assert_eq!(widened["scope"], seasons(&[1, 2]), "{widened}");
+    assert_eq!(widened["state"], "missing");
+}
+
+#[tokio::test]
+async fn asking_with_another_profile_wants_better_than_the_held_file() {
+    let world = World::new();
+    let (_engine, registry) = shows(&world);
+    let done = done_season_1(&world, &registry).await;
+    let better = || async {
+        let listed = call(&registry, "title_list", json!({"wants_better": true})).await;
+        listed["total"].clone()
+    };
+    assert_eq!(better().await, 0, "1080p is hd's top");
+
+    let mut uhd = harbour_lights(Value::Null, "uhd");
+    uhd.as_object_mut().unwrap().remove("scope");
+    let changed = call(&registry, "want_add", uhd).await;
+    assert_eq!(changed["id"], done["id"]);
+    assert_eq!(changed["title"]["profile_id"], "uhd");
+    assert_eq!(
+        changed["scope"], done["scope"],
+        "no scope named, none changed"
+    );
+    assert_eq!(better().await, 1, "1080p is below uhd");
+}
+
+#[tokio::test]
+async fn asking_after_a_cancel_widens_the_same_want_back() {
+    let world = World::new();
+    let (_engine, registry) = shows(&world);
+    let done = done_season_1(&world, &registry).await;
+
+    let cancelled = call(&registry, "want_cancel", json!({"want_id": done["id"]})).await;
+    assert_eq!(cancelled["state"], "cancelled");
+    assert_eq!(cancelled["scope"], seasons(&[]));
+    let listed = call(&registry, "want_list", json!({})).await;
+    assert_eq!(listed["total"], 0, "a cancelled Want is not listed");
+
+    let again = call(&registry, "want_add", harbour_lights(seasons(&[2]), "hd")).await;
+    assert_eq!(again["id"], done["id"]);
+    assert_eq!(again["scope"], seasons(&[2]), "as asked");
+    assert_eq!(again["state"], "missing");
+}
+
+#[tokio::test]
+async fn a_cancelled_film_asked_again_takes_the_default_scope() {
+    let world = World::new();
+    let registry = world.registry(&profiles());
+    let dune = json!({"kind": "film", "name": "Dune", "year": 2021, "profile_id": "hd"});
+    let added = call(&registry, "want_add", dune.clone()).await;
+    let cancelled = call(&registry, "want_cancel", json!({"want_id": added["id"]})).await;
+    assert_eq!(cancelled["state"], "cancelled", "not Not matched");
+    let again = call(&registry, "want_add", dune).await;
+    assert_eq!(again["id"], added["id"]);
+    assert_eq!(again["scope"]["selection"], "all");
+    assert_eq!(again["state"], "not_matched");
+}
+
+/// A Want deleted when cancelled, before Wants stayed, reads as its last snapshot.
+#[tokio::test]
+async fn want_get_of_a_deleted_want_answers_its_last_snapshot() {
+    let world = World::new();
+    let registry = world.registry(&profiles());
+    let dune = json!({"kind": "film", "name": "Dune", "year": 2021, "profile_id": "hd"});
+    let added = call(&registry, "want_add", dune).await;
+    call(&registry, "want_cancel", json!({"want_id": added["id"]})).await;
+    let id = serde_json::from_value::<WantId>(added["id"].clone()).unwrap();
+    world
+        .store
+        .call(move |c| {
+            c.execute("DELETE FROM want WHERE id = ?1", [&id])?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+
+    let got = call(&registry, "want_get", json!({"want_id": added["id"]})).await;
+    assert_eq!(got["want"]["id"], added["id"]);
+    assert_eq!(got["want"]["title"]["id"], added["title"]["id"]);
+    assert_eq!(got["want"]["state"], "cancelled");
+    assert_eq!(got["seasons"], json!([]));
+    let never = try_call(
+        &registry,
+        "want_get",
+        json!({"want_id": WantId::generate()}),
+    )
+    .await;
+    assert_eq!(never.unwrap_err().kind, bowerbird_core::ErrorKind::NotFound);
+}
+
+#[tokio::test]
+async fn title_set_refuses_a_profile_for_a_title_with_no_want() {
+    let world = World::new();
+    let (_engine, registry) = shows(&world);
+    let title_id = world
+        .store
+        .call(|c| {
+            let heat = want::title_for(c, Kind::Film, "Heat", Some(1995), &ExternalIds::default());
+            Ok(heat?.unwrap().0)
+        })
+        .await
+        .unwrap();
+    let set = json!({"title_id": title_id, "profile_id": "hd"});
+    let refused = try_call(&registry, "title_set", set).await.unwrap_err();
+    assert_eq!(refused.kind, bowerbird_core::ErrorKind::Conflict);
+    assert!(refused.message.contains("want_add"), "{}", refused.message);
+}
+
+#[tokio::test]
+async fn asking_again_for_a_removed_title_brings_it_back() {
+    let world = World::new();
+    let (_engine, registry) = shows(&world);
+    let heat = json!({"kind": "film", "name": "Heat", "year": 1995, "profile_id": "hd"});
+    let added = call(&registry, "want_add", heat.clone()).await;
+    let title_id = added["title"]["id"].clone();
+    call(&registry, "title_remove", json!({"title_id": title_id})).await;
+    let removed = call(&registry, "title_get", json!({"title_id": title_id})).await;
+    assert_eq!(removed["title"]["removed"], true, "{removed}");
+    let again = call(&registry, "want_add", heat).await;
+    assert_eq!(again["id"], added["id"]);
+    let state = again["state"].as_str().unwrap();
+    assert!(["missing", "not_matched"].contains(&state), "{again}");
+    let got = call(&registry, "title_get", json!({"title_id": title_id})).await;
+    assert_eq!(got["title"]["removed"], false, "{got}");
 }

@@ -1788,6 +1788,18 @@ impl Engine {
     ) -> Result<(Title, Changed), OperationError> {
         if let Some(profile_id) = &change.profile_id {
             bowerbird_store::check_profile(&self.inner.plugins.profiles, profile_id)?;
+            // The Profile is the Want's: only a Want looks for better.
+            let id = title_id.clone();
+            self.inner
+                .store
+                .call(move |c| match want::of_title(c, &id)? {
+                    Some(_) => Ok(()),
+                    None => Err(StoreError::Conflict(format!(
+                        "{} has no Want: ask for it with want_add",
+                        want::title(c, &id)?.name
+                    ))),
+                })
+                .await?;
         }
         loop {
             let set = self.try_set_title(title_id.clone(), change.clone(), by.clone());

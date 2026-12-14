@@ -1549,6 +1549,69 @@ async fn a_show_is_done_once_it_ends_and_reopens_when_it_returns() {
     );
 }
 
+/// #1061: cancelling while S03E01 downloads stops its Job; the held episodes stay and the
+/// same Want reads Cancelled. One episode a season, so each is its own search.
+#[tokio::test(start_paused = true)]
+async fn a_cancel_stops_the_download_and_keeps_the_held_files() {
+    let three = [(1, 1, AIRED), (2, 1, AIRED), (3, 1, AIRED)];
+    let life = ShowLife::new(
+        &[
+            "Night.Ferry.S01E01.720p.WEB-DL-GROUP",
+            "Night.Ferry.S02E01.720p.WEB-DL-GROUP",
+            "Night.Ferry.S03E01.720p.WEB-DL-GROUP",
+        ],
+        show_source(NIGHT_FERRY, ShowStatus::Continuing, &three),
+    )
+    .await;
+    let engine = life.engine(show_source(NIGHT_FERRY, ShowStatus::Continuing, &three));
+    engine.tick().await.unwrap();
+    let mut s03 = None;
+    for (n, added) in life.h.client.added().iter().enumerate() {
+        let id = ClientDownloadId::new(format!("fake-{}", n + 1));
+        if added.name.contains("S03E01") {
+            s03 = Some(id);
+            continue;
+        }
+        let file = format!("/downloads/{0}/{0}.mkv", added.name);
+        life.h.client.complete(
+            &id,
+            vec![DownloadFile {
+                path: PathBuf::from(file),
+                bytes: 1000,
+            }],
+        );
+    }
+    engine.tick().await.unwrap();
+    assert_eq!(
+        life.parts().await,
+        [
+            (1, 1, PartState::Available),
+            (2, 1, PartState::Available),
+            (3, 1, PartState::Downloading)
+        ]
+    );
+
+    let (bus, want_id) = (life.h.bus.clone(), life.want.id.clone());
+    life.h
+        .store
+        .call(move |c| want::cancel(c, &bus, &want_id, "local"))
+        .await
+        .unwrap();
+    engine.tick().await.unwrap();
+    assert_eq!(life.h.client.removed(), [s03.unwrap()], "its Job stopped");
+    assert_eq!(
+        life.parts().await,
+        [
+            (1, 1, PartState::Available),
+            (2, 1, PartState::Available),
+            (3, 1, PartState::Skipped)
+        ],
+        "the held files stay"
+    );
+    assert_eq!(life.state().await, WantState::Cancelled);
+    assert_eq!(life.events("want_cancelled").await, 1);
+}
+
 /// #1045: an ended show whose source drops an episode with no file, and lists one with no
 /// date, is Done once every other episode is held; the dropped one is not searched again.
 #[tokio::test(start_paused = true)]
@@ -2340,9 +2403,9 @@ async fn with_no_indexer_operations_say_why_nothing_is_searched() {
     }
 }
 
-/// #549: `job_list` says why a failed Job ended, and links its Want only while it is open.
+/// #549: `job_list` says why a failed Job ended.
 #[tokio::test]
-async fn job_list_says_why_a_job_failed_and_whether_its_want_is_open() {
+async fn job_list_says_why_a_job_failed() {
     let h = harness(false);
     let engine = h.engine_with(
         h.settings.clone(),
@@ -2371,15 +2434,6 @@ async fn job_list_says_why_a_job_failed_and_whether_its_want_is_open() {
     assert_eq!(job["state"], "failed", "{job}");
     assert_eq!(job["last_step"]["reason"], "No Indexer", "{job}");
     assert_eq!(job["last_step"]["detail"]["name"], "missed", "{job}");
-    assert_eq!(job["want_open"], true, "{job}");
-
-    let bus = h.bus.clone();
-    h.store
-        .call(move |connection| want::cancel(connection, &bus, &want_id, "local"))
-        .await
-        .unwrap();
-    let job = list().await;
-    assert_eq!(job["want_open"], false, "{job}");
 }
 
 /// `download_list` names the Title holding each Download and when a placed one began

@@ -78,11 +78,12 @@ Columns: the term as prose uses it, the Rust type, and the `snake_case` form for
 
 ## Want lifecycle
 
-A Want has no state column. It stays once done, and only a cancel deletes it (#1061). Done is read (`WantState::of`).
+A Want has no state column and is never deleted. Done and Cancelled are read (`WantState::of`).
 
 | Step | Meaning |
 |---|---|
 | Ask | `want_add`, Event `want_added`. One Want per Title. |
+| Widen | `want::widen`, `Scope::widened`: asking again for a Title with a Want makes its Scope the union of the old and the asked, which reopens it. |
 | Matched | `Want::matched`: a Metadata source confirmed the Title and added its Parts. |
 | Needs a pick | `Title::needs_pick`: several of the source's Titles fit its name and the source's first does not settle it; an id resolves it. |
 | Namesakes | `Title::namesakes`, `Namesakes`: where the source placed the Title among those sharing its Kind, name and year. Any but the first gets its id in a folder Bowerbird makes. |
@@ -90,7 +91,8 @@ A Want has no state column. It stays once done, and only a cancel deletes it (#1
 | State | `WantState`: the one word a Want reads as; see Want states. |
 | New Want Profile | `UserRecord.new_want_profile_id`, `want::NewWantProfiles`: a user's Profile for a new Want, the one their last `want_add` named, else `4k-preferred`. |
 | Fulfilled | Done (`WantProgress::done`, state In library): a state, not a deletion. `fulfil` sets `WantRecord.done_at` and logs Event `want_fulfilled` once each time, and `want_changed` `reopened` when it stops being done. |
-| Cancel | `want_cancel`, Event `want_cancelled`: the Want is deleted (#1061: it stays, Cancelled). |
+| Cancel | `want_cancel`, Event `want_cancelled`: the Scope becomes empty (`Scope::nothing`) and the Want reads Cancelled. Asking again widens it back. |
+| Open | `open_want!`: neither done (`done_at`) nor cancelled (Scope empty); what want_list, the bowerbird_wants gauges, retention, still_wanted and the match loop read. |
 
 ## Matching
 

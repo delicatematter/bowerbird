@@ -12,6 +12,8 @@ export function ProfileSelect(props: {
   onChange: (profileId: string) => void;
   /** Offers "never upgrade", for a Title. */
   never?: boolean;
+  /** Offers no other Profile than `value`. */
+  fixed?: boolean;
   disabled?: boolean;
   id?: string;
   label?: string;
@@ -21,7 +23,7 @@ export function ProfileSelect(props: {
   /** A film's running time: its Levels read in GB. */
   minutes?: number | null;
 }) {
-  const { value, onChange, never, disabled, id, label = "Profile", describedBy, beside, minutes } = props;
+  const { value, onChange, never, fixed, disabled, id, label = "Profile", describedBy, beside, minutes } = props;
   const choices = useChoices();
   if (choices.status === "loading") return <Loading />;
   if (choices.status === "failed") return <ErrorBox error={choices.error} />;
@@ -33,7 +35,7 @@ export function ProfileSelect(props: {
       <span className="profile-pick-line">
         <select id={id} aria-label={label} aria-describedby={describedBy} value={value} disabled={disabled} onChange={(e) => onChange(e.target.value)}>
           {value === "" && <option value="">No Profile</option>}
-          {profiles.map((p) => (
+          {profiles.filter((p) => !fixed || p.id === value).map((p) => (
             <option key={p.id} value={p.id}>
               {p.id}
             </option>
@@ -48,10 +50,11 @@ export function ProfileSelect(props: {
   );
 }
 
-/** A Profile saved as soon as it is picked; `current` null is "never upgrade". */
+/** A Profile saved as soon as it is picked; `current` null is "never upgrade". Without
+ * `onChoose`, only "never upgrade" can be picked. */
 export function ProfileSetting(props: {
   current: string | null;
-  onChoose: (profileId: string) => Promise<unknown>;
+  onChoose?: (profileId: string) => Promise<unknown>;
   onNever?: () => Promise<unknown>;
   beside?: ReactNode;
   minutes?: number | null;
@@ -64,11 +67,11 @@ export function ProfileSetting(props: {
   useEffect(() => setPicked(undefined), [current, action.error]);
   const choose = (id: string) => {
     setPicked(id);
-    action.run(() => (id === NEVER && onNever ? onNever() : onChoose(id)));
+    action.run(() => (id === NEVER && onNever ? onNever() : (onChoose?.(id) ?? Promise.resolve())));
   };
   return (
     <>
-      <ProfileSelect value={picked ?? current} onChange={choose} never={!!onNever} disabled={action.pending} beside={beside} minutes={minutes} />
+      <ProfileSelect value={picked ?? current} onChange={choose} never={!!onNever} fixed={!onChoose} disabled={action.pending} beside={beside} minutes={minutes} />
       {action.error && <ErrorBox error={action.error} />}
     </>
   );

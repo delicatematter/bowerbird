@@ -302,6 +302,50 @@ impl Scope {
                 if seasons.is_empty() && parts.is_empty())
     }
 
+    /// The Scope a cancelled Want has.
+    pub fn nothing() -> Self {
+        Self {
+            selection: Selection::Chosen {
+                seasons: BTreeSet::new(),
+                parts: BTreeSet::new(),
+            },
+            future: false,
+            specials: false,
+        }
+    }
+
+    /// The union of this and `asked`: what asking again for a Title makes its Want. `all`
+    /// absorbs any choice; a chosen special turns `specials` on, since `all` would drop it.
+    pub fn widened(&self, asked: &Scope) -> Self {
+        let selection = match (&self.selection, &asked.selection) {
+            (Selection::All, _) | (_, Selection::All) => Selection::All,
+            (
+                Selection::Chosen { seasons, parts },
+                Selection::Chosen {
+                    seasons: more_seasons,
+                    parts: more_parts,
+                },
+            ) => Selection::Chosen {
+                seasons: seasons.union(more_seasons).copied().collect(),
+                parts: parts.union(more_parts).copied().collect(),
+            },
+        };
+        let special = |scope: &Scope| match &scope.selection {
+            Selection::All => false,
+            Selection::Chosen { seasons, parts } => {
+                seasons.contains(&0) || parts.iter().any(|part| part.season == 0)
+            }
+        };
+        let specials = self.specials
+            || asked.specials
+            || (selection == Selection::All && (special(self) || special(asked)));
+        Self {
+            selection,
+            future: self.future || asked.future,
+            specials,
+        }
+    }
+
     /// Nothing more can come into it, given the show's `status` (unknown counts as running)
     /// and the Parts the source lists. A chosen season closes once the show has ended or a
     /// later season is listed, dated or not; season 0 only when the show ends, since
@@ -510,7 +554,7 @@ text_enum! {
         MayReturn = "may_return",
         /// Done: stored `want_fulfilled` snapshots hold this word.
         Available = "available",
-        /// Its Scope is empty.
+        /// Its Scope is empty: read before every other.
         Cancelled = "cancelled",
     }
 }
@@ -522,6 +566,8 @@ impl WantState {
         let (f, p) = (facts, progress);
         let to_search = p.choosing + p.searching + p.missing + p.wants_better > 0;
         let first = [
+            // Nothing is in an empty Scope: no other row applies.
+            (f.cancelled, Self::Cancelled),
             (f.needs_pick, Self::NeedsPick),
             (!f.matched, Self::NotMatched),
             (p.needs_help > 0, Self::NeedsHelp),
@@ -541,12 +587,11 @@ impl WantState {
             (p.missing > 0, Self::Missing),
             (p.unreleased > 0, Self::Unreleased),
             (!f.closed, Self::MayReturn),
-            (!f.cancelled, Self::Available),
         ];
         first
             .into_iter()
             .find_map(|(holds, state)| holds.then_some(state))
-            .unwrap_or(Self::Cancelled)
+            .unwrap_or(Self::Available)
     }
 
     /// What it reads as once its Title's Media path turns out read-only: a word for something
@@ -1033,6 +1078,40 @@ mod tests {
         );
         assert!(!chosen(&[], &[], true).is_empty(), "new episodes only");
         assert!(!chosen(&[1], &[], false).is_empty());
+        assert!(Scope::nothing().is_empty());
+        let unmatched = WantFacts {
+            cancelled: true,
+            ..WantFacts::default()
+        };
+        assert_eq!(
+            WantState::of(&unmatched, &WantProgress::default()),
+            WantState::Cancelled,
+            "not Not matched"
+        );
+    }
+
+    #[test]
+    fn widening_takes_the_union() {
+        let one = chosen(&[1], &[(3, 2)], false);
+        assert_eq!(
+            one.widened(&chosen(&[2], &[(3, 4)], true)),
+            chosen(&[1, 2], &[(3, 2), (3, 4)], true)
+        );
+        assert_eq!(Scope::nothing().widened(&one), one, "asked after cancel");
+        assert_eq!(one.widened(&Scope::nothing()), one);
+        let all = Scope {
+            future: false,
+            ..Scope::default()
+        };
+        assert_eq!(one.widened(&all), all, "all absorbs a choice");
+        assert_eq!(
+            all.widened(&chosen(&[0], &[], false)),
+            Scope {
+                specials: true,
+                ..all.clone()
+            },
+            "a chosen special stays in"
+        );
     }
 
     #[test]

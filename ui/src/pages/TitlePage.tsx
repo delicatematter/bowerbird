@@ -568,7 +568,7 @@ function Facts(props: {
       <dd>
         <ProfileSetting
           current={title.never_upgrade ? null : (title.profile_id ?? "")}
-          onChoose={(profile_id) => call<TitleSetOutput>("title_set", { title_id: title.id, profile_id })}
+          onChoose={want ? (profile_id) => call<TitleSetOutput>("title_set", { title_id: title.id, profile_id }) : undefined}
           onNever={() => call<TitleSetOutput>("title_set", { title_id: title.id, never_upgrade: true })}
           minutes={part?.running_minutes}
           beside={held && <UpgradePill file={held} profiled={!title.never_upgrade && title.profile_id != null} />}

@@ -25,6 +25,7 @@ use crate::event_log;
 use crate::record;
 use crate::store::StoreError;
 use crate::want;
+use crate::want::open_want;
 
 /// What a Warning is about: one of these, by kind.
 #[derive(Debug, Clone)]
@@ -670,8 +671,7 @@ pub fn answer(
             want_id = Some(kept.clone());
         }
         (WarningKind::StillWanted, WarningAnswer::Cancel, Some(cancelled)) => {
-            let want = want::get(&transaction, cancelled)?;
-            logged.extend(want::cancel_in(&transaction, &want, by)?);
+            logged.extend(want::cancel_in(&transaction, cancelled, by)?.1);
         }
         (WarningKind::ReadOnly, WarningAnswer::Keep, _) => {
             if let Some(media_path_id) = &warning.media_path_id {
@@ -730,15 +730,15 @@ pub struct Answered {
     /// As it was before the answer closed it.
     pub warning: Warning,
     /// The Want the answer left its Parts under: `want` on a `file_gone` (a new Want, or the
-    /// Title's open one), `keep` on a `still_wanted`. Null otherwise.
+    /// Title's one widened), `keep` on a `still_wanted`. Null otherwise.
     pub want_id: Option<WantId>,
     /// `remove` on a `file_gone` took the Title out of the Library; false when other files of
     /// it on disk kept it there.
     pub title_removed: bool,
 }
 
-/// The gone Parts are wanted again, into the Media path their files were in: `missing`, under
-/// the Title's Want, or a new Want for just them with the Title's Profile (or
+/// The gone Parts are wanted again, into the Media path their files were in: `missing`, the
+/// Title's Want widened to them, or a new Want for just them, with the Title's Profile (or
 /// `profile_id`). Refused when that Media path is read-only.
 fn want_again(
     connection: &Connection,
@@ -761,9 +761,6 @@ fn want_again(
         if want::part(connection, &part.id)?.state == PartState::Skipped {
             want::set_part_state(connection, &part.id, PartState::Missing)?;
         }
-    }
-    if let Some(want) = want::of_title(connection, &title.id)? {
-        return Ok((want.id, Vec::new()));
     }
     let Some(profile_id) = profile_id.or_else(|| title.profile_id.clone()) else {
         return Err(StoreError::Conflict(format!(
@@ -861,14 +858,16 @@ pub fn ask_still_wanted(
     let cutoff = today - i64::from(after_days);
     let transaction = connection.transaction()?;
     let candidates: Vec<(WantId, String, Option<String>)> = {
-        let mut statement = transaction.prepare(
+        let mut statement = transaction.prepare(concat!(
             "SELECT id, json_extract(body, '$.matched_at'), json_extract(body, '$.kept_at')
              FROM want WHERE json_extract(body, '$.matched_at') IS NOT NULL
-             AND json_extract(body, '$.done_at') IS NULL
+             AND ",
+            open_want!(),
+            "
              AND NOT EXISTS (SELECT 1 FROM warning WHERE warning.want_id = want.id
                  AND json_extract(warning.body, '$.kind') = ?1)
-             ORDER BY id",
-        )?;
+             ORDER BY id"
+        ))?;
         let rows = statement.query_map([WarningKind::StillWanted.as_str()], |row| {
             Ok((row.get(0)?, row.get(1)?, row.get(2)?))
         })?;

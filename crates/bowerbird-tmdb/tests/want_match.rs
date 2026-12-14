@@ -131,23 +131,20 @@ async fn a_pending_want_becomes_a_title_with_one_part() {
     let again = call(&registry, "want_match", json!({"want_id": want["id"]})).await;
     assert_eq!(again, Err(ErrorKind::Conflict));
 
-    // Asking again changes the open Want: one per Title. Once it is cancelled, a new one
-    // shares its Title and is matched by its id.
+    // Asking again widens the one Want, cancelled too: it stays matched.
     let same = call(&registry, "want_add", add.clone()).await.unwrap();
     assert_eq!(same["id"], want["id"]);
     call(&registry, "want_cancel", json!({"want_id": want["id"]}))
         .await
         .unwrap();
     let second = call(&registry, "want_add", add).await.unwrap();
+    assert_eq!(second["id"], want["id"]);
     assert_eq!(second["title"]["id"], title["id"]);
-    let rematched = call(&registry, "want_match", json!({"want_id": second["id"]}))
-        .await
-        .unwrap();
-    assert_eq!(rematched["parts"].as_array().map(Vec::len), Some(1));
+    assert_eq!(second["state"], "missing");
     assert_eq!(
         hits.load(Ordering::SeqCst),
-        3,
-        "one search, one film fetch, and the rematch by id searches its name for namesakes"
+        2,
+        "one search and one film fetch"
     );
 }
 
