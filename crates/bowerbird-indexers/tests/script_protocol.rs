@@ -987,6 +987,77 @@ async fn dropped_listings_are_counted_by_reason() {
     );
 }
 
+/// A search page whose last row links off the hosts with the key.
+const KEYED_SEARCH: &str = r#"
+access: [api_key]
+search: [show]
+source: |
+  fn search_request(query) {
+      #{ url: url(query.url, "keyed", #{ apikey: access("api_key") }),
+         headers: #{ "x-api-key": access("api_key") } }
+  }
+  fn parse(response) {
+      let home = response.json().link;
+      home.replace("HOST", "127.0.0.1");
+      let second = home;
+      second.replace("/dl/1", "/dl/2");
+      let away = response.json().link;
+      away.replace("HOST", "elsewhere.example");
+      #{ listings: [
+          #{ name: "Severance.S02E05.1080p.WEB-DL-GRP", link: home, seeders: 12 },
+          #{ name: "Severance.S02E05.720p.WEB-DL-GRP", link: second },
+          #{ name: "Severance.S02E05.2160p.WEB-DL-GRP", link: away },
+      ] }
+  }
+"#;
+
+/// #1071: `indexer_test` answers each Listing `parse` gave, the dropped one with its
+/// reason and value, and the key only as a marker.
+#[tokio::test]
+async fn indexer_test_answers_each_listing_with_secrets_as_markers() {
+    let run = Run::new(&[("keyed", KEYED_SEARCH)]).await;
+    let mut registry = bowerbird_core::Registry::default();
+    bowerbird_indexers::register(
+        &mut registry,
+        &run.indexers,
+        &bowerbird_core::EventBus::default(),
+        10,
+    )
+    .unwrap();
+    let context = bowerbird_core::CallContext {
+        caller: bowerbird_core::Caller::User(bowerbird_core::id::UserId::generate()),
+    };
+    let input = json!({ "indexer_id": "keyed", "query": severance() });
+    let answer = registry.call(context, "indexer_test", input).await.unwrap();
+
+    assert_eq!(answer["releases"].as_array().unwrap().len(), 2, "{answer}");
+    assert_eq!(answer["dropped"], json!({ "bad_link": 1 }), "{answer}");
+    let listings = answer["listings"].as_array().unwrap();
+    let names: Vec<&str> = (listings.iter())
+        .map(|listing| listing["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        names,
+        [
+            "Severance.S02E05.1080p.WEB-DL-GRP",
+            "Severance.S02E05.720p.WEB-DL-GRP",
+            "Severance.S02E05.2160p.WEB-DL-GRP",
+        ]
+    );
+    assert_eq!(listings[0]["read"], json!(["name", "link", "seeders"]));
+    assert!(listings[0].get("dropped").is_none(), "{answer}");
+    let dropped = &listings[2]["dropped"];
+    assert_eq!(dropped["reason"], "bad_link", "{answer}");
+    assert_eq!(dropped["field"], "link", "{answer}");
+    assert_eq!(
+        dropped["value"],
+        "http://elsewhere.example/dl/1?passkey=⟦access:api_key:pct⟧"
+    );
+    let text = answer.to_string();
+    assert!(!text.contains(KEY), "{text}");
+    assert!(!text.contains(&urlencode(KEY)), "{text}");
+}
+
 /// Rule C through the contract: a re-upload under the same name and a renamed torrent
 /// are new Releases; without a site id, the id is `ReleaseId::of`.
 #[test]
