@@ -355,7 +355,7 @@ The data the plugin-point traits take and return. `Release`, `ParsedRelease`, `P
 | Gap | `Event::FeedGap` | `gap_open`, `feed_gap` | A poll that did not reach its Cursor within 10 pages. |
 | Comb | | `trackers.comb` | The worker's slow search over everything missing or wanting better. |
 | Seen | `feed::SEEN_FOR` | `release_seen` | A Release id a Feed showed: not judged again for 14 days. |
-| Feed reject | `FeedReject`, `feed_reject::for_title` | `feed_reject` | A Feed Release Decide turned down for a Title with an open Want. Not a Refusal. Kept 14 days, at most 200 per Title; read by #1241. |
+| Feed reject | `FeedReject`, `feed_reject::for_title` | `feed_reject` | A Feed Release Decide turned down for a Title with an open Want. Not a Refusal. Kept 14 days, at most 200 per Title. #1383: `compare_list` reads them. |
 | Daily quota | `RateLimit::quota`, `Quota`, `QuotaToday` | `quota`, `per_day`, `used`, `reserved`, `left`, `resets_at` | Calls a Tracker may take from 00:00 UTC to the next. |
 | Category | | `categories`, `site_categories`, `every_category` | A site's own word in a Tracker script's header, mapped to a Kind. A Release carries none. |
 
@@ -410,8 +410,8 @@ The Sonarr and Radarr Shadow runs beside. Crate `bowerbird-compare`; the engine 
 | Compare poller | `Poller`, `POLL_EVERY`, `IMPORT_EVERY` | | Shadow's own loop: reads each stored connection's history every 15 minutes and runs the Import again every hour. Not a Schedule. |
 | Compare record | `CompareRecord`, `RecordKind`, `ComparedPart` | `compare_record`, `grabbed`, `imported`, `failed`, `deleted` | One record of their history the comparison reads, keyed by source and their record id; `deleted`: their file replaced by an upgrade. |
 | Read point | `compare_record::read_to` | `compare_read`, `read_to` | How far a source's history is read: its newest record, or when reading began. |
-| Compare row | `CompareRow`, `CompareOutcome`, `CompareMissCause`, `CompareFirst`, `OurLine`, `TheirLine` | `compare_list`, `same`, `different`, `missed`, `ours`, `first` | One film, or a run of episodes, joined by TMDB id or by TVDB id with season and episode. Its word says how the two sides' latest picks compare. `missed` is not Decide's Missed. |
-| Why missed | `WhyMissed`, `MissedCounts` | `missed_by`, `not_wanted`, `not_matched`, `refused`, `ruled_out`, `choosing`, `not_seen` | Why Bowerbird picked nothing where they grabbed, read at the time of the call. |
+| Compare row | `CompareRow`, `CompareOutcome`, `CompareCounts`, `CompareFirst`, `OurLine`, `TheirLine` | `compare_list`, `same`, `different`, `missed`, `ours`, `first` | One film, or a run of episodes, joined by TMDB id or by TVDB id with season and episode. Its word says how the two sides' latest picks compare. `missed` is not Decide's Missed. |
+| Why missed | `CompareMissCause`, `CompareMissCounts` | `missed_by`, `not_wanted`, `not_matched`, `refused`, `ruled_out`, `choosing`, `not_seen` | Why Bowerbird picked nothing where they grabbed, read at the time of the call. |
 
 ## Operations and surfaces
 

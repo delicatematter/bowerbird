@@ -101,7 +101,6 @@ fn the_fixture_holds_every_table_and_event_kind() {
     );
 }
 
-/// #1241: through `compare_list` once it exists; no operation reads them yet.
 #[test]
 fn every_kept_compare_record_decodes() {
     let store = fixture_store();
@@ -114,7 +113,7 @@ fn every_kept_compare_record_decodes() {
     }
 }
 
-/// #1241: through `compare_list` once it exists; no operation reads them yet.
+/// #1383: through `compare_list` once it reads them; no operation reads them yet.
 #[test]
 fn every_kept_feed_reject_decodes() {
     let store = fixture_store();
