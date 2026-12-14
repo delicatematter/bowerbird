@@ -14,7 +14,7 @@ use bowerbird_store::{StoreError, event_log, want};
 
 use crate::decide::{self, Judged, Wanted};
 use crate::engine::failing_cause;
-use crate::engine::{Engine, decide_inputs, missing_or_wanting_better};
+use crate::engine::{Engine, decide_inputs, missing_or_wanting_better, wanting_a_higher_level};
 use crate::feed::{self, Cursor, Feed, Read, Worked};
 use crate::job::{self, CollectMode, JobRow, Ranking, StepOutcome};
 
@@ -467,6 +467,7 @@ impl Engine {
                 refused: &inputs.refused,
                 running: &inputs.running,
                 by_hand: false,
+                done: inputs.done,
             };
             let parser = bowerbird_parser::for_kind(title.kind);
             let decided = decide::decide(parser, &profile, &wanted, &priorities, releases);
@@ -495,15 +496,17 @@ impl Engine {
         }))
     }
 
-    /// Every Title with missing Parts or files its Profile wants better than, and every
-    /// collecting Job, whose Parts the others leave out.
+    /// Every Title with missing Parts, files its open Want's Profile wants better than, or
+    /// files a done Want's could move up a Level, and every collecting Job, whose Parts the
+    /// others leave out.
     async fn targets(&self) -> Result<Vec<Target>, StoreError> {
         let profiles = self.inner.plugins.profiles.clone();
         self.inner
             .store
             .call(move |c| {
                 let joinable = job::joinable(c)?;
-                let wanted = missing_or_wanting_better(c, &profiles)?;
+                let mut wanted = missing_or_wanting_better(c, &profiles)?;
+                wanted.extend(wanting_a_higher_level(c, &profiles)?);
                 let mut by_title: Vec<(TitleId, Target)> = Vec::new();
                 for part in wanted {
                     let held = |row: &JobRow| row.job.part_ids.contains(&part.part.id);

@@ -761,20 +761,19 @@ async fn a_pending_want_says_when_its_match_is_due() {
 #[tokio::test]
 async fn upgrades_climb_the_levels_to_the_target_and_retire_the_old_file() {
     let h = harness(false);
-    let want_id = h.matched_want().await;
-    let title_id = h.title_of(want_id.clone()).await;
+    // An episode of a running show, two hours long: its Want stays open, so it chases the
+    // target as well as the Levels.
+    let want = h
+        .world
+        .matched_show("Dune", 2021, "up", &[(1, 1)], Some(120))
+        .await;
+    let (want_id, title_id) = (want.id, want.title.id);
     let library = h.path("films");
-    let old_path = "Dune (2021)/Dune (2021) [WEBDL-720p].mkv";
-    std::fs::create_dir_all(library.join("Dune (2021)")).unwrap();
+    let old_path = "Dune (2021)/Season 01/Dune - S01E01 [WEBDL-720p].mkv";
+    std::fs::create_dir_all(library.join("Dune (2021)/Season 01")).unwrap();
     std::fs::write(library.join(old_path), b"720p").unwrap();
-    let id = want_id.clone();
     h.store
         .call(move |c| {
-            c.execute(
-                "UPDATE title SET body = json_set(body, '$.profile_id', 'up')
-                 WHERE id = (SELECT title_id FROM want WHERE id = ?1)",
-                [&id],
-            )?;
             c.execute(
                 "UPDATE part SET body = json_set(body, '$.state', 'available')",
                 [],
@@ -823,14 +822,14 @@ async fn upgrades_climb_the_levels_to_the_target_and_retire_the_old_file() {
     };
 
     let rounds = [
-        ("Dune.2021.1080p.WEB-DL-GROUP", "WEBDL-1080p", 6 * GB),
-        ("Dune.2021.1080p.BluRay-GROUP", "Bluray-1080p", 8 * GB),
+        ("Dune.S01E01.1080p.WEB-DL-GROUP", "WEBDL-1080p", 6 * GB),
+        ("Dune.S01E01.1080p.BluRay-GROUP", "Bluray-1080p", 8 * GB),
     ];
     for (round, (name, quality, bytes)) in rounds.iter().enumerate() {
         *offered.lock().unwrap() = vec![
-            release("Dune.2021.720p.BluRay-GROUP"),
+            release("Dune.S01E01.720p.BluRay-GROUP"),
             sized(name, *bytes),
-            release("Dune.2021.2160p.BluRay-GROUP"),
+            release("Dune.S01E01.2160p.BluRay-GROUP"),
         ];
         let jobs = engine.search_title(title_id.clone()).await.unwrap();
         assert_eq!(jobs.len(), 1, "round {round}");
@@ -849,7 +848,9 @@ async fn upgrades_climb_the_levels_to_the_target_and_retire_the_old_file() {
         assert_eq!(job.state, JobState::Succeeded, "{steps:#?}");
         assert_eq!(
             live().await.unwrap(),
-            [format!("Dune (2021)/Dune (2021) [{quality}].mkv")]
+            [format!(
+                "Dune (2021)/Season 01/Dune - S01E01 [{quality}].mkv"
+            )]
         );
     }
     assert!(
@@ -857,7 +858,7 @@ async fn upgrades_climb_the_levels_to_the_target_and_retire_the_old_file() {
         "the 720p file is still in the Library"
     );
 
-    *offered.lock().unwrap() = vec![sized("Dune.2021.1080p.BluRay.REMUX-GROUP", 8 * GB)];
+    *offered.lock().unwrap() = vec![sized("Dune.S01E01.1080p.BluRay.REMUX-GROUP", 8 * GB)];
     assert!(
         engine
             .search_title(title_id.clone())
@@ -908,7 +909,7 @@ async fn upgrades_climb_the_levels_to_the_target_and_retire_the_old_file() {
         [
             (
                 "succeeded".to_owned(),
-                "Dune.2021.1080p.BluRay-GROUP".to_owned(),
+                "Dune.S01E01.1080p.BluRay-GROUP".to_owned(),
                 serde_json::json!("1080p"),
                 Some(8 * GB),
                 "fake".to_owned(),
@@ -917,7 +918,7 @@ async fn upgrades_climb_the_levels_to_the_target_and_retire_the_old_file() {
             ),
             (
                 "succeeded".to_owned(),
-                "Dune.2021.1080p.WEB-DL-GROUP".to_owned(),
+                "Dune.S01E01.1080p.WEB-DL-GROUP".to_owned(),
                 serde_json::json!("1080p"),
                 Some(6 * GB),
                 "fake".to_owned(),
@@ -1640,10 +1641,9 @@ async fn an_ended_show_is_done_without_a_dropped_or_undated_episode() {
     assert!(searched.is_empty(), "S02E05 is not searched");
     engine.tick().await.unwrap();
     assert_eq!(life.state().await, WantState::Available);
-    assert_eq!(
-        life.plan(&engine).await,
-        [(2, 4)],
-        "a manual search takes S02E04 for better, not S02E05"
+    assert!(
+        life.plan(&engine).await.is_empty(),
+        "a done Want searches nothing, not even for better"
     );
 }
 

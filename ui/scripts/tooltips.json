@@ -29,6 +29,7 @@
   "jellyfin_sink: local": "A path as Bowerbird sees it, like a Media path's.",
   "jellyfin_sink: path_mappings": "Needed when Jellyfin sees your library at other paths.",
   "jellyfin_sink: url": "Jellyfin's address, like `http://jellyfin:8096`.",
+  "library: adopted_follow": "Also get new episodes of shows found on disk.",
   "library: adopted_profile": "The Profile for films and shows found on disk.",
   "library: auto_adopt": "Add unknown files found on disk to the library.",
   "library: id": "Its name: letters, digits, `.`, `_` and `-`.",

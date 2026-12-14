@@ -241,8 +241,10 @@ async fn asking_for_another_season_widens_the_done_want_and_reopens_it() {
     assert_eq!(widened["state"], "missing");
 }
 
+/// Done does not read the files' quality (#1057); below the new Profile's top, a Feed may
+/// still move its files up a Level.
 #[tokio::test]
-async fn asking_with_another_profile_wants_better_than_the_held_file() {
+async fn asking_with_another_profile_keeps_a_done_want_done() {
     let world = World::new();
     let (_engine, registry) = shows(&world);
     let done = done_season_1(&world, &registry).await;
@@ -261,7 +263,8 @@ async fn asking_with_another_profile_wants_better_than_the_held_file() {
         changed["scope"], done["scope"],
         "no scope named, none changed"
     );
-    assert_eq!(better().await, 1, "1080p is below uhd");
+    assert_eq!(changed["state"], "available");
+    assert_eq!(better().await, 1, "below uhd");
 }
 
 #[tokio::test]

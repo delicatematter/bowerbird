@@ -60,8 +60,14 @@
 **Because:** #159 3.1: releases are followed, not hunted. A Feed sees every new Release at the cost of one request per poll; searching the catalogue on a timer costs a request per Part and still misses what appears between searches. The comb covers what a Feed cannot: Releases from before the Want, and Feeds that moved on while Bowerbird was down. A fallback search asks every Indexer, not only those without a Feed, since a Job has no notion of which Indexers to ask; the comb's rate bounds the cost.
 **Revisit if:** Indexers with Feeds notice the fallback's daily searches; give a Job the Indexers to ask.
 
+### Only a Want looks for better; a done one takes only a higher Level, from a Feed
+**Chose:** the comb, a Feed and a person's search look for a better copy of a held file only while its Title's Want is open (`want::available`, `want::is_open`). A done Want is never searched; a Feed Release still replaces its file when it is a higher Level (`want::available_done`, `CompiledProfile::upgrade_level`), after the usual wait. A cancelled Want, or a Title with no Want, takes nothing.
+**Over:** upgrading every held file whose Title has a Profile, Want or not; never upgrading a done Want.
+**Because:** the project (#1057): chase the top Level only while the Want is open, and a done film should still get the 4K that comes out years later. A Feed is read anyway, so a done Want's upgrades cost no request to an Indexer; only the Titles a Feed Release may match grow. #1192: a file that meets no Level is still kept.
+**Revisit if:** done Wants' files below the top Level make the Feed's matching slow.
+
 ### A new Profile searches at once; it is the Want's
-**Chose:** a new Profile, by `title_set`, `want_set` or a repeated `want_add`, judges collecting Jobs again and searches missing Parts and held files it wants better than at once. `title_set` refuses a Profile for a Title with no Want, naming `want_add`.
+**Chose:** a new Profile, by `title_set`, `want_set` or a repeated `want_add`, judges collecting Jobs again and searches missing Parts at once, and held files it wants better than while the Want is open. `title_set` refuses a Profile for a Title with no Want, naming `want_add`.
 **Over:** leaving held files to the comb (up to a day later); a Profile on a Title nobody asked for.
 **Because:** #159 2.8: changing the Profile is asking. The Jobs search through the Indexers like any other, so the Rate limit holds. One Title has one Want for life (#1057), so its Profile is that Want's. A repeated `want_add` naming another Profile reaches `want_set` through `want::SetProfileOf`, which the Engine gives the store area at startup (#860); one path judges and searches.
 **Revisit if:** a Title nobody asked for should still be upgraded.

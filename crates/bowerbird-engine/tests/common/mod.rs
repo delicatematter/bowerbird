@@ -16,7 +16,9 @@ use bowerbird_core::fake::{
 use bowerbird_core::id::{
     IndexerId, LibraryId, MediaFileId, MediaPathId, PartId, ProfileId, ReleaseId,
 };
-use bowerbird_core::plugin::IndexerProtocol;
+use bowerbird_core::plugin::{
+    IndexerProtocol, PartMetadata, ReleaseDates, TitleFacts, TitleMetadata,
+};
 use bowerbird_core::{
     DownloadLink, EventBus, ExternalIds, Kind, Library, MediaPath, PartState, PlacementRule,
     Profile, Registry, Release, Revision, Scope, Storage, Want, Warning, WarningKind,
@@ -242,6 +244,63 @@ impl World {
                     (&part_id, running),
                 )?;
                 Ok((want, part_id))
+            })
+            .await
+            .unwrap()
+    }
+}
+
+impl World {
+    /// A Want for the show and its new episodes under `profile`, matched to `episodes`
+    /// `(season, number)`, each out, missing and `running` minutes long. The source gives no
+    /// status, so the show counts as running and the Want stays open once all are held.
+    pub async fn matched_show(
+        &self,
+        name: &str,
+        year: u16,
+        profile: &str,
+        episodes: &[(u32, u32)],
+        running: Option<u32>,
+    ) -> Want {
+        let (bus, name, profile) = (self.bus.clone(), name.to_owned(), ProfileId::new(profile));
+        let metadata = TitleMetadata {
+            kind: Kind::Show,
+            name: name.clone(),
+            year: Some(year),
+            ids: ExternalIds::default(),
+            parts: episodes
+                .iter()
+                .map(|&(season, number)| PartMetadata {
+                    season: Some(season),
+                    number: Some(number),
+                    release_dates: ReleaseDates {
+                        air: Some(format!("{year}-01-01")),
+                        ..ReleaseDates::default()
+                    },
+                    running_minutes: running,
+                    ..PartMetadata::default()
+                })
+                .collect(),
+            poster: None,
+            aliases: Vec::new(),
+            original_name: None,
+            overview: None,
+            status: None,
+            facts: TitleFacts::default(),
+        };
+        self.store
+            .call(move |c| {
+                let new = NewWant {
+                    kind: Kind::Show,
+                    name,
+                    year: Some(year),
+                    ids: ExternalIds::default(),
+                    scope: Scope::default(),
+                    profile_id: profile,
+                };
+                let want = want::add(c, &bus, new, "local")?;
+                let today = bowerbird_core::date::today();
+                want::match_title(c, &bus, &want.id, &metadata, None, &today, None)
             })
             .await
             .unwrap()

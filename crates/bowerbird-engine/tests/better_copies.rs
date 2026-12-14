@@ -1,0 +1,354 @@
+//! Only a Want looks for better copies (#1063): an open one from Feeds and the comb, a done
+//! one only a higher Level from a Feed, a cancelled one and a Title with no Want nothing.
+#![allow(
+    clippy::unwrap_used,
+    reason = "test helpers, outside #[test] functions"
+)]
+
+mod common;
+
+use std::sync::Arc;
+
+use bowerbird_core::fake::FakeFeed;
+use bowerbird_core::id::{PartId, ProfileId, TitleId, WantId};
+use bowerbird_core::{CallContext, Caller, ExternalIds, Kind, PartState, Release, WantState};
+use bowerbird_engine::{Engine, Plugins};
+use bowerbird_rules::Profiles;
+use bowerbird_store::want;
+use common::{World, now};
+use serde_json::{Value, json};
+
+const MINUTE: i64 = 60;
+const HOUR: i64 = 3600;
+const DAY: i64 = 24 * HOUR;
+const GB: u64 = 1_000_000_000;
+
+/// 2160p, then 1080p with a target: a two-hour 1080p file of 6 GB is in range and off it,
+/// one of 8 GB on it.
+fn profiles() -> Profiles {
+    common::profiles(json!({"two": {
+        "levels": [
+            { "resolution": "2160p" },
+            { "resolution": "1080p", "target_gb_per_hour": 4 },
+        ],
+        "choose_after_hours": 0,
+    }}))
+}
+
+fn plugins(world: &World, indexer: &Arc<FakeFeed>) -> Plugins {
+    Plugins {
+        indexers: common::indexers(vec![("tracker", indexer.clone())]),
+        profiles: profiles(),
+        ..world.plugins()
+    }
+}
+
+fn release(name: &str, gb: u64) -> Release {
+    Release {
+        bytes: Some(gb * GB),
+        ..common::release_from("tracker", name)
+    }
+}
+
+struct Harness {
+    world: World,
+    indexer: Arc<FakeFeed>,
+    engine: Engine,
+}
+
+impl Harness {
+    fn new() -> Self {
+        let world = World::new();
+        let indexer = FakeFeed::new(true);
+        let engine = world.engine(world.settings(), plugins(&world, &indexer));
+        Self {
+            world,
+            indexer,
+            engine,
+        }
+    }
+
+    /// `part` held as a two-hour 1080p file of 6 GB: off the 1080p target.
+    async fn hold(&self, part: PartId, path: &str) {
+        let path = path.to_owned();
+        let on_disk = self.world.path("films").join(&path);
+        std::fs::create_dir_all(on_disk.parent().unwrap()).unwrap();
+        std::fs::write(&on_disk, b"").unwrap();
+        self.world
+            .store
+            .call(move |c| {
+                want::set_part_state(c, &part, PartState::Available)?;
+                c.execute(
+                    "UPDATE part SET body = json_set(body, '$.running_minutes', 120) WHERE id = ?1",
+                    [&part],
+                )?;
+                let quality = r#"{"source":"web_dl","resolution":"1080p","modifier":null}"#;
+                common::hold(c, &part, "films", &path, 6 * GB, quality)?;
+                // As a placement does, so no pace sees it open first.
+                let title_id = want::part(c, &part)?.title_id;
+                want::fulfil(c, &title_id)?;
+                Ok(())
+            })
+            .await
+            .unwrap();
+    }
+
+    /// A film Want under `two`, its file held: Done.
+    async fn done_film(&self) -> (WantId, TitleId) {
+        let (want, part) = self
+            .world
+            .matched_film("Arrow Lake", 2019, "two", PartState::Missing, Some(120))
+            .await;
+        self.hold(part, "Arrow Lake (2019)/Arrow Lake (2019).mkv")
+            .await;
+        self.run(now()).await;
+        assert_eq!(
+            self.state(&want.title.id).await,
+            WantState::Available,
+            "done"
+        );
+        (want.id, want.title.id)
+    }
+
+    async fn state(&self, title_id: &TitleId) -> WantState {
+        let title_id = title_id.clone();
+        let want = self.world.store.call(move |c| want::of_title(c, &title_id));
+        want.await.unwrap().unwrap().state
+    }
+
+    async fn run(&self, now: i64) {
+        self.engine.pace_at(now).await;
+        self.engine.tick_at(now).await.unwrap();
+    }
+
+    /// The comb over a day from `start`, at its own spacing.
+    async fn comb_a_day(&self, start: i64) {
+        for at in (0..DAY).step_by(15 * 60) {
+            self.run(start + at).await;
+        }
+    }
+
+    /// `releases` appear in the Feed and the worker takes what it takes.
+    async fn feed(&self, now: i64, releases: Vec<Release>) {
+        self.indexer.publish(releases);
+        self.engine.follow(now).await;
+        self.engine.tick_at(now).await.unwrap();
+        self.engine.tick_at(now).await.unwrap();
+    }
+
+    /// `title_get`'s `level` and `wants_better` of the Title's one file, and whether
+    /// `title_list`'s `wants_better` lists it.
+    async fn judged(&self, title_id: &TitleId) -> (Value, Value, bool) {
+        let registry = self.world.registry_with(&profiles(), &self.engine);
+        let call = |name: &'static str, input: Value| {
+            let context = CallContext {
+                caller: Caller::User(bowerbird_core::id::UserId::generate()),
+            };
+            let registry = &registry;
+            async move { registry.call(context, name, input).await.unwrap() }
+        };
+        let got = call("title_get", json!({ "title_id": title_id })).await;
+        let listed = call("title_list", json!({ "wants_better": true })).await;
+        let file = &got["media_files"][0];
+        (
+            file["level"].clone(),
+            file["wants_better"].clone(),
+            listed["total"] == 1,
+        )
+    }
+
+    fn taken(&self) -> Vec<String> {
+        let added = self.world.client.added().into_iter();
+        added.map(|release| release.name).collect()
+    }
+}
+
+/// A done Want searches nothing, but takes a higher Level when a Feed brings
+/// one; never a better copy of the same Level.
+#[tokio::test(start_paused = true)]
+async fn a_done_film_takes_a_higher_level_from_a_feed_and_is_never_searched() {
+    let h = Harness::new();
+    let start = now();
+    h.engine.follow(start).await;
+    h.done_film().await;
+
+    h.comb_a_day(start).await;
+    assert_eq!(h.indexer.searches(), 0, "no comb for a done Want");
+
+    let on_target = "Arrow.Lake.2019.1080p.WEB-DL-GROUP";
+    h.feed(start + DAY, vec![release(on_target, 8)]).await;
+    assert!(
+        h.taken().is_empty(),
+        "the same Level, on target, is not taken"
+    );
+
+    let higher = "Arrow.Lake.2019.2160p.WEB-DL-GROUP";
+    h.feed(start + DAY + 15 * MINUTE, vec![release(higher, 20)])
+        .await;
+    assert_eq!(h.taken(), [higher]);
+    h.comb_a_day(start + 2 * DAY).await;
+    assert_eq!(
+        h.indexer.searches(),
+        0,
+        "taken from the Feed, and no search after"
+    );
+}
+
+/// A cancelled Want takes nothing, from a Feed or the comb; its file stays.
+#[tokio::test(start_paused = true)]
+async fn a_cancelled_wants_file_is_never_upgraded() {
+    let h = Harness::new();
+    let start = now();
+    h.engine.follow(start).await;
+    let (want_id, title_id) = h.done_film().await;
+    let bus = h.world.bus.clone();
+    h.world
+        .store
+        .call(move |c| want::cancel(c, &bus, &want_id, "local"))
+        .await
+        .unwrap();
+    assert_eq!(h.state(&title_id).await, WantState::Cancelled);
+
+    h.comb_a_day(start).await;
+    let offered = vec![
+        release("Arrow.Lake.2019.1080p.WEB-DL-GROUP", 8),
+        release("Arrow.Lake.2019.2160p.WEB-DL-GROUP", 20),
+    ];
+    h.feed(start + DAY, offered).await;
+    assert!(h.taken().is_empty());
+    assert_eq!(h.indexer.searches(), 0);
+}
+
+/// A done film below the top Level wants better, since a Feed may still move it up; once
+/// cancelled, nothing will, and it reads neither Upgrade nor Top.
+#[tokio::test(start_paused = true)]
+async fn title_get_says_a_done_film_below_the_top_wants_better_and_a_cancelled_one_does_not() {
+    let h = Harness::new();
+    let (want_id, title_id) = h.done_film().await;
+    assert_eq!(h.judged(&title_id).await, (json!(2), json!(true), true));
+    let bus = h.world.bus.clone();
+    h.world
+        .store
+        .call(move |c| want::cancel(c, &bus, &want_id, "local"))
+        .await
+        .unwrap();
+    assert_eq!(h.judged(&title_id).await, (json!(2), json!(false), false));
+}
+
+/// An open Want chases the target within a Level too: the comb searches its held episode,
+/// and a Feed's copy on target replaces the one off it.
+#[tokio::test(start_paused = true)]
+async fn an_open_wants_file_is_searched_and_taken_on_target() {
+    let h = Harness::new();
+    let start = now();
+    h.engine.follow(start).await;
+    let want = h
+        .world
+        .matched_show("Copper Street", 2019, "two", &[(1, 1)], Some(120))
+        .await;
+    let title_id = want.title.id.clone();
+    let parts = h.world.store.call(move |c| want::parts(c, &title_id));
+    let part = parts.await.unwrap().remove(0).id;
+    h.hold(
+        part,
+        "Copper Street (2019)/Season 01/Copper Street - S01E01.mkv",
+    )
+    .await;
+    h.run(start).await;
+    assert_eq!(h.state(&want.title.id).await, WantState::MayReturn);
+
+    h.comb_a_day(start).await;
+    assert_eq!(h.indexer.searches(), 1, "once a day");
+
+    let on_target = "Copper.Street.S01E01.1080p.WEB-DL-GROUP";
+    h.feed(start + DAY, vec![release(on_target, 8)]).await;
+    assert_eq!(h.taken(), [on_target]);
+}
+
+/// A scan's `adopted_profile` gives an adopted film its one Want, Done at once: it is
+/// never searched, and takes a higher Level from a Feed.
+#[tokio::test(start_paused = true)]
+async fn an_adopted_film_gets_a_done_want_that_a_feed_still_upgrades() {
+    let h = Harness::new();
+    let start = now();
+    h.engine.follow(start).await;
+    let title_id = h
+        .world
+        .store
+        .call(|c| {
+            let ids = ExternalIds::default();
+            let found = want::title_for(c, Kind::Film, "Arrow Lake", Some(2019), &ids)?;
+            let (title_id, _) = found.unwrap();
+            c.execute(
+                "UPDATE title SET body = json_set(body, '$.metadata_at', '2026-01-01T00:00:00Z')
+                 WHERE id = ?1",
+                [&title_id],
+            )?;
+            Ok(title_id)
+        })
+        .await
+        .unwrap();
+    let id = title_id.clone();
+    let part = h.world.store.call(move |c| want::film_part(c, &id));
+    h.hold(
+        part.await.unwrap(),
+        "Arrow Lake (2019)/Arrow Lake (2019).mkv",
+    )
+    .await;
+    let profile = ProfileId::new("two");
+    let given = h
+        .world
+        .store
+        .call(move |c| want::give_adopted_profile(c, &profile, false))
+        .await
+        .unwrap();
+    assert_eq!(given.len(), 1);
+    assert_eq!(h.state(&title_id).await, WantState::Available);
+
+    h.comb_a_day(start).await;
+    assert_eq!(h.indexer.searches(), 0);
+    let higher = "Arrow.Lake.2019.2160p.WEB-DL-GROUP";
+    h.feed(start + DAY, vec![release(higher, 20)]).await;
+    assert_eq!(h.taken(), [higher]);
+}
+
+/// The comb's pace is unchanged by upgrades: 200 held episodes wanting better across ten
+/// seasons cost at most 96 searches in a day (4 an hour), and no episode is searched twice.
+#[tokio::test(start_paused = true)]
+async fn two_hundred_episodes_wanting_better_keep_the_combs_pace() {
+    let h = Harness::new();
+    let start = now();
+    h.engine.follow(start).await;
+    let episodes: Vec<(u32, u32)> = (1..=10)
+        .flat_map(|season| (1..=20).map(move |number| (season, number)))
+        .collect();
+    let want = h
+        .world
+        .matched_show("Copper Street", 2019, "two", &episodes, Some(120))
+        .await;
+    let title_id = want.title.id.clone();
+    let parts = h.world.store.call(move |c| want::parts(c, &title_id));
+    for part in parts.await.unwrap() {
+        let (season, number) = (part.season.unwrap(), part.number.unwrap());
+        let path = format!("Copper Street/S{season:02}E{number:02}.mkv");
+        h.hold(part.id, &path).await;
+    }
+
+    h.comb_a_day(start).await;
+    let searches = h.indexer.searches();
+    assert!((1..=96).contains(&searches), "{searches} searches");
+    let most: i64 = h
+        .world
+        .store
+        .call(|c| {
+            Ok(c.query_row(
+                "SELECT coalesce(max(n), 0) FROM
+                     (SELECT count(*) AS n FROM job_part GROUP BY part_id)",
+                [],
+                |r| r.get(0),
+            )?)
+        })
+        .await
+        .unwrap();
+    assert_eq!(most, 1, "no episode searched twice in a day");
+}

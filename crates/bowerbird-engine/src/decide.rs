@@ -108,6 +108,8 @@ pub(crate) struct Wanted<'a> {
     /// A person named the Release (`want_search` with `release_name`): a season pack is
     /// taken even for one missing episode.
     pub by_hand: bool,
+    /// Its Want is done: a held file is replaced only from a higher Level.
+    pub done: bool,
 }
 
 impl Wanted<'_> {
@@ -658,7 +660,11 @@ fn upgrade(
         let other = find(other).map_or_else(|| format!("part {other}"), label);
         return Err(named(format!("its file also holds {other}")));
     }
-    let upgrade = profile.upgrade(&on_disk.quality, on_disk.measured, fit);
+    let upgrade = if wanted.done {
+        profile.upgrade_level(&on_disk.quality, on_disk.measured, fit)
+    } else {
+        profile.upgrade(&on_disk.quality, on_disk.measured, fit)
+    };
     if let Some(refusal) = upgrade.refusal() {
         return Err(named(refusal));
     }
@@ -891,6 +897,7 @@ mod tests {
             refused,
             running: &running,
             by_hand: false,
+            done: false,
         };
         let (judged, best) = decide(&FilmParser, profile, &wanted, priorities, releases);
         (judged, best.map(|(index, _)| index))
@@ -929,6 +936,7 @@ mod tests {
             refused: &HashMap::new(),
             running: &HashMap::new(),
             by_hand: false,
+            done: false,
         };
         let priorities = IndexerPriorities::new();
         let (judged, best) = decide(

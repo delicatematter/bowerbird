@@ -2636,7 +2636,10 @@ export type TitleFile = {
    * adopted one, like every adopted file, was not checked.
    */
   unchecked: Unchecked | null;
-  /** The Profile still looks for better than it: the comb searches for an upgrade. */
+  /**
+   * Its Want's Profile still looks for better than it: an open Want's for any upgrade,
+   * which the comb searches for; a done one's only for a higher Level, from a Feed.
+   */
   wants_better: boolean;
   /** The first video track's picture size. */
   width?: number | null;

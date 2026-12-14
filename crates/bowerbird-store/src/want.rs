@@ -19,8 +19,9 @@ use bowerbird_core::title::comparable;
 use bowerbird_core::{
     AbsoluteNumbers, Announced, Caller, CollectedRelease, Collecting, Event, EventBus, ExternalIds,
     FileNumbering, Kind, LoggedEvent, Missed, Namesakes, NotSearched, Part, PartActivity,
-    PartChange, PartState, Resolution, RunningJob, Scope, Selection, Tag, TagOrigin, Title, Want,
-    WantDetail, WantFacts, WantProgress, WantState, WarningKind, counts_toward_done, date,
+    PartChange, PartNumber, PartState, Resolution, RunningJob, Scope, Selection, Tag, TagOrigin,
+    Title, Want, WantDetail, WantFacts, WantProgress, WantState, WarningKind, counts_toward_done,
+    date,
 };
 use bowerbird_rules::{Fit, IndexerPriorities, Profiles, Rank};
 use rusqlite::types::Type;
@@ -1375,14 +1376,17 @@ const ADOPTED_UNMATCHED: &str = concat!(
     in_library_unwanted!()
 );
 
-/// Gives `profile_id` to every matched Title the Library holds that has no Profile and is
-/// not set to never upgrade, through [`set_title_in`]; one logged `title_changed` each, to
-/// publish after commit. An unmatched or `needs_pick` Title is known only by a guessed name, so a
-/// Release for another film could fit it and replace the person's file: it waits until
-/// matched, and the next scan profiles it.
+/// Gives every matched Title the Library holds that has no Want, no Profile and no
+/// `never_upgrade` its one Want over the Parts it holds, under `profile_id`; a show's
+/// `future` is `follow`. One `want_added` each, by no one, to publish after commit. A Want
+/// done at once is marked done without `want_fulfilled`: nothing was fetched. An unmatched or
+/// `needs_pick` Title is known only by a guessed name, so a Release for another film could
+/// fit it and replace the person's file: it waits until matched, and the next scan gives it
+/// its Want.
 pub fn give_adopted_profile(
     transaction: &Connection,
     profile_id: &ProfileId,
+    follow: bool,
 ) -> Result<Vec<LoggedEvent>, StoreError> {
     let ids = {
         let mut statement = transaction.prepare(concat!(
@@ -1390,29 +1394,67 @@ pub fn give_adopted_profile(
                  AND json_extract(body, '$.never_upgrade') = 0
                  AND json_extract(body, '$.metadata_at') IS NOT NULL
                  AND json_extract(body, '$.needs_pick') = 0 AND ",
-            in_library!()
+            in_library_unwanted!()
         ))?;
         let rows = statement.query_map([], |row| row.get(0))?;
         rows.collect::<Result<Vec<TitleId>, _>>()?
     };
+    let now = date::timestamp(date::now_seconds());
     let mut logged = Vec::with_capacity(ids.len());
     for id in ids {
-        let change = TitleChange {
-            profile_id: Some(profile_id.clone()),
-            never_upgrade: None,
-        };
-        let title = set_title_in(transaction, &id, &change)?;
+        let mut title = read_title(transaction, &id)?;
+        let held = parts_where(
+            transaction,
+            "title_id = ?1 AND json_extract(body, '$.state') = ?2",
+            params![id, PartState::Available.as_str()],
+        )?;
+        let scope = held_scope(title.kind, &held, follow);
+        // Only files with no season and number: an empty Scope would read Cancelled.
+        if scope.is_empty() {
+            continue;
+        }
+        title.profile_id = Some(profile_id.clone());
+        write_title(transaction, &title)?;
+        let mut record = WantRecord::new(id, &scope, Some(now.clone()));
+        write_want(transaction, &record)?;
+        let mut want = get(transaction, &record.id)?;
+        if want.state == WantState::Available {
+            record.done_at = Some(now.clone());
+            write_want(transaction, &record)?;
+            want = get(transaction, &record.id)?;
+        }
         logged.push(event_log::append(
             transaction,
-            &Event::TitleChanged {
-                by: None,
-                title,
-                change: format!("profile none → {profile_id}"),
-                choose_at: None,
-            },
+            &Event::WantAdded { by: None, want },
         )?);
     }
     Ok(logged)
+}
+
+/// A Scope of the `held` Parts and no others, which a show's new episodes join when `future`.
+/// A show's held Parts with no season or number stay out of it: still upgraded, not counted.
+fn held_scope(kind: Kind, held: &[Part], future: bool) -> Scope {
+    if !kind.is_show() {
+        return Scope {
+            selection: Selection::All,
+            future: false,
+            specials: false,
+        };
+    }
+    let number = |part: &Part| {
+        Some(PartNumber {
+            season: part.season?,
+            number: part.number?,
+        })
+    };
+    Scope {
+        selection: Selection::Chosen {
+            seasons: BTreeSet::new(),
+            parts: held.iter().filter_map(number).collect(),
+        },
+        future,
+        specials: false,
+    }
 }
 
 /// [`ADOPTED_UNMATCHED`] Titles the worker matches on its own, oldest adopted first: not
@@ -2267,6 +2309,13 @@ macro_rules! open_want {
 }
 pub(crate) use open_want;
 
+/// The SQL test of a done Want, `want` its row: `done_at` set, as [`open_want`] reads it.
+macro_rules! done_want {
+    () => {
+        "json_extract(want.body, '$.done_at') IS NOT NULL"
+    };
+}
+
 /// Its name fits `?1`, or `?1` is null, and it is open (#1064: a filter shows done and
 /// cancelled ones).
 const LISTED: &str = concat!(
@@ -3106,14 +3155,61 @@ pub fn missing_of(connection: &Connection, title_id: &TitleId) -> Result<Vec<Par
     Ok(records.into_iter().map(|record| record.part.id).collect())
 }
 
-/// Every `available` Part of a Title in the Library with a Profile: what an upgrade may
-/// replace, with or without a Want.
+/// Every `available` Part whose Title's Want is open: what the comb and a Feed may upgrade.
+/// Only a Want looks for better.
 pub fn available(connection: &Connection) -> Result<Vec<WantedPart>, StoreError> {
     wanted(
         connection,
         PartState::Available,
-        "json_extract(title.body, '$.removed_at') IS NULL",
+        concat!(
+            "json_extract(title.body, '$.removed_at') IS NULL
+             AND EXISTS (SELECT 1 FROM want WHERE want.title_id = title.id AND ",
+            open_want!(),
+            ")"
+        ),
     )
+}
+
+/// Every `available` Part whose Title's Want is done: a Feed Release may still move its file
+/// up a Level, and nothing searches for it.
+pub fn available_done(connection: &Connection) -> Result<Vec<WantedPart>, StoreError> {
+    wanted(
+        connection,
+        PartState::Available,
+        concat!(
+            "json_extract(title.body, '$.removed_at') IS NULL
+             AND EXISTS (SELECT 1 FROM want WHERE want.title_id = title.id AND ",
+            done_want!(),
+            ")"
+        ),
+    )
+}
+
+/// Whether the Title's Want is open: then its held files are upgraded and searched for.
+pub fn is_open(connection: &Connection, title_id: &TitleId) -> Result<bool, StoreError> {
+    Ok(connection.query_row(
+        concat!(
+            "SELECT EXISTS (SELECT 1 FROM want WHERE want.title_id = ?1 AND ",
+            open_want!(),
+            ")"
+        ),
+        [title_id],
+        |row| row.get(0),
+    )?)
+}
+
+/// Whether the Title's Want is done: then a Release replaces a held file only from a higher
+/// Level.
+pub fn is_done(connection: &Connection, title_id: &TitleId) -> Result<bool, StoreError> {
+    Ok(connection.query_row(
+        concat!(
+            "SELECT EXISTS (SELECT 1 FROM want WHERE want.title_id = ?1 AND ",
+            done_want!(),
+            ")"
+        ),
+        [title_id],
+        |row| row.get(0),
+    )?)
 }
 
 fn wanted(
@@ -4680,10 +4776,14 @@ mod tests {
             assert_eq!(gone.id, want.id);
             assert_eq!(gone.title.name, "Severance");
             assert_eq!(parts.len(), 2, "what it got");
+            assert!(
+                available(connection)?.is_empty(),
+                "a done Want searches nothing"
+            );
             assert_eq!(
-                available(connection)?.len(),
+                available_done(connection)?.len(),
                 2,
-                "upgrades run from the Title"
+                "a Feed may still move its files up a Level"
             );
             assert!(missing(connection)?.is_empty());
             Ok(())

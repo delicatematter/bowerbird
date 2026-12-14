@@ -179,6 +179,7 @@ test("a held file's upgrade word: none without a Profile, then Upgrade, Top or N
   assert.equal(upgradeWord(file(null, false), false), undefined);
   assert.equal(upgradeWord(file(2, true), true)?.word, "Upgrade");
   assert.equal(upgradeWord(file(1, false), true)?.word, "Top");
+  assert.equal(upgradeWord(file(2, false), true), undefined, "a cancelled Want's file is not Top");
   assert.equal(upgradeWord(file(null, false), true)?.word, "Never");
   assert.equal(upgradeWord(file(null, true), true)?.word, "Upgrade", "a cam is always replaced");
 });

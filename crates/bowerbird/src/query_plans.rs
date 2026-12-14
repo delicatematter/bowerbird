@@ -25,7 +25,8 @@ enum Run {
     Operation(&'static str, Value),
     /// A `/metrics` scrape, through serve.rs's own gauges.
     Scrape,
-    /// The comb's reads: `want::missing` and `available`, then each wanted Title's.
+    /// The comb's and a Feed's reads: `want::missing`, `available` and `available_done`,
+    /// then each wanted Title's.
     Comb,
 }
 
@@ -256,6 +257,9 @@ fn record(connection: &mut Connection) -> Arc<Mutex<Vec<String>>> {
 fn comb(connection: &Connection, title_id: &TitleId) -> Result<(), StoreError> {
     want::missing(connection)?;
     want::available(connection)?;
+    want::available_done(connection)?;
+    want::is_open(connection, title_id)?;
+    want::is_done(connection, title_id)?;
     want::title(connection, title_id)?;
     want::parts(connection, title_id)?;
     want::running_minutes(connection, title_id)?;

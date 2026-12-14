@@ -1718,8 +1718,8 @@ impl Engine {
         Ok(jobs)
     }
 
-    /// Starts a Job for each group [`search_now`] gives, now. A Title without a Profile gets
-    /// no upgrades.
+    /// Starts a Job for each group [`search_now`] gives, now. Only an open Want gets
+    /// upgrades.
     pub async fn search_title(&self, title_id: TitleId) -> Result<Vec<Job>, OperationError> {
         self.check_placeable(&title_id).await?;
         let profiles = self.inner.plugins.profiles.clone();
@@ -2308,6 +2308,7 @@ impl Engine {
                 refused: &inputs.refused,
                 running: &inputs.running,
                 by_hand,
+                done: inputs.done,
             };
             let (judged, best) = decide::decide(parser, &profile, &wanted, &priorities, releases);
             let steps: Vec<NewStepResult> = judged
@@ -3176,6 +3177,7 @@ impl Engine {
                 refused: &inputs.refused,
                 running: &inputs.running,
                 by_hand: false,
+                done: inputs.done,
             };
             let parser = bowerbird_parser::for_kind(title.kind);
             let (judged, _) = decide::decide(parser, &profile, &judging, &priorities, releases);
@@ -4908,12 +4910,14 @@ fn job_starts(
 }
 
 /// What Decide reads besides the Releases: each `available` Part's file, the Parts a
-/// multi-episode file shares, the Refusals of every Part, and each Part's running time.
+/// multi-episode file shares, the Refusals of every Part, each Part's running time, and
+/// whether the Title's Want is done.
 pub(crate) struct DecideInputs {
     pub on_disk: HashMap<PartId, Held>,
     pub sharing: HashMap<PartId, Vec<PartId>>,
     pub refused: HashMap<PartId, Vec<Refused>>,
     pub running: HashMap<PartId, u32>,
+    pub done: bool,
 }
 
 pub(crate) fn decide_inputs(
@@ -4928,9 +4932,11 @@ pub(crate) fn decide_inputs(
             sharing: HashMap::new(),
             refused,
             running: HashMap::new(),
+            done: false,
         });
     };
     let kind = want::title(connection, &first.title_id)?.kind;
+    let done = want::is_done(connection, &first.title_id)?;
     let running = want::running_minutes(connection, &first.title_id)?;
     let mut files = HashMap::new();
     let mut sharing = HashMap::new();
@@ -4955,6 +4961,7 @@ pub(crate) fn decide_inputs(
         sharing,
         refused,
         running,
+        done,
     })
 }
 
@@ -4997,8 +5004,8 @@ fn numbering_and_parts(
     Ok(titles)
 }
 
-/// Every missing Part, and every available Part whose Profile still wants better: what
-/// the comb and the Feed work over.
+/// Every missing Part, and every available Part of an open Want whose Profile still wants
+/// better: what the comb and the Feed work over.
 pub(crate) fn missing_or_wanting_better(
     connection: &rusqlite::Connection,
     profiles: &Profiles,
@@ -5008,8 +5015,8 @@ pub(crate) fn missing_or_wanting_better(
     Ok(wanted)
 }
 
-/// Every available Part whose Profile still wants better than its file: the comb's upgrades,
-/// and `title_list`'s `wants_better`. Each Profile compiles once.
+/// Every available Part of an open Want whose Profile still wants better than its file: the
+/// comb's upgrades, and `title_list`'s `wants_better`. Each Profile compiles once.
 pub(crate) fn wanting_better(
     connection: &rusqlite::Connection,
     profiles: &Profiles,
@@ -5018,6 +5025,31 @@ pub(crate) fn wanting_better(
     let mut wanted = Vec::new();
     for part in want::available(connection)? {
         if wants_better(connection, profiles, &mut compiled, &part)? {
+            wanted.push(part);
+        }
+    }
+    Ok(wanted)
+}
+
+/// Every available Part of a done Want whose file is below its Profile's top Level: what a
+/// Feed Release may still replace. Never searched, so it costs no request to an Indexer.
+pub(crate) fn wanting_a_higher_level(
+    connection: &rusqlite::Connection,
+    profiles: &Profiles,
+) -> Result<Vec<WantedPart>, StoreError> {
+    let mut compiled = HashMap::new();
+    let mut wanted = Vec::new();
+    for part in want::available_done(connection)? {
+        let Some(file) = on_disk(connection, &part.part)? else {
+            continue;
+        };
+        let profile = compiled
+            .entry(part.profile_id.clone())
+            .or_insert_with_key(|id| profiles.compiled(id).ok());
+        if profile
+            .as_ref()
+            .is_some_and(|profile| profile.wants_higher_level(&file.quality, file.measured))
+        {
             wanted.push(part);
         }
     }
@@ -5075,9 +5107,9 @@ pub(crate) fn judge_held(
 }
 
 /// What searching the Title now starts, as [`missing_or_wanting_better`] judges it for the
-/// comb: its missing Parts grouped as the worker groups them, and each available Part its
-/// Profile wants better than its file, alone. Parts a running Job holds are left out. The
-/// store's thread only.
+/// comb: its missing Parts grouped as the worker groups them, and, while its Want is open,
+/// each available Part its Profile wants better than its file, alone. Parts a running Job
+/// holds are left out. The store's thread only.
 fn search_now(
     connection: &rusqlite::Connection,
     profiles: &Profiles,
@@ -5090,6 +5122,7 @@ fn search_now(
     let mut missing = Vec::new();
     let mut upgrades = Vec::new();
     let mut compiled = HashMap::new();
+    let open = want::is_open(connection, &title.id)?;
     for part in &parts {
         if job::held_elsewhere(connection, None, &part.id)?.is_some() {
             continue;
@@ -5100,7 +5133,7 @@ fn search_now(
             (PartState::Missing, _) if searched.contains(&part.id) => {
                 missing.push(part.id.clone());
             }
-            (PartState::Available, Some(profile_id)) if !title.removed => {
+            (PartState::Available, Some(profile_id)) if open && !title.removed => {
                 let wanted = WantedPart {
                     profile_id: profile_id.clone(),
                     part: part.clone(),

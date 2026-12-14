@@ -43,7 +43,7 @@ Columns: the term as prose uses it, the Rust type, and the `snake_case` form for
 | Tolerance percent | `Profile::tolerance_percent` | `tolerance_percent` | How far from the target still counts as On target. |
 | Library | `Library`, `LibraryId` | `library` | The one catalogue of everything Bowerbird holds (invariant 1), and its Config item `config/library/library.yaml`. |
 | Library config | `LibraryConfig` | | The Library as Config holds it now, with the Own folders no Media path may overlap. Not the Library's Config item. |
-| Adopted Profile | `Library::adopted_profile` | `adopted_profile`, `profiled` | The Profile a scan gives a Held Title that has none and is not Never upgrade. |
+| Adopted Profile | `Library::adopted_profile`, `Library::adopted_follow` | `adopted_profile`, `adopted_follow`, `profiled` | The Profile of the Want a scan gives a Held Title nobody asked for that is not Never upgrade, over the Parts it holds; `adopted_follow` is a show's `future`. |
 | Never upgrade | `Title::never_upgrade` | `never_upgrade` | A Title with no Profile on purpose. |
 | Media path | `MediaPath`, `MediaPathId`, `MediaPathTitles` | `media_paths`, `media_path_id` | A place on disk the Library spans; the Library lists them in order, and the Library page has a tab for each. A Title is under the one the Media path choice gives it. |
 | Absent (Media path) | `Absent`, `absent` | | A Media path that may be a drive not mounted: its folder does not exist or does not read, or lists only hidden names and dangling symlinks while media files are recorded there. The scan, the Guard and title removal all ask `absent`; nothing in an absent Media path is written or removed, and its files are counted gone only when a scan of an empty one has `confirm_gone`. Empty with nothing recorded is present. The scan gives it as a Scan refusal. |
@@ -92,9 +92,9 @@ A Want has no state column and is never deleted. Done and Cancelled are read (`W
 | Progress | `WantProgress`, `PartActivity`: its Parts in scope by state, counted at read. |
 | State | `WantState`: the one word a Want reads as; see Want states. |
 | New Want Profile | `UserRecord.new_want_profile_id`, `want::NewWantProfiles`: a user's Profile for a new Want, the one their last `want_add` named, else `4k-preferred`. |
-| Fulfilled | Done (`WantProgress::done`, state In library): a state, not a deletion. `fulfil` sets `WantRecord.done_at` and logs Event `want_fulfilled` once each time, and `want_changed` `reopened` when it stops being done. |
+| Fulfilled | Done (`WantProgress::done`, state In library; `done_want!`, `want::is_done`, `want::available_done`, `Wanted.done`): a state, not a deletion. `fulfil` sets `WantRecord.done_at` and logs Event `want_fulfilled` once each time, and `want_changed` `reopened` when it stops being done. A scan's adopted Want done at once gets `done_at` without `want_fulfilled`: nothing was fetched. |
 | Cancel | `want_cancel`, Event `want_cancelled`: the Scope becomes empty (`Scope::nothing`) and the Want reads Cancelled. Asking again widens it back. |
-| Open | `open_want!`: neither done (`done_at`) nor cancelled (Scope empty); what want_list, the bowerbird_wants gauges, retention, still_wanted and the match loop read. |
+| Open | `open_want!`, `want::is_open`: neither done (`done_at`) nor cancelled (Scope empty); what want_list, the bowerbird_wants gauges, retention, still_wanted, the match loop and the comb read. Only an open Want's files are searched for better. |
 
 ## Matching
 
@@ -324,7 +324,7 @@ The data the plugin-point traits take and return. `Release`, `ParsedRelease`, `P
 | Profile origin | `ProfileOrigin`, `ProfileSummary` | `origin`, `profile_list` | Where a Profile is defined: `builtin` or `config`. Not a setting's Origin. |
 | Profiles | `Profiles`, `CompiledProfile` | | Every Profile by id, compiled. |
 | Profile check | `ProfileCheck`, `LevelCheck` | `profile_check`, `release_name`, `part_count`, `lacked`, `why` | Judging a release name or Quality against a Profile, Level by Level. |
-| Upgrade | `CompiledProfile::upgrade`, `Upgrade` | `upgrade`, `is_upgrade`, `upgrading`, `wants_better`, `kept` | A Release that replaces a media file: a higher Level, or on target where the file is not. |
+| Upgrade | `CompiledProfile::upgrade`, `CompiledProfile::upgrade_level`, `Upgrade` | `upgrade`, `is_upgrade`, `upgrading`, `wants_better`, `kept` | A Release that replaces a media file of a Want: while it is open, a higher Level, or on target where the file is not; once done, only a higher Level, from a Feed. A Title with no Want, or a cancelled one, is never upgraded. |
 | Client download id | `ClientDownloadId` | `client_download_id` | A download client's own id for a Download. |
 | Info hash | `InfoHash`, `Release::info_hash`, `TorrentHashes` | `info_hash`, `info_hashes` | A torrent's v1 id, lowercase hex; for v2 or hybrid, the SHA-256 one cut to 20 bytes (#457). A hybrid has both; `TorrentHashes` is the hashes a torrent file carries. |
 | Download figures | `DownloadFigures` | `reported_state`, `bytes`, `bytes_done`, `bytes_per_second`, `upload_bytes_per_second`, `seconds_left`, `seeders`, `leechers`, `bytes_downloaded`, `bytes_uploaded`, `ratio` | What a client reports of a Download beyond state and progress. |

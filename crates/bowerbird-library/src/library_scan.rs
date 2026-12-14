@@ -235,6 +235,7 @@ impl LibraryScan {
                 confirm_gone,
                 auto_adopt,
                 adopted_profile: library.adopted_profile.clone(),
+                adopted_follow: library.adopted_follow,
             };
             self.bus.nudge(Nudge::Scan {
                 media_path_id: media_path_id.clone(),
@@ -376,6 +377,7 @@ struct ScanOptions {
     confirm_gone: bool,
     auto_adopt: bool,
     adopted_profile: Option<ProfileId>,
+    adopted_follow: bool,
     /// Every placement rule takes shows, so a video outside a show folder is unmatched, never
     /// a film.
     shows_only: bool,
@@ -951,7 +953,9 @@ fn record_scan(
     }
     // Every Media path's Titles, not just this one's: Titles adopted before the setting was.
     let profiled = match &options.adopted_profile {
-        Some(profile_id) => want::give_adopted_profile(&transaction, profile_id)?,
+        Some(profile_id) => {
+            want::give_adopted_profile(&transaction, profile_id, options.adopted_follow)?
+        }
         None => Vec::new(),
     };
     adoption.known += walked.known_unplaced;
@@ -1714,7 +1718,9 @@ mod tests {
     use bowerbird_core::plugin::{
         Container, PartMetadata, Picture, ReleaseDates, TitleMetadata, Unchecked,
     };
-    use bowerbird_core::{EventBus, Kind, PartNumber, PartState, PlacementRule, Scope, Tag};
+    use bowerbird_core::{
+        EventBus, Kind, PartNumber, PartState, PlacementRule, Scope, Selection, Tag, WantState,
+    };
     use bowerbird_core::{ExternalIds, FileNumbering};
     use bowerbird_store::want::{self, NewWant};
 
@@ -4391,14 +4397,52 @@ mod tests {
             .unwrap();
 
         let profiled = store
-            .call(|c| want::give_adopted_profile(c, &ProfileId::new("hd")))
+            .call(|c| want::give_adopted_profile(c, &ProfileId::new("hd"), true))
             .await
             .unwrap();
 
         assert_eq!(profiled.len(), 2, "Heat and the show");
         let title = |id: TitleId| store.call(move |c| want::title(c, &id));
+        let want_of = |id: TitleId| store.call(move |c| want::of_title(c, &id));
+        let heat_want = want_of(heat.clone()).await.unwrap().unwrap();
         let heat = title(heat).await.unwrap();
         assert_eq!(heat.profile_id.as_ref().map(ProfileId::as_str), Some("hd"));
+        assert_eq!(
+            (heat_want.state, heat_want.scope.future),
+            (WantState::Available, false),
+            "a held film is done at once"
+        );
+        let show = first
+            .adopted
+            .iter()
+            .find(|a| a.path.as_str().starts_with("Severance"))
+            .unwrap()
+            .title_id
+            .clone();
+        let show_want = want_of(show).await.unwrap().unwrap();
+        assert_eq!(
+            show_want.scope,
+            Scope {
+                selection: Selection::Chosen {
+                    seasons: BTreeSet::new(),
+                    parts: BTreeSet::from([PartNumber {
+                        season: 1,
+                        number: 1
+                    }]),
+                },
+                future: true,
+                specials: false,
+            },
+            "the episode it holds, and new ones"
+        );
+        assert!(
+            store
+                .call(|c| want::give_adopted_profile(c, &ProfileId::new("hd"), true))
+                .await
+                .unwrap()
+                .is_empty(),
+            "one Want each"
+        );
         let dune = title(dune).await.unwrap();
         assert_eq!(dune.profile_id.as_ref().map(ProfileId::as_str), Some("uhd"));
         for unmatched in [arrival, solaris] {

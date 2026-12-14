@@ -57,14 +57,14 @@ pub struct Library {
     pub auto_adopt: bool,
     /// The Profile for films and shows found on disk.
     ///
-    /// A scan gives it to each one it finds without a Profile, and their files are upgraded to it.
-    /// If empty, they are never upgraded. A Profile already given is never replaced.
+    /// A scan makes a Want with it for each one nobody asked for, over the files it has. If
+    /// empty, they are never upgraded. A Profile already given is never replaced.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub adopted_profile: Option<ProfileId>,
-    // #1063: unread and kept out of Settings until a scan's Profile makes a Want, whose
-    // `future` it becomes. Kept so a person's choice survives until then.
+    /// Also get new episodes of shows found on disk.
+    ///
+    /// Only with `adopted_profile`. When off, a show found on disk gets only the episodes it has.
     #[serde(default)]
-    #[schemars(skip)]
     pub adopted_follow: bool,
 }
 

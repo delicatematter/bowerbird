@@ -227,7 +227,8 @@ impl CompiledProfile {
         }
     }
 
-    /// Whether a better release is still looked for. Never for a file that meets no Level:
+    /// Whether a better release is still looked for, by an open Want; a done one's is
+    /// [`CompiledProfile::wants_higher_level`]. Never for a file that meets no Level:
     /// a scan may have taken a remux in under a plain name, and replacing deletes it.
     pub fn wants_better(&self, on_disk: &Quality, measured: Measured) -> bool {
         if pre_release(on_disk).is_some() {
@@ -236,6 +237,30 @@ impl CompiledProfile {
         match self.fit(on_disk, measured) {
             Ok(fit) => fit.level > 0 || (!fit.on_target && self.can_be_on_target(fit.level)),
             Err(_) => false,
+        }
+    }
+
+    /// Whether a Release may still move the file up a Level: all a done Want takes, from a
+    /// Feed only; an open Want's is [`CompiledProfile::wants_better`]. #1192: a file that
+    /// meets no Level is kept here too.
+    pub fn wants_higher_level(&self, on_disk: &Quality, measured: Measured) -> bool {
+        pre_release(on_disk).is_some() || self.fit(on_disk, measured).is_ok_and(|fit| fit.level > 0)
+    }
+
+    /// [`CompiledProfile::upgrade`] for a done Want: only a higher Level is better.
+    pub fn upgrade_level(&self, on_disk: &Quality, measured: Measured, candidate: &Fit) -> Upgrade {
+        let upgrade = self.upgrade(on_disk, measured, candidate);
+        if !upgrade.is_upgrade || pre_release(on_disk).is_some() {
+            return upgrade;
+        }
+        match self.fit(on_disk, measured) {
+            Ok(held) if candidate.level < held.level => upgrade,
+            Ok(_) => Upgrade::no(format!(
+                "{}, as on disk, and the Want is done: only a higher Level",
+                self.level_name(candidate.level)
+            )),
+            // #1192: replacing a file that meets no Level goes here.
+            Err(_) => Upgrade::no("the file on disk meets no Level, so it is kept".to_owned()),
         }
     }
 

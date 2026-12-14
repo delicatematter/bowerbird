@@ -25,7 +25,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::download_settings::DownloadSettings;
-use crate::engine::{Changed, Engine, judge_held, wanting_better};
+use crate::engine::{Changed, Engine, judge_held, wanting_a_higher_level, wanting_better};
 use crate::feed::Feed;
 use crate::job::{self, Job, JobRow, JobState, StepResult};
 use crate::match_attempt::{self, MatchAttempt};
@@ -853,7 +853,7 @@ impl Operation for TitleList {
         those whose name contains `name`; `held: false` lists the Titles with nothing on disk \
         instead (Wants nothing has arrived for), `held: null` both. `kinds`, `tags`, \
         `media_path_id`, `min_resolution`, `below_resolution`, `resolution_unknown` and \
-        `wants_better` (what the comb would search an upgrade for) narrow it further, all \
+        `wants_better` (what the comb would search an upgrade for, or a Feed may move up a Level) narrow it further, all \
         together. Each comes with how \
         many of their Parts are out, how many of those are available, how many are not out \
         yet, the progress of their running Downloads, the `bytes` of their files on disk, the \
@@ -899,6 +899,7 @@ impl Operation for TitleList {
                 if input.wants_better {
                     let title_ids: BTreeSet<TitleId> = wanting_better(connection, &profiles)?
                         .into_iter()
+                        .chain(wanting_a_higher_level(connection, &profiles)?)
                         .map(|wanted| wanted.part.title_id)
                         .collect();
                     filter.title_ids = Some(title_ids.into_iter().collect());
@@ -1052,7 +1053,8 @@ pub struct TitleFile {
     /// The Level of the Title's Profile its Part's file meets, 1 the best; null without a
     /// Profile, or when it meets none, which is never replaced.
     pub level: Option<u32>,
-    /// The Profile still looks for better than it: the comb searches for an upgrade.
+    /// Its Want's Profile still looks for better than it: an open Want's for any upgrade,
+    /// which the comb searches for; a done one's only for a higher Level, from a Feed.
     pub wants_better: bool,
     /// Set when it meets no Level of the Profile, which keeps it, never replaced: says why.
     pub kept: Option<String>,
@@ -1190,6 +1192,8 @@ fn judged(
     files: Vec<MediaFile>,
 ) -> Result<Vec<TitleFile>, StoreError> {
     let mut judgements = HashMap::new();
+    let open = want::is_open(connection, &title.id)?;
+    let done = want::is_done(connection, &title.id)?;
     if let Some(profile_id) = title.profile_id.as_ref().filter(|_| !title.removed) {
         let mut compiled = HashMap::new();
         for DatedPart { part, .. } in parts.iter().copied() {
@@ -1213,7 +1217,14 @@ fn judged(
                 level: judgement
                     .level
                     .map(|level| u32::try_from(level + 1).unwrap_or(u32::MAX)),
-                wants_better: judgement.wants_better,
+                // A done Want takes only a higher Level, from a Feed (a cam meets none).
+                wants_better: if open {
+                    judgement.wants_better
+                } else {
+                    done && judgement
+                        .level
+                        .map_or(judgement.wants_better, |level| level > 0)
+                },
                 kept: judgement.kept,
             }
         })

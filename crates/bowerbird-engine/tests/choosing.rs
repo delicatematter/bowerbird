@@ -18,7 +18,7 @@ use bowerbird_core::plugin::{
     ClientDownloadId, Container, ContainerReader, DownloadFigures, DownloadFile, DownloadState,
     FeedPage, FetchedLink, IndexerProtocol, PageToken, Picture, ReadFailure, SearchQuery,
 };
-use bowerbird_core::{OperationError, PartState, Release, Want, WantDetail, WantState, date};
+use bowerbird_core::{OperationError, Release, Want, WantDetail, WantState, date};
 use bowerbird_engine::{Engine, EngineSettings, Indexers, Plugins};
 use bowerbird_library::media_file;
 use bowerbird_store::want;
@@ -43,14 +43,14 @@ fn profile(levels: Value, choose_after_hours: f64) -> Value {
     json!({"levels": levels, "tolerance_percent": 10, "choose_after_hours": choose_after_hours})
 }
 
-/// `Dune.2021.2160p.BluRay-{group}` of `gb` GB, published at `at`.
+/// `Dune.S01E01.2160p.BluRay-{group}` of `gb` GB, published at `at`.
 fn offer(group: &str, resolution: &str, gb: u64, at: i64) -> Release {
     Release {
         bytes: Some(gb * GB),
         published_at: Some(date::timestamp(at)),
         ..common::release_from(
             "tracker",
-            &format!("Dune.2021.{resolution}.BluRay.x265-{group}"),
+            &format!("Dune.S01E01.{resolution}.BluRay.x265-{group}"),
         )
     }
 }
@@ -94,9 +94,10 @@ impl Harness {
         let tracker = FakeFeed::new(true);
         let indexers = common::indexers(vec![("tracker", tracker.clone())]);
         let engine = engine(&world, &indexers, &profiles);
-        // Dune (2021), of two hours.
-        let (want, _) = world
-            .matched_film("Dune", 2021, "p", PartState::Missing, Some(120))
+        // One two-hour episode of a running show, so its Want stays open once it is held:
+        // only an open Want chases a better copy within a Level.
+        let want = world
+            .matched_show("Dune", 2021, "p", &[(1, 1)], Some(120))
             .await;
         Self {
             world,
@@ -124,7 +125,7 @@ impl Harness {
         );
     }
 
-    /// The film's file on disk: `gb` GB of `resolution`.
+    /// The episode's file on disk: `gb` GB of `resolution`.
     async fn hold(&self, resolution: &str, gb: u64) {
         let quality = json!({"source": "blu_ray", "resolution": resolution}).to_string();
         // On disk too, or the Guard takes the empty Media path for a drive not mounted.
@@ -237,10 +238,13 @@ impl Harness {
         self.tick(now).await;
     }
 
-    /// The film's file as `title_get` judges it: its `level` and `wants_better`.
+    /// The episode's file as `title_get` judges it: its `level` and `wants_better`.
     async fn judged(&self) -> (Value, Value) {
         let got = self
-            .call("title_get", json!({ "title_id": self.title_id }))
+            .call(
+                "title_get",
+                json!({ "title_id": self.title_id, "seasons": [1] }),
+            )
             .await
             .unwrap();
         let file = &got["media_files"][0];
@@ -357,11 +361,11 @@ impl Harness {
             .unwrap()
     }
 
-    /// Dune held as `gb` GB of 720p, its Want done.
+    /// Dune held as `gb` GB of 720p, its Want open: the show may return.
     async fn held_720p(&self, gb: u64) {
         self.hold("720p", gb).await;
         self.tick(now()).await;
-        assert_eq!(self.want_state().await, Some(WantState::Available), "done");
+        assert_eq!(self.want_state().await, Some(WantState::MayReturn), "open");
     }
 
     /// `never_upgrade` is refused while the Title has a Want.
@@ -516,7 +520,7 @@ async fn example(
         let want: Vec<String> = taken
             .map(|group| {
                 let (_, resolution, ..) = offers.iter().find(|o| o.0 == group).unwrap();
-                format!("Dune.2021.{resolution}.BluRay.x265-{group}")
+                format!("Dune.S01E01.{resolution}.BluRay.x265-{group}")
             })
             .into_iter()
             .collect();
@@ -678,7 +682,10 @@ async fn a_target_cleared_while_collecting_an_upgrade_takes_nothing() {
         "ends as any upgrade that finds nothing better"
     );
     let got = h
-        .call("title_get", json!({ "title_id": h.title_id }))
+        .call(
+            "title_get",
+            json!({ "title_id": h.title_id, "seasons": [1] }),
+        )
         .await
         .unwrap();
     assert_eq!(got["seasons"][0]["parts"][0]["state"], "available");
@@ -710,8 +717,8 @@ async fn it_collects_until_choose_after_hours_from_the_first_better_release() {
         };
         assert_eq!(collecting.choose_at, date::timestamp(start + HOUR));
         let (releases, best) = match way {
-            Way::Feed => (2, "Dune.2021.2160p.BluRay.x265-B"),
-            Way::Search => (1, "Dune.2021.2160p.BluRay.x265-A"),
+            Way::Feed => (2, "Dune.S01E01.2160p.BluRay.x265-B"),
+            Way::Search => (1, "Dune.S01E01.2160p.BluRay.x265-A"),
         };
         assert_eq!(
             (
@@ -727,9 +734,9 @@ async fn it_collects_until_choose_after_hours_from_the_first_better_release() {
         h.at(start + HOUR, Vec::new()).await;
         match way {
             // The Feed hands B to the collecting Job.
-            Way::Feed => assert_eq!(h.taken(), ["Dune.2021.2160p.BluRay.x265-B"]),
+            Way::Feed => assert_eq!(h.taken(), ["Dune.S01E01.2160p.BluRay.x265-B"]),
             // A search is not run again while collecting: only A was found.
-            Way::Search => assert_eq!(h.taken(), ["Dune.2021.2160p.BluRay.x265-A"]),
+            Way::Search => assert_eq!(h.taken(), ["Dune.S01E01.2160p.BluRay.x265-A"]),
         }
         assert_eq!(h.collected().await, 0, "{way:?}");
     }
@@ -741,7 +748,7 @@ async fn choose_after_zero_chooses_at_once() {
         let h = Harness::new(way, profile(json!([uhd()]), 0.0)).await;
         let start = now();
         h.at(start, vec![offer("A", "2160p", 30, start)]).await;
-        assert_eq!(h.taken(), ["Dune.2021.2160p.BluRay.x265-A"], "{way:?}");
+        assert_eq!(h.taken(), ["Dune.S01E01.2160p.BluRay.x265-A"], "{way:?}");
     }
 }
 
@@ -753,7 +760,7 @@ async fn a_want_added_after_the_release_chooses_at_once() {
     let start = now();
     h.at(start, vec![offer("A", "2160p", 30, start - WEEK)])
         .await;
-    assert_eq!(h.taken(), ["Dune.2021.2160p.BluRay.x265-A"]);
+    assert_eq!(h.taken(), ["Dune.S01E01.2160p.BluRay.x265-A"]);
 }
 
 #[tokio::test]
@@ -765,7 +772,7 @@ async fn a_restart_while_collecting_chooses_on_time() {
         assert_eq!(h.collected().await, 1, "{way:?}");
         h.restart();
         h.at(start + HOUR, Vec::new()).await;
-        assert_eq!(h.taken(), ["Dune.2021.2160p.BluRay.x265-A"], "{way:?}");
+        assert_eq!(h.taken(), ["Dune.S01E01.2160p.BluRay.x265-A"], "{way:?}");
     }
 }
 
@@ -784,7 +791,7 @@ async fn two_levels_of_one_resolution_take_web_then_the_remux() {
         let start = now();
         h.at(start, vec![offer("WEB", "2160p", 18, start)]).await;
         h.at(start + HOUR, Vec::new()).await;
-        assert_eq!(h.taken(), ["Dune.2021.2160p.BluRay.x265-WEB"], "{way:?}");
+        assert_eq!(h.taken(), ["Dune.S01E01.2160p.BluRay.x265-WEB"], "{way:?}");
         h.place(start + HOUR, 18).await;
         let weeks = start + 3 * WEEK;
         h.at(weeks, vec![offer("REMUX", "2160p", 60, weeks)]).await;
@@ -793,8 +800,8 @@ async fn two_levels_of_one_resolution_take_web_then_the_remux() {
         assert_eq!(
             h.taken(),
             [
-                "Dune.2021.2160p.BluRay.x265-WEB",
-                "Dune.2021.2160p.BluRay.x265-REMUX"
+                "Dune.S01E01.2160p.BluRay.x265-WEB",
+                "Dune.S01E01.2160p.BluRay.x265-REMUX"
             ],
             "{way:?}"
         );
@@ -853,7 +860,7 @@ async fn a_profile_change_while_collecting_judges_again_and_moves_the_choice() {
         h.tick(choose_at - 1).await;
         assert_eq!(h.taken(), Vec::<String>::new(), "{way:?}");
         h.tick(choose_at).await;
-        assert_eq!(h.taken(), ["Dune.2021.2160p.BluRay.x265-A"], "{way:?}");
+        assert_eq!(h.taken(), ["Dune.S01E01.2160p.BluRay.x265-A"], "{way:?}");
     }
 }
 
@@ -877,7 +884,10 @@ async fn a_collecting_part_reads_choosing_as_its_want_counts_it() {
         (&json!("searching"), &json!(true))
     );
     let title = h
-        .call("title_get", json!({ "title_id": h.title_id }))
+        .call(
+            "title_get",
+            json!({ "title_id": h.title_id, "seasons": [1] }),
+        )
         .await
         .unwrap();
     assert_eq!(title["seasons"][0]["parts"][0]["choosing"], true);
@@ -899,7 +909,7 @@ async fn a_profile_change_that_takes_a_release_answers_queued_with_its_job() {
         .unwrap();
     assert_eq!(
         answer["change"],
-        "profile p → q · taking Dune.2021.2160p.BluRay.x265-A"
+        "profile p → q · taking Dune.S01E01.2160p.BluRay.x265-A"
     );
     assert_eq!(answer["want"]["state"], "queued");
     assert_eq!(answer["want"]["progress"]["queued"], 1);
@@ -908,7 +918,7 @@ async fn a_profile_change_that_takes_a_release_answers_queued_with_its_job() {
     };
     assert_eq!(
         (&job["stage"], &job["release_name"]),
-        (&json!("fetch"), &json!("Dune.2021.2160p.BluRay.x265-A"))
+        (&json!("fetch"), &json!("Dune.S01E01.2160p.BluRay.x265-A"))
     );
     let got = h
         .call("want_get", json!({ "want_id": want_id }))
@@ -917,7 +927,7 @@ async fn a_profile_change_that_takes_a_release_answers_queued_with_its_job() {
     assert_eq!(got["seasons"][0]["parts"][0]["queued"], true);
 
     h.tick(start).await;
-    assert_eq!(h.taken(), ["Dune.2021.2160p.BluRay.x265-A"]);
+    assert_eq!(h.taken(), ["Dune.S01E01.2160p.BluRay.x265-A"]);
 }
 
 /// Judging what was collected, under a new Profile or at `choose_at`, asks no Indexer, so
@@ -935,12 +945,12 @@ async fn judging_what_was_collected_is_not_a_search() {
     assert_eq!(h.searched_at().await, searched, "a new Profile");
     let choose_at = start + 30 * MINUTE;
     h.tick(choose_at).await;
-    assert_eq!(h.taken(), ["Dune.2021.2160p.BluRay.x265-A"]);
+    assert_eq!(h.taken(), ["Dune.S01E01.2160p.BluRay.x265-A"]);
     assert_eq!(h.searched_at().await, searched, "choosing at choose_at");
     assert_eq!(h.tracker.searches(), 1);
 }
 
-/// A missing film is searched again at once under the new Profile, which takes what the
+/// A missing episode is searched again at once under the new Profile, which takes what the
 /// old one turned down.
 #[tokio::test]
 async fn a_profile_change_while_missing_searches_at_once() {
@@ -958,11 +968,10 @@ async fn a_profile_change_while_missing_searches_at_once() {
     assert_eq!(h.jobs("running").await, 1, "searching now");
     assert_eq!(h.last_change().await, "profile p → q · searching 1 missing");
     h.tick(start).await;
-    assert_eq!(h.taken(), ["Dune.2021.1080p.BluRay.x265-A"]);
+    assert_eq!(h.taken(), ["Dune.S01E01.1080p.BluRay.x265-A"]);
 }
 
-/// The Want is done once its film is placed; a Profile picked on its page, still open,
-/// goes to the Title.
+/// A Profile picked on the Want's page just after its episode is placed goes to the Title.
 #[tokio::test]
 async fn a_profile_picked_just_after_placing_goes_to_the_title() {
     let profiles = json!({ "p": profile(json!([uhd()]), 0.0), "q": lean() });
@@ -970,7 +979,7 @@ async fn a_profile_picked_just_after_placing_goes_to_the_title() {
     let start = now();
     h.at(start, vec![offer("A", "2160p", 30, start)]).await;
     h.place(start, 30).await;
-    assert_eq!(h.want_state().await, Some(WantState::Available));
+    assert_eq!(h.want_state().await, Some(WantState::MayReturn));
 
     let want = h.set_profile("q").await;
     assert_eq!(want.title.profile_id, Some(ProfileId::new("q")));
@@ -995,15 +1004,18 @@ async fn the_want_page_ranks_collected_releases_as_the_job_does() {
         seeded.seeders = Some(150);
         h.at(start, vec![large, seeded]).await;
         let [collecting] = h.want().await.collecting.try_into().unwrap();
-        assert_eq!(collecting.best, "Dune.2021.2160p.BluRay.x265-A", "{way:?}");
+        assert_eq!(
+            collecting.best, "Dune.S01E01.2160p.BluRay.x265-A",
+            "{way:?}"
+        );
         h.tick(start + HOUR).await;
-        assert_eq!(h.taken(), ["Dune.2021.2160p.BluRay.x265-A"], "{way:?}");
+        assert_eq!(h.taken(), ["Dune.S01E01.2160p.BluRay.x265-A"], "{way:?}");
     }
 }
 
 /// Tied on every rung above Indexer, `want_get`'s best is the Release from the Indexer
 /// with the lower `priority`: the one the Job takes (#707). Both Indexers bring theirs in
-/// one Feed pass or one search, for a missing film and for an upgrade (#726).
+/// one Feed pass or one search, for a missing episode and for an upgrade (#726).
 #[tokio::test]
 async fn the_want_page_ranks_by_indexer_priority_as_the_job_does() {
     let levels = json!([uhd(), {"resolution": "1080p", "min_gb_per_hour": 2.5,
@@ -1043,17 +1055,14 @@ async fn the_want_page_ranks_by_indexer_priority_as_the_job_does() {
 
         let case = format!("{way:?}, upgrade {upgrade}");
         assert_eq!(h.collected().await, 2, "{case}");
-        // A held film's Want is settled: its upgrade has no Want page.
-        if !upgrade {
-            let want_id = h.want().await.want.id;
-            let got = h
-                .call("want_get", json!({ "want_id": want_id }))
-                .await
-                .unwrap();
-            let collecting = &got["want"]["collecting"][0];
-            assert_eq!(collecting["releases"], 2, "{case}");
-            assert_eq!(collecting["best"], json!(preferred.name), "{case}");
-        }
+        let want_id = h.want().await.want.id;
+        let got = h
+            .call("want_get", json!({ "want_id": want_id }))
+            .await
+            .unwrap();
+        let collecting = &got["want"]["collecting"][0];
+        assert_eq!(collecting["releases"], 2, "{case}");
+        assert_eq!(collecting["best"], json!(preferred.name), "{case}");
         h.tick(start + HOUR).await;
         assert_eq!(h.taken(), [preferred.name.clone()], "{case}");
     }
@@ -1180,11 +1189,11 @@ async fn keeping_the_best_hundred_keeps_the_release_the_job_would_take() {
         }
         assert_eq!(h.collected().await, 100, "{way:?}");
         h.tick(start + HOUR).await;
-        assert_eq!(h.taken(), ["Dune.2021.1080p.BluRay.x265-S"], "{way:?}");
+        assert_eq!(h.taken(), ["Dune.S01E01.1080p.BluRay.x265-S"], "{way:?}");
     }
 }
 
-/// For a held 720p film: `p` is met by it, `q` prefers 1080p, `r` is met by it too.
+/// For a held 720p episode: `p` is met by it, `q` prefers 1080p, `r` is met by it too.
 fn held_profiles() -> Value {
     json!({
         "p": profile(json!([{"resolution": "720p"}]), 1.0),
@@ -1196,7 +1205,7 @@ fn held_profiles() -> Value {
 /// A held Title's new Profile that wants better searches at once, with no comb, through the
 /// Indexer, where its Rate limit sits (#640, #159 2.8).
 #[tokio::test]
-async fn a_new_profile_wanting_better_searches_a_held_film_at_once() {
+async fn a_new_profile_wanting_better_searches_a_held_episode_at_once() {
     let h = Harness::with_profiles(Way::Search, held_profiles()).await;
     h.held_720p(4).await;
     let start = now();
@@ -1213,7 +1222,7 @@ async fn a_new_profile_wanting_better_searches_a_held_film_at_once() {
     assert_eq!(h.tracker.searches(), 1, "the Indexer was asked");
     assert_eq!(h.choose_at().await, Some(start + HOUR), "collecting");
     h.tick(start + HOUR).await;
-    assert_eq!(h.taken(), ["Dune.2021.1080p.BluRay.x265-A"]);
+    assert_eq!(h.taken(), ["Dune.S01E01.1080p.BluRay.x265-A"]);
 }
 
 /// `title_get` judges a held file as the comb does (#771), and `title_list`'s `wants_better`
@@ -1225,7 +1234,10 @@ async fn title_get_says_whether_the_profile_wants_better_than_the_held_file() {
     h.held_720p(4).await;
     let judged = || async {
         let got = h
-            .call("title_get", json!({ "title_id": h.title_id }))
+            .call(
+                "title_get",
+                json!({ "title_id": h.title_id, "seasons": [1] }),
+            )
             .await
             .unwrap();
         let file = &got["media_files"][0];
@@ -1264,7 +1276,10 @@ async fn title_get_says_why_a_file_meeting_no_level_is_kept() {
     h.held_720p(4).await;
     let file = || async {
         let got = h
-            .call("title_get", json!({ "title_id": h.title_id }))
+            .call(
+                "title_get",
+                json!({ "title_id": h.title_id, "seasons": [1] }),
+            )
             .await
             .unwrap();
         let file = &got["media_files"][0];
@@ -1275,20 +1290,23 @@ async fn title_get_says_why_a_file_meeting_no_level_is_kept() {
     assert_eq!(file().await, (Value::Null, json!("no level for 720p")));
 }
 
-/// The Title page reads a held film's upgrade from `title_get` (#664): collecting, then
+/// The Title page reads a held episode's upgrade from `title_get` (#664): collecting, then
 /// downloading with its progress and Release, while the Part stays `available`; placed,
 /// only the new file.
 #[tokio::test]
-async fn title_get_serves_a_held_films_running_upgrade() {
+async fn title_get_serves_a_held_episodes_running_upgrade() {
     let h = Harness::with_profiles(Way::Search, held_profiles()).await;
     h.held_720p(4).await;
     let start = now();
     h.tracker.publish(vec![offer("A", "1080p", 8, start)]);
     h.tracker.find(h.tracker.feed.lock().unwrap().clone());
     let get = || async {
-        h.call("title_get", json!({ "title_id": h.title_id }))
-            .await
-            .unwrap()
+        h.call(
+            "title_get",
+            json!({ "title_id": h.title_id, "seasons": [1] }),
+        )
+        .await
+        .unwrap()
     };
     assert_eq!(get().await["jobs"], json!([]));
     assert_eq!(get().await["upgrading"], false);
@@ -1300,7 +1318,7 @@ async fn title_get_serves_a_held_films_running_upgrade() {
     assert_eq!(jobs.len(), 1);
     assert_eq!(jobs[0]["want_id"], collecting["want"]["id"]);
     assert_eq!(jobs[0]["choose_at"], json!(date::timestamp(start + HOUR)));
-    assert_eq!(collecting["want"]["state"], "available", "Done");
+    assert_eq!(collecting["want"]["state"], "may_return");
     assert_eq!(
         collecting["upgrading"], true,
         "the Library card says Upgrading"
@@ -1328,7 +1346,7 @@ async fn title_get_serves_a_held_films_running_upgrade() {
     let fetching = get().await;
     let job = &fetching["jobs"][0];
     assert_eq!(job["stage"], "fetch");
-    assert_eq!(job["release_name"], "Dune.2021.1080p.BluRay.x265-A");
+    assert_eq!(job["release_name"], "Dune.S01E01.1080p.BluRay.x265-A");
     assert_eq!(job["download"]["progress"], json!(0.5));
     assert_eq!(fetching["downloads"][0]["progress"], json!(0.5));
     assert_eq!(fetching["seasons"][0]["parts"][0]["state"], "available");
@@ -1369,11 +1387,11 @@ async fn a_held_titles_collecting_upgrade_is_judged_again_under_a_new_profile() 
     h.set_title_profile("now").await;
     assert_eq!(
         h.last_title_change().await.as_deref(),
-        Some("profile q → now · taking Dune.2021.1080p.BluRay.x265-A"),
+        Some("profile q → now · taking Dune.S01E01.1080p.BluRay.x265-A"),
         "the Job taken is not also downloading, unchanged"
     );
     h.tick(start).await;
-    assert_eq!(h.taken(), ["Dune.2021.1080p.BluRay.x265-A"]);
+    assert_eq!(h.taken(), ["Dune.S01E01.1080p.BluRay.x265-A"]);
     assert_eq!(h.tracker.searches(), 1, "judged, not searched again");
 }
 
@@ -1435,7 +1453,7 @@ async fn title_set_on_a_wanted_title_is_want_set() {
     assert_eq!(answer["jobs"].as_array().map(Vec::len), Some(1));
     assert_eq!(answer["not_searched"], Value::Null);
     h.tick(start).await;
-    assert_eq!(h.taken(), ["Dune.2021.1080p.BluRay.x265-A"]);
+    assert_eq!(h.taken(), ["Dune.S01E01.1080p.BluRay.x265-A"]);
 }
 
 /// No Indexer, no Job (#584): neither a new Profile nor `want_search` for a Title starts one.
@@ -1465,7 +1483,7 @@ async fn without_an_indexer_nothing_is_searched_for_better() {
 /// The Title page's Search now: offered while the plan names a Part, which it no longer
 /// does once a Job holds it.
 #[tokio::test]
-async fn want_search_for_a_title_searches_a_held_film_its_profile_wants_better_than() {
+async fn want_search_for_a_title_searches_a_held_episode_its_profile_wants_better_than() {
     let levels = json!([{"resolution": "1080p"}, {"resolution": "720p"}]);
     let h = Harness::new(Way::Search, profile(levels, 1.0)).await;
     h.held_720p(4).await;
@@ -1641,7 +1659,10 @@ async fn a_file_placed_without_its_sample_holds_the_level_that_took_it() {
     assert_eq!(h.jobs("succeeded").await, 1, "placed");
     assert_eq!(h.judged().await, (json!(1), json!(true)), "off target");
     let got = h
-        .call("title_get", json!({ "title_id": h.title_id }))
+        .call(
+            "title_get",
+            json!({ "title_id": h.title_id, "seasons": [1] }),
+        )
         .await
         .unwrap();
     let old = got["media_files"][0]["path"].clone();
@@ -1652,8 +1673,8 @@ async fn a_file_placed_without_its_sample_holds_the_level_that_took_it() {
     assert_eq!(
         h.taken(),
         [
-            "Dune.2021.2160p.BluRay.x265-A",
-            "Dune.2021.2160p.BluRay.x265-B"
+            "Dune.S01E01.2160p.BluRay.x265-A",
+            "Dune.S01E01.2160p.BluRay.x265-B"
         ]
     );
     h.place_with_sample(later + HOUR, 38, 2).await;
@@ -1702,7 +1723,7 @@ async fn a_file_placed_on_target_is_not_fetched_again() {
     let later = start + WEEK;
     h.at(later, vec![offer("B", "2160p", 37, later)]).await;
     h.at(later + HOUR, Vec::new()).await;
-    assert_eq!(h.taken(), ["Dune.2021.2160p.BluRay.x265-A"]);
+    assert_eq!(h.taken(), ["Dune.S01E01.2160p.BluRay.x265-A"]);
 }
 
 /// An adopted file is measured by its own size: 19 GB is under `uhd`, so it meets no Level
@@ -1791,17 +1812,17 @@ async fn an_upgrade_at_a_new_path_and_at_the_same_path_both_read_replaced() {
         rows,
         [
             (
-                json!("Dune.2021.2160p.BluRay.x265-C"),
+                json!("Dune.S01E01.2160p.BluRay.x265-C"),
                 json!("held"),
                 vec![(json!("2160p"), json!(26 * GB))]
             ),
             (
-                json!("Dune.2021.2160p.BluRay.x265-B"),
+                json!("Dune.S01E01.2160p.BluRay.x265-B"),
                 json!("replaced"),
                 vec![(json!("1080p"), json!(8 * GB))]
             ),
             (
-                json!("Dune.2021.1080p.BluRay.x265-A"),
+                json!("Dune.S01E01.1080p.BluRay.x265-A"),
                 json!("replaced"),
                 Vec::new()
             ),
@@ -1809,7 +1830,10 @@ async fn an_upgrade_at_a_new_path_and_at_the_same_path_both_read_replaced() {
         "{listed:#}"
     );
     let got = h
-        .call("title_get", json!({ "title_id": h.title_id }))
+        .call(
+            "title_get",
+            json!({ "title_id": h.title_id, "seasons": [1] }),
+        )
         .await
         .unwrap();
     let live = &got["media_files"][0]["path"];

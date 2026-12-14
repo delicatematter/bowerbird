@@ -339,14 +339,16 @@ export function containerLabel(path: string): string | undefined {
 }
 
 /**
- * A held file as its Title's Profile judges it (`title_get`): Upgrade while a better one is searched
+ * A held file as its Title's Profile judges it (`title_get`): Upgrade while a better one is looked
  * for, Top at the Profile's best, Never when it meets no Level, which is never replaced. None
- * without a Profile: the Profile select says never upgrade.
+ * without a Profile (the Profile select says never upgrade), or below the top with nothing looked
+ * for (a cancelled Want).
  */
 export function upgradeWord(file: TitleFile, profiled: boolean): { word: string; tone?: Tone } | undefined {
   if (!profiled) return undefined;
   if (file.wants_better) return { word: "Upgrade" };
-  if (file.level != null) return { word: "Top" };
+  if (file.level === 1) return { word: "Top" };
+  if (file.level != null) return undefined;
   return { word: "Never", tone: "off" };
 }
 
