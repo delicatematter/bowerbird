@@ -26,7 +26,6 @@ import {
   shortTimeLabel,
   sizeLabel,
   titleState,
-  tookLabel,
   upgradeWord,
   WARNING_CLOSED_LABEL,
   WARNING_KIND_LABEL,
@@ -238,10 +237,7 @@ test("a Release's GB/h reads on the side of its Level's range it is on (#844)", 
   assert.equal(perHourWithin(2.234e9), "2.2");
 });
 
-test("a scan's time in ms below a second, then seconds, then minutes; sizes reach TB", () => {
-  assert.equal(tookLabel(0.0085), "9\u00a0ms");
-  assert.equal(tookLabel(4.21), "4.2\u00a0s");
-  assert.equal(tookLabel(185), "3\u00a0min");
+test("sizes reach TB", () => {
   assert.equal(sizeLabel(1.2e12), "1.2\u00a0TB");
   assert.equal(sizeLabel(43.1e9), "43.1\u00a0GB");
 });

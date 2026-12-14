@@ -8,7 +8,6 @@ import type { SystemInfoOutput, User } from "../types";
 import { Account } from "./Account";
 import { ClientPill, Downloads } from "./Downloads";
 import { Indexers } from "./Indexers";
-import { OnDisk } from "./OnDisk";
 import { Profiles } from "./Profiles";
 import { ConfigItems, MediaPaths, SettingValues, type SettingsPage } from "./SettingsBlocks";
 import { Schedules } from "./Schedules";
@@ -22,7 +21,6 @@ type Entry = { page: SettingsPage; label: string };
 /** The subpages in the side list; the first is where `/settings` lands. */
 export const SETTINGS: Entry[] = [
   { page: "library", label: "Library" },
-  { page: "disk", label: "On disk" },
   { page: "profiles", label: "Profiles" },
   { page: "indexers", label: "Indexers" },
   { page: "downloads", label: "Downloads" },
@@ -134,8 +132,6 @@ function Blocks({ page, user, onChanged }: { page: SettingsPage; user: User; onC
           </p>
         </Subpage>
       );
-    case "disk":
-      return <OnDisk />;
     case "profiles":
       return (
         <>

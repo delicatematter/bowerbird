@@ -11,7 +11,6 @@ import { AddBox, FieldEditor, HelpMark, SecretNamesUnder, defaults, useDraft, ty
 import { at, withAt } from "../tree";
 import type { LiveMessage } from "../live";
 import HOMES from "../settings-homes.json";
-import { ScanState, useScanning } from "../scan";
 import { shownNow } from "../shown-when";
 import type {
   ConfigListOutput,
@@ -354,13 +353,12 @@ function ItemPanel(props: {
   );
 }
 
-/** The one place each Media path is edited: its fields from the Library item, its probe and its scan. */
+/** The one place each Media path is edited: its fields from the Library item and its probe. */
 export function MediaPaths() {
   const loaded = useMediaPaths();
   const list = useLibraryConfig();
   const schema = useLoad("config_schema", () => call<ConfigSchemaOutput>("config_schema", {}), false);
   const draft = useDraft();
-  const running = useScanning();
   const shown = useLocation().query.get("media_path");
   // The panel last moved, so its arrow keeps focus after React reorders the panels.
   const [moving, setMoving] = useState<Moving>();
@@ -442,7 +440,6 @@ export function MediaPaths() {
               was={was.find((entry) => idOf(entry) === id)}
               errors={errors.filter((error) => error.field === `media_paths.${id}` || error.field.startsWith(`media_paths.${id}.`))}
               onChange={(media_path) => setMediaPath(id, media_path)}
-              scanning={!!running[id]}
               shown={shown === id}
             />
           ))}
@@ -488,10 +485,9 @@ function MediaPathPanel(props: {
   was: unknown;
   errors: SaveFieldError[];
   onChange: (media_path: unknown) => void;
-  scanning: boolean;
   shown: boolean;
 }) {
-  const { id, status, field, value, was, errors, onChange, scanning, shown, up, down } = props;
+  const { id, status, field, value, was, errors, onChange, shown, up, down } = props;
   const panel = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (shown) panel.current?.scrollIntoView({ block: "start" });
@@ -557,11 +553,6 @@ function MediaPathPanel(props: {
         )}
         <h2>{id}</h2>
         <span className="muted">
-          {status && (
-            <span role="status">
-              <ScanState media_path={status} running={scanning} />
-            </span>
-          )}
           {status && (
             <>
               {filesystem && !removed ? (

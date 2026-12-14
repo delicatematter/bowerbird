@@ -320,13 +320,6 @@ export function revisionWord(revision: Revision): string | undefined {
   return revision.repack ? "Repack" : "Proper";
 }
 
-/** How long a scan took: "8 ms", "4.2 s", "3 min". */
-export function tookLabel(seconds: number): string {
-  if (seconds < 1) return `${Math.round(seconds * 1000)}\u00a0ms`;
-  if (seconds < 60) return `${seconds.toFixed(1)}\u00a0s`;
-  return minutesLabel(Math.round(seconds / 60));
-}
-
 /** "131 min". */
 export const minutesLabel = (minutes: number) => `${minutes}\u00a0min`;
 

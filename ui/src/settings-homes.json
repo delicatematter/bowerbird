@@ -3,7 +3,6 @@
     "settings": ["engine.delete_removed_files", "engine.place_unchecked"],
     "config": ["library"]
   },
-  "disk": { "settings": [], "config": [] },
   "profiles": { "settings": [], "config": ["profile"] },
   "indexers": {
     "settings": ["indexers"],

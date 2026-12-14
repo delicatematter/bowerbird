@@ -2190,7 +2190,7 @@ tr.arrived {
     0 0 0 1px var(--edge);
 }
 
-/* ---- On disk */
+/* ---- Media paths and Unmatched */
 
 .media-paths {
   display: grid;
@@ -2318,34 +2318,6 @@ button.placement {
   margin: 12px 0 0;
   padding: 0;
   list-style: none;
-}
-
-.disk-media-paths {
-  margin-top: 12px;
-}
-
-.disk-media-paths td {
-  vertical-align: middle;
-}
-
-.disk-media-paths code {
-  overflow-wrap: normal;
-  white-space: nowrap;
-}
-
-.disk-media-paths tfoot td {
-  border-top-color: var(--edge-strong);
-}
-
-.disk-media-path-refused {
-  padding: 8px 12px;
-  border-radius: 6px;
-  background: var(--red-ground);
-  box-shadow: inset 2px 0 0 var(--red);
-}
-
-.disk-media-path-refused p {
-  margin: 4px 0;
 }
 
 .disk-file {
@@ -3330,11 +3302,6 @@ button.help-mark:focus-visible {
 
   .wants .state-lines .download {
     min-width: 0;
-  }
-
-  .disk-media-paths code {
-    overflow-wrap: anywhere;
-    white-space: normal;
   }
 
   .disk-file-head {

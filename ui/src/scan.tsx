@@ -1,16 +1,16 @@
-// A Media path's scan: whether it runs, what the last one found, a refusal, and Scan.
+// The Library head's scan: whether it runs, when it last ran, a refusal, and Scan.
 import { useEffect, useState } from "react";
 import { call } from "./api";
 import { Ago, useAction, useMediaPaths } from "./common";
 import { Confirm, useConfirm } from "./confirm";
 import { onChange } from "./live";
-import type { GoneCounts, MediaPathStatus, ScanRefusal } from "./types";
-import { countOf, errorWords, scanWords, sizeLabel } from "./words";
+import type { GoneCounts, ScanRefusal } from "./types";
+import { countOf, errorWords, sizeLabel } from "./words";
 
 type Running = Record<string, boolean>;
 
 /** Which Media paths are being scanned, from the Live stream's `scan` nudges. */
-export function useScanning(): Running {
+function useScanning(): Running {
   const [running, setRunning] = useState<Running>({});
   useEffect(
     () =>
@@ -23,28 +23,6 @@ export function useScanning(): Running {
     [],
   );
   return running;
-}
-
-/** A Media path's scan: running, refused, or what the last one found. */
-export function ScanState({ media_path, running }: { media_path: MediaPathStatus; running: boolean }) {
-  const last = media_path.last_scan;
-  if (running) return <span className="pill">Scanning…</span>;
-  if (media_path.refused) {
-    return (
-      <span className="trouble">
-        Scan refused <Ago at={media_path.refused.at} />
-      </span>
-    );
-  }
-  if (!last) return <span className="muted">Not scanned</span>;
-  return (
-    <>
-      {scanWords(last)}{" "}
-      <span className="muted">
-        · scanned <Ago at={last.at} />
-      </span>
-    </>
-  );
 }
 
 /** Why a scan changed nothing in a place: "4 of 6 files missing, limit 10%". */
@@ -70,11 +48,11 @@ const overridable = (refused: ScanRefusal): refused is ScanRefusal & GoneCounts 
   refused.cause === "too_many_gone" || refused.cause === "empty";
 
 /** Scan anyway…, then the confirm that marks the missing files gone. */
-function ScanAnyway(props: { refused: GoneCounts; busy: boolean; onScanAnyway: () => void; as?: "p" | "span" }) {
-  const { refused, busy, onScanAnyway, as } = props;
+function ScanAnyway(props: { refused: GoneCounts; busy: boolean; onScanAnyway: () => void }) {
+  const { refused, busy, onScanAnyway } = props;
   const confirm = useConfirm();
   return confirm.asking ? (
-    <Confirm back="Back" busy={busy} onBack={confirm.back} as={as}>
+    <Confirm back="Back" busy={busy} onBack={confirm.back} as="span">
       Mark {refused.gone} files gone? Each raises a File gone Warning.{" "}
       <button type="button" className="danger" disabled={busy} onClick={onScanAnyway}>
         {busy ? "Scanning…" : "Mark them gone"}
@@ -84,36 +62,6 @@ function ScanAnyway(props: { refused: GoneCounts; busy: boolean; onScanAnyway: (
     <button ref={confirm.opener} type="button" onClick={() => confirm.ask(true)}>
       Scan anyway…
     </button>
-  );
-}
-
-/** Why the latest scan of a place changed nothing there, and what to do about it. */
-export function Refused(props: { media_path: MediaPathStatus; refused: ScanRefusal; busy: boolean; onScanAnyway: () => void }) {
-  const { media_path, refused, busy, onScanAnyway } = props;
-  const atPath = refused.cause === "missing" || refused.cause === "unreadable";
-  return (
-    <div className="disk-media-path-refused" role="alert">
-      <p>
-        {refusalWords(refused)}
-        {atPath && (
-          <>
-            {" "}
-            <code>{media_path.path}</code>
-          </>
-        )}
-        {media_path.last_scan && (
-          <span className="muted">
-            {" "}
-            · last good scan <Ago at={media_path.last_scan.at} />
-          </span>
-        )}
-      </p>
-      {overridable(refused) && (
-        <p>
-          <ScanAnyway refused={refused} busy={busy} onScanAnyway={onScanAnyway} />
-        </p>
-      )}
-    </div>
   );
 }
 
@@ -150,6 +98,12 @@ export function ScanHead({ mediaPath }: { mediaPath: string }) {
           <>
             {" · "}
             <span className="trouble">Scan refused · {refusalWords(refused)}</span>
+            {one && (refused.cause === "missing" || refused.cause === "unreadable") && (
+              <>
+                {" "}
+                <code>{one.path}</code>
+              </>
+            )}
             {one?.last_scan && (
               <>
                 {" "}
@@ -175,7 +129,7 @@ export function ScanHead({ mediaPath }: { mediaPath: string }) {
         {error && <span className="trouble"> · {errorWords(error)}</span>}
       </span>
       {refused && overridable(refused) ? (
-        <ScanAnyway refused={refused} busy={scan.pending} onScanAnyway={() => start(true)} as="span" />
+        <ScanAnyway refused={refused} busy={scan.pending} onScanAnyway={() => start(true)} />
       ) : (
         <button type="button" disabled={scanning} onClick={() => start()}>
           {scanning ? "Scanning…" : "Scan"}
