@@ -357,7 +357,7 @@ The data the plugin-point traits take and return. `Release`, `ParsedRelease`, `P
 | Comb | | `trackers.comb` | The worker's slow search over everything missing or wanting better. |
 | Seen | `feed::SEEN_FOR` | `release_seen` | A Release id a Feed showed: not judged again for 14 days. |
 | Feed reject | `FeedReject`, `feed_reject::for_title` | `feed_reject` | A Feed Release Decide turned down for a Title with an open Want. Not a Refusal. Kept 14 days, at most 200 per Title. `compare_list` reads them. |
-| Daily quota | `RateLimit::quota`, `Quota`, `QuotaToday` | `quota`, `per_day`, `used`, `reserved`, `left`, `resets_at` | Calls a Tracker may take from 00:00 UTC to the next. |
+| Daily quota | `RateLimit::quota`, `Quota`, `QuotaToday` | `quota`, `used`, `reserved`, `left`, `resets_at` | Calls a Tracker may take from 00:00 UTC to the next. |
 | Category | | `categories`, `site_categories`, `every_category` | A site's own word in a Tracker script's header, mapped to a Kind. A Release carries none. |
 
 ## Parsing

@@ -102,14 +102,12 @@ pub struct ListedTracker {
 /// A daily quota as it stands today.
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct QuotaToday {
-    // #1329: a served key that names its unit.
-    pub per_day: u32,
     /// Calls made today.
     pub used: u32,
     /// Calls charged ahead at the last write before a restart and not known to be made;
     /// they count against today's quota.
     pub reserved: u32,
-    /// `per_day` less `used` and `reserved`.
+    /// The Rate limit's `quota` less `used` and `reserved`.
     pub left: u32,
     /// The next 00:00 UTC.
     pub resets_at: String,
@@ -132,7 +130,6 @@ impl Operation for TrackerList {
         for (id, item) in self.indexers.items().iter() {
             let key = RateLimitKey::Indexer(id.clone());
             let quota = http.quota(&key).await.map(|quota| QuotaToday {
-                per_day: quota.per_day,
                 used: quota.used,
                 reserved: quota.reserved,
                 left: quota.left(),

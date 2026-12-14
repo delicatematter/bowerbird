@@ -2,7 +2,7 @@
 //! the tables and constants the host enforces, so it cannot drift from them.
 
 use bowerbird_core::id::TrackerScriptId;
-use bowerbird_core::{CallContext, ErrorKind, Operation, OperationError};
+use bowerbird_core::{CallContext, ErrorKind, Frequency, Operation, OperationError, Size, Span};
 use bowerbird_http::RateLimit;
 use bowerbird_script::ScriptLimits;
 use schemars::JsonSchema;
@@ -75,8 +75,8 @@ pub struct ScriptContractFailure {
 pub struct ScriptContractLimits {
     /// Each call of a script function.
     pub per_call: ScriptLimits,
-    /// The most bytes of a Site response body; a larger one fails the request.
-    pub response_body_bytes: usize,
+    /// The largest Site response body; a larger one fails the request.
+    pub response_body: Size,
     /// The most Feed pages one poll reads, while paging back to the newest Release the
     /// last poll saw. A first poll reads one.
     pub feed_pages: u32,
@@ -85,7 +85,7 @@ pub struct ScriptContractLimits {
     /// The most a Tracker's `max_pages` may be.
     pub search_pages_max: u32,
     /// Form sign-ins a Tracker starts in a UTC day.
-    pub sign_ins_per_day: u32,
+    pub sign_ins: Frequency,
     /// Site requests one form sign-in may take; `login` is called once more to read the
     /// last answer.
     pub sign_in_requests: usize,
@@ -97,9 +97,9 @@ pub struct ScriptContractLimits {
     /// A page nested deeper by its tags fails `html`.
     pub html_nesting: usize,
     /// The longest selector.
-    pub selector_bytes: usize,
+    pub selector: Size,
     /// The most a regex may take compiled.
-    pub regex_bytes: usize,
+    pub regex: Size,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -173,23 +173,27 @@ impl TrackerScriptContract {
                 .collect(),
             other_errors: UNTYPED_ERROR.to_owned(),
             limits: ScriptContractLimits {
-                response_body_bytes: script.max_string_size,
+                response_body: bytes(script.max_string_size),
                 per_call: script,
                 feed_pages: self.feed_pages,
                 search_pages: default_max_pages(),
                 search_pages_max: MAX_PAGES,
-                sign_ins_per_day: SIGN_INS_PER_DAY,
+                sign_ins: Frequency::new(SIGN_INS_PER_DAY, Span::days(1)),
                 sign_in_requests: SIGN_IN_STEPS,
                 rate_limit: RateLimit::INDEXER,
                 html_depth: crate::html::MAX_DEPTH,
                 html_nesting: crate::html::MAX_NESTING,
-                selector_bytes: crate::html::MAX_SELECTOR,
-                regex_bytes: REGEX_BYTES,
+                selector: bytes(crate::html::MAX_SELECTOR),
+                regex: bytes(REGEX_BYTES),
             },
             header: read_schema::<TrackerScript>(),
             built_in,
         })
     }
+}
+
+fn bytes(count: usize) -> Size {
+    Size::from_bytes(u64::try_from(count).unwrap_or(u64::MAX))
 }
 
 fn built_in_scripts(

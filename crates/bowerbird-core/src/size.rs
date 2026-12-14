@@ -12,7 +12,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 const UNITS: [(&str, u32); 5] = [("TB", 12), ("GB", 9), ("MB", 6), ("KB", 3), ("B", 0)];
 
 /// A whole number of bytes. Written in the largest unit it fills, so `1500GB` reads back
-/// `1.5TB`; nothing finer than a byte. Only a Rate holds one, so it has no serde.
+/// `1.5TB`; nothing finer than a byte.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Size {
     bytes: u64,
@@ -266,6 +266,7 @@ macro_rules! written {
 
 pub(crate) use written;
 
+written!(Size, r"^[0-9]+(\.[0-9]+)?(TB|GB|MB|KB|B)$");
 written!(Rate, r"^[0-9]+(\.[0-9]+)?(TB|GB|MB|KB|B)/h$");
 written!(Percent, r"^[0-9]+(\.[0-9]+)?%$");
 
@@ -295,6 +296,7 @@ mod tests {
         assert_eq!(size("0.7GB").to_string(), "700MB");
         assert_eq!(size("1.50GB").to_string(), "1.5GB");
         assert_eq!(size("0B"), size("0TB"));
+        assert_eq!(serde_json::to_value(size("1.5TB")).unwrap(), "1.5TB");
     }
 
     #[test]

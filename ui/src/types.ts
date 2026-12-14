@@ -1798,9 +1798,8 @@ export type QualityInput = {
 
 /** A daily quota as it stands today. */
 export type QuotaToday = {
-  /** `per_day` less `used` and `reserved`. */
+  /** The Rate limit's `quota` less `used` and `reserved`. */
   left: number;
-  per_day: number;
   /**
    * Calls charged ahead at the last write before a restart and not known to be made;
    * they count against today's quota.
@@ -2195,22 +2194,22 @@ export type ScriptContractLimits = {
    */
   rate_limit: RateLimit;
   /** The most a regex may take compiled. */
-  regex_bytes: number;
-  /** The most bytes of a Site response body; a larger one fails the request. */
-  response_body_bytes: number;
+  regex: Size;
+  /** The largest Site response body; a larger one fails the request. */
+  response_body: Size;
   /** The most pages one search reads, unless the Tracker's `max_pages` says otherwise. */
   search_pages: number;
   /** The most a Tracker's `max_pages` may be. */
   search_pages_max: number;
   /** The longest selector. */
-  selector_bytes: number;
+  selector: Size;
   /**
    * Site requests one form sign-in may take; `login` is called once more to read the
    * last answer.
    */
   sign_in_requests: number;
   /** Form sign-ins a Tracker starts in a UTC day. */
-  sign_ins_per_day: number;
+  sign_ins: Frequency;
 };
 
 /** A script failure, located in the source where Rhai knows the spot. */
@@ -2415,6 +2414,8 @@ export type SiteResponseInput = {
 
 /** Text a site may also send as a number, such as an id. */
 export type SiteText = string | number;
+
+export type Size = string;
 
 /** Why a run left a film or show out. */
 export type SkipReason = "no_ids" | "removed" | "files_elsewhere" | "unmonitored" | "nothing_wanted";
