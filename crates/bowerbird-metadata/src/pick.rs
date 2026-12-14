@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use bowerbird_core::plugin::{MetadataSource, TitleMetadata, TitleQuery};
 use bowerbird_core::title::{comparable, split_qualifier};
-use bowerbird_core::{ErrorKind, ExternalIds, Namesakes, OperationError, Title};
+use bowerbird_core::{ErrorKind, Namesakes, OperationError, Title};
 use bowerbird_library::FilesName;
 
 /// What a search for a Want's Title by name comes to.
@@ -109,18 +109,11 @@ pub fn namesakes(picked: &TitleMetadata, found: &[TitleMetadata]) -> Option<Name
         .filter(|t| t.kind.is_show() == picked.kind.is_show() && t.year == picked.year)
         .filter(|t| own.iter().any(|name| agrees(name, t)))
         .collect();
-    let place = alike.iter().position(|t| same_ids(&t.ids, &picked.ids))?;
+    let place = alike.iter().position(|t| t.ids.shares_any(&picked.ids))?;
     Some(Namesakes {
         place: u32::try_from(place + 1).ok()?,
         of: u32::try_from(alike.len()).ok()?,
     })
-}
-
-/// An id both carry agrees.
-fn same_ids(a: &ExternalIds, b: &ExternalIds) -> bool {
-    a.tmdb_id.is_some() && a.tmdb_id == b.tmdb_id
-        || a.tvdb_id.is_some() && a.tvdb_id == b.tvdb_id
-        || a.imdb_id.is_some() && a.imdb_id == b.imdb_id
 }
 
 /// Most results [`find`] looks up to see which holds the episodes on disk.
@@ -391,9 +384,9 @@ pub async fn find_by_files(
 mod tests {
     use std::sync::atomic::{AtomicU64, Ordering};
 
-    use bowerbird_core::Kind;
     use bowerbird_core::fake::FakeMetadataSource;
     use bowerbird_core::id::TitleId;
+    use bowerbird_core::{ExternalIds, Kind};
     use futures::future::BoxFuture;
 
     use super::*;

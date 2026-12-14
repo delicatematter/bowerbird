@@ -209,10 +209,10 @@ mod tests {
                 let (name, ids) = read(&format!("Dune (2021){written}"));
                 assert_eq!(name, "Dune (2021)");
                 let ids = ids.unwrap_or_default();
-                let back = ids.tmdb_id.is_some_and(|id| title.ids.tmdb_id == Some(id))
-                    || ids.tvdb_id.is_some_and(|id| title.ids.tvdb_id == Some(id))
-                    || ids.imdb_id.is_some() && ids.imdb_id == title.ids.imdb_id;
-                assert!(back, "{written} reads back as {ids:?}");
+                assert!(
+                    ids.shares_any(&title.ids),
+                    "{written} reads back as {ids:?}"
+                );
             }
         }
     }
