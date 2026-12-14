@@ -21,7 +21,9 @@ use bowerbird_core::id::{IndexerId, MediaPathId, TitleId};
 use bowerbird_core::plugin::{ClientDownloadId, DownloadFile, IndexerProtocol};
 use bowerbird_core::{PartState, Release, WarningKind};
 use bowerbird_engine::{Engine, Indexers, Plugins};
-use bowerbird_library::{LibraryConfig, LibraryScanOutput, MediaPathScan, OwnFolders};
+use bowerbird_library::{
+    LibraryConfig, LibraryScan, LibraryScanInput, LibraryScanOutput, MediaPathScan, OwnFolders,
+};
 use bowerbird_placer::FilePlacer;
 use common::World;
 use serde_json::json;
@@ -371,6 +373,70 @@ async fn a_moved_or_renamed_file_keeps_its_record() {
         (0, 0, 4),
         "{again:#?}"
     );
+}
+
+/// Every file moved out of one Media path into another: the emptied one stays refused and
+/// the other adopts none of its files, so each Title still holds one. `confirm_gone` then
+/// lets each record follow its file (#1253).
+#[tokio::test(start_paused = true)]
+async fn a_file_moved_out_of_an_emptied_media_path_is_not_recorded_twice() {
+    let mut lib = Lib::new(10).await;
+    let before = lib.kept().await;
+    for (which, to) in [
+        "Arrow Lake (2019)/Arrow Lake.mkv",
+        "Glass Harbour/Season 01/Glass Harbour 1x01.mkv",
+        "Brass Kite (2011)/Brass Kite.mkv",
+        "Copper Fields/Season 01/Copper Fields 1x01.mkv",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        lib.shift(which, "other", to);
+    }
+    let stays = lib.path("films").join(STAYS);
+    lib.write("other", STAYS, &std::fs::read(&stays).unwrap());
+    std::fs::remove_file(&stays).unwrap();
+    std::fs::remove_dir(stays.parent().unwrap()).unwrap();
+    let live = lib.live().await;
+
+    let refused = lib.scan().await;
+    assert!(refused["films"].refused.is_some(), "{refused:#?}");
+    let other = &refused["other"];
+    assert_eq!(
+        (other.adopted, other.first_unmatched.len()),
+        (0, 0),
+        "{refused:#?}"
+    );
+    assert_eq!(lib.live().await, live, "no second record");
+
+    let scan = LibraryScan::new(
+        lib.store.clone(),
+        lib.bus.clone(),
+        lib.library_config.clone(),
+        Arc::new(bowerbird_process::HeaderReader),
+    );
+    let confirmed = scan
+        .scan(LibraryScanInput {
+            confirm_gone: true,
+            ..LibraryScanInput::default()
+        })
+        .await
+        .unwrap();
+    let films = &confirmed.media_paths[&MediaPathId::new("films")];
+    let other = &confirmed.media_paths[&MediaPathId::new("other")];
+    assert_eq!(
+        (
+            films.refused.as_ref(),
+            films.moved,
+            films.gone,
+            other.adopted
+        ),
+        (None, 5, 0, 0),
+        "{confirmed:#?}"
+    );
+    assert_eq!(lib.kept().await, before, "the same rows, in other");
+    assert_eq!(lib.live().await.len(), 5);
+    assert_eq!(lib.open_warnings(WarningKind::FileGone).await, []);
 }
 
 /// Case g, and what is not the same file: a file deleted is gone; one re-encoded to another

@@ -245,9 +245,12 @@ impl LibraryScan {
         )
         .await;
         // A failed follow leaves moved files to be marked gone and adopted anew.
-        let mut moved = followed.unwrap_or_else(|error| {
+        let moved::Followed {
+            mut moved,
+            mut awaiting_confirm,
+        } = followed.unwrap_or_else(|error| {
             tracing::error!(%error, "finding moved files");
-            BTreeMap::new()
+            moved::Followed::default()
         });
         let mut scanned = BTreeMap::new();
         let mut first_refusal = None;
@@ -272,7 +275,8 @@ impl LibraryScan {
             let stopped = match overlaps.get(&media_path_id) {
                 Some(why) => Err(Stopped::Refused(ScanRefusal::overlap(why.clone()))),
                 None => {
-                    self.scan_media_path(&media_path_id, path.clone(), options)
+                    let awaiting = awaiting_confirm.remove(&media_path_id).unwrap_or_default();
+                    self.scan_media_path(&media_path_id, path.clone(), options, awaiting)
                         .await
                 }
             };
@@ -415,6 +419,7 @@ impl LibraryScan {
         media_path_id: &MediaPathId,
         media_path: PathBuf,
         options: ScanOptions,
+        awaiting: HashSet<LibraryPath>,
     ) -> Result<MediaPathScan, Stopped> {
         let started = Instant::now();
         let id = media_path_id.clone();
@@ -450,6 +455,7 @@ impl LibraryScan {
             &known,
             &to_read_again,
             options.shows_only,
+            &awaiting,
             &mut walked,
         )
         .await;
@@ -502,6 +508,7 @@ impl LibraryScan {
         known: &HashSet<LibraryPath>,
         to_read_again: &ToReadAgain,
         shows_only: bool,
+        awaiting: &HashSet<LibraryPath>,
         walked: &mut Walked,
     ) {
         let reader = self.reader.as_ref();
@@ -517,6 +524,7 @@ impl LibraryScan {
             }
         }
         walked.settle_sets(&lengths);
+        walked.leave_out_awaiting(awaiting);
         if shows_only {
             // A film here would be a Title in a Media path that never takes it, however
             // sure its name is.
@@ -1298,6 +1306,26 @@ struct Walked {
     /// What reading the files found, new ones and those `to_read_again` holds: their
     /// Header, or why they could not be read.
     reads: Vec<(LibraryPath, Result<Header, ReadFailure>)>,
+}
+
+impl Walked {
+    /// Leaves out [`moved::Followed::awaiting_confirm`]: neither adopted, listed nor read.
+    /// A film goes whole when any of its pieces awaits.
+    fn leave_out_awaiting(&mut self, awaiting: &HashSet<LibraryPath>) {
+        let awaits = |first: &LibraryPath, pieces: Option<&[Piece]>| {
+            film_paths(first, pieces).any(|path| awaiting.contains(&path))
+        };
+        self.films
+            .retain(|film| !awaits(&film.path, film.pieces.as_deref()));
+        for show in &mut self.shows {
+            show.episodes
+                .retain(|episode| !awaiting.contains(&episode.path));
+        }
+        self.shows.retain(|show| !show.episodes.is_empty());
+        self.unplaced
+            .retain(|film| !awaits(&film.path, film.pieces.as_deref()));
+        self.unmatched.retain(|u| !awaiting.contains(&u.path));
+    }
 }
 
 #[derive(Debug)]
