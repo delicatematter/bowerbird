@@ -175,7 +175,7 @@ impl ConfigKind for Profile {
             {
                 errors.push(ValidationError::new(
                     format!("levels.{index}"),
-                    format!("min_gb_per_hour {min} is over max_gb_per_hour {max}"),
+                    "min_gb_per_hour is over max_gb_per_hour",
                 ));
             }
         }

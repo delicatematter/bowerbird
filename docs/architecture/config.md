@@ -27,7 +27,7 @@
 **Revisit if:** a missing item does more harm than a refused start (e.g. a Library left out leaves Place with nowhere to put files).
 
 ### A refused value is never shown back
-**Chose:** `config_list` answers an item as data, without the value of any field in its errors; an unset Secret field's error reads `Secret is not set` and hides the field's other refusals; a YAML error carries no snippet (#935). Serde's and a kind's own messages can still quote the value (#984).
+**Chose:** `config_list` answers an item as data, without the value of any field in its errors; an unset Secret field's error reads `Secret is not set` and hides the field's other refusals; a YAML error carries no snippet (#935). No error message quotes the value either (#984), except an Indexer script's `source` error, which keeps Rhai's message: the field is code, and the error has to point at the wrong token.
 **Over:** the file's text beside the item; replacing a refused value with a marker.
 **Because:** a hand-edited file can hold a Secret's value where its name goes, in a URL, or under a key no field names, and every answer, page and log line would repeat it (invariant 6). The field and why are what a fix needs. The cost: a real Secret name whose value was deleted is shown as an empty field and must be typed again, and a comment or unknown key in a file is seen only on disk.
 

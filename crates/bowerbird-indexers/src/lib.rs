@@ -63,7 +63,8 @@ pub fn validate_indexer(
         let Some(script) = scripts.get(script_id) else {
             return vec![ValidationError::new(
                 "script",
-                format!("no Indexer script {script_id}: apply it before the Indexer that uses it"),
+                // Not the id: what was typed may be a secret (invariant 6).
+                "no such Indexer script: apply it before the Indexer that uses it",
             )];
         };
         script

@@ -62,17 +62,15 @@ impl OwnFolders {
             .collect();
         let mut found = BTreeMap::new();
         for (id, media_path) in &media_paths {
-            let media_path_names = || format!("Media path {id} ({})", media_path.path.display());
             for (folder, own) in &folders {
                 let own_names = format!("{} ({})", folder.name, own.path.display());
                 let holds = own.within(media_path);
                 let inside = !folder.may_hold_media_paths && media_path.within(own);
+                // Never a Media path's path: what was typed may be a secret (invariant 6).
                 let why = match (holds, inside) {
-                    (true, true) => {
-                        format!("{} is the same folder as {own_names}", media_path_names())
-                    }
-                    (true, false) => format!("{} holds {own_names}", media_path_names()),
-                    (false, true) => format!("{} is inside {own_names}", media_path_names()),
+                    (true, true) => format!("Media path {id} is the same folder as {own_names}"),
+                    (true, false) => format!("Media path {id} holds {own_names}"),
+                    (false, true) => format!("Media path {id} is inside {own_names}"),
                     (false, false) => continue,
                 };
                 found.entry((*id).clone()).or_insert(why);
@@ -80,31 +78,12 @@ impl OwnFolders {
         }
         for (i, (id, media_path)) in media_paths.iter().enumerate() {
             for (other_id, other) in &media_paths[i + 1..] {
-                let names = |id: &MediaPathId, media_path: &Resolved| {
-                    format!("Media path {id} ({})", media_path.path.display())
-                };
                 let why = match (media_path.within(other), other.within(media_path)) {
                     (true, true) => {
-                        format!(
-                            "{} is the same folder as {}",
-                            names(id, media_path),
-                            names(other_id, other)
-                        )
+                        format!("Media path {id} is the same folder as Media path {other_id}")
                     }
-                    (true, false) => {
-                        format!(
-                            "{} is inside {}",
-                            names(id, media_path),
-                            names(other_id, other)
-                        )
-                    }
-                    (false, true) => {
-                        format!(
-                            "{} is inside {}",
-                            names(other_id, other),
-                            names(id, media_path)
-                        )
-                    }
+                    (true, false) => format!("Media path {id} is inside Media path {other_id}"),
+                    (false, true) => format!("Media path {other_id} is inside Media path {id}"),
                     (false, false) => continue,
                 };
                 found.entry((*id).clone()).or_insert_with(|| why.clone());
@@ -232,8 +211,8 @@ mod tests {
             .with("the database", data.join("bowerbird.db"))
     }
 
-    /// Each pair, with every own folder there or not yet: refused, naming both paths
-    /// resolved; a Media path beside them, inside the state folder, is fine.
+    /// Each pair, with every own folder there or not yet: refused, naming the own folder's
+    /// path resolved; a Media path beside them, inside the state folder, is fine.
     #[test]
     fn a_media_path_overlapping_an_own_folder_or_another_media_path_is_refused() {
         let temp = tempfile::tempdir().unwrap();
@@ -265,7 +244,6 @@ mod tests {
             let found = refused(&[("films", path.clone())]);
             let message = &found[&MediaPathId::new("films")];
             assert!(message.contains(why), "{}: {message}", path.display());
-            assert!(message.contains(&path.display().to_string()), "{message}");
         }
 
         let nested = refused(&[

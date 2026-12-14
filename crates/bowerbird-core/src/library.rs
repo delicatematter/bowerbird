@@ -133,12 +133,19 @@ impl ConfigKind for Library {
             ));
         }
         let mut seen: Vec<&MediaPathId> = Vec::new();
-        for media_path in &self.media_paths {
+        for (index, media_path) in self.media_paths.iter().enumerate() {
             let id = &media_path.id;
-            let field = format!("media_paths.{id}");
-            if let Err(message) = ConfigItemId::try_new(id.as_str()) {
-                errors.push(ValidationError::new(field.clone(), message));
-            }
+            // A refused id is named by its place: what was typed may be a secret (invariant 6).
+            let field = match ConfigItemId::try_new(id.as_str()) {
+                Ok(_) => format!("media_paths.{id}"),
+                Err(message) => {
+                    errors.push(ValidationError::new(
+                        format!("media_paths.{index}.id"),
+                        message,
+                    ));
+                    format!("media_paths.{index}")
+                }
+            };
             // Operations and errors address a Media path by its id.
             if seen.contains(&id) {
                 errors.push(ValidationError::new(field.clone(), "taken"));
@@ -199,8 +206,8 @@ mod tests {
         assert_eq!(
             fields,
             [
-                "media_paths.Standup",
-                "media_paths.Standup.path",
+                "media_paths.1.id",
+                "media_paths.1.path",
                 "media_paths.films",
                 "media_paths.anime.placement.0.kind",
             ]

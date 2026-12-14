@@ -29,6 +29,16 @@ struct Hook {
     key: Option<SecretName>,
     #[serde(default)]
     headers: BTreeMap<String, SecretName>,
+    /// No Field shape fits it, so serde alone refuses a wrong value (#984).
+    #[serde(default)]
+    when: Option<When>,
+}
+
+#[derive(Debug, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+enum When {
+    Now,
+    At { hour: u8 },
 }
 
 impl ConfigKind for Hook {
@@ -88,6 +98,14 @@ async fn a_refused_items_secret_field_is_not_answered() {
             format!("url: https://a.example/\nkey: \"{TYPED}!\"\n"),
         ),
         ("yaml", format!("key: {TYPED}\nurl: [\n")),
+        (
+            "variant",
+            format!("url: https://a.example/\nwhen: {TYPED}\n"),
+        ),
+        (
+            "type",
+            format!("url: https://a.example/\nwhen: {{at: {{hour: {TYPED}}}}}\n"),
+        ),
         (
             "unknown",
             format!("url: https://a.example/\npassword: {TYPED}\n"),
@@ -167,6 +185,14 @@ async fn a_refused_items_secret_field_is_not_answered() {
     assert_eq!(
         items["userinfo"].item,
         Some(json!({"key": "hook.userinfo.key"}))
+    );
+    assert_eq!(
+        items["variant"].errors,
+        [ValidationError::new("when", "expected `now` or `at`")]
+    );
+    assert_eq!(
+        items["type"].errors,
+        [ValidationError::new("when.at.hour", "expected u8")]
     );
     assert_eq!(items["pattern"].errors[0].field, "key");
     assert!(items["yaml"].errors[0].message.contains("line 2"));

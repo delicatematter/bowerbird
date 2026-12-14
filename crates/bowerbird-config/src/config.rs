@@ -681,13 +681,14 @@ impl<K: ConfigKind> TypedKind<K> {
         }
         let mut known = item.clone();
         drop_unknown(&self.fields, "", &mut known);
-        let parsed: K = serde_path_to_error::deserialize(known).map_err(|error| {
+        let parsed: K = serde_path_to_error::deserialize(known.clone()).map_err(|error| {
+            let typed = value_at(&known, error.path());
             let field = match error.path().to_string() {
                 root if root == "." => String::new(),
                 field => field,
             };
-            // #984: serde's message can quote the value; rewrite it without.
-            vec![ValidationError::new(field, error.into_inner().to_string())]
+            let message = without_value(error.into_inner().to_string(), typed);
+            vec![ValidationError::new(field, message)]
         })?;
         let mut errors = parsed.validate();
         // The extra check may assume the shape K::validate guarantees.
@@ -700,6 +701,43 @@ impl<K: ConfigKind> TypedKind<K> {
             Err(errors)
         }
     }
+}
+
+/// A deserialize error's message without the value it refused, which may be a secret typed
+/// into the wrong field (invariant 6). serde's own forms quote it before `, expected`; a
+/// type's own message (a `FromStr` error) that quotes `typed` gives way to a plain one.
+fn without_value(message: String, typed: Option<&Value>) -> String {
+    let serde_form = ["invalid type: ", "invalid value: ", "unknown variant "]
+        .iter()
+        .any(|form| message.starts_with(form));
+    if serde_form {
+        return match message.rfind(", expected ") {
+            Some(at) => message[at + 2..].to_owned(),
+            None => NOT_VALID.to_owned(),
+        };
+    }
+    let quoted = typed.and_then(Value::as_str).is_some_and(|text| {
+        let escaped = format!("{text:?}");
+        let escaped = escaped.trim_matches('"');
+        !text.is_empty() && (message.contains(text) || message.contains(escaped))
+    });
+    if quoted {
+        NOT_VALID.to_owned()
+    } else {
+        message
+    }
+}
+
+const NOT_VALID: &str = "not a valid value";
+
+/// The value at `path` in `item`, as serde_path_to_error names it.
+fn value_at<'a>(item: &'a Value, path: &serde_path_to_error::Path) -> Option<&'a Value> {
+    path.iter().try_fold(item, |value, segment| match segment {
+        serde_path_to_error::Segment::Seq { index } => value.get(index),
+        serde_path_to_error::Segment::Map { key } => value.get(key),
+        serde_path_to_error::Segment::Enum { variant } => value.get(variant),
+        serde_path_to_error::Segment::Unknown => None,
+    })
 }
 
 impl<K: ConfigKind> AnyKind for TypedKind<K> {
@@ -889,15 +927,36 @@ fn hide(value: &mut Value, field: &str) -> bool {
                 })
         }
         Value::Array(items) => {
-            let (index, rest) = field.split_once('.').unwrap_or((field, ""));
-            let Some(entry) = index.parse::<usize>().ok().and_then(|i| items.get_mut(i)) else {
-                return false;
+            // An entry with a valid `id` is named by it, as a Media path is. Ids hold
+            // dots, so `tv` prefixes `tv.4k.path`: every entry that could be named is tried.
+            let by_id = |entry: &Value| {
+                let id = entry.get("id").and_then(Value::as_str)?;
+                ConfigItemId::try_new(id).ok()?;
+                let rest = field.strip_prefix(id)?;
+                match rest.strip_prefix('.') {
+                    Some(rest) => Some(rest),
+                    None => rest.is_empty().then_some(rest),
+                }
             };
-            if rest.is_empty() {
-                *entry = Value::Null;
-                true
-            } else {
-                hide(entry, rest)
+            let hide_entry = |entry: &mut Value, rest: &str| {
+                if rest.is_empty() {
+                    *entry = Value::Null;
+                    true
+                } else {
+                    hide(entry, rest)
+                }
+            };
+            for entry in items.iter_mut() {
+                if let Some(rest) = by_id(entry)
+                    && hide_entry(entry, rest)
+                {
+                    return true;
+                }
+            }
+            let (index, rest) = field.split_once('.').unwrap_or((field, ""));
+            match (index.parse::<usize>().ok()).and_then(|i| items.get_mut(i)) {
+                Some(entry) => hide_entry(entry, rest),
+                None => false,
             }
         }
         _ => false,

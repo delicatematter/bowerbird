@@ -52,6 +52,7 @@ bowerbird-store = { workspace = true, features = ["testing"] }
 futures.workspace = true
 reqwest.workspace = true
 rusqlite.workspace = true
+serde-saphyr.workspace = true
 sha2.workspace = true
 tempfile.workspace = true
 tokio = { workspace = true, features = ["test-util"] }

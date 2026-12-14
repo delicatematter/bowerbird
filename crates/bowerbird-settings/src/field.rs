@@ -1,4 +1,5 @@
 use bowerbird_core::ValidationError;
+use bowerbird_core::id::ConfigItemId;
 use bowerbird_secrets::SecretName;
 use schemars::JsonSchema;
 use serde::Serialize;
@@ -150,11 +151,12 @@ impl Field {
 }
 
 /// A list entry's key: by its `id` when it has one, as a Media path does, so a refusal names
-/// it however the list is ordered; else by its index.
+/// it however the list is ordered; else by its index. An id that is not one goes unnamed: what
+/// was typed may be a secret (invariant 6).
 fn entry_key(key: &str, index: usize, entry: &Value) -> String {
     match entry.get("id").and_then(Value::as_str) {
-        Some(id) => format!("{key}.{id}"),
-        None => format!("{key}.{index}"),
+        Some(id) if ConfigItemId::try_new(id).is_ok() => format!("{key}.{id}"),
+        _ => format!("{key}.{index}"),
     }
 }
 
