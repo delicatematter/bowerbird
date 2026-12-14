@@ -37,9 +37,9 @@
 **Revisit if:** block sharing turns out slow or unreliable on ZFS.
 
 ### Report the method tried, not proof of sharing
-**Chose:** `block_share` means `copy_file_range` succeeded.
-**Over:** checking the pool's clone counters per placement.
-**Because:** the filesystem decides whether to share and says nothing; ext4 copies in the kernel. Counters are pool-wide, so only a controlled trial reads them meaningfully.
+**Chose:** `block_share` means `copy_file_range` succeeded. Between two ZFS pools it is never tried: it falls back with the two pool names, and the next method places the file (#1048).
+**Over:** checking the pool's clone counters per placement; comparing device ids alone.
+**Because:** the filesystem decides whether to share and says nothing; ext4 copies in the kernel. Counters are pool-wide, so only a controlled trial reads them meaningfully. Across two pools ZFS cannot clone, but the call still succeeds as a kernel copy, slower than `copy`. Every dataset has its own device id, so ids cannot tell two datasets of one pool, which share, from two pools.
 **Revisit if:** a filesystem exposes per-file sharing cheaply.
 
 ### `copy` is a read/write loop over the data, keeping holes

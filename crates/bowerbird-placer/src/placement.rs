@@ -291,6 +291,16 @@ impl Placement {
         &self,
         attempt: impl Fn(PlacementMethod, &Path, &Path) -> io::Result<()>,
         rename: impl Fn(&Path, &Path) -> io::Result<()>,
+        retire: Option<Retire>,
+    ) -> Result<Placed, PlacementError> {
+        self.place_on(crate::filesystem::zfs_pool_of, attempt, rename, retire)
+    }
+
+    fn place_on(
+        &self,
+        zfs_pool: impl Fn(&Path) -> Option<String>,
+        attempt: impl Fn(PlacementMethod, &Path, &Path) -> io::Result<()>,
+        rename: impl Fn(&Path, &Path) -> io::Result<()>,
         mut retire: Option<Retire>,
     ) -> Result<Placed, PlacementError> {
         if self.methods.is_empty() {
@@ -321,6 +331,12 @@ impl Placement {
 
         let mut fell_back = Vec::new();
         for &method in &self.methods {
+            if method == PlacementMethod::BlockShare
+                && let Some(error) = across_pools(&zfs_pool, &source, directory)
+            {
+                fell_back.push(Fallback { method, error });
+                continue;
+            }
             // A crash's leftover, or the method before's: this Job's own, and it is the
             // one placing now.
             confined::remove_file(directory, &temp).map_err(io_error(&temp))?;
@@ -376,6 +392,19 @@ impl Placement {
         }
         Err(PlacementError::Unsupported(fell_back))
     }
+}
+
+/// Why `block_share` cannot share from `source` into `directory`: they are on two ZFS pools.
+/// ZFS clones only within a pool; across two, `copy_file_range` still succeeds, as a slow
+/// copy in the kernel (#1048).
+fn across_pools(
+    zfs_pool: impl Fn(&Path) -> Option<String>,
+    source: &Path,
+    directory: &Path,
+) -> Option<String> {
+    let from = zfs_pool(source)?;
+    let to = zfs_pool(directory)?;
+    (from != to).then(|| format!("source pool {from}, destination pool {to}"))
 }
 
 /// Gives `temp` the name `destination`, never replacing a file there: a rename that refuses
@@ -597,6 +626,8 @@ mod tests {
     use bowerbird_core::FilesystemPreset;
     use bowerbird_core::plugin::is_placing_name;
 
+    use crate::filesystem::Device;
+
     use super::*;
 
     struct Dir {
@@ -668,6 +699,66 @@ mod tests {
         );
         assert_eq!(fs::read(dir.path("library/film.mkv")).unwrap(), b"film");
         assert_eq!(dir.library(), ["film.mkv"], "no placing file left");
+    }
+
+    /// Places with the ZFS preset, the source on device `source` and the Library on
+    /// `library`. As between two real pools, `copy_file_range` succeeds and a hard link
+    /// crosses devices.
+    fn place_across(source: Device, library: Device) -> Placed {
+        let dir = Dir::new();
+        let zfs_pool = |path: &Path| {
+            let device = if path.ends_with("library") {
+                library
+            } else {
+                source
+            };
+            crate::filesystem::zfs_pool(crate::filesystem::tests::MOUNTINFO, device)
+                .map(str::to_owned)
+        };
+        dir.placement(FilesystemPreset::Zfs.methods())
+            .place_on(
+                zfs_pool,
+                |method, source, temp| match method {
+                    PlacementMethod::Hardlink => Err(os_error(io::ErrorKind::CrossesDevices)),
+                    _ => fs::copy(source, temp).map(drop),
+                },
+                rename_noreplace,
+                None,
+            )
+            .unwrap()
+    }
+
+    #[test]
+    fn between_two_zfs_pools_it_is_a_copy() {
+        // pool/downloads into vault/media/films.
+        let placed = place_across((0, 50), (0, 51));
+        assert_eq!(placed.method, PlacementMethod::Copy);
+        let skipped: Vec<PlacementMethod> = placed.fell_back.iter().map(|f| f.method).collect();
+        assert_eq!(
+            skipped,
+            [PlacementMethod::BlockShare, PlacementMethod::Hardlink]
+        );
+        assert!(
+            placed.fell_back[0].error.contains("pool")
+                && placed.fell_back[0].error.contains("vault"),
+            "{:?}",
+            placed.fell_back[0]
+        );
+    }
+
+    #[test]
+    fn between_datasets_of_one_pool_it_shares() {
+        // vault/media/films and vault, the pool's root dataset.
+        let placed = place_across((0, 52), (0, 51));
+        assert_eq!(placed.method, PlacementMethod::BlockShare);
+        assert!(placed.fell_back.is_empty());
+    }
+
+    #[test]
+    fn a_pool_it_cannot_name_is_tried() {
+        // ext4 into ZFS: copy_file_range decides.
+        let placed = place_across((0, 21), (0, 51));
+        assert_eq!(placed.method, PlacementMethod::BlockShare);
     }
 
     #[test]
