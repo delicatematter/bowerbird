@@ -1433,7 +1433,7 @@ pub fn give_adopted_profile(
 
 /// A Scope of the `held` Parts and no others, which a show's new episodes join when `future`.
 /// A show's held Parts with no season or number stay out of it: still upgraded, not counted.
-fn held_scope(kind: Kind, held: &[Part], future: bool) -> Scope {
+pub(crate) fn held_scope(kind: Kind, held: &[Part], future: bool) -> Scope {
     if !kind.is_show() {
         return Scope {
             selection: Selection::All,

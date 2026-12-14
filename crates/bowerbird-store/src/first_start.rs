@@ -1,17 +1,17 @@
 //! An older store's Titles get their one Want: each Title body still holding the removed
 //! `follow` key is handled once, then the key goes. Why: [store.md](../../../docs/architecture/store.md).
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::HashMap;
 
 use bowerbird_core::id::TitleId;
-use bowerbird_core::{Event, Part, PartNumber, Scope, Selection, WantState, date};
+use bowerbird_core::{Event, Part, Scope, WantState, date};
 use rusqlite::Connection;
 
 use crate::event_log;
 use crate::store::StoreError;
 use crate::want::{
-    Moves, WantRecord, apply_scope, fulfil, get, has_file, held_by, let_go, parts, read_title,
-    read_want, write_want,
+    Moves, WantRecord, apply_scope, fulfil, get, has_file, held_by, held_scope, let_go, parts,
+    read_title, read_want, write_want,
 };
 
 /// What one start did; all zero on a store already handled. `pub` for the engine's flow test.
@@ -77,7 +77,13 @@ pub fn first_start(connection: &Connection) -> Result<FirstStart, StoreError> {
         let scope = if last.get(&title_id).map(String::as_str) == Some("want_cancelled") {
             Scope::nothing()
         } else {
-            held_scope(title.kind.is_show(), &held(connection, &title_id)?, future)
+            let held = held(connection, &title_id)?;
+            // Nothing held is cancelled, so nothing is fetched that nobody asked for since.
+            if held.is_empty() && !future {
+                Scope::nothing()
+            } else {
+                held_scope(title.kind, &held, future)
+            }
         };
         let cancelled = scope == Scope::nothing();
         let mut want = WantRecord::new(title_id.clone(), &scope, title.metadata_at.clone());
@@ -113,43 +119,15 @@ pub fn first_start(connection: &Connection) -> Result<FirstStart, StoreError> {
     Ok(done)
 }
 
-/// Each Part of the Title, and whether it has a live file.
-fn held(connection: &Connection, title_id: &TitleId) -> Result<Vec<(Part, bool)>, StoreError> {
+/// The Title's Parts with a live file.
+fn held(connection: &Connection, title_id: &TitleId) -> Result<Vec<Part>, StoreError> {
     let mut held = Vec::new();
     for part in parts(connection, title_id)? {
-        let has_file = has_file(connection, &part.id)?;
-        held.push((part, has_file));
+        if has_file(connection, &part.id)? {
+            held.push(part);
+        }
     }
     Ok(held)
-}
-
-/// A show's held episodes, or a held film whole. With nothing held and no `future` it is
-/// empty: cancelled, so nothing is fetched that nobody asked for since.
-fn held_scope(show: bool, held: &[(Part, bool)], future: bool) -> Scope {
-    let held = held.iter().filter(|(_, has_file)| *has_file);
-    let selection = if show {
-        let parts: BTreeSet<PartNumber> = held
-            .filter_map(|(part, _)| {
-                Some(PartNumber {
-                    season: part.season?,
-                    number: part.number?,
-                })
-            })
-            .collect();
-        Selection::Chosen {
-            seasons: BTreeSet::new(),
-            parts,
-        }
-    } else if held.count() > 0 {
-        Selection::All
-    } else {
-        return Scope::nothing();
-    };
-    Scope {
-        selection,
-        future,
-        specials: false,
-    }
 }
 
 /// Each Title's last `want_*` Event name.
