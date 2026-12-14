@@ -138,7 +138,7 @@ async fn a_dub_only_release_is_refused() {
     assert_eq!(decided.judged(dub)["ruled_out_words"], "dubbed only");
     assert_eq!(
         decided.rule(multi, "reject_dub_only"),
-        ("accept".into(), "audio: German, English".into())
+        ("accept".into(), "audio: German, English, Original".into())
     );
 
     let plain = "Dune.2021.1080p.WEB-DL-GRP";
@@ -147,6 +147,29 @@ async fn a_dub_only_release_is_refused() {
     assert_eq!(
         decided.rule(plain, "reject_dub_only"),
         ("accept".into(), "no language tagged".into())
+    );
+}
+
+/// #1137: `MULTi`/`DUAL` beside one language is no dub; `Multi-Subs` is.
+#[tokio::test]
+async fn multi_or_dual_with_one_other_language_is_not_dub_only() {
+    for name in [
+        "Dune.2021.MULTi.VFF.1080p.BluRay-FLO",
+        "Dune.2021.MULTi.GERMAN.1080p.WEB-DL-KLM",
+        "Dune.2021.SLOVAK.DUAL.1080p.BluRay-PIR",
+    ] {
+        let decided = Decided::of(vec![release(name, 5)]).await;
+        assert_eq!(decided.taken, [name]);
+        let (verdict, reason) = decided.rule(name, "reject_dub_only");
+        assert_eq!(verdict, "accept", "{name}: {reason}");
+    }
+
+    let subs = "Dune.2021.FRENCH.Multi-Subs.1080p.WEB-DL-SUB";
+    let decided = Decided::of(vec![release(subs, 5)]).await;
+    assert!(decided.taken.is_empty(), "{:?}", decided.taken);
+    assert_eq!(
+        decided.rule(subs, "reject_dub_only"),
+        ("reject".into(), "dubbed only, in French".into())
     );
 }
 

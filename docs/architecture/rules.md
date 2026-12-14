@@ -59,6 +59,12 @@
 **Because:** the Title keeps its original language only as a Tag, which the Rule does not read. A FRENCH release of a French film is rejected.
 **Revisit if:** the Title stores its original language.
 
+### `MULTi` and `DUAL` mean the original is there
+**Chose:** the parser reads `MULTi`, `DUAL` and `Dual-Audio` as `original`, so `MULTi.VFF` passes `reject_dub_only` (#1137).
+**Over:** reading only the languages a name spells out.
+**Because:** scene naming writes `MULTi` for several audio tracks, which almost always include the original, and often names only the dub beside it.
+**Revisit if:** a `MULTi` release with only dubs gets taken.
+
 ### Built-in Profiles are embedded; Config wins
 **Chose:** `4k-preferred`, `4k`, `4k-bluray`, `1080p` and `any` as YAML compiled into the binary, used when Config has no Profile with that id.
 **Over:** writing them into `config/profiles/` on first start.
