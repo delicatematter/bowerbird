@@ -924,7 +924,7 @@ pub(crate) fn apply(
     if let Some(new) = &transition.warning {
         events.push(warning::raise(transaction, new)?);
     }
-    events.extend(want::fulfil(transaction, &job.title_id)?);
+    events.extend(want::fulfill(transaction, &job.title_id)?);
     if ended {
         metrics::counter!("bowerbird_jobs_finished_total", "state" => transition.state.as_str())
             .increment(1);

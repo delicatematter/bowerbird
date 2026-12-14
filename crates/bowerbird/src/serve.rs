@@ -841,7 +841,7 @@ mod tests {
             "{list}"
         );
         let arguments =
-            json!({"name": "config_list", "arguments": {"kind": "tracker", "colour": 1}});
+            json!({"name": "config_list", "arguments": {"kind": "tracker", "color": 1}});
         let (_, call) = mcp_answer(
             &router,
             &token,
@@ -854,7 +854,7 @@ mod tests {
         let refusal = call["result"]["content"][0]["text"]
             .as_str()
             .unwrap_or_default();
-        assert!(refusal.contains("colour"), "{call}");
+        assert!(refusal.contains("color"), "{call}");
 
         let arguments = json!({"name": "settings_get", "arguments": {}});
         let (_, call) = mcp_answer(

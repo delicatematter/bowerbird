@@ -365,7 +365,7 @@ pub fn add_in(
     };
     let mut logged = vec![event_log::append(transaction, &event)?];
     if !asked.created {
-        logged.extend(fulfil(transaction, &title_id)?);
+        logged.extend(fulfill(transaction, &title_id)?);
     }
     Ok((asked.want_id, logged))
 }
@@ -374,7 +374,7 @@ pub fn add_in(
 #[derive(Debug)]
 pub struct Asked {
     pub want_id: WantId,
-    /// False when the Title's Want was widened instead; [`fulfil`] it then.
+    /// False when the Title's Want was widened instead; [`fulfill`] it then.
     pub created: bool,
 }
 
@@ -703,7 +703,7 @@ pub fn match_title(
         },
     )?];
     logged.extend(unlisted);
-    logged.extend(fulfil(&transaction, &want.title.id)?);
+    logged.extend(fulfill(&transaction, &want.title.id)?);
     let want = snapshot(&transaction, id, &logged)?;
     transaction.commit()?;
     publish(bus, logged);
@@ -1121,7 +1121,7 @@ pub fn refresh_title(
     }
     let (refreshed, mut logged) =
         refresh_in(&transaction, title_id, metadata, Announced::Later, today)?;
-    logged.extend(fulfil(&transaction, title_id)?);
+    logged.extend(fulfill(&transaction, title_id)?);
     transaction.commit()?;
     publish(bus, logged);
     Ok(refreshed)
@@ -1300,7 +1300,7 @@ pub fn rematch(
             set_part_state(&transaction, &part.id, PartState::Skipped)?;
         }
     }
-    logged.extend(fulfil(&transaction, title_id)?);
+    logged.extend(fulfill(&transaction, title_id)?);
     let (_, changed) = log_matched(
         &transaction,
         title_id,
@@ -1993,7 +1993,7 @@ fn change_scope_in(
             skipped: skipped.clone(),
         },
     )?];
-    let fulfilled = fulfil(transaction, &want_title(transaction, id)?)?;
+    let fulfilled = fulfill(transaction, &want_title(transaction, id)?)?;
     let rescoped = Rescoped {
         want: snapshot(transaction, id, &fulfilled)?,
         unskipped,
@@ -2128,7 +2128,10 @@ fn refuse_held(
 /// way a `still_wanted` Warning none of whose Parts is still waiting closes, and so does a
 /// `file_gone` whose Parts all have a file again. Every caller that can complete a Want,
 /// move a Part off waiting, or add a Part calls this in its own transaction.
-pub fn fulfil(connection: &Connection, title_id: &TitleId) -> Result<Vec<LoggedEvent>, StoreError> {
+pub fn fulfill(
+    connection: &Connection,
+    title_id: &TitleId,
+) -> Result<Vec<LoggedEvent>, StoreError> {
     let mut logged = warning::close_settled(connection, title_id)?;
     logged.extend(warning::close_back(connection, Some(title_id))?);
     let Some(id) = held_by(connection, title_id, None)? else {
@@ -2170,9 +2173,9 @@ fn count_fulfilled(logged: &[LoggedEvent]) -> usize {
         .count()
 }
 
-/// [`fulfil`] for every matched Want: what the worker runs for Parts a Library scan filled
+/// [`fulfill`] for every matched Want: what the worker runs for Parts a Library scan filled
 /// or lost.
-pub fn fulfil_all(connection: &mut Connection, bus: &EventBus) -> Result<u32, StoreError> {
+pub fn fulfill_all(connection: &mut Connection, bus: &EventBus) -> Result<u32, StoreError> {
     let transaction = connection.transaction()?;
     let titles: Vec<TitleId> = {
         let mut statement = transaction.prepare(
@@ -2183,7 +2186,7 @@ pub fn fulfil_all(connection: &mut Connection, bus: &EventBus) -> Result<u32, St
     };
     let mut logged = Vec::new();
     for title_id in titles {
-        logged.extend(fulfil(&transaction, &title_id)?);
+        logged.extend(fulfill(&transaction, &title_id)?);
     }
     transaction.commit()?;
     let count = u32::try_from(count_fulfilled(&logged)).unwrap_or(u32::MAX);
@@ -2256,7 +2259,7 @@ pub(crate) fn cancel_in(
             want: want.clone(),
         },
     )?);
-    logged.extend(fulfil(connection, &want.title.id)?);
+    logged.extend(fulfill(connection, &want.title.id)?);
     Ok((want, logged))
 }
 
@@ -2422,7 +2425,7 @@ pub fn list(
 ) -> Result<(Vec<WantDetail>, u32), StoreError> {
     let named = "(?1 IS NULL OR json_extract(title.body, '$.name') LIKE ?1 ESCAPE '\\')";
     // A state is worked out for every Want listed, so the many done ones are read only
-    // when asked for. `fulfil` keeps `done_at` in step with the state, so a Want with it set
+    // when asked for. `fulfill` keeps `done_at` in step with the state, so a Want with it set
     // reads Done or Cancelled.
     let condition = if shown(states, WantState::Available) || shown(states, WantState::Cancelled) {
         named.to_owned()
@@ -4621,7 +4624,7 @@ mod tests {
             (bowerbird_core::id::MediaFileId::generate(), part_id),
         )?;
         set_part_state(connection, part_id, PartState::Available)?;
-        fulfil(connection, &part(connection, part_id)?.title_id)?;
+        fulfill(connection, &part(connection, part_id)?.title_id)?;
         Ok(())
     }
 
@@ -4960,7 +4963,7 @@ mod tests {
             place(connection, &s1[1].id)?;
             assert_eq!(get(connection, &want.id)?.state, WantState::Available);
             assert!(read_want(connection, &want.id)?.done_at.is_some());
-            assert!(fulfil(connection, &title_id)?.is_empty(), "logged once");
+            assert!(fulfill(connection, &title_id)?.is_empty(), "logged once");
             let listed = listed(connection, WantSort::State, 0)?;
             assert!(listed.is_empty(), "want_list leaves a done Want out");
             let title = title(connection, &title_id)?;
@@ -5840,11 +5843,11 @@ mod tests {
                 match case {
                     "searching" => {
                         set_part_state(connection, &part_id, PartState::Searching)?;
-                        fulfil(connection, &want.title.id)?;
+                        fulfill(connection, &want.title.id)?;
                     }
                     "downloading" => {
                         set_part_state(connection, &part_id, PartState::Downloading)?;
-                        fulfil(connection, &want.title.id)?;
+                        fulfill(connection, &want.title.id)?;
                     }
                     "placed" => place(connection, &part_id)?,
                     "cancelled" => {

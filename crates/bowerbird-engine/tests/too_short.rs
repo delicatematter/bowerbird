@@ -297,7 +297,7 @@ async fn a_short_file_in_the_library_is_wanted_again_and_replaced_once_placed() 
     world
         .store
         .call(move |c| {
-            want::fulfil(c, &title_id)?;
+            want::fulfill(c, &title_id)?;
             c.execute(
                 "UPDATE part SET body = json_set(body, '$.running_minutes', 100) WHERE id = ?1",
                 [&done],

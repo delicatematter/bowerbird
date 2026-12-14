@@ -230,7 +230,7 @@ async fn done_season_1(world: &World, registry: &Registry) -> Value {
             let quality = json!({"source": "web_dl", "resolution": "1080p"}).to_string();
             let path = "Harbour Lights/S01E01.mkv";
             common::hold(c, &s01e01, "films", path, 2_000_000_000, &quality)?;
-            want::fulfil_all(c, &bus)?;
+            want::fulfill_all(c, &bus)?;
             Ok(())
         })
         .await

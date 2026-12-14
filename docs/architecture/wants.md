@@ -43,7 +43,7 @@
 **Revisit if:** no kept store or Event log can still hold the removed Kinds.
 
 ### An older store's Titles get their one Want at open
-**Chose:** each open runs `first_start` in the same transaction as the Kind rewrite, and the removed `follow` key on a Title body marks what it has yet to handle; the rules are the table in #1057 (#1062). It logs `want_added`, and `fulfil` may log `want_fulfilled` or `reopened`, but publishes nothing: nothing listens yet.
+**Chose:** each open runs `first_start` in the same transaction as the Kind rewrite, and the removed `follow` key on a Title body marks what it has yet to handle; the rules are the table in #1057 (#1062). It logs `want_added`, and `fulfill` may log `want_fulfilled` or `reopened`, but publishes nothing: nothing listens yet.
 **Over:** a call from the binary after Config loads; a marker row saying the pass ran.
 **Because:** no rule needs a Profile from Config, and running at open means nothing can write a Title first and drop the key. Only bodies written before `follow` moved onto the Want hold it, so the key is the marker. A Title with a Profile, no held file and no `follow` is cancelled, not missing, so nothing is fetched that nobody asked for again.
 **Revisit if:** no kept store can still hold `follow`.

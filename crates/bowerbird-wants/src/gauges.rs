@@ -296,7 +296,7 @@ mod tests {
                 want::write_want(connection, &record)?;
                 let part = want::film_part(connection, &dune.title.id)?;
                 want::set_part_state(connection, &part, PartState::Available)?;
-                metrics::with_local_recorder(&recorder, || want::fulfil_all(connection, &bus))
+                metrics::with_local_recorder(&recorder, || want::fulfill_all(connection, &bus))
             })
             .await
             .unwrap();

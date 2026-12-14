@@ -34,7 +34,7 @@ use crate::media_file::{
     self, Adopted, Adoption, FoundEpisode, FoundFilm, FoundShow, Header, Piece, ToReadAgain,
 };
 use crate::moved;
-use crate::recognise;
+use crate::recognize;
 use crate::scan_refusal::{self, GoneCounts, ScanRefusal, ScanRefusalCause};
 use crate::unmatched;
 use crate::{episode_matcher, folder_id};
@@ -496,7 +496,7 @@ impl LibraryScan {
             to_read_again.unknown_resolution.insert(path.clone());
             to_read_again.no_header.insert(path.clone());
         }
-        self.recognise(
+        self.recognize(
             &media_path,
             &known,
             &to_read_again,
@@ -550,7 +550,7 @@ impl LibraryScan {
     /// them, or they are in a numbered set: its lengths decide, at every scan, whether it is
     /// one film. In a Media path that takes only shows, new films and unplaced files are not
     /// read: they are `no_show_folder`.
-    async fn recognise(
+    async fn recognize(
         &self,
         media_path: &Path,
         known: &HashSet<LibraryPath>,
@@ -596,14 +596,14 @@ impl LibraryScan {
                 }
                 continue;
             }
-            let read = recognise::read(reader, media_path, &film.path).await;
+            let read = recognize::read(reader, media_path, &film.path).await;
             let container = looked.read(&film.path, read);
             if film.folder_ids.is_none() {
-                film.ids = recognise::clues(container.as_ref(), media_path, &film.path)
+                film.ids = recognize::clues(container.as_ref(), media_path, &film.path)
                     .await
                     .ids;
             }
-            film.film.parsed.quality.resolution = recognise::resolution(named, container.as_ref());
+            film.film.parsed.quality.resolution = recognize::resolution(named, container.as_ref());
             for piece in film.pieces.iter().flatten() {
                 self.look(media_path, &piece.path, None, &mut looked).await;
             }
@@ -627,9 +627,9 @@ impl LibraryScan {
                 walked.no_show_folder(&unplaced.path, unplaced.pieces.as_deref());
                 continue;
             }
-            let read = recognise::read(reader, media_path, &unplaced.path).await;
+            let read = recognize::read(reader, media_path, &unplaced.path).await;
             let container = looked.read(&unplaced.path, read);
-            let mut clues = recognise::clues(container.as_ref(), media_path, &unplaced.path).await;
+            let mut clues = recognize::clues(container.as_ref(), media_path, &unplaced.path).await;
             if let Some(ids) = &unplaced.folder_ids {
                 clues.ids.clone_from(ids);
             }
@@ -640,7 +640,7 @@ impl LibraryScan {
                 Some(mut film) => {
                     let quality = &mut film.parsed.quality;
                     quality.resolution =
-                        recognise::resolution(quality.resolution, container.as_ref());
+                        recognize::resolution(quality.resolution, container.as_ref());
                     for piece in unplaced.pieces.iter().flatten() {
                         self.look(media_path, &piece.path, None, &mut looked).await;
                     }
@@ -686,9 +686,9 @@ impl LibraryScan {
         named: Option<Resolution>,
         looked: &mut Looked,
     ) -> Option<Resolution> {
-        let read = recognise::read(self.reader.as_ref(), media_path, path).await;
+        let read = recognize::read(self.reader.as_ref(), media_path, path).await;
         let container = looked.read(path, read);
-        recognise::resolution(named, container.as_ref())
+        recognize::resolution(named, container.as_ref())
     }
 
     /// [`Self::look`] for a recorded file.
@@ -711,7 +711,7 @@ impl LibraryScan {
     }
 }
 
-/// What `LibraryScan::recognise` read from files' headers, for the commit to record.
+/// What `LibraryScan::recognize` read from files' headers, for the commit to record.
 #[derive(Default)]
 struct Looked {
     resolutions: Vec<FoundResolution>,
@@ -1326,7 +1326,7 @@ fn warn_gone(
             },
         )?);
         // After the Warning: a gone Part it names keeps a done Want from reading Done.
-        logged.extend(want::fulfil(connection, &title_id)?);
+        logged.extend(want::fulfill(connection, &title_id)?);
     }
     Ok(logged)
 }
@@ -1411,7 +1411,7 @@ fn warn_incomplete(
         open.push((title.id, vec![path]));
     }
     for title_id in reopened {
-        logged.extend(want::fulfil(connection, &title_id)?);
+        logged.extend(want::fulfill(connection, &title_id)?);
     }
     Ok(logged)
 }
@@ -1420,7 +1420,7 @@ struct Walked {
     films: Vec<FoundFilm>,
     shows: Vec<FoundShow>,
     unmatched: Vec<Unmatched>,
-    /// Films whose names give no title or year, for `LibraryScan::recognise`.
+    /// Films whose names give no title or year, for `LibraryScan::recognize`.
     unplaced: Vec<Unplaced>,
     /// Unplaced films already recorded, counted as known without being read again.
     known_unplaced: u32,

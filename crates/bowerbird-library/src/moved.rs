@@ -24,7 +24,7 @@ use crate::folder_id;
 use crate::in_flight;
 use crate::library_scan::{entries, season_folder};
 use crate::media_file::{self, Header, MediaFile};
-use crate::recognise;
+use crate::recognize;
 
 /// A recorded file not at its path: live, or gone with no live file for its Parts since.
 #[derive(Debug, Clone)]
@@ -358,7 +358,7 @@ async fn read_headers(
             continue;
         };
         video.read = true;
-        let read = recognise::read(reader, root, &video.path).await;
+        let read = recognize::read(reader, root, &video.path).await;
         video.header = match read {
             Ok(Some(container)) => {
                 Some(Header::from(&container)).filter(|header| *header != Header::default())

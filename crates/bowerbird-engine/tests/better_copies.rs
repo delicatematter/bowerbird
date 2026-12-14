@@ -92,7 +92,7 @@ impl Harness {
                 common::hold(c, &part, "films", &path, 6 * GB, &quality)?;
                 // As a placement does, so no pace sees it open first.
                 let title_id = want::part(c, &part)?.title_id;
-                want::fulfil(c, &title_id)?;
+                want::fulfill(c, &title_id)?;
                 Ok(())
             })
             .await

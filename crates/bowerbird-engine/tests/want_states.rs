@@ -101,7 +101,7 @@ async fn set_state(world: &World, want_id: &WantId, state: PartState) {
             for part in want::parts(c, &title_id)? {
                 want::set_part_state(c, &part.id, state)?;
             }
-            want::fulfil(c, &title_id)?;
+            want::fulfill(c, &title_id)?;
             Ok(())
         })
         .await

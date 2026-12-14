@@ -377,7 +377,7 @@ impl Harness {
                     "UPDATE want SET body = json_set(body, '$.future', json('false'))",
                     [],
                 )?;
-                want::fulfil(c, &title_id)?;
+                want::fulfill(c, &title_id)?;
                 Ok(())
             })
             .await

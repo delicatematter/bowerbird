@@ -42,10 +42,10 @@
 **Revisit if:** people want two Profiles for one show.
 
 ### Done is read; `done_at` marks it for SQL
-**Chose:** a Want reads Done from its Scope, Parts and the Title's `status` at read (`WantState::of`). `fulfil` sets `WantRecord.done_at`, logging `want_fulfilled`, and clears it, logging `want_changed` `reopened`. `want_list`, the `bowerbird_wants` gauges, retention, `still_wanted` and the match loop read open Wants (`open_want!`: no `done_at`, and a Scope that is not empty), so done ones lag until the next `fulfil`. A Part the source dropped is a flag on the Part (`dropped`), set and cleared by each refresh.
+**Chose:** a Want reads Done from its Scope, Parts and the Title's `status` at read (`WantState::of`). `fulfill` sets `WantRecord.done_at`, logging `want_fulfilled`, and clears it, logging `want_changed` `reopened`. `want_list`, the `bowerbird_wants` gauges, retention, `still_wanted` and the match loop read open Wants (`open_want!`: no `done_at`, and a Scope that is not empty), so done ones lag until the next `fulfill`. A Part the source dropped is a flag on the Part (`dropped`), set and cleared by each refresh.
 **Over:** a stored state; marking a dropped Part `skipped`.
 **Because:** a stored state goes stale whenever a Part, the status or the Scope moves; a stale `done_at` only delays an Event and a list. `skipped` means outside the Scope, and the next `apply_scope` would move it back (#1045).
-**Revisit if:** something must act the moment a Want becomes done, outside the callers of `fulfil`.
+**Revisit if:** something must act the moment a Want becomes done, outside the callers of `fulfill`.
 
 ### "Still wanted?" is a Warning, not a state
 **Chose:** after `wants.ask_after` (default `180d`, counted in whole days) with nothing found for Parts that are out, the worker raises one `still_wanted` Warning per Want; searching continues. `keep` restarts the clock from the answer, `cancel` cancels. A Warning is its own table and Events, answered and then deleted; it names a Title, maybe a Want, and Parts; a `scan_refused` names a Media path instead (library.md).

@@ -521,12 +521,12 @@ mod tests {
     #[test]
     fn unannounced_film_has_no_dates() {
         let movie: Movie = serde_json::from_value(serde_json::json!({
-            "id": 2, "title": "Rumoured", "release_date": ""
+            "id": 2, "title": "Rumored", "release_date": ""
         }))
         .unwrap();
-        let rumoured = movie.into_metadata();
-        assert_eq!(rumoured.year, None);
-        assert_eq!(rumoured.parts[0].release_dates, ReleaseDates::default());
+        let rumored = movie.into_metadata();
+        assert_eq!(rumored.year, None);
+        assert_eq!(rumored.parts[0].release_dates, ReleaseDates::default());
     }
 
     #[test]

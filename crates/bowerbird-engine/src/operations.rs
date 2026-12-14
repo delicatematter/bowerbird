@@ -1156,7 +1156,7 @@ fn judged(
     parts: &[&DatedPart],
     files: Vec<MediaFile>,
 ) -> Result<Vec<TitleFile>, StoreError> {
-    let mut judgements = HashMap::new();
+    let mut judgments = HashMap::new();
     let open = want::is_open(connection, &title.id)?;
     let done = want::is_done(connection, &title.id)?;
     if let Some(profile_id) = title.profile_id.as_ref().filter(|_| !title.removed) {
@@ -1169,28 +1169,28 @@ fn judged(
                 profile_id: profile_id.clone(),
                 part: part.clone(),
             };
-            let judgement = judge_held(connection, profiles, &mut compiled, &wanted)?;
-            judgements.insert(part.id.clone(), judgement);
+            let judgment = judge_held(connection, profiles, &mut compiled, &wanted)?;
+            judgments.insert(part.id.clone(), judgment);
         }
     }
     Ok(files
         .into_iter()
         .map(|file| {
-            let judgement = judgements.get(&file.part_id).cloned().unwrap_or_default();
+            let judgment = judgments.get(&file.part_id).cloned().unwrap_or_default();
             TitleFile {
                 file,
-                level: judgement
+                level: judgment
                     .level
                     .map(|level| u32::try_from(level + 1).unwrap_or(u32::MAX)),
                 // A done Want takes only a higher Level, or any for a file meeting none.
                 wants_better: if open {
-                    judgement.wants_better
+                    judgment.wants_better
                 } else {
-                    done && judgement
+                    done && judgment
                         .level
-                        .map_or(judgement.wants_better, |level| level > 0)
+                        .map_or(judgment.wants_better, |level| level > 0)
                 },
-                unmet: judgement.unmet,
+                unmet: judgment.unmet,
             }
         })
         .collect())

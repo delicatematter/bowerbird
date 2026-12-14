@@ -60,7 +60,7 @@ The project (#369): pages read like a control panel, not a narrator. A page show
 - Empty states are one short line and one action. Buttons are a verb and an object.
 - A field may carry a hint of at most eight words when its name alone is ambiguous.
 - Kept as sentences: an error a person must act on, and a destructive action's consequence in one line.
-- No operation names. An error shows its message, capitalised, and a link where the page knows the fix; an `unavailable` or `internal` one shows its kind (`errorWords`), since its message is a chain of causes. The whole message is behind a question mark; `hint` is for agents.
+- No operation names. An error shows its message, capitalized, and a link where the page knows the fix; an `unavailable` or `internal` one shows its kind (`errorWords`), since its message is a chain of causes. The whole message is behind a question mark; `hint` is for agents.
 
 This says what a page shows. How to word it: [writing.md](../conventions/writing.md).
 

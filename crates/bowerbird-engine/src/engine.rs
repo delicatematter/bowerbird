@@ -1030,7 +1030,7 @@ impl Engine {
             .inner
             .store
             .call(move |c| {
-                let fulfilled = want::fulfil_all(c, &bus)?;
+                let fulfilled = want::fulfill_all(c, &bus)?;
                 let asked = warning::ask_still_wanted(c, &bus, &date::today(), after_days)?;
                 Ok((fulfilled, asked))
             })
@@ -5736,7 +5736,7 @@ fn wants_better(
 
 /// How the Part's Profile judges its file on disk.
 #[derive(Debug, Clone, Default)]
-pub(crate) struct HeldJudgement {
+pub(crate) struct HeldJudgment {
     /// The Level it meets, 0 the best; `None` when it meets none.
     pub level: Option<usize>,
     pub wants_better: bool,
@@ -5744,7 +5744,7 @@ pub(crate) struct HeldJudgement {
     pub unmet: Option<String>,
 }
 
-impl HeldJudgement {
+impl HeldJudgment {
     /// No file or no Profile leaves it good enough: nothing to judge.
     fn judged(&self) -> bowerbird_core::Judged {
         if self.wants_better {
@@ -5762,7 +5762,7 @@ pub(crate) fn judge_held(
     profiles: &Profiles,
     compiled: &mut HashMap<ProfileId, Option<CompiledProfile>>,
     part: &WantedPart,
-) -> Result<HeldJudgement, StoreError> {
+) -> Result<HeldJudgment, StoreError> {
     let file = on_disk(connection, &part.part)?;
     Ok(judge_file(profiles, compiled, &part.profile_id, file))
 }
@@ -5773,12 +5773,12 @@ fn judge_file(
     compiled: &mut HashMap<ProfileId, Option<CompiledProfile>>,
     profile_id: &ProfileId,
     file: Option<Held>,
-) -> HeldJudgement {
+) -> HeldJudgment {
     let profile = compiled
         .entry(profile_id.clone())
         .or_insert_with_key(|id| profiles.compiled(id).ok());
     let Some((profile, file)) = profile.as_ref().zip(file) else {
-        return HeldJudgement::default();
+        return HeldJudgment::default();
     };
     let wants_better = profile.wants_better(&file.quality, file.measured);
     let (level, unmet) = match profile.fit(&file.quality, file.measured) {
@@ -5786,7 +5786,7 @@ fn judge_file(
         Err(bowerbird_rules::Unmet::PreRelease(_)) => (None, None),
         Err(unmet) => (None, Some(profile.unmet_words(unmet, file.measured))),
     };
-    HeldJudgement {
+    HeldJudgment {
         level,
         wants_better,
         unmet,

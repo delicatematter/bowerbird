@@ -20,7 +20,7 @@ pub mod naming;
 pub mod old_library;
 mod operations;
 mod own_folders;
-mod recognise;
+mod recognize;
 mod scan_refusal;
 mod unmatched;
 

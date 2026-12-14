@@ -1048,7 +1048,7 @@ const ERROR_KIND_LABEL: Partial<Record<ErrorKind, string>> = {
   internal: "Error",
 };
 
-/** An operation's refusal as a page says it: its kind for an outage or a fault, else its message, capitalised. */
+/** An operation's refusal as a page says it: its kind for an outage or a fault, else its message, capitalized. */
 export function errorWords(error: OperationError): string {
   return ERROR_KIND_LABEL[error.kind] ?? error.message.charAt(0).toUpperCase() + error.message.slice(1);
 }

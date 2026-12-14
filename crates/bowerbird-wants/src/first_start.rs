@@ -8,7 +8,7 @@ use bowerbird_core::{Event, Part, Scope, WantState, date};
 use rusqlite::Connection;
 
 use crate::want::{
-    Moves, WantRecord, apply_scope, fulfil, get, has_file, held_by, held_scope, let_go, parts,
+    Moves, WantRecord, apply_scope, fulfill, get, has_file, held_by, held_scope, let_go, parts,
     read_title, read_want, write_want,
 };
 use bowerbird_store::StoreError;
@@ -66,7 +66,7 @@ pub fn first_start(connection: &Connection) -> Result<FirstStart, StoreError> {
             if want.future.is_none() {
                 want.future = Some(future);
                 write_want(connection, &want)?;
-                fulfil(connection, &title_id)?;
+                fulfill(connection, &title_id)?;
             }
             done.kept += 1;
             continue;

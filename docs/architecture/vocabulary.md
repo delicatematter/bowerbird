@@ -94,7 +94,7 @@ One Want per Title, for the Title's whole life: never deleted, never replaced. I
 | Progress | `WantProgress`, `PartActivity`: its Parts in scope by state, counted at read. |
 | State | `WantState`: the one word a Want reads as; see Want states. |
 | New Want Profile | `UserRecord.new_want_profile_id`, `bowerbird_auth::new_want_profile`: a user's Profile for a new Want, the one their last `want_add` named, else `4k-preferred`. |
-| Fulfilled | Done (`WantProgress::done`, state `available`; `done_want!`, `want::is_done`, `want::available_done`, `Wanted.done`): a state, not a deletion. `fulfil` sets `WantRecord.done_at` and logs Event `want_fulfilled` once each time, and `want_changed` `reopened` when it stops being done. A scan's adopted Want, or one the first start makes, done at once gets `done_at` without `want_fulfilled`: nothing was fetched. |
+| Fulfilled | Done (`WantProgress::done`, state `available`; `done_want!`, `want::is_done`, `want::available_done`, `Wanted.done`): a state, not a deletion. `fulfill` sets `WantRecord.done_at` and logs Event `want_fulfilled` once each time, and `want_changed` `reopened` when it stops being done. A scan's adopted Want, or one the first start makes, done at once gets `done_at` without `want_fulfilled`: nothing was fetched. |
 | Cancel | `want_cancel`, Event `want_cancelled`: the Scope becomes empty (`Scope::nothing`) and the Want reads Cancelled. Asking again widens it back. |
 | Open | `open_want!`, `want::is_open`: neither done (`done_at`) nor cancelled (Scope empty); what want_list, the bowerbird_wants gauges, retention, still_wanted, the match loop and the comb read. Only an open Want's files are searched for better. |
 
@@ -252,7 +252,7 @@ Rust `Stage`, column `stage`. Fixed, in this order.
 | Adopt | `Adopted`, `media_file::adopt_kept`, `want::AdoptKeptOf` | `adopted`, `library_adopt`, `library_adopted` | Recording a file already in a Media path as a media file. |
 | Ignored | `Ignored` | `library_ignore`, `library_ignored`, `library_unignored`, `undo`, `ignored` | A path a person said is not media; no scan lists it again. |
 | Library scan | `LibraryScan`, `MediaPathScan` | `library_scan`, `library_scanned`, `moved`, `first_adopted`, `first_unmatched`, `first_gone` | Walking the Media paths: follow what moved, adopt what is new, mark what is gone. |
-| Clues | `Clues`, `recognise` | | What a film file says about itself beyond its name: container tags or an `.nfo`. |
+| Clues | `Clues`, `recognize` | | What a film file says about itself beyond its name: container tags or an `.nfo`. |
 | Season folder | | `season_folder` | A show folder's subfolder holding one season. |
 | Files' name | `FilesName`, `files_name`, `find_adopted` | | The name and year a Title's video file names give, tried when its own name finds nothing or only a Near match. |
 | File numbering | `FileNumbering` | | Which Part of a show a file names: a Part number, an Air date or an Absolute number. |

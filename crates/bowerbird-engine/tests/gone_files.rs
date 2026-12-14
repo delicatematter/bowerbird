@@ -193,7 +193,7 @@ impl Harness {
                 want::set_part_state(c, &part, PartState::Available)?;
                 common::hold(c, &part, "films", &relative, 0, &quality)?;
                 let title_id = want::part(c, &part)?.title_id;
-                want::fulfil(c, &title_id)?;
+                want::fulfill(c, &title_id)?;
                 Ok(())
             })
             .await

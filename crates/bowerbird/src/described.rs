@@ -58,7 +58,7 @@ fn every_operation_and_input_field_is_described() {
 
 /// Each key in `fields` and under it that the Settings form labels, named after `whose`,
 /// with its description.
-fn labelled<'a>(whose: &str, fields: &'a [Value], out: &mut Vec<(String, Option<&'a str>)>) {
+fn labeled<'a>(whose: &str, fields: &'a [Value], out: &mut Vec<(String, Option<&'a str>)>) {
     for field in fields {
         let key = field["key"].as_str().unwrap_or_default();
         // A list's or map's `item` has no label of its own; its keys do.
@@ -66,10 +66,10 @@ fn labelled<'a>(whose: &str, fields: &'a [Value], out: &mut Vec<(String, Option<
             out.push((format!("{whose}: {key}"), field["description"].as_str()));
         }
         if let Some(children) = field["fields"].as_array() {
-            labelled(whose, children, out);
+            labeled(whose, children, out);
         }
         if field["item"].is_object() {
-            labelled(whose, std::slice::from_ref(&field["item"]), out);
+            labeled(whose, std::slice::from_ref(&field["item"]), out);
         }
     }
 }
@@ -91,10 +91,10 @@ async fn form_keys(app: &crate::App) -> Vec<(String, Option<String>)> {
     // A section is a heading, not a key: its keys carry the descriptions.
     for section in settings["fields"].as_array().expect("fields") {
         let fields = section["fields"].as_array().expect("a section's fields");
-        labelled("settings", fields, &mut keys);
+        labeled("settings", fields, &mut keys);
     }
     for (kind, fields) in config["fields"].as_object().expect("fields by kind") {
-        labelled(kind, fields.as_array().expect("a kind's fields"), &mut keys);
+        labeled(kind, fields.as_array().expect("a kind's fields"), &mut keys);
     }
     keys.into_iter()
         .map(|(key, description)| (key, description.map(str::to_owned)))
