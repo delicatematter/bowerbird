@@ -15,4 +15,5 @@ pub use schedules::{Outcome, Run, Schedule, ScheduleRef, ScheduleRun, Schedules,
 pub const TABLES: Tables = Tables {
     area: "schedules",
     sql: include_str!("../tables.sql"),
+    at_open: None,
 };

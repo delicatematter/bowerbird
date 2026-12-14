@@ -1,0 +1,32 @@
+[package]
+name = "bowerbird-wants"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+bowerbird-auth.workspace = true
+bowerbird-core = { workspace = true, features = ["sqlite"] }
+bowerbird-rules.workspace = true
+bowerbird-settings.workspace = true
+bowerbird-store.workspace = true
+futures.workspace = true
+metrics.workspace = true
+rusqlite.workspace = true
+schemars.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+
+[features]
+# `testing::store`, for other crates' tests.
+testing = []
+
+[dev-dependencies]
+metrics-exporter-prometheus.workspace = true
+tempfile.workspace = true
+
+[lints]
+workspace = true

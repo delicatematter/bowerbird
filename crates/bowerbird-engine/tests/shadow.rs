@@ -18,7 +18,7 @@ use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::id::{TitleId, WantId};
 use bowerbird_core::{CallContext, Caller, Mode, PartState, Registry, Release};
 use bowerbird_engine::{Engine, Plugins};
-use bowerbird_store::warning;
+use bowerbird_wants::warning;
 use common::{World, now};
 use serde_json::{Value, json};
 

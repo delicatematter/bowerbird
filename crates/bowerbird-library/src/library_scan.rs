@@ -14,8 +14,9 @@ use bowerbird_core::{
     WarningKind,
 };
 use bowerbird_parser::ShowParser;
-use bowerbird_store::warning::{self, NewWarning, Subject};
-use bowerbird_store::{Store, StoreError, event_log, record, want};
+use bowerbird_store::{Store, StoreError, event_log, record};
+use bowerbird_wants::want;
+use bowerbird_wants::warning::{self, NewWarning, Subject};
 use regex::Regex;
 use rusqlite::Connection;
 use schemars::JsonSchema;
@@ -2000,7 +2001,7 @@ mod tests {
         EventBus, Kind, PartNumber, PartState, PlacementRule, Scope, Selection, Tag, WantState,
     };
     use bowerbird_core::{ExternalIds, FileNumbering};
-    use bowerbird_store::want::{self, NewWant};
+    use bowerbird_wants::want::{self, NewWant};
 
     use std::sync::Mutex;
 
@@ -2322,7 +2323,7 @@ mod tests {
         touch(&media_path, "Fight Club (1999)/vts_01_2.vob", 900);
         touch(&media_path, ".DS_Store", 1);
 
-        let store = bowerbird_store::testing::store(&dir);
+        let store = bowerbird_wants::testing::store(&dir);
         let wanted = store
             .call(|connection| {
                 let input = NewWant {
@@ -2526,7 +2527,7 @@ mod tests {
     }
 
     fn store_in(dir: &Path) -> Store {
-        bowerbird_store::testing::store(dir)
+        bowerbird_wants::testing::store(dir)
     }
 
     async fn open_warnings(store: &Store) -> Vec<bowerbird_core::Warning> {
@@ -2770,7 +2771,7 @@ mod tests {
                 900,
             );
         }
-        let store = bowerbird_store::testing::store(&dir);
+        let store = bowerbird_wants::testing::store(&dir);
         let (adoption, _) = scan(&store, &EventBus::default(), &media_path).await;
         let created: Vec<bool> = adoption.adopted.iter().map(|a| a.title_created).collect();
         assert_eq!(created, [true, false, false, false]);
@@ -4191,7 +4192,7 @@ mod tests {
             "The Daily Show/Season 2024/The Daily Show - 2024-03-05.mkv",
             100,
         );
-        let store = bowerbird_store::testing::store(&dir);
+        let store = bowerbird_wants::testing::store(&dir);
         let bus = EventBus::default();
         let (adoption, unmatched) = scan(&store, &bus, &media_path).await;
         assert_eq!(unmatched, []);
@@ -4732,7 +4733,7 @@ mod tests {
         touch(&media_path, "Heat (1995)/Heat (1995) cd1.avi", 700);
         touch(&media_path, "Heat (1995)/Heat (1995) cd2.avi", 690);
         touch(&media_path, "Heat (1995)/Heat (1995)-trailer.avi", 50);
-        let store = bowerbird_store::testing::store(&dir);
+        let store = bowerbird_wants::testing::store(&dir);
         let bus = EventBus::default();
 
         let (adoption, _) = scan(&store, &bus, &media_path).await;
@@ -4768,7 +4769,7 @@ mod tests {
         let two = "Deathly Hallows (2010)/Deathly Hallows (2010) Part 2.mkv";
         touch(&media_path, one, 700);
         touch(&media_path, two, 690);
-        let store = bowerbird_store::testing::store(&dir);
+        let store = bowerbird_wants::testing::store(&dir);
         let bus = EventBus::default();
         let extra = |unmatched: &[Unmatched]| {
             unmatched
@@ -4835,7 +4836,7 @@ mod tests {
         touch(&media_path, "Severance/Season 01/Severance S01E01.mkv", 70);
         touch(&media_path, "Arrival (2016)/Arrival (2016).mkv", 700);
         touch(&media_path, "Solaris (1972)/Solaris (1972).mkv", 700);
-        let store = bowerbird_store::testing::store(&dir);
+        let store = bowerbird_wants::testing::store(&dir);
         let bus = EventBus::default();
         // Before the setting: adopted with no Profile, and one a person chose.
         let (first, _) = scan(&store, &bus, &media_path).await;

@@ -3,7 +3,7 @@
 use bowerbird_core::schedule::ScheduleName;
 use bowerbird_engine::{Engine, MissingSearch, Polls};
 use bowerbird_schedules::{Outcome, Run, Work, work};
-use bowerbird_store::Retention;
+use bowerbird_wants::Retention;
 
 pub fn works(engine: Engine, retention: Retention) -> impl Fn(ScheduleName) -> Work {
     move |name| match name {

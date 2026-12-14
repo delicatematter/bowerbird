@@ -7,9 +7,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use bowerbird_core::id::{
-    IndexerId, JobId, MediaPathId, PartId, ProfileId, TitleId, UserId, WantId,
-};
+use bowerbird_core::id::{IndexerId, JobId, MediaPathId, PartId, ProfileId, TitleId, WantId};
 use bowerbird_core::plugin::{
     DownloadProgress, PartMetadata, ReleaseDates, ShowStatus, ShowType, StuckKind, TitleFacts,
     TitleMetadata, Unchecked,
@@ -29,11 +27,11 @@ use rusqlite::{Connection, OptionalExtension, Params, ToSql, params};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::event_log;
-use crate::record;
-use crate::store::StoreError;
 use crate::tag;
 use crate::warning;
+use bowerbird_store::StoreError;
+use bowerbird_store::event_log;
+use bowerbird_store::record;
 
 /// A Want to add, with the Title as the user named it.
 #[derive(Debug, Clone)]
@@ -305,30 +303,14 @@ pub fn refuse_unplaceable(
     }
 }
 
-/// Each user's New Want Profile, kept on their user record. The auth area gives it
-/// (`bowerbird_auth::NEW_WANT_PROFILES`): only it reads and writes that record.
-#[derive(Clone, Copy)]
-pub struct NewWantProfiles {
-    pub get: fn(&Connection, &UserId) -> Result<Option<ProfileId>, StoreError>,
-    pub set: fn(&Connection, &UserId, &ProfileId) -> Result<(), StoreError>,
-    pub every: fn(&Connection) -> Result<Vec<UserNewWantProfile>, StoreError>,
-}
-
-pub struct UserNewWantProfile {
-    /// Their name as the UI shows it.
-    pub user: String,
-    pub profile_id: Option<ProfileId>,
-}
-
 /// The Profile a Want `caller` adds starts with: their New Want Profile while it exists,
 /// else the default.
 pub fn new_want_profile(
     connection: &Connection,
-    new_want_profiles: NewWantProfiles,
     profiles: &Profiles,
     caller: &Caller,
 ) -> Result<ProfileId, StoreError> {
-    let stored = (new_want_profiles.get)(connection, caller.user_id())?;
+    let stored = bowerbird_auth::new_want_profile::of(connection, caller.user_id())?;
     Ok(in_force(stored, profiles))
 }
 
@@ -342,11 +324,10 @@ fn in_force(stored: Option<ProfileId>, profiles: &Profiles) -> ProfileId {
 /// Each Profile that is some user's New Want Profile, with their names.
 pub fn new_want_users(
     connection: &Connection,
-    new_want_profiles: NewWantProfiles,
     profiles: &Profiles,
 ) -> Result<BTreeMap<ProfileId, Vec<String>>, StoreError> {
     let mut users: BTreeMap<ProfileId, Vec<String>> = BTreeMap::new();
-    for user in (new_want_profiles.every)(connection)? {
+    for user in bowerbird_auth::new_want_profile::every(connection)? {
         (users
             .entry(in_force(user.profile_id, profiles))
             .or_default())
@@ -2406,7 +2387,7 @@ pub fn last_logged(connection: &Connection, id: &WantId) -> Result<Want, StoreEr
         )
         .optional()?
         .ok_or_else(not_found)?;
-    match crate::old_kinds::event(&payload)? {
+    match bowerbird_store::old_kinds::event(&payload)? {
         Event::WantFulfilled { want, .. } | Event::WantCancelled { want, .. } => Ok(want),
         _ => Err(not_found()),
     }
@@ -2692,8 +2673,8 @@ pub struct TitleFilter {
     pub below_resolution: Option<Resolution>,
     /// Titles with a live file whose resolution is unknown.
     pub resolution_unknown: bool,
-    /// Only these Titles: the store cannot judge a file against a Profile, nor place a Title
-    /// in a Media path, so the caller does.
+    /// Only these Titles: the wants crate cannot judge a file against a Profile, nor place a
+    /// Title in a Media path, so the caller does.
     pub title_ids: Option<Vec<TitleId>>,
     pub sort: TitleSort,
     pub offset: u32,
@@ -2717,7 +2698,7 @@ bowerbird_core::text_enum! {
 }
 
 impl TitleSort {
-    /// No index: store.md has the timings.
+    /// No index: wants.md has the timings.
     fn order_by(self) -> String {
         match self {
             Self::Name => format!("{SORT_NAME}, json_extract(title.body, '$.year'), title.id"),
@@ -2839,7 +2820,7 @@ const SORT_NAME: &str = "CASE
     END COLLATE NOCASE";
 
 /// Every filter of a [`TitleFilter`], bound by [`FilterParams`]. `CROSS JOIN` keeps SQLite off
-/// the live-by-Media-path index, which walks every live file for each Title (store.md has the
+/// the live-by-Media-path index, which walks every live file for each Title (wants.md has the
 /// timings).
 const TITLE_FILTER: &str = concat!(
     "json_extract(title.body, '$.removed_at') IS NULL
@@ -3017,7 +2998,7 @@ pub fn media_paths_of_title(
 }
 
 /// Every Title the filter matches, its paging aside, with its Media paths: for the caller to
-/// place each with `media_path_choice::choose`, which the store cannot call.
+/// place each with `media_path_choice::choose`, which the wants crate cannot call.
 pub fn titles_to_place(
     connection: &Connection,
     filter: &TitleFilter,

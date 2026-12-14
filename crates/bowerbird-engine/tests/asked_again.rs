@@ -12,7 +12,7 @@ use bowerbird_core::plugin::{PartMetadata, ReleaseDates, ShowStatus, TitleMetada
 use bowerbird_core::{CallContext, Caller, ExternalIds, Kind, Registry, date};
 use bowerbird_engine::{Engine, Plugins};
 use bowerbird_rules::Profiles;
-use bowerbird_store::want;
+use bowerbird_wants::want;
 use common::World;
 use serde_json::{Value, json};
 

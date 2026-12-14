@@ -9,7 +9,7 @@ use std::sync::Arc;
 use bowerbird_core::id::{LibraryId, MediaPathId, ProfileId};
 use bowerbird_core::{CallContext, Caller, ExternalIds, Kind, Library, Scope, Tag, TagOrigin};
 use bowerbird_library::LibraryConfig;
-use bowerbird_store::{tag, want};
+use bowerbird_wants::{tag, want};
 use common::World;
 use serde_json::{Value, json};
 use tokio::sync::watch;

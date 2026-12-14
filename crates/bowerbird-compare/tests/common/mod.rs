@@ -74,7 +74,7 @@ pub struct World {
 impl World {
     pub fn new() -> Self {
         let store_dir = tempfile::tempdir().unwrap();
-        let store = bowerbird_store::testing::store(&store_dir);
+        let store = bowerbird_wants::testing::store(&store_dir);
         let (secrets_dir, secrets) = bowerbird_secrets::testing::secrets_with(&[
             ("compare.sonarr.api_key", KEY),
             ("compare.radarr.api_key", KEY),

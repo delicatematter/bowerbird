@@ -11,8 +11,9 @@ use bowerbird_core::{
 use bowerbird_library::media_file;
 use bowerbird_library::media_path_storage::{self, MediaPathOffer};
 use bowerbird_library::{LibraryConfig, MediaPathChoice, TitleMediaPaths, media_path_choice};
-use bowerbird_store::want::Served;
-use bowerbird_store::{Store, StoreError, want};
+use bowerbird_store::{Store, StoreError};
+use bowerbird_wants::want;
+use bowerbird_wants::want::Served;
 use rusqlite::Connection;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};

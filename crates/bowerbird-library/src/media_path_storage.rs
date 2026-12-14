@@ -12,10 +12,10 @@ use bowerbird_core::{
     PlacementRule, Storage, Tag, Title, WarningKind, date,
 };
 use bowerbird_store::record::{decode, encode};
-use bowerbird_store::tag;
-use bowerbird_store::want::{self, NoMediaPath, ReadOnlyMediaPath, Unplaceable, UnplaceableOf};
-use bowerbird_store::warning::{self, KeepReadOnly, NewWarning, Subject};
 use bowerbird_store::{Store, StoreError};
+use bowerbird_wants::tag;
+use bowerbird_wants::want::{self, NoMediaPath, ReadOnlyMediaPath, Unplaceable, UnplaceableOf};
+use bowerbird_wants::warning::{self, KeepReadOnly, NewWarning, Subject};
 use rusqlite::{Connection, OptionalExtension};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};

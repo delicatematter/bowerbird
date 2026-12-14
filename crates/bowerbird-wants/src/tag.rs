@@ -11,8 +11,8 @@ use rusqlite::Connection;
 use schemars::JsonSchema;
 use serde::Serialize;
 
-use crate::store::StoreError;
 use crate::want::{self, TitleRecord};
+use bowerbird_store::StoreError;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
 pub struct TitleTag {

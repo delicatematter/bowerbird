@@ -5,10 +5,10 @@
 use bowerbird_core::{Event, EventBus, Span};
 use rusqlite::Connection;
 
-use crate::event_log;
 use crate::retention_settings::RetentionSettings;
-use crate::store::{Store, StoreError};
 use crate::want::open_want;
+use bowerbird_store::event_log;
+use bowerbird_store::{Store, StoreError};
 
 /// Rows one batch deletes at most.
 pub const BATCH: u32 = 500;

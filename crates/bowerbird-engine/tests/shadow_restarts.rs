@@ -74,7 +74,7 @@ impl Harness {
     async fn restart(&mut self, mode: Mode) {
         // A store call the killed round left running ends before the new store opens.
         self.world.store.call(|_| Ok(())).await.unwrap();
-        self.world.store = bowerbird_store::testing::store(self.world.dir.path());
+        self.world.store = bowerbird_wants::testing::store(self.world.dir.path());
         self.world.bus = EventBus::default();
         self.engine = Self::engine(&self.world, &self.tracker, mode);
     }

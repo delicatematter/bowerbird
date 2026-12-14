@@ -18,13 +18,13 @@ use crate::sink::SinkName;
 use crate::sink_runner;
 
 /// What `serve` runs beside the registry: Sinks and the Live stream.
-pub struct Events {
+pub struct Outlets {
     jellyfin_sinks: KindReceiver<JellyfinSink>,
     runner: Runner,
     live: Live,
 }
 
-impl Events {
+impl Outlets {
     pub fn new(
         jellyfin_sinks: KindReceiver<JellyfinSink>,
         store: Store,

@@ -25,7 +25,7 @@ use bowerbird_core::{ExternalIds, Kind, PartState, Release, Scope};
 use bowerbird_engine::{Engine, EngineSettings, Indexers, JobState, Plugins};
 use bowerbird_library::{LibraryConfig, LibraryScanOutput, OwnFolders, Unmatchable};
 use bowerbird_placer::FilePlacer;
-use bowerbird_store::want::{self, Commit, NewWant};
+use bowerbird_wants::want::{self, Commit, NewWant};
 use common::{World, release_from};
 use tokio::sync::watch;
 

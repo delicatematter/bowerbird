@@ -25,7 +25,7 @@ use bowerbird_engine::{
 };
 use bowerbird_rules::Profiles;
 use bowerbird_store::StoreError;
-use bowerbird_store::want::{self, NewWant};
+use bowerbird_wants::want::{self, NewWant};
 use common::World;
 use rusqlite::OptionalExtension;
 
@@ -405,7 +405,7 @@ async fn removing_a_failing_indexer_closes_its_warning() {
     h.engine.tick().await.unwrap();
     let failing = || async {
         h.store
-            .call(|c| bowerbird_store::warning::failing_indexers(c))
+            .call(|c| bowerbird_wants::warning::failing_indexers(c))
             .await
             .unwrap()
     };
@@ -1641,7 +1641,7 @@ async fn the_first_start_gives_a_followed_show_its_want_and_new_episodes_join_it
                 [&title_id],
             )?;
             let transaction = c.transaction()?;
-            let started = bowerbird_store::first_start(&transaction)?;
+            let started = bowerbird_wants::first_start(&transaction)?;
             transaction.commit()?;
             assert_eq!(started.made, 1);
             Ok(want::of_title(c, &title_id)?.unwrap())
@@ -2070,7 +2070,7 @@ async fn a_show_added_tagged_daily_is_searched_by_air_date() {
     let title_id: TitleId = serde_json::from_value(added["title"]["id"].clone()).unwrap();
     let tags = h
         .store
-        .call(move |c| bowerbird_store::tag::list(c, &title_id))
+        .call(move |c| bowerbird_wants::tag::list(c, &title_id))
         .await
         .unwrap();
     assert!(
@@ -2311,7 +2311,7 @@ async fn an_upgrade_beside_a_second_film_leaves_it_and_warns() {
             )?;
             let rows = statement.query_map([], |r| r.get::<_, String>(0))?;
             let live = rows.collect::<Result<Vec<String>, _>>()?;
-            Ok((live, bowerbird_store::warning::list(c)?))
+            Ok((live, bowerbird_wants::warning::list(c)?))
         })
         .await
         .unwrap();
@@ -2352,13 +2352,13 @@ async fn a_miss_says_how_many_indexers_were_asked() {
         engine.tick().await.unwrap();
 
         let mut registry = bowerbird_core::Registry::default();
-        bowerbird_store::register(
+        bowerbird_wants::register(
             &mut registry,
             &h.store,
             &h.bus,
             &h.plugins.profiles,
             h.library_config.config(),
-            &bowerbird_store::want::Served {
+            &bowerbird_wants::want::Served {
                 unplaceable_of: bowerbird_library::media_path_storage::unplaceable_of(
                     h.library_config.clone(),
                     bowerbird_core::Mode::Active,
@@ -2366,10 +2366,9 @@ async fn a_miss_says_how_many_indexers_were_asked() {
                 has_indexer: Arc::new(|| true),
                 judged_of: bowerbird_engine::judged_of(h.plugins.profiles.clone()),
             },
-            &(Arc::new(Default::default) as bowerbird_store::want::IndexerPrioritiesOf),
-            bowerbird_auth::NEW_WANT_PROFILES,
-            &bowerbird_store::testing::no_profile_change(),
-            &bowerbird_store::testing::no_match_at(),
+            &(Arc::new(Default::default) as bowerbird_wants::want::IndexerPrioritiesOf),
+            &bowerbird_wants::testing::no_profile_change(),
+            &bowerbird_wants::testing::no_match_at(),
             &bowerbird_library::media_file::adopt_kept_of(h.library_config.clone()),
         )
         .unwrap();
@@ -2411,7 +2410,7 @@ async fn with_no_tracker_operations_say_why_nothing_is_searched() {
         );
         let mut registry = bowerbird_core::Registry::default();
         bowerbird_engine::register(&mut registry, &engine, &h.store).unwrap();
-        bowerbird_store::register(
+        bowerbird_wants::register(
             &mut registry,
             &h.store,
             &h.bus,
@@ -2419,7 +2418,6 @@ async fn with_no_tracker_operations_say_why_nothing_is_searched() {
             h.library_config.config(),
             &engine.served(),
             &bowerbird_engine::indexer_priorities_of(indexers.clone()),
-            bowerbird_auth::NEW_WANT_PROFILES,
             &engine.set_profile_of(),
             &engine.match_at_of(),
             &bowerbird_library::media_file::adopt_kept_of(h.library_config.clone()),

@@ -1,5 +1,5 @@
 //! A store with every area's tables, as the binary creates them, from their own SQL so
-//! tests anywhere follow any change to it: the store reads other areas' tables.
+//! tests anywhere follow any change to it: this crate reads other areas' tables.
 
 use std::path::Path;
 
@@ -13,7 +13,7 @@ use rusqlite::Connection;
 use std::sync::Arc;
 
 use crate::warning::KeepReadOnly;
-use crate::{Store, Tables};
+use bowerbird_store::{Store, Tables};
 
 /// Stores no `keep`: for a test that answers no `read_only` Warning.
 pub fn keep_nowhere() -> KeepReadOnly {
@@ -59,12 +59,14 @@ macro_rules! area {
         Tables {
             area: $area,
             sql: include_str!(concat!("../../bowerbird-", $area, "/tables.sql")),
+            at_open: None,
         }
     };
 }
 
 /// `main.rs`'s `AREAS`, which a test there checks.
-pub const OTHERS: &[Tables] = &[
+pub const AREAS: &[Tables] = &[
+    crate::TABLES,
     area!("events"),
     area!("auth"),
     area!("engine"),
@@ -81,7 +83,7 @@ pub const OTHERS: &[Tables] = &[
     reason = "for tests: a store that does not open fails one"
 )]
 pub fn store(dir: impl AsRef<Path>) -> Store {
-    Store::open(dir.as_ref().join("bowerbird.db"), OTHERS).expect("the test store opens")
+    Store::open(dir.as_ref().join("bowerbird.db"), AREAS).expect("the test store opens")
 }
 
 #[cfg(test)]

@@ -1,7 +1,8 @@
 use bowerbird_core::Title;
 use bowerbird_core::plugin::MetadataSource;
 use bowerbird_library::{FilesName, files_name, media_file};
-use bowerbird_store::{Store, StoreError, want};
+use bowerbird_store::{Store, StoreError};
+use bowerbird_wants::want;
 
 use crate::pick::{Matched, NoMatch, find_adopted, with_namesakes};
 

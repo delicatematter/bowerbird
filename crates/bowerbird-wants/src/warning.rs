@@ -23,11 +23,11 @@ use rusqlite::{Connection, OptionalExtension, params};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::event_log;
-use crate::record;
-use crate::store::StoreError;
 use crate::want;
 use crate::want::open_want;
+use bowerbird_store::StoreError;
+use bowerbird_store::event_log;
+use bowerbird_store::record;
 
 /// What a Warning is about: one of these, by kind.
 #[derive(Debug, Clone)]

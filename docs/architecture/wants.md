@@ -1,0 +1,100 @@
+# Wants
+
+### Titles, Parts, Wants and Warnings have their own crate
+**Chose:** `bowerbird-wants` holds their tables, reads, writes and operations, with Tags, the gauges and Retention, whose pruning depends on open Wants. It sits above the store and below library, metadata, import and the engine. The store keeps the connection, the open checks and the event log (#445).
+**Over:** keeping them in the store crate; putting them in the engine, which acts on them most.
+**Because:** library, metadata, import and the engine all write Wants, so the domain must sit below all of them. In the store it made one crate of the connection and the whole domain. The cost: `want_add` still cannot reach a Metadata source or the engine, so `SetProfileOf`, `MatchAtOf` and `Served` still cross in as functions.
+**Revisit if:** one area becomes the only writer of Wants.
+
+### A Part's state is read from expression indexes; joins to files start at the Part
+**Chose:** `part_title_state` and `part_state` on `json_extract(body, '$.state')`; `part CROSS JOIN media_file` where a Title's files are looked up.
+**Over:** a `state` column, or no index.
+**Because:** at 5,000 Titles, 50,000 Parts and 60,000 files (#617) the gauges took 58 ms reading every Part's body, 32 with the indexes. Without `CROSS JOIN` SQLite drove from `media_file_live_media_path` and walked every live file for each Title: a filter by Media path took 72 s, 28 ms with it. [`query_plans.rs`](../../crates/bowerbird/src/query_plans.rs) checks the plans of each page, a scrape and the comb on a store of one Title: nothing runs ANALYZE, so SQLite plans from default estimates and an empty store plans as a full one.
+**Revisit if:** EXPLAIN QUERY PLAN shows a hot `part` query reading the body.
+
+### The name, year and added sorts use no index
+**Chose:** `title_list` sorts by `year` on `json_extract` like the name order, and by `added` on the Title's first media file id, which sorts by creation.
+**Over:** an expression index for the year; an `added_at` in the body; the Title's own id, which dates a wanted Title from its Want, not its first file.
+**Because:** at 5,000 Titles, 14,000 Parts and 11,000 files (release build, median of 9) a first page takes 16 ms by name, 16 by year and 19 by added; the filter, not the sort, is the cost. A file's id already is its arrival time, so a stored time would be a second copy. The cost: a Title whose files all went and came back keeps its place by its first file.
+**Revisit if:** a first page passes 50 ms.
+
+### The size sort reads a liveness index
+**Chose:** `media_file_live_bytes`: live files by Part with resolution, Media path, path and bytes, so a Title's `bytes` (distinct Media path and path, as the gauges count a multi-episode file) and its lowest resolution come from the index alone (#772).
+**Over:** reading each file's body.
+**Because:** at 5,000 Titles, 50,000 Parts and 61,000 files (release build, median of 9) the first page by size took 70 ms reading bodies, 43 ms with the index; by name, 1080p or better and below 1080p stayed within noise of 20, 30 and 30 ms. The cost: one more index entry per file written.
+**Revisit if:** the first page by size passes 50 ms.
+
+### Titles by Profile are counted from the body
+**Chose:** `want::titles_by_profile` groups `title` on `json_extract(body, '$.profile_id')` with no index.
+**Over:** an expression index on the Profile.
+**Because:** at 5,000 Titles of 1.7 KB bodies the count takes 7.5 ms, once per `profile_list`; an index would be written on every Title change to save that.
+**Revisit if:** `profile_list` is read on a hot path or the count passes 50 ms.
+
+### A served type with computed fields has a Record beside it
+**Chose:** `TitleRecord` beside `Title`, `PartRecord` beside `Part`, `WantRecord` beside `Want`, `WarningRecord` beside `Warning`; served types are unchanged.
+**Over:** storing the served type.
+**Because:** `Title::removed` and its visible `tags` are computed from `removed_at` and each Tag's origin; `Part` must stay `Eq`, and its Download progress holds a float; `Want` embeds its Title and progress; `Warning` its Title, Parts and answers.
+**Revisit if:** a served type stops computing anything.
+
+### Removed Kinds are rewritten in SQL at open, read as show in the log
+**Chose:** each open turns a Title of the removed Kind `daily_show` or `anime` into `show` with the Tag `daily` or `anime` as `added` (over `removed` too), and the same Kinds in `match_attempt`'s candidates into `show` (#930). The log keeps what it logged: every Event read takes such a Title in `title`, `want.title` or `warning.title` as `show` with the Tag (#931).
+**Over:** an alias on `Kind`; rewriting the log; the same rule as config.md's [A removed key or a renamed kind is rewritten once, before load](config.md#a-removed-key-or-a-renamed-kind-is-rewritten-once-before-load).
+**Because:** `refreshed_shows`, `title_list`'s `kinds`, the gauges and `match_attempt` read `$.kind` in SQL, which an alias never reaches. An alias on `Kind` would let every input take the old words again. The log is history, so it is read, not rewritten. `added`, since the Classifier no longer gives the Tag from the Kind and the Kind numbered the show before #927.
+**Revisit if:** no kept store or Event log can still hold the removed Kinds.
+
+### An older store's Titles get their one Want at open
+**Chose:** each open runs `first_start` in the same transaction as the Kind rewrite, and the removed `follow` key on a Title body marks what it has yet to handle; the rules are the table in #1057 (#1062). It logs `want_added`, and `fulfil` may log `want_fulfilled` or `reopened`, but publishes nothing: nothing listens yet.
+**Over:** a call from the binary after Config loads; a marker row saying the pass ran.
+**Because:** no rule needs a Profile from Config, and running at open means nothing can write a Title first and drop the key. Only bodies written before `follow` moved onto the Want hold it, so the key is the marker. A Title with a Profile, no held file and no `follow` is cancelled, not missing, so nothing is fetched that nobody asked for again.
+**Revisit if:** no kept store can still hold `follow`.
+
+### Retention reads other areas' tables
+**Chose:** `retention` deletes from `job`, `job_part`, `step_result` and checks `refusal` and `sink_cursor` directly. A Sink cursor's Event cannot go, since only Events before the lowest one do, so no foreign key is needed.
+**Over:** each area pruning its own tables.
+**Because:** what may go depends on Wants, Warnings, Refusals and Sinks together; one place keeps the rules side by side. Each Part's latest Job stays, since the worker's search schedule reads it. Tests create the other areas' tables from their SQL by path.
+**Revisit if:** an area's tables change shape often; then each area exports its own prune, as the engine already does for `release_seen` (feed.rs).
+
+### Retention runs apart from the Engine
+**Chose:** `Retention::prune`, run by the `retention` Schedule ([schedules.md](schedules.md)) in its own task.
+**Over:** a step in the Engine's worker.
+**Because:** a long prune never holds up Jobs.
+
+What goes, daily unless said; a setting of `0s` keeps for ever:
+
+| What | Goes | Never |
+|---|---|---|
+| Events | after `retention.events` (`365d`) | the newest; one naming an open Want, open Warning or a Refusal's Job; any from the lowest Sink cursor on |
+| Finished Jobs, with their Parts and steps | after `retention.jobs` (`90d`) | running, seeding or seeding out; of a Title with an open Want or Warning; refused; with a placing file; a Part's latest |
+| A Part's latest Job's judged-Release steps | after `retention.jobs` | its search, choose, download client, placer, refuse, guard and needs help steps |
+| Seen Release ids | at each Feed poll, after 14 days | |
+| Schedule runs | at each run of that Schedule, past the newest 10 | |
+
+### A Part's latest Job loses its judged Releases
+**Chose:** past `retention.jobs`, a Job kept as a Part's latest loses its `rule chain` step per Release and Indexer; the other steps stay.
+**Over:** keeping them, about 50 MB a year at 5,000 Titles that no age ever pruned; deleting the Job, which the worker's search schedule reads.
+**Because:** only the Job story's Seen and Ruled out tables read them once a Job ended. The choose step still names the Release taken and counts those judged; `missed` reads that step, `release_explain` judges the Releases it is given, and `refusal::back_to_work` reads a stopped Job, which stays whole. At 50,000 Jobs of 17 steps and 200,000 Events, the first run took 6.7 s in batches of 500, a day's run after it 150 ms.
+**Revisit if:** something needs an old Job's judgments.
+
+### Retention logs one Event a day at most
+**Chose:** the Schedule runs daily and logs `history_pruned` only when an Event or a Job went, never `schedule_ran`. Trimming alone logs nothing; the run's outcome counts it and names a Sink holding Events past `retention.events`.
+**Over:** hourly, logging both Events each run that pruned.
+**Because:** two Events an hour to say a handful went filled the log they pruned. A Sink that never catches up keeps the whole log, and its outcome is where someone looking at the Schedule sees it.
+**Revisit if:** a Sink holding the log needs a Warning.
+
+### Re-scoping reads the library's `media_file`
+**Chose:** `want::rescope` queries `media_file` to tell a skipped Part with a file (`available`) from one without.
+**Over:** passing the answer in, or a column on `part`.
+**Because:** one `EXISTS` beats plumbing; the binary always creates the library area's tables.
+**Revisit if:** the wants area must run without the library area.
+
+### No Tracker, Read-only, No place and file quality are served, never logged
+**Chose:** every Want read fills the facts the store holds (stuck Downloads, the client Warning); the reads for a page (`want_list`, `want_get`, `want_add`, `title_list`, `title_get`, `title_search`, `title_lookup`, and `warning_list` and `warning_get` for `title_want`) add what `want::Served` brings in from Config, the Probes and the engine's file judging, through `want::with_state` (#1198). Events keep the stored word.
+**Over:** filling them in `want::get`, which every Event and the engine also read.
+**Because:** the wants crate cannot see Indexers, Media paths, Probes or measured files, and threading them through every Want read would reach the engine and the Event log for words only pages need. None of them changes a Part, so a logged word would go stale when Config or a Probe changes. Judging the files costs the Library page: at 5,000 Titles, 50,000 Parts and 60,000 files (release build, median of 9) a held page of 60 takes 83 ms, 75 ms when the files are not judged, with each Profile compiled once a call (`want::JudgedOf` takes every Title at once).
+**Revisit if:** an Event consumer needs the word (a reader of the log saying why nothing happens).
+
+### `want_list` works out every listed Want's state before paging
+**Chose:** read every Want the filter can match, work out each state in Rust, then filter, sort and page. Done and Cancelled ones are read only when `states` names them (`done_at` and the Scope say so in SQL).
+**Over:** a coarse state rank in SQL with `LIMIT`, as before #1064.
+**Because:** the state needs facts SQL cannot see (Indexers, Probes, file quality), and a page sorted or filtered on a guess shows the wrong Wants. Done Wants, most of a library, are skipped by default.
+**Revisit if:** a library with thousands of open Wants makes the Wants page slow.

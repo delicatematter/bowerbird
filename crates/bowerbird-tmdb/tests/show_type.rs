@@ -33,29 +33,28 @@ async fn surface() -> Surface {
     };
     let caches = Caches::new(dir.path().join("cache"));
     let http = HttpClient::new().unwrap();
-    let store = bowerbird_store::testing::store(&dir);
+    let store = bowerbird_wants::testing::store(&dir);
     let bus = EventBus::default();
     let mut registry = Registry::default();
     let libraries = tokio::sync::watch::channel(Arc::new(std::collections::BTreeMap::new())).1;
-    bowerbird_store::register(
+    bowerbird_wants::register(
         &mut registry,
         &store,
         &bus,
         &bowerbird_rules::Profiles::builtin(),
         &libraries,
-        &bowerbird_store::want::Served {
+        &bowerbird_wants::want::Served {
             unplaceable_of: bowerbird_library::media_path_storage::unplaceable_of(
                 bowerbird_library::LibraryConfig::new(libraries.clone()),
                 bowerbird_core::Mode::Active,
             ),
             has_indexer: Arc::new(|| true),
-            judged_of: bowerbird_store::testing::nothing_judged(),
+            judged_of: bowerbird_wants::testing::nothing_judged(),
         },
-        &(Arc::new(Default::default) as bowerbird_store::want::IndexerPrioritiesOf),
-        bowerbird_auth::NEW_WANT_PROFILES,
-        &bowerbird_store::testing::no_profile_change(),
-        &bowerbird_store::testing::no_match_at(),
-        &bowerbird_store::want::adopts_nothing(),
+        &(Arc::new(Default::default) as bowerbird_wants::want::IndexerPrioritiesOf),
+        &bowerbird_wants::testing::no_profile_change(),
+        &bowerbird_wants::testing::no_match_at(),
+        &bowerbird_wants::want::adopts_nothing(),
     )
     .unwrap();
     let source: Arc<dyn MetadataSource> =
@@ -68,7 +67,7 @@ async fn surface() -> Surface {
         &bus,
         &library_config,
         &caches,
-        &bowerbird_store::testing::served(),
+        &bowerbird_wants::testing::served(),
         bowerbird_core::Mode::Active,
     )
     .unwrap();

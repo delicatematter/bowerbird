@@ -115,9 +115,9 @@
 **Revisit if:** Tags need history (who changed one, when).
 
 ### The Classifier is a pure function in core
-**Chose:** `tag::classify(kind, year, &TitleFacts)`, called by the store at insert (Kind and decade only), match and refresh.
+**Chose:** `tag::classify(kind, year, &TitleFacts)`, called by the wants crate at insert (Kind and decade only), match and refresh.
 **Over:** a plugin point, or a script.
-**Because:** the store writes Titles and cannot depend on the library crate; the rules are a table over metadata words, tested in one place.
+**Because:** the wants crate writes Titles and cannot depend on the library crate; the rules are a table over metadata words, tested in one place.
 **Revisit if:** people want their own Tag rules; then a script over `TitleFacts`.
 
 ### What a scan could not match is a table

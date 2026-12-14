@@ -18,14 +18,14 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Code: `seasonClick` (`ui/src/scope-adding.ts`)
 - **1.4** A film or show has one request for its whole life. Asking again for one already on disk, or cancelled earlier, reuses that request, so nothing downloads twice. Asking again adds the seasons and episodes you name to what you asked for before. It never takes any away. It reopens a cancelled request. It reopens a done one only when it adds something. It changes the profile only when you name another.
   - Tests: `asking_again_changes_the_open_want`; `a_want_reuses_the_title_a_scan_adopted`; `widening_takes_the_union`; `asking_for_another_season_widens_the_done_want_and_reopens_it`; `asking_after_a_cancel_widens_the_same_want_back`; `a_cancelled_film_asked_again_takes_the_default_scope`; `asking_again_for_a_removed_title_brings_it_back`; `the_first_start_gives_each_title_one_want_or_none` (`crates/bowerbird/tests/kept_state.rs`); `the_first_start_moves_follow_onto_the_want_once`
-  - Code: `want::widen`, `Scope::widened`; `first_start` (`bowerbird-store/src/first_start.rs`) for an older store
+  - Code: `want::widen`, `Scope::widened`; `first_start` (`bowerbird-wants/src/first_start.rs`) for an older store
 - **1.5** There is no pause. Cancelling stops new downloads and keeps the files already there. The request stays and reads cancelled until you ask for it again.
   - Tests: `cancelling_leaves_the_library_alone`; `a_cancel_stops_the_download_and_keeps_the_held_files`; `a_scope_narrowed_to_nothing_reads_cancelled`
   - Code: `want::cancel_in`, `Scope::nothing`
   - Mutated: no pause: no operation offers one
 - **1.6** A request stays after everything it asked for is in the library, and then reads done. A show's request is not done while episodes announced later may still come. A done show's request opens again when new episodes join it. An episode the source no longer lists does not keep a request open. Neither does an episode of an ended show with no air date. How good the files are plays no part in done. The profile stays with the film or show.
   - Tests: `a_fulfilled_want_stays_done_and_is_logged_once`; `a_show_is_done_once_it_ends_and_reopens_when_it_returns`; `an_ended_show_is_done_without_a_dropped_or_undated_episode`; `a_dropped_part_lets_its_want_be_done_and_a_relisted_one_reopens_it`; `a_dropped_part_raises_no_still_wanted_and_settles_an_open_one`; `want_get_of_a_deleted_want_answers_its_last_snapshot`; `a_done_wants_old_events_and_jobs_go_and_an_open_ones_stay`; one core test per row of #1057's done table, `a_film_held_is_done_at_once_whatever_its_quality` to `a_dropped_part_counts_only_with_a_file`
-  - Code: `want::fulfil` (`bowerbird-store/src/want.rs`); `WantProgress::done`, `Scope::closed`, `counts_toward_done` (`bowerbird-core/src/want.rs`)
+  - Code: `want::fulfil` (`bowerbird-wants/src/want.rs`); `WantProgress::done`, `Scope::closed`, `counts_toward_done` (`bowerbird-core/src/want.rs`)
   - Mutated: refresh not calling `fulfil`
 - **1.7** Removing a film or show from the library hides it, and neither a scan nor an import will take it in again. Asking for it again, or matching a request to it, brings it back with the files it left on disk.
   - Tests: `a_removed_title_is_hidden_and_not_adopted`; `a_removed_title_stays_removed`; `an_import_leaves_a_removed_title_removed`; `a_removed_title_asked_again_adopts_its_kept_file_at_once`; `a_want_matched_to_a_removed_title_adopts_its_kept_file`; `a_strangers_file_at_the_kept_files_path_is_neither_adopted_nor_replaced`
@@ -165,7 +165,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Mutated: partly: block sharing on real ZFS cannot be told from a copy by trying it; `media_path_list` assumes it on ZFS
 - **5.7** Every film and show is tagged on its own: kind, genres, studio or network, language, decade. A show is also tagged if it is a miniseries, talk show, news, reality or documentary. Each library place has rules that name a kind and tags. A new film or show goes to the first place, top to bottom, with a rule it matches. One already on disk keeps getting files where it is. One that no rule takes, and that no one picked a place for, is refused when asked for. Nothing downloads for it, and you are warned.
   - Tests: `the_classifier_reads_everything_the_metadata_says`; `one_fit_by_name_and_year_gets_its_ids_poster_and_tags`; `a_title_goes_to_the_first_media_path_with_a_rule_it_matches`; `a_library_with_rules_places_as_before`
-  - Code: `tag::classify` (`bowerbird-core/src/tag.rs`), run at match and refresh (`bowerbird-store/src/tag.rs`); `media_path_choice::choose` (`bowerbird-library`)
+  - Code: `tag::classify` (`bowerbird-core/src/tag.rs`), run at match and refresh (`bowerbird-wants/src/tag.rs`); `media_path_choice::choose` (`bowerbird-library`)
   - Mutated: genres dropped; a placement rule or the Media paths' order ignored; the Media path a Title is already in ignored
 - **5.8** A finished download stays in qBittorrent to seed. If you set its tracker to Managed, it stays until a share ratio or a seed time you choose for that tracker (either one, or both). This holds for a download refused or cancelled after it finished, just as for one placed. So under Unmanaged, Bowerbird never removes it. A download that never finished is removed at once.
   - Tests: `unmanaged_is_still_there_after_365_days_at_ratio_50`; `any_goes_at_its_ratio_or_its_seed_time_whichever_first`; `all_goes_only_once_both_hold`; `a_saved_rule_applies_at_the_next_round` (`crates/bowerbird-engine/tests/downloads.rs`); `a_refused_sample_under_unmanaged_is_still_seeding_out_after_30_days`; `only_a_sample_seeds_out_its_tracker_s_seed_time`; `cancelled_after_completing_seeds_out_its_tracker_s_seed_time`; `stalled_part_way_is_removed_at_once_under_every_rule` (`crates/bowerbird-engine/tests/seeding_out.rs`)
@@ -213,12 +213,12 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Mutated: also invariant 4; a failed poll dropping the round's other Feeds; an unanswered add refusing the Release; `mostly_dropped` read as `changed`
 - **7.5** When nothing has been found long after a film or episode came out, Bowerbird asks if it is still wanted. It keeps looking until you answer. The question goes away by itself if it turns up.
   - Tests: `a_want_long_out_with_nothing_found_asks_if_still_wanted`; `a_still_wanted_warning_closes_when_it_no_longer_applies`; `nothing_acceptable_sends_the_part_back_to_missing`; `a_month_of_finding_nothing_keeps_one_job_per_part`
-  - Code: `warning::ask_still_wanted` (`bowerbird-store/src/warning.rs`); Decide sends the Part back to missing
+  - Code: `warning::ask_still_wanted` (`bowerbird-wants/src/warning.rs`); Decide sends the Part back to missing
   - Mutated: out-date compared to today, not the cutoff: survived until a case was added
 - **7.6** Open questions show at the top of the library. You can set one aside without answering it. It shows again when its problem comes back or grows.
   - Tests: `a_restart_keeps_the_open_warning_until_the_client_answers`
   - Waits on #456: a question set aside shows again
-  - Code: `warning::dismiss`, `warning::raise`, `warning::again` (`bowerbird-store/src/warning.rs`)
+  - Code: `warning::dismiss`, `warning::raise`, `warning::again` (`bowerbird-wants/src/warning.rs`)
 
 ## 8. Your existing library
 

@@ -16,7 +16,7 @@ use bowerbird_engine::Plugins;
 use bowerbird_import::{
     EpisodeMonitoring, FoundFile, SeasonMonitoring, ShowMonitoring, SourceItem, import_item,
 };
-use bowerbird_store::want;
+use bowerbird_wants::want;
 use common::World;
 
 const TVDB: u64 = 900_021;

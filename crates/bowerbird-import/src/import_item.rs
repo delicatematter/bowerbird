@@ -11,7 +11,8 @@ use bowerbird_core::{
 };
 use bowerbird_library::{adopt_known, media_file};
 use bowerbird_store::StoreError;
-use bowerbird_store::{event_log, tag, want};
+use bowerbird_store::event_log;
+use bowerbird_wants::{tag, want};
 use rusqlite::Connection;
 use schemars::JsonSchema;
 use serde::Serialize;
@@ -478,7 +479,7 @@ mod tests {
         f: impl FnOnce(&mut Connection) -> Result<T, StoreError> + Send + 'static,
     ) -> T {
         let dir = tempfile::tempdir().unwrap();
-        bowerbird_store::testing::store(&dir).call(f).await.unwrap()
+        bowerbird_wants::testing::store(&dir).call(f).await.unwrap()
     }
 
     fn film(name: &str, tmdb_id: u64, monitored: bool, file: Option<&str>) -> SourceItem {
@@ -625,7 +626,7 @@ mod tests {
                 None,
                 None,
                 want::WantSort::State,
-                &bowerbird_store::testing::served(),
+                &bowerbird_wants::testing::served(),
                 0,
                 u32::MAX,
             )?
@@ -695,7 +696,7 @@ mod tests {
                     None,
                     None,
                     want::WantSort::State,
-                    &bowerbird_store::testing::served(),
+                    &bowerbird_wants::testing::served(),
                     0,
                     u32::MAX,
                 )?

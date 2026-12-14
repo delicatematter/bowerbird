@@ -18,7 +18,7 @@ use bowerbird_core::plugin::{
 };
 use bowerbird_core::{ExternalIds, Kind, Release, Scope};
 use bowerbird_engine::{Engine, Plugins};
-use bowerbird_store::want::{self, NewWant};
+use bowerbird_wants::want::{self, NewWant};
 use common::World;
 use serde_json::{Value, json};
 

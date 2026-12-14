@@ -15,7 +15,7 @@ use bowerbird_core::{CallContext, Caller, Library, PartState, Registry, WarningK
 use bowerbird_engine::{Indexers, Plugins};
 use bowerbird_library::{LibraryConfig, media_path_storage};
 use bowerbird_rules::Profiles;
-use bowerbird_store::{want, warning};
+use bowerbird_wants::{want, warning};
 use common::World;
 use serde_json::{Value, json};
 
@@ -175,13 +175,13 @@ async fn with_its_only_tracker_removed_a_want_reads_no_tracker_until_nothing_is_
     let removed = Arc::new(AtomicBool::new(false));
     let indexers = removable(Arc::clone(&removed));
     let mut registry = Registry::default();
-    bowerbird_store::register(
+    bowerbird_wants::register(
         &mut registry,
         &world.store,
         &world.bus,
         &profiles(),
         world.library_config.config(),
-        &bowerbird_store::want::Served {
+        &bowerbird_wants::want::Served {
             unplaceable_of: bowerbird_library::media_path_storage::unplaceable_of(
                 world.library_config.clone(),
                 world.mode,
@@ -190,9 +190,8 @@ async fn with_its_only_tracker_removed_a_want_reads_no_tracker_until_nothing_is_
             judged_of: bowerbird_engine::judged_of(profiles()),
         },
         &bowerbird_engine::indexer_priorities_of(Arc::clone(&indexers)),
-        bowerbird_auth::NEW_WANT_PROFILES,
-        &bowerbird_store::testing::no_profile_change(),
-        &bowerbird_store::testing::no_match_at(),
+        &bowerbird_wants::testing::no_profile_change(),
+        &bowerbird_wants::testing::no_match_at(),
         &bowerbird_library::media_file::adopt_kept_of(world.library_config.clone()),
     )
     .unwrap();
@@ -311,7 +310,7 @@ fn every_registry(world: &World, indexers: Arc<Indexers>) -> Registry {
         judged_of: bowerbird_engine::judged_of(profiles()),
     };
     let mut registry = Registry::default();
-    bowerbird_store::register(
+    bowerbird_wants::register(
         &mut registry,
         &world.store,
         &world.bus,
@@ -319,9 +318,8 @@ fn every_registry(world: &World, indexers: Arc<Indexers>) -> Registry {
         world.library_config.config(),
         &served,
         &bowerbird_engine::indexer_priorities_of(indexers),
-        bowerbird_auth::NEW_WANT_PROFILES,
-        &bowerbird_store::testing::no_profile_change(),
-        &bowerbird_store::testing::no_match_at(),
+        &bowerbird_wants::testing::no_profile_change(),
+        &bowerbird_wants::testing::no_match_at(),
         &bowerbird_library::media_file::adopt_kept_of(world.library_config.clone()),
     )
     .unwrap();

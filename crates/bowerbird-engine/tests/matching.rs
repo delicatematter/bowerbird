@@ -19,7 +19,7 @@ use bowerbird_core::plugin::{MetadataSource, PartMetadata, TitleMetadata, TitleQ
 use bowerbird_core::title::{comparable, split_qualifier};
 use bowerbird_core::{ErrorKind, ExternalIds, Kind, OperationError, Title, WarningKind};
 use bowerbird_engine::Plugins;
-use bowerbird_store::{want, warning};
+use bowerbird_wants::{want, warning};
 use common::{World, now};
 use futures::future::{self, BoxFuture, FutureExt};
 

@@ -9,9 +9,6 @@ use bowerbird_core::{ErrorKind, OperationError};
 use rusqlite::Connection;
 use rusqlite::trace::{TraceEvent, TraceEventCodes};
 
-use crate::first_start;
-use crate::old_kinds;
-
 /// One area's tables: `CREATE ... IF NOT EXISTS` statements, embedded with `include_str!`
 /// and run at every open, so a new table or index just appears. Any other change to a
 /// table is a wipe: [`Store`] refuses a store whose columns, keys, UNIQUE constraints,
@@ -20,12 +17,18 @@ use crate::old_kinds;
 pub struct Tables {
     pub area: &'static str,
     pub sql: &'static str,
+    /// Rewrites rows an older build stored, in the open's transaction after every area's
+    /// tables exist.
+    pub at_open: Option<AtOpen>,
 }
 
-/// Want, Title, Part and the event log. Run before every other area's.
+pub type AtOpen = fn(&Connection) -> Result<(), StoreError>;
+
+/// The event log. Run before every other area's.
 pub const TABLES: Tables = Tables {
     area: "store",
     sql: include_str!("../tables.sql"),
+    at_open: None,
 };
 
 #[derive(Debug, thiserror::Error)]
@@ -228,25 +231,10 @@ fn open(path: &Path, areas: &[Tables]) -> Result<Connection, StoreError> {
         });
     }
     run(&transaction, &areas)?;
-    let rewritten = old_kinds::rewrite(&transaction)?;
-    let started = first_start::first_start(&transaction)?;
+    for at_open in areas.iter().filter_map(|area| area.at_open) {
+        at_open(&transaction)?;
+    }
     transaction.commit()?;
-    if started.any() {
-        tracing::info!(
-            kept = started.kept,
-            made = started.made,
-            cancelled = started.cancelled,
-            "older Titles given their one Want"
-        );
-    }
-    if rewritten.any() {
-        tracing::info!(
-            daily = rewritten.daily,
-            anime = rewritten.anime,
-            match_attempts = rewritten.match_attempts,
-            "Titles of Kind daily_show or anime rewritten as show with the Tag daily or anime"
-        );
-    }
     Ok(connection)
 }
 
@@ -415,6 +403,7 @@ mod tests {
                   name TEXT NOT NULL UNIQUE
               ) STRICT;
               CREATE TABLE IF NOT EXISTS gone (id TEXT PRIMARY KEY) STRICT;",
+        at_open: None,
     };
 
     fn opened(dir: &TempDir, areas: &'static [Tables]) -> Result<Store, StoreError> {
@@ -430,6 +419,7 @@ mod tests {
                       name TEXT NOT NULL UNIQUE,
                       body TEXT NOT NULL
                   ) STRICT;",
+            at_open: None,
         };
         let dir = TempDir::new().unwrap();
         opened(&dir, &[OLD]).unwrap();
@@ -454,6 +444,7 @@ mod tests {
                   ) STRICT;
                   CREATE TABLE IF NOT EXISTS gone (id TEXT PRIMARY KEY) STRICT;
                   CREATE INDEX IF NOT EXISTS thing_name ON thing (name);",
+            at_open: None,
         };
         let dir = TempDir::new().unwrap();
         opened(&dir, &[OLD]).unwrap();

@@ -14,4 +14,5 @@ pub use poller::{IMPORT_EVERY, POLL_EVERY, Poller};
 pub const TABLES: bowerbird_store::Tables = bowerbird_store::Tables {
     area: "compare",
     sql: include_str!("../tables.sql"),
+    at_open: None,
 };

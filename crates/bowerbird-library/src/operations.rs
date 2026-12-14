@@ -8,9 +8,9 @@ use bowerbird_core::{
     CallContext, Event, EventBus, Operation, OperationError, Registry, RegistryError, Tag,
     TagOrigin, Title,
 };
-use bowerbird_store::tag::{self, TitleTag};
-use bowerbird_store::want;
 use bowerbird_store::{Store, event_log};
+use bowerbird_wants::tag::{self, TitleTag};
+use bowerbird_wants::want;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 

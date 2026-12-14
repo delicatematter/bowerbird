@@ -30,7 +30,6 @@ url = { workspace = true, features = ["serde"] }
 zeroize.workspace = true
 
 [dev-dependencies]
-bowerbird-store = { workspace = true, features = ["testing"] }
 bowerbird-secrets = { workspace = true, features = ["testing"] }
 tempfile.workspace = true
 tower.workspace = true

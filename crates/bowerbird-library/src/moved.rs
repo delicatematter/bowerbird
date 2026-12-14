@@ -13,7 +13,8 @@ use bowerbird_core::plugin::Parser as _;
 use bowerbird_core::title::comparable;
 use bowerbird_core::{ErrorKind, EventBus, Library, LibraryPath, OperationError, Part, Title};
 use bowerbird_parser::ShowParser;
-use bowerbird_store::{Store, StoreError, want, warning};
+use bowerbird_store::{Store, StoreError};
+use bowerbird_wants::{want, warning};
 use rusqlite::Connection;
 
 use crate::absent::{self, Absent};

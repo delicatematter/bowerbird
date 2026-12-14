@@ -205,9 +205,9 @@
 **Revisit if:** Indexers rate-limit hard enough that the extra search matters.
 
 ### Why a Want took nothing is read from its Job's steps
-**Chose:** a Decide that takes nothing records a Missed as its failed `choose` step's detail; `want_list` and `want_get` (in the store) read it from each missing Part's latest failed Job.
+**Chose:** a Decide that takes nothing records a Missed as its failed `choose` step's detail; `want_list` and `want_get` (in the wants crate) read it from each missing Part's latest failed Job.
 **Over:** a column on the Part or Want; working it out from the `judged` steps on each read.
-**Because:** a folded Job keeps only its latest search's steps, so the step already is the last look, and Retention keeps each Part's latest Job. The best that missed needs the Quality and a ranking only Decide has. The cost: the store reads the engine's tables, as Retention does, so a test of the store creates every area's tables (`bowerbird_store::testing`). It matches the detail by its serde tag `"missed"`, since it cannot see `StepDetail`: renaming that variant silently empties `WantDetail::missed`.
+**Because:** a folded Job keeps only its latest search's steps, so the step already is the last look, and Retention keeps each Part's latest Job. The best that missed needs the Quality and a ranking only Decide has. The cost: the wants crate reads the engine's tables, as Retention does, so its tests create every area's tables (`bowerbird_wants::testing`). It matches the detail by its serde tag `"missed"`, since it cannot see `StepDetail`: renaming that variant silently empties `WantDetail::missed`.
 **Revisit if:** listing Wants slows on that per-Want read.
 
 ### Refusals are keyed by Release name

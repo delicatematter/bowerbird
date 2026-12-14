@@ -29,8 +29,9 @@ use bowerbird_engine::{
 use bowerbird_library::media_file::{self, NewMediaFile};
 use bowerbird_library::{LibraryConfig, media_path_storage};
 use bowerbird_rules::Profiles;
-use bowerbird_store::want::{self, NewWant};
-use bowerbird_store::{Store, StoreError, WantSettings, warning};
+use bowerbird_store::{Store, StoreError};
+use bowerbird_wants::want::{self, NewWant};
+use bowerbird_wants::{WantSettings, warning};
 use tempfile::TempDir;
 use tokio::sync::watch;
 
@@ -59,7 +60,7 @@ impl World {
         media_paths: impl FnOnce(&Path) -> Vec<(&'static str, PathBuf)>,
     ) -> Self {
         let dir = TempDir::new().unwrap();
-        let store = bowerbird_store::testing::store(&dir);
+        let store = bowerbird_wants::testing::store(&dir);
         let media_paths = media_paths(dir.path());
         for (_, path) in &media_paths {
             if !path.exists() {
@@ -154,8 +155,8 @@ impl World {
     pub fn registry(&self, profiles: &Profiles) -> Registry {
         self.registry_changing(
             profiles,
-            &bowerbird_store::testing::no_profile_change(),
-            &bowerbird_store::testing::no_match_at(),
+            &bowerbird_wants::testing::no_profile_change(),
+            &bowerbird_wants::testing::no_match_at(),
         )
     }
 
@@ -174,13 +175,13 @@ impl World {
         match_at_of: &want::MatchAtOf,
     ) -> Registry {
         let mut registry = Registry::default();
-        bowerbird_store::register(
+        bowerbird_wants::register(
             &mut registry,
             &self.store,
             &self.bus,
             profiles,
             self.library_config.config(),
-            &bowerbird_store::want::Served {
+            &bowerbird_wants::want::Served {
                 unplaceable_of: media_path_storage::unplaceable_of(
                     self.library_config.clone(),
                     self.mode,
@@ -189,7 +190,6 @@ impl World {
                 judged_of: bowerbird_engine::judged_of(profiles.clone()),
             },
             &(Arc::new(Default::default) as want::IndexerPrioritiesOf),
-            bowerbird_auth::NEW_WANT_PROFILES,
             set_profile_of,
             match_at_of,
             &bowerbird_library::media_file::adopt_kept_of(self.library_config.clone()),

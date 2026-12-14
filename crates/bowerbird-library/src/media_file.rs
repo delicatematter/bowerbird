@@ -15,7 +15,8 @@ use bowerbird_core::{
     Revision, TagOrigin, date,
 };
 use bowerbird_store::record::{decode, encode};
-use bowerbird_store::{StoreError, Tables, tag, want};
+use bowerbird_store::{StoreError, Tables};
+use bowerbird_wants::{tag, want};
 use rusqlite::{Connection, OptionalExtension, Params};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -30,6 +31,7 @@ use crate::unmatched;
 pub const TABLES: Tables = Tables {
     area: "library",
     sql: include_str!("../tables.sql"),
+    at_open: None,
 };
 
 /// A film file found on disk and named.
@@ -1533,7 +1535,7 @@ pub fn split(
 
 #[cfg(test)]
 mod tests {
-    use bowerbird_store::testing;
+    use bowerbird_wants::testing;
 
     use super::*;
 
@@ -1551,7 +1553,7 @@ mod tests {
 
     #[tokio::test]
     async fn title_list_sums_each_file_once_and_reads_unknown_as_lowest() {
-        use bowerbird_store::want::{self, TitleFilter, TitleSort};
+        use bowerbird_wants::want::{self, TitleFilter, TitleSort};
         let dir = tempfile::tempdir().unwrap();
         let store = testing::store(&dir);
         let names = |filter: TitleFilter| {
@@ -1561,7 +1563,7 @@ mod tests {
                     .call(move |c| {
                         let page = want::titles(
                             c,
-                            &bowerbird_store::testing::served(),
+                            &bowerbird_wants::testing::served(),
                             &TitleFilter {
                                 held: Some(true),
                                 limit: 10,
@@ -1664,10 +1666,10 @@ mod tests {
     #[tokio::test]
     async fn the_database_refuses_a_second_file_at_the_same_media_path_and_part() {
         let dir = tempfile::tempdir().unwrap();
-        let store = bowerbird_store::testing::store(&dir);
+        let store = bowerbird_wants::testing::store(&dir);
         let refused = store
             .call(|connection| {
-                let (title_id, _) = bowerbird_store::want::title_for(
+                let (title_id, _) = bowerbird_wants::want::title_for(
                     connection,
                     Kind::Film,
                     "Dune",
@@ -1675,8 +1677,8 @@ mod tests {
                     &ExternalIds::default(),
                 )?
                 .unwrap();
-                let part_id = bowerbird_store::want::film_part(connection, &title_id)?;
-                bowerbird_store::want::set_part_state(connection, &part_id, PartState::Available)?;
+                let part_id = bowerbird_wants::want::film_part(connection, &title_id)?;
+                bowerbird_wants::want::set_part_state(connection, &part_id, PartState::Available)?;
                 let id = record(
                     connection,
                     &NewMediaFile {

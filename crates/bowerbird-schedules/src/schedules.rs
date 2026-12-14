@@ -731,7 +731,7 @@ fn overlap(name: ScheduleName, since: i64) -> OperationError {
 
 #[cfg(test)]
 mod tests {
-    use bowerbird_store::testing;
+    use bowerbird_wants::testing;
 
     use super::*;
 

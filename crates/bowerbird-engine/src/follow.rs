@@ -10,7 +10,8 @@ use bowerbird_core::plugin::{Dropped, IndexerProtocol};
 use bowerbird_core::title::comparable;
 use bowerbird_core::{Event, Kind, Nudge, Part, Release, Title};
 use bowerbird_rules::IndexerPriorities;
-use bowerbird_store::{StoreError, event_log, want};
+use bowerbird_store::{StoreError, event_log};
+use bowerbird_wants::want;
 
 use crate::decide::{self, Judged, Wanted};
 use crate::engine::failing_cause;

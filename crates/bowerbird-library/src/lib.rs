@@ -25,7 +25,7 @@ mod scan_refusal;
 mod unmatched;
 
 pub use absent::{Absent, absent};
-pub use bowerbird_store::want::TitleSummary;
+pub use bowerbird_wants::want::TitleSummary;
 pub use files_name::{FilesName, files_name};
 pub use film_matcher::{Unmatchable, is_main_video, is_sample};
 pub use in_flight::{InFlight, InFlightClaim};

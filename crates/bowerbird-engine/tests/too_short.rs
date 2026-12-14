@@ -22,7 +22,7 @@ use bowerbird_core::plugin::{ClientDownloadId, DownloadFile, Processor};
 use bowerbird_core::{PartState, Release, WantState, Warning, WarningKind};
 use bowerbird_engine::{Engine, Plugins};
 use bowerbird_placer::FilePlacer;
-use bowerbird_store::want;
+use bowerbird_wants::want;
 use common::World;
 use serde_json::json;
 

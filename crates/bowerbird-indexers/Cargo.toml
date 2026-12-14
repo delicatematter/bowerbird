@@ -33,7 +33,6 @@ tracing.workspace = true
 url.workspace = true
 
 [dev-dependencies]
-bowerbird-store = { workspace = true, features = ["testing"] }
 bowerbird-secrets = { workspace = true, features = ["testing"] }
 axum.workspace = true
 # `gen_fn_signatures`, to hold the contract's host functions to those registered.

@@ -35,6 +35,6 @@ pub type SeedingRules = dyn Fn(&IndexerId) -> SeedingRule + Send + Sync;
 pub type Indexers = dyn Fn() -> BTreeMap<IndexerId, Arc<dyn IndexerProtocol>> + Send + Sync;
 
 /// Whether Config has an Indexer, for the store's Want reads.
-pub fn has_indexer(indexers: Arc<Indexers>) -> bowerbird_store::want::HasIndexer {
+pub fn has_indexer(indexers: Arc<Indexers>) -> bowerbird_wants::want::HasIndexer {
     Arc::new(move || !indexers().is_empty())
 }

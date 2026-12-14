@@ -30,9 +30,10 @@ use bowerbird_library::{
 };
 use bowerbird_metadata::{Matched, NoMatch};
 use bowerbird_rules::{CompiledProfile, IndexerPriorities, Measured, Profiles, Running};
-use bowerbird_store::want::{self, TitleChange, WantedPart};
-use bowerbird_store::warning::{self, NewWarning, Subject};
-use bowerbird_store::{Store, StoreError, WantSettings, event_log};
+use bowerbird_store::{Store, StoreError, event_log};
+use bowerbird_wants::WantSettings;
+use bowerbird_wants::want::{self, TitleChange, WantedPart};
+use bowerbird_wants::warning::{self, NewWarning, Subject};
 use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::{Mutex, Notify, watch};
 use tokio::time::Instant as TokioInstant;
@@ -1766,7 +1767,7 @@ impl Engine {
         by: String,
     ) -> Result<(Title, Changed), OperationError> {
         if let Some(profile_id) = &change.profile_id {
-            bowerbird_store::check_profile(&self.inner.plugins.profiles, profile_id)?;
+            bowerbird_wants::check_profile(&self.inner.plugins.profiles, profile_id)?;
             // The Profile is the Want's: only a Want looks for better.
             let id = title_id.clone();
             self.inner

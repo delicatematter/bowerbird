@@ -16,7 +16,7 @@ use bowerbird_core::{
     ExternalIds, Kind, PartNumber, PartState, Release, Scope, Selection, Tag, TagOrigin, WantState,
 };
 use bowerbird_engine::Plugins;
-use bowerbird_store::want::{self, NewWant};
+use bowerbird_wants::want::{self, NewWant};
 use common::World;
 use serde_json::json;
 
@@ -99,7 +99,7 @@ async fn a_season_of_an_anime_is_found_by_name_and_placed_by_absolute_number() {
         .call(move |c| {
             let want = want::add(c, &bus, input, "local")?;
             let anime = Tag::new("anime").unwrap();
-            bowerbird_store::tag::set(c, &want.title.id, &anime, TagOrigin::Added)?;
+            bowerbird_wants::tag::set(c, &want.title.id, &anime, TagOrigin::Added)?;
             Ok(want)
         })
         .await

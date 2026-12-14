@@ -24,7 +24,7 @@ use bowerbird_core::{
     RefusalCause, Registry, Release, Scope, TorrentHashes, WarningKind,
 };
 use bowerbird_engine::{Engine, Plugins};
-use bowerbird_store::want::{self, NewWant};
+use bowerbird_wants::want::{self, NewWant};
 use common::World;
 use tokio::sync::broadcast;
 

@@ -2,7 +2,8 @@ use std::sync::Arc;
 
 use bowerbird_core::plugin::{MetadataSource, MetadataSourceName, TitleMetadata, TitleQuery};
 use bowerbird_core::{ErrorKind, EventBus, ExternalIds, Kind, OperationError};
-use bowerbird_store::{Store, warning};
+use bowerbird_store::Store;
+use bowerbird_wants::warning;
 use futures::FutureExt as _;
 use futures::future::BoxFuture;
 

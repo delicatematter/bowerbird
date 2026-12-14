@@ -13,7 +13,7 @@ use axum::routing::post;
 use bowerbird_core::id::{JellyfinSinkId, JobId, TitleId};
 use bowerbird_core::title::{Kind, Title};
 use bowerbird_core::{CallContext, Caller, Event, EventBus, Registry};
-use bowerbird_events::{Events, JellyfinSink};
+use bowerbird_events::{JellyfinSink, Outlets};
 use bowerbird_http::HttpClient;
 use bowerbird_store::{Store, event_log};
 use serde_json::{Value, json};
@@ -73,8 +73,8 @@ async fn start(sink: Value) -> Harness {
     let http = HttpClient::new().unwrap();
     let mut registry = Registry::default();
     bowerbird_events::register(&mut registry, &store).unwrap();
-    let events = Events::new(sinks, store.clone(), bus.clone(), http, secrets);
-    events.start_sinks().await.unwrap();
+    let outlets = Outlets::new(sinks, store.clone(), bus.clone(), http, secrets);
+    outlets.start_sinks().await.unwrap();
     Harness {
         store,
         bus,

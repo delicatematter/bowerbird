@@ -17,7 +17,8 @@ use bowerbird_core::{
     WarningAnswer,
 };
 use bowerbird_rules::{DecidedBy, RuleDecision};
-use bowerbird_store::{Store, StoreError, event_log, want, warning};
+use bowerbird_store::{Store, StoreError, event_log};
+use bowerbird_wants::{want, warning};
 use rusqlite::Connection;
 
 use super::{

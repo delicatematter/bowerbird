@@ -29,8 +29,8 @@ use bowerbird_engine::{
 };
 use bowerbird_library::OwnFolders;
 use bowerbird_placer::{FilePlacer, PlacementError};
-use bowerbird_store::WantSettings;
-use bowerbird_store::want::{self, NewWant};
+use bowerbird_wants::WantSettings;
+use bowerbird_wants::want::{self, NewWant};
 use common::{World, read, release_from};
 use futures::future::BoxFuture;
 

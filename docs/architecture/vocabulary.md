@@ -9,7 +9,7 @@ Columns: the term as prose uses it, the Rust type, and the `snake_case` form for
 | Term | Rust | snake_case | Meaning |
 |---|---|---|---|
 | Id | `WantId`, `bowerbird_core::id` | `id`, `<entity>_id` | What names a stored thing: `<entity>_<17 letters and digits>`, sorting by creation. Things defined in Config are named by their file. |
-| Want | `Want`, `WantId`, `WantDetail`, `WantSort` | `want`, `want_id` | A Title's one request, for its whole life: a Scope, under the Title's Profile. `WantDetail` is a Want as `want_get` and `want_list` serve it. |
+| Want | `Want`, `WantId`, `WantDetail`, `WantSort` | `want`, `want_id` | A Title's one request, for its whole life: a Scope, under the Title's Profile. `WantDetail` is a Want as `want_get` and `want_list` serve it. Crate `bowerbird-wants`, with Titles, Parts and Warnings. |
 | Change | `engine::Changed` | `change` | What a write changed and did, in a few words, on its Event and its answer; null when nothing changed. A write without one says why in `EXEMPT` (`repeats.rs`). Not a Config change. |
 | Not searched | `NotSearched` | `not_searched`, `no_tracker`, `not_placeable` | Why a Want's Parts cannot be searched now. |
 | Unplaceable | `Unplaceable`, `UnplaceableOf`, `NoMediaPath` | `unplaceable`, `no_media_path` | A Title whose files have nowhere to go: its Media path is read-only (never in Shadow), or no Media path takes it. Nothing is added, searched or placed for it. Its Want is `not_placeable`. |
@@ -92,7 +92,7 @@ One Want per Title, for the Title's whole life: never deleted, never replaced. I
 | Namesakes | `Title::namesakes`, `Namesakes`: where the source placed the Title among those sharing its Kind, name and year. Any but the first gets its id in a folder Bowerbird makes. |
 | Progress | `WantProgress`, `PartActivity`: its Parts in scope by state, counted at read. |
 | State | `WantState`: the one word a Want reads as; see Want states. |
-| New Want Profile | `UserRecord.new_want_profile_id`, `want::NewWantProfiles`: a user's Profile for a new Want, the one their last `want_add` named, else `4k-preferred`. |
+| New Want Profile | `UserRecord.new_want_profile_id`, `bowerbird_auth::new_want_profile`: a user's Profile for a new Want, the one their last `want_add` named, else `4k-preferred`. |
 | Fulfilled | Done (`WantProgress::done`, state `available`; `done_want!`, `want::is_done`, `want::available_done`, `Wanted.done`): a state, not a deletion. `fulfil` sets `WantRecord.done_at` and logs Event `want_fulfilled` once each time, and `want_changed` `reopened` when it stops being done. A scan's adopted Want, or one the first start makes, done at once gets `done_at` without `want_fulfilled`: nothing was fetched. |
 | Cancel | `want_cancel`, Event `want_cancelled`: the Scope becomes empty (`Scope::nothing`) and the Want reads Cancelled. Asking again widens it back. |
 | Open | `open_want!`, `want::is_open`: neither done (`done_at`) nor cancelled (Scope empty); what want_list, the bowerbird_wants gauges, retention, still_wanted, the match loop and the comb read. Only an open Want's files are searched for better. |
@@ -113,7 +113,7 @@ One Want per Title, for the Title's whole life: never deleted, never replaced. I
 
 ## Want states
 
-Rust `WantState` (`WantState::of`, from `WantFacts` and `WantProgress`), field `state` of a Want, `TitleSummary::want_state` and `Known::want_state`. The first that holds, in this order. Cancelled is tried first but listed and sorted last; `want_list` sorts by this order (`WantState::rank`); a show reads as its most urgent Part. `want_list` leaves out Done and Cancelled unless its `states` names them. `want_list`, `want_get`, `want_add`, `title_list`, `title_get`, the Title search and a Warning's `title_want` read No Tracker, Read-only and No place; Events keep the stored word ([why](store.md#no-tracker-read-only-no-place-and-file-quality-are-served-never-logged)). A running Job shows its Stage's word (`decide` reads Choosing, `place` Processing). Parts that do not count toward done (`counts_toward_done`) are left out.
+Rust `WantState` (`WantState::of`, from `WantFacts` and `WantProgress`), field `state` of a Want, `TitleSummary::want_state` and `Known::want_state`. The first that holds, in this order. Cancelled is tried first but listed and sorted last; `want_list` sorts by this order (`WantState::rank`); a show reads as its most urgent Part. `want_list` leaves out Done and Cancelled unless its `states` names them. `want_list`, `want_get`, `want_add`, `title_list`, `title_get`, the Title search and a Warning's `title_want` read No Tracker, Read-only and No place; Events keep the stored word ([why](wants.md#no-tracker-read-only-no-place-and-file-quality-are-served-never-logged)). A running Job shows its Stage's word (`decide` reads Choosing, `place` Processing). Parts that do not count toward done (`counts_toward_done`) are left out.
 
 | State | snake_case | When |
 |---|---|---|
@@ -453,7 +453,7 @@ The Sonarr and Radarr Shadow runs beside. Crate `bowerbird-compare`; the engine 
 | Download replaced | `Event::DownloadReplaced` | `download_replaced`, `replacement` | A stuck Download removed, its Release refused, and the other Release started, in one Event. |
 | Part needs help | `Event::PartNeedsHelp` | `part_needs_help` | Logged before #1055, when too many Refusals in a row stopped a Part. No longer logged. |
 | Event log | | `event_log` | The `event` table: append-only but for Retention. |
-| Retention | `retention`, `Retention`, `Pruned`, `RetentionSettings`, `Event::HistoryPruned` | `retention.events`, `retention.jobs`, `history_pruned`, `oldest_at` | Deleting old Events and finished Jobs. [store.md](store.md). |
+| Retention | `retention`, `Retention`, `Pruned`, `RetentionSettings`, `Event::HistoryPruned` | `retention.events`, `retention.jobs`, `history_pruned`, `oldest_at` | Deleting old Events and finished Jobs. [wants.md](wants.md). |
 | Schedule | `Schedule`, `ScheduleId`, `ScheduleName`, `Schedules`, `BuiltIn`, `BUILT_IN`, `ScheduleRef` | `schedule`, `schedule_list`, `schedule_set`, `schedule_run`, `schedule_changed` | One of five fixed timed jobs: `feed_poll`, `missing_search`, `library_scan`, `title_refresh`, `retention`. [schedules.md](schedules.md). |
 | When | `Schedule::when`, `schedule::read_when` | `when` | How often a Schedule runs: a Span of at least `1m`. |
 | Span | `Span`, `NotASpan` | `span` | A length of time as people write it, whole-number parts largest first: `1w2d`, `6h`, `90s`. Every setting and Config field that is a length of time is one, and its key names no unit. Not a tracing span. |
@@ -468,7 +468,7 @@ The Sonarr and Radarr Shadow runs beside. Crate `bowerbird-compare`; the engine 
 | Sink failing | `Event::SinkFailing`, `SinkStatus` | `sink_failing`, `sink_list`, `failing`, `failed_at` | A Sink that could not send. |
 | Nudge | `Nudge` | `nudge` | A hint on the bus that something changed without an Event. Never logged. |
 | Live stream | `LIVE_PATH`, `LiveMessage`, `Hub` (UI) | `/api/v1/live` | The server-sent events the UI reads: Logged events, Nudges and `reload`. |
-| Events | `Events` | | What `serve` runs beside the registry: the Sinks and the Live stream. Not a list of Events. |
+| Outlets | `Outlets` | | What `serve` runs beside the registry: the Sinks and the Live stream. |
 | Jellyfin sink | `JellyfinSink`, `JellyfinSinkId` | `jellyfin_sink` | A Sink that tells Jellyfin which folders changed. |
 | Script | `Script` | `script` | Rhai code behind an Indexer protocol. |
 | Script host | `ScriptHost`, `ScriptLimits` | `script_host`, `script_check` | Compiles Scripts and runs them under limits. |
@@ -493,7 +493,7 @@ The Sonarr and Radarr Shadow runs beside. Crate `bowerbird-compare`; the engine 
 | Draft | `DraftProvider`, `useDraft` (UI) | | A Settings subpage's, or one list item's form's, unsaved edits. |
 | Item form | `Dialog`, `DraftDialog`, `FormPage`, `DraftPage` (UI) | `/settings/profiles/<id>` | What a list's Add and Edit open: a dialog for a few fields, or a page for a thing with sections; never a form on the list. |
 | Store | `Store` | `store` | The one SQLite file holding state and the event log. |
-| Tables | `Tables`, `TABLES` | `tables.sql` | One area's `CREATE ... IF NOT EXISTS` statements, run at every open. |
+| Tables | `Tables`, `TABLES`, `Tables::at_open` | `tables.sql` | One area's `CREATE ... IF NOT EXISTS` statements, run at every open. `at_open` then rewrites what an older build stored, in the same transaction. |
 | Document | | `body` | A table whose row is an id, a few fixed columns and `body`, its Record as JSON. |
 | Record | `record::encode`, `record::decode`, `ScheduleRecord`, `UserRecord`, `RateLimitRecord`, `JobRecord`, `StepRecord`, `CollectedRecord`, `MatchAttemptRecord`, `FeedRecord`, `TitleRecord`, `PartRecord`, `WantRecord`, `WarningRecord`, `SignInHoldRecord`, `CompareRecord` | | The struct a Document's `body` holds. |
 | Config | `Config` | `config` | The declarative files agents manage through `settings_save`. Crate `bowerbird-config`. |

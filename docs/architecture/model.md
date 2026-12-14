@@ -12,7 +12,7 @@
 **Revisit if:** an Indexer lists distinct uploads under one name.
 
 ### Model types live in core
-**Chose:** `Want`, `Title`, `Part`, `Kind`, `Scope`, the states and `Event` in `bowerbird-core`, with no SQL; `bowerbird-store` maps them to rows.
+**Chose:** `Want`, `Title`, `Part`, `Kind`, `Scope`, the states and `Event` in `bowerbird-core`, with no SQL; `bowerbird-wants` maps them to rows.
 **Over:** a separate `bowerbird-model` crate, or the types inside the store crate.
 **Because:** nearly every crate needs them, and every crate already depends on core; a model crate would be a second dependency everyone carries. Keeping rusqlite out of core means a parser or metadata crate never compiles SQLite.
 **Revisit if:** core grows past ids, the registry and plain model data.
@@ -24,7 +24,7 @@
 **Revisit if:** duplicate Titles appear that merging cannot clean up.
 
 ### One test for "the same Title"
-**Chose:** `bowerbird_store::want::is_same` (private) for `want_add`, match and `library_scan`: a TMDB, IMDb or TVDB id both sides carry decides alone; otherwise the same year and names equal under `bowerbird_core::title::comparable`. Show Kinds count as one, and a show's year counts only when both sides have one. A Want reuses the Title, film or show, whatever Wants held it before, and sets its Kind.
+**Chose:** `bowerbird_wants::want::is_same` (private) for `want_add`, match and `library_scan`: a TMDB, IMDb or TVDB id both sides carry decides alone; otherwise the same year and names equal under `bowerbird_core::title::comparable`. Show Kinds count as one, and a show's year counts only when both sides have one. A Want reuses the Title, film or show, whatever Wants held it before, and sets its Kind.
 **Over:** name alone, refusing a Want whose Title is already on disk, or a fresh show Title per Want.
 **Because:** an id survives translated and retitled names; without one, the year is all that tells remakes apart, so a film Want without a year reuses nothing until match supplies it. Reusing keeps the adopted files and Parts, so the Want is fulfilled instead of searching for what the Library holds; a fresh show Title would download every episode again into the same folders. A scan can only guess a show's Kind, and Sonarr's default folder name has no year.
 **Revisit if:** remade shows whose folders carry no year get merged.

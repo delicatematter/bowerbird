@@ -16,8 +16,9 @@ use bowerbird_library::media_file::{self, MediaFile};
 use bowerbird_library::media_path_choice;
 use bowerbird_library::media_path_storage::{self, unplaceable_of};
 use bowerbird_rules::Profiles;
-use bowerbird_store::want::{PartCounts, Served, TitleFilter, TitleSort, TitleSummary, WantedPart};
-use bowerbird_store::{DatedPart, PartGroup, Store, StoreError, by_season, want, warning};
+use bowerbird_store::{Store, StoreError};
+use bowerbird_wants::want::{PartCounts, Served, TitleFilter, TitleSort, TitleSummary, WantedPart};
+use bowerbird_wants::{DatedPart, PartGroup, by_season, want, warning};
 use rusqlite::Connection;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -659,7 +660,7 @@ impl Operation for WarningAnswerOp {
     ) -> Result<WarningAnswerOutput, OperationError> {
         let inner = &self.engine.inner;
         if let Some(profile_id) = &input.profile_id {
-            bowerbird_store::check_profile(&inner.plugins.profiles, profile_id)?;
+            bowerbird_wants::check_profile(&inner.plugins.profiles, profile_id)?;
         }
         let bus = inner.bus.clone();
         let by = context.caller.to_string();
@@ -1508,7 +1509,7 @@ mod tests {
         Caller, ExternalIds, FileNumbering, Kind, PartState, Quality, Revision, Scope, Selection,
     };
     use bowerbird_library::media_file::NewMediaFile;
-    use bowerbird_store::want::NewWant;
+    use bowerbird_wants::want::NewWant;
 
     use super::*;
 
@@ -1516,7 +1517,7 @@ mod tests {
     #[tokio::test]
     async fn title_get_serves_the_parts_and_files_of_the_seasons_asked_for() {
         let dir = tempfile::tempdir().unwrap();
-        let store = bowerbird_store::testing::store(&dir);
+        let store = bowerbird_wants::testing::store(&dir);
         let title_id = store
             .call(|connection| {
                 let want = want::add(
@@ -1572,7 +1573,7 @@ mod tests {
         let get = |seasons: Vec<u32>, held_or_wanted| {
             let operation = TitleGet {
                 store: store.clone(),
-                served: bowerbird_store::testing::served(),
+                served: bowerbird_wants::testing::served(),
                 profiles: Profiles::builtin(),
             };
             let input = TitleGetInput {
@@ -1641,7 +1642,7 @@ mod tests {
     #[tokio::test]
     async fn title_get_counts_as_title_list_and_its_seasons_add_up() {
         let dir = tempfile::tempdir().unwrap();
-        let store = bowerbird_store::testing::store(&dir);
+        let store = bowerbird_wants::testing::store(&dir);
         // A run across UTC midnight can fail: TitleGet reads today() again.
         let now = date::now_seconds();
         let day = |seconds: i64| date::timestamp(seconds)[..10].to_owned();
@@ -1737,7 +1738,7 @@ mod tests {
                 };
                 Ok((
                     want.title.id,
-                    want::titles(connection, &bowerbird_store::testing::served(), &every)?.titles,
+                    want::titles(connection, &bowerbird_wants::testing::served(), &every)?.titles,
                 ))
             })
             .await
@@ -1748,7 +1749,7 @@ mod tests {
         };
         let got = TitleGet {
             store,
-            served: bowerbird_store::testing::served(),
+            served: bowerbird_wants::testing::served(),
             profiles: Profiles::builtin(),
         }
         .call(

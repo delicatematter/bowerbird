@@ -19,7 +19,7 @@ use bowerbird_core::{
 use bowerbird_engine::{Engine, Plugins};
 use bowerbird_library::media_file::{self, NewMediaFile};
 use bowerbird_library::media_path_storage;
-use bowerbird_store::{want, warning};
+use bowerbird_wants::{want, warning};
 use common::World;
 use serde_json::{Value, json};
 
@@ -97,8 +97,8 @@ async fn a_want_for_a_read_only_media_path_is_refused_with_its_name() {
     let wants = world
         .store
         .call(|c| {
-            let served = bowerbird_store::testing::served();
-            bowerbird_store::want::list(c, None, None, Default::default(), &served, 0, 10)
+            let served = bowerbird_wants::testing::served();
+            bowerbird_wants::want::list(c, None, None, Default::default(), &served, 0, 10)
         })
         .await
         .unwrap();

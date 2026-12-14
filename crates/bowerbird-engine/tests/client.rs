@@ -11,7 +11,8 @@ use bowerbird_core::id::EventId;
 use bowerbird_core::plugin::{ClientState, IndexerProtocol};
 use bowerbird_core::{ErrorKind, Event, OperationError, PartState, Release, WarningKind};
 use bowerbird_engine::{Engine, Plugins};
-use bowerbird_store::{event_log, warning};
+use bowerbird_store::event_log;
+use bowerbird_wants::warning;
 use common::World;
 use serde_json::json;
 

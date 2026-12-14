@@ -12,6 +12,7 @@ bowerbird-library.workspace = true
 bowerbird-metadata.workspace = true
 bowerbird-rules.workspace = true
 bowerbird-store.workspace = true
+bowerbird-wants.workspace = true
 futures.workspace = true
 reqwest.workspace = true
 rusqlite.workspace = true
@@ -24,7 +25,7 @@ tracing.workspace = true
 [dev-dependencies]
 axum.workspace = true
 bowerbird-http = { workspace = true, features = ["testing"] }
-bowerbird-store = { workspace = true, features = ["testing"] }
+bowerbird-wants = { workspace = true, features = ["testing"] }
 tempfile.workspace = true
 
 [lints]

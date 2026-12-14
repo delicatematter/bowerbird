@@ -16,7 +16,7 @@ use bowerbird_core::{Event, PartState, Release, WantDetail};
 use bowerbird_engine::{
     Engine, EngineSettings, Feed, Indexers, MissingSearch, Plugins, TrackerSettings,
 };
-use bowerbird_store::want;
+use bowerbird_wants::want;
 use common::{World, now};
 
 const MINUTE: i64 = 60;

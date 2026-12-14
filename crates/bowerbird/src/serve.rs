@@ -13,7 +13,7 @@ use axum::routing::get;
 use bowerbird_auth::Auth;
 use bowerbird_core::{Mode, Nudge, Registry};
 use bowerbird_engine::Engine;
-use bowerbird_events::Events;
+use bowerbird_events::Outlets;
 use bowerbird_indexers::Indexers;
 use bowerbird_mcp::McpServer;
 use bowerbird_observability::{Observability, ScrapeRecorder, SetGauges, track_requests};
@@ -63,7 +63,7 @@ pub async fn serve(
     registry: Arc<Registry>,
     auth: Auth,
     store: Store,
-    events: &Events,
+    outlets: &Outlets,
     indexers: Arc<Indexers>,
     workers: &Workers,
     settings: ServeSettings,
@@ -78,13 +78,13 @@ pub async fn serve(
         store: store.clone(),
         engine: workers.engine.clone(),
         indexers,
-        live_streams: Arc::new(events.live_streams()),
+        live_streams: Arc::new(outlets.live_streams()),
     }));
-    let router = router(registry, auth, events, store, metrics);
+    let router = router(registry, auth, outlets, store, metrics);
     let listener = TcpListener::bind(listen)
         .await
         .with_context(|| format!("binding {listen}"))?;
-    events.start_sinks().await?;
+    outlets.start_sinks().await?;
     workers.engine.start();
     workers.schedules.start().await;
     // The bound address, so `serve.listen` with port 0 says which port it got.
@@ -95,7 +95,7 @@ pub async fn serve(
     let restart = Arc::new(AtomicBool::new(false));
     axum::serve(listener, router)
         .with_graceful_shutdown({
-            let until = until_shutdown(events, holder.clone());
+            let until = until_shutdown(outlets, holder.clone());
             let restart = Arc::clone(&restart);
             async move { restart.store(until.await, Ordering::Relaxed) }
         })
@@ -111,11 +111,11 @@ pub async fn serve(
 /// Ends every Live stream and resolves, true to restart: on SIGTERM or Ctrl-C at once, or
 /// at the restart a save set, after [`count_down`].
 fn until_shutdown(
-    events: &Events,
+    outlets: &Outlets,
     mut restart_at: watch::Receiver<Option<Instant>>,
 ) -> impl Future<Output = bool> + Send + 'static {
-    let close_live = events.live_closer();
-    let nudge = events.nudger();
+    let close_live = outlets.live_closer();
+    let nudge = outlets.nudger();
     async move {
         let held = async {
             let Ok(Some(at)) = restart_at.wait_for(Option::is_some).await.map(|at| *at) else {
@@ -152,11 +152,11 @@ async fn count_down(nudge: impl Fn(Nudge), at: Instant) {
 fn router(
     registry: Arc<Registry>,
     auth: Auth,
-    events: &Events,
+    outlets: &Outlets,
     store: Store,
     metrics: Router,
 ) -> Router {
-    surfaces(registry, auth.clone(), events.live_router(auth))
+    surfaces(registry, auth.clone(), outlets.live_router(auth))
         .merge(metrics)
         .merge(probes(store))
         .layer(middleware::from_fn(track_requests))
@@ -218,7 +218,7 @@ pub(crate) fn set_gauges(gauged: Gauged) -> SetGauges {
                     let now = bowerbird_core::date::now_seconds();
                     metrics::with_local_recorder(&*into, || {
                         metrics::gauge!("bowerbird_live_streams").set(live_streams as f64);
-                        bowerbird_store::gauges::set(connection, now)?;
+                        bowerbird_wants::gauges::set(connection, now)?;
                         bowerbird_schedules::gauges::set(connection, now)?;
                         bowerbird_events::gauges::set(connection, now)
                     })
@@ -420,12 +420,12 @@ mod tests {
         let crate::App {
             registry,
             auth,
-            events,
+            outlets,
             store,
             ..
         } = crate::app_in(dir.path());
         let registry = Arc::new(registry);
-        let router = super::router(Arc::clone(&registry), auth, &events, store, Router::new());
+        let router = super::router(Arc::clone(&registry), auth, &outlets, store, Router::new());
         (router, registry)
     }
 
@@ -909,12 +909,12 @@ mod tests {
         let crate::App {
             registry,
             auth,
-            events,
+            outlets,
             store,
             saved,
             ..
         } = crate::app_in(dir.path());
-        let router = super::router(Arc::new(registry), auth, &events, store, Router::new());
+        let router = super::router(Arc::new(registry), auth, &outlets, store, Router::new());
         let session = session_of(&router, "ada@example.com").await;
         let save = |values: serde_json::Value| {
             let path = format!("{}/settings_save", bowerbird_rest::OPERATIONS_PATH);
@@ -922,7 +922,7 @@ mod tests {
         };
         // Paused time does not auto-advance during Store::call's spawn_blocking.
         tokio::time::pause();
-        let mut until = tokio::spawn(until_shutdown(&events, saved.restart()));
+        let mut until = tokio::spawn(until_shutdown(&outlets, saved.restart()));
         let mut stream = open_live(&router, &session).await;
 
         let (status, body) = send(&router, save(json!({"secrets": {"spare.key": "x"}}))).await;

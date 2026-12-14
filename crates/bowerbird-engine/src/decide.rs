@@ -15,7 +15,7 @@ use bowerbird_rules::{
     ChainDecision, CompiledProfile, DecidedBy, Fit, IndexerPriorities, Measured, Rank, Running,
     Unmet, Upgrade,
 };
-use bowerbird_store::want::IndexerPrioritiesOf;
+use bowerbird_wants::want::IndexerPrioritiesOf;
 
 use crate::job::{Collect, CollectMode, Collected, Ranking, RuledOut, StepOutcome};
 use crate::plugins::Indexers;

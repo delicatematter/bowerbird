@@ -21,7 +21,7 @@ use bowerbird_core::plugin::{
 use bowerbird_core::{ErrorKind, OperationError, Release, Want, WantDetail, WantState, date};
 use bowerbird_engine::{Engine, EngineSettings, Indexers, Plugins};
 use bowerbird_library::media_file;
-use bowerbird_store::want;
+use bowerbird_wants::want;
 use common::{World, now};
 use futures::FutureExt as _;
 use futures::future::BoxFuture;
@@ -305,7 +305,7 @@ impl Harness {
     ) -> Result<Value, bowerbird_core::OperationError> {
         let mut registry = bowerbird_core::Registry::default();
         bowerbird_engine::register(&mut registry, &self.engine, &self.store).unwrap();
-        bowerbird_store::register(
+        bowerbird_wants::register(
             &mut registry,
             &self.store,
             &self.bus,
@@ -313,8 +313,7 @@ impl Harness {
             self.library_config.config(),
             &self.engine.served(),
             &bowerbird_engine::indexer_priorities_of(self.indexers.clone()),
-            bowerbird_auth::NEW_WANT_PROFILES,
-            &bowerbird_store::testing::no_profile_change(),
+            &bowerbird_wants::testing::no_profile_change(),
             &self.engine.match_at_of(),
             &bowerbird_library::media_file::adopt_kept_of(self.library_config.clone()),
         )

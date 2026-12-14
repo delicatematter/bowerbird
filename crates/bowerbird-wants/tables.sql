@@ -1,0 +1,39 @@
+-- Ids are entity ids (bowerbird_core::id): TEXT, sorting by creation time.
+
+-- `body` is its `TitleRecord`. No UNIQUE on outside ids: `find_title` decides sameness (#570).
+CREATE TABLE IF NOT EXISTS title (
+    id TEXT PRIMARY KEY,
+    body TEXT NOT NULL CHECK (json_valid(body))
+) STRICT;
+
+-- `body` is its `PartRecord`.
+CREATE TABLE IF NOT EXISTS part (
+    id TEXT PRIMARY KEY,
+    title_id TEXT NOT NULL REFERENCES title (id),
+    body TEXT NOT NULL CHECK (json_valid(body))
+) STRICT;
+
+-- State by Title and Title by state without reading the body: `title_list`'s counts and
+-- the gauges, measured over 50,000 Parts (#617). Queries spell the expression exactly so.
+-- `part_title_state` also serves the foreign key and `title_id = ?`: no `title_id` index.
+CREATE INDEX IF NOT EXISTS part_title_state ON part (title_id, json_extract(body, '$.state'));
+CREATE INDEX IF NOT EXISTS part_state ON part (json_extract(body, '$.state'), title_id);
+
+-- A row until cancelled, done ones too: a cancelled Want is deleted and the event
+-- log keeps it. `body` is its `WantRecord`; one Want per Title.
+CREATE TABLE IF NOT EXISTS want (
+    id TEXT PRIMARY KEY,
+    title_id TEXT NOT NULL UNIQUE REFERENCES title (id),
+    body TEXT NOT NULL CHECK (json_valid(body))
+) STRICT;
+
+-- Open Warnings only: answering one deletes it, and the event log keeps it. `body` is its
+-- `WarningRecord`; `title_id` is null for a Warning about a Media path, Metadata source or Indexer.
+CREATE TABLE IF NOT EXISTS warning (
+    id TEXT PRIMARY KEY,
+    title_id TEXT REFERENCES title (id),
+    want_id TEXT REFERENCES want (id) ON DELETE CASCADE,
+    body TEXT NOT NULL CHECK (json_valid(body))
+) STRICT;
+
+CREATE INDEX IF NOT EXISTS warning_title_id ON warning (title_id);

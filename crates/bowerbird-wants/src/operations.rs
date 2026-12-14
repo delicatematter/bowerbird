@@ -12,9 +12,9 @@ use rusqlite::Connection;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::store::{Store, StoreError};
 use crate::want::PartCounts;
 use crate::{want, warning};
+use bowerbird_store::{Store, StoreError};
 
 #[allow(
     clippy::too_many_arguments,
@@ -28,7 +28,6 @@ pub fn register(
     libraries: &KindReceiver<Library>,
     served: &want::Served,
     priorities_of: &want::IndexerPrioritiesOf,
-    new_want_profiles: want::NewWantProfiles,
     set_profile_of: &want::SetProfileOf,
     match_at_of: &want::MatchAtOf,
     adopt_kept_of: &want::AdoptKeptOf,
@@ -40,7 +39,6 @@ pub fn register(
             profiles: profiles.clone(),
             libraries: libraries.clone(),
             served: served.clone(),
-            new_want_profiles,
             set_profile_of: set_profile_of.clone(),
             match_at_of: match_at_of.clone(),
             adopt_kept_of: adopt_kept_of.clone(),
@@ -48,7 +46,6 @@ pub fn register(
         .register(ProfileList {
             store: store.clone(),
             profiles: profiles.clone(),
-            new_want_profiles,
         })?
         .register(WantList {
             store: store.clone(),
@@ -141,7 +138,6 @@ pub struct WantAdd {
     profiles: Profiles,
     libraries: KindReceiver<Library>,
     served: want::Served,
-    new_want_profiles: want::NewWantProfiles,
     set_profile_of: want::SetProfileOf,
     match_at_of: want::MatchAtOf,
     adopt_kept_of: want::AdoptKeptOf,
@@ -212,12 +208,13 @@ impl Operation for WantAdd {
             None => self.add(&context, input).await?,
         };
         if let Some(profile_id) = picked {
-            let (new_want_profiles, user) =
-                (self.new_want_profiles, context.caller.user_id().clone());
+            let user = context.caller.user_id().clone();
             // The Want is already written and published; failing here would report it as not.
             let set = self
                 .store
-                .call(move |connection| (new_want_profiles.set)(connection, &user, &profile_id))
+                .call(move |connection| {
+                    bowerbird_auth::new_want_profile::set(connection, &user, &profile_id)
+                })
                 .await;
             if let Err(error) = set {
                 tracing::warn!(%error, "could not set the New Want Profile");
@@ -257,15 +254,9 @@ impl WantAdd {
     }
 
     async fn new_want_profile(&self, context: &CallContext) -> Result<ProfileId, StoreError> {
-        let (new_want_profiles, profiles, caller) = (
-            self.new_want_profiles,
-            self.profiles.clone(),
-            context.caller.clone(),
-        );
+        let (profiles, caller) = (self.profiles.clone(), context.caller.clone());
         self.store
-            .call(move |connection| {
-                want::new_want_profile(connection, new_want_profiles, &profiles, &caller)
-            })
+            .call(move |connection| want::new_want_profile(connection, &profiles, &caller))
             .await
     }
 
@@ -409,7 +400,6 @@ pub struct ProfileListOutput {
 pub struct ProfileList {
     store: Store,
     profiles: Profiles,
-    new_want_profiles: want::NewWantProfiles,
 }
 
 impl Operation for ProfileList {
@@ -429,18 +419,13 @@ impl Operation for ProfileList {
         context: CallContext,
         _: NoInput,
     ) -> Result<ProfileListOutput, OperationError> {
-        let (new_want_profiles, profiles) = (self.new_want_profiles, self.profiles.clone());
+        let profiles = self.profiles.clone();
         let (new_want_profile_id, new_want_users, titles) = self
             .store
             .call(move |connection| {
                 Ok((
-                    want::new_want_profile(
-                        connection,
-                        new_want_profiles,
-                        &profiles,
-                        &context.caller,
-                    )?,
-                    want::new_want_users(connection, new_want_profiles, &profiles)?,
+                    want::new_want_profile(connection, &profiles, &context.caller)?,
+                    want::new_want_users(connection, &profiles)?,
                     want::titles_by_profile(connection)?,
                 ))
             })

@@ -18,7 +18,8 @@ serde_json.workspace = true
 bowerbird-core = { workspace = true, features = ["fake"] }
 bowerbird-http = { workspace = true, features = ["testing"] }
 bowerbird-metadata.workspace = true
-bowerbird-store = { workspace = true, features = ["testing"] }
+bowerbird-store.workspace = true
+bowerbird-wants = { workspace = true, features = ["testing"] }
 axum.workspace = true
 serde_json.workspace = true
 tempfile.workspace = true

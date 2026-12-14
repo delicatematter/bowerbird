@@ -30,7 +30,7 @@ use bowerbird_engine::{
 use bowerbird_library::{LibraryScanOutput, OwnFolders};
 use bowerbird_placer::{FilePlacer, PlacementError};
 use bowerbird_process::Unpack;
-use bowerbird_store::want::{self, Commit};
+use bowerbird_wants::want::{self, Commit};
 use common::{World, read, release_from};
 use futures::future::BoxFuture;
 

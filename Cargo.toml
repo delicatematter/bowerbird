@@ -39,6 +39,7 @@ bowerbird-store = { path = "crates/bowerbird-store" }
 bowerbird-import = { path = "crates/bowerbird-import" }
 bowerbird-tmdb = { path = "crates/bowerbird-tmdb" }
 bowerbird-ui = { path = "crates/bowerbird-ui" }
+bowerbird-wants = { path = "crates/bowerbird-wants" }
 
 anyhow = "1"
 argon2 = "0.6"

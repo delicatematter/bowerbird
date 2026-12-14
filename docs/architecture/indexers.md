@@ -244,7 +244,7 @@
 ### Who saved a Config script is read from the event log ([#923](https://github.com/delicatematter/bowerbird/issues/923))
 **Chose:** `tracker_list` serves each script's `origin` and, for a Config item, `by` and `saved_at` from the newest `config_applied` that wrote it. A Config item may replace a built-in script; the page says `Replaces built-in`.
 **Over:** storing the saver in the item or in a table of its own.
-**Because:** `config_applied` already records every save with its Caller, and the item file stays what an agent wrote. The cost: once [Retention](store.md) prunes that Event, `by` is absent; a file edited by hand after a save still names the earlier saver.
+**Because:** `config_applied` already records every save with its Caller, and the item file stays what an agent wrote. The cost: once [Retention](wants.md) prunes that Event, `by` is absent; a file edited by hand after a save still names the earlier saver.
 **Revisit if:** the operator needs the saver of scripts older than the event log.
 
 ### Links at rest hold Secret markers, found by value

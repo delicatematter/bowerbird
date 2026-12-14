@@ -5,7 +5,6 @@ use std::str::FromStr;
 
 use bowerbird_core::id::{ProfileId, UserId};
 use bowerbird_core::{Caller, Event, LoggedEvent, date};
-use bowerbird_store::want::{NewWantProfiles, UserNewWantProfile};
 use bowerbird_store::{StoreError, event_log, record};
 use rusqlite::{Connection, OptionalExtension, Row};
 use schemars::JsonSchema;
@@ -300,6 +299,12 @@ pub fn set_new_want_profile(
     })
 }
 
+pub struct UserNewWantProfile {
+    /// Their name as the UI shows it.
+    pub user: String,
+    pub profile_id: Option<ProfileId>,
+}
+
 /// Every user by name, with the Profile their last want_add named.
 pub fn new_want_profiles(connection: &Connection) -> Result<Vec<UserNewWantProfile>, StoreError> {
     Ok(records(connection)?
@@ -310,14 +315,6 @@ pub fn new_want_profiles(connection: &Connection) -> Result<Vec<UserNewWantProfi
         })
         .collect())
 }
-
-/// What the store crate's want_add and profile_list read and write a New Want Profile
-/// through; it cannot name this crate.
-pub const NEW_WANT_PROFILES: NewWantProfiles = NewWantProfiles {
-    get: new_want_profile,
-    set: set_new_want_profile,
-    every: new_want_profiles,
-};
 
 /// Its Sessions and Tokens go with it. Logs `user_removed`, naming `by`: once the row is
 /// gone, that Event is where their name is kept. The last user stays: with none left, setup

@@ -9,7 +9,8 @@ use bowerbird_core::id::ProfileId;
 use bowerbird_core::{ExternalIds, Kind, WantState, date};
 use bowerbird_import::ImportSource;
 use bowerbird_secrets::{Plaintext, SecretName};
-use bowerbird_store::{Store, want};
+use bowerbird_store::Store;
+use bowerbird_wants::want;
 use common::{StandIn, World, at, since};
 
 #[tokio::test]

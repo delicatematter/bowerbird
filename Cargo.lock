@@ -339,6 +339,7 @@ dependencies = [
  "bowerbird-store",
  "bowerbird-tmdb",
  "bowerbird-ui",
+ "bowerbird-wants",
  "clap",
  "futures",
  "metrics",
@@ -416,6 +417,7 @@ dependencies = [
  "bowerbird-secrets",
  "bowerbird-settings",
  "bowerbird-store",
+ "bowerbird-wants",
  "futures",
  "rusqlite",
  "schemars",
@@ -475,7 +477,6 @@ name = "bowerbird-engine"
 version = "0.1.0"
 dependencies = [
  "axum",
- "bowerbird-auth",
  "bowerbird-cache",
  "bowerbird-core",
  "bowerbird-http",
@@ -491,6 +492,7 @@ dependencies = [
  "bowerbird-secrets",
  "bowerbird-settings",
  "bowerbird-store",
+ "bowerbird-wants",
  "futures",
  "metrics",
  "metrics-exporter-prometheus",
@@ -564,6 +566,7 @@ dependencies = [
  "bowerbird-metadata",
  "bowerbird-rules",
  "bowerbird-store",
+ "bowerbird-wants",
  "futures",
  "reqwest",
  "rusqlite",
@@ -615,6 +618,7 @@ dependencies = [
  "bowerbird-core",
  "bowerbird-parser",
  "bowerbird-store",
+ "bowerbird-wants",
  "metrics",
  "metrics-exporter-prometheus",
  "regex",
@@ -649,6 +653,7 @@ dependencies = [
  "bowerbird-library",
  "bowerbird-settings",
  "bowerbird-store",
+ "bowerbird-wants",
  "futures",
  "rusqlite",
  "schemars",
@@ -803,6 +808,7 @@ dependencies = [
  "bowerbird-core",
  "bowerbird-schedules",
  "bowerbird-store",
+ "bowerbird-wants",
  "metrics",
  "rusqlite",
  "schemars",
@@ -871,6 +877,7 @@ dependencies = [
  "bowerbird-http",
  "bowerbird-metadata",
  "bowerbird-store",
+ "bowerbird-wants",
  "futures",
  "schemars",
  "serde",
@@ -884,13 +891,7 @@ name = "bowerbird-store"
 version = "0.1.0"
 dependencies = [
  "bowerbird-core",
- "bowerbird-rules",
- "bowerbird-settings",
- "futures",
- "metrics",
- "metrics-exporter-prometheus",
  "rusqlite",
- "schemars",
  "serde",
  "serde_json",
  "tempfile",
@@ -904,7 +905,6 @@ name = "bowerbird-tmdb"
 version = "0.1.0"
 dependencies = [
  "axum",
- "bowerbird-auth",
  "bowerbird-cache",
  "bowerbird-core",
  "bowerbird-http",
@@ -915,6 +915,7 @@ dependencies = [
  "bowerbird-secrets",
  "bowerbird-settings",
  "bowerbird-store",
+ "bowerbird-wants",
  "futures",
  "reqwest",
  "schemars",
@@ -929,6 +930,27 @@ name = "bowerbird-ui"
 version = "0.1.0"
 dependencies = [
  "axum",
+]
+
+[[package]]
+name = "bowerbird-wants"
+version = "0.1.0"
+dependencies = [
+ "bowerbird-auth",
+ "bowerbird-core",
+ "bowerbird-rules",
+ "bowerbird-settings",
+ "bowerbird-store",
+ "futures",
+ "metrics",
+ "metrics-exporter-prometheus",
+ "rusqlite",
+ "schemars",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tracing",
 ]
 
 [[package]]

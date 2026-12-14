@@ -19,8 +19,8 @@ use bowerbird_core::plugin::{
 };
 use bowerbird_core::{Nudge, PartState, Release, SeedingRule, SeedingWhen, date};
 use bowerbird_engine::{DownloadSettings, Engine, Plugins, SeedingRules};
-use bowerbird_store::WantSettings;
-use bowerbird_store::want;
+use bowerbird_wants::WantSettings;
+use bowerbird_wants::want;
 use common::{Saved, World, fixed, managed};
 
 /// `Heronaa`, `Heronab`, ...: one word, so no part reads as a language or a tag.

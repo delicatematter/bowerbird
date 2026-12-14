@@ -24,7 +24,7 @@ use bowerbird_core::{PartState, Release, WarningKind};
 use bowerbird_engine::{Engine, EngineSettings, Indexers, JobState, Plugins};
 use bowerbird_library::{LibraryConfig, MediaPathScan, OwnFolders};
 use bowerbird_placer::FilePlacer;
-use bowerbird_store::want::{self, Commit};
+use bowerbird_wants::want::{self, Commit};
 use common::{World, release_from};
 use tokio::sync::watch;
 

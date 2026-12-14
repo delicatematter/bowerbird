@@ -7,24 +7,14 @@ publish.workspace = true
 
 [dependencies]
 bowerbird-core = { workspace = true, features = ["sqlite"] }
-bowerbird-rules.workspace = true
-bowerbird-settings.workspace = true
-futures.workspace = true
-metrics.workspace = true
 rusqlite.workspace = true
-schemars.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
 tracing.workspace = true
 
-[features]
-# `testing::store`, for other crates' tests.
-testing = []
-
 [dev-dependencies]
-metrics-exporter-prometheus.workspace = true
 tempfile.workspace = true
 
 [lints]

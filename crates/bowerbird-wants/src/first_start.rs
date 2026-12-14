@@ -1,5 +1,5 @@
 //! An older store's Titles get their one Want: each Title body still holding the removed
-//! `follow` key is handled once, then the key goes. Why: [store.md](../../../docs/architecture/store.md).
+//! `follow` key is handled once, then the key goes. Why: [wants.md](../../../docs/architecture/wants.md).
 
 use std::collections::HashMap;
 
@@ -7,12 +7,12 @@ use bowerbird_core::id::TitleId;
 use bowerbird_core::{Event, Part, Scope, WantState, date};
 use rusqlite::Connection;
 
-use crate::event_log;
-use crate::store::StoreError;
 use crate::want::{
     Moves, WantRecord, apply_scope, fulfil, get, has_file, held_by, held_scope, let_go, parts,
     read_title, read_want, write_want,
 };
+use bowerbird_store::StoreError;
+use bowerbird_store::event_log;
 
 /// What one start did; all zero on a store already handled. `pub` for the engine's flow test.
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -31,7 +31,7 @@ impl FirstStart {
     }
 }
 
-/// [`crate::Store::open`] runs it in its transaction. It publishes nothing: nothing
+/// The wants area runs it in the open transaction. It publishes nothing: nothing
 /// listens yet.
 pub fn first_start(connection: &Connection) -> Result<FirstStart, StoreError> {
     // A store opened without the library area leaves the pass to an open that has it.

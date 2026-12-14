@@ -477,7 +477,7 @@ const SECTION_COPIED: &[(&str, &str)] = &[
     // #1304
     ("crates/bowerbird-engine/src/engine.rs", "Inner"),
     // #1305
-    ("crates/bowerbird-store/src/retention.rs", "Retention"),
+    ("crates/bowerbird-wants/src/retention.rs", "Retention"),
     // #1305
     ("crates/bowerbird-compare/src/operations.rs", "Shared"),
     // #1305

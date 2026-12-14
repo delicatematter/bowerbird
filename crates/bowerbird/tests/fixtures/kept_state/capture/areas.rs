@@ -5,12 +5,14 @@ macro_rules! area {
         bowerbird_store::Tables {
             area: $area,
             sql: include_str!(concat!("../../bowerbird-", $area, "/tables.sql")),
+            at_open: None,
         }
     };
 }
 
 const AREAS: &[bowerbird_store::Tables] = &[
     area!("events"),
+    area!("wants"),
     area!("auth"),
     area!("engine"),
     area!("library"),

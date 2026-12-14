@@ -29,7 +29,7 @@ use bowerbird_engine::{Engine, Plugins};
 use bowerbird_library::{media_file, media_path_storage};
 use bowerbird_placer::FilePlacer;
 use bowerbird_rules::Profiles;
-use bowerbird_store::want;
+use bowerbird_wants::want;
 use common::{World, now};
 use serde_json::{Value, json};
 

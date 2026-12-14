@@ -14,8 +14,9 @@ use bowerbird_core::{
 };
 use bowerbird_http::HttpClient;
 use bowerbird_skyhook::{Skyhook, SkyhookSettings};
-use bowerbird_store::want::{self, NewWant};
-use bowerbird_store::{Store, warning};
+use bowerbird_store::Store;
+use bowerbird_wants::want::{self, NewWant};
+use bowerbird_wants::warning;
 
 struct World {
     skyhook: Skyhook,
@@ -32,7 +33,7 @@ async fn world() -> World {
         url: replay::serve().await,
         ..SkyhookSettings::default()
     };
-    let store = bowerbird_store::testing::store(&dir);
+    let store = bowerbird_wants::testing::store(&dir);
     World {
         skyhook: Skyhook::new(settings, http, &caches).unwrap(),
         store,
@@ -236,7 +237,7 @@ async fn switching_friends_between_sources_keeps_its_title_and_says_what_it_cann
                 WarningAnswer::Keep,
                 None,
                 &want::all_placeable(),
-                &bowerbird_store::testing::keep_nowhere(),
+                &bowerbird_wants::testing::keep_nowhere(),
                 "local",
             )
         })

@@ -29,7 +29,7 @@ use bowerbird_engine::{Engine, EngineSettings, Job, JobState, Plugins, Stage};
 use bowerbird_library::OwnFolders;
 use bowerbird_placer::FilePlacer;
 use bowerbird_process::{HeaderReader, Unpack};
-use bowerbird_store::want::{self, NewWant};
+use bowerbird_wants::want::{self, NewWant};
 use common::World;
 use futures::FutureExt as _;
 use futures::future::BoxFuture;

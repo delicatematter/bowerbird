@@ -13,7 +13,7 @@ use bowerbird_core::{
 };
 use bowerbird_library::media_file;
 use bowerbird_store::StoreError;
-use bowerbird_store::want::{self, NewWant};
+use bowerbird_wants::want::{self, NewWant};
 use rusqlite::Connection;
 use rusqlite::trace::{TraceEvent, TraceEventCodes};
 use serde_json::{Value, json};
@@ -286,7 +286,7 @@ async fn run(app: &App, run: &Run, title_id: &TitleId) {
                 store: app.store.clone(),
                 engine: app.engine.clone(),
                 indexers: Arc::clone(&app.indexers),
-                live_streams: Arc::new(app.events.live_streams()),
+                live_streams: Arc::new(app.outlets.live_streams()),
             });
             set(Arc::new(metrics::NoopRecorder)).await;
         }

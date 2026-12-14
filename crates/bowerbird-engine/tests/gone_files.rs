@@ -26,7 +26,7 @@ use bowerbird_engine::{Engine, Plugins};
 use bowerbird_library::{LibraryConfig, LibraryScanOutput};
 use bowerbird_placer::FilePlacer;
 use bowerbird_rules::Profiles;
-use bowerbird_store::want;
+use bowerbird_wants::want;
 use common::{World, now};
 use serde_json::{Value, json};
 use tokio::sync::watch;

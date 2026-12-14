@@ -17,8 +17,8 @@ use bowerbird_core::plugin::{
 };
 use bowerbird_core::{PartState, Release, SeedingRule, SeedingWhen, Span, date};
 use bowerbird_engine::{DownloadSettings, Engine, EngineSettings, Plugins, SeedingRules};
-use bowerbird_store::WantSettings;
-use bowerbird_store::want;
+use bowerbird_wants::WantSettings;
+use bowerbird_wants::want;
 use common::{Saved, World, fixed};
 use rusqlite::OptionalExtension;
 use serde_json::{Value, json};

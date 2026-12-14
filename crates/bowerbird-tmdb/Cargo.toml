@@ -19,12 +19,12 @@ tokio.workspace = true
 
 [dev-dependencies]
 bowerbird-http = { workspace = true, features = ["testing"] }
-bowerbird-auth.workspace = true
 bowerbird-secrets = { workspace = true, features = ["testing"] }
 bowerbird-library.workspace = true
 bowerbird-metadata.workspace = true
 bowerbird-parser.workspace = true
-bowerbird-store = { workspace = true, features = ["testing"] }
+bowerbird-store.workspace = true
+bowerbird-wants = { workspace = true, features = ["testing"] }
 bowerbird-rules.workspace = true
 axum.workspace = true
 reqwest.workspace = true

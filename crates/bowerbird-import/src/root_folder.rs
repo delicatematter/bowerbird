@@ -106,7 +106,7 @@ pub(crate) mod tests {
     use bowerbird_core::id::ProfileId;
     use bowerbird_core::{ExternalIds, Kind};
     use bowerbird_library::{MediaPathReason, media_path_choice};
-    use bowerbird_store::want;
+    use bowerbird_wants::want;
 
     use super::*;
     use crate::import_item::import_item;
@@ -159,7 +159,7 @@ pub(crate) mod tests {
         let library = library();
         let folders = RootFolders::of(Some(&library), given, "radarr_root_folders").unwrap();
         let dir = tempfile::tempdir().unwrap();
-        let store = bowerbird_store::testing::store(&dir);
+        let store = bowerbird_wants::testing::store(&dir);
         let titles = store
             .call(move |connection| {
                 let mut titles = Vec::new();

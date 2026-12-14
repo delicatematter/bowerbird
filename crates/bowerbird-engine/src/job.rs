@@ -18,8 +18,9 @@ use bowerbird_library::NewMediaFile;
 use bowerbird_library::guard::{self, Clearance, Cleared, Guard};
 use bowerbird_library::media_file;
 use bowerbird_rules::{DecidedBy, Fit, IndexerPriorities, Rank, RuleDecision};
-use bowerbird_store::warning::{self, NewWarning};
-use bowerbird_store::{StoreError, Tables, event_log, record, want};
+use bowerbird_store::{StoreError, Tables, event_log, record};
+use bowerbird_wants::want;
+use bowerbird_wants::warning::{self, NewWarning};
 use rusqlite::types::Type;
 use rusqlite::{Connection, OptionalExtension, Row, params, params_from_iter};
 use schemars::JsonSchema;
@@ -31,6 +32,7 @@ use crate::refusal::{self, NewRefusal};
 pub const TABLES: Tables = Tables {
     area: "engine",
     sql: include_str!("../tables.sql"),
+    at_open: None,
 };
 
 text_enum! {
@@ -1785,7 +1787,7 @@ pub(crate) fn offered_moved(
 mod tests {
     use bowerbird_core::id::MediaPathId;
     use bowerbird_core::{DownloadLink, ExternalIds, LibraryPath};
-    use bowerbird_store::testing;
+    use bowerbird_wants::testing;
 
     use super::*;
 
@@ -2063,10 +2065,10 @@ mod tests {
                     ..transition(Stage::Place)
                 };
                 apply(c, &job, ended, None, ended_at)?;
-                let trimmed = bowerbird_store::retention::trim_jobs(c, ended_at + 1, 500)?;
+                let trimmed = bowerbird_wants::retention::trim_jobs(c, ended_at + 1, 500)?;
                 assert_eq!(trimmed, 1);
                 assert_eq!(
-                    bowerbird_store::retention::trim_jobs(c, ended_at + 1, 500)?,
+                    bowerbird_wants::retention::trim_jobs(c, ended_at + 1, 500)?,
                     0,
                     "nothing left to trim"
                 );

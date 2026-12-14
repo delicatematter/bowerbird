@@ -18,6 +18,7 @@ const CHILD: &str = "BOWERBIRD_TEMP_FILES_STATE";
 const SPILL: Tables = Tables {
     area: "test",
     sql: "CREATE TABLE IF NOT EXISTS spill (id INTEGER PRIMARY KEY, body TEXT NOT NULL) STRICT;",
+    at_open: None,
 };
 
 #[tokio::test]

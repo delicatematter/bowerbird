@@ -84,6 +84,7 @@ struct Inner {
 pub const TABLES: bowerbird_store::Tables = bowerbird_store::Tables {
     area: "auth",
     sql: include_str!("../tables.sql"),
+    at_open: None,
 };
 
 const CONCURRENT_HASHES: usize = 2;

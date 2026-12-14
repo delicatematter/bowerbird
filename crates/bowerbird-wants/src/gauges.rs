@@ -6,8 +6,8 @@ use std::collections::HashMap;
 use bowerbird_core::{Kind, PartState, WarningKind};
 use rusqlite::Connection;
 
-use crate::store::StoreError;
 use crate::want::open_want;
+use bowerbird_store::StoreError;
 
 /// Sets every gauge of this area; `now` is Unix seconds. Every state, kind and Kind gets
 /// a value, 0 included, so a series drops to 0 rather than going stale.

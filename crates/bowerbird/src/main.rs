@@ -43,7 +43,7 @@ use bowerbird_auth::Auth;
 use bowerbird_core::plugin::{DownloadClient, MetadataSource, MetadataSourceName};
 use bowerbird_core::{EventBus, Mode, Registry};
 use bowerbird_engine::{Engine, Indexers, Plugins, SeedingRules};
-use bowerbird_events::Events;
+use bowerbird_events::Outlets;
 use bowerbird_http::{HttpClient, RateLimitKey};
 use bowerbird_observability::{Observability, ObservabilitySettings};
 use bowerbird_rules::Profiles;
@@ -51,7 +51,8 @@ use bowerbird_schedules::Schedules;
 use bowerbird_script::ScriptHost;
 use bowerbird_secrets::Secrets;
 use bowerbird_settings::{Settings, SettingsError, SettingsSection};
-use bowerbird_store::{Retention, Store, Tables};
+use bowerbird_store::{Store, Tables};
+use bowerbird_wants::Retention;
 use clap::{Arg, Command, value_parser};
 
 use crate::serve::ServeSettings;
@@ -60,6 +61,7 @@ pub(crate) use crate::folders::Folders;
 
 /// A crate with tables adds its `TABLES` here.
 const AREAS: &[Tables] = &[
+    bowerbird_wants::TABLES,
     bowerbird_events::TABLES,
     bowerbird_auth::TABLES,
     bowerbird_engine::TABLES,
@@ -74,7 +76,7 @@ const AREAS: &[Tables] = &[
 struct App {
     registry: Registry,
     auth: Auth,
-    events: Events,
+    outlets: Outlets,
     indexers: Arc<bowerbird_indexers::Indexers>,
     engine: Engine,
     schedules: Schedules,
@@ -174,7 +176,7 @@ fn app(
     let library_config =
         bowerbird_library::LibraryConfig::new(libraries.clone()).with_own_folders(own_folders);
     let profiles = Profiles::new(config.kind()?);
-    let wants: bowerbird_store::WantSettings = at_start(&mut settings)?;
+    let wants: bowerbird_wants::WantSettings = at_start(&mut settings)?;
     bowerbird_rules::register(&mut registry, &profiles)?;
     // Adopted Titles never queue a metadata source's limit past what it allows.
     let metadata_limit = metadata_keys
@@ -247,7 +249,7 @@ fn app(
         &served,
         mode,
     )?;
-    bowerbird_store::register(
+    bowerbird_wants::register(
         &mut registry,
         &store,
         &bus,
@@ -255,7 +257,6 @@ fn app(
         &libraries,
         &served,
         &bowerbird_engine::indexer_priorities_of(Arc::clone(&indexers)),
-        bowerbird_auth::NEW_WANT_PROFILES,
         &engine.set_profile_of(),
         &engine.match_at_of(),
         &bowerbird_library::media_file::adopt_kept_of(library_config.clone()),
@@ -278,7 +279,7 @@ fn app(
         schedule_work::works(engine.clone(), retention),
     );
     bowerbird_schedules::register(&mut registry, &schedules)?;
-    let events = Events::new(jellyfin_sinks, store.clone(), bus, http, secrets);
+    let outlets = Outlets::new(jellyfin_sinks, store.clone(), bus, http, secrets);
     system::register(&mut registry, mode, started_at)?;
     // Last: it rejects any section no crate claimed above.
     let saved = Arc::new(bowerbird_settings::SavedSettings::new(settings.finish()?));
@@ -288,7 +289,7 @@ fn app(
     Ok(App {
         registry,
         auth,
-        events,
+        outlets,
         indexers: gauged,
         engine,
         schedules,
@@ -465,7 +466,7 @@ async fn run() -> anyhow::Result<Exit> {
     let App {
         registry,
         auth,
-        events,
+        outlets,
         indexers,
         engine,
         schedules,
@@ -494,7 +495,7 @@ async fn run() -> anyhow::Result<Exit> {
         Arc::new(registry),
         auth,
         store,
-        &events,
+        &outlets,
         indexers,
         &serve::Workers { engine, schedules },
         serve,
@@ -620,13 +621,13 @@ mod tests {
         assert_eq!((polled("active"), polled("shadow")), (false, true));
     }
 
-    /// The store can't depend on the area crates, so its test copy is checked here.
+    /// The wants crate can't depend on the area crates, so its test copy is checked here.
     #[test]
     fn test_store_creates_what_the_binary_creates() {
         let tables = |areas: &[Tables]| -> Vec<(&str, &str)> {
             areas.iter().map(|t| (t.area, t.sql)).collect()
         };
-        assert_eq!(tables(bowerbird_store::testing::OTHERS), tables(AREAS));
+        assert_eq!(tables(bowerbird_wants::testing::AREAS), tables(AREAS));
     }
 
     /// Others' numbers: the metadata sources', and a site's as its Indexer script gives

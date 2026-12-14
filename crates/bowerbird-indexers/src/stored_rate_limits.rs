@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 pub const TABLES: Tables = Tables {
     area: "indexers",
     sql: include_str!("../tables.sql"),
+    at_open: None,
 };
 
 /// An `indexer_rate_limit` body.

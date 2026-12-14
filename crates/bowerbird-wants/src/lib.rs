@@ -1,0 +1,52 @@
+//! Titles, Parts, Wants and Warnings: their tables, reads, writes and operations.
+
+use bowerbird_store::{StoreError, Tables};
+use rusqlite::Connection;
+
+mod first_start;
+pub mod gauges;
+mod old_kinds;
+mod operations;
+pub mod retention;
+mod retention_settings;
+pub mod tag;
+#[cfg(any(test, feature = "testing"))]
+pub mod testing;
+pub mod want;
+mod want_settings;
+pub mod warning;
+
+pub use first_start::{FirstStart, first_start};
+pub use operations::{DatedPart, PartGroup, by_season, check_profile, register};
+pub use retention::{Pruned, Retention};
+pub use retention_settings::RetentionSettings;
+pub use want_settings::WantSettings;
+
+/// Title, Part, Want and Warning. Run before every area whose tables name a Title or Part.
+pub const TABLES: Tables = Tables {
+    area: "wants",
+    sql: include_str!("../tables.sql"),
+    at_open: Some(at_open),
+};
+
+fn at_open(connection: &Connection) -> Result<(), StoreError> {
+    let rewritten = old_kinds::rewrite(connection)?;
+    let started = first_start(connection)?;
+    if started.any() {
+        tracing::info!(
+            kept = started.kept,
+            made = started.made,
+            cancelled = started.cancelled,
+            "older Titles given their one Want"
+        );
+    }
+    if rewritten.any() {
+        tracing::info!(
+            daily = rewritten.daily,
+            anime = rewritten.anime,
+            match_attempts = rewritten.match_attempts,
+            "Titles of Kind daily_show or anime rewritten as show with the Tag daily or anime"
+        );
+    }
+    Ok(())
+}

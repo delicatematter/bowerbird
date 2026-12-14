@@ -8,7 +8,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use bowerbird_core::plugin::{MetadataSource, MetadataSourceName, TitleMetadata, TitleQuery};
 use bowerbird_core::{ErrorKind, EventBus, ExternalIds, Kind, OperationError, WarningKind};
 use bowerbird_metadata::Watched;
-use bowerbird_store::{Store, warning};
+use bowerbird_store::Store;
+use bowerbird_wants::warning;
 use futures::FutureExt as _;
 use futures::future::{self, BoxFuture};
 
@@ -55,7 +56,7 @@ impl MetadataSource for Flaky {
 #[tokio::test]
 async fn a_refusing_source_raises_one_warning_that_its_next_answer_closes() {
     let dir = tempfile::tempdir().unwrap();
-    let store = Store::open(dir.path().join("bowerbird.db"), &[]).unwrap();
+    let store = Store::open(dir.path().join("bowerbird.db"), &[bowerbird_wants::TABLES]).unwrap();
     let flaky = Arc::new(Flaky::default());
     let watched = Watched::new(
         MetadataSourceName::Skyhook,

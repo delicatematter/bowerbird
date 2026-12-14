@@ -15,6 +15,7 @@ use crate::sink::SinkName;
 pub const TABLES: bowerbird_store::Tables = bowerbird_store::Tables {
     area: "events",
     sql: include_str!("../tables.sql"),
+    at_open: None,
 };
 
 pub(crate) const BATCH: u32 = 100;

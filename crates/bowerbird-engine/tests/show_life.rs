@@ -26,7 +26,7 @@ use bowerbird_core::{ExternalIds, Kind, OperationError, Release, Scope, Selectio
 use bowerbird_engine::{Engine, EngineSettings, Plugins};
 use bowerbird_library::OwnFolders;
 use bowerbird_placer::FilePlacer;
-use bowerbird_store::want::{self, NewWant};
+use bowerbird_wants::want::{self, NewWant};
 use common::World;
 use futures::future::BoxFuture;
 use serde_json::{Value, json};
