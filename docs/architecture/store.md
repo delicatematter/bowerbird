@@ -41,6 +41,12 @@
 **Because:** SQLite allows one writer anyway, and our reads are small. Twenty lines of our own beat a dependency.
 **Revisit if:** a long read (a UI listing, an export) visibly stalls writes; then add read-only connections. At full size the longest hold is a scan's commit, about 210 ms (measured at 565 Titles); the `debug` log level logs such waits with their caller.
 
+### No UNIQUE index on a Title's external ids
+**Chose:** `find_title` and the insert run in one call, so creating a Title never duplicates an external id. A refresh that learns an id can still (#1429).
+**Over:** a UNIQUE index per id source on `title`.
+**Because:** each caller finds and inserts in one call on the one connection, so nothing runs between them. [`one_title.rs`](../../crates/bowerbird-engine/tests/one_title.rs) races `want_add` against itself, a scan and an import.
+**Revisit if:** the store gains a second connection that writes.
+
 ### One process opens the store
 **Chose:** `serve` opens the file and runs every `tables.sql` as it starts, so a bad path or an outdated store fails the start. No busy timeout, no `IMMEDIATE` open, no lock across processes.
 **Over:** opening on first use, and guards for a second process.
