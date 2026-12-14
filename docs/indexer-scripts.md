@@ -175,20 +175,18 @@ Each entry there can go into `responses` in step 3. Keep a few that matter (a fu
 
 ## 6. Save
 
-Save the script first, then the Indexer that uses it, in two `settings_save` calls ([#1163](https://github.com/delicatematter/bowerbird/issues/1163)). Each applies at once.
+Save the script and the Indexer that uses it in one `settings_save`. Both apply at once, or neither does.
 
-<!-- example: settings_save script -->
+<!-- example: settings_save -->
 ```json
-{"config": [{"kind": "indexer_script", "id": "example", "item": SCRIPT}]}
-```
-
-<!-- example: settings_save indexer -->
-```json
-{"config": [{"kind": "indexer", "id": "example", "item": {
-  "script": "example",
-  "url": "https://tracker.example/",
-  "access": {"api_key": "indexer.example.access.api_key"}
-}}]}
+{"config": [
+  {"kind": "indexer_script", "id": "example", "item": SCRIPT},
+  {"kind": "indexer", "id": "example", "item": {
+    "script": "example",
+    "url": "https://tracker.example/",
+    "access": {"api_key": "indexer.example.access.api_key"}
+  }}
+]}
 ```
 
 `indexer_list` now shows the script with `origin` `added` and who saved it. A script saved under a built-in's id runs in its place (`replaces_builtin`). To change a script, send it whole again. To remove it, send `"item": null`.

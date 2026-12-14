@@ -10,8 +10,8 @@ use bowerbird_core::config::{foreign_secrets, nests};
 use bowerbird_core::confined;
 use bowerbird_core::id::ConfigItemId;
 use bowerbird_core::{
-    Caller, ConfigAction, ConfigChange, ConfigKind, ErrorKind, Event, OperationError,
-    ValidationError,
+    Caller, ConfigAction, ConfigChange, ConfigKind, ErrorKind, Event, InSave, OperationError,
+    SaveItems, ValidationError,
 };
 use bowerbird_secrets::{Plaintext, SecretName, Secrets, SecretsError};
 use bowerbird_settings::{
@@ -170,7 +170,8 @@ pub struct Config {
     store: Store,
     bus: EventBus,
     secrets: Secrets,
-    kinds: BTreeMap<&'static str, Arc<dyn AnyKind>>,
+    /// In the order claimed: a kind's check may look up kinds claimed before it.
+    kinds: Vec<(&'static str, Arc<dyn AnyKind>)>,
 }
 
 /// Where a Config item names a Secret.
@@ -190,7 +191,7 @@ impl Config {
             store,
             bus,
             secrets,
-            kinds: BTreeMap::new(),
+            kinds: Vec::new(),
         }
     }
 
@@ -220,7 +221,13 @@ impl Config {
     /// Hands every kind's items to its receivers again, so a Secret set or deleted is in
     /// force at once. Blocks on file I/O.
     pub fn refresh(&self) -> Result<(), ConfigError> {
-        for any in self.kinds.values() {
+        self.publish(|_| true)
+    }
+
+    /// Hands the items of each kind `touched` picks to its receivers in the order claimed, as
+    /// at start: a kind's check reads the receivers of those claimed before it.
+    fn publish(&self, touched: impl Fn(&str) -> bool) -> Result<(), ConfigError> {
+        for (_, any) in self.kinds.iter().filter(|(key, _)| touched(key)) {
             any.publish(&read_folder(&self.dir.join(any.folder()))?);
         }
         Ok(())
@@ -230,7 +237,7 @@ impl Config {
     /// it is most likely a value, and `config_list` names its field. Blocks on file I/O.
     pub fn item_secrets(&self) -> Result<Vec<ItemSecret>, ConfigError> {
         let mut found = Vec::new();
-        for (kind, any) in &self.kinds {
+        for &(kind, ref any) in &self.kinds {
             for (id, file) in read_folder(&self.dir.join(any.folder()))? {
                 let Ok(content) = file.content else {
                     continue;
@@ -255,14 +262,15 @@ impl Config {
     /// left out, so a bad file never stops the process an agent would fix it through.
     /// Blocks on file I/O.
     pub fn kind<K: ConfigKind>(&mut self) -> Result<KindReceiver<K>, ConfigError> {
-        self.kind_validated(|_: &K| Vec::new())
+        self.kind_validated(|_: &K, _: &SaveItems| Vec::new())
     }
 
     /// [`Self::kind`], with `validate` run after `K::validate` on every item: for checks
-    /// that need what core cannot see, such as a Profile's Rules.
+    /// that need what core cannot see, such as a Profile's Rules. A save hands it its items of
+    /// kinds claimed before `K`, so an item and one it names save in one call.
     pub fn kind_validated<K: ConfigKind>(
         &mut self,
-        validate: impl Fn(&K) -> Vec<ValidationError> + Send + Sync + 'static,
+        validate: impl Fn(&K, &SaveItems) -> Vec<ValidationError> + Send + Sync + 'static,
     ) -> Result<KindReceiver<K>, ConfigError> {
         self.kind_checked(validate, |_: &K, _: Option<&K>| Vec::new())
     }
@@ -271,10 +279,10 @@ impl Config {
     /// replaces: for what the disk says now, which must not keep a saved item from loading.
     pub fn kind_checked<K: ConfigKind>(
         &mut self,
-        validate: impl Fn(&K) -> Vec<ValidationError> + Send + Sync + 'static,
+        validate: impl Fn(&K, &SaveItems) -> Vec<ValidationError> + Send + Sync + 'static,
         on_save: impl Fn(&K, Option<&K>) -> Vec<ValidationError> + Send + Sync + 'static,
     ) -> Result<KindReceiver<K>, ConfigError> {
-        if self.kinds.contains_key(K::KEY) {
+        if self.kinds.iter().any(|(key, _)| *key == K::KEY) {
             return Err(ConfigError::Duplicate(K::KEY));
         }
         let (sender, receiver) = watch::channel(Arc::new(BTreeMap::new()));
@@ -288,7 +296,7 @@ impl Config {
             secrets: self.secrets.clone(),
         });
         kind.publish(&read_folder(&self.dir.join(K::FOLDER))?);
-        self.kinds.insert(K::KEY, kind);
+        self.kinds.push((K::KEY, kind));
         Ok(receiver)
     }
 
@@ -307,7 +315,7 @@ impl Config {
     pub fn list(&self, kind: Option<&str>) -> Result<Vec<KindItems>, ConfigError> {
         let keys: Vec<&str> = match kind {
             Some(kind) => vec![self.lookup(kind).map(|_| kind)?],
-            None => self.kinds.keys().copied().collect(),
+            None => self.kinds.iter().map(|(key, _)| *key).collect(),
         };
         let mut kinds = Vec::new();
         for key in keys {
@@ -343,9 +351,15 @@ impl Config {
     /// `setting`, the names the same save sets. Blocks on file I/O.
     pub(crate) fn check(
         &self,
-        changes: Vec<Change>,
+        mut changes: Vec<Change>,
         setting: &BTreeSet<SecretName>,
     ) -> Result<(Vec<Written>, Vec<ItemError>), ConfigError> {
+        // An item is checked after those it may name (#1163).
+        changes.sort_by_key(|change| {
+            let claimed = self.kinds.iter().position(|(key, _)| *key == change.kind);
+            claimed.unwrap_or(usize::MAX)
+        });
+        let mut save_items = SaveItems::default();
         let mut writes = Vec::new();
         let mut errors = Vec::new();
         let mut seen = BTreeSet::new();
@@ -361,18 +375,20 @@ impl Config {
             .collect();
         let mut folders: BTreeMap<String, Vec<ConfigItemId>> = BTreeMap::new();
         for change in changes {
+            let refused_before = errors.len();
             let error = |field: &str, message: String| ItemError {
                 kind: change.kind.clone(),
                 id: change.id.clone(),
                 field: field.to_owned(),
                 message,
             };
-            let Some(any) = self.kinds.get(change.kind.as_str()) else {
+            let Some((key, any)) = self.kinds.iter().find(|(key, _)| *key == change.kind) else {
                 errors.push(error("", self.unknown(&change.kind).to_string()));
                 continue;
             };
             if !seen.insert((change.kind.clone(), change.id.clone())) {
                 errors.push(error("", "changed twice in one save".to_owned()));
+                save_items.insert(key, &change.id, InSave::Refused);
                 continue;
             }
             // An unparseable file is still there to replace or delete.
@@ -397,6 +413,7 @@ impl Config {
                     .find(|other| nests(&change.id, other))
                 {
                     errors.push(error("", format!("nests under {} {other}", change.kind)));
+                    save_items.insert(key, &change.id, InSave::Refused);
                     continue;
                 }
             }
@@ -414,7 +431,7 @@ impl Config {
                     .map(|(field, _)| field)
                     .collect();
                 // An unset name is most likely a value, which any other refusal would echo.
-                for invalid in any.check_save(&change.id, item, before.as_ref()) {
+                for invalid in any.check_save(&change.id, item, before.as_ref(), &save_items) {
                     if !unset.contains(&invalid.field) {
                         errors.push(error(&invalid.field, invalid.message));
                     }
@@ -429,6 +446,12 @@ impl Config {
                     ));
                 }
             }
+            let in_save = match &change.item {
+                _ if errors.len() > refused_before => InSave::Refused,
+                Some(item) => InSave::Saved(item.clone()),
+                None => InSave::Deleted,
+            };
+            save_items.insert(key, &change.id, in_save);
             let action = match (&before, &change.item) {
                 (None, None) => {
                     errors.push(error("", "no such item to delete".to_owned()));
@@ -453,7 +476,8 @@ impl Config {
 
     /// Sets `secrets`, then writes `changes`, then the settings `prepared` checked, inside
     /// the store's call so saves run one at a time. Refuses the whole save, writing nothing,
-    /// if any change has an error.
+    /// if any change has an error. Changes are checked, answered and logged in claim order,
+    /// not the order given.
     pub async fn save(
         &self,
         changes: Vec<Change>,
@@ -560,11 +584,7 @@ impl Config {
             .write_files(writes, &mut touched)
             .and_then(|()| Ok(transaction.commit().map_err(StoreError::from)?));
         // Even after a failure partway: receivers must match the files already written.
-        let published = touched.into_iter().try_for_each(|kind| {
-            let any = self.lookup(kind)?;
-            any.publish(&read_folder(&self.dir.join(any.folder()))?);
-            Ok::<_, ConfigError>(())
-        });
+        let published = self.publish(|kind| touched.contains(kind));
         written?;
         self.bus.publish(logged);
         published
@@ -593,11 +613,12 @@ impl Config {
     }
 
     fn lookup(&self, kind: &str) -> Result<&Arc<dyn AnyKind>, ConfigError> {
-        self.kinds.get(kind).ok_or_else(|| self.unknown(kind))
+        let found = self.kinds.iter().find(|(key, _)| *key == kind);
+        found.map(|(_, any)| any).ok_or_else(|| self.unknown(kind))
     }
 
     fn unknown(&self, kind: &str) -> ConfigError {
-        let known: Vec<&str> = self.kinds.keys().copied().collect();
+        let known: Vec<&str> = self.kinds.iter().map(|(key, _)| *key).collect();
         ConfigError::UnknownKind {
             kind: kind.to_owned(),
             known: known.join(", "),
@@ -622,6 +643,7 @@ trait AnyKind: Send + Sync {
         id: &ConfigItemId,
         item: &Value,
         before: Option<&Value>,
+        save_items: &SaveItems,
     ) -> Vec<ValidationError>;
     /// [`Self::check`], and each Secret the item names that is not set: what keeps a
     /// file out of the receivers.
@@ -638,7 +660,7 @@ trait AnyKind: Send + Sync {
     fn publish(&self, files: &[(ConfigItemId, File)]);
 }
 
-type Validate<K> = Box<dyn Fn(&K) -> Vec<ValidationError> + Send + Sync>;
+type Validate<K> = Box<dyn Fn(&K, &SaveItems) -> Vec<ValidationError> + Send + Sync>;
 type OnSave<K> = Box<dyn Fn(&K, Option<&K>) -> Vec<ValidationError> + Send + Sync>;
 
 struct TypedKind<K: ConfigKind> {
@@ -668,7 +690,12 @@ fn schema_for<K: JsonSchema>() -> Value {
 }
 
 impl<K: ConfigKind> TypedKind<K> {
-    fn parse(&self, id: &ConfigItemId, item: &Value) -> Result<K, Vec<ValidationError>> {
+    fn parse(
+        &self,
+        id: &ConfigItemId,
+        item: &Value,
+        save_items: &SaveItems,
+    ) -> Result<K, Vec<ValidationError>> {
         if let Some(message) = K::refuse_id(id) {
             return Err(vec![ValidationError::new("", message)]);
         }
@@ -699,7 +726,7 @@ impl<K: ConfigKind> TypedKind<K> {
         let mut errors = parsed.validate();
         // The extra check may assume the shape K::validate guarantees.
         if errors.is_empty() {
-            errors = (self.validate)(&parsed);
+            errors = (self.validate)(&parsed, save_items);
         }
         if errors.is_empty() {
             Ok(parsed)
@@ -763,7 +790,8 @@ impl<K: ConfigKind> AnyKind for TypedKind<K> {
     }
 
     fn check(&self, id: &ConfigItemId, item: &Value) -> Vec<ValidationError> {
-        self.parse(id, item).err().unwrap_or_default()
+        let parsed = self.parse(id, item, &SaveItems::default());
+        parsed.err().unwrap_or_default()
     }
 
     fn check_save(
@@ -771,12 +799,15 @@ impl<K: ConfigKind> AnyKind for TypedKind<K> {
         id: &ConfigItemId,
         item: &Value,
         before: Option<&Value>,
+        save_items: &SaveItems,
     ) -> Vec<ValidationError> {
-        match self.parse(id, item) {
+        match self.parse(id, item, save_items) {
             // A file that does not load counts as no item before.
             Ok(parsed) => (self.on_save)(
                 &parsed,
-                before.and_then(|b| self.parse(id, b).ok()).as_ref(),
+                before
+                    .and_then(|b| self.parse(id, b, &SaveItems::default()).ok())
+                    .as_ref(),
             ),
             Err(errors) => errors,
         }
@@ -832,7 +863,7 @@ impl<K: ConfigKind> AnyKind for TypedKind<K> {
         for (id, file) in files {
             let parsed = match &file.content {
                 Ok(content) => match self.check_loaded(id, content) {
-                    errors if errors.is_empty() => self.parse(id, content),
+                    errors if errors.is_empty() => self.parse(id, content, &SaveItems::default()),
                     errors => Err(errors),
                 },
                 Err(error) => Err(vec![error.clone()]),
@@ -1419,7 +1450,7 @@ mod tests {
         write(&dir, "pool", "path: /pool\n");
         let mut config = new_config(&dir);
         let libraries = config
-            .kind_validated(|library: &Library| {
+            .kind_validated(|library: &Library, _: &SaveItems| {
                 if library.path.starts_with("/pool") {
                     vec![ValidationError::new("path", "no pool")]
                 } else {

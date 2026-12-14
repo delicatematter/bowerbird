@@ -5,7 +5,7 @@ use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 use bowerbird_core::id::MediaPathId;
-use bowerbird_core::{KindReceiver, Library, PlacementRule, Title, ValidationError};
+use bowerbird_core::{KindReceiver, Library, PlacementRule, SaveItems, Title, ValidationError};
 pub use bowerbird_store::want::TitleMediaPaths;
 use schemars::JsonSchema;
 use serde::Serialize;
@@ -84,9 +84,9 @@ pub fn none_takes(title: &Title) -> String {
 /// refused at load and save.
 pub fn validate_library(
     own_folders: &OwnFolders,
-) -> impl Fn(&Library) -> Vec<ValidationError> + Send + Sync + 'static {
+) -> impl Fn(&Library, &SaveItems) -> Vec<ValidationError> + Send + Sync + 'static {
     let own_folders = own_folders.clone();
-    move |library: &Library| own_folders.validate(library)
+    move |library: &Library, _: &SaveItems| own_folders.validate(library)
 }
 
 /// For `Config::kind_checked`: a save refuses a Media path whose folder is missing or unreadable

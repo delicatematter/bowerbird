@@ -465,6 +465,7 @@ Bringing over once what a person's Radarr and Sonarr hold. Crate `bowerbird-impo
 | Kind receiver | `KindReceiver` | | A kind's valid items, replaced on every save that touches it. |
 | Plan, apply | `Commit` | `plan`, `applied` | A dry run that answers what a change would do, then the change. |
 | Config change | `Change`, `Written`, `ConfigChange` | `config`, `changes`, `config_applied` | An item to create, replace or delete; what was written; the record in `config_applied`. |
+| Save items | `SaveItems`, `InSave` | | A save's items as a kind's check sees them, before they are written. |
 | Config action | `ConfigAction` | `action` | `create`, `update` or `delete`. |
 | Validation error | `ValidationError`, `ItemError`, `SaveFieldError` | `errors`, `field` | Why an item is refused, naming the field. |
 | Observability | `Observability`, `ObservabilitySettings` | `observability` | Logs, metrics and error reports. |

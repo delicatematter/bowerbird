@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex};
 
 use bowerbird_config::{Config, Item};
 use bowerbird_core::id::ConfigItemId;
-use bowerbird_core::{ConfigKind, EventBus, ValidationError};
+use bowerbird_core::{ConfigKind, EventBus, SaveItems, ValidationError};
 use bowerbird_secrets::{Plaintext, SecretName, Secrets};
 use bowerbird_store::{Store, event_log};
 use schemars::JsonSchema;
@@ -128,7 +128,7 @@ async fn a_refused_items_secret_field_is_not_answered() {
     );
     // Stands in for #933's check of a URL.
     let loaded = config
-        .kind_validated(|hook: &Hook| {
+        .kind_validated(|hook: &Hook, _: &SaveItems| {
             if hook.url.contains('@') {
                 vec![ValidationError::new("url", "holds a credential")]
             } else {

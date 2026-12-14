@@ -27,7 +27,7 @@ pub trait ConfigKind: Serialize + DeserializeOwned + JsonSchema + Send + Sync + 
     /// The folder under the config directory: `profiles`.
     const FOLDER: &'static str;
     /// The item's id is its file name without `.yaml`.
-    type Id: From<ConfigItemId> + Display + Clone + Ord + Send + Sync + 'static;
+    type Id: From<ConfigItemId> + Into<ConfigItemId> + Display + Clone + Ord + Send + Sync + 'static;
 
     /// Checks the schema cannot express. `field` is a dotted path inside the item.
     fn validate(&self) -> Vec<ValidationError> {
@@ -53,6 +53,43 @@ impl ValidationError {
             field: field.into(),
             message: message.into(),
         }
+    }
+}
+
+/// The items of the save being checked: what a kind's check sees of an item it names before
+/// the save writes it. Holds only kinds claimed before the checked one; empty at load.
+#[derive(Default)]
+pub struct SaveItems(BTreeMap<(&'static str, ConfigItemId), InSave<serde_json::Value>>);
+
+/// What a save holds for one item.
+pub enum InSave<K> {
+    Saved(K),
+    Deleted,
+    /// Its own errors say why.
+    Refused,
+}
+
+impl SaveItems {
+    pub fn insert(
+        &mut self,
+        kind: &'static str,
+        id: &ConfigItemId,
+        item: InSave<serde_json::Value>,
+    ) {
+        self.0.insert((kind, id.clone()), item);
+    }
+
+    /// `None`: the save leaves `id` alone.
+    pub fn get<K: ConfigKind>(&self, id: &K::Id) -> Option<InSave<K>> {
+        Some(match self.0.get(&(K::KEY, id.clone().into()))? {
+            InSave::Saved(item) => match serde_json::from_value(item.clone()) {
+                Ok(item) => InSave::Saved(item),
+                // Not reached: the save checked that `item` parses as K before inserting it.
+                Err(_) => InSave::Refused,
+            },
+            InSave::Deleted => InSave::Deleted,
+            InSave::Refused => InSave::Refused,
+        })
     }
 }
 

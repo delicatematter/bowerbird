@@ -50,22 +50,24 @@ pub use sign_in_hold::{HoldWhy, SignInHold};
 pub use site_request::{SiteMethod, SiteRequest, SiteResponse};
 pub use stored_rate_limits::{StoredRateLimits, TABLES};
 
-use bowerbird_core::ValidationError;
+use bowerbird_core::{InSave, SaveItems, ValidationError};
 
-/// For `Config::kind_validated`: an Indexer names a script that exists and gives the
-/// Access of the script and of one of its Sign-ins. A script added in the same plan
-/// is not seen yet: apply it first.
+/// For `Config::kind_validated`: an Indexer names a script that exists, saved or in the same
+/// save, and gives the Access of the script and of one of its Sign-ins.
 pub fn validate_indexer(
     scripts: IndexerScripts,
-) -> impl Fn(&Indexer) -> Vec<ValidationError> + Send + Sync + 'static {
-    move |indexer| {
+) -> impl Fn(&Indexer, &SaveItems) -> Vec<ValidationError> + Send + Sync + 'static {
+    move |indexer, save_items| {
         let script_id = &indexer.script;
-        let Some(script) = scripts.get(script_id) else {
-            return vec![ValidationError::new(
-                "script",
-                // Not the id: what was typed may be a secret (invariant 6).
-                "no such Indexer script: apply it before the Indexer that uses it",
-            )];
+        let script = match save_items.get::<IndexerScript>(script_id) {
+            Some(InSave::Saved(script)) => Some(script),
+            Some(InSave::Deleted) => scripts.built_in(script_id),
+            Some(InSave::Refused) => return Vec::new(),
+            None => scripts.get(script_id),
+        };
+        let Some(script) = script else {
+            // Not the id: what was typed may be a secret (invariant 6).
+            return vec![ValidationError::new("script", "no such Indexer script")];
         };
         script
             .missing_access(|name| indexer.access.contains_key(name))

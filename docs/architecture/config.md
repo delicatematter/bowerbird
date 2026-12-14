@@ -64,3 +64,9 @@
 **Over:** an alias or `#[serde(alias)]` kept beside the new key.
 **Because:** an alias is a second name for one idea that every reader of the file and the code must know forever. One rewrite at start leaves one shape.
 **Revisit if:** Config is managed by GitOps, where a rewritten file fights the source of truth.
+
+### A kind's check sees the kinds claimed before it
+**Chose:** kinds load, are checked in a save, and reach their receivers in the order they are claimed. A kind's extra check reads the receivers of kinds claimed earlier, and in a save the items those kinds hold in it (`SaveItems`), so an Indexer and its script save in one call (#1163).
+**Over:** each kind declaring which kinds it names; checking the save twice.
+**Because:** one kind names another today, and the claim order in the binary's `main.rs` already had to put the named one first for a load to pass. The cost: a kind claimed in the wrong order is checked against old items, and only a test shows it.
+**Revisit if:** two kinds name each other, or claim order stops being one list.

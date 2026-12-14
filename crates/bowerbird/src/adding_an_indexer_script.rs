@@ -144,10 +144,8 @@ async fn the_page_adds_a_working_indexer() {
     assert!(!request.contains(key), "{request}");
 
     // 6. Saved.
-    for step in ["settings_save script", "settings_save indexer"] {
-        let saved = call(&app, "settings_save", input(step, &script, &url)).await;
-        assert_eq!(saved["errors"], json!([]), "{step}: {saved}");
-    }
+    let saved = call(&app, "settings_save", input("settings_save", &script, &url)).await;
+    assert_eq!(saved["errors"], json!([]), "{saved}");
     let listed = call(&app, "indexer_list", json!({})).await;
     let added = (listed["scripts"].as_array().expect("scripts").iter())
         .find(|s| s["id"] == "example")

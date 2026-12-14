@@ -693,6 +693,54 @@ fn script(name: &str) -> Value {
     json!({"name": name, "url": "https://tracker.example/", "search": ["film"], "source": source})
 }
 
+/// #1163: a script and the Indexer using it save in one call, in either order, and the Indexer
+/// is checked against that script. A refused script refuses both, naming only its own fault.
+#[tokio::test]
+async fn a_script_and_its_indexer_save_in_one_call() {
+    let plain = script("Example");
+    let mut needs_key = plain.clone();
+    needs_key["access"] = json!(["api_key"]);
+    let script = |item: &Value| json!({"kind": "indexer_script", "id": "example", "item": item});
+    let indexer = json!({"kind": "indexer", "id": "example", "item": {
+        "script": "example", "url": "http://127.0.0.1:1/",
+    }});
+    // No Secrets: setting one reloads every kind, which would hide the order they load in.
+    let saved = async |changes: Value| {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let app = start(dir.path());
+        let answer = call(&app, "settings_save", json!({"config": changes})).await;
+        let listed = call(&app, "indexer_list", json!({})).await;
+        (answer, listed["indexers"].clone())
+    };
+
+    for changes in [
+        json!([script(&plain), indexer]),
+        json!([indexer, script(&plain)]),
+    ] {
+        let (answer, indexers) = saved(changes).await;
+        assert_eq!(answer["errors"], json!([]), "{answer}");
+        assert_eq!(indexers[0]["id"], "example", "{indexers}");
+    }
+
+    let (answer, _) = saved(json!([indexer, script(&needs_key)])).await;
+    assert_eq!(answer["errors"][0]["field"], "access.api_key", "{answer}");
+
+    let mut broken = plain.clone();
+    broken["source"] = json!("");
+    for changes in [
+        json!([script(&broken), indexer]),
+        json!([indexer, script(&broken)]),
+    ] {
+        let (answer, indexers) = saved(changes).await;
+        let errors = answer["errors"].as_array().expect("errors");
+        assert!(
+            !errors.is_empty() && errors.iter().all(|e| e["kind"] == "indexer_script"),
+            "{answer}"
+        );
+        assert_eq!(indexers, json!([]), "{indexers}");
+    }
+}
+
 /// #923: `indexer_list` says which scripts a Caller added, which replace a built-in, and who
 /// saved them; deleting a replacement brings the built-in back.
 #[tokio::test]

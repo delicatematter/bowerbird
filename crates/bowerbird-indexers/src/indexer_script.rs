@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use bowerbird_core::id::IndexerScriptId;
-use bowerbird_core::{ConfigKind, Kind, KindReceiver, ValidationError, url_field};
+use bowerbird_core::{ConfigKind, Kind, KindReceiver, SaveItems, ValidationError, url_field};
 use bowerbird_http::RateLimit;
 use bowerbird_script::ScriptHost;
 use schemars::JsonSchema;
@@ -323,9 +323,9 @@ pub fn check_source(scripts: &ScriptHost, script: &IndexerScript) -> Vec<Validat
 /// For `Config::kind_validated`.
 pub fn validate_indexer_script(
     scripts: &Arc<ScriptHost>,
-) -> impl Fn(&IndexerScript) -> Vec<ValidationError> + Send + Sync + 'static {
+) -> impl Fn(&IndexerScript, &SaveItems) -> Vec<ValidationError> + Send + Sync + 'static {
     let scripts = Arc::clone(scripts);
-    move |script| check_source(&scripts, script)
+    move |script, _: &SaveItems| check_source(&scripts, script)
 }
 
 /// The scripts shipped in the binary, each `scripts/<id>/script.yaml`: the operator's
@@ -360,7 +360,11 @@ impl IndexerScripts {
 
     pub fn get(&self, id: &IndexerScriptId) -> Option<IndexerScript> {
         let configured = self.config.borrow().get(id).cloned();
-        configured.or_else(|| self.built_in.get(id).cloned())
+        configured.or_else(|| self.built_in(id))
+    }
+
+    pub(crate) fn built_in(&self, id: &IndexerScriptId) -> Option<IndexerScript> {
+        self.built_in.get(id).cloned()
     }
 
     /// Changes whenever a save replaces the Config items.
