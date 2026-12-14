@@ -8,6 +8,7 @@
 
 use std::collections::BTreeSet;
 use std::path::Path;
+use std::process::Command;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -55,7 +56,12 @@ async fn a_small_run_scrapes_every_new_name_with_a_true_value() {
     let media = dir.path().join("films");
     std::fs::create_dir_all(&media).unwrap();
     let log: Arc<Mutex<Vec<String>>> = Arc::default();
-    let (mut child, url) = serve(dir.path(), &[], &log).await;
+    let (mut child, url, _) = serve(
+        Command::new(env!("CARGO_BIN_EXE_bowerbird")),
+        dir.path(),
+        &log,
+    )
+    .await;
     let http = reqwest::Client::new();
     let setup = http
         .post(format!("{url}/auth/setup"))

@@ -26,50 +26,56 @@ pub fn write_settings(dir: &Path, more: &str) {
     .unwrap();
 }
 
-/// The server's address, read from its log: port 0, as a free port picked here could be
-/// taken before Bowerbird binds it.
+/// Each URL the process logs as `serving`, in order; closed once its stderr is.
+pub type Serving = tokio::sync::mpsc::UnboundedReceiver<String>;
+
+/// Runs `command` on the four folders under `dir` and waits for the URL it serves on, read
+/// from its log: port 0, as a free port picked here could be taken before Bowerbird binds it.
 pub async fn serve(
+    mut command: Command,
     dir: &Path,
-    envs: &[(&str, &str)],
     log: &Arc<Mutex<Vec<String>>>,
-) -> (Child, String) {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_bowerbird"));
+) -> (Child, String, Serving) {
     for folder in FOLDERS {
         command
             .arg(format!("--{folder}-folder"))
             .arg(dir.join(folder));
     }
     let mut child = command
-        .envs(envs.iter().copied())
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
         .spawn()
         .unwrap();
-    let (listening, listen) = tokio::sync::oneshot::channel();
+    let (sender, mut serving) = tokio::sync::mpsc::unbounded_channel();
     let stderr = std::io::BufReader::new(child.stderr.take().unwrap());
     let kept = Arc::clone(log);
     std::thread::spawn(move || {
-        let mut listening = Some(listening);
         for line in stderr.lines().map_while(Result::ok) {
             match serving_address(&line) {
-                Some(address) if listening.is_some() => {
-                    let _ = listening.take().unwrap().send(address);
+                Some(address) => {
+                    let _ = sender.send(format!("http://{address}"));
                 }
-                _ => eprintln!("{line}"),
+                None => eprintln!("{line}"),
             }
             kept.lock().unwrap().push(line);
         }
     });
-    let address = match tokio::time::timeout(WITHIN, listen).await {
-        Ok(Ok(address)) => address,
-        Ok(Err(_)) => panic!("Bowerbird exited before serving; its log is above"),
+    let url = serves_again(&mut serving)
+        .await
+        .unwrap_or_else(|| panic!("Bowerbird exited before serving; its log is above"));
+    (child, url, serving)
+}
+
+/// The next URL served, or `None` once the process has exited.
+pub async fn serves_again(serving: &mut Serving) -> Option<String> {
+    match tokio::time::timeout(WITHIN, serving.recv()).await {
+        Ok(url) => url,
         Err(_) => panic!("Bowerbird not serving after {WITHIN:?}"),
-    };
-    (child, format!("http://{address}"))
+    }
 }
 
 /// The address a `serving` log line names.
-pub fn serving_address(line: &str) -> Option<String> {
+fn serving_address(line: &str) -> Option<String> {
     let logged: Value = serde_json::from_str(line).ok()?;
     if logged["fields"]["message"] != "serving" {
         return None;

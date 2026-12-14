@@ -9,7 +9,7 @@
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
-use std::process::Child;
+use std::process::{Child, Command};
 use std::sync::{Arc, Mutex};
 
 use bowerbird_core::{Kind, Numbering, Title};
@@ -194,7 +194,9 @@ async fn started(dir: &Path, log: &Arc<Mutex<Vec<String>>>) -> Bowerbird {
         ("BOWERBIRD_METADATA__FILMS", "tmdb"),
         ("BOWERBIRD_METADATA__SHOWS", "tmdb"),
     ];
-    let (child, url) = serve(dir, &envs, log).await;
+    let mut command = Command::new(env!("CARGO_BIN_EXE_bowerbird"));
+    command.envs(envs);
+    let (child, url, _) = serve(command, dir, log).await;
     let http = reqwest::Client::new();
     let response = http
         .post(format!("{url}/auth/sign-in"))

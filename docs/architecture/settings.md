@@ -78,7 +78,7 @@ No settings key held a size or a share. A Profile or `library.yaml` written with
 ### A save restarts `serve`
 **Chose:** a save that changes a value the process runs with makes `serve` `exec` itself in place; `restarting` says so until it answers again. Config items apply at once through their receivers.
 **Over:** each reader taking its section from a watch channel, as Config receivers do; exiting and leaving the restart to a supervisor.
-**Because:** almost every section is read once into a long-lived handle, so live reload would be one mechanism per key in every crate; a restart is one for all. Sessions, the Live stream and Jobs survive it, and `exec` needs no supervisor.
+**Because:** almost every section is read once into a long-lived handle, so live reload would be one mechanism per key in every crate; a restart is one for all. Sessions, the Live stream and Jobs survive it, and `exec` needs no supervisor: only `/proc` and `execve`, which a read-only root with no capabilities, no new privileges and default seccomp allows (`tests/restart.rs`; under a runtime, #1314). A refused exec exits non-zero after the save is written, so a restart policy is the fallback, not the mechanism.
 **Revisit if:** a restart costs more than a few seconds, or saves come often enough (agents) that each restart's fresh Rate limit allowance adds up to bursts.
 
 ### A restart waits 3 seconds and the server counts it

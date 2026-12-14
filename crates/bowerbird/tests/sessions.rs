@@ -7,14 +7,14 @@
 #![allow(clippy::unwrap_used, reason = "test helpers; a failure should be loud")]
 
 use std::path::{Path, PathBuf};
-use std::process::Child;
+use std::process::{Child, Command};
 use std::sync::{Arc, Mutex};
 
 use reqwest::StatusCode;
 use serde_json::{Value, json};
 
 mod common;
-use common::{serve, serving_address, write_settings};
+use common::{Serving, serve, serves_again, write_settings};
 
 const EMAIL: &str = "test@example.com";
 /// MCP login's issuer; the test reaches the server at its real address.
@@ -25,6 +25,7 @@ const SECRET: &str = "dummy-secret-c0ffee";
 struct Bowerbird {
     child: Child,
     url: String,
+    serving: Serving,
     http: reqwest::Client,
     dir: PathBuf,
     /// Every line Bowerbird logged, and every operation answer this test saw.
@@ -43,10 +44,12 @@ impl Bowerbird {
     async fn start(dir: &Path) -> Self {
         write_settings(dir, &format!("auth: {{public_url: '{PUBLIC_URL}'}}\n"));
         let log: Arc<Mutex<Vec<String>>> = Arc::default();
-        let (child, url) = serve(dir, &[], &log).await;
+        let (child, url, serving) =
+            serve(Command::new(env!("CARGO_BIN_EXE_bowerbird")), dir, &log).await;
         Self {
             child,
             url,
+            serving,
             http: reqwest::Client::new(),
             dir: dir.to_owned(),
             log,
@@ -58,28 +61,22 @@ impl Bowerbird {
     async fn restart(&mut self) {
         let _ = self.child.kill();
         let _ = self.child.wait();
-        let (child, url) = serve(&self.dir, &[], &self.log).await;
+        let (child, url, serving) = serve(
+            Command::new(env!("CARGO_BIN_EXE_bowerbird")),
+            &self.dir,
+            &self.log,
+        )
+        .await;
         self.child = child;
         self.url = url;
+        self.serving = serving;
     }
 
     /// Waits for the process to serve again after an in-place restart, and follows it.
     async fn served_again(&mut self) {
-        let within = std::time::Duration::from_secs(20);
-        let mut every = tokio::time::interval(std::time::Duration::from_millis(100));
-        let again = tokio::time::timeout(within, async {
-            loop {
-                every.tick().await;
-                let served: Vec<String> = (self.log.lock().unwrap().iter())
-                    .filter_map(|line| serving_address(line))
-                    .collect();
-                if let [_, .., last] = served.as_slice() {
-                    return last.clone();
-                }
-            }
-        });
-        let address = (again.await).unwrap_or_else(|_| panic!("not serving again in {within:?}"));
-        self.url = format!("http://{address}");
+        self.url = serves_again(&mut self.serving)
+            .await
+            .unwrap_or_else(|| panic!("exited instead of serving again"));
     }
 
     async fn post(&self, path: &str, bearer: Option<&str>, body: Value) -> (StatusCode, String) {
