@@ -46,6 +46,10 @@ jobs:
       - name: every job runs on the self-hosted runner
         run: .github/check-runs-on.sh
 
+      # A bash test beside the script it tests: image.yml runs main-tag.sh, not node.
+      - name: image.yml moves :main only forward
+        run: .github/main-tag-test.sh
+
       # The UI builds first: bowerbird-ui embeds ui/dist at compile time.
       - name: UI typecheck and build
         working-directory: ui

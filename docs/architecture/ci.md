@@ -48,3 +48,9 @@
 **Over:** Dependabot, which cannot group the CI image's inputs or read install.sh; automerge on green from the start.
 **Because:** grouping keeps the queue to a few PRs on a runner with two slots, and a CI image PR has to be finished by hand anyway: sha256s in install.sh, then the repin above. Renovate cannot compute either. Its default cap of two PRs an hour held the rest of a Monday's PRs for a week.
 **Revisit if:** the repository is public and CI has been green for a week; then turn automerge on for non-major updates.
+
+### :main moves to any newer build on main
+**Chose:** image.yml moves `:main` only forward along main (`.github/main-tag.sh`), comparing against the commit in `:main`'s revision label.
+**Over:** moving `:main` only when the build's commit is still main's tip when it pushes; and copying on every push run, keeping the tip check for dispatch only, because re-running an old push run would then move `:main` backwards.
+**Because:** a build takes long enough that main has nearly always moved on, so on a busy day `:main` stayed on an old build.
+**Revisit if:** image runs stop being serialized by the `image` concurrency group; the read-compare-copy then races.

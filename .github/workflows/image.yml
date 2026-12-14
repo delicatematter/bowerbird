@@ -1,6 +1,6 @@
 name: image
 
-# Every merge to main publishes ghcr.io/delicatematter/bowerbird as :<commit sha> and :main.
+# Every merge to main publishes ghcr.io/delicatematter/bowerbird as :<commit sha>; :main moves only forward (main-tag.sh).
 on:
   push:
     branches: [main]
@@ -41,6 +41,8 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # main-tag.sh compares commits on main
 
       # Same UI build as ci.yml: bowerbird-ui embeds ui/dist at compile time.
       - name: UI build
@@ -114,9 +116,14 @@ jobs:
             digest=$(crane digest "$build:final")
             # Only the final image ever gets a tag: consumers pin <sha>@<digest>.
             crane copy "$build:final" "$image:$GITHUB_SHA" >&2
-            # A re-run or dispatch from an older or other ref must not move :main backwards.
-            if [ "$GITHUB_REF" = refs/heads/main ] && [ "$GITHUB_SHA" = "$(git ls-remote origin refs/heads/main | cut -f1)" ]; then
-              crane copy "$build:final" "$image:main" >&2
+            local config current
+            if ! config=$(crane config "$image:main"); then
+              echo ":main stays: cannot read it from the registry" | tee -a "$GITHUB_STEP_SUMMARY" >&2
+            else
+              current=$(jq -r '.config.Labels["org.opencontainers.image.revision"] // empty' <<<"$config")
+              if .github/main-tag.sh "$GITHUB_SHA" "$current" refs/remotes/origin/main | tee -a "$GITHUB_STEP_SUMMARY" >&2; then
+                crane copy "$build:final" "$image:main" >&2
+              fi
             fi
             echo "Image: $image:$GITHUB_SHA@$digest" | tee -a "$GITHUB_STEP_SUMMARY" >&2
             echo "$digest"
