@@ -10,8 +10,7 @@ use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::id::{EventId, IndexerId, ReleaseId};
 use bowerbird_core::plugin::{ClientState, IndexerProtocol};
 use bowerbird_core::{
-    DownloadLink, ErrorKind, Event, ExternalIds, OperationError, PartState, Release, Warning,
-    WarningKind,
+    DownloadLink, ErrorKind, Event, ExternalIds, OperationError, PartState, Release, WarningKind,
 };
 use bowerbird_engine::{Engine, Plugins};
 use bowerbird_store::{event_log, warning};
@@ -32,13 +31,6 @@ fn engine(world: &World, feed: &Arc<FakeFeed>, client: bool) -> Engine {
         plugins.download_client = None;
     }
     world.engine(world.settings(), plugins)
-}
-
-async fn client_warnings(world: &World) -> Vec<Warning> {
-    let open = world.store.call(|c| warning::list(c)).await.unwrap();
-    open.into_iter()
-        .filter(|w| w.kind == WarningKind::ClientUnavailable)
-        .collect()
 }
 
 fn release(name: &str) -> Release {
@@ -78,7 +70,7 @@ async fn an_unavailable_client_raises_one_warning_its_next_answer_closes() {
     engine.search(want.id.clone()).await.unwrap();
     engine.tick().await.unwrap();
     engine.tick().await.unwrap();
-    let open = client_warnings(&world).await;
+    let open = world.open_warnings(WarningKind::ClientUnavailable).await;
     assert_eq!(open.len(), 1, "one however often it fails");
     assert_eq!(open[0].reason.as_deref(), Some("connection refused"));
     assert_eq!(open[0].client, Some(ClientState::Down));
@@ -86,7 +78,12 @@ async fn an_unavailable_client_raises_one_warning_its_next_answer_closes() {
     world.client.fail_adds(None);
     world.client.fail_lists(None);
     engine.tick().await.unwrap();
-    assert!(client_warnings(&world).await.is_empty());
+    assert!(
+        world
+            .open_warnings(WarningKind::ClientUnavailable)
+            .await
+            .is_empty()
+    );
 }
 
 #[tokio::test]
@@ -104,7 +101,12 @@ async fn a_client_that_refuses_a_release_is_not_unavailable() {
     )));
     engine.search(want.id.clone()).await.unwrap();
     engine.tick().await.unwrap();
-    assert!(client_warnings(&world).await.is_empty());
+    assert!(
+        world
+            .open_warnings(WarningKind::ClientUnavailable)
+            .await
+            .is_empty()
+    );
 }
 
 #[tokio::test]
@@ -113,7 +115,7 @@ async fn no_client_configured_is_a_warning_at_start_until_one_answers() {
     let feed = FakeFeed::new(false);
     engine(&world, &feed, false).check_client_configured().await;
     engine(&world, &feed, false).check_client_configured().await;
-    let open = client_warnings(&world).await;
+    let open = world.open_warnings(WarningKind::ClientUnavailable).await;
     assert_eq!(open.len(), 1, "one across restarts");
     assert!(open[0].answers.is_empty());
     assert_eq!(open[0].client, Some(ClientState::Off), "nothing was asked");
@@ -122,7 +124,7 @@ async fn no_client_configured_is_a_warning_at_start_until_one_answers() {
     let engine = engine(&world, &feed, true);
     engine.check_client_configured().await;
     assert_eq!(
-        client_warnings(&world).await,
+        world.open_warnings(WarningKind::ClientUnavailable).await,
         open,
         "start alone decides nothing"
     );
@@ -131,7 +133,7 @@ async fn no_client_configured_is_a_warning_at_start_until_one_answers() {
         "connection refused",
     )));
     engine.tick().await.unwrap();
-    let down = client_warnings(&world).await;
+    let down = world.open_warnings(WarningKind::ClientUnavailable).await;
     assert_eq!(down.len(), 1);
     assert_eq!(
         down[0].id, open[0].id,
@@ -142,7 +144,12 @@ async fn no_client_configured_is_a_warning_at_start_until_one_answers() {
 
     world.client.fail_lists(None);
     engine.tick().await.unwrap();
-    assert!(client_warnings(&world).await.is_empty());
+    assert!(
+        world
+            .open_warnings(WarningKind::ClientUnavailable)
+            .await
+            .is_empty()
+    );
 }
 
 /// The Warning Events logged after `from`, by name.
@@ -171,7 +178,7 @@ async fn a_restart_keeps_the_open_warning_until_the_client_answers() {
     let first = engine(&world, &feed, true);
     first.check_client_configured().await;
     first.tick().await.unwrap();
-    let raised = client_warnings(&world).await;
+    let raised = world.open_warnings(WarningKind::ClientUnavailable).await;
     assert_eq!(raised.len(), 1);
     let id = raised[0].id.clone();
     let dismissed_id = id.clone();
@@ -186,7 +193,7 @@ async fn a_restart_keeps_the_open_warning_until_the_client_answers() {
     let restarted = engine(&world, &feed, true);
     restarted.check_client_configured().await;
     restarted.tick().await.unwrap();
-    let open = client_warnings(&world).await;
+    let open = world.open_warnings(WarningKind::ClientUnavailable).await;
     assert_eq!(open.len(), 1);
     assert_eq!(open[0].id, id, "the same Warning");
     assert!(open[0].dismissed.is_some(), "still dismissed");
@@ -195,7 +202,12 @@ async fn a_restart_keeps_the_open_warning_until_the_client_answers() {
     world.client.fail_lists(None);
     restarted.tick().await.unwrap();
     restarted.tick().await.unwrap();
-    assert!(client_warnings(&world).await.is_empty());
+    assert!(
+        world
+            .open_warnings(WarningKind::ClientUnavailable)
+            .await
+            .is_empty()
+    );
     assert_eq!(warning_events(&world, before).await, ["warning_closed"]);
 }
 
@@ -208,7 +220,7 @@ async fn a_refused_login_rewords_the_open_warning() {
     let down = OperationError::new(ErrorKind::Unavailable, "connection refused");
     world.client.fail_lists(Some(down));
     engine.tick().await.unwrap();
-    let raised = client_warnings(&world).await;
+    let raised = world.open_warnings(WarningKind::ClientUnavailable).await;
     assert_eq!(raised[0].client, Some(ClientState::Down));
 
     let refused = OperationError::new(ErrorKind::Unavailable, "wrong password")
@@ -216,7 +228,7 @@ async fn a_refused_login_rewords_the_open_warning() {
     world.client.fail_lists(Some(refused));
     engine.tick().await.unwrap();
     engine.tick().await.unwrap();
-    let open = client_warnings(&world).await;
+    let open = world.open_warnings(WarningKind::ClientUnavailable).await;
     assert_eq!(open.len(), 1);
     assert_eq!(open[0].id, raised[0].id, "the same Warning");
     assert_eq!(open[0].client, Some(ClientState::Refused));

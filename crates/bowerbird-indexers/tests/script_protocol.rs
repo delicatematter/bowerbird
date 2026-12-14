@@ -763,28 +763,45 @@ source: |
 
 #[tokio::test]
 async fn a_page_failing_the_contract_fails_closed_with_its_reason() {
+    // `signed_out` has no cause: the engine reads Forbidden as `refused`.
+    let changed = Some(FailingCause::Changed);
     let cases = [
-        (MISSPELT, ErrorKind::Unavailable, "unknown field `seeder`"),
+        (
+            MISSPELT,
+            ErrorKind::Unavailable,
+            changed,
+            "unknown field `seeder`",
+        ),
         (
             &MISSPELT.replace("seeder: 5", "download_factor: 0.0"),
             ErrorKind::Unavailable,
+            changed,
             "download_factor: 0.0: unknown field `download_factor`",
         ),
         (
             SIGNED_OUT,
             ErrorKind::Forbidden,
+            None,
             "signed out: the cookie expired",
         ),
         (
             GARBAGE,
             ErrorKind::Unavailable,
+            Some(FailingCause::MostlyDropped),
             "more than half its Listings dropped (1 no_name, 1 no_published_at)",
         ),
+        (
+            UNSORTED,
+            ErrorKind::Unavailable,
+            changed,
+            "Feed not newest first",
+        ),
     ];
-    for (script, kind, message) in cases {
+    for (script, kind, failing, message) in cases {
         let run = Run::new(&[("other", script)]).await;
         let error = run.indexer("other").feed_page(None).await.unwrap_err();
         assert_eq!(error.kind, kind, "{error:?}");
+        assert_eq!(error.indexer_failing, failing, "{error:?}");
         assert!(error.message.contains(message), "{error:?}");
     }
 }

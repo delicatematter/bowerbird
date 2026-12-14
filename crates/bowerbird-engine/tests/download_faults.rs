@@ -21,7 +21,7 @@ use bowerbird_core::plugin::{
 };
 use bowerbird_core::{
     CallContext, Caller, DownloadLink, ErrorKind, Event, ExternalIds, InfoHash, Kind,
-    OperationError, PartState, RefusalCause, Registry, Release, Scope, TorrentHashes,
+    OperationError, PartState, RefusalCause, Registry, Release, Scope, TorrentHashes, WarningKind,
 };
 use bowerbird_engine::{Engine, Plugins};
 use bowerbird_store::want::{self, NewWant};
@@ -349,6 +349,48 @@ async fn an_add_the_client_refuses_tries_the_next() {
                 "qBittorrent did not add the torrent",
             )
             .await;
+    }
+}
+
+/// #159 7.4: a client that does not answer is shown as a problem, and the chosen Release
+/// waits for it, refused for nothing and with no other taken, until it answers (#1003).
+#[tokio::test]
+async fn a_release_waits_out_a_client_that_does_not_answer() {
+    for of in BOTH {
+        let mut offered = offered(of, World::new(), None).await;
+        let down = OperationError::new(ErrorKind::Unavailable, "connection refused");
+        offered.world.client.fail_adds(Some(down.clone()));
+        offered.world.client.fail_lists(Some(down));
+        for _ in 0..3 {
+            offered.tick().await;
+        }
+        let first = offered.names[0];
+        let tries = offered.added();
+        assert!(!tries.is_empty(), "{of:?}: the add was tried");
+        assert!(tries.iter().all(|name| name == first), "{of:?}: {tries:?}");
+        let open = offered
+            .world
+            .open_warnings(WarningKind::ClientUnavailable)
+            .await;
+        let reasons: Vec<_> = open.into_iter().map(|open| open.reason).collect();
+        assert_eq!(reasons, [Some("connection refused".to_owned())], "{of:?}");
+        assert_ne!(offered.part_state().await, PartState::Downloading, "{of:?}");
+
+        offered.world.client.fail_adds(None);
+        offered.world.client.fail_lists(None);
+        offered.tick().await;
+        offered.tick().await;
+        let mut once = tries;
+        once.push(first.to_owned());
+        assert_eq!(offered.added(), once, "{of:?}: added once it answers");
+        assert_eq!(offered.part_state().await, PartState::Downloading, "{of:?}");
+        let open = offered
+            .world
+            .open_warnings(WarningKind::ClientUnavailable)
+            .await;
+        assert!(open.is_empty(), "{of:?}: {open:?}");
+        assert_eq!(offered.refused(), [], "{of:?}");
+        assert_eq!(offered.refusal_list().await, [], "{of:?}");
     }
 }
 

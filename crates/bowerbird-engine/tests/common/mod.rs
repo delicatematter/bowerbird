@@ -18,7 +18,7 @@ use bowerbird_core::id::{
 use bowerbird_core::plugin::IndexerProtocol;
 use bowerbird_core::{
     DownloadLink, EventBus, ExternalIds, Kind, Library, MediaPath, PartState, PlacementRule,
-    Profile, Registry, Release, Revision, Scope, Storage, Want,
+    Profile, Registry, Release, Revision, Scope, Storage, Want, Warning, WarningKind,
 };
 use bowerbird_engine::{
     DownloadSettings, Engine, EngineSettings, IndexerSettings, Indexers, Job, Plugins, StepResult,
@@ -27,7 +27,7 @@ use bowerbird_library::media_file::{self, LibraryPath, NewMediaFile};
 use bowerbird_library::{MediaPathChooser, media_path_storage};
 use bowerbird_rules::Profiles;
 use bowerbird_store::want::{self, NewWant};
-use bowerbird_store::{Store, StoreError, WantSettings};
+use bowerbird_store::{Store, StoreError, WantSettings, warning};
 use tempfile::TempDir;
 use tokio::sync::watch;
 
@@ -75,6 +75,12 @@ impl World {
 
     pub fn path(&self, relative: impl AsRef<Path>) -> PathBuf {
         self.dir.path().join(relative)
+    }
+
+    /// The open Warnings of `kind`.
+    pub async fn open_warnings(&self, kind: WarningKind) -> Vec<Warning> {
+        let open = self.store.call(|c| warning::list(c)).await.unwrap();
+        open.into_iter().filter(|open| open.kind == kind).collect()
     }
 
     /// Every due Want and Part in one `pace`, unchecked videos placed.

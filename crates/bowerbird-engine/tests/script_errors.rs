@@ -10,9 +10,10 @@ use std::sync::Arc;
 use axum::Router;
 use axum::http::StatusCode;
 use axum::routing::get;
+use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::id::{IndexerId, IndexerScriptId};
 use bowerbird_core::plugin::IndexerProtocol;
-use bowerbird_core::{Event, WarningKind};
+use bowerbird_core::{Event, PartState, WarningKind};
 use bowerbird_engine::{Engine, Feed, Plugins};
 use bowerbird_http::HttpClient;
 use bowerbird_indexers::{Indexer, IndexerScript, IndexerScripts, TABLES};
@@ -58,7 +59,7 @@ fn latest(parse: &str) -> IndexerScript {
 }
 
 struct Site {
-    _world: common::World,
+    world: common::World,
     engine: Engine,
     events: broadcast::Receiver<bowerbird_core::LoggedEvent>,
     scripts: watch::Sender<Arc<BTreeMap<IndexerScriptId, IndexerScript>>>,
@@ -67,6 +68,11 @@ struct Site {
 
 impl Site {
     async fn new() -> Self {
+        Self::beside(Vec::new()).await
+    }
+
+    /// The script Indexer `tracker` beside `others`.
+    async fn beside(others: Vec<(&str, Arc<dyn IndexerProtocol>)>) -> Self {
         let url = site().await;
         let (dir, secrets) = bowerbird_secrets::testing::secrets();
         let indexer: Indexer = serde_json::from_value(json!({
@@ -88,19 +94,26 @@ impl Site {
             Store::open(dir.path().join("indexers.db"), &[TABLES]).unwrap(),
         ));
         let world = common::World::new();
+        let others = common::indexers(others);
         let plugins = Plugins {
             indexers: Arc::new(move || {
                 let indexer = indexers.get(&id).unwrap();
                 let built: Arc<dyn IndexerProtocol> =
                     Arc::new(indexers.script_indexer(&id, &indexer).unwrap());
-                BTreeMap::from([(id.clone(), built)])
+                let mut all = others();
+                all.insert(id.clone(), built);
+                all
             }),
+            profiles: common::profiles(json!({"hd": {
+                "levels": [{ "resolution": "any" }],
+                "choose_after_hours": 0,
+            }})),
             ..world.plugins()
         };
         let engine = world.engine(world.settings(), plugins);
         let events = world.bus.subscribe();
         Self {
-            _world: world,
+            world,
             engine,
             events,
             scripts,
@@ -113,7 +126,24 @@ impl Site {
         let saved = BTreeMap::from([(IndexerScriptId::new("tracker"), script.clone())]);
         self.scripts.send_replace(Arc::new(saved));
         self.engine.follow(now).await;
-        self.engine.feeds().await.unwrap().remove(0)
+        self.feed("tracker").await
+    }
+
+    async fn feed(&self, indexer: &str) -> Feed {
+        let feeds = self.engine.feeds().await.unwrap();
+        feeds
+            .into_iter()
+            .find(|feed| feed.indexer_id == IndexerId::new(indexer))
+            .unwrap()
+    }
+
+    /// Each `indexer_failing` Warning open now, unlike [`Site::warnings`]' changes since
+    /// last asked: its Indexer, reason and message.
+    async fn open(&self) -> Vec<(Option<IndexerId>, Option<String>, String)> {
+        let open = self.world.open_warnings(WarningKind::IndexerFailing).await;
+        open.into_iter()
+            .map(|open| (open.indexer_id, open.reason, open.message))
+            .collect()
     }
 
     /// The `indexer_failing` Warnings raised and closed since last asked.
@@ -224,4 +254,54 @@ async fn a_site_down_is_not_failing() {
         assert!(!error.is_empty() && error.contains(said), "{error}");
         assert_eq!(site.warnings(), (vec![], 0), "{feed_request}");
     }
+}
+
+/// #159 7.4: an Indexer whose script no longer reads its site is shown failing with its
+/// cause, and the other Indexers keep reading their Feeds and taking Releases (#1003).
+#[tokio::test]
+async fn a_failing_indexer_leaves_the_others_working() {
+    let other = FakeFeed::new(true);
+    let mut site = Site::beside(vec![("fake", other.clone())]).await;
+    let broken = latest(
+        r#"fn parse(response) { #{ listings: [#{ name: "A.2024.1080p", link: "magnet:?xt=urn:btih:1", published_at: "2024-12-06T18:43:40Z", seeder: 5 }] } }"#,
+    );
+    let start = common::now();
+    site.poll(&broken, start).await;
+    site.world
+        .matched_film("Quillon", 2019, "hd", PartState::Missing, None)
+        .await;
+    let wanted = "Quillon.2019.1080p.WEB-DL-GROUP";
+    other.publish([common::release(wanted, 5)]);
+
+    let failing = site.poll(&broken, start + 15 * MINUTE).await;
+    let cause = "unknown field `seeder`";
+    assert!(
+        failing.failing.unwrap_or_default().contains(cause),
+        "the Feed names the cause"
+    );
+    let open = site.open().await;
+    assert_eq!(open.len(), 1, "{open:?}");
+    let (indexer, reason, message) = &open[0];
+    assert_eq!(indexer.as_ref(), Some(&IndexerId::new("tracker")));
+    assert_eq!(reason.as_deref(), Some("site changed"));
+    assert!(message.contains(cause), "{message}");
+    let working = site.feed("fake").await;
+    assert_eq!(
+        (
+            working.seen,
+            working.matched,
+            working.failing,
+            working.error
+        ),
+        (1, 1, None, None)
+    );
+    site.engine.tick().await.unwrap();
+    let added: Vec<String> = (site.world.client.added().into_iter())
+        .map(|release| release.name)
+        .collect();
+    assert_eq!(added, [wanted]);
+
+    let fixed = site.poll(&latest(READ), start + 30 * MINUTE).await;
+    assert_eq!((fixed.failing, fixed.error), (None, None));
+    assert_eq!(site.open().await, []);
 }
