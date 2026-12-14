@@ -266,7 +266,7 @@ A pull request that changes a behaviour edits its statement here. Under each sta
 - **9.3** Every signed-in person or agent can do everything except change someone else's password, and an agent cannot add or remove people or change a password; there are no roles.
   - Tests: `nobody_resets_another_users_password`; `a_token_does_not_manage_users`
   - Mutated: no role exists to test
-- **9.4** The library, profiles and indexers are files that agents change through one save that checks every change first, and that you change on the settings pages, where adding or editing one opens its own form, and every change there waits until you save it. A Remove you confirmed, and moving a Media path up or down, save at once.
+- **9.4** The library, profiles and indexers are files that agents change through one save that checks every change first, and that you change on the settings pages, where adding or editing one opens its own form, and every change there waits until you save it. A removal you confirmed, and moving a library folder up or down, save at once.
   - Tests: `a_save_writes_records_and_notifies`; `a_refused_save_sets_none_of_its_secrets`
   - Waits on #456: the settings pages and `config_apply` by an agent
 - **9.5** Bowerbird makes no backups of its own: whatever backs up the machine copies its state and secrets folders, with Bowerbird stopped or from a filesystem snapshot, and the key that opens the secrets is backed up apart from them. Old history is deleted after a while, never what an open request or question still needs.
