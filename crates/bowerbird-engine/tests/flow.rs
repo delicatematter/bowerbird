@@ -1055,6 +1055,77 @@ fn show(name: &str, episodes: u32) -> Arc<dyn MetadataSource> {
     })
 }
 
+/// #1082: a show its source names "Copper Street (US)", 2022, matched and wanted, with an
+/// Engine over `indexer`. Each name but the last is the same name with another year or
+/// country, and better than the last, so only the title check keeps them out.
+async fn copper_street(h: &Harness, indexer: &Arc<FakeFeed>) -> (Engine, Want) {
+    let protocol: Arc<dyn IndexerProtocol> = indexer.clone();
+    let all = BTreeMap::from([(IndexerId::new("fake"), protocol)]);
+    let engine = h.world.engine_in(
+        h.settings.clone(),
+        Plugins {
+            metadata_source: show("Copper Street (US)", 1),
+            indexers: Arc::new(move || all.clone()),
+            ..h.plugins.clone()
+        },
+        common::placement(&[("shows", h.path("shows"))]),
+    );
+    let bus = h.bus.clone();
+    let want = h
+        .store
+        .call(move |connection| {
+            let input = NewWant {
+                kind: Kind::Show,
+                name: "Copper Street (US)".into(),
+                year: Some(2022),
+                ids: ExternalIds::default(),
+                scope: Scope::default(),
+                profile_id: ProfileId::new("hd"),
+            };
+            want::add(connection, &bus, input, "local")
+        })
+        .await
+        .unwrap();
+    (engine, want)
+}
+
+const COPPER_STREET: [&str; 3] = [
+    "Copper.Street.2009.S01E01.1080p.WEB-DL-GRP",
+    "Copper.Street.UK.S01E01.1080p.WEB-DL-GRP",
+    "Copper.Street.2022.S01E01.720p.HDTV.x264-GRP",
+];
+
+#[tokio::test]
+async fn a_show_named_with_its_country_is_searched_bare_and_taken() {
+    let h = harness(false);
+    let indexer = FakeFeed::finding(COPPER_STREET.into_iter().map(release).collect());
+    let (engine, want) = copper_street(&h, &indexer).await;
+    engine.pace().await;
+    assert!(h.want(want.id).await.unwrap().matched);
+    engine.tick().await.unwrap();
+    assert_eq!(indexer.queries()[0].name, "Copper Street");
+    let added: Vec<String> = h.client.added().into_iter().map(|r| r.name).collect();
+    assert_eq!(added, [COPPER_STREET[2]]);
+}
+
+#[tokio::test]
+async fn a_show_named_with_its_country_is_taken_from_the_feed() {
+    let h = harness(false);
+    let indexer = FakeFeed::new(true);
+    let (engine, _) = copper_street(&h, &indexer).await;
+    let start = bowerbird_core::date::now_seconds();
+    engine.follow(start).await;
+    engine.pace_at(start).await;
+    engine.tick_at(start).await.unwrap();
+    assert!(h.client.added().is_empty(), "the search found nothing");
+
+    indexer.publish(COPPER_STREET.into_iter().map(release));
+    engine.follow(start + 900).await;
+    engine.tick_at(start + 900).await.unwrap();
+    let added: Vec<String> = h.client.added().into_iter().map(|r| r.name).collect();
+    assert_eq!(added, [COPPER_STREET[2]]);
+}
+
 /// Issues #89 and #84: the worker matches a show, searches its one episode by season and
 /// number, takes the Release that holds it, and places it in its season folder. A refresh
 /// later adds the episode announced since.

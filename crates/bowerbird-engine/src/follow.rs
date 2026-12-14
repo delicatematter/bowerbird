@@ -50,9 +50,8 @@ impl Targets {
     fn new(targets: Vec<Target>) -> Self {
         let mut by_name: HashMap<String, Vec<usize>> = HashMap::new();
         for (index, target) in targets.iter().enumerate() {
-            let names = std::iter::once(&target.title.name).chain(&target.title.aliases);
-            for name in names {
-                let indices = by_name.entry(comparable(name)).or_default();
+            for name in target.title.release_names() {
+                let indices = by_name.entry(name).or_default();
                 if !indices.contains(&index) {
                     indices.push(index);
                 }

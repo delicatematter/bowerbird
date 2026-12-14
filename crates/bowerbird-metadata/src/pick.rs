@@ -2,7 +2,7 @@ use std::collections::HashSet;
 use std::time::Duration;
 
 use bowerbird_core::plugin::{MetadataSource, TitleMetadata, TitleQuery};
-use bowerbird_core::title::comparable;
+use bowerbird_core::title::{comparable, split_qualifier};
 use bowerbird_core::{ErrorKind, OperationError, Title};
 use bowerbird_library::FilesName;
 
@@ -65,20 +65,13 @@ pub fn pick<'a>(title: &Title, found: &'a [TitleMetadata]) -> Pick<'a> {
 }
 
 fn agrees(name: &str, result: &TitleMetadata) -> bool {
-    [Some(result.name.as_str()), without_suffix(&result.name)]
+    let bare = split_qualifier(&result.name).map(|(bare, _)| bare);
+    [Some(result.name.as_str()), bare]
         .into_iter()
         .chain([result.original_name.as_deref()])
         .flatten()
         .chain(result.aliases.iter().map(String::as_str))
         .any(|other| comparable(other) == name)
-}
-
-/// The name before a trailing " (2009)" or " (US)".
-fn without_suffix(name: &str) -> Option<&str> {
-    let (head, inside) = name.strip_suffix(')')?.rsplit_once(" (")?;
-    let year = inside.len() == 4 && inside.bytes().all(|b| b.is_ascii_digit());
-    let country = inside.len() == 2 && inside.bytes().all(|b| b.is_ascii_uppercase());
-    (year || country).then_some(head)
 }
 
 /// Most results [`find`] looks up to see which holds the episodes on disk.

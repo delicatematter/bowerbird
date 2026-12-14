@@ -4276,7 +4276,7 @@ fn search_query(title: &Title, held: &[Part], parts: &[Part]) -> SearchQuery {
         } else {
             Kind::Film
         },
-        name: title.name.clone(),
+        name: title.bare_name().into(),
         year: title.year,
         ids: title.ids.clone(),
         season: part.and_then(|part| part.season).filter(|_| !daily),

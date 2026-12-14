@@ -47,6 +47,12 @@
 **Because:** an id is what the Indexer knows about the Release, which a name cannot say: it ties a romaji or foreign name to the Title and refuses a different show of the same name. A disagreement wins because a wrong grab costs a download.
 **Revisit if:** Indexers attach wrong ids often enough to refuse good Releases.
 
+### A bracketed year or country is optional in a release name
+**Chose:** a Title the source names "Copper Street (US)" or "Copper Street (2021)" takes `Copper.Street`, `Copper.Street.US` and `Copper.Street.2021`; a year or country the release does give must be the Title's. Searches send the name without it.
+**Over:** requiring the qualifier, as the source writes it.
+**Because:** release names leave the country out for the better-known show and write a year as a bare word, so the qualified name finds and accepts nothing. A bare `Copper.Street` may be the other country's show; ids, when the Indexer sends them, still refuse it.
+**Revisit if:** bare names grab the wrong country's show often enough to cost downloads.
+
 ### Dub-only keeps original and English
 **Chose:** `reject_dub_only` keeps `original` and `english`; `original` is the tag, not the Title's language.
 **Over:** matching the Title's original language.

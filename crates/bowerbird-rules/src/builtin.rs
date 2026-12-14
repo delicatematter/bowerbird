@@ -6,7 +6,7 @@ use bowerbird_core::title::comparable;
 use bowerbird_core::{ExternalIds, HardcodedSubs, Language};
 
 /// Ids the Indexer attaches decide when they agree with the Title's or contradict them.
-/// Otherwise the name must be the Title's or one of its aliases, and the year the Title's.
+/// Otherwise the name must be one of `Title::release_names` and the year one the Title has.
 /// A name without a year passes: some Indexers strip it.
 pub(crate) fn title_match(candidate: &Candidate<'_>) -> Decision {
     let title = candidate.title;
@@ -16,10 +16,7 @@ pub(crate) fn title_match(candidate: &Candidate<'_>) -> Decision {
         None => {}
     }
     let wanted = &title.name;
-    let names: Vec<String> = std::iter::once(wanted)
-        .chain(&title.aliases)
-        .map(|name| comparable(name))
-        .collect();
+    let names = title.release_names();
     let Some(found) = candidate
         .parsed
         .titles
@@ -29,9 +26,12 @@ pub(crate) fn title_match(candidate: &Candidate<'_>) -> Decision {
         let named = candidate.parsed.title().unwrap_or("nothing");
         return Decision::reject(format!("names {named:?}, not {wanted:?}"));
     };
-    match (candidate.parsed.year, candidate.title.year) {
-        (Some(named), Some(year)) if named != year => {
+    match (candidate.parsed.year, title.year) {
+        (Some(named), Some(year)) if !title.has_year(named) => {
             Decision::reject(format!("year {named}, not {year}"))
+        }
+        (Some(named), None) if !title.has_year(named) => {
+            Decision::reject(format!("year {named}, not {wanted:?}'s"))
         }
         (None, _) => Decision::accept(format!("title {found:?}, no year in name")),
         (Some(_), None) => Decision::accept(format!("title {found:?}, no year wanted")),
@@ -233,5 +233,58 @@ mod tests {
         let name = "Amelie.2001.1080p.BluRay-G";
         let (verdict_of, reason) = verdict("title_match", &amelie, &release_named(name));
         assert_eq!(verdict_of, Accept, "without the accent: {reason}");
+    }
+
+    /// #1082: a release may leave out the year or country a source adds in brackets, but
+    /// one it gives must be the Title's.
+    #[test]
+    fn a_bracketed_year_or_country_is_optional_but_must_agree() {
+        use Verdict::{Accept, Reject};
+        let none = ExternalIds::default();
+        let by_country = title(Kind::Show, "Copper Street (US)", 2021, &[], none.clone());
+        let by_year = title(Kind::Show, "Copper Street (2021)", 2021, &[], none.clone());
+        let cases: &[(&Title, &str, Verdict)] = &[
+            (
+                &by_country,
+                "Copper.Street.2021.S05E01.720p.HDTV.x264-GRP",
+                Accept,
+            ),
+            (
+                &by_country,
+                "Copper.Street.US.S05E01.720p.HDTV.x264-GRP",
+                Accept,
+            ),
+            (
+                &by_country,
+                "Copper.Street.S05E01.720p.HDTV.x264-GRP",
+                Accept,
+            ),
+            (
+                &by_country,
+                "Copper.Street.2009.S01E01.720p.HDTV.x264-GRP",
+                Reject,
+            ),
+            (
+                &by_country,
+                "Copper.Street.UK.S05E01.720p.HDTV.x264-GRP",
+                Reject,
+            ),
+            (
+                &by_year,
+                "Copper.Street.2021.S05E01.720p.HDTV.x264-GRP",
+                Accept,
+            ),
+            (&by_year, "Copper.Street.S05E01.720p.HDTV.x264-GRP", Accept),
+            (
+                &by_year,
+                "Copper.Street.2009.S01E01.720p.HDTV.x264-GRP",
+                Reject,
+            ),
+        ];
+        for (title, name, expected) in cases {
+            let release = release(name, GIB, none.clone());
+            let (verdict, reason) = verdict("title_match", title, &release);
+            assert_eq!(verdict, *expected, "{} / {name}: {reason}", title.name);
+        }
     }
 }

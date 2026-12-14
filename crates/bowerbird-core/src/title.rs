@@ -100,6 +100,51 @@ impl Title {
     pub fn numbering(&self) -> Numbering {
         Numbering::of(self.kind, &self.tags)
     }
+
+    /// The name a site's name search finds: without its trailing year or country.
+    pub fn bare_name(&self) -> &str {
+        split_qualifier(&self.name).map_or(self.name.as_str(), |(bare, _)| bare)
+    }
+
+    /// Every name a Release of this Title may give, as [`comparable`] writes them: its
+    /// name and Aliases, each also without a trailing year or country.
+    pub fn release_names(&self) -> Vec<String> {
+        let mut names = Vec::new();
+        for name in std::iter::once(&self.name).chain(&self.aliases) {
+            let bare = split_qualifier(name).map(|(bare, _)| bare);
+            for name in std::iter::once(name.as_str()).chain(bare) {
+                let name = comparable(name);
+                if !names.contains(&name) {
+                    names.push(name);
+                }
+            }
+        }
+        names
+    }
+
+    /// Whether a Release naming `year` can be this Title: its year or the one its name
+    /// (not an Alias) carries in brackets. With neither, any year.
+    pub fn has_year(&self, year: u16) -> bool {
+        let named = split_qualifier(&self.name).and_then(|(_, year)| year);
+        match (self.year, named) {
+            (None, None) => true,
+            (wanted, named) => wanted == Some(year) || named == Some(year),
+        }
+    }
+}
+
+/// A name without the trailing " (2021)" or " (US)" a source adds to tell same-named
+/// Titles apart, and the year if it was one. `None` when it has neither.
+pub fn split_qualifier(name: &str) -> Option<(&str, Option<u16>)> {
+    let (bare, inside) = name.strip_suffix(')')?.rsplit_once(" (")?;
+    let year = if inside.len() == 4 && inside.bytes().all(|b| b.is_ascii_digit()) {
+        Some(inside.parse().ok()?)
+    } else if inside.len() == 2 && inside.bytes().all(|b| b.is_ascii_uppercase()) {
+        None
+    } else {
+        return None;
+    };
+    Some((bare.trim_end(), year))
 }
 
 /// A Title's ids in outside databases. Indexers search by them, so a match does not
@@ -229,7 +274,7 @@ fn ascii_spelling(c: char) -> Option<&'static str> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Kind, Numbering, comparable};
+    use super::{Kind, Numbering, comparable, split_qualifier};
     use crate::plugin::TitleFacts;
     use crate::tag::{Tag, classify};
 
@@ -311,6 +356,25 @@ mod tests {
         ];
         for (a, b) in different {
             assert_ne!(comparable(a), comparable(b), "{a} vs {b}");
+        }
+    }
+
+    #[test]
+    fn a_trailing_year_or_country_is_a_qualifier() {
+        assert_eq!(
+            split_qualifier("Copper Street (US)"),
+            Some(("Copper Street", None))
+        );
+        assert_eq!(
+            split_qualifier("Copper Street (2021)"),
+            Some(("Copper Street", Some(2021)))
+        );
+        for name in [
+            "Copper Street",
+            "Copper Street (Uncut)",
+            "Copper (US) Street",
+        ] {
+            assert_eq!(split_qualifier(name), None, "{name}");
         }
     }
 
