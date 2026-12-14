@@ -38,7 +38,7 @@ A change that moves one of these behaviours updates its row.
 | 1.8 | `want::fulfil`; Held in `want::titles` (#340) | `a_film_is_in_the_library_wanted_or_absent`; `titles_filter_page_and_count` | audited with 1.6: fulfilled Want kept |
 | 1.9 | `SearchBar` (`ui/src/search.tsx`), `title_search` `local` | none: local run (#456) | None |
 | 1.10 | `want::IN_LIBRARY` in `want::titles` (#340) | `titles_filter_page_and_count` | Partly: CI does not run the UI |
-| 1.11 | `TitleFilter` in `want::titles`; `Library` (`ui/src/pages/Library.tsx`) | none: local run (#456) | None |
+| 1.11 | `TitleFilter` in `want::titles`; `Library` (`ui/src/pages/Library.tsx`) | `a_title_is_under_the_media_path_it_belongs_to` (the library place); the rest: local run (#456) | None |
 | 2.1 | | `film_cases`; `show_cases`; `codecs`; `hdr_and_audio` | |
 | 2.2 | `CompiledProfile::fit` (`bowerbird-rules/src/compiled_profile.rs`); `Profile::validate` (`bowerbird-core/src/profile.rs`) | `a_release_meets_the_first_level_of_its_resolution_and_size`; `sizes_are_per_hour_of_running_time`; `levels_need_sane_numbers` | last meeting Level taken |
 | 2.3 | `CompiledProfile::upgrade` | `better_is_a_higher_level_or_on_target_where_the_file_is_not`; `better_is_a_higher_level_or_on_target_once`; `a_higher_level_replaces_a_lower_once_choosing_time_passed` (`bowerbird-engine/tests/choosing.rs`); `without_a_target_a_higher_level_still_replaces` | lower Level better; same Level better when the file is on target |

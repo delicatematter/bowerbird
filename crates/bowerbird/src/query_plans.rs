@@ -47,9 +47,9 @@ const fn walk_of(table: &'static str, by: &'static str) -> Walk {
     Walk { table, by }
 }
 
-/// Every filter reads the body: the Holds choices, the count and the page.
+/// Every filter reads the body: the counts by Media path, the count and the page.
 const LIBRARY: &[Walk] = &[
-    walk_of("title", "SELECT DISTINCT (SELECT held_tag.value"),
+    walk_of("title", "AS under, count(*) FROM title"),
     walk_of("title", "SELECT count(*) FROM title"),
     walk_of("title", "SELECT title.id AS page_id FROM title"),
 ];
@@ -122,7 +122,7 @@ fn screens(title_id: &str, event_id: &str) -> Vec<Screen> {
         name,
         run: Run::Operation(
             "title_list",
-            json!({"kinds": ["film"], "name": "a", "held": null, "tags": ["x"], "holds": "film",
+            json!({"kinds": ["film"], "name": "a", "held": null, "tags": ["x"], "media_path_id": "movies",
                 "min_resolution": "1080p", "below_resolution": "1080p",
                 "resolution_unknown": true, "wants_better": true, "sort": sort}),
         ),

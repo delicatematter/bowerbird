@@ -146,16 +146,16 @@ This says what a page shows. How to word it: [writing.md](../conventions/writing
 **Revisit if:** the local answer needs more than 8 rows.
 
 ### Library filters are `title_list` filters, held in the address
-**Chose:** name, tab, Tags (all of them) and a resolution floor, each a `title_list` input (`name`, `holds`, `tags`, `min_resolution`), combined by the server and paged as before; the page writes them to `/?name=…&holds=film&tag=…&quality=1080p` with `history.replaceState`. Wants has `want_list`'s `name` the same way.
-**Over:** filtering the loaded page in the browser; pushing a history entry per filter change; Tags matching any of several; a filter by Media path, dropped in #396: where a file sits on disk is not how anyone looks for a film.
+**Chose:** name, tab, Tags (all of them) and a resolution floor, each a `title_list` input (`name`, `media_path_id`, `tags`, `min_resolution`), combined by the server and paged as before; the page writes them to `/?name=…&media_path=movies&tag=…&quality=1080p` with `history.replaceState`. Wants has `want_list`'s `name` the same way.
+**Over:** filtering the loaded page in the browser; pushing a history entry per filter change; Tags matching any of several.
 **Because:** a filter over a paged list must run where the whole list is; and the Live re-read then drops a Title that stops matching with no extra code. Replacing the entry lets a reload and Back from a Title return to the same view, without Back stepping through every keystroke. Several Tags narrow, as every other filter does. "At least 1080p" means every file on disk is, since a show half in 720p is not held in 1080p.
 **Revisit if:** people want "any of these Tags", or a filter per season of a show.
 
-### Library tabs follow what the Media paths hold
-**Chose:** a tab per Tag `title_list` serves in `holds`: each placement rule's first Tag, else its Kind, plus `film` and `show` (#957 makes them one tab per Media path), shown once a held Title is first under it in the Media path choice's order (#787). Films leaves out a `standup` special because the special goes to the `standup` Media path by the same rule.
-**Over:** Kind tabs with an `exclude_tags` input the page fills from Config, as #787 proposed: the page would write the choice's order a second time; and a tab setting, which nobody asked for.
-**Because:** the sample Library's Films tab was ten stand-up specials and three films. The tabs follow the operator's placement rules, so no Tag word is named in code beyond `film` and `show`.
-**Revisit if:** a Library wants a tab for a Tag no placement rule names.
+### Library tabs are the Media paths
+**Chose:** Everything, then one tab per Media path in the Library's order, named by its id and showing how many Titles the other filters leave under it, 0 included (#957). A Title is under the Media path `media_path_choice::choose` gives it: where its files are, else its pick, else the first rule it matches. A Title under none is only in Everything. The store works it out in SQL from the Media paths passed as JSON, so a tab pages like any filter.
+**Over:** a tab per Tag a placement rule names (#787): with rules of several Tags no one Tag stands for a Media path; dropping the Media path filter as #396 did: that filter was where files sit, the tab is where a Title belongs, files or not; a tab only once a Title is under it: an empty Media path would vanish from the row.
+**Because:** a product decision. The tabs are the places the person named, in the order they set.
+**Revisit if:** a Library has so many Media paths the row no longer fits.
 
 ### The search bar asks `title_search` twice, film and show
 **Chose:** two kind-specific `title_search` calls, `film` and `show`, at once.

@@ -5,7 +5,7 @@ use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 use bowerbird_core::id::MediaPathId;
-use bowerbird_core::{KindReceiver, Library, PlacementRule, Tag, Title, ValidationError};
+use bowerbird_core::{KindReceiver, Library, PlacementRule, Title, ValidationError};
 use schemars::JsonSchema;
 use serde::Serialize;
 
@@ -167,27 +167,6 @@ pub fn choose(
         rule,
         matches,
     })
-}
-
-/// The Tags `title_list`'s `holds` sorts Titles by: each rule's first Tag, else its Kind, in
-/// order, then `film` and `show`, one of which the Classifier gives every Title. #957 replaces
-/// it with one tab per Media path.
-pub fn holds_order(library: &Library) -> Vec<Tag> {
-    let mut order: Vec<Tag> = Vec::new();
-    let ruled = library
-        .media_paths
-        .iter()
-        .flat_map(|media_path| &media_path.placement)
-        .filter_map(|rule| match rule.tags.first() {
-            Some(tag) => Some(tag.clone()),
-            None => Tag::new(rule.kind.as_str()),
-        });
-    for tag in ruled.chain(Tag::broad()) {
-        if !order.contains(&tag) {
-            order.push(tag);
-        }
-    }
-    order
 }
 
 /// The Media paths a person may pick for `title` at want_add, in the order offered: `choice`'s,
@@ -491,18 +470,6 @@ media_paths:
             offered(&special, placed(Some("series"), None)),
             ["series"],
             "files already there leave no choice"
-        );
-    }
-
-    #[test]
-    fn the_tabs_follow_the_rules() {
-        let order: Vec<String> = holds_order(&library())
-            .iter()
-            .map(|tag| tag.as_str().to_owned())
-            .collect();
-        assert_eq!(
-            order,
-            ["comedy", "standup", "anime", "animation", "show", "film"]
         );
     }
 }

@@ -58,10 +58,6 @@ export const NUMBERING_TAG_HELP: Record<string, string> = {
   anime: "Also searched by its number across all seasons",
 };
 
-/** A Library tab's word for a Tag `title_list` serves in `holds`. */
-export const holdsLabel = (tag: string) =>
-  tag === "film" ? "Films" : tag === "show" ? "Shows" : tag.charAt(0).toUpperCase() + tag.slice(1).replace(/-/g, " ");
-
 export const isShow = (kind: Kind) => kind !== "film";
 
 export const PART_STATE_LABEL: Record<PartState, string> = {

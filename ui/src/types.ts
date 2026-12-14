@@ -1328,6 +1328,12 @@ export type MediaPathStatus = {
   total_bytes?: number | null;
 };
 
+/** A Media path and how many Titles `title_list` lists under it. */
+export type MediaPathTitles = {
+  media_path_id: MediaPathId;
+  titles: number;
+};
+
 /** An `Unmatched` with its Media path, as library_unmatched lists it. */
 export type MediaPathUnmatched = {
   media_path_id: MediaPathId;
@@ -3474,12 +3480,14 @@ export type TitleGetOutput = {
 };
 
 export type TitleListOutput = {
-  /**
-   * The Tags some listed Title is first under, in the Media path choice's order; what
-   * the input `holds` takes. `film` and `show` first.
-   */
-  holds: Tag[];
+  /** What `total` is with `media_path_id` left out, Titles under no Media path included. */
+  all: number;
   items: TitleSummary[];
+  /**
+   * Every Media path in order, with how many Titles the filter lists under it with
+   * `media_path_id` left out.
+   */
+  media_paths: MediaPathTitles[];
   /** The `offset` of the next page; null on the last. */
   next_offset: number | null;
   /** Across every page. */
@@ -4264,15 +4272,15 @@ export type TitleListInput = {
    * a Want nothing has arrived for yet; null: both. Default true.
    */
   held?: boolean | null;
-  /**
-   * Only Titles whose first Tag, in the Media path choice's order, is this one: one of
-   * the output's `holds`.
-   */
-  holds?: Tag | null;
   /** Only Titles of these Kinds, `film` or `show`. Default: both. */
   kinds?: Kind[];
   /** At most this many, 1 to 500. Default 100. */
   limit?: number;
+  /**
+   * Only Titles under this Media path: the one their files are in, else the one picked at
+   * want_add, else the first with a placement rule they match.
+   */
+  media_path_id?: MediaPathId | null;
   /**
    * Only Titles whose every file on disk is at least this resolution; a file whose
    * resolution is unknown is below every one.

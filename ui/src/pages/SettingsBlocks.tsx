@@ -22,7 +22,7 @@ import type {
   SaveFieldError,
   SettingsGetOutput,
 } from "../types";
-import { CONFIG_KIND_LABEL, PLACEMENT_METHOD_LABEL, PLACEMENT_METHOD_WORDS, configKindOne, countOf, groupWords, holdsLabel, kindWord } from "../words";
+import { CONFIG_KIND_LABEL, PLACEMENT_METHOD_LABEL, PLACEMENT_METHOD_WORDS, configKindOne, countOf, groupWords, kindWord } from "../words";
 import { Help } from "../help";
 
 export type SettingsPage = keyof typeof HOMES;
@@ -419,7 +419,7 @@ export function MediaPaths() {
           <p className="placement-catch-alls">
             {RULE_KINDS.map((kind) => (
               <span key={kind} data-kind={kind}>
-                {holdsLabel(kind)} →{" "}
+                {kindWord(kind)}s →{" "}
                 {catchAll[kind] ? <code>{catchAll[kind]}</code> : <span className="pill pill-trouble">none</span>}
               </span>
             ))}

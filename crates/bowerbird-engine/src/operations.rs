@@ -12,7 +12,7 @@ use bowerbird_core::{
     WarningKind, date,
 };
 use bowerbird_library::media_file::{self, MediaFile};
-use bowerbird_library::media_path_choice::{MediaPathChooser, holds_order};
+use bowerbird_library::media_path_choice::MediaPathChooser;
 use bowerbird_library::media_path_storage::{self, unplaceable_of};
 use bowerbird_rules::Profiles;
 use bowerbird_store::want::{
@@ -821,10 +821,10 @@ pub struct TitleListInput {
     /// Only Titles with every one of these Tags.
     #[serde(default)]
     pub tags: Vec<Tag>,
-    /// Only Titles whose first Tag, in the Media path choice's order, is this one: one of
-    /// the output's `holds`.
+    /// Only Titles under this Media path: the one their files are in, else the one picked at
+    /// want_add, else the first with a placement rule they match.
     #[serde(default)]
-    pub holds: Option<Tag>,
+    pub media_path_id: Option<MediaPathId>,
     /// Only Titles whose every file on disk is at least this resolution; a file whose
     /// resolution is unknown is below every one.
     #[serde(default)]
@@ -858,9 +858,18 @@ fn held_default() -> Option<bool> {
 pub struct TitleListOutput {
     #[serde(flatten)]
     pub page: Page<TitleSummary>,
-    /// The Tags some listed Title is first under, in the Media path choice's order; what
-    /// the input `holds` takes. `film` and `show` first.
-    pub holds: Vec<Tag>,
+    /// Every Media path in order, with how many Titles the filter lists under it with
+    /// `media_path_id` left out.
+    pub media_paths: Vec<MediaPathTitles>,
+    /// What `total` is with `media_path_id` left out, Titles under no Media path included.
+    pub all: u32,
+}
+
+/// A Media path and how many Titles `title_list` lists under it.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct MediaPathTitles {
+    pub media_path_id: MediaPathId,
+    pub titles: u32,
 }
 
 pub struct TitleList {
@@ -875,16 +884,17 @@ impl Operation for TitleList {
     const DESCRIPTION: &'static str = "List the Library's Titles, those with a file on disk, \
         in `sort` order (by name by default, a leading \"The\", \"A\" or \"An\" aside), or only \
         those whose name contains `name`; `held: false` lists the Titles with nothing on disk \
-        instead (Wants nothing has arrived for), `held: null` both. `kinds`, `tags`, `holds`, \
-        `min_resolution`, `below_resolution`, `resolution_unknown` and `wants_better` (what the \
-        comb would search an upgrade for) narrow it further, all together. Each comes with how \
+        instead (Wants nothing has arrived for), `held: null` both. `kinds`, `tags`, \
+        `media_path_id`, `min_resolution`, `below_resolution`, `resolution_unknown` and \
+        `wants_better` (what the comb would search an upgrade for) narrow it further, all \
+        together. Each comes with how \
         many of their Parts are out, how many of those are available, how many are not out \
         yet, the progress of their running Downloads, the `bytes` of their files on disk, the \
         lowest `resolution` among them, `unchecked` (`empty` or `cut_short`) when one of them \
         is, and whether a running Job is `upgrading` one of their \
-        files. Titles adopted by library_scan are here without a Want. `holds` lists the Tags \
-        Titles are first under in the Media path choice's order; the input `holds` lists the \
-        Titles under one.";
+        files. Titles adopted by library_scan are here without a Want. `media_paths` counts \
+        the Titles under each Media path, in order; the input `media_path_id` lists one's; `all` is the \
+        total without it.";
     const READ_ONLY: bool = true;
     type Input = TitleListInput;
     type Output = TitleListOutput;
@@ -895,16 +905,18 @@ impl Operation for TitleList {
         input: TitleListInput,
     ) -> Result<TitleListOutput, OperationError> {
         let offset = input.offset;
+        let media_paths = self
+            .placement
+            .library()
+            .map(|library| library.media_paths)
+            .unwrap_or_default();
         let mut filter = TitleFilter {
             kinds: input.kinds,
             name: input.name.filter(|name| !name.trim().is_empty()),
             held: input.held,
             tags: input.tags,
-            holds_order: self
-                .placement
-                .library()
-                .map_or_else(|| Tag::broad().to_vec(), |library| holds_order(&library)),
-            holds: input.holds,
+            media_paths,
+            media_path_id: input.media_path_id,
             min_resolution: input.min_resolution,
             below_resolution: input.below_resolution,
             resolution_unknown: input.resolution_unknown,
@@ -915,10 +927,14 @@ impl Operation for TitleList {
         };
         let unplaceable_of = self.unplaceable_of.clone();
         let profiles = self.profiles.clone();
-        let (page, mut holds) = self
+        let order: Vec<MediaPathId> = filter
+            .media_paths
+            .iter()
+            .map(|media_path| media_path.id.clone())
+            .collect();
+        let (page, mut counts) = self
             .store
             .call(move |connection| {
-                let holds = want::holds_claimed(connection, filter.held, &filter.holds_order)?;
                 if input.wants_better {
                     let title_ids: BTreeSet<TitleId> = wanting_better(connection, &profiles)?
                         .into_iter()
@@ -940,13 +956,22 @@ impl Operation for TitleList {
                         summary.want_state = Some(state.on_read_only_media_path());
                     }
                 }
-                Ok((page, holds))
+                let counts = want::titles_by_media_path(connection, &filter)?;
+                Ok((page, counts))
             })
             .await?;
-        holds.sort_by_key(|tag| !tag.is_broad());
+        let all = counts.values().sum();
+        let media_paths = order
+            .into_iter()
+            .map(|media_path_id| MediaPathTitles {
+                titles: counts.remove(&Some(media_path_id.clone())).unwrap_or(0),
+                media_path_id,
+            })
+            .collect();
         Ok(TitleListOutput {
             page: Page::new(page.titles, page.total, offset),
-            holds,
+            media_paths,
+            all,
         })
     }
 }

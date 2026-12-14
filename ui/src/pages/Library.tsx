@@ -18,25 +18,19 @@ import {
 import { liveDownload, onChange, rereadsLibrary, useNow } from "../live";
 import type { OperationError } from "../api";
 import { Link, redirect, useLocation } from "../router";
-import type { Resolution, TitleListOutput, TitleSort, TitleSummary } from "../types";
+import type { MediaPathTitles, Resolution, TitleListOutput, TitleSort, TitleSummary } from "../types";
 import { useOnDiskWaiting } from "./OnDisk";
 import { ONBOARDING_PATH, loadOnboarding, onboardingChanged } from "./Onboarding";
 import { WarningLines } from "./Warnings";
-import {
-  PART_STATE_LABEL,
-  UNCHECKED_WORD,
-  countOf,
-  helpLabel,
-  holdsLabel,
-  pillClass,
-  sizeLabel,
-  titleState,
-} from "../words";
+import { PART_STATE_LABEL, UNCHECKED_WORD, countOf, helpLabel, pillClass, sizeLabel, titleState } from "../words";
 import { countedFrames } from "../frames";
 import { tagOf } from "../placement-rules";
 
 const PAGE = 60;
-const HOLDS = "title_list:holds";
+const TABS = "title_list:media_paths";
+
+/** The tabs' counts as `title_list` last served them. */
+type Tabs = { all: number; mediaPaths: MediaPathTitles[] };
 
 /** The address's `quality`, and what it asks `title_list` for. */
 const QUALITIES: {
@@ -60,14 +54,14 @@ const SORTS: { label: string; value: TitleSort }[] = [
   { label: "Largest", value: "size" },
 ];
 
-/** The Library's filters and sort, as its address holds them (`/?holds=film&sort=added`). */
-type Filters = { name: string; holds: string; tags: string[]; quality: string; sort: TitleSort };
+/** The Library's filters and sort, as its address holds them (`/?media_path=movies&sort=added`). */
+type Filters = { name: string; mediaPath: string; tags: string[]; quality: string; sort: TitleSort };
 
 function filtersOf(query: URLSearchParams): Filters {
   const quality = query.get("quality") ?? "";
   return {
     name: query.get("name") ?? "",
-    holds: query.get("holds") ?? "",
+    mediaPath: query.get("media_path") ?? "",
     tags: query.getAll("tag"),
     quality: QUALITIES.some((q) => q.value === quality) ? quality : "",
     sort: SORTS.find((s) => s.value === query.get("sort"))?.value ?? "name",
@@ -77,7 +71,7 @@ function filtersOf(query: URLSearchParams): Filters {
 function addressOf(filters: Filters): string {
   const query = new URLSearchParams();
   if (filters.name) query.set("name", filters.name);
-  if (filters.holds) query.set("holds", filters.holds);
+  if (filters.mediaPath) query.set("media_path", filters.mediaPath);
   for (const tag of filters.tags) query.append("tag", tag);
   if (filters.quality) query.set("quality", filters.quality);
   if (filters.sort !== "name") query.set("sort", filters.sort);
@@ -97,7 +91,7 @@ export function Library() {
   const { query } = useLocation();
   const filters = filtersOf(query);
   const address = addressOf(filters);
-  const filtered = Boolean(filters.name || filters.holds || filters.tags.length || filters.quality);
+  const filtered = Boolean(filters.name || filters.mediaPath || filters.tags.length || filters.quality);
   const setFilters = (next: Partial<Filters>) => redirect(addressOf({ ...filters, ...next }));
   const [typed, setTyped] = useState(filters.name);
   // The name this page last wrote: any other change to the address (Back, Clear) is typed over.
@@ -133,7 +127,7 @@ export function Library() {
   const page = (offset: number, limit: number) =>
     call<TitleListOutput>("title_list", {
       held: true,
-      holds: filters.holds || undefined,
+      media_path_id: filters.mediaPath || undefined,
       name: filters.name || undefined,
       tags: filters.tags,
       ...QUALITIES.find((q) => q.value === filters.quality)?.ask,
@@ -161,7 +155,8 @@ export function Library() {
           // Keep what lies past MAX_PAGE; a short answer means the list ended, so no stale tail.
           const tail = fresh.items.length === limit ? (before?.titles ?? []).slice(limit) : [];
           const next = { titles: [...fresh.items, ...tail], total: fresh.total, all };
-          remember(HOLDS, fresh.holds);
+          const tabs: Tabs = { all: fresh.all, mediaPaths: fresh.media_paths };
+          remember(TABS, tabs);
           remember(key, next);
           return next;
         });
@@ -210,7 +205,7 @@ export function Library() {
   const onboarding = useLoad("onboarding_get", loadOnboarding, onboardingChanged);
   const titles = list?.titles ?? [];
   // The last tabs served, so they hold still while another filter's list loads.
-  const holds = remembered<string[]>(HOLDS) ?? [];
+  const tabs = remembered<Tabs>(TABS);
   const total = list?.total;
   const all = list?.all;
   const noMediaPath = onboarding.status === "ready" && onboarding.value.media_paths === 0 && total === 0 && !filtered;
@@ -233,15 +228,23 @@ export function Library() {
       <WarningLines />
       <UnmatchedPanel />
       <div className="toolbar library-filters">
-        <div className="segmented" role="group" aria-label="Holds">
-          {["", ...holds].map((tag) => (
+        <div className="segmented media-path-tabs" role="group" aria-label="Media path">
+          {[
+            { id: "", label: "Everything", titles: tabs?.all },
+            ...(tabs?.mediaPaths ?? []).map((tab) => ({
+              id: tab.media_path_id,
+              label: tab.media_path_id,
+              titles: tab.titles,
+            })),
+          ].map((tab) => (
             <button
-              key={tag}
-              className={tag === filters.holds ? "on" : undefined}
-              aria-pressed={tag === filters.holds}
-              onClick={() => setFilters({ holds: tag })}
+              key={tab.id}
+              className={tab.id === filters.mediaPath ? "on" : undefined}
+              aria-pressed={tab.id === filters.mediaPath}
+              onClick={() => setFilters({ mediaPath: tab.id })}
             >
-              {tag ? holdsLabel(tag) : "Everything"}
+              {tab.label}
+              {tab.titles !== undefined && <span className="figure tab-count">{tab.titles}</span>}
             </button>
           ))}
         </div>

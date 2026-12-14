@@ -18,9 +18,9 @@ use bowerbird_core::tag::classify;
 use bowerbird_core::title::comparable;
 use bowerbird_core::{
     AbsoluteNumbers, Announced, Caller, CollectedRelease, Collecting, Event, EventBus, ExternalIds,
-    FileNumbering, Kind, LoggedEvent, Missed, NotSearched, Part, PartActivity, PartChange,
-    PartNumber, PartState, Resolution, RunningJob, Scope, Selection, Tag, TagOrigin, Title, Want,
-    WantDetail, WantFacts, WantProgress, WantState, WarningKind, date,
+    FileNumbering, Kind, LoggedEvent, MediaPath, Missed, NotSearched, Part, PartActivity,
+    PartChange, PartNumber, PartState, Resolution, RunningJob, Scope, Selection, Tag, TagOrigin,
+    Title, Want, WantDetail, WantFacts, WantProgress, WantState, WarningKind, date,
 };
 use bowerbird_rules::{Fit, IndexerPriorities, Profiles, Rank};
 use rusqlite::types::Type;
@@ -1266,15 +1266,32 @@ macro_rules! in_library_unwanted {
     };
 }
 
-/// The first Tag of `:holds_order` the Title carries: the Media path choice's rule, by Tag.
-/// None for a Title whose `film`/`show` a person removed and that has no narrower held Tag:
-/// it lists under no tab, as `choose` sends it to the default Media path.
-macro_rules! first_held_tag {
+/// The id of the Media path the Title is under, of `:media_paths` (the Library's, in order):
+/// `media_path_choice::choose`'s answer, written again in SQL so a tab pages in the store. Its
+/// newest live file's, else its pick, else the first with a placement rule it matches; null
+/// when none takes it. The newest-live-file subquery copies `media_file::media_paths_of_title`;
+/// change both together.
+macro_rules! title_media_path {
     () => {
-        "(SELECT held_tag.value FROM json_each(:holds_order) AS held_tag
-             WHERE coalesce(json_extract(title.body, '$.tags.' || json_quote(held_tag.value)),
-                 'removed') <> 'removed'
-             ORDER BY held_tag.key LIMIT 1)"
+        "coalesce(
+            (SELECT json_extract(known.value, '$.id') FROM json_each(:media_paths) AS known
+                WHERE json_extract(known.value, '$.id') = (SELECT media_file.media_path_id
+                    FROM part CROSS JOIN media_file ON media_file.part_id = part.id
+                    WHERE part.title_id = title.id
+                    AND json_extract(media_file.body, '$.replaced_by') IS NULL
+                    AND json_extract(media_file.body, '$.gone_at') IS NULL
+                    ORDER BY media_file.id DESC LIMIT 1)),
+            (SELECT json_extract(known.value, '$.id') FROM json_each(:media_paths) AS known
+                WHERE json_extract(known.value, '$.id')
+                    = json_extract(title.body, '$.picked_media_path_id')),
+            (SELECT json_extract(ruled.value, '$.id') FROM json_each(:media_paths) AS ruled
+                WHERE EXISTS (SELECT 1 FROM json_each(ruled.value, '$.placement') AS rule
+                    WHERE (json_extract(rule.value, '$.kind') = 'film')
+                        = (json_extract(title.body, '$.kind') = 'film')
+                    AND NOT EXISTS (SELECT 1 FROM json_each(rule.value, '$.tags') AS rule_tag
+                        WHERE coalesce(json_extract(title.body,
+                            '$.tags.' || json_quote(rule_tag.value)), 'removed') = 'removed'))
+                ORDER BY ruled.key LIMIT 1))"
     };
 }
 
@@ -2360,10 +2377,10 @@ pub struct TitleFilter {
     pub held: Option<bool>,
     /// Titles with every one of these Tags.
     pub tags: Vec<Tag>,
-    /// The Tags Media paths hold, in the order the Media path choice tries them.
-    pub holds_order: Vec<Tag>,
-    /// Titles whose first Tag of `holds_order` is this one.
-    pub holds: Option<Tag>,
+    /// The Library's Media paths, in order: what `media_path_id` judges a Title by.
+    pub media_paths: Vec<MediaPath>,
+    /// Titles under this Media path, as `media_path_choice::choose` places them.
+    pub media_path_id: Option<MediaPathId>,
     /// Titles whose every live file is at least this resolution, and that have one.
     pub min_resolution: Option<Resolution>,
     /// Titles with a live file below this resolution: the held Titles `min_resolution`
@@ -2514,49 +2531,26 @@ const SORT_NAME: &str = "CASE
         ELSE json_extract(title.body, '$.name')
     END COLLATE NOCASE";
 
-/// One page of Titles in the filter's order, and how many match the filter in all.
-pub fn titles(connection: &Connection, filter: &TitleFilter) -> Result<TitleListPage, StoreError> {
-    let kinds = if filter.kinds.is_empty() {
-        None
-    } else {
-        Some(serde_json::to_string(&filter.kinds)?)
-    };
-    let name = filter.name.as_deref().map(like_pattern);
-    let tags = if filter.tags.is_empty() {
-        None
-    } else {
-        Some(serde_json::to_string(&filter.tags)?)
-    };
-    // The resolutions at or above a level; a file with none read is below every level.
-    let at_least = |level: Resolution| {
-        let at_least: Vec<Resolution> = Resolution::ALL
-            .iter()
-            .copied()
-            .filter(|resolution| *resolution >= level)
-            .collect();
-        serde_json::to_string(&at_least)
-    };
-    let resolutions = filter.min_resolution.map(at_least).transpose()?;
-    let below = filter.below_resolution.map(at_least).transpose()?;
-    // `CROSS JOIN` keeps SQLite off the live-by-Media-path index, which walks every live file
-    // for each Title (store.md has the timings).
-    let condition = concat!(
-        "json_extract(title.body, '$.removed_at') IS NULL
+/// Every filter of a [`TitleFilter`], bound by [`FilterParams`]. `CROSS JOIN` keeps SQLite off
+/// the live-by-Media-path index, which walks every live file for each Title (store.md has the
+/// timings).
+const TITLE_FILTER: &str = concat!(
+    "json_extract(title.body, '$.removed_at') IS NULL
          AND (:kinds IS NULL
              OR json_extract(title.body, '$.kind') IN (SELECT value FROM json_each(:kinds)))
          AND (:name IS NULL OR json_extract(title.body, '$.name') LIKE :name ESCAPE '\\')
          AND (:held IS NULL OR :held = (",
-        in_library!(),
-        "))
+    in_library!(),
+    "))
          AND (:tags IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(:tags) AS wanted_tag
              WHERE coalesce(json_extract(title.body, '$.tags.' || json_quote(wanted_tag.value)),
                  'removed') = 'removed'))
-         AND (:holds IS NULL OR :holds = ",
-        first_held_tag!(),
-        ")
+         AND (:media_path IS NULL OR :media_path = ",
+    title_media_path!(),
+    ")
          AND (:resolutions IS NULL OR (",
-        in_library!(),
-        " AND NOT EXISTS (SELECT 1 FROM part CROSS JOIN media_file ON media_file.part_id = part.id
+    in_library!(),
+    " AND NOT EXISTS (SELECT 1 FROM part CROSS JOIN media_file ON media_file.part_id = part.id
              WHERE part.title_id = title.id
              AND json_extract(media_file.body, '$.replaced_by') IS NULL
              AND json_extract(media_file.body, '$.gone_at') IS NULL
@@ -2576,35 +2570,85 @@ pub fn titles(connection: &Connection, filter: &TitleFilter) -> Result<TitleList
              AND json_extract(media_file.body, '$.gone_at') IS NULL
              AND json_extract(media_file.body, '$.quality.resolution') IS NULL))
          AND (:title_ids IS NULL OR title.id IN (SELECT value FROM json_each(:title_ids)))"
-    );
-    let holds_order = serde_json::to_string(&filter.holds_order)?;
-    let holds = filter.holds.as_ref().map(Tag::as_str);
-    let title_ids = filter
-        .title_ids
-        .as_ref()
-        .map(serde_json::to_string)
-        .transpose()?;
-    let filtered: [(&str, &dyn ToSql); 10] = [
-        (":kinds", &kinds),
-        (":name", &name),
-        (":held", &filter.held),
-        (":tags", &tags),
-        (":holds_order", &holds_order),
-        (":holds", &holds),
-        (":resolutions", &resolutions),
-        (":below", &below),
-        (":unknown", &filter.resolution_unknown),
-        (":title_ids", &title_ids),
-    ];
+);
+
+/// A [`TitleFilter`]'s values as [`TITLE_FILTER`] binds them.
+struct FilterParams<'a> {
+    filter: &'a TitleFilter,
+    kinds: Option<String>,
+    name: Option<String>,
+    tags: Option<String>,
+    resolutions: Option<String>,
+    below: Option<String>,
+    media_paths: String,
+    media_path: Option<&'a str>,
+    title_ids: Option<String>,
+}
+
+impl<'a> FilterParams<'a> {
+    fn new(filter: &'a TitleFilter) -> Result<Self, StoreError> {
+        fn json_unless_empty<T: Serialize>(list: &[T]) -> Result<Option<String>, StoreError> {
+            Ok(if list.is_empty() {
+                None
+            } else {
+                Some(serde_json::to_string(list)?)
+            })
+        }
+        // The resolutions at or above a level; a file with none read is below every level.
+        let at_least = |level: Resolution| {
+            let at_least: Vec<Resolution> = Resolution::ALL
+                .iter()
+                .copied()
+                .filter(|resolution| *resolution >= level)
+                .collect();
+            serde_json::to_string(&at_least)
+        };
+        Ok(Self {
+            filter,
+            kinds: json_unless_empty(&filter.kinds)?,
+            name: filter.name.as_deref().map(like_pattern),
+            tags: json_unless_empty(&filter.tags)?,
+            resolutions: filter.min_resolution.map(at_least).transpose()?,
+            below: filter.below_resolution.map(at_least).transpose()?,
+            media_paths: serde_json::to_string(&filter.media_paths)?,
+            media_path: filter.media_path_id.as_ref().map(MediaPathId::as_str),
+            title_ids: filter
+                .title_ids
+                .as_ref()
+                .map(serde_json::to_string)
+                .transpose()?,
+        })
+    }
+
+    fn bound(&self) -> [(&'static str, &dyn ToSql); 10] {
+        [
+            (":kinds", &self.kinds),
+            (":name", &self.name),
+            (":held", &self.filter.held),
+            (":tags", &self.tags),
+            (":media_paths", &self.media_paths),
+            (":media_path", &self.media_path),
+            (":resolutions", &self.resolutions),
+            (":below", &self.below),
+            (":unknown", &self.filter.resolution_unknown),
+            (":title_ids", &self.title_ids),
+        ]
+    }
+}
+
+/// One page of Titles in the filter's order, and how many match the filter in all.
+pub fn titles(connection: &Connection, filter: &TitleFilter) -> Result<TitleListPage, StoreError> {
+    let params = FilterParams::new(filter)?;
+    let filtered = params.bound();
     let total: u32 = connection.query_row(
-        &format!("SELECT count(*) FROM title WHERE {condition}"),
+        &format!("SELECT count(*) FROM title WHERE {TITLE_FILTER}"),
         &filtered[..],
         |row| row.get(0),
     )?;
     let order = filter.sort.order_by();
     let mut statement = connection.prepare(&format!(
         "SELECT title.id, title.body, {IN_LIBRARY}
-         FROM (SELECT title.id AS page_id FROM title WHERE {condition}
+         FROM (SELECT title.id AS page_id FROM title WHERE {TITLE_FILTER}
              ORDER BY {order}
              LIMIT :limit OFFSET :offset) AS page
          JOIN title ON title.id = page.page_id
@@ -2631,33 +2675,30 @@ pub fn titles(connection: &Connection, filter: &TitleFilter) -> Result<TitleList
     })
 }
 
-/// The Tags of `order` some Title, held as `held` says, carries before every other of
-/// `order`, in `order`.
-pub fn holds_claimed(
+/// How many Titles the filter, its `media_path_id` aside, matches under each Media path; `None`
+/// counts those under none.
+pub fn titles_by_media_path(
     connection: &Connection,
-    held: Option<bool>,
-    order: &[Tag],
-) -> Result<Vec<Tag>, StoreError> {
-    let mut statement = connection.prepare(concat!(
-        "SELECT DISTINCT ",
-        first_held_tag!(),
-        " FROM title WHERE json_extract(title.body, '$.removed_at') IS NULL
-         AND (:held IS NULL OR :held = (",
-        in_library!(),
-        "))"
+    filter: &TitleFilter,
+) -> Result<HashMap<Option<MediaPathId>, u32>, StoreError> {
+    let filter = TitleFilter {
+        media_path_id: None,
+        ..filter.clone()
+    };
+    let params = FilterParams::new(&filter)?;
+    let mut statement = connection.prepare(&format!(
+        "SELECT {} AS under, count(*) FROM title WHERE {TITLE_FILTER} GROUP BY under",
+        title_media_path!()
     ))?;
-    let holds_order = serde_json::to_string(order)?;
-    let claimed = statement
-        .query_map(
-            rusqlite::named_params! {":held": held, ":holds_order": holds_order},
-            |row| row.get::<_, Option<String>>(0),
-        )?
-        .collect::<Result<Vec<_>, _>>()?;
-    Ok(order
-        .iter()
-        .filter(|tag| claimed.iter().flatten().any(|said| said == tag.as_str()))
-        .cloned()
-        .collect())
+    let counts = statement
+        .query_map(&params.bound()[..], |row| {
+            Ok((
+                row.get::<_, Option<String>>(0)?.map(MediaPathId::new),
+                row.get::<_, u32>(1)?,
+            ))
+        })?
+        .collect::<Result<_, _>>()?;
+    Ok(counts)
 }
 
 /// One Title as `title_list` would list it.
@@ -4212,49 +4253,94 @@ mod tests {
         .await;
     }
 
-    /// A Title is under the first Tag of `holds_order` it carries, so a `standup` special
-    /// is not under `film`; a Tag no Title is first under is not claimed.
+    /// #952's example Media paths: a Title is under the one its files are in, else its pick,
+    /// else the first with a rule it matches, as `media_path_choice::choose` places it.
     #[tokio::test]
-    async fn holds_takes_the_first_held_tag_a_title_carries() {
+    async fn a_title_is_under_the_media_path_it_belongs_to() {
         with_store(|connection| {
-            let bus = EventBus::default();
-            let named = |name: &str| NewWant {
-                name: name.into(),
-                ..input()
+            let media_paths: Vec<MediaPath> = serde_json::from_value(serde_json::json!([
+                {"id": "comedy-horror", "path": "/comedy-horror",
+                    "placement": [{"kind": "film", "tags": ["comedy", "horror"]}]},
+                {"id": "standup", "path": "/standup",
+                    "placement": [{"kind": "film", "tags": ["standup"]},
+                        {"kind": "film", "tags": ["comedy", "special"]}]},
+                {"id": "anime", "path": "/anime",
+                    "placement": [{"kind": "show", "tags": ["anime"]}]},
+                {"id": "series", "path": "/series", "placement": [{"kind": "show"}]},
+                {"id": "movies", "path": "/movies", "placement": [{"kind": "film"}]},
+            ]))?;
+            let tagged = |tags: &[&str]| -> BTreeMap<Tag, TagOrigin> {
+                tags.iter()
+                    .filter_map(|tag| Tag::new(tag))
+                    .map(|tag| (tag, TagOrigin::Added))
+                    .collect()
             };
-            add(connection, &bus, named("Dune"), "local")?;
-            let special = add(connection, &bus, named("Animals"), "local")?.title.id;
-            tag::set(
-                connection,
-                &special,
-                &Tag::new("standup").unwrap(),
-                TagOrigin::Added,
-            )?;
-            add(connection, &bus, show(Scope::default()), "local")?;
-            let order: Vec<Tag> = ["standup", "documentary", "film", "show"]
-                .into_iter()
-                .filter_map(Tag::new)
-                .collect();
-            let under = |holds: &str| -> Result<Vec<String>, StoreError> {
-                let filter = TitleFilter {
-                    held: None,
-                    holds_order: order.clone(),
-                    holds: Tag::new(holds),
-                    limit: 10,
-                    ..TitleFilter::default()
-                };
-                Ok(titles(connection, &filter)?
+            let titles_made = [
+                ("Animals", Kind::Film, &["film", "standup"][..], None, None),
+                ("Dune", Kind::Film, &["film"][..], None, None),
+                (
+                    "Tamborine",
+                    Kind::Film,
+                    &["film", "standup"],
+                    Some("movies"),
+                    None,
+                ),
+                ("Gaslight", Kind::Film, &["film"], None, Some("standup")),
+                ("Severance", Kind::Show, &["show"], None, None),
+                ("Lost", Kind::Film, &["film"], Some("gone"), Some("gone")),
+            ];
+            for (n, (name, kind, tags, file_in, picked)) in titles_made.into_iter().enumerate() {
+                let mut title = bare_title(format!("title_{:017}", n + 1), kind, name);
+                title.tags = tagged(tags);
+                title.picked_media_path_id = picked.map(MediaPathId::new);
+                write_title(connection, &title)?;
+                let Some(media_path) = file_in else { continue };
+                let part = bare_part(format!("part_{:017}", n + 1), title.id.to_string());
+                write_part(connection, &PartRecord::new(part.clone()))?;
+                connection.execute(
+                    "INSERT INTO media_file (id, part_id, media_path_id, path, body)
+                     VALUES (?1, ?1, ?2, ?1, '{}')",
+                    (part.id.to_string(), media_path),
+                )?;
+            }
+            let filter = |media_path: Option<&str>| TitleFilter {
+                held: None,
+                media_paths: media_paths.clone(),
+                media_path_id: media_path.map(MediaPathId::new),
+                limit: 10,
+                ..TitleFilter::default()
+            };
+            let under = |media_path: &str| -> Result<Vec<String>, StoreError> {
+                Ok(titles(connection, &filter(Some(media_path)))?
                     .titles
                     .into_iter()
                     .map(|summary| summary.title.name)
                     .collect())
             };
-            assert_eq!(under("film")?, ["Dune"]);
-            assert_eq!(under("standup")?, ["Animals"]);
-            assert_eq!(under("show")?, ["Severance"]);
+            assert_eq!(under("standup")?, ["Animals", "Gaslight"]);
+            assert_eq!(under("movies")?, ["Dune", "Lost", "Tamborine"]);
+            assert_eq!(under("series")?, ["Severance"]);
+            assert_eq!(under("anime")?, Vec::<String>::new());
+            let counts = titles_by_media_path(connection, &filter(Some("series")))?;
+            let count = |media_path: &str| counts.get(&Some(MediaPathId::new(media_path)));
             assert_eq!(
-                holds_claimed(connection, None, &order)?,
-                ["standup", "film", "show"].map(|tag| Tag::new(tag).unwrap())
+                (
+                    count("standup"),
+                    count("movies"),
+                    count("series"),
+                    count("anime")
+                ),
+                (Some(&2), Some(&3), Some(&1), None),
+                "every Media path counted, whichever is asked for"
+            );
+            let unruled = TitleFilter {
+                media_paths: Vec::new(),
+                ..filter(None)
+            };
+            assert_eq!(
+                titles_by_media_path(connection, &unruled)?,
+                HashMap::from([(None, 6)]),
+                "with no Media path, every Title is under none"
             );
             Ok(())
         })

@@ -223,7 +223,8 @@ async function main() {
     ]);
     const pages = [
       { name: "library", path: "/" },
-      { name: "library-films", path: "/?kind=film" },
+      // local/README.md's first Media path.
+      { name: "library-standup", path: "/?media_path=standup" },
       { name: "library-no-match", path: "/?name=zzzz" },
       { name: "wants", path: "/wants" },
       { name: "activity", path: "/activity", open: ".job-head" },
