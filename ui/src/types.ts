@@ -1032,7 +1032,7 @@ export type LoggedEvent = {
   quality: Quality;
   release_id: ReleaseId;
   release_name: string;
-  /** The earlier pick of the same Job this one replaces: always none until #1237. */
+  /** The name of the same Job's earlier pick, which this better one replaces. */
   replaces: string | null;
   /** The Release's bytes, when the Tracker said. */
   size: number | null;

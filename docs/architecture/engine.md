@@ -192,6 +192,12 @@
 **Because:** a running Job already holds its Parts against the comb, Decide and the Feed. Decide writes that step for every pick it makes. The cost: a stuck Download's replacement that a Feed offered later was never judged in a step, so its Event carries no Level.
 **Revisit if:** the Compare page needs the Level of every pick.
 
+### A waiting Shadow pick takes a better Release and ends on a new file ([#1237](https://github.com/delicatematter/bowerbird/issues/1237))
+**Chose:** a better alternative becomes the pick at once; the Job ends only on a file that was not there at its first pick.
+**Over:** waiting `choose_after_hours` for a better pick; ending on any live file.
+**Because:** a pick is not a download, so a wait would only delay the Compare line. An upgrade pick holds a file from the start, so only a new file can end it. Dropping judged alternatives keeps the 20 kept for a later Release. The cost: one stored list per waiting Job; a Part with a file stays held until the Job's other Parts get theirs; and a file Sonarr or Radarr replaces in place at the same path is never seen as new, so that Job waits on ([#1313](https://github.com/delicatematter/bowerbird/issues/1313)).
+**Revisit if:** a waiting season pack should let go of each episode as its file appears.
+
 ### A refused Release sends the Job back to Search
 **Chose:** a Refusal returns the Job to Search at once for the Parts still worth a try; Decide skips Releases refused for any Part they hold. When nothing acceptable is left the Job ends `failed`, and the Feed and the comb look again.
 **Over:** keeping the ranked Search results on the Job and taking the next one.

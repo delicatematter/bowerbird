@@ -148,6 +148,9 @@ pub(crate) struct JobRecord {
     pub alternatives: Vec<Release>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shadowed_at: Option<String>,
+    /// Its Parts' live files at its first Shadow pick: a file not among them appeared since.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub shadowed_over: Vec<MediaFileId>,
 }
 
 /// A Download refused or cancelled once complete: nothing is placed from it, and it stays in
@@ -189,6 +192,7 @@ impl JobRecord {
             replaced: self.replaced,
             replaced_files: self.replaced_files,
             alternatives: self.alternatives,
+            shadowed_over: self.shadowed_over,
         }
     }
 }
@@ -388,6 +392,7 @@ pub(crate) struct JobRow {
     pub replaced: Vec<MediaFileId>,
     pub replaced_files: Vec<ReplacedFile>,
     pub alternatives: Vec<Release>,
+    pub shadowed_over: Vec<MediaFileId>,
 }
 
 /// A Release a collecting Job keeps for one of its Parts until it chooses.
@@ -513,6 +518,8 @@ pub(crate) enum Alternatives {
     #[default]
     Keep,
     Set(Vec<Release>),
+    /// Drops these, keeping any a Feed added while the Job judged.
+    Drop(Vec<ReleaseId>),
 }
 
 /// One Job per group, each judging `offered` instead of searching.
@@ -620,6 +627,7 @@ pub(crate) fn start_in(
                 seeding_out: Vec::new(),
                 alternatives: Vec::new(),
                 shadowed_at: None,
+                shadowed_over: Vec::new(),
             },
         )?;
         for (part_id, state) in parts {
@@ -727,11 +735,25 @@ pub(crate) fn apply(
         _ if ended => record.alternatives.clear(),
         Alternatives::Keep => {}
         Alternatives::Set(alternatives) => record.alternatives = alternatives,
+        Alternatives::Drop(ids) => record.alternatives.retain(|known| !ids.contains(&known.id)),
     }
     if transition.shadowed {
+        // A better pick keeps the first pick's files: one that appeared between them still
+        // ends the wait.
+        // #1315: taken here, not at Decide, so a file adopted in between counts as there.
+        if record.shadowed_at.is_none() {
+            record.shadowed_over.clear();
+            for part_id in &job.part_ids {
+                let live = media_file::live(transaction, part_id)?;
+                record
+                    .shadowed_over
+                    .extend(live.into_iter().map(|file| file.id));
+            }
+        }
         record.shadowed_at = Some(date::timestamp(now));
     } else if transition.stage != Stage::Fetch {
         record.shadowed_at = None;
+        record.shadowed_over.clear();
     }
     record.updated_at = date::timestamp(now);
     if let Some(refused) = &transition.refused {

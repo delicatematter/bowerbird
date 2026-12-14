@@ -236,7 +236,7 @@ pub enum Event {
         quality: Quality,
         /// The Release's bytes, when the Tracker said.
         size: Option<u64>,
-        /// The earlier pick of the same Job this one replaces: always none until #1237.
+        /// The name of the same Job's earlier pick, which this better one replaces.
         replaces: Option<String>,
     },
     /// Fetch handed the Release to the download client.

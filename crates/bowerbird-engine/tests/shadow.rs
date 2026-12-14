@@ -1,8 +1,13 @@
 //! Shadow's one stop point (invariant 7, #1236): a pick is recorded, nothing is fetched or
-//! added, and a restart in Active decides afresh.
+//! added, and a restart in Active decides afresh. A waiting pick takes a better Release, and
+//! ends when a file appears on disk (#1237).
 #![allow(
     clippy::unwrap_used,
     reason = "test helpers, outside #[test] functions"
+)]
+#![allow(
+    clippy::disallowed_methods,
+    reason = "tests lay out the files Sonarr or Radarr would place"
 )]
 
 mod common;
@@ -305,4 +310,170 @@ async fn a_restart_in_active_decides_afresh_and_adds() {
     assert_eq!(h.added(), [PICK], "{}", h.only_job().await);
     let got = h.call("want_get", json!({ "want_id": want_id })).await;
     assert_ne!(got["want"]["state"], "shadowed", "{got}");
+}
+
+const HD: &str = "Dune.2021.1080p.WEB-DL-GROUP";
+
+impl Harness {
+    /// Files as Sonarr or Radarr places them under `films`, `gb` each, then a Library scan.
+    async fn placed_by_arr(&self, paths: &[String], gb: u64) {
+        for path in paths {
+            let path = self.path("films").join(path);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            let file = std::fs::File::create(&path).unwrap();
+            file.set_len(gb * 1_000_000_000).unwrap();
+        }
+        self.engine.scan_library().await.unwrap().unwrap();
+    }
+
+    /// The Feed brings `names`; two rounds, so the Job it starts also picks.
+    async fn feed(&self, names: &[&str], at: i64) {
+        self.publish(names);
+        self.run(at).await;
+        self.run(at + MINUTE).await;
+    }
+}
+
+/// A missing film under `uhd`, picked from the Feed's [`HD`].
+async fn picked_hd(h: &Harness, start: i64) -> WantId {
+    let (want, _) = h
+        .matched_film("Dune", 2021, "uhd", PartState::Missing, None)
+        .await;
+    h.run(start).await;
+    h.feed(&[HD], start + 15 * MINUTE).await;
+    let shadowed = h.shadowed().await;
+    assert_eq!(shadowed.len(), 1, "{shadowed:?}");
+    assert_eq!(shadowed[0]["release_name"], HD, "the first pick");
+    want.id
+}
+
+const FILM_HD: &str = "Dune (2021)/Dune (2021) [WEBDL-1080p].mkv";
+
+#[tokio::test(start_paused = true)]
+async fn a_better_release_is_a_new_pick_and_a_worse_one_is_not() {
+    let h = Harness::shadow(false);
+    let start = now();
+    picked_hd(&h, start).await;
+    let first = h.shadowed().await[0]["job_id"].clone();
+
+    h.feed(&[PICK], start + 30 * MINUTE).await;
+    let shadowed = h.shadowed().await;
+    let [_, better] = shadowed.as_slice() else {
+        panic!("{shadowed:?}");
+    };
+    assert_eq!(better["release_name"], PICK);
+    assert_eq!(better["replaces"], HD);
+    assert_eq!(better["job_id"], first, "the same Job");
+    assert_eq!(better["level_name"], "level 1, 2160p");
+    assert_eq!(better["quality"]["resolution"], "2160p");
+    let job = h.only_job().await;
+    assert_eq!(job["job"]["release_name"], PICK, "{job}");
+    assert_eq!(job["job"]["stage"], "fetch");
+
+    h.feed(&["Dune.2021.1080p.WEB-DL-OTHER"], start + 45 * MINUTE)
+        .await;
+    for round in 0..5 {
+        h.run(start + HOUR + round * MINUTE).await;
+    }
+    assert_eq!(h.shadowed().await.len(), 2, "a worse one is not recorded");
+    assert_eq!(h.only_job().await["job"]["release_name"], PICK);
+    assert_eq!(h.fetched(), Vec::<String>::new());
+    assert_eq!(h.added(), Vec::<String>::new());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_file_on_disk_ends_the_wait_and_a_later_upgrade_is_a_pick() {
+    let h = Harness::shadow(false);
+    let start = now();
+    let want_id = picked_hd(&h, start).await;
+    let first = h.shadowed().await[0]["job_id"].clone();
+
+    h.placed_by_arr(&[FILM_HD.into()], 2).await;
+    h.run(start + 20 * MINUTE).await;
+    let job = h.only_job().await;
+    assert_eq!(job["job"]["state"], "cancelled", "{job}");
+    let steps = job["steps"].as_array().unwrap();
+    assert!(
+        steps
+            .iter()
+            .any(|step| step["step"] == "shadow" && step["reason"] == "on disk"),
+        "{steps:?}"
+    );
+    let got = h.call("want_get", json!({ "want_id": want_id })).await;
+    assert_ne!(got["want"]["state"], "shadowed", "{got}");
+    assert_eq!(got["want"]["progress"]["shadowed"], 0);
+    assert_eq!(got["want"]["progress"]["available"], 1);
+
+    h.feed(&[PICK], start + 30 * MINUTE).await;
+    let shadowed = h.shadowed().await;
+    let [_, upgrade] = shadowed.as_slice() else {
+        panic!("{shadowed:?}");
+    };
+    assert_eq!(upgrade["release_name"], PICK);
+    assert_ne!(upgrade["job_id"], first, "a Job of its own");
+    assert_eq!(upgrade["replaces"], Value::Null);
+    assert_eq!(h.fetched(), Vec::<String>::new());
+}
+
+/// The file was there at the pick: only one that appears since ends the wait.
+#[tokio::test(start_paused = true)]
+async fn an_upgrade_pick_waits_beside_the_file_it_would_replace() {
+    let h = Harness::shadow(false);
+    h.matched_film("Dune", 2021, "uhd", PartState::Missing, None)
+        .await;
+    h.placed_by_arr(&[FILM_HD.into()], 2).await;
+    let start = now();
+    h.run(start).await;
+    h.feed(&[PICK], start + 15 * MINUTE).await;
+    assert_eq!(h.shadowed().await.len(), 1);
+    for round in 0..5 {
+        h.run(start + HOUR + round * MINUTE).await;
+    }
+    let job = h.only_job().await;
+    assert_eq!(job["job"]["state"], "running", "{job}");
+
+    h.placed_by_arr(&["Dune (2021)/Dune (2021) [WEBDL-2160p].mkv".into()], 3)
+        .await;
+    h.run(start + 2 * HOUR).await;
+    assert_eq!(h.only_job().await["job"]["state"], "cancelled");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_season_pick_waits_for_the_episodes_still_without_a_file() {
+    let h = Harness::shadow(false);
+    let episodes: Vec<(u32, u32)> = (1..=10).map(|number| (1, number)).collect();
+    let want = h
+        .matched_show("Quiet Harbour", 2025, "uhd", &episodes, Some(60))
+        .await;
+    let start = now();
+    h.run(start).await;
+    h.feed(
+        &["Quiet.Harbour.S01.1080p.WEB-DL-GROUP"],
+        start + 15 * MINUTE,
+    )
+    .await;
+    let shadowed = h.shadowed().await;
+    let [pick] = shadowed.as_slice() else {
+        panic!("{shadowed:?}");
+    };
+    assert_eq!(pick["parts"].as_array().unwrap().len(), 10);
+
+    let file = |number: u32| {
+        format!("Quiet Harbour (2025)/Season 01/Quiet Harbour - S01E{number:02} [WEBDL-1080p].mkv")
+    };
+    h.placed_by_arr(&(1..=4).map(file).collect::<Vec<_>>(), 2)
+        .await;
+    h.run(start + 20 * MINUTE).await;
+    let job = h.only_job().await;
+    assert_eq!(job["job"]["state"], "running", "{job}");
+    assert_eq!(job["job"]["stage"], "fetch");
+    let got = h.call("want_get", json!({ "want_id": want.id })).await;
+    assert_eq!(got["want"]["progress"]["shadowed"], 6, "{got}");
+    assert_eq!(got["want"]["progress"]["available"], 4);
+
+    h.placed_by_arr(&(5..=10).map(file).collect::<Vec<_>>(), 2)
+        .await;
+    h.run(start + 30 * MINUTE).await;
+    assert_eq!(h.only_job().await["job"]["state"], "cancelled");
+    assert_eq!(h.fetched(), Vec::<String>::new());
 }

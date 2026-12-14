@@ -165,10 +165,10 @@ A pull request that changes a behaviour edits its statement here. Under each sta
 - **5.9** After files are placed or deleted, Jellyfin is told which folders changed, so it rescans only those; if it cannot be reached it is told later.
   - Tests: `a_failure_keeps_the_changes_and_waits_longer_each_time`
   - Waits on #456: the rest
-- **5.10** In Shadow, Bowerbird chooses a release exactly as it would otherwise and records the pick, but fetches nothing from the indexer and adds nothing to qBittorrent: the request reads Shadowed, the pick is recorded once, and nothing else is searched for it; a held file stays. Started again in Active, it drops each pick and chooses afresh, then downloads.
-  - Tests: `a_feed_pick_is_recorded_once_and_nothing_is_fetched_or_added`; `an_upgrade_pick_is_recorded_and_the_held_file_stays`; `a_restart_in_active_decides_afresh_and_adds`; `a_shadow_pick_is_not_asked_about_as_still_wanted`; `a_pack_counts_a_shadow_pick_elsewhere_as_found`
+- **5.10** In Shadow, Bowerbird chooses a release exactly as it would otherwise and records the pick, but fetches nothing from the indexer and adds nothing to qBittorrent: the request reads Shadowed, the pick is recorded once, and nothing else is searched for it; a held file stays. A better release found later is recorded as a new pick in its place. Once a new file is on disk for everything the pick was for, the pick is dropped and the film or show is treated like any other with that file, upgrades included. Started again in Active, it drops each pick and chooses afresh, then downloads.
+  - Tests: `a_feed_pick_is_recorded_once_and_nothing_is_fetched_or_added`; `an_upgrade_pick_is_recorded_and_the_held_file_stays`; `a_restart_in_active_decides_afresh_and_adds`; `a_shadow_pick_is_not_asked_about_as_still_wanted`; `a_pack_counts_a_shadow_pick_elsewhere_as_found`; `a_better_release_is_a_new_pick_and_a_worse_one_is_not`; `a_file_on_disk_ends_the_wait_and_a_later_upgrade_is_a_pick`; `an_upgrade_pick_waits_beside_the_file_it_would_replace`; `a_season_pick_waits_for_the_episodes_still_without_a_file`
   - Code: the Fetch arm of `Engine::advance` (`bowerbird-engine/src/engine.rs`)
-  - Mutated: the Fetch arm's Shadow check made false; a Shadow pick counted as still searched
+  - Mutated: the Fetch arm's Shadow check made false; a Shadow pick counted as still searched; an alternative taken without the upgrade check; the file there at the pick counted as new
 
 ## 6. When things come out
 
