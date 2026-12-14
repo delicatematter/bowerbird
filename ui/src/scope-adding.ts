@@ -17,10 +17,13 @@ export function showClick(
   scope: Scope,
   seasons: { season: number | null }[],
   target: { season: number; number?: number },
-): { operation: "want_add" | "want_rescope"; scope: Scope } {
+): SeasonClick {
   if (target.number !== undefined) return { operation: "want_add", scope: asked(target) };
-  const numbers = seasons.flatMap((group) => (group.season == null ? [] : [group.season]));
-  return seasonClick(scope, target.season, numbers);
+  return seasonClick(
+    scope,
+    target.season,
+    seasons.map((group) => group.season),
+  );
 }
 
 /**
@@ -61,24 +64,64 @@ export function asked(target: { season: number; number?: number }): Scope {
   return { future: false, selection };
 }
 
-/**
- * The call a click on a show's season makes on its Want: on widens through want_add, off
- * narrows through want_rescope, which sets the Scope exactly, so it lists every other season
- * of `seasons` still in it.
- */
-export function seasonClick(
-  scope: Scope,
-  season: number,
-  seasons: number[],
-): { operation: "want_add" | "want_rescope"; scope: Scope } {
-  if (!seasonInScope(scope, season)) return { operation: "want_add", scope: asked({ season }) };
+/** The Scope choosing these seasons and Parts; a chosen Selection keeps its `seasonless`. */
+export function chosenAs(scope: Scope, seasons: number[], parts: PartNumber[]): Scope {
+  const chosen = scope.selection === "all" ? {} : scope.selection;
+  return { ...scope, selection: { ...chosen, seasons, parts } };
+}
+
+/** A chosen Scope with one episode ticked on or off in the picker. */
+export function episodeToggled(scope: Scope, episode: PartNumber, on: boolean): Scope {
+  if (scope.selection === "all") return scope;
+  const { seasons, parts } = scope.selection;
+  const others = parts.filter((p) => !(p.season === episode.season && p.number === episode.number));
+  return chosenAs(scope, seasons, on ? [...others, { season: episode.season, number: episode.number }] : others);
+}
+
+/** What a click on a show's season Switch does to its Want. */
+export type SeasonClick = { operation: "want_add" | "want_rescope"; scope: Scope } | { operation: "want_cancel" };
+
+/** The server's `Scope::is_empty`: narrowed to nothing, the Want reads Cancelled. */
+export function scopeIsEmpty(scope: Scope): boolean {
   const selection = scope.selection;
-  const kept =
-    selection === "all"
-      ? seasons.filter((n) => n !== season && seasonInScope(scope, n))
-      : selection.seasons.filter((n) => n !== season);
-  const parts = selection === "all" ? [] : selection.parts.filter((part) => part.season !== season);
-  return { operation: "want_rescope", scope: { ...scope, selection: { seasons: kept, parts } } };
+  return (
+    !scope.future &&
+    selection !== "all" &&
+    selection.seasons.length === 0 &&
+    selection.parts.length === 0 &&
+    !selection.seasonless
+  );
+}
+
+/**
+ * The call a click on a show's season makes on its Want. New episodes come to the newest
+ * season, so turning it off turns `future` off. `seasons`: the show's season groups, null the
+ * seasonless one.
+ */
+export function seasonClick(scope: Scope, season: number, seasons: (number | null)[]): SeasonClick {
+  if (!seasonInScope(scope, season)) return { operation: "want_add", scope: asked({ season }) };
+  const numbered = seasons.filter((n): n is number => n != null);
+  const selection = scope.selection;
+  let narrowed: Scope["selection"];
+  if (selection !== "all") {
+    narrowed = {
+      ...selection,
+      seasons: selection.seasons.filter((n) => n !== season),
+      parts: selection.parts.filter((part) => part.season !== season),
+    };
+  } else if (season === 0) {
+    narrowed = "all";
+  } else {
+    const seasonless = seasons.includes(null) ? { seasonless: true } : {};
+    narrowed = { seasons: numbered.filter((n) => n !== season && seasonInScope(scope, n)), parts: [], ...seasonless };
+  }
+  const next: Scope = {
+    ...scope,
+    selection: narrowed,
+    future: scope.future && (season === 0 || (numbered.length > 0 && season !== Math.max(...numbered))),
+    ...(season === 0 ? { specials: false } : {}),
+  };
+  return scopeIsEmpty(next) ? { operation: "want_cancel" } : { operation: "want_rescope", scope: next };
 }
 
 /**

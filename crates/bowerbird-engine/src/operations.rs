@@ -1722,6 +1722,7 @@ mod tests {
             selection: Selection::Chosen {
                 seasons: [1].into(),
                 parts: [at(0, 1), at(0, 4)].into(),
+                seasonless: false,
             },
             future: false,
             specials: false,

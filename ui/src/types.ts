@@ -83,11 +83,13 @@ export type Change = {
 
 export type Chosen = {
   parts: PartNumber[];
+  seasonless?: boolean;
   seasons: number[];
 };
 
 export type ChosenInput = {
   parts?: PartNumber[];
+  seasonless?: boolean;
   seasons?: number[];
 };
 
@@ -2267,8 +2269,9 @@ export type SeedRule = {
 };
 
 /**
- * `"all"`, or `{"seasons": [2, 3], "parts": [{"season": 1, "number": 4}]}`. Seasons and
- * Parts combine; an empty choice with `future` on is "future only".
+ * `"all"`, or `{"seasons": [2, 3], "parts": [{"season": 1, "number": 4}], "seasonless": true}`.
+ * Seasons, Parts and seasonless Parts combine; an empty choice with `future` on is "future
+ * only".
  */
 export type Selection = AllWord | Chosen;
 

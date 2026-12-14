@@ -439,10 +439,11 @@ export function scopeLabel(scope: Scope, kind: Kind): string {
   if (!isShow(kind)) return "";
   const future = scope.future ? ", and new episodes" : "";
   if (scope.selection === "all") return `Every episode${future}`;
-  const { seasons, parts } = scope.selection;
+  const { seasons, parts, seasonless } = scope.selection;
   const pieces = [
     ...seasons.map((s) => seasonLabel(s)),
     ...parts.map((p) => episodeCode(p.season, p.number)),
+    ...(seasonless ? ["Episodes with no season"] : []),
   ];
   if (pieces.length === 0) return scope.future ? "New episodes only" : "Nothing";
   return pieces.join(", ") + future;

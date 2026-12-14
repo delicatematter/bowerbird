@@ -146,6 +146,8 @@ export function TitlePage(props: { titleId: string; onTab: (lit: LitTab) => void
   const wantable = !title.needs_pick && (tmdb_id != null || tvdb_id != null || imdb_id != null);
   const wantedSeason = (group: TitleSeason) => !!want && group.season != null && seasonInScope(want.scope, group.season);
   const askable = wantable && asks(want);
+  const cancels = (group: TitleSeason) =>
+    !asks(want) && group.season != null && showClick(want.scope, seasons, { season: group.season }).operation === "want_cancel";
   // Asking opens the dialog for a Profile; an open Want's own stands.
   const onWant = wantable
     ? (target: { season: number; number?: number }) => {
@@ -154,9 +156,14 @@ export function TitlePage(props: { titleId: string; onTab: (lit: LitTab) => void
           return undefined;
         }
         const click = showClick(want.scope, seasons, target);
-        return click.operation === "want_add"
-          ? addWant(pick, undefined, click.scope)
-          : call<WantRescopeOutput>("want_rescope", { want_id: want.id, scope: click.scope });
+        switch (click.operation) {
+          case "want_add":
+            return addWant(pick, undefined, click.scope);
+          case "want_rescope":
+            return call<WantRescopeOutput>("want_rescope", { want_id: want.id, scope: click.scope });
+          case "want_cancel":
+            return call<Want>("want_cancel", { want_id: want.id });
+        }
       }
     : undefined;
   const ordered = newestFirst(seasons);
@@ -294,6 +301,7 @@ export function TitlePage(props: { titleId: string; onTab: (lit: LitTab) => void
                   upgrades={upgrades}
                   open={group === opened}
                   wanted={wantedSeason(group)}
+                  cancels={cancels(group)}
                   onWant={onWant}
                 />
               ))}
@@ -310,6 +318,7 @@ export function TitlePage(props: { titleId: string; onTab: (lit: LitTab) => void
                     upgrades={upgrades}
                     open={false}
                     wanted={wantedSeason(group)}
+                    cancels={cancels(group)}
                     onWant={onWant}
                   />
                 ))}
@@ -877,10 +886,11 @@ function Season(
     group: TitleSeason;
     open: boolean;
     wanted: boolean;
+    cancels: boolean;
     onWant?: (target: { season: number; number?: number }) => Asked;
   },
 ) {
-  const { titleId, group, open, wanted, onWant, ...episodes } = props;
+  const { titleId, group, open, wanted, cancels, onWant, ...episodes } = props;
   const [opened, setOpened] = useState(open);
   const parts = group.parts;
   const count = (state: PartState) => parts?.filter((part) => part.state === state).length ?? 0;
@@ -891,7 +901,9 @@ function Season(
     <details className="season" open={open} onToggle={(event) => setOpened(event.currentTarget.open)}>
       <summary>
         <h2>{seasonLabel(season)}</h2>
-        {want && <SeasonSwitch label={`Want ${seasonLabel(season)}`} on={wanted} onClick={() => want()} />}
+        {want && (
+          <SeasonSwitch label={`Want ${seasonLabel(season)}`} on={wanted} cancels={cancels} onClick={() => want()} />
+        )}
         <span className="count">
           {seasonWords(group)}
           {group.bytes > 0 && ` · ${sizeLabel(group.bytes)}`}
@@ -924,26 +936,39 @@ function Season(
 
 /**
  * Whether the Want takes a season whole. Shows the click at once and the server's value once
- * it answers; a click that only opens the Add dialog changes nothing yet.
+ * it answers; a click that only opens the Add dialog changes nothing yet. Off that `cancels`
+ * the Want asks first, as the Want page's Cancel does.
  */
-function SeasonSwitch({ label, on, onClick }: { label: string; on: boolean; onClick: () => Asked }) {
+function SeasonSwitch(props: { label: string; on: boolean; cancels: boolean; onClick: () => Asked }) {
+  const { label, on, cancels, onClick } = props;
   const action = useAction();
+  const confirm = useConfirm();
   const [clicked, setClicked] = useState<boolean>();
   useEffect(() => setClicked(undefined), [on, action.error]);
+  const click = (next: boolean) => {
+    const asking = onClick();
+    if (!asking) return;
+    setClicked(next);
+    action.run(() => asking, confirm.done);
+  };
   return (
     // Inside <summary>, a click would also fold the season.
     <span className="season-want" onClick={(event) => event.preventDefault()}>
-      <Switch
-        on={clicked ?? on}
-        label={label}
-        disabled={action.pending}
-        onChange={(next) => {
-          const asking = onClick();
-          if (!asking) return;
-          setClicked(next);
-          action.run(() => asking);
-        }}
-      />
+      {confirm.asking ? (
+        <Confirm as="span" back="Keep want" busy={action.pending} onBack={confirm.back}>
+          <button type="button" className="danger" disabled={action.pending} onClick={() => click(false)}>
+            Cancel want, keep files
+          </button>
+        </Confirm>
+      ) : (
+        <Switch
+          ref={confirm.opener}
+          on={clicked ?? on}
+          label={label}
+          disabled={action.pending}
+          onChange={(next) => (cancels && !next ? confirm.ask(true) : click(next))}
+        />
+      )}
       {action.error && <ErrorBox error={action.error} />}
     </span>
   );

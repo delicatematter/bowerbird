@@ -4429,6 +4429,7 @@ mod tests {
                         season: 1,
                         number: 1
                     }]),
+                    seasonless: false,
                 },
                 future: true,
                 specials: false,

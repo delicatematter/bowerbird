@@ -1,5 +1,5 @@
 // The Scope picker, shared by adding a Want and changing one on the show page.
-import { inScope } from "./scope-adding";
+import { chosenAs, episodeToggled, inScope } from "./scope-adding";
 import { Switch } from "./switch";
 import type { Part, PartNumber, Scope } from "./types";
 import { PART_STATE_LABEL, countOf, episodeCode, pad, seasonLabel, specialsLast } from "./words";
@@ -39,8 +39,7 @@ export function ScopePicker(props: {
   const seasons = bySeason(episodes);
   const chosen = scope.selection === "all" ? undefined : scope.selection;
 
-  const choose = (seasonNumbers: number[], parts: PartNumber[]) =>
-    onChange({ ...scope, selection: { seasons: seasonNumbers, parts } });
+  const choose = (seasonNumbers: number[], parts: PartNumber[]) => onChange(chosenAs(scope, seasonNumbers, parts));
 
   const toggleSeason = (season: Season, on: boolean) => {
     if (!chosen) return;
@@ -52,9 +51,7 @@ export function ScopePicker(props: {
   };
 
   const toggleEpisode = (episode: Episode, on: boolean) => {
-    if (!chosen) return;
-    const others = chosen.parts.filter((p) => !(p.season === episode.season && p.number === episode.number));
-    choose(chosen.seasons, on ? [...others, { season: episode.season, number: episode.number }] : others);
+    if (chosen) onChange(episodeToggled(scope, episode, on));
   };
 
   return (

@@ -97,7 +97,11 @@ impl ShowMonitoring {
             };
         }
         Scope {
-            selection: Selection::Chosen { seasons, parts },
+            selection: Selection::Chosen {
+                seasons,
+                parts,
+                seasonless: false,
+            },
             future: self.follow,
             specials: false,
         }
@@ -131,6 +135,7 @@ mod tests {
                     .iter()
                     .map(|&(season, number)| PartNumber { season, number })
                     .collect(),
+                seasonless: false,
             },
             future,
             specials: false,

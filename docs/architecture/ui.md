@@ -210,6 +210,12 @@ This says what a page shows. How to word it: [writing.md](../conventions/writing
 **Because:** `want_add` widens to the union and keeps the Want's Profile, so a click needs no dialog. Only a show with no Want, or a cancelled one, still opens it, for the Profile: asking again may mean another Profile. `title_get`'s Want lacks the last search and the refusals, and its state misses No Indexer and No place (#1198).
 **Revisit if:** #1198 serves the full Want from `title_get`: drop the `want_get` read.
 
+### A season's switch off takes out that season and nothing else
+**Chose:** off keeps an `all` Want's seasonless Parts through `seasonless`, and on the newest season turns `future` off. `seasonless` also takes seasonless Parts announced later, which `all` with `future` off did not: a slight widening.
+**Over:** a Switch that stays on while new episodes are on; a Scope that excludes a season.
+**Because:** a Switch reads what is true: with `future` on, a switched-off newest season would still take its later episodes. "Get new episodes" turns off beside it, so the page shows the change. Excluding a season would be a new Scope form for every reader.
+**Revisit if:** people turn off the newest season only to skip its known episodes and keep the next season.
+
 ### Adding opens a dialog preselecting the New Want Profile
 **Chose:** a search result Bowerbird neither holds nor wants opens a dialog: Profile, for a show its Kind and episodes, the Media path when there are several; Enter adds, Escape cancels. The Profile is the user's New Want Profile, read from `profile_list`; on a Title that has a Profile, that one.
 **Over:** adding in one click with the default Profile and an expander for the rest; the Title page's dialog starting on the New Want Profile too.

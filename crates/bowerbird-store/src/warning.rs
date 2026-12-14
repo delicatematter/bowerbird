@@ -782,6 +782,7 @@ fn want_again(
         Selection::Chosen {
             seasons: BTreeSet::new(),
             parts,
+            seasonless: false,
         }
     } else {
         Selection::All

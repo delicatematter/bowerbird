@@ -175,8 +175,9 @@ impl Default for Scope {
     }
 }
 
-/// `"all"`, or `{"seasons": [2, 3], "parts": [{"season": 1, "number": 4}]}`. Seasons and
-/// Parts combine; an empty choice with `future` on is "future only".
+/// `"all"`, or `{"seasons": [2, 3], "parts": [{"season": 1, "number": 4}], "seasonless": true}`.
+/// Seasons, Parts and seasonless Parts combine; an empty choice with `future` on is "future
+/// only".
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(from = "SelectionText", into = "SelectionText")]
 pub enum Selection {
@@ -187,6 +188,8 @@ pub enum Selection {
         /// Every Part of these seasons, also ones announced later.
         seasons: BTreeSet<u32>,
         parts: BTreeSet<PartNumber>,
+        /// Every Part with no season, also ones announced later.
+        seasonless: bool,
     },
 }
 
@@ -211,13 +214,23 @@ struct Chosen {
     seasons: BTreeSet<u32>,
     #[serde(default)]
     parts: BTreeSet<PartNumber>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    seasonless: bool,
 }
 
 impl From<SelectionText> for Selection {
     fn from(text: SelectionText) -> Self {
         match text {
             SelectionText::All(AllWord::All) => Self::All,
-            SelectionText::Chosen(Chosen { seasons, parts }) => Self::Chosen { seasons, parts },
+            SelectionText::Chosen(Chosen {
+                seasons,
+                parts,
+                seasonless,
+            }) => Self::Chosen {
+                seasons,
+                parts,
+                seasonless,
+            },
         }
     }
 }
@@ -226,7 +239,15 @@ impl From<Selection> for SelectionText {
     fn from(selection: Selection) -> Self {
         match selection {
             Selection::All => Self::All(AllWord::All),
-            Selection::Chosen { seasons, parts } => Self::Chosen(Chosen { seasons, parts }),
+            Selection::Chosen {
+                seasons,
+                parts,
+                seasonless,
+            } => Self::Chosen(Chosen {
+                seasons,
+                parts,
+                seasonless,
+            }),
         }
     }
 }
@@ -265,12 +286,19 @@ impl Scope {
         let in_whole = self.specials || part.season != Some(0);
         let selected = match &self.selection {
             Selection::All => in_whole && announced == Announced::Before,
-            Selection::Chosen { seasons, parts } => part.season.is_some_and(|season| {
-                seasons.contains(&season)
-                    || part
-                        .number
-                        .is_some_and(|number| parts.contains(&PartNumber { season, number }))
-            }),
+            Selection::Chosen {
+                seasons,
+                parts,
+                seasonless,
+            } => match part.season {
+                None => *seasonless,
+                Some(season) => {
+                    seasons.contains(&season)
+                        || part
+                            .number
+                            .is_some_and(|number| parts.contains(&PartNumber { season, number }))
+                }
+            },
         };
         selected || (in_whole && self.future && announced == Announced::Later)
     }
@@ -301,8 +329,8 @@ impl Scope {
     /// Narrowed to nothing: the Want is cancelled.
     pub fn is_empty(&self) -> bool {
         !self.future
-            && matches!(&self.selection, Selection::Chosen { seasons, parts }
-                if seasons.is_empty() && parts.is_empty())
+            && matches!(&self.selection, Selection::Chosen { seasons, parts, seasonless }
+                if seasons.is_empty() && parts.is_empty() && !seasonless)
     }
 
     /// The Scope a cancelled Want has.
@@ -311,6 +339,7 @@ impl Scope {
             selection: Selection::Chosen {
                 seasons: BTreeSet::new(),
                 parts: BTreeSet::new(),
+                seasonless: false,
             },
             future: false,
             specials: false,
@@ -323,19 +352,25 @@ impl Scope {
         let selection = match (&self.selection, &asked.selection) {
             (Selection::All, _) | (_, Selection::All) => Selection::All,
             (
-                Selection::Chosen { seasons, parts },
+                Selection::Chosen {
+                    seasons,
+                    parts,
+                    seasonless,
+                },
                 Selection::Chosen {
                     seasons: more_seasons,
                     parts: more_parts,
+                    seasonless: more_seasonless,
                 },
             ) => Selection::Chosen {
                 seasons: seasons.union(more_seasons).copied().collect(),
                 parts: parts.union(more_parts).copied().collect(),
+                seasonless: *seasonless || *more_seasonless,
             },
         };
         let special = |scope: &Scope| match &scope.selection {
             Selection::All => false,
-            Selection::Chosen { seasons, parts } => {
+            Selection::Chosen { seasons, parts, .. } => {
                 seasons.contains(&0) || parts.iter().any(|part| part.season == 0)
             }
         };
@@ -351,16 +386,24 @@ impl Scope {
 
     /// Nothing more can come into it, given the show's `status` (unknown counts as running)
     /// and the Parts the source lists. A chosen season closes once the show has ended or a
-    /// later season is listed, dated or not; season 0 only when the show ends, since
-    /// specials come at any time. A film's `future` is off, so it is always closed.
+    /// later season is listed, dated or not; season 0 and seasonless Parts only when the show
+    /// ends, since those come at any time. A film's `future` is off, so it is always closed.
     pub fn closed(&self, status: Option<ShowStatus>, parts: &[Part]) -> bool {
         let ended = status == Some(ShowStatus::Ended);
         if self.future {
             return ended;
         }
-        let Selection::Chosen { seasons, .. } = &self.selection else {
+        let Selection::Chosen {
+            seasons,
+            seasonless,
+            ..
+        } = &self.selection
+        else {
             return true;
         };
+        if *seasonless && !ended {
+            return false;
+        }
         let last = parts.iter().filter_map(|part| part.season).max();
         seasons
             .iter()
@@ -1196,6 +1239,7 @@ mod tests {
                     .iter()
                     .map(|&(season, number)| PartNumber { season, number })
                     .collect(),
+                seasonless: false,
             },
             future,
             specials: false,
@@ -1249,6 +1293,40 @@ mod tests {
         ] {
             assert!(serde_json::from_str::<Scope>(bad).is_err(), "{bad} parsed");
         }
+    }
+
+    #[test]
+    fn seasonless_parts_join_a_chosen_scope_only_when_it_names_them() {
+        let loose = Part {
+            number: Some(7),
+            ..film(Missing)
+        };
+        let seasons = chosen(&[1], &[], false);
+        let mut with = seasons.clone();
+        if let Selection::Chosen { seasonless, .. } = &mut with.selection {
+            *seasonless = true;
+        }
+        assert!(!seasons.includes(&loose, Before));
+        assert!(with.includes(&loose, Before) && with.includes(&loose, Later));
+        assert!(Scope::default().includes(&loose, Before));
+        assert_eq!(seasons.widened(&with), with);
+
+        let only = scope(r#"{"selection": {"seasonless": true}, "future": false}"#);
+        assert!(!only.is_empty(), "seasonless Parts alone are not a cancel");
+
+        let later_season = [ep(1, 1, Available).part, ep(3, 1, Missing).part];
+        assert!(seasons.closed(RUNNING, &later_season));
+        assert!(
+            !with.closed(RUNNING, &later_season),
+            "more may come with no season"
+        );
+        assert!(!only.closed(RUNNING, &later_season));
+        assert!(with.closed(ENDED, &later_season));
+        assert_eq!(
+            serde_json::to_value(&seasons).unwrap()["selection"],
+            serde_json::json!({"seasons": [1], "parts": []}),
+            "stored Scopes without it keep their shape"
+        );
     }
 
     #[test]

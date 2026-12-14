@@ -81,6 +81,7 @@ async fn a_season_of_an_anime_is_found_by_name_and_placed_by_absolute_number() {
         selection: Selection::Chosen {
             seasons: [2].into_iter().collect(),
             parts: std::iter::empty::<PartNumber>().collect(),
+            seasonless: false,
         },
         future: false,
         specials: false,

@@ -696,6 +696,7 @@ mod tests {
             selection: Selection::Chosen {
                 seasons: seasons.iter().copied().collect(),
                 parts: BTreeSet::new(),
+                seasonless: false,
             },
             future: true,
             specials: false,
@@ -719,7 +720,7 @@ mod tests {
 
         // The Nightly Example: 5 of season 2's 8 episodes, chosen one by one.
         let nightly = monitoring(189).scope(&BTreeSet::new());
-        let Selection::Chosen { seasons, parts } = &nightly.selection else {
+        let Selection::Chosen { seasons, parts, .. } = &nightly.selection else {
             panic!("{nightly:?}");
         };
         assert!(seasons.is_empty());
@@ -738,7 +739,7 @@ mod tests {
         // Its files outside every Media path: only those four are asked for.
         let files = shows[&238].files.iter();
         let outside = files.flat_map(|f| f.episodes.iter().copied()).collect();
-        let Selection::Chosen { seasons, parts } = lie.scope(&outside).selection else {
+        let Selection::Chosen { seasons, parts, .. } = lie.scope(&outside).selection else {
             panic!("chosen by episode");
         };
         assert!(seasons.is_empty());

@@ -21,6 +21,7 @@ import {
   revisionWord,
   seasonWords,
   scanNews,
+  scopeLabel,
   scriptSavedWords,
   seasonsLabel,
   shortTimeLabel,
@@ -151,6 +152,13 @@ test("a missing Want's line says what its last search saw, and how many were ref
   assert.deepEqual(got, { words: ["2 missing", "searched 09:12", "14 seen, none fit"], refused: 3 });
   assert.deepEqual(line("missing", { missed: [{ releases: 0 } as Missed] }).words, ["none seen"]);
   assert.equal(line("downloading", { refusals: 3 }).refused, 0, "only while nothing runs for it");
+});
+
+test("a Scope's line names the seasonless Parts it takes", () => {
+  const only = { selection: { seasons: [], parts: [], seasonless: true }, future: false };
+  assert.equal(scopeLabel(only, "show"), "Episodes with no season");
+  const two = { selection: { seasons: [2], parts: [], seasonless: true }, future: false };
+  assert.equal(scopeLabel(two, "show"), "Season 2, Episodes with no season");
 });
 
 test("seasons newest first, an unnumbered group after them, Specials last", () => {

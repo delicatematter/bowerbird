@@ -1122,6 +1122,7 @@ fn refresh_in(
         selection: Selection::Chosen {
             seasons: BTreeSet::new(),
             parts: BTreeSet::new(),
+            seasonless: false,
         },
         future: false,
         specials: false,
@@ -1480,6 +1481,7 @@ pub(crate) fn held_scope(kind: Kind, held: &[Part], future: bool) -> Scope {
         selection: Selection::Chosen {
             seasons: BTreeSet::new(),
             parts: held.iter().filter_map(number).collect(),
+            seasonless: false,
         },
         future,
         specials: false,
@@ -2375,7 +2377,8 @@ macro_rules! open_want {
         "(json_extract(want.body, '$.done_at') IS NULL
          AND NOT (coalesce(json_extract(want.body, '$.future'), 0) = 0
              AND coalesce(json_array_length(want.body, '$.selection.seasons'), 1) = 0
-             AND coalesce(json_array_length(want.body, '$.selection.parts'), 1) = 0))"
+             AND coalesce(json_array_length(want.body, '$.selection.parts'), 1) = 0
+             AND coalesce(json_extract(want.body, '$.selection.seasonless'), 0) = 0))"
     };
 }
 pub(crate) use open_want;
@@ -4454,6 +4457,7 @@ mod tests {
                     .iter()
                     .map(|&(season, number)| PartNumber { season, number })
                     .collect(),
+                seasonless: false,
             },
             future,
             specials: false,
@@ -6199,6 +6203,54 @@ mod tests {
                 ],
                 "a Want done: what has a file is available"
             );
+            Ok(())
+        })
+        .await;
+    }
+
+    /// #1203: a season Switch off on an `all` Want keeps the seasonless Parts, which only
+    /// `seasonless` can name; a Scope of only them is open, not cancelled.
+    #[tokio::test]
+    async fn a_scope_of_only_seasonless_parts_stays_open() {
+        with_store(|connection| {
+            let bus = EventBus::default();
+            let want = add(connection, &bus, show(Scope::default()), "local")?;
+            let want = match_title(
+                connection,
+                &bus,
+                &want.id,
+                &show_metadata(),
+                None,
+                TODAY,
+                None,
+            )?;
+            let title = want.title.id;
+            let loose = bare_part(format!("part_{:017}", 99), title.to_string());
+            write_part(connection, &PartRecord::new(loose))?;
+            let only = Scope {
+                selection: Selection::Chosen {
+                    seasons: BTreeSet::new(),
+                    parts: BTreeSet::new(),
+                    seasonless: true,
+                },
+                future: false,
+                specials: false,
+            };
+            rescope(
+                connection,
+                &bus,
+                &want.id,
+                only,
+                TODAY,
+                Commit::Apply,
+                "local",
+            )?;
+            for part in parts(connection, &title)? {
+                let kept = part.season.is_none();
+                assert_eq!(part.state == PartState::Missing, kept, "{part:?}");
+            }
+            assert!(is_open(connection, &title)?);
+            assert_ne!(get(connection, &want.id)?.state, WantState::Cancelled);
             Ok(())
         })
         .await;
