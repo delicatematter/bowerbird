@@ -1280,6 +1280,11 @@ export type MediaPathScan = {
   /** Files already recorded by an earlier scan or placement. */
   known: number;
   /**
+   * Recorded files found at another path, here or in another Media path: each record
+   * moved with its file, keeping its Title, Part and quality.
+   */
+  moved: number;
+  /**
    * Why this Media path was not scanned, changing nothing in it. The other Media paths are
    * scanned regardless.
    */

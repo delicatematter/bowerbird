@@ -79,7 +79,7 @@ pub(crate) fn names_another(
 }
 
 /// Every way a file's name may give `part`.
-fn numberings(part: &Part) -> Vec<FileNumbering> {
+pub(crate) fn numberings(part: &Part) -> Vec<FileNumbering> {
     let numbered = (part.season.zip(part.number))
         .map(|(season, number)| FileNumbering::Numbered(PartNumber { season, number }));
     let aired = part.release_dates.air.clone().map(FileNumbering::Aired);

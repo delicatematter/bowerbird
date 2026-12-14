@@ -1,0 +1,484 @@
+//! #1220: a file a tidy script moved or renamed keeps its record (#1219, cases a to e, g
+//! and h). A placed and an adopted film and episode, real Matroska headers read by
+//! `HeaderReader`, placed by `FilePlacer` and scanned in two temp Media paths.
+#![allow(
+    clippy::unwrap_used,
+    reason = "test helpers, outside #[test] functions"
+)]
+#![allow(
+    clippy::disallowed_methods,
+    reason = "tests lay out, move and delete their own Library files"
+)]
+
+mod common;
+
+use std::collections::BTreeMap;
+use std::path::Path;
+use std::sync::Arc;
+
+use bowerbird_core::fake::FakeFeed;
+use bowerbird_core::id::{IndexerId, MediaPathId, TitleId};
+use bowerbird_core::plugin::{ClientDownloadId, DownloadFile, IndexerProtocol};
+use bowerbird_core::{PartState, Release, WarningKind};
+use bowerbird_engine::{Engine, Indexers, Plugins};
+use bowerbird_library::{LibraryConfig, LibraryScanOutput, MediaPathScan, OwnFolders};
+use bowerbird_placer::FilePlacer;
+use common::World;
+use serde_json::json;
+use tokio::sync::watch;
+
+const SAMPLE: &[u8] = include_bytes!("fixtures/synthetic/sample-1m30s-1920x1080.mkv");
+
+const PLACED_FILM: &str = "Arrow.Lake.2019.1080p.WEB-DL.DDP5.1.H.265-GROUP";
+const PLACED_EPISODE: &str = "Glass.Harbour.S01E01.1080p.WEB-DL.DDP5.1.H.265-GROUP";
+const ADOPTED_FILM: &str = "Brass Kite (2011)/Brass.Kite.2011.720p.BluRay.x264-OLD.mkv";
+const ADOPTED_EPISODE: &str = "Copper Fields/Season 01/Copper.Fields.S01E01.720p.HDTV.x264-OLD.mkv";
+/// Never moved: a Media path left empty is refused, whatever moved out of it.
+const STAYS: &str = "Dim Lantern (2001)/Dim.Lantern.2001.720p.BluRay.x264-OLD.mkv";
+
+/// The sample running `minutes`, 1920x1080, `padding` bytes longer: each file its own size.
+fn video(minutes: f64, padding: usize) -> Vec<u8> {
+    let mut bytes = SAMPLE.to_vec();
+    // Duration: element 0x4489, an 8-byte float, in milliseconds.
+    let at = bytes
+        .windows(3)
+        .position(|window| window == [0x44, 0x89, 0x88])
+        .unwrap()
+        + 3;
+    bytes[at..at + 8].copy_from_slice(&(minutes * 60_000.0).to_be_bytes());
+    bytes.extend(std::iter::repeat_n(0, padding));
+    bytes
+}
+
+/// A media file row as the move must leave it: all but its path.
+#[derive(Debug, Clone, PartialEq)]
+struct Kept {
+    id: String,
+    part_id: String,
+    quality: serde_json::Value,
+    revision: serde_json::Value,
+    judged_bytes: Option<u64>,
+    running_seconds: Option<u32>,
+}
+
+struct Lib {
+    world: World,
+    engine: Engine,
+    /// Where the placed film and episode, then the adopted ones, are now: `(media path, path)`.
+    at: Vec<(&'static str, String)>,
+}
+
+impl std::ops::Deref for Lib {
+    type Target = World;
+
+    fn deref(&self) -> &World {
+        &self.world
+    }
+}
+
+impl Lib {
+    /// Media paths `films` (every film and show placed there) and `other`; a placed film
+    /// and episode from Downloads, an adopted film and episode, and [`STAYS`].
+    async fn new(max_gone_percent: u8) -> Self {
+        let mut world = World::with_media_paths(|dir| {
+            vec![("films", dir.join("films")), ("other", dir.join("other"))]
+        });
+        let own_folders = OwnFolders::state(world.dir.path())
+            .with("engine.workspace_dir", world.path("workspaces"));
+        let media_paths = [
+            ("films", world.path("films")),
+            ("other", world.path("other")),
+        ];
+        let mut libraries = (*common::library(&media_paths)).clone();
+        for library in libraries.values_mut() {
+            library.max_gone_percent = max_gone_percent;
+        }
+        let libraries = watch::channel(Arc::new(libraries)).1;
+        world.library_config = LibraryConfig::new(libraries).with_own_folders(own_folders);
+        let found: Vec<Release> = [PLACED_FILM, PLACED_EPISODE]
+            .iter()
+            .map(|name| Release {
+                bytes: Some(SAMPLE.len() as u64 + 12),
+                ..common::release_from("tracker", name)
+            })
+            .collect();
+        let indexers: Arc<Indexers> = Arc::new(move || {
+            let indexer: Arc<dyn IndexerProtocol> = FakeFeed::finding(found.clone());
+            BTreeMap::from([(IndexerId::new("tracker"), indexer)])
+        });
+        let plugins = Plugins {
+            indexers,
+            profiles: common::profiles(json!({"hd": {
+                "levels": [{ "resolution": "1080p" }],
+                "choose_after_hours": 0,
+            }})),
+            container_reader: Arc::new(bowerbird_process::HeaderReader),
+            placer: Arc::new(FilePlacer),
+            ..world.plugins()
+        };
+        let engine = world.engine(world.settings(), plugins);
+        let lib = Self {
+            world,
+            engine,
+            at: Vec::new(),
+        };
+        let (film, _) = lib
+            .matched_film("Arrow Lake", 2019, "hd", PartState::Missing, None)
+            .await;
+        lib.place(film.title.id, "fake-1", "Arrow.Lake.2019.mkv", 120.0, 11)
+            .await;
+        let show = lib
+            .matched_show("Glass Harbour", 2020, "hd", &[(1, 1)], Some(45))
+            .await;
+        lib.place(
+            show.title.id,
+            "fake-2",
+            "Glass.Harbour.S01E01.mkv",
+            45.0,
+            12,
+        )
+        .await;
+        lib.write("films", ADOPTED_FILM, &video(100.0, 13));
+        lib.write("films", ADOPTED_EPISODE, &video(44.0, 14));
+        lib.write("films", STAYS, &video(90.0, 15));
+        let first = lib.scan().await;
+        assert_eq!(first["films"].adopted, 3, "{first:#?}");
+        let mut lib = lib;
+        let live = lib.live().await;
+        lib.at = ["Arrow Lake", "Glass Harbour", "Brass Kite", "Copper Fields"]
+            .iter()
+            .map(|title| {
+                let row = live
+                    .iter()
+                    .find(|row| row.starts_with(&format!("films:{title}")));
+                ("films", row.unwrap()["films:".len()..].to_owned())
+            })
+            .collect();
+        assert_eq!(lib.at.len(), 4, "{:?}", lib.at);
+        lib
+    }
+
+    /// Searches the Title and completes its Download `id` with one video.
+    async fn place(&self, title: TitleId, id: &str, name: &str, minutes: f64, padding: usize) {
+        let before = self.client.added().len();
+        let jobs = self.engine.search_title(title).await.unwrap();
+        self.engine.tick().await.unwrap();
+        assert_eq!(self.client.added().len(), before + 1, "{name} taken");
+        let path = self.path("downloads").join(id).join(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let bytes = video(minutes, padding);
+        std::fs::write(&path, &bytes).unwrap();
+        let file = DownloadFile {
+            path,
+            bytes: bytes.len() as u64,
+        };
+        self.client.complete(&ClientDownloadId::new(id), vec![file]);
+        for _ in 0..3 {
+            self.engine.tick().await.unwrap();
+        }
+        let (job, _) = self.job(&self.engine, &jobs[0]).await;
+        assert_eq!(job.state, bowerbird_engine::JobState::Succeeded, "{name}");
+    }
+
+    fn write(&self, media_path: &str, relative: &str, bytes: &[u8]) {
+        let path = self.path(media_path).join(relative);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, bytes).unwrap();
+    }
+
+    /// As a tidy script moves a file: renamed into place, emptied folders removed.
+    fn shift(&mut self, which: usize, media_path: &'static str, to: &str) {
+        let (from_media_path, from) = self.at[which].clone();
+        let source = self.path(from_media_path).join(&from);
+        let target = self.path(media_path).join(to);
+        std::fs::create_dir_all(target.parent().unwrap()).unwrap();
+        std::fs::rename(&source, &target).unwrap();
+        let root = self.path(from_media_path);
+        let mut dir = source.parent();
+        while let Some(folder) = dir.filter(|d| *d != root) {
+            if std::fs::remove_dir(folder).is_err() {
+                break;
+            }
+            dir = folder.parent();
+        }
+        self.at[which] = (media_path, to.to_owned());
+    }
+
+    async fn scan(&self) -> BTreeMap<String, MediaPathScan> {
+        let scanned: LibraryScanOutput = self.engine.scan_library().await.unwrap().unwrap();
+        let by_id = scanned.media_paths.into_iter();
+        by_id.map(|(id, scan)| (id.to_string(), scan)).collect()
+    }
+
+    /// Each of the four's row, in order.
+    async fn kept(&self) -> Vec<Kept> {
+        let mut kept = Vec::new();
+        for (media_path, path) in &self.at {
+            let (media_path, path) = (MediaPathId::new(*media_path), path.clone());
+            let row = self
+                .store
+                .call(move |c| {
+                    Ok(c.query_row(
+                        "SELECT body FROM media_file WHERE media_path_id = ?1 AND path = ?2
+                             AND json_extract(body, '$.gone_at') IS NULL",
+                        (media_path.as_str(), &path),
+                        |row| row.get::<_, String>(0),
+                    )?)
+                })
+                .await
+                .unwrap();
+            let body: serde_json::Value = serde_json::from_str(&row).unwrap();
+            kept.push(Kept {
+                id: body["id"].as_str().unwrap().to_owned(),
+                part_id: body["part_id"].as_str().unwrap().to_owned(),
+                quality: body["quality"].clone(),
+                revision: body["revision"].clone(),
+                judged_bytes: body["judged_bytes"].as_u64(),
+                running_seconds: body["running_seconds"].as_u64().map(|s| s as u32),
+            });
+        }
+        kept
+    }
+
+    /// Every Event's name since `events` subscribed.
+    fn names(
+        events: &mut tokio::sync::broadcast::Receiver<bowerbird_core::LoggedEvent>,
+    ) -> Vec<String> {
+        std::iter::from_fn(|| events.try_recv().ok())
+            .map(|e| e.event.name().to_owned())
+            .collect()
+    }
+}
+
+fn file_name(path: &str) -> &str {
+    Path::new(path).file_name().unwrap().to_str().unwrap()
+}
+
+/// Cases a to e: renamed in its folder (every file of the Media path at once), moved into
+/// a subfolder, its folder renamed, and moved to another Media path. Each time the record
+/// follows: the same row, quality words, revision, judged size and header, no Warning, and
+/// nothing adopted, gone or refused.
+#[tokio::test(start_paused = true)]
+async fn a_moved_or_renamed_file_keeps_its_record() {
+    // 4 of 5 files renamed at once is past `max_gone_percent` unless they follow.
+    let mut lib = Lib::new(10).await;
+    let before = lib.kept().await;
+    assert_eq!(
+        before[0].quality["codec"], "h265",
+        "the placed film's Release named its codec: {before:#?}"
+    );
+    assert!(before[0].judged_bytes.is_some(), "{before:#?}");
+    assert!(
+        before.iter().all(|k| k.running_seconds.is_some()),
+        "{before:#?}"
+    );
+    let mut events = lib.bus.subscribe();
+
+    let cases: [(&str, [(&'static str, String); 4]); 4] = [
+        (
+            "a, e: renamed in its folder, four of five files in the Media path",
+            [
+                ("films", "Arrow Lake (2019)/Arrow Lake.mkv".into()),
+                (
+                    "films",
+                    "Glass Harbour/Season 01/Glass Harbour 1x01.mkv".into(),
+                ),
+                ("films", "Brass Kite (2011)/Brass Kite.mkv".into()),
+                (
+                    "films",
+                    "Copper Fields/Season 01/Copper Fields 1x01.mkv".into(),
+                ),
+            ],
+        ),
+        (
+            "b: moved into a new subfolder",
+            [
+                ("films", "Arrow Lake (2019)/Feature/Arrow Lake.mkv".into()),
+                (
+                    "films",
+                    "Glass Harbour/Season 01/Pilot/Glass Harbour 1x01.mkv".into(),
+                ),
+                ("films", "Brass Kite (2011)/Feature/Brass Kite.mkv".into()),
+                (
+                    "films",
+                    "Copper Fields/Season 01/Pilot/Copper Fields 1x01.mkv".into(),
+                ),
+            ],
+        ),
+        (
+            "c: its Title's folder renamed",
+            [
+                ("films", "Arrow Lake [2019]/Feature/Arrow Lake.mkv".into()),
+                (
+                    "films",
+                    "Glass Harbour (2020)/Season 01/Pilot/Glass Harbour 1x01.mkv".into(),
+                ),
+                ("films", "Brass Kite [2011]/Feature/Brass Kite.mkv".into()),
+                (
+                    "films",
+                    "Copper Fields (2015)/Season 01/Pilot/Copper Fields 1x01.mkv".into(),
+                ),
+            ],
+        ),
+        (
+            "d: moved to another Media path",
+            [
+                ("other", "Arrow Lake (2019)/Arrow Lake.mkv".into()),
+                (
+                    "other",
+                    "Glass Harbour/Season 01/Glass Harbour 1x01.mkv".into(),
+                ),
+                ("other", "Brass Kite (2011)/Brass Kite.mkv".into()),
+                (
+                    "other",
+                    "Copper Fields/Season 01/Copper Fields 1x01.mkv".into(),
+                ),
+            ],
+        ),
+    ];
+    for (case, moves) in cases {
+        for (which, (media_path, to)) in moves.iter().enumerate() {
+            lib.shift(which, media_path, to);
+        }
+        let scanned = lib.scan().await;
+        let films = &scanned["films"];
+        assert_eq!(films.refused, None, "{case}: {scanned:#?}");
+        assert_eq!(
+            (films.moved, films.adopted, films.gone),
+            (4, 0, 0),
+            "{case}: {scanned:#?}"
+        );
+        assert_eq!(scanned["other"].adopted, 0, "{case}: {scanned:#?}");
+        for scan in scanned.values() {
+            assert_eq!(scan.first_unmatched, [], "{case}: {scanned:#?}");
+        }
+        assert_eq!(lib.kept().await, before, "{case}: the same rows");
+        assert_eq!(lib.open_warnings(WarningKind::FileGone).await, [], "{case}");
+        let names = Lib::names(&mut events);
+        assert!(
+            !names.iter().any(|name| name.starts_with("warning_")),
+            "{case}: {names:?}"
+        );
+        assert_eq!(lib.live().await.len(), 5, "{case}: nothing adopted twice");
+    }
+    let again = lib.scan().await;
+    assert_eq!(
+        (
+            again["films"].moved,
+            again["other"].moved,
+            again["other"].known
+        ),
+        (0, 0, 4),
+        "{again:#?}"
+    );
+}
+
+/// Case g, and what is not the same file: a file deleted is gone; one re-encoded to another
+/// size, or of the same size and another running time, is gone plus new; two copies whose
+/// names do not decide are gone and listed. A file marked gone and found later is back on
+/// its row, and its Warning closes. Case h: two files of one size swapping names change
+/// nothing.
+#[tokio::test(start_paused = true)]
+async fn what_is_not_the_same_file_is_gone_and_a_gone_one_found_comes_back() {
+    let mut lib = Lib::new(100).await;
+    let before = lib.kept().await;
+    let film = lib.path("films").join(&lib.at[0].1);
+    let bytes = std::fs::read(&film).unwrap();
+
+    // g: deleted.
+    let outside = lib.path("outside.mkv");
+    std::fs::rename(&film, &outside).unwrap();
+    let gone = lib.scan().await;
+    assert_eq!(
+        (gone["films"].moved, gone["films"].gone),
+        (0, 1),
+        "{gone:#?}"
+    );
+    let warnings = lib.open_warnings(WarningKind::FileGone).await;
+    assert_eq!(warnings.len(), 1, "{warnings:#?}");
+
+    // Found at another path a scan later: the same row, the Warning closed.
+    std::fs::rename(&outside, film.with_file_name("Arrow Lake.mkv")).unwrap();
+    lib.at[0].1 = "Arrow Lake (2019)/Arrow Lake.mkv".into();
+    let back = lib.scan().await;
+    assert_eq!(
+        (back["films"].moved, back["films"].adopted),
+        (1, 0),
+        "{back:#?}"
+    );
+    assert_eq!(lib.kept().await, before, "the gone row is back");
+    assert_eq!(lib.open_warnings(WarningKind::FileGone).await, []);
+
+    // Re-encoded: another size.
+    let adopted = lib.path("films").join(&lib.at[2].1);
+    std::fs::remove_file(&adopted).unwrap();
+    let smaller = video(100.0, 3);
+    lib.write("films", "Brass Kite (2011)/Brass Kite.mkv", &smaller);
+    let encoded = lib.scan().await;
+    assert_eq!(
+        (
+            encoded["films"].moved,
+            encoded["films"].gone,
+            encoded["films"].adopted
+        ),
+        (0, 1, 1),
+        "{encoded:#?}"
+    );
+
+    // The same size, another running time: the header tells them apart.
+    let episode = lib.path("films").join(&lib.at[3].1);
+    let length = std::fs::metadata(&episode).unwrap().len() as usize;
+    std::fs::remove_file(&episode).unwrap();
+    let mut other = video(30.0, 0);
+    other.resize(length, 0);
+    lib.write(
+        "films",
+        "Copper Fields/Season 01/Copper Fields 1x01.mkv",
+        &other,
+    );
+    let relength = lib.scan().await;
+    assert_eq!(
+        (
+            relength["films"].moved,
+            relength["films"].gone,
+            relength["films"].adopted
+        ),
+        (0, 1, 1),
+        "{relength:#?}"
+    );
+
+    // Two copies of one file whose names place nothing: neither is it.
+    let placed = lib.path("films").join(&lib.at[1].1);
+    let copy = std::fs::read(&placed).unwrap();
+    std::fs::remove_file(&placed).unwrap();
+    lib.write("films", "Loose/one.mkv", &copy);
+    lib.write("films", "Loose/two.mkv", &copy);
+    let twins = lib.scan().await;
+    assert_eq!(
+        (twins["films"].moved, twins["films"].gone),
+        (0, 1),
+        "{twins:#?}"
+    );
+
+    // h: two of one size swap names: nothing is missing, so nothing moves.
+    let (a, b) = ("Swap/Swap.S01E01.mkv", "Swap/Swap.S01E02.mkv");
+    lib.write("films", a, &bytes);
+    lib.write("films", b, &bytes);
+    lib.scan().await;
+    let rows = lib.live().await;
+    let swap = lib.path("films").join("Swap");
+    std::fs::rename(swap.join(file_name(a)), swap.join("tmp.mkv")).unwrap();
+    std::fs::rename(swap.join(file_name(b)), swap.join(file_name(a))).unwrap();
+    std::fs::rename(swap.join("tmp.mkv"), swap.join(file_name(b))).unwrap();
+    let swapped = lib.scan().await;
+    assert_eq!(
+        (
+            swapped["films"].moved,
+            swapped["films"].gone,
+            swapped["films"].adopted
+        ),
+        (0, 0, 0),
+        "{swapped:#?}"
+    );
+    assert_eq!(lib.live().await, rows);
+}

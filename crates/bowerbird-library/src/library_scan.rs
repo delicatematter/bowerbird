@@ -30,6 +30,7 @@ use crate::library_config::LibraryConfig;
 use crate::media_file::{
     self, Adopted, Adoption, FoundEpisode, FoundFilm, FoundShow, Header, Piece, ToReadAgain,
 };
+use crate::moved;
 use crate::recognise;
 use crate::scan_refusal::{self, GoneCounts, ScanRefusal, ScanRefusalCause};
 use crate::unmatched;
@@ -68,6 +69,9 @@ pub struct MediaPathScan {
     pub adopted: u32,
     /// Files already recorded by an earlier scan or placement.
     pub known: u32,
+    /// Recorded files found at another path, here or in another Media path: each record
+    /// moved with its file, keeping its Title, Part and quality.
+    pub moved: u32,
     /// Files it could not match.
     pub unmatched: u32,
     /// Media files missing from disk, now marked gone. Each Title that lost its file
@@ -90,6 +94,7 @@ impl MediaPathScan {
         Self {
             adopted: count(adoption.adopted.len()),
             known: adoption.known,
+            moved: 0,
             unmatched: count(adoption.unmatched.len()),
             gone: count(gone.len()),
             first_adopted: adoption.adopted.into_iter().take(FIRST_LISTED).collect(),
@@ -126,10 +131,11 @@ impl Operation for LibraryScan {
         year and ids its container or an .nfo beside it carries). Never changes files on \
         disk, never renames. Safe to rerun; files recorded before are counted as known, and \
         a removed Title's files are never taken in again. With auto_adopt off, new files \
-        are only listed. Lists what it could not match and why. A recorded file missing \
-        from disk is marked gone and raises a file_gone Warning; nothing is downloaded by \
-        itself. A Media path that is empty, unreadable or has more than max_gone_percent missing \
-        is refused, changing nothing in it, unless confirm_gone is set; one that overlaps \
+        are only listed. Lists what it could not match and why. A recorded file found \
+        elsewhere by size and header keeps its record (moved); one not found is marked \
+        gone and raises a file_gone Warning; nothing is downloaded by itself. A Media path \
+        that is empty, unreadable or has more than max_gone_percent still missing is \
+        refused, changing nothing in it, unless confirm_gone is set; one that overlaps \
         another Media path or one of Bowerbird's own folders is always refused. The other Media paths \
         are still scanned; media_path_list shows the refusal, and a scan_refused Warning stays \
         open until a scan of that Media path succeeds. Answers with counts and the first 20 of \
@@ -225,6 +231,24 @@ impl LibraryScan {
                 .await
                 .map_err(|e| OperationError::new(ErrorKind::Internal, e.to_string()))?
         };
+        let scanning: BTreeSet<MediaPathId> = media_paths.iter().map(|m| m.id.clone()).collect();
+        let left_out: BTreeSet<MediaPathId> = overlaps.keys().cloned().collect();
+        let reader = self.reader.as_ref();
+        let followed = moved::follow(
+            &self.store,
+            &self.bus,
+            reader,
+            &library,
+            &scanning,
+            &left_out,
+            confirm_gone,
+        )
+        .await;
+        // A failed follow leaves moved files to be marked gone and adopted anew.
+        let mut moved = followed.unwrap_or_else(|error| {
+            tracing::error!(%error, "finding moved files");
+            BTreeMap::new()
+        });
         let mut scanned = BTreeMap::new();
         let mut first_refusal = None;
         for media_path in media_paths {
@@ -262,9 +286,10 @@ impl LibraryScan {
             };
             // Only now: its Nudge has the Library page read media_path_list again.
             drop(scanning);
+            let moved = moved.remove(&media_path_id).unwrap_or(0);
             match scanned_media_path {
                 Ok(scan) => {
-                    scanned.insert(media_path_id, scan);
+                    scanned.insert(media_path_id, MediaPathScan { moved, ..scan });
                 }
                 Err(refusal) => {
                     first_refusal.get_or_insert(refusal.error(&media_path_id));
@@ -272,6 +297,7 @@ impl LibraryScan {
                     scanned.insert(
                         media_path_id,
                         MediaPathScan {
+                            moved,
                             refused,
                             ..MediaPathScan::default()
                         },
@@ -962,6 +988,12 @@ fn record_scan(
     adoption.unmatched.extend(walked.unmatched);
     let ignored = unmatched::ignored(&transaction, media_path_id)?;
     adoption.unmatched.retain(|u| !ignored.covers(&u.path));
+    // A film moved into a subfolder of its own is held below a folder the walk saw empty.
+    let live = media_file::live_paths(&transaction, media_path_id)?;
+    adoption.unmatched.retain(|u| {
+        let folder = format!("{}/", u.path);
+        u.reason != Unmatchable::NoVideo || !live.iter().any(|p| p.as_str().starts_with(&folder))
+    });
     adoption.unmatched.sort_by(|a, b| a.path.cmp(&b.path));
     // After adopting: a file moved within the Media path keeps its Part available.
     let lost = media_file::mark_gone(&transaction, media_path_id, gone)?;
@@ -1161,7 +1193,7 @@ fn warn_gone(
 
 /// Each open `file_gone` Warning whose Parts all have a live file again: the file came
 /// back, or another took its place.
-fn close_back(connection: &Connection) -> Result<Vec<LoggedEvent>, StoreError> {
+pub(crate) fn close_back(connection: &Connection) -> Result<Vec<LoggedEvent>, StoreError> {
     let mut logged = Vec::new();
     let open: Vec<_> = warning::list(connection)?
         .into_iter()
@@ -1324,7 +1356,7 @@ static EPISODE_MARK: LazyLock<Regex> = LazyLock::new(|| {
     )
 });
 
-fn season_folder(name: &str) -> Option<u32> {
+pub(crate) fn season_folder(name: &str) -> Option<u32> {
     let found = SEASON_FOLDER.captures(name)?;
     if found.name("specials").is_some() {
         return Some(0);

@@ -126,8 +126,14 @@
 **Because:** the list outlives a restart, and the Event would need `Unmatched` and `Unmatchable` moved into core and a field the log keeps forever, for a list the next scan replaces.
 **Revisit if:** a Sink needs the skipped paths.
 
+### A moved file's record follows it
+**Chose:** before any Media path's walk, a recorded file off its path (`NotFound` only) follows an unrecorded video, at any depth outside a recycle bin: in its own Media path first, then in the others only for a file nothing there fit. Same byte size, and the same running seconds, width and height wherever both have one; with no header on either side it follows only when the new name gives the record's Title and Parts (a film's year included, so a yearless Title's header-less film never follows). Several fitting on either side: the name decides, else none follows and the file is gone plus new. Following moves the same rows (`media_path_id` and `path` only), so id, Part, quality, revision, judged size and header stay. A gone row may follow unless its Title was removed or its Part holds another live file; following brings it back and closes its `file_gone`. An absent or overlapping Media path takes no part, an empty one only under `confirm_gone`.
+**Over:** a content hash; re-adopting at the new path, as before; a grace period before a missing file is gone.
+**Because:** a tidy script renames and moves (#1219). Re-adopting lost the download's quality words and judged size, and a film moved into a subfolder read as deleted. Size and header are already known or cheap: listing is a stat, and only same-size candidates are opened. A hash reads whole files. Gone rows as candidates catch a script that runs after the scan, so no grace period is needed. An empty Media path stays refused because an unmounted disk with copies elsewhere looks the same.
+**Revisit if:** two distinct files of one size and one header turn up often enough that names keep refusing to decide.
+
 ### A file gone from disk is a Warning, not a download
-**Chose:** a recorded media file whose path no longer exists (`NotFound` only) gets `gone_at`; a Part left with no live file goes `skipped` and its Title raises one `file_gone` Warning, answered `want` (the Parts join the Title's Want and go `missing`, or become the first Want of a Title that had none) or `remove` (`title_remove`, unless other files of it are on disk). The file coming back, or another taking its place, closes the Warning (`warning_closed`).
+**Chose:** a recorded media file whose path no longer exists (`NotFound` only) and that follows no unrecorded video gets `gone_at`; a Part left with no live file goes `skipped` and its Title raises one `file_gone` Warning, answered `want` (the Parts join the Title's Want and go `missing`, or become the first Want of a Title that had none) or `remove` (`title_remove`, unless other files of it are on disk). The file coming back, or another taking its place, closes the Warning (`warning_closed`).
 **Over:** `missing` again so the worker fetches it; deleting the rows.
 **Because:** people delete files on purpose (#159 8.4). `skipped` is the state that fetches nothing and that `want`, through the Want's Scope, turns back into `missing`. Keeping the row keeps the Part's history and lets a returning file revive it.
 **Revisit if:** people want a Part kept `available` while its Warning is open.
@@ -139,7 +145,7 @@
 **Revisit if:** something deletes a live file before committing its replacement.
 
 ### The unmounted-disk guard refuses one Media path, not the scan
-**Chose:** a Media path that is missing or does not read is refused. One that is empty while files are recorded there, or that has more than `max_gone_percent` (default 10) of its recorded files gone, is refused unless `confirm_gone` is set. A refused Media path changes nothing; the other Media paths are scanned and the refusal is that Media path's `refused`. The operation fails only when every Media path refuses.
+**Chose:** a Media path that is missing or does not read is refused. One that is empty while files are recorded there, or that has more than `max_gone_percent` (default 10) of its recorded files still missing after moved files are followed, is refused unless `confirm_gone` is set. What followed stands under a refusal. A refused Media path changes nothing; the other Media paths are scanned and the refusal is that Media path's `refused`. The operation fails only when every Media path refuses.
 **Over:** failing the whole scan at the first refusal.
 **Because:** an unmounted Media path looks exactly like one whose files were all deleted. Media paths sit on separate disks, so one lost mount must not stop the others' adoption, above all on the timer.
 **Revisit if:** union filesystems with many branches lose one branch (under 10%) unnoticed.

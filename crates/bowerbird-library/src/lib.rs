@@ -14,6 +14,7 @@ mod library_scan;
 pub mod media_file;
 pub mod media_path_choice;
 pub mod media_path_storage;
+mod moved;
 pub mod naming;
 pub mod old_library;
 mod operations;

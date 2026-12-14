@@ -688,6 +688,66 @@ pub fn mark_gone(
     Ok(lost)
 }
 
+/// The rows a moved file may be: not replaced, of a Title not removed, and if gone, of a
+/// Part with no live file since. A gone row whose Part holds another file stays gone:
+/// bringing it back would give the Part two.
+pub(crate) fn followable(
+    connection: &Connection,
+    media_path_id: &MediaPathId,
+) -> Result<Vec<MediaFile>, StoreError> {
+    read(
+        connection,
+        "SELECT media_file.id, media_file.body
+         FROM media_file JOIN part ON part.id = media_file.part_id
+             JOIN title ON title.id = part.title_id
+         WHERE media_file.media_path_id = ?1
+             AND json_extract(media_file.body, '$.replaced_by') IS NULL
+             AND json_extract(title.body, '$.removed_at') IS NULL
+             AND (json_extract(media_file.body, '$.gone_at') IS NULL
+                 OR NOT EXISTS (SELECT 1 FROM media_file AS held
+                     WHERE held.part_id = media_file.part_id
+                         AND json_extract(held.body, '$.replaced_by') IS NULL
+                         AND json_extract(held.body, '$.gone_at') IS NULL))
+         ORDER BY media_file.path, media_file.id",
+        [media_path_id.as_str()],
+    )
+}
+
+/// Moves the rows `ids` of the file at `from` to `to`, bringing gone ones back: the same
+/// rows, so the Part, quality, revision, judged size and header stay. A gone row's Part
+/// that is `skipped` or `missing` is `available` again. `false`, changing nothing, when
+/// a row is no longer at `from` or was replaced, or `to` has a row.
+pub(crate) fn follow(
+    connection: &Connection,
+    ids: &[MediaFileId],
+    (from_media_path, from): (&MediaPathId, &LibraryPath),
+    (to_media_path, to): (&MediaPathId, &LibraryPath),
+) -> Result<bool, StoreError> {
+    if is_known(connection, to_media_path, to)? {
+        return Ok(false);
+    }
+    let rows = of_ids(connection, ids)?;
+    let unchanged = rows.len() == ids.len()
+        && rows.iter().all(|row| {
+            &row.media_path_id == from_media_path && &row.path == from && row.replaced_by.is_none()
+        });
+    if !unchanged {
+        return Ok(false);
+    }
+    for mut row in rows {
+        if row.gone_at.take().is_some() {
+            let state = want::part(connection, &row.part_id)?.state;
+            if matches!(state, PartState::Missing | PartState::Skipped) {
+                want::set_part_state(connection, &row.part_id, PartState::Available)?;
+            }
+        }
+        row.media_path_id = to_media_path.clone();
+        row.path = to.clone();
+        write(connection, &row)?;
+    }
+    Ok(true)
+}
+
 /// A path whose only rows are gone ones of a removed Title: its file is back on disk.
 fn gone_from_removed(
     connection: &Connection,
@@ -854,7 +914,8 @@ fn record_piece(
 fn write(connection: &Connection, file: &MediaFile) -> Result<(), StoreError> {
     connection.execute(
         "INSERT INTO media_file (id, part_id, media_path_id, path, body) VALUES (?1, ?2, ?3, ?4, ?5)
-         ON CONFLICT (id) DO UPDATE SET body = excluded.body",
+         ON CONFLICT (id) DO UPDATE SET media_path_id = excluded.media_path_id, path = excluded.path,
+             body = excluded.body",
         (
             &file.id,
             &file.part_id,
