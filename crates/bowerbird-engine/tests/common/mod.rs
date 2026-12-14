@@ -173,6 +173,7 @@ impl World {
             bowerbird_auth::NEW_WANT_PROFILES,
             set_profile_of,
             match_at_of,
+            &bowerbird_library::media_file::adopt_kept_of(self.library_config.clone()),
         )
         .unwrap();
         registry

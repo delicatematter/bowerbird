@@ -2,6 +2,7 @@
 
 use std::collections::{BTreeMap, HashSet};
 use std::path::Path;
+use std::sync::Arc;
 
 use bowerbird_core::FileNumbering;
 use bowerbird_core::id::{MediaFileId, MediaPathId, PartId, TitleId};
@@ -18,8 +19,11 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::film_matcher::{Identified, Unmatchable};
+use crate::guard::{self, Guard};
+use crate::library_config::LibraryConfig;
 use crate::library_scan::Unmatched;
 use crate::naming::ExistingFolder;
+use crate::unmatched;
 
 pub const TABLES: Tables = Tables {
     area: "library",
@@ -337,15 +341,7 @@ impl Adoption {
         })?;
         let revived = rows.collect::<Result<Vec<_>, _>>()?;
         for (id, body, title_id, title_name) in &revived {
-            let mut file: MediaFile = decode("media_file", id, body)?;
-            file.gone_at = None;
-            write(connection, &file)?;
-            // `skipped` since it went, or `missing` if someone asked for it again. Any other
-            // state is a running Job's.
-            let state = want::part(connection, &file.part_id)?.state;
-            if matches!(state, PartState::Missing | PartState::Skipped) {
-                want::set_part_state(connection, &file.part_id, PartState::Available)?;
-            }
+            let file = make_live(connection, decode("media_file", id, body)?)?;
             self.adopted.push(Adopted {
                 path: path.clone(),
                 media_file_id: file.id,
@@ -357,6 +353,60 @@ impl Adoption {
         }
         Ok(!revived.is_empty())
     }
+}
+
+/// [`adopt_kept`] over the Library as Config has it now.
+pub fn adopt_kept_of(library_config: LibraryConfig) -> want::AdoptKeptOf {
+    Arc::new(move |connection, title_id| {
+        let Some(library) = library_config.library() else {
+            return Ok(());
+        };
+        let guard = Guard::new(connection, library, library_config.own_folders())?;
+        adopt_kept(connection, &guard, title_id)
+    })
+}
+
+/// Gives a removed Title asked for again the files it left on disk, as a scan would find
+/// them back: each gone row whose file [`guard::still_its_file`] is live again, its Part
+/// `available` if it was `missing` or `skipped`, and its path leaves the unmatched list. A
+/// path a live row holds is left alone.
+pub fn adopt_kept(
+    connection: &Connection,
+    guard: &Guard,
+    title_id: &TitleId,
+) -> Result<(), StoreError> {
+    let gone = read(
+        connection,
+        "SELECT media_file.id, media_file.body FROM media_file
+             JOIN part ON part.id = media_file.part_id
+         WHERE part.title_id = ?1 AND json_extract(media_file.body, '$.gone_at') IS NOT NULL
+             AND json_extract(media_file.body, '$.replaced_by') IS NULL
+             AND NOT EXISTS (SELECT 1 FROM media_file AS live
+                 WHERE live.media_path_id = media_file.media_path_id AND live.path = media_file.path
+                     AND json_extract(live.body, '$.gone_at') IS NULL
+                     AND json_extract(live.body, '$.replaced_by') IS NULL)",
+        [title_id],
+    )?;
+    for file in gone {
+        if !guard::still_its_file(connection, guard, &file, title_id)? {
+            continue;
+        }
+        let file = make_live(connection, file)?;
+        unmatched::settle(connection, &file.media_path_id, &file.path)?;
+    }
+    Ok(())
+}
+
+fn make_live(connection: &Connection, mut file: MediaFile) -> Result<MediaFile, StoreError> {
+    file.gone_at = None;
+    write(connection, &file)?;
+    // `skipped` since it went, or `missing` if someone asked for it again. Any other state is
+    // a running Job's.
+    let state = want::part(connection, &file.part_id)?.state;
+    if matches!(state, PartState::Missing | PartState::Skipped) {
+        want::set_part_state(connection, &file.part_id, PartState::Available)?;
+    }
+    Ok(file)
 }
 
 /// Live paths of the Media path's media files, one per file however many Parts it holds.

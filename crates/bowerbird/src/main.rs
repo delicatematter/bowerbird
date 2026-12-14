@@ -227,6 +227,7 @@ fn app(
         bowerbird_auth::NEW_WANT_PROFILES,
         &engine.set_profile_of(),
         &engine.match_at_of(),
+        &bowerbird_library::media_file::adopt_kept_of(library_config.clone()),
     )?;
     bowerbird_library::register(
         &mut registry,

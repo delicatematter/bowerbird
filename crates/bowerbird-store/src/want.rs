@@ -63,6 +63,7 @@ pub fn add(
         input,
         &Picked::default(),
         &all_placeable(),
+        &adopts_nothing(),
         by,
     )
 }
@@ -79,6 +80,15 @@ pub struct Picked {
 /// Finds every Title placeable: for a caller that does not place files.
 pub fn all_placeable() -> UnplaceableOf {
     Arc::new(|_, _| Ok(None))
+}
+
+/// Adopts, in the caller's transaction, the files a removed Title left on disk, once it is
+/// asked for again. The library area gives it: only it reads the disk and media files.
+pub type AdoptKeptOf = Arc<dyn Fn(&Connection, &TitleId) -> Result<(), StoreError> + Send + Sync>;
+
+/// Adopts nothing: for a caller that does not place files.
+pub fn adopts_nothing() -> AdoptKeptOf {
+    Arc::new(|_, _| Ok(()))
 }
 
 /// Why a Title's files have nowhere to go: nothing is added or started for it.
@@ -226,16 +236,29 @@ pub type UnplaceableOf =
     Arc<dyn Fn(&Connection, &Title) -> Result<Option<Unplaceable>, StoreError> + Send + Sync>;
 
 /// [`add`], with what a person picked; nothing is added when `unplaceable_of` finds the Title
-/// unplaceable.
+/// unplaceable. A removed Title's files still on disk are adopted first.
 pub fn add_picked(
     connection: &mut Connection,
     bus: &EventBus,
     input: NewWant,
     picked: &Picked,
     unplaceable_of: &UnplaceableOf,
+    adopt_kept_of: &AdoptKeptOf,
     by: &str,
 ) -> Result<Want, StoreError> {
     let transaction = connection.transaction()?;
+    let named = Named {
+        kind: input.kind,
+        name: &input.name,
+        year: input.year,
+        ids: &input.ids,
+    };
+    // The Title add_in finds; adopted first, so the Want is judged with its files.
+    if let Some(title_id) = find_title(&transaction, &named, None, SameBy::IdOrName)?
+        && read_title(&transaction, &title_id)?.removed_at.is_some()
+    {
+        adopt_kept_of(&transaction, &title_id)?;
+    }
     let (id, logged) = add_in(&transaction, input, None, &picked.tags, by)?;
     let want = snapshot(&transaction, &id, &logged)?;
     if let Some(media_path_id) = &picked.media_path_id {
@@ -464,16 +487,18 @@ pub struct AskAgain {
 }
 
 /// Gives the Want's Title what `again` names that differs, and logs it as one
-/// `want_changed`: back in the library if removed, as [`ask_in`] does; ids it lacked (an
-/// unmatched Want then tries a match again), a Kind, a Media path, Tags it did not have as
-/// added. Answers the Want and the change, none when nothing differed: then nothing is
-/// written or logged. A new Media path is refused while it is read-only.
+/// `want_changed`: back in the library if removed, as [`ask_in`] does, with its files still
+/// on disk adopted; ids it lacked (an unmatched Want then tries a match again), a Kind, a
+/// Media path, Tags it did not have as added. Answers the Want and the change, none when
+/// nothing differed: then nothing is written or logged. A new Media path is refused while
+/// it is read-only.
 pub fn ask_again(
     connection: &mut Connection,
     bus: &EventBus,
     id: &WantId,
     again: &AskAgain,
     unplaceable_of: &UnplaceableOf,
+    adopt_kept_of: &AdoptKeptOf,
     by: &str,
 ) -> Result<(Want, Option<String>), StoreError> {
     let transaction = connection.transaction()?;
@@ -481,6 +506,7 @@ pub fn ask_again(
     let mut title = read_title(&transaction, &want.title_id)?;
     let mut said = Vec::new();
     if title.removed_at.is_some() {
+        adopt_kept_of(&transaction, &title.id)?;
         title.removed_at = None;
         title.needs_pick = false;
         said.push("back in the library".to_owned());
@@ -5301,6 +5327,7 @@ mod tests {
                 &want.id,
                 &again,
                 &all_placeable(),
+                &adopts_nothing(),
                 "local",
             )?;
             let asked = title(connection, &title_id)?;

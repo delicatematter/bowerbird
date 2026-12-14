@@ -14,7 +14,7 @@ Columns: the term as prose uses it, the Rust type, and the `snake_case` form for
 | Not searched | `NotSearched` | `not_searched`, `no_indexer`, `not_placeable` | Why a Want's Parts cannot be searched now. |
 | Unplaceable | `Unplaceable`, `UnplaceableOf`, `NoMediaPath` | `unplaceable`, `no_media_path` | A Title whose files have nowhere to go: its Media path is read-only, or no Media path takes it. Nothing is added, searched or placed for it. Its Want is `not_placeable`. |
 | Held | `TitleSummary::held`, `want::IN_LIBRARY` | `held` | A Title with at least one live media file: what the Library is (#340). |
-| Removed | `Title::removed` | `removed`, `removed_at`, `title_remove`, `title_removed` | A Title taken out of the Library: hidden from lists and never adopted again by a scan. |
+| Removed | `Title::removed` | `removed`, `removed_at`, `title_remove`, `title_removed` | A Title taken out of the Library: hidden from lists and never adopted again by a scan. Asked for again, it adopts at once the files it left on disk that are still as recorded. |
 | Title | `Title`, `TitleId`, `TitleSummary`, `PartCounts`, `TitleSort` | `title`, `title_id`, `title_list`, `title_get`, `metadata_at` | The film or show a Want points at, or one a scan adopted. `TitleSummary` is a Title with its `PartCounts` as `title_list` and `title_get` serve it. |
 | Poster | `Title::poster`, `TitleMetadata::poster` | `poster` | An image URL for a Title, as the Metadata source gives it. |
 | Warning | `Warning`, `WarningId`, `WarningKind`, `WarningAnswer`, `WarningDetail`, `warning::Subject`, `warning::Answered` | `warning`, `warning_list`, `warning_get`, `warning_answer`, `warning_raised`, `warning_answered`, `warning_closed` | Something a person should decide about one Title, Media path, Metadata source, Indexer, the download client, or the Library's placement rules for films or shows; open until answered or settled, while work carries on. Kinds: `still_wanted`, `file_gone`, `videos_beside`, `scan_refused`, `metadata_unavailable`, `indexer_failing`, `read_only`, `client_unavailable`, `parts_unlisted`, `no_media_path`. |
@@ -240,7 +240,7 @@ Rust `Stage`, column `stage`. Fixed, in this order.
 | Library path | `LibraryPath` | `path` | A path in the Library, relative to its Media path. |
 | Live, replaced (retire) | `media_file::live`, `media_file::retiring`, `media_file::replace`, `ReplacedFile` | `replaced_by`, `replaced`, `replaced_files` | A media file is live until an upgrade replaces it or a scan marks it gone; the row stays. The upgrading Job keeps each replaced file as it was. |
 | Gone | `media_file::mark_gone` | `gone`, `gone_at`, `confirm_gone`, `max_gone_percent`, `refused` | A media file a scan found missing from disk. |
-| Adopt | `Adopted` | `adopted`, `library_adopt`, `library_adopted` | Recording a file already in a Media path as a media file. |
+| Adopt | `Adopted`, `media_file::adopt_kept`, `want::AdoptKeptOf` | `adopted`, `library_adopt`, `library_adopted` | Recording a file already in a Media path as a media file. |
 | Ignored | `Ignored` | `library_ignore`, `library_ignored`, `library_unignored`, `undo`, `ignored` | A path a person said is not media; no scan lists it again. |
 | Library scan | `LibraryScan`, `MediaPathScan` | `library_scan`, `library_scanned`, `first_adopted`, `first_unmatched`, `first_gone` | Walking the Media paths: adopt what is new, mark what is gone. |
 | Clues | `Clues`, `recognise` | | What a film file says about itself beyond its name: container tags or an `.nfo`. |

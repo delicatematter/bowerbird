@@ -192,6 +192,7 @@ async fn with_its_only_indexer_removed_a_want_reads_no_indexer_until_nothing_is_
         bowerbird_auth::NEW_WANT_PROFILES,
         &bowerbird_store::testing::no_profile_change(),
         &bowerbird_store::testing::no_match_at(),
+        &bowerbird_library::media_file::adopt_kept_of(world.library_config.clone()),
     )
     .unwrap();
     let show = world
@@ -317,6 +318,7 @@ fn every_registry(world: &World, indexers: Arc<Indexers>) -> Registry {
         bowerbird_auth::NEW_WANT_PROFILES,
         &bowerbird_store::testing::no_profile_change(),
         &bowerbird_store::testing::no_match_at(),
+        &bowerbird_library::media_file::adopt_kept_of(world.library_config.clone()),
     )
     .unwrap();
     bowerbird_engine::register(&mut registry, &engine, &world.store).unwrap();

@@ -304,6 +304,35 @@ pub fn overwrite(
     )))
 }
 
+/// Whether the gone row `file` of `title_id` may be live again: its Media path not refused,
+/// and at its path, inside the Media path once symlinks and `..` are resolved, a regular
+/// file of the size recorded that no live row of another Title holds. Anything else there
+/// is a stranger's, which [`overwrite`] refuses.
+pub fn still_its_file(
+    connection: &Connection,
+    guard: &Guard,
+    file: &MediaFile,
+    title_id: &TitleId,
+) -> Result<bool, StoreError> {
+    let Ok(located) = locate(guard, &file.media_path_id, &file.path) else {
+        return Ok(false);
+    };
+    let Ok(metadata) = fs::symlink_metadata(&located.path) else {
+        return Ok(false);
+    };
+    if not_a_file(&file.path, &metadata).is_some() || metadata.len() != file.bytes {
+        return Ok(false);
+    }
+    let holders = same_file(
+        connection,
+        &guard.library,
+        &file.path,
+        Identity::from(&metadata),
+        &[],
+    )?;
+    Ok(holders.iter().all(|(holder, _)| holder == title_id))
+}
+
 /// Why Process must not place from a Download, if it must not: a file of it lies in a Media
 /// path, so a scan would adopt it. Files and Media paths that do not resolve are passed over:
 /// placing from them fails on its own.

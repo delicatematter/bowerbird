@@ -169,10 +169,16 @@
 **Revisit if:** a Media path's parent is itself a mount point that may be missing.
 
 ### Scans run on a timer, and adopt what is new
-**Chose:** the `library_scan` Schedule scans every Media path, one at a time, at first start and every 6 hours by default ([schedules.md](schedules.md)). A file not known is adopted unless `library.auto_adopt` is off; then it is listed `auto_adopt_off`, and `library_scan` with `auto_adopt: true` takes it in. A removed Title is never taken in again: its gone rows are not revived and its new files are listed `removed`.
+**Chose:** the `library_scan` Schedule scans every Media path, one at a time, at first start and every 6 hours by default ([schedules.md](schedules.md)). A file not known is adopted unless `library.auto_adopt` is off; then it is listed `auto_adopt_off`, and `library_scan` with `auto_adopt: true` takes it in. A removed Title is never taken in again: its gone rows are not revived and its new files are listed `removed`, until it is asked for again.
 **Over:** a filesystem watcher; scanning only on request.
 **Because:** a person adds films by hand and expects them to show up (#159 8.2). Inotify does not cross NFS or SMB, and a scan of 500 folders takes under a second.
 **Revisit if:** a scan of a cold spinning-disk Media path takes long enough to matter every few hours.
+
+### A removed Title asked for again adopts its kept files at once
+**Chose:** `want_add` on a removed Title makes each of its gone rows live again, in the same transaction, when the Guard finds at its path a regular file of the recorded size that no other Title's live row holds (`media_file::adopt_kept`). Its Part goes `available` and the path leaves the unmatched list. Any other file there is a stranger's.
+**Over:** the Placer taking a gone row's path as the Part's own; scanning the Title's folders at `want_add`.
+**Because:** otherwise the kept files read `removed` until the next scan, and a fresh Release under the same name is refused by the Guard, so every Part needs help (#1233). Recognising them only at Place still downloads what is held; a scan reads a whole Media path to settle one Title.
+**Revisit if:** files a removal kept are often changed on disk before the Title is asked for again; #1220's pairing by size and header could judge them then.
 
 ### What exists keeps its folder; what Bowerbird makes has the year
 **Chose:** a placed file joins the folder the Title's live files already have in that Media path (its Part's, else its season's, else the show's, with our season folder); only a folder Bowerbird makes is `Title (Year)`, and a Title without a year gets none. Files are named by our pattern either way.

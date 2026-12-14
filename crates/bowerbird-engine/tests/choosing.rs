@@ -316,6 +316,7 @@ impl Harness {
             bowerbird_auth::NEW_WANT_PROFILES,
             &bowerbird_store::testing::no_profile_change(),
             &self.engine.match_at_of(),
+            &bowerbird_library::media_file::adopt_kept_of(self.library_config.clone()),
         )
         .unwrap();
         let context = bowerbird_core::CallContext {

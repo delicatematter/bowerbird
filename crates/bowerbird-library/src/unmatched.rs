@@ -299,7 +299,7 @@ pub fn adopt_known(
     Ok(Some(recorded))
 }
 
-fn settle(
+pub(crate) fn settle(
     connection: &Connection,
     media_path_id: &MediaPathId,
     path: &LibraryPath,

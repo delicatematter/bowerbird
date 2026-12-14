@@ -53,6 +53,7 @@ async fn surface() -> Surface {
         bowerbird_auth::NEW_WANT_PROFILES,
         &bowerbird_store::testing::no_profile_change(),
         &bowerbird_store::testing::no_match_at(),
+        &bowerbird_store::want::adopts_nothing(),
     )
     .unwrap();
     let source: Arc<dyn MetadataSource> =

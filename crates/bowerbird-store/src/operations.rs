@@ -31,6 +31,7 @@ pub fn register(
     new_want_profiles: want::NewWantProfiles,
     set_profile_of: &want::SetProfileOf,
     match_at_of: &want::MatchAtOf,
+    adopt_kept_of: &want::AdoptKeptOf,
 ) -> Result<(), RegistryError> {
     registry
         .register(WantAdd {
@@ -43,6 +44,7 @@ pub fn register(
             new_want_profiles,
             set_profile_of: set_profile_of.clone(),
             match_at_of: match_at_of.clone(),
+            adopt_kept_of: adopt_kept_of.clone(),
         })?
         .register(ProfileList {
             store: store.clone(),
@@ -143,6 +145,7 @@ pub struct WantAdd {
     new_want_profiles: want::NewWantProfiles,
     set_profile_of: want::SetProfileOf,
     match_at_of: want::MatchAtOf,
+    adopt_kept_of: want::AdoptKeptOf,
 }
 
 impl Operation for WantAdd {
@@ -273,11 +276,20 @@ impl WantAdd {
         };
         let bus = self.bus.clone();
         let by = context.caller.to_string();
-        let unplaceable_of = self.unplaceable_of.clone();
+        let (unplaceable_of, adopt_kept_of) =
+            (self.unplaceable_of.clone(), self.adopt_kept_of.clone());
         let want = self
             .store
             .call(move |connection| {
-                want::add_picked(connection, &bus, new, &picked, &unplaceable_of, &by)
+                want::add_picked(
+                    connection,
+                    &bus,
+                    new,
+                    &picked,
+                    &unplaceable_of,
+                    &adopt_kept_of,
+                    &by,
+                )
             })
             .await?;
         Ok(WantAddOutput {
@@ -304,16 +316,25 @@ impl WantAdd {
             media_path_id: input.media_path_id,
             tags: input.tags,
         };
-        let (bus, unplaceable_of, id, asker) = (
+        let (bus, unplaceable_of, adopt_kept_of, id, asker) = (
             self.bus.clone(),
             self.unplaceable_of.clone(),
+            self.adopt_kept_of.clone(),
             want_id.clone(),
             by.clone(),
         );
         let (mut want, change) = self
             .store
             .call(move |connection| {
-                want::ask_again(connection, &bus, &id, &again, &unplaceable_of, &asker)
+                want::ask_again(
+                    connection,
+                    &bus,
+                    &id,
+                    &again,
+                    &unplaceable_of,
+                    &adopt_kept_of,
+                    &asker,
+                )
             })
             .await?;
         let mut said: Vec<String> = change.into_iter().collect();
