@@ -479,6 +479,40 @@ export type ImportCounts = {
   wants_added: number;
 };
 
+/** An Indexer, defined in `config/indexers/<id>.yaml`. */
+export type Indexer = {
+  /**
+   * The keys or passwords this site needs, by the name its script gives each, e.g. `api_key`.
+   * Each is kept as a Secret, and the script never sees its value.
+   */
+  access?: Record<string, SecretName>;
+  /**
+   * When on, Bowerbird regularly reads this Indexer's newest releases and takes any it wants.
+   * When off, the Missing search Schedule searches it for what is missing instead.
+   */
+  feed?: boolean;
+  /** How many pages of results Bowerbird reads at most for one search of this Indexer. */
+  max_pages?: number;
+  /**
+   * Breaks a tie: when two releases are equally good, seeders included, Bowerbird takes the one
+   * from the Indexer with the lower number. An Indexer without a number comes after every one
+   * that has one.
+   */
+  priority?: number | null;
+  /**
+   * How often Bowerbird may call this Indexer. If empty, it uses the limit its script sets, or
+   * else 10 requests a minute with at most 5 at once.
+   */
+  rate_limit?: RateLimit | null;
+  /** The script that talks to this site: a built-in one or one of your own. */
+  script: IndexerScriptId;
+  /**
+   * The site's address. Bowerbird may always reach this host, as well as the hosts its script
+   * lists.
+   */
+  url: string;
+};
+
 /** An Indexer's id: its Config item's name. */
 export type IndexerId = string;
 
@@ -3011,12 +3045,12 @@ export type IndexerScriptContractOutput = {
 };
 
 export type IndexerTestOutput = {
-  /** Listings a live search's pages gave that the contract check dropped, by reason. */
+  /** Listings a live call's pages gave that the contract check dropped, by reason. */
   dropped: Record<string, number>;
-  /** Why `script` would not save; when any, nothing ran. */
+  /** Why `script` or `indexer` would not save; when any, nothing ran. */
   errors?: ValidationError[];
   /**
-   * A live search's Listings in site order: the fields each gave, and for a dropped
+   * A live call's Listings in site order: the fields each gave, and for a dropped
    * one the reason, field and value.
    */
   listings: ListingReport[];
@@ -4003,12 +4037,16 @@ export type IndexerTestInput = {
    * query's Kind: to find where a site files a Title its Kind's search misses.
    */
   every_category?: boolean;
+  /** Read the first Feed page instead of searching. */
+  feed?: boolean;
+  /** An unsaved `indexer` Config item for `indexer_id`, called live; not with `responses`. */
+  indexer?: Indexer | null;
   /**
-   * An Indexer from Config. Without `responses`, searched live; with them, its script
-   * runs unless `script` is given, and `login` is handed its `url`.
+   * Saved, or the unsaved `indexer`. With `responses`, a saved one's script runs unless
+   * `script` is given, and `login` is handed its `url`.
    */
   indexer_id?: IndexerId | null;
-  /** What a live search looks for; required without `responses`. */
+  /** What a live search looks for. */
   query?: SearchQuery | null;
   /**
    * Site responses to run the script on instead of calling the site: entries of
@@ -4017,7 +4055,7 @@ export type IndexerTestInput = {
   responses?: RecordedResponse[] | null;
   /**
    * An unsaved Indexer script, as an `indexer_script` Config item holds it: the header
-   * and `source`. Runs only on `responses`.
+   * and `source`.
    */
   script?: IndexerScript | null;
 };

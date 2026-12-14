@@ -56,6 +56,34 @@ impl ValidationError {
     }
 }
 
+/// A Config item names only Secrets under `<kind>.<id>.`, the names a page gives its fields:
+/// any caller may point an item at an address of its choosing, so naming another's Secret,
+/// or Bowerbird's own, would send it there (#854). `named` is (field, Secret name).
+pub fn foreign_secrets<'a, F: Into<String>>(
+    kind: &str,
+    id: &ConfigItemId,
+    named: impl IntoIterator<Item = (F, &'a str)>,
+) -> Vec<ValidationError> {
+    let own = format!("{kind}.{id}.");
+    named
+        .into_iter()
+        .filter(|(_, name)| !name.starts_with(&own))
+        .map(|(field, name)| {
+            ValidationError::new(
+                field,
+                format!("Secret {name} is not this item's: name one under {own}"),
+            )
+        })
+        .collect()
+}
+
+/// Ids where one is the other's prefix up to a `.` share Secret names: `indexer.one.access.`
+/// is `one`'s and `one.access`'s alike.
+pub fn nests(a: &ConfigItemId, b: &ConfigItemId) -> bool {
+    let under = |a: &str, b: &str| a.strip_prefix(b).is_some_and(|rest| rest.starts_with('.'));
+    under(a.as_str(), b.as_str()) || under(b.as_str(), a.as_str())
+}
+
 text_enum! {
     pub enum ConfigAction ("config action") {
         Create = "create",

@@ -13,6 +13,7 @@ use bowerbird_store::event_log;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use crate::indexer::Indexer;
 use crate::indexer_script::{IndexerScript, ScriptOrigin, SignIn, check_source};
 use crate::indexer_script_contract::IndexerScriptContract;
 use crate::indexers::Indexers;
@@ -183,21 +184,27 @@ impl Operation for IndexerList {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct IndexerTestInput {
-    /// An Indexer from Config. Without `responses`, searched live; with them, its script
-    /// runs unless `script` is given, and `login` is handed its `url`.
+    /// Saved, or the unsaved `indexer`. With `responses`, a saved one's script runs unless
+    /// `script` is given, and `login` is handed its `url`.
     #[serde(default)]
     pub indexer_id: Option<IndexerId>,
-    /// What a live search looks for; required without `responses`.
+    /// What a live search looks for.
     #[serde(default)]
     pub query: Option<SearchQuery>,
+    /// Read the first Feed page instead of searching.
+    #[serde(default)]
+    pub feed: bool,
     /// Hands the script no categories in `query.categories`, not those it maps to the
     /// query's Kind: to find where a site files a Title its Kind's search misses.
     #[serde(default)]
     pub every_category: bool,
     /// An unsaved Indexer script, as an `indexer_script` Config item holds it: the header
-    /// and `source`. Runs only on `responses`.
+    /// and `source`.
     #[serde(default)]
     pub script: Option<IndexerScript>,
+    /// An unsaved `indexer` Config item for `indexer_id`, called live; not with `responses`.
+    #[serde(default)]
+    pub indexer: Option<Indexer>,
     /// Site responses to run the script on instead of calling the site: entries of
     /// `indexer_response`, or fixtures, each a `function` and its `response`.
     #[serde(default)]
@@ -208,12 +215,12 @@ pub struct IndexerTestInput {
 pub struct IndexerTestOutput {
     /// Empty with `responses`.
     pub releases: Vec<Release>,
-    /// Listings a live search's pages gave that the contract check dropped, by reason.
+    /// Listings a live call's pages gave that the contract check dropped, by reason.
     pub dropped: Dropped,
-    /// A live search's Listings in site order: the fields each gave, and for a dropped
+    /// A live call's Listings in site order: the fields each gave, and for a dropped
     /// one the reason, field and value.
     pub listings: Vec<ListingReport>,
-    /// Why `script` would not save; when any, nothing ran.
+    /// Why `script` or `indexer` would not save; when any, nothing ran.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub errors: Vec<ValidationError>,
     /// What the script made of each of `responses`, in order.
@@ -227,7 +234,7 @@ pub struct IndexerTest {
 
 impl Operation for IndexerTest {
     const NAME: &'static str = "indexer_test";
-    const DESCRIPTION: &'static str = "Test an Indexer script, under the same limits as a saved one, saving nothing. Live: with `indexer_id` and `query`, search that Indexer from Config and answer the Releases found and each Listing its script's pages gave, with why the contract check dropped any; the Indexer's secrets show in links as markers, such as `⟦access:api_key⟧`. Recorded, with no network: with `responses` (each a `function` and the Site `response` it got, as `indexer_response` serves them), run `parse` on each, or `login` for a `login` one, and answer per response what it `yields`: the Listing page (`listings`, `next`, `dropped`) with each Listing's report; the typed failure thrown (`failure`); `login`'s next Site `request`, null once signed in; or the script's own `error`, with its line where known. A request to a host outside the script's `hosts` and the response's host is an `error`. The script is `script`, unsaved (header and `source`, as an `indexer_script` Config item holds it), else that of `indexer_id`. An unsaved script is first checked as `settings_save` would; its `errors` come back and nothing runs.";
+    const DESCRIPTION: &'static str = "Test an Indexer script, under the same limits as a saved one, saving nothing. Live: with `indexer_id` and `query` (a search) or `feed: true` (the first Feed page), call its site and answer the Releases found and each Listing the pages gave, with why the contract check dropped any; secrets show as markers, such as `⟦access:api_key⟧`. To try one before saving, give `script` (header and `source`, as an `indexer_script` Config item holds it), `indexer` (an `indexer` Config item for `indexer_id`), or both, in place of the saved one, which need not exist. An unsaved Indexer reads one page, reaches only its script's `hosts` and its `url`, and names only Secrets already set under `indexer.<indexer_id>.` (`settings_save`'s `secrets`). A live call waits under `indexer_id`'s Rate limit and counts against its quota and sign-ins: the saved Indexer's, else the unsaved one's `rate_limit`, else the script's. `indexer_response` then shows the request and response, to save as `responses`. Recorded, with no network: with `responses` (each a `function` and the Site `response` it got, as `indexer_response` serves them), run `parse` on each, or `login` for a `login` one, and answer per response what it `yields`: the Listing page (`listings`, `next`, `dropped`) with each Listing's report; the typed failure thrown (`failure`); `login`'s next Site `request`, null once signed in; or the script's own `error`, with its line where known. A request to a host outside the script's `hosts` and the response's host is an `error`. The script is `script`, else that of `indexer_id`; each response's `function` says which request it answered. An unsaved `script` or `indexer` is first checked as `settings_save` would; its `errors` come back and nothing runs.";
     const READ_ONLY: bool = true;
     type Input = IndexerTestInput;
     type Output = IndexerTestOutput;
@@ -240,18 +247,27 @@ impl Operation for IndexerTest {
         let IndexerTestInput {
             indexer_id,
             query,
+            feed,
             every_category,
             script,
+            indexer: unsaved,
             responses,
         } = input;
-        let indexer = match &indexer_id {
-            Some(id) => Some(self.indexers.get(id).ok_or_else(|| {
+        let saved = |id: &IndexerId| {
+            self.indexers.get(id).ok_or_else(|| {
                 OperationError::new(ErrorKind::NotFound, format!("no Indexer {id}"))
                     .with_hint("config_list with kind indexer shows them")
-            })?),
-            None => None,
+            })
         };
         if let Some(responses) = responses {
+            if unsaved.is_some() || feed {
+                return Err(OperationError::new(
+                    ErrorKind::InvalidInput,
+                    "indexer and feed are for a live call, not with responses",
+                )
+                .with_hint("each response's function says which request it answered"));
+            }
+            let indexer = indexer_id.as_ref().map(saved).transpose()?;
             let script = match (script, &indexer) {
                 (Some(script), _) => {
                     let mut errors = script.validate();
@@ -297,26 +313,35 @@ impl Operation for IndexerTest {
             .map_err(|error| OperationError::new(ErrorKind::Internal, error.to_string()))??;
             return Ok(IndexerTestOutput::recorded(Vec::new(), tested));
         }
-        if script.is_some() {
-            // #918: a live search with an unsaved script and a draft Indexer.
+        let Some(indexer_id) = indexer_id else {
             return Err(OperationError::new(
                 ErrorKind::InvalidInput,
-                "an unsaved script runs only on responses",
-            )
-            .with_hint("give responses: indexer_response's entries, or fixtures"));
-        }
-        let (Some(indexer_id), Some(indexer), Some(query)) = (indexer_id, indexer, query) else {
-            return Err(OperationError::new(
-                ErrorKind::InvalidInput,
-                "a live search needs indexer_id and query; without them, give responses",
+                "a live call needs indexer_id; without it, give responses",
             ));
         };
-        let script = self.indexers.script_indexer(&indexer_id, &indexer)?;
-        let searched = script.search_releases(&query, every_category).await?;
+        if feed == query.is_some() {
+            return Err(OperationError::new(
+                ErrorKind::InvalidInput,
+                "a live call takes one of query (a search) and feed: true (the first Feed page)",
+            ));
+        }
+        let built = if unsaved.is_some() || script.is_some() {
+            match self.indexers.unsaved(&indexer_id, unsaved, script)? {
+                Ok(built) => built,
+                Err(errors) => return Ok(IndexerTestOutput::recorded(errors, Vec::new())),
+            }
+        } else {
+            self.indexers
+                .script_indexer(&indexer_id, &saved(&indexer_id)?)?
+        };
+        let checked = match query {
+            Some(query) => built.search_releases(&query, every_category).await?,
+            None => built.feed_checked(None).await?.0,
+        };
         Ok(IndexerTestOutput {
-            releases: searched.releases,
-            dropped: searched.dropped,
-            listings: searched.listings,
+            releases: checked.releases,
+            dropped: checked.dropped,
+            listings: checked.listings,
             errors: Vec::new(),
             responses: Vec::new(),
         })
@@ -353,7 +378,7 @@ pub struct IndexerResponse {
 
 impl Operation for IndexerResponse {
     const NAME: &'static str = "indexer_response";
-    const DESCRIPTION: &'static str = "The last few Site requests an Indexer sent and the Site responses it got, newest first, with the Indexer's values as markers, any other secret-named parameter (`passkey=`) REDACTED and bodies cut at 256 KiB. Kept in memory since start, never stored. A response's `response` is what `parse` read, but for the redactions: save it as a fixture to repair or test a script, after scrubbing any key under another name.";
+    const DESCRIPTION: &'static str = "The last few Site requests an Indexer sent and the Site responses it got, newest first, also for an unsaved Indexer `indexer_test` called, with the Indexer's values as markers, any other secret-named parameter (`passkey=`) REDACTED and bodies cut at 256 KiB. Kept in memory since start, never stored. A response's `response` is what `parse` read, but for the redactions: save it as a fixture to repair or test a script, after scrubbing any key under another name.";
     const READ_ONLY: bool = true;
     type Input = IndexerResponseInput;
     type Output = IndexerResponseOutput;
@@ -363,16 +388,15 @@ impl Operation for IndexerResponse {
         _: CallContext,
         input: IndexerResponseInput,
     ) -> Result<IndexerResponseOutput, OperationError> {
-        if self.indexers.get(&input.indexer_id).is_none() {
+        let responses = self.indexers.responses().of(&input.indexer_id);
+        if responses.is_empty() && self.indexers.get(&input.indexer_id).is_none() {
             return Err(OperationError::new(
                 ErrorKind::NotFound,
                 format!("no Indexer {}", input.indexer_id),
             )
             .with_hint("config_list with kind indexer shows them"));
         }
-        Ok(IndexerResponseOutput {
-            responses: self.indexers.responses().of(&input.indexer_id),
-        })
+        Ok(IndexerResponseOutput { responses })
     }
 }
 

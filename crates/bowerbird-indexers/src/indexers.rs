@@ -2,16 +2,17 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
 
 use bowerbird_core::KindReceiver;
-use bowerbird_core::id::{IndexerId, IndexerScriptId};
+use bowerbird_core::config::{foreign_secrets, nests};
+use bowerbird_core::id::{ConfigItemId, IndexerId, IndexerScriptId};
 use bowerbird_core::plugin::IndexerProtocol;
-use bowerbird_core::{ErrorKind, OperationError};
+use bowerbird_core::{ConfigKind, ErrorKind, OperationError, ValidationError};
 use bowerbird_http::{HttpClient, RateLimitKey};
 use bowerbird_script::{ScriptHost, ScriptLimits};
 use bowerbird_secrets::{Plaintext, SecretName, Secrets};
 use bowerbird_store::Store;
 
 use crate::indexer::Indexer;
-use crate::indexer_script::{IndexerScript, IndexerScripts};
+use crate::indexer_script::{IndexerScript, IndexerScripts, check_source};
 use crate::recent_responses::RecentResponses;
 use crate::script_protocol::{ScriptIndexer, WithAccess, config_access};
 use crate::sign_in::{SiteSessions, Standing};
@@ -185,6 +186,87 @@ impl Indexers {
                 format!("no Indexer script {script_id}"),
             )
         })?;
+        self.built_with(id, indexer, script)
+    }
+
+    /// `indexer_test`'s Indexer for one call: the unsaved `item` and `script`, each else
+    /// the saved one's, under the limits a saved Indexer `id` has. It reads one page, names
+    /// only Secrets under `indexer.<id>.`, and keeps the saved Indexer's Rate limit; with
+    /// none saved, the item's, else the script's, applies to `id` from now on. `Ok(Err)`
+    /// holds why the unsaved parts would not save.
+    pub fn unsaved(
+        &self,
+        id: &IndexerId,
+        item: Option<Indexer>,
+        script: Option<IndexerScript>,
+    ) -> Result<Result<ScriptIndexer, Vec<ValidationError>>, OperationError> {
+        let saved = self.get(id);
+        let mut errors = Vec::new();
+        if let Some(item) = &item {
+            errors.extend((item.validate().into_iter()).map(|error| {
+                ValidationError::new(format!("indexer.{}", error.field), error.message)
+            }));
+            let config_id = ConfigItemId::from(id.clone());
+            errors.extend(foreign_secrets(
+                Indexer::KEY,
+                &config_id,
+                (item.access.iter())
+                    .map(|(access, name)| (format!("indexer.access.{access}"), name.as_str())),
+            ));
+            if saved.is_none()
+                && let Some(other) = (self.items().keys())
+                    .find(|other| nests(&ConfigItemId::from((*other).clone()), &config_id))
+            {
+                errors.push(ValidationError::new(
+                    "indexer_id",
+                    format!("nests with Indexer {other}: pick one that does not"),
+                ));
+            }
+        }
+        let Some(mut item) = item.or_else(|| saved.clone()) else {
+            return Err(
+                OperationError::new(ErrorKind::NotFound, format!("no Indexer {id}"))
+                    .with_hint("give indexer, an unsaved Indexer item, to test one not in Config"),
+            );
+        };
+        let script = match script {
+            Some(script) => {
+                errors.extend(script.validate());
+                errors.extend(check_source(&self.host, &script));
+                script
+            }
+            None => self.scripts.get(&item.script).ok_or_else(|| {
+                OperationError::new(
+                    ErrorKind::NotFound,
+                    format!("no Indexer script {}", item.script),
+                )
+                .with_hint("give script, an unsaved one, or name one indexer_list shows")
+            })?,
+        };
+        for name in script.missing_access(|name| item.access.contains_key(name)) {
+            errors.push(ValidationError::new(
+                format!("indexer.access.{name}"),
+                "the script needs it: name a Secret",
+            ));
+        }
+        if !errors.is_empty() {
+            return Ok(Err(errors));
+        }
+        item.max_pages = 1;
+        // Read again: a save since `saved` owns the limit now.
+        if self.get(id).is_none() {
+            let key = RateLimitKey::Indexer(id.clone());
+            (self.http).set_rate_limit(&key, item.rate_limit.or(script.rate_limit));
+        }
+        self.built_with(id, &item, script).map(Ok)
+    }
+
+    fn built_with(
+        &self,
+        id: &IndexerId,
+        indexer: &Indexer,
+        script: IndexerScript,
+    ) -> Result<ScriptIndexer, OperationError> {
         let values = indexer
             .access
             .iter()

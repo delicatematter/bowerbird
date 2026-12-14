@@ -12,9 +12,12 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::middleware::{self, Next};
 use axum::response::Response;
 use axum::routing::get;
+use bowerbird_core::id::UserId;
 use bowerbird_core::id::{IndexerId, IndexerScriptId, ReleaseId};
 use bowerbird_core::plugin::{DropReason, FailingCause, FetchedLink, IndexerProtocol, SearchQuery};
-use bowerbird_core::{Access, ErrorKind, ExternalIds, Kind};
+use bowerbird_core::{
+    Access, CallContext, Caller, ErrorKind, EventBus, ExternalIds, Kind, OperationError, Registry,
+};
 use bowerbird_http::HttpClient;
 use bowerbird_indexers::{
     Contract, Hosts, Indexer, IndexerScript, IndexerScripts, Indexers, Listing, SiteText, TABLES,
@@ -221,6 +224,8 @@ fn row(id: u64, title: &str, uploaded: i64) -> Value {
 
 struct Run {
     indexers: Arc<Indexers>,
+    url: String,
+    bus: EventBus,
     asked: Asked,
     arrived: Arrived,
     _dir: TempDir,
@@ -237,6 +242,7 @@ impl Run {
         let (dir, secrets) = bowerbird_secrets::testing::secrets();
         for (name, value) in [
             ("key", KEY),
+            ("indexer.draft.key", KEY),
             ("username", "ada"),
             ("password", "correct horse"),
         ] {
@@ -289,10 +295,22 @@ impl Run {
         ));
         Self {
             indexers,
+            url,
+            bus: EventBus::default(),
             asked,
             arrived,
             _dir: dir,
         }
+    }
+
+    /// Calls operation `name` as a signed-in person.
+    async fn call(&self, name: &str, input: Value) -> Result<Value, OperationError> {
+        let mut registry = Registry::default();
+        bowerbird_indexers::register(&mut registry, &self.indexers, &self.bus, 10).unwrap();
+        let context = CallContext {
+            caller: Caller::User(UserId::generate()),
+        };
+        registry.call(context, name, input).await
     }
 
     fn indexer(&self, id: &str) -> Arc<dyn IndexerProtocol> {
@@ -1105,4 +1123,176 @@ fn a_magnet_sending_a_marker_off_the_hosts_is_dropped() {
     ]);
     assert_eq!(checked.releases.len(), 3, "{:?}", checked.listings);
     assert_eq!(checked.dropped, BTreeMap::from([(DropReason::BadLink, 3)]));
+}
+
+/// An unsaved Indexer on the site, with `public-json`.
+fn unsaved(run: &Run, more: Value) -> Value {
+    let mut item = json!({ "script": "public-json", "url": run.url });
+    item.as_object_mut()
+        .unwrap()
+        .extend(more.as_object().unwrap().clone());
+    item
+}
+
+fn script(yaml: &str) -> Value {
+    serde_json::to_value(serde_saphyr::from_str::<IndexerScript>(yaml).unwrap()).unwrap()
+}
+
+/// The site always offers a next search page; one turn per 200 ms with no burst.
+#[tokio::test]
+async fn an_unsaved_indexer_sends_one_page_under_its_rate_limit() {
+    let run = Run::new(&[]).await;
+    let mut events = run.bus.subscribe();
+    let input = json!({
+        "indexer_id": "draft",
+        "indexer": unsaved(&run, json!({
+            "max_pages": 5, "rate_limit": { "per_minute": 300, "burst": 1 },
+        })),
+        "query": serde_json::to_value(severance()).unwrap(),
+    });
+    let started = Instant::now();
+    let first = run.call("indexer_test", input.clone()).await.unwrap();
+    assert_eq!(first["releases"].as_array().unwrap().len(), 1, "{first}");
+    assert_eq!(run.arrived.load(Ordering::SeqCst), 1, "{:?}", run.asked());
+    run.call("indexer_test", input).await.unwrap();
+    assert!(started.elapsed() >= Duration::from_millis(200));
+    assert_eq!(run.arrived.load(Ordering::SeqCst), 2);
+
+    let kept = run
+        .call("indexer_response", json!({ "indexer_id": "draft" }))
+        .await
+        .unwrap();
+    let kept = kept["responses"].as_array().unwrap();
+    assert_eq!(kept.len(), 2);
+    assert_eq!(kept[0]["function"], "search_request");
+    assert!(run.indexers.get(&IndexerId::new("draft")).is_none());
+    assert!(events.try_recv().is_err(), "no Event");
+}
+
+/// `public` is saved with one call a day; the unsaved one's own Rate limit does not apply.
+#[tokio::test]
+async fn an_unsaved_indexer_calls_a_saved_indexers_quota() {
+    let run = Run::paced(&[], json!({"per_minute": 6000, "burst": 100, "per_day": 1})).await;
+    let input = json!({
+        "indexer_id": "public",
+        "indexer": unsaved(&run, json!({ "rate_limit": { "per_minute": 6000, "burst": 100 } })),
+        "feed": true,
+    });
+    run.call("indexer_test", input.clone()).await.unwrap();
+    let error = run.call("indexer_test", input).await.unwrap_err();
+    assert!(
+        error.message.contains("daily quota of 1 spent"),
+        "{error:?}"
+    );
+    assert_eq!(run.arrived.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test]
+async fn an_unsaved_script_whose_hosts_omit_the_site_fails_before_sending() {
+    let run = Run::new(&[]).await;
+    let error = run
+        .call(
+            "indexer_test",
+            json!({
+                "indexer_id": "draft",
+                "indexer": unsaved(&run, json!({})),
+                "script": script(OTHER_HOST),
+                "feed": true,
+            }),
+        )
+        .await
+        .unwrap_err();
+    assert!(
+        error
+            .message
+            .contains("elsewhere.example, which is not one of its hosts"),
+        "{error:?}"
+    );
+    assert_eq!(run.arrived.load(Ordering::SeqCst), 0);
+}
+
+/// `key` is set but another's; `indexer.draft.key` is its own.
+#[tokio::test]
+async fn an_unsaved_indexer_names_only_secrets_under_its_own_id() {
+    let run = Run::new(&[]).await;
+    let keyed = |secret: &str| {
+        json!({
+            "indexer_id": "draft",
+            "indexer": unsaved(&run, json!({ "access": { "api_key": secret } })),
+            "script": script(KEYED),
+            "feed": true,
+        })
+    };
+    let refused = run.call("indexer_test", keyed("key")).await.unwrap();
+    assert_eq!(
+        refused["errors"],
+        json!([{
+            "field": "indexer.access.api_key",
+            "message": "Secret key is not this item's: name one under indexer.draft.",
+        }])
+    );
+    let unset = run
+        .call("indexer_test", keyed("indexer.draft.unset"))
+        .await
+        .unwrap_err();
+    assert!(unset.message.contains("is not set"), "{unset:?}");
+    assert_eq!(run.arrived.load(Ordering::SeqCst), 0);
+
+    let page = run
+        .call("indexer_test", keyed("indexer.draft.key"))
+        .await
+        .unwrap();
+    assert_eq!(page["releases"].as_array().unwrap().len(), 1, "{page}");
+    let asked = run.asked.lock().unwrap().clone();
+    assert_eq!(asked[0].2.as_deref(), Some(KEY), "the site got the key");
+    let kept = run
+        .call("indexer_response", json!({ "indexer_id": "draft" }))
+        .await
+        .unwrap();
+    let request = kept["responses"][0]["request"].to_string();
+    assert!(request.contains("⟦access:api_key⟧"), "{request}");
+    assert!(!request.contains(KEY), "{request}");
+}
+
+#[tokio::test]
+async fn an_unsaved_indexers_feed_page_comes_back() {
+    let run = Run::new(&[]).await;
+    let feed = json!({ "indexer_id": "draft", "indexer": unsaved(&run, json!({})), "feed": true });
+    let page = run.call("indexer_test", feed).await.unwrap();
+    let names: Vec<&str> = (page["releases"].as_array().unwrap().iter())
+        .map(|release| release["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        names,
+        [
+            "Severance.S02E05.1080p.WEB-DL-GRP",
+            "The.Matrix.1999.2160p.UHD.BluRay-GRP"
+        ]
+    );
+    assert_eq!(page["listings"].as_array().unwrap().len(), 2, "{page}");
+    assert_eq!(run.asked(), [r#"torrents {"limit": "50", "page": "1"}"#]);
+
+    let both = json!({
+        "indexer_id": "public",
+        "feed": true,
+        "query": serde_json::to_value(severance()).unwrap(),
+    });
+    let error = run.call("indexer_test", both).await.unwrap_err();
+    assert!(
+        error.message.contains("query") && error.message.contains("feed"),
+        "{error:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_saved_indexers_feed_page_not_newest_first_fails_as_the_poll_does() {
+    let run = Run::new(&[("other", UNSORTED)]).await;
+    let feed = json!({ "indexer_id": "other", "feed": true });
+    let error = run.call("indexer_test", feed).await.unwrap_err();
+    assert!(
+        error
+            .message
+            .contains("Feed not newest first: Newer.2024.1080p is newer than the Listing above it"),
+        "{error:?}"
+    );
 }

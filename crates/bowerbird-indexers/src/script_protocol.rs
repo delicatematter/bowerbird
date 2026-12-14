@@ -118,6 +118,44 @@ impl ScriptIndexer {
             .map_err(|e| self.redacted(e))
     }
 
+    /// A page not newest first fails the poll: the Cursor stops at the first older
+    /// Release, so sorting quietly would hide a broken script. Each page is checked
+    /// alone: a site paged by number repeats the last Listings of one page at the top of
+    /// the next when Releases arrive in between.
+    pub(crate) async fn feed_checked(
+        &self,
+        next: Option<&PageToken>,
+    ) -> Result<(Checked, Option<PageToken>), OperationError> {
+        let input = FeedInput {
+            url: self.indexer.url.clone(),
+            next: next.map(|token| token.0.clone()),
+            categories: self.site_categories(),
+        };
+        let (checked, next) = self
+            .page("feed_request", to_input(&input)?, true)
+            .await
+            .map_err(|e| self.redacted(e))?;
+        let mut newer: Option<String> = None;
+        for release in &checked.releases {
+            let at = release.published_at.as_deref().and_then(timestamp);
+            if let (Some(at), Some(before)) = (at, newer.as_deref().and_then(timestamp))
+                && at > before
+            {
+                return Err(OperationError::new(
+                    ErrorKind::Unavailable,
+                    format!(
+                        "Feed not newest first: {} is newer than the Listing above it",
+                        release.name
+                    ),
+                )
+                .with_hint(REPAIR)
+                .indexer_failing(FailingCause::Changed));
+            }
+            newer.clone_from(&release.published_at);
+        }
+        Ok((checked, next.map(PageToken)))
+    }
+
     async fn search_pages(
         &self,
         query: &SearchQuery,
@@ -144,6 +182,7 @@ impl ScriptIndexer {
                 .page("search_request", to_input(&input)?, false)
                 .await?;
             add(&mut searched.dropped, checked.dropped);
+            searched.listings.extend(checked.listings);
             for release in checked.releases {
                 if seen.insert(release.id.clone()) {
                     searched.releases.push(release);
@@ -880,44 +919,14 @@ impl IndexerProtocol for ScriptIndexer {
         self.indexer.priority
     }
 
-    /// A page not newest first fails the poll: the Cursor stops at the first older
-    /// Release, so sorting quietly would hide a broken script. Each page is checked
-    /// alone: a site paged by number repeats the last Listings of one page at the top of
-    /// the next when Releases arrive in between.
     fn feed_page<'a>(
         &'a self,
         next: Option<&'a PageToken>,
     ) -> BoxFuture<'a, Result<FeedPage, OperationError>> {
         async move {
-            let input = FeedInput {
-                url: self.indexer.url.clone(),
-                next: next.map(|token| token.0.clone()),
-                categories: self.site_categories(),
-            };
-            let (checked, next) = self
-                .page("feed_request", to_input(&input)?, true)
-                .await
-                .map_err(|e| self.redacted(e))?;
-            let mut newer: Option<String> = None;
-            for release in &checked.releases {
-                let at = release.published_at.as_deref().and_then(timestamp);
-                if let (Some(at), Some(before)) = (at, newer.as_deref().and_then(timestamp))
-                    && at > before
-                {
-                    return Err(OperationError::new(
-                        ErrorKind::Unavailable,
-                        format!(
-                            "Feed not newest first: {} is newer than the Listing above it",
-                            release.name
-                        ),
-                    )
-                    .with_hint(REPAIR)
-                    .indexer_failing(FailingCause::Changed));
-                }
-                newer.clone_from(&release.published_at);
-            }
+            let (checked, next) = self.feed_checked(next).await?;
             Ok(FeedPage {
-                next: next.map(PageToken),
+                next,
                 releases: checked.releases,
                 dropped: checked.dropped,
             })

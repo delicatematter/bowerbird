@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use bowerbird_core::EventBus;
+use bowerbird_core::config::{foreign_secrets, nests};
 use bowerbird_core::confined;
 use bowerbird_core::id::ConfigItemId;
 use bowerbird_core::{
@@ -671,7 +672,12 @@ impl<K: ConfigKind> TypedKind<K> {
         if let Some(message) = K::refuse_id(id) {
             return Err(vec![ValidationError::new("", message)]);
         }
-        let outside = foreign_secrets(K::KEY, id, &self.secret_fields(item));
+        let named = self.secret_fields(item);
+        let outside = foreign_secrets(
+            K::KEY,
+            id,
+            (named.iter()).map(|(field, name)| (field.as_str(), name.as_str())),
+        );
         if !outside.is_empty() {
             return Err(outside);
         }
@@ -858,34 +864,6 @@ impl<K: ConfigKind> AnyKind for TypedKind<K> {
         }
         self.sender.send_replace(Arc::new(items));
     }
-}
-
-/// A Config item names only Secrets under `<kind>.<id>.`, the names a page gives its fields:
-/// any caller may point an item at an address of its choosing, so naming another's Secret,
-/// or Bowerbird's own, would send it there (#854).
-fn foreign_secrets(
-    kind: &str,
-    id: &ConfigItemId,
-    named: &BTreeSet<(String, SecretName)>,
-) -> Vec<ValidationError> {
-    let own = format!("{kind}.{id}.");
-    named
-        .iter()
-        .filter(|(_, name)| !name.as_str().starts_with(&own))
-        .map(|(field, name)| {
-            ValidationError::new(
-                field.as_str(),
-                format!("Secret {name} is not this item's: name one under {own}"),
-            )
-        })
-        .collect()
-}
-
-/// Ids where one is the other's prefix up to a `.` share Secret names: `indexer.one.access.`
-/// is `one`'s and `one.access`'s alike.
-fn nests(a: &ConfigItemId, b: &ConfigItemId) -> bool {
-    let under = |a: &str, b: &str| a.strip_prefix(b).is_some_and(|rest| rest.starts_with('.'));
-    under(a.as_str(), b.as_str()) || under(b.as_str(), a.as_str())
 }
 
 fn item(any: &dyn AnyKind, id: ConfigItemId, file: File) -> Item {

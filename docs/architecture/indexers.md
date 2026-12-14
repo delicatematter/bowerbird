@@ -144,6 +144,12 @@
 **Because:** a recording names the host it was made against, a mirror's included. A test of a draft must not read on the dashboards as the site changing. An agent repairing a script needs the error and its line, as `script_check` gives them.
 **Revisit if:** a recorded test must prove a host the Indexer's `url` alone allows.
 
+### `indexer_test` calls a site live for an unsaved Indexer under its id's limits ([#918](https://github.com/delicatematter/bowerbird/issues/918))
+**Chose:** an unsaved `indexer` or `script` runs under `indexer_id`'s Rate limit, quota and Sign-in hold, and names only Secrets under `indexer.<indexer_id>.`. With no saved Indexer of that id, its `rate_limit`, else the script's, stays set on the id.
+**Over:** a throwaway Rate limit per call; letting an unsaved item name any Secret.
+**Because:** invariant 4: a limit made per call would grant a fresh burst on every call. An Indexer saved later under that id inherits its count. Naming another item's Secret would send it to an address the caller picked, which Config already refuses (#854).
+**Revisit if:** agents test many throwaway ids and the leftover limits clutter `rate_limit_keys`.
+
 ### One scrubber and one key scan for every recorded Fixture ([#848](https://github.com/delicatematter/bowerbird/issues/848))
 **Chose:** `SCRUB_RULES` in `bowerbird_http::testing` names, per folder of recorded Fixtures, the fields kept and the fields and query parameters left `as_is`. `examples/scrub.rs` writes answers through it; a test holds every file there to what the scrubber leaves and to no key by its look: 16 or more letters and digits in a row with one of each, other than 40 hex digits (an info hash).
 **Over:** a scrubber and a scan per recording in a scratch folder; checking keys by name.
