@@ -187,12 +187,9 @@ impl Offered {
         self.engine.tick().await.unwrap();
     }
 
-    /// A tick `hours` on the wall clock from now: the daily search reads that clock.
-    async fn tick_after(&self, hours: i64) {
-        self.engine
-            .tick_at(common::now() + hours * 3_600)
-            .await
-            .unwrap();
+    /// A tick `seconds` on the wall clock from now: the daily search reads that clock.
+    async fn tick_after(&self, seconds: i64) {
+        self.engine.tick_at(common::now() + seconds).await.unwrap();
     }
 
     /// The first Download downloading `bytes_done` of 4 GB, or in `state`.
@@ -479,7 +476,7 @@ async fn a_download_stuck_with_nothing_else_stays_until_a_search_finds_one() {
         let searches = offered.feed.searches();
         assert_eq!(searches, 1, "{of:?}: searched today already");
 
-        offered.tick_after(25).await;
+        offered.tick_after(25 * 3_600).await;
         assert_eq!(offered.feed.searches(), 2, "{of:?}: the next day's search");
         assert_eq!(offered.replaced(), [], "{of:?}");
         assert_eq!(offered.world.client.removed(), [], "{of:?}");
@@ -489,11 +486,11 @@ async fn a_download_stuck_with_nothing_else_stays_until_a_search_finds_one() {
         offered
             .feed
             .find(vec![release(first, None), release(second, None)]);
-        offered.tick_after(30).await;
+        offered.tick_after(30 * 3_600).await;
         assert_eq!(offered.feed.searches(), 2, "{of:?}: once a day");
         assert_eq!(offered.added(), [first]);
 
-        offered.tick_after(50).await;
+        offered.tick_after(50 * 3_600).await;
         assert_eq!(offered.feed.searches(), 3, "{of:?}");
         let replaced: Vec<_> = (offered.replaced().into_iter())
             .map(|(what, by, cause, _)| (what, by, cause))
@@ -561,7 +558,7 @@ async fn a_restart_keeps_how_long_a_download_has_been_stuck() {
         offered.tick().await;
         offered.engine = (offered.world).engine(offered.world.settings(), offered.plugins.clone());
         tokio::time::advance(4 * HOUR).await;
-        offered.tick_after(4).await;
+        offered.tick_after(4 * 3_600).await;
         let replaced: Vec<_> = (offered.replaced().into_iter())
             .map(|(what, by, ..)| (what, by))
             .collect();
@@ -796,7 +793,7 @@ async fn a_stuck_pack_is_replaced_once_singles_cover_every_episode() {
     offered.status(DownloadState::Downloading, 0);
     offered.tick().await;
     tokio::time::advance(30 * HOUR).await;
-    offered.tick_after(25).await;
+    offered.tick_after(25 * 3_600).await;
     assert_eq!(offered.feed.searches(), 2, "the next day's search");
     assert_eq!(offered.replaced(), [], "two of three");
     assert_eq!(offered.world.client.removed(), []);
@@ -805,7 +802,7 @@ async fn a_stuck_pack_is_replaced_once_singles_cover_every_episode() {
     let mut three = two.to_vec();
     three.push(release(&single(3), None));
     offered.feed.find(three);
-    offered.tick_after(50).await;
+    offered.tick_after(50 * 3_600).await;
     let replaced: Vec<_> = (offered.replaced().into_iter())
         .map(|(what, _, cause, _)| (what, cause))
         .collect();
@@ -820,6 +817,11 @@ async fn a_stuck_pack_is_replaced_once_singles_cover_every_episode() {
 }
 
 impl Offered {
+    /// Each Release whose link the Indexer was asked for, in order.
+    fn fetched(&self) -> Vec<String> {
+        self.feed.fetched.lock().unwrap().clone()
+    }
+
     /// The open `client_unavailable`: its id, Client state and reason.
     async fn client_warning(&self) -> Option<(WarningId, Option<ClientState>, String)> {
         let mut open = self
@@ -835,7 +837,7 @@ impl Offered {
 
 /// #1115: a client that will not add is at fault, not the Release. Nothing is refused, one
 /// Warning stays open while it lasts, and once the client adds again the same Release goes
-/// in.
+/// in. #1157: only the add that found it refusing fetched the file before ten minutes passed.
 #[tokio::test]
 async fn a_client_that_will_not_add_refuses_no_release() {
     for of in BOTH {
@@ -860,16 +862,125 @@ async fn a_client_that_will_not_add_refuses_no_release() {
         let (open, ..) = offered.client_warning().await.unwrap();
         assert_eq!(open, raised, "{of:?}: never closed between rounds");
 
+        assert_eq!(offered.fetched(), [offered.names[0]], "{of:?}");
+
         offered.world.client.fail_adds(None);
         offered.tick().await;
+        assert_eq!(
+            offered.fetched().len(),
+            1,
+            "{of:?}: waits out the ten minutes"
+        );
+        offered.tick_after(601).await;
+        offered.tick_after(602).await;
         let added = offered.added();
-        assert_eq!(added.len(), 7, "{of:?}: tried every round");
+        assert_eq!(added.len(), 2, "{of:?}: refused once, then added");
         assert!(added.iter().all(|name| name == offered.names[0]), "{of:?}");
+        assert_eq!(offered.fetched().len(), 2, "{of:?}");
         assert_eq!(offered.part_state().await, PartState::Downloading, "{of:?}");
         assert_eq!(offered.client_warning().await, None, "{of:?}");
         assert_eq!(offered.refused(), [], "{of:?}");
         tokio::time::resume();
     }
+}
+
+/// #1157: a Job that chose its Release while the client was down fetches the torrent file
+/// only once the client answers again, and adds it.
+#[tokio::test]
+async fn a_waiting_job_fetches_nothing_while_the_client_is_down() {
+    for of in BOTH {
+        let world = World::new();
+        let down = OperationError::new(ErrorKind::Unavailable, "connection refused");
+        world.client.fail_adds(Some(down.clone()));
+        world.client.fail_lists(Some(down));
+        // An earlier round found the client down.
+        let earlier = world.engine(world.settings(), world.plugins());
+        earlier.tick().await.unwrap();
+        let offered = offered(of, world, None).await;
+        assert!(offered.client_warning().await.is_some(), "{of:?}");
+        for _ in 0..3 {
+            offered.tick().await;
+        }
+        assert_eq!(offered.fetched(), Vec::<String>::new(), "{of:?}");
+        assert_eq!(offered.added(), Vec::<String>::new(), "{of:?}");
+
+        offered.world.client.fail_adds(None);
+        offered.world.client.fail_lists(None);
+        offered.tick().await;
+        offered.tick().await;
+        let first = offered.names[0];
+        assert_eq!(
+            offered.fetched(),
+            [first],
+            "{of:?}: once, after it answered"
+        );
+        assert_eq!(offered.added(), [first], "{of:?}");
+        assert_eq!(offered.part_state().await, PartState::Downloading, "{of:?}");
+        assert_eq!(offered.client_warning().await, None, "{of:?}");
+    }
+}
+
+/// #1157: a client that turns down adds (`error`) is not asked again, nor the Indexer for
+/// the file, every round: the Job waits ten minutes, then fetches once and adds.
+#[tokio::test]
+async fn a_waiting_job_fetches_once_after_the_client_adds_again() {
+    for of in BOTH {
+        let offered = offered(of, World::new(), None).await;
+        let not_added = OperationError::new(
+            ErrorKind::Unavailable,
+            "qBittorrent did not add the torrent",
+        )
+        .client_state(ClientState::Error);
+        offered.world.client.fail_adds(Some(not_added));
+        offered.tick().await;
+        let first = offered.names[0];
+        assert_eq!(offered.fetched(), [first], "{of:?}: the add that found it");
+        for _ in 0..3 {
+            offered.tick().await;
+        }
+        assert_eq!(
+            offered.fetched(),
+            [first],
+            "{of:?}: no fetch while it refuses"
+        );
+        assert_eq!(offered.added(), [first], "{of:?}");
+
+        offered.world.client.fail_adds(None);
+        offered.tick_after(601).await;
+        offered.tick_after(602).await;
+        assert_eq!(
+            offered.fetched(),
+            [first, first],
+            "{of:?}: once more, after"
+        );
+        assert_eq!(offered.added(), [first, first], "{of:?}");
+        assert_eq!(offered.part_state().await, PartState::Downloading, "{of:?}");
+        assert_eq!(offered.client_warning().await, None, "{of:?}");
+    }
+}
+
+/// #1157: a Download the client stopped on its own error holds back no other Job: only a
+/// client that is down or turning down adds does.
+#[tokio::test]
+async fn a_stopped_download_holds_back_no_other_job() {
+    let other = "Brasswick.2020.1080p.WEB-DL-GROUP";
+    let mut found: Vec<Release> = names(Of::Film).iter().map(|n| release(n, None)).collect();
+    found.push(release(other, None));
+    let offered = offered_with(Of::Film, World::new(), found).await;
+    offered.tick().await;
+    offered.status(DownloadState::Error, GB);
+    offered.tick().await;
+    let (_, state, _) = offered.client_warning().await.unwrap();
+    assert_eq!(state, Some(ClientState::Error));
+
+    let (want, _) = offered
+        .world
+        .matched_film("Brasswick", 2020, "up", PartState::Missing, None)
+        .await;
+    offered.engine.search_title(want.title.id).await.unwrap();
+    offered.tick().await;
+    assert_eq!(offered.fetched(), [offered.names[0], other]);
+    assert_eq!(offered.added(), [offered.names[0], other]);
 }
 
 /// #1115: a Download the client stops on its own error (a full disk, a save path it cannot

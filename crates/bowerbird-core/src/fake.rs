@@ -79,7 +79,8 @@ pub const PAGE: usize = 10;
 
 /// An Indexer as the engine sees it: a Feed newest first in pages of [`PAGE`], and
 /// searches that find `found` whatever the query, or fail while `down`. Records both.
-/// A Release named in `torrents` is fetched as that file, any other as its magnet.
+/// A Release named in `torrents` is fetched as that file, any other as its magnet; each
+/// fetch is recorded by Release name.
 #[derive(Debug, Default)]
 pub struct FakeFeed {
     pub has_feed: bool,
@@ -90,6 +91,7 @@ pub struct FakeFeed {
     pub down: Mutex<bool>,
     pub priority: Option<u32>,
     pub torrents: Mutex<HashMap<String, TorrentFile>>,
+    pub fetched: Mutex<Vec<String>>,
 }
 
 impl FakeFeed {
@@ -190,6 +192,7 @@ impl IndexerProtocol for FakeFeed {
         &'a self,
         release: &'a Release,
     ) -> BoxFuture<'a, Result<FetchedLink, OperationError>> {
+        lock(&self.fetched).push(release.name.clone());
         match lock(&self.torrents).get(&release.name) {
             Some(file) => future::ready(Ok(FetchedLink::Torrent(file.clone()))).boxed(),
             None => magnet_link(release),

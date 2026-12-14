@@ -59,6 +59,10 @@ use crate::verify;
 /// The reason of a `client_unavailable` raised at start, and of a step that needed a client.
 const NO_CLIENT: &str = "no download client configured";
 
+/// How long Jobs wait after a refusal before asking again: an Indexer turning down links,
+/// the client turning down adds.
+const RETRY_SECONDS: i64 = 600;
+
 /// Walks Jobs through the Stages. Cheap to clone.
 #[derive(Clone)]
 pub struct Engine {
@@ -125,9 +129,9 @@ pub(crate) struct Inner {
     pub(crate) stuck: Mutex<HashMap<ClientDownloadId, Stuck>>,
     /// Whether the first round has put back to work the Parts `refusal::back_to_work` finds.
     put_back: AtomicBool,
-    /// Why the client last would not add, this round: the round's list, which answers
-    /// fine, must not close that Warning.
-    client_error: Mutex<Option<String>>,
+    /// Why the client last would not add, and when: the round's list, which answers
+    /// fine, must not close that Warning before [`RETRY_SECONDS`] pass.
+    client_error: Mutex<Option<(String, i64)>>,
     /// What the Live read asks the client for; the tick fills it.
     pub(crate) fetching: watch::Sender<Fetching>,
     pub(crate) statting: gauges::Statting,
@@ -728,7 +732,7 @@ impl Engine {
         }
         self.settle_wants().await;
         self.forget_removed_indexers().await;
-        let listed = self.read_category().await;
+        let listed = self.read_category(now).await;
         // The sweep reads Jobs after the list. Safe while only this tick sets seeding_since:
         // a Job placed between the two would be missing from the list and stop seeding.
         if let Err(error) = self.end_seeding(now, listed.as_deref()).await {
@@ -770,10 +774,19 @@ impl Engine {
     /// The client's category, read once a round after the Jobs moved, so a Download added
     /// and placed in this round is in it. `None` without a client or when it did not answer.
     /// A store error skips this round's metrics but still hands the list to the seeding sweep.
-    async fn read_category(&self) -> Option<Vec<ClientDownload>> {
+    async fn read_category(&self, now: i64) -> Option<Vec<ClientDownload>> {
         let client = self.inner.plugins.download_client.as_ref()?;
         let listed = client.list().await;
-        let not_added = self.inner.client_error.lock().await.take();
+        let not_added = {
+            let mut refused = self.inner.client_error.lock().await;
+            if refused
+                .as_ref()
+                .is_some_and(|(_, at)| now >= at.saturating_add(RETRY_SECONDS))
+            {
+                *refused = None;
+            }
+            refused.as_ref().map(|(reason, _)| reason.clone())
+        };
         let said = match &listed {
             Ok(listed) => match not_added.or_else(|| client_stopped(listed)) {
                 Some(reason) => ClientSaid::Unavailable(ClientState::Error, reason),
@@ -2064,7 +2077,7 @@ impl Engine {
                 if !self.unplaceable(title_ids).await?.is_empty() {
                     return Ok(Advanced::Waiting);
                 }
-                self.fetch(job, &title, &held, release).await
+                self.fetch(job, &title, &held, release, now).await
             }
             (_, Stage::Fetch, Some(release), Some(id)) => {
                 self.watch(running, &title, &held, release, id, polled, now)
@@ -2530,7 +2543,6 @@ impl Engine {
     /// Whether the Indexer turned down a link within the last ten minutes: its Jobs wait
     /// rather than ask again every poll (#159 7.4). Store errors are logged.
     async fn turning_down_links(&self, indexer_id: &IndexerId) -> bool {
-        const RETRY_SECONDS: i64 = 600;
         let id = indexer_id.clone();
         match self.inner.store.call(move |c| feed::get(c, &id)).await {
             Ok(stored) => {
@@ -2669,6 +2681,7 @@ impl Engine {
         title: &Title,
         held: &[Part],
         release: &Release,
+        now: i64,
     ) -> Option<Transition> {
         let Some(client) = &self.inner.plugins.download_client else {
             return Some(stopped(Stop {
@@ -2681,6 +2694,11 @@ impl Engine {
                 ),
             }));
         };
+        // The add would fail too: the torrent file would cost a call to the Indexer for
+        // nothing (#1157).
+        if self.client_refusing_adds(now).await {
+            return None;
+        }
         let indexer_id = &release.indexer_id;
         if self.turning_down_links(indexer_id).await {
             return None;
@@ -2716,6 +2734,12 @@ impl Engine {
         let added = match fetched {
             Ok(fetched) => {
                 let added = client.add(release, fetched).await;
+                if let Err(error) = &added
+                    && error.kind == ErrorKind::Unavailable
+                    && ClientState::of(error) == ClientState::Error
+                {
+                    *self.inner.client_error.lock().await = Some((error.message.clone(), now));
+                }
                 self.client_said(&added).await;
                 added
             }
@@ -3517,15 +3541,38 @@ impl Engine {
 
     /// Keeps `client_unavailable` to what the client's last call said: raised while it is
     /// unavailable, closed by any answer, a refusal included, except one marked `error`:
-    /// only the round's list closes that.
+    /// only the round's list closes that, and not before [`RETRY_SECONDS`] after a refused
+    /// add ([`Self::read_category`]). Only `fetch` records a refused add.
     async fn client_said<T>(&self, result: &Result<T, OperationError>) {
-        if let Err(error) = result
-            && error.kind == ErrorKind::Unavailable
-            && ClientState::of(error) == ClientState::Error
-        {
-            *self.inner.client_error.lock().await = Some(error.message.clone());
-        }
         self.client_warning(ClientSaid::of(result)).await;
+    }
+
+    /// Whether an add now would fail: the client turned one down within [`RETRY_SECONDS`],
+    /// or `client_unavailable` is open for any state but `error`. An open `error` from a
+    /// Download the client stopped holds back nothing. A store error reads as not: the add
+    /// then finds out for itself.
+    async fn client_refusing_adds(&self, now: i64) -> bool {
+        if let Some((_, at)) = &*self.inner.client_error.lock().await
+            && now < at.saturating_add(RETRY_SECONDS)
+        {
+            return true;
+        }
+        let open = self
+            .inner
+            .store
+            .call(|c| {
+                warning::open_about(c, &Subject::DownloadClient, WarningKind::ClientUnavailable)
+            })
+            .await;
+        match open {
+            Ok(open) => open
+                .iter()
+                .any(|warning| warning.client != Some(ClientState::Error)),
+            Err(error) => {
+                tracing::error!(%error, "reading the download client's Warning");
+                false
+            }
+        }
     }
 
     async fn client_warning(&self, said: ClientSaid) {
