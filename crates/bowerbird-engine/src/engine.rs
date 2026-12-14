@@ -3827,6 +3827,8 @@ impl Engine {
     /// when `delete_removed_files` permits, and then only its media files: subtitles,
     /// artwork and folders stay. Their rows stay, marked gone, as history. A file the Guard
     /// refuses stays on disk and is named in `kept`; the Title is removed all the same.
+    /// With deleting, the whole removal is refused, plan too, while a Media path of its files
+    /// may not be mounted.
     /// A plan changes nothing and says what removing would do.
     pub async fn remove_title(
         &self,
@@ -3854,12 +3856,18 @@ impl Engine {
                         files.push(file.clone());
                     }
                 }
+                let library = placement.library();
+                if delete
+                    && let Some(refused) =
+                        may_not_be_mounted(&transaction, library.as_ref(), &files)?
+                {
+                    return Ok(Err(refused));
+                }
                 let mut cleared = Vec::new();
                 let mut kept = Vec::new();
                 if delete {
                     let going: Vec<MediaFileId> = live.iter().map(|f| f.id.clone()).collect();
-                    let guard = placement
-                        .library()
+                    let guard = library
                         .map(|library| Guard::new(&transaction, library, placement.own_folders()))
                         .transpose()?;
                     for file in &files {
@@ -3881,7 +3889,7 @@ impl Engine {
                 let title = want::title(&transaction, &title_id)?;
                 // Removed already: a repeat changes nothing and logs nothing.
                 if plan || title.removed {
-                    return Ok((title, files, Vec::new(), kept, Vec::new(), false));
+                    return Ok(Ok((title, files, Vec::new(), kept, Vec::new(), false)));
                 }
                 let (_, mut logged) = want::remove_title(&transaction, &title_id, &by)?;
                 if delete {
@@ -3907,9 +3915,9 @@ impl Engine {
                 };
                 logged.push(bowerbird_store::event_log::append(&transaction, &event)?);
                 transaction.commit()?;
-                Ok((title, files, cleared, kept, logged, true))
+                Ok(Ok((title, files, cleared, kept, logged, true)))
             })
-            .await?;
+            .await??;
         for event in logged {
             self.inner.bus.publish(event);
         }
@@ -4227,7 +4235,41 @@ impl Engine {
     }
 }
 
-/// `Ok(None)` while the client is unreachable: try again next tick.
+/// #159 8.4: removing with deleting stops whole at a Media path of `files` that may not be
+/// mounted. Going ahead would answer files deleted that are not, and drop the rows of files
+/// the next scan finds again.
+fn may_not_be_mounted(
+    connection: &rusqlite::Connection,
+    library: Option<&Library>,
+    files: &[MediaFile],
+) -> Result<Option<OperationError>, StoreError> {
+    let mut checked: Vec<&MediaPathId> = Vec::new();
+    for file in files {
+        if checked.contains(&&file.media_path_id) {
+            continue;
+        }
+        checked.push(&file.media_path_id);
+        // A Media path gone from Config is the Guard's to refuse, file by file.
+        let Some(media_path) = library.and_then(|l| l.media_path(&file.media_path_id)) else {
+            continue;
+        };
+        let recorded = media_file::live_paths(connection, &file.media_path_id)?.len();
+        if let Some(why) = bowerbird_library::may_not_be_mounted(&media_path.path, recorded) {
+            return Ok(Some(
+                OperationError::new(
+                    ErrorKind::Conflict,
+                    format!("{}: {why}; nothing removed", media_path.path.display()),
+                )
+                .with_hint(format!(
+                    "{}, then remove again",
+                    bowerbird_library::CHECK_MOUNTED
+                )),
+            ));
+        }
+    }
+    Ok(None)
+}
+
 fn by_id(read: Vec<ClientDownload>) -> HashMap<ClientDownloadId, ClientDownload> {
     read.into_iter()
         .map(|download| (download.client_download_id.clone(), download))

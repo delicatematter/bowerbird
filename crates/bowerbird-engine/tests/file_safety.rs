@@ -591,6 +591,81 @@ async fn removing_a_title_again_changes_nothing() {
     assert_eq!(events().await.unwrap(), logged, "no Event");
 }
 
+const THREE: [&str; 3] = [
+    "Dune (2021)/Dune (2021) [WEBDL-720p].mkv",
+    "Dune (2021)/Dune (2021) [WEBDL-720p].en.mkv",
+    "Dune (2021)/Dune (2021) [WEBDL-720p].extended.mkv",
+];
+
+/// #1084, #159 8.4: an empty Media path with files recorded may be a drive not mounted, so
+/// removing with deleting is refused whole; once the drive is back it goes ahead.
+#[tokio::test]
+async fn removing_a_title_from_a_media_path_that_may_not_be_mounted_is_refused() {
+    let lib = lib(|_| Vec::new(), true);
+    let (title, part) = lib.film("Dune", 2021).await;
+    for path in THREE {
+        lib.row("films", path, &part).await;
+    }
+    std::fs::create_dir_all(lib.path("films")).unwrap();
+    lib.write("films/.zfs", b"hidden entries do not count");
+
+    for commit in [Commit::Plan, Commit::Apply] {
+        let Err(refused) = lib
+            .engine
+            .remove_title(title.clone(), commit, "local".into())
+            .await
+        else {
+            panic!("removed from a Media path that may not be mounted");
+        };
+        assert_eq!(
+            refused.kind,
+            bowerbird_core::ErrorKind::Conflict,
+            "{refused}"
+        );
+        assert!(refused.message.contains("empty"), "{refused}");
+    }
+    let id = title.clone();
+    let (removed, live) = lib
+        .store
+        .call(move |c| {
+            let removed = want::title(c, &id)?.removed;
+            let live = bowerbird_library::media_file::live_of_title(c, &id)?.len();
+            Ok((removed, live))
+        })
+        .await
+        .unwrap();
+    assert_eq!((removed, live), (false, 3), "nothing changed");
+
+    for path in THREE {
+        lib.write(&format!("films/{path}"), OLD);
+    }
+    let removal = lib
+        .engine
+        .remove_title(title, Commit::Apply, "local".into())
+        .await
+        .unwrap();
+    assert_eq!(removal.change.as_deref(), Some("removed · 3 files deleted"));
+    for path in THREE {
+        assert!(!lib.path(format!("films/{path}")).exists(), "{path}");
+    }
+}
+
+/// #1084: removing that deletes nothing goes ahead whatever the Media path looks like.
+#[tokio::test]
+async fn removing_a_title_without_deleting_goes_ahead_on_an_empty_media_path() {
+    let lib = lib(|_| Vec::new(), false);
+    let (title, part) = lib.film("Dune", 2021).await;
+    lib.row("films", OLD_PATH, &part).await;
+    std::fs::create_dir_all(lib.path("films")).unwrap();
+
+    let removal = lib
+        .engine
+        .remove_title(title, Commit::Apply, "local".into())
+        .await
+        .unwrap();
+    assert_eq!(removal.change.as_deref(), Some("removed"));
+}
+
 /// The download client saving into a Media path: nothing is placed from it, and when its Job
 /// is cancelled the client is told to keep the files.
 #[tokio::test]

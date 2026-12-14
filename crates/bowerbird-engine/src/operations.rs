@@ -1495,8 +1495,10 @@ impl Operation for TitleRemove {
     const DESCRIPTION: &'static str = "Take a film or show out of the Library: it is hidden \
         from lists, its Want is cancelled, and a scan no longer takes its files in. Its files \
         are deleted only when engine.delete_removed_files is on; otherwise they stay on disk. \
-        Call with plan: true first to tell the person which. want_add brings it back. On a \
-        Title removed already it changes nothing: `change` null.";
+        Call with plan: true first to tell the person which. With deleting on, it is refused \
+        while a Media path of its files is empty or unreadable, which may be a drive not \
+        mounted. want_add brings it back. On a Title removed already it changes nothing: \
+        `change` null.";
     type Input = TitleRemoveInput;
     type Output = TitleRemoveOutput;
 

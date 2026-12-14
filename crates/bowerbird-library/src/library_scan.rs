@@ -653,13 +653,9 @@ fn check_gone(
     if gone == 0 {
         return Ok(());
     }
-    let hint = "check the Media path is mounted, then rerun with confirm_gone: true";
+    let hint = format!("{CHECK_MOUNTED}, then rerun with confirm_gone: true");
     let mut refusal = if media_path_empty {
-        ScanRefusal::new(
-            ScanRefusalCause::Empty,
-            format!("the Media path is empty but {recorded} media files are recorded there"),
-            hint,
-        )
+        ScanRefusal::new(ScanRefusalCause::Empty, empty_but_recorded(recorded), &hint)
     } else if gone * 100 > recorded * usize::from(max_percent) {
         ScanRefusal::new(
             ScanRefusalCause::TooManyGone,
@@ -667,7 +663,7 @@ fn check_gone(
                 "{gone} of {recorded} media files are missing from disk, more than \
                  max_gone_percent ({max_percent}%)"
             ),
-            hint,
+            &hint,
         )
     } else {
         return Ok(());
@@ -676,6 +672,24 @@ fn check_gone(
     refusal.recorded = count(recorded);
     refusal.max_gone_percent = max_percent;
     Err(refusal)
+}
+
+/// The start of the hint on every refusal that may be a drive not mounted.
+pub const CHECK_MOUNTED: &str = "check the Media path is mounted";
+
+fn empty_but_recorded(recorded: usize) -> String {
+    format!("the Media path is empty but {recorded} media files are recorded there")
+}
+
+/// Why files recorded in a Media path must not be deleted now, read as a scan reads it: the
+/// folder does not read, or it is empty while `recorded` media files are recorded there, so
+/// it may not be mounted. Blocks on file I/O.
+pub fn may_not_be_mounted(media_path: &Path, recorded: usize) -> Option<String> {
+    match entries(media_path) {
+        Err(error) => Some(error.to_string()),
+        Ok(top) if top.is_empty() && recorded > 0 => Some(empty_but_recorded(recorded)),
+        Ok(_) => None,
+    }
 }
 
 fn count(n: usize) -> u32 {
@@ -3214,6 +3228,20 @@ mod tests {
         assert_eq!(empty.cause, ScanRefusalCause::Empty);
         assert!(check_gone(1, 1, false, 100).is_ok());
         assert!(check_gone(1, 1, false, 0).is_err(), "0 asks every time");
+    }
+
+    #[test]
+    fn a_media_path_that_does_not_read_or_is_empty_may_not_be_mounted() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(may_not_be_mounted(&dir.path().join("absent"), 0).is_some());
+        assert!(
+            may_not_be_mounted(dir.path(), 0).is_none(),
+            "nothing recorded"
+        );
+        let empty = may_not_be_mounted(dir.path(), 3).unwrap();
+        assert!(empty.contains("empty but 3"), "{empty}");
+        std::fs::write(dir.path().join("a.mkv"), b"").unwrap();
+        assert!(may_not_be_mounted(dir.path(), 3).is_none());
     }
 
     fn numbered(season: u32, number: u32) -> FileNumbering {
