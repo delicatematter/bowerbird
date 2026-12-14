@@ -741,6 +741,72 @@ async fn a_script_and_its_indexer_save_in_one_call() {
     }
 }
 
+/// #1177: a save that deletes or changes a script is refused while a saved Indexer no longer
+/// fits it, naming that Indexer, unless the save changes the Indexer too. A deleted script that
+/// replaced a built-in leaves its Indexers checked against the built-in.
+#[tokio::test]
+async fn a_script_change_is_checked_against_its_saved_indexers() {
+    let plain = script("Example");
+    let mut needs_key = plain.clone();
+    needs_key["access"] = json!(["api_key"]);
+    let script = |id: &str, item: &Value| json!({"kind": "indexer_script", "id": id, "item": item});
+    let indexer = |item: Value| json!({"kind": "indexer", "id": "mine", "item": item});
+    let using = |id: &str| json!({"script": id, "url": "http://127.0.0.1:1/"});
+    // Saves the script `id` and the Indexer `mine` using it, then sends `save`; answers each
+    // refusal as "kind id field".
+    let errors_after = async |id: &str, save: Value| {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let app = start(dir.path());
+        let first = json!([script(id, &plain), indexer(using(id))]);
+        let answer = call(&app, "settings_save", json!({"config": first})).await;
+        assert_eq!(answer["errors"], json!([]), "{answer}");
+        let answer = call(&app, "settings_save", save).await;
+        (answer["errors"].as_array().expect("errors").iter())
+            .map(|e| [&e["kind"], &e["id"], &e["field"]].map(|v| v.as_str().unwrap_or("?")))
+            .map(|e| e.join(" "))
+            .collect::<Vec<_>>()
+    };
+    let deleted = script("example", &Value::Null);
+    let changed = script("example", &needs_key);
+    let none = Vec::<String>::new();
+
+    let save = json!({"config": [deleted]});
+    assert_eq!(errors_after("example", save).await, ["indexer mine script"]);
+    let save = json!({"config": [changed]});
+    assert_eq!(
+        errors_after("example", save).await,
+        ["indexer mine access.api_key"]
+    );
+
+    for config in [
+        json!([deleted, indexer(Value::Null)]),
+        json!([indexer(Value::Null), deleted]),
+        json!([changed, indexer(Value::Null)]),
+    ] {
+        assert_eq!(
+            errors_after("example", json!({"config": config})).await,
+            none
+        );
+    }
+    let mut keyed = using("example");
+    keyed["access"] = json!({"api_key": "indexer.mine.access.api_key"});
+    let save = json!({
+        "config": [changed, indexer(keyed)],
+        "secrets": {"indexer.mine.access.api_key": "x"},
+    });
+    assert_eq!(errors_after("example", save).await, none);
+
+    // The built-in tracker_three signs in with a form, for which `mine` gives no Access.
+    let save = json!({"config": [script("tracker_three", &Value::Null)]});
+    assert_eq!(
+        errors_after("tracker_three", save).await,
+        [
+            "indexer mine access.username",
+            "indexer mine access.password"
+        ]
+    );
+}
+
 /// #923: `indexer_list` says which scripts a Caller added, which replace a built-in, and who
 /// saved them; deleting a replacement brings the built-in back.
 #[tokio::test]

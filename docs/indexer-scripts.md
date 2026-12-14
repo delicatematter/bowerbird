@@ -189,7 +189,7 @@ Save the script and the Indexer that uses it in one `settings_save`. Both apply 
 ]}
 ```
 
-`indexer_list` now shows the script with `origin` `added` and who saved it. A script saved under a built-in's id runs in its place (`replaces_builtin`). To change a script, send it whole again. To remove it, send `"item": null`.
+`indexer_list` now shows the script with `origin` `added` and who saved it. A script saved under a built-in's id runs in its place (`replaces_builtin`). To change a script, send it whole again. To remove it, send `"item": null`. A save that removes or changes a script is refused while a saved Indexer no longer fits it, and names that Indexer, checked against the built-in when the removed script replaced one; remove or change the Indexer in the same save.
 
 ## 7. Watch the first Feed poll
 

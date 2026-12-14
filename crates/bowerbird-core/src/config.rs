@@ -57,7 +57,7 @@ impl ValidationError {
 }
 
 /// The items of the save being checked: what a kind's check sees of an item it names before
-/// the save writes it. Holds only kinds claimed before the checked one; empty at load.
+/// the save writes it. A check reads only kinds claimed before its own; empty at load.
 #[derive(Default)]
 pub struct SaveItems(BTreeMap<(&'static str, ConfigItemId), InSave<serde_json::Value>>);
 

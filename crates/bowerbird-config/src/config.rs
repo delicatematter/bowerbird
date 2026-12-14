@@ -471,6 +471,22 @@ impl Config {
                 text,
             });
         }
+        // An item the save leaves alone may name one it changes (#1177).
+        let after_first_changed = (self.kinds.iter())
+            .position(|(key, _)| seen.iter().any(|(kind, _)| kind == key))
+            .map_or(self.kinds.len(), |at| at + 1);
+        for (key, any) in self.kinds.iter().skip(after_first_changed) {
+            for (id, invalid) in any.recheck(&save_items) {
+                if !seen.contains(&((*key).to_owned(), id.clone())) {
+                    errors.push(ItemError {
+                        kind: (*key).to_owned(),
+                        id,
+                        field: invalid.field,
+                        message: invalid.message,
+                    });
+                }
+            }
+        }
         Ok((writes, errors))
     }
 
@@ -657,6 +673,9 @@ trait AnyKind: Send + Sync {
     fn has_secrets(&self) -> bool;
     /// Removes the keys of `item` no field names, which parsing leaves out, and answers them.
     fn drop_unknown(&self, item: &mut Value) -> Vec<String>;
+    /// The kind's extra check, run on each item its receiver holds against `save_items`. Only
+    /// the extra check: those items already passed `K::validate` at load or save.
+    fn recheck(&self, save_items: &SaveItems) -> Vec<(ConfigItemId, ValidationError)>;
     fn publish(&self, files: &[(ConfigItemId, File)]);
 }
 
@@ -856,6 +875,18 @@ impl<K: ConfigKind> AnyKind for TypedKind<K> {
 
     fn drop_unknown(&self, item: &mut Value) -> Vec<String> {
         drop_unknown(&self.fields, "", item)
+    }
+
+    fn recheck(&self, save_items: &SaveItems) -> Vec<(ConfigItemId, ValidationError)> {
+        let items = Arc::clone(&self.sender.borrow());
+        let mut errors = Vec::new();
+        for (id, item) in items.iter() {
+            let id: ConfigItemId = id.clone().into();
+            for error in (self.validate)(item, save_items) {
+                errors.push((id.clone(), error));
+            }
+        }
+        errors
     }
 
     fn publish(&self, files: &[(ConfigItemId, File)]) {
