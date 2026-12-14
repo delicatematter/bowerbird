@@ -91,7 +91,7 @@ export function Replaced({ files }: { files: ReplacedFile[] }) {
       {count}
       <Help
         text={files.map((file) => (
-          <span key={file.path} className="file">{`${file.path} · ${label(file)}`}</span>
+          <span key={`${file.media_path_id}:${file.path}`} className="file">{`${file.path} · ${label(file)}`}</span>
         ))}
         about={count}
       />
