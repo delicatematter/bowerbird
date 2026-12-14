@@ -65,6 +65,12 @@
 **Because:** scene naming writes `MULTi` for several audio tracks, which almost always include the original, and often names only the dub beside it.
 **Revisit if:** a `MULTi` release with only dubs gets taken.
 
+### A lone `HUN` keeps the original in HD only
+**Chose:** a name whose only language tag is `HUN` or `Hungarian`, at 720p or above, also reads as `original`. Below 720p, with no resolution, or tagged `HUNDUB`, it stays a dub (#1374).
+**Over:** reading the audio from the Tracker; taking every lone `HUN` as a dub.
+**Because:** Tracker Three's `_hun` category says nothing of the original, and only the uploader's text or the NFO (one more request per Release) does. Its upload rules ask HD Hungarian films to carry the original as a second track. In NFOs checked, HD films named `HUN` alone carried English too; one SD rip carried Hungarian only.
+**Revisit if:** an HD release named `HUN` alone gets taken with Hungarian audio only.
+
 ### Built-in Profiles are embedded; Config wins
 **Chose:** `4k-preferred`, `4k`, `4k-bluray`, `1080p` and `any` as YAML compiled into the binary, used when Config has no Profile with that id.
 **Over:** writing them into `config/profiles/` on first start.

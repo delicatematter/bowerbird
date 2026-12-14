@@ -234,6 +234,33 @@ mod tests {
         assert_eq!(verdict_of, Accept, "without the accent: {reason}");
     }
 
+    /// #1374: a lone `HUN` on an HD release passes; on an SD one it is still a dub.
+    #[test]
+    fn a_lone_hun_passes_in_hd_and_is_a_dub_in_sd() {
+        use Verdict::{Accept, Reject};
+        let none = ExternalIds::default();
+        let film = title(Kind::Film, "Made Up Film", 2023, &[], none.clone());
+        for (name, want, why) in [
+            (
+                "Made.Up.Film.2023.1080p.BluRay.x264.HuN-GRP",
+                Accept,
+                "audio: Hungarian, Original",
+            ),
+            (
+                "Made.Up.Film.2023.BDRip.x264.HuN-GRP",
+                Reject,
+                "dubbed only, in Hungarian",
+            ),
+        ] {
+            let release = release(name, GIB, none.clone());
+            assert_eq!(
+                verdict("reject_dub_only", &film, &release),
+                (want, why.to_owned()),
+                "{name}"
+            );
+        }
+    }
+
     /// #1082: a release may leave out the year or country a source adds in brackets, but
     /// one it gives must be the Title's.
     #[test]

@@ -43,13 +43,14 @@ impl Parser for ShowParser {
         let (titles, year) = title(&words, found.start);
         let tail = &body[words.words[found.end - 1].end..];
         let full = name::strip_extension(name.trim());
+        let quality = quality::quality(full);
         ParsedRelease {
             titles,
             year,
             edition: None,
-            quality: quality::quality(full),
+            languages: language::after_title(tail, group.as_deref(), quality.resolution),
+            quality,
             revision: quality::revision(full),
-            languages: language::after_title(tail, group.as_deref()),
             group,
             hardcoded_subs: film::hardcoded_subs(&cleaned),
             seasons: found.seasons,
