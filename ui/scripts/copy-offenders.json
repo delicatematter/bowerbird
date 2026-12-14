@@ -161,10 +161,6 @@
   },
   {
     "file": "scripts/tooltips.json",
-    "text": "The file size this Level prefers, in GB per hour of running time; the closer a release is, the better. If empty, the largest in range wins and a file in range is kept."
-  },
-  {
-    "file": "scripts/tooltips.json",
     "text": "How far, in percent, a file may be from `target_gb_per_hour` and still count as on target. A file on target is never replaced by another of the same Level; if empty, 10%."
   },
   {

@@ -48,8 +48,7 @@ pub struct Level {
     /// `target_gb_per_hour`, or no upper limit if that is empty too.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_gb_per_hour: Option<f64>,
-    /// The file size this Level prefers, in GB per hour of running time; the closer a release is,
-    /// the better. If empty, the largest in range wins and a file in range is kept.
+    /// Size to aim for, in GB per hour. Empty: largest in range.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub target_gb_per_hour: Option<f64>,
 }
@@ -95,7 +94,7 @@ impl Level {
     }
 
     /// No target, or one past the max (as stored Profiles may write "the largest on offer"):
-    /// either way the largest in range wins, so a person reads that and not a target.
+    /// either way the largest in range wins.
     pub fn takes_largest(&self) -> bool {
         let (_, max) = self.range();
         self.target_gb_per_hour

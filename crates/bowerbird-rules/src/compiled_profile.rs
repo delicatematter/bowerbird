@@ -149,14 +149,11 @@ impl CompiledProfile {
         }
     }
 
-    /// Measured bytes per hour, written to compare with `level`'s range; a Level that takes
-    /// the largest shows no range, as in the UI.
+    /// Measured bytes per hour, written to compare with `level`'s range, as in the UI.
     pub fn per_hour(&self, level: Option<usize>, bytes_per_hour: u64) -> String {
         match level.and_then(|index| self.levels.get(index)) {
-            Some(level) if !level.takes_largest() => {
-                words::per_hour_within(bytes_per_hour, level.range())
-            }
-            _ => words::per_hour(bytes_per_hour),
+            Some(level) => words::per_hour_within(bytes_per_hour, level.range()),
+            None => words::per_hour(bytes_per_hour),
         }
     }
 
@@ -353,7 +350,7 @@ impl CompiledProfile {
                 let why = if let Some(refused) = &refused {
                     refused.clone()
                 } else if met && level.takes_largest() {
-                    "meets it; it takes the largest in range".to_owned()
+                    "meets it; the largest in range wins".to_owned()
                 } else if let (true, Some(target)) = (met, level.target_gb_per_hour) {
                     format!(
                         "meets it, {} target ({}, {} for {running})",
@@ -732,6 +729,26 @@ mod tests {
             assert!(!upgrade.is_upgrade, "{size}");
             assert!(upgrade.reason.contains("meets no Level"), "{upgrade:?}");
         }
+    }
+
+    #[test]
+    fn a_met_level_reads_its_target_or_that_the_largest_wins() {
+        let why = |profile: &CompiledProfile, size: f64| {
+            profile.explain(&hd(), at(size)).swap_remove(0).why
+        };
+        assert_eq!(why(&plain(), 5.0), "meets it; the largest in range wins");
+        let aimed = compiled(json!({ "levels": [
+            { "resolution": "1080p", "min_gb_per_hour": 2.5, "max_gb_per_hour": 10,
+              "target_gb_per_hour": 5 },
+        ] }));
+        assert_eq!(
+            why(&aimed, 5.0),
+            "meets it, on target (5 GB/h, 10.0 GB for 2 h)"
+        );
+        assert_eq!(
+            why(&aimed, 8.0),
+            "meets it, off target (5 GB/h, 10.0 GB for 2 h)"
+        );
     }
 
     #[test]

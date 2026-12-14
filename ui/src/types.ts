@@ -711,10 +711,7 @@ export type Level = {
    * resolution; Any takes every resolution, unknown included.
    */
   resolution: LevelResolution;
-  /**
-   * The file size this Level prefers, in GB per hour of running time; the closer a release is,
-   * the better. If empty, the largest in range wins and a file in range is kept.
-   */
+  /** Size to aim for, in GB per hour. Empty: largest in range. */
   target_gb_per_hour?: number | null;
 };
 
@@ -752,10 +749,7 @@ export type LevelSummary = {
    * resolution; Any takes every resolution, unknown included.
    */
   resolution: LevelResolution;
-  /**
-   * The file size this Level prefers, in GB per hour of running time; the closer a release is,
-   * the better. If empty, the largest in range wins and a file in range is kept.
-   */
+  /** Size to aim for, in GB per hour. Empty: largest in range. */
   target_gb_per_hour?: number | null;
   two_hours: TwoHours;
 };
@@ -2562,14 +2556,9 @@ export type TokenId = string;
 
 /**
  * What a Level's numbers mean to a person: for a two-hour film, in GB; absent for no
- * limit or no target.
+ * limit or no target (a Level that takes the largest in range has no target).
  */
 export type TwoHours = {
-  /**
-   * No target, or one past its max: it takes the largest in range and nothing is on
-   * target. Say that, not the target, which is then absent here.
-   */
-  largest: boolean;
   max_gb: number | null;
   min_gb: number | null;
   on_target_max_gb: number | null;

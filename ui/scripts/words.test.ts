@@ -180,11 +180,26 @@ test("a held file's upgrade word: none without a Profile, then Upgrade, Top or N
 test("a Level reads in GB/h, or in GB for a film's running time", () => {
   const level = {
     resolution: "2160p",
-    two_hours: { largest: false, min_gb: 8, max_gb: 90, target_gb: 18 },
+    two_hours: { min_gb: 8, max_gb: 90, target_gb: 18 },
   } as unknown as LevelSummary;
   assert.equal(levelWords(level), "2160p 4 to 45 GB/h, target 9");
   assert.equal(levelWords(level, 151), "2160p 10 to 113 GB, target 23 GB");
   assert.equal(levelWords(level, 60), "2160p 4 to 45 GB, target 9 GB");
+});
+
+test("a Level without a target reads its range, the same way (#1009)", () => {
+  const level = {
+    resolution: "1080p",
+    two_hours: { min_gb: 1.8, max_gb: 20, target_gb: null },
+  } as unknown as LevelSummary;
+  assert.equal(levelWords(level), "1080p 0.9 to 10 GB/h");
+  assert.equal(levelWords(level, 120), "1080p 1.8 to 20 GB");
+  assert.equal(perHourWithin(10.04e9, level), "10.1");
+  const any = {
+    resolution: "any",
+    two_hours: { min_gb: 0, max_gb: 400, target_gb: null },
+  } as unknown as LevelSummary;
+  assert.equal(levelWords(any), "up to 200 GB/h");
 });
 
 test("a time reads its clock today, its day this year, its year when far off (#770)", () => {
@@ -199,7 +214,7 @@ test("a time reads its clock today, its day this year, its year when far off (#7
 test("a Level's GB/h read as saved, never rounded (#828)", () => {
   const level = {
     resolution: "1080p",
-    two_hours: { largest: false, min_gb: 2.22 * 2, max_gb: 2.31 * 2, target_gb: 2.255 * 2 },
+    two_hours: { min_gb: 2.22 * 2, max_gb: 2.31 * 2, target_gb: 2.255 * 2 },
   } as unknown as LevelSummary;
   assert.equal(levelWords(level), "1080p 2.22 to 2.31 GB/h, target 2.255");
 });
@@ -207,7 +222,7 @@ test("a Level's GB/h read as saved, never rounded (#828)", () => {
 test("a Release's GB/h reads on the side of its Level's range it is on (#844)", () => {
   const level = {
     resolution: "1080p",
-    two_hours: { largest: false, min_gb: 1.5 * 2, max_gb: 2.23 * 2, target_gb: null },
+    two_hours: { min_gb: 1.5 * 2, max_gb: 2.23 * 2, target_gb: null },
   } as unknown as LevelSummary;
   assert.equal(perHourWithin(2.234e9, level), "2.24");
   assert.equal(perHourWithin(2.24e9, level), "2.24");

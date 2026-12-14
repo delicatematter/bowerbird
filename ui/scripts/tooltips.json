@@ -46,7 +46,7 @@
   "profile: max_gb_per_hour": "The largest file this Level takes, in GB per hour of running time. If empty, double `target_gb_per_hour`, or no upper limit if that is empty too.",
   "profile: min_gb_per_hour": "The smallest file this Level takes, in GB per hour of running time. If empty, half of `target_gb_per_hour`, or no lower limit if that is empty too.",
   "profile: resolution": "The picture resolution this Level takes. SD covers 480p, 576p and DVDs of unknown resolution; Any takes every resolution, unknown included.",
-  "profile: target_gb_per_hour": "The file size this Level prefers, in GB per hour of running time; the closer a release is, the better. If empty, the largest in range wins and a file in range is kept.",
+  "profile: target_gb_per_hour": "Size to aim for, in GB per hour. Empty: largest in range.",
   "profile: tolerance_percent": "How far, in percent, a file may be from `target_gb_per_hour` and still count as on target. A file on target is never replaced by another of the same Level; if empty, 10%.",
   "schedule: feed_poll": "Reads the newest releases on each Indexer and takes any that are wanted.",
   "schedule: library_scan": "Checks every Media path for files added or removed outside Bowerbird.",

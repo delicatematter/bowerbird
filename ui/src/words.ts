@@ -577,13 +577,12 @@ export const UNCHECKED_LABEL: Record<Unchecked, string> = {
 const gb = (n: number) => String(Number(n.toPrecision(12)));
 
 /**
- * "2160p 11 to 28 GB/h, target 16"; for a running time, sizes: "2160p 10 to 113 GB, target
- * 23 GB". "largest on offer" for a Level that takes the largest.
+ * "2160p 11 to 28 GB/h, target 16", or without a target "2160p 11 to 28 GB/h"; for a running
+ * time, sizes: "2160p 10 to 113 GB, target 23 GB".
  */
 export function levelWords(level: LevelSummary, minutes?: number | null): string {
   const resolution = level.resolution === "any" ? "" : `${level.resolution} `;
-  const { largest, min_gb, max_gb, target_gb } = level.two_hours;
-  if (largest) return `${resolution}largest on offer`;
+  const { min_gb, max_gb, target_gb } = level.two_hours;
   // The server's two hours' worth, defaults filled in, scaled.
   const scale = minutes ? minutes / 120 : 1 / 2;
   // A film's sizes are worked out, not saved: whole from 10 GB, else one decimal.
@@ -604,7 +603,7 @@ export function levelWords(level: LevelSummary, minutes?: number | null): string
  * (#844). `words::per_hour_within` on the server.
  */
 export function perHourWithin(bytesPerHour: number, level?: LevelSummary): string {
-  const ends = level && !level.two_hours.largest ? [level.two_hours.min_gb, level.two_hours.max_gb] : [null, null];
+  const ends = level ? [level.two_hours.min_gb, level.two_hours.max_gb] : [null, null];
   const [min, max] = ends.map((end) => (end == null ? null : end / 2));
   const decimals = Math.max(1, ...[min, max].map((end) => (end == null ? 0 : (gb(end).split(".")[1] ?? "").length)));
   const value = bytesPerHour / 1e9;

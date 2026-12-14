@@ -28,12 +28,9 @@ pub struct LevelSummary {
 }
 
 /// What a Level's numbers mean to a person: for a two-hour film, in GB; absent for no
-/// limit or no target.
+/// limit or no target (a Level that takes the largest in range has no target).
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct TwoHours {
-    /// No target, or one past its max: it takes the largest in range and nothing is on
-    /// target. Say that, not the target, which is then absent here.
-    pub largest: bool,
     pub min_gb: Option<f64>,
     pub max_gb: Option<f64>,
     pub target_gb: Option<f64>,
@@ -49,7 +46,6 @@ impl TwoHours {
         let target = level.target_gb_per_hour.filter(|_| !level.takes_largest());
         let off = |target: f64| target * tolerance_percent / 100.0;
         Self {
-            largest: level.takes_largest(),
             min_gb: min.map(hours),
             max_gb: max.map(hours),
             target_gb: target.map(hours),
