@@ -1118,55 +1118,17 @@ pub fn match_adopted(
     by: Option<&str>,
 ) -> Result<Title, StoreError> {
     let transaction = connection.transaction()?;
-    let adopted = title(&transaction, title_id)?;
     if held_by(&transaction, title_id, None)?.is_some() {
         return Err(StoreError::Conflict(format!(
             "title {title_id} has a Want; want_match matches it"
         )));
     }
-    if adopted.kind.is_show() != metadata.kind.is_show() {
-        return Err(StoreError::Conflict(format!(
-            "title {title_id} is a {}, the match a {}",
-            adopted.kind, metadata.kind
-        )));
-    }
-    let named = Named {
-        kind: metadata.kind,
-        name: &metadata.name,
-        year: metadata.year,
-        ids: &metadata.ids,
-    };
-    if let Some(same) = find_title(
-        &transaction,
-        &named,
-        Some(title_id),
-        SameBy::placed(namesakes),
-    )? {
-        return Err(StoreError::Conflict(format!(
-            "title {same} is this {} already",
-            metadata.kind
-        )));
-    }
     let mut record = read_title(&transaction, title_id)?;
-    record.name.clone_from(&metadata.name);
+    refuse_match(&transaction, &record, metadata, SameBy::placed(namesakes))?;
     record.year = metadata.year.or(record.year);
-    record.needs_pick = false;
-    record.kind = metadata.kind;
-    // A match replaces the aliases; the refresh below then adds the source's.
-    record.aliases.clear();
-    record.namesakes = namesakes;
-    write_title(&transaction, &record)?;
-    let (_, mut logged) = refresh_in(&transaction, title_id, metadata, Announced::Before, today)?;
-    let title = title(&transaction, title_id)?;
-    logged.push(event_log::append(
-        &transaction,
-        &Event::TitleChanged {
-            by: by.map(str::to_owned),
-            title: title.clone(),
-            change: matched_change(namesakes),
-            choose_at: None,
-        },
-    )?);
+    let (_, mut logged) = take_match(&transaction, record, metadata, namesakes, today)?;
+    let (title, changed) = log_matched(&transaction, title_id, by, matched_change(namesakes))?;
+    logged.push(changed);
     transaction.commit()?;
     publish(bus, logged);
     Ok(title)
@@ -1196,29 +1158,11 @@ pub fn rematch(
             "title {title_id} is not matched yet; want_match matches a Want"
         )));
     }
-    if record.kind.is_show() != metadata.kind.is_show() {
-        return Err(StoreError::Conflict(format!(
-            "title {title_id} is a {}, the match a {}",
-            record.kind, metadata.kind
-        )));
-    }
-    let named = Named {
-        kind: metadata.kind,
-        name: &metadata.name,
-        year: metadata.year,
-        ids: &metadata.ids,
-    };
     // By ids alone: a namesake has the same name, and a show's year may be missing.
     if record.ids.shares_any(&metadata.ids) {
         return Err(StoreError::Conflict(format!(
             "{} is matched to this {} already",
             record.name, metadata.kind
-        )));
-    }
-    if let Some(same) = find_title(&transaction, &named, Some(title_id), SameBy::IdOrName)? {
-        return Err(StoreError::Conflict(format!(
-            "title {same} is this {} already",
-            metadata.kind
         )));
     }
     let fetching = [
@@ -1233,21 +1177,14 @@ pub fn rematch(
             record.name
         )));
     }
+    refuse_match(&transaction, &record, metadata, SameBy::IdOrName)?;
     let was = match record.year {
         Some(year) => format!("{} ({year})", record.name),
         None => record.name.clone(),
     };
-    record.name.clone_from(&metadata.name);
     record.year = metadata.year;
-    record.kind = metadata.kind;
     record.ids = metadata.ids.clone();
     record.poster = None;
-    record.needs_pick = false;
-    // The old entry's place; the folder keeps its name either way.
-    record.namesakes = None;
-    // The wrong entry's names would match its releases.
-    record.aliases.clear();
-    write_title(&transaction, &record)?;
     // What the old entry listed, or a person kept, says nothing of the new one.
     for part in &before {
         let mut part = read_part(&transaction, &part.id)?;
@@ -1262,8 +1199,8 @@ pub fn rematch(
         .iter()
         .map(|open| warning::close(&transaction, &open.id))
         .collect::<Result<Vec<_>, _>>()?;
-    let (refreshed, refresh_logged) =
-        refresh_in(&transaction, title_id, metadata, Announced::Before, today)?;
+    // No namesakes: those placed the old entry; the folder keeps its name either way.
+    let (refreshed, refresh_logged) = take_match(&transaction, record, metadata, None, today)?;
     logged.extend(refresh_logged);
     for part in parts(&transaction, title_id)? {
         let stale = part.season.is_some()
@@ -1276,19 +1213,85 @@ pub fn rematch(
         }
     }
     logged.extend(fulfil(&transaction, title_id)?);
-    let title = title(&transaction, title_id)?;
-    logged.push(event_log::append(
+    let (_, changed) = log_matched(
         &transaction,
-        &Event::TitleChanged {
-            by: by.map(str::to_owned),
-            title,
-            change: format!("matched again, was {was}"),
-            choose_at: None,
-        },
-    )?);
+        title_id,
+        by,
+        format!("matched again, was {was}"),
+    )?;
+    logged.push(changed);
     transaction.commit()?;
     publish(bus, logged);
     Ok(refreshed)
+}
+
+/// What refuses a match in [`match_adopted`] and [`rematch`]: the other Kind, or an entry
+/// another Title already is. Called before the caller's first write.
+fn refuse_match(
+    transaction: &Connection,
+    record: &TitleRecord,
+    metadata: &TitleMetadata,
+    same_by: SameBy,
+) -> Result<(), StoreError> {
+    if record.kind.is_show() != metadata.kind.is_show() {
+        return Err(StoreError::Conflict(format!(
+            "title {} is a {}, the match a {}",
+            record.id, record.kind, metadata.kind
+        )));
+    }
+    let named = Named {
+        kind: metadata.kind,
+        name: &metadata.name,
+        year: metadata.year,
+        ids: &metadata.ids,
+    };
+    if let Some(same) = find_title(transaction, &named, Some(&record.id), same_by)? {
+        return Err(StoreError::Conflict(format!(
+            "title {same} is this {} already",
+            metadata.kind
+        )));
+    }
+    Ok(())
+}
+
+/// The match step [`match_adopted`] and [`rematch`] share, after [`refuse_match`]: gives
+/// `record` the entry and refreshes it. Year and ids are the caller's.
+fn take_match(
+    transaction: &Connection,
+    mut record: TitleRecord,
+    metadata: &TitleMetadata,
+    namesakes: Option<Namesakes>,
+    today: &str,
+) -> Result<(Refreshed, Vec<LoggedEvent>), StoreError> {
+    let title_id = record.id.clone();
+    record.name.clone_from(&metadata.name);
+    record.kind = metadata.kind;
+    record.needs_pick = false;
+    // A wrong entry's names would match its releases; the refresh adds the source's.
+    record.aliases.clear();
+    record.namesakes = namesakes;
+    write_title(transaction, &record)?;
+    refresh_in(transaction, &title_id, metadata, Announced::Before, today)
+}
+
+/// The Title as matched, and its `title_changed` to publish after commit.
+fn log_matched(
+    transaction: &Connection,
+    title_id: &TitleId,
+    by: Option<&str>,
+    change: String,
+) -> Result<(Title, LoggedEvent), StoreError> {
+    let title = title(transaction, title_id)?;
+    let logged = event_log::append(
+        transaction,
+        &Event::TitleChanged {
+            by: by.map(str::to_owned),
+            title: title.clone(),
+            change,
+            choose_at: None,
+        },
+    )?;
+    Ok((title, logged))
 }
 
 fn matched_change(namesakes: Option<Namesakes>) -> String {
