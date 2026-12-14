@@ -7,7 +7,6 @@ What has bitten us, one line each, and what to do instead. Lessons, not rules: n
 - A field added to a stored record without a default stopped every older row decoding (#685, #682): `Option` or `#[serde(default)]` ([rust.md](rust.md#stored-records)), with a test on a body lacking the key. #1076's `relink` rebuilt a media file field by field and dropped #1068's new `declared_bytes`, merged the same hour: copy a stored row with `..row.clone()`. A strict contract type merged into a stored one brought `deny_unknown_fields` into the store (#869): the contract keeps its own type. Installed stores are kept, so "rebuild the store" is never the fix.
 - Making `title_changed.change` required broke `event_list` on a kept store (#711), a review that dropped `release_placed.replaced`'s default as a "shim" hid every older placement (#894), one that dropped a Job record's as "old dev data" stopped every older Job reading (#909), and #685 and #894 passed CI because `kept_state` held no row of that kind (#697): an Event's fields, and those of the served structs it embeds, are stored fields too, and a new table or Event kind adds its row to `kept_state`.
 - A `tables.sql` edited in place failed every Job insert on a kept store (#580): follow [store.md](../architecture/store.md), which only adds.
-- Ten captures of `kept_state` are about 3 MB of main's 5.4 MB history (#721): screenshots go on a `pr-assets/*` branch or stay in scratch; re-capture `kept_state` only at a planned reset and keep it small.
 
 ## Races and invariants
 
@@ -39,5 +38,6 @@ What has bitten us, one line each, and what to do instead. Lessons, not rules: n
 
 - A Media path filter fine on the sample took 72 s at 5,000 Titles (#649), and a new index made the Title page's files walk every live file (#704): a page's queries and every new index go in [`query_plans.rs`](../../crates/bowerbird/src/query_plans.rs), which fails a plan that walks a growing table.
 - Two green pull requests can make main red together: rebase onto current main and run the full gate on the exact tree you push before merging.
+- #1397 changed only `ci-image.yml`'s triggers and merged with its image build cancelled; `tag.sh` hashes that file, so every later PR failed "the CI image matches its inputs" (#1409): a PR touching a file `tag.sh` hashes builds the image and repins it before it merges.
 - A check nobody had seen fail reported wrong (#659, #697): show a new check failing on its fault before trusting it. A per-test tracing `set_default` lost a log line whenever another test thread hit its callsite first (#1088): capture through the global subscriber in [`logs.rs`](../../crates/bowerbird/src/logs.rs).
 - Inbound and outbound Webhooks, Profile `except`, MPEG-TS parsers and script helpers no script called took four PRs and about 3,500 lines to delete (#748, #749, #750, #915): build only what `BEHAVIORS.md` or the issue asks for, against a real answer.
