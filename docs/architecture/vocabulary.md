@@ -9,7 +9,7 @@ Columns: the term as prose uses it, the Rust type, and the `snake_case` form for
 | Term | Rust | snake_case | Meaning |
 |---|---|---|---|
 | Id | `WantId`, `bowerbird_core::id` | `id`, `<entity>_id` | What names a stored thing: `<entity>_<17 letters and digits>`, sorting by creation. Things defined in Config are named by their file. |
-| Want | `Want`, `WantId`, `WantDetail`, `WantSort` | `want`, `want_id` | A request for what a Title is missing, with a Scope. `WantDetail` is a Want as `want_get` and `want_list` serve it. |
+| Want | `Want`, `WantId`, `WantDetail`, `WantSort` | `want`, `want_id` | A Title's one request, for its whole life: a Scope, under the Title's Profile. `WantDetail` is a Want as `want_get` and `want_list` serve it. |
 | Change | `engine::Changed` | `change` | What a write changed and did, in a few words, on its Event and its answer; null when nothing changed. A write without one says why in `EXEMPT` (`repeats.rs`). Not a Config change. |
 | Not searched | `NotSearched` | `not_searched`, `no_indexer`, `not_placeable` | Why a Want's Parts cannot be searched now. |
 | Unplaceable | `Unplaceable`, `UnplaceableOf`, `NoMediaPath` | `unplaceable`, `no_media_path` | A Title whose files have nowhere to go: its Media path is read-only, or no Media path takes it. Nothing is added, searched or placed for it. Its Want is `not_placeable`. |
@@ -30,7 +30,7 @@ Columns: the term as prose uses it, the Rust type, and the `snake_case` form for
 | Part number | `PartNumber` | `{season, number}` | Where a Part of a show sits, e.g. S01E04, before the Part exists. |
 | Scope | `Scope` | `scope` | Which Parts of a Title a Want covers: a Selection, `future` and `specials`. Parts outside are `skipped`. |
 | Selection | `Selection` | `selection` | The Parts known now that a Scope takes: `"all"`, or chosen seasons and Part numbers. |
-| Future | `Scope::future` | `future` | Whether Parts announced later join a Scope. |
+| Future | `Scope::future` | `future` | Whether Parts announced later join a Want's Scope: the show page's "Get new episodes". |
 | Specials | `Scope::specials` | `specials` | Whether season 0 joins `"all"` and `future`. |
 | Announced | `Announced` | | When a Part became known: `Before` (the Selection decides) or `Later` (future decides). |
 | Re-scope | `Rescoped`, `PartChange` | `want_rescope`, `want_rescoped`, `unskipped`, `skipped` | Setting a Want's Scope: Parts move between `skipped` and their real state. |
@@ -79,12 +79,12 @@ Columns: the term as prose uses it, the Rust type, and the `snake_case` form for
 
 ## Want lifecycle
 
-A Want has no state column and is never deleted. Done and Cancelled are read (`WantState::of`).
+One Want per Title, for the Title's whole life: never deleted, never replaced. It has no state column: Done and Cancelled are read (`WantState::of`).
 
 | Step | Meaning |
 |---|---|
-| Ask | `want_add`, Event `want_added`. One Want per Title. |
-| Widen | `want::widen`, `Scope::widened`: asking again for a Title with a Want makes its Scope the union of the old and the asked, which reopens it. |
+| Ask | `want_add`, Event `want_added`: the Title's first ask makes its Want. |
+| Widen | `want::widen`, `Scope::widened`: asking again for a Title with a Want, or clicking a season on its page, makes its Scope the union of the old and the asked, which reopens it. A Profile named replaces the Title's. |
 | Matched | `Want::matched`: a Metadata source confirmed the Title and added its Parts. |
 | Needs a pick | `Title::needs_pick`: several of the source's Titles fit its name, or a Near match its files contradict, and nothing settles it; an id resolves it. |
 | Near match | `Pick::Near`: the only search result agreeing with a Title's name, and only by a stripped suffix, an alias or a year off. |
@@ -112,7 +112,7 @@ A Want has no state column and is never deleted. Done and Cancelled are read (`W
 
 ## Want states
 
-Rust `WantState` (`WantState::of`, from `WantFacts` and `WantProgress`), field `state` of a Want, `TitleSummary::want_state` and `Known::want_state`. The first that holds, in this order, which is also `want_list`'s order; a show reads as its most urgent Part. `want_list` leaves out Done and Cancelled unless its `states` names them. Only `want_list` and `want_get` read No Indexer and No place ([why](store.md#no-indexer-read-only-no-place-and-file-quality-are-served-never-logged), #1198). A running Job shows its Stage's word (`decide` reads Choosing, `place` Processing). Parts that do not count toward done (`counts_toward_done`) are left out.
+Rust `WantState` (`WantState::of`, from `WantFacts` and `WantProgress`), field `state` of a Want, `TitleSummary::want_state` and `Known::want_state`. The first that holds, in this order. Cancelled is tried first but listed and sorted last; `want_list` sorts by this order (`WantState::rank`); a show reads as its most urgent Part. `want_list` leaves out Done and Cancelled unless its `states` names them. Only `want_list` and `want_get` read No Indexer and No place ([why](store.md#no-indexer-read-only-no-place-and-file-quality-are-served-never-logged), #1198). A running Job shows its Stage's word (`decide` reads Choosing, `place` Processing). Parts that do not count toward done (`counts_toward_done`) are left out.
 
 | State | snake_case | When |
 |---|---|---|
@@ -142,7 +142,7 @@ Rust `WantState` (`WantState::of`, from `WantFacts` and `WantProgress`), field `
 
 "Something to search" is a Part choosing, searching or missing, or, while the Want is not done, a held file its Profile wants better.
 
-**Good enough** (`Judged`, `want::JudgedOf`): a held file at the Profile's top Level, and on its target where it has one, else in range. Otherwise it wants better (a cam too), or meets no Level and is kept. Counted (`wants_better`, `off_profile`), never what keeps a Want open.
+**Good enough** (`Judged`, `want::JudgedOf`): a held file at the Profile's top Level, and on its target where it has one, else in range. Otherwise it wants better (a cam too), or meets no Level and is kept (#1192: an open Want replaces it). Counted (`wants_better`, `off_profile`), never what keeps a Want open.
 
 ## Part states
 

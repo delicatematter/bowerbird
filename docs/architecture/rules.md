@@ -40,6 +40,7 @@
 **Over:** treating it as below every Level.
 **Because:** a scan adopts plainly named files, such as `Dune (2021) 2160p.mkv`, which may be remuxes over a Level's max, and replacing deletes the old file. A file that meets no Level cannot be shown worse, and changing a Title's Profile must not make its files replaceable. A 720p file under `4k-preferred` stays until a person replaces it or adds a Level for it.
 **Revisit if:** quality is probed from the media rather than read from the name.
+#1192 replaces this: since #1057 an open Want replaces such a file, and a done one takes any Level for it from a Feed.
 
 ### External ids outrank the name
 **Chose:** `title_match` compares the Release's External ids with the Title's first: one id that differs refuses, one that agrees accepts with no name or year check. Without a shared id, the name must equal the Title's or an alias.

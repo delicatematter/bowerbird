@@ -49,7 +49,7 @@ TMDB's terms (read once at themoviedb.org/api-terms-of-use, 2026-12-12) ask for 
 
 ### A Title a scan adopted is matched like a Want, by the worker
 **Chose:** the worker matches each adopted Title with no Want and no metadata through `find_for_adopted` (its ids, else `pick`, with its episodes and files' name on disk), oldest first, with the match backoff Wants have. Needs a pick lives on the Title, and match attempts are kept per Title, so one shape serves both; `title_refresh` takes the same step, unless given an id to pick. `title.metadata_at` marks a Title filled in, since ids alone come from containers and `.nfo` files too.
-**Over:** a Want per adopted Title (a Want is a pending request, #159 1.6); a second needs-pick flag and attempt table for adopted Titles; looking up during the scan.
+**Over:** a Want per adopted Title before its match (the scan gives one only once it is matched, [library.md](library.md)); a second needs-pick flag and attempt table for adopted Titles; looking up during the scan.
 **Because:** a person's films should get Tags, ids and posters without asking (#159 8.6), but hundreds at once must not hammer the source (#159 7.4). Keeping the queue in the store resumes it after a restart. A match that names a Title already held under another row is left with that reason: merging two rows that may both hold files is a person's call.
 **Revisit if:** many adopted Titles need a pick: the list becomes a queue for a person.
 

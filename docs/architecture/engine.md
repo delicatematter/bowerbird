@@ -123,7 +123,7 @@
 ### Retire the old file after the commit
 **Chose:** the new file is placed, then recorded with the old rows marked `replaced_by` in one transaction, then the old files are removed. Every other live file of the Part is retired, a second adopted edition and every piece of a joined film included (library.md, films in pieces). A new file taking the old one's name replaces it in one rename once it is whole, so a failure keeps the old file ([file-safety.md](file-safety.md#placing-never-replaces-except-the-old-file-under-the-same-name-in-one-rename)). Placing a film raises `videos_beside` naming other videos in its folder that may be films.
 **Over:** removing the old file before or inside the transaction.
-**Because:** a crash leaves at worst an orphan file, never a Part without one. Decide never replaces a file that meets no Level, since it may be one the scan adopted (rules.md). A video beside may be another film, so deleting it is a person's call (#159 8.9).
+**Because:** a crash leaves at worst an orphan file, never a Part without one. Decide never replaces a file that meets no Level, since it may be one the scan adopted (rules.md; #1192 changes this). A video beside may be another film, so deleting it is a person's call (#159 8.9).
 **Revisit if:** orphans from crashes show up; a sweep over replaced rows can remove them.
 
 ### A Job keeps the ids of the files it replaced, and each file as it was
