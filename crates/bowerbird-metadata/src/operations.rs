@@ -637,6 +637,7 @@ impl TitleRefresh {
                 metadata: source.lookup(title.kind, &ids).await?,
                 namesakes: None,
             },
+            // #1186: `find_adopted`, with the files and episodes on disk, goes here.
             None => match find(source, &title, &[]).await {
                 Ok(found) => found,
                 Err(unmatched) => {

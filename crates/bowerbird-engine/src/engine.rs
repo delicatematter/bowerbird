@@ -23,9 +23,9 @@ use bowerbird_core::{
 use bowerbird_library::guard::{self, Clearance, Cleared, Guard, Overwrite};
 use bowerbird_library::media_file::Header;
 use bowerbird_library::{
-    FEATURE_LENGTH, LibraryScan, LibraryScanInput, LibraryScanOutput, MediaFile, MediaPathChoice,
-    MediaPathChooser, NewMediaFile, TitleMediaPaths, gauges, media_file, media_path_storage,
-    naming,
+    FEATURE_LENGTH, FilesName, LibraryScan, LibraryScanInput, LibraryScanOutput, MediaFile,
+    MediaPathChoice, MediaPathChooser, NewMediaFile, TitleMediaPaths, gauges, media_file,
+    media_path_storage, naming,
 };
 use bowerbird_metadata::{Matched, NoMatch};
 use bowerbird_rules::{CompiledProfile, Measured, Profiles};
@@ -1245,30 +1245,27 @@ impl Engine {
             Ok(needs_place) => needs_place,
             Err(error) => return (0, Err(error)),
         };
+        let files = if title.ids.is_empty() {
+            let id = title.id.clone();
+            let files = self
+                .inner
+                .store
+                .call(move |c| bowerbird_library::media_file::live_of_title(c, &id))
+                .await;
+            match files {
+                Ok(files) => {
+                    let paths = files.iter().map(|file| file.path.as_str());
+                    bowerbird_library::files_name(title.kind, paths)
+                }
+                Err(error) => return (0, Err(error)),
+            }
+        } else {
+            FilesName::Nothing
+        };
         let source = self.inner.plugins.metadata_source.as_ref();
         // Other callers' requests meanwhile count too: on the safe side.
         let before = source.requests_sent();
-        let found = match bowerbird_metadata::find(source, &title, &on_disk).await {
-            Err(miss) if miss.not_found() && title.ids.is_empty() => {
-                let id = title.id.clone();
-                let files = self
-                    .inner
-                    .store
-                    .call(move |c| bowerbird_library::media_file::live_of_title(c, &id))
-                    .await;
-                match files {
-                    Ok(files) => {
-                        let paths = files.iter().map(|file| file.path.as_str());
-                        let files = bowerbird_library::files_name(title.kind, paths);
-                        bowerbird_metadata::find_by_files(source, &title, &on_disk, files, miss)
-                            .await
-                    }
-                    Err(error) => {
-                        let calls = source.requests_sent().saturating_sub(before);
-                        return (u32::try_from(calls).unwrap_or(u32::MAX), Err(error));
-                    }
-                }
-            }
+        let found = match bowerbird_metadata::find_adopted(source, &title, &on_disk, files).await {
             // A Title from a folder id is placed, so a plain folder never joins a namesake.
             Ok(Matched {
                 metadata,

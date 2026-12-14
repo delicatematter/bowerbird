@@ -24,11 +24,20 @@
 **Because:** `want_add` from the UI passes ids, so a lookup alone never sees a namesake, and the less-known of two would get the plain folder its namesake owns. A plain folder means the source's first, so a Title a folder id made must not take its files before the source says it is the first. Other adopted Titles have their folders already.
 **Revisit if:** Wants arrive in bulk (an Import) and the extra search starves the budget.
 
-### A name agrees loosely; a show of the same name must hold the files
-**Chose:** a name agrees without its source's suffix or by alias, a year one off counts when none has the year, and of several agreeing shows `find` takes the only one holding every episode on disk.
-**Over:** taking the result without a suffix; the source's first result for a loose tie (#1042 takes it only for an exact one); matching episode counts loosely.
-**Because:** the name without a suffix put a show's files on the many show of that name, and festival against release years left films unmatched (#1031, #1033). A wrong Title is worse than a question: two shows that could both hold the files stay a pick, listed agreeing first in the source's order.
-**Revisit if:** a source names shows with another suffix, or numbers episodes so differently that the right show is ruled out.
+### One ranking decides which search result a Title gets
+**Chose:** one ordered list; the first rule that settles it wins (`pick`, `find`, `find_adopted`).
+1. An id in the folder's name is looked up, never searched.
+2. A result with exactly the Title's name or original name and its year (a show with no year: the name) is taken.
+3. Of several such, the only one listing every episode on disk wins; else the source's first (#1042).
+4. Only when no result is exact: the name without the source's trailing year or country ("Copper Street (2009)"), or an alias, with the year. A show with no year keeps its suffixed namesakes beside the exact one (#1031).
+5. Only when nothing has the year: a year one off.
+6. Of several from 4 and 5, the only one listing every episode on disk wins, at most 8 looked up; else a question.
+7. One from 4 or 5 is a Near match. For a Title a scan adopted, its files outrank it: a different name they give is searched, and an exact match there wins while another Near match makes a question. A Near match that does not list every episode on disk is a question.
+8. When nothing agrees, the files' name is searched once under the same list.
+
+**Over:** an alias or suffix as the equal of an exact name; a cap of 3 lookups; taking a Near match the files contradict.
+**Because:** scans found an alias or suffix tying with an exact match (many Titles asked), 4 and many country namesakes never checked (many files), a suffix match beating the files' name (many files on the wrong show), and the many show's many files on its 1975 namesake before #1031. Weaker evidence counts only when stronger is absent, and a wrong Title is worse than a question. A lookup is one call, paced by the Call budget; many covers a show listed in half a dozen countries, and past that the reason says so.
+**Revisit if:** a library shows this list ranking a right result below a wrong one: change the list, not a rule beside it.
 
 ### Show and film tests run on answers recorded from TMDB
 **Chose:** about forty real calls, recorded through Bowerbird's own client and rate limit by an ignored test (`tests/record.rs`, which says how to run it), trimmed of fields the client never reads and stored compact (about 400 KB) in `crates/bowerbird-tmdb/tests/fixtures/recorded`. Each title is there for a shape: 38 seasons, specials, an anime, a daily show, a miniseries, no TVDB id, shared names, an accent, an ampersand. The film fixtures for Dune stay hand-written.
@@ -39,15 +48,15 @@
 TMDB's terms (read once at themoviedb.org/api-terms-of-use, 2026-12-12) ask for the TMDB logo and a "not endorsed or certified by TMDB" notice in the application, forbid caching their content for more than six months, and treat handing cached datasets to others as commercial use. Not verified: whether test Fixtures count as caching under the six-month rule (if so, record again by 2027-06). The UI shows the notice in words, without the logo (docs/architecture/ui.md).
 
 ### A Title a scan adopted is matched like a Want, by the worker
-**Chose:** the worker matches each adopted Title with no Want and no metadata through `find` (its ids, else `pick`), oldest first, with the match backoff Wants have. Needs a pick lives on the Title, and match attempts are kept per Title, so one shape serves both; `title_refresh` with an id picks. `title.metadata_at` marks a Title filled in, since ids alone come from containers and `.nfo` files too.
+**Chose:** the worker matches each adopted Title with no Want and no metadata through `find_adopted` (its ids, else `pick`), oldest first, with the match backoff Wants have. Needs a pick lives on the Title, and match attempts are kept per Title, so one shape serves both; `title_refresh` with an id picks. `title.metadata_at` marks a Title filled in, since ids alone come from containers and `.nfo` files too.
 **Over:** a Want per adopted Title (a Want is a pending request, #159 1.6); a second needs-pick flag and attempt table for adopted Titles; looking up during the scan.
 **Because:** a person's films should get Tags, ids and posters without asking (#159 8.6), but hundreds at once must not hammer the source (#159 7.4). Keeping the queue in the store resumes it after a restart. A match that names a Title already held under another row is left with that reason: merging two rows that may both hold files is a person's call.
 **Revisit if:** many adopted Titles need a pick: the list becomes a queue for a person.
 
-### A folder name that finds nothing tries the files' name
-**Chose:** when the search for an adopted Title's name finds nothing, the worker searches once more by the name its video files give (`files_name`), only if that differs from the Title's. When files give different names, the Title needs a pick, and the reason lists the names (#1032).
+### A folder name that finds nothing or only a Near match tries the files' name
+**Chose:** when the search for an adopted Title's name finds nothing or only a Near match, the worker searches once more by the name its video files give (`files_name`), only if that differs from the Title's. When files give different names and the folder's name found nothing, the Title needs a pick, and the reason lists the names (#1032).
 **Over:** the files' name first; the most common name among files that disagree; searching every name the files give.
-**Because:** Sonarr and Radarr named most folders from the source, so the folder is right far more often. But a working name (`Night Raid 2 ()`) or a dropped "The" left whole shows unmatched. A folder holding two shows puts one show's files on the wrong Title whichever name wins. The extra search is spent only on a Title that found nothing.
+**Because:** Sonarr and Radarr named most folders from the source, so the folder is right far more often. But a working name (`Night Raid 2 ()`) or a dropped "The" left whole shows unmatched. A folder holding two shows puts one show's files on the wrong Title whichever name wins. The extra search is spent only on a Title that found nothing or only a Near match.
 **Revisit if:** many Titles need a pick because one stray file disagrees.
 
 ### Adopted Titles have their own budget, counted in requests

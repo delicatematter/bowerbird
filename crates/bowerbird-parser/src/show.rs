@@ -86,6 +86,13 @@ impl Words<'_> {
         self.is(i, "-")
     }
 
+    /// Word `i` is in brackets: `(2099)`.
+    fn bracketed(&self, i: usize) -> bool {
+        self.words.get(i).is_some_and(|w| {
+            self.body[..w.start].ends_with(['(', '[']) && self.body[w.end..].starts_with([')', ']'])
+        })
+    }
+
     /// What separates word `i` from the next.
     fn gap(&self, i: usize) -> &str {
         match (self.words.get(i), self.words.get(i + 1)) {
@@ -141,6 +148,13 @@ fn push_part<'a>(out: &mut Vec<Word<'a>>, word: &Word<'a>, from: usize, to: usiz
     }
 }
 
+/// The latest a bare trailing number can be a show's year: next year, as a show is listed
+/// before it airs. Past it the number is part of the name ("Glass City 2099"); a number
+/// in brackets is a year whatever it is.
+fn latest_year() -> u16 {
+    date::year(&date::today()).map_or(u16::MAX, |year| year.saturating_add(1))
+}
+
 /// The title before word `start`, without a trailing year, `Complete` or bracketed tags.
 fn title(words: &Words<'_>, start: usize) -> (Vec<String>, Option<u16>) {
     let mut end = start;
@@ -154,7 +168,8 @@ fn title(words: &Words<'_>, start: usize) -> (Vec<String>, Option<u16>) {
     }
     let year = (end > 1)
         .then(|| film::year(&words.words[end - 1]))
-        .flatten();
+        .flatten()
+        .filter(|&year| words.bracketed(end - 1) || year <= latest_year());
     if year.is_some() {
         end -= 1;
     }
@@ -881,6 +896,33 @@ mod tests {
                 season_part: None,
             }
         );
+    }
+
+    /// #1184: a bare far-future number is part of the name.
+    #[test]
+    fn a_trailing_year_is_one_only_up_to_next_year_unless_in_brackets() {
+        let cases = [
+            (
+                "Glass City 2099 - S01E01 - Pilot.mkv",
+                "Glass City 2099",
+                None,
+            ),
+            (
+                "Glass.City.2099.S01E01.720p.WEB-GRP",
+                "Glass City 2099",
+                None,
+            ),
+            (
+                "Glass City (2099) - S01E01 - Pilot.mkv",
+                "Glass City",
+                Some(2099),
+            ),
+            ("Copper Street 2005 S01E01", "Copper Street", Some(2005)),
+        ];
+        for (name, title, year) in cases {
+            let parsed = ShowParser.parse(name);
+            assert_eq!((parsed.title(), parsed.year), (Some(title), year), "{name}");
+        }
     }
 
     #[test]

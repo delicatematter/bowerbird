@@ -30,6 +30,12 @@
 **Because:** a wrong air date grabs the wrong Part, and a Release taken to cover a whole season leaves its other Parts unsearched. The name does not say which Parts a `Part 1` holds, so it matches none until its files are read.
 **Revisit if:** partial seasons are common enough that a Profile wants them grabbed and matched by their files.
 
+### A show's bare trailing year is at most next year
+**Chose:** a four-digit number ending a show's name before its numbering is its year only up to next year, read from the clock; in brackets it is a year whatever it is (`Glass City (2099)`).
+**Over:** any number from 1800 to 2099; a fixed latest year.
+**Because:** "Glass City 2099" took 2099 as its year and found nothing (#1184). A show is listed before it airs, so next year still counts; a fixed year would go stale.
+**Revisit if:** a source lists shows more than a year ahead.
+
 ### The cases as fixtures with a known-failures list
 **Chose:** test inputs and expected values as TSV, run by one test that fails on any change in which cases fail.
 **Over:** a pass-rate floor.

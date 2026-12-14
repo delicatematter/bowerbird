@@ -85,7 +85,8 @@ A Want has no state column and is never deleted. Done and Cancelled are read (`W
 | Ask | `want_add`, Event `want_added`. One Want per Title. |
 | Widen | `want::widen`, `Scope::widened`: asking again for a Title with a Want makes its Scope the union of the old and the asked, which reopens it. |
 | Matched | `Want::matched`: a Metadata source confirmed the Title and added its Parts. |
-| Needs a pick | `Title::needs_pick`: several of the source's Titles fit its name and the source's first does not settle it; an id resolves it. |
+| Needs a pick | `Title::needs_pick`: several of the source's Titles fit its name, or a Near match its files contradict, and nothing settles it; an id resolves it. |
+| Near match | `Pick::Near`: the only search result agreeing with a Title's name, and only by a stripped suffix, an alias or a year off. |
 | Namesakes | `Title::namesakes`, `Namesakes`: where the source placed the Title among those sharing its Kind, name and year. Any but the first gets its id in a folder Bowerbird makes. |
 | Progress | `WantProgress`, `PartActivity`: its Parts in scope by state, counted at read. |
 | State | `WantState`: the one word a Want reads as; see Want states. |
@@ -114,7 +115,7 @@ Rust `WantState` (`WantState::of`, from `WantFacts` and `WantProgress`), field `
 
 | State | snake_case | When |
 |---|---|---|
-| Needs a pick | `needs_pick` | Several Titles fit its name and the source's first does not settle it. |
+| Needs a pick | `needs_pick` | See Needs a pick under Domain. |
 | Not matched | `not_matched` | No Metadata source has confirmed it yet. |
 | Needs help | `needs_help` | A Part is `needs_help`. |
 | Client down | `client_down` | A Part is queued or downloading while the `client_unavailable` Warning is open, Client state `error` included. #1064: not read yet. |
@@ -238,7 +239,7 @@ Rust `Stage`, column `stage`. Fixed, in this order.
 | Library scan | `LibraryScan`, `MediaPathScan` | `library_scan`, `library_scanned`, `first_adopted`, `first_unmatched`, `first_gone` | Walking the Media paths: adopt what is new, mark what is gone. |
 | Clues | `Clues`, `recognise` | | What a film file says about itself beyond its name: container tags or an `.nfo`. |
 | Season folder | | `season_folder` | A show folder's subfolder holding one season. |
-| Files' name | `FilesName`, `files_name`, `find_by_files` | | The name and year a Title's video file names give, tried when its own name finds nothing. |
+| Files' name | `FilesName`, `files_name`, `find_adopted` | | The name and year a Title's video file names give, tried when its own name finds nothing or only a Near match. |
 | File numbering | `FileNumbering` | | Which Part of a show a file names: a Part number, an Air date or an Absolute number. |
 | Scan refusal | `ScanRefusal`, `ScanRefusalCause`, `GoneCounts` | `refused`, `scan_refused`, `too_many_gone`, `empty`, `missing`, `unreadable`, `overlap`, `failed` | Why a scan changed nothing in a Media path; `too_many_gone` and `empty` carry the gone counts. Not a Refusal. |
 | Unmatchable | `Unmatchable`, `Unmatched`, `MediaPathUnmatched` | `unmatched`, `reason`, `library_unmatched`, `under`, `waiting` | Why a scan left a file alone. |
