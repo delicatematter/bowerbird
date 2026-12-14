@@ -1,6 +1,6 @@
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
-use bowerbird_core::id::{MediaPathId, PartId, ProfileId, WantId, WarningId};
+use bowerbird_core::id::{MediaPathId, PartId, ProfileId, TitleId, WantId, WarningId};
 use bowerbird_core::{
     CallContext, ErrorKind, EventBus, ExternalIds, Kind, KindReceiver, Library, Limit, NoInput,
     NotSearched, Offset, Operation, OperationError, Page, Part, PartActivity, PartChange,
@@ -39,8 +39,7 @@ pub fn register(
             bus: bus.clone(),
             profiles: profiles.clone(),
             libraries: libraries.clone(),
-            unplaceable_of: served.unplaceable_of.clone(),
-            has_indexer: served.has_indexer.clone(),
+            served: served.clone(),
             new_want_profiles,
             set_profile_of: set_profile_of.clone(),
             match_at_of: match_at_of.clone(),
@@ -73,9 +72,11 @@ pub fn register(
         })?
         .register(WarningList {
             store: store.clone(),
+            served: served.clone(),
         })?
         .register(WarningGet {
             store: store.clone(),
+            served: served.clone(),
         })?
         .register(WarningDismiss {
             store: store.clone(),
@@ -119,7 +120,6 @@ pub struct WantAddInput {
 
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct WantAddOutput {
-    // #1215: serve its state through `want::with_state`, as want_list does.
     #[serde(flatten)]
     pub want: Want,
     /// The Title had this Want already: the call widened it and changed only what it named
@@ -140,8 +140,7 @@ pub struct WantAdd {
     bus: EventBus,
     profiles: Profiles,
     libraries: KindReceiver<Library>,
-    unplaceable_of: want::UnplaceableOf,
-    has_indexer: want::HasIndexer,
+    served: want::Served,
     new_want_profiles: want::NewWantProfiles,
     set_profile_of: want::SetProfileOf,
     match_at_of: want::MatchAtOf,
@@ -224,6 +223,22 @@ impl Operation for WantAdd {
                 tracing::warn!(%error, "could not set the New Want Profile");
             }
         }
+        let (served, mut detail) = (self.served.clone(), WantDetail::from(output.want.clone()));
+        let stated = self
+            .store
+            .call(move |connection| {
+                want::with_state(connection, &served, std::slice::from_mut(&mut detail))?;
+                Ok(detail)
+            })
+            .await;
+        // Written and published already, as above: a failed read keeps the stored word.
+        match stated {
+            Ok(detail) => {
+                output.want = detail.want;
+                output.not_searched = detail.not_searched;
+            }
+            Err(error) => tracing::warn!(%error, "could not read the Want's state"),
+        }
         if !output.want.matched {
             match (self.match_at_of)().await {
                 Ok(mut due) => output.match_at = due.remove(&output.want.id),
@@ -235,9 +250,10 @@ impl Operation for WantAdd {
 }
 
 impl WantAdd {
-    /// A read-only Media path refuses the call, so only `no_indexer` is left to say.
+    /// Answered when `with_state` fails: a read-only Media path refuses the call, so only
+    /// `no_indexer` is left to say.
     fn not_searched(&self) -> Option<NotSearched> {
-        NotSearched::of((self.has_indexer)(), false)
+        NotSearched::of((self.served.has_indexer)(), false)
     }
 
     async fn new_want_profile(&self, context: &CallContext) -> Result<ProfileId, StoreError> {
@@ -276,8 +292,10 @@ impl WantAdd {
         };
         let bus = self.bus.clone();
         let by = context.caller.to_string();
-        let (unplaceable_of, adopt_kept_of) =
-            (self.unplaceable_of.clone(), self.adopt_kept_of.clone());
+        let (unplaceable_of, adopt_kept_of) = (
+            self.served.unplaceable_of.clone(),
+            self.adopt_kept_of.clone(),
+        );
         let want = self
             .store
             .call(move |connection| {
@@ -318,7 +336,7 @@ impl WantAdd {
         };
         let (bus, unplaceable_of, adopt_kept_of, id, asker) = (
             self.bus.clone(),
-            self.unplaceable_of.clone(),
+            self.served.unplaceable_of.clone(),
             self.adopt_kept_of.clone(),
             want_id.clone(),
             by.clone(),
@@ -806,6 +824,7 @@ pub struct WarningListOutput {
 
 pub struct WarningList {
     store: Store,
+    served: want::Served,
 }
 
 impl Operation for WarningList {
@@ -825,6 +844,7 @@ impl Operation for WarningList {
         _: CallContext,
         input: WarningListInput,
     ) -> Result<WarningListOutput, OperationError> {
+        let served = self.served.clone();
         let (warnings, total) = self
             .store
             .call(move |connection| {
@@ -835,10 +855,11 @@ impl Operation for WarningList {
                 };
                 let (warnings, total) =
                     warning::list_page(connection, filter, input.offset.get(), input.limit.get())?;
+                let wants = title_wants(connection, &served, &warnings)?;
                 let warnings = warnings
                     .into_iter()
-                    .map(|warning| detail(connection, warning))
-                    .collect::<Result<_, _>>()?;
+                    .map(|warning| detail(warning, &wants))
+                    .collect();
                 Ok((warnings, total))
             })
             .await?;
@@ -864,6 +885,7 @@ pub struct WarningDismissInput {
 
 pub struct WarningGet {
     store: Store,
+    served: want::Served,
 }
 
 impl Operation for WarningGet {
@@ -878,27 +900,45 @@ impl Operation for WarningGet {
         _: CallContext,
         input: WarningGetInput,
     ) -> Result<WarningDetail, OperationError> {
+        let served = self.served.clone();
         Ok(self
             .store
             .call(move |connection| {
-                detail(connection, warning::get(connection, &input.warning_id)?)
+                let warning = warning::get(connection, &input.warning_id)?;
+                let wants = title_wants(connection, &served, std::slice::from_ref(&warning))?;
+                Ok(detail(warning, &wants))
             })
             .await?)
     }
 }
 
-fn detail(connection: &Connection, warning: Warning) -> Result<WarningDetail, StoreError> {
+/// The Want of each FileGone Warning's Title, served as want_list serves it; one
+/// [`want::with_state`] for them all.
+fn title_wants(
+    connection: &Connection,
+    served: &want::Served,
+    warnings: &[Warning],
+) -> Result<HashMap<TitleId, WantDetail>, StoreError> {
+    let title_ids: HashSet<TitleId> = warnings
+        .iter()
+        .filter(|warning| warning.kind == WarningKind::FileGone)
+        .filter_map(|warning| warning.title.as_ref().map(|title| title.id.clone()))
+        .collect();
+    let title_ids: Vec<TitleId> = title_ids.into_iter().collect();
+    want::wants_of_titles(connection, served, &title_ids)
+}
+
+fn detail(warning: Warning, title_wants: &HashMap<TitleId, WantDetail>) -> WarningDetail {
     let title_want = match &warning.title {
         Some(title) if warning.kind == WarningKind::FileGone => {
-            // #1215: serve this through `want::with_state`, as want_list does.
-            want::of_title(connection, &title.id)?
+            title_wants.get(&title.id).map(|detail| detail.want.clone())
         }
         _ => None,
     };
-    Ok(WarningDetail {
+    WarningDetail {
         warning,
         title_want,
-    })
+    }
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -1020,6 +1060,7 @@ mod tests {
 
         let listed = WarningList {
             store: store.clone(),
+            served: testing::served(),
         }
         .call(
             context(),
@@ -1051,15 +1092,18 @@ mod tests {
             .iter()
             .find(|w| w.warning.title.as_ref().is_some_and(|t| t.id == heat))
             .unwrap();
-        let got = WarningGet { store }
-            .call(
-                context(),
-                WarningGetInput {
-                    warning_id: heat_warning.warning.id.clone(),
-                },
-            )
-            .await
-            .unwrap();
+        let got = WarningGet {
+            store,
+            served: testing::served(),
+        }
+        .call(
+            context(),
+            WarningGetInput {
+                warning_id: heat_warning.warning.id.clone(),
+            },
+        )
+        .await
+        .unwrap();
         assert_eq!(&got, heat_warning);
     }
 }

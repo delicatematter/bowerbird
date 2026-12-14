@@ -11,11 +11,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::id::{IndexerId, LibraryId, MediaPathId, WantId};
 use bowerbird_core::plugin::{IndexerProtocol, StorageProbe};
-use bowerbird_core::{CallContext, Caller, Library, PartState, Registry};
+use bowerbird_core::{CallContext, Caller, Library, PartState, Registry, WarningKind};
 use bowerbird_engine::{Indexers, Plugins};
 use bowerbird_library::{LibraryConfig, media_path_storage};
 use bowerbird_rules::Profiles;
-use bowerbird_store::want;
+use bowerbird_store::{want, warning};
 use common::World;
 use serde_json::{Value, json};
 
@@ -335,8 +335,8 @@ fn every_registry(world: &World, indexers: Arc<Indexers>) -> Registry {
     registry
 }
 
-/// The word for `want` from want_list, want_get, title_get's Want, title_get, title_list and
-/// title_search, in that order.
+/// The word for `want` from want_list, want_get, title_get's Want, title_get, title_list,
+/// title_search, warning_list's and warning_get's `title_want` and want_add, in that order.
 async fn words_of(registry: &Registry, want: &bowerbird_core::Want) -> Vec<Value> {
     let every = json!({"states": ["missing", "no_indexer", "read_only", "no_place", "available"]});
     let listed = call(registry, "want_list", every).await;
@@ -350,6 +350,17 @@ async fn words_of(registry: &Registry, want: &bowerbird_core::Want) -> Vec<Value
         items.iter().find(|item| id(item) == of).unwrap().clone()
     };
     let title_id = want.title.id.as_str();
+    let warnings = call(registry, "warning_list", json!({})).await;
+    let warning = one(&warnings["items"], &|item| &item["title"]["id"], title_id);
+    let warned = call(
+        registry,
+        "warning_get",
+        json!({"warning_id": warning["id"]}),
+    )
+    .await;
+    let ask = json!({"kind": want.title.kind, "name": want.title.name, "year": want.title.year});
+    // A write: want_add reopens a Cancelled Want, so no Want here may be Cancelled.
+    let added = call(registry, "want_add", ask).await;
     vec![
         one(&listed["items"], &|item| &item["id"], want.id.as_str())["state"].clone(),
         got["want"]["state"].clone(),
@@ -362,10 +373,14 @@ async fn words_of(registry: &Registry, want: &bowerbird_core::Want) -> Vec<Value
             title_id,
         )["known"]["want_state"]
             .clone(),
+        warning["title_want"]["state"].clone(),
+        warned["title_want"]["state"].clone(),
+        added["state"].clone(),
     ]
 }
 
-/// The Title answers read the same word as want_list and want_get (#1198).
+/// The Title, Warning and want_add answers read the same word as want_list and want_get
+/// (#1198, #1215).
 #[tokio::test]
 async fn every_operation_serving_a_want_gives_it_the_same_word() {
     let mut world = World::with_media_paths(|dir| {
@@ -395,13 +410,35 @@ async fn every_operation_serving_a_want_gives_it_the_same_word() {
             .matched_show("Ferrowind", 2021, "hd", &[(1, 1)], None)
             .await,
     );
+    let titles: Vec<_> = wants.iter().map(|want| want.title.id.clone()).collect();
+    world
+        .store
+        .call(move |c| {
+            for title_id in titles {
+                let part_ids = vec![want::parts(c, &title_id)?[0].id.clone()];
+                let gone = warning::NewWarning {
+                    kind: WarningKind::FileGone,
+                    subject: warning::Subject::Title(title_id),
+                    want_id: None,
+                    part_ids,
+                    paths: Vec::new(),
+                    reason: None,
+                    client: None,
+                    message: "gone".into(),
+                };
+                warning::raise(c, &gone)?;
+            }
+            Ok(())
+        })
+        .await
+        .unwrap();
 
     let words = async |expected: [&str; 4]| {
         for (want, word) in wants.iter().zip(expected) {
             let name = &want.title.name;
             assert_eq!(
                 words_of(&registry, want).await,
-                vec![json!(word); 6],
+                vec![json!(word); 9],
                 "{name}"
             );
         }
