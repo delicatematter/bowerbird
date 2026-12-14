@@ -18,12 +18,13 @@ use serde_json::{Value, json};
 struct Surface {
     registry: Registry,
     _dir: tempfile::TempDir,
+    _secrets: tempfile::TempDir,
 }
 
 async fn surface() -> Surface {
     let url = replay::serve().await;
     let dir = tempfile::tempdir().unwrap();
-    let (_secrets_dir, secrets) =
+    let (secrets_dir, secrets) =
         bowerbird_secrets::testing::secrets_with(&[("tmdb.api_key", "k3y")]);
     let settings = TmdbSettings {
         api_key: Some(bowerbird_secrets::SecretName::try_new("tmdb.api_key").unwrap()),
@@ -74,6 +75,7 @@ async fn surface() -> Surface {
     Surface {
         registry,
         _dir: dir,
+        _secrets: secrets_dir,
     }
 }
 

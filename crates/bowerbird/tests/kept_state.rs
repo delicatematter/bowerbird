@@ -182,7 +182,25 @@ fn fixture_copy() -> tempfile::TempDir {
     .unwrap();
     drop(db);
     std::fs::create_dir_all(dir.path().join("cache")).unwrap();
+    seal_moved_secrets(dir.path());
     dir
+}
+
+/// The fixture's Secrets are sealed with age, which this build does not read: the operator
+/// moves them by hand (secrets.md), under the names their Config holds after its first start.
+fn seal_moved_secrets(dir: &Path) {
+    let secrets = bowerbird_secrets::Secrets::open(&dir.join("key"), &dir.join("secrets")).unwrap();
+    for name in [
+        "tracker.one.access.api_key",
+        "tracker.example.access.username",
+        "tracker.example.access.password",
+        "jellyfin_sink.home.api_key",
+        "webhook_sink.hook.secret",
+    ] {
+        let name = bowerbird_secrets::SecretName::try_new(name).unwrap();
+        let value = bowerbird_secrets::Plaintext::new("moved".to_owned());
+        secrets.set_blocking(&name, &value).unwrap();
+    }
 }
 
 /// Starts this build on `dir` and signs in as the fixture's user.

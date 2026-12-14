@@ -1,5 +1,5 @@
-// Settings > Advanced: the key's recipient, and every Secret with what names it.
-import { Fragment, useState } from "react";
+// Settings > Advanced: every Secret with what names it.
+import { Fragment } from "react";
 import { call } from "../api";
 import { Empty, ErrorBox, Loading, useAction } from "../common";
 import { Confirm, useConfirm } from "../confirm";
@@ -32,26 +32,13 @@ function UsedBy({ uses }: { uses: SecretUse[] }) {
 export function Secrets() {
   const list = useSecretList();
   const action = useAction();
-  const [copied, setCopied] = useState(false);
   if (list.status === "loading") return <Loading />;
   if (list.status === "failed") return <ErrorBox error={list.error} />;
-  const { recipient, secrets } = list.value;
-  const copy = () => {
-    void navigator.clipboard.writeText(recipient).then(() => setCopied(true));
-  };
+  const { secrets } = list.value;
   return (
     <>
       <h2 className="section-title">Secrets</h2>
       <div className="panel">
-        <dl className="fields">
-          <dt>Recipient</dt>
-          <dd className="recipient">
-            <code>{recipient}</code>
-            <button type="button" onClick={copy}>
-              {copied ? "Copied" : "Copy"}
-            </button>
-          </dd>
-        </dl>
         {action.error && <ErrorBox error={action.error} />}
         {secrets.length === 0 ? (
           <Empty title="No Secrets" />

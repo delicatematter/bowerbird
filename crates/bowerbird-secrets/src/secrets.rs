@@ -1,26 +1,25 @@
-#![allow(
-    deprecated,
-    reason = "age 0.13 deprecates X25519 for its post-quantum keys; X25519 by choice: secrets.md"
-)]
-
 use std::collections::BTreeMap;
 use std::fmt;
 use std::fs;
-use std::io::{self, Read as _, Write as _};
+use std::io::{self, Write as _};
 use std::os::unix::fs::OpenOptionsExt as _;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, RwLock};
+use std::sync::Arc;
 
-use age::secrecy::ExposeSecret as _;
-use age::x25519::{Identity, Recipient};
+use aws_lc_rs::aead::{AES_256_GCM_SIV, Aad, NONCE_LEN, Nonce, RandomizedNonceKey};
 use bowerbird_core::{ErrorKind, OperationError, confined};
 use zeroize::{Zeroize as _, Zeroizing};
 
 use crate::{Plaintext, SecretName};
 
-/// The age identity's file in the key folder, as `age-keygen -o key.txt` writes it.
-pub const KEY_FILE: &str = "key.txt";
-const EXTENSION: &str = "age";
+/// The key's file in the key folder: 32 random bytes.
+pub const KEY_FILE: &str = "key";
+const KEY_BYTES: usize = 32;
+const EXTENSION: &str = "sealed";
+/// What an instance sealed with `age` left: never read (secrets.md).
+const AGE_KEY_FILE: &str = "key.txt";
+const AGE_EXTENSION: &str = "age";
+const TAG_LEN: usize = 16;
 
 #[derive(Debug, thiserror::Error)]
 pub enum SecretsError {
@@ -40,16 +39,16 @@ pub enum SecretsError {
         file: PathBuf,
         source: io::Error,
     },
-    #[error("{} is not an age X25519 identity", .0.display())]
-    KeyInvalid(PathBuf),
+    #[error("{} is not a key: it holds {found} bytes, not {KEY_BYTES}", path.display())]
+    KeyInvalid { path: PathBuf, found: usize },
     #[error("the key {} does not open {}", key.display(), file.display())]
     WrongKey { key: PathBuf, file: PathBuf },
     #[error("{}: not a Secret's name: {message}", .path.display())]
     BadName { path: PathBuf, message: String },
     #[error("{}: its value is not UTF-8", .0.display())]
     NotText(PathBuf),
-    #[error("encrypting: {0}")]
-    Encrypt(#[from] age::EncryptError),
+    #[error("the system's random source failed")]
+    Random,
     #[error("no Secret named {0}")]
     NotFound(SecretName),
     #[error("Secrets task: {0}")]
@@ -86,249 +85,288 @@ impl NoKey {
     }
 }
 
-/// Every Secret, decrypted into memory at start; a set or delete writes its file and is in
-/// force at once. Cheap to clone.
+/// The Secrets folder and the key that opens it. A Secret is read from its file each time
+/// it is used, so one sealed by `bowerbird secret set` while `serve` runs is in force at
+/// once. Cheap to clone.
 #[derive(Clone)]
 pub struct Secrets(Arc<Inner>);
 
 struct Inner {
     folder: PathBuf,
-    key: PathBuf,
-    recipient: Recipient,
-    values: RwLock<BTreeMap<SecretName, Plaintext>>,
-    /// One write at a time, so the value in memory is the one on disk.
-    writing: Mutex<()>,
+    key_path: PathBuf,
+    key: RandomizedNonceKey,
     made_key: bool,
     /// Files in the folder that are not Secrets.
     skipped: Vec<PathBuf>,
+    /// Files an instance sealed with `age` left, which are not read.
+    age_files: usize,
 }
 
 impl fmt::Debug for Secrets {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Secrets")
             .field("folder", &self.0.folder)
-            .field("names", &self.names())
             .finish_non_exhaustive()
     }
 }
 
 impl Secrets {
     /// Loads the key from `key_folder`, or makes one there when that folder is empty and
-    /// writable and `folder` holds no Secret, then opens every Secret in `folder`. Refuses
-    /// rather than make a key over Secrets it cannot open. Blocks on file I/O.
+    /// writable and `folder` holds no Secret, then opens every Secret in `folder` once.
+    /// Refuses rather than make a key over Secrets it cannot open. Blocks on file I/O.
     pub fn open(key_folder: &Path, folder: &Path) -> Result<Self, SecretsError> {
-        let encrypted = encrypted_files(folder)?;
-        let key = key_folder.join(KEY_FILE);
-        let first = encrypted.found.values().next().cloned();
+        let found = sealed_files(folder)?;
+        let key_path = key_folder.join(KEY_FILE);
+        let first = found.sealed.values().next().cloned();
         let mut made_key = false;
-        let identity = match (fs::read_to_string(&key), first) {
-            (Ok(text), _) => parse_identity(&key, &Zeroizing::new(text))?,
+        let bytes = match (fs::read(&key_path), first) {
+            (Ok(bytes), _) => Zeroizing::new(bytes),
             (Err(error), None) if error.kind() == io::ErrorKind::NotFound => {
                 made_key = true;
-                create_key(key_folder, &key)?
+                create_key(key_folder, &key_path)?
             }
             (Err(error), Some(file)) if error.kind() == io::ErrorKind::NotFound => {
-                return Err(SecretsError::KeyMissing { key, file });
+                return Err(SecretsError::KeyMissing {
+                    key: key_path,
+                    file,
+                });
             }
             (Err(source), Some(file)) => {
-                return Err(SecretsError::KeyUnreadable { key, file, source });
-            }
-            (Err(source), None) => return Err(SecretsError::Io { path: key, source }),
-        };
-        let mut values = BTreeMap::new();
-        for (name, path) in encrypted.found {
-            let value = decrypt(&identity, &path).map_err(|error| match error {
-                Decrypt::Read(source) => SecretsError::Io {
-                    path: path.clone(),
+                return Err(SecretsError::KeyUnreadable {
+                    key: key_path,
+                    file,
                     source,
-                },
-                Decrypt::Refused => SecretsError::WrongKey {
-                    key: key.clone(),
-                    file: path.clone(),
-                },
-                Decrypt::NotText => SecretsError::NotText(path.clone()),
-            })?;
-            values.insert(name, value);
-        }
-        let recipient = identity.to_public();
-        Ok(Self(Arc::new(Inner {
+                });
+            }
+            (Err(source), None) => {
+                return Err(SecretsError::Io {
+                    path: key_path,
+                    source,
+                });
+            }
+        };
+        let key = RandomizedNonceKey::new(&AES_256_GCM_SIV, &bytes).map_err(|_| {
+            SecretsError::KeyInvalid {
+                path: key_path.clone(),
+                found: bytes.len(),
+            }
+        })?;
+        let age_files = found.age_files + usize::from(key_folder.join(AGE_KEY_FILE).exists());
+        let secrets = Self(Arc::new(Inner {
             folder: folder.to_owned(),
+            key_path,
             key,
-            recipient,
-            values: RwLock::new(values),
-            writing: Mutex::new(()),
             made_key,
-            skipped: encrypted.skipped,
-        })))
+            skipped: found.skipped,
+            age_files,
+        }));
+        for (name, path) in &found.sealed {
+            secrets.open_file(name, path)?;
+        }
+        Ok(secrets)
     }
 
     /// What opening found worth saying, said once logging is up: logging's own settings
     /// may name a Secret, so Secrets open first.
     pub fn log_opened(&self) {
         if self.0.made_key {
-            tracing::info!(
-                key = %self.0.key.display(),
-                recipient = %self.recipient(),
-                "made a key for Secrets"
-            );
+            tracing::info!(key = %self.0.key_path.display(), "made a key for Secrets");
         }
         for path in &self.0.skipped {
             tracing::warn!(path = %path.display(), "not a Secret");
         }
+        if self.0.age_files > 0 {
+            tracing::warn!(
+                files = self.0.age_files,
+                read = "docs/architecture/secrets.md#secrets-sealed-with-age",
+                "Secrets sealed with age: unread"
+            );
+        }
     }
 
-    /// The public half of the key: `age -r <recipient>` makes a Secret offline.
-    pub fn recipient(&self) -> String {
-        self.0.recipient.to_string()
-    }
-
+    /// The Secret's value, read from its file: a blocking read of under 1 KB, allowed in an
+    /// `async fn` (rust.md). A file the key does not open reads as unset, logged by its path.
     pub fn get(&self, name: &SecretName) -> Option<Plaintext> {
-        self.read().get(name).cloned()
+        let path = self.path(name);
+        match self.open_file(name, &path) {
+            Ok(value) => Some(value),
+            Err(SecretsError::Io { source, .. }) if source.kind() == io::ErrorKind::NotFound => {
+                None
+            }
+            Err(error) => {
+                tracing::warn!(%error, "a Secret cannot be read; it reads as unset");
+                None
+            }
+        }
     }
 
     pub fn is_set(&self, name: &SecretName) -> bool {
-        self.read().contains_key(name)
+        fs::symlink_metadata(self.path(name)).is_ok()
     }
 
+    /// Every Secret's name, from the folder.
     pub fn names(&self) -> Vec<SecretName> {
-        self.read().keys().cloned().collect()
+        match sealed_files(&self.0.folder) {
+            Ok(found) => found.sealed.into_keys().collect(),
+            Err(error) => {
+                tracing::warn!(%error, "listing Secrets");
+                Vec::new()
+            }
+        }
     }
 
-    /// Writes the Secret whole or not at all, then puts it in force.
     pub async fn set(&self, name: SecretName, value: Plaintext) -> Result<(), SecretsError> {
         let secrets = self.clone();
         tokio::task::spawn_blocking(move || secrets.set_blocking(&name, &value)).await?
     }
 
-    /// [`set`](Self::set) on this thread, for code already off the runtime. Blocks on file
-    /// I/O.
+    /// Seals the Secret into a temporary file and renames it into place, so its file is
+    /// whole or not there. Blocks on file I/O.
     pub fn set_blocking(&self, name: &SecretName, value: &Plaintext) -> Result<(), SecretsError> {
-        let _writing = self.lock_writing();
         let folder = &self.0.folder;
-        let path = self.path(folder, name);
-        let temporary = folder.join(format!(".{name}.{EXTENSION}.tmp"));
+        let path = self.path(name);
+        let sealed = self.seal(name, value)?;
+        // Random, so `serve` and `bowerbird secret set` never share one; `create_new`
+        // never writes through a link planted there.
+        let mut suffix = [0u8; 8];
+        aws_lc_rs::rand::fill(&mut suffix).map_err(|_| SecretsError::Random)?;
+        let suffix: String = suffix.iter().map(|byte| format!("{byte:02x}")).collect();
+        let temporary = folder.join(format!(".{name}.{EXTENSION}.{suffix}.tmp"));
         let io = |path: &Path| {
             let path = path.to_owned();
             move |source| SecretsError::Io { path, source }
         };
-        let encrypted = age::encrypt(&self.0.recipient, value.expose().as_bytes())?;
         let mut file = fs::OpenOptions::new()
             .write(true)
-            .create(true)
-            .truncate(true)
+            .create_new(true)
             .mode(0o600)
-            // The temporary name is predictable: never write through a link planted there.
-            .custom_flags(rustix::fs::OFlags::NOFOLLOW.bits() as i32)
             .open(&temporary)
             .map_err(io(&temporary))?;
-        file.write_all(&encrypted)
-            .and_then(|()| file.sync_all())
-            .map_err(io(&temporary))?;
+        let written = file.write_all(&sealed).and_then(|()| file.sync_all());
         drop(file);
-        if let Err(source) = confined::rename(folder, &temporary, &path) {
+        let renamed = written.and_then(|()| confined::rename(folder, &temporary, &path));
+        if let Err(source) = renamed {
             // A failed remove leaves a file nothing reads.
             let _ = confined::remove_file(folder, &temporary);
             return Err(SecretsError::Io { path, source });
         }
-        sync_folder(folder).map_err(io(folder))?;
-        self.write_values().insert(name.clone(), value.clone());
-        Ok(())
+        sync_folder(folder).map_err(io(folder))
     }
 
     pub async fn delete(&self, name: SecretName) -> Result<(), SecretsError> {
         let secrets = self.clone();
-        tokio::task::spawn_blocking(move || secrets.remove(&name)).await?
+        tokio::task::spawn_blocking(move || secrets.delete_blocking(&name)).await?
     }
 
-    fn remove(&self, name: &SecretName) -> Result<(), SecretsError> {
+    /// [`delete`](Self::delete) on this thread. Blocks on file I/O.
+    pub fn delete_blocking(&self, name: &SecretName) -> Result<(), SecretsError> {
         let folder = &self.0.folder;
-        let _writing = self.lock_writing();
         if !self.is_set(name) {
             return Err(SecretsError::NotFound(name.clone()));
         }
-        let path = self.path(folder, name);
+        let path = self.path(name);
         confined::remove_file(folder, &path)
             .and_then(|()| sync_folder(folder))
-            .map_err(|source| SecretsError::Io { path, source })?;
-        self.write_values().remove(name);
-        Ok(())
+            .map_err(|source| SecretsError::Io { path, source })
     }
 
-    fn path(&self, folder: &Path, name: &SecretName) -> PathBuf {
-        folder.join(format!("{name}.{EXTENSION}"))
+    fn path(&self, name: &SecretName) -> PathBuf {
+        self.0.folder.join(format!("{name}.{EXTENSION}"))
     }
 
-    // A poisoned lock only means a panic elsewhere; the map itself is whole.
-    fn read(&self) -> std::sync::RwLockReadGuard<'_, BTreeMap<SecretName, Plaintext>> {
-        self.0
-            .values
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    /// A fresh random nonce, then the ciphertext and tag. The name is the associated
+    /// data, so a file under another name does not open.
+    fn seal(&self, name: &SecretName, value: &Plaintext) -> Result<Vec<u8>, SecretsError> {
+        // Room for the tag, so the plaintext is never left behind by a regrow.
+        let mut in_out = Zeroizing::new(Vec::with_capacity(value.expose().len() + TAG_LEN));
+        in_out.extend_from_slice(value.expose().as_bytes());
+        let nonce = self
+            .0
+            .key
+            .seal_in_place_append_tag(Aad::from(name.as_str().as_bytes()), &mut *in_out)
+            // Its only failure is the nonce's random source.
+            .map_err(|_| SecretsError::Random)?;
+        let mut sealed = Vec::with_capacity(NONCE_LEN + in_out.len());
+        sealed.extend_from_slice(nonce.as_ref());
+        sealed.extend_from_slice(&in_out);
+        Ok(sealed)
     }
 
-    fn write_values(&self) -> std::sync::RwLockWriteGuard<'_, BTreeMap<SecretName, Plaintext>> {
-        self.0
-            .values
-            .write()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-    }
-
-    fn lock_writing(&self) -> std::sync::MutexGuard<'_, ()> {
-        self.0
-            .writing
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    fn open_file(&self, name: &SecretName, path: &Path) -> Result<Plaintext, SecretsError> {
+        let sealed = fs::read(path).map_err(|source| SecretsError::Io {
+            path: path.to_owned(),
+            source,
+        })?;
+        let wrong_key = || SecretsError::WrongKey {
+            key: self.0.key_path.clone(),
+            file: path.to_owned(),
+        };
+        if sealed.len() < NONCE_LEN + TAG_LEN {
+            return Err(wrong_key());
+        }
+        let (nonce, ciphertext) = sealed.split_at(NONCE_LEN);
+        let nonce = Nonce::try_assume_unique_for_key(nonce).map_err(|_| wrong_key())?;
+        let mut in_out = Zeroizing::new(ciphertext.to_vec());
+        let opened = self
+            .0
+            .key
+            .open_in_place(nonce, Aad::from(name.as_str().as_bytes()), &mut in_out[..])
+            .map_err(|_| wrong_key())?
+            .len();
+        in_out.truncate(opened);
+        match String::from_utf8(std::mem::take(&mut *in_out)) {
+            Ok(text) => Ok(Plaintext::new(text)),
+            Err(error) => {
+                error.into_bytes().zeroize();
+                Err(SecretsError::NotText(path.to_owned()))
+            }
+        }
     }
 }
 
-/// `<name>.age` in `folder`, by name. Anything else there is not read.
-struct Encrypted {
-    found: BTreeMap<SecretName, PathBuf>,
+/// `<name>.sealed` in `folder`, by name; `.age` files counted; anything else is not read.
+struct Found {
+    sealed: BTreeMap<SecretName, PathBuf>,
     skipped: Vec<PathBuf>,
+    age_files: usize,
 }
 
-fn encrypted_files(folder: &Path) -> Result<Encrypted, SecretsError> {
+fn sealed_files(folder: &Path) -> Result<Found, SecretsError> {
     let io = |source| SecretsError::Io {
         path: folder.to_owned(),
         source,
     };
-    let mut found = BTreeMap::new();
-    let mut skipped = Vec::new();
+    let mut found = Found {
+        sealed: BTreeMap::new(),
+        skipped: Vec::new(),
+        age_files: 0,
+    };
     for entry in fs::read_dir(folder).map_err(io)? {
         let path = entry.map_err(io)?.path();
         let file_name = path
             .file_name()
             .map(|name| name.to_string_lossy().into_owned())
             .unwrap_or_default();
+        if file_name.ends_with(&format!(".{AGE_EXTENSION}")) {
+            found.age_files += 1;
+            continue;
+        }
         let Some(stem) = file_name.strip_suffix(&format!(".{EXTENSION}")) else {
-            skipped.push(path);
+            found.skipped.push(path);
             continue;
         };
         let name = SecretName::try_new(stem).map_err(|message| SecretsError::BadName {
             path: path.clone(),
             message,
         })?;
-        found.insert(name, path);
+        found.sealed.insert(name, path);
     }
-    Ok(Encrypted { found, skipped })
+    Ok(found)
 }
 
-/// One `AGE-SECRET-KEY-1…` line; blank lines and `#` comments around it.
-fn parse_identity(path: &Path, text: &str) -> Result<Identity, SecretsError> {
-    let mut lines = text
-        .lines()
-        .map(str::trim)
-        .filter(|line| !line.is_empty() && !line.starts_with('#'));
-    match (lines.next(), lines.next()) {
-        (Some(line), None) => line
-            .parse()
-            .map_err(|_| SecretsError::KeyInvalid(path.to_owned())),
-        _ => Err(SecretsError::KeyInvalid(path.to_owned())),
-    }
-}
-
-/// A new identity at `key`, mode 600, when its folder is empty and writable.
-fn create_key(folder: &Path, key: &Path) -> Result<Identity, SecretsError> {
+/// A new key at `key`, mode 600, when its folder is empty and writable. An old
+/// `key.txt` there does not count: its Secrets are not read.
+fn create_key(folder: &Path, key: &Path) -> Result<Zeroizing<Vec<u8>>, SecretsError> {
     let refused = |why| SecretsError::NoKeyFolder {
         key: key.to_owned(),
         folder: folder.to_owned(),
@@ -347,55 +385,29 @@ fn create_key(folder: &Path, key: &Path) -> Result<Identity, SecretsError> {
         }
     };
     // A fresh ext4 volume holds lost+found.
-    if entries.any(|entry| entry.map_or(true, |entry| entry.file_name() != "lost+found")) {
+    let other = |entry: io::Result<fs::DirEntry>| {
+        entry.map_or(true, |entry| {
+            entry.file_name() != "lost+found" && entry.file_name() != AGE_KEY_FILE
+        })
+    };
+    if entries.any(other) {
         return Err(refused(NoKey::NotEmpty));
     }
-    let identity = Identity::generate();
-    let recipient = identity.to_public();
-    let text = Zeroizing::new(format!(
-        "# Bowerbird's key: it opens every Secret.\n# public key: {recipient}\n{}\n",
-        identity.to_string().expose_secret()
-    ));
+    let mut bytes = Zeroizing::new(vec![0u8; KEY_BYTES]);
+    aws_lc_rs::rand::fill(&mut bytes).map_err(|_| SecretsError::Random)?;
     let mut file = fs::OpenOptions::new()
         .write(true)
         .create_new(true)
         .mode(0o600)
         .open(key)
         .map_err(|error| refused(NoKey::NotWritable(error)))?;
-    file.write_all(text.as_bytes())
+    file.write_all(&bytes)
         .and_then(|()| file.sync_all())
         .map_err(|source| SecretsError::Io {
             path: key.to_owned(),
             source,
         })?;
-    Ok(identity)
-}
-
-enum Decrypt {
-    Read(io::Error),
-    Refused,
-    NotText,
-}
-
-fn decrypt(identity: &Identity, path: &Path) -> Result<Plaintext, Decrypt> {
-    let encrypted = fs::read(path).map_err(Decrypt::Read)?;
-    let decryptor = age::Decryptor::new(encrypted.as_slice()).map_err(|_| Decrypt::Refused)?;
-    let mut reader = decryptor
-        .decrypt(std::iter::once(identity as &dyn age::Identity))
-        .map_err(|_| Decrypt::Refused)?;
-    // The value is shorter than its file, so the buffer never grows and leaves no copy
-    // behind.
-    let mut bytes = Zeroizing::new(Vec::with_capacity(encrypted.len()));
-    reader
-        .read_to_end(&mut bytes)
-        .map_err(|_| Decrypt::Refused)?;
-    match String::from_utf8(std::mem::take(&mut *bytes)) {
-        Ok(text) => Ok(Plaintext::new(text)),
-        Err(error) => {
-            error.into_bytes().zeroize();
-            Err(Decrypt::NotText)
-        }
-    }
+    Ok(bytes)
 }
 
 /// A rename or unlink is durable only once its folder is synced.
@@ -404,6 +416,7 @@ fn sync_folder(folder: &Path) -> io::Result<()> {
 }
 
 #[cfg(test)]
+#[allow(clippy::disallowed_methods, reason = "tests change their own files")]
 mod tests {
     use std::os::unix::fs::PermissionsExt as _;
 
@@ -436,20 +449,23 @@ mod tests {
         fs::metadata(path).unwrap().permissions().mode() & 0o777
     }
 
+    fn value(raw: &str) -> Plaintext {
+        Plaintext::new(raw.to_owned())
+    }
+
     #[tokio::test]
     async fn a_fresh_start_makes_the_key_and_a_set_survives_a_restart() {
         let at = folders();
         let secrets = Secrets::open(&at.key, &at.secrets).unwrap();
         let key = at.key.join(KEY_FILE);
         assert_eq!(mode(&key), 0o600);
-        let text = fs::read_to_string(&key).unwrap();
-        assert!(text.contains(&secrets.recipient()), "{text}");
+        assert_eq!(fs::read(&key).unwrap().len(), KEY_BYTES);
 
         secrets
-            .set(name("tmdb.api_key"), Plaintext::new("hunter2\n".to_owned()))
+            .set(name("tmdb.api_key"), value("hunter2\n"))
             .await
             .unwrap();
-        let file = at.secrets.join("tmdb.api_key.age");
+        let file = at.secrets.join("tmdb.api_key.sealed");
         assert_eq!(mode(&file), 0o600);
         assert!(
             !fs::read(&file).unwrap().windows(7).any(|w| w == b"hunter2"),
@@ -459,60 +475,105 @@ mod tests {
         assert_eq!(entries.len(), 1, "a temporary file is left: {entries:?}");
 
         let again = Secrets::open(&at.key, &at.secrets).unwrap();
-        assert_eq!(again.recipient(), secrets.recipient());
-        let value = again.get(&name("tmdb.api_key")).unwrap();
-        assert_eq!(value.expose(), "hunter2");
+        assert_eq!(again.names(), [name("tmdb.api_key")]);
+        assert!(again.get(&name("tmdb.api_key")).unwrap().expose() == "hunter2");
+    }
+
+    /// What `bowerbird secret set` does beside a running `serve`.
+    #[test]
+    fn a_set_by_another_opener_is_read_at_once() {
+        let at = folders();
+        let running = Secrets::open(&at.key, &at.secrets).unwrap();
+        let other = Secrets::open(&at.key, &at.secrets).unwrap();
+        other.set_blocking(&name("a"), &value("one")).unwrap();
+        assert!(running.get(&name("a")).unwrap().expose() == "one");
+        other.set_blocking(&name("a"), &value("two")).unwrap();
+        assert!(running.get(&name("a")).unwrap().expose() == "two");
+        other.delete_blocking(&name("a")).unwrap();
+        assert!(running.get(&name("a")).is_none());
     }
 
     #[test]
-    fn a_file_encrypted_to_the_recipient_offline_is_read() {
+    fn two_seals_of_one_value_differ() {
         let at = folders();
-        let recipient: Recipient = Secrets::open(&at.key, &at.secrets)
-            .unwrap()
-            .recipient()
-            .parse()
-            .unwrap();
-        let encrypted = age::encrypt(&recipient, b"from age -r\n").unwrap();
-        fs::write(at.secrets.join("dropped.age"), encrypted).unwrap();
-        fs::write(at.secrets.join("README"), "not a Secret").unwrap();
         let secrets = Secrets::open(&at.key, &at.secrets).unwrap();
-        assert_eq!(secrets.names(), [name("dropped")]);
-        assert_eq!(
-            secrets.get(&name("dropped")).unwrap().expose(),
-            "from age -r"
+        let (a, v) = (name("a"), value("same"));
+        assert_ne!(secrets.seal(&a, &v).unwrap(), secrets.seal(&a, &v).unwrap());
+    }
+
+    #[test]
+    fn another_key_refuses_the_start_naming_the_file() {
+        let at = folders();
+        let secrets = Secrets::open(&at.key, &at.secrets).unwrap();
+        secrets.set_blocking(&name("a"), &value("v")).unwrap();
+        let mut other = [0u8; KEY_BYTES];
+        aws_lc_rs::rand::fill(&mut other).unwrap();
+        fs::write(at.key.join(KEY_FILE), other).unwrap();
+        let error = Secrets::open(&at.key, &at.secrets).err().unwrap();
+        let sealed = at.secrets.join("a.sealed");
+        assert!(
+            matches!(&error, SecretsError::WrongKey { file, .. } if *file == sealed),
+            "{error}"
+        );
+    }
+
+    /// The name is the associated data.
+    #[test]
+    fn a_renamed_file_does_not_open() {
+        let at = folders();
+        let secrets = Secrets::open(&at.key, &at.secrets).unwrap();
+        secrets.set_blocking(&name("a"), &value("v")).unwrap();
+        let renamed = at.secrets.join("b.sealed");
+        fs::rename(at.secrets.join("a.sealed"), &renamed).unwrap();
+        assert!(secrets.get(&name("b")).is_none());
+        let error = Secrets::open(&at.key, &at.secrets).err().unwrap();
+        assert!(
+            matches!(&error, SecretsError::WrongKey { file, .. } if *file == renamed),
+            "{error}"
         );
     }
 
     #[test]
     fn secrets_without_their_key_refuse_and_never_make_one() {
         let at = folders();
-        let other = Identity::generate().to_public();
-        fs::write(
-            at.secrets.join("a.age"),
-            age::encrypt(&other, b"x").unwrap(),
-        )
-        .unwrap();
+        Secrets::open(&at.key, &at.secrets)
+            .unwrap()
+            .set_blocking(&name("a"), &value("x"))
+            .unwrap();
+        fs::remove_file(at.key.join(KEY_FILE)).unwrap();
         let error = Secrets::open(&at.key, &at.secrets).err().unwrap();
         assert!(
             matches!(&error, SecretsError::KeyMissing { key, file }
-                if *key == at.key.join(KEY_FILE) && *file == at.secrets.join("a.age")),
+                if *key == at.key.join(KEY_FILE) && *file == at.secrets.join("a.sealed")),
             "{error}"
         );
         assert!(!at.key.join(KEY_FILE).exists(), "made a key over Secrets");
     }
 
     #[test]
-    fn a_key_that_does_not_open_a_secret_refuses_naming_the_file() {
+    fn a_key_of_the_wrong_size_refuses() {
         let at = folders();
-        Secrets::open(&at.key, &at.secrets).unwrap();
-        let other = Identity::generate().to_public();
-        let file = at.secrets.join("b.age");
-        fs::write(&file, age::encrypt(&other, b"x").unwrap()).unwrap();
+        fs::write(at.key.join(KEY_FILE), [0u8; 16]).unwrap();
         let error = Secrets::open(&at.key, &at.secrets).err().unwrap();
         assert!(
-            matches!(&error, SecretsError::WrongKey { file: named, .. } if *named == file),
+            matches!(error, SecretsError::KeyInvalid { found: 16, .. }),
             "{error}"
         );
+    }
+
+    /// Nothing is converted: the old files stay, unread, and a new key is made beside
+    /// them.
+    #[test]
+    fn files_sealed_with_age_are_counted_not_read() {
+        let at = folders();
+        fs::write(at.key.join(AGE_KEY_FILE), "AGE-SECRET-KEY-1").unwrap();
+        fs::write(at.secrets.join("a.age"), "age").unwrap();
+        fs::write(at.secrets.join("b.age"), "age").unwrap();
+        let secrets = Secrets::open(&at.key, &at.secrets).unwrap();
+        assert_eq!(secrets.0.age_files, 3);
+        assert!(secrets.0.made_key);
+        assert!(secrets.names().is_empty());
+        assert!(!secrets.is_set(&name("a")));
     }
 
     #[test]
@@ -568,22 +629,19 @@ mod tests {
     #[test]
     fn a_file_with_a_bad_name_refuses() {
         let at = folders();
-        fs::write(at.secrets.join("Not Safe.age"), "x").unwrap();
+        fs::write(at.secrets.join("Not Safe.sealed"), "x").unwrap();
         let error = Secrets::open(&at.key, &at.secrets).err().unwrap();
         assert!(matches!(error, SecretsError::BadName { .. }), "{error}");
     }
 
     #[tokio::test]
-    async fn delete_removes_the_file_and_the_value() {
+    async fn delete_removes_the_file() {
         let at = folders();
         let secrets = Secrets::open(&at.key, &at.secrets).unwrap();
-        secrets
-            .set(name("x"), Plaintext::new("v".to_owned()))
-            .await
-            .unwrap();
+        secrets.set(name("x"), value("v")).await.unwrap();
         secrets.delete(name("x")).await.unwrap();
-        assert!(!secrets.is_set(&name("x")), "still in memory");
-        assert!(!at.secrets.join("x.age").exists(), "still on disk");
+        assert!(!secrets.is_set(&name("x")), "still set");
+        assert!(!at.secrets.join("x.sealed").exists(), "still on disk");
         assert!(
             matches!(
                 secrets.delete(name("x")).await,

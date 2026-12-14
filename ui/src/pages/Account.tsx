@@ -319,7 +319,7 @@ function McpAddress({ address }: { address: string | null }) {
     <dl className="fields">
       <dt>MCP</dt>
       {address ? (
-        <dd className="recipient">
+        <dd className="copyable">
           <code>{address}</code>
           <button type="button" onClick={() => copy(address)}>
             {copied ? "Copied" : "Copy"}

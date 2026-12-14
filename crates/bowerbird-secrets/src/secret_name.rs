@@ -6,7 +6,7 @@ use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize};
 
-/// What Config, settings and operations call a Secret by; its file is `<name>.age`. A
+/// What Config, settings and operations call a Secret by; its file is `<name>.sealed`. A
 /// Config item's id charset, so a field's own key is a valid name.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
 #[serde(transparent)]

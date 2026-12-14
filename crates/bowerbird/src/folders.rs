@@ -21,7 +21,7 @@ pub(crate) const FLAGS: [(&str, &str, &str); 4] = [
     (
         "secrets-folder",
         "/secrets",
-        "One <name>.age file per Secret",
+        "One <name>.sealed file per Secret",
     ),
     ("cache-folder", "/cache", "What can be fetched again"),
     ("key-folder", "/key", "The key that opens the Secrets"),

@@ -21,7 +21,7 @@ docker compose -f local/compose.yaml down && rm -rf ~/.config/bowerbird-local/{s
 
 Each compose project (`-p`, default `bowerbird-local`) builds in its own cargo target cache, `<project>-target`, so worktrees building at once do not reuse each other's artifacts; cargo's home (registry, lock) is shared. The cost: a project's first build is cold (about 8 minutes alone, 10 with another beside it) and its cache takes about 1 GB. Remove a finished project's cache with `docker builder prune -f --filter 'description~="/<project>-target"'`.
 
-The first start writes the key to `key/key.txt`; without it the Secrets cannot be opened, and Bowerbird refuses to start. Back it up apart from `secrets/`.
+The first start writes the key to `key/key`; without it the Secrets cannot be opened, and Bowerbird refuses to start. Back it up apart from `secrets/`.
 
 qBittorrent needs no password from Bowerbird; from the host it wants the temporary one in `docker compose -f local/compose.yaml logs qbittorrent`.
 
@@ -37,7 +37,7 @@ jq -Rs '{secrets: {"tracker.tracker_one.access.api_key": .}}' < file \
   | curl -fsS -H "Authorization: Bearer $SESSION" --json @- http://127.0.0.1:7979/api/v1/operations/settings_save
 ```
 
-Or offline, with Bowerbird stopped: `age -r <recipient> -o ~/.config/bowerbird-local/secrets/<name>.age < file`, the recipient from Settings > Advanced.
+Or on the machine, with Bowerbird running or not: `docker compose -f local/compose.yaml exec -T bowerbird /bowerbird secret set <name> < file`.
 
 ## Trackers
 

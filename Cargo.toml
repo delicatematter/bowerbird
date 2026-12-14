@@ -40,11 +40,9 @@ bowerbird-import = { path = "crates/bowerbird-import" }
 bowerbird-tmdb = { path = "crates/bowerbird-tmdb" }
 bowerbird-ui = { path = "crates/bowerbird-ui" }
 
-# Pure Rust. `legacy` is X25519 (secrets.md); no plugins, no SSH keys.
-age = { version = "0.13", default-features = false, features = ["legacy"] }
 anyhow = "1"
 argon2 = "0.6"
-# Already linked as rustls's provider; here it checks OIDC ID tokens' RS256 signatures.
+# Already linked as rustls's provider; here it also checks OIDC ID tokens' RS256 signatures and seals Secrets (secrets.md).
 aws-lc-rs = { version = "1.19", default-features = false, features = ["aws-lc-sys", "prebuilt-nasm"] }
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "json", "query", "form"] }
 base64 = "0.23"
@@ -72,7 +70,7 @@ reqwest = { version = "0.13", default-features = false, features = ["rustls", "h
 rhai = { version = "1.27", default-features = false, features = ["std", "sync", "serde"] }
 rmcp = { version = "3.13", default-features = false, features = ["server", "transport-streamable-http-server"] }
 rusqlite = { version = "0.44", default-features = false, features = ["bundled", "trace"] }
-rustix = { version = "1", features = ["fs", "process"] }
+rustix = { version = "1", features = ["fs", "process", "termios"] }
 schemars = "1.2"
 # No default transport: it links native-tls (hard rule 1).
 sentry = { version = "0.49", default-features = false, features = ["backtrace", "contexts", "panic", "reqwest", "rustls", "tracing"] }

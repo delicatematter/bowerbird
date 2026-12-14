@@ -95,8 +95,6 @@ pub struct SecretEntry {
 
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct SecretListOutput {
-    /// The key's public half: `age -r <recipient>` encrypts a Secret offline.
-    pub recipient: String,
     pub secrets: Vec<SecretEntry>,
 }
 
@@ -104,7 +102,7 @@ pub struct SecretList(pub(crate) Uses);
 
 impl Operation for SecretList {
     const NAME: &'static str = "secret_list";
-    const DESCRIPTION: &'static str = "Every Secret set, or named by a setting, whether it is set, and what uses each: Config items by kind, id and field, settings by key. An item naming an unset Secret is in config_list's errors. Never a value. Also the key's recipient, for encrypting a Secret offline with age. settings_save's `secrets` sets one.";
+    const DESCRIPTION: &'static str = "Every Secret set, or named by a setting, whether it is set, and what uses each: Config items by kind, id and field, settings by key. An item naming an unset Secret is in config_list's errors. Never a value. settings_save's `secrets` sets one.";
     const READ_ONLY: bool = true;
     type Input = NoInput;
     type Output = SecretListOutput;
@@ -114,7 +112,6 @@ impl Operation for SecretList {
         let all = blocking(move || uses.all()).await?;
         let secrets = self.0.config.secrets();
         Ok(SecretListOutput {
-            recipient: secrets.recipient(),
             secrets: all
                 .into_iter()
                 .map(|(name, used_by)| SecretEntry {

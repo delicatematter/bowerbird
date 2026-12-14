@@ -20,6 +20,7 @@ mod query_plans;
 #[cfg(test)]
 mod repeats;
 mod schedule_work;
+mod secret_command;
 #[cfg(test)]
 mod secret_values;
 mod serve;
@@ -386,11 +387,13 @@ fn command() -> Command {
             env!("CARGO_PKG_VERSION"),
             system::COMMIT
         ))
-        .about("Finds, fetches and files media: serves REST, MCP and the UI over HTTP.");
+        .about("Finds, fetches and files media: serves REST, MCP and the UI over HTTP.")
+        .subcommand(secret_command::command());
     for (flag, default, help) in folders::FLAGS {
         command = command.arg(
             Arg::new(flag)
                 .long(flag)
+                .global(true)
                 .value_name("FOLDER")
                 .value_parser(value_parser!(PathBuf))
                 .default_value(default)
@@ -434,6 +437,11 @@ async fn run() -> anyhow::Result<Exit> {
         cache,
         key,
     };
+    if let Some(("secret", args)) = args.subcommand() {
+        let args = args.clone();
+        tokio::task::spawn_blocking(move || secret_command::run(&folders, &args)).await??;
+        return Ok(Exit::Done);
+    }
     // Before any Secret is in memory.
     bowerbird_secrets::forbid_core_dumps().context("turning core dumps off")?;
     let renaming = folders.clone();

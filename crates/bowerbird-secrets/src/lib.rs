@@ -1,4 +1,4 @@
-//! Secrets: values encrypted at rest with one age key, plaintext only in memory. See
+//! Secrets: values sealed at rest with one AES-256-GCM-SIV key, plaintext only in memory. See
 //! docs/architecture/secrets.md.
 
 mod core_dumps;

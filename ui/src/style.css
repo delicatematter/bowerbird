@@ -3255,14 +3255,14 @@ button.help-mark:focus-visible {
   }
 }
 
-.recipient {
+.copyable {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 0.6rem;
 }
 
-.recipient code {
+.copyable code {
   overflow-wrap: anywhere;
 }
 

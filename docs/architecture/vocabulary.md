@@ -477,9 +477,8 @@ The Sonarr and Radarr Shadow runs beside. Crate `bowerbird-compare`; the engine 
 | Settings | `Settings` | `settings` | How the process runs: `settings.yaml` and the environment, which wins. Not the UI's Settings. |
 | Settings section | `SettingsSection`, `<Area>Settings` | | Part of the Settings under its own top-level key. |
 | State folder | `Folders::state` | `/state`, `--state-folder` | The database, `config/` and `settings.yaml`. |
-| Secret | `Secrets`, `SecretName`, `Plaintext`, `Event::SecretSaved`, `Event::SecretRemoved` | `secrets`, `secret_list`, `secret_remove`, `secret_saved`, `secret_removed`, `<name>.age` | A value encrypted at rest, one `.age` file each; a field holds its name. |
-| Secrets key | `KEY_FILE` | `/key/key.txt`, `--key-folder` | The age identity that opens every Secret. |
-| Recipient | `Secrets::recipient` | `recipient` | The key's public half, `age1…`, for writing a Secret offline. |
+| Secret | `Secrets`, `SecretName`, `Plaintext`, `Event::SecretSaved`, `Event::SecretRemoved` | `secrets`, `secret_list`, `secret_remove`, `secret_saved`, `secret_removed`, `<name>.sealed`, `bowerbird secret` | A value sealed at rest, one `.sealed` file each; a field holds its name. |
+| Secrets key | `KEY_FILE` | `/key/key`, `--key-folder` | The AES-256 key that seals and opens every Secret. |
 | Secret input | | `writeOnly` | An Operation input sent, never answered back. |
 | URL field | `url_field::check` | `url`, `qbittorrent.url`, `auth.public_url`, `auth.oidc.issuer` | An address held in Config or settings: http or https, no userinfo, query or fragment. |
 | Effective settings | `Effective` | | The Settings after every section is claimed. |

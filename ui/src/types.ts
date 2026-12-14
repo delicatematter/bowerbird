@@ -3479,8 +3479,6 @@ export type ScriptCheckOutput = {
 };
 
 export type SecretListOutput = {
-  /** The key's public half: `age -r <recipient>` encrypts a Secret offline. */
-  recipient: string;
   secrets: SecretEntry[];
 };
 
