@@ -1,0 +1,172 @@
+//! #159 4.1, 4.2 and 4.3 (#996): the Rules on seeders, dubs and a film's year, and seeders
+//! in the ranking, through a search for Dune (2021) and the Job's `job_get` steps.
+#![allow(
+    clippy::unwrap_used,
+    reason = "test helpers, outside #[test] functions"
+)]
+
+mod common;
+
+use bowerbird_core::fake::FakeFeed;
+use bowerbird_core::{PartState, Release};
+use bowerbird_engine::Plugins;
+use common::{World, release};
+use serde_json::{Value, json};
+
+/// What one search for Dune (2021) under a 1080p Profile took, and its Job's steps.
+struct Decided {
+    taken: Vec<String>,
+    steps: Vec<Value>,
+}
+
+impl Decided {
+    async fn of(releases: Vec<Release>) -> Self {
+        let world = World::new();
+        let plugins = Plugins {
+            indexers: common::indexers(vec![("fake", FakeFeed::finding(releases))]),
+            profiles: common::profiles(json!({"hd": {
+                "levels": [{ "resolution": "1080p" }],
+                "choose_after_hours": 0,
+            }})),
+            ..world.plugins()
+        };
+        let engine = world.engine(world.settings(), plugins);
+        let (want, _) = world
+            .matched_film("Dune", 2021, "hd", PartState::Missing, None)
+            .await;
+        let jobs = engine.search_title(want.title.id).await.unwrap();
+        engine.tick_at(common::now()).await.unwrap();
+        let output = world.job_output(&engine, &jobs[0]).await;
+        let taken = world.client.added().into_iter().map(|r| r.name).collect();
+        let steps = output["steps"].as_array().unwrap().clone();
+        Self { taken, steps }
+    }
+
+    /// The Judged detail of the Release `name`.
+    fn judged(&self, name: &str) -> &Value {
+        let step = self
+            .steps
+            .iter()
+            .find(|s| s["release_name"] == name && s["detail"]["name"] == "judged")
+            .unwrap_or_else(|| panic!("{name} not judged: {:#?}", self.steps));
+        &step["detail"]
+    }
+
+    /// `rule`'s verdict and reason on `name`.
+    fn rule(&self, name: &str, rule: &str) -> (String, String) {
+        let judged = self.judged(name);
+        let decision = judged["rules"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["rule"] == rule)
+            .unwrap_or_else(|| panic!("no {rule} on {name}: {judged}"));
+        let text = |key: &str| decision[key].as_str().unwrap().to_owned();
+        (text("verdict"), text("reason"))
+    }
+
+    /// The Chosen detail's `decided_by`.
+    fn decided_by(&self) -> &Value {
+        let chosen = self
+            .steps
+            .iter()
+            .find(|s| s["detail"]["name"] == "chosen")
+            .unwrap_or_else(|| panic!("nothing chosen: {:#?}", self.steps));
+        &chosen["detail"]["decided_by"]
+    }
+}
+
+fn unknown_seeders(name: &str) -> Release {
+    Release {
+        seeders: None,
+        ..release(name, 0)
+    }
+}
+
+/// A dead torrent Release never finishes; Usenet reports no seeders, so unknown passes.
+#[tokio::test]
+async fn no_seeders_is_refused_and_unknown_seeders_pass() {
+    let dead = "Dune.2021.1080p.WEB-DL-DEAD";
+    let unknown = "Dune.2021.1080p.WEB-DL-NZB";
+    let decided = Decided::of(vec![release(dead, 0), unknown_seeders(unknown)]).await;
+
+    assert_eq!(decided.taken, [unknown]);
+    assert_eq!(
+        decided.rule(dead, "min_seeders"),
+        ("reject".into(), "0 seeders".into())
+    );
+    assert_eq!(decided.judged(dead)["ruled_out_words"], "too few seeders");
+    assert_eq!(
+        decided.rule(unknown, "min_seeders"),
+        ("accept".into(), "seeders unknown".into())
+    );
+    assert_eq!(decided.judged(unknown)["ruled_out"], Value::Null);
+}
+
+/// Seeders rank by order of magnitude; the cases live in bowerbird-rules' `rank`.
+#[tokio::test]
+async fn seeders_rank_by_order_of_magnitude() {
+    let (a, b) = ("Dune.2021.1080p.WEB-DL-AAA", "Dune.2021.1080p.WEB-DL-BBB");
+    let offer = |name, seeders| Release {
+        seeders: Some(seeders),
+        ..release(name, 0)
+    };
+
+    let decided = Decided::of(vec![offer(a, 9), offer(b, 10)]).await;
+    assert_eq!(decided.taken, [b]);
+    assert_eq!(decided.decided_by(), "seeders");
+
+    // Which of a tie is taken is left unspecified on purpose; only that one is.
+    let decided = Decided::of(vec![offer(a, 41), offer(b, 49)]).await;
+    assert_eq!(decided.taken.len(), 1, "{:?}", decided.taken);
+    assert_eq!(decided.decided_by(), "tie");
+}
+
+/// A name tagging only another language is a dub. One tagging English too passes, and so
+/// does one tagging no language: that is taken as the original audio.
+#[tokio::test]
+async fn a_dub_only_release_is_refused() {
+    let dub = "Dune.2021.GERMAN.1080p.WEB-DL-DUB";
+    let multi = "Dune.2021.MULTi.GERMAN.ENGLISH.1080p.WEB-DL-MUL";
+    let decided = Decided::of(vec![release(dub, 50), release(multi, 5)]).await;
+
+    assert_eq!(decided.taken, [multi]);
+    assert_eq!(
+        decided.rule(dub, "reject_dub_only"),
+        ("reject".into(), "dubbed only, in German".into())
+    );
+    assert_eq!(decided.judged(dub)["ruled_out_words"], "dubbed only");
+    assert_eq!(
+        decided.rule(multi, "reject_dub_only"),
+        ("accept".into(), "audio: German, English".into())
+    );
+
+    let plain = "Dune.2021.1080p.WEB-DL-GRP";
+    let decided = Decided::of(vec![release(plain, 5)]).await;
+    assert_eq!(decided.taken, [plain]);
+    assert_eq!(
+        decided.rule(plain, "reject_dub_only"),
+        ("accept".into(), "no language tagged".into())
+    );
+}
+
+/// A Release naming another year is another film (a remake, the 1984 Dune), and its
+/// reason names both years. One naming no year passes on its name: some Indexers strip
+/// the year.
+#[tokio::test]
+async fn a_film_naming_another_year_is_refused_and_one_naming_none_passes() {
+    let remake = "Dune.1984.1080p.BluRay-OLD";
+    let yearless = "Dune.1080p.BluRay-BARE";
+    let decided = Decided::of(vec![release(remake, 50), release(yearless, 5)]).await;
+
+    assert_eq!(decided.taken, [yearless]);
+    assert_eq!(
+        decided.rule(remake, "title_match"),
+        ("reject".into(), "year 1984, not 2021".into())
+    );
+    assert_eq!(decided.judged(remake)["ruled_out_words"], "another title");
+    assert_eq!(
+        decided.rule(yearless, "title_match"),
+        ("accept".into(), "title \"Dune\", no year in name".into())
+    );
+}
