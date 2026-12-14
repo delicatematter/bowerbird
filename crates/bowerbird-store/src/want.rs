@@ -12,6 +12,7 @@ use bowerbird_core::id::{
 };
 use bowerbird_core::plugin::{
     DownloadProgress, PartMetadata, ReleaseDates, ShowStatus, ShowType, TitleFacts, TitleMetadata,
+    Unchecked,
 };
 use bowerbird_core::tag::classify;
 use bowerbird_core::title::comparable;
@@ -2422,6 +2423,9 @@ pub struct TitleSummary {
     /// The lowest resolution of its files on disk; null when one of them has none read,
     /// or none is on disk.
     pub resolution: Option<Resolution>,
+    /// `cut_short` or `empty` when one of its files on disk is: a download that never
+    /// finished.
+    pub unchecked: Option<Unchecked>,
 }
 
 /// One page of `title_list`.
@@ -2621,7 +2625,11 @@ fn summaries(
     let summaries: Vec<TitleSummary> = titles
         .into_iter()
         .map(|(title, held)| {
-            let (bytes, resolution) = on_disk.remove(&title.id).unwrap_or_default();
+            let OnDisk {
+                bytes,
+                resolution,
+                unchecked,
+            } = on_disk.remove(&title.id).unwrap_or_default();
             TitleSummary {
                 downloads: downloads.remove(&title.id).unwrap_or_default(),
                 want_state: states.remove(&title.id),
@@ -2631,6 +2639,7 @@ fn summaries(
                 held,
                 bytes,
                 resolution,
+                unchecked,
             }
         })
         .collect();
@@ -2671,11 +2680,20 @@ pub fn upgrades(
     Ok(rows.collect::<Result<_, _>>()?)
 }
 
-/// Each held Title's [`HELD_BYTES`] and lowest resolution on disk, unknown lowest.
+#[derive(Default)]
+struct OnDisk {
+    bytes: u64,
+    /// Unknown is lowest.
+    resolution: Option<Resolution>,
+    unchecked: Option<Unchecked>,
+}
+
+/// Each held Title's [`HELD_BYTES`], lowest resolution on disk, and whether a file is
+/// cut short or empty.
 fn on_disk(
     connection: &Connection,
     title_ids: &[TitleId],
-) -> Result<HashMap<TitleId, (u64, Option<Resolution>)>, StoreError> {
+) -> Result<HashMap<TitleId, OnDisk>, StoreError> {
     let ids = serde_json::to_string(&title_ids.iter().map(TitleId::as_str).collect::<Vec<_>>())?;
     let mut on_disk = HashMap::new();
     let mut statement = connection.prepare(&format!(
@@ -2688,30 +2706,47 @@ fn on_disk(
     for row in rows {
         let (id, bytes) = row?;
         if let Ok(bytes @ 1..) = u64::try_from(bytes) {
-            on_disk.insert(id, (bytes, None));
+            on_disk.insert(
+                id,
+                OnDisk {
+                    bytes,
+                    ..OnDisk::default()
+                },
+            );
         }
     }
     let mut statement = connection.prepare(
-        "SELECT DISTINCT part.title_id, json_extract(media_file.body, '$.quality.resolution')
+        "SELECT DISTINCT part.title_id, json_extract(media_file.body, '$.quality.resolution'),
+             json_extract(media_file.body, '$.unchecked')
          FROM part CROSS JOIN media_file ON media_file.part_id = part.id
          WHERE part.title_id IN (SELECT value FROM json_each(?1))
          AND json_extract(media_file.body, '$.replaced_by') IS NULL
          AND json_extract(media_file.body, '$.gone_at') IS NULL",
     )?;
     let rows = statement.query_map([&ids], |row| {
-        Ok((row.get::<_, TitleId>(0)?, row.get::<_, Option<String>>(1)?))
+        Ok((
+            row.get::<_, TitleId>(0)?,
+            row.get::<_, Option<String>>(1)?,
+            row.get::<_, Option<String>>(2)?,
+        ))
     })?;
     let mut lowest: HashMap<TitleId, Option<Resolution>> = HashMap::new();
     for row in rows {
-        let (id, resolution) = row?;
+        let (id, resolution, unchecked) = row?;
         // A resolution this build does not know counts as unknown.
         let resolution: Option<Resolution> = resolution
             .and_then(|text| serde_json::from_value(serde_json::Value::String(text)).ok());
+        let unfinished = unchecked
+            .and_then(|text| text.parse().ok())
+            .filter(|why| matches!(why, Unchecked::CutShort | Unchecked::Empty));
+        if unfinished.is_some() {
+            on_disk.entry(id.clone()).or_default().unchecked = unfinished;
+        }
         let low = lowest.entry(id).or_insert(resolution);
         *low = (*low).min(resolution);
     }
     for (id, resolution) in lowest {
-        on_disk.entry(id).or_insert((0, None)).1 = resolution;
+        on_disk.entry(id).or_default().resolution = resolution;
     }
     Ok(on_disk)
 }

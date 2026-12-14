@@ -6,7 +6,7 @@ use std::sync::{Arc, LazyLock};
 use std::time::{Duration, Instant};
 
 use bowerbird_core::id::{MediaPathId, PartId, ProfileId, TitleId};
-use bowerbird_core::plugin::{Container, ContainerReader, Parser, ReadFailure, Unchecked};
+use bowerbird_core::plugin::{Container, ContainerReader, Parser, ReadFailure};
 use bowerbird_core::{
     CallContext, ConfigKind, ErrorKind, Event, EventBus, Library, Limit, LoggedEvent, MediaPath,
     Nudge, Numbering, Offset, Operation, OperationError, Page, ParsedRelease, PartState,
@@ -135,7 +135,8 @@ impl Operation for LibraryScan {
         open until a scan of that Media path succeeds. Answers with counts and the first 20 of \
         each list: title_list, library_unmatched and warning_list hold the rest. Each new \
         file is opened for its length and picture; one that could not be read says why in \
-        its media file's `unchecked`: `cannot_open` (tried again next scan) or `unreadable`. \
+        its media file's `unchecked`: `cannot_open` or `unreadable` (both tried again next scan), \
+        `empty` or `cut_short`. \
         The library_scan Schedule runs it too.";
     type Input = LibraryScanInput;
     type Output = LibraryScanOutput;
@@ -599,7 +600,7 @@ impl LibraryScan {
 #[derive(Default)]
 struct Looked {
     resolutions: Vec<FoundResolution>,
-    reads: Vec<(LibraryPath, Result<Header, Unchecked>)>,
+    reads: Vec<(LibraryPath, Result<Header, ReadFailure>)>,
 }
 
 impl Looked {
@@ -617,7 +618,7 @@ impl Looked {
             }
             Ok(None) => None,
             Err(failure) => {
-                self.reads.push((path.clone(), Err(failure.why)));
+                self.reads.push((path.clone(), Err(failure)));
                 None
             }
         }
@@ -948,7 +949,7 @@ fn record_scan(
     )?;
     // After adopting, so a new file's rows are there to fill.
     for (path, read) in reads {
-        media_file::fill_read(&transaction, media_path_id, &path, read)?;
+        media_file::fill_read(&transaction, media_path_id, &path, &read)?;
     }
     // Every Media path's Titles, not just this one's: Titles adopted before the setting was.
     let profiled = match &options.adopted_profile {
@@ -1204,7 +1205,7 @@ struct Walked {
     resolutions_found: Vec<FoundResolution>,
     /// What reading the files found, new ones and those `to_read_again` holds: their
     /// Header, or why they could not be read.
-    reads: Vec<(LibraryPath, Result<Header, Unchecked>)>,
+    reads: Vec<(LibraryPath, Result<Header, ReadFailure>)>,
 }
 
 #[derive(Debug)]
@@ -1705,7 +1706,9 @@ fn entries(dir: &Path) -> io::Result<Vec<Entry>> {
 )]
 mod tests {
     use bowerbird_core::id::{ProfileId, TitleId};
-    use bowerbird_core::plugin::{Container, PartMetadata, Picture, ReleaseDates, TitleMetadata};
+    use bowerbird_core::plugin::{
+        Container, PartMetadata, Picture, ReleaseDates, TitleMetadata, Unchecked,
+    };
     use bowerbird_core::{EventBus, Kind, PartNumber, PartState, PlacementRule, Scope, Tag};
     use bowerbird_core::{ExternalIds, FileNumbering};
     use bowerbird_store::want::{self, NewWant};
@@ -2586,6 +2589,7 @@ mod tests {
                 found.map(Some).ok_or(ReadFailure {
                     why,
                     message: "not read".to_owned(),
+                    declared_bytes: (why == Unchecked::CutShort).then_some(6000),
                 })
             })
         }
@@ -2686,26 +2690,41 @@ mod tests {
         );
     }
 
-    /// #797: a file whose header does not parse says so and is not opened again; one that
-    /// could not be opened says so, is tried again, and says nothing once read.
+    /// #797: a file that could not be opened or parsed says why, is tried again, and says
+    /// nothing once read. #1036: an empty or cut-short file is adopted, says which (a
+    /// cut-short one with its whole size) and is not opened again.
     #[tokio::test]
-    async fn a_file_not_read_says_why_and_only_one_that_would_not_open_is_tried_again() {
+    async fn a_file_not_read_says_why_and_one_that_would_not_open_or_parse_is_tried_again() {
         let dir = tempfile::tempdir().unwrap();
         let media_path = dir.path().join("media");
-        for film in ["Anima (2019)", "Dune (2021)"] {
+        for film in [
+            "Anima (2019)",
+            "Dune (2021)",
+            "Paper Lantern (2011)",
+            "Quiet Harbour (2003)",
+        ] {
             touch(&media_path, &format!("{film}/{film}.mkv"), 2000);
         }
         let mut pictures = Pictures::default();
-        pictures
-            .failures
-            .insert("Dune (2021).mkv", Unchecked::Unreadable);
+        pictures.failures.extend([
+            ("Dune (2021).mkv", Unchecked::Unreadable),
+            ("Paper Lantern (2011).mkv", Unchecked::CutShort),
+            ("Quiet Harbour (2003).mkv", Unchecked::Empty),
+        ]);
         let store = store_in(dir.path());
         let unchecked = || {
             store.call(|connection| {
                 let mut statement = connection.prepare(
-                    "SELECT json_extract(body, '$.unchecked') FROM media_file ORDER BY path",
+                    "SELECT json_extract(body, '$.unchecked'),
+                         json_extract(body, '$.declared_bytes')
+                     FROM media_file ORDER BY path",
                 )?;
-                let rows = statement.query_map([], |row| row.get::<_, Option<String>>(0))?;
+                let rows = statement.query_map([], |row| {
+                    Ok((
+                        row.get::<_, Option<String>>(0)?,
+                        row.get::<_, Option<i64>>(1)?,
+                    ))
+                })?;
                 Ok(rows.collect::<Result<Vec<_>, _>>()?)
             })
         };
@@ -2716,13 +2735,15 @@ mod tests {
             .scan(LibraryScanInput::default())
             .await
             .unwrap();
-        assert_eq!(
-            unchecked().await.unwrap(),
-            [
-                Some("cannot_open".to_owned()),
-                Some("unreadable".to_owned())
-            ]
-        );
+        let said = |why: &str| Some(why.to_owned());
+        let rest = [
+            (said("unreadable"), None),
+            (said("cut_short"), Some(6000)),
+            (said("empty"), None),
+        ];
+        let mut expected = vec![(said("cannot_open"), None)];
+        expected.extend(rest.clone());
+        assert_eq!(unchecked().await.unwrap(), expected);
 
         pictures.sizes.insert("Anima (2019).mkv", (1920, 1080));
         pictures.opened.lock().unwrap().clear();
@@ -2730,10 +2751,103 @@ mod tests {
             .scan(LibraryScanInput::default())
             .await
             .unwrap();
-        assert_eq!(*pictures.opened.lock().unwrap(), ["Anima (2019).mkv"]);
         assert_eq!(
-            unchecked().await.unwrap(),
-            [None, Some("unreadable".to_owned())]
+            *pictures.opened.lock().unwrap(),
+            ["Anima (2019).mkv", "Dune (2021).mkv"]
+        );
+        let mut expected = vec![(None, None)];
+        expected.extend(rest);
+        assert_eq!(unchecked().await.unwrap(), expected);
+    }
+
+    /// #1036, #1037: a file stored as `unreadable`, or as a `container` Bowerbird now reads,
+    /// is read again.
+    #[tokio::test]
+    async fn a_stored_unreadable_or_newly_read_container_is_read_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let media_path = dir.path().join("media");
+        let remux = "Night Ferry (2012).m2ts";
+        let cut = "Dune (2021).mkv";
+        touch(&media_path, &format!("Night Ferry (2012)/{remux}"), 2000);
+        touch(&media_path, &format!("Dune (2021)/{cut}"), 2000);
+        let mut pictures = Pictures::default();
+        pictures
+            .failures
+            .extend([(remux, Unchecked::Unreadable), (cut, Unchecked::Unreadable)]);
+        let store = store_in(dir.path());
+        let scan = |pictures: &Pictures| {
+            scanner(&store, &[("media", media_path.clone())], pictures.clone())
+        };
+        scan(&pictures)
+            .scan(LibraryScanInput::default())
+            .await
+            .unwrap();
+        store
+            .call(|connection| {
+                connection.execute(
+                    "UPDATE media_file SET body = json_set(body, '$.unchecked', 'container')
+                     WHERE path LIKE '%.m2ts'",
+                    [],
+                )?;
+                Ok(())
+            })
+            .await
+            .unwrap();
+
+        pictures.failures = BTreeMap::from([(cut, Unchecked::Empty)]);
+        pictures.sizes.insert(remux, (1920, 1080));
+        scan(&pictures)
+            .scan(LibraryScanInput::default())
+            .await
+            .unwrap();
+        let unchecked = store
+            .call(|connection| {
+                let mut statement = connection.prepare(
+                    "SELECT json_extract(body, '$.unchecked') FROM media_file ORDER BY path",
+                )?;
+                let rows = statement.query_map([], |row| row.get::<_, Option<String>>(0))?;
+                Ok(rows.collect::<Result<Vec<_>, _>>()?)
+            })
+            .await
+            .unwrap();
+        assert_eq!(unchecked, [Some("empty".to_owned()), None]);
+        assert_eq!(
+            resolutions(&store).await,
+            [
+                ("Dune (2021)/Dune (2021).mkv".to_owned(), None),
+                (
+                    "Night Ferry (2012)/Night Ferry (2012).m2ts".to_owned(),
+                    Some("1080p".to_owned())
+                )
+            ]
+        );
+    }
+
+    /// #1037: a Blu-ray remux in M2TS takes its picture's resolution.
+    #[tokio::test]
+    async fn a_transport_stream_takes_its_pictures_resolution() {
+        let dir = tempfile::tempdir().unwrap();
+        let media_path = dir.path().join("media");
+        touch(
+            &media_path,
+            "Night Ferry (2012)/Night Ferry (2012).m2ts",
+            2000,
+        );
+        let mut pictures = Pictures::default();
+        pictures
+            .sizes
+            .insert("Night Ferry (2012).m2ts", (1920, 1080));
+        let store = store_in(dir.path());
+        scanner(&store, &[("media", media_path)], pictures)
+            .scan(LibraryScanInput::default())
+            .await
+            .unwrap();
+        assert_eq!(
+            resolutions(&store).await,
+            [(
+                "Night Ferry (2012)/Night Ferry (2012).m2ts".to_owned(),
+                Some("1080p".to_owned())
+            )]
         );
     }
 

@@ -10,9 +10,10 @@ use futures::FutureExt as _;
 use futures::future::BoxFuture;
 
 use crate::bounded_file::BoundedFile;
-use crate::{avi, matroska, mp4};
+use crate::{avi, matroska, mp4, mpeg_ts};
 
-/// Matroska, MP4 and AVI headers. Proves the container, not that every frame decodes: archive checksums and torrent piece hashes cover truncation.
+/// Matroska, MP4, AVI and MPEG-TS headers. Proves the container, not that every frame
+/// decodes. A file whose container says it is larger than it is reads as cut short.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct HeaderReader;
 
@@ -50,25 +51,46 @@ fn read_headers(path: &Path) -> Result<Option<Container>, ReadFailure> {
         .to_ascii_lowercase();
     let matroska = matches!(extension.as_str(), "mkv" | "mk3d" | "webm");
     let avi = matches!(extension.as_str(), "avi" | "divx");
+    let mpeg_ts = matches!(extension.as_str(), "ts" | "m2ts" | "mts");
     let cannot_open = |error: std::io::Error| {
         ReadFailure::cannot_open(format!("reading {}: {error}", path.display()))
     };
     let mut file = File::open(path).map_err(cannot_open)?;
+    let size = file.metadata().map_err(cannot_open)?.len();
+    if size == 0 {
+        return Err(ReadFailure::empty());
+    }
+    let cut_short = |declared: Option<u64>| match declared {
+        Some(declared) if declared > size => Err(ReadFailure::cut_short(size, declared)),
+        _ => Ok(()),
+    };
     let invalid = |format: &str, error: &dyn std::fmt::Display| {
         ReadFailure::unreadable(format!("not a readable {format} file: {error}"))
     };
     if avi {
         let head = read_at(&mut file, 0, avi::HEAD).map_err(cannot_open)?;
+        cut_short(avi::declared_end(&head))?;
         return avi::read(&head)
             .map(Some)
             .map_err(|error| invalid("AVI", &error));
     }
+    if mpeg_ts {
+        let head = read_at(&mut file, 0, mpeg_ts::HEAD).map_err(cannot_open)?;
+        // Empty when the head holds the whole file.
+        let tail_start = size.saturating_sub(mpeg_ts::TAIL).max(mpeg_ts::HEAD);
+        let tail = read_at(&mut file, tail_start, mpeg_ts::TAIL).map_err(cannot_open)?;
+        return mpeg_ts::read(&head, &tail)
+            .map(Some)
+            .map_err(|error| invalid("MPEG-TS", &error));
+    }
     let mut file = BoundedFile::new(file).map_err(cannot_open)?;
     if matroska {
+        cut_short(matroska::declared_end(&mut file))?;
         return matroska::read(&mut file)
             .map(Some)
             .map_err(|error| invalid("Matroska", &error));
     }
+    cut_short(mp4::declared_end(&mut file))?;
     mp4::read(&mut file)
         .map(Some)
         .map_err(|error| invalid("MP4", &error))
@@ -124,38 +146,133 @@ mod tests {
 
     const REAL: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/real");
 
-    /// The video track's picture size, from recorded header bytes.
-    #[tokio::test]
-    async fn reads_the_picture_of_real_headers() {
-        let cases = [
-            ("film-2160p-head.mkv", 3840, 1608, Resolution::P2160),
-            ("sample-head.mp4", 1920, 1080, Resolution::P1080),
+    /// The video track's picture size, from recorded header bytes. The Matroska head
+    /// is the start of a larger file, so it is parsed past the cut-short check.
+    #[test]
+    fn reads_the_picture_of_real_headers() {
+        type Reader = fn(&mut BoundedFile<File>) -> Result<Container, String>;
+        let cases: [(&str, Reader, u32, u32, Resolution); 2] = [
+            (
+                "film-2160p-head.mkv",
+                matroska::read,
+                3840,
+                1608,
+                Resolution::P2160,
+            ),
+            (
+                "sample-head.mp4",
+                mp4::read,
+                1920,
+                1080,
+                Resolution::P1080,
+            ),
         ];
-        for (file, width, height, resolution) in cases {
-            let container = HeaderReader
-                .read(&Path::new(REAL).join(file))
-                .await
-                .unwrap()
-                .unwrap();
-            let picture = container.picture.unwrap();
+        for (file, read, width, height, resolution) in cases {
+            let mut head =
+                BoundedFile::new(File::open(Path::new(REAL).join(file)).unwrap()).unwrap();
+            let picture = read(&mut head).unwrap().picture.unwrap();
             assert_eq!(picture, Picture { width, height }, "{file}");
             assert_eq!(picture.resolution(), resolution, "{file}");
         }
     }
 
-    /// Cut short before the video track ends: an error, never a guessed picture.
+    /// #1036: a download that never finished says so, with how much of it is there.
     #[tokio::test]
-    async fn refuses_a_truncated_header() {
+    async fn says_a_file_is_empty_or_cut_short() {
         let dir = tempfile::tempdir().unwrap();
-        for (file, keep) in [
-            ("film-2160p-head.mkv", 460),
-            ("sample-head.mp4", 400),
+        let mkv = std::fs::read(Path::new(SYNTHETIC).join("film-1h52m-1920x800.mkv")).unwrap();
+        // ftyp, then an mdat that claims 3000 bytes where 100 are.
+        let mut mp4 = b"\0\0\0\x14ftypisom\0\0\x02\0isom".to_vec();
+        mp4.extend(b"\0\0\x0b\xb8mdat");
+        mp4.resize(100, 0);
+        let avi = std::fs::read(Path::new(SYNTHETIC).join("film-1h52m-720x304.avi")).unwrap();
+        let cases = [
+            ("third.mkv", &mkv[..mkv.len() / 3], Some(148)),
+            ("cut.mp4", &mp4[..], Some(3020)),
+            ("cut.avi", &avi[..200], Some(300)),
+            ("empty.mkv", &[][..], None),
+            ("empty.mp4", &[][..], None),
+            ("empty.m2ts", &[][..], None),
+        ];
+        for (name, bytes, declared) in cases {
+            let path = dir.path().join(name);
+            std::fs::write(&path, bytes).unwrap();
+            let failure = HeaderReader.read(&path).await.unwrap_err();
+            let why = match declared {
+                Some(_) => Unchecked::CutShort,
+                None => Unchecked::Empty,
+            };
+            assert_eq!(failure.why, why, "{name}: {failure}");
+            assert_eq!(failure.declared_bytes, declared, "{name}");
+        }
+        let path = dir.path().join("third.mkv");
+        let failure = HeaderReader.read(&path).await.unwrap_err();
+        assert_eq!(failure.to_string(), "49 B of 148 B");
+        // A head of a real file is cut short too; before its Segment it is unreadable.
+        let head = std::fs::read(Path::new(REAL).join("film-2160p-head.mkv")).unwrap();
+        for (keep, why) in [
+            (head.len(), Unchecked::CutShort),
+            (20, Unchecked::Unreadable),
         ] {
-            let bytes = std::fs::read(Path::new(REAL).join(file)).unwrap();
-            let cut = dir.path().join(file);
-            std::fs::write(&cut, &bytes[..keep]).unwrap();
-            let why = HeaderReader.read(&cut).await.map(|_| ()).map_err(|f| f.why);
-            assert_eq!(why, Err(Unchecked::Unreadable), "{file}");
+            std::fs::write(&path, &head[..keep]).unwrap();
+            let failure = HeaderReader.read(&path).await.unwrap_err();
+            assert_eq!(failure.why, why, "{keep} bytes: {failure}");
+        }
+    }
+
+    /// #1037: Blu-ray remuxes and TV captures in 188- and 192-byte packets.
+    #[tokio::test]
+    async fn reads_transport_streams_from_disk() {
+        use crate::sequence_header::build as header;
+        let dir = tempfile::tempdir().unwrap();
+        let cases = [
+            (
+                "film.ts",
+                0x1B,
+                header::h264(1920, 1080),
+                false,
+                (1920, 1080),
+            ),
+            (
+                "film.m2ts",
+                0x1B,
+                header::h264(1920, 1080),
+                true,
+                (1920, 1080),
+            ),
+            (
+                "film.mts",
+                0x24,
+                header::hevc(3840, 2160),
+                false,
+                (3840, 2160),
+            ),
+            (
+                "uhd.m2ts",
+                0x24,
+                header::hevc(3840, 2160),
+                true,
+                (3840, 2160),
+            ),
+        ];
+        for (name, stream_type, sequence_header, m2ts, (width, height)) in cases {
+            let stride = if m2ts { 192 } else { 188 };
+            let packets = mpeg_ts::build::ts(6720, stream_type, &sequence_header, m2ts);
+            // Past the head, so the last clock comes from the tail.
+            let mut stream = packets[..stride * 6].to_vec();
+            while stream.len() < (mpeg_ts::HEAD + mpeg_ts::TAIL * 2) as usize {
+                stream.extend_from_slice(&packets[stride * 3..stride * 6]);
+            }
+            stream.extend_from_slice(&packets[stride * 6..]);
+            let path = dir.path().join(name);
+            std::fs::write(&path, &stream).unwrap();
+            let container = HeaderReader.read(&path).await.unwrap().unwrap();
+            assert_eq!(
+                container.duration,
+                Some(Duration::from_secs(6720)),
+                "{name}"
+            );
+            assert_eq!(container.picture, Some(Picture { width, height }), "{name}");
         }
     }
 
@@ -204,19 +321,15 @@ mod tests {
         let avi = dir.path().join("film.avi");
         std::fs::write(&avi, b"RIFF").unwrap();
         assert!(HeaderReader.read(&avi).await.is_err(), "a fake AVI");
-        for (name, bytes) in [
-            ("film.iso", &b"CD001"[..]),
-            ("film.ts", &[0x47; 188][..]),
-            ("film.m2ts", &[0; 192][..]),
-        ] {
+        for (name, bytes) in [("film.ts", &[0x47; 188][..]), ("film.m2ts", &[0; 192][..])] {
             let path = dir.path().join(name);
             std::fs::write(&path, bytes).unwrap();
-            assert_eq!(
-                HeaderReader.read(&path).await.unwrap(),
-                None,
-                "{name} is not read"
-            );
+            let error = HeaderReader.read(&path).await.unwrap_err();
+            assert_eq!(error.why, Unchecked::Unreadable, "{name}: {error}");
         }
+        let iso = dir.path().join("film.iso");
+        std::fs::write(&iso, b"CD001").unwrap();
+        assert_eq!(HeaderReader.read(&iso).await.unwrap(), None, "a disc image");
     }
 
     #[tokio::test]

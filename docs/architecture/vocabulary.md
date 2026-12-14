@@ -265,7 +265,7 @@ Rust `Stage`, column `stage`. Fixed, in this order.
 | Download client | `DownloadClient`, `ClientDownload`, `DownloadSummary` | `download_client`, `download_list`, `client`, `seeding_since` | Adds, reads and removes Downloads in its category. |
 | Client state | `ClientState`, `OperationError.client_state` | `off`, `down`, `refused`, `ready` | Where the download client stands. |
 | Processor | `Processor` | `processor` | Makes new files from a Download's into the Unpack folder, never changing the Download. The one is Unpack. |
-| Container reader | `ContainerReader`, `HeaderReader`, `Container`, `Picture` | `container_reader` | Reads a video's container headers without decoding: Matroska, MP4 and AVI. |
+| Container reader | `ContainerReader`, `HeaderReader`, `Container`, `Picture` | `container_reader` | Reads a video's container headers without decoding: Matroska, MP4, AVI and MPEG-TS (M2TS too). |
 | Matcher | `bowerbird_library::match_files` | `matcher` | Files to Parts. |
 | File match | `bowerbird_library::FileMatch` | | A file the Matcher assigned to a Part. |
 | Placer | `Placer` | `placer` | Puts files in the Library. |
@@ -273,7 +273,7 @@ Rust `Stage`, column `stage`. Fixed, in this order.
 | Unpack folder | `Engine::remove_unpack_folders` | | The hidden `.bowerbird-unpack-<job id>` at the root of a Job's Media path, where its Processor writes. |
 | Unpack | `Unpack` | `unpack` | The Processor that extracts videos from RAR and zip archives. |
 | Verify | `verify` | `verify` | Checking each matched video's container before Place: readable, long enough for its running time, and meeting a Level at its real resolution and length. |
-| Unchecked | `Unchecked`, `plugin::unchecked`, `ReadFailure` | `unchecked`, `engine.place_unchecked`, `cannot_open` | A video whose container Bowerbird did not read. |
+| Unchecked | `Unchecked`, `plugin::unchecked`, `ReadFailure` | `unchecked`, `engine.place_unchecked`, `cannot_open`, `empty`, `cut_short`, `declared_bytes` | A video whose container Bowerbird did not read. `empty`: 0 bytes. `cut_short`: its container says it is larger (`declared_bytes`) than it is, a download that never finished. |
 | Refuse | `Processed::Refused` | `rejected` | Giving up on a Release the client would not add or that cannot give its Parts what it claimed; it becomes a Refusal. |
 | Fake | `Fake<Trait>`, e.g. `FakePlacer`; `FakeFeed` | | An in-memory plugin for tests, in `bowerbird_core::fake` behind the `fake` feature. |
 | Wait | | | How a test waits: for a condition up to a deadline, never for a length of time. |

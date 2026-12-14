@@ -2416,6 +2416,8 @@ export type TitleFile = {
   /** RFC 3339, UTC: when it was recorded, or last recorded again at its path. */
   added_at: string;
   bytes: number;
+  /** For a `cut_short` file: the size its container says the whole file is. */
+  declared_bytes?: number | null;
   height?: number | null;
   id: MediaFileId;
   /** Set when it meets no Level of the Profile, which keeps it, never replaced: says why. */
@@ -2540,6 +2542,11 @@ export type TitleSummary = {
    */
   resolution: Resolution | null;
   title: Title;
+  /**
+   * `cut_short` or `empty` when one of its files on disk is: a download that never
+   * finished.
+   */
+  unchecked: Unchecked | null;
   /** A running Job holds one of its `available` Parts: an upgrade. */
   upgrading: boolean;
   /** Its open Want's `state`. */
@@ -2584,7 +2591,7 @@ export type TwoHours = {
  * Why Bowerbird did not read a media file's container: one it does not read, or a file
  * named as one it reads that it could not (a [`ReadFailure`]).
  */
-export type Unchecked = "disc" | "container" | "cannot_open" | "unreadable";
+export type Unchecked = "disc" | "container" | "cannot_open" | "unreadable" | "empty" | "cut_short";
 
 export type Unmatchable = "no_title" | "no_year" | "no_video" | "disc_folder" | "extra_video" | "no_episode" | "no_show_folder" | "not_utf8" | "unreadable" | "auto_adopt_off" | "removed";
 
@@ -3443,6 +3450,11 @@ export type TitleGetOutput = {
    */
   seasons: TitleSeason[];
   title: Title;
+  /**
+   * `cut_short` or `empty` when one of its files on disk is: a download that never
+   * finished.
+   */
+  unchecked: Unchecked | null;
   /** Each served Part a running Job upgrades, with that Job: `upgrading`'s rule, per Part. */
   upgrades: PartUpgrade[];
   /** A running Job holds one of its `available` Parts: an upgrade. */

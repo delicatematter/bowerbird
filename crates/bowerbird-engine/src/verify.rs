@@ -88,6 +88,8 @@ pub(crate) fn unchecked_reason(why: Unchecked) -> &'static str {
         Unchecked::Container => "a container Bowerbird does not read",
         Unchecked::CannotOpen => "could not be opened",
         Unchecked::Unreadable => "unreadable",
+        Unchecked::Empty => "empty",
+        Unchecked::CutShort => "cut short",
     }
 }
 

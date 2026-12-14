@@ -19,9 +19,9 @@
 **Revisit if:** subtitles inside archives are wanted.
 
 ### Verify in the engine, through a Container reader
-**Chose:** after matching and before placing any file, the engine reads each matched video's headers through `Plugins.container_reader`. A missing duration or video track, or an unreadable Matroska, MP4 or AVI refuses the Release. When the metadata source gives the running time of every Part in the file, the file must run at least half of it; otherwise the floor is 20 minutes for a film, 3 for an episode. The container's resolution replaces the claimed one, and the file must meet a Level of the Profile, measured over the running time the container gives.
+**Chose:** after matching and before placing any file, the engine reads each matched video's headers through `Plugins.container_reader`. A missing duration or video track, or an unreadable Matroska, MP4, AVI or MPEG-TS refuses the Release, as does an empty or cut-short one. When the metadata source gives the running time of every Part in the file, the file must run at least half of it; otherwise the floor is 20 minutes for a film, 3 for an episode. The container's resolution replaces the claimed one, and the file must meet a Level of the Profile, measured over the running time the container gives.
 **Over:** a Verify Processor; an upper bound on length; the file's own bytes in the Level check; decoding frames.
-**Because:** Verify needs the Kind, the Profile and the matched file, which a Processor does not see, and a Processor would apply to every Download. Half catches samples and extras without refusing cuts or recaps a few minutes off; extended cuts and double episodes run long, so no length is too long. A known running time replaces the sample floor, so a short-form show passes and a film whose metadata lists a few minutes lets a sample through. The Level check measures Decide's share of the Release's bytes, as Decide did: a sample left out drops the file's own bytes a few percent, enough to fall out of a narrow band (#873). Headers prove the container, not every frame; RAR checksums and torrent piece hashes cover truncation, and frames would need a decoder hard rule 1 forbids.
+**Because:** Verify needs the Kind, the Profile and the matched file, which a Processor does not see, and a Processor would apply to every Download. Half catches samples and extras without refusing cuts or recaps a few minutes off; extended cuts and double episodes run long, so no length is too long. A known running time replaces the sample floor, so a short-form show passes and a film whose metadata lists a few minutes lets a sample through. The Level check measures Decide's share of the Release's bytes, as Decide did: a sample left out drops the file's own bytes a few percent, enough to fall out of a narrow band (#873). Headers prove the container, not every frame, and catch a file shorter than its container says; frames would need a decoder hard rule 1 forbids.
 **Revisit if:** a placed file plays wrong despite passing, or real Releases are refused as under half their running time.
 
 ### A video named for another episode or show is refused
@@ -31,7 +31,7 @@
 **Revisit if:** right files are refused for scene abbreviations other than initials; a season pack refused by one such name is #1040.
 
 ### A container Bowerbird does not read is refused by default
-**Chose:** a video in any other container (a disc image or folder, MPEG-TS or M2TS, WMV, FLV) is refused as `unchecked`; `engine.place_unchecked` places it with only its size held to the Profile's Levels, and marks the media file `unchecked`.
+**Chose:** a video in any other container (a disc image or folder, WMV, FLV) is refused as `unchecked`; `engine.place_unchecked` places it with only its size held to the Profile's Levels, and marks the media file `unchecked`.
 **Over:** placing it unread; a reader for every container.
 **Because:** #159 5.4: nothing enters the Library unchecked. Such Releases are rare and another is the usual fix; the setting is for people whose sources carry little else.
 **Revisit if:** refusals by `unchecked` show up for Releases people want.
@@ -41,6 +41,18 @@
 **Over:** the `matroska` and `re_mp4` crates; patching them upstream.
 **Because:** both allocated from sizes in the file and `matroska` recursed without a limit, so a 30-byte file aborted the process at every Verify and scan (#853); an abort is not a panic, so no guard catches it.
 **Revisit if:** a real file's headers need more than the budget, or a fact outside `Container` is wanted.
+
+### MPEG-TS and M2TS by our own reader of the tables and sequence header
+**Chose:** `mpeg_ts.rs` reads the PAT and PMT for the video stream, its first sequence header (`sequence_header.rs`: MPEG-2, VC-1, H.264, HEVC) for the picture, and the first and last clock for the duration, from the first 8 MiB and last 1 MiB (#1037).
+**Over:** a crate (none in the tree reads transport streams; the ones that do parse every packet); a helper program, which invariant 5 rules out.
+**Because:** bounded by fixed reads, and the picture is all a scan and Verify need. A clock that jumps mid-file mis-measures the duration.
+**Revisit if:** a real stream reads a wrong length or no picture.
+
+### A file shorter than its container says is cut short
+**Chose:** before parsing, compare the size the container declares (Matroska's Segment, MP4's top-level boxes, AVI's first RIFF) with the file's; larger is `cut_short`, with the declared size kept on the media file, and 0 bytes is `empty`. A transport stream declares no size, so it is never cut short.
+**Over:** reading what the cut file still holds and storing its Header; leaving it `unreadable`.
+**Because:** most unreadable files are empty or unfinished downloads (12%, 36%, 66% of their size); that is what the operator needs to see. A cut file's Header gives the whole film's length, which would hide the cut.
+**Revisit if:** a muxer writes a Segment or box size larger than a whole file, which would read healthy files as cut short.
 
 ### A Processor or Verify refusal is a Refusal
 **Chose:** a `rejected` step result, then the Refusal path: the Release is recorded as refused and the Job searches again at once.

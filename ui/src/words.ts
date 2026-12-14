@@ -586,7 +586,28 @@ export const UNCHECKED_LABEL: Record<Unchecked, string> = {
   container: "Unreadable format",
   cannot_open: "Cannot open",
   unreadable: "Unreadable",
+  empty: "Empty",
+  cut_short: "Cut short",
 };
+
+/** The one word beside a file or a Title's size. */
+export const UNCHECKED_WORD: Record<Unchecked, string> = {
+  disc: "unchecked",
+  container: "unchecked",
+  cannot_open: "unchecked",
+  unreadable: "unchecked",
+  empty: "empty",
+  cut_short: "cut short",
+};
+
+/** "Cut short: 0.8 GB of 6.2 GB", as Verify says it; the label alone for any other reason. */
+export function uncheckedLabel(file: TitleFile): string | undefined {
+  if (!file.unchecked) return undefined;
+  const label = UNCHECKED_LABEL[file.unchecked];
+  const whole = file.declared_bytes;
+  if (file.unchecked !== "cut_short" || whole == null) return label;
+  return `${label}: ${sizeLabel(file.bytes, whole)} of ${sizeLabel(whole)}`;
+}
 
 /** A Level's size as saved, trailing zeros dropped: "2.22", "28". Rounding could show a file inside a range it is outside (#828). */
 const gb = (n: number) => String(Number(n.toPrecision(12)));

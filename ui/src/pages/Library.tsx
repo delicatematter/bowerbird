@@ -22,7 +22,16 @@ import type { Resolution, TitleListOutput, TitleSort, TitleSummary } from "../ty
 import { useOnDiskWaiting } from "./OnDisk";
 import { ONBOARDING_PATH, loadOnboarding, onboardingChanged } from "./Onboarding";
 import { WarningLines } from "./Warnings";
-import { PART_STATE_LABEL, countOf, helpLabel, holdsLabel, pillClass, sizeLabel, titleState } from "../words";
+import {
+  PART_STATE_LABEL,
+  UNCHECKED_WORD,
+  countOf,
+  helpLabel,
+  holdsLabel,
+  pillClass,
+  sizeLabel,
+  titleState,
+} from "../words";
 import { countedFrames } from "../frames";
 import { tagOf } from "../placement-rules";
 
@@ -420,10 +429,14 @@ function Card({ summary }: { summary: TitleSummary }) {
   );
 }
 
-/** "2160p · 2.7 GB"; the size alone when the line is short or the resolution unknown. */
+/**
+ * "2160p · 2.7 GB", or "cut short · 2.7 GB"; the size alone when the line is short or the
+ * resolution unknown.
+ */
 function FileLine({ summary }: { summary: TitleSummary }) {
   const size = sizeLabel(summary.bytes);
-  const forms = summary.resolution ? [`${summary.resolution} · ${size}`, size] : [size];
+  const lead = summary.unchecked ? UNCHECKED_WORD[summary.unchecked] : summary.resolution;
+  const forms = lead ? [`${lead} · ${size}`, size] : [size];
   return <Fitted key={forms[0]} forms={forms} />;
 }
 

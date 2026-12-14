@@ -6,7 +6,7 @@ use std::path::Path;
 
 use bowerbird_core::FileNumbering;
 use bowerbird_core::id::{MediaFileId, MediaPathId, PartId, TitleId};
-use bowerbird_core::plugin::{Container, Unchecked, unchecked};
+use bowerbird_core::plugin::{Container, ReadFailure, Unchecked, unchecked};
 use bowerbird_core::{
     ExternalIds, Kind, Numbering, Part, PartState, Quality, Resolution, Revision, TagOrigin, date,
 };
@@ -482,8 +482,8 @@ pub fn known_paths(
 }
 
 /// Live paths of the Media path a scan opens again: for their unknown resolution, or for a
-/// [`Header`] they lack, in a container Bowerbird reads. A file that could not be opened is
-/// tried again; one whose headers do not parse is not.
+/// [`Header`] they lack, in a container Bowerbird reads. A file that could not be opened or
+/// parsed is tried again, as is one in a container Bowerbird has since learned to read.
 #[derive(Debug, Default)]
 pub struct ToReadAgain {
     pub unknown_resolution: HashSet<LibraryPath>,
@@ -503,23 +503,28 @@ pub fn to_read_again(
     let mut statement = connection.prepare(
         "SELECT path, json_extract(body, '$.quality.resolution') IS NULL,
              json_extract(body, '$.running_seconds') IS NULL
-                 AND json_extract(body, '$.width') IS NULL
+                 AND json_extract(body, '$.width') IS NULL,
+             json_extract(body, '$.unchecked')
          FROM media_file
          WHERE media_path_id = ?1 AND json_extract(body, '$.replaced_by') IS NULL
-             AND json_extract(body, '$.gone_at') IS NULL
-             AND coalesce(json_extract(body, '$.unchecked'), ?2) = ?2",
+             AND json_extract(body, '$.gone_at') IS NULL",
     )?;
-    let readable = Unchecked::CannotOpen.as_str();
-    let rows = statement.query_map((media_path_id.as_str(), readable), |row| {
+    let rows = statement.query_map([media_path_id.as_str()], |row| {
         Ok((
             LibraryPath::new(row.get::<_, String>(0)?),
             row.get::<_, bool>(1)?,
             row.get::<_, bool>(2)?,
+            row.get::<_, Option<String>>(3)?,
         ))
     })?;
     let mut to_read = ToReadAgain::default();
     for row in rows {
-        let (path, unknown_resolution, no_header) = row?;
+        let (path, unknown_resolution, no_header, why) = row?;
+        if let Some(why) = why
+            && !read_again(why.parse().ok(), &path)
+        {
+            continue;
+        }
         if unknown_resolution {
             to_read.unknown_resolution.insert(path.clone());
         }
@@ -528,6 +533,16 @@ pub fn to_read_again(
         }
     }
     Ok(to_read)
+}
+
+/// A file whose last read failed for a reason that may since have gone: it could not be
+/// opened or parsed, or its container was one Bowerbird did not read then and does now.
+fn read_again(why: Option<Unchecked>, path: &LibraryPath) -> bool {
+    match why {
+        Some(Unchecked::CannotOpen | Unchecked::Unreadable) => true,
+        Some(Unchecked::Container) => unchecked_on_disk(path).is_none(),
+        _ => false,
+    }
 }
 
 /// Gives the live files at `path` whose resolution is unknown `resolution`; any other is
@@ -553,13 +568,13 @@ pub fn fill_resolution(
 }
 
 /// Gives the live files at `path` what reading them found: a [`Header`] to those that have
-/// none, clearing a `cannot_open`; or why they could not be read, to those with no Header
-/// and no other reason.
+/// none, clearing a reason [`read_again`] retries; or why they could not be read, to those
+/// with no Header and no other reason.
 pub fn fill_read(
     connection: &Connection,
     media_path_id: &MediaPathId,
     path: &LibraryPath,
-    found: Result<Header, Unchecked>,
+    found: &Result<Header, ReadFailure>,
 ) -> Result<(), StoreError> {
     for mut file in read(
         connection,
@@ -569,19 +584,21 @@ pub fn fill_read(
         (media_path_id.as_str(), path.as_str()),
     )? {
         let before = file.clone();
-        let retried = file.unchecked == Some(Unchecked::CannotOpen);
+        let retried = read_again(file.unchecked, path);
         match found {
             Ok(header) => {
                 if file.header == Header::default() {
-                    file.header = header;
+                    file.header = *header;
                 }
                 if retried {
                     file.unchecked = None;
+                    file.declared_bytes = None;
                 }
             }
-            Err(why) => {
+            Err(failure) => {
                 if file.header == Header::default() && (file.unchecked.is_none() || retried) {
-                    file.unchecked = Some(why);
+                    file.unchecked = Some(failure.why);
+                    file.declared_bytes = failure.declared_bytes;
                 }
             }
         }
@@ -725,6 +742,9 @@ pub struct MediaFile {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(skip)]
     pub judged_bytes: Option<u64>,
+    /// For a `cut_short` file: the size its container says the whole file is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub declared_bytes: Option<u64>,
 }
 
 /// An adopted file is never verified; this records only whether its container is one
@@ -770,6 +790,7 @@ fn record_piece(
         piece,
         header: file.header,
         judged_bytes: file.judged_bytes,
+        declared_bytes: None,
     };
     write(connection, &recorded)?;
     Ok(recorded.id)

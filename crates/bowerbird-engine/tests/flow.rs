@@ -1602,10 +1602,10 @@ async fn a_disc_image_is_placed_only_when_the_setting_allows() {
     );
 }
 
-/// MPEG-TS and M2TS are not read: `place_unchecked` alone decides.
+/// A container Bowerbird does not read (WMV, MPEG-PS): `place_unchecked` alone decides.
 #[tokio::test]
-async fn a_transport_stream_is_placed_only_when_the_setting_allows() {
-    for (path, name) in [("Dune/dune.ts", "dune.ts"), ("Dune/dune.m2ts", "dune.m2ts")] {
+async fn an_unread_container_is_placed_only_when_the_setting_allows() {
+    for (path, name) in [("Dune/dune.wmv", "dune.wmv"), ("Dune/dune.mpg", "dune.mpg")] {
         let file = || vec![(path, vec![0x47; 188])];
         let (steps, cause, placed) = read_and_place(&file(), false).await;
         assert_eq!(

@@ -6,6 +6,8 @@ mod bounded_file;
 mod header_reader;
 mod matroska;
 mod mp4;
+mod mpeg_ts;
+mod sequence_header;
 mod unpack;
 
 pub use header_reader::HeaderReader;

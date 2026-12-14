@@ -52,6 +52,40 @@ pub(crate) fn read<R: Read + Seek>(file: &mut BoundedFile<R>) -> Result<Containe
     })
 }
 
+/// Boxes a file may start with; anything else is no MP4 file.
+const FIRST: &[&[u8; 4]] = &[
+    b"ftyp", b"moov", b"mdat", b"wide", b"free", b"skip", b"pnot",
+];
+
+/// Where the top-level boxes say the file ends, when one runs past its end; `None` when
+/// they fit, or this is no MP4 file.
+pub(crate) fn declared_end<R: Read + Seek>(file: &mut BoundedFile<R>) -> Option<u64> {
+    let mut at = 0;
+    while file.len().saturating_sub(at) >= 8 {
+        let bytes = file.header(at, 16).ok()?;
+        let kind: [u8; 4] = bytes.get(4..8)?.try_into().ok()?;
+        if (at == 0 && !FIRST.contains(&&kind))
+            || !kind.iter().all(|b| b.is_ascii_graphic() || *b == 0xA9)
+        {
+            return None;
+        }
+        let size = match be32(&bytes, 0)? {
+            0 => return None,
+            1 => be64(&bytes, 8)?,
+            size => u64::from(size),
+        };
+        if size < 8 {
+            return None;
+        }
+        let end = at.checked_add(size)?;
+        if end > file.len() {
+            return Some(end);
+        }
+        at = end;
+    }
+    None
+}
+
 struct BoxHeader {
     kind: [u8; 4],
     body: u64,

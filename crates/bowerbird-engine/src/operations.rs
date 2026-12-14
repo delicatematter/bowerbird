@@ -880,7 +880,8 @@ impl Operation for TitleList {
         comb would search an upgrade for) narrow it further, all together. Each comes with how \
         many of their Parts are out, how many of those are available, how many are not out \
         yet, the progress of their running Downloads, the `bytes` of their files on disk, the \
-        lowest `resolution` among them and whether a running Job is `upgrading` one of their \
+        lowest `resolution` among them, `unchecked` (`empty` or `cut_short`) when one of them \
+        is, and whether a running Job is `upgrading` one of their \
         files. Titles adopted by library_scan are here without a Want. `holds` lists the Tags \
         Titles are first under in the Media path choice's order; the input `holds` lists the \
         Titles under one.";
@@ -1076,7 +1077,8 @@ impl Operation for TitleGet {
         serves the Parts of every season with one not `skipped`. A film's one Part is always \
         served. Each media file has what its headers say \
         (`running_seconds`, `width`, `height`, absent until read), why it was not read \
-        (`unchecked`: `disc`, `container`, `cannot_open`, `unreadable`) \
+        (`unchecked`: `disc`, `container`, `cannot_open`, `unreadable`, `empty`, `cut_short` with \
+        `declared_bytes`, the size its container says) \
         and how the Title's Profile \
         judges it: the `level` it meets and `wants_better`, true when an upgrade is searched \
         for, or `kept`, why it meets no Level and so is never replaced; `upgrading` as in title_list, and per served Part in `upgrades` (the Part and the \

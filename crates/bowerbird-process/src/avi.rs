@@ -7,6 +7,15 @@ use bowerbird_core::plugin::{Container, Picture};
 /// How much of the file's start is read: `hdrl` sits there, before the frames.
 pub(crate) const HEAD: u64 = 1 << 20;
 
+/// Where the first RIFF chunk says it ends; `None` when this is no AVI file. An OpenDML
+/// file over 1 GB carries the rest in later chunks, so this is a floor.
+pub(crate) fn declared_end(head: &[u8]) -> Option<u64> {
+    if head.get(..4) != Some(b"RIFF") || head.get(8..12) != Some(b"AVI ") {
+        return None;
+    }
+    le32(head, 4).map(|size| u64::from(size) + 8)
+}
+
 /// What `head`, the file's first bytes, say. `Err` is why it is no AVI file.
 pub(crate) fn read(head: &[u8]) -> Result<Container, String> {
     if head.get(..4) != Some(b"RIFF") || head.get(8..12) != Some(b"AVI ") {

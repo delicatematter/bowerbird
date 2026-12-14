@@ -113,6 +113,23 @@ pub(crate) fn read<R: Read + Seek>(file: &mut BoundedFile<R>) -> Result<Containe
     Ok(container)
 }
 
+/// Where the Segment says the file ends; `None` when it does not say (an unknown size) or
+/// this is no Matroska file.
+pub(crate) fn declared_end<R: Read + Seek>(file: &mut BoundedFile<R>) -> Option<u64> {
+    let ebml = element_at(file, 0).ok()??;
+    if ebml.id != EBML {
+        return None;
+    }
+    let mut at = ebml.end().ok()?;
+    loop {
+        let element = element_at(file, at).ok()??;
+        if element.id == SEGMENT {
+            return element.body.checked_add(element.size?);
+        }
+        at = element.end().ok()?;
+    }
+}
+
 /// The bodies of the top-level elements read, each the first one found.
 #[derive(Default)]
 struct Bodies {

@@ -47,7 +47,7 @@ import type {
   Warning,
 } from "../types";
 import {
-  UNCHECKED_LABEL,
+  UNCHECKED_WORD,
   UNMATCHABLE_SHORT,
   WANT_STATE_LABEL,
   containerLabel,
@@ -60,6 +60,7 @@ import {
   episodeCode,
   episodesLabel,
   fileLabel,
+  uncheckedLabel,
   jobWord,
   pillClass,
   isShow,
@@ -686,7 +687,7 @@ function Unchecked({ files }: { files: TitleFile[] }) {
               <td>
                 <code>{file.path}</code>
               </td>
-              <td className="muted">{file.unchecked && UNCHECKED_LABEL[file.unchecked]}</td>
+              <td className="muted">{uncheckedLabel(file)}</td>
             </tr>
           ))}
         </tbody>
@@ -884,7 +885,7 @@ function Episodes(props: EpisodeProps & { parts: DatedPart[]; want?: (number?: n
                       <span key={file.id} className="file">
                         {fileLabel(file)}
                         <Help text={fileHover(file)} about={fileLabel(file)} />
-                        {file.unchecked && " · unchecked"}
+                        {file.unchecked && ` · ${UNCHECKED_WORD[file.unchecked]}`}
                       </span>
                     ))}
                     <UpgradeRelease upgrade={upgrades.get(part.id)} />

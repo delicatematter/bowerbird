@@ -25,7 +25,7 @@
 **Revisit if:** a first scan of a large Media path on a network share takes minutes in the header reads, or later scans slow on files whose headers never give length or picture: each is opened again at every scan.
 
 ### A file the scan could not read says why, in `unchecked`
-**Chose:** a parse failure is `unreadable`, an I/O error `cannot_open`; a scan stores it in the media file's `unchecked`, opens only `cannot_open` files again, and a read that works clears it (#797).
+**Chose:** a parse failure is `unreadable`, an I/O error `cannot_open`, a 0-byte file `empty`, one shorter than its container says `cut_short` (process.md); a scan stores it in the media file's `unchecked`, opens only `cannot_open` files again, and a read that works clears it (#797).
 **Over:** checking a file's first bytes to tell random bytes (`not_media`) from a container the parser trips on (`not_understood`); leaving such a file unmarked, which read as healthy and was opened at every scan.
 **Because:** nothing acts differently on the two, and a byte check is one more way to misjudge a file (a CMAF segment opens with `styp`, not `ftyp`). A file that would not open (permissions, a share down) may open later; one that does not parse rarely does under the same name.
 **Revisit if:** a person needs to tell the two apart to fix a file.

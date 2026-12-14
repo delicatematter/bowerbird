@@ -13,22 +13,28 @@ text_enum! {
     pub enum Unchecked ("unchecked reason") {
         /// A disc image or a file of a disc folder (ISO, IMG, VOB, `VIDEO_TS`, `BDMV`).
         Disc = "disc",
-        /// A container Bowerbird does not read: MPEG-TS, M2TS, WMV, FLV, MPEG-PS, …
+        /// A container Bowerbird does not read: WMV, FLV, MPEG-PS, …
         Container = "container",
         /// Opening or reading the file failed. A scan tries again.
         CannotOpen = "cannot_open",
-        /// Its headers do not parse as the container its name claims.
+        /// Its headers do not parse as the container its name claims. A scan tries again.
         Unreadable = "unreadable",
+        /// 0 bytes.
+        Empty = "empty",
+        /// Its container says the file is larger than it is: a download that never finished.
+        CutShort = "cut_short",
     }
 }
 
 /// Why a file named as a container Bowerbird reads could not be read; `why` is only ever
-/// `cannot_open` or `unreadable`, as its two constructors give.
+/// one its constructors give.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[error("{message}")]
 pub struct ReadFailure {
     pub why: Unchecked,
     pub message: String,
+    /// For `cut_short`: the size its container says the whole file is.
+    pub declared_bytes: Option<u64>,
 }
 
 impl ReadFailure {
@@ -40,16 +46,32 @@ impl ReadFailure {
         Self::new(Unchecked::Unreadable, message)
     }
 
+    pub fn empty() -> Self {
+        Self::new(Unchecked::Empty, "0 bytes")
+    }
+
+    /// `bytes` on disk of the `declared` its container says: "0.8 GB of 6.2 GB".
+    pub fn cut_short(bytes: u64, declared: u64) -> Self {
+        let (have, whole) = crate::words::sizes(bytes, declared);
+        Self {
+            declared_bytes: Some(declared),
+            ..Self::new(Unchecked::CutShort, format!("{have} of {whole}"))
+        }
+    }
+
     fn new(why: Unchecked, message: impl Into<String>) -> Self {
         Self {
             why,
             message: message.into(),
+            declared_bytes: None,
         }
     }
 }
 
-/// Matroska, MP4 and AVI.
-const READ: &[&str] = &["mkv", "mk3d", "webm", "mp4", "m4v", "mov", "avi", "divx"];
+/// Matroska, MP4, AVI and MPEG-TS (M2TS too).
+const READ: &[&str] = &[
+    "mkv", "mk3d", "webm", "mp4", "m4v", "mov", "avi", "divx", "ts", "m2ts", "mts",
+];
 
 const DISC_IMAGES: &[&str] = &["iso", "img", "vob"];
 
@@ -129,8 +151,8 @@ mod tests {
         let cases = [
             ("Dune (2021)/Dune.mkv", None),
             ("dune.AVI", None),
-            ("dune.ts", Some(Unchecked::Container)),
-            ("dune.m2ts", Some(Unchecked::Container)),
+            ("dune.ts", None),
+            ("dune.m2ts", None),
             ("Dune/BDMV/STREAM/00001.m2ts", Some(Unchecked::Disc)),
             ("Dune/video_ts/VTS_01_1.VOB", Some(Unchecked::Disc)),
             ("Dune.2021.iso", Some(Unchecked::Disc)),
