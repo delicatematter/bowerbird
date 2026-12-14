@@ -38,6 +38,7 @@ import type {
   Title,
   TitleFile,
   TitleGetOutput,
+  TitleMetadata,
   TitleSeason,
   TitleSummary,
   TitleRemoveOutput,
@@ -83,7 +84,7 @@ import {
 } from "../words";
 import { ProfileSetting } from "../profile-select";
 import { type Frame, framesOf } from "../frames";
-import { AttemptPick, picksChanged } from "./OnDisk";
+import { AttemptPick, TitleSearch, picksChanged } from "./OnDisk";
 import { History } from "./TitleHistory";
 import { Help } from "../help";
 import { Switch } from "../switch";
@@ -119,6 +120,7 @@ export function TitlePage(props: { titleId: string; onTab: (lit: LitTab) => void
     if (tab) onTab({ titleId, tab });
   }, [titleId, tab, onTab]);
   const [asking, setAsking] = useState<{ scope?: Scope }>();
+  const [rematching, setRematching] = useState(false);
   const adding = useAction();
   if (loaded.status === "loading") return <Loading />;
   if (loaded.status === "failed") {
@@ -203,6 +205,9 @@ export function TitlePage(props: { titleId: string; onTab: (lit: LitTab) => void
           </p>
           {!want && <Unmatched title={title} />}
           <SearchBetter title={title} parts={parts} />
+          {wantable && (!want || want.matched) && !rematching && (
+            <ChangeMatch title={title} onOpen={() => setRematching(true)} />
+          )}
           <Remove title={title} wanted={!!want} />
           <TagEditor title={title} />
         </div>
@@ -218,6 +223,7 @@ export function TitlePage(props: { titleId: string; onTab: (lit: LitTab) => void
       </header>
 
       {!want && <Identify title={title} />}
+      {rematching && <Rematch title={title} onDone={() => setRematching(false)} />}
 
       {asking && (
         <AddDialog
@@ -354,6 +360,39 @@ function LookupFailed({ attempt }: { attempt: MatchAttempt }) {
         Retry
       </button>
     </p>
+  );
+}
+
+/** Hidden while the Match panel is the picker: the worker has not matched it. */
+function ChangeMatch({ title, onOpen }: { title: Title; onOpen: () => void }) {
+  const loaded = useAttempt(title);
+  if (loaded.status !== "ready" || loaded.value.items.length > 0) return null;
+  return (
+    <div className="actions">
+      <button type="button" onClick={onOpen}>
+        Change match…
+      </button>
+    </div>
+  );
+}
+
+/** Pick another entry for a matched Title; its files and Want stay. */
+function Rematch({ title, onDone }: { title: Title; onDone: () => void }) {
+  const pick = useAction();
+  const choose = (picked: TitleMetadata) =>
+    pick.run(() => call<TitleRefreshOutput>("title_refresh", { title_id: title.id, ...picked.ids }), onDone);
+  return (
+    <section className="panel">
+      <h2>Change match</h2>
+      <TitleSearch
+        kinds={[offeredKind(title.kind)]}
+        first={{ kind: offeredKind(title.kind), name: title.name, year: "" }}
+        onPick={choose}
+        onBack={onDone}
+        busy={pick.pending}
+      />
+      {pick.error && <ErrorBox error={pick.error} />}
+    </section>
   );
 }
 

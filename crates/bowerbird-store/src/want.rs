@@ -1229,6 +1229,123 @@ pub fn match_adopted(
     Ok(title)
 }
 
+/// Matches a matched Title to another entry of the source, as a person picked it: its
+/// name, year, ids, poster, aliases and Tags follow the new entry, and its Parts are read
+/// against the new entry's by season and number, so each file stays on its Part. A Part
+/// with a file the entry does not list is named by a `parts_unlisted` Warning; one with
+/// none is skipped. Its Want, Profile, Media path and folder stay. Refused while a Part is
+/// searching, downloading or processing, since that Job was judged against the old entry;
+/// `needs_help` does not block, as a wrong match is a usual reason a Part needs help.
+/// Publishes `title_changed`.
+pub fn rematch(
+    connection: &mut Connection,
+    bus: &EventBus,
+    title_id: &TitleId,
+    metadata: &TitleMetadata,
+    today: &str,
+    by: Option<&str>,
+) -> Result<Refreshed, StoreError> {
+    let transaction = connection.transaction()?;
+    let mut record = read_title(&transaction, title_id)?;
+    // An unmatched Want is refused by `refresh_in`, rolling this back.
+    if record.ids.is_empty() {
+        return Err(StoreError::Conflict(format!(
+            "title {title_id} is not matched yet; want_match matches a Want"
+        )));
+    }
+    if record.kind.is_show() != metadata.kind.is_show() {
+        return Err(StoreError::Conflict(format!(
+            "title {title_id} is a {}, the match a {}",
+            record.kind, metadata.kind
+        )));
+    }
+    let named = Named {
+        kind: metadata.kind,
+        name: &metadata.name,
+        year: metadata.year,
+        ids: &metadata.ids,
+    };
+    // By ids alone: a namesake has the same name, and a show's year may be missing.
+    if record.ids.shares_any(&metadata.ids) {
+        return Err(StoreError::Conflict(format!(
+            "{} is matched to this {} already",
+            record.name, metadata.kind
+        )));
+    }
+    if let Some(same) = find_title(&transaction, &named, Some(title_id))? {
+        return Err(StoreError::Conflict(format!(
+            "title {same} is this {} already",
+            metadata.kind
+        )));
+    }
+    let fetching = [
+        PartState::Searching,
+        PartState::Downloading,
+        PartState::Processing,
+    ];
+    let before = parts(&transaction, title_id)?;
+    if before.iter().any(|part| fetching.contains(&part.state)) {
+        return Err(StoreError::Conflict(format!(
+            "{} has a download under way; cancel it or wait",
+            record.name
+        )));
+    }
+    let was = match record.year {
+        Some(year) => format!("{} ({year})", record.name),
+        None => record.name.clone(),
+    };
+    record.name.clone_from(&metadata.name);
+    record.year = metadata.year;
+    record.kind = metadata.kind;
+    record.ids = metadata.ids.clone();
+    record.poster = None;
+    record.needs_pick = false;
+    // The wrong entry's names would match its releases.
+    record.aliases.clear();
+    write_title(&transaction, &record)?;
+    // What the old entry listed, or a person kept, says nothing of the new one.
+    for part in &before {
+        let mut part = read_part(&transaction, &part.id)?;
+        if part.listed || part.unlisted_kept {
+            part.listed = false;
+            part.unlisted_kept = false;
+            write_part(&transaction, &part)?;
+        }
+    }
+    let subject = warning::Subject::Title(title_id.clone());
+    let mut logged = warning::open_about(&transaction, &subject, WarningKind::PartsUnlisted)?
+        .iter()
+        .map(|open| warning::close(&transaction, &open.id))
+        .collect::<Result<Vec<_>, _>>()?;
+    let (refreshed, refresh_logged) =
+        refresh_in(&transaction, title_id, metadata, Announced::Before, today)?;
+    logged.extend(refresh_logged);
+    for part in parts(&transaction, title_id)? {
+        let stale = part.season.is_some()
+            && part.number.is_some()
+            && part.state != PartState::Skipped
+            && !read_part(&transaction, &part.id)?.listed
+            && !has_file(&transaction, &part.id)?;
+        if stale {
+            set_part_state(&transaction, &part.id, PartState::Skipped)?;
+        }
+    }
+    logged.extend(fulfil(&transaction, title_id)?);
+    let title = title(&transaction, title_id)?;
+    logged.push(event_log::append(
+        &transaction,
+        &Event::TitleChanged {
+            by: by.map(str::to_owned),
+            title,
+            change: format!("matched again, was {was}"),
+            choose_at: None,
+        },
+    )?);
+    transaction.commit()?;
+    publish(bus, logged);
+    Ok(refreshed)
+}
+
 /// Marks a Title a scan adopted as needing a pick, in the caller's transaction, and logs
 /// `title_changed` to publish after commit; nothing when it already was or has a Want by
 /// now.

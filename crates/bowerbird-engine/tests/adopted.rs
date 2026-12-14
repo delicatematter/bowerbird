@@ -16,11 +16,13 @@ use bowerbird_core::plugin::{
     MetadataSource, PartMetadata, ReleaseDates, TitleFacts, TitleMetadata, TitleQuery,
 };
 use bowerbird_core::{
-    CallContext, Caller, ErrorKind, ExternalIds, Kind, OperationError, Registry, Scope, Tag, Title,
+    CallContext, Caller, ErrorKind, Event, ExternalIds, FileNumbering, Kind, OperationError,
+    PartNumber, Registry, Scope, Tag, Title, WarningKind,
 };
 use bowerbird_engine::{Engine, EngineSettings, Plugins};
 use bowerbird_library::media_file;
 use bowerbird_store::want::{self, NewWant};
+use bowerbird_store::warning;
 use common::{World, now};
 use futures::future::BoxFuture;
 use serde_json::{Value, json};
@@ -55,8 +57,39 @@ fn film(name: &str, year: u16, tmdb_id: u64, imdb_id: &str) -> TitleMetadata {
     }
 }
 
+/// A show whose episodes are `(season, number)`, each aired in `year`.
+fn show(name: &str, year: u16, tmdb_id: u64, episodes: &[(u32, u32)]) -> TitleMetadata {
+    TitleMetadata {
+        kind: Kind::Show,
+        status: None,
+        name: name.into(),
+        year: Some(year),
+        ids: ExternalIds {
+            tmdb_id: Some(tmdb_id),
+            ..ExternalIds::default()
+        },
+        parts: episodes
+            .iter()
+            .map(|&(season, number)| PartMetadata {
+                season: Some(season),
+                number: Some(number),
+                release_dates: ReleaseDates {
+                    air: Some(format!("{year}-03-{number:02}")),
+                    ..ReleaseDates::default()
+                },
+                ..PartMetadata::default()
+            })
+            .collect(),
+        poster: None,
+        aliases: Vec::new(),
+        original_name: None,
+        overview: None,
+        facts: TitleFacts::default(),
+    }
+}
+
 /// Two films called Dune years apart; two called Halloween the same year; Die Hard, which
-/// an IMDb id finds whatever the file is called.
+/// an IMDb id finds whatever the file is called; two shows called Copper Street.
 fn catalogue() -> Arc<dyn MetadataSource> {
     Arc::new(FakeMetadataSource {
         titles: vec![
@@ -66,6 +99,13 @@ fn catalogue() -> Arc<dyn MetadataSource> {
             film("Halloween", 2007, 900_001, "tt9000001"),
             film("Die Hard", 1988, 562, "tt0095016"),
             film("Night Raid Second Strike", 2024, 900_002, "tt9000002"),
+            show(
+                "Copper Street",
+                1963,
+                7_001,
+                &[(1, 1), (1, 2), (1, 3), (3, 5)],
+            ),
+            show("Copper Street", 2005, 7_002, &[(1, 1), (1, 2), (2, 1)]),
         ],
     })
 }
@@ -653,4 +693,143 @@ impl Harness {
             .unwrap();
         added.id
     }
+}
+
+/// #1049: a show matched to its namesake is matched to the right one. Files stay on the
+/// Parts of the same number, an episode only the old entry had is skipped, a held one gets
+/// a Warning, and the Want stays.
+#[tokio::test]
+async fn a_matched_show_is_matched_again_and_keeps_its_files_and_want() {
+    let h = Harness::new(1);
+    let engine = h.engine();
+    let registry = h.registry(&engine);
+    let held = [(1, 1), (1, 2), (3, 5)];
+    let (id, parts) = h
+        .store
+        .call(move |c| {
+            let (id, _) = want::title_for(
+                c,
+                Kind::Show,
+                "Copper Street",
+                None,
+                &ExternalIds::default(),
+            )?
+            .unwrap();
+            let mut parts = Vec::new();
+            for (season, number) in held {
+                let at = FileNumbering::Numbered(PartNumber { season, number });
+                let part_id = want::show_part(c, &id, &at)?;
+                c.execute(
+                    "UPDATE part SET body = json_set(body, '$.state', 'available') WHERE id = ?1",
+                    [&part_id],
+                )?;
+                common::hold(
+                    c,
+                    &part_id,
+                    "tv",
+                    &format!("Copper Street/Season {season}/S{season:02}E{number:02}.mkv"),
+                    4,
+                    r#"{"source":"web_dl","resolution":"1080p","modifier":null}"#,
+                )?;
+                parts.push(part_id);
+            }
+            Ok((id, parts))
+        })
+        .await
+        .unwrap();
+    let bus = h.bus.clone();
+    let wanted = h
+        .store
+        .call(move |c| {
+            want::add(
+                c,
+                &bus,
+                NewWant {
+                    kind: Kind::Show,
+                    name: "Copper Street".into(),
+                    year: None,
+                    ids: ExternalIds::default(),
+                    scope: Scope::default(),
+                    profile_id: ProfileId::new("hd"),
+                },
+                "local",
+            )
+        })
+        .await
+        .unwrap();
+    assert_eq!(wanted.title.id, id, "the adopted Title is reused");
+    let matched = json!({"want_id": wanted.id, "tmdb_id": 7_001});
+    call(&registry, "want_match", matched).await.unwrap();
+    let mut events = h.bus.subscribe();
+
+    let again = json!({"title_id": id, "tmdb_id": 7_002});
+    let answer = call(&registry, "title_refresh", again).await.unwrap();
+
+    let title = h.title(&id).await;
+    assert_eq!(
+        (title.name.as_str(), title.year, title.ids.tmdb_id),
+        ("Copper Street", Some(2005), Some(7_002))
+    );
+    assert_eq!(title.profile_id, Some(ProfileId::new("hd")));
+    let want_id = wanted.id.clone();
+    let want = h.store.call(move |c| want::get(c, &want_id)).await.unwrap();
+    assert!(want.matched, "the Want stays: {want:?}");
+    let title_id = id.clone();
+    let after = h
+        .store
+        .call(move |c| want::parts(c, &title_id))
+        .await
+        .unwrap();
+    let at = |season, number| {
+        after
+            .iter()
+            .find(|part| (part.season, part.number) == (Some(season), Some(number)))
+            .unwrap()
+    };
+    assert_eq!((&at(1, 1).id, &at(1, 2).id), (&parts[0], &parts[1]));
+    assert_eq!(at(1, 1).state.as_str(), "available");
+    assert_eq!(
+        at(1, 3).state.as_str(),
+        "skipped",
+        "only the 1963 show has it"
+    );
+    assert_eq!(at(2, 1).state.as_str(), "missing", "the 2005 show's own");
+    assert_eq!(answer["refreshed"][0]["unlisted"], json!([parts[2]]));
+    let warnings = h.store.call(|c| warning::list(c)).await.unwrap();
+    let unlisted: Vec<_> = warnings
+        .iter()
+        .filter(|w| w.kind == WarningKind::PartsUnlisted)
+        .collect();
+    assert_eq!(unlisted.len(), 1, "{warnings:?}");
+    assert!(
+        unlisted[0].message.contains("does not list: S03E05"),
+        "{}",
+        unlisted[0].message
+    );
+    let changes: Vec<String> = std::iter::from_fn(|| events.try_recv().ok())
+        .filter_map(|logged| match logged.event {
+            Event::TitleChanged { change, .. } => Some(change),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(changes, ["matched again, was Copper Street (1963)"]);
+
+    let same = json!({"title_id": id, "tmdb_id": 7_002});
+    let refused = call(&registry, "title_refresh", same).await.unwrap_err();
+    assert!(refused.contains("Conflict"), "{refused}");
+
+    let downloading = at(2, 1).id.clone();
+    h.store
+        .call(move |c| {
+            c.execute(
+                "UPDATE part SET body = json_set(body, '$.state', 'downloading') WHERE id = ?1",
+                [&downloading],
+            )?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+    let back = json!({"title_id": id, "tmdb_id": 7_001});
+    let refused = call(&registry, "title_refresh", back).await.unwrap_err();
+    assert!(refused.contains("download under way"), "{refused}");
 }

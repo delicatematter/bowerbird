@@ -96,7 +96,7 @@ A Want has no state column: it exists while something it asked for is missing.
 
 | Term | Rust | snake_case | Meaning |
 |---|---|---|---|
-| Match | `bowerbird_metadata::find`, `want::match_adopted` | `want_match`, `want_matched` | A Metadata source filling in an unmatched Title and adding its Parts. Not the Matcher. |
+| Match | `bowerbird_metadata::find`, `want::match_adopted`, `want::rematch` | `want_match`, `want_matched`, `title_refresh` | A Metadata source filling in an unmatched Title and adding its Parts, or a person moving a matched Title to another entry. Not the Matcher. |
 | Call budget | `CallBudget`, `EngineSettings::adopted_calls_per_minute` | | The source requests a minute the worker spends matching adopted Titles, counted past the File cache. |
 | Lookup | `MetadataSource::lookup` | `title_lookup` | Fetching one Title with its Parts from the source by id, storing nothing. |
 | Known | `Known`, `want::KnownTitle` | `known` | A search candidate that is already a Title. |

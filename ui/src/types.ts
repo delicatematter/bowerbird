@@ -4342,15 +4342,15 @@ export type TitleRefreshInput = {
   /** Instead of tmdb_id, with the `tt` prefix. */
   imdb_id?: string | null;
   /**
-   * Refresh this Title, or match it if a scan adopted it unmatched (see `tmdb_id`).
+   * Refresh this Title, or match it (see `tmdb_id`).
    * Without it, every matched show that is followed or has a Want.
    */
   title_id?: TitleId | null;
   /**
-   * For a Title a library scan adopted that has no metadata yet, the one to match it
-   * to, from match_attempt_list's candidates or title_search. Without it such a Title
-   * is matched as the worker does: by its ids, else by the one result with its name
-   * and year.
+   * The entry to match the Title to, from match_attempt_list's candidates or
+   * title_search. Without it a Title a library scan adopted is matched as the worker
+   * does: by its ids, else by the one result with its name and year. On a matched
+   * Title it changes the match: see the description.
    */
   tmdb_id?: number | null;
   /** Instead of tmdb_id, as the source for shows may know a show only by it. */

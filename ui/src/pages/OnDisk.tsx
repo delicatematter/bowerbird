@@ -673,7 +673,7 @@ export function guess(path: string): { name: string; year: string; kind: Kind } 
 }
 
 /** Search the catalogue as on the add page, searching at once for the first guess, and pick. */
-function TitleSearch(props: {
+export function TitleSearch(props: {
   kinds: Kind[];
   first: { kind: Kind; name: string; year: string };
   onPick: (title: TitleMetadata) => void;

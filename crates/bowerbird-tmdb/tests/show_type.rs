@@ -188,8 +188,8 @@ async fn title_lookup_takes_ids_as_want_add_does() {
     assert_eq!(nested, flat);
 }
 
-/// #868: `title_refresh` reads nested ids as it reads flat ones; on a Title already matched
-/// both are refused the same way.
+/// #868: `title_refresh` reads nested ids as it reads flat ones; the entry a Title is already
+/// matched to is refused the same way for both.
 #[tokio::test]
 async fn title_refresh_takes_ids_as_want_add_does() {
     let bowerbird = surface().await;
@@ -207,7 +207,7 @@ async fn title_refresh_takes_ids_as_want_add_does() {
             .call(context.clone(), "title_refresh", args)
             .await
             .unwrap_err();
-        assert!(error.message.contains("this is not one"), "{error}");
+        assert!(error.message.contains("already"), "{error}");
     }
 }
 

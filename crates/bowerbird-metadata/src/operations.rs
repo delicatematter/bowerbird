@@ -471,14 +471,14 @@ impl Operation for WantMatch {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TitleRefreshInput {
-    /// Refresh this Title, or match it if a scan adopted it unmatched (see `tmdb_id`).
+    /// Refresh this Title, or match it (see `tmdb_id`).
     /// Without it, every matched show that is followed or has a Want.
     #[serde(default)]
     pub title_id: Option<TitleId>,
-    /// For a Title a library scan adopted that has no metadata yet, the one to match it
-    /// to, from match_attempt_list's candidates or title_search. Without it such a Title
-    /// is matched as the worker does: by its ids, else by the one result with its name
-    /// and year.
+    /// The entry to match the Title to, from match_attempt_list's candidates or
+    /// title_search. Without it a Title a library scan adopted is matched as the worker
+    /// does: by its ids, else by the one result with its name and year. On a matched
+    /// Title it changes the match: see the description.
     #[serde(default)]
     pub tmdb_id: Option<u64>,
     /// Instead of tmdb_id, as the source for shows may know a show only by it.
@@ -527,7 +527,7 @@ pub struct TitleRefresh {
 
 impl Operation for TitleRefresh {
     const NAME: &'static str = "title_refresh";
-    const DESCRIPTION: &'static str = "Fetch matched Titles again from the metadata source: adds newly announced episodes as Parts (skipped unless the Want's Scope takes future ones, or without a Want the show is followed, which gives them a Want) and updates changed release dates, leaving existing Parts' states alone. A Title the source renamed takes the new name and keeps the old one as an alias; its folder on disk keeps the old name. A Title a library scan adopted and nothing has matched yet is matched here, with tmdb_id (or tvdb_id or imdb_id) when its name fits several.";
+    const DESCRIPTION: &'static str = "Fetch matched Titles again from the metadata source: adds newly announced episodes as Parts (skipped unless the Want's Scope takes future ones, or without a Want the show is followed, which gives them a Want) and updates changed release dates, leaving existing Parts' states alone. A Title the source renamed takes the new name and keeps the old one as an alias; its folder on disk keeps the old name. A Title a library scan adopted and nothing has matched yet is matched here, with tmdb_id (or tvdb_id or imdb_id) when its name fits several. With tmdb_id (or tvdb_id or imdb_id) a matched Title is matched to that entry instead: its name, year and ids follow it, its files stay where they are on the Parts of the same season and number, a held Part the entry does not list gets a parts_unlisted Warning, and its Want, Profile, Media path and folder stay. Refused while a Part is being fetched.";
     type Input = TitleRefreshInput;
     type Output = TitleRefreshOutput;
 
@@ -552,19 +552,57 @@ impl Operation for TitleRefresh {
                     .match_adopted(title_id, picked_ids, context.caller.to_string())
                     .await;
             }
+            if let Some(ids) = picked_ids {
+                return self
+                    .rematch(title_id, ids, context.caller.to_string())
+                    .await;
+            }
         }
         if picked_ids.is_some() {
             return Err(OperationError::new(
-                ErrorKind::Conflict,
-                "tmdb_id, tvdb_id or imdb_id picks the match of a Title a scan adopted, and this is not one",
+                ErrorKind::InvalidInput,
+                "tmdb_id, tvdb_id or imdb_id picks the match of one Title",
             )
-            .with_hint("for a Want, want_match takes tmdb_id, tvdb_id or imdb_id"));
+            .with_hint("pass its title_id"));
         }
         refresh(self.source.as_ref(), &self.store, &self.bus, input.title_id).await
     }
 }
 
 impl TitleRefresh {
+    async fn rematch(
+        &self,
+        title_id: &TitleId,
+        ids: ExternalIds,
+        by: String,
+    ) -> Result<TitleRefreshOutput, OperationError> {
+        let id = title_id.clone();
+        let title = self
+            .store
+            .call(move |connection| want::title(connection, &id))
+            .await?;
+        let found = self.source.lookup(title.kind, &ids).await?;
+        let today = bowerbird_core::date::today();
+        let (bus, id) = (self.bus.clone(), title_id.clone());
+        let refreshed = self
+            .store
+            .call(move |connection| want::rematch(connection, &bus, &id, &found, &today, Some(&by)))
+            .await?;
+        self.bus.nudge(Nudge::Title {
+            title_id: title_id.clone(),
+        });
+        Ok(TitleRefreshOutput {
+            refreshed: vec![RefreshedTitle {
+                title_id: title_id.clone(),
+                added: refreshed.added,
+                redated: refreshed.redated,
+                wanted: refreshed.wanted,
+                unlisted: refreshed.unlisted,
+            }],
+            failed: Vec::new(),
+        })
+    }
+
     /// The worker's rule, unless `tmdb_id` picks. Several fitting results mark the Title as
     /// needing a pick before the error, as the worker would.
     async fn match_adopted(

@@ -172,6 +172,16 @@ impl ExternalIds {
             || differ(self.imdb_id.as_ref(), other.imdb_id.as_ref())
             || differ(self.tvdb_id.as_ref(), other.tvdb_id.as_ref())
     }
+
+    /// Both carry the same id of some source.
+    pub fn shares_any(&self, other: &Self) -> bool {
+        fn same<T: PartialEq>(a: Option<&T>, b: Option<&T>) -> bool {
+            matches!((a, b), (Some(a), Some(b)) if a == b)
+        }
+        same(self.tmdb_id.as_ref(), other.tmdb_id.as_ref())
+            || same(self.imdb_id.as_ref(), other.imdb_id.as_ref())
+            || same(self.tvdb_id.as_ref(), other.tvdb_id.as_ref())
+    }
 }
 
 /// `tt` and seven or more digits. Indexers drop the prefix or the zero padding; `0` means

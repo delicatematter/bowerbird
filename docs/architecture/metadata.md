@@ -98,6 +98,12 @@ TMDB's terms (read once at themoviedb.org/api-terms-of-use, 2026-12-12) ask for 
 **Because:** a known Part may be mid-Job or in the Library; `mark_out` already flips `unreleased` once a date passes. A dropped episode may still have a file.
 **Revisit if:** postponed episodes sit in `missing` long enough to waste Searches, or the File cache (24 hours) makes a moved air date or new episode arrive too late.
 
+### A wrong match is changed by picking again
+**Chose:** `title_refresh` with an id on a matched Title matches it to that entry in place (`want::rematch`), from the Title page's picker. Its Parts are read against the new entry by season and number, so files stay on their Parts; a held Part the entry does not list gets `parts_unlisted`, an empty one is skipped. The Want, Profile, Media path and folder stay. Refused while a Part is searching, downloading or processing.
+**Over:** a new operation; removing the Title and adopting its files again; renaming the folder when Bowerbird placed it.
+**Because:** a scan can put a show's episodes on its older namesake, and removing loses the Want and Profile. `title_refresh` already picks for an unmatched Title, so the page and agents use one call. The folder keeps its name as after a rename (below): moving 160 files is a risk for a cosmetic gain, and #1042 never renames a folder that exists. A Job mid-flight was judged against the old entry.
+**Revisit if:** a wrong match's folder name misleads a media server, or people re-match often enough to want the folder to follow.
+
 ### A refresh takes a new name and keeps the old one as an alias
 **Chose:** a refresh sets the Title's name to the source's and merges the old name and old aliases into the source's aliases, so the alias list only grows. A match, by contrast, replaces the aliases, so a wrong pick's do not linger. The folder on disk keeps the old name: new files go into the folder the Title's files are already in. Searches ask with the current name only.
 **Over:** a separate list of former names; renaming the folder; a second search under the old name.
