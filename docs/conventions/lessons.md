@@ -23,7 +23,7 @@ What has bitten us, one line each, and what to do instead. Lessons, not rules: n
 ## One place
 
 - The same rule written twice drifted apart (#676, #648, #643, #700, #707): one function; the server serves the result a page needs.
-- Merged changes left the old word or behavior in docs and operation descriptions (#458, #605; #1108 left Want states' "for an hour" after the stall limits went to days; #1199's review renamed `refused` to `refusals` and `want_get`'s description kept the old name): the pull request fixes every text it makes false.
+- Merged changes left the old word or behavior in docs and operation descriptions (#458, #605; #1108 left Want states' "for an hour" after the stall limits went to days; #1199's review renamed `refused` to `refusals` and `want_get`'s description kept the old name; #1417 brought back `fulfil` in the hour #1415 renamed it): the pull request fixes every text it makes false.
 - A behavior statement was rewritten to match faulty code (#651): where code and [`BEHAVIORS.md`](../../BEHAVIORS.md) disagree, file the fault.
 
 ## Outside services

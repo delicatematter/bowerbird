@@ -361,7 +361,7 @@ async fn an_earlier_jobs_file_reads_replaced_after_a_file_is_put_back_at_its_pat
     assert_eq!(first.state, JobState::Succeeded, "{steps:#?}");
     assert_eq!(lib.live().await, [format!("films:{OLD_PATH}")]);
     // A held film's Want is done and takes no upgrade; this stands in for a Want that
-    // `want::fulfil` reopened.
+    // `want::fulfill` reopened.
     lib.store
         .call(|c| Ok(c.execute("UPDATE want SET body = json_remove(body, '$.done_at')", [])?))
         .await

@@ -190,7 +190,7 @@ A list of things (Media paths, Profiles, Jellyfin servers, Schedules, users) is 
 **Revisit if:** the Media path choice reads something only a stored Title has.
 
 ### A film's Profile reads in GB for its running time
-**Chose:** where a film's running time is known (the add dialog, Want and Title pages), its Profile's Levels read in GB for that time ("2160p 10 to 113 GB, target 23 GB" for 151 minutes): the page scales `profile_list`'s `two_hours` sizes, defaults filled in, to its minutes. GB/h stays in Settings > Profiles; a show, whose episodes differ in length, keeps GB/h too.
+**Chose:** where a film's running time is known (the add dialog, Want and Title pages), its Profile's Levels read in GB for that time ("2160p 10.1GB to 113GB, target 22.7GB" for 151 minutes): the page scales `profile_list`'s `two_hours` sizes, defaults filled in, to its minutes. GB/h stays in Settings > Profiles; a show, whose episodes differ in length, keeps GB/h too.
 **Over:** `profile_list` or `title_lookup` serving sizes for a running time.
 **Because:** a collector thinks in file sizes (#785). The server already serves the sizes for one running time; scaling them is a multiplication, not a rule, and a second call per dialog, or sizes for every Profile in `title_lookup`, buys nothing.
 **Revisit if:** a Level's size stops being linear in the running time.
