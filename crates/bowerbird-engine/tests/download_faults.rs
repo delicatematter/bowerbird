@@ -1015,3 +1015,135 @@ async fn a_download_the_client_stops_on_its_own_error_waits() {
         tokio::time::resume();
     }
 }
+
+impl Offered {
+    /// A round `minutes` after `start`.
+    async fn tick_minutes_after(&self, start: i64, minutes: i64) {
+        tokio::time::advance(Duration::from_secs(60)).await;
+        self.engine.tick_at(start + minutes * 60).await.unwrap();
+    }
+
+    /// How many `client_unavailable` were raised and closed since the last call.
+    fn client_warnings(&mut self) -> (usize, usize) {
+        let (mut raised, mut closed) = (0, 0);
+        while let Ok(logged) = self.events.try_recv() {
+            match logged.event {
+                Event::WarningRaised { warning }
+                    if warning.kind == WarningKind::ClientUnavailable =>
+                {
+                    raised += 1;
+                }
+                Event::WarningClosed { warning }
+                    if warning.kind == WarningKind::ClientUnavailable =>
+                {
+                    closed += 1;
+                }
+                _ => {}
+            }
+        }
+        (raised, closed)
+    }
+
+    async fn cancel(&self) {
+        let (bus, title_id) = (self.world.bus.clone(), self.title_id.clone());
+        self.world
+            .store
+            .call(move |c| {
+                let want = want::of_title(c, &title_id)?.unwrap();
+                want::cancel(c, &bus, &want.id, "local")
+            })
+            .await
+            .unwrap();
+    }
+}
+
+fn adds_turned_down() -> OperationError {
+    OperationError::new(
+        ErrorKind::Unavailable,
+        "qBittorrent did not add the torrent",
+    )
+    .client_state(ClientState::Error)
+}
+
+/// #1174: an hour of turned-down adds is one Warning, never closed in between; the Job
+/// tries every ten minutes, and the add that works closes the Warning once.
+#[tokio::test]
+async fn one_warning_while_the_client_turns_down_adds_for_an_hour() {
+    for of in BOTH {
+        let mut offered = offered(of, World::new(), None).await;
+        tokio::time::pause();
+        offered.world.client.fail_adds(Some(adds_turned_down()));
+        let start = common::now();
+        for minute in 0..=60 {
+            offered.tick_minutes_after(start, minute).await;
+        }
+        assert_eq!(offered.client_warnings(), (1, 0), "{of:?}");
+        assert_eq!(
+            offered.fetched().len(),
+            7,
+            "{of:?}: at 0, 10, .. 60 minutes"
+        );
+
+        offered.world.client.fail_adds(None);
+        for minute in 61..=71 {
+            offered.tick_minutes_after(start, minute).await;
+        }
+        assert_eq!(offered.fetched().len(), 8, "{of:?}");
+        assert_eq!(offered.part_state().await, PartState::Downloading, "{of:?}");
+        assert_eq!(offered.client_warnings(), (0, 1), "{of:?}");
+        assert_eq!(offered.client_warning().await, None, "{of:?}");
+        tokio::time::resume();
+    }
+}
+
+/// #1174: the Warning closes at the round after its last waiting Job is cancelled.
+#[tokio::test]
+async fn the_warning_closes_once_no_job_waits_on_the_client() {
+    for of in BOTH {
+        let mut offered = offered(of, World::new(), None).await;
+        tokio::time::pause();
+        offered.world.client.fail_adds(Some(adds_turned_down()));
+        let start = common::now();
+        for minute in 0..=25 {
+            offered.tick_minutes_after(start, minute).await;
+        }
+        assert_eq!(offered.client_warnings(), (1, 0), "{of:?}");
+        offered.cancel().await;
+        offered.tick_minutes_after(start, 26).await;
+        assert_eq!(offered.client_warnings(), (0, 1), "{of:?}");
+        assert_eq!(offered.client_warning().await, None, "{of:?}");
+        assert_eq!(offered.fetched().len(), 3, "{of:?}");
+        tokio::time::resume();
+    }
+}
+
+/// #1174: a restart forgets the turned-down add. Its first round tries once at once, the
+/// Warning stays the same one, and the ten minutes count from that try.
+#[tokio::test]
+async fn a_restart_tries_once_and_keeps_the_warning() {
+    for of in BOTH {
+        let mut offered = offered(of, World::new(), None).await;
+        tokio::time::pause();
+        offered.world.client.fail_adds(Some(adds_turned_down()));
+        let start = common::now();
+        offered.tick_minutes_after(start, 0).await;
+        offered.tick_minutes_after(start, 1).await;
+        let (raised, ..) = offered.client_warning().await.unwrap();
+        assert_eq!(offered.fetched().len(), 1, "{of:?}");
+
+        let restarted = (offered.world).engine(offered.world.settings(), offered.plugins.clone());
+        offered.engine = restarted;
+        offered.tick_minutes_after(start, 2).await;
+        assert_eq!(offered.fetched().len(), 2, "{of:?}: once at once");
+        for minute in 3..=11 {
+            offered.tick_minutes_after(start, minute).await;
+        }
+        assert_eq!(offered.fetched().len(), 2, "{of:?}");
+        offered.tick_minutes_after(start, 12).await;
+        assert_eq!(offered.fetched().len(), 3, "{of:?}");
+        let (open, ..) = offered.client_warning().await.unwrap();
+        assert_eq!(open, raised, "{of:?}");
+        assert_eq!(offered.client_warnings(), (1, 0), "{of:?}");
+        tokio::time::resume();
+    }
+}

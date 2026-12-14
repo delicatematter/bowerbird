@@ -241,10 +241,10 @@
 **Revisit if:** a failure that goes `needs_help` turns out to be the Release's fault often enough to refuse.
 
 ### A Job fetches nothing while the client is down or turning down adds
-**Chose:** a Job holding a Release it has not added fetches no torrent file while `client_unavailable` is open for any state but `error`, or for ten minutes after the client turned down an add, the same wait as an Indexer turning down links; then the Job tries once (#1157). An `error` from a Download the client stopped holds back nothing.
-**Over:** fetching every round; waiting on any open `client_unavailable`; keeping the fetched file between rounds.
-**Because:** each fetch is a call to the tracker inside the Indexer's Rate limit, for a file the client cannot take yet. Only an add tells whether adds work again, so a refused add has to be retried. One torrent with missing files must not stop every other Job until a person fixes it.
-**Revisit if:** the Warning closing and opening again every ten minutes bothers someone watching it, or one refused add holding back every Job turns out to be wrong for adds refused per torrent.
+**Chose:** a Job holding a Release it has not added fetches no torrent file while `client_unavailable` is open for any state but `error`, or for ten minutes after the client turned down an add, the same wait as an Indexer turning down links; then the Job tries once (#1157). An `error` from a Download the client stopped holds back nothing. The Warning for turned-down adds stays open through those tries until an add gets another answer or a round finds no Job waiting to add (#1174). Only memory knows the add was turned down, so after a restart the first waiting Job tries at once.
+**Over:** fetching every round; waiting on any open `client_unavailable`; keeping the fetched file between rounds; closing the Warning when the ten minutes are up; storing the turned-down add.
+**Because:** each fetch is a call to the tracker inside the Indexer's Rate limit, for a file the client cannot take yet. Only an add tells whether adds work again, so a turned-down add has to be retried. One torrent with missing files must not stop every other Job until a person fixes it. A Warning that closes between tries makes one fault look like many. One extra fetch per restart costs less than a stored record.
+**Revisit if:** one turned-down add holding back every Job turns out to be wrong for adds turned down per torrent.
 
 ### Job history filters read the body, unindexed
 **Chose:** the worker tick, pacing (`history`, `last_success`, `held_elsewhere`), `job_list`, Retention and the gauges filter Jobs with `json_extract` on their `body`; no expression index.
