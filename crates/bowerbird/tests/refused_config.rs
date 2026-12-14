@@ -95,10 +95,14 @@ fn cases(dir: &Path) -> Vec<(&'static str, &'static str, String)> {
         (
             "profile",
             "p",
-            format!(
-                "levels:\n  - {{resolution: 1080p, min_gb_per_hour: {NUMBER}, max_gb_per_hour: 2}}\n"
-            ),
+            format!("levels:\n  - {{resolution: 1080p, min: {NUMBER}GB/h, max: 2GB/h}}\n"),
         ),
+        (
+            "profile",
+            "p",
+            format!("levels:\n  - {{resolution: 1080p, min: {TYPED}}}\n"),
+        ),
+        ("profile", "p", format!("tolerance: {NUMBER}\n")),
         (
             "library",
             "library",
@@ -143,10 +147,7 @@ fn cases(dir: &Path) -> Vec<(&'static str, &'static str, String)> {
         (
             "library",
             "library",
-            format!(
-                "{}max_gone_percent: {TYPED}\n",
-                library("[{id: a, path: /m}]")
-            ),
+            format!("{}max_gone: {TYPED}\n", library("[{id: a, path: /m}]")),
         ),
         (
             "library",

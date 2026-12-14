@@ -43,7 +43,7 @@ pub struct LibraryScanInput {
     /// Scan only this Media path. Default: every Media path.
     #[serde(default)]
     pub media_path_id: Option<MediaPathId>,
-    /// Mark files gone even when more are missing than `max_gone_percent`, or a Media path is
+    /// Mark files gone even when more are missing than `max_gone`, or a Media path is
     /// empty. Check the Media paths are mounted first.
     #[serde(default)]
     pub confirm_gone: bool,
@@ -135,7 +135,7 @@ impl Operation for LibraryScan {
         are only listed. Lists what it could not match and why. A recorded file found \
         elsewhere by size and header keeps its record (moved); one missing everywhere is \
         marked gone and raises a file_gone Warning; nothing is downloaded by itself. A Media \
-        path that is empty, unreadable or has more than max_gone_percent still missing is \
+        path that is empty, unreadable or has more than max_gone still missing is \
         refused unless confirm_gone is set; that refusal only marks its missing files \
         not_found, until a scan is not refused. One that overlaps \
         another Media path or one of Bowerbird's own folders is always refused. The other Media paths \
@@ -261,7 +261,7 @@ impl LibraryScan {
             let (media_path_id, path) = (media_path.id.clone(), media_path.path.clone());
             let options = ScanOptions {
                 shows_only: media_path.takes_only(true),
-                max_gone_percent: library.max_gone_percent,
+                max_gone_percent: library.max_gone_percent(),
                 confirm_gone,
                 auto_adopt,
                 adopted_profile: library.adopted_profile.clone(),
@@ -752,7 +752,7 @@ fn check_gone(gone: usize, recorded: usize, max_percent: u8) -> Result<(), ScanR
         cause,
         format!(
             "{gone} of {recorded} media files are missing from disk, more than \
-             max_gone_percent ({max_percent}%)"
+             max_gone ({max_percent}%)"
         ),
         &format!("{CHECK_MOUNTED}, then rerun with confirm_gone: true"),
     ))
@@ -2591,7 +2591,7 @@ mod tests {
                     placement: placement.clone(),
                 })
                 .collect(),
-            max_gone_percent: 10,
+            max_gone: bowerbird_core::Percent::whole(10),
             auto_adopt: true,
             adopted_profile: None,
             adopted_follow: false,

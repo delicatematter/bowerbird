@@ -279,8 +279,7 @@ async fn a_video_named_for_another_show_is_refused() {
 /// floor; over the 44 minutes the file runs it is 0.8 GB/h.
 #[tokio::test]
 async fn a_video_under_the_levels_size_over_its_real_running_time_is_refused() {
-    let levels =
-        json!([{ "resolution": "1080p", "min_gb_per_hour": 1.5 }, { "resolution": "720p" }]);
+    let levels = json!([{ "resolution": "1080p", "min": "1.5GB/h" }, { "resolution": "720p" }]);
     let refusal = refused_then_placed(
         levels,
         Video {

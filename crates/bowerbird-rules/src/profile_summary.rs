@@ -1,5 +1,5 @@
 use bowerbird_core::id::ProfileId;
-use bowerbird_core::{Level, Profile, Span};
+use bowerbird_core::{Level, Percent, Profile, Span};
 use schemars::JsonSchema;
 use serde::Serialize;
 
@@ -16,7 +16,7 @@ pub struct ProfileSummary {
     /// With the default filled in.
     pub choose_after: Span,
     /// With the default filled in.
-    pub tolerance_percent: f64,
+    pub tolerance: Percent,
     /// As its Config item holds it.
     pub item: Profile,
 }
@@ -45,7 +45,7 @@ impl TwoHours {
     fn of(level: &Level, tolerance_percent: f64) -> Self {
         let (min, max) = level.range();
         let hours = |gb: f64| gb * 2.0;
-        let target = level.target_gb_per_hour.filter(|_| !level.takes_largest());
+        let target = level.target_gb().filter(|_| !level.takes_largest());
         let off = |target: f64| target * tolerance_percent / 100.0;
         Self {
             min_gb: min.map(hours),
@@ -64,16 +64,16 @@ impl ProfileSummary {
             .list()
             .into_iter()
             .map(|(id, profile, origin)| {
-                let tolerance = profile.tolerance_percent();
+                let tolerance = profile.tolerance();
                 Self {
                     id,
                     origin,
                     choose_after: profile.choose_after(),
-                    tolerance_percent: tolerance,
+                    tolerance,
                     levels: (profile.levels.iter())
                         .map(|level| LevelSummary {
                             level: level.clone(),
-                            two_hours: TwoHours::of(level, tolerance),
+                            two_hours: TwoHours::of(level, tolerance.value()),
                         })
                         .collect(),
                     description: profile.description.clone(),

@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::config::{ConfigKind, ValidationError, entry_field};
 use crate::id::{ConfigItemId, LibraryId, MediaPathId, ProfileId};
+use crate::size::Percent;
 use crate::storage::Storage;
 use crate::tag::Tag;
 use crate::title::{Kind, Title};
@@ -43,13 +44,13 @@ pub struct Library {
     ///
     /// A new Title goes to the first one with a placement rule it matches.
     pub media_paths: Vec<MediaPath>,
-    /// Ask first if a scan finds more than this percent gone.
+    /// Ask first if a scan finds over this share of files gone.
     ///
     /// Per Media path: the scan stops and asks you to confirm before removing them from the
-    /// library. This guards against a disk that is not mounted.
-    #[serde(default = "default_max_gone_percent")]
-    #[schemars(range(max = 100))]
-    pub max_gone_percent: u8,
+    /// library. This guards against a disk that is not mounted. A whole percentage, at most
+    /// 100%.
+    #[serde(default = "default_max_gone")]
+    pub max_gone: Percent,
     /// Add unknown files found on disk to the library.
     ///
     /// When off, they wait on the Library's Unmatched tab until you say what each one is.
@@ -125,8 +126,22 @@ impl MediaPath {
     }
 }
 
-fn default_max_gone_percent() -> u8 {
-    10
+fn default_max_gone() -> Percent {
+    Percent::whole(10)
+}
+
+/// A `library.yaml` as builds before #1213 wrote it, `max_gone_percent: 20`, as
+/// `max_gone: 20%`. `None` without the old key, or with a value that is not a number 0 or
+/// more, which Config then refuses by its key.
+pub fn rewrite_max_gone_percent(item: &serde_json::Value) -> Option<serde_json::Value> {
+    let mut item = item.clone();
+    let map = item.as_object_mut()?;
+    let percent = map
+        .remove("max_gone_percent")?
+        .as_f64()
+        .and_then(Percent::new)?;
+    map.insert("max_gone".to_owned(), percent.to_string().into());
+    Some(item)
 }
 
 fn default_auto_adopt() -> bool {
@@ -136,6 +151,11 @@ fn default_auto_adopt() -> bool {
 impl Library {
     /// The id of the one Library item.
     pub const ID: &'static str = "library";
+
+    /// `max_gone` as the scan counts it; `validate` holds it whole and at most 100, so an invalid Library never loads.
+    pub fn max_gone_percent(&self) -> u8 {
+        self.max_gone.whole_to_100().unwrap_or(100)
+    }
 
     /// The one Library among the loaded items.
     pub fn of(items: &BTreeMap<LibraryId, Library>) -> Option<&Library> {
@@ -175,6 +195,12 @@ impl ConfigKind for Library {
                 "must name at least one Media path",
             ));
         }
+        if self.max_gone.whole_to_100().is_none() {
+            errors.push(ValidationError::new(
+                "max_gone",
+                "must be a whole percentage, at most 100%",
+            ));
+        }
         let mut seen: Vec<&MediaPathId> = Vec::new();
         for (index, media_path) in self.media_paths.iter().enumerate() {
             let id = &media_path.id;
@@ -206,7 +232,7 @@ mod tests {
     fn library() -> Library {
         Library {
             media_paths: vec![media_path("films", "/films", Kind::Film)],
-            max_gone_percent: 10,
+            max_gone: Percent::whole(10),
             auto_adopt: true,
             adopted_profile: None,
             adopted_follow: false,
@@ -231,6 +257,32 @@ mod tests {
             ]
         );
         assert_eq!(errors[2].message, "taken");
+    }
+
+    #[test]
+    fn max_gone_is_a_whole_percentage_to_100() {
+        for (text, fine) in [
+            ("0%", true),
+            ("100%", true),
+            ("12.5%", false),
+            ("101%", false),
+        ] {
+            let mut checked = library();
+            checked.max_gone = text.parse().unwrap();
+            let fields: Vec<String> = checked.validate().into_iter().map(|e| e.field).collect();
+            assert_eq!(fields.is_empty(), fine, "{text}: {fields:?}");
+        }
+    }
+
+    #[test]
+    fn an_older_max_gone_percent_reads_as_a_percentage() {
+        let rewrite = |item| rewrite_max_gone_percent(&item);
+        assert_eq!(
+            rewrite(serde_json::json!({"media_paths": [], "max_gone_percent": 20})),
+            Some(serde_json::json!({"media_paths": [], "max_gone": "20%"}))
+        );
+        assert_eq!(rewrite(serde_json::json!({"max_gone": "20%"})), None);
+        assert_eq!(rewrite(serde_json::json!({"max_gone_percent": -1})), None);
     }
 
     fn media_path(id: &str, path: &str, kind: Kind) -> MediaPath {

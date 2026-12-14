@@ -46,8 +46,8 @@ const ON_TARGET: &str = "Moss.Lane.S01E01.1080p.WEB-DL-ELITE";
 /// One 1080p Level, 1 to 10 GB an hour, 5 on target.
 fn profiles() -> Profiles {
     common::profiles(json!({"top": {
-        "levels": [{ "resolution": "1080p", "min_gb_per_hour": 1, "max_gb_per_hour": 10,
-                     "target_gb_per_hour": 5 }],
+        "levels": [{ "resolution": "1080p", "min": "1GB/h", "max": "10GB/h",
+                     "target": "5GB/h" }],
         "choose_after": "0s",
     }}))
 }

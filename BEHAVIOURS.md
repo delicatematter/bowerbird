@@ -290,7 +290,7 @@ A pull request that changes a behaviour edits its statement here. Under each sta
 - **9.11** Bowerbird refuses to start on stored state whose shape it does not know, and says to wipe it, rather than run on it or rewrite it.
   - Tests: `a_table_of_an_older_shape_refuses_to_start_and_says_wipe`; `a_body_it_cannot_read_names_table_and_id_and_says_wipe`
 - **9.12** A setting, or a key in a library, profile or indexer file, that this version no longer knows, as after an upgrade removed it, neither stops Bowerbird starting nor turns anything off: Bowerbird logs it by name and leaves it out, and a file Bowerbird writes drops it at the next save; one an upgrade renamed is carried over under its new name at the first start.
-  - Tests: `an_unknown_key_is_left_out_and_a_save_drops_it`; `a_config_key_left_out_at_start_is_logged`; `an_old_file_naming_removed_settings_starts`; `the_first_start_renames_indexers_to_trackers_once`
+  - Tests: `an_unknown_key_is_left_out_and_a_save_drops_it`; `a_config_key_left_out_at_start_is_logged`; `an_old_file_naming_removed_settings_starts`; `the_first_start_renames_indexers_to_trackers_once`; `an_old_profile_and_library_load_meaning_the_same`; `a_profile_saved_before_judges_as_it_did`
 
 ## 10. Not yet
 

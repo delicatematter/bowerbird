@@ -50,6 +50,21 @@ An old settings key is dropped as unknown and its setting reads its default. A P
 **Over:** a canonical form (`7d` shown as `1w`, `90d` as `12w6d`); the unit in the key; seconds as a bare number.
 **Because:** the project's ruling: one time format everywhere, Go's duration extended with days and weeks. Keeping the parts is what lets both `7d` and `1w2d` read back as written.
 
+### A size, a size per hour and a share name no unit in the key
+**Chose:** a size is a `Size`, `700MB`, `40GB`, `1.5TB`, in powers of 1,000 as the pages show sizes; a `Rate` is a Size per hour of running time, `1.8GB/h`; a `Percent` is a number with `%` (#1213). Each is written in the largest unit it fills, so `1500GB` reads back `1.5TB` and `0.7GB/h` reads back `700MB/h`. A bare number, a space, a lowercase or binary unit (`GiB`) and anything finer than a byte are refused, naming the form. Renamed, with no alias:
+
+| Was | Is | Default |
+|---|---|---|
+| Profile Level `min_gb_per_hour` | `min` | half of `target`, else no limit |
+| Profile Level `max_gb_per_hour` | `max` | double `target`, else no limit |
+| Profile Level `target_gb_per_hour` | `target` | none |
+| Profile `tolerance_percent` | `tolerance` | `10%` |
+| Library `max_gone_percent` | Library `max_gone` | `10%` |
+
+No settings key held a size or a share. A Profile or `library.yaml` written with an old key is rewritten at start: each number becomes the Rate nearest it to the byte (`0.9` to `900MB/h`), which reads back as the very same number, so a saved Profile judges every file as before. One that is not a number 0 or more is left as written and refused by its key. `max_gone` stays a whole percentage, at most `100%`, as the scan's refusal stores it. `trackers.comb_per_hour` and a Rate limit's `per_minute` and `per_day` count calls, not bytes: #1281.
+**Over:** keeping the parts as written, as a Span does; binary units; a number of bytes.
+**Because:** a product decision. Bytes, not a float of GB, keep a Rate exact; writing it in the largest unit means no second form of the same value to keep.
+
 ### A Secret field holding no name is left out at start
 **Chose:** a start leaves out a Secret field whose value is not a Secret's name under its section, from the file or the environment, and logs its key alone, as an unknown key; the next save writes it out of the file. A Config item file holding one that is neither set nor its own is left out, named in `config_list` by field. A required one (`auth.oidc.client_secret`) stops the start, naming the key.
 **Over:** stopping the start for every one, as a known key of the wrong type does.

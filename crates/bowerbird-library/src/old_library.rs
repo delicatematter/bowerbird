@@ -116,8 +116,11 @@ mod tests {
             .map(|choice| choice.media_path_id.as_str().to_owned())
     }
 
+    /// As the start reads it: placement rules first, then #1213's `max_gone`.
     fn library(item: &Value) -> Library {
-        serde_json::from_value(rewrite(item).expect("rewritten")).expect("a Library")
+        let placed = rewrite(item).expect("rewritten");
+        let item = bowerbird_core::library::rewrite_max_gone_percent(&placed).unwrap_or(placed);
+        serde_json::from_value(item).expect("a Library")
     }
 
     /// A Library with three Media paths, as `kept_state` holds it.

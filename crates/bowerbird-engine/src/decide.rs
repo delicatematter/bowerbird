@@ -846,10 +846,10 @@ mod tests {
     /// choosing.md's: 2160p 10 to 30 GB/h around 20, 1080p 2.5 to 10 around 5.
     fn four_k() -> CompiledProfile {
         profile(json!([
-            { "resolution": "2160p", "min_gb_per_hour": 10, "max_gb_per_hour": 30,
-              "target_gb_per_hour": 20 },
-            { "resolution": "1080p", "min_gb_per_hour": 2.5, "max_gb_per_hour": 10,
-              "target_gb_per_hour": 5 },
+            { "resolution": "2160p", "min": "10GB/h", "max": "30GB/h",
+              "target": "20GB/h" },
+            { "resolution": "1080p", "min": "2.5GB/h", "max": "10GB/h",
+              "target": "5GB/h" },
         ]))
     }
 

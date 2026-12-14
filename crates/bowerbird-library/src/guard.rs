@@ -619,7 +619,7 @@ mod tests {
                     placement: Vec::new(),
                 })
                 .collect(),
-            max_gone_percent: 10,
+            max_gone: bowerbird_core::Percent::whole(10),
             auto_adopt: true,
             adopted_profile: None,
             adopted_follow: false,

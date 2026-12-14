@@ -75,7 +75,7 @@ mod tests {
             let numbers: Vec<f64> = (profile.levels.iter())
                 .flat_map(|level| {
                     let (min, max) = level.range();
-                    [min, max, level.target_gb_per_hour]
+                    [min, max, level.target_gb()]
                 })
                 .flatten()
                 .collect();
@@ -92,5 +92,82 @@ mod tests {
         }
         let named = sizes_named("of 11 to 28 GB/h, about 22 to 56 GB, near 16 GB/h.");
         assert_eq!(named, (vec![28.0, 11.0, 16.0], vec![56.0, 22.0]));
+    }
+
+    /// Each built-in Profile's Levels as builds before #1213 wrote them, and one person's own.
+    const BEFORE: &[(&str, &str)] = &[
+        (
+            "4k-preferred",
+            "levels:
+  - {resolution: 2160p, min_gb_per_hour: 4, max_gb_per_hour: 45, target_gb_per_hour: 9}
+  - {resolution: 1080p, min_gb_per_hour: 1.8, max_gb_per_hour: 10, target_gb_per_hour: 5}",
+        ),
+        (
+            "4k",
+            "levels:
+  - {resolution: 2160p, min_gb_per_hour: 4, max_gb_per_hour: 45, target_gb_per_hour: 9}",
+        ),
+        (
+            "4k-bluray",
+            "levels:
+  - {resolution: 2160p, min_gb_per_hour: 11, max_gb_per_hour: 28, target_gb_per_hour: 16}",
+        ),
+        (
+            "1080p",
+            "levels:
+  - {resolution: 1080p, min_gb_per_hour: 1.8, max_gb_per_hour: 10, target_gb_per_hour: 5}
+  - {resolution: 720p, min_gb_per_hour: 0.7, max_gb_per_hour: 8, target_gb_per_hour: 2}",
+        ),
+        (
+            "any",
+            "levels:
+  - {resolution: any, min_gb_per_hour: 0, max_gb_per_hour: 200, target_gb_per_hour: 1000}",
+        ),
+        (
+            "own",
+            "tolerance_percent: 12.5
+choose_after_hours: 2.5
+levels:
+  - {resolution: 2160p, min_gb_per_hour: 13.333, max_gb_per_hour: 45.5, target_gb_per_hour: 22.22}
+  - {resolution: 1080p, max_gb_per_hour: 2.123456789}
+  - {resolution: 720p, target_gb_per_hour: 0.9}
+  - {resolution: sd}",
+        ),
+    ];
+
+    /// #1213: a saved Profile from before reads as the very numbers it held, so every file is
+    /// judged as it was; a built-in one reads as its rewritten self.
+    #[test]
+    fn a_profile_saved_before_judges_as_it_did() {
+        use bowerbird_core::Rate;
+
+        let builtin = builtin_profiles();
+        for (id, yaml) in BEFORE {
+            let old: serde_json::Value = serde_saphyr::from_str(yaml).unwrap();
+            let rewritten = bowerbird_core::profile::rewrite_older(&old).expect("rewritten");
+            let profile: Profile = serde_json::from_value(rewritten).unwrap();
+            let number = |level: &serde_json::Value, key: &str| level[key].as_f64();
+            for (level, old) in profile.levels.iter().zip(old["levels"].as_array().unwrap()) {
+                let target = number(old, "target_gb_per_hour");
+                let min = number(old, "min_gb_per_hour").or(target.map(|t| t / 2.0));
+                let max = number(old, "max_gb_per_hour").or(target.map(|t| t * 2.0));
+                assert_eq!(level.range(), (min, max), "{id}");
+                assert_eq!(level.target_gb(), target, "{id}");
+                assert_eq!(
+                    level.min.map(Rate::gb_per_hour),
+                    number(old, "min_gb_per_hour")
+                );
+            }
+            let tolerance = old["tolerance_percent"].as_f64().unwrap_or(10.0);
+            assert_eq!(profile.tolerance().value(), tolerance, "{id}");
+            if let Some(now) = builtin.get(&ProfileId::new(*id)) {
+                assert_eq!(profile.levels, now.levels, "{id}");
+            }
+        }
+        assert_eq!(
+            BEFORE.len(),
+            builtin.len() + 1,
+            "every built-in, and one own"
+        );
     }
 }

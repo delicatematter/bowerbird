@@ -456,7 +456,7 @@ export type Found = {
 export type GoneCounts = {
   /** Media files missing from disk. */
   gone: number;
-  /** The Library's limit when it refused. */
+  /** The Library's limit when it refused, a whole percent. */
   max_gone_percent: number;
   /** Media files recorded in the Media path. */
   recorded: number;
@@ -671,20 +671,20 @@ export type LastScan = {
   unmatched: number;
 };
 
-/** One rung of a Profile. Sizes are GB per hour of running time. */
+/** One rung of a Profile. Sizes are per hour of running time. */
 export type Level = {
   /**
-   * The largest file, in GB per hour of running time.
+   * The largest file, per hour of running time.
    * 
-   * If empty, double `target_gb_per_hour`, or no upper limit if that is empty too.
+   * If empty, double `target`, or no upper limit if that is empty too.
    */
-  max_gb_per_hour?: number | null;
+  max?: Rate | null;
   /**
-   * The smallest file, in GB per hour of running time.
+   * The smallest file, per hour of running time.
    * 
-   * If empty, half of `target_gb_per_hour`, or no lower limit if that is empty too.
+   * If empty, half of `target`, or no lower limit if that is empty too.
    */
-  min_gb_per_hour?: number | null;
+  min?: Rate | null;
   /**
    * The resolution this Level takes.
    * 
@@ -693,12 +693,12 @@ export type Level = {
    */
   resolution: LevelResolution;
   /**
-   * Size to aim for, in GB per hour.
+   * Size to aim for, per hour of running time.
    * 
    * The closer a release is, the better. If empty, the largest in range wins and a file in range
    * is kept.
    */
-  target_gb_per_hour?: number | null;
+  target?: Rate | null;
 };
 
 /** One Level's answer for one release, for `profile_check`. */
@@ -718,20 +718,20 @@ export type LevelCheck = {
  */
 export type LevelResolution = "2160p" | "1080p" | "720p" | "sd" | "any";
 
-/** One rung of a Profile. Sizes are GB per hour of running time. */
+/** One rung of a Profile. Sizes are per hour of running time. */
 export type LevelSummary = {
   /**
-   * The largest file, in GB per hour of running time.
+   * The largest file, per hour of running time.
    * 
-   * If empty, double `target_gb_per_hour`, or no upper limit if that is empty too.
+   * If empty, double `target`, or no upper limit if that is empty too.
    */
-  max_gb_per_hour?: number | null;
+  max?: Rate | null;
   /**
-   * The smallest file, in GB per hour of running time.
+   * The smallest file, per hour of running time.
    * 
-   * If empty, half of `target_gb_per_hour`, or no lower limit if that is empty too.
+   * If empty, half of `target`, or no lower limit if that is empty too.
    */
-  min_gb_per_hour?: number | null;
+  min?: Rate | null;
   /**
    * The resolution this Level takes.
    * 
@@ -740,12 +740,12 @@ export type LevelSummary = {
    */
   resolution: LevelResolution;
   /**
-   * Size to aim for, in GB per hour.
+   * Size to aim for, per hour of running time.
    * 
    * The closer a release is, the better. If empty, the largest in range wins and a file in range
    * is kept.
    */
-  target_gb_per_hour?: number | null;
+  target?: Rate | null;
   two_hours: TwoHours;
 };
 
@@ -1541,6 +1541,8 @@ export type PartUpgrade = {
   part_id: PartId;
 };
 
+export type Percent = string;
+
 /** What became of the files a succeeded Job placed. */
 export type Placed = "held" | "replaced" | "gone";
 
@@ -1585,12 +1587,12 @@ export type Profile = {
    */
   levels: Level[];
   /**
-   * How far off target a file may be, in percent.
+   * How far off target a file may be.
    * 
-   * Measured from `target_gb_per_hour`. A file on target is never replaced by another of the
+   * Measured from a Level's `target`. A file on target is never replaced by another of the
    * same Level. If empty, 10%.
    */
-  tolerance_percent?: number | null;
+  tolerance?: Percent | null;
 };
 
 /** A Profile's id: its Config item's name, or a built-in Profile's. */
@@ -1622,12 +1624,12 @@ export type ProfileInput = {
    */
   levels?: Level[];
   /**
-   * How far off target a file may be, in percent.
+   * How far off target a file may be.
    * 
-   * Measured from `target_gb_per_hour`. A file on target is never replaced by another of the
+   * Measured from a Level's `target`. A file on target is never replaced by another of the
    * same Level. If empty, 10%.
    */
-  tolerance_percent?: number | null;
+  tolerance?: Percent | null;
 };
 
 /** A source profile and the Profile its items take, as `import_check` shows it. */
@@ -1656,7 +1658,7 @@ export type ProfileSummary = {
   levels: LevelSummary[];
   origin: ProfileOrigin;
   /** With the default filled in. */
-  tolerance_percent: number;
+  tolerance: Percent;
 };
 
 /**
@@ -1712,6 +1714,8 @@ export type QuotaToday = {
   /** Calls made today. */
   used: number;
 };
+
+export type Rate = string;
 
 /** How often one service may be called. 0 in any field counts as 1. */
 export type RateLimit = {
@@ -2221,7 +2225,7 @@ export type SeedingWhen = "any" | "all";
 export type Selection = AllWord | Chosen;
 
 /** What a Field holds, and so which input edits it. */
-export type Shape = "text" | "integer" | "number" | "switch" | "span" | "choice" | "secret" | "profile" | "media_path" | "list" | "map" | "group" | "any";
+export type Shape = "text" | "integer" | "number" | "switch" | "span" | "rate" | "percent" | "choice" | "secret" | "profile" | "media_path" | "list" | "map" | "group" | "any";
 
 /** Which Metadata source serves shows. */
 export type ShowSource = "tmdb" | "skyhook";
@@ -4335,7 +4339,7 @@ export type LibraryScanInput = {
    */
   auto_adopt?: boolean | null;
   /**
-   * Mark files gone even when more are missing than `max_gone_percent`, or a Media path is
+   * Mark files gone even when more are missing than `max_gone`, or a Media path is
    * empty. Check the Media paths are mounted first.
    */
   confirm_gone?: boolean;

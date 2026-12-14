@@ -39,7 +39,7 @@ fn profiles() -> Profiles {
         },
         "up": {
             "levels": [
-                { "resolution": "1080p", "target_gb_per_hour": 4 },
+                { "resolution": "1080p", "target": "4GB/h" },
                 { "resolution": "720p" },
             ],
             "choose_after": "0s",

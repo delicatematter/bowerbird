@@ -1,0 +1,346 @@
+//! A size as people write it, `700MB`, `40GB`, `1.5TB`, in powers of 1,000 as the pages show
+//! sizes; a Rate is a size per hour of running time, `1.8GB/h`; a Percent is `10%`.
+
+use std::borrow::Cow;
+use std::fmt;
+use std::str::FromStr;
+
+use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+/// Largest first, so a size is written in the largest unit it fills.
+const UNITS: [(&str, u32); 5] = [("TB", 12), ("GB", 9), ("MB", 6), ("KB", 3), ("B", 0)];
+
+/// A whole number of bytes. Written in the largest unit it fills, so `1500GB` reads back
+/// `1.5TB`; nothing finer than a byte. Only a Rate holds one, so it has no serde.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Size {
+    bytes: u64,
+}
+
+impl Size {
+    pub const EXPECTS: &'static str = "a size, like 700MB, 40GB or 1.5TB";
+
+    pub const fn from_bytes(bytes: u64) -> Self {
+        Self { bytes }
+    }
+
+    pub const fn bytes(self) -> u64 {
+        self.bytes
+    }
+}
+
+impl fmt::Display for Size {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if self.bytes == 0 {
+            return f.write_str("0GB");
+        }
+        let (unit, power) = UNITS
+            .into_iter()
+            .find(|(_, power)| self.bytes >= 10u64.pow(*power))
+            .unwrap_or(("B", 0));
+        let scale = 10u64.pow(power);
+        let whole = self.bytes / scale;
+        let rest = self.bytes % scale;
+        if rest == 0 {
+            return write!(f, "{whole}{unit}");
+        }
+        let width = power as usize;
+        let fraction = format!("{rest:0width$}");
+        write!(f, "{whole}.{}{unit}", fraction.trim_end_matches('0'))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("{}", Size::EXPECTS)]
+pub struct NotASize;
+
+impl FromStr for Size {
+    type Err = NotASize;
+
+    fn from_str(text: &str) -> Result<Self, NotASize> {
+        let (number, power) = UNITS
+            .into_iter()
+            .find_map(|(unit, power)| Some((text.strip_suffix(unit)?, power)))
+            .ok_or(NotASize)?;
+        let (whole, fraction) = number.split_once('.').unwrap_or((number, ""));
+        let digits = |part: &str| part.bytes().all(|b| b.is_ascii_digit());
+        if whole.is_empty() || !digits(whole) || !digits(fraction) {
+            return Err(NotASize);
+        }
+        if number.ends_with('.') {
+            return Err(NotASize);
+        }
+        let fraction = fraction.trim_end_matches('0');
+        // A digit past the unit's last one is a part of a byte.
+        let Some(pad) = (power as usize).checked_sub(fraction.len()) else {
+            return Err(NotASize);
+        };
+        let scale = 10u64.pow(power);
+        let fraction: u64 = if fraction.is_empty() {
+            0
+        } else {
+            let parsed: u64 = fraction.parse().map_err(|_| NotASize)?;
+            parsed * 10u64.pow(u32::try_from(pad).map_err(|_| NotASize)?)
+        };
+        let whole: u64 = whole.parse().map_err(|_| NotASize)?;
+        let bytes = whole
+            .checked_mul(scale)
+            .and_then(|bytes| bytes.checked_add(fraction))
+            .ok_or(NotASize)?;
+        Ok(Self { bytes })
+    }
+}
+
+/// A Size per hour of running time: how a Level measures a file whatever its length.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Rate {
+    per_hour: Size,
+}
+
+impl Rate {
+    pub const EXPECTS: &'static str = "a size per hour, like 1.8GB/h";
+    const SUFFIX: &'static str = "/h";
+
+    pub const fn per_hour(size: Size) -> Self {
+        Self { per_hour: size }
+    }
+
+    /// For a Level's arithmetic, which is in GB per hour.
+    #[allow(clippy::cast_precision_loss, reason = "exact to 2^53 bytes, 9 PB")]
+    pub fn gb_per_hour(self) -> f64 {
+        self.per_hour.bytes() as f64 / 1e9
+    }
+
+    /// The Rate nearest `gb`, to the byte: for a number an older build stored. `None` for one
+    /// that is not finite and 0 or more.
+    pub fn from_gb_per_hour(gb: f64) -> Option<Self> {
+        if !gb.is_finite() || gb < 0.0 {
+            return None;
+        }
+        #[allow(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "finite and 0 or more; `as` saturates"
+        )]
+        let bytes = (gb * 1e9).round() as u64;
+        Some(Self::per_hour(Size::from_bytes(bytes)))
+    }
+}
+
+impl fmt::Display for Rate {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}{}", self.per_hour, Self::SUFFIX)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("{}", Rate::EXPECTS)]
+pub struct NotARate;
+
+impl FromStr for Rate {
+    type Err = NotARate;
+
+    fn from_str(text: &str) -> Result<Self, NotARate> {
+        let size = text.strip_suffix(Self::SUFFIX).ok_or(NotARate)?;
+        Ok(Self::per_hour(size.parse().map_err(|_| NotARate)?))
+    }
+}
+
+/// A number with `%`: `10%`, `12.5%`. Never negative.
+#[derive(Debug, Clone, Copy, PartialEq, PartialOrd)]
+pub struct Percent(f64);
+
+impl Percent {
+    pub const EXPECTS: &'static str = "a percentage, like 10%";
+
+    /// `None` for one that is not finite and 0 or more.
+    pub fn new(value: f64) -> Option<Self> {
+        (value.is_finite() && value >= 0.0).then_some(Self(value))
+    }
+
+    pub const fn whole(value: u8) -> Self {
+        Self(value as f64)
+    }
+
+    pub fn value(self) -> f64 {
+        self.0
+    }
+
+    /// The whole number it is, when it is one from 0 to 100.
+    pub fn whole_to_100(self) -> Option<u8> {
+        #[allow(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "checked whole and 0 to 100"
+        )]
+        (self.0.fract() == 0.0 && self.0 <= 100.0).then_some(self.0 as u8)
+    }
+}
+
+impl fmt::Display for Percent {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}%", self.0)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("{}", Percent::EXPECTS)]
+pub struct NotAPercent;
+
+impl FromStr for Percent {
+    type Err = NotAPercent;
+
+    fn from_str(text: &str) -> Result<Self, NotAPercent> {
+        let number = text.strip_suffix('%').ok_or(NotAPercent)?;
+        let (whole, fraction) = number.split_once('.').unwrap_or((number, "0"));
+        let digits = |part: &str| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit());
+        if !digits(whole) || !digits(fraction) {
+            return Err(NotAPercent);
+        }
+        number.parse().ok().and_then(Self::new).ok_or(NotAPercent)
+    }
+}
+
+/// Serde and a JSON Schema for a type written as text: Settings and Config find its Fields by
+/// the schema's name, and a bare number is refused in its own words.
+macro_rules! written {
+    ($type:ident, $pattern:literal) => {
+        impl Serialize for $type {
+            fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+                serializer.collect_str(self)
+            }
+        }
+
+        impl<'de> Deserialize<'de> for $type {
+            fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+                struct Visitor;
+
+                impl serde::de::Visitor<'_> for Visitor {
+                    type Value = $type;
+
+                    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                        f.write_str($type::EXPECTS)
+                    }
+
+                    fn visit_str<E: serde::de::Error>(self, text: &str) -> Result<$type, E> {
+                        text.parse().map_err(E::custom)
+                    }
+                }
+
+                deserializer.deserialize_str(Visitor)
+            }
+        }
+
+        impl JsonSchema for $type {
+            fn schema_name() -> Cow<'static, str> {
+                stringify!($type).into()
+            }
+
+            fn json_schema(_: &mut SchemaGenerator) -> Schema {
+                json_schema!({"type": "string", "pattern": $pattern})
+            }
+        }
+    };
+}
+
+written!(Rate, r"^[0-9]+(\.[0-9]+)?(TB|GB|MB|KB|B)/h$");
+written!(Percent, r"^[0-9]+(\.[0-9]+)?%$");
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn size(text: &str) -> Size {
+        text.parse().unwrap()
+    }
+
+    #[test]
+    fn sizes_read_back_in_the_largest_unit_they_fill() {
+        for text in [
+            "700MB",
+            "40GB",
+            "1.5TB",
+            "1.8GB",
+            "0GB",
+            "512B",
+            "2.222222222GB",
+        ] {
+            assert_eq!(size(text).to_string(), text);
+        }
+        assert_eq!(size("1.5TB").bytes(), 1_500_000_000_000);
+        assert_eq!(size("1500GB").to_string(), "1.5TB");
+        assert_eq!(size("0.7GB").to_string(), "700MB");
+        assert_eq!(size("1.50GB").to_string(), "1.5GB");
+        assert_eq!(size("0B"), size("0TB"));
+    }
+
+    #[test]
+    fn a_size_refuses_what_is_not_a_number_and_a_unit() {
+        for wrong in [
+            "",
+            "40",
+            "GB",
+            "40 GB",
+            "40gb",
+            "40GiB",
+            "-1GB",
+            "+1GB",
+            ".5GB",
+            "5.GB",
+            "1.5.0GB",
+            "1e3GB",
+            "0.5B",
+            "1.0000000001GB",
+            "99999999TB",
+            " 40GB",
+        ] {
+            assert_eq!(wrong.parse::<Size>(), Err(NotASize), "{wrong:?}");
+        }
+    }
+
+    #[test]
+    fn a_rate_is_a_size_per_hour() {
+        let rate: Rate = "1.8GB/h".parse().unwrap();
+        assert_eq!(rate.to_string(), "1.8GB/h");
+        assert_eq!(rate.gb_per_hour(), 1.8);
+        assert_eq!(serde_json::to_value(rate).unwrap(), "1.8GB/h");
+        for wrong in ["1.8GB", "1.8GB/m", "1.8/h", "1.8GB/hour", "1.8"] {
+            assert_eq!(wrong.parse::<Rate>(), Err(NotARate), "{wrong:?}");
+        }
+        let bare = serde_json::from_str::<Rate>("1.8").unwrap_err().to_string();
+        assert!(bare.contains(Rate::EXPECTS), "a bare number: {bare}");
+    }
+
+    /// An older build's numbers come back as the same f64, so a Level judges as it did.
+    #[test]
+    fn a_stored_number_of_gb_per_hour_reads_back_as_the_same_number() {
+        for gb in [
+            0.0, 0.7, 0.9, 1.5, 1.8, 2.22, 2.5, 4.0, 13.333, 45.0, 200.0, 1000.0,
+        ] {
+            let rate = Rate::from_gb_per_hour(gb).unwrap();
+            assert_eq!(rate.gb_per_hour(), gb, "{rate}");
+            assert_eq!(rate.to_string().parse::<Rate>().unwrap(), rate);
+        }
+        assert_eq!(Rate::from_gb_per_hour(0.7).unwrap().to_string(), "700MB/h");
+        assert_eq!(Rate::from_gb_per_hour(1000.0).unwrap().to_string(), "1TB/h");
+        assert_eq!(Rate::from_gb_per_hour(-1.0), None);
+        assert_eq!(Rate::from_gb_per_hour(f64::NAN), None);
+    }
+
+    #[test]
+    fn a_percent_is_a_number_with_a_percent_sign() {
+        for text in ["10%", "12.5%", "0%", "100%"] {
+            let percent: Percent = text.parse().unwrap();
+            assert_eq!(percent.to_string(), text);
+        }
+        assert_eq!("10%".parse::<Percent>().unwrap().value(), 10.0);
+        assert_eq!("10.0%".parse::<Percent>().unwrap().to_string(), "10%");
+        for wrong in ["10", "%", "-1%", "1e2%", ".5%", "5.%", "10 %", "ten%"] {
+            assert_eq!(wrong.parse::<Percent>(), Err(NotAPercent), "{wrong:?}");
+        }
+        assert_eq!(Percent::whole(20).whole_to_100(), Some(20));
+        assert_eq!("12.5%".parse::<Percent>().unwrap().whole_to_100(), None);
+        assert_eq!("101%".parse::<Percent>().unwrap().whole_to_100(), None);
+    }
+}

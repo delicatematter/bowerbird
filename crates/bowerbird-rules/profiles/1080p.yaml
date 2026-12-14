@@ -1,4 +1,4 @@
 description: Takes 1080p near 5 GB/h, and 720p near 2 GB/h until 1080p is out. A 1080p release replaces a 720p file.
 levels:
-  - {resolution: 1080p, min_gb_per_hour: 1.8, max_gb_per_hour: 10, target_gb_per_hour: 5}
-  - {resolution: 720p, min_gb_per_hour: 0.7, max_gb_per_hour: 8, target_gb_per_hour: 2}
+  - {resolution: 1080p, min: 1.8GB/h, max: 10GB/h, target: 5GB/h}
+  - {resolution: 720p, min: 700MB/h, max: 8GB/h, target: 2GB/h}

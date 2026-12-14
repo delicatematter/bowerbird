@@ -732,6 +732,17 @@ async fn a_newer_build_reads_every_kept_row() {
         ],
         "Config items; the old build's webhook_sinks/hook.yaml is dropped at load (#915)"
     );
+    let profile = config["kinds"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|kind| kind["kind"] == "profile")
+        .unwrap();
+    assert_eq!(
+        profile["items"][0]["item"]["levels"],
+        json!([{"resolution": "1080p", "min": "2.5GB/h", "max": "10GB/h", "target": "5GB/h"}]),
+        "a Profile written with min_gb_per_hour and the like (#1213)"
+    );
 
     // Its one saved setting, `downloads.give_up_after_minutes`, went with #1055: the file
     // still starts, and the settings that replaced it read their defaults.

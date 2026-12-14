@@ -499,6 +499,31 @@ export function spanSeconds(text: string): number | null {
   return parts.reduce((sum, part, index) => sum + part * SPAN_UNITS[index], 0);
 }
 
+const SIZE = /^(\d+)(?:\.(\d+))?(TB|GB|MB|KB|B)$/;
+const SIZE_POWERS: Record<string, number> = { TB: 12, GB: 9, MB: 6, KB: 3, B: 0 };
+
+/** A Size's bytes, as `Size` reads it: `700MB`, `1.5TB`, powers of 1,000, never part of a byte; null when it does not parse. */
+export function sizeBytes(text: string): number | null {
+  const match = SIZE.exec(text);
+  if (!match) return null;
+  const power = SIZE_POWERS[match[3]];
+  const fraction = (match[2] ?? "").replace(/0+$/, "");
+  if (fraction.length > power) return null;
+  const bytes = Number(match[1]) * 10 ** power + Number(fraction.padEnd(power, "0") || 0);
+  // The server holds it in a u64.
+  return bytes < 2 ** 64 ? bytes : null;
+}
+
+/** A Rate's bytes per hour, as `Rate` reads it: a Size and `/h`; null when it does not parse. */
+export function rateBytes(text: string): number | null {
+  return text.endsWith("/h") ? sizeBytes(text.slice(0, -2)) : null;
+}
+
+/** A Percent's number, as `Percent` reads it: `10%`, `12.5%`; null when it does not parse. */
+export function percentValue(text: string): number | null {
+  return /^\d+(\.\d+)?%$/.test(text) ? Number(text.slice(0, -1)) : null;
+}
+
 /** What a field that takes a Span says to text it refuses: the server's `Span::EXPECTS`. */
 export function spanError(text: string): string | undefined {
   return spanSeconds(text) === null ? "A length of time, like 1w2d, 6h or 90s" : undefined;

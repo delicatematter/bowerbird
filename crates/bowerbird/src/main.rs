@@ -145,12 +145,19 @@ fn app(
     )? {
         tracing::info!("library.yaml: holds and default_media_path rewritten as placement rules");
     }
+    if bowerbird_config::rewrite_before_load::<bowerbird_core::Library>(
+        &config_dir,
+        bowerbird_core::Library::ID,
+        bowerbird_core::library::rewrite_max_gone_percent,
+    )? {
+        tracing::info!("library.yaml: max_gone_percent rewritten as max_gone");
+    }
     let profiles = bowerbird_config::rewrite_each_before_load::<bowerbird_core::Profile>(
         &config_dir,
-        bowerbird_core::profile::rewrite_choose_after_hours,
+        bowerbird_core::profile::rewrite_older,
     )?;
     if !profiles.is_empty() {
-        tracing::info!(?profiles, "choose_after_hours rewritten as choose_after");
+        tracing::info!(?profiles, "Profiles rewritten: their keys name no unit");
     }
     // A crate with a Config kind claims it here and hands the receiver to whatever uses it.
     let mut config =

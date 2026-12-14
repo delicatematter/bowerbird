@@ -1,5 +1,5 @@
 use bowerbird_core::config::entry_field;
-use bowerbird_core::{Span, ValidationError};
+use bowerbird_core::{Percent, Rate, Span, ValidationError};
 use bowerbird_secrets::SecretName;
 use schemars::JsonSchema;
 use serde::Serialize;
@@ -14,6 +14,10 @@ bowerbird_core::text_enum! {
         Switch = "switch",
         /// A length of time, like `1w2d`, `6h` or `90s`.
         Span = "span",
+        /// A size per hour of running time, like `1.8GB/h`.
+        Rate = "rate",
+        /// A number with `%`, like `10%`.
+        Percent = "percent",
         /// One of `choices`.
         Choice = "choice",
         /// A Secret's name; never its value.
@@ -92,6 +96,8 @@ impl Field {
             Shape::Number => range("a number"),
             Shape::Switch => "on or off".to_owned(),
             Shape::Span => Span::EXPECTS.to_owned(),
+            Shape::Rate => Rate::EXPECTS.to_owned(),
+            Shape::Percent => Percent::EXPECTS.to_owned(),
             Shape::Choice if self.choices.is_empty() => "nothing".to_owned(),
             Shape::Choice => format!("one of {}", self.choices.join(", ")),
             Shape::Secret => "a Secret's name".to_owned(),
@@ -133,6 +139,12 @@ impl Field {
             Shape::Span => value
                 .as_str()
                 .is_some_and(|text| text.parse::<Span>().is_ok()),
+            Shape::Rate => value
+                .as_str()
+                .is_some_and(|text| text.parse::<Rate>().is_ok()),
+            Shape::Percent => value
+                .as_str()
+                .is_some_and(|text| text.parse::<Percent>().is_ok()),
             Shape::Choice => value
                 .as_str()
                 .is_some_and(|text| self.choices.iter().any(|choice| choice == text)),
@@ -477,8 +489,14 @@ impl Walker<'_> {
             field.shape = Shape::MediaPath;
             return field;
         }
-        if name == Some("Span") {
-            field.shape = Shape::Span;
+        let written = match name {
+            Some("Span") => Some(Shape::Span),
+            Some("Rate") => Some(Shape::Rate),
+            Some("Percent") => Some(Shape::Percent),
+            _ => None,
+        };
+        if let Some(shape) = written {
+            field.shape = shape;
             return field;
         }
         let mut types: Vec<&str> = match schema.get("type") {
@@ -647,15 +665,7 @@ mod tests {
             .into_iter()
             .map(|field| field.key)
             .collect();
-        assert_eq!(
-            keys,
-            [
-                "resolution",
-                "min_gb_per_hour",
-                "max_gb_per_hour",
-                "target_gb_per_hour"
-            ]
-        );
+        assert_eq!(keys, ["resolution", "min", "max", "target"]);
     }
 
     #[test]
@@ -695,7 +705,7 @@ mod tests {
     }
 
     #[test]
-    fn a_span_field_refuses_a_number_in_the_spans_words() {
+    fn a_written_field_refuses_a_number_in_its_words() {
         let schema = schemars::schema_for!(bowerbird_core::Profile).to_value();
         let definitions = schema["$defs"].as_object().cloned().unwrap_or_default();
         let fields = fields_of(&schema, &definitions, "", None);
@@ -709,5 +719,16 @@ mod tests {
         assert_eq!(errors(json!({"choose_after": 2})), refused);
         assert_eq!(errors(json!({"choose_after": "2 hours"})), refused);
         assert_eq!(errors(json!({"choose_after": "2h"})), []);
+        assert_eq!(
+            errors(json!({"tolerance": 10, "levels": [{"resolution": "any", "min": "2GB"}]})),
+            [
+                ("levels.0.min".to_owned(), Rate::EXPECTS.to_owned()),
+                ("tolerance".to_owned(), Percent::EXPECTS.to_owned()),
+            ]
+        );
+        assert_eq!(
+            errors(json!({"tolerance": "10%", "levels": [{"resolution": "any", "min": "2GB/h"}]})),
+            []
+        );
     }
 }

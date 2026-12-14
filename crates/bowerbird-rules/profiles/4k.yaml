@@ -1,4 +1,4 @@
 # One Level, the same as 4k-preferred's 2160p Level, sized there (#329); #1078 asked for it apart.
 description: Takes only 4K, on target near 9 GB/h (a web release; a remux up to 45 GB/h if that is all there is).
 levels:
-  - {resolution: 2160p, min_gb_per_hour: 4, max_gb_per_hour: 45, target_gb_per_hour: 9}
+  - {resolution: 2160p, min: 4GB/h, max: 45GB/h, target: 9GB/h}

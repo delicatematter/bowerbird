@@ -7,19 +7,19 @@ A Profile is a short list of levels, best first, each a resolution with a size r
 ```yaml
 4k:
   choose_after: 1h
-  tolerance_percent: 10
+  tolerance: 10%
   levels:                             # first is best
-    - {resolution: 2160p, min_gb_per_hour: 10, max_gb_per_hour: 30, target_gb_per_hour: 20}
-    - {resolution: 1080p, min_gb_per_hour: 2.5, max_gb_per_hour: 10, target_gb_per_hour: 5}
+    - {resolution: 2160p, min: 10GB/h, max: 30GB/h, target: 20GB/h}
+    - {resolution: 1080p, min: 2.5GB/h, max: 10GB/h, target: 5GB/h}
 ```
 
 ## The rule
 
 1. A release **meets** a level when it has that resolution and its size is between that level's min and max. A release that meets none is not taken, however long nothing else appears.
-2. A release or file is **on target** when its size is within `tolerance_percent` of `target_gb_per_hour`. Everything on target counts as equally good.
+2. A release or file is **on target** when its size is within `tolerance` of `target`. Everything on target counts as equally good.
 3. A release is **better** than what is held when it meets a higher level, or meets the same level and is on target while the held file is not. A file on target is never replaced within its level.
 4. When a better release first appears, Bowerbird does not take it at once. It collects what else appears and chooses `choose_after` later, counted from when that release was published.
-5. It takes the highest level on offer; within it, on target first, then closest to `target_gb_per_hour`.
+5. It takes the highest level on offer; within it, on target first, then closest to `target`.
 6. A file held is **measured** over its own running time when its container gives one, a placed one at the resolution Verify read. A placed file that measures below the level its release claimed, or no better than the file it would replace, is refused for that Part, and its release is never taken again. A release to replace a held file is judged over that file's running time.
 
 At equal distance, or in a level with no target, the larger wins.
@@ -36,7 +36,7 @@ flowchart TD
 
 ## Examples
 
-Each row is a test in `crates/bowerbird-engine/tests/choosing.rs`, through the Feed and through a search. Level `{resolution: 2160p, min_gb_per_hour: 10, max_gb_per_hour: 30, target_gb_per_hour: 20}`, tolerance 10 %, a two-hour film: 20 to 60 GB meets it, the target is 40 GB, and 36 to 44 GB is on target. For a three-hour film the same level means 30 to 90 GB, target 60.
+Each row is a test in `crates/bowerbird-engine/tests/choosing.rs`, through the Feed and through a search. Level `{resolution: 2160p, min: 10GB/h, max: 30GB/h, target: 20GB/h}`, tolerance 10 %, a two-hour film: 20 to 60 GB meets it, the target is 40 GB, and 36 to 44 GB is on target. For a three-hour film the same level means 30 to 90 GB, target 60.
 
 | On offer when it chooses, or held | Taken | Why |
 |---|---|---|
@@ -59,8 +59,8 @@ Without a target, the same level is 20 to 60 GB:
 Two levels may share a resolution. Wanting the disc copy but taking the web copy meanwhile:
 
 ```yaml
-    - {resolution: 2160p, min_gb_per_hour: 20, max_gb_per_hour: 45, target_gb_per_hour: 30}   # remux-sized
-    - {resolution: 2160p, min_gb_per_hour: 6, max_gb_per_hour: 15, target_gb_per_hour: 9}     # web-sized, until the disc is out
+    - {resolution: 2160p, min: 20GB/h, max: 45GB/h, target: 30GB/h}   # remux-sized
+    - {resolution: 2160p, min: 6GB/h, max: 15GB/h, target: 9GB/h}     # web-sized, until the disc is out
 ```
 
 ## Fields
@@ -68,13 +68,13 @@ Two levels may share a resolution. Wanting the disc copy but taking the web copy
 | Field | On | Meaning | When left out |
 |---|---|---|---|
 | `resolution` | level | `2160p`, `1080p`, `720p`, `sd`, or `any` | required |
-| `min_gb_per_hour`, `max_gb_per_hour` | level | the sizes that meet it | half and double of `target_gb_per_hour`; no limit when that is also left out |
-| `target_gb_per_hour` | level | the sweet spot | the largest in range wins; a file in range is kept |
+| `min`, `max` | level | the sizes per hour that meet it | half and double of `target`; no limit when that is also left out |
+| `target` | level | the sweet spot | the largest in range wins; a file in range is kept |
 | `levels` | Profile | the levels, first is best | |
 | `choose_after` | Profile | how long to collect before choosing; `0s` takes the first release that meets a level | `1h` |
-| `tolerance_percent` | Profile | how far from `target_gb_per_hour` still counts as on target | 10 |
+| `tolerance` | Profile | how far from `target` still counts as on target | `10%` |
 
-Plain YAML; a size names its unit in the key until #1213, a length of time is a Span (settings.md). A season pack is measured against the running time of the episodes it holds. The UI shows the per-hour numbers and what they come to for the title in hand.
+Plain YAML; a size per hour is a Rate (`1.8GB/h`), a share a Percent and a length of time a Span (settings.md). A season pack is measured against the running time of the episodes it holds. The UI shows the per-hour numbers and what they come to for the title in hand.
 
 ## Why
 

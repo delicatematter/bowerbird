@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 use crate::config::{ConfigKind, ValidationError};
 use crate::id::ProfileId;
 use crate::parsed_release::{Resolution, Source};
+use crate::size::{Percent, Rate};
 use crate::span::Span;
 use crate::text_enum;
 
@@ -29,42 +30,42 @@ pub struct Profile {
     /// empty, 1h.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub choose_after: Option<Span>,
-    /// How far off target a file may be, in percent.
+    /// How far off target a file may be.
     ///
-    /// Measured from `target_gb_per_hour`. A file on target is never replaced by another of the
+    /// Measured from a Level's `target`. A file on target is never replaced by another of the
     /// same Level. If empty, 10%.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tolerance_percent: Option<f64>,
+    pub tolerance: Option<Percent>,
 }
 
-/// One rung of a Profile. Sizes are GB per hour of running time.
+/// One rung of a Profile. Sizes are per hour of running time.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 // The editor's columns in the order a Level is read out ("1080p 2.5 to 10 GB/h, target 5"),
 // not the schema's alphabetical one.
-#[schemars(extend("x-order" = ["resolution", "min_gb_per_hour", "max_gb_per_hour", "target_gb_per_hour"]))]
+#[schemars(extend("x-order" = ["resolution", "min", "max", "target"]))]
 pub struct Level {
     /// The resolution this Level takes.
     ///
     /// SD covers 480p, 576p and DVDs of unknown resolution. Any takes every resolution, unknown
     /// included.
     pub resolution: LevelResolution,
-    /// The smallest file, in GB per hour of running time.
+    /// The smallest file, per hour of running time.
     ///
-    /// If empty, half of `target_gb_per_hour`, or no lower limit if that is empty too.
+    /// If empty, half of `target`, or no lower limit if that is empty too.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub min_gb_per_hour: Option<f64>,
-    /// The largest file, in GB per hour of running time.
+    pub min: Option<Rate>,
+    /// The largest file, per hour of running time.
     ///
-    /// If empty, double `target_gb_per_hour`, or no upper limit if that is empty too.
+    /// If empty, double `target`, or no upper limit if that is empty too.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub max_gb_per_hour: Option<f64>,
-    /// Size to aim for, in GB per hour.
+    pub max: Option<Rate>,
+    /// Size to aim for, per hour of running time.
     ///
     /// The closer a release is, the better. If empty, the largest in range wins and a file in range
     /// is kept.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub target_gb_per_hour: Option<f64>,
+    pub target: Option<Rate>,
 }
 
 text_enum! {
@@ -96,14 +97,16 @@ impl LevelResolution {
 }
 
 impl Level {
+    /// The target in GB per hour.
+    pub fn target_gb(&self) -> Option<f64> {
+        self.target.map(Rate::gb_per_hour)
+    }
+
     /// The range in GB per hour, each end `None` for no limit.
     pub fn range(&self) -> (Option<f64>, Option<f64>) {
-        let min = self
-            .min_gb_per_hour
-            .or(self.target_gb_per_hour.map(|t| t / 2.0));
-        let max = self
-            .max_gb_per_hour
-            .or(self.target_gb_per_hour.map(|t| t * 2.0));
+        let target = self.target_gb();
+        let min = self.min.map(Rate::gb_per_hour).or(target.map(|t| t / 2.0));
+        let max = self.max.map(Rate::gb_per_hour).or(target.map(|t| t * 2.0));
         (min, max)
     }
 
@@ -111,13 +114,12 @@ impl Level {
     /// either way the largest in range wins.
     pub fn takes_largest(&self) -> bool {
         let (_, max) = self.range();
-        self.target_gb_per_hour
-            .is_none_or(|t| max.is_some_and(|m| t > m))
+        self.target_gb().is_none_or(|t| max.is_some_and(|m| t > m))
     }
 
     /// False without a target, or when no size in range is within `tolerance_percent` of it.
     pub fn can_be_on_target(&self, tolerance_percent: f64) -> bool {
-        let Some(target) = self.target_gb_per_hour else {
+        let Some(target) = self.target_gb() else {
             return false;
         };
         let (min, max) = self.range();
@@ -128,40 +130,67 @@ impl Level {
 
 impl Profile {
     pub const DEFAULT_CHOOSE_AFTER: Span = Span::hours(1);
-    pub const DEFAULT_TOLERANCE_PERCENT: f64 = 10.0;
+    pub const DEFAULT_TOLERANCE: Percent = Percent::whole(10);
 
     pub fn choose_after(&self) -> Span {
         self.choose_after.unwrap_or(Self::DEFAULT_CHOOSE_AFTER)
     }
 
-    pub fn tolerance_percent(&self) -> f64 {
-        self.tolerance_percent
-            .unwrap_or(Self::DEFAULT_TOLERANCE_PERCENT)
+    pub fn tolerance(&self) -> Percent {
+        self.tolerance.unwrap_or(Self::DEFAULT_TOLERANCE)
     }
 }
 
-/// A Profile item as builds before #1212 wrote it, `choose_after_hours: 2.5`, in the shape this
-/// one reads: `choose_after: 2h30m`. `None` for any other item, and for a value that is not
-/// a number of hours 0 or more, which Config then refuses by its key.
-pub fn rewrite_choose_after_hours(item: &serde_json::Value) -> Option<serde_json::Value> {
-    let hours = item.get("choose_after_hours")?.as_f64()?;
-    if !hours.is_finite() || hours < 0.0 {
-        return None;
-    }
-    #[allow(
-        clippy::cast_possible_truncation,
-        clippy::cast_sign_loss,
-        reason = "finite and 0 or more; `as` saturates"
-    )]
-    let seconds = (hours * 3600.0).round() as u64;
+/// A Profile item as older builds wrote it, in the shape this one reads: #1212's
+/// `choose_after_hours: 2.5` as `choose_after: 2h30m`, #1213's `tolerance_percent: 10` as
+/// `tolerance: 10%` and a Level's `min_gb_per_hour: 1.8` (and `max_`, `target_`) as
+/// `min: 1.8GB/h`, to the byte, so it judges as it did. `None` when it has no old key, or one
+/// whose value is not a number 0 or more, which Config then refuses by its key.
+pub fn rewrite_older(item: &serde_json::Value) -> Option<serde_json::Value> {
     let mut item = item.clone();
     let map = item.as_object_mut()?;
-    map.remove("choose_after_hours");
-    map.insert(
-        "choose_after".to_owned(),
-        Span::from_seconds(seconds).to_string().into(),
-    );
-    Some(item)
+    let mut rewrote = false;
+    if let Some(hours) = map.remove("choose_after_hours") {
+        let hours = hours.as_f64().filter(|h| h.is_finite() && *h >= 0.0)?;
+        #[allow(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "finite and 0 or more; `as` saturates"
+        )]
+        let seconds = (hours * 3600.0).round() as u64;
+        map.insert(
+            "choose_after".to_owned(),
+            Span::from_seconds(seconds).to_string().into(),
+        );
+        rewrote = true;
+    }
+    if let Some(percent) = map.remove("tolerance_percent") {
+        let percent = percent.as_f64().and_then(Percent::new)?;
+        map.insert("tolerance".to_owned(), percent.to_string().into());
+        rewrote = true;
+    }
+    for level in map
+        .get_mut("levels")
+        .and_then(serde_json::Value::as_array_mut)
+        .into_iter()
+        .flatten()
+    {
+        let Some(level) = level.as_object_mut() else {
+            continue;
+        };
+        for (old, new) in [
+            ("min_gb_per_hour", "min"),
+            ("max_gb_per_hour", "max"),
+            ("target_gb_per_hour", "target"),
+        ] {
+            if let Some(gb) = level.remove(old) {
+                let rate = gb.as_f64().and_then(Rate::from_gb_per_hour)?;
+                level.insert(new.to_owned(), rate.to_string().into());
+                rewrote = true;
+            }
+        }
+    }
+    rewrote.then_some(item)
 }
 
 impl ConfigKind for Profile {
@@ -177,32 +206,8 @@ impl ConfigKind for Profile {
                 "must list at least one Level",
             ));
         }
-        let mut number = |field: String, value: Option<f64>| {
-            if value.is_some_and(|v| !v.is_finite() || v < 0.0) {
-                errors.push(ValidationError::new(field, "must be a number, 0 or more"));
-                false
-            } else {
-                true
-            }
-        };
-        let mut sane = number("tolerance_percent".into(), self.tolerance_percent);
-        for (index, level) in self.levels.iter().enumerate() {
-            for (name, value) in [
-                ("min_gb_per_hour", level.min_gb_per_hour),
-                ("max_gb_per_hour", level.max_gb_per_hour),
-                ("target_gb_per_hour", level.target_gb_per_hour),
-            ] {
-                sane &= number(format!("levels.{index}.{name}"), value);
-            }
-        }
-        if !sane {
-            return errors;
-        }
-        if self.tolerance_percent.is_some_and(|t| t >= 100.0) {
-            errors.push(ValidationError::new(
-                "tolerance_percent",
-                "must be under 100",
-            ));
+        if self.tolerance.is_some_and(|t| t.value() >= 100.0) {
+            errors.push(ValidationError::new("tolerance", "must be under 100%"));
         }
         for (index, level) in self.levels.iter().enumerate() {
             let (min, max) = level.range();
@@ -211,7 +216,7 @@ impl ConfigKind for Profile {
             {
                 errors.push(ValidationError::new(
                     format!("levels.{index}"),
-                    "min_gb_per_hour is over max_gb_per_hour",
+                    "min is over max",
                 ));
             }
         }
@@ -235,25 +240,18 @@ mod tests {
         assert_eq!(fields(json!({ "levels": [] })), ["levels"]);
         assert_eq!(
             fields(json!({ "levels": [
-                { "resolution": "2160p", "min_gb_per_hour": 10, "max_gb_per_hour": 30 },
-                { "resolution": "1080p", "min_gb_per_hour": 10, "max_gb_per_hour": 3 },
-                { "resolution": "720p", "max_gb_per_hour": 3, "target_gb_per_hour": 4 },
-                { "resolution": "sd", "target_gb_per_hour": 1 },
-            ], "tolerance_percent": 100 })),
-            ["tolerance_percent", "levels.1"]
-        );
-        assert_eq!(
-            fields(
-                json!({ "levels": [{ "resolution": "any", "min_gb_per_hour": -1 }],
-                "tolerance_percent": -2 })
-            ),
-            ["tolerance_percent", "levels.0.min_gb_per_hour"]
+                { "resolution": "2160p", "min": "10GB/h", "max": "30GB/h" },
+                { "resolution": "1080p", "min": "10GB/h", "max": "3GB/h" },
+                { "resolution": "720p", "max": "3GB/h", "target": "4GB/h" },
+                { "resolution": "sd", "target": "1GB/h" },
+            ], "tolerance": "100%" })),
+            ["tolerance", "levels.1"]
         );
     }
 
     #[test]
-    fn an_older_profiles_hours_read_as_a_span() {
-        let rewrite = |item| rewrite_choose_after_hours(&item);
+    fn an_older_profile_reads_in_this_shape() {
+        let rewrite = |item| rewrite_older(&item);
         assert_eq!(
             rewrite(json!({"levels": [], "choose_after_hours": 2.5})),
             Some(json!({"levels": [], "choose_after": "2h30m"}))
@@ -262,16 +260,31 @@ mod tests {
             rewrite(json!({"choose_after_hours": 0})),
             Some(json!({"choose_after": "0s"}))
         );
+        assert_eq!(
+            rewrite(json!({"tolerance_percent": 12.5, "levels": [
+                {"resolution": "1080p", "min_gb_per_hour": 0.7, "max_gb_per_hour": 10,
+                 "target_gb_per_hour": 2.22},
+                {"resolution": "any"},
+            ]})),
+            Some(json!({"tolerance": "12.5%", "levels": [
+                {"resolution": "1080p", "min": "700MB/h", "max": "10GB/h", "target": "2.22GB/h"},
+                {"resolution": "any"},
+            ]}))
+        );
         assert_eq!(rewrite(json!({"choose_after": "1h"})), None);
         assert_eq!(rewrite(json!({"choose_after_hours": -1})), None);
         assert_eq!(rewrite(json!({"choose_after_hours": "soon"})), None);
+        assert_eq!(rewrite(json!({"tolerance_percent": -2})), None);
+        assert_eq!(
+            rewrite(json!({"levels": [{"resolution": "any", "min_gb_per_hour": -1}]})),
+            None
+        );
     }
 
     #[test]
     fn a_left_out_min_and_max_are_half_and_double_the_target() {
         let level: Level =
-            serde_json::from_value(json!({ "resolution": "2160p", "target_gb_per_hour": 20 }))
-                .unwrap();
+            serde_json::from_value(json!({ "resolution": "2160p", "target": "20GB/h" })).unwrap();
         assert_eq!(level.range(), (Some(10.0), Some(40.0)));
         let open: Level = serde_json::from_value(json!({ "resolution": "any" })).unwrap();
         assert_eq!(open.range(), (None, None));

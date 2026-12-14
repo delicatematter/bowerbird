@@ -93,7 +93,7 @@ impl Lib {
         ];
         let mut libraries = (*common::library(&media_paths)).clone();
         for library in libraries.values_mut() {
-            library.max_gone_percent = max_gone_percent;
+            library.max_gone = bowerbird_core::Percent::whole(max_gone_percent);
         }
         let libraries = watch::channel(Arc::new(libraries)).1;
         world.library_config = LibraryConfig::new(libraries).with_own_folders(own_folders);
@@ -262,7 +262,7 @@ fn file_name(path: &str) -> &str {
 /// nothing adopted, gone or refused.
 #[tokio::test(start_paused = true)]
 async fn a_moved_or_renamed_file_keeps_its_record() {
-    // 4 of 5 files renamed at once is past `max_gone_percent` unless they follow.
+    // 4 of 5 files renamed at once is past `max_gone` unless they follow.
     let mut lib = Lib::new(10).await;
     let before = lib.kept().await;
     assert_eq!(

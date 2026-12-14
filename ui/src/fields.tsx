@@ -10,7 +10,7 @@ import { setLeaveGuard } from "./router";
 import { Help } from "./help";
 import { at, withAt } from "./tree";
 import type { Field, SaveFieldError, SecretListOutput, SettingsGetOutput, SettingsSaveOutput } from "./types";
-import { choiceWords, groupWords, sizeLabel, spanSeconds } from "./words";
+import { choiceWords, groupWords, percentValue, rateBytes, sizeLabel, spanSeconds } from "./words";
 
 function canonical(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(canonical);
@@ -43,7 +43,11 @@ function invalid(field: Field, value: unknown): string | undefined {
           ? typeof value === "string" && field.choices.includes(value)
           : field.shape === "span"
             ? typeof value === "string" && spanSeconds(value) !== null
-            : true;
+            : field.shape === "rate"
+              ? typeof value === "string" && rateBytes(value) !== null
+              : field.shape === "percent"
+                ? typeof value === "string" && percentValue(value) !== null
+                : true;
   return fits ? undefined : field.expects;
 }
 
@@ -343,7 +347,7 @@ function withCode(text: string): ReactNode {
   return text.split("`").map((part, index) => (index % 2 === 1 ? <code key={index}>{part}</code> : part));
 }
 
-const simple = (field: Field) => ["text", "integer", "number", "span", "choice", "switch", "profile", "media_path"].includes(field.shape);
+const simple = (field: Field) => ["text", "integer", "number", "span", "rate", "percent", "choice", "switch", "profile", "media_path"].includes(field.shape);
 
 /** An empty choice: an unset `filesystem` is the probe's, as the Add Media path form says. */
 const unsetWord = (field: Field) => (field.key === "storage.filesystem" ? "Probe" : "unset");
@@ -452,6 +456,10 @@ export function defaults(field: Field): unknown {
       return field.nullable ? null : "";
     case "span":
       return field.nullable ? null : "0s";
+    case "rate":
+      return field.nullable ? null : "0GB/h";
+    case "percent":
+      return field.nullable ? null : "0%";
     case "integer":
     case "number":
       return field.nullable ? null : (field.minimum ?? 0);
@@ -470,14 +478,13 @@ export function defaults(field: Field): unknown {
   }
 }
 
-const UNIT = /_(ms|seconds|minutes|hours|days|bytes|percent)$|_per_(minute|hour)$|^per_(minute|hour)$/;
+const UNIT = /_(ms|seconds|minutes|hours|days|bytes)$|_per_(minute|hour)$|^per_(minute|hour)$/;
 
 function unitOf(key: string): string | undefined {
   const match = UNIT.exec(lastKey(key));
   if (!match) return undefined;
-  if (lastKey(key).endsWith("_gb_per_hour")) return "GB/h";
   if (match[2] || match[3]) return `per ${match[2] ?? match[3]}`;
-  return match[1] === "percent" ? "%" : match[1];
+  return match[1];
 }
 
 /** The input for one value; `label` names it for a screen reader and is its key, which `errorOf` takes for a map entry's fields. */
@@ -507,7 +514,9 @@ function Input(props: {
     case "integer":
     case "number":
       return <NumberInput field={field} value={value} disabled={disabled} label={label} describedBy={describedBy} onChange={onChange} />;
-    case "span": {
+    case "span":
+    case "rate":
+    case "percent": {
       const placeholder = typeof field.default === "string" ? field.default : field.nullable ? "unset" : undefined;
       return (
         <input
@@ -687,7 +696,7 @@ function SecretInput(props: {
   );
 }
 
-const scalar = (field: Field) => ["text", "integer", "number", "span", "choice", "switch", "secret", "profile", "media_path"].includes(field.shape);
+const scalar = (field: Field) => ["text", "integer", "number", "span", "rate", "percent", "choice", "switch", "secret", "profile", "media_path"].includes(field.shape);
 
 function ListInput(props: {
   field: Field;

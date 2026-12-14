@@ -3,5 +3,5 @@
 # web, toward a Blu-ray encode.
 description: Takes 4K, on target near 9 GB/h (a web release; a remux up to 45 GB/h if that is all there is), and 1080p near 5 GB/h until 4K is out. A 4K release replaces a 1080p file.
 levels:
-  - {resolution: 2160p, min_gb_per_hour: 4, max_gb_per_hour: 45, target_gb_per_hour: 9}
-  - {resolution: 1080p, min_gb_per_hour: 1.8, max_gb_per_hour: 10, target_gb_per_hour: 5}
+  - {resolution: 2160p, min: 4GB/h, max: 45GB/h, target: 9GB/h}
+  - {resolution: 1080p, min: 1.8GB/h, max: 10GB/h, target: 5GB/h}

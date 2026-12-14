@@ -360,7 +360,7 @@ mod tests {
         );
         let floor: CompiledProfile = {
             let profile = serde_json::from_value(serde_json::json!({
-                "levels": [{ "resolution": "1080p", "min_gb_per_hour": 1.5 }],
+                "levels": [{ "resolution": "1080p", "min": "1.5GB/h" }],
             }))
             .unwrap();
             CompiledProfile::new(&ProfileId::new("hd"), &profile).unwrap()

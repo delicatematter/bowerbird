@@ -20,7 +20,9 @@ import {
   newestFirst,
   notFoundLabel,
   partWord,
+  percentValue,
   perHourWithin,
+  rateBytes,
   revisionWord,
   seasonWords,
   scanNews,
@@ -28,6 +30,7 @@ import {
   scriptSavedWords,
   seasonsLabel,
   shortTimeLabel,
+  sizeBytes,
   sizeLabel,
   spanError,
   spanSeconds,
@@ -51,6 +54,20 @@ test("a Span reads as the server reads it, and the rest is refused naming the fo
     assert.equal(spanError(wrong), "A length of time, like 1w2d, 6h or 90s", wrong);
   }
   assert.equal(spanError("90s"), undefined);
+});
+
+test("a Size, Rate and Percent read as the server reads them", () => {
+  assert.equal(sizeBytes("700MB"), 7e8);
+  assert.equal(sizeBytes("1.5TB"), 1.5e12);
+  assert.equal(sizeBytes("2.222222222GB"), 2_222_222_222);
+  assert.equal(sizeBytes("0GB"), 0);
+  for (const wrong of ["", "40", "40 GB", "40gb", "40GiB", "-1GB", ".5GB", "5.GB", "0.5B", "1.0000000001GB", "99999999TB"]) {
+    assert.equal(sizeBytes(wrong), null, wrong);
+  }
+  assert.equal(rateBytes("1.8GB/h"), 1.8e9);
+  for (const wrong of ["1.8GB", "1.8GB/m", "1.8/h", "1.8"]) assert.equal(rateBytes(wrong), null, wrong);
+  assert.equal(percentValue("12.5%"), 12.5);
+  for (const wrong of ["10", "-1%", "1e2%", ".5%", "10 %"]) assert.equal(percentValue(wrong), null, wrong);
 });
 
 test("a closed Warning reads as its end, never as the failure it was", () => {

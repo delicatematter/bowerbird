@@ -123,7 +123,7 @@ impl CompiledProfile {
         Ok(Self {
             id: id.clone(),
             levels: profile.levels.clone(),
-            tolerance_percent: profile.tolerance_percent(),
+            tolerance_percent: profile.tolerance().value(),
             choose_after: profile.choose_after(),
         })
     }
@@ -201,7 +201,7 @@ impl CompiledProfile {
     }
 
     fn fitted(&self, index: usize, bytes_per_hour: Option<u64>) -> Fit {
-        let target = self.levels[index].target_gb_per_hour;
+        let target = self.levels[index].target_gb();
         let (on_target, distance) = match (target, bytes_per_hour) {
             (Some(target), Some(bytes)) => {
                 let distance = bytes.abs_diff(self::bytes(target));
@@ -287,7 +287,7 @@ impl CompiledProfile {
         } else if self
             .levels
             .get(held.level)
-            .is_some_and(|l| l.target_gb_per_hour.is_none())
+            .is_some_and(|l| l.target_gb().is_none())
         {
             Upgrade::no(format!("{new_name}, as on disk, and in range"))
         } else if !self.can_be_on_target(held.level) {
@@ -364,7 +364,7 @@ impl CompiledProfile {
                     refused.clone()
                 } else if met && level.takes_largest() {
                     "meets it; the largest in range wins".to_owned()
-                } else if let (true, Some(target)) = (met, level.target_gb_per_hour) {
+                } else if let (true, Some(target)) = (met, level.target_gb()) {
                     format!(
                         "meets it, {} target ({}, {} for {running})",
                         if on_target { "on" } else { "off" },
@@ -477,10 +477,10 @@ mod tests {
     /// The Profile of choosing.md's examples.
     fn four_k() -> CompiledProfile {
         compiled(json!({ "levels": [
-            { "resolution": "2160p", "min_gb_per_hour": 10, "max_gb_per_hour": 30,
-              "target_gb_per_hour": 20 },
-            { "resolution": "1080p", "min_gb_per_hour": 2.5, "max_gb_per_hour": 10,
-              "target_gb_per_hour": 5 },
+            { "resolution": "2160p", "min": "10GB/h", "max": "30GB/h",
+              "target": "20GB/h" },
+            { "resolution": "1080p", "min": "2.5GB/h", "max": "10GB/h",
+              "target": "5GB/h" },
         ] }))
     }
 
@@ -666,8 +666,8 @@ mod tests {
     /// #1005's Profile: 1080p 0.9 to 10 GB/h and 720p 0.7 to 8, neither with a target.
     fn plain() -> CompiledProfile {
         compiled(json!({ "levels": [
-            { "resolution": "1080p", "min_gb_per_hour": 0.9, "max_gb_per_hour": 10 },
-            { "resolution": "720p", "min_gb_per_hour": 0.7, "max_gb_per_hour": 8 },
+            { "resolution": "1080p", "min": "0.9GB/h", "max": "10GB/h" },
+            { "resolution": "720p", "min": "0.7GB/h", "max": "8GB/h" },
         ] }))
     }
 
@@ -762,8 +762,8 @@ mod tests {
         };
         assert_eq!(why(&plain(), 5.0), "meets it; the largest in range wins");
         let aimed = compiled(json!({ "levels": [
-            { "resolution": "1080p", "min_gb_per_hour": 2.5, "max_gb_per_hour": 10,
-              "target_gb_per_hour": 5 },
+            { "resolution": "1080p", "min": "2.5GB/h", "max": "10GB/h",
+              "target": "5GB/h" },
         ] }));
         assert_eq!(
             why(&aimed, 5.0),
@@ -806,7 +806,7 @@ mod tests {
     fn a_level_behind_one_that_takes_all_it_would_is_warned_about() {
         let profile = compiled(json!({ "levels": [
             { "resolution": "any" },
-            { "resolution": "1080p", "target_gb_per_hour": 4 },
+            { "resolution": "1080p", "target": "4GB/h" },
         ] }));
         assert_eq!(
             profile.unreachable(),

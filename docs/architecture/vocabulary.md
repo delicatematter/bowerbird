@@ -34,13 +34,13 @@ Columns: the term as prose uses it, the Rust type, and the `snake_case` form for
 | Specials | `Scope::specials` | `specials` | Whether season 0 joins `"all"` and `future`. |
 | Announced | `Announced` | | When a Part became known: `Before` (the Selection decides) or `Later` (future decides). |
 | Re-scope | `Rescoped`, `PartChange` | `want_rescope`, `want_rescoped`, `unskipped`, `skipped` | Setting a Want's Scope: Parts move between `skipped` and their real state. |
-| Profile | `Profile`, `ProfileId` | `profile`, `profile_id`, `warnings` | Named quality preferences on a Title: Levels best first, `choose_after`, `tolerance_percent`. [choosing.md](choosing.md). |
-| Level | `Level`, `LevelResolution`, `Fit`, `Level::takes_largest` | `levels[]`, `level`, `largest` | One rung of a Profile: a resolution and a size range in GB per hour of running time, with an optional target. Shown 1-based, counted from 0 in code. |
-| On target | `Fit::on_target` | `on_target` | Within the Profile's `tolerance_percent` of its Level's target; a file on target is never replaced within its Level. |
+| Profile | `Profile`, `ProfileId` | `profile`, `profile_id`, `warnings` | Named quality preferences on a Title: Levels best first, `choose_after`, `tolerance`. [choosing.md](choosing.md). |
+| Level | `Level`, `LevelResolution`, `Fit`, `Level::takes_largest` | `levels[]`, `level`, `largest` | One rung of a Profile: a resolution and a range of Rates, `min` and `max`, with an optional `target`. Shown 1-based, counted from 0 in code. |
+| On target | `Fit::on_target` | `on_target` | Within the Profile's `tolerance` of its Level's target; a file on target is never replaced within its Level. |
 | Choose after | `Profile::choose_after`, `CompiledProfile::choose_after_seconds` | `choose_after` | How long after the first better release was published Bowerbird collects before it chooses. |
 | Collecting (shown as Choosing) | `Job::choose_at`, `job::Collected`, `WantDetail::collecting`, `Collecting`, `CollectedRelease` | `collecting`, `choose_at`, `collected_release`, `collected`, `indexers`, `bytes_per_hour` | A Job that found something better than what is held and gathers Releases until `choose_at`. |
 | Running time | `Running`, `PartMetadata::running_minutes`, `Measured` | `running_minutes`, `running` | A Part's length in minutes, or a held file's own as its container gives it; sizes are measured per hour of it. |
-| Tolerance percent | `Profile::tolerance_percent` | `tolerance_percent` | How far from the target still counts as On target. |
+| Tolerance | `Profile::tolerance` | `tolerance` | How far from the target still counts as On target. |
 | Library | `Library`, `LibraryId` | `library` | The one catalogue of everything Bowerbird holds (invariant 1), and its Config item `config/library/library.yaml`. |
 | Library config | `LibraryConfig` | | The Library as Config holds it now, with the Own folders no Media path may overlap. Not the Library's Config item. |
 | Adopted Profile | `Library::adopted_profile`, `Library::adopted_follow` | `adopted_profile`, `adopted_follow`, `profiled` | The Profile of the Want a scan gives a Held Title nobody asked for that is not Never upgrade, over the Parts it holds; `adopted_follow` is a show's `future`. |
@@ -245,7 +245,7 @@ Rust `Stage`, column `stage`. Fixed, in this order.
 | Naming | `naming::placed_path` | `naming` (module) | Where a placed file goes under its Media path: `Title (Year)/Title (Year) [Quality]`, an episode `Title (Year)/Season 01/Title - S01E05 [Quality]`. |
 | Library path | `LibraryPath` | `path` | A path in the Library, relative to its Media path. |
 | Live, replaced (retire) | `media_file::live`, `media_file::retiring`, `media_file::replace`, `ReplacedFile` | `replaced_by`, `replaced`, `replaced_files` | A media file is live until an upgrade replaces it or a scan marks it gone; the row stays. The upgrading Job keeps each replaced file as it was. |
-| Gone | `media_file::mark_gone` | `gone`, `gone_at`, `confirm_gone`, `max_gone_percent`, `refused` | A media file a scan found missing from disk and found nowhere else. |
+| Gone | `media_file::mark_gone` | `gone`, `gone_at`, `confirm_gone`, `max_gone`, `max_gone_percent`, `refused` | A media file a scan found missing from disk and found nowhere else. `max_gone_percent` is the limit a scan refusal stored, a whole percent (#1290 renames it `max_gone`). |
 | Not found (media file) | `MediaFile::not_found`, `media_file::set_not_found` | `not_found` | A media file a refused scan found missing from its path, until a scan finds it moved or marks it gone; counted beside its Title. Not the metadata source's `not_found`; the same sense as Removed's `files_not_found`. |
 | Moved (media file) | `media_file::follow` | `moved` | A media file a scan found at another path, by its size and header: its record moves with it. |
 | Adopt | `Adopted`, `media_file::adopt_kept`, `want::AdoptKeptOf` | `adopted`, `library_adopt`, `library_adopted` | Recording a file already in a Media path as a media file. |
@@ -455,6 +455,9 @@ The Sonarr and Radarr Shadow runs beside. Crate `bowerbird-compare`; the engine 
 | Schedule | `Schedule`, `ScheduleId`, `ScheduleName`, `Schedules`, `BuiltIn`, `BUILT_IN`, `ScheduleRef` | `schedule`, `schedule_list`, `schedule_set`, `schedule_run`, `schedule_changed` | One of five fixed timed jobs: `feed_poll`, `missing_search`, `library_scan`, `title_refresh`, `retention`. [schedules.md](schedules.md). |
 | When | `Schedule::when`, `schedule::read_when` | `when` | How often a Schedule runs: a Span of at least `1m`. |
 | Span | `Span`, `NotASpan` | `span` | A length of time as people write it, whole-number parts largest first: `1w2d`, `6h`, `90s`. Every setting and Config field that is a length of time is one, and its key names no unit. Not a tracing span. |
+| Size | `Size`, `NotASize` | | A number of bytes as people write it, in powers of 1,000: `700MB`, `40GB`, `1.5TB`. |
+| Rate | `Rate`, `NotARate` | `rate` | A Size per hour of running time, `1.8GB/h`: what a Level measures. Not a Rate limit. |
+| Percent | `Percent`, `NotAPercent` | `percent` | A number with `%`, `10%`: every setting and Config field that is a share. |
 | Schedule run | `ScheduleRun`, `ScheduleRunId`, `Outcome`, `Event::ScheduleRan`, `Nudge::Schedule` | `schedule_run`, `schedule_ran`, `running_since`, `outcome` | One run of a Schedule. |
 | Onboarding | `OnboardingState`, `Event::OnboardingSkipped`, `ONBOARDING_PATH` | `onboarding_get`, `onboarding_skip`, `onboarding_skipped`, `/start` | After Setup: add Media paths, Import, time the first scan. |
 | Logged event | `LoggedEvent` | | An Event with its log `id` and `happened_at`. |

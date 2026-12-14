@@ -103,7 +103,7 @@
 **Revisit if:** people want a Library-wide free figure; it needs the pool, not the path.
 
 ### One Library item holds the Media paths
-**Chose:** one Config item, `config/library/library.yaml`, with the list of Media paths in order (each with its id and placement rules) and `max_gone_percent`; an item under another id is refused.
+**Chose:** one Config item, `config/library/library.yaml`, with the list of Media paths in order (each with its id and placement rules) and `max_gone`; an item under another id is refused.
 **Over:** a Config kind per Media path, with the order elsewhere.
 **Because:** the order and unique ids are checks across Media paths; inside one item they are plain validation, and one file reads as the whole Library.
 **Revisit if:** Media paths need settings of their own that make the one file unwieldy.
@@ -163,7 +163,7 @@
 **Revisit if:** two Bowerbird processes share one Library.
 
 ### The unmounted-disk guard refuses one Media path, not the scan
-**Chose:** a Media path that is missing or does not read is refused. One that is empty while files are recorded there, or that has more than `max_gone_percent` (default 10) of its recorded files still missing after moved files are followed, is refused unless `confirm_gone` is set. What followed stands under a refusal. A refused Media path changes nothing but its files' not-found marks; the other Media paths are scanned and the refusal is that Media path's `refused`. The operation fails only when every Media path refuses.
+**Chose:** a Media path that is missing or does not read is refused. One that is empty while files are recorded there, or that has more than `max_gone` (default `10%`) of its recorded files still missing after moved files are followed, is refused unless `confirm_gone` is set. What followed stands under a refusal. A refused Media path changes nothing but its files' not-found marks; the other Media paths are scanned and the refusal is that Media path's `refused`. The operation fails only when every Media path refuses.
 **Over:** failing the whole scan at the first refusal.
 **Because:** an unmounted Media path looks exactly like one whose files were all deleted. Media paths sit on separate disks, so one lost mount must not stop the others' adoption, above all on the timer.
 **Revisit if:** union filesystems with many branches lose one branch (under 10%) unnoticed.

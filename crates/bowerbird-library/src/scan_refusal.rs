@@ -38,7 +38,8 @@ pub struct GoneCounts {
     pub gone: u32,
     /// Media files recorded in the Media path.
     pub recorded: u32,
-    /// The Library's limit when it refused.
+    /// The Library's limit when it refused, a whole percent.
+    // #1290: rename to `max_gone`, as the setting is.
     pub max_gone_percent: u8,
 }
 

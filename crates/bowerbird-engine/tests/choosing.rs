@@ -35,12 +35,12 @@ const GB: u64 = 1_000_000_000;
 
 /// choosing.md's Level: a two-hour film meets it at 20 to 60 GB, on target at 36 to 44.
 fn uhd() -> Value {
-    json!({"resolution": "2160p", "min_gb_per_hour": 10, "max_gb_per_hour": 30,
-           "target_gb_per_hour": 20})
+    json!({"resolution": "2160p", "min": "10GB/h", "max": "30GB/h",
+           "target": "20GB/h"})
 }
 
 fn profile(levels: Value, choose_after: &str) -> Value {
-    json!({"levels": levels, "tolerance_percent": 10, "choose_after": choose_after})
+    json!({"levels": levels, "tolerance": "10%", "choose_after": choose_after})
 }
 
 /// `Dune.S01E01.2160p.BluRay-{group}` of `gb` GB, published at `at`.
@@ -622,8 +622,8 @@ async fn closer_but_still_off_target_replaces_nothing() {
 
 #[tokio::test]
 async fn a_higher_level_replaces_a_lower_once_choosing_time_passed() {
-    let levels = json!([uhd(), {"resolution": "1080p", "min_gb_per_hour": 2.5,
-                                "max_gb_per_hour": 10, "target_gb_per_hour": 5}]);
+    let levels = json!([uhd(), {"resolution": "1080p", "min": "2.5GB/h",
+                                "max": "10GB/h", "target": "5GB/h"}]);
     example(
         levels,
         Some(("1080p", 10)),
@@ -635,7 +635,7 @@ async fn a_higher_level_replaces_a_lower_once_choosing_time_passed() {
 
 /// `uhd` without its target: 20 to 60 GB for a two-hour film, the largest wins (#1005).
 fn uhd_plain() -> Value {
-    json!({"resolution": "2160p", "min_gb_per_hour": 10, "max_gb_per_hour": 30})
+    json!({"resolution": "2160p", "min": "10GB/h", "max": "30GB/h"})
 }
 
 #[tokio::test]
@@ -795,10 +795,10 @@ async fn a_restart_while_collecting_chooses_on_time() {
 #[tokio::test]
 async fn two_levels_of_one_resolution_take_web_then_the_remux() {
     let levels = json!([
-        {"resolution": "2160p", "min_gb_per_hour": 20, "max_gb_per_hour": 45,
-         "target_gb_per_hour": 30},
-        {"resolution": "2160p", "min_gb_per_hour": 6, "max_gb_per_hour": 15,
-         "target_gb_per_hour": 9},
+        {"resolution": "2160p", "min": "20GB/h", "max": "45GB/h",
+         "target": "30GB/h"},
+        {"resolution": "2160p", "min": "6GB/h", "max": "15GB/h",
+         "target": "9GB/h"},
     ]);
     for way in [Way::Feed, Way::Search] {
         let h = Harness::new(way, profile(levels.clone(), "1h")).await;
@@ -838,8 +838,8 @@ async fn the_edge_of_the_tolerance_is_on_target() {
 /// `uhd` with its target at 15 GB/h, chosen after half an hour: a 30 GB film is on target.
 fn lean() -> Value {
     profile(
-        json!([{"resolution": "2160p", "min_gb_per_hour": 10, "max_gb_per_hour": 30,
-                "target_gb_per_hour": 15}]),
+        json!([{"resolution": "2160p", "min": "10GB/h", "max": "30GB/h",
+                "target": "15GB/h"}]),
         "30m",
     )
 }
@@ -969,8 +969,8 @@ async fn judging_what_was_collected_is_not_a_search() {
 /// old one turned down.
 #[tokio::test]
 async fn a_profile_change_while_missing_searches_at_once() {
-    let hd = json!([{"resolution": "1080p", "min_gb_per_hour": 2.5, "max_gb_per_hour": 10,
-                     "target_gb_per_hour": 5}]);
+    let hd = json!([{"resolution": "1080p", "min": "2.5GB/h", "max": "10GB/h",
+                     "target": "5GB/h"}]);
     let profiles = json!({ "p": profile(json!([uhd()]), "1h"), "q": profile(hd, "1h") });
     let h = Harness::with_profiles(Way::Search, profiles).await;
     let start = now();
@@ -1033,8 +1033,8 @@ async fn the_want_page_ranks_collected_releases_as_the_job_does() {
 /// one Feed pass or one search, for a missing episode and for an upgrade (#726).
 #[tokio::test]
 async fn the_want_page_ranks_by_indexer_priority_as_the_job_does() {
-    let levels = json!([uhd(), {"resolution": "1080p", "min_gb_per_hour": 2.5,
-                                "max_gb_per_hour": 10, "target_gb_per_hour": 5}]);
+    let levels = json!([uhd(), {"resolution": "1080p", "min": "2.5GB/h",
+                                "max": "10GB/h", "target": "5GB/h"}]);
     for (way, upgrade) in [
         (Way::Feed, false),
         (Way::Search, false),
@@ -1452,8 +1452,8 @@ async fn title_set_without_a_new_profile_says_what_changed() {
 /// With an open Want, `title_set` is `want_set`.
 #[tokio::test]
 async fn title_set_on_a_wanted_title_is_want_set() {
-    let hd = json!([{"resolution": "1080p", "min_gb_per_hour": 2.5, "max_gb_per_hour": 10,
-                     "target_gb_per_hour": 5}]);
+    let hd = json!([{"resolution": "1080p", "min": "2.5GB/h", "max": "10GB/h",
+                     "target": "5GB/h"}]);
     let profiles = json!({ "p": profile(json!([uhd()]), "1h"), "q": profile(hd, "1h") });
     let h = Harness::with_profiles(Way::Search, profiles).await;
     let start = now();
@@ -1721,8 +1721,8 @@ async fn a_file_placed_without_its_sample_holds_the_level_that_took_it() {
 /// no Level, and every like Release would replace it.
 #[tokio::test(start_paused = true)]
 async fn a_file_is_held_at_the_level_it_measured_not_the_one_claimed() {
-    let levels = json!([{"resolution": "2160p", "max_gb_per_hour": 3},
-                        {"resolution": "1080p", "max_gb_per_hour": 6}]);
+    let levels = json!([{"resolution": "2160p", "max": "3GB/h"},
+                        {"resolution": "1080p", "max": "6GB/h"}]);
     let mut h = Harness::new(Way::Feed, profile(levels, "0s")).await;
     h.read_containers_as(Reads {
         hours: 4,
@@ -1924,8 +1924,8 @@ async fn a_later_feed_pass_reaches_the_job_a_feed_started() {
 /// Activity name the file each upgrade replaced as it was.
 #[tokio::test]
 async fn an_upgrade_at_a_new_path_and_at_the_same_path_both_read_replaced() {
-    let levels = json!([uhd(), {"resolution": "1080p", "min_gb_per_hour": 2.5,
-                                "max_gb_per_hour": 10, "target_gb_per_hour": 5}]);
+    let levels = json!([uhd(), {"resolution": "1080p", "min": "2.5GB/h",
+                                "max": "10GB/h", "target": "5GB/h"}]);
     let h = Harness::new(Way::Search, profile(levels, "1h")).await;
     let mut at = now();
     for (group, resolution, gb) in [("A", "1080p", 8), ("B", "2160p", 26), ("C", "2160p", 39)] {

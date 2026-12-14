@@ -29,7 +29,7 @@ fn profiles() -> Profiles {
     common::profiles(json!({"two": {
         "levels": [
             { "resolution": "2160p" },
-            { "resolution": "1080p", "target_gb_per_hour": 4 },
+            { "resolution": "1080p", "target": "4GB/h" },
         ],
         "choose_after": "0s",
     }}))

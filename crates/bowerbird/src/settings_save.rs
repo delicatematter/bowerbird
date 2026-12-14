@@ -195,7 +195,7 @@ async fn a_refused_value_says_what_its_field_takes() {
     let app = start(dir.path());
     let library = json!({"kind": "library", "id": "library", "item": {
         "media_paths": [{"id": "movies", "path": "/m", "storage": {"filesystem": "fat"}, "placement": [{"kind": "film"}]}],
-        "max_gone_percent": 300,
+        "max_gone": "300",
     }});
     let answer = call(
         &app,
@@ -220,7 +220,7 @@ async fn a_refused_value_says_what_its_field_takes() {
             ("engine.place_unchecked", "on or off"),
             ("retention.jobs", bowerbird_core::Span::EXPECTS),
             ("wants.ask_after", bowerbird_core::Span::EXPECTS),
-            ("max_gone_percent", "a whole number from 0 to 100"),
+            ("max_gone", bowerbird_core::Percent::EXPECTS),
             (
                 "media_paths.movies.storage.filesystem",
                 "one of btrfs, xfs, zfs, plain"
@@ -1000,9 +1000,10 @@ async fn the_old_indexer_kind_is_unknown() {
     );
 }
 
-/// #1212: a key names no unit; a length of time is a Span.
+/// #1212, #1213: a key names no unit; a length of time is a Span, a size per hour a Rate and a
+/// share a Percent.
 #[tokio::test]
-async fn no_setting_or_config_key_ends_in_a_unit_of_time() {
+async fn no_setting_or_config_key_ends_in_a_unit() {
     fn keys(field: &Value, out: &mut Vec<String>) {
         if let Some(key) = field["key"].as_str() {
             out.push(key.to_owned());
@@ -1034,12 +1035,24 @@ async fn no_setting_or_config_key_ends_in_a_unit_of_time() {
         all.iter().any(|key| key == "profile: choose_after"),
         "{all:?}"
     );
+    assert!(all.iter().any(|key| key == "profile: max"), "{all:?}");
     let units = [
-        "_ms", "_seconds", "_secs", "_minutes", "_hours", "_days", "_weeks",
+        "ms", "seconds", "secs", "minutes", "hours", "days", "weeks", "bytes", "kb", "mb", "gb",
+        "tb", "kib", "mib", "gib", "tib", "percent", "pct", "second", "minute", "hour", "day",
     ];
+    // #1281: a count per time, which no Rate fits.
+    let waiting = |key: &str| {
+        ["trackers.comb_per_hour", "per_minute", "per_day"]
+            .iter()
+            .any(|exempt| key.ends_with(exempt))
+    };
     let with_unit: Vec<&String> = all
         .iter()
-        .filter(|key| units.iter().any(|unit| key.ends_with(unit)))
+        .filter(|key| !waiting(key))
+        .filter(|key| {
+            let last = key.rsplit(['.', ' ']).next().unwrap_or(key);
+            last.split('_').skip(1).any(|word| units.contains(&word))
+        })
         .collect();
     assert!(with_unit.is_empty(), "{with_unit:?}");
 }
@@ -1068,21 +1081,38 @@ async fn an_old_time_key_is_dropped_and_its_setting_reads_its_default() {
     assert_eq!(view["values"]["wants"]["ask_after"], "180d");
 }
 
-/// A Profile an older build wrote with `choose_after_hours` loads with the same wait.
+/// A Profile an older build wrote with `choose_after_hours`, `tolerance_percent` and a Level's
+/// `min_gb_per_hour` loads meaning the same, and so does a `max_gone_percent` Library.
 #[tokio::test]
-async fn an_old_profiles_hours_load_as_its_choose_after() {
+async fn an_old_profile_and_library_load_meaning_the_same() {
     let dir = tempfile::tempdir().expect("temp dir");
     hand_written(
         dir.path(),
         "profiles",
         "old",
-        "levels:\n- resolution: 1080p\nchoose_after_hours: 2.5\n",
+        "levels:\n- resolution: 1080p\n  min_gb_per_hour: 0.7\n  target_gb_per_hour: 4\n\
+         choose_after_hours: 2.5\ntolerance_percent: 15\n",
+    );
+    hand_written(
+        dir.path(),
+        "library",
+        "library",
+        "media_paths:\n- {id: movies, path: /m, placement: [{kind: film}]}\nmax_gone_percent: 20\n",
     );
     let app = start(dir.path());
     let listed = call(&app, "config_list", json!({"kind": "profile"})).await;
     let item = &listed["kinds"][0]["items"][0];
     assert_eq!(item["errors"], json!([]), "{listed}");
     assert_eq!(item["item"]["choose_after"], "2h30m", "{listed}");
+    assert_eq!(item["item"]["tolerance"], "15%", "{listed}");
+    assert_eq!(
+        item["item"]["levels"],
+        json!([{"resolution": "1080p", "min": "700MB/h", "target": "4GB/h"}])
+    );
+    let listed = call(&app, "config_list", json!({"kind": "library"})).await;
+    let item = &listed["kinds"][0]["items"][0];
+    assert_eq!(item["errors"], json!([]), "{listed}");
+    assert_eq!(item["item"]["max_gone"], "20%", "{listed}");
 }
 
 /// #1239: the Shadow connection is kept, its keys as Secrets under `compare.`, never shown.
