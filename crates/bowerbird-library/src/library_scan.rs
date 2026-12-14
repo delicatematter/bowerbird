@@ -759,22 +759,22 @@ pub fn missing_from_disk(media_path: &Path, recorded: Vec<LibraryPath>) -> Vec<L
 }
 
 /// An unmounted Media path looks like one whose files were all deleted, so marking files gone
-/// stops at more than `max_percent` of the recorded files unless the caller confirms. An empty
+/// stops at more than `max_gone` of the recorded files unless the caller confirms. An empty
 /// one is refused before the walk, as [`Absent`].
-fn check_gone(gone: usize, recorded: usize, max_percent: u8) -> Result<(), ScanRefusal> {
-    if gone == 0 || gone * 100 <= recorded * usize::from(max_percent) {
+fn check_gone(gone: usize, recorded: usize, max_gone: u8) -> Result<(), ScanRefusal> {
+    if gone == 0 || gone * 100 <= recorded * usize::from(max_gone) {
         return Ok(());
     }
     let cause = ScanRefusalCause::TooManyGone(GoneCounts {
         gone: count(gone),
         recorded: count(recorded),
-        max_gone: bowerbird_core::Percent::whole(max_percent),
+        max_gone: bowerbird_core::Percent::whole(max_gone),
     });
     Err(ScanRefusal::new(
         cause,
         format!(
             "{gone} of {recorded} media files are missing from disk, more than \
-             max_gone ({max_percent}%)"
+             max_gone ({max_gone}%)"
         ),
         &format!("{CHECK_MOUNTED}, then rerun with confirm_gone: true"),
     ))

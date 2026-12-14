@@ -11,7 +11,7 @@ import { setLeaveGuard } from "./router";
 import { Help } from "./help";
 import { at, withAt } from "./tree";
 import type { Field, SaveFieldError, SecretListOutput, SettingsSaveOutput } from "./types";
-import { choiceWords, groupWords, isFrequency, percentValue, rateBytes, sizeLabel, spanSeconds } from "./words";
+import { choiceWords, groupWords, isFrequency, percentValue, rateBytes, spanSeconds } from "./words";
 
 function canonical(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(canonical);
@@ -343,17 +343,11 @@ const simple = (field: Field) => ["text", "integer", "number", "span", "rate", "
 /** An empty choice: an unset `filesystem` is the probe's, as the Add Media path form says. */
 const unsetWord = (field: Field) => (field.key === "storage.filesystem" ? "Probe" : "unset");
 
-/** A value as its input shows it, with the unit beside the input: "30 seconds", "on", "unset". */
+/** A value as its input shows it: "4/h", "on", "unset". */
 function shownValue(field: Field, value: unknown): string {
   if (value === null || value === undefined) return unsetWord(field);
   if (field.shape === "switch") return value === true ? "on" : "off";
   if (field.shape === "choice" && typeof value === "string") return choiceWords(value);
-  if (typeof value === "number") {
-    const unit = unitOf(field.key);
-    if (unit === "bytes") return sizeLabel(value);
-    if (unit === "%") return `${value}%`;
-    return unit ? `${value} ${unit}` : String(value);
-  }
   return String(value);
 }
 
@@ -471,11 +465,6 @@ export function defaults(field: Field): unknown {
   }
 }
 
-const UNIT = /_(ms|seconds|minutes|hours|days|bytes)$/;
-
-function unitOf(key: string): string | undefined {
-  return UNIT.exec(lastKey(key))?.[1];
-}
 
 /** The input for one value; `label` names it for a screen reader and is its key, which `errorOf` takes for a map entry's fields. */
 function Input(props: {
@@ -588,7 +577,6 @@ function NumberInput(props: {
   useEffect(() => {
     if (!same(parsed(text), value)) setText(value == null ? "" : String(value));
   }, [value]);
-  const unit = unitOf(field.key);
   return (
     <span className="number">
       {/* Text, not number: a number input empties itself on "abc", and that would send null. */}
@@ -605,8 +593,6 @@ function NumberInput(props: {
           onChange(parsed(event.target.value));
         }}
       />
-      {unit && <span className="muted">{unit}</span>}
-      {unit === "bytes" && typeof value === "number" && <span className="muted">{sizeLabel(value)}</span>}
     </span>
   );
 }
