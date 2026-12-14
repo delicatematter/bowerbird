@@ -27,8 +27,9 @@ A pull request that changes a behaviour edits its statement here. Under each sta
   - Tests: `a_fulfilled_want_stays_done_and_is_logged_once`; `a_show_is_done_once_it_ends_and_reopens_when_it_returns`; `an_ended_show_is_done_without_a_dropped_or_undated_episode`; `a_dropped_part_lets_its_want_be_done_and_a_relisted_one_reopens_it`; `a_dropped_part_raises_no_still_wanted_and_settles_an_open_one`; `want_get_of_a_deleted_want_answers_its_last_snapshot`; `a_done_wants_old_events_and_jobs_go_and_an_open_ones_stay`; one core test per row of #1057's done table, `a_film_held_is_done_at_once_whatever_its_quality` to `a_dropped_part_counts_only_with_a_file`
   - Code: `want::fulfil` (`bowerbird-store/src/want.rs`); `WantProgress::done`, `Scope::closed`, `counts_toward_done` (`bowerbird-core/src/want.rs`)
   - Mutated: refresh not calling `fulfil`
-- **1.7** Removing a film or show from the library hides it and a scan will not take it in again; asking for it again brings it back.
-  - Tests: `a_removed_title_is_hidden_and_not_adopted`; `a_removed_title_stays_removed`
+- **1.7** Removing a film or show from the library hides it and a scan will not take it in again; asking for it again brings it back, with the files it left on disk.
+  - Tests: `a_removed_title_is_hidden_and_not_adopted`; `a_removed_title_stays_removed`; `a_removed_title_asked_again_adopts_its_kept_file_at_once`; `a_strangers_file_at_the_kept_files_path_is_neither_adopted_nor_replaced`
+  - Waits on #1257: an import or a Warning's answer bringing it back
 - **1.8** A film is always exactly one of these: in the library, asked for, or neither.
   - Tests: `a_film_is_in_the_library_wanted_or_absent`; `titles_filter_page_and_count`
   - Code: `want::fulfil`; Held in `want::titles` (#340)
@@ -85,7 +86,7 @@ A pull request that changes a behaviour edits its statement here. Under each sta
   - Code: `feed::Read::page` (`bowerbird-engine/src/feed.rs`), `pacing.rs` comb
   - Mutated: cursor never reached
 - **3.2** Something missing is searched once when it is out or asked for; after that a slow, steady comb works through everything missing, hurrying for a while when a feed may have skipped releases.
-  - Tests: `never_searched_is_due_at_once_and_running_is_not_due`; `the_comb_runs_at_its_rate_and_hurries_after_a_gap`
+  - Tests: `never_searched_is_due_at_once_and_running_is_not_due`; `the_comb_runs_at_its_rate_and_hurries_after_a_gap`; `a_cancelled_want_asked_again_is_searched_at_once`; `a_season_added_to_a_want_is_searched_at_once_and_the_rest_waits`
 - **3.3** While a request is open, better copies of what you have are found the same way, from the feeds and the comb, and are also searched for at once when the profile changes or you ask from the film or show page; once it is done nothing is searched for it, and only a release from a feed in a higher level replaces its file.
   - Tests: `upgrades_climb_the_levels_to_the_target_and_retire_the_old_file`; `a_done_film_takes_a_higher_level_from_a_feed_and_is_never_searched`; `an_open_wants_file_is_searched_and_taken_on_target`; `title_get_says_a_done_film_below_the_top_wants_better_and_a_cancelled_one_does_not` (`crates/bowerbird-engine/tests/better_copies.rs`)
   - Waits on #456: the rest
@@ -275,8 +276,8 @@ A pull request that changes a behaviour edits its statement here. Under each sta
   - Tests: `a_fresh_start_makes_the_key_once_and_a_restart_loads_it`; `secrets_without_their_key_refuse_naming_both_and_make_no_key`; `no_key_and_no_usable_key_folder_refuses_naming_it`
 - **9.11** Bowerbird refuses to start on stored state whose shape it does not know, and says to wipe it, rather than run on it or rewrite it.
   - Tests: `a_table_of_an_older_shape_refuses_to_start_and_says_wipe`; `a_body_it_cannot_read_names_table_and_id_and_says_wipe`
-- **9.12** A setting, or a key in a library, profile or indexer file, that this version no longer knows, as after an upgrade renamed or removed it, neither stops Bowerbird starting nor turns anything off: Bowerbird logs it by name and leaves it out, and a file Bowerbird writes drops it at the next save.
-  - Tests: `an_unknown_key_is_left_out_and_a_save_drops_it`; `a_config_key_left_out_at_start_is_logged`; `an_old_file_naming_removed_settings_starts`
+- **9.12** A setting, or a key in a library, profile or indexer file, that this version no longer knows, as after an upgrade removed it, neither stops Bowerbird starting nor turns anything off: Bowerbird logs it by name and leaves it out, and a file Bowerbird writes drops it at the next save; one an upgrade renamed is carried over under its new name at the first start.
+  - Tests: `an_unknown_key_is_left_out_and_a_save_drops_it`; `a_config_key_left_out_at_start_is_logged`; `an_old_file_naming_removed_settings_starts`; `the_first_start_renames_indexers_to_trackers_once`
 
 ## 10. Not yet
 

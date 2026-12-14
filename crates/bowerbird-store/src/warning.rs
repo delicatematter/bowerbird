@@ -800,6 +800,7 @@ fn want_again(
         },
         profile_id,
     };
+    // #1257: adopting a removed Title's kept files goes here, as in `want::add_picked`.
     let (want_id, logged) = want::add_in(connection, input, Some(title.id.clone()), &[], by)?;
     Ok((want_id, logged))
 }

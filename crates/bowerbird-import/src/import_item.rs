@@ -291,6 +291,7 @@ pub fn import_item(
                 // A Profile a person chose stands.
                 profile_id: title.profile_id.unwrap_or_else(|| profile_id.clone()),
             };
+            // #1257: adopting a removed Title's kept files goes here, as in `want::add_picked`.
             let (_, logged) = want::add_in(connection, new, Some(title_id), &[], by)?;
             brought.logged.extend(logged);
             brought.counts.wants_added = 1;
