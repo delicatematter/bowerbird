@@ -489,7 +489,7 @@ mod tests {
     #[test]
     fn builtin_profiles_compile() {
         let profiles = builtin_profiles();
-        assert_eq!(profiles.len(), 4, "4k-preferred, 4k-bluray, 1080p, any");
+        assert_eq!(profiles.len(), 5, "4k-preferred, 4k, 4k-bluray, 1080p, any");
         for (id, profile) in &profiles {
             assert_eq!(profile.validate(), [], "{id}");
             assert!(

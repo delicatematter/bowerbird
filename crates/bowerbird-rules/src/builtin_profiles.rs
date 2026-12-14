@@ -9,6 +9,7 @@ const PROFILES: &[(&str, &str)] = &[
         "4k-preferred",
         include_str!("../profiles/4k-preferred.yaml"),
     ),
+    ("4k", include_str!("../profiles/4k.yaml")),
     ("4k-bluray", include_str!("../profiles/4k-bluray.yaml")),
     ("1080p", include_str!("../profiles/1080p.yaml")),
     ("any", include_str!("../profiles/any.yaml")),

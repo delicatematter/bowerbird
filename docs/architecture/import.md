@@ -32,7 +32,7 @@
 **Revisit if:** people ask for what lies outside to be fetched into a Media path.
 
 ### Each quality profile maps to the nearest built-in Profile
-**Chose:** a source's quality profile maps by what it allows. SD allowed: `any`. Otherwise by the top resolution it aims at (the cutoff, when upgrades are on): 2160p with 1080p allowed is `4k-preferred`, 2160p alone `4k-bluray`, 1080p or lower `1080p`. Where the Profile takes something the source does not, or the other way round, `import_check` says how (`unlike`). Only a profile that allows nothing with a resolution, or an item with none, takes `profile_id`.
+**Chose:** a source's quality profile maps by what it allows. SD allowed: `any`. Otherwise by the top resolution it aims at (the cutoff, when upgrades are on): 2160p with 1080p allowed is `4k-preferred`, 2160p alone `4k`, 1080p or lower `1080p`. Where the Profile takes something the source does not, or the other way round, `import_check` says how (`unlike`). Only a profile that allows nothing with a resolution, or an item with none, takes `profile_id`.
 **Over:** one Profile for every item (what ran before); an input naming a Profile per source profile.
 **Because:** a source can keep items on several profiles (4K only, 720p/1080p, any); one Profile would chase upgrades they never wanted. The built-ins cover those shapes, and a person changes a Title's Profile afterwards.
 **Revisit if:** sources use profiles none of the built-ins is near, and people want a Config Profile picked at import.

@@ -16,7 +16,7 @@ use crate::running::{Measured, Running};
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ReleaseExplainInput {
-    /// A Profile in Config, or a built-in one: `4k-preferred`, `4k-bluray`, `1080p`, `any`.
+    /// A Profile in Config, or a built-in one: `4k-preferred`, `4k`, `4k-bluray`, `1080p`, `any`.
     pub profile_id: ProfileId,
     /// The name of the film or show the releases are wanted for.
     pub name: String,

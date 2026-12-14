@@ -176,3 +176,16 @@ async fn profile_list_counts_each_profiles_titles() {
     call(&app, &ada, "title_remove", json!({"title_id": title_id})).await;
     assert_eq!(titles().await, json!({"1080p": 1, "4k-preferred": 1}));
 }
+
+/// #1078: `4k` is listed with the other built-in Profiles.
+#[tokio::test]
+async fn profile_list_lists_every_builtin_profile() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let app = start(dir.path());
+    let ada = first_user(&app).await;
+    let listed = call(&app, &ada, "profile_list", json!({})).await;
+    let ids: Vec<&str> = (listed["profiles"].as_array().expect("profiles").iter())
+        .map(|profile| profile["id"].as_str().expect("id"))
+        .collect();
+    assert_eq!(ids, ["1080p", "4k", "4k-bluray", "4k-preferred", "any"]);
+}

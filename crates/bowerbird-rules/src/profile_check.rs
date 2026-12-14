@@ -137,13 +137,18 @@ mod tests {
 
     /// The Level a one-hour 1080p WEB-DL episode of `bytes` meets.
     async fn level_of(profile: &str, bytes: u64) -> Option<usize> {
+        level_at(profile, "1080p", bytes).await
+    }
+
+    /// The Level a one-hour WEB-DL episode at `resolution` of `bytes` meets.
+    async fn level_at(profile: &str, resolution: &str, bytes: u64) -> Option<usize> {
         let context = CallContext {
             caller: Caller::User(UserId::generate()),
         };
         let input = ProfileCheckInput {
             profile_id: Some(ProfileId::new(profile)),
             draft: None,
-            release_name: Some("Show.S01E02.1080p.WEB-DL.DDP5.1.H.264-A".to_owned()),
+            release_name: Some(format!("Show.S01E02.{resolution}.WEB-DL.DDP5.1.H.264-A")),
             quality: None,
             bytes: Some(bytes),
             part_count: None,
@@ -161,5 +166,18 @@ mod tests {
         assert_eq!(level_of("4k-preferred", 2_000_000_000).await, Some(2));
         assert_eq!(level_of("1080p", 1_500_000_000).await, None);
         assert_eq!(level_of("4k-preferred", 1_500_000_000).await, None);
+    }
+
+    #[tokio::test]
+    async fn the_builtin_4k_takes_only_4k() {
+        assert_eq!(level_at("4k", "2160p", 9_000_000_000).await, Some(1));
+        assert_eq!(level_at("4k", "1080p", 5_000_000_000).await, None);
+        assert_eq!(
+            level_at("4k-preferred", "1080p", 5_000_000_000).await,
+            Some(2)
+        );
+        let builtin = crate::builtin_profiles::builtin_profiles();
+        let level = |id: &str| builtin[&ProfileId::new(id)].levels[0].clone();
+        assert_eq!(level("4k"), level("4k-preferred"));
     }
 }

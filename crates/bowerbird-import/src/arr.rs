@@ -773,7 +773,7 @@ mod tests {
             [
                 "Example Anything 3 any",
                 "Example Full HD 4 1080p: 1080p also takes 720p",
-                "Example Ultra Discs 2 4k-bluray",
+                "Example Ultra Discs 2 4k",
                 "Example Ultra or Full 6 4k-preferred",
             ]
         );
@@ -787,7 +787,7 @@ mod tests {
             [
                 "Example Anything 1 any",
                 "Example HD 5 1080p",
-                "Example Ultra 2 4k-bluray",
+                "Example Ultra 2 4k",
             ]
         );
     }

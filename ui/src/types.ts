@@ -4121,7 +4121,7 @@ export type ReleaseExplainInput = {
    * Given, each Release says whether it is better.
    */
   on_disk_name?: string | null;
-  /** A Profile in Config, or a built-in one: `4k-preferred`, `4k-bluray`, `1080p`, `any`. */
+  /** A Profile in Config, or a built-in one: `4k-preferred`, `4k`, `4k-bluray`, `1080p`, `any`. */
   profile_id: ProfileId;
   /** The Releases to judge and rank. */
   releases: ReleaseInput[];

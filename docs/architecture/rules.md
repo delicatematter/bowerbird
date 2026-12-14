@@ -54,7 +54,7 @@
 **Revisit if:** the Title stores its original language.
 
 ### Built-in Profiles are embedded; Config wins
-**Chose:** `4k-preferred`, `4k-bluray`, `1080p` and `any` as YAML compiled into the binary, used when Config has no Profile with that id.
+**Chose:** `4k-preferred`, `4k`, `4k-bluray`, `1080p` and `any` as YAML compiled into the binary, used when Config has no Profile with that id.
 **Over:** writing them into `config/profiles/` on first start.
 **Because:** nothing on disk to migrate when they improve, and an operator's file of the same id replaces one without a merge.
 **Revisit if:** agents need to list built-in Profiles through `config_list`.
@@ -66,7 +66,7 @@
 **Revisit if:** people expect `any` to upgrade, or Releases without a size are common.
 
 ### The built-in Levels
-**Chose:** `4k-preferred`: 2160p 4 to 45 GB/h aimed at 9, then 1080p 1.8 to 10 aimed at 5. `4k-bluray`: 2160p 11 to 28 aimed at 16. `1080p`: 1080p 1.8 to 10 aimed at 5, then 720p 0.7 to 8 aimed at 2.
+**Chose:** `4k-preferred`: 2160p 4 to 45 GB/h aimed at 9, then 1080p 1.8 to 10 aimed at 5. `4k`: its 2160p Level alone, so nothing below 4K is taken. `4k-bluray`: 2160p 11 to 28 aimed at 16. `1080p`: 1080p 1.8 to 10 aimed at 5, then 720p 0.7 to 8 aimed at 2.
 **Because:** 4K web is about 9 GB/h and a 4K remux about 32 (#329), so `4k-preferred` aims at web and still takes a remux when that is all there is; `4k-bluray` keeps about its old range, 22 to 56 GB for a two-hour film. 1080p web episodes run 1.8 to 6 GB/h (5th to 95th percentile): a floor of 2.5 refuses a third of them, leaving `1080p` to take 720p and `4k-preferred` to wait for 4K. A target of 5 leans toward a Blu-ray encode where both are out.
 **Revisit if:** the sizes of releases taken drift from these.
 

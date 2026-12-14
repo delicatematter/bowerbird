@@ -88,7 +88,7 @@ impl SourceProfile {
         } else if aim == P2160 && levels.contains(&P1080) {
             ("4k-preferred", &[P2160, P1080])
         } else if aim == P2160 {
-            ("4k-bluray", &[P2160])
+            ("4k", &[P2160])
         } else {
             ("1080p", &[P1080, P720])
         };
@@ -202,10 +202,10 @@ mod tests {
         assert_eq!(mapped(&four_k_and_hd), "4k-preferred");
 
         let remux_only = profile("Disc Only", &[19, 31], 31, true);
-        assert_eq!(mapped(&remux_only), "4k-bluray");
+        assert_eq!(mapped(&remux_only), "4k");
 
         let four_k = profile("Ultra Only", &[16, 1001, 19, 31], 19, true);
-        assert_eq!(mapped(&four_k), "4k-bluray");
+        assert_eq!(mapped(&four_k), "4k");
 
         let hd = profile("Plain HD", &[4, 5, 9, 7, 1002, 30], 7, true);
         assert_eq!(mapped(&hd), "1080p");

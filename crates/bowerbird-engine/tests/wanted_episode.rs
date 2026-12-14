@@ -307,7 +307,7 @@ async fn a_video_under_the_levels_size_over_its_real_running_time_is_refused() {
     assert_eq!(
         refusal.1,
         "Quiet.Acre.S01E03.1080p.WEB-DL-A.mkv: 44m 0s, 1920x1080: \
-         WEB-DL 1080p, 600.0 MB meets no level of hd: 818.2 MB/h, min 1.5 GB/h"
+         WEB-DL 1080p, 600.0 MB meets no level of hd: 0.8 GB/h, min 1.5 GB/h"
     );
 }
 
