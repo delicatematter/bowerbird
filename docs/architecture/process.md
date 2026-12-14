@@ -25,10 +25,10 @@
 **Revisit if:** a placed file plays wrong despite passing, or real Releases are refused as under half their running time.
 
 ### A video named for another episode or show is refused
-**Chose:** a matched show video whose name gives both a show and an episode is refused as `wrong_video` when the show is not the Title (by name, alias or initials) or the episode is none of the Parts, unless the name gives what the Release's name gave. A name without both is taken.
-**Over:** refusing any name that does not parse to the Part; trusting the lone video whatever its name.
-**Because:** a single-episode Download often names only the show or hides its name, and those are right. A name that cleanly says another episode is a mislabelled torrent. The Release's own name passed Decide for these Parts, so a file agreeing with it is no new doubt.
-**Revisit if:** right files are refused for scene abbreviations other than initials; a season pack refused by one such name is #1040.
+**Chose:** a matched show video whose name gives both a show and an episode is refused as `wrong_video` when the show is not the Title or the episode is none of the Parts, unless the name gives what the Release's name gave. A name without both is taken. A name that abbreviates the Title's name or an alias is the Title; one rule for a lone video and each file of a season pack (#1040).
+**Over:** refusing any name that does not parse to the Part; trusting the lone video whatever its name; skipping the show check for a pack's files, which their numbers matched.
+**Because:** a single-episode Download often names only the show or hides its name, and those are right. A name that cleanly says another episode is a mislabelled torrent. The Release's own name passed Decide for these Parts, so a file agreeing with it is no new doubt. Scene names abbreviate shows, and one abbreviated name refused a whole pack; a file naming a clearly other show is still a mixed-up pack, number match or not.
+**Revisit if:** right files are refused for abbreviations this does not cover (`svu` for Law & Order: Special Victims Unit), or a file of another show passes because its name abbreviates the Title's.
 
 ### A container Bowerbird does not read is refused by default
 **Chose:** a video in any other container (a disc image or folder, WMV, FLV) is refused as `unchecked`; `engine.place_unchecked` places it with only its size held to the Profile's Levels, and marks the media file `unchecked`.

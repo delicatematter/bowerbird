@@ -34,8 +34,8 @@ pub(crate) fn identify(
 
 /// Why a matched video is not the wanted episode: its name gives a show and an episode,
 /// and names another show or none of `parts`. A name giving what its Release gave passes,
-/// as Decide already took that name for these Parts; so does a show cut to its initials
-/// (`tbbt`). A name without both a show and an episode is taken.
+/// as Decide already took that name for these Parts; so does a show the Title's name or
+/// an alias [`abbreviates`]. A name without both a show and an episode is taken.
 pub(crate) fn names_another(
     title: &Title,
     parts: &[&Part],
@@ -55,9 +55,7 @@ pub(crate) fn names_another(
         .titles
         .iter()
         .map(|name| comparable(name))
-        .any(|found| names.contains(&found) || own().any(|name| initials(name) == found));
-    // #1040: skip this for files matched by number, so one abbreviated name in a pack
-    // does not refuse it.
+        .any(|found| names.contains(&found) || own().any(|name| abbreviates(name, &found)));
     if !same_show {
         return Some(format!("names the show {shown:?}, not {:?}", title.name));
     }
@@ -97,13 +95,33 @@ fn label(numbering: &FileNumbering) -> String {
     }
 }
 
-/// `tbbt` for The Big Bang Theory.
-fn initials(name: &str) -> String {
-    let initials: String = name
-        .split(|c: char| !c.is_alphanumeric())
-        .filter_map(|word| word.chars().next())
+/// Whether `found` (already [`comparable`]) spells `name` short: the start of each word
+/// in order, a word left out allowed, beginning with the first word or the one after a
+/// leading article. `tbbt` is The Big Bang Theory, `ncisla` NCIS: Los Angeles, `tou`
+/// and `officeus` The Office US; `angeles` is not NCIS: Los Angeles.
+fn abbreviates(name: &str, found: &str) -> bool {
+    let words: Vec<Vec<char>> = name
+        .split(|c: char| !c.is_alphanumeric() && c != '&')
+        .map(|word| comparable(word).chars().collect())
+        .filter(|word: &Vec<char>| !word.is_empty())
         .collect();
-    comparable(&initials)
+    let found: Vec<char> = found.chars().collect();
+    let article = |word: &[char]| matches!(String::from_iter(word).as_str(), "the" | "a" | "an");
+    let from = |start: usize| spells(&words[start..], &found, true);
+    !found.is_empty() && (from(0) || (words.first().is_some_and(|w| article(w)) && from(1)))
+}
+
+/// Whether `found` is the start of each of `words` in turn: at least one letter of the
+/// `first` word, any number of each later one.
+fn spells(words: &[Vec<char>], found: &[char], first: bool) -> bool {
+    if found.is_empty() {
+        return !first;
+    }
+    let Some((word, rest)) = words.split_first() else {
+        return false;
+    };
+    let shared = word.iter().zip(found).take_while(|(a, b)| a == b).count();
+    (usize::from(first)..=shared).any(|n| spells(rest, &found[n..], false))
 }
 
 /// Gives each Part the largest video whose name holds its season and number, its air
@@ -358,7 +376,65 @@ mod tests {
         assert_eq!(
             names_another(&long, &[&wanted], release, "tbbt.s01e03.mkv"),
             None,
-            "the show by its initials"
+            "the show abbreviated"
         );
+    }
+
+    /// #1040: one file in a season pack names the show short.
+    #[test]
+    fn a_pack_with_one_abbreviated_name_is_placed() {
+        let show = Title {
+            name: "Quiet Harbor: Night Shift".into(),
+            ..title()
+        };
+        let parts: Vec<Part> = (1..=3).map(|n| part(n, 1, n.try_into().unwrap())).collect();
+        let release = "Quiet.Harbor.Night.Shift.S01.1080p.WEB-DL-X";
+        let refusals = |second: &str| {
+            let files = [
+                file("/dl/p/Quiet.Harbor.Night.Shift.S01E01.1080p.mkv", 100),
+                file(&format!("/dl/p/{second}"), 100),
+                file("/dl/p/Quiet.Harbor.Night.Shift.S01E03.1080p.mkv", 100),
+            ];
+            let matches = crate::match_files(&show, &parts, &parts, &files);
+            assert_eq!(matches.len(), 3, "{second}");
+            matches
+                .iter()
+                .filter_map(|m| {
+                    let part = parts.iter().find(|p| p.id == m.part_id)?;
+                    let name = m.path.file_name()?.to_string_lossy();
+                    crate::names_another(&show, &[part], release, &name)
+                })
+                .collect::<Vec<_>>()
+        };
+        for short in [
+            "qh.ns.s01e02.mkv",
+            "qhns.s01e02.mkv",
+            "quiet.harbor.s01e02.mkv",
+        ] {
+            assert_eq!(refusals(short), Vec::<String>::new(), "{short}");
+        }
+        assert_eq!(
+            refusals("Loud.Meadow.S01E02.mkv"),
+            ["names the show \"Loud Meadow\", not \"Quiet Harbor: Night Shift\""],
+            "another show in the pack still refuses it"
+        );
+    }
+
+    #[test]
+    fn abbreviations() {
+        let cases = [
+            ("NCIS: Los Angeles", "ncisla", true),
+            ("The Office US", "tou", true),
+            ("The Office US", "officeus", true),
+            ("Law & Order", "lao", true),
+            ("Severance", "sev", true),
+            ("NCIS: Los Angeles", "angeles", false),
+            ("NCIS: Los Angeles", "ncislax", false),
+            ("Severance", "loudmeadow", false),
+            ("Severance", "", false),
+        ];
+        for (name, found, want) in cases {
+            assert_eq!(abbreviates(name, found), want, "{name} as {found}");
+        }
     }
 }
