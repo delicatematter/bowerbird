@@ -101,7 +101,7 @@ pub struct ReleaseExplain {
 }
 
 impl ReleaseExplain {
-    pub(crate) fn new(profiles: Profiles) -> Self {
+    pub fn new(profiles: Profiles) -> Self {
         Self { profiles }
     }
 }

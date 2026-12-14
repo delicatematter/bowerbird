@@ -1,15 +1,19 @@
 //! `compare_list`: Bowerbird's Shadow picks beside Sonarr's and Radarr's records, one row
 //! per film or episode, joined by the ids both sides hold.
 
+use std::collections::hash_map::Entry;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use bowerbird_core::id::{JobId, PartId, TitleId};
+use bowerbird_core::id::{IndexerId, JobId, PartId, ProfileId, TitleId};
+use bowerbird_core::plugin::Verdict;
 use bowerbird_core::{
     CallContext, ErrorKind, Event, Kind, Limit, Offset, Operation, OperationError, Page, PartState,
     Span, date,
 };
 use bowerbird_import::ImportSource;
+use bowerbird_rules::{ReleaseExplain, ReleaseExplainInput, ReleaseInput};
 use bowerbird_settings::Live;
+use bowerbird_store::feed_reject::{self, FeedReject};
 use bowerbird_store::{Store, StoreError, record};
 use rusqlite::Connection;
 use schemars::JsonSchema;
@@ -70,12 +74,13 @@ pub enum CompareMissCause {
     NotMatched,
     /// A Refusal names their Release.
     Refused,
-    /// A Job judged their Release and took another or none.
+    /// A Job or a Feed judged their Release and took another or none.
     RuledOut {
-        job_id: JobId,
-        /// When the Job judged it, RFC 3339.
+        by: RuledOutBy,
+        /// When it was judged, RFC 3339. A Feed's is judged now, by today's Rules.
         judged_at: String,
-        /// Why a Rule rejected it; absent when it was accepted.
+        /// Why it lost: a Job's Rule, or `release_explain`'s answer for a Feed's. Absent
+        /// when a Job accepted it, today's Rules take it, or the Title's Profile is gone.
         reason: Option<String>,
         /// The Release the Job took instead.
         beaten_by: Option<String>,
@@ -84,6 +89,21 @@ pub enum CompareMissCause {
     Choosing { job_id: JobId },
     /// No Release Bowerbird stores has their name.
     NotSeen,
+}
+
+/// Where their Release was ruled out.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum RuledOutBy {
+    Job {
+        job_id: JobId,
+    },
+    /// A kept Feed reject.
+    Feed {
+        indexer_id: IndexerId,
+        /// When the Feed showed it, RFC 3339.
+        seen_at: String,
+    },
 }
 
 #[derive(Debug, Default, Serialize, JsonSchema)]
@@ -143,6 +163,9 @@ pub struct TheirLine {
     pub indexer: Option<String>,
     /// RFC 3339.
     pub at: String,
+    /// The site's links (`guid`, info URL) a Feed reject is matched by.
+    #[serde(skip)]
+    links: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, JsonSchema)]
@@ -182,6 +205,7 @@ pub struct CompareListOutput {
 pub(crate) struct CompareList {
     pub(crate) settings: Live<CompareSettings>,
     pub(crate) store: Store,
+    pub(crate) explain: ReleaseExplain,
 }
 
 impl Operation for CompareList {
@@ -194,7 +218,7 @@ impl Operation for CompareList {
 
     async fn call(
         &self,
-        _: CallContext,
+        context: CallContext,
         input: CompareListInput,
     ) -> Result<CompareListOutput, OperationError> {
         let since = match &input.since {
@@ -218,17 +242,17 @@ impl Operation for CompareList {
         .into_iter()
         .filter_map(|(on, source)| on.then_some(source))
         .collect();
-        let (rows, warnings) = self
+        let (found, warnings) = self
             .store
             .call(move |connection| {
-                let rows = compare(connection, since, &sources)?;
+                let found = compare(connection, since, &sources)?;
                 let warnings: u32 =
                     connection.query_row("SELECT count(*) FROM warning", [], |row| row.get(0))?;
-                Ok((rows, warnings))
+                Ok((found, warnings))
             })
             .await?;
         let mut counts = CompareCounts::default();
-        for row in &rows {
+        for (row, _) in &found {
             *match row.outcome {
                 CompareOutcome::Same => &mut counts.same,
                 CompareOutcome::Different => &mut counts.different,
@@ -247,20 +271,50 @@ impl Operation for CompareList {
                 } += 1;
             }
         }
-        let rows: Vec<CompareRow> = rows
+        let rows: Vec<_> = found
             .into_iter()
-            .filter(|row| input.outcome.is_none_or(|outcome| row.outcome == outcome))
+            .filter(|(row, _)| input.outcome.is_none_or(|outcome| row.outcome == outcome))
             .collect();
         let total = u32::try_from(rows.len()).unwrap_or(u32::MAX);
         let start = usize::try_from(input.offset.get()).unwrap_or(usize::MAX);
         let limit = usize::try_from(input.limit.get()).unwrap_or(usize::MAX);
-        let items = rows.into_iter().skip(start).take(limit).collect();
+        let mut items = Vec::new();
+        for (mut row, explain) in rows.into_iter().skip(start).take(limit) {
+            if let Some(explain) = explain
+                && let Some(CompareMissCause::RuledOut { reason, .. }) = &mut row.missed
+            {
+                *reason = self.feed_reason(&context, explain).await;
+            }
+            items.push(row);
+        }
         Ok(CompareListOutput {
             counts,
             warnings,
             connected,
             page: Page::new(items, total, input.offset),
         })
+    }
+}
+
+impl CompareList {
+    /// Why today's Rules turn the Feed reject down. None when they would take it: Decide may
+    /// have turned it down for what this call cannot see, such as the file on disk or an
+    /// alias, and a winner's words must not read as a loss.
+    async fn feed_reason(
+        &self,
+        context: &CallContext,
+        input: ReleaseExplainInput,
+    ) -> Option<String> {
+        match self.explain.call(context.clone(), input).await {
+            Ok(answer) => (answer.releases.into_iter().next())
+                .filter(|r| r.level.is_none() || r.decision.verdict == Verdict::Reject)
+                .map(|r| r.why),
+            // A Profile removed or broken since the Want chose it, or a failed judging task.
+            Err(error) => {
+                tracing::debug!(error = %error, "feed reject not judged");
+                None
+            }
+        }
     }
 }
 
@@ -316,6 +370,7 @@ struct Named {
     id: TitleId,
     name: String,
     year: Option<u16>,
+    profile_id: Option<ProfileId>,
 }
 
 /// One film or episode before folding: its lines with their Unix times.
@@ -422,7 +477,7 @@ fn compare(
     connection: &Connection,
     since: i64,
     sources: &[ImportSource],
-) -> Result<Vec<CompareRow>, StoreError> {
+) -> Result<Vec<(CompareRow, Option<ReleaseExplainInput>)>, StoreError> {
     let from = date::timestamp(since - LOOKBACK);
     let mut joined: BTreeMap<Key, Joined> = BTreeMap::new();
     for (at, event) in shadow_picks(connection, &from)? {
@@ -455,6 +510,7 @@ fn compare(
                 id: title.id.clone(),
                 name: title.name.clone(),
                 year: title.year,
+                profile_id: title.profile_id.clone(),
             });
             entry.ours.push((
                 at,
@@ -481,6 +537,10 @@ fn compare(
                     quality: record.quality,
                     indexer: record.indexer,
                     at: date::timestamp(record.at),
+                    links: [record.guid, record.info_url]
+                        .into_iter()
+                        .flatten()
+                        .collect(),
                 },
             ));
     }
@@ -501,14 +561,14 @@ fn compare(
     let missed: Vec<(&Key, &Joined)> = (joined.iter())
         .filter(|(_, entry)| entry.outcome() == Some(CompareOutcome::Missed))
         .collect();
-    let why = why_missed(connection, &missed)?;
+    let mut why = why_missed(connection, &missed)?;
     // Consecutive episodes whose sides name the same Releases fold into one row.
     let mut groups: Vec<Group> = Vec::new();
     for (key, entry) in joined {
         let Some(outcome) = entry.outcome() else {
             continue;
         };
-        let missed = why.get(&key).cloned();
+        let (missed, running_minutes) = why.remove(&key).unzip();
         let names = entry.names();
         if let Some(group) = groups.last_mut()
             && follows(&group.last, &key)
@@ -526,6 +586,7 @@ fn compare(
             names,
             outcome,
             missed,
+            running_minutes: running_minutes.flatten(),
             joined: entry,
         });
     }
@@ -539,21 +600,63 @@ struct Group {
     last: Key,
     names: (Vec<String>, Vec<String>),
     outcome: CompareOutcome,
-    missed: Option<CompareMissCause>,
+    missed: Option<Missed>,
+    /// The first Part's.
+    running_minutes: Option<u32>,
     joined: Joined,
 }
 
 impl Group {
-    fn row(self) -> CompareRow {
+    /// A Feed reject's reason is left to `release_explain`, which runs off the store and
+    /// only for the rows served.
+    fn row(self) -> (CompareRow, Option<ReleaseExplainInput>) {
         let title = self.joined.title.as_ref();
-        CompareRow {
+        let part_count = self.part_count();
+        let (missed, explain) = match self.missed {
+            Some(Missed::Known(cause)) => (Some(cause), None),
+            Some(Missed::Feed(reject)) => {
+                let explain = title.and_then(|title| {
+                    Some(ReleaseExplainInput {
+                        profile_id: title.profile_id.clone()?,
+                        name: title.name.clone(),
+                        year: title.year,
+                        kind: Some(match self.first {
+                            Key::Film(_) => Kind::Film,
+                            _ => Kind::Show,
+                        }),
+                        running_minutes: self.running_minutes,
+                        releases: vec![ReleaseInput {
+                            name: reject.name.clone(),
+                            bytes: reject.bytes,
+                            seeders: reject.seeders,
+                            // A pack's name lists no episodes: count the ones it covers.
+                            part_count: Some(part_count),
+                        }],
+                        on_disk_name: None,
+                        on_disk_bytes: None,
+                    })
+                });
+                let cause = CompareMissCause::RuledOut {
+                    by: RuledOutBy::Feed {
+                        indexer_id: reject.indexer_id,
+                        seen_at: date::timestamp(reject.seen_at),
+                    },
+                    judged_at: date::timestamp(date::now_seconds()),
+                    reason: None,
+                    beaten_by: None,
+                };
+                (Some(cause), explain)
+            }
+            None => (None, None),
+        };
+        let row = CompareRow {
             title_id: title.map(|title| title.id.clone()),
             name: title.map(|title| title.name.clone()),
             year: title.and_then(|title| title.year),
             parts: episodes(&self.first, &self.last),
             ids: self.first.ids(),
             outcome: self.outcome,
-            missed: self.missed,
+            missed,
             first: self.joined.first(),
             ours: self.joined.ours.into_iter().map(|(_, line)| line).collect(),
             theirs: self
@@ -562,6 +665,16 @@ impl Group {
                 .into_iter()
                 .map(|(_, line)| line)
                 .collect(),
+        };
+        (row, explain)
+    }
+
+    fn part_count(&self) -> u32 {
+        match (&self.first, &self.last) {
+            (Key::Episode { number: a, .. }, Key::Episode { number: b, .. }) => {
+                b.saturating_sub(*a) + 1
+            }
+            _ => 1,
         }
     }
 }
@@ -670,7 +783,7 @@ fn titles<'a>(
     let mut statement = connection.prepare(
         "SELECT id, json_extract(body, '$.kind'), json_extract(body, '$.name'),
              json_extract(body, '$.year'), json_extract(body, '$.ids.tmdb_id'),
-             json_extract(body, '$.ids.tvdb_id')
+             json_extract(body, '$.ids.tvdb_id'), json_extract(body, '$.profile_id')
          FROM title
          WHERE json_extract(body, '$.removed_at') IS NULL
              AND (json_extract(body, '$.ids.tmdb_id') IN (SELECT value FROM json_each(?1))
@@ -684,6 +797,7 @@ fn titles<'a>(
             id: row.get(0)?,
             name: row.get(2)?,
             year: row.get(3)?,
+            profile_id: row.get::<_, Option<String>>(6)?.map(ProfileId::new),
         };
         let kind: String = row.get(1)?;
         let (map, id) = if kind == Kind::Film.as_str() {
@@ -705,14 +819,33 @@ type Parts = HashMap<(TitleId, Option<(u32, u32)>), Wanted>;
 struct Wanted {
     part_id: PartId,
     state: PartState,
+    running_minutes: Option<u32>,
+}
+
+/// A Missed key's cause, or the Feed reject that names their Release. A season pack's
+/// episodes share one reject, so they fold on it.
+#[derive(Debug, Clone, PartialEq)]
+enum Missed {
+    Known(CompareMissCause),
+    Feed(Box<FeedReject>),
+}
+
+/// One Missed key still to look up: its Part, and their latest grab.
+struct LookedUp<'a> {
+    key: Key,
+    part: &'a Wanted,
+    title: &'a Named,
+    name: String,
+    links: &'a [String],
 }
 
 /// Each Missed key's cause: one read of Wants, Parts, Refusals and the Jobs' judgments
-/// each, for all keys together.
+/// each, for all keys together, then one of Feed rejects for each Title still unexplained.
+/// A Feed's cause comes with its Part's running time, which folding does not compare.
 fn why_missed(
     connection: &Connection,
     missed: &[(&Key, &Joined)],
-) -> Result<HashMap<Key, CompareMissCause>, StoreError> {
+) -> Result<HashMap<Key, (Missed, Option<u32>)>, StoreError> {
     let title_ids: Vec<&TitleId> = (missed.iter())
         .filter_map(|(_, entry)| entry.title.as_ref().map(|title| &title.id))
         .collect();
@@ -720,11 +853,11 @@ fn why_missed(
     let matched = wants(connection, &title_ids)?;
     let parts = parts(connection, &title_ids)?;
     let mut why = HashMap::new();
-    // Their latest grab and its Part, for those left to look up.
-    let mut looked_up: Vec<(Key, PartId, String)> = Vec::new();
+    let mut known = |key: &Key, cause| why.insert(key.clone(), (Missed::Known(cause), None));
+    let mut looked_up: Vec<LookedUp> = Vec::new();
     for (key, entry) in missed {
         let Some(title) = &entry.title else {
-            why.insert((*key).clone(), CompareMissCause::NotWanted);
+            known(key, CompareMissCause::NotWanted);
             continue;
         };
         let cause = match matched.get(&title.id) {
@@ -746,39 +879,70 @@ fn why_missed(
         });
         match (cause, part, entry.grabs().max_by_key(|(at, _)| *at)) {
             (Some(cause), _, _) => {
-                why.insert((*key).clone(), cause);
+                known(key, cause);
             }
-            (None, Some(part), Some((_, grab))) => {
-                looked_up.push((
-                    (*key).clone(),
-                    part.part_id.clone(),
-                    grab.release.to_lowercase(),
-                ));
-            }
+            (None, Some(part), Some((_, grab))) => looked_up.push(LookedUp {
+                key: (*key).clone(),
+                part,
+                title,
+                name: grab.release.to_lowercase(),
+                links: &grab.links,
+            }),
             (None, _, _) => {
-                why.insert((*key).clone(), CompareMissCause::NotSeen);
+                known(key, CompareMissCause::NotSeen);
             }
         }
     }
-    let part_ids: Vec<&PartId> = looked_up.iter().map(|(_, part, _)| part).collect();
-    let names: Vec<&String> = looked_up.iter().map(|(_, _, name)| name).collect();
+    let part_ids: Vec<&PartId> = looked_up.iter().map(|it| &it.part.part_id).collect();
+    let names: Vec<&String> = looked_up.iter().map(|it| &it.name).collect();
     let part_ids = serde_json::to_string(&part_ids)?;
     let names = serde_json::to_string(&names)?;
     let refused = refused(connection, &part_ids)?;
     let judged = judged(connection, &part_ids, &names)?;
-    for (key, part_id, name) in looked_up {
-        let found = (part_id.clone(), name.clone());
+    // Read once per Title, not per key: a missed season is one read.
+    let mut rejects: HashMap<&TitleId, Vec<FeedReject>> = HashMap::new();
+    for it in looked_up {
+        let found = (it.part.part_id.clone(), it.name.clone());
         let cause = if refused.contains(&found) {
-            CompareMissCause::Refused
+            (Missed::Known(CompareMissCause::Refused), None)
         } else if let Some(judged) = judged.get(&found) {
-            judged.why(&name)
+            (Missed::Known(judged.why(&it.name)), None)
         } else {
-            // #1383: look up the Title's Feed rejects (`feed_reject`) here too.
-            CompareMissCause::NotSeen
+            let rejects = match rejects.entry(&it.title.id) {
+                Entry::Occupied(kept) => kept.into_mut(),
+                Entry::Vacant(slot) => {
+                    slot.insert(feed_reject::for_title(connection, &it.title.id)?)
+                }
+            };
+            match feed_match(rejects, &it.name, it.links) {
+                Some(reject) => (
+                    Missed::Feed(Box::new(reject.clone())),
+                    it.part.running_minutes,
+                ),
+                None => (Missed::Known(CompareMissCause::NotSeen), None),
+            }
         };
-        why.insert(key, cause);
+        why.insert(it.key, cause);
     }
     Ok(why)
+}
+
+/// The newest Feed reject with one of their site links, else the newest with their name,
+/// case aside. A link names the Tracker too; their indexer's name does not name ours. Only
+/// our info URL is compared: their Torznab `guid` is mostly the info URL, and our `link`
+/// is the download, with its key hidden.
+fn feed_match<'a>(
+    rejects: &'a [FeedReject],
+    name: &str,
+    links: &[String],
+) -> Option<&'a FeedReject> {
+    let linked =
+        |reject: &&FeedReject| (reject.info_url.as_ref()).is_some_and(|url| links.contains(url));
+    (rejects.iter().find(linked)).or_else(|| {
+        rejects
+            .iter()
+            .find(|reject| reject.name.eq_ignore_ascii_case(name))
+    })
 }
 
 /// Whether each Title's Want is matched; a Title with no Want is absent.
@@ -796,7 +960,7 @@ fn wants(connection: &Connection, title_ids: &str) -> Result<HashMap<TitleId, bo
 fn parts(connection: &Connection, title_ids: &str) -> Result<Parts, StoreError> {
     let mut statement = connection.prepare(
         "SELECT id, title_id, json_extract(body, '$.season'), json_extract(body, '$.number'),
-             json_extract(body, '$.state')
+             json_extract(body, '$.state'), json_extract(body, '$.running_minutes')
          FROM part WHERE title_id IN (SELECT value FROM json_each(?1))",
     )?;
     let mut rows = statement.query([title_ids])?;
@@ -812,6 +976,7 @@ fn parts(connection: &Connection, title_ids: &str) -> Result<Parts, StoreError> 
             Wanted {
                 part_id: row.get(0)?,
                 state,
+                running_minutes: row.get::<_, Option<u32>>(5)?.filter(|minutes| *minutes > 0),
             },
         );
     }
@@ -851,7 +1016,9 @@ impl Judged {
             };
         }
         CompareMissCause::RuledOut {
-            job_id: self.job_id.clone(),
+            by: RuledOutBy::Job {
+                job_id: self.job_id.clone(),
+            },
             judged_at: self.judged_at.clone(),
             reason: self.rejected.then(|| self.reason.clone()),
             beaten_by: (self.took.clone()).filter(|took| !took.eq_ignore_ascii_case(name)),

@@ -113,7 +113,7 @@ fn every_kept_compare_record_decodes() {
     }
 }
 
-/// #1383: through `compare_list` once it reads them; no operation reads them yet.
+/// Through `feed_reject::for_title`, the read `compare_list` makes.
 #[test]
 fn every_kept_feed_reject_decodes() {
     let store = fixture_store();

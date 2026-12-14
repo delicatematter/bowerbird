@@ -62,7 +62,7 @@ const ROWS: Record<CompareRow["outcome"], CompareRow> = {
     theirs: [theirs("2026-12-12T03:10:00Z")],
     missed: {
       cause: "ruled_out",
-      job_id: "job_07",
+      by: { kind: "job", job_id: "job_07" },
       judged_at: "2026-12-12T03:00:00Z",
       reason: "below the Profile's lowest Level",
       beaten_by: null,
@@ -136,7 +136,7 @@ test("Missed says its cause in a word, the Rule's reason behind the question mar
     { cause: "not_wanted" },
     { cause: "not_matched" },
     { cause: "refused" },
-    { cause: "ruled_out", job_id: "job_07", judged_at: "2026-12-12T03:00:00Z", reason: null, beaten_by: "Other.Release-GRP" },
+    { cause: "ruled_out", by: { kind: "job", job_id: "job_07" }, judged_at: "2026-12-12T03:00:00Z", reason: null, beaten_by: "Other.Release-GRP" },
     { cause: "choosing", job_id: "job_08" },
     { cause: "not_seen" },
   ];
@@ -154,6 +154,14 @@ test("opening a row shows the Job behind a miss's cause, else behind the latest 
   assert.equal(openedJob(ROWS.different), "job_06");
   assert.equal(openedJob(ROWS.ours), "job_19");
   assert.equal(openedJob(row("missed", { missed: { cause: "not_seen" }, theirs: ROWS.missed.theirs })), undefined);
+  const feed: CompareMissCause = {
+    cause: "ruled_out",
+    by: { kind: "feed", indexer_id: "tracker", seen_at: "2026-12-12T02:00:00Z" },
+    judged_at: "2026-12-14T09:00:00Z",
+    reason: null,
+    beaten_by: null,
+  };
+  assert.equal(openedJob(row("missed", { missed: feed, theirs: ROWS.missed.theirs })), undefined);
 });
 
 test("Go Active lands on serve.mode, on the Settings page that holds it", () => {

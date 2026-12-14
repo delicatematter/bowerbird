@@ -114,7 +114,8 @@ export const firstWords = (first: CompareFirst) => `${COMPARE_SIDE_WORDS[first.s
 /** What opening a row shows: the Job behind the cause of a miss, else behind Bowerbird's latest pick. */
 export function openedJob(row: CompareRow): string | undefined {
   const missed = row.missed;
-  if (missed && "job_id" in missed) return missed.job_id;
+  if (missed?.cause === "choosing") return missed.job_id;
+  if (missed?.cause === "ruled_out" && missed.by.kind === "job") return missed.by.job_id;
   return row.ours[row.ours.length - 1]?.job_id;
 }
 

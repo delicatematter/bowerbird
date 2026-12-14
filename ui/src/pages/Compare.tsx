@@ -221,7 +221,7 @@ function Theirs({ line, now }: { line: TheirLine; now: number }) {
   );
 }
 
-/** Their Release as its Job judged it. */
+/** Their Release as its Job judged it, or as today's Rules judge a Feed's. */
 function Judged({ missed, now }: { missed: Extract<CompareMissCause, { cause: "ruled_out" }>; now: number }) {
   return (
     <dl className="fields compare-judged">

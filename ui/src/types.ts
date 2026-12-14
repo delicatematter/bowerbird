@@ -169,11 +169,14 @@ export type CompareMissCause = {
 } | {
   /** The Release the Job took instead. */
   beaten_by: string | null;
+  by: RuledOutBy;
   cause: "ruled_out";
-  job_id: JobId;
-  /** When the Job judged it, RFC 3339. */
+  /** When it was judged, RFC 3339. A Feed's is judged now, by today's Rules. */
   judged_at: string;
-  /** Why a Rule rejected it; absent when it was accepted. */
+  /**
+   * Why it lost: a Job's Rule, or `release_explain`'s answer for a Feed's. Absent
+   * when a Job accepted it, today's Rules take it, or the Title's Profile is gone.
+   */
   reason: string | null;
 } | {
   cause: "choosing";
@@ -2002,6 +2005,17 @@ export type RuleDecision = {
 
 /** Why Decide rejected a Release. */
 export type RuledOut = "parts" | "refused" | "rules" | "no_level" | "not_upgrade" | "one_missing";
+
+/** Where their Release was ruled out. */
+export type RuledOutBy = {
+  job_id: JobId;
+  kind: "job";
+} | {
+  indexer_id: IndexerId;
+  kind: "feed";
+  /** When the Feed showed it, RFC 3339. */
+  seen_at: string;
+};
 
 /**
  * The running time a size is measured against: a film's, or the sum of the episodes a

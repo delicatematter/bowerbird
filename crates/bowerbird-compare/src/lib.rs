@@ -10,7 +10,7 @@ mod poller;
 pub use compare_list::{
     CompareConnected, CompareCounts, CompareFirst, CompareListInput, CompareListOutput,
     CompareMissCause, CompareMissCounts, CompareOutcome, CompareRow, CompareSide, OurLine,
-    TheirLine,
+    RuledOutBy, TheirLine,
 };
 pub use compare_record::{CompareRecord, ComparedPart, RecordKind, list};
 pub use compare_settings::{CompareSettings, Connection};

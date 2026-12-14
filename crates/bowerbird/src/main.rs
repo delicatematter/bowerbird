@@ -188,7 +188,14 @@ fn app(
     let importer = bowerbird_import::Importer::new(&http, &store, &bus, &profiles, &library_config);
     bowerbird_import::register(&mut registry, &importer)?;
     let compare = settings.section::<bowerbird_compare::CompareSettings>()?;
-    bowerbird_compare::register(&mut registry, compare.clone(), &http, &secrets, &store)?;
+    bowerbird_compare::register(
+        &mut registry,
+        compare.clone(),
+        &http,
+        &secrets,
+        &store,
+        &profiles,
+    )?;
     let indexer_scripts = bowerbird_indexers::IndexerScripts::new(
         config.kind_validated(bowerbird_indexers::validate_indexer_script(&scripts))?,
     );

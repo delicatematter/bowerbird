@@ -9,6 +9,7 @@ publish.workspace = true
 bowerbird-core.workspace = true
 bowerbird-http.workspace = true
 bowerbird-import.workspace = true
+bowerbird-rules.workspace = true
 bowerbird-secrets.workspace = true
 bowerbird-settings.workspace = true
 bowerbird-store.workspace = true
@@ -24,7 +25,6 @@ tracing.workspace = true
 axum.workspace = true
 bowerbird-http = { workspace = true, features = ["testing"] }
 bowerbird-library.workspace = true
-bowerbird-rules.workspace = true
 bowerbird-secrets = { workspace = true, features = ["testing"] }
 bowerbird-settings = { workspace = true, features = ["testing"] }
 bowerbird-wants = { workspace = true, features = ["testing"] }

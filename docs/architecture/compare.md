@@ -25,10 +25,10 @@ Shadow's comparison with the Sonarr and Radarr it runs beside ([#1234](https://g
 **Revisit if:** a show Bowerbird follows by another id than TVDB.
 
 ### Why a grab was missed, from what Bowerbird stores
-**Chose:** `compare_list` looks up their grabbed Release by name, case aside, in the Part's Refusals and in its Jobs' `rule chain` steps. A match reads Refused, Ruled out or Choosing. No match reads Not seen.
-**Over:** also looking it up in `release_seen`; asking `release_explain` now, as #1234 first had it.
-**Because:** `release_explain` judges with today's Rules, and the stored step says why it lost when it was judged. The `release_seen` ids hash our Tracker id and the site's torrent id, and their history gives neither. A Feed's rejected Releases are kept since #1297, and [#1383](https://github.com/delicatematter/bowerbird/issues/1383) reads them; until it lands, such a Release reads Not seen.
-**Revisit if:** #1383 lands.
+**Chose:** `compare_list` looks up their grabbed Release by name, case aside, in the Part's Refusals and in its Jobs' `rule chain` steps. A match reads Refused, Ruled out or Choosing. Otherwise it looks in the Title's Feed rejects: first by their `guid` or info URL against ours, then by name, case aside. A match reads Ruled out, `by` that Feed, with `release_explain`'s answer now as the reason, but only when that answer turns it down. No match reads Not seen.
+**Over:** also looking it up in `release_seen`; asking `release_explain` for a Job's Release too; matching a Feed reject by their indexer's name; giving `release_explain` the file on disk.
+**Because:** a Job's stored step says why it lost when it was judged; a Feed reject keeps no verdict (wants.md), so only `release_explain` can answer. It cannot see the aliases or the Indexer, so a reject it would take has no reason rather than a winner's words. The `release_seen` ids hash our Tracker id and the site's torrent id, and their history gives neither. Their indexer's name is theirs, not our Tracker id; a site link names the Tracker already.
+**Revisit if:** their links rarely equal ours, so a name match picks another Tracker's copy.
 
 ### A pick just before the window still counts
 **Chose:** `compare_list` reads both sides from a day before `since`. A row needs a pick inside the window.

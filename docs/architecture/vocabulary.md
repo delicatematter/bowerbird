@@ -355,7 +355,7 @@ The data the plugin-point traits take and return. `Release`, `ParsedRelease`, `P
 | Gap | `Event::FeedGap` | `gap_open`, `feed_gap` | A poll that did not reach its Cursor within 10 pages. |
 | Comb | | `trackers.comb` | The worker's slow search over everything missing or wanting better. |
 | Seen | `feed::SEEN_FOR` | `release_seen` | A Release id a Feed showed: not judged again for 14 days. |
-| Feed reject | `FeedReject`, `feed_reject::for_title` | `feed_reject` | A Feed Release Decide turned down for a Title with an open Want. Not a Refusal. Kept 14 days, at most 200 per Title. #1383: `compare_list` reads them. |
+| Feed reject | `FeedReject`, `feed_reject::for_title` | `feed_reject` | A Feed Release Decide turned down for a Title with an open Want. Not a Refusal. Kept 14 days, at most 200 per Title. `compare_list` reads them. |
 | Daily quota | `RateLimit::quota`, `Quota`, `QuotaToday` | `quota`, `per_day`, `used`, `reserved`, `left`, `resets_at` | Calls a Tracker may take from 00:00 UTC to the next. |
 | Category | | `categories`, `site_categories`, `every_category` | A site's own word in a Tracker script's header, mapped to a Kind. A Release carries none. |
 
@@ -414,6 +414,7 @@ Compare: in Shadow, Bowerbird's picks set against what Sonarr and Radarr grabbed
 | Compare row | `CompareRow`, `CompareFirst`, `OurLine`, `TheirLine` | `compare_list`, `first` | One film, or a run of episodes, joined by TMDB id or by TVDB id with season and episode. `first`: which side picked first, and by how long. |
 | Compare outcome | `CompareOutcome`, `CompareCounts` | `outcome`, `same`, `different`, `missed`, `ours` | A Compare row's one word, below. |
 | Why missed | `CompareMissCause`, `CompareMissCounts` | `missed_by`, `not_wanted`, `not_matched`, `refused`, `ruled_out`, `choosing`, `not_seen` | Why Bowerbird picked nothing where they grabbed, read at the time of the call. The first that holds, below. |
+| Ruled out by | `RuledOutBy` | `by` | Who judged a Ruled out Release: a Job, or a Feed whose reject `release_explain` judges again now. Not the Rules' `RuledOut`. |
 
 | Outcome | snake_case | When |
 |---|---|---|
@@ -427,9 +428,9 @@ Compare: in Shadow, Bowerbird's picks set against what Sonarr and Radarr grabbed
 | Not wanted | `not_wanted` | No Title or no Want has the id, its Want is cancelled, or the Part is outside the Want's Scope. |
 | Not matched | `not_matched` | Its Want waits for a metadata match. |
 | Refused | `refused` | A Refusal names their Release. |
-| Ruled out | `ruled_out` | A Job judged their Release and took another or none. |
+| Ruled out | `ruled_out` | A Job judged their Release and took another or none, or a Feed showed it and Decide turned it down. |
 | Choosing | `choosing` | A Job judged their Release and is still choosing. |
-| Not seen | `not_seen` | No Refusal or Job judgment of the Part names their Release ([#1383](https://github.com/delicatematter/bowerbird/issues/1383): a Feed's rejects too). |
+| Not seen | `not_seen` | No Refusal, Job judgment or Feed reject names their Release. |
 
 ## Operations and surfaces
 

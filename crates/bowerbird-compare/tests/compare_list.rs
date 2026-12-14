@@ -6,13 +6,14 @@ use bowerbird_core::id::{EventId, IndexerId, JobId, ProfileId, ReleaseId, StepRe
 use bowerbird_core::plugin::PartMetadata;
 use bowerbird_core::want::Announced;
 use bowerbird_core::{
-    CallContext, Caller, Event, EventBus, ExternalIds, Kind, Part, Quality, Registry, Scope, Title,
-    date,
+    Access, CallContext, Caller, DownloadLink, Event, EventBus, ExternalIds, Kind, Part, Quality,
+    Registry, Release, Scope, Title, date,
 };
 use bowerbird_http::HttpClient;
 use bowerbird_import::ImportSource;
 use bowerbird_secrets::SecretName;
 use bowerbird_store::Store;
+use bowerbird_store::feed_reject::{self, FeedReject};
 use bowerbird_wants::want::{self, NewWant};
 use serde_json::{Value, json};
 
@@ -43,7 +44,9 @@ impl World {
         let (settings_dir, _saved, live) = bowerbird_settings::testing::started(&settings);
         let mut registry = Registry::default();
         let http = HttpClient::new().unwrap();
-        bowerbird_compare::register(&mut registry, live, &http, &secrets, &store).unwrap();
+        let profiles = bowerbird_rules::Profiles::builtin();
+        bowerbird_compare::register(&mut registry, live, &http, &secrets, &store, &profiles)
+            .unwrap();
         Self {
             _dirs: (store_dir, secrets_dir, settings_dir),
             store,
@@ -172,6 +175,7 @@ impl World {
         kind: RecordKind,
         part: ComparedPart,
         release: &str,
+        guid: Option<&str>,
     ) {
         let record = CompareRecord {
             kind,
@@ -180,7 +184,7 @@ impl World {
             quality: Some("WEBDL-1080p".into()),
             part,
             indexer: Some("Their Indexer".into()),
-            guid: None,
+            guid: guid.map(str::to_owned),
             download_url: None,
             info_url: None,
             download_id: None,
@@ -201,7 +205,28 @@ impl World {
             ComparedPart::Film { .. } => ImportSource::Radarr,
             ComparedPart::Episode { .. } => ImportSource::Sonarr,
         };
-        self.theirs(source, hours, RecordKind::Grabbed, part, release)
+        self.theirs(source, hours, RecordKind::Grabbed, part, release, None)
+            .await;
+    }
+
+    /// A Feed reject of `release` for `title`, seen `hours` ago, with `info_url`.
+    async fn feed_reject(&self, hours: f64, title: &Title, release: &str, info_url: &str) {
+        let indexer_id = IndexerId::new("tracker");
+        let found = Release {
+            id: ReleaseId::of(&indexer_id, release),
+            indexer_id,
+            name: release.to_owned(),
+            link: DownloadLink::marked("https://tracker.example/dl/1", &Access::default()),
+            bytes: Some(4_000_000_000),
+            seeders: Some(30),
+            peers: None,
+            published_at: None,
+            ids: ExternalIds::default(),
+            info_url: Some(info_url.to_owned()),
+            info_hash: None,
+        };
+        let reject = FeedReject::of(&title.id, &found, self.ago(hours));
+        self.with(move |c| feed_reject::keep(c, &[reject]).unwrap())
             .await;
     }
 
@@ -416,6 +441,7 @@ async fn first_says_bowerbird_by_38m_when_its_pick_came_38_minutes_before_the_gr
             RecordKind::Imported,
             film(1),
             "Paper.Lanterns.2024.1080p-GRP",
+            None,
         )
         .await;
 
@@ -555,13 +581,16 @@ async fn missed_says_why_and_each_cause_is_counted() {
     assert_eq!(
         missed,
         [
-            &json!({"cause": "ruled_out", "job_id": held, "judged_at": "2026-12-10T08:00:00Z",
+            &json!({"cause": "ruled_out", "by": {"kind": "job", "job_id": held},
+                "judged_at": "2026-12-10T08:00:00Z",
                 "reason": null, "beaten_by": "Amber.Coast.2024.1080p-BEST"}),
             &json!({"cause": "not_seen"}),
             &json!({"cause": "choosing", "job_id": choosing}),
-            &json!({"cause": "ruled_out", "job_id": beaten, "judged_at": "2026-12-10T08:00:00Z",
+            &json!({"cause": "ruled_out", "by": {"kind": "job", "job_id": beaten},
+                "judged_at": "2026-12-10T08:00:00Z",
                 "reason": null, "beaten_by": "Brass.Avenue.2024.1080p-BEST"}),
-            &json!({"cause": "ruled_out", "job_id": rejected, "judged_at": "2026-12-10T08:00:00Z",
+            &json!({"cause": "ruled_out", "by": {"kind": "job", "job_id": rejected},
+                "judged_at": "2026-12-10T08:00:00Z",
                 "reason": "too few seeders", "beaten_by": null}),
             &json!({"cause": "refused"}),
             &json!({"cause": "not_matched"}),
@@ -574,6 +603,147 @@ async fn missed_says_why_and_each_cause_is_counted() {
             "choosing": 1, "not_seen": 1})
     );
     assert_eq!(list["items"][0]["theirs"][0]["indexer"], "Their Indexer");
+}
+
+#[tokio::test]
+async fn a_grab_a_feed_turned_down_reads_ruled_out_with_release_explains_answer() {
+    let world = World::new(true);
+    // By name, case aside.
+    let (named, _) = world.film("Long Tide", 20).await;
+    world
+        .feed_reject(
+            30.0,
+            &named,
+            "LONG.TIDE.1999.1080P-GRP",
+            "https://tracker.example/t/20",
+        )
+        .await;
+    world.grab(3.0, film(20), "Long.Tide.1999.1080p-GRP").await;
+    // By their site link, under another name; a newer reject with their name comes second.
+    let (linked, _) = world.film("Brass Avenue", 21).await;
+    world
+        .feed_reject(
+            20.0,
+            &linked,
+            "Brass.Avenue.2024.2160p-GRP",
+            "https://tracker.example/t/21",
+        )
+        .await;
+    world
+        .feed_reject(
+            10.0,
+            &linked,
+            "Brass.Avenue.2024.1080p-GRP",
+            "https://tracker.example/t/99",
+        )
+        .await;
+    world
+        .theirs(
+            ImportSource::Radarr,
+            2.0,
+            RecordKind::Grabbed,
+            film(21),
+            "Brass.Avenue.2024.1080p-GRP",
+            Some("https://tracker.example/t/21"),
+        )
+        .await;
+    // Another Title's reject with their name is not this one's.
+    let (other, _) = world.film("Iron Lake", 22).await;
+    world.film("Glass Orchard", 23).await;
+    world
+        .feed_reject(
+            10.0,
+            &other,
+            "Glass.Orchard.2024.1080p-GRP",
+            "https://tracker.example/t/23",
+        )
+        .await;
+    world
+        .grab(1.0, film(23), "Glass.Orchard.2024.1080p-GRP")
+        .await;
+
+    let list = world.list(json!({"outcome": "missed"})).await;
+
+    let missed: Vec<&Value> = (list["items"].as_array().unwrap().iter())
+        .map(|row| &row["missed"])
+        .collect();
+    let judged_at = |at: &Value| {
+        let at = date::seconds(at.as_str().unwrap()).unwrap();
+        (world.now - 60..=date::now_seconds()).contains(&at)
+    };
+    assert!(judged_at(&missed[1]["judged_at"]), "{list}");
+    assert!(judged_at(&missed[2]["judged_at"]), "{list}");
+    let seen_at = |hours| json!(date::timestamp(world.ago(hours)));
+    assert_eq!(missed[0], &json!({"cause": "not_seen"}));
+    assert_eq!(
+        missed[1],
+        &json!({"cause": "ruled_out",
+            "by": {"kind": "feed", "indexer_id": "tracker", "seen_at": seen_at(20.0)},
+            "judged_at": missed[1]["judged_at"], "reason": "meets no level: 2160p, 4.0 GB, no level for 2160p",
+            "beaten_by": null}),
+    );
+    assert_eq!(
+        missed[2],
+        &json!({"cause": "ruled_out",
+            "by": {"kind": "feed", "indexer_id": "tracker", "seen_at": seen_at(30.0)},
+            "judged_at": missed[2]["judged_at"],
+            "reason": "turned down: year 1999, not 2024",
+            "beaten_by": null}),
+    );
+    assert_eq!(list["counts"]["missed_by"]["ruled_out"], 2);
+}
+
+#[tokio::test]
+async fn a_feed_reject_todays_rules_take_has_no_reason_and_a_pack_is_one_row() {
+    let world = World::new(true);
+    // 4 GB of 1080p for two hours: the 1080p Profile takes it today.
+    let (taken, _) = world.film("Quiet Harbor", 30).await;
+    world
+        .feed_reject(
+            20.0,
+            &taken,
+            "Quiet.Harbor.2024.1080p.WEB-DL-GRP",
+            "https://tracker.example/t/30",
+        )
+        .await;
+    world
+        .grab(2.0, film(30), "Quiet.Harbor.2024.1080p.WEB-DL-GRP")
+        .await;
+    // Sonarr records the pack once per episode; the episodes run 40 and 60 minutes. Its
+    // 4 GB is sized as two episodes: 2.0 GB each.
+    let (show, _) = world.show("Iron Lake", 71, 2).await;
+    let id = show.id.clone();
+    world
+        .with(move |c| {
+            c.execute(
+                "UPDATE part SET body = json_set(body, '$.running_minutes',
+                     20 + 20 * json_extract(body, '$.number')) WHERE title_id = ?1",
+                [&id],
+            )
+            .unwrap();
+        })
+        .await;
+    let pack = "Iron.Lake.S02.2160p.WEB-DL-GRP";
+    world
+        .feed_reject(20.0, &show, pack, "https://tracker.example/t/71")
+        .await;
+    for number in 1..=2 {
+        world.grab(1.0, episode(71, number), pack).await;
+    }
+
+    let list = world.list(json!({"outcome": "missed"})).await;
+
+    assert_eq!(list["total"], 2, "{list}");
+    let row = &list["items"][0];
+    assert_eq!(row["parts"], "S02E01–E02", "{list}");
+    assert_eq!(
+        row["missed"]["reason"], "meets no level: WEB-DL 2160p, 2.0 GB, no level for 2160p",
+        "{list}"
+    );
+    let row = &list["items"][1];
+    assert_eq!(row["name"], "Quiet Harbor", "{list}");
+    assert_eq!(row["missed"]["cause"], "ruled_out", "{list}");
+    assert_eq!(row["missed"]["reason"], Value::Null, "{list}");
 }
 
 #[tokio::test]
