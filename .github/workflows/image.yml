@@ -11,8 +11,9 @@ permissions:
   packages: write
   actions: write # prune-caches.sh
 
+# A dispatch on a branch gets its own group, so main's pushes cannot replace it while it waits.
 concurrency:
-  group: image
+  group: image-${{ github.ref }}
   cancel-in-progress: false
 
 env:
@@ -132,3 +133,37 @@ jobs:
             --env BOWERBIRD_SERVE__LISTEN=0.0.0.0:7979)
           [ -n "$digest" ] || exit 1
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
+
+  # docs/architecture/ci.md
+  hardened-restart:
+    name: published image restarts in place, hardened
+    needs: image
+    runs-on: ${{ vars.CI_RUNNER }}
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      packages: read
+    container:
+      image: ghcr.io/delicatematter/bowerbird-ci:188ac3d80d231535@sha256:fa3ed2fff131bb916ab0a9910d0221ae59edd381f6fa2d95105bbf3aa59601b2
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: .github
+
+      - name: start it, save serve.mode, check it restarted in place
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PUBLISHED: ${{ env.IMAGE }}@${{ needs.image.outputs.digest }}
+        run: |
+          printf '%s' "$GHCR_TOKEN" | crane auth login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          root="$RUNNER_TEMP/root"
+          mkdir "$root"
+          crane export "$PUBLISHED" - | tar -x -C "$root" --no-same-owner
+          crane config "$PUBLISHED" > "$RUNNER_TEMP/config.json"
+          .github/hardened-restart.sh "$root" "$RUNNER_TEMP/config.json"

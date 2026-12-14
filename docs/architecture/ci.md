@@ -53,10 +53,23 @@
 **Chose:** image.yml moves `:main` only forward along main (`.github/main-tag.sh`), comparing against the commit in `:main`'s revision label.
 **Over:** moving `:main` only when the build's commit is still main's tip when it pushes; and copying on every push run, keeping the tip check for dispatch only, because re-running an old push run would then move `:main` backwards.
 **Because:** a build takes long enough that main has nearly always moved on, so on a busy day `:main` stayed on an old build.
-**Revisit if:** image runs stop being serialized by the `image` concurrency group; the read-compare-copy then races.
+**Revisit if:** main's image runs stop being serialized by their concurrency group; the read-compare-copy then races.
 
 ### A closed PR's runs are cancelled; main's newest push waits
 **Chose:** ci.yml and ci-image.yml also run on `pull_request: closed`. That run joins the PR's concurrency group, which cancels the PR's queued or running run, and its job skips. Main's ci and image runs keep GitHub's default: one run in progress, one pending, and a newer push replaces only the pending one.
 **Over:** a workflow calling `gh run cancel` with an `actions: write` token; `queue: max` on main, which runs every push in turn and never catches up.
 **Because:** merged PRs' runs held runner slots while live runs waited. Once a main run leaves pending, nothing cancels it, so a new main run starts as each one ends; a run waiting for a runner already counts as in progress. One pending run is GitHub's default ([concurrency docs](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency)). PR groups are keyed on the PR number, because a merged PR's closed run has `github.ref` = `refs/heads/main` and would otherwise join main's group. Main cannot go ahead of PR runs: GitHub has no priority between runs on one runner set.
 **Revisit if:** the runner budget grows; then a runner set for main alone gives it priority.
+
+### The published image restarts in place, as hardened as a job pod allows
+**Chose:** image.yml's `hardened-restart` job. It unpacks the published image by digest and runs its entrypoint under `setpriv --no-new-privs`.
+**Over:** starting the image under a container runtime. A job pod has no Docker daemon, and adding one or a privileged pod widens the runner for one check. Rootless runc is open: job pods allow user namespaces (`unshare -Ur true` succeeds as the job user) and the CI image ships `/usr/bin/runc`. That is #1405.
+**Because:** it covers what can break the restart without a runtime. Of the trial's five container settings:
+- No new privileges: yes.
+- All capabilities dropped: in effect. The job user is not root, and no new privileges stops it gaining any. The bounding set stays the pod's, since dropping it needs a capability.
+- Non-root user: yes, but the job user, not the image's 65534.
+- Read-only root: partly. The image's root and binary are read-only by their mode bits, not by a read-only mount.
+- The runtime's default seccomp profile: no. The pod's profile applies.
+
+Not covered either: with `/proc` hidden, a refused restart exits non-zero naming the cause (`tests/restart.rs` checks the nearest case, a binary it cannot exec). The rest is #1405; until then the trial's acceptance check. This job reads the image back from ghcr.io, unlike the image job: it starts in a new pod well after the push, so the half-second gap measured above has passed.
+**Revisit if:** #1405 lands, which replaces this job; or this job meets `MANIFEST_UNKNOWN`.

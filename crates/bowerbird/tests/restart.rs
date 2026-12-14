@@ -1,6 +1,6 @@
 //! A saved setting that needs a restart runs the built binary again in place, under the
-//! limits a hardened container sets, as far as an unprivileged test can set them (the image
-//! under a runtime is #1314).
+//! limits a hardened container sets, as far as an unprivileged test can set them. image.yml
+//! runs the same check on the published image (docs/architecture/ci.md).
 #![allow(
     clippy::disallowed_methods,
     reason = "tests set up and read their own files"
