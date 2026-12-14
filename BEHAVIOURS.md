@@ -250,7 +250,7 @@ A pull request that changes a behaviour edits its statement here. Under each sta
 - **8.12** After the first account is made, Bowerbird asks where the media is and when to first look at it, and the library fills at that time; this step can be skipped and found again later. Its import step can start Bowerbird in Shadow, which keeps the Radarr and Sonarr given there; a setup that does not choose runs Active.
   - Tests: `the_library_fills_when_onboarding_timed_the_first_scan`; `a_skipped_onboarding_asks_no_more_and_its_step_still_adds_a_media_path`; `ui/scripts/onboarding.test.ts`; `setup_started_in_shadow_keeps_its_mode_and_connection_after_the_restart`; `ui/scripts/compare-connection.test.ts`
   - Mutated: `schedule_set` timing the next run now; `onboarding_get` ignoring the skip; the redirect on every page
-- **8.13** Removing a library folder first says how many films, shows and files it holds; they stay on disk and in the library, but are no longer scanned.
+- **8.13** Removing a library folder first says how many films and shows it holds, counted together, and how many files; they stay on disk and in the library, but are no longer scanned.
   - Tests: `media_path_list_counts_what_each_media_path_holds`; `a_removed_media_path_keeps_its_titles_and_files_and_is_not_scanned`
   - Mutated: a scan marking a removed folder's files gone
 - **8.14** A film or show matched to the wrong one can be matched to the right one in the web UI; its files, profile, request and folder stay, a file the new match does not list is pointed out, nothing is deleted, and this is refused while it is downloading.
