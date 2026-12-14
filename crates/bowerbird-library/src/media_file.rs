@@ -444,20 +444,14 @@ pub fn relink(
                     (&row.id, part_id, encode(&row)?),
                 )?;
             }
-            None => {
-                let file = NewMediaFile {
+            None => write(
+                connection,
+                &MediaFile {
+                    id: MediaFileId::generate(),
                     part_id: part_id.clone(),
-                    media_path_id: media_path_id.clone(),
-                    path: path.clone(),
-                    bytes: model.bytes,
-                    quality: model.quality,
-                    revision: model.revision,
-                    unchecked: model.unchecked,
-                    judged_bytes: model.judged_bytes,
-                    header: model.header,
-                };
-                record_piece(connection, &file, model.piece)?;
-            }
+                    ..model.clone()
+                },
+            )?,
         }
     }
     for row in spare {
