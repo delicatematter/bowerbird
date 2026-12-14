@@ -9,7 +9,7 @@ mod operations;
 mod pick;
 mod sources;
 
-pub use attempt::{MatchAttemptRecord, leave_adopted_unmatched, record_attempt};
+pub use attempt::{MatchAttemptRecord, clear_attempt, leave_adopted_unmatched, record_attempt};
 pub use metadata_settings::{FilmSource, MetadataSettings, ShowSource};
 pub use operations::{
     Found, Known, RefreshFailure, RefreshedTitle, RegisterError, TitleLookup, TitleLookupInput,

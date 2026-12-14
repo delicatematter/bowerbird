@@ -1,14 +1,17 @@
 //! One film or show from Radarr or Sonarr brought into the Library: its Title, the files
 //! it holds under a Media path, its Tags, and a Want or Profile for what it monitors.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Component, Path, PathBuf};
 
 use bowerbird_core::id::{MediaPathId, ProfileId, TitleId};
-use bowerbird_core::{FileNumbering, Library, PartNumber, PartState, Tag, TagOrigin, Title};
-use bowerbird_library::{LibraryPath, adopt_known};
+use bowerbird_core::{
+    Event, ExternalIds, FileNumbering, Kind, Library, LoggedEvent, PartNumber, PartState, Tag,
+    TagOrigin, Title,
+};
+use bowerbird_library::{LibraryPath, adopt_known, media_file};
 use bowerbird_store::StoreError;
-use bowerbird_store::{tag, want};
+use bowerbird_store::{event_log, tag, want};
 use rusqlite::Connection;
 use schemars::JsonSchema;
 use serde::Serialize;
@@ -29,13 +32,15 @@ pub struct ImportCounts {
     pub files_adopted: u32,
     /// Already in the Library.
     pub files_known: u32,
+    /// Held by a Title of other ids, as a scan matched them: moved to this one.
+    pub files_moved: u32,
     /// Under no Media path: counted, never moved.
     pub files_outside: u32,
     /// Recorded by the source, not on disk.
     pub files_not_found: u32,
     pub tags_added: u32,
-    /// Removed here, without ids, or unmonitored with nothing on disk.
-    pub skipped: u32,
+    /// Films and shows left out, by reason.
+    pub skipped_by: BTreeMap<SkipReason, u32>,
 }
 
 impl ImportCounts {
@@ -45,10 +50,61 @@ impl ImportCounts {
         self.titles_set += other.titles_set;
         self.files_adopted += other.files_adopted;
         self.files_known += other.files_known;
+        self.files_moved += other.files_moved;
         self.files_outside += other.files_outside;
         self.files_not_found += other.files_not_found;
         self.tags_added += other.tags_added;
-        self.skipped += other.skipped;
+        for (reason, n) in &other.skipped_by {
+            *self.skipped_by.entry(*reason).or_default() += n;
+        }
+    }
+}
+
+bowerbird_core::text_enum! {
+    /// Why a run left a film or show out.
+    #[derive(PartialOrd, Ord)]
+    pub enum SkipReason ("skip reason") {
+        /// No TMDB, TVDB or IMDb id.
+        NoIds = "no_ids",
+        /// Removed from the Library here.
+        Removed = "removed",
+        /// Nothing missing, and its files lie under no Media path or are not on disk.
+        FilesElsewhere = "files_elsewhere",
+        /// Not monitored, and no file of it here.
+        Unmonitored = "unmonitored",
+        /// Monitored with nothing missing, and no file.
+        NothingWanted = "nothing_wanted",
+    }
+}
+
+/// A film or show a run left out.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
+pub struct SkippedItem {
+    pub kind: Kind,
+    pub name: String,
+    pub year: Option<u16>,
+    pub reason: SkipReason,
+}
+
+/// What [`import_item`] did with one item.
+#[derive(Debug, Default)]
+pub struct Brought {
+    pub counts: ImportCounts,
+    pub skipped: Option<SkipReason>,
+    /// To publish after commit.
+    pub logged: Vec<LoggedEvent>,
+}
+
+impl Brought {
+    fn skipped(reason: SkipReason) -> Self {
+        Self {
+            counts: ImportCounts {
+                skipped_by: BTreeMap::from([(reason, 1)]),
+                ..ImportCounts::default()
+            },
+            skipped: Some(reason),
+            logged: Vec::new(),
+        }
     }
 }
 
@@ -120,56 +176,83 @@ pub fn find_files(
     (found, outside, not_found)
 }
 
-/// Brings one item in, in the caller's transaction, logging nothing. Only adds: a Title
-/// with a Want, a Profile or never-upgrade keeps it, and a file the Library has a row for
-/// stays as it is, so a second run changes nothing but what is new. A show's Want leaves out
-/// the episodes of `outside`, files the source holds under no Media path; a film's Want ignores it.
+/// Brings one item in, in the caller's transaction; a second run changes nothing but what is
+/// new. A Title already holding the files takes the item's ids (see docs/architecture/import.md).
+/// A show's Want leaves out the episodes of `outside`; a film's Want ignores it.
 pub fn import_item(
     connection: &Connection,
     item: &SourceItem,
     files: &[FoundFile],
     outside: &[SourceFile],
     profile_id: &ProfileId,
-) -> Result<ImportCounts, StoreError> {
-    let mut counts = ImportCounts::default();
+    by: &str,
+) -> Result<Brought, StoreError> {
     let ids = &item.ids;
     if ids.is_empty() {
-        counts.skipped = 1;
-        return Ok(counts);
+        return Ok(Brought::skipped(SkipReason::NoIds));
     }
     let asks = item.monitored
         && match &item.show {
             None => !item.has_file,
             Some(show) => show.follow || !show.wanted_parts().is_empty(),
         };
-    let title_id = if asks || !files.is_empty() {
+    let mut brought = Brought::default();
+    let found = want::find(connection, item.kind, &item.name, item.year, ids)?;
+    let joined = match &found {
+        Some(title) if title.removed => return Ok(Brought::skipped(SkipReason::Removed)),
+        Some(_) => None,
+        None => holders(connection, files)?.into_iter().find(|holder| {
+            holder.kind.is_show() == item.kind.is_show() && !holder.ids.conflicts(ids)
+        }),
+    };
+    let title_id = if let Some(holder) = joined {
+        want::take_import(
+            connection, &holder.id, item.kind, &item.name, item.year, ids,
+        )?;
+        // Its failed tries by name would hold back the match its ids now make.
+        bowerbird_metadata::clear_attempt(connection, &holder.id)?;
+        holder.id
+    } else if found.is_some() || asks || !files.is_empty() {
         let picked = want::picked_title(connection, item.kind, &item.name, item.year, ids)?;
         let Some((title_id, created)) = picked else {
-            counts.skipped = 1;
-            return Ok(counts);
+            return Ok(Brought::skipped(SkipReason::Removed));
         };
-        counts.titles_added = u32::from(created);
+        brought.counts.titles_added = u32::from(created);
         title_id
+    } else if !item.files.is_empty() {
+        return Ok(Brought::skipped(SkipReason::FilesElsewhere));
+    } else if !item.monitored {
+        return Ok(Brought::skipped(SkipReason::Unmonitored));
     } else {
-        // Nothing to adopt or ask for: only a Title already here has anything to take.
-        match want::find(connection, item.kind, &item.name, item.year, ids)? {
-            Some(title) if !title.removed => title.id,
-            _ => {
-                counts.skipped = 1;
-                return Ok(counts);
-            }
-        }
+        return Ok(Brought::skipped(SkipReason::NothingWanted));
     };
-    adopt(connection, item, files, &title_id, &mut counts)?;
-    counts.tags_added = add_tags(connection, &title_id, &item.tags)?;
+    let moved = adopt(connection, item, files, &title_id, &mut brought.counts)?;
+    brought.counts.tags_added = add_tags(connection, &title_id, &item.tags)?;
     if let Some(media_path_id) = &item.media_path_id {
         want::pick_media_path_unless_picked(connection, &title_id, media_path_id)?;
+    }
+    for (from, files) in moved {
+        let change = format!(
+            "{files} {} moved here from {}",
+            if files == 1 { "file" } else { "files" },
+            described(&from)
+        );
+        brought.logged.push(event_log::append(
+            connection,
+            &Event::TitleChanged {
+                by: Some(by.to_owned()),
+                title: want::title(connection, &title_id)?,
+                change,
+                choose_at: None,
+            },
+        )?);
     }
     let title = want::title(connection, &title_id)?;
     let open = want::of_title(connection, &title_id)?;
     if open.is_some() {
-        return Ok(counts);
+        return Ok(brought);
     }
+    let counts = &mut brought.counts;
     let available = available(connection, &title_id)?;
     if !item.monitored {
         if untouched(&title) && !available.is_empty() {
@@ -180,7 +263,7 @@ pub fn import_item(
             want::set_title_in(connection, &title_id, &change)?;
             counts.titles_set = 1;
         }
-        return Ok(counts);
+        return Ok(brought);
     }
     let missing = match &item.show {
         // A film's one Part has no season or number.
@@ -222,7 +305,43 @@ pub fn import_item(
         want::set_title_in(connection, &title_id, &change)?;
         counts.titles_set = 1;
     }
-    Ok(counts)
+    Ok(brought)
+}
+
+/// The Titles holding the files, in the files' order.
+fn holders(connection: &Connection, files: &[FoundFile]) -> Result<Vec<Title>, StoreError> {
+    let mut ids: Vec<TitleId> = Vec::new();
+    for file in files {
+        for id in media_file::titles_at(connection, &file.media_path_id, &file.path)? {
+            if !ids.contains(&id) {
+                ids.push(id);
+            }
+        }
+    }
+    ids.iter().map(|id| want::title(connection, id)).collect()
+}
+
+/// `Name (2009) · tvdb 7`, as a person tells one Title from another.
+fn described(title: &Title) -> String {
+    let mut said = title.name.clone();
+    if let Some(year) = title.year {
+        said.push_str(&format!(" ({year})"));
+    }
+    let ExternalIds {
+        tmdb_id,
+        imdb_id,
+        tvdb_id,
+    } = &title.ids;
+    let ids = [
+        tmdb_id.map(|id| format!("tmdb {id}")),
+        imdb_id.clone(),
+        tvdb_id.map(|id| format!("tvdb {id}")),
+    ];
+    for id in ids.into_iter().flatten() {
+        said.push_str(" · ");
+        said.push_str(&id);
+    }
+    said
 }
 
 /// Nobody decided on it: no Profile and not set never to upgrade.
@@ -248,13 +367,16 @@ fn available(
     Ok(available.collect())
 }
 
+/// Adopts the files the Library has no row for, and moves to the Title those another Title
+/// holds. Returns each Title files left, with how many.
 fn adopt(
     connection: &Connection,
     item: &SourceItem,
     files: &[FoundFile],
     title_id: &TitleId,
     counts: &mut ImportCounts,
-) -> Result<(), StoreError> {
+) -> Result<Vec<(Title, u32)>, StoreError> {
+    let mut moved: Vec<(Title, u32)> = Vec::new();
     for file in files {
         let part_ids = if item.kind.is_show() {
             let mut part_ids = Vec::new();
@@ -266,6 +388,28 @@ fn adopt(
         } else {
             vec![want::film_part(connection, title_id)?]
         };
+        let holders = media_file::titles_at(connection, &file.media_path_id, &file.path)?;
+        let others: Vec<TitleId> = holders.into_iter().filter(|id| id != title_id).collect();
+        if !others.is_empty() {
+            let left = media_file::relink(connection, &file.media_path_id, &file.path, &part_ids)?;
+            for part_id in left {
+                let part = want::part(connection, &part_id)?;
+                // As when its file goes from disk: nothing asks for it again on its own.
+                if part.state == PartState::Available
+                    && media_file::live(connection, &part_id)?.is_empty()
+                {
+                    want::set_part_state(connection, &part_id, PartState::Skipped)?;
+                }
+            }
+            for other in others {
+                match moved.iter_mut().find(|(title, _)| title.id == other) {
+                    Some((_, n)) => *n += 1,
+                    None => moved.push((want::title(connection, &other)?, 1)),
+                }
+            }
+            counts.files_moved += 1;
+            continue;
+        }
         let adopted = adopt_known(
             connection,
             &file.media_path_id,
@@ -280,7 +424,7 @@ fn adopt(
             counts.files_known += 1;
         }
     }
-    Ok(())
+    Ok(moved)
 }
 
 /// The labels that make a Tag and the Title has no row for: one a person removed stays
@@ -423,10 +567,11 @@ mod tests {
         let mut total = ImportCounts::default();
         for (item, files) in items {
             let transaction = connection.transaction().unwrap();
-            let counts =
-                import_item(&transaction, item, files, &[], &ProfileId::new("1080p")).unwrap();
+            let profile_id = ProfileId::new("1080p");
+            let brought =
+                import_item(&transaction, item, files, &[], &profile_id, "local").unwrap();
             transaction.commit().unwrap();
-            total.add(&counts);
+            total.add(&brought.counts);
         }
         total
     }
@@ -462,7 +607,7 @@ mod tests {
                     first.files_adopted,
                     first.wants_added,
                     first.titles_set,
-                    first.skipped
+                    first.skipped_by.values().sum::<u32>()
                 ),
                 (4, 3, 2, 2, 1),
                 "{first:?}"
@@ -515,7 +660,7 @@ mod tests {
                 again,
                 ImportCounts {
                     files_known: 3,
-                    skipped: 1,
+                    skipped_by: BTreeMap::from([(SkipReason::NoIds, 1)]),
                     ..ImportCounts::default()
                 },
                 "nothing new"
@@ -533,6 +678,280 @@ mod tests {
                     .0
                     .len(),
                 2
+            );
+            Ok(())
+        })
+        .await;
+    }
+
+    const COPPER_STREET: u64 = 70_001;
+
+    /// Sonarr's "Copper Street" (2009), season 1 of two episodes, both held.
+    fn copper_street() -> SourceItem {
+        let episodes = (1..=2)
+            .map(|number| EpisodeMonitoring {
+                number,
+                monitored: true,
+                has_file: true,
+            })
+            .collect();
+        SourceItem {
+            kind: Kind::Show,
+            name: "Copper Street".into(),
+            year: Some(2009),
+            ids: ExternalIds {
+                tvdb_id: Some(COPPER_STREET),
+                ..ExternalIds::default()
+            },
+            monitored: true,
+            has_file: false,
+            show: Some(ShowMonitoring {
+                seasons: vec![SeasonMonitoring {
+                    number: 1,
+                    monitored: true,
+                    episodes,
+                }],
+                follow: false,
+            }),
+            files: Vec::new(),
+            tags: Vec::new(),
+            root_folder: None,
+            media_path_id: None,
+            quality_profile: None,
+        }
+    }
+
+    const EPISODES: [&str; 2] = [
+        "Copper Street US/Season 01/Copper.Street.S01E01.mkv",
+        "Copper Street US/Season 01/Copper.Street.S01E02.mkv",
+    ];
+
+    fn copper_street_files() -> Vec<FoundFile> {
+        vec![found(EPISODES[0], &[(1, 1)]), found(EPISODES[1], &[(1, 2)])]
+    }
+
+    /// What a scan adopts from the show folder: a Title by the folder's name, with no ids.
+    fn scan(connection: &Connection, name: &str, episodes: &[(&str, u32)]) {
+        let show = media_file::FoundShow {
+            folder: LibraryPath::new("Copper Street US"),
+            kind: Kind::Show,
+            name: name.into(),
+            year: None,
+            episodes: episodes
+                .iter()
+                .map(|&(path, number)| media_file::FoundEpisode {
+                    path: LibraryPath::new(path),
+                    bytes: 1000,
+                    parts: vec![FileNumbering::Numbered(PartNumber { season: 1, number })],
+                    quality: Default::default(),
+                    revision: Default::default(),
+                })
+                .collect(),
+        };
+        let media_path_id = MediaPathId::new("media");
+        media_file::adopt(connection, &media_path_id, Vec::new(), vec![show], true).unwrap();
+    }
+
+    fn titles(connection: &Connection) -> u32 {
+        connection
+            .query_row("SELECT count(*) FROM title", [], |row| row.get(0))
+            .unwrap()
+    }
+
+    fn by_tvdb(connection: &Connection, tvdb_id: u64) -> Title {
+        let ids = ExternalIds {
+            tvdb_id: Some(tvdb_id),
+            ..ExternalIds::default()
+        };
+        want::find(connection, Kind::Show, "-", None, &ids)
+            .unwrap()
+            .unwrap()
+    }
+
+    fn files_of(connection: &Connection, title_id: &TitleId) -> Vec<String> {
+        let files = media_file::live_of_title(connection, title_id).unwrap();
+        files.into_iter().map(|f| f.path.to_string()).collect()
+    }
+
+    #[tokio::test]
+    async fn an_import_names_the_title_a_scan_made_for_its_files() {
+        with_store(|connection| {
+            scan(
+                connection,
+                "Copper Street US",
+                &[(EPISODES[0], 1), (EPISODES[1], 2)],
+            );
+            let items = [(copper_street(), copper_street_files())];
+            let first = run(connection, &items);
+            assert_eq!(
+                (first.titles_added, first.files_known, first.files_moved),
+                (0, 2, 0),
+                "{first:?}"
+            );
+            assert_eq!(titles(connection), 1);
+            let title = by_tvdb(connection, COPPER_STREET);
+            assert_eq!(
+                (title.name.as_str(), title.year),
+                ("Copper Street", Some(2009))
+            );
+            assert_eq!(files_of(connection, &title.id), EPISODES);
+            assert_eq!(title.profile_id, Some(ProfileId::new("1080p")));
+
+            let again = run(connection, &items);
+            let unchanged = ImportCounts {
+                files_known: 2,
+                ..ImportCounts::default()
+            };
+            assert_eq!(again, unchanged, "a second run changes nothing");
+            assert_eq!(want::title(connection, &title.id)?, title);
+            Ok(())
+        })
+        .await;
+    }
+
+    /// A film the scan named by its folder, a year off from Radarr's: the scan's Title takes
+    /// the ids rather than an empty second Title being made.
+    #[tokio::test]
+    async fn an_import_names_the_film_a_scan_could_not_match() {
+        with_store(|connection| {
+            let path = LibraryPath::new("The Lantern Keeper (2011)/Lantern.Keeper.2011.mkv");
+            let (scanned, _) = want::title_for(
+                connection,
+                Kind::Film,
+                "The Lantern Keeper",
+                Some(2011),
+                &ExternalIds::default(),
+            )?
+            .unwrap();
+            let part_id = want::film_part(connection, &scanned)?;
+            let media_path_id = MediaPathId::new("media");
+            adopt_known(
+                connection,
+                &media_path_id,
+                &path,
+                1000,
+                Kind::Film,
+                &[part_id],
+            )?;
+            let mut keeper = film("Lantern Keeper", 50_001, true, Some("x"));
+            keeper.year = Some(2012);
+            let items = [(keeper, vec![found(path.as_str(), &[])])];
+            let counts = run(connection, &items);
+            assert_eq!(
+                (counts.titles_added, counts.files_known),
+                (0, 1),
+                "{counts:?}"
+            );
+            let title = want::title(connection, &scanned)?;
+            assert_eq!(title.ids.tmdb_id, Some(50_001));
+            assert_eq!(
+                (title.name.as_str(), title.year),
+                ("Lantern Keeper", Some(2012))
+            );
+            assert_eq!(titles(connection), 1);
+            Ok(())
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    async fn a_scan_after_an_import_adds_to_the_imported_title() {
+        with_store(|connection| {
+            run(connection, &[(copper_street(), copper_street_files())]);
+            let third = "Copper Street US/Season 01/Copper.Street.S01E03.mkv";
+            scan(
+                connection,
+                "Copper Street US",
+                &[(EPISODES[0], 1), (EPISODES[1], 2), (third, 3)],
+            );
+            assert_eq!(titles(connection), 1);
+            let title = by_tvdb(connection, COPPER_STREET);
+            assert_eq!(
+                files_of(connection, &title.id),
+                [EPISODES[0], EPISODES[1], third]
+            );
+            Ok(())
+        })
+        .await;
+    }
+
+    /// The scan matched the folder to another show: the import's ids win and the files
+    /// move, said in one `title_changed`.
+    #[tokio::test]
+    async fn an_import_moves_files_a_scan_put_on_another_show() {
+        with_store(|connection| {
+            let wrong_ids = ExternalIds {
+                tvdb_id: Some(99),
+                ..ExternalIds::default()
+            };
+            let wrong = want::title_for(
+                connection,
+                Kind::Show,
+                "Copper Street US",
+                Some(1987),
+                &wrong_ids,
+            )?
+            .unwrap()
+            .0;
+            scan(connection, "Copper Street US", &[(EPISODES[0], 1), (EPISODES[1], 2)]);
+            assert_eq!(files_of(connection, &wrong), EPISODES, "the scan's wrong match");
+
+            let items = [(copper_street(), copper_street_files())];
+            let first = run(connection, &items);
+            assert_eq!(
+                (first.titles_added, first.files_moved, first.files_known),
+                (1, 2, 0),
+                "{first:?}"
+            );
+            let title = by_tvdb(connection, COPPER_STREET);
+            assert_eq!(files_of(connection, &title.id), EPISODES);
+            assert!(files_of(connection, &wrong).is_empty());
+            let parts = want::parts(connection, &wrong)?;
+            assert!(parts.iter().all(|part| part.state == PartState::Skipped));
+            let changes: Vec<String> = connection
+                .prepare("SELECT json_extract(payload, '$.change') FROM event WHERE name = 'title_changed'")?
+                .query_map([], |row| row.get(0))?
+                .collect::<Result<_, _>>()?;
+            assert_eq!(
+                changes,
+                ["2 files moved here from Copper Street US (1987) · tvdb 99"]
+            );
+
+            let again = run(connection, &items);
+            let unchanged = ImportCounts {
+                files_known: 2,
+                ..ImportCounts::default()
+            };
+            assert_eq!(again, unchanged, "a second run changes nothing");
+            Ok(())
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    async fn each_skip_says_why() {
+        with_store(|connection| {
+            let mut idless = film("Paper Lanterns", 1, true, None);
+            idless.ids = ExternalIds::default();
+            let unmonitored = film("Quiet Harbour", 2, false, None);
+            let mut elsewhere = film("Far Shore", 3, true, Some("x"));
+            elsewhere.files = vec![SourceFile {
+                path: PathBuf::from("/elsewhere/Far Shore.mkv"),
+                episodes: Vec::new(),
+            }];
+            let items = [
+                (idless, Vec::new()),
+                (unmonitored, Vec::new()),
+                (elsewhere, Vec::new()),
+            ];
+            let counts = run(connection, &items);
+            assert_eq!(
+                counts.skipped_by,
+                BTreeMap::from([
+                    (SkipReason::NoIds, 1),
+                    (SkipReason::FilesElsewhere, 1),
+                    (SkipReason::Unmonitored, 1),
+                ])
             );
             Ok(())
         })

@@ -38,10 +38,16 @@
 **Revisit if:** sources use profiles none of the built-ins is near, and people want a Config Profile picked at import.
 
 ### A run only adds
-**Chose:** a Title with a Want, a Profile or never-upgrade keeps it; a path the Library has any row for, gone ones too, is left; a Tag is added only where the Title has no row for it, so one a person removed stays removed; a removed Title is skipped, and so is anything without a TMDB, TVDB or IMDb id.
+**Chose:** a Title with a Want, a Profile or never-upgrade keeps it; a path the Library has any row for, gone ones too, is left, unless a Title of other ids holds it (see 'The source's ids win over a scan's guess'); a Tag is added only where the Title has no row for it, so one a person removed stays removed; a removed Title is skipped, and so is anything without a TMDB, TVDB or IMDb id. Each skip keeps its reason (`skipped_by`, and per item in `import_get`).
 **Over:** Takeover's re-run changing Wants and Profiles to match the source.
 **Because:** after the import Bowerbird is the source of truth; running it again only finishes a run that stopped, or picks up what the source gained.
 **Revisit if:** someone wants a second run to overwrite.
+
+### The source's ids win over a scan's guess
+**Chose:** before naming a Title, an item looks for the Titles that hold its files. One whose ids do not contradict the item's (most often none: the scan could not match it) takes the item's ids, and its name and year while unmatched, and it is matched by those ids. A file held by a Title with other ids moves to the item's Title, with one `title_changed` per Title it left; Parts left with no file go `skipped`, as when a file goes from disk.
+**Over:** finding the Title by name and year alone, which made an empty second Title whenever the scan's folder name differed from the source's, and kept a scan's wrong match.
+**Because:** Radarr and Sonarr know each file's film or show for certain; a scan only reads names. A Title holding the files is the one a person already sees.
+**Revisit if:** the scan learns ids for certain too (`.nfo`), so a scan and an import can disagree with both sure.
 
 ### Each item commits alone; the run's state is in memory
 **Chose:** one transaction per film or show, counts and the first files outside kept in memory (`import_get`), a Nudge every 10 items, one `import_finished` per run that changed something. A restart stops the run; running it again finishes it.

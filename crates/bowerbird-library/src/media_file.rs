@@ -376,6 +376,93 @@ pub fn live_at(
     Ok(rows.collect::<Result<_, _>>()?)
 }
 
+/// The Titles, not removed, whose live rows hold the file at `path`.
+pub fn titles_at(
+    connection: &Connection,
+    media_path_id: &MediaPathId,
+    path: &LibraryPath,
+) -> Result<Vec<TitleId>, StoreError> {
+    let mut statement = connection.prepare(
+        "SELECT DISTINCT part.title_id FROM media_file JOIN part ON part.id = media_file.part_id
+             JOIN title ON title.id = part.title_id
+         WHERE media_file.media_path_id = ?1 AND media_file.path = ?2
+             AND json_extract(media_file.body, '$.replaced_by') IS NULL
+             AND json_extract(media_file.body, '$.gone_at') IS NULL
+             AND json_extract(title.body, '$.removed_at') IS NULL
+         ORDER BY part.title_id",
+    )?;
+    let rows = statement.query_map((media_path_id.as_str(), path.as_str()), |row| row.get(0))?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
+/// Moves the live rows of the file at `path` onto `part_ids`, one row per Part, and marks
+/// each of those Parts `available`. A row is reused where it can be, a missing one copied, a
+/// spare one deleted. Returns the Parts the file left; their states are the caller's.
+pub fn relink(
+    connection: &Connection,
+    media_path_id: &MediaPathId,
+    path: &LibraryPath,
+    part_ids: &[PartId],
+) -> Result<Vec<PartId>, StoreError> {
+    let rows = read(
+        connection,
+        "SELECT id, body FROM media_file
+         WHERE media_path_id = ?1 AND path = ?2 AND json_extract(body, '$.replaced_by') IS NULL
+             AND json_extract(body, '$.gone_at') IS NULL
+         ORDER BY id",
+        (media_path_id.as_str(), path.as_str()),
+    )?;
+    let Some(model) = rows.first().cloned() else {
+        return Ok(Vec::new());
+    };
+    let held: Vec<PartId> = rows.iter().map(|row| row.part_id.clone()).collect();
+    let mut spare: Vec<MediaFile> = rows
+        .into_iter()
+        .filter(|row| !part_ids.contains(&row.part_id))
+        .collect();
+    let mut left: Vec<PartId> = spare.iter().map(|row| row.part_id.clone()).collect();
+    for part_id in part_ids {
+        want::set_part_state(connection, part_id, PartState::Available)?;
+        if held.contains(part_id) {
+            continue;
+        }
+        // A gone or replaced row of this file on the Part would break the path's uniqueness.
+        connection.execute(
+            "DELETE FROM media_file WHERE media_path_id = ?1 AND path = ?2 AND part_id = ?3",
+            (media_path_id.as_str(), path.as_str(), part_id),
+        )?;
+        match spare.pop() {
+            Some(mut row) => {
+                row.part_id = part_id.clone();
+                connection.execute(
+                    "UPDATE media_file SET part_id = ?2, body = ?3 WHERE id = ?1",
+                    (&row.id, part_id, encode(&row)?),
+                )?;
+            }
+            None => {
+                let file = NewMediaFile {
+                    part_id: part_id.clone(),
+                    media_path_id: media_path_id.clone(),
+                    path: path.clone(),
+                    bytes: model.bytes,
+                    quality: model.quality,
+                    revision: model.revision,
+                    unchecked: model.unchecked,
+                    judged_bytes: model.judged_bytes,
+                    header: model.header,
+                };
+                record_piece(connection, &file, model.piece)?;
+            }
+        }
+    }
+    for row in spare {
+        connection.execute("DELETE FROM media_file WHERE id = ?1", [&row.id])?;
+    }
+    left.sort();
+    left.dedup();
+    Ok(left)
+}
+
 /// Every path the Media path has a row for, gone and replaced ones too.
 pub fn known_paths(
     connection: &Connection,

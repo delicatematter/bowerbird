@@ -82,6 +82,12 @@ pub fn record_attempt(
     Ok(())
 }
 
+/// Forgets the Title's last try, so the worker tries it again at once.
+pub fn clear_attempt(connection: &Connection, title_id: &TitleId) -> Result<(), StoreError> {
+    connection.execute("DELETE FROM match_attempt WHERE title_id = ?1", [title_id])?;
+    Ok(())
+}
+
 /// Records why a Title a scan adopted stayed unmatched and, when several fit, marks it as
 /// needing a pick, in one transaction: a mark without an attempt leaves the On disk page
 /// nothing to pick from, and the worker never tries it again. `now` is Unix seconds.

@@ -112,6 +112,16 @@ impl ExternalIds {
     pub fn is_empty(&self) -> bool {
         self.tmdb_id.is_none() && self.imdb_id.is_none() && self.tvdb_id.is_none()
     }
+
+    /// Both carry an id of the same source and the two differ: another film or show.
+    pub fn conflicts(&self, other: &Self) -> bool {
+        fn differ<T: PartialEq>(a: Option<&T>, b: Option<&T>) -> bool {
+            matches!((a, b), (Some(a), Some(b)) if a != b)
+        }
+        differ(self.tmdb_id.as_ref(), other.tmdb_id.as_ref())
+            || differ(self.imdb_id.as_ref(), other.imdb_id.as_ref())
+            || differ(self.tvdb_id.as_ref(), other.tvdb_id.as_ref())
+    }
 }
 
 /// `tt` and seven or more digits. Indexers drop the prefix or the zero padding; `0` means

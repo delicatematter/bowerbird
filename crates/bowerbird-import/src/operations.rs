@@ -18,7 +18,7 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::Mutex;
 
 use crate::arr::{ApiKey, Arr, ArrAccess, Listed};
-use crate::import_item::{ImportCounts, MediaPaths, find_files, import_item};
+use crate::import_item::{ImportCounts, MediaPaths, SkippedItem, find_files, import_item};
 use crate::import_source::ImportSource;
 use crate::monitored::SourceItem;
 use crate::root_folder::{RootFolderFound, RootFolders};
@@ -138,6 +138,8 @@ pub struct ImportState {
     pub counts: ImportCounts,
     /// The first files under no Media path, as their source gave them.
     pub outside: Vec<String>,
+    /// The first films and shows left out, and why; `counts.skipped_by` has the totals.
+    pub skipped: Vec<SkippedItem>,
     pub started_at: Option<String>,
     pub finished_at: Option<String>,
     /// Why the run stopped short, led by the input field to fix.
@@ -211,7 +213,10 @@ impl Shared {
     ) {
         let media_paths = self.media_paths();
         let error = match self.list(arrs).await {
-            Ok(sources) => self.bring_all(sources, &media_paths, &profile_id).await,
+            Ok(sources) => {
+                self.bring_all(sources, &media_paths, &profile_id, &by)
+                    .await
+            }
             Err(failed) => Some(failed.message),
         };
         let counts = {
@@ -225,6 +230,7 @@ impl Shared {
             + counts.wants_added
             + counts.titles_set
             + counts.files_adopted
+            + counts.files_moved
             + counts.tags_added;
         if changed > 0 {
             let event = Event::ImportFinished {
@@ -277,6 +283,7 @@ impl Shared {
         sources: Vec<(Arr, RootFolders, Listed)>,
         media_paths: &MediaPaths,
         profile_id: &ProfileId,
+        by: &str,
     ) -> Option<String> {
         for (arr, root_folders, listed) in sources {
             let profiles = listed.profiles();
@@ -289,7 +296,7 @@ impl Shared {
                         let profile_id = mapped
                             .and_then(|mapped| mapped.profile_id.as_ref())
                             .unwrap_or(profile_id);
-                        self.bring(item, media_paths, profile_id).await
+                        self.bring(item, media_paths, profile_id, by).await
                     }
                     Err(failed) => Err(failed),
                 };
@@ -306,25 +313,31 @@ impl Shared {
         item: SourceItem,
         media_paths: &MediaPaths,
         profile_id: &ProfileId,
+        by: &str,
     ) -> Result<(), OperationError> {
         let (media_paths, files) = (media_paths.clone(), item.files.clone());
         let (found, outside, not_found) =
             tokio::task::spawn_blocking(move || find_files(&media_paths, &files))
                 .await
                 .map_err(|e| OperationError::new(ErrorKind::Internal, e.to_string()))?;
-        let profile_id = profile_id.clone();
+        let (profile_id, by) = (profile_id.clone(), by.to_owned());
+        let (kind, name, year) = (item.kind, item.name.clone(), item.year);
         let paths = outside.iter().take(LISTED);
         let paths: Vec<String> = paths.map(|f| f.path.display().to_string()).collect();
         let files_outside = count(outside.len());
-        let mut counts = self
+        let brought = self
             .store
             .call(move |connection| {
                 let transaction = connection.transaction()?;
-                let counts = import_item(&transaction, &item, &found, &outside, &profile_id)?;
+                let brought = import_item(&transaction, &item, &found, &outside, &profile_id, &by)?;
                 transaction.commit()?;
-                Ok(counts)
+                Ok(brought)
             })
             .await?;
+        for logged in brought.logged {
+            self.bus.publish(logged);
+        }
+        let mut counts = brought.counts;
         counts.files_outside = files_outside;
         counts.files_not_found = not_found;
         let done = {
@@ -333,6 +346,16 @@ impl Shared {
             state.counts.done += 1;
             let room = LISTED.saturating_sub(state.outside.len());
             state.outside.extend(paths.into_iter().take(room));
+            if let Some(reason) = brought.skipped
+                && state.skipped.len() < LISTED
+            {
+                state.skipped.push(SkippedItem {
+                    kind,
+                    name,
+                    year,
+                    reason,
+                });
+            }
             state.counts.done
         };
         if done % NUDGE_EVERY == 0 {
@@ -418,8 +441,10 @@ impl Operation for ImportRun {
         unless it has one, and what it monitors and has no file of becomes a Want under the \
         Profile its quality profile maps to (profile_id when it has none, or one that allows \
         nothing with a resolution); held with nothing missing, the Title takes that Profile, and \
-        unmonitored, never upgrade. Nothing is written to Radarr or Sonarr. \
-        Answers at once; import_get shows its counts as it goes. \
+        unmonitored, never upgrade. A Title a scan made for the same files takes the ids rather \
+        than a second being made; a file a scan put on a Title of other ids moves to the right \
+        one (files_moved). Nothing is written to Radarr or Sonarr. Answers at once; import_get \
+        shows its counts as it goes, and each film or show skipped with its reason. \
         Running it again adds only what is new. Refused while one runs. The API key lives \
         in memory for the run only; a restart stops the run, and running it again \
         finishes it.";

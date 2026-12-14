@@ -1013,7 +1013,7 @@ impl Engine {
                     .store
                     .call(move |c| {
                         let want = want::match_title(c, &bus, &id, &metadata, &today, None)?;
-                        match_attempt::clear(c, &title)?;
+                        bowerbird_metadata::clear_attempt(c, &title)?;
                         Ok(want)
                     })
                     .await;
@@ -1166,7 +1166,7 @@ impl Engine {
                     .store
                     .call(move |c| {
                         let title = want::match_adopted(c, &bus, &id, &metadata, &today, None)?;
-                        match_attempt::clear(c, &id)?;
+                        bowerbird_metadata::clear_attempt(c, &id)?;
                         Ok(title)
                     })
                     .await;

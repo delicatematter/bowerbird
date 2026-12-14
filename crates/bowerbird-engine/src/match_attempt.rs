@@ -76,11 +76,6 @@ impl Tried {
     }
 }
 
-pub(crate) fn clear(connection: &Connection, title_id: &TitleId) -> Result<(), StoreError> {
-    connection.execute("DELETE FROM match_attempt WHERE title_id = ?1", [&title_id])?;
-    Ok(())
-}
-
 /// A Title not removed and not matched: its Want's match decides, else its own metadata.
 /// Reads `title` and `want` LEFT JOINed on the Title.
 const UNMATCHED: &str = "json_extract(title.body, '$.removed_at') IS NULL

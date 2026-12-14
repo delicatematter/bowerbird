@@ -2893,6 +2893,27 @@ fn take_pick(connection: &Connection, id: &TitleId, named: &Named<'_>) -> Result
     write_title(connection, &title)
 }
 
+/// The import names the Title a scan adopted its files into: as [`take_pick`], and while no
+/// metadata source has named it, its name and year too, and it no longer waits for a pick.
+pub fn take_import(
+    connection: &Connection,
+    id: &TitleId,
+    kind: Kind,
+    name: &str,
+    year: Option<u16>,
+    ids: &ExternalIds,
+) -> Result<(), StoreError> {
+    let mut title = read_title(connection, id)?;
+    set_missing_ids(&mut title, ids);
+    title.kind = kind;
+    if title.metadata_at.is_none() {
+        name.clone_into(&mut title.name);
+        title.year = year.or(title.year);
+        title.needs_pick = false;
+    }
+    write_title(connection, &title)
+}
+
 /// A Title as a person, a scan or a metadata source names it, before it has a row.
 struct Named<'a> {
     kind: Kind,

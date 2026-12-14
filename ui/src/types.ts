@@ -460,14 +460,16 @@ export type ImportCounts = {
   files_adopted: number;
   /** Already in the Library. */
   files_known: number;
+  /** Held by a Title of other ids, as a scan matched them: moved to this one. */
+  files_moved: number;
   /** Recorded by the source, not on disk. */
   files_not_found: number;
   /** Under no Media path: counted, never moved. */
   files_outside: number;
   films: number;
   shows: number;
-  /** Removed here, without ids, or unmonitored with nothing on disk. */
-  skipped: number;
+  /** Films and shows left out, by reason. */
+  skipped_by: Record<string, number>;
   tags_added: number;
   titles_added: number;
   /** Titles given the Profile, with nothing missing, or set never to upgrade. */
@@ -2183,6 +2185,17 @@ export type SiteResponseInput = {
 /** Text a site may also send as a number, such as an id. */
 export type SiteText = string | number;
 
+/** Why a run left a film or show out. */
+export type SkipReason = "no_ids" | "removed" | "files_elsewhere" | "unmonitored" | "nothing_wanted";
+
+/** A film or show a run left out. */
+export type SkippedItem = {
+  kind: Kind;
+  name: string;
+  reason: SkipReason;
+  year: number | null;
+};
+
 export type Source = "cam" | "telesync" | "telecine" | "workprint" | "dvd" | "tv" | "web_dl" | "web_rip" | "blu_ray";
 
 /** What one source holds. */
@@ -2899,6 +2912,8 @@ export type ImportGetOutput = {
   /** The first files under no Media path, as their source gave them. */
   outside: string[];
   running: boolean;
+  /** The first films and shows left out, and why; `counts.skipped_by` has the totals. */
+  skipped: SkippedItem[];
   started_at: string | null;
 };
 
@@ -2911,6 +2926,8 @@ export type ImportRunOutput = {
   /** The first files under no Media path, as their source gave them. */
   outside: string[];
   running: boolean;
+  /** The first films and shows left out, and why; `counts.skipped_by` has the totals. */
+  skipped: SkippedItem[];
   started_at: string | null;
 };
 

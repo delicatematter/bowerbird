@@ -13,6 +13,7 @@ import type {
   OnboardingGetOutput,
   SaveFieldError,
   SettingsSaveOutput,
+  SkipReason,
   SourceFound,
   TimeUnit,
   When,
@@ -236,17 +237,27 @@ function foundRows(titles: string, found: SourceFound): [string, number][] {
   ];
 }
 
+const SKIP_LABEL: Record<SkipReason, string> = {
+  no_ids: "Skipped, no ids",
+  removed: "Skipped, removed here",
+  files_elsewhere: "Skipped, files elsewhere",
+  unmonitored: "Skipped, unmonitored",
+  nothing_wanted: "Skipped, nothing wanted",
+};
+
 function resultRows(counts: ImportCounts): [string, number][] {
+  const skipped = Object.entries(counts.skipped_by) as [SkipReason, number][];
   const rows: [string, number][] = [
     ["Titles added", counts.titles_added],
     ["Wants added", counts.wants_added],
     ["Profiles set", counts.titles_set],
     ["Files adopted", counts.files_adopted],
     ["Files known", counts.files_known],
+    ["Files moved", counts.files_moved],
     ["Outside every Media path", counts.files_outside],
     ["Not on disk", counts.files_not_found],
     ["Tags added", counts.tags_added],
-    ["Skipped", counts.skipped],
+    ...skipped.map(([reason, n]): [string, number] => [SKIP_LABEL[reason], n]),
   ];
   return rows.filter(([label, value]) => value > 0 || label === "Files adopted" || label === "Wants added");
 }
