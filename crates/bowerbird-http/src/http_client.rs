@@ -360,7 +360,15 @@ impl HttpClient {
     pub async fn turn(&self, key: &RateLimitKey) -> Result<Turn, HttpError> {
         let started = Instant::now();
         self.rate_limiter.wait_turn(key).await?;
-        tracing::debug!(?key, rate_limit_ms = started.elapsed().as_millis(), "turn");
+        let waited = started.elapsed();
+        // A turn given at once says nothing.
+        if waited >= Duration::from_millis(1) {
+            tracing::debug!(
+                ?key,
+                waited_ms = waited.as_millis(),
+                "waited for the Rate limit"
+            );
+        }
         Ok(Turn(()))
     }
 

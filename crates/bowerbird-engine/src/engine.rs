@@ -439,7 +439,10 @@ impl Engine {
                 match events.recv().await {
                     Ok(logged) if wakes_worker(&logged.event) => woken.inner.wake.notify_one(),
                     Ok(_) => {}
-                    Err(RecvError::Lagged(_)) => woken.inner.wake.notify_one(),
+                    Err(RecvError::Lagged(skipped)) => {
+                        tracing::debug!(skipped, "the worker missed Events; waking it");
+                        woken.inner.wake.notify_one();
+                    }
                     // Never: `woken` keeps the bus sender alive.
                     Err(RecvError::Closed) => return,
                 }
@@ -787,7 +790,15 @@ impl Engine {
         if ids.is_empty() {
             return Polled::default();
         }
+        let started = TokioInstant::now();
         let answer = client.downloads(&ids).await.map(by_id);
+        tracing::debug!(
+            asked = ids.len(),
+            listed = answer.as_ref().ok().map(HashMap::len),
+            error = answer.as_ref().err().map(|error| error.kind.as_str()),
+            took_ms = started.elapsed().as_millis(),
+            "polled the download client"
+        );
         self.client_said(&answer).await;
         Polled {
             asked: ids.into_iter().collect(),
@@ -891,6 +902,7 @@ impl Engine {
                     Some(ratio) => *ratio,
                     // Gone from the client's category: no longer Bowerbird's to remove.
                     None => {
+                        tracing::debug!(%job_id, "seeding Download gone from the client");
                         self.stop_seeding(&job_id, &id, placed, None).await;
                         continue;
                     }
@@ -903,6 +915,15 @@ impl Engine {
             let Some(reason) = seeding::removal(&rule, ratio, seeded) else {
                 continue;
             };
+            tracing::debug!(
+                %job_id,
+                indexer_id = indexer_id.as_ref().map(tracing::field::display),
+                ratio,
+                seeded = ?seeded,
+                placed,
+                %reason,
+                "seeding rule met; removing the Download"
+            );
             // One it seeds out may be what the Job itself took again: it counts as a holder.
             let except = placed.then_some(&job_id);
             let step = match self.remove_download(except, &id).await {
@@ -967,6 +988,13 @@ impl Engine {
                 .is_none()
                 .then(|| (rule.managed, release.indexer_id.clone()))
         });
+        tracing::debug!(
+            %job_id,
+            complete,
+            kept = kept.is_some(),
+            managed = kept.as_ref().map(|(managed, _)| *managed),
+            "letting go of a Download"
+        );
         if let Some((managed, indexer_id)) = kept {
             let detail = if managed {
                 "kept: Managed"
@@ -1069,6 +1097,9 @@ impl Engine {
         );
         let taken = pacer.take(now, due.len());
         drop(pacer);
+        if !due.is_empty() {
+            tracing::debug!(due = due.len(), taken, "matching pending Wants");
+        }
         for want in due.into_iter().take(taken) {
             self.match_want(want, now).await?;
         }
@@ -1363,6 +1394,9 @@ impl Engine {
         drop(refreshed);
         let taken = pacer.take(now, due.len());
         drop(pacer);
+        if !due.is_empty() {
+            tracing::debug!(due = due.len(), taken, "refreshing shows");
+        }
         for title in due.into_iter().take(taken) {
             self.refresh_show(title, now).await?;
         }
@@ -1452,6 +1486,15 @@ impl Engine {
         let starts = job_starts(&due, &titles);
         let taken = pacer.take(now, starts.len());
         drop(pacer);
+        if !starts.is_empty() {
+            tracing::debug!(
+                unplaceable = unplaceable.len(),
+                due = due.len(),
+                searches = starts.len(),
+                taken,
+                "searching due Parts"
+            );
+        }
         let starts: Vec<(TitleId, Vec<PartId>)> = starts.into_iter().take(taken).collect();
         let started = self.start_jobs(starts, Vec::new()).await?;
         if started > 0 {
@@ -1518,6 +1561,13 @@ impl Engine {
             return Ok(());
         }
         drop(comb);
+        tracing::debug!(
+            title_id = %start.0,
+            queue = queue.len(),
+            catch_up,
+            spacing,
+            "comb's pick"
+        );
         tracing::info!(title_id = %start.0, parts = start.1.len(), "combing");
         self.start_jobs(vec![start], Vec::new()).await?;
         Ok(())
@@ -1616,6 +1666,13 @@ impl Engine {
             .into_iter()
             .filter(|(id, _)| !unplaceable.contains_key(id))
             .collect();
+        if !unplaceable.is_empty() {
+            tracing::debug!(
+                unplaceable = unplaceable.len(),
+                starting = starts.len(),
+                "no Job for Titles no Media path takes"
+            );
+        }
         if starts.is_empty() {
             return Ok(0);
         }
@@ -2118,6 +2175,19 @@ impl Engine {
         let Some(transition) = transition else {
             return Ok(Advanced::Waiting);
         };
+        tracing::debug!(
+            job_id = %job.id,
+            want_id = job.want_id.as_ref().map(tracing::field::display),
+            title_id = %title.id,
+            from = %job.stage,
+            to = %transition.stage,
+            state = %transition.state,
+            parts = %transition.part_state,
+            step = transition.steps.last().map(|step| step.step.as_str()),
+            outcome = transition.steps.last().map(|step| step.outcome.as_str()),
+            reason = transition.steps.last().map(|step| step.reason.as_str()),
+            "Job step"
+        );
         let job = job.clone();
         let job_id = job.id.clone();
         let offered = running.offered.clone();
@@ -2374,6 +2444,29 @@ impl Engine {
                 return ended(Stage::Decide, JobState::Failed, PartState::Missing, steps);
             }
         };
+        tracing::debug!(
+            job_id = %job.id,
+            want_id = job.want_id.as_ref().map(tracing::field::display),
+            title_id = %title.id,
+            ?judging,
+            by_hand,
+            found,
+            accepted = judged.iter().filter(|j| j.outcome == StepOutcome::Accepted).count(),
+            ruled_out = %decide::ruled_out_counts(&judged),
+            chosen = match &choice {
+                Choice::Chosen { best, .. } => Some(judged[*best].release.name.as_str()),
+                Choice::Missed(_) => None,
+            },
+            level = match &choice {
+                Choice::Chosen { level, .. } => Some(level.as_str()),
+                Choice::Missed(_) => None,
+            },
+            missed = match &choice {
+                Choice::Missed(missed) => Some(missed.words.as_str()),
+                Choice::Chosen { .. } => None,
+            },
+            "Decide"
+        );
         let (best, level, distinct, acceptable, chosen_detail, others) = match choice {
             Choice::Missed(missed) => {
                 steps.extend(judged_steps);
@@ -2552,6 +2645,15 @@ impl Engine {
                 "No Tracker",
             ));
         }
+        tracing::debug!(
+            title_id = %title.id,
+            ?query,
+            trackers = indexers.len(),
+            offered = offered.len(),
+            found = found.iter().filter(|found| found.is_ok()).count(),
+            unsearched = found.iter().filter(|found| found.is_err()).count(),
+            "gathered Releases"
+        );
         (found, indexers.into_keys().collect())
     }
 
@@ -2999,7 +3101,10 @@ impl Engine {
         let job = &running.job;
         let status = match self.download(id, polled).await {
             Ok(status) => status?,
-            Err(Lost::Gone(_)) if self.still_unlisted(&job.id).await => return None,
+            Err(Lost::Gone(_)) if self.still_unlisted(&job.id).await => {
+                tracing::debug!(job_id = %job.id, "the added Download is not listed yet; waiting");
+                return None;
+            }
             Err(lost) => {
                 return self
                     .lost(job, title, held, release, Stage::Fetch, lost)
@@ -3778,6 +3883,7 @@ impl Engine {
             if now < turned_down.tried_at.saturating_add(RETRY_SECONDS) {
                 return true;
             }
+            tracing::debug!(reason = %turned_down.reason, "the client turned down adds; trying one again");
         }
         let open = self
             .inner
@@ -4219,6 +4325,14 @@ impl Engine {
             }
         };
         let matches = bowerbird_library::match_files(title, &wanted, &all_parts, &files);
+        tracing::debug!(
+            %job_id,
+            title_id = %title.id,
+            files = files.len(),
+            wanted = wanted.len(),
+            matched = matches.len(),
+            "matched the Download's files to Parts"
+        );
         // One video per path, with every Part it holds, in the Parts' order.
         let mut videos: Vec<(PathBuf, Vec<&Part>)> = Vec::new();
         for part in &wanted {
@@ -4347,6 +4461,16 @@ impl Engine {
                     None => Ok(reason),
                 }
             });
+            tracing::debug!(
+                %job_id,
+                file = %file_name,
+                judged_bytes,
+                own_bytes,
+                running = ?file_running,
+                unchecked = ?unchecked_why,
+                refused = checked.as_ref().err().map(|(cause, ..)| cause.as_str()),
+                "verified a video"
+            );
             match checked {
                 Ok(reason) => {
                     steps.push(NewStepResult::new(
@@ -4761,6 +4885,7 @@ impl Engine {
         if missing.is_empty() || !scan {
             return Ok(paths_of(&missing));
         }
+        let missing_count = missing.len();
         let media_paths: BTreeSet<&MediaPathId> =
             missing.iter().map(|file| &file.media_path_id).collect();
         let input = LibraryScanInput {
@@ -4778,6 +4903,7 @@ impl Engine {
             live.iter().any(|row| row.id == file.id) && !still.iter().any(|row| row.id == file.id)
         };
         let lost: Vec<MediaFile> = missing.into_iter().filter(|file| !found(file)).collect();
+        tracing::debug!(%title_id, missing = missing_count, lost = lost.len(), "scanned for moved files");
         Ok(paths_of(&lost))
     }
 
@@ -4865,6 +4991,12 @@ impl Engine {
                 return;
             }
         };
+        if !recorded.is_empty() {
+            tracing::debug!(
+                files = recorded.len(),
+                "removing placing files a crash left"
+            );
+        }
         for (job_id, temp) in recorded {
             let removing = temp.clone();
             let removed = tokio::task::spawn_blocking(move || placing::remove(&job_id, &removing))
@@ -4973,6 +5105,7 @@ impl Engine {
                     ))
                 })?;
         }
+        let replacing = retiring.is_some();
         let retire = retiring.map(|cleared| -> Retire {
             Box::new(move |placing: &Path| guard::replace(&cleared, placing))
         });
@@ -4991,6 +5124,16 @@ impl Engine {
         if let Some(temp) = temp {
             self.forget_placing(temp).await;
         }
+        tracing::debug!(
+            %job_id,
+            source = %source.display(),
+            destination = %placed_path,
+            replacing,
+            method = placed.as_ref().ok().map(|placed| placed.method.as_str()),
+            fell_back = placed.as_ref().ok().map(|placed| placed.fell_back.len()),
+            error = placed.as_ref().err().map(|error| error.kind.as_str()),
+            "placed a file"
+        );
         let error = match placed {
             Ok(placed) => return Ok(placed),
             Err(error) => error,

@@ -55,6 +55,12 @@ A panic while the hook formats aborts with no line, and one the log filter drops
 **Because:** each label value is a series kept forever; free text grows without bound.
 **Revisit if:** someone needs per-Title numbers: those belong in an operation, not a metric.
 
+### DEBUG is one line per decision, held by a budget
+**Chose:** a DEBUG line where a fault is hard to explain from the store: a decision with several inputs, a pacer or Schedule deciding when, and a place where two things can cross. One line per decision, round or call, with counts. Never one per Release or per idle tick. Two tests hold the count: an idle hour (`debug_budget.rs`) and one Want from ask to placed (`debug_lines.rs`). Ids keep the names INFO lines use (`want_id`, `job_id`, `title_id`, `indexer_id`).
+**Over:** a line per step taken inside a loop; new field names such as `want` and `job`.
+**Because:** the reader is an agent chasing a fault in a long log. A line per Release turns one search into a hundred lines. The same field names let one filter find a Want's lines at every level.
+**Revisit if:** a fault needs one line per item to explain.
+
 ## The log line
 
 On a terminal, lines are text. Otherwise each line is one JSON object. A log reader can rely on these fields:
@@ -73,3 +79,9 @@ On a terminal, lines are text. Otherwise each line is one JSON object. A log rea
 | `span`, `spans` | The operation and caller the line belongs to, when there is one. |
 
 No field holds a Secret or a link with a credential in it. Errors are redacted where they are made; a panic's message is redacted as it is logged.
+
+## DEBUG lines
+
+At `debug`, Bowerbird also writes why it did what it did: each Job step, Decide's pick and what ruled the rest out, the pacers and Schedules starting work, each call to a Tracker, each poll of the download client, each placement, and the races it lost and retried.
+To follow one Want, find its lines by `want_id`, read the `job_id` they name, then filter by that `job_id` too.
+No line holds a Secret, a cookie or a link's query: a Tracker's line names the call, the status and the time it took, never the request.

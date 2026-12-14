@@ -272,6 +272,18 @@ pub(crate) fn distinct(judged: &[Judged]) -> usize {
     names.len()
 }
 
+/// How many of `judged` each rule turned down, as `no_level=3 rules=1`: for a DEBUG line.
+pub(crate) fn ruled_out_counts(judged: &[Judged]) -> String {
+    let mut counts = std::collections::BTreeMap::<&str, usize>::new();
+    for ruled_out in judged.iter().filter_map(|judged| judged.ruled_out) {
+        *counts.entry(ruled_out.as_str()).or_default() += 1;
+    }
+    let counts: Vec<String> = (counts.iter())
+        .map(|(rule, count)| format!("{rule}={count}"))
+        .collect();
+    counts.join(" ")
+}
+
 /// Why Decide took none of `judged`, each Release counted once by name.
 pub(crate) fn missed(
     judged: &[Judged],

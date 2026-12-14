@@ -233,6 +233,15 @@ impl Engine {
             .call(move |c| feed::unseen(c, releases))
             .await?;
         let seen = unseen.iter().map(|r| r.id.clone()).collect();
+        tracing::debug!(
+            indexer_id = %id,
+            pages,
+            max_pages,
+            unseen = unseen.len(),
+            reached = read.reached,
+            gap,
+            "read a Feed"
+        );
         Ok(Some(Polled {
             indexer_id: id.clone(),
             row,
@@ -316,12 +325,19 @@ impl Engine {
             return Ok(HashSet::new());
         }
         let targets = Targets::new(self.targets().await?);
+        let released = releases.len();
         let mut found: HashMap<usize, Vec<Release>> = HashMap::new();
         for release in releases {
             for index in targets.named_in(&release) {
                 found.entry(index).or_default().push(release.clone());
             }
         }
+        tracing::debug!(
+            releases = released,
+            targets = targets.targets.len(),
+            named = found.len(),
+            "judging the Feeds' new Releases"
+        );
         let mut matched = HashSet::new();
         for (index, releases) in found {
             let target = targets.targets[index].clone();
@@ -418,6 +434,8 @@ impl Engine {
             };
             // A Job that chose or ended meanwhile keeps its choice.
             if !latest.job.choosing() && !latest.unjudged() && !latest.fetching() {
+                tracing::debug!(job_id = %latest.job.id, stage = %latest.job.stage,
+                    "a Feed's offer came after the Job chose; dropped");
                 return Ok(Vec::new());
             }
             // A Title without a Profile wants nothing.

@@ -257,6 +257,15 @@ impl LibraryScan {
             tracing::error!(%error, "finding moved files");
             moved::Followed::default()
         });
+        tracing::debug!(
+            media_paths = scanning.len(),
+            left_out = left_out.len(),
+            confirm_gone,
+            auto_adopt,
+            moved = moved.len(),
+            awaiting_confirm = awaiting_confirm.len(),
+            "library scan started"
+        );
         let mut scanned = BTreeMap::new();
         let mut first_refusal = None;
         for media_path in media_paths {
@@ -1470,14 +1479,24 @@ impl Walked {
     /// its record commits, so here it is in flight or recorded, never adopted as new.
     fn leave_out_in_flight(&mut self, in_flight: &InFlight, media_path_id: &MediaPathId) {
         let claimed = |path: &LibraryPath| in_flight.contains(media_path_id, path);
+        let mut left_out = 0;
+        let mut keep = |kept: bool| {
+            left_out += usize::from(!kept);
+            kept
+        };
         self.films.retain(|film| {
-            !film_paths(&film.path, film.pieces.as_deref()).any(|path| claimed(&path))
+            keep(!film_paths(&film.path, film.pieces.as_deref()).any(|path| claimed(&path)))
         });
         for show in &mut self.shows {
-            show.episodes.retain(|episode| !claimed(&episode.path));
+            show.episodes
+                .retain(|episode| keep(!claimed(&episode.path)));
         }
-        self.unmatched.retain(|unmatched| !claimed(&unmatched.path));
-        self.resized.retain(|path, _| !claimed(path));
+        self.unmatched
+            .retain(|unmatched| keep(!claimed(&unmatched.path)));
+        self.resized.retain(|path, _| keep(!claimed(path)));
+        if left_out > 0 {
+            tracing::debug!(media_path = %media_path_id, left_out, "a scan left files being placed to their placement");
+        }
     }
 
     /// Every video walked, with its size.

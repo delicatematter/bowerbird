@@ -3,6 +3,8 @@ mod adding_a_tracker_script;
 #[cfg(test)]
 mod caller_events;
 #[cfg(test)]
+mod debug_budget;
+#[cfg(test)]
 mod described;
 mod folders;
 mod frequency_rewrite;

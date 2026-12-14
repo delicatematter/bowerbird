@@ -219,6 +219,7 @@ impl ScriptIndexer {
         input: Value,
         feed: bool,
     ) -> Result<(Checked, Option<Value>), OperationError> {
+        let started = std::time::Instant::now();
         let request: SiteRequest = self.call(function, input).await?;
         // A form session the site ended is signed in again once, here, so the call that
         // found it ended still gets its page.
@@ -234,6 +235,8 @@ impl ScriptIndexer {
             if let (true, Some(used), Err(error)) = (sign_in_again, &used, &parsed)
                 && thrown(error) == Some("signed_out")
             {
+                tracing::debug!(indexer_id = %self.indexer_id, function,
+                    "the site ended the session; signing in again");
                 sign_in_again = false;
                 self.session_ended(used).await;
                 continue;
@@ -241,6 +244,16 @@ impl ScriptIndexer {
             break (response.status, parsed, used.is_some());
         };
         let ok = (200..300).contains(&status);
+        // Never the request: its URL, query and headers may hold the Access.
+        tracing::debug!(
+            indexer_id = %self.indexer_id,
+            function,
+            status,
+            signed_in,
+            parsed = parsed.is_ok(),
+            took_ms = started.elapsed().as_millis(),
+            "called a Tracker"
+        );
         // On an error page a typed failure the script threw (`signed_out`) still wins, but
         // any other parse failure is the site's outage, not the script's fault.
         let page = match parsed {
@@ -552,7 +565,15 @@ impl ScriptIndexer {
                 "sign in to the site in a browser to see why; Bowerbird signs in again tomorrow, or once the Tracker's access changes",
             ));
         }
-        match self.sign_in().await {
+        let signed_in = self.sign_in().await;
+        tracing::debug!(
+            indexer_id = %self.indexer_id,
+            signed_in = signed_in.is_ok(),
+            access_sent = signed_in.as_ref().err().map(|failed| failed.access_sent),
+            refused = signed_in.as_ref().err().map(|failed| failed.refused),
+            "signed in to a Tracker"
+        );
+        match signed_in {
             Ok(jar) => {
                 session.cookies = jar.clone();
                 Ok(jar)
@@ -717,6 +738,9 @@ impl ScriptIndexer {
         let mut session = session.lock().await;
         if session.cookies == *used {
             session.cookies = now.clone();
+        } else {
+            tracing::debug!(indexer_id = %self.indexer_id,
+                "another call replaced the session meanwhile; its cookies stay");
         }
     }
 

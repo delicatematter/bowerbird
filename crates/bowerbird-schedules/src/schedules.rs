@@ -295,6 +295,7 @@ impl Schedules {
                 let transaction = c.transaction()?;
                 write_run(&transaction, &run)?;
                 // Guarded: a `schedule_set` since `records()` read it keeps its own timing.
+                let mut moved_on = false;
                 if let Some(next) = next
                     && let Some(mut stored) = read_schedule(&transaction, &schedule_id)?
                     && stored.on
@@ -302,12 +303,23 @@ impl Schedules {
                 {
                     stored.next_run_at = Some(next);
                     write_schedule(&transaction, &stored)?;
+                    moved_on = true;
                 }
                 transaction.commit()?;
-                Ok(())
+                Ok(moved_on)
             })
             .await;
-        recorded?;
+        let moved_on = recorded?;
+        tracing::debug!(
+            schedule = %schedule.name,
+            asked,
+            late = (schedule.next_run_at)
+                .filter(|_| !asked)
+                .map(|at| now.saturating_sub(at)),
+            next,
+            next_not_written = next.is_some() && !moved_on,
+            "a Schedule's run started"
+        );
         self.inner.bus.nudge(Nudge::Schedule {
             schedule_id: schedule.id.clone(),
             running: true,
