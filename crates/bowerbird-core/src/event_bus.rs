@@ -44,6 +44,8 @@ pub enum Nudge {
     /// An import from Radarr or Sonarr started, moved on, or ended (`import_finished`
     /// follows when it changed something).
     Import { running: bool },
+    /// Shadow's poller kept new records from Sonarr's or Radarr's history.
+    Compare,
     /// A Sink's state in `sink_list` changed without a `sink_failing`: it sent again, or
     /// fell back to a full refresh.
     Sink { kind: String, id: ConfigItemId },

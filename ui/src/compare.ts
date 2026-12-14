@@ -1,0 +1,123 @@
+// The Compare page's logic, apart from its JSX so node --test can import it.
+import type {
+  CompareConnected,
+  CompareFirst,
+  CompareOutcome,
+  CompareRow,
+  CompareSide,
+  ImportSource,
+  OurLine,
+  TheirLine,
+} from "./types";
+
+export const COMPARE_SIDE_WORDS: Record<CompareSide, string> = {
+  bowerbird: "Bowerbird",
+  sonarr: "Sonarr",
+  radarr: "Radarr",
+};
+
+export const COMPARE_PATH = "/compare";
+
+/** Go Active lands on the field that switches the mode. */
+export const GO_ACTIVE = "/settings/advanced?key=serve.mode";
+
+export const OUTCOMES: CompareOutcome[] = ["same", "different", "missed", "ours"];
+
+/** `since` is a local day, `YYYY-MM-DD`; none is compare_list's default, a week back. */
+export type CompareFilter = { since: string | null; outcome: CompareOutcome | null };
+
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+export function filterOf(query: URLSearchParams): CompareFilter {
+  const since = query.get("since");
+  return {
+    since: since && DAY.test(since) && !Number.isNaN(new Date(`${since}T00:00:00`).getTime()) ? since : null,
+    outcome: OUTCOMES.find((outcome) => outcome === query.get("outcome")) ?? null,
+  };
+}
+
+/** The first page's address; defaults stay out of it. */
+export function addressOf(filter: CompareFilter): string {
+  const query = new URLSearchParams();
+  if (filter.since) query.set("since", filter.since);
+  if (filter.outcome) query.set("outcome", filter.outcome);
+  const search = query.toString();
+  return search ? `${COMPARE_PATH}?${search}` : COMPARE_PATH;
+}
+
+const pad = (n: number) => String(n).padStart(2, "0");
+
+/** The day the window starts, as the date field shows it. */
+export function sinceDay(filter: CompareFilter, now: number): string {
+  if (filter.since) return filter.since;
+  const day = new Date(now - 7 * 86_400_000);
+  return `${day.getFullYear()}-${pad(day.getMonth() + 1)}-${pad(day.getDate())}`;
+}
+
+/** compare_list's `since`: the local day's midnight in UTC. */
+export function sinceInput(since: string | null): string | undefined {
+  if (!since) return undefined;
+  return new Date(`${since}T00:00:00`).toISOString().replace(/\.\d{3}Z$/, "Z");
+}
+
+/** A line of each side, either absent. */
+export type LinePair = { ours?: OurLine; theirs?: TheirLine };
+
+const WITHIN_MS = 3_600_000;
+
+/** Both sides' lines in time order; a line of each within an hour shares a row. */
+export function pairLines(ours: OurLine[], theirs: TheirLine[]): LinePair[] {
+  const time = (line: { at: string }) => new Date(line.at).getTime();
+  const left = [...ours].sort((a, b) => time(a) - time(b));
+  const right = [...theirs].sort((a, b) => time(a) - time(b));
+  const pairs: LinePair[] = [];
+  let i = 0;
+  let j = 0;
+  while (i < left.length || j < right.length) {
+    const a = left[i];
+    const b = right[j];
+    if (a && b && Math.abs(time(a) - time(b)) <= WITHIN_MS) {
+      pairs.push({ ours: a, theirs: b });
+      i++;
+      j++;
+    } else if (a && (!b || time(a) < time(b))) {
+      pairs.push({ ours: a });
+      i++;
+    } else {
+      pairs.push({ theirs: b });
+      j++;
+    }
+  }
+  return pairs;
+}
+
+const SOURCES: ImportSource[] = ["sonarr", "radarr"];
+
+/** The right column's head: each source stored, or Not connected. */
+export function theirHead(connected: CompareConnected): string {
+  const stored = SOURCES.filter((source) => connected[source]);
+  return stored.length ? stored.map((source) => COMPARE_SIDE_WORDS[source]).join(" · ") : NOT_CONNECTED;
+}
+
+export const NOT_CONNECTED = "Not connected";
+
+/** The sources a row's lines of theirs came from, for the row's label at 390 px. */
+export function theirSides(row: CompareRow): string {
+  return SOURCES.filter((source) => row.theirs.some((line) => line.source === source))
+    .map((source) => COMPARE_SIDE_WORDS[source])
+    .join(" · ");
+}
+
+/** "Bowerbird 38m": who picked first, and by how much. */
+export const firstWords = (first: CompareFirst) => `${COMPARE_SIDE_WORDS[first.side]} ${first.by}`;
+
+/** What opening a row shows: the Job behind the cause of a miss, else behind Bowerbird's latest pick. */
+export function openedJob(row: CompareRow): string | undefined {
+  const missed = row.missed;
+  if (missed && "job_id" in missed) return missed.job_id;
+  return row.ours[row.ours.length - 1]?.job_id;
+}
+
+/** A row by what it is, not where it sits: a new row on top keeps the opened one open. */
+export const rowKey = (row: CompareRow) =>
+  JSON.stringify([row.ids, row.parts, row.ids ? null : (row.theirs[0] ?? row.ours[0])?.release]);

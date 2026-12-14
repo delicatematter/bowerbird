@@ -1,7 +1,7 @@
 use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
-use bowerbird_core::{ErrorKind, date};
+use bowerbird_core::{ErrorKind, EventBus, Nudge, date};
 use bowerbird_http::HttpClient;
 use bowerbird_import::{ApiKey, Arr, ArrAccess, ImportInput, ImportSource, Importer, Reached};
 use bowerbird_secrets::Secrets;
@@ -28,6 +28,7 @@ pub struct Poller {
     http: HttpClient,
     secrets: Secrets,
     store: Store,
+    bus: EventBus,
     importer: Importer,
     /// Each failing source's cause, so a WARN is logged only when it starts or changes.
     failing: HashMap<ImportSource, Reached>,
@@ -43,6 +44,7 @@ impl Poller {
         http: &HttpClient,
         secrets: &Secrets,
         store: &Store,
+        bus: &EventBus,
         importer: Importer,
     ) -> Self {
         Self {
@@ -50,6 +52,7 @@ impl Poller {
             http: http.clone(),
             secrets: secrets.clone(),
             store: store.clone(),
+            bus: bus.clone(),
             importer,
             failing: HashMap::new(),
             imported: HashSet::new(),
@@ -161,6 +164,7 @@ impl Poller {
                     records = new,
                     "compare history read"
                 );
+                self.bus.nudge(Nudge::Compare);
                 Ok(true)
             }
             Err(error) => {

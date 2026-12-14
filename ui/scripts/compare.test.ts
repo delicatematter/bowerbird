@@ -1,0 +1,165 @@
+// node --test scripts/
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+import {
+  GO_ACTIVE,
+  NOT_CONNECTED,
+  addressOf,
+  filterOf,
+  openedJob,
+  pairLines,
+  theirHead,
+  theirSides,
+} from "../src/compare.ts";
+import { showsCompare } from "../src/nav.ts";
+import type { CompareMissCause, CompareRow, OurLine, TheirLine } from "../src/types.ts";
+import { COMPARE_OUTCOME_HELP, COMPARE_MISS_HELP, COMPARE_MISS_WORDS, compareMissWords } from "../src/words.ts";
+
+const ours = (at: string, release = "Paper.Lanterns.2025.2160p.WEB-DL-GRP"): OurLine => ({
+  at,
+  job_id: `job_${at.slice(11, 13)}`,
+  level: "level 1, 2160p",
+  release,
+});
+const theirs = (at: string, event: TheirLine["event"] = "grabbed", source: TheirLine["source"] = "radarr"): TheirLine => ({
+  at,
+  event,
+  indexer: "Made-up Tracker",
+  quality: "WEBDL-2160p",
+  release: "Paper.Lanterns.2025.2160p.WEB-DL-GRP",
+  source,
+});
+const row = (outcome: CompareRow["outcome"], more: Partial<CompareRow> = {}): CompareRow => ({
+  first: null,
+  ids: { kind: "film", tmdb_id: 900001 },
+  missed: null,
+  name: "Paper Lanterns",
+  ours: [],
+  outcome,
+  parts: null,
+  theirs: [],
+  title_id: "title_01",
+  year: 2025,
+  ...more,
+});
+
+/** One made-up row for every word, as compare_list answers them. */
+const ROWS: Record<CompareRow["outcome"], CompareRow> = {
+  same: row("same", {
+    ours: [ours("2026-12-14T10:02:00Z")],
+    theirs: [theirs("2026-12-14T10:40:00Z"), theirs("2026-12-14T11:05:00Z", "imported")],
+    first: { side: "bowerbird", by: "38m" },
+  }),
+  different: row("different", {
+    name: "Quiet Harbor",
+    parts: "S02E01–E10",
+    ours: [ours("2026-12-13T22:14:00Z", "Quiet.Harbor.S02.1080p-GRP"), ours("2026-12-14T06:30:00Z", "Quiet.Harbor.S02.2160p-GRP")],
+    theirs: [theirs("2026-12-13T21:50:00Z", "grabbed", "sonarr")],
+    first: { side: "sonarr", by: "24m" },
+  }),
+  missed: row("missed", {
+    theirs: [theirs("2026-12-12T03:10:00Z")],
+    missed: {
+      cause: "ruled_out",
+      job_id: "job_07",
+      judged_at: "2026-12-12T03:00:00Z",
+      reason: "below the Profile's lowest Level",
+      beaten_by: null,
+    },
+  }),
+  ours: row("ours", { ours: [ours("2026-12-11T19:00:00Z")] }),
+};
+
+test("in Shadow the header shows Compare and not Activity; in Active the reverse", () => {
+  assert.equal(showsCompare("shadow"), true);
+  assert.equal(showsCompare("active"), false, "/compare is not found in Active");
+});
+
+test("every question mark says it in at most 60 characters", () => {
+  for (const help of [...Object.values(COMPARE_OUTCOME_HELP), ...Object.values(COMPARE_MISS_HELP)]) {
+    assert.ok(help.length > 0 && help.length <= 60, help);
+  }
+});
+
+test("a count filters the rows, All clears it, and the address reads back the same", () => {
+  const read = (address: string) => filterOf(new URL(address, "http://x").searchParams);
+  assert.deepEqual(read("/compare?outcome=missed"), { since: null, outcome: "missed" });
+  assert.deepEqual(read("/compare?outcome=nonsense"), { since: null, outcome: null });
+  assert.equal(addressOf({ ...read("/compare?outcome=missed&since=2026-12-07"), outcome: null }), "/compare?since=2026-12-07");
+  for (const address of ["/compare", "/compare?outcome=ours", "/compare?since=2026-12-07&outcome=same"]) {
+    assert.equal(addressOf(read(address)), address);
+  }
+  assert.equal(read("/compare?since=7%20Dec").since, null, "only a day is a since");
+});
+
+test("a pick and a grab within an hour share a line; later lines stand alone", () => {
+  const same = pairLines(ROWS.same.ours, ROWS.same.theirs);
+  assert.deepEqual(
+    same.map((pair) => [pair.ours?.at ?? null, pair.theirs?.event ?? null]),
+    [
+      ["2026-12-14T10:02:00Z", "grabbed"],
+      [null, "imported"],
+    ],
+  );
+  const different = pairLines(ROWS.different.ours, ROWS.different.theirs);
+  assert.deepEqual(
+    different.map((pair) => [pair.ours?.release ?? null, pair.theirs?.source ?? null]),
+    [
+      ["Quiet.Harbor.S02.1080p-GRP", "sonarr"],
+      ["Quiet.Harbor.S02.2160p-GRP", null],
+    ],
+  );
+  const apart = pairLines([ours("2026-12-14T10:00:00Z")], [theirs("2026-12-14T11:00:01Z")]);
+  assert.deepEqual(
+    apart.map((pair) => [!!pair.ours, !!pair.theirs]),
+    [
+      [true, false],
+      [false, true],
+    ],
+    "an hour and a second apart: two lines, oldest first",
+  );
+  assert.deepEqual(pairLines(ROWS.ours.ours, []).length, 1);
+  assert.deepEqual(pairLines([], ROWS.missed.theirs).length, 1);
+});
+
+test("with no source stored the right side reads Not connected", () => {
+  assert.equal(theirHead({ sonarr: false, radarr: false }), NOT_CONNECTED);
+  assert.equal(theirHead({ sonarr: true, radarr: true }), "Sonarr · Radarr");
+  assert.equal(theirHead({ sonarr: false, radarr: true }), "Radarr");
+  assert.equal(theirSides(ROWS.different), "Sonarr");
+  assert.equal(theirSides(ROWS.ours), "");
+});
+
+test("Missed says its cause in a word, the Rule's reason behind the question mark", () => {
+  const causes: CompareMissCause[] = [
+    { cause: "not_wanted" },
+    { cause: "not_matched" },
+    { cause: "refused" },
+    { cause: "ruled_out", job_id: "job_07", judged_at: "2026-12-12T03:00:00Z", reason: null, beaten_by: "Other.Release-GRP" },
+    { cause: "choosing", job_id: "job_08" },
+    { cause: "not_seen" },
+  ];
+  assert.deepEqual(
+    causes.map((cause) => compareMissWords(cause).word),
+    ["Not wanted", "Not matched", "Refused", "Ruled out", "Choosing", "Not seen"],
+  );
+  for (const cause of causes) assert.equal(compareMissWords(cause).help, COMPARE_MISS_HELP[cause.cause]);
+  assert.equal(compareMissWords(ROWS.missed.missed as CompareMissCause).help, "below the Profile's lowest Level");
+  assert.equal(Object.keys(COMPARE_MISS_WORDS).length, causes.length);
+});
+
+test("opening a row shows the Job behind a miss's cause, else behind the latest pick", () => {
+  assert.equal(openedJob(ROWS.missed), "job_07");
+  assert.equal(openedJob(ROWS.different), "job_06");
+  assert.equal(openedJob(ROWS.ours), "job_19");
+  assert.equal(openedJob(row("missed", { missed: { cause: "not_seen" }, theirs: ROWS.missed.theirs })), undefined);
+});
+
+test("Go Active lands on serve.mode, on the Settings page that holds it", () => {
+  const url = new URL(GO_ACTIVE, "http://x");
+  assert.equal(url.searchParams.get("key"), "serve.mode");
+  const page = url.pathname.replace("/settings/", "");
+  const homes = JSON.parse(readFileSync(new URL("../src/settings-homes.json", import.meta.url), "utf8"));
+  assert.ok(homes[page].settings.includes("serve"), page);
+});

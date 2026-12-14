@@ -5034,6 +5034,8 @@ export type Nudge = {
   name: "import";
   running: boolean;
 } | {
+  name: "compare";
+} | {
   id: ConfigItemId;
   kind: string;
   name: "sink";

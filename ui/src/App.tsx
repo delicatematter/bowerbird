@@ -1,9 +1,12 @@
 import { useEffect, useState } from "react";
-import { SESSION_KEY, SIGNED_OUT } from "./api";
+import { SESSION_KEY, SIGNED_OUT, call } from "./api";
 import { session, signOut } from "./auth";
 import { ErrorBox, Loading, NotFound, forgetLoaded, toOperationError, useLoad } from "./common";
 import { startLive, useRestartLine } from "./live";
 import { Activity } from "./pages/Activity";
+import { Compare } from "./pages/Compare";
+import { COMPARE_PATH } from "./compare";
+import { showsCompare } from "./nav";
 import { Library } from "./pages/Library";
 import { ProfilePage } from "./pages/Profiles";
 import { TrackerPage } from "./pages/TrackerPage";
@@ -17,7 +20,7 @@ import { Link, navigate, redirect, useLocation } from "./router";
 import { SearchBar } from "./search";
 import { ONBOARDING_PATH, opensOnboarding } from "./onboarding";
 import { Onboarding, loadOnboarding, onboardingChanged } from "./pages/Onboarding";
-import type { SessionState, User } from "./types";
+import type { Mode, SessionState, SystemInfoOutput, User } from "./types";
 import { Help } from "./help";
 import { useUnmatched } from "./unmatched";
 import { unmatchedWords } from "./words";
@@ -72,6 +75,7 @@ function Shell({ user, onChanged }: { user: User; onChanged: () => void }) {
   useEffect(() => {
     if (path === "/settings") redirect(FIRST_SETTINGS + location.search);
   }, [path]);
+  const mode = useMode();
   const [titleTab, setTitleTab] = useState<LitTab>();
   const tab = titleTab !== undefined && path === `/titles/${titleTab.titleId}` ? titleTab.tab : undefined;
   const on = (prefix: string) => (path === prefix || path.startsWith(`${prefix}/`) ? "on" : undefined);
@@ -87,9 +91,15 @@ function Shell({ user, onChanged }: { user: User; onChanged: () => void }) {
           <Link to="/wants" className={tab === "wants" ? "on" : on("/wants")}>
             Wants
           </Link>
-          <Link to="/activity" className={on("/activity")}>
-            Activity
-          </Link>
+          {mode && showsCompare(mode) ? (
+            <Link to={COMPARE_PATH} className={on(COMPARE_PATH)}>
+              Compare
+            </Link>
+          ) : (
+            <Link to="/activity" className={on("/activity")}>
+              Activity
+            </Link>
+          )}
           <SettingsLink className={on("/settings")} />
         </nav>
         <SearchBar />
@@ -106,10 +116,10 @@ function Shell({ user, onChanged }: { user: User; onChanged: () => void }) {
       <main>
         {path === "/settings" ? null : path.startsWith("/settings/") ? (
           <SettingsLayout path={path}>
-            <Page path={path} user={user} onChanged={onChanged} onTitleTab={setTitleTab} />
+            <Page path={path} mode={mode} user={user} onChanged={onChanged} onTitleTab={setTitleTab} />
           </SettingsLayout>
         ) : (
-          <Page path={path} user={user} onChanged={onChanged} onTitleTab={setTitleTab} />
+          <Page path={path} mode={mode} user={user} onChanged={onChanged} onTitleTab={setTitleTab} />
         )}
       </main>
     </>
@@ -176,17 +186,29 @@ function SettingsLink({ className }: { className?: string }) {
   );
 }
 
+/** The mode this process started in; the reload after a restart reads it again. */
+function useMode(): Mode | undefined {
+  const info = useLoad(
+    "system_info",
+    () => call<SystemInfoOutput>("system_info", {}),
+    () => false,
+  );
+  return info.status === "ready" ? info.value.mode : undefined;
+}
+
 function Page(props: {
   path: string;
+  mode: Mode | undefined;
   user: User;
   onChanged: () => void;
   onTitleTab: (lit: LitTab) => void;
 }) {
-  const { path, user, onChanged, onTitleTab } = props;
+  const { path, mode, user, onChanged, onTitleTab } = props;
   if (path === "/") return <Library />;
   if (path === ONBOARDING_PATH) return <Onboarding />;
   if (path === "/wants") return <Wants />;
   if (path === "/activity") return <Activity />;
+  if (path === COMPARE_PATH) return !mode ? <Loading /> : showsCompare(mode) ? <Compare /> : <NotFound />;
   const settings = /^\/settings\/([a-z]+)$/.exec(path)?.[1];
   if (settings && isSettingsPage(settings)) return <SettingsSubpage page={settings} user={user} onChanged={onChanged} />;
   const warning = /^\/settings\/warnings\/(warning_[0-9A-Za-z]+)$/.exec(path);

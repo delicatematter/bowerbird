@@ -221,7 +221,7 @@ fn app(
     let statting = bowerbird_library::gauges::Statting::default();
     let compare = mode
         .is_shadow()
-        .then(|| bowerbird_compare::Poller::new(compare, &http, &secrets, &store, importer));
+        .then(|| bowerbird_compare::Poller::new(compare, &http, &secrets, &store, &bus, importer));
     // Before the store area's operations: a repeated want_add changes a Profile through it.
     let engine = Engine::new(
         engine_settings,

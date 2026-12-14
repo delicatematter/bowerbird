@@ -125,7 +125,7 @@ A list of things (Media paths, Profiles, Jellyfin servers, Schedules, users) is 
 **Revisit if:** a page needs Held and not Held Titles in one sorted list with paging; then a sort key, not two calls.
 
 ### Four top-level pages; the rest under Settings
-**Chose:** Library, Wants, Activity and Settings in the header; every other page at `/settings/<page>`. `/settings` opens its first subpage (`FIRST_SETTINGS`); every other unknown address shows NotFound.
+**Chose:** Library, Wants, Activity and Settings in the header; every other page at `/settings/<page>`. `/settings` opens its first subpage (`FIRST_SETTINGS`); every other unknown address shows NotFound. In Shadow, Compare takes Activity's place. `/activity` still opens, so links into it work. In Active, `/compare` shows NotFound. `ui/src/nav.ts` is the one UI file that asks the mode. `/settings/<page>?key=<setting key>` scrolls to that field and focuses it.
 **Over:** a sidebar or nested router.
 **Because:** the project's call (#337): the header holds what people use daily.
 **Revisit if:** a page under Settings becomes a daily one.

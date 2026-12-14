@@ -263,6 +263,11 @@ const MODE_ASKED: &[(&str, usize, &str)] = &[
         1,
         "the Compare poller runs only in Shadow",
     ),
+    (
+        "ui/src/nav.ts",
+        1,
+        "the header shows Compare in place of Activity, and /compare is a page, only in Shadow",
+    ),
 ];
 
 /// How often `code` asks the mode, in Rust or, for `ui/`, as the word `"shadow"`.

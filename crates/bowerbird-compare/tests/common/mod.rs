@@ -128,6 +128,7 @@ impl World {
             &self.http,
             &self.secrets,
             &self.store,
+            &self.bus,
             self.importer.clone(),
         );
         (dir, saved, poller)

@@ -1,6 +1,9 @@
 // What a person reads: film, show, season, episode, never Title or Part.
 import type {
   Span,
+  CompareMissCause,
+  CompareOutcome,
+  RecordKind,
   ClientState,
   Reached,
   ConfigAction,
@@ -1175,3 +1178,54 @@ function leadWords(quality: Quality): string | undefined {
 export function endedReason(step: StepResult): string {
   return step.detail?.name === "missed" ? step.detail.missed.lead : step.reason;
 }
+
+/** A Compare row's word. */
+export const COMPARE_OUTCOME_WORDS: Record<CompareOutcome, string> = {
+  same: "Same",
+  different: "Different",
+  missed: "Missed",
+  ours: "Ours",
+};
+
+export const COMPARE_OUTCOME_HELP: Record<CompareOutcome, string> = {
+  same: "Both picked the same release",
+  different: "Both picked, and the latest picks differ",
+  missed: "They grabbed, and Bowerbird picked nothing",
+  ours: "Bowerbird picked, and they grabbed nothing",
+};
+
+/** Why Bowerbird picked nothing on a Missed row. */
+export const COMPARE_MISS_WORDS: Record<CompareMissCause["cause"], string> = {
+  not_wanted: "Not wanted",
+  not_matched: WANT_STATE_LABEL.not_matched,
+  refused: "Refused",
+  ruled_out: "Ruled out",
+  choosing: WANT_STATE_LABEL.choosing,
+  not_seen: "Not seen",
+};
+
+export const COMPARE_MISS_HELP: Record<CompareMissCause["cause"], string> = {
+  not_wanted: "No open Want, or outside its Scope",
+  not_matched: WANT_STATE_HELP.not_matched,
+  refused: "A Refusal names their release",
+  ruled_out: "Judged, and not taken",
+  choosing: "Judged, and still choosing",
+  not_seen: "No stored release has their name",
+};
+
+/** A Missed cause's word, and behind its question mark the Rule's reason when there is one. */
+export function compareMissWords(missed: CompareMissCause): { word: string; help: string } {
+  const help = missed.cause === "ruled_out" && missed.reason ? missed.reason : COMPARE_MISS_HELP[missed.cause];
+  return { word: COMPARE_MISS_WORDS[missed.cause], help };
+}
+
+/** What a line of theirs records. */
+export const RECORD_KIND_WORDS: Record<RecordKind, string> = {
+  grabbed: "grabbed",
+  imported: "imported",
+  failed: "failed",
+  deleted: "deleted",
+};
+
+/** What a line of Bowerbird's records. */
+export const PICKED = "picked";

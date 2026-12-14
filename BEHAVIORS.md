@@ -192,6 +192,10 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Tests: `each_word_is_counted_newest_first`; `first_says_bowerbird_by_38m_when_its_pick_came_38_minutes_before_the_grab`; `a_season_pick_against_ten_single_grabs_of_the_same_pack_is_one_row`; `missed_says_why_and_each_cause_is_counted`; `outcome_and_since_leave_rows_out`; `with_no_connection_stored_every_row_is_ours`
   - Code: `compare_list` (`bowerbird-compare/src/compare_list.rs`)
   - Mutated: the next episode counted two ahead; a Refusal never matched
+- **5.13** In Shadow, the web UI's header shows Compare in place of Activity. Compare lists each film or episode with Bowerbird's picks beside theirs. A pick and a grab within an hour sit on one line. Each word is a filter with its count. A Missed row names its cause. Go Active opens the setting that switches the mode. The page follows new picks and new records as they come. In Active, there is no Compare page.
+  - Tests: `ui/scripts/compare.test.ts`; `a_poll_that_keeps_records_nudges_and_one_that_keeps_none_does_not`; `the_mode_is_asked_only_where_listed`
+  - Code: `ui/src/pages/Compare.tsx`, `ui/src/compare.ts`, `ui/src/nav.ts`
+  - Mutated: a pick and a grab paired with no window (the line test fails); the poller's Nudge removed (the Nudge test fails)
 
 ## 6. When things come out
 

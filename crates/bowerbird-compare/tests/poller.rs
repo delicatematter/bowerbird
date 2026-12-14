@@ -6,7 +6,7 @@ mod common;
 
 use bowerbird_compare::{CompareRecord, ComparedPart, RecordKind};
 use bowerbird_core::id::ProfileId;
-use bowerbird_core::{ExternalIds, Kind, WantState, date};
+use bowerbird_core::{ExternalIds, Kind, Nudge, WantState, date};
 use bowerbird_import::ImportSource;
 use bowerbird_secrets::{Plaintext, SecretName};
 use bowerbird_store::Store;
@@ -118,6 +118,23 @@ async fn a_saved_address_is_read_at_the_next_round() {
     bowerbird_settings::testing::save(&saved, serde_json::json!({"compare.radarr.url": address}));
     poller.round(2).await;
     assert_eq!(world.ids(ImportSource::Radarr).await, [201, 202]);
+}
+
+/// The Compare page re-reads on it.
+#[tokio::test]
+async fn a_poll_that_keeps_records_nudges_and_one_that_keeps_none_does_not() {
+    let stand_in = StandIn::default();
+    let url = stand_in.serve().await;
+    let world = World::new();
+    let mut nudges = world.bus.subscribe_nudges();
+    let mut poller = world.poller(Some(format!("{url}/sonarr")), None);
+
+    stand_in.set(1);
+    poller.round(1).await;
+    assert_eq!(nudges.try_recv().unwrap(), Nudge::Compare);
+    poller.round(2).await;
+    let after: Vec<Nudge> = std::iter::from_fn(|| nudges.try_recv().ok()).collect();
+    assert!(!after.contains(&Nudge::Compare), "nothing new: {after:?}");
 }
 
 /// A build stopped after reading Sonarr and before Radarr answered; the next goes on from

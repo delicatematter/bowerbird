@@ -2,12 +2,12 @@
 // Loads every page in headless Chrome at a phone's width (390 px) and fails when one is wider
 // than the window, naming the elements that stick out (#409), when a panel head's title and
 // side overlap (#715), or on a console error or uncaught exception. Pages: the Library and its
-// filters, Wants, every Want and every Title page, Activity with every Job's story open, every
-// Warning, every Settings page and Tracker page, the search panel and the add dialog. It also fails when a Title
-// card's poster does not load. `--shots <dir>` saves each page at every `--widths` width; `--only
-// <prefix>` checks only the pages whose name starts with it, such as `settings` (the search
-// pages call the metadata services). Needs a running Bowerbird with something in it, such as a
-// Local run (local/README.md).
+// filters, Wants, every Want and every Title page, Activity with every Job's story open, Compare
+// with every row open, every Warning, every Settings page and Tracker page, the search panel and
+// the add dialog. It also fails when a Title card's poster does not load. `--shots <dir>` saves
+// each page at every `--widths` width; `--only <prefix>` checks only the pages whose name starts
+// with it, such as `settings` (the search pages call the metadata services). Needs a running
+// Bowerbird with something in it, such as a Local run (local/README.md).
 import { spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -230,6 +230,7 @@ async function main() {
       { name: "library-unmatched", path: "/?unmatched" },
       { name: "wants", path: "/wants" },
       { name: "activity", path: "/activity", open: ".job-head" },
+      { name: "compare", path: "/compare", open: ".compare-name .fold" },
       ...titles.items.map(({ title }) => ({ name: `title-${title.name}`, path: `/titles/${title.id}` })),
       ...wants.items.map((want) => ({ name: `want-${want.title.name}`, path: `/wants/${want.id}` })),
       ...warnings.items.map((warning) => ({ name: `warning-${warning.kind}`, path: `/settings/warnings/${warning.id}` })),

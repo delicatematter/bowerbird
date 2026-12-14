@@ -76,6 +76,15 @@ export function SettingValues({ page }: { page: SettingsPage }) {
 function Values({ page }: { page: SettingsPage }) {
   const loaded = useSettings();
   const draft = useDraft();
+  // `?key=serve.mode` lands on that field, as Compare's Go Active does.
+  const landing = useLocation().query.get("key");
+  const ready = loaded.status === "ready";
+  useEffect(() => {
+    if (!ready || !landing) return;
+    const field = document.querySelector(`[data-key="${CSS.escape(landing)}"]`);
+    field?.scrollIntoView({ block: "center" });
+    field?.querySelector<HTMLElement>("input, select, button")?.focus({ preventScroll: true });
+  }, [ready, landing]);
   if (loaded.status === "loading") return <Loading />;
   if (loaded.status === "failed") return <ErrorBox error={loaded.error} />;
   const { fields, values, origins } = loaded.value;
@@ -99,7 +108,7 @@ function Values({ page }: { page: SettingsPage }) {
     <>
       <h2 className="section-title">Settings</h2>
       {sections.map((section) => (
-        <Fold key={section.key} className="panel settings-form" data={{ "data-section": section.key }} open={sections.length <= 5} title={<span className="group-name">{groupWords(section.key)}</span>}>
+        <Fold key={section.key} className="panel settings-form" data={{ "data-section": section.key }} open={sections.length <= 5 || !!landing?.startsWith(`${section.key}.`)} title={<span className="group-name">{groupWords(section.key)}</span>}>
           {section.fields.map((field) => (
             <FieldEditor key={field.key} field={field} access={access} />
           ))}
