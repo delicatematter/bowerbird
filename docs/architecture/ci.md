@@ -61,6 +61,22 @@
 **Because:** merged PRs' runs held runner slots while live runs waited. Once a main run leaves pending, nothing cancels it, so a new main run starts as each one ends; a run waiting for a runner already counts as in progress. One pending run is GitHub's default ([concurrency docs](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency)). PR groups are keyed on the PR number, because a merged PR's closed run has `github.ref` = `refs/heads/main` and would otherwise join main's group. Main cannot go ahead of PR runs: GitHub has no priority between runs on one runner set.
 **Revisit if:** the runner budget grows; then a runner set for main alone gives it priority.
 
+### Only Renovate's PRs run ci.yml on the server
+**Chose:** ci.yml's job runs on a PR only when its author is `renovate`. Anyone can start a run on any branch with `workflow_dispatch`.
+**Over:** a run for every PR.
+**Because:** the build machine has more CPU than the runners. The local gate is the gate for dev work. A dev PR's run only held a runner slot and was thrown away.
+
+| Case | ci.yml | ci-image.yml |
+|---|---|---|
+| Renovate opens or pushes a PR | job runs | job runs if the inputs changed |
+| An agent opens or pushes a PR | run starts, job skips | job runs if the inputs changed |
+| A PR closes | job skips, cancels the PR's run | job skips, cancels the PR's run |
+| Push to main | job runs; one in progress, newest pending | — |
+| `gh workflow run ci.yml --ref <branch>` | job runs | `gh workflow run ci-image.yml --ref <branch>` rebuilds |
+
+ci-image.yml keeps its PR runs: the PR that changes the image's inputs needs the build to pin its digest. tag.sh hashes ci-image.yml, so editing it would also force a repin.
+**Revisit if:** the server gets more runners than dev work needs.
+
 ### The published image restarts in place, as hardened as a job pod allows
 **Chose:** image.yml's `hardened-restart` job. It unpacks the published image by digest and runs its entrypoint under `setpriv --no-new-privs`.
 **Over:** starting the image under a container runtime. A job pod has no Docker daemon, and adding one or a privileged pod widens the runner for one check. Rootless runc is open: job pods allow user namespaces (`unshare -Ur true` succeeds as the job user) and the CI image ships `/usr/bin/runc`. That is #1405.

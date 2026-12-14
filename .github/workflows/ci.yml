@@ -1,11 +1,13 @@
 name: ci
 
 on:
-  # closed: cancels the PR's run; its job skips.
+  # closed: cancels the PR's run; its job skips. A PR runs the job only when Renovate
+  # opened it: the local gate is the gate for dev work (docs/architecture/ci.md).
   pull_request:
     types: [opened, synchronize, reopened, closed]
   push:
     branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -30,7 +32,7 @@ env:
 jobs:
   check:
     name: fmt, deny, clippy, test, static link
-    if: ${{ github.event.action != 'closed' }}
+    if: ${{ github.event_name != 'pull_request' || (github.event.action != 'closed' && github.event.pull_request.user.login == 'renovate') }}
     runs-on: ${{ vars.CI_RUNNER }}
     timeout-minutes: 30
     # ARC kubernetes mode requires a job container. This one is the CI image;
