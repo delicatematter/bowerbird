@@ -613,7 +613,7 @@ impl Operation for WantGet {
         progress, with the Parts in its Scope (`skipped: true` adds the rest), each with its \
         release dates, `out_date` and `running_minutes`; the Want's `out_date` is the soonest of its Parts not out yet. `needs_pick`: its name fits several Titles; \
         match_attempt_list has them, want_match with a tmdb_id picks one. \
-        `state`, `progress`, `refused` and `match_at` as want_list serves them. \
+        `state`, `progress`, `refusals` and `match_at` as want_list serves them. \
         `missed` says why the last search of a missing film or episode took nothing: \
         how many distinct releases, why each group was ruled out, and the best that missed. \
         A Want deleted when \
