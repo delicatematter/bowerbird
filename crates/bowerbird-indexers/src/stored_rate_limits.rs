@@ -98,7 +98,7 @@ fn write(c: &Connection, stored: &RateLimitRecord) -> Result<(), StoreError> {
 mod tests {
     use std::sync::Arc;
 
-    use bowerbird_core::date;
+    use bowerbird_core::{Frequency, Span, date};
     use bowerbird_http::{HttpClient, HttpError, RateLimit, RateLimitError, RateLimitKey};
     use reqwest::Method;
 
@@ -110,7 +110,11 @@ mod tests {
 
     fn client(store: Store, key: &RateLimitKey) -> HttpClient {
         let http = HttpClient::new().unwrap();
-        http.set_rate_limit(key, Some(RateLimit::per_minute(10, 5).with_daily_quota(10)));
+        let limit = RateLimit {
+            quota: Some(Frequency::new(10, Span::days(1))),
+            ..RateLimit::per_minute(10, 5)
+        };
+        http.set_rate_limit(key, Some(limit));
         http.keep_rate_limits(Arc::new(StoredRateLimits::new(store)));
         http
     }

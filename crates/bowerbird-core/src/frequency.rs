@@ -39,11 +39,6 @@ impl Frequency {
         (self.count > 0).then(|| self.per.to_std() / self.count)
     }
 
-    /// How many fit in `span`, rounded down.
-    pub fn in_span(self, span: Span) -> u64 {
-        u64::from(self.count) * span.seconds() / self.per.seconds().max(1)
-    }
-
     /// Whichever allows fewer in the same Span.
     pub fn slower(self, other: Self) -> Self {
         let per_time = |a: Self, b: Self| u128::from(a.count) * u128::from(b.per.seconds());
@@ -121,13 +116,10 @@ mod tests {
     }
 
     #[test]
-    fn spaces_and_counts_by_its_span() {
+    fn spaces_by_its_span() {
         assert_eq!(frequency("4/h").spacing(), Some(Duration::from_secs(900)));
         assert_eq!(frequency("1/2h").spacing(), Some(Duration::from_secs(7200)));
         assert_eq!(frequency("0/h").spacing(), None);
-        assert_eq!(frequency("120/m").in_span(Span::minutes(1)), 120);
-        assert_eq!(frequency("600/h").in_span(Span::minutes(1)), 10);
-        assert_eq!(frequency("1/h").in_span(Span::minutes(1)), 0);
     }
 
     #[test]

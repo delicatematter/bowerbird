@@ -181,15 +181,26 @@ impl IndexerProtocol for FakeFeed {
         &'a self,
         next: Option<&'a PageToken>,
     ) -> BoxFuture<'a, Result<FeedPage, OperationError>> {
-        let page = next.map_or(0, PageToken::as_number);
+        // Pages by number from 0 until a page comes back empty.
+        let page = next
+            .and_then(|token| token.0.as_u64())
+            .and_then(|page| u32::try_from(page).ok())
+            .unwrap_or(0);
         lock(&self.pages).push(page);
         if *lock(&self.down) {
             return future::ready(Err(tracker_down())).boxed();
         }
         let feed = lock(&self.feed);
         let start = page as usize * PAGE;
-        let found = feed.iter().skip(start).take(PAGE).cloned().collect();
-        future::ready(Ok(FeedPage::numbered(page, found))).boxed()
+        let releases: Vec<Release> = feed.iter().skip(start).take(PAGE).cloned().collect();
+        let next = (!releases.is_empty())
+            .then(|| PageToken(serde_json::Value::from(page.saturating_add(1))));
+        future::ready(Ok(FeedPage {
+            releases,
+            next,
+            ..Default::default()
+        }))
+        .boxed()
     }
 
     fn fetch_link<'a>(

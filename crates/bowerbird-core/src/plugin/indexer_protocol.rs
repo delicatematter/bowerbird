@@ -48,21 +48,6 @@ pub trait IndexerProtocol: Send + Sync {
 #[serde(transparent)]
 pub struct PageToken(pub serde_json::Value);
 
-impl PageToken {
-    /// A page number, for an Indexer that pages by number from 0.
-    pub fn number(page: u32) -> Self {
-        Self(serde_json::Value::from(page))
-    }
-
-    /// The page number this token holds; 0 for any other token.
-    pub fn as_number(&self) -> u32 {
-        self.0
-            .as_u64()
-            .and_then(|page| u32::try_from(page).ok())
-            .unwrap_or(0)
-    }
-}
-
 /// One Feed page: its Releases, newest first, where the next one starts, and the Listings
 /// the contract check dropped from it.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -70,18 +55,6 @@ pub struct FeedPage {
     pub releases: Vec<Release>,
     pub next: Option<PageToken>,
     pub dropped: Dropped,
-}
-
-impl FeedPage {
-    /// Page `page` of an Indexer that pages by number until a page comes back empty.
-    pub fn numbered(page: u32, releases: Vec<Release>) -> Self {
-        let next = (!releases.is_empty()).then(|| PageToken::number(page.saturating_add(1)));
-        Self {
-            releases,
-            next,
-            dropped: Dropped::default(),
-        }
-    }
 }
 
 crate::text_enum! {

@@ -70,13 +70,6 @@ impl RateLimit {
         }
     }
 
-    pub const fn with_daily_quota(self, quota: u32) -> Self {
-        Self {
-            quota: Some(Frequency::new(quota, Span::days(1))),
-            ..self
-        }
-    }
-
     /// Calls a UTC day, at least 1.
     pub fn daily_quota(self) -> Option<u32> {
         self.quota.map(|quota| quota.count().max(1))
@@ -680,14 +673,18 @@ mod tests {
         RateLimitKey::Indexer(IndexerId::new(name))
     }
 
+    fn per_minute_and_day(calls: u32, burst: u32, per_day: u32) -> RateLimit {
+        RateLimit {
+            quota: Some(Frequency::new(per_day, Span::days(1))),
+            ..RateLimit::per_minute(calls, burst)
+        }
+    }
+
     #[test]
     fn a_rate_limit_is_written_as_calls_and_a_daily_quota() {
         let read = |value: serde_json::Value| serde_json::from_value::<RateLimit>(value);
         let limit = read(serde_json::json!({"calls": "6/m", "burst": 1, "quota": "100/d"}));
-        assert_eq!(
-            limit.unwrap(),
-            RateLimit::per_minute(6, 1).with_daily_quota(100)
-        );
+        assert_eq!(limit.unwrap(), per_minute_and_day(6, 1, 100));
         let hourly = read(serde_json::json!({"calls": "6/m", "burst": 1, "quota": "100/h"}));
         assert!(hourly.unwrap_err().to_string().contains("a daily quota"));
         let slow = read(serde_json::json!({"calls": "1/2m", "burst": 1})).unwrap();
@@ -873,7 +870,7 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn a_spent_daily_quota_waits_for_the_next_day_across_a_restart() {
-        let limit = RateLimit::per_minute(60, 1).with_daily_quota(3);
+        let limit = per_minute_and_day(60, 1, 3);
         let store = Arc::new(MemoryStore::default());
         let a = key("a");
         let first = kept(limit, &store, BEFORE_MIDNIGHT);
@@ -907,7 +904,7 @@ mod tests {
     /// #826: four calls read as seven after a restart that sent nothing.
     #[tokio::test(start_paused = true)]
     async fn a_restart_serves_the_calls_made_apart_from_those_reserved() {
-        let limit = RateLimit::per_minute(10, 3).with_daily_quota(100);
+        let limit = per_minute_and_day(10, 3, 100);
         let store = Arc::new(MemoryStore::default());
         let a = key("a");
         let first = kept(limit, &store, BEFORE_MIDNIGHT - 3600);
@@ -934,7 +931,7 @@ mod tests {
     /// A call made in a burst after the last write is reserved after a restart, never lost.
     #[tokio::test(start_paused = true)]
     async fn a_burst_after_the_last_write_reads_back_as_reserved() {
-        let limit = RateLimit::per_minute(10, 5).with_daily_quota(100);
+        let limit = per_minute_and_day(10, 5, 100);
         let store = Arc::new(MemoryStore::default());
         let first = kept(limit, &store, BEFORE_MIDNIGHT - 3600);
         starts(&first, &key("a"), 3).await;
@@ -947,7 +944,7 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn a_daily_quota_counts_every_call_and_names_its_reset() {
         let limiter = RateLimiter::with_clock(
-            RateLimit::per_minute(6000, 100).with_daily_quota(2),
+            per_minute_and_day(6000, 100, 2),
             Duration::from_secs(60),
             Arc::new(|| BEFORE_MIDNIGHT - 3 * 3600),
         );
@@ -964,7 +961,7 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn calls_are_refused_until_a_pause_ends_or_the_quota_resets() {
         let start = BEFORE_MIDNIGHT - 3600;
-        let limit = RateLimit::per_minute(6000, 100).with_daily_quota(1);
+        let limit = per_minute_and_day(6000, 100, 1);
         let limiter = kept(limit, &Arc::new(MemoryStore::default()), start);
         let a = key("a");
         assert_eq!(limiter.refused_until(&a).await, None, "a fresh Tracker");
