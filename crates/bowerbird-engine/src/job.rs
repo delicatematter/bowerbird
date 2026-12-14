@@ -16,7 +16,7 @@ use bowerbird_core::{
 use bowerbird_library::LibraryConfig;
 use bowerbird_library::NewMediaFile;
 use bowerbird_library::guard::{self, Clearance, Cleared, Guard};
-use bowerbird_library::media_file;
+use bowerbird_library::{in_flight, media_file};
 use bowerbird_rules::{DecidedBy, Fit, IndexerPriorities, Rank, RuleDecision};
 use bowerbird_store::{StoreError, Tables, event_log, record};
 use bowerbird_wants::want;
@@ -758,6 +758,7 @@ pub(crate) fn apply(
         record.shadowed_over.clear();
     }
     record.updated_at = date::timestamp(now);
+    in_flight::forget(transaction, &job.id)?;
     if let Some(refused) = &transition.refused {
         refusal::record(transaction, &job.id, refused)?;
     }

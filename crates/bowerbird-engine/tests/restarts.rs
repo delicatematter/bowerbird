@@ -17,7 +17,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use bowerbird_core::fake::{FakeDownloadClient, FakeFeed, FakeMetadataSource};
-use bowerbird_core::id::{IndexerId, JobId, ProfileId};
+use bowerbird_core::id::{IndexerId, JobId, MediaPathId, ProfileId};
 use bowerbird_core::plugin::{
     ClientDownload, ClientDownloadId, Container, ContainerReader, DestinationPath, DownloadClient,
     DownloadFile, FetchedLink, IndexerProtocol, PartMetadata, Placed, PlacementMethod, Placer,
@@ -326,13 +326,19 @@ impl Show {
         }
     }
 
-    /// A fresh Engine over the same store and client, after one worker round. Copies the
-    /// startup steps of `Engine::start` in engine.rs: keep the two in step.
-    async fn restart(&self) -> Engine {
+    /// A fresh Engine over the same store and client, before its worker's first round.
+    /// Copies the startup steps of `Engine::start` in engine.rs: keep the two in step.
+    async fn started(&self) -> Engine {
         let engine = self.engine();
         engine.remove_placing_leftovers().await;
         engine.remove_unpack_folders(None).await;
         engine.check_client_configured().await;
+        engine
+    }
+
+    /// [`Self::started`], after one worker round.
+    async fn restart(&self) -> Engine {
+        let engine = self.started().await;
         engine.tick().await.unwrap();
         engine
     }
@@ -502,4 +508,31 @@ async fn a_restart_while_unpacking_verifying_or_placing_places_the_episode_once(
         restarted.tick().await.unwrap();
         s.placed_once(at).await;
     }
+}
+
+/// #1285: a crash between the rename and the record leaves the episode in the Library with
+/// no record. A scan after the restart, before the Job's next round, leaves it to the Job,
+/// which then records it as its own.
+#[tokio::test]
+async fn a_scan_after_a_crash_between_rename_and_record_leaves_the_file_to_its_job() {
+    let s = show();
+    let first = s.wanted().await;
+    first.tick().await.unwrap();
+    s.complete();
+    s.crash(first, Point::Placed).await;
+    assert_eq!(s.files_under("shows"), [PLACED]);
+    assert!(s.media_files().await.is_empty());
+
+    let restarted = s.started().await;
+    let scanned = restarted.scan_library().await.unwrap().unwrap();
+    let shows = &scanned.media_paths[&MediaPathId::new("shows")];
+    assert_eq!(
+        (shows.adopted, shows.unmatched),
+        (0, 0),
+        "the placed file is the Job's: {scanned:#?}"
+    );
+    assert!(s.media_files().await.is_empty());
+
+    restarted.tick().await.unwrap();
+    s.placed_once(Point::Placed).await;
 }

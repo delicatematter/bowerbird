@@ -76,3 +76,13 @@ CREATE TABLE IF NOT EXISTS media_path_storage (
     media_path_id TEXT PRIMARY KEY,
     body TEXT NOT NULL CHECK (json_valid(body))
 ) STRICT;
+
+-- A Job's destinations, from before anything is placed there until the Job's next
+-- transition commits: a scan leaves them to the Job, after a restart too (#1285). Every
+-- transition clears a Job's rows, so none outlives its Job: no foreign key or retention rule.
+CREATE TABLE IF NOT EXISTS in_flight (
+    media_path_id TEXT NOT NULL,
+    path TEXT NOT NULL,
+    job_id TEXT NOT NULL,
+    PRIMARY KEY (media_path_id, path)
+) STRICT;

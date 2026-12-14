@@ -28,7 +28,7 @@ use crate::film_matcher::{
     self, Clues, Unmatchable, is_disc_file, is_disc_folder, is_main_video, named_folder, regex,
 };
 use crate::gauges::{self, Scanned};
-use crate::in_flight::InFlight;
+use crate::in_flight;
 use crate::library_config::LibraryConfig;
 use crate::media_file::{
     self, Adopted, Adoption, FoundEpisode, FoundFilm, FoundShow, Header, Piece, ToReadAgain,
@@ -246,7 +246,6 @@ impl LibraryScan {
             &scanning,
             &left_out,
             confirm_gone,
-            self.library_config.in_flight(),
         )
         .await;
         // A failed follow leaves moved files to be marked gone and adopted anew.
@@ -511,11 +510,10 @@ impl LibraryScan {
         let walk_ms = started.elapsed().as_millis();
         let id = media_path_id.clone();
         let bus = self.bus.clone();
-        let in_flight = self.library_config.in_flight().clone();
         let committed = self
             .store
             .call(move |connection| {
-                walked.leave_out_in_flight(&in_flight, &id);
+                walked.leave_out_in_flight(&in_flight::paths(connection, &id)?, &id);
                 Ok(commit_scan(
                     connection,
                     &bus,
@@ -1476,9 +1474,14 @@ struct Unplaced {
 
 impl Walked {
     /// Under the store's lock: a placement's file is in flight from before the rename until
-    /// its record commits, so here it is in flight or recorded, never adopted as new.
-    fn leave_out_in_flight(&mut self, in_flight: &InFlight, media_path_id: &MediaPathId) {
-        let claimed = |path: &LibraryPath| in_flight.contains(media_path_id, path);
+    /// its Job's next transition commits, so here it is in flight or recorded, never adopted
+    /// as new.
+    fn leave_out_in_flight(
+        &mut self,
+        in_flight: &HashSet<LibraryPath>,
+        media_path_id: &MediaPathId,
+    ) {
+        let claimed = |path: &LibraryPath| in_flight.contains(path);
         let mut left_out = 0;
         let mut keep = |kept: bool| {
             left_out += usize::from(!kept);

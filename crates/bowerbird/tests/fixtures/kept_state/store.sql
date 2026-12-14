@@ -235,6 +235,13 @@ CREATE TABLE library_ignored (
     PRIMARY KEY (media_path_id, path)
 ) STRICT;
 INSERT INTO library_ignored VALUES('movies','trailer.mkv','2026-12-13T20:45:35Z');
+CREATE TABLE in_flight (
+    media_path_id TEXT NOT NULL,
+    path TEXT NOT NULL,
+    job_id TEXT NOT NULL,
+    PRIMARY KEY (media_path_id, path)
+) STRICT;
+INSERT INTO in_flight VALUES('movies','Salt Meridian (2021)/Salt.Meridian.2021.1080p.WEB-DL-GRP.mkv','job_0VdiYHxQU2XywSZjz');
 CREATE TABLE media_path_storage (
     media_path_id TEXT PRIMARY KEY,
     body TEXT NOT NULL CHECK (json_valid(body))

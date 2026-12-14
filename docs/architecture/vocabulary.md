@@ -233,7 +233,7 @@ Rust `Stage`, column `stage`. Fixed, in this order.
 | Guard | `bowerbird_library::guard`, `Guard`, `Clearance`, `Overwrite` | `guard` | The one way a file under a Media path is deleted or placed. [file-safety.md](file-safety.md). |
 | Own folders, overlap | `OwnFolders` | `overlap` | Bowerbird's own folders, which no Media path may hold or lie in. |
 | Placing file | `DestinationPath::placing_path`, `is_placing_name`, `bowerbird_engine` module `placing` | `placing` | The hidden `.<name>.bowerbird-<job id>` a placement writes before naming the destination. |
-| In flight | `InFlight`, `InFlightClaim`, `LibraryConfig::in_flight` | | A Job's destinations from before anything is placed there until the Job's record of them commits; a scan leaves them alone. |
+| In flight | table `in_flight`, `in_flight::record`, `in_flight::forget` | | A Job's destinations from before anything is placed there until the Job's next transition commits; a scan leaves them alone, after a restart too. |
 | Fallback | `Fallback` | `fell_back` | A Placement method skipped because the filesystem could not do it, or could not share. |
 | Placed | `Placed` | | What a Placement reports: method, bytes, Fallbacks. |
 | Source path, destination path | `SourcePath`, `DestinationPath` | `source`, `destination` | A Placement's two files. Not the video Source. |

@@ -21,7 +21,7 @@ use crate::absent::{self, Absent};
 use crate::episode_matcher;
 use crate::film_matcher::{self, Clues, is_main_video, named_folder};
 use crate::folder_id;
-use crate::in_flight::InFlight;
+use crate::in_flight;
 use crate::library_scan::{entries, season_folder};
 use crate::media_file::{self, Header, MediaFile};
 use crate::recognise;
@@ -91,7 +91,6 @@ pub(crate) async fn follow(
     scanned: &BTreeSet<MediaPathId>,
     left_out: &BTreeSet<MediaPathId>,
     confirm_gone: bool,
-    in_flight: &InFlight,
 ) -> Result<Followed, OperationError> {
     let roots: Vec<(MediaPathId, PathBuf)> = library
         .media_paths
@@ -228,9 +227,9 @@ pub(crate) async fn follow(
             })
         })
         .collect();
-    let (bus, in_flight) = (bus.clone(), in_flight.clone());
+    let bus = bus.clone();
     let moved = store
-        .call(move |connection| commit(connection, &bus, &moves, &in_flight))
+        .call(move |connection| commit(connection, &bus, &moves))
         .await?;
     Ok(Followed {
         moved,
@@ -500,12 +499,11 @@ fn commit(
     connection: &mut Connection,
     bus: &EventBus,
     moves: &[Move],
-    in_flight: &InFlight,
 ) -> Result<BTreeMap<MediaPathId, u32>, StoreError> {
     let transaction = connection.transaction()?;
     let mut moved: BTreeMap<MediaPathId, u32> = BTreeMap::new();
     for each in moves {
-        let still = !in_flight.contains(&each.to_media_path, &each.to)
+        let still = !in_flight::contains(&transaction, &each.to_media_path, &each.to)?
             && not_found(&each.from_root.join(each.from.as_str()))
             && each.to_root.join(each.to.as_str()).is_file();
         if !still {

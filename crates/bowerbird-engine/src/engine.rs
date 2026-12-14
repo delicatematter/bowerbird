@@ -24,8 +24,8 @@ use bowerbird_core::{
 use bowerbird_library::guard::{self, Clearance, Cleared, Guard, Overwrite};
 use bowerbird_library::media_file::Header;
 use bowerbird_library::{
-    FEATURE_LENGTH, InFlightClaim, LibraryConfig, LibraryScan, LibraryScanInput, LibraryScanOutput,
-    MediaFile, MediaPathChoice, NewMediaFile, TitleMediaPaths, gauges, media_file,
+    FEATURE_LENGTH, LibraryConfig, LibraryScan, LibraryScanInput, LibraryScanOutput, MediaFile,
+    MediaPathChoice, NewMediaFile, TitleMediaPaths, gauges, in_flight, media_file,
     media_path_storage, missing_from_disk, naming,
 };
 use bowerbird_metadata::{Matched, NoMatch};
@@ -2101,8 +2101,6 @@ impl Engine {
             stop_reason(&held)
         };
         let mut profile_judged = None;
-        // Let go after the transaction that records what it placed.
-        let mut in_flight = self.inner.library_config.in_flight().claim();
         let transition = match (stop, job.stage, &running.release, &job.client_download_id) {
             (Some(reason), ..) => {
                 self.cancel(job, running.release.as_ref(), polled, reason)
@@ -2159,8 +2157,7 @@ impl Engine {
                 ) {
                     return Ok(Advanced::Waiting);
                 }
-                self.process_and_place(job, &title, held, release, id, &mut in_flight)
-                    .await
+                self.process_and_place(job, &title, held, release, id).await
             }
             (_, stage, _, _) => Some(stopped(Stop {
                 part_state: PartState::Missing,
@@ -2211,7 +2208,6 @@ impl Engine {
                 Ok(Some(applied))
             })
             .await?;
-        drop(in_flight);
         let Some(applied) = applied else {
             tracing::info!(%job_id, "the Job or its Title changed while judging; judging again");
             return Ok(Advanced::Moved);
@@ -4038,7 +4034,6 @@ impl Engine {
         held: Vec<Part>,
         release: &Release,
         id: &ClientDownloadId,
-        in_flight: &mut InFlightClaim,
     ) -> Option<Transition> {
         let files = match self.files(Stage::Process, id).await {
             Ok(files) => files?,
@@ -4082,7 +4077,6 @@ impl Engine {
                 held.clone(),
                 release,
                 files,
-                in_flight,
             )
             .await;
         self.remove_unpack_folders(Some(&job.id)).await;
@@ -4160,7 +4154,6 @@ impl Engine {
         held: Vec<Part>,
         release: &Release,
         files: Vec<DownloadFile>,
-        in_flight: &mut InFlightClaim,
     ) -> Placing {
         let plugins = &self.inner.plugins;
         let mut steps = Vec::new();
@@ -4536,7 +4529,21 @@ impl Engine {
                     continue;
                 }
             };
-            in_flight.add(&media_path_id, &placed_path);
+            let holding = (job_id.clone(), media_path_id.clone(), placed_path.clone());
+            let recorded = self
+                .inner
+                .store
+                .call(move |c| in_flight::record(c, &holding.0, &holding.1, &holding.2))
+                .await;
+            if let Err(error) = recorded {
+                steps.push(NewStepResult::new(
+                    Stage::Place,
+                    "placer",
+                    StepOutcome::Failed,
+                    format!("recording {placed_path} before placing it: {error}"),
+                ));
+                continue;
+            }
             let retiring = match self
                 .overwrite(&guard, &media_path_id, &placed_path, title, &parts, &path)
                 .await

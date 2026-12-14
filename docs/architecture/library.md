@@ -163,9 +163,9 @@
 **Revisit if:** something deletes a live file before committing its replacement.
 
 ### A file being placed is left to its placement
-**Chose:** a Job puts each destination in the shared `InFlight` before anything is placed there and lets go after the transaction that records it; the scan's commit, under the store's lock, leaves out every path in flight, and following a moved file never moves a record onto one (#1275).
-**Over:** one lock per Media path, held by a scan and by a placement; writing the media file row before the rename.
-**Because:** a scan adopted a file renamed into place but not yet recorded, as a new file or a stranger's Title. Asked under the lock, a file on disk is either in flight or recorded. A lock would hold placements through a whole scan's walk and header reads, and the Placer's copy comes before its rename, so it would block scans for a whole copy too. A row before the rename is a live record of a file that may never arrive. Kept in memory, it ends with the process: a scan between a restart and the Job's next Place can still adopt a file a crash left unrecorded (#1285).
+**Chose:** a Job writes each destination to table `in_flight` before anything is placed there; the transaction that records the Job's next transition, placed or ended, forgets them all. The scan's commit, under the store's lock, leaves out every path in flight, and following a moved file never moves a record onto one (#1275, #1285).
+**Over:** one lock per Media path, held by a scan and by a placement; writing the media file row before the rename; the hold in memory only.
+**Because:** a scan adopted a file renamed into place but not yet recorded, as a new file or a stranger's Title. Asked under the lock, a file on disk is either in flight or recorded. A lock would hold placements through a whole scan's walk and header reads, and the Placer's copy comes before its rename, so it would block scans for a whole copy too. A row before the rename is a live record of a file that may never arrive. A hold in memory ended with the process, so a scan between a restart and the Job's next Place adopted the file a crash left unrecorded; the row lasts until the Job itself moves on, and a Job that ends without placing lets the next scan have the file.
 **Revisit if:** two Bowerbird processes share one Library.
 
 ### The unmounted-disk guard refuses one Media path, not the scan

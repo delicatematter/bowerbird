@@ -1,60 +1,60 @@
-//! Placements in flight: files a Job has put in a Media path and not yet recorded. A scan
-//! leaves them alone (#1275). See docs/architecture/library.md.
+//! Table `in_flight`: destinations a Job has named and not yet recorded. Stored, not in
+//! memory, so a scan after a crash leaves them to the Job too (#1285). See
+//! docs/architecture/library.md.
 
-use std::collections::BTreeSet;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::collections::HashSet;
 
 use bowerbird_core::LibraryPath;
-use bowerbird_core::id::MediaPathId;
+use bowerbird_core::id::{JobId, MediaPathId};
+use bowerbird_store::StoreError;
+use rusqlite::{Connection, OptionalExtension};
 
-type Destination = (MediaPathId, LibraryPath);
-
-/// Every [`InFlightClaim`]'s destinations.
-#[derive(Debug, Clone, Default)]
-pub struct InFlight(Arc<Mutex<BTreeSet<Destination>>>);
-
-impl InFlight {
-    /// Claims nothing until [`InFlightClaim::add`]; dropped, it lets go of all it claimed.
-    pub fn claim(&self) -> InFlightClaim {
-        InFlightClaim {
-            in_flight: self.clone(),
-            destinations: Vec::new(),
-        }
-    }
-
-    /// Asked under the store's lock, where a placement's record is written and a scan's
-    /// adoption decided.
-    pub(crate) fn contains(&self, media_path_id: &MediaPathId, path: &LibraryPath) -> bool {
-        self.lock().contains(&(media_path_id.clone(), path.clone()))
-    }
-
-    fn lock(&self) -> MutexGuard<'_, BTreeSet<Destination>> {
-        // A panic while held leaves the set itself whole.
-        self.0.lock().unwrap_or_else(PoisonError::into_inner)
-    }
+/// Before anything is placed at `path`.
+pub fn record(
+    connection: &Connection,
+    job: &JobId,
+    media_path_id: &MediaPathId,
+    path: &LibraryPath,
+) -> Result<(), StoreError> {
+    connection.execute(
+        "INSERT OR REPLACE INTO in_flight (media_path_id, path, job_id) VALUES (?1, ?2, ?3)",
+        (media_path_id.as_str(), path.as_str(), job.as_str()),
+    )?;
+    Ok(())
 }
 
-/// One Job's destinations, every one it names, from before its first rename until its
-/// record has committed.
-#[must_use = "dropping it lets go at once"]
-pub struct InFlightClaim {
-    in_flight: InFlight,
-    destinations: Vec<Destination>,
+/// In the transaction of `job`'s next transition: it placed, or will not.
+pub fn forget(connection: &Connection, job: &JobId) -> Result<(), StoreError> {
+    connection.execute("DELETE FROM in_flight WHERE job_id = ?1", [job.as_str()])?;
+    Ok(())
 }
 
-impl InFlightClaim {
-    pub fn add(&mut self, media_path_id: &MediaPathId, path: &LibraryPath) {
-        let destination = (media_path_id.clone(), path.clone());
-        self.in_flight.lock().insert(destination.clone());
-        self.destinations.push(destination);
-    }
+/// Asked under the store's lock, where a placement's record is written and a scan's
+/// adoption decided.
+pub(crate) fn paths(
+    connection: &Connection,
+    media_path_id: &MediaPathId,
+) -> Result<HashSet<LibraryPath>, StoreError> {
+    let mut statement =
+        connection.prepare("SELECT path FROM in_flight WHERE media_path_id = ?1")?;
+    let rows = statement.query_map([media_path_id.as_str()], |row| {
+        row.get::<_, String>(0).map(LibraryPath::new)
+    })?;
+    Ok(rows.collect::<Result<_, _>>()?)
 }
 
-impl Drop for InFlightClaim {
-    fn drop(&mut self) {
-        let mut in_flight = self.in_flight.lock();
-        for destination in self.destinations.drain(..) {
-            in_flight.remove(&destination);
-        }
-    }
+/// Whether `path` is in flight; asked under the store's lock, like [`paths`].
+pub(crate) fn contains(
+    connection: &Connection,
+    media_path_id: &MediaPathId,
+    path: &LibraryPath,
+) -> Result<bool, StoreError> {
+    Ok(connection
+        .query_row(
+            "SELECT 1 FROM in_flight WHERE media_path_id = ?1 AND path = ?2",
+            (media_path_id.as_str(), path.as_str()),
+            |_| Ok(()),
+        )
+        .optional()?
+        .is_some())
 }

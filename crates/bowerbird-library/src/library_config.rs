@@ -1,15 +1,13 @@
 use bowerbird_core::{KindReceiver, Library};
 
-use crate::in_flight::InFlight;
 use crate::own_folders::OwnFolders;
 
-/// One handle because the Guard needs the Library and the Own folders together, and every
-/// scan and placement the same [`InFlight`]. Cheap to clone.
+/// One handle because the Guard needs the Library and the Own folders together. Cheap to
+/// clone.
 #[derive(Clone)]
 pub struct LibraryConfig {
     libraries: KindReceiver<Library>,
     own_folders: OwnFolders,
-    in_flight: InFlight,
 }
 
 impl LibraryConfig {
@@ -17,7 +15,6 @@ impl LibraryConfig {
         Self {
             libraries,
             own_folders: OwnFolders::default(),
-            in_flight: InFlight::default(),
         }
     }
 
@@ -31,10 +28,6 @@ impl LibraryConfig {
 
     pub fn own_folders(&self) -> &OwnFolders {
         &self.own_folders
-    }
-
-    pub fn in_flight(&self) -> &InFlight {
-        &self.in_flight
     }
 
     /// The one Library, as Config holds it now.
