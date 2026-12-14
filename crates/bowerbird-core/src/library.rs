@@ -80,6 +80,15 @@ impl MediaPath {
     pub fn rule_for(&self, title: &Title) -> Option<&PlacementRule> {
         self.placement.iter().find(|rule| rule.matches(title))
     }
+
+    /// Whether every rule takes shows (`show`), or every rule takes films. False with no rules.
+    pub fn takes_only(&self, show: bool) -> bool {
+        !self.placement.is_empty()
+            && self
+                .placement
+                .iter()
+                .all(|rule| rule.kind.is_show() == show)
+    }
 }
 
 fn default_max_gone_percent() -> u8 {

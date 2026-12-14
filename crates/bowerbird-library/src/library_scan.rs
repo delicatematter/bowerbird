@@ -8,9 +8,9 @@ use std::time::{Duration, Instant};
 use bowerbird_core::id::{MediaPathId, PartId, ProfileId, TitleId};
 use bowerbird_core::plugin::{Container, ContainerReader, Parser, ReadFailure, Unchecked};
 use bowerbird_core::{
-    CallContext, ConfigKind, ErrorKind, Event, EventBus, Library, Limit, LoggedEvent, Nudge,
-    Numbering, Offset, Operation, OperationError, Page, ParsedRelease, PartState, Resolution,
-    WarningKind,
+    CallContext, ConfigKind, ErrorKind, Event, EventBus, Library, Limit, LoggedEvent, MediaPath,
+    Nudge, Numbering, Offset, Operation, OperationError, Page, ParsedRelease, PartState,
+    Resolution, WarningKind,
 };
 use bowerbird_parser::ShowParser;
 use bowerbird_store::warning::{self, NewWarning, Subject};
@@ -192,18 +192,14 @@ impl LibraryScan {
             auto_adopt,
         } = input;
         let auto_adopt = auto_adopt.unwrap_or(library.auto_adopt);
-        let media_paths: Vec<(MediaPathId, PathBuf)> = match &media_path_id {
+        let media_paths: Vec<&MediaPath> = match &media_path_id {
             Some(id) => {
                 let Some(media_path) = library.media_path(id) else {
                     return Err(no_media_path(&library, id));
                 };
-                vec![(id.clone(), media_path.path.clone())]
+                vec![media_path]
             }
-            None => library
-                .media_paths
-                .iter()
-                .map(|media_path| (media_path.id.clone(), media_path.path.clone()))
-                .collect(),
+            None => library.media_paths.iter().collect(),
         };
         if media_path_id.is_none() {
             let configured: BTreeSet<MediaPathId> = library.media_path_ids().cloned().collect();
@@ -230,8 +226,10 @@ impl LibraryScan {
         };
         let mut scanned = BTreeMap::new();
         let mut first_refusal = None;
-        for (media_path_id, path) in media_paths {
+        for media_path in media_paths {
+            let (media_path_id, path) = (media_path.id.clone(), media_path.path.clone());
             let options = ScanOptions {
+                shows_only: media_path.takes_only(true),
                 max_gone_percent: library.max_gone_percent,
                 confirm_gone,
                 auto_adopt,
@@ -374,6 +372,9 @@ struct ScanOptions {
     auto_adopt: bool,
     adopted_profile: Option<ProfileId>,
     adopted_follow: bool,
+    /// Every placement rule takes shows, so a video the names do not place is outside a show
+    /// folder, not a film without a year.
+    shows_only: bool,
 }
 
 impl LibraryScan {
@@ -404,8 +405,14 @@ impl LibraryScan {
         })
         .await
         .map_err(|e| OperationError::new(ErrorKind::Internal, e.to_string()))??;
-        self.recognise(&media_path, &known, &to_read_again, &mut walked)
-            .await;
+        self.recognise(
+            &media_path,
+            &known,
+            &to_read_again,
+            options.shows_only,
+            &mut walked,
+        )
+        .await;
         let resolutions_found = walked.resolutions_found.len();
         let headers_read = walked.reads.iter().filter(|(_, read)| read.is_ok()).count();
         let walk_ms = started.elapsed().as_millis();
@@ -453,6 +460,7 @@ impl LibraryScan {
         media_path: &Path,
         known: &HashSet<LibraryPath>,
         to_read_again: &ToReadAgain,
+        shows_only: bool,
         walked: &mut Walked,
     ) {
         let reader = self.reader.as_ref();
@@ -527,7 +535,11 @@ impl LibraryScan {
                 }
                 None => walked.unmatched.push(Unmatched {
                     path: unplaced.path,
-                    reason: unplaced.reason,
+                    reason: if shows_only {
+                        Unmatchable::NoShowFolder
+                    } else {
+                        unplaced.reason
+                    },
                 }),
             }
         }
@@ -1680,7 +1692,7 @@ fn entries(dir: &Path) -> io::Result<Vec<Entry>> {
 mod tests {
     use bowerbird_core::id::{ProfileId, TitleId};
     use bowerbird_core::plugin::{Container, PartMetadata, Picture, ReleaseDates, TitleMetadata};
-    use bowerbird_core::{EventBus, Kind, PartNumber, PartState, Scope, Tag};
+    use bowerbird_core::{EventBus, Kind, PartNumber, PartState, PlacementRule, Scope, Tag};
     use bowerbird_core::{ExternalIds, FileNumbering};
     use bowerbird_store::want::{self, NewWant};
 
@@ -2354,14 +2366,27 @@ mod tests {
         media_paths: &[(&str, PathBuf)],
         reader: impl ContainerReader + 'static,
     ) -> LibraryScan {
+        let media_paths = media_paths
+            .iter()
+            .map(|(id, path)| (*id, path.clone(), Vec::new()))
+            .collect::<Vec<_>>();
+        scanner_placing(store, &media_paths, reader)
+    }
+
+    /// As [`scanner`], each Media path with its placement rules.
+    fn scanner_placing(
+        store: &Store,
+        media_paths: &[(&str, PathBuf, Vec<PlacementRule>)],
+        reader: impl ContainerReader + 'static,
+    ) -> LibraryScan {
         let library = Library {
             media_paths: media_paths
                 .iter()
-                .map(|(id, path)| bowerbird_core::MediaPath {
+                .map(|(id, path, placement)| MediaPath {
                     id: MediaPathId::new(*id),
                     path: path.clone(),
                     storage: Default::default(),
-                    placement: Vec::new(),
+                    placement: placement.clone(),
                 })
                 .collect(),
             max_gone_percent: 10,
@@ -2378,6 +2403,45 @@ mod tests {
             placement,
             Arc::new(reader),
         )
+    }
+
+    /// A video no name places is a film without a year only where films may go.
+    #[tokio::test]
+    async fn a_loose_video_in_a_shows_media_path_is_outside_a_show_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let rule = |kind| PlacementRule {
+            kind,
+            tags: Vec::new(),
+        };
+        let mut media_paths = Vec::new();
+        for (id, kind) in [("shows", Kind::Show), ("films", Kind::Film)] {
+            let path = dir.path().join(id);
+            touch(&path, "misc/clip.mkv", 2000);
+            touch(&path, "clip.mkv", 2000);
+            media_paths.push((id, path, vec![rule(kind)]));
+        }
+        let store = store_in(dir.path());
+        let scanned = scanner_placing(&store, &media_paths, Tagged(BTreeMap::new()))
+            .scan(LibraryScanInput::default())
+            .await
+            .unwrap();
+        let reasons = |id: &str| {
+            let mut found: Vec<(String, Unmatchable)> = scanned.media_paths[&MediaPathId::new(id)]
+                .first_unmatched
+                .iter()
+                .map(|u| (u.path.as_str().to_owned(), u.reason))
+                .collect();
+            found.sort();
+            found
+        };
+        let each = |reason| {
+            vec![
+                ("clip.mkv".to_owned(), reason),
+                ("misc/clip.mkv".to_owned(), reason),
+            ]
+        };
+        assert_eq!(reasons("shows"), each(Unmatchable::NoShowFolder));
+        assert_eq!(reasons("films"), each(Unmatchable::NoYear));
     }
 
     /// What the name cannot place is looked at inside: the container's title, year and ids,

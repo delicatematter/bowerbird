@@ -71,7 +71,8 @@ text_enum! {
         /// A video in a show folder whose name gives no season and number, no air date
         /// and, for anime, no absolute number.
         NoEpisode = "no_episode",
-        /// An episode loose in its Media path: only the show's folder names the show.
+        /// A video outside any show folder: an episode loose in its Media path, or any video
+        /// no name places in a Media path that takes only shows.
         NoShowFolder = "no_show_folder",
         /// The path is not UTF-8, so it cannot be stored.
         NotUtf8 = "not_utf8",

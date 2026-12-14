@@ -214,11 +214,7 @@ pub fn offered(
         let Some(media_path) = library.media_path(id) else {
             continue;
         };
-        let other_kind = !media_path.placement.is_empty()
-            && media_path
-                .placement
-                .iter()
-                .all(|rule| rule.kind.is_show() != title.kind.is_show());
+        let other_kind = media_path.takes_only(!title.kind.is_show());
         if offered.contains(id) || (other_kind && Some(id) != chosen) {
             continue;
         }
