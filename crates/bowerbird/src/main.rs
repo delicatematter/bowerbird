@@ -148,7 +148,7 @@ fn app(
     )?;
     bowerbird_auth::register(&mut registry, &auth)?;
     let retention = Retention::new(store.clone(), bus.clone(), at_start(&mut settings)?);
-    let mut engine_settings: bowerbird_engine::EngineSettings = at_start(&mut settings)?;
+    let engine_settings = settings.section::<bowerbird_engine::EngineSettings>()?;
     let own_folders = own_folders.with("the Config folder", config_dir.clone());
     if bowerbird_config::rewrite_before_load::<bowerbird_core::Library>(
         &config_dir,
@@ -181,10 +181,10 @@ fn app(
     let library_config =
         bowerbird_library::LibraryConfig::new(libraries.clone()).with_own_folders(own_folders);
     let profiles = Profiles::new(config.kind()?);
-    let wants: bowerbird_wants::WantSettings = at_start(&mut settings)?;
+    let wants = settings.section::<bowerbird_wants::WantSettings>()?;
     bowerbird_rules::register(&mut registry, &profiles)?;
     // Adopted Titles never queue a metadata source's limit past what it allows.
-    let metadata_limit = metadata_keys
+    let metadata_calls_per_minute = metadata_keys
         .iter()
         .map(|key| {
             let calls = http.rate_limit(key).calls.in_span(Span::minutes(1));
@@ -192,9 +192,7 @@ fn app(
         })
         .min()
         .unwrap_or(1);
-    engine_settings.adopted_calls_per_minute =
-        engine_settings.adopted_calls_per_minute.min(metadata_limit);
-    let indexer_settings: bowerbird_engine::TrackerSettings = at_start(&mut settings)?;
+    let indexer_settings = settings.section::<bowerbird_engine::TrackerSettings>()?;
     let importer = bowerbird_import::Importer::new(&http, &store, &bus, &profiles, &library_config);
     bowerbird_import::register(&mut registry, &importer)?;
     let compare: bowerbird_compare::CompareSettings = at_start(&mut settings)?;
@@ -213,7 +211,12 @@ fn app(
         secrets.clone(),
         store.clone(),
     ));
-    bowerbird_indexers::register(&mut registry, &built, &bus, indexer_settings.feed_max_pages)?;
+    bowerbird_indexers::register(
+        &mut registry,
+        &built,
+        &bus,
+        indexer_settings.get().feed_max_pages,
+    )?;
     let gauged = Arc::clone(&built);
     let rules_of = Arc::clone(&built);
     let seeding_rules: Arc<SeedingRules> = Arc::new(move |id| {
@@ -222,7 +225,7 @@ fn app(
         })
     });
     let indexers: Arc<Indexers> = Arc::new(move || built.indexers());
-    let download_settings: bowerbird_engine::DownloadSettings = at_start(&mut settings)?;
+    let download_settings = settings.section::<bowerbird_engine::DownloadSettings>()?;
     let statting = bowerbird_library::gauges::Statting::default();
     let compare = mode
         .is_shadow()
@@ -233,6 +236,7 @@ fn app(
         download_settings,
         wants,
         indexer_settings,
+        metadata_calls_per_minute,
         store.clone(),
         bus.clone(),
         plugins(

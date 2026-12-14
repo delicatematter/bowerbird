@@ -33,6 +33,7 @@ bowerbird-placer.workspace = true
 bowerbird-process.workspace = true
 bowerbird-script.workspace = true
 bowerbird-secrets = { workspace = true, features = ["testing"] }
+bowerbird-settings = { workspace = true, features = ["testing"] }
 bowerbird-wants = { workspace = true, features = ["testing"] }
 futures.workspace = true
 metrics-exporter-prometheus.workspace = true

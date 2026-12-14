@@ -474,8 +474,6 @@ fn qbittorrent_is_the_only_download_client() {
 const SECTION_COPIED: &[(&str, &str)] = &[
     // Serve and observability restart.
     ("crates/bowerbird/src/main.rs", "Loaded"),
-    // #1304
-    ("crates/bowerbird-engine/src/engine.rs", "Inner"),
     // #1305
     ("crates/bowerbird-wants/src/retention.rs", "Retention"),
     // #1305
@@ -507,7 +505,11 @@ fn names_whole(line: &str, word: &str) -> bool {
 
 /// The structs in `code` with a field whose type names one of `types`.
 fn holders(code: &str, types: &BTreeSet<String>) -> Vec<String> {
-    let holds = |line: &str| types.iter().any(|name| names_whole(line, name));
+    // `Live<S>` is read at use, not a copy.
+    let holds = |line: &str| {
+        (types.iter())
+            .any(|name| names_whole(line, name) && !line.contains(&format!("Live<{name}>")))
+    };
     let mut found = Vec::new();
     let mut inside: Option<(String, i64)> = None;
     for line in code.lines() {
@@ -584,6 +586,9 @@ fn section_holders_are_found() {
         struct Wrapped(Arc<TmdbSettings>);
         pub(crate) struct Other {
             settings: OtherTmdbSettings,
+        }
+        struct Reads {
+            settings: Live<TmdbSettings>,
         }
         fn new(settings: TmdbSettings) -> Self {
             Self { settings }

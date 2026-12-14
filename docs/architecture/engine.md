@@ -91,7 +91,7 @@
 **Revisit if:** offered Releases go stale before the Job reaches Fetch, e.g. while the Job waits on the Rate limit.
 
 ### The comb's clock lives in memory and hurries after a gap
-**Chose:** one comb search per `trackers.comb` (`4/h`: every 15 minutes), or 30 an hour for 12 hours after a gap opens; during catch-up a Part last searched before the gap opened is due whatever its rest. The next start time is in memory; a gap is in the `feed` table.
+**Chose:** one comb search per `trackers.comb` (`4/h`: every 15 minutes), or 30 an hour for 12 hours after a gap opens; during catch-up a Part last searched before the gap opened is due whatever its rest. The last search's time is in memory, and the spacing is read at each check, so a gap or a saved `trackers.comb` counts from that search; a gap is in the `feed` table.
 **Over:** a stored comb schedule.
 **Because:** after a restart the comb starts at once, then at its rate, which is what a restart wants; the gap that drives catch-up survives the restart because it is found by the first poll after it.
 **Revisit if:** restarts are frequent enough that their first comb search adds up.

@@ -17,6 +17,7 @@ use bowerbird_core::plugin::{
 };
 use bowerbird_core::{PartState, Release, SeedingRule, SeedingWhen, Span, date};
 use bowerbird_engine::{DownloadSettings, Engine, EngineSettings, Plugins, SeedingRules};
+use bowerbird_settings::Live;
 use bowerbird_wants::WantSettings;
 use bowerbird_wants::want;
 use common::{Saved, World, fixed};
@@ -110,10 +111,11 @@ async fn fetching(world: &World, setup: Setup) -> (Engine, WantId) {
         ..world.settings()
     };
     let engine = Engine::new(
-        settings,
-        setup.downloads,
-        WantSettings::default(),
-        world.indexer_settings.clone(),
+        Live::fixed(settings),
+        Live::fixed(setup.downloads),
+        Live::fixed(WantSettings::default()),
+        Live::fixed(world.indexer_settings.clone()),
+        u32::MAX,
         world.store.clone(),
         world.bus.clone(),
         plugins,

@@ -300,8 +300,8 @@ async fn two_media_paths_with_one_id_are_refused_by_it() {
     assert_eq!(listed["kinds"][0]["items"], json!([]), "{listed}");
 }
 
-/// A setting is read once at start, so `serve` restarts on a save that changes one; the
-/// start that follows runs with every saved value.
+/// A save that changes a restart key restarts `serve`; the start that follows runs with
+/// every saved value.
 #[tokio::test]
 async fn a_saved_setting_restarts_serve_and_is_in_force_after() {
     let dir = tempfile::tempdir().expect("temp dir");
@@ -318,7 +318,7 @@ async fn a_saved_setting_restarts_serve_and_is_in_force_after() {
     assert!(serve.borrow().is_none());
 
     let values = json!({
-        "downloads.replace_stalled_after": "3d12h",
+        "serve.mode": "shadow",
     });
     let answer = call(&app, "settings_save", json!({ "values": values })).await;
     assert_eq!(answer["errors"], json!([]), "{answer}");
@@ -330,10 +330,7 @@ async fn a_saved_setting_restarts_serve_and_is_in_force_after() {
     drop((serve, app));
     let restarted = start(dir.path());
     let view = call(&restarted, "settings_get", json!({})).await;
-    assert_eq!(
-        view["values"]["downloads"]["replace_stalled_after"],
-        "3d12h"
-    );
+    assert_eq!(view["values"]["serve"]["mode"], "shadow");
 }
 
 /// Config written by hand, as a save refuses one naming an unset Secret.
@@ -1464,6 +1461,12 @@ async fn a_live_key_saved_restarts_nothing() {
             "qbittorrent.path_mappings",
             json!([{"client": "/downloads", "local": "/data"}]),
         ),
+        ("engine.delete_removed_files", json!(true)),
+        ("engine.place_unchecked", json!(true)),
+        ("downloads.replace_not_started_after", json!("2d")),
+        ("downloads.replace_stalled_after", json!("1d")),
+        ("trackers.comb", json!("60/h")),
+        ("wants.ask_after", json!("7d")),
     ];
     let dir = tempfile::tempdir().expect("temp dir");
     let app = start(dir.path());

@@ -158,7 +158,7 @@ impl Engine {
         indexer: Arc<dyn IndexerProtocol>,
         now: i64,
     ) -> Result<Option<Polled>, StoreError> {
-        let settings = &self.inner.indexer_settings;
+        let settings = self.inner.indexer_settings.get();
         let read_id = id.clone();
         let stored = self
             .inner
@@ -600,7 +600,7 @@ impl Engine {
         let indexers = (self.inner.plugins.indexers)();
         let rows = self.inner.store.call(|c| feed::all(c)).await?;
         let now = bowerbird_core::date::now_seconds();
-        let window = self.inner.indexer_settings.catch_up();
+        let window = self.inner.indexer_settings.get().catch_up();
         let mut feeds = Vec::new();
         for (id, indexer) in indexers {
             let stored = rows.iter().find(|stored| stored.indexer_id == id);

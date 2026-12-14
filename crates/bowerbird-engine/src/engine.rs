@@ -30,6 +30,7 @@ use bowerbird_library::{
 };
 use bowerbird_metadata::{Matched, NoMatch};
 use bowerbird_rules::{CompiledProfile, IndexerPriorities, Measured, Profiles, Running};
+use bowerbird_settings::Live;
 use bowerbird_store::{Store, StoreError, event_log};
 use bowerbird_wants::WantSettings;
 use bowerbird_wants::want::{self, TitleChange, WantedPart};
@@ -104,10 +105,10 @@ pub struct Changed {
 }
 
 pub(crate) struct Inner {
-    pub(crate) settings: EngineSettings,
-    pub(crate) downloads: DownloadSettings,
-    wants: WantSettings,
-    pub(crate) indexer_settings: TrackerSettings,
+    pub(crate) settings: Live<EngineSettings>,
+    pub(crate) downloads: Live<DownloadSettings>,
+    wants: Live<WantSettings>,
+    pub(crate) indexer_settings: Live<TrackerSettings>,
     pub(crate) store: Store,
     pub(crate) bus: EventBus,
     pub(crate) plugins: Plugins,
@@ -347,10 +348,11 @@ impl Engine {
         reason = "one per settings section and service; main.rs calls it once"
     )]
     pub fn new(
-        settings: EngineSettings,
-        downloads: DownloadSettings,
-        wants: WantSettings,
-        indexer_settings: TrackerSettings,
+        settings: Live<EngineSettings>,
+        downloads: Live<DownloadSettings>,
+        wants: Live<WantSettings>,
+        indexer_settings: Live<TrackerSettings>,
+        metadata_calls_per_minute: u32,
         store: Store,
         bus: EventBus,
         plugins: Plugins,
@@ -367,11 +369,13 @@ impl Engine {
         Self {
             inner: Arc::new(Inner {
                 scan,
-                search_pacer: Mutex::new(settings.pacer()),
+                search_pacer: Mutex::new(settings.get().pacer()),
                 comb: Mutex::default(),
                 indexer_settings,
-                match_pacer: Mutex::new(settings.pacer()),
-                adopted_budget: Mutex::new(settings.adopted_budget()),
+                match_pacer: Mutex::new(settings.get().pacer()),
+                adopted_budget: Mutex::new(
+                    settings.get().adopted_budget(metadata_calls_per_minute),
+                ),
                 refreshed: Mutex::default(),
                 missing_search_since: Mutex::default(),
                 refresh_since: Mutex::default(),
@@ -397,7 +401,7 @@ impl Engine {
 
     /// The worker, for the life of the process. Only `serve` starts it.
     pub fn start(&self) {
-        let poll = Duration::from_secs(self.inner.settings.poll_interval_seconds.max(1));
+        let poll = Duration::from_secs(self.inner.settings.get().poll_interval_seconds.max(1));
         // A probe writes a file into each Media path, and creates a new one's folder: Shadow
         // writes nothing there.
         if !self.inner.mode.is_shadow() {
@@ -1027,7 +1031,7 @@ impl Engine {
     /// they are still wanted. Errors are logged; the next tick retries.
     async fn settle_wants(&self) {
         let bus = self.inner.bus.clone();
-        let after_days = self.inner.wants.ask_after_days();
+        let after_days = self.inner.wants.get().ask_after_days();
         let settled = self
             .inner
             .store
@@ -1078,7 +1082,7 @@ impl Engine {
         if !pacer.ready(now) {
             return Ok(());
         }
-        let backoff = self.inner.settings.match_backoff();
+        let backoff = self.inner.settings.get().match_backoff();
         let (pending, tried) = self
             .inner
             .store
@@ -1111,7 +1115,7 @@ impl Engine {
     /// later than this.
     async fn match_due(&self, now: i64) -> Result<HashMap<WantId, i64>, StoreError> {
         let pacer = self.inner.match_pacer.lock().await;
-        let backoff = self.inner.settings.match_backoff();
+        let backoff = self.inner.settings.get().match_backoff();
         let (pending, tried) = self
             .inner
             .store
@@ -1255,7 +1259,7 @@ impl Engine {
         if !budget.has_room(now) {
             return Ok(());
         }
-        let backoff = self.inner.settings.match_backoff();
+        let backoff = self.inner.settings.get().match_backoff();
         let (adopted, tried) = self
             .inner
             .store
@@ -1506,17 +1510,14 @@ impl Engine {
     /// One search per comb spacing over what is missing or wanting better, oldest
     /// searched first; faster while a gap is open.
     async fn comb(&self, now: i64) -> Result<(), StoreError> {
-        let settings = &self.inner.indexer_settings;
+        let settings = self.inner.indexer_settings.get();
         let catch_up = self.catch_up(now).await?;
         // A first `take` always succeeds, so off must stop before it.
         let Some(spacing) = settings.comb_spacing(catch_up.is_some()) else {
             return Ok(());
         };
         let mut comb = self.inner.comb.lock().await;
-        if catch_up.is_some() {
-            comb.hurry(now, spacing);
-        }
-        if !comb.ready(now) {
+        if !comb.ready(now, spacing) {
             return Ok(());
         }
         let profiles = self.inner.plugins.profiles.clone();
@@ -1596,7 +1597,7 @@ impl Engine {
     /// While a gap is open, when the comb catches up from: the gap's opening, since a Part
     /// searched any time before it may have missed what the Feed skipped.
     async fn catch_up(&self, now: i64) -> Result<Option<i64>, StoreError> {
-        let window = self.inner.indexer_settings.catch_up();
+        let window = self.inner.indexer_settings.get().catch_up();
         let feeds = self.inner.store.call(|c| feed::all(c)).await?;
         Ok(feeds
             .iter()
@@ -3171,6 +3172,7 @@ impl Engine {
                 if !self
                     .inner
                     .downloads
+                    .get()
                     .replace_limits()
                     .up(stuck.kind, stuck.waited)
                 {
@@ -3382,7 +3384,7 @@ impl Engine {
             .store
             .call(move |c| want::searched_at(c, &parts))
             .await;
-        let settings = &self.inner.indexer_settings;
+        let settings = self.inner.indexer_settings.get();
         let rested = match searched {
             Ok(Some(at)) => at.saturating_add(settings.comb_min_interval()) <= now,
             Ok(None) => true,
@@ -4420,7 +4422,7 @@ impl Engine {
                 Ok(None) => {
                     let why = unchecked(&path).unwrap_or(Unchecked::Container);
                     unchecked_why = Some(why);
-                    if self.inner.settings.place_unchecked {
+                    if self.inner.settings.get().place_unchecked {
                         // The file's own size: the Release's share would re-pass Decide's check.
                         let (claimed, measured) = sized(own_bytes);
                         // Sized alike, so a left-out sample is never "below the claim" (#873).
@@ -4761,7 +4763,7 @@ impl Engine {
         by: String,
     ) -> Result<TitleRemoval, OperationError> {
         let plan = commit == want::Commit::Plan;
-        let delete = self.inner.settings.delete_removed_files;
+        let delete = self.inner.settings.get().delete_removed_files;
         if delete && self.inner.mode.is_shadow() {
             return Err(
                 OperationError::new(ErrorKind::Conflict, "Shadow deletes no files")

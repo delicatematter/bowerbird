@@ -89,30 +89,27 @@ pub(crate) fn comb_queue<T>(
     queue.into_iter().map(|(_, item)| item).collect()
 }
 
-/// The comb's clock: one search per `spacing`, the spacing read at each start so a gap
-/// speeds it up at once. Idle time is not saved up.
+/// The comb's clock: when it last searched. The spacing is read at each check, so a gap's
+/// faster rate and a saved `trackers.comb` both count from that search. Idle time
+/// is not saved up.
 #[derive(Debug, Default)]
 pub(crate) struct Comb {
-    next: i64,
+    last: Option<i64>,
 }
 
 impl Comb {
-    pub fn ready(&self, now: i64) -> bool {
-        now >= self.next
+    pub fn ready(&self, now: i64, spacing: i64) -> bool {
+        self.last
+            .is_none_or(|last| now >= last.saturating_add(spacing))
     }
 
-    /// Whether one search may start at `now`; if so, the next waits `spacing`.
+    /// Whether one search may start at `now`.
     pub fn take(&mut self, now: i64, spacing: i64) -> bool {
-        if now < self.next {
-            return false;
+        let ready = self.ready(now, spacing);
+        if ready {
+            self.last = Some(now);
         }
-        self.next = now.saturating_add(spacing);
-        true
-    }
-
-    /// A faster rate takes effect now rather than after the slow wait already owed.
-    pub fn hurry(&mut self, now: i64, spacing: i64) {
-        self.next = self.next.min(now.saturating_add(spacing));
+        ready
     }
 }
 
@@ -368,22 +365,21 @@ mod tests {
     }
 
     #[test]
-    fn the_comb_runs_at_its_rate_and_hurries_after_a_gap() {
-        let slow = 15 * 60;
+    fn the_comb_runs_at_its_rate_and_speeds_up_after_a_gap() {
+        // 25 min, not 15: the search at 50 min would owe a wait until 75, so only a clock
+        // that counts from the last search starts at HOUR.
+        let slow = 25 * 60;
         let fast = 2 * 60;
         let mut comb = Comb::default();
         let mut started = Vec::new();
         for now in (0..2 * HOUR).step_by(30) {
-            if now == HOUR {
-                comb.hurry(now, fast);
-            }
             let spacing = if now < HOUR { slow } else { fast };
             if comb.take(now, spacing) {
                 started.push(now);
             }
         }
         let first_hour = started.iter().filter(|at| **at < HOUR).count();
-        assert_eq!(first_hour, 4, "four an hour: {started:?}");
+        assert_eq!(first_hour, 3, "{started:?}");
         assert_eq!(started.len() - first_hour, 30, "thirty an hour catching up");
         assert!(started.contains(&HOUR), "the gap is felt at once");
     }

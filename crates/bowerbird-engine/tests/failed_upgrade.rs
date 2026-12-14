@@ -29,6 +29,7 @@ use bowerbird_engine::{
 };
 use bowerbird_library::OwnFolders;
 use bowerbird_placer::{FilePlacer, PlacementError};
+use bowerbird_settings::Live;
 use bowerbird_wants::WantSettings;
 use bowerbird_wants::want::{self, NewWant};
 use common::{World, read, release_from};
@@ -185,10 +186,11 @@ async fn lib(holder: Holder, failure: Failure) -> Lib {
         ..DownloadSettings::default()
     };
     let engine = Engine::new(
-        settings,
-        downloads,
-        WantSettings::default(),
-        world.indexer_settings.clone(),
+        Live::fixed(settings),
+        Live::fixed(downloads),
+        Live::fixed(WantSettings::default()),
+        Live::fixed(world.indexer_settings.clone()),
+        u32::MAX,
         world.store.clone(),
         world.bus.clone(),
         plugins,

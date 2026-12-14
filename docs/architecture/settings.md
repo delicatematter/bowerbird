@@ -100,12 +100,6 @@ Every key below needs a restart or is locked. "Read once at start (#n)" names th
 |---|---|---|
 | `serve.mode` | restart | Shadow is read once at start |
 | `serve.listen` | next start; locked | could leave no way in |
-| `engine.delete_removed_files` | restart | Read once at start (#1304) |
-| `engine.place_unchecked` | restart | Read once at start (#1304) |
-| `downloads.replace_not_started_after` | restart | Read once at start (#1304) |
-| `downloads.replace_stalled_after` | restart | Read once at start (#1304) |
-| `trackers.comb` | restart | Read once at start (#1304) |
-| `wants.ask_after` | restart | Read once at start (#1304) |
 | `retention.events` | restart | Read once at start (#1305) |
 | `retention.jobs` | restart | Read once at start (#1305) |
 | `compare.sonarr.url` | restart | Read once at start (#1305) |

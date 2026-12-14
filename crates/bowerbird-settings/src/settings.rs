@@ -65,6 +65,12 @@ impl<S> Live<S> {
     pub async fn changed(&mut self) -> bool {
         self.0.changed().await.is_ok()
     }
+
+    /// `value` for good: no save changes it.
+    #[cfg(feature = "testing")]
+    pub fn fixed(value: S) -> Self {
+        Self(watch::channel(Arc::new(value)).1)
+    }
 }
 
 /// A built section, an `Arc<S>`, its type erased so the claims of every section sit in one

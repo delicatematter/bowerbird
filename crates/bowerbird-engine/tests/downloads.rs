@@ -19,6 +19,7 @@ use bowerbird_core::plugin::{
 };
 use bowerbird_core::{Nudge, PartState, Release, SeedingRule, SeedingWhen, date};
 use bowerbird_engine::{DownloadSettings, Engine, Plugins, SeedingRules};
+use bowerbird_settings::Live;
 use bowerbird_wants::WantSettings;
 use bowerbird_wants::want;
 use common::{Saved, World, fixed, managed};
@@ -50,10 +51,11 @@ async fn downloading(
         ..world.plugins()
     };
     let engine = Engine::new(
-        world.settings(),
-        DownloadSettings::default(),
-        WantSettings::default(),
-        world.indexer_settings.clone(),
+        Live::fixed(world.settings()),
+        Live::fixed(DownloadSettings::default()),
+        Live::fixed(WantSettings::default()),
+        Live::fixed(world.indexer_settings.clone()),
+        u32::MAX,
         world.store.clone(),
         world.bus.clone(),
         plugins,
@@ -421,10 +423,11 @@ async fn running_downloads_are_read_every_two_seconds_only_while_a_live_stream_i
 async fn with_nothing_in_fetch_an_open_page_asks_nothing() {
     let world = World::new();
     let engine = Engine::new(
-        world.settings(),
-        DownloadSettings::default(),
-        WantSettings::default(),
-        world.indexer_settings.clone(),
+        Live::fixed(world.settings()),
+        Live::fixed(DownloadSettings::default()),
+        Live::fixed(WantSettings::default()),
+        Live::fixed(world.indexer_settings.clone()),
+        u32::MAX,
         world.store.clone(),
         world.bus.clone(),
         world.plugins(),

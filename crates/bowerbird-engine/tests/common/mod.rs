@@ -30,6 +30,7 @@ use bowerbird_engine::{
 use bowerbird_library::media_file::{self, NewMediaFile};
 use bowerbird_library::{LibraryConfig, media_path_storage};
 use bowerbird_rules::Profiles;
+use bowerbird_settings::{Live, SavedSettings, Settings};
 use bowerbird_store::{Store, StoreError};
 use bowerbird_wants::want::{self, NewWant};
 use bowerbird_wants::{WantSettings, warning};
@@ -139,10 +140,11 @@ impl World {
         library_config: LibraryConfig,
     ) -> Engine {
         Engine::new(
-            settings,
-            DownloadSettings::default(),
-            WantSettings::default(),
-            self.indexer_settings.clone(),
+            Live::fixed(settings),
+            Live::fixed(DownloadSettings::default()),
+            Live::fixed(WantSettings::default()),
+            Live::fixed(self.indexer_settings.clone()),
+            u32::MAX,
             self.store.clone(),
             self.bus.clone(),
             plugins,
@@ -150,6 +152,29 @@ impl World {
             Default::default(),
             mode,
         )
+    }
+
+    /// An Engine over the sections `serve` claims from `<dir>/state`, each at its default
+    /// until [`Saving::save`] changes it.
+    pub fn saving_engine(&self, plugins: Plugins) -> (Engine, Saving) {
+        let state = self.path("state");
+        std::fs::create_dir_all(&state).unwrap();
+        let mut settings = Settings::load(&state).unwrap();
+        let engine = Engine::new(
+            settings.section().unwrap(),
+            settings.section().unwrap(),
+            settings.section().unwrap(),
+            settings.section().unwrap(),
+            u32::MAX,
+            self.store.clone(),
+            self.bus.clone(),
+            plugins,
+            self.library_config.clone(),
+            Default::default(),
+            self.mode,
+        );
+        let saved = SavedSettings::new(settings.finish().unwrap());
+        (engine, Saving(saved))
     }
 
     /// The store's operations over this World, under `profiles`.
@@ -497,4 +522,17 @@ impl Saved {
 /// `client` as the download client at every use.
 pub fn always(client: Arc<dyn DownloadClient>) -> Arc<DownloadClientNow> {
     Arc::new(move || Some(Arc::clone(&client)))
+}
+
+/// Saves to the settings of [`World::saving_engine`].
+pub struct Saving(SavedSettings);
+
+impl Saving {
+    /// Saves `key` as `settings_save` does, and asserts that `serve` would not restart.
+    pub fn save(&self, key: &str, value: serde_json::Value) {
+        let set = BTreeMap::from([(key.to_owned(), value)]);
+        let prepared = self.0.prepare(set, Vec::new()).unwrap();
+        self.0.commit(prepared).unwrap();
+        assert!(self.0.restart().borrow().is_none(), "{key} restarts serve");
+    }
 }

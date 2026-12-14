@@ -26,10 +26,6 @@ impl Default for DownloadSettings {
 
 impl SettingsSection for DownloadSettings {
     const KEY: &'static str = "downloads";
-    const RESTART: &'static [(&'static str, &'static str)] = &[
-        ("replace_not_started_after", "Read once at start (#1304)"),
-        ("replace_stalled_after", "Read once at start (#1304)"),
-    ];
 
     fn validate(&self) -> Vec<ValidationError> {
         let mut errors = Vec::new();

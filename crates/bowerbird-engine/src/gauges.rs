@@ -83,7 +83,7 @@ impl Engine {
         let remaining: i64 = downloads.iter().filter_map(|d| d.remaining).sum();
         metrics::gauge!("bowerbird_downloads_remaining_bytes").set(remaining as f64);
 
-        let window = self.inner.indexer_settings.catch_up();
+        let window = self.inner.indexer_settings.get().catch_up();
         for id in indexers {
             let stored = feeds.iter().find(|stored| stored.indexer_id == id);
             let indexer = id.to_string();

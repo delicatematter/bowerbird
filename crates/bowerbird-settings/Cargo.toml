@@ -16,6 +16,10 @@ serde_path_to_error.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
 
+[features]
+# `Live::fixed`, for other crates' tests.
+testing = []
+
 [dev-dependencies]
 tempfile.workspace = true
 

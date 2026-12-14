@@ -77,6 +77,4 @@ fn seconds(seconds: f64) -> i64 {
 
 impl SettingsSection for TrackerSettings {
     const KEY: &'static str = "trackers";
-    const RESTART: &'static [(&'static str, &'static str)] =
-        &[("comb", "Read once at start (#1304)")];
 }
