@@ -134,7 +134,7 @@ Rust `WantState` (`WantState::of`, from `WantFacts` and `WantProgress`), field `
 
 **Closed** (`Scope::closed`): nothing more can come into a Scope.
 
-**Dropped** (`PartRecord::dropped`): a numbered Part the source no longer lists. It counts toward done only with a file, and the comb does not search it.
+**Dropped** (`PartRecord::dropped`): a numbered Part the source no longer lists. It counts toward done only with a file, and no search takes it (the comb, the Feed, a manual search).
 
 **Good enough** (`Judged`): a held file at the Profile's top Level, and on its target where it has one, else in range. Otherwise it wants better, or meets no Level. Counted (`wants_better`, `off_profile`), never what keeps a Want open. #1064: no file is judged yet.
 

@@ -249,6 +249,8 @@ pub fn import_item(
     }
     let title = want::title(connection, &title_id)?;
     let open = want::of_title(connection, &title_id)?;
+    // #1066: returns on a done Want too; that Want's Scope should widen to the item's
+    // monitored Parts.
     if open.is_some() {
         return Ok(brought);
     }

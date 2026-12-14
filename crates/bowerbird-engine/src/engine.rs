@@ -1422,7 +1422,7 @@ impl Engine {
                     redated = refreshed.redated.len(), "refreshed a show");
                 Ok(())
             }
-            // A Want asked for again, not matched yet.
+            // A Want asked for again and not matched yet, or an answer listing no episodes.
             Err(StoreError::Conflict(reason)) => {
                 tracing::info!(%title_id, %reason, "show not refreshed");
                 Ok(())
@@ -5069,6 +5069,9 @@ fn search_now(
     title: &Title,
 ) -> Result<Vec<Vec<PartId>>, StoreError> {
     let parts = want::parts(connection, &title.id)?;
+    let searched: HashSet<PartId> = want::missing_of(connection, &title.id)?
+        .into_iter()
+        .collect();
     let mut missing = Vec::new();
     let mut upgrades = Vec::new();
     let mut compiled = HashMap::new();
@@ -5079,7 +5082,9 @@ fn search_now(
         match (part.state, &title.profile_id) {
             // No Want check, unlike the comb's `want::missing`: `let_go` skips a gone Want's
             // unavailable Parts, so a Missing one always has a Want.
-            (PartState::Missing, _) => missing.push(part.id.clone()),
+            (PartState::Missing, _) if searched.contains(&part.id) => {
+                missing.push(part.id.clone());
+            }
             (PartState::Available, Some(profile_id)) if !title.removed => {
                 let wanted = WantedPart {
                     profile_id: profile_id.clone(),

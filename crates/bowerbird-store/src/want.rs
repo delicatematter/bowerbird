@@ -1031,6 +1031,9 @@ pub struct Refreshed {
 /// Scope decides, and without a Want it is `skipped`. An existing Part only
 /// gets its new release dates, never a new state, since it may be mid-Job or in the
 /// Library. Parts the metadata dropped stay: a file may hold one.
+///
+/// An answer listing no Parts for a Title with numbered ones is a conflict and changes
+/// nothing (docs/architecture/metadata.md).
 pub fn refresh_title(
     connection: &mut Connection,
     bus: &EventBus,
@@ -1039,6 +1042,19 @@ pub fn refresh_title(
     today: &str,
 ) -> Result<Refreshed, StoreError> {
     let transaction = connection.transaction()?;
+    if metadata.parts.is_empty() {
+        let numbered = part_records(
+            &transaction,
+            "title_id = ?1 AND json_extract(body, '$.season') IS NOT NULL
+                 AND json_extract(body, '$.number') IS NOT NULL LIMIT 1",
+            [title_id],
+        )?;
+        if !numbered.is_empty() {
+            return Err(StoreError::Conflict(format!(
+                "the source listed no episodes for title {title_id}"
+            )));
+        }
+    }
     let (refreshed, mut logged) =
         refresh_in(&transaction, title_id, metadata, Announced::Later, today)?;
     logged.extend(fulfil(&transaction, title_id)?);
@@ -2978,16 +2994,32 @@ pub struct WantedPart {
     pub part: Part,
 }
 
-/// Every `missing` Part of a Title with a matched Want, oldest Title first; not one the
-/// source dropped.
+/// Which `missing` Parts are searched, by the comb, the Feed and a manual search alike: not
+/// one the source dropped.
+const SEARCHED: &str = "NOT coalesce(json_extract(part.body, '$.dropped'), 0)";
+
+/// Every `missing` Part of a Title with a matched Want, oldest Title first, that is
+/// [`SEARCHED`].
 pub fn missing(connection: &Connection) -> Result<Vec<WantedPart>, StoreError> {
     wanted(
         connection,
         PartState::Missing,
-        "EXISTS (SELECT 1 FROM want WHERE want.title_id = title.id
-             AND json_extract(want.body, '$.matched_at') IS NOT NULL)
-         AND NOT coalesce(json_extract(part.body, '$.dropped'), 0)",
+        &format!(
+            "EXISTS (SELECT 1 FROM want WHERE want.title_id = title.id
+                 AND json_extract(want.body, '$.matched_at') IS NOT NULL)
+             AND {SEARCHED}"
+        ),
     )
+}
+
+/// The Title's `missing` Parts that are [`SEARCHED`].
+pub fn missing_of(connection: &Connection, title_id: &TitleId) -> Result<Vec<PartId>, StoreError> {
+    let records = part_records(
+        connection,
+        &format!("title_id = ?1 AND json_extract(part.body, '$.state') = ?2 AND {SEARCHED}"),
+        params![title_id, PartState::Missing.as_str()],
+    )?;
+    Ok(records.into_iter().map(|record| record.part.id).collect())
 }
 
 /// Every `available` Part of a Title in the Library with a Profile: what an upgrade may
@@ -4759,6 +4791,26 @@ mod tests {
                 ["Nattfärjan", "Night Ferry"],
                 "a later refresh keeps earlier names"
             );
+            Ok(())
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    async fn an_answer_with_no_episodes_changes_nothing() {
+        with_store(|connection| {
+            let bus = EventBus::default();
+            let want = add(connection, &bus, show(chosen(&[1], &[], false)), "local")?;
+            let mut metadata = show_metadata();
+            let want = match_title(connection, &bus, &want.id, &metadata, None, TODAY, None)?;
+            let before = parts(connection, &want.title.id)?;
+            metadata.parts.clear();
+            let refused = refresh_title(connection, &bus, &want.title.id, &metadata, TODAY);
+            assert!(
+                matches!(refused, Err(StoreError::Conflict(_))),
+                "{refused:?}"
+            );
+            assert_eq!(parts(connection, &want.title.id)?, before);
             Ok(())
         })
         .await;

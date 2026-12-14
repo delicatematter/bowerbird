@@ -543,7 +543,7 @@ pub struct TitleRefresh {
 
 impl Operation for TitleRefresh {
     const NAME: &'static str = "title_refresh";
-    const DESCRIPTION: &'static str = "Fetch matched Titles again from the metadata source: adds newly announced episodes as Parts (skipped unless the Want's Scope takes them) and updates changed release dates, leaving existing Parts' states alone. A Title the source renamed takes the new name and keeps the old one as an alias; its folder on disk keeps the old name. A Title a library scan adopted and nothing has matched yet is matched here, with tmdb_id (or tvdb_id or imdb_id) when its name fits several. With tmdb_id (or tvdb_id or imdb_id) a matched Title is matched to that entry instead: its name, year and ids follow it, its files stay where they are on the Parts of the same season and number, a held Part the entry does not list gets a parts_unlisted Warning, and its Want, Profile, Media path and folder stay. Refused while a Part is being fetched.";
+    const DESCRIPTION: &'static str = "Fetch matched Titles again from the metadata source: adds newly announced episodes as Parts (skipped unless the Want's Scope takes them) and updates changed release dates, leaving existing Parts' states alone. A refresh the store refuses, such as an answer listing no episodes for a show that has them, changes nothing: it is listed under failed, or refused when one Title is asked. A Title the source renamed takes the new name and keeps the old one as an alias; its folder on disk keeps the old name. A Title a library scan adopted and nothing has matched yet is matched here, with tmdb_id (or tvdb_id or imdb_id) when its name fits several. With tmdb_id (or tvdb_id or imdb_id) a matched Title is matched to that entry instead: its name, year and ids follow it, its files stay where they are on the Parts of the same season and number, a held Part the entry does not list gets a parts_unlisted Warning, and its Want, Profile, Media path and folder stay. Refused while a Part is being fetched.";
     type Input = TitleRefreshInput;
     type Output = TitleRefreshOutput;
 
@@ -780,7 +780,15 @@ pub async fn refresh(
                 .call(move |connection| {
                     want::refresh_title(connection, &bus, &id, &metadata, &today)
                 })
-                .await?
+                .await
+        };
+        let refreshed = match refreshed {
+            Ok(refreshed) => refreshed,
+            Err(StoreError::Conflict(error)) if asked.is_none() => {
+                output.failed.push(RefreshFailure { title_id, error });
+                continue;
+            }
+            Err(error) => return Err(error.into()),
         };
         bus.nudge(Nudge::Title {
             title_id: title_id.clone(),

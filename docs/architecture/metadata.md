@@ -104,6 +104,12 @@ TMDB's terms (read once at themoviedb.org/api-terms-of-use, 2026-12-12) ask for 
 **Because:** a known Part may be mid-Job or in the Library; `mark_out` already flips `unreleased` once a date passes. A dropped episode may still have a file.
 **Revisit if:** postponed episodes sit in `missing` long enough to waste Searches, or the File cache (24 hours) makes a moved air date or new episode arrive too late.
 
+### An answer with no episodes is a failed refresh
+**Chose:** `refresh_title` refuses an answer that lists no Parts for a Title with numbered Parts and changes nothing. The worker logs it as a failed refresh. `title_refresh` over all shows lists it, like any refused refresh, under `failed`; for one Title it answers a Conflict.
+**Over:** taking the answer, which marks every episode `dropped`.
+**Because:** one empty answer would make an ended show read Done and stop searching its missing episodes until the next good refresh. A source that really loses a whole show is far rarer than one with a bad day.
+**Revisit if:** a source lists a show's episodes on another call, so an empty list is normal for it.
+
 ### A wrong match is changed by picking again
 **Chose:** `title_refresh` with an id on a matched Title matches it to that entry in place (`want::rematch`), from the Title page's picker. Its Parts are read against the new entry by season and number, so files stay on their Parts; a held Part the entry does not list gets `parts_unlisted`, an empty one is skipped. The Want, Profile, Media path and folder stay. Refused while a Part is searching, downloading or processing.
 **Over:** a new operation; removing the Title and adopting its files again; renaming the folder when Bowerbird placed it.

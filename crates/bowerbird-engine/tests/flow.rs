@@ -1479,6 +1479,19 @@ impl ShowLife {
             .collect()
     }
 
+    /// What a manual search of the show would search now, by season and number.
+    async fn plan(&self, engine: &Engine) -> Vec<(u32, u32)> {
+        let title_id = self.want.title.id.clone();
+        let (plan, _) = engine.search_plan(title_id.clone()).await.unwrap();
+        let parts = self.h.store.call(move |c| want::parts(c, &title_id));
+        let parts = parts.await.unwrap();
+        parts
+            .iter()
+            .filter(|p| plan.contains(&p.id))
+            .map(|p| (p.season.unwrap(), p.number.unwrap()))
+            .collect()
+    }
+
     async fn refresh(&self, metadata: Arc<dyn MetadataSource>) -> Engine {
         let engine = self.engine(metadata);
         engine
@@ -1564,6 +1577,40 @@ async fn an_ended_show_is_done_without_a_dropped_or_undated_episode() {
     assert!(searched.is_empty(), "S02E05 is not searched");
     engine.tick().await.unwrap();
     assert_eq!(life.state().await, WantState::Available);
+    assert_eq!(
+        life.plan(&engine).await,
+        [(2, 4)],
+        "a manual search takes S02E04 for better, not S02E05"
+    );
+}
+
+/// #1172: one answer with no episodes for a show that had them is a failed refresh: nothing
+/// is dropped, the show does not read Done, and its missing episode is still searched.
+#[tokio::test(start_paused = true)]
+async fn an_empty_refresh_drops_no_episode() {
+    let listed = [(2, 4, AIRED), (2, 5, AIRED)];
+    let life = ShowLife::new(
+        &["Night.Ferry.S02E04.720p.WEB-DL-GROUP"],
+        show_source(NIGHT_FERRY, ShowStatus::Continuing, &listed),
+    )
+    .await;
+    let engine = life.engine(show_source(NIGHT_FERRY, ShowStatus::Continuing, &listed));
+    life.place_all(&engine).await;
+    assert_eq!(life.parts().await[1], (2, 5, PartState::Missing));
+
+    life.refresh(show_source(NIGHT_FERRY, ShowStatus::Ended, &[]))
+        .await;
+    assert_ne!(life.state().await, WantState::Available, "not Done");
+    assert_eq!(
+        life.parts().await[1],
+        (2, 5, PartState::Searching),
+        "the comb searches S02E05 again"
+    );
+
+    life.refresh(show_source(NIGHT_FERRY, ShowStatus::Ended, &listed))
+        .await;
+    assert_ne!(life.state().await, WantState::Available, "not Done");
+    assert_eq!(life.events("want_fulfilled").await, 0);
 }
 
 /// Issue #1012: the source renames a show whose Want takes new episodes. A refresh takes the
