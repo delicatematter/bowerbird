@@ -15,10 +15,10 @@ mod common;
 use std::collections::BTreeMap;
 use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use bowerbird_core::fake::FakeFeed;
-use bowerbird_core::id::{IndexerId, JobId, MediaFileId, PartId, TitleId};
+use bowerbird_core::id::{IndexerId, JobId, MediaFileId, MediaPathId, PartId, TitleId};
 use bowerbird_core::plugin::{
     ClientDownloadId, DestinationPath, DownloadFile, IndexerProtocol, Placed, PlacementMethod,
     Placer, Retire, SourcePath, StorageProbe,
@@ -27,7 +27,7 @@ use bowerbird_core::{OperationError, PartState, Release};
 use bowerbird_engine::{
     Engine, EngineSettings, Indexers, Job, JobState, Plugins, StepOutcome, StepResult,
 };
-use bowerbird_library::OwnFolders;
+use bowerbird_library::{LibraryScanOutput, OwnFolders};
 use bowerbird_placer::{FilePlacer, PlacementError};
 use bowerbird_process::Unpack;
 use bowerbird_store::want::{self, Commit};
@@ -1406,6 +1406,72 @@ async fn a_file_put_at_the_destination_after_the_check_is_kept() {
             "{left:?}"
         );
     }
+}
+
+/// The real Placer, then a whole Library scan while the file it placed is not yet recorded.
+#[derive(Default)]
+struct ScanningAfter {
+    engine: OnceLock<Engine>,
+    scans: Mutex<Vec<LibraryScanOutput>>,
+}
+
+impl Placer for ScanningAfter {
+    fn place(
+        &self,
+        source: SourcePath,
+        destination: DestinationPath,
+        job: &JobId,
+        methods: &[PlacementMethod],
+        retire: Option<Retire>,
+    ) -> BoxFuture<'_, Result<Placed, OperationError>> {
+        let placing = FilePlacer.place(source, destination, job, methods, retire);
+        Box::pin(async move {
+            let placed = placing.await;
+            let engine = self.engine.get().unwrap();
+            let scanned = engine.scan_library().await.unwrap().unwrap();
+            self.scans.lock().unwrap().push(scanned);
+            placed
+        })
+    }
+
+    fn probe(&self, dir: PathBuf) -> BoxFuture<'_, Result<StorageProbe, OperationError>> {
+        FilePlacer.probe(dir)
+    }
+}
+
+/// #1275: a scan between a placement's rename and its record leaves the file to the
+/// placement, which records it once, as its own.
+#[tokio::test]
+async fn a_scan_while_a_file_is_placed_leaves_it_to_the_placement() {
+    let scanning = Arc::new(ScanningAfter::default());
+    let placer = Arc::clone(&scanning);
+    let lib = lib_with(|_| Vec::new(), false, move |_| placer);
+    scanning.engine.set(lib.engine.clone()).ok().unwrap();
+    let (title, part) = lib.film("Dune", 2021).await;
+    let missing = part.clone();
+    lib.store
+        .call(move |c| want::set_part_state(c, &missing, PartState::Missing))
+        .await
+        .unwrap();
+    lib.write("downloads/dune.mkv", NEW);
+
+    let (job, steps) = lib
+        .upgrade(&title, "Dune.2021", &["downloads/dune.mkv"])
+        .await;
+    assert_eq!(job.state, JobState::Succeeded, "{steps:#?}");
+    let scans = std::mem::take(&mut *scanning.scans.lock().unwrap());
+    let [during] = &scans[..] else {
+        panic!("one placement, one scan: {scans:#?}");
+    };
+    let films = &during.media_paths[&MediaPathId::new("films")];
+    assert_eq!(
+        (films.adopted, films.unmatched),
+        (0, 0),
+        "the placed file is the placement's: {during:#?}"
+    );
+    assert_eq!(lib.live().await, [format!("films:{NEW_PATH}")]);
+    let after = lib.engine.scan_library().await.unwrap().unwrap();
+    assert_eq!(after.media_paths[&MediaPathId::new("films")].known, 1);
 }
 
 /// The video every RAR fixture holds, split across three volumes.

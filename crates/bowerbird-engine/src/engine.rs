@@ -24,9 +24,9 @@ use bowerbird_core::{
 use bowerbird_library::guard::{self, Clearance, Cleared, Guard, Overwrite};
 use bowerbird_library::media_file::Header;
 use bowerbird_library::{
-    FEATURE_LENGTH, LibraryConfig, LibraryScan, LibraryScanInput, LibraryScanOutput, MediaFile,
-    MediaPathChoice, NewMediaFile, TitleMediaPaths, gauges, media_file, media_path_storage,
-    missing_from_disk, naming,
+    FEATURE_LENGTH, InFlightClaim, LibraryConfig, LibraryScan, LibraryScanInput, LibraryScanOutput,
+    MediaFile, MediaPathChoice, NewMediaFile, TitleMediaPaths, gauges, media_file,
+    media_path_storage, missing_from_disk, naming,
 };
 use bowerbird_metadata::{Matched, NoMatch};
 use bowerbird_rules::{CompiledProfile, Measured, Profiles, Running};
@@ -2035,6 +2035,8 @@ impl Engine {
             stop_reason(&held)
         };
         let mut profile_judged = None;
+        // Let go after the transaction that records what it placed.
+        let mut in_flight = self.inner.library_config.in_flight().claim();
         let transition = match (stop, job.stage, &running.release, &job.client_download_id) {
             (Some(reason), ..) => {
                 self.cancel(job, running.release.as_ref(), polled, reason)
@@ -2086,7 +2088,8 @@ impl Engine {
                 ) {
                     return Ok(Advanced::Waiting);
                 }
-                self.process_and_place(job, &title, held, release, id).await
+                self.process_and_place(job, &title, held, release, id, &mut in_flight)
+                    .await
             }
             (_, stage, _, _) => Some(stopped(Stop {
                 part_state: PartState::Missing,
@@ -2124,6 +2127,7 @@ impl Engine {
                 Ok(Some(applied))
             })
             .await?;
+        drop(in_flight);
         let Some(applied) = applied else {
             tracing::info!(%job_id, "the Job or its Title changed while judging; judging again");
             return Ok(Advanced::Moved);
@@ -3806,6 +3810,7 @@ impl Engine {
         held: Vec<Part>,
         release: &Release,
         id: &ClientDownloadId,
+        in_flight: &mut InFlightClaim,
     ) -> Option<Transition> {
         let files = match self.files(Stage::Process, id).await {
             Ok(files) => files?,
@@ -3849,6 +3854,7 @@ impl Engine {
                 held.clone(),
                 release,
                 files,
+                in_flight,
             )
             .await;
         self.remove_unpack_folders(Some(&job.id)).await;
@@ -3914,6 +3920,10 @@ impl Engine {
     /// Places each matched video once and records it for every Part it holds. Ends well
     /// only when every held Part still wanted has a file. Parts the Matcher found no video
     /// for refuse the Release; any other failure needs help.
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "one placement's parts, passed once"
+    )]
     async fn place(
         &self,
         job_id: &JobId,
@@ -3922,6 +3932,7 @@ impl Engine {
         held: Vec<Part>,
         release: &Release,
         files: Vec<DownloadFile>,
+        in_flight: &mut InFlightClaim,
     ) -> Placing {
         let plugins = &self.inner.plugins;
         let mut steps = Vec::new();
@@ -4279,6 +4290,7 @@ impl Engine {
                     continue;
                 }
             };
+            in_flight.add(&media_path_id, &placed_path);
             let retiring = match self
                 .overwrite(&guard, &media_path_id, &placed_path, title, &parts, &path)
                 .await

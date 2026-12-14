@@ -20,6 +20,7 @@ use crate::absent::{self, Absent};
 use crate::episode_matcher;
 use crate::film_matcher::{self, Clues, is_main_video, named_folder};
 use crate::folder_id;
+use crate::in_flight::InFlight;
 use crate::library_scan::{entries, season_folder};
 use crate::media_file::{self, Header, MediaFile};
 use crate::recognise;
@@ -80,6 +81,7 @@ pub(crate) struct Followed {
 /// its new path: the file's own Media path first, then the others while any is unmatched.
 /// A Media path that is absent, or overlaps, takes no part; an empty one only with
 /// `confirm_gone`.
+#[allow(clippy::too_many_arguments, reason = "one scan's parts, passed once")]
 pub(crate) async fn follow(
     store: &Store,
     bus: &EventBus,
@@ -88,6 +90,7 @@ pub(crate) async fn follow(
     scanned: &BTreeSet<MediaPathId>,
     left_out: &BTreeSet<MediaPathId>,
     confirm_gone: bool,
+    in_flight: &InFlight,
 ) -> Result<Followed, OperationError> {
     let roots: Vec<(MediaPathId, PathBuf)> = library
         .media_paths
@@ -224,9 +227,9 @@ pub(crate) async fn follow(
             })
         })
         .collect();
-    let bus = bus.clone();
+    let (bus, in_flight) = (bus.clone(), in_flight.clone());
     let moved = store
-        .call(move |connection| commit(connection, &bus, &moves))
+        .call(move |connection| commit(connection, &bus, &moves, &in_flight))
         .await?;
     Ok(Followed {
         moved,
@@ -491,16 +494,18 @@ struct Move {
 
 /// Moves each record whose file is still off its old path and on its new one, and whose
 /// rows nothing replaced or recorded meanwhile; closes the `file_gone` Warnings this
-/// answers. One transaction.
+/// answers. One transaction. A new path in flight is a placement's own file.
 fn commit(
     connection: &mut Connection,
     bus: &EventBus,
     moves: &[Move],
+    in_flight: &InFlight,
 ) -> Result<BTreeMap<MediaPathId, u32>, StoreError> {
     let transaction = connection.transaction()?;
     let mut moved: BTreeMap<MediaPathId, u32> = BTreeMap::new();
     for each in moves {
-        let still = not_found(&each.from_root.join(each.from.as_str()))
+        let still = !in_flight.contains(&each.to_media_path, &each.to)
+            && not_found(&each.from_root.join(each.from.as_str()))
             && each.to_root.join(each.to.as_str()).is_file();
         if !still {
             continue;
