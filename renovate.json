@@ -1,0 +1,80 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["config:recommended"],
+  "automerge": false,
+  "schedule": ["* * * * 1"],
+  "lockFileMaintenance": {
+    "enabled": true,
+    "schedule": ["* * * * 1"]
+  },
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "ci-image.yml's BASE, which must equal its job container",
+      "managerFilePatterns": ["/^\\.github/workflows/ci-image\\.yml$/"],
+      "matchStrings": ["BASE: (?<depName>ghcr\\.io/actions/actions-runner):(?<currentValue>[^@\\s]+)@(?<currentDigest>sha256:[0-9a-f]+)"],
+      "datasourceTemplate": "docker"
+    },
+    {
+      "customType": "regex",
+      "description": "Node in the CI image",
+      "managerFilePatterns": ["/^\\.github/ci-image/install\\.sh$/"],
+      "matchStrings": ["NODE_VERSION=(?<currentValue>\\S+)"],
+      "depNameTemplate": "node",
+      "datasourceTemplate": "node-version"
+    },
+    {
+      "customType": "regex",
+      "description": "rustup in the CI image",
+      "managerFilePatterns": ["/^\\.github/ci-image/install\\.sh$/"],
+      "matchStrings": ["RUSTUP_VERSION=(?<currentValue>\\S+)"],
+      "depNameTemplate": "rust-lang/rustup",
+      "datasourceTemplate": "github-tags"
+    },
+    {
+      "customType": "regex",
+      "description": "cargo-deny in the CI image",
+      "managerFilePatterns": ["/^\\.github/ci-image/install\\.sh$/"],
+      "matchStrings": ["DENY_VERSION=(?<currentValue>\\S+)"],
+      "depNameTemplate": "EmbarkStudios/cargo-deny",
+      "datasourceTemplate": "github-releases"
+    },
+    {
+      "customType": "regex",
+      "description": "crane in the CI image",
+      "managerFilePatterns": ["/^\\.github/ci-image/install\\.sh$/"],
+      "matchStrings": ["CRANE_VERSION=(?<currentValue>\\S+)"],
+      "depNameTemplate": "google/go-containerregistry",
+      "datasourceTemplate": "github-releases"
+    }
+  ],
+  "packageRules": [
+    {
+      "description": "Its tag hashes the image's inputs, not a version: the CI image PR repins it by hand",
+      "matchPackageNames": ["ghcr.io/delicatematter/bowerbird-ci"],
+      "enabled": false
+    },
+    {
+      "matchManagers": ["cargo"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "groupName": "cargo"
+    },
+    {
+      "matchManagers": ["npm"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "groupName": "pnpm"
+    },
+    {
+      "description": "Each of these changes the CI image tag (actions/checkout is in ci-image.yml), so one PR carries them and the repin",
+      "matchManagers": ["github-actions", "rust-toolchain", "custom.regex"],
+      "groupName": "CI image",
+      "prBodyNotes": ["Before merging: update the sha256 beside each changed version in `.github/ci-image/install.sh`, let ci-image.yml build the image, then pin its `tag@digest` in ci.yml, image.yml and advisories.yml (docs/architecture/ci.md)."]
+    },
+    {
+      "matchManagers": ["npm"],
+      "matchDepTypes": ["packageManager"],
+      "groupName": "CI image",
+      "prBodyNotes": ["Before merging: update the sha256 beside each changed version in `.github/ci-image/install.sh`, let ci-image.yml build the image, then pin its `tag@digest` in ci.yml, image.yml and advisories.yml (docs/architecture/ci.md)."]
+    }
+  ]
+}
