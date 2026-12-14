@@ -110,14 +110,7 @@ mod tests {
 
     fn client(store: Store, key: &RateLimitKey) -> HttpClient {
         let http = HttpClient::new().unwrap();
-        http.set_rate_limit(
-            key,
-            Some(RateLimit {
-                per_minute: 10,
-                burst: 5,
-                per_day: Some(10),
-            }),
-        );
+        http.set_rate_limit(key, Some(RateLimit::per_minute(10, 5).with_daily_quota(10)));
         http.keep_rate_limits(Arc::new(StoredRateLimits::new(store)));
         http
     }

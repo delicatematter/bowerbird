@@ -61,9 +61,22 @@ An old settings key is dropped as unknown and its setting reads its default. A P
 | Profile `tolerance_percent` | `tolerance` | `10%` |
 | Library `max_gone_percent` | Library `max_gone` | `10%` |
 
-No settings key held a size or a share. A Profile or `library.yaml` written with an old key is rewritten at start: each number becomes the Rate nearest it to the byte (`0.9` to `900MB/h`), which reads back as the very same number, so a saved Profile judges every file as before. One that is not a number 0 or more is left as written and refused by its key. `max_gone` stays a whole percentage, at most `100%`. A scan refusal stores and serves it as `max_gone` too; one kept with `max_gone_percent` reads through the same rewrite and stays as stored until the Media path's next scan overwrites or drops it (#1290). `trackers.comb_per_hour` and a Rate limit's `per_minute` and `per_day` count calls, not bytes: #1281.
+No settings key held a size or a share. A Profile or `library.yaml` written with an old key is rewritten at start: each number becomes the Rate nearest it to the byte (`0.9` to `900MB/h`), which reads back as the very same number, so a saved Profile judges every file as before. One that is not a number 0 or more is left as written and refused by its key. `max_gone` stays a whole percentage, at most `100%`. A scan refusal stores and serves it as `max_gone` too; one kept with `max_gone_percent` reads through the same rewrite and stays as stored until the Media path's next scan overwrites or drops it (#1290).
 **Over:** keeping the parts as written, as a Span does; binary units; a number of bytes; rewriting kept refusals in SQL at open, as removed Kinds are.
 **Because:** a product decision. No SQL reads a refusal's limit, so rewriting it as it is read is enough. Bytes, not a float of GB, keep a Rate exact; writing it in the largest unit means no second form of the same value to keep.
+
+### A count per time is a Frequency, and a quota counts a day
+**Chose:** a count per length of time is a `Frequency`, a whole count, `/` and a Span, the `1` of a one-unit Span left out: `4/h`, `10/m`, `1/2h` (#1281). Renamed, with no alias:
+
+| Was | Is | Default |
+|---|---|---|
+| `trackers.comb_per_hour` | `trackers.comb` | `4/h` |
+| Rate limit `per_minute` | `calls` | none |
+| Rate limit `per_day` | `quota` | none |
+
+A Rate limit's `quota` takes only a day (`1000/d`). `settings.yaml` (`trackers`, `tmdb.rate_limit`) and each Tracker and Tracker script written with an old key are rewritten at start: a whole `comb_per_hour` becomes `N/h`, a fraction one search per the nearest second (`0.5` to `1/2h`).
+**Over:** a quota over any Span; `quota: 1000` with the day implied; keys like `calls_per_minute`.
+**Because:** the stored Rate limit counts a UTC day (`quota_day`), so a quota over another Span would need a new stored window for no tracker that asks for one. Writing the day in the value keeps the one form every count per time has.
 
 ### A Secret field holding no name is left out at start
 **Chose:** a start leaves out a Secret field whose value is not a Secret's name under its section, from the file or the environment, and logs its key alone, as an unknown key; the next save writes it out of the file. A Config item file holding one that is neither set nor its own is left out, named in `config_list` by field. A required one (`auth.oidc.client_secret`) stops the start, naming the key.
@@ -91,7 +104,7 @@ Every key below needs a restart or is locked. "Read once at start (#n)" names th
 | `engine.place_unchecked` | restart | Read once at start (#1304) |
 | `downloads.replace_not_started_after` | restart | Read once at start (#1304) |
 | `downloads.replace_stalled_after` | restart | Read once at start (#1304) |
-| `trackers.comb_per_hour` | restart | Read once at start (#1304) |
+| `trackers.comb` | restart | Read once at start (#1304) |
 | `wants.ask_after` | restart | Read once at start (#1304) |
 | `retention.events` | restart | Read once at start (#1305) |
 | `retention.jobs` | restart | Read once at start (#1305) |
@@ -105,9 +118,9 @@ Every key below needs a restart or is locked. "Read once at start (#n)" names th
 | `metadata.films` | restart | Read once at start (#1306) |
 | `metadata.shows` | restart | Read once at start (#1306) |
 | `tmdb.api_key` | restart | Read once at start (#1306) |
-| `tmdb.rate_limit.per_minute` | restart | Read once at start (#1306) |
+| `tmdb.rate_limit.calls` | restart | Read once at start (#1306) |
 | `tmdb.rate_limit.burst` | restart | Read once at start (#1306) |
-| `tmdb.rate_limit.per_day` | restart | Read once at start (#1306) |
+| `tmdb.rate_limit.quota` | restart | Read once at start (#1306) |
 | `observability.log_level` | restart | Read once at start (#1308) |
 
 ### A restart waits 3 seconds and the server counts it

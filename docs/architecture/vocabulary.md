@@ -353,10 +353,10 @@ The data the plugin-point traits take and return. `Release`, `ParsedRelease`, `P
 | Feed | `Feed`, `IndexerProtocol::feed_page` | `feed`, `feed_list`, `feed_poll`, `job.offered` | An Indexer's list of its newest Releases, polled by the `feed_poll` Schedule. |
 | Cursor | `Cursor` | `cursor` | The newest Release a Feed's last complete poll processed. |
 | Gap | `Event::FeedGap` | `gap_open`, `feed_gap` | A poll that did not reach its Cursor within 10 pages. |
-| Comb | | `trackers.comb_per_hour` | The worker's slow search over everything missing or wanting better. |
+| Comb | | `trackers.comb` | The worker's slow search over everything missing or wanting better. |
 | Seen | `feed::SEEN_FOR` | `release_seen` | A Release id a Feed showed: not judged again for 14 days. |
 | Feed reject | `FeedReject`, `feed_reject::for_title` | `feed_reject` | A Feed Release Decide turned down for a Title with an open Want. Not a Refusal. Kept 14 days, at most 200 per Title; read by #1241. |
-| Daily quota | `RateLimit::per_day`, `Quota`, `QuotaToday` | `per_day`, `quota`, `used`, `reserved`, `left`, `resets_at` | Calls a Tracker may take from 00:00 UTC to the next. |
+| Daily quota | `RateLimit::quota`, `Quota`, `QuotaToday` | `quota`, `per_day`, `used`, `reserved`, `left`, `resets_at` | Calls a Tracker may take from 00:00 UTC to the next. |
 | Category | | `categories`, `site_categories`, `every_category` | A site's own word in a Tracker script's header, mapped to a Kind. A Release carries none. |
 
 ## Parsing
@@ -462,6 +462,7 @@ The Sonarr and Radarr Shadow runs beside. Crate `bowerbird-compare`; the engine 
 | Size | `Size`, `NotASize` | | A number of bytes as people write it, in powers of 1,000: `700MB`, `40GB`, `1.5TB`. |
 | Rate | `Rate`, `NotARate` | `rate` | A Size per hour of running time, `1.8GB/h`: what a Level measures. Not a Rate limit. |
 | Percent | `Percent`, `NotAPercent` | `percent` | A number with `%`, `10%`: every setting and Config field that is a share. |
+| Frequency | `Frequency`, `NotAFrequency` | `frequency` | A count per Span, `4/h`, `10/m`, `1000/d`, `1/2h`: every setting and Config field that is a count per time. Not a Rate. |
 | Schedule run | `ScheduleRun`, `ScheduleRunId`, `Outcome`, `Event::ScheduleRan`, `Nudge::Schedule` | `schedule_run`, `schedule_ran`, `running_since`, `outcome` | One run of a Schedule. |
 | Onboarding | `OnboardingState`, `Event::OnboardingSkipped`, `ONBOARDING_PATH` | `onboarding_get`, `onboarding_skip`, `onboarding_skipped`, `/start` | After Setup: add Media paths, Import, time the first scan. |
 | Logged event | `LoggedEvent` | | An Event with its log `id` and `happened_at`. |
@@ -515,7 +516,7 @@ The Sonarr and Radarr Shadow runs beside. Crate `bowerbird-compare`; the engine 
 | Caches | `Caches` | `cache_stats`, `cache_clear` | Every Memory cache and File cache, by name. |
 | Cache usage, cache kind | `CacheUsage`, `CacheKind` | `caches[]`, `kind` | One cache's row in `cache_stats`; `memory` or `file`. Not a media Kind. |
 | HTTP client | `HttpClient` | `http` | The one outbound client. Not a Download client. |
-| Rate limit | `RateLimit`, `RateLimitKey` | `rate_limit`, `per_minute`, `burst` | How often Bowerbird may call one service. |
+| Rate limit | `RateLimit`, `RateLimitKey` | `rate_limit`, `calls`, `burst` | How often Bowerbird may call one service. |
 | Fixture | `bowerbird_http::testing::scrub`, `SCRUB_RULES` | | A response from an outside service saved for tests: recorded, written by hand in its shape, or synthetic, as the README beside it says. A recorded one goes through the scrubber first. |
 | Client category | | `qbittorrent.category` | The label the download client files Bowerbird's Downloads under. Not a Category. |
 | Path mapping | `PathMapping`, `map_prefix` | `path_mappings`, `local` | A prefix swap between Bowerbird's paths and an outside service's. |

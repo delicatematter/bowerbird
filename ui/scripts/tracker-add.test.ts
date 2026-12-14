@@ -6,7 +6,7 @@ import { newTracker, offeredScripts } from "../src/tracker-add.ts";
 import type { ListedScript } from "../src/types.ts";
 
 const script = (id: string, name: string | null, access: string[] = []) =>
-  ({ id, name, access, origin: "builtin", url: `https://${id}.example`, rate_limit: { per_minute: 10, burst: 5 }, sign_in: [] }) as unknown as ListedScript;
+  ({ id, name, access, origin: "builtin", url: `https://${id}.example`, rate_limit: { calls: "10/m", burst: 5 }, sign_in: [] }) as unknown as ListedScript;
 
 const scripts = [script("one", "Tracker One", ["api_key"]), script("two", "Tracker Two", ["user", "password"]), script("raw", null)];
 

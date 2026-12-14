@@ -83,7 +83,7 @@ pub struct ListedTracker {
     pub id: IndexerId,
     /// Its own, else its script's, else 10 a minute, 5 at once.
     pub rate_limit: RateLimit,
-    /// Only with a `per_day`.
+    /// Only with a `quota`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub quota: Option<QuotaToday>,
     /// A form sign-in's Site session is held, made with its Access as it is now.
@@ -102,6 +102,7 @@ pub struct ListedTracker {
 /// A daily quota as it stands today.
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct QuotaToday {
+    // #1329: a served key that names its unit.
     pub per_day: u32,
     /// Calls made today.
     pub used: u32,
@@ -120,7 +121,7 @@ pub struct TrackerList {
 
 impl Operation for TrackerList {
     const NAME: &'static str = "tracker_list";
-    const DESCRIPTION: &'static str = "Every Tracker in Config with its Rate limit and, with a `per_day`, its daily quota: calls made today (`used`), calls `reserved` (charged ahead of a restart without knowing they were made: at most one burst per restart, and they count until the reset), calls `left` and when it resets (00:00 UTC). A restart never grants a call. Each also says, from what Bowerbird holds without calling the site, whether a form sign-in's session is held, its Sign-in hold (since when, why, and the error calls fail with), and until when its Rate limit refuses calls. Also every Tracker script with its site's name and address, its Sign-ins, its Rate limit, the Access names a new Tracker gives, and its `origin`: `builtin` (shipped in Bowerbird), `added` (a Config item, `config_list` kind `tracker_script`, with an id no built-in has) or `replaces_builtin` (a Config item run in place of the built-in of its id; deleting the item brings the built-in back); for the last two, who saved it (`by`, a name) and when (`saved_at`).";
+    const DESCRIPTION: &'static str = "Every Tracker in Config with its Rate limit and, with a `quota`, its daily quota: calls made today (`used`), calls `reserved` (charged ahead of a restart without knowing they were made: at most one burst per restart, and they count until the reset), calls `left` and when it resets (00:00 UTC). A restart never grants a call. Each also says, from what Bowerbird holds without calling the site, whether a form sign-in's session is held, its Sign-in hold (since when, why, and the error calls fail with), and until when its Rate limit refuses calls. Also every Tracker script with its site's name and address, its Sign-ins, its Rate limit, the Access names a new Tracker gives, and its `origin`: `builtin` (shipped in Bowerbird), `added` (a Config item, `config_list` kind `tracker_script`, with an id no built-in has) or `replaces_builtin` (a Config item run in place of the built-in of its id; deleting the item brings the built-in back); for the last two, who saved it (`by`, a name) and when (`saved_at`).";
     const READ_ONLY: bool = true;
     type Input = NoInput;
     type Output = TrackerListOutput;

@@ -454,6 +454,8 @@ export type Found = {
   title: TitleMetadata;
 };
 
+export type Frequency = string;
+
 /** The files behind a `too_many_gone` or `empty` refusal. */
 export type GoneCounts = {
   /** Media files missing from disk. */
@@ -776,7 +778,7 @@ export type ListedScript = {
 
 export type ListedTracker = {
   id: IndexerId;
-  /** Only with a `per_day`. */
+  /** Only with a `quota`. */
   quota?: QuotaToday | null;
   /** Its own, else its script's, else 10 a minute, 5 at once. */
   rate_limit: RateLimit;
@@ -1713,26 +1715,26 @@ export type QuotaToday = {
 
 export type Rate = string;
 
-/** How often one service may be called. 0 in any field counts as 1. */
+/** How often one service may be called. A count of 0 counts as 1. */
 export type RateLimit = {
   /**
    * How many calls may go at once after a quiet spell.
    * 
-   * Then `per_minute` slows them down.
+   * Then `calls` slows them down.
    */
   burst: number;
   /**
-   * The most calls a day, counted from midnight UTC.
-   * 
-   * Once they are used up, requests fail until the next day. If empty, there is no daily limit.
-   */
-  per_day?: number | null;
-  /**
-   * How many calls a minute, on average.
+   * How many calls on average, like 10/m.
    * 
    * Any more wait their turn.
    */
-  per_minute: number;
+  calls: Frequency;
+  /**
+   * The most calls a day, like 1000/d, from midnight UTC.
+   * 
+   * Once they are used up, requests fail until the next day. If empty, there is no daily limit.
+   */
+  quota?: Frequency | null;
 };
 
 /** What a Test of a Radarr or Sonarr found, in `ClientState`'s words. */
@@ -2210,7 +2212,7 @@ export type SeedingWhen = "any" | "all";
 export type Selection = AllWord | Chosen;
 
 /** What a Field holds, and so which input edits it. */
-export type Shape = "text" | "integer" | "number" | "switch" | "span" | "rate" | "percent" | "choice" | "secret" | "profile" | "media_path" | "list" | "map" | "group" | "any";
+export type Shape = "text" | "integer" | "number" | "switch" | "span" | "rate" | "percent" | "frequency" | "choice" | "secret" | "profile" | "media_path" | "list" | "map" | "group" | "any";
 
 /** Which Metadata source serves shows. */
 export type ShowSource = "tmdb" | "skyhook";

@@ -187,7 +187,7 @@ fn cases(dir: &Path) -> Vec<(&'static str, &'static str, String)> {
         (
             "tracker_script",
             "s",
-            script(&format!("rate_limit: {{per_minute: {TYPED}}}")),
+            script(&format!("rate_limit: {{calls: {TYPED}}}")),
         ),
         (
             "jellyfin_sink",

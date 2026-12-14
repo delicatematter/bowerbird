@@ -34,11 +34,7 @@ impl Default for TmdbSettings {
             url: "https://api.themoviedb.org/3".to_owned(),
             image_url: "https://image.tmdb.org/t/p/w342".to_owned(),
             cache_hours: 24,
-            rate_limit: RateLimit {
-                per_minute: 120,
-                burst: 20,
-                per_day: None,
-            },
+            rate_limit: RateLimit::per_minute(120, 20),
         }
     }
 }
@@ -47,8 +43,8 @@ impl SettingsSection for TmdbSettings {
     const KEY: &'static str = "tmdb";
     const RESTART: &'static [(&'static str, &'static str)] = &[
         ("api_key", "Read once at start (#1306)"),
-        ("rate_limit.per_minute", "Read once at start (#1306)"),
+        ("rate_limit.calls", "Read once at start (#1306)"),
         ("rate_limit.burst", "Read once at start (#1306)"),
-        ("rate_limit.per_day", "Read once at start (#1306)"),
+        ("rate_limit.quota", "Read once at start (#1306)"),
     ];
 }

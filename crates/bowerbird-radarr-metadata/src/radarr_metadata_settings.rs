@@ -15,11 +15,7 @@ impl Default for RadarrMetadataSettings {
         Self {
             url: "https://api.radarr.video/v1".to_owned(),
             cache_hours: 24,
-            rate_limit: RateLimit {
-                per_minute: 60,
-                burst: 10,
-                per_day: None,
-            },
+            rate_limit: RateLimit::per_minute(60, 10),
         }
     }
 }

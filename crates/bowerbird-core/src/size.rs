@@ -244,6 +244,8 @@ macro_rules! written {
     };
 }
 
+pub(crate) use written;
+
 written!(Rate, r"^[0-9]+(\.[0-9]+)?(TB|GB|MB|KB|B)/h$");
 written!(Percent, r"^[0-9]+(\.[0-9]+)?%$");
 

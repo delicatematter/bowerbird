@@ -305,7 +305,7 @@ impl Settings {
             self.unknown.insert(key, file.clone());
         }
         // A key set inside a section the file leaves out starts from the default around it,
-        // so `limit.burst` alone does not lose `limit.per_minute`.
+        // so `limit.burst` alone does not lose `limit.calls`.
         let default = serde_json::to_value(S::default()).unwrap_or(Value::Null);
         let overrides = self
             .sources

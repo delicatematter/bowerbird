@@ -497,6 +497,25 @@ pub fn remove_keys_before_load(
     Ok(true)
 }
 
+/// Gives `section` of [`SETTINGS_FILE`] in `state` the shape `rewrite` returns, before settings
+/// load: for keys the operator renamed. `None` leaves it. `true` when it wrote. Blocks on file
+/// I/O.
+pub fn rewrite_section_before_load(
+    state: &Path,
+    section: &str,
+    rewrite: impl FnOnce(&Value) -> Option<Value>,
+) -> Result<bool, SaveError> {
+    let mut file = crate::settings::read_file(state)?;
+    let Some(rewritten) = file.get(section).and_then(rewrite) else {
+        return Ok(false);
+    };
+    file.insert(section.to_owned(), rewritten);
+    let body =
+        serde_saphyr::to_string(&file).map_err(|error| SaveError::Serialize(error.to_string()))?;
+    write_atomically(&state.join(SETTINGS_FILE), &format!("{HEADER}{body}"))?;
+    Ok(true)
+}
+
 /// Write beside, then rename: a reader sees the old file or the new one, never half.
 fn write_atomically(path: &Path, text: &str) -> Result<(), SaveError> {
     let io_error = |source| SaveError::Io {

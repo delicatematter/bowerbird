@@ -60,7 +60,7 @@ TMDB's terms (read once at themoviedb.org/api-terms-of-use, 2026-12-12) ask for 
 **Revisit if:** many Titles need a pick because one stray file disagrees.
 
 ### Adopted Titles have their own budget, counted in requests
-**Chose:** a token bucket of 100 calls a minute (capped at the lowest `rate_limit.per_minute` of the chosen Metadata sources; burst 10), spent by the requests each match sent past the File cache (`MetadataSource::requests_sent`, counted by each source's own client), run by its own worker loop every second. Wants and show refreshes keep the one-a-minute match pacer and go first in `Engine::pace_at`.
+**Chose:** a token bucket of 100 calls a minute (capped at the lowest `rate_limit.calls` of the chosen Metadata sources; burst 10), spent by the requests each match sent past the File cache (`MetadataSource::requests_sent`, counted by each source's own client), run by its own worker loop every second. Wants and show refreshes keep the one-a-minute match pacer and go first in `Engine::pace_at`.
 **Over:** the shared match pacer (a thousand Titles would take most of a day); one budget per Title; the HTTP rate limiter alone; an estimate of TMDB's request shape, which charged Skyhook and Radarr's metadata service for calls they never make.
 **Because:** a TMDB show costs one request plus one per 20 seasons, so a budget per Title would overrun the source on long shows; a cached answer costs nothing. Requests other callers send during a match count too, which errs on the safe side. Leaving a sixth of TMDB's limit unspent means a Want's lookup never queues behind a library. Run alone, the limiter would let a first import hold the worker's tick for minutes.
 **Revisit if:** Wants' matches during a first import starve the adopted budget.

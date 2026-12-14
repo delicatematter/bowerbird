@@ -55,7 +55,7 @@
 **Revisit if:** a source down for days keeps hundreds of attempts rewriting every pause.
 
 ### Follow Feeds; search on add, without a Feed, and in the comb
-**Chose:** a Part is searched once when it becomes missing (a new Want, a Part just out) or its Title takes a Profile that wants better than its file, then only by the comb (`trackers.comb_per_hour`, oldest searched first, a Part at most once a day) and by Feeds. While any Tracker has no usable Feed (none configured, or its last poll failed), every missing Part last searched before a `missing_search` run is searched again ([schedules.md](schedules.md)). Release dates schedule nothing.
+**Chose:** a Part is searched once when it becomes missing (a new Want, a Part just out) or its Title takes a Profile that wants better than its file, then only by the comb (`trackers.comb`, oldest searched first, a Part at most once a day) and by Feeds. While any Tracker has no usable Feed (none configured, or its last poll failed), every missing Part last searched before a `missing_search` run is searched again ([schedules.md](schedules.md)). Release dates schedule nothing.
 **Over:** the back-off by age and the fresh window (#168), and a separate upgrade timer.
 **Because:** BEHAVIORS.md 3.1: releases are followed, not hunted. A Feed sees every new Release at the cost of one request per poll; searching the catalog on a timer costs a request per Part and still misses what appears between searches. The comb covers what a Feed cannot: Releases from before the Want, and Feeds that moved on while Bowerbird was down. A fallback search asks every Tracker, not only those without a Feed, since a Job has no notion of which Trackers to ask; the comb's rate bounds the cost.
 **Revisit if:** Trackers with Feeds notice the fallback's daily searches; give a Job the Trackers to ask.
@@ -91,7 +91,7 @@
 **Revisit if:** offered Releases go stale before the Job reaches Fetch, e.g. while the Job waits on the Rate limit.
 
 ### The comb's clock lives in memory and hurries after a gap
-**Chose:** one comb search per `3600 / comb_per_hour` seconds, or 30 an hour for 12 hours after a gap opens; during catch-up a Part last searched before the gap opened is due whatever its rest. The next start time is in memory; a gap is in the `feed` table.
+**Chose:** one comb search per `trackers.comb` (`4/h`: every 15 minutes), or 30 an hour for 12 hours after a gap opens; during catch-up a Part last searched before the gap opened is due whatever its rest. The next start time is in memory; a gap is in the `feed` table.
 **Over:** a stored comb schedule.
 **Because:** after a restart the comb starts at once, then at its rate, which is what a restart wants; the gap that drives catch-up survives the restart because it is found by the first poll after it.
 **Revisit if:** restarts are frequent enough that their first comb search adds up.

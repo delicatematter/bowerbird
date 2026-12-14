@@ -28,11 +28,7 @@ use crate::source_profile::ProfileMapped;
 
 /// Radarr and Sonarr are the person's own, on their network: each call is a local database
 /// read, so they are paced far above an Indexer.
-pub(crate) const RATE_LIMIT: RateLimit = RateLimit {
-    per_minute: 1800,
-    burst: 30,
-    per_day: None,
-};
+pub(crate) const RATE_LIMIT: RateLimit = RateLimit::per_minute(1800, 30);
 
 /// Files under no Media path an answer lists; the count covers them all.
 const LISTED: usize = 20;

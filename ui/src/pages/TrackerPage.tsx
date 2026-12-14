@@ -236,8 +236,8 @@ function ScriptOrigin({ script }: { script: ListedScript }) {
 }
 
 function rateLimitWords(limit: RateLimit): string {
-  const words = [`${limit.per_minute} per minute`, `burst ${limit.burst}`];
-  if (limit.per_day != null) words.push(`${limit.per_day} per day`);
+  const words = [limit.calls, `burst ${limit.burst}`];
+  if (limit.quota != null) words.push(limit.quota);
   return words.join(" · ");
 }
 

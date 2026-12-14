@@ -13,7 +13,7 @@
     "settings": ["metadata", "tmdb"],
     "config": []
   },
-  "schedules": { "settings": ["trackers.comb_per_hour"], "config": [] },
+  "schedules": { "settings": ["trackers.comb"], "config": [] },
   "account": { "settings": ["auth"], "config": [] },
   "connections": { "settings": ["compare"], "config": ["jellyfin_sink"] },
   "warnings": { "settings": ["wants.ask_after"], "config": [] },

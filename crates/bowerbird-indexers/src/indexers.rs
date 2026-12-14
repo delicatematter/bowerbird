@@ -401,11 +401,7 @@ mod tests {
             bowerbird_secrets::testing::secrets().1,
             store,
         );
-        let expected = RateLimit {
-            per_minute: 6,
-            burst: 1,
-            per_day: Some(100),
-        };
+        let expected = RateLimit::per_minute(6, 1).with_daily_quota(100);
         assert_eq!(
             http.rate_limit(&RateLimitKey::Indexer(id.clone())),
             expected
@@ -415,11 +411,7 @@ mod tests {
     /// No search runs: a grab after a restart or a save must see the Indexer's limit.
     #[tokio::test]
     async fn each_apply_sets_the_rate_limits_without_a_search() {
-        let own = RateLimit {
-            per_minute: 2,
-            burst: 1,
-            per_day: None,
-        };
+        let own = RateLimit::per_minute(2, 1);
         let id = IndexerId::new("one");
         let key = RateLimitKey::Indexer(id.clone());
         let config = |rate_limit: Option<RateLimit>| {

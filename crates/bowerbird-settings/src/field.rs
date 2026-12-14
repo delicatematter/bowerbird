@@ -1,5 +1,5 @@
 use bowerbird_core::config::entry_field;
-use bowerbird_core::{Percent, Rate, Span, ValidationError};
+use bowerbird_core::{Frequency, Percent, Rate, Span, ValidationError};
 use bowerbird_secrets::SecretName;
 use schemars::JsonSchema;
 use serde::Serialize;
@@ -18,6 +18,8 @@ bowerbird_core::text_enum! {
         Rate = "rate",
         /// A number with `%`, like `10%`.
         Percent = "percent",
+        /// A count per length of time, like `4/h` or `1000/d`.
+        Frequency = "frequency",
         /// One of `choices`.
         Choice = "choice",
         /// A Secret's name; never its value.
@@ -100,6 +102,7 @@ impl Field {
             Shape::Span => Span::EXPECTS.to_owned(),
             Shape::Rate => Rate::EXPECTS.to_owned(),
             Shape::Percent => Percent::EXPECTS.to_owned(),
+            Shape::Frequency => Frequency::EXPECTS.to_owned(),
             Shape::Choice if self.choices.is_empty() => "nothing".to_owned(),
             Shape::Choice => format!("one of {}", self.choices.join(", ")),
             Shape::Secret => "a Secret's name".to_owned(),
@@ -147,6 +150,9 @@ impl Field {
             Shape::Percent => value
                 .as_str()
                 .is_some_and(|text| text.parse::<Percent>().is_ok()),
+            Shape::Frequency => value
+                .as_str()
+                .is_some_and(|text| text.parse::<Frequency>().is_ok()),
             Shape::Choice => value
                 .as_str()
                 .is_some_and(|text| self.choices.iter().any(|choice| choice == text)),
@@ -496,6 +502,7 @@ impl Walker<'_> {
             Some("Span") => Some(Shape::Span),
             Some("Rate") => Some(Shape::Rate),
             Some("Percent") => Some(Shape::Percent),
+            Some("Frequency") => Some(Shape::Frequency),
             _ => None,
         };
         if let Some(shape) = written {

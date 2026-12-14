@@ -5,6 +5,7 @@ mod caller_events;
 #[cfg(test)]
 mod described;
 mod folders;
+mod frequency_rewrite;
 #[cfg(test)]
 mod fresh_metadata;
 #[cfg(test)]
@@ -41,7 +42,7 @@ use std::sync::Arc;
 use anyhow::Context as _;
 use bowerbird_auth::Auth;
 use bowerbird_core::plugin::{MetadataSource, MetadataSourceName};
-use bowerbird_core::{EventBus, Mode, Registry};
+use bowerbird_core::{EventBus, Mode, Registry, Span};
 use bowerbird_engine::{DownloadClientNow, Engine, Indexers, Plugins, SeedingRules};
 use bowerbird_events::Outlets;
 use bowerbird_http::{HttpClient, RateLimitKey};
@@ -181,7 +182,10 @@ fn app(
     // Adopted Titles never queue a metadata source's limit past what it allows.
     let metadata_limit = metadata_keys
         .iter()
-        .map(|key| http.rate_limit(key).per_minute.max(1))
+        .map(|key| {
+            let calls = http.rate_limit(key).calls.in_span(Span::minutes(1));
+            u32::try_from(calls).unwrap_or(u32::MAX).max(1)
+        })
         .min()
         .unwrap_or(1);
     engine_settings.adopted_calls_per_minute =
@@ -447,6 +451,9 @@ async fn run() -> anyhow::Result<Exit> {
     bowerbird_secrets::forbid_core_dumps().context("turning core dumps off")?;
     let renaming = folders.clone();
     let renamed = tokio::task::spawn_blocking(move || tracker_rename::run(&renaming)).await??;
+    let rewriting = folders.clone();
+    let rewritten =
+        tokio::task::spawn_blocking(move || frequency_rewrite::run(&rewriting)).await??;
     let opening = folders.clone();
     let secrets =
         tokio::task::spawn_blocking(move || Secrets::open(&opening.key, &opening.secrets))
@@ -460,6 +467,7 @@ async fn run() -> anyhow::Result<Exit> {
     let observability = Observability::init(&observability, system::COMMIT)?;
     secrets.log_opened();
     renamed.log();
+    rewritten.log();
     let with = secrets.clone();
     // After logging is up: the Config load warns of each item it leaves out.
     let App {

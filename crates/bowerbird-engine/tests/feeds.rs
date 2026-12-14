@@ -56,7 +56,7 @@ fn without_comb(indexer: Arc<FakeFeed>) -> Harness {
     harness_with(
         indexer,
         TrackerSettings {
-            comb_per_hour: 0.0,
+            comb: "0/h".parse().unwrap(),
             ..TrackerSettings::default()
         },
     )

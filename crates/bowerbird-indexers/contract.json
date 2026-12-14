@@ -566,20 +566,24 @@
                 "minimum": 0,
                 "type": "integer"
               },
-              "per_day": {
-                "minimum": 0,
-                "type": [
-                  "integer",
-                  "null"
-                ]
+              "calls": {
+                "pattern": "^[0-9]+/([wdhms]|(?=.)([0-9]+w)?([0-9]+d)?([0-9]+h)?([0-9]+m)?([0-9]+s)?)$",
+                "type": "string"
               },
-              "per_minute": {
-                "minimum": 0,
-                "type": "integer"
+              "quota": {
+                "anyOf": [
+                  {
+                    "pattern": "^[0-9]+/([wdhms]|(?=.)([0-9]+w)?([0-9]+d)?([0-9]+h)?([0-9]+m)?([0-9]+s)?)$",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               }
             },
             "required": [
-              "per_minute",
+              "calls",
               "burst"
             ],
             "type": "object"

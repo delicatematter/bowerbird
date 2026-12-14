@@ -77,7 +77,7 @@ impl Site {
         let (dir, secrets) = bowerbird_secrets::testing::secrets();
         let indexer: Tracker = serde_json::from_value(json!({
             "script": "tracker", "url": url, "max_pages": 1,
-            "rate_limit": {"per_minute": 6000, "burst": 100},
+            "rate_limit": {"calls": "6000/m", "burst": 100},
         }))
         .unwrap();
         let id = IndexerId::new("tracker");

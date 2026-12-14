@@ -305,7 +305,7 @@ impl HttpClient {
         self.rate_limiter.keep_in(store);
     }
 
-    /// Today's count against `key`'s `per_day`; `None` without one.
+    /// Today's count against `key`'s daily quota; `None` without one.
     pub async fn quota(&self, key: &RateLimitKey) -> Option<Quota> {
         self.rate_limiter.quota(key).await
     }
@@ -605,11 +605,7 @@ mod tests {
 
     fn link_client() -> HttpClient {
         let client = HttpClient::new().unwrap();
-        let fast = RateLimit {
-            per_minute: 6000,
-            burst: 100,
-            per_day: None,
-        };
+        let fast = RateLimit::per_minute(6000, 100);
         client.set_rate_limit(&key(), Some(fast));
         client
     }

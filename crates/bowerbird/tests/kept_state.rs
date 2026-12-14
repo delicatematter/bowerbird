@@ -992,12 +992,27 @@ async fn shadow_picks_wait_across_restarts_and_active_decides_afresh() {
     }
 }
 
-/// The copy's `settings.yaml` with the old build's `indexers` section.
-fn with_old_comb(dir: &Path) {
-    let settings = dir.join("state/settings.yaml");
-    let mut yaml = std::fs::read_to_string(&settings).unwrap();
-    yaml.push_str("indexers:\n  comb_per_hour: 2\n");
-    std::fs::write(&settings, yaml).unwrap();
+/// The copy with counts per time as the old build wrote them (#1281): `settings.yaml`'s
+/// `indexers` and `tmdb` sections, and a `rate_limit` on the old Tracker and its script.
+fn with_old_counts(dir: &Path) {
+    let append = |path: &str, text: &str| {
+        let path = dir.join(path);
+        let mut yaml = std::fs::read_to_string(&path).unwrap();
+        yaml.push_str(text);
+        std::fs::write(&path, yaml).unwrap();
+    };
+    append(
+        "state/settings.yaml",
+        "indexers:\n  comb_per_hour: 2\ntmdb:\n  rate_limit: {per_minute: 40, burst: 8}\n",
+    );
+    append(
+        "state/config/indexers/example.yaml",
+        "rate_limit: {per_minute: 6, burst: 2, per_day: 100}\n",
+    );
+    append(
+        "state/config/indexer_scripts/example.yaml",
+        "rate_limit: {per_minute: 12, burst: 3, per_day: null}\n",
+    );
 }
 
 /// Each file of Config, `settings.yaml` and the Secrets, by path.
@@ -1067,10 +1082,29 @@ async fn starts_with_trackers(dir: &Path) {
         assert!(names.contains(name), "{name} in {secrets}");
     }
 
-    let settings = bowerbird.call("settings_get", json!({})).await;
+    let item = |kind: &str| {
+        let kinds = config["kinds"].as_array().unwrap();
+        let kind = kinds.iter().find(|each| each["kind"] == kind).unwrap();
+        let items = kind["items"].as_array().unwrap();
+        items.iter().find(|each| each["id"] == "example").unwrap()["item"].clone()
+    };
     assert_eq!(
-        settings["values"]["trackers"]["comb_per_hour"],
-        json!(2.0),
+        item("tracker")["rate_limit"],
+        json!({"calls": "6/m", "burst": 2, "quota": "100/d"}),
+        "{config}"
+    );
+    assert_eq!(
+        item("tracker_script")["rate_limit"],
+        json!({"calls": "12/m", "burst": 3}),
+        "{config}"
+    );
+
+    let settings = bowerbird.call("settings_get", json!({})).await;
+    let values = &settings["values"];
+    assert_eq!(values["trackers"]["comb"], "2/h", "{settings}");
+    assert_eq!(
+        values["tmdb"]["rate_limit"],
+        json!({"calls": "40/m", "burst": 8}),
         "{settings}"
     );
 }
@@ -1078,7 +1112,7 @@ async fn starts_with_trackers(dir: &Path) {
 #[tokio::test]
 async fn the_first_start_renames_indexers_to_trackers_once() {
     let dir = fixture_copy();
-    with_old_comb(dir.path());
+    with_old_counts(dir.path());
     starts_with_trackers(dir.path()).await;
     let renamed = kept_files(dir.path());
     starts_with_trackers(dir.path()).await;
@@ -1092,7 +1126,7 @@ async fn the_first_start_renames_indexers_to_trackers_once() {
 #[tokio::test]
 async fn a_start_after_only_the_secrets_were_renamed_ends_up_the_same() {
     let dir = fixture_copy();
-    with_old_comb(dir.path());
+    with_old_counts(dir.path());
     let secrets = dir.path().join("secrets");
     for entry in std::fs::read_dir(&secrets).unwrap() {
         let path = entry.unwrap().path();

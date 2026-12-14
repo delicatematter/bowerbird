@@ -1006,8 +1006,8 @@ async fn the_old_indexer_kind_is_unknown() {
     );
 }
 
-/// #1212, #1213: a key names no unit; a length of time is a Span, a size per hour a Rate and a
-/// share a Percent.
+/// #1212, #1213, #1281: a key names no unit; a length of time is a Span, a size per hour a Rate,
+/// a share a Percent and a count per time a Frequency.
 #[tokio::test]
 async fn no_setting_or_config_key_ends_in_a_unit() {
     fn keys(field: &Value, out: &mut Vec<String>) {
@@ -1042,19 +1042,17 @@ async fn no_setting_or_config_key_ends_in_a_unit() {
         "{all:?}"
     );
     assert!(all.iter().any(|key| key == "profile: max"), "{all:?}");
+    assert!(all.iter().any(|key| key == "trackers.comb"), "{all:?}");
+    assert!(
+        all.iter().any(|key| key == "tracker: rate_limit.quota"),
+        "{all:?}"
+    );
     let units = [
         "ms", "seconds", "secs", "minutes", "hours", "days", "weeks", "bytes", "kb", "mb", "gb",
         "tb", "kib", "mib", "gib", "tib", "percent", "pct", "second", "minute", "hour", "day",
     ];
-    // #1281: a count per time, which no Rate fits.
-    let waiting = |key: &str| {
-        ["trackers.comb_per_hour", "per_minute", "per_day"]
-            .iter()
-            .any(|exempt| key.ends_with(exempt))
-    };
     let with_unit: Vec<&String> = all
         .iter()
-        .filter(|key| !waiting(key))
         .filter(|key| {
             let last = key.rsplit(['.', ' ']).next().unwrap_or(key);
             last.split('_').skip(1).any(|word| units.contains(&word))

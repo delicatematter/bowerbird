@@ -13,6 +13,7 @@ import {
   groupWords,
   headerLabels,
   inClientWords,
+  isFrequency,
   trackerState,
   jobWord,
   TRACKER_STATE_WORDS,
@@ -55,6 +56,11 @@ test("a Span reads as the server reads it, and the rest is refused naming the fo
     assert.equal(spanError(wrong), "A length of time, like 1w2d, 6h or 90s", wrong);
   }
   assert.equal(spanError("90s"), undefined);
+});
+
+test("a Frequency reads as the server reads it", () => {
+  for (const text of ["4/h", "10/m", "1000/d", "1/2h", "0/h", "3/1h30m"]) assert.ok(isFrequency(text), text);
+  for (const wrong of ["", "4", "4/", "/h", "4/0s", "-4/h", "4.5/h", "4/x", "4/H", "4/h1d", "4294967296/h"]) assert.ok(!isFrequency(wrong), wrong);
 });
 
 test("a Size, Rate and Percent read as the server reads them", () => {
@@ -223,7 +229,7 @@ test("what a person sets up reads Tracker, never Indexer (#1225)", () => {
 
 test("a Tracker's state: off unlisted, then sign-in held, paused, failing, down, signed in, ready", () => {
   const listed = (more: Partial<ListedTracker> = {}) =>
-    ({ id: "td", rate_limit: { per_minute: 10, burst: 5 }, signed_in: false, ...more }) as ListedTracker;
+    ({ id: "td", rate_limit: { calls: "10/m", burst: 5 }, signed_in: false, ...more }) as ListedTracker;
   const feed = (more: Partial<Feed>) => ({ polled_at: "2026-12-13T04:00:00Z", error: null, failing: null, ...more }) as Feed;
   const paused = { refused_until: "2026-12-13T05:00:00Z" };
   assert.equal(trackerState(undefined, undefined), "off");

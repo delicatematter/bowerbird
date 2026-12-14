@@ -519,6 +519,14 @@ export function rateBytes(text: string): number | null {
   return text.endsWith("/h") ? sizeBytes(text.slice(0, -2)) : null;
 }
 
+/** Whether `Frequency` reads it: a count, `/`, then a unit letter or a Span other than 0: `4/h`, `1/2h`. */
+export function isFrequency(text: string): boolean {
+  const match = /^(\d+)\/(.+)$/.exec(text);
+  if (!match || Number(match[1]) > 0xffff_ffff) return false;
+  const per = /^[wdhms]$/.test(match[2]) ? `1${match[2]}` : match[2];
+  return (spanSeconds(per) ?? 0) > 0;
+}
+
 /** A Percent's number, as `Percent` reads it: `10%`, `12.5%`; null when it does not parse. */
 export function percentValue(text: string): number | null {
   return /^\d+(\.\d+)?%$/.test(text) ? Number(text.slice(0, -1)) : null;

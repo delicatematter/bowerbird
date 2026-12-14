@@ -3,12 +3,12 @@ use std::fmt;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::Duration;
 
-use bowerbird_core::date;
 use bowerbird_core::id::IndexerId;
 use bowerbird_core::plugin::MetadataSourceName;
+use bowerbird_core::{Frequency, Span, date};
 use futures::future::BoxFuture;
 use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use tokio::time::Instant;
 
 use crate::lock_or_reset;
@@ -25,39 +25,69 @@ const DAY: i64 = 24 * 60 * 60;
 /// may cost, never grant.
 const WRITE_AHEAD: u32 = 5;
 
-/// How often one service may be called. 0 in any field counts as 1.
+/// How often one service may be called. A count of 0 counts as 1.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RateLimit {
-    /// How many calls a minute, on average.
+    /// How many calls on average, like 10/m.
     ///
     /// Any more wait their turn.
-    pub per_minute: u32,
+    pub calls: Frequency,
     /// How many calls may go at once after a quiet spell.
     ///
-    /// Then `per_minute` slows them down.
+    /// Then `calls` slows them down.
     pub burst: u32,
-    /// The most calls a day, counted from midnight UTC.
+    /// The most calls a day, like 1000/d, from midnight UTC.
     ///
     /// Once they are used up, requests fail until the next day. If empty, there is no daily limit.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub per_day: Option<u32>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "daily"
+    )]
+    pub quota: Option<Frequency>,
+}
+
+/// The quota resets at 00:00 UTC, so it counts a day and nothing else.
+fn daily<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<Frequency>, D::Error> {
+    match Option::<Frequency>::deserialize(deserializer)? {
+        Some(quota) if quota.per() != Span::days(1) => {
+            Err(serde::de::Error::custom("a daily quota, like 1000/d"))
+        }
+        quota => Ok(quota),
+    }
 }
 
 impl RateLimit {
     /// What an Indexer gets when neither it nor its script sets a `rate_limit`.
-    pub const INDEXER: Self = Self {
-        per_minute: 10,
-        burst: 5,
-        per_day: None,
-    };
+    pub const INDEXER: Self = Self::per_minute(10, 5);
+
+    pub const fn per_minute(calls: u32, burst: u32) -> Self {
+        Self {
+            calls: Frequency::new(calls, Span::minutes(1)),
+            burst,
+            quota: None,
+        }
+    }
+
+    pub const fn with_daily_quota(self, quota: u32) -> Self {
+        Self {
+            quota: Some(Frequency::new(quota, Span::days(1))),
+            ..self
+        }
+    }
+
+    /// Calls a UTC day, at least 1.
+    pub fn daily_quota(self) -> Option<u32> {
+        self.quota.map(|quota| quota.count().max(1))
+    }
 
     fn interval(self) -> Duration {
-        Duration::from_secs(60) / self.per_minute.max(1)
+        self.calls.per().to_std() / self.calls.count().max(1)
     }
 
     fn tolerance(self) -> Duration {
-        self.interval() * (self.burst.max(1) - 1)
+        self.interval().saturating_mul(self.burst.max(1) - 1)
     }
 }
 
@@ -312,14 +342,14 @@ impl RateLimiter {
             .map_or(self.default, |service| service.limit)
     }
 
-    /// `None` without a `per_day`, or while the stored state cannot be read: a fresh quota
+    /// `None` without a quota, or while the stored state cannot be read: a fresh quota
     /// would disagree with `take_turn`, which refuses then.
     pub(crate) async fn quota(&self, key: &RateLimitKey) -> Option<Quota> {
         self.restore(key).await.ok()?;
         let today = (self.now_seconds)().div_euclid(DAY);
         let services = self.services();
         let limit = services.get(key).map_or(self.default, |s| s.limit);
-        let per_day = limit.per_day?.max(1);
+        let per_day = limit.daily_quota()?;
         let (charged, made) = services
             .get(key)
             .filter(|service| service.quota_day == today)
@@ -544,7 +574,7 @@ impl Service {
             self.quota_charged = 0;
             self.quota_made = 0;
         }
-        if let Some(per_day) = self.limit.per_day.map(|n| n.max(1))
+        if let Some(per_day) = self.limit.daily_quota()
             && self.quota_charged >= per_day
         {
             return Err(RateLimitError::QuotaSpent {
@@ -576,10 +606,8 @@ impl Service {
             paused_until: self.paused_until,
             quota_day: self.quota_day,
             // Never past the quota: a restart would read the day as spent.
-            quota_charged: match self.limit.per_day {
-                Some(per_day) => {
-                    (self.quota_charged + ahead).min(per_day.max(1).max(self.quota_charged))
-                }
+            quota_charged: match self.limit.daily_quota() {
+                Some(per_day) => (self.quota_charged + ahead).min(per_day.max(self.quota_charged)),
                 None => self.quota_charged + ahead,
             },
         };
@@ -652,6 +680,20 @@ mod tests {
         RateLimitKey::Indexer(IndexerId::new(name))
     }
 
+    #[test]
+    fn a_rate_limit_is_written_as_calls_and_a_daily_quota() {
+        let read = |value: serde_json::Value| serde_json::from_value::<RateLimit>(value);
+        let limit = read(serde_json::json!({"calls": "6/m", "burst": 1, "quota": "100/d"}));
+        assert_eq!(
+            limit.unwrap(),
+            RateLimit::per_minute(6, 1).with_daily_quota(100)
+        );
+        let hourly = read(serde_json::json!({"calls": "6/m", "burst": 1, "quota": "100/h"}));
+        assert!(hourly.unwrap_err().to_string().contains("a daily quota"));
+        let slow = read(serde_json::json!({"calls": "1/2m", "burst": 1})).unwrap();
+        assert_eq!(slow.interval(), Duration::from_secs(120));
+    }
+
     /// Each call's start, in seconds from the first, for `count` calls asked at once.
     async fn starts(limiter: &Arc<RateLimiter>, key: &RateLimitKey, count: usize) -> Vec<u64> {
         let start = Instant::now();
@@ -673,11 +715,7 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn a_hundred_searches_at_once_leave_at_the_configured_rate() {
-        let limit = RateLimit {
-            per_minute: 10,
-            burst: 5,
-            per_day: None,
-        };
+        let limit = RateLimit::per_minute(10, 5);
         let limiter = limiter(limit);
         let starts = starts(&limiter, &key("a"), 100).await;
         let expected: Vec<u64> = (0..100u64).map(|n| n.saturating_sub(4) * 6).collect();
@@ -686,11 +724,7 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn two_indexers_do_not_slow_each_other() {
-        let limiter = limiter(RateLimit {
-            per_minute: 1,
-            burst: 1,
-            per_day: None,
-        });
+        let limiter = limiter(RateLimit::per_minute(1, 1));
         let (a, b) = (key("a"), key("b"));
         let (a, b) = tokio::join!(starts(&limiter, &a, 3), starts(&limiter, &b, 3));
         assert_eq!(a, [0, 60, 120]);
@@ -717,11 +751,7 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn a_pause_is_capped_and_a_queued_call_sees_it() {
-        let limiter = limiter(RateLimit {
-            per_minute: 1,
-            burst: 1,
-            per_day: None,
-        });
+        let limiter = limiter(RateLimit::per_minute(1, 1));
         let a = key("a");
         limiter.wait_turn(&a).await.unwrap();
         let queued = {
@@ -745,14 +775,7 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn a_wait_past_the_bound_names_the_service_and_the_wait() {
-        let limiter = RateLimiter::new(
-            RateLimit {
-                per_minute: 1,
-                burst: 1,
-                per_day: None,
-            },
-            Duration::from_secs(90),
-        );
+        let limiter = RateLimiter::new(RateLimit::per_minute(1, 1), Duration::from_secs(90));
         let a = key("a");
         limiter.wait_turn(&a).await.unwrap();
         // The second call is due in 60s and waits; the third would wait 120s.
@@ -831,11 +854,7 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn a_restart_mid_burst_grants_no_fresh_burst() {
-        let limit = RateLimit {
-            per_minute: 10,
-            burst: 5,
-            per_day: None,
-        };
+        let limit = RateLimit::per_minute(10, 5);
         let store = Arc::new(MemoryStore::default());
         let first = kept(limit, &store, 1_000_000);
         assert_eq!(starts(&first, &key("a"), 3).await, [0, 0, 0]);
@@ -854,11 +873,7 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn a_spent_daily_quota_waits_for_the_next_day_across_a_restart() {
-        let limit = RateLimit {
-            per_minute: 60,
-            burst: 1,
-            per_day: Some(3),
-        };
+        let limit = RateLimit::per_minute(60, 1).with_daily_quota(3);
         let store = Arc::new(MemoryStore::default());
         let a = key("a");
         let first = kept(limit, &store, BEFORE_MIDNIGHT);
@@ -892,11 +907,7 @@ mod tests {
     /// #826: four calls read as seven after a restart that sent nothing.
     #[tokio::test(start_paused = true)]
     async fn a_restart_serves_the_calls_made_apart_from_those_reserved() {
-        let limit = RateLimit {
-            per_minute: 10,
-            burst: 3,
-            per_day: Some(100),
-        };
+        let limit = RateLimit::per_minute(10, 3).with_daily_quota(100);
         let store = Arc::new(MemoryStore::default());
         let a = key("a");
         let first = kept(limit, &store, BEFORE_MIDNIGHT - 3600);
@@ -923,11 +934,7 @@ mod tests {
     /// A call made in a burst after the last write is reserved after a restart, never lost.
     #[tokio::test(start_paused = true)]
     async fn a_burst_after_the_last_write_reads_back_as_reserved() {
-        let limit = RateLimit {
-            per_minute: 10,
-            burst: 5,
-            per_day: Some(100),
-        };
+        let limit = RateLimit::per_minute(10, 5).with_daily_quota(100);
         let store = Arc::new(MemoryStore::default());
         let first = kept(limit, &store, BEFORE_MIDNIGHT - 3600);
         starts(&first, &key("a"), 3).await;
@@ -940,11 +947,7 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn a_daily_quota_counts_every_call_and_names_its_reset() {
         let limiter = RateLimiter::with_clock(
-            RateLimit {
-                per_minute: 6000,
-                burst: 100,
-                per_day: Some(2),
-            },
+            RateLimit::per_minute(6000, 100).with_daily_quota(2),
             Duration::from_secs(60),
             Arc::new(|| BEFORE_MIDNIGHT - 3 * 3600),
         );
@@ -961,11 +964,7 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn calls_are_refused_until_a_pause_ends_or_the_quota_resets() {
         let start = BEFORE_MIDNIGHT - 3600;
-        let limit = RateLimit {
-            per_minute: 6000,
-            burst: 100,
-            per_day: Some(1),
-        };
+        let limit = RateLimit::per_minute(6000, 100).with_daily_quota(1);
         let limiter = kept(limit, &Arc::new(MemoryStore::default()), start);
         let a = key("a");
         assert_eq!(limiter.refused_until(&a).await, None, "a fresh Tracker");

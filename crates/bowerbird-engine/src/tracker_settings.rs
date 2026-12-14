@@ -1,4 +1,4 @@
-use bowerbird_core::ValidationError;
+use bowerbird_core::{Frequency, Span};
 use bowerbird_settings::SettingsSection;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -11,14 +11,14 @@ pub struct TrackerSettings {
     /// newest Release it saw last time. Not finding it opens a gap.
     #[serde(skip)]
     pub feed_max_pages: u32,
-    /// Background searches an hour for missing or better files.
+    /// Background searches for missing or better files, like 4/h.
     ///
     /// The longest unsearched go first. They find what the Trackers' feeds missed. 0 turns them
     /// off, except after a gap in a Feed, which still combs at the catch-up pace.
-    pub comb_per_hour: f64,
-    /// Constant: searches an hour while the comb catches up after a gap in a Feed.
+    pub comb: Frequency,
+    /// Constant: searches while the comb catches up after a gap in a Feed.
     #[serde(skip)]
-    pub comb_catch_up_per_hour: f64,
+    pub comb_catch_up: Frequency,
     /// Constant: how long the comb catches up after a gap opens, taking Parts searched before
     /// the gap too.
     #[serde(skip)]
@@ -33,8 +33,8 @@ impl Default for TrackerSettings {
     fn default() -> Self {
         Self {
             feed_max_pages: 10,
-            comb_per_hour: 4.0,
-            comb_catch_up_per_hour: 30.0,
+            comb: Frequency::new(4, Span::hours(1)),
+            comb_catch_up: Frequency::new(30, Span::hours(1)),
             comb_catch_up_hours: 12.0,
             comb_min_interval_hours: 24.0,
         }
@@ -44,12 +44,13 @@ impl Default for TrackerSettings {
 impl TrackerSettings {
     /// Seconds between two comb searches, faster while catching up; `None` while off.
     pub(crate) fn comb_spacing(&self, catching_up: bool) -> Option<i64> {
-        let per_hour = if catching_up {
-            self.comb_catch_up_per_hour
+        let comb = if catching_up {
+            self.comb_catch_up
         } else {
-            self.comb_per_hour
+            self.comb
         };
-        (per_hour > 0.0).then(|| seconds(3600.0 / per_hour).max(1))
+        let spacing = comb.spacing()?;
+        Some(seconds(spacing.as_secs_f64()).max(1))
     }
 
     pub(crate) fn catch_up(&self) -> i64 {
@@ -68,7 +69,7 @@ fn minutes(minutes: f64) -> i64 {
 
 #[allow(
     clippy::cast_possible_truncation,
-    reason = "validated finite and non-negative; `as` saturates"
+    reason = "finite and non-negative; `as` saturates"
 )]
 fn seconds(seconds: f64) -> i64 {
     seconds.round() as i64
@@ -77,15 +78,5 @@ fn seconds(seconds: f64) -> i64 {
 impl SettingsSection for TrackerSettings {
     const KEY: &'static str = "trackers";
     const RESTART: &'static [(&'static str, &'static str)] =
-        &[("comb_per_hour", "Read once at start (#1304)")];
-
-    fn validate(&self) -> Vec<ValidationError> {
-        if self.comb_per_hour.is_finite() && self.comb_per_hour >= 0.0 {
-            return Vec::new();
-        }
-        vec![ValidationError::new(
-            "trackers.comb_per_hour",
-            "must be a number 0 or more",
-        )]
-    }
+        &[("comb", "Read once at start (#1304)")];
 }

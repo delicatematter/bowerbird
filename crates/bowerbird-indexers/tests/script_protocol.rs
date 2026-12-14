@@ -233,7 +233,7 @@ struct Run {
 
 impl Run {
     async fn new(scripts: &[(&str, &str)]) -> Self {
-        Self::paced(scripts, json!({"per_minute": 6000, "burst": 100})).await
+        Self::paced(scripts, json!({"calls": "6000/m", "burst": 100})).await
     }
 
     /// Every Indexer under `rate_limit`.
@@ -955,7 +955,7 @@ source: |
 /// saves a turn.
 #[tokio::test]
 async fn every_request_to_an_indexer_waits_its_turn() {
-    let run = Run::paced(&[("token", PACED)], json!({"per_minute": 300, "burst": 1})).await;
+    let run = Run::paced(&[("token", PACED)], json!({"calls": "300/m", "burst": 1})).await;
     let tokened = run.indexer("tokened");
     let started = Instant::now();
     let found = tokened.search(&severance()).await.unwrap();
@@ -1254,7 +1254,7 @@ async fn an_unsaved_indexer_sends_one_page_under_its_rate_limit() {
     let input = json!({
         "indexer_id": "draft",
         "tracker": unsaved(&run, json!({
-            "max_pages": 5, "rate_limit": { "per_minute": 300, "burst": 1 },
+            "max_pages": 5, "rate_limit": { "calls": "300/m", "burst": 1 },
         })),
         "query": serde_json::to_value(severance()).unwrap(),
     });
@@ -1280,10 +1280,14 @@ async fn an_unsaved_indexer_sends_one_page_under_its_rate_limit() {
 /// `public` is saved with one call a day; the unsaved one's own Rate limit does not apply.
 #[tokio::test]
 async fn an_unsaved_indexer_calls_a_saved_indexers_quota() {
-    let run = Run::paced(&[], json!({"per_minute": 6000, "burst": 100, "per_day": 1})).await;
+    let run = Run::paced(
+        &[],
+        json!({"calls": "6000/m", "burst": 100, "quota": "1/d"}),
+    )
+    .await;
     let input = json!({
         "indexer_id": "public",
-        "tracker": unsaved(&run, json!({ "rate_limit": { "per_minute": 6000, "burst": 100 } })),
+        "tracker": unsaved(&run, json!({ "rate_limit": { "calls": "6000/m", "burst": 100 } })),
         "feed": true,
     });
     run.call("indexer_test", input.clone()).await.unwrap();

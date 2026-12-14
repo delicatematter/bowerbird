@@ -11,7 +11,8 @@ pub use field::{Field, Shape, drop_secret_values, drop_unknown, fields_of, item_
 pub use operations::{SettingsGet, register};
 pub use saved::{
     NO_SUCH_SETTING, Prepared, SaveError, SavedSettings, SettingsView, keys_before_load,
-    remove_keys_before_load, rename_section_before_load, seconds_until,
+    remove_keys_before_load, rename_section_before_load, rewrite_section_before_load,
+    seconds_until,
 };
 pub use settings::{
     Effective, Live, Origin, SETTINGS_FILE, Settings, SettingsError, SettingsSection,
