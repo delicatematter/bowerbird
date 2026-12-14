@@ -519,7 +519,7 @@ pub fn ask_again(
         }) {
             title.tags.insert(tag, TagOrigin::Added);
         }
-        title.kind = again.kind;
+        tag::set_kind(&mut title, again.kind);
     }
     let ids = title.ids.clone();
     set_missing_ids(&mut title, &again.ids);
@@ -3034,7 +3034,7 @@ pub fn picked_title(
 fn take_pick(connection: &Connection, id: &TitleId, named: &Named<'_>) -> Result<(), StoreError> {
     let mut title = read_title(connection, id)?;
     set_missing_ids(&mut title, named.ids);
-    title.kind = named.kind;
+    tag::set_kind(&mut title, named.kind);
     write_title(connection, &title)
 }
 
@@ -3050,7 +3050,7 @@ pub fn take_import(
 ) -> Result<(), StoreError> {
     let mut title = read_title(connection, id)?;
     set_missing_ids(&mut title, ids);
-    title.kind = kind;
+    tag::set_kind(&mut title, kind);
     if title.metadata_at.is_none() {
         name.clone_into(&mut title.name);
         title.year = year.or(title.year);
@@ -3815,8 +3815,7 @@ pub(crate) fn invalid(
 
 #[cfg(test)]
 mod tests {
-    use bowerbird_core::title::Numbering;
-    use bowerbird_core::{PartNumber, WarningAnswer, WarningKind};
+    use bowerbird_core::{Numbering, PartNumber, WarningAnswer, WarningKind};
 
     use super::*;
     use crate::{testing, warning};
@@ -4748,6 +4747,39 @@ mod tests {
                 Numbering::AirDate,
                 "past the Classifier"
             );
+            Ok(())
+        })
+        .await;
+    }
+
+    /// #960: the Kind's Tags change in the same write, before any refresh. A person's Tag
+    /// stays.
+    #[tokio::test]
+    async fn asking_again_with_another_kind_swaps_its_classifier_tags() {
+        with_store(|connection| {
+            let bus = EventBus::default();
+            let want = add(connection, &bus, show(Scope::default()), "local")?;
+            let title_id = want.title.id.clone();
+            let kept = Tag::new("kids").unwrap();
+            tag::set(connection, &title_id, &kept, TagOrigin::Added)?;
+            let again = AskAgain {
+                kind: Kind::Film,
+                ids: ExternalIds::default(),
+                media_path_id: None,
+                tags: Vec::new(),
+            };
+            ask_again(
+                connection,
+                &bus,
+                &want.id,
+                &again,
+                &all_placeable(),
+                "local",
+            )?;
+            let asked = title(connection, &title_id)?;
+            assert_eq!(asked.kind, Kind::Film);
+            let tags: Vec<&str> = asked.tags.iter().map(Tag::as_str).collect();
+            assert_eq!(tags, ["2020s", "film", "kids"]);
             Ok(())
         })
         .await;

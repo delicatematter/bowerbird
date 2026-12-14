@@ -346,6 +346,7 @@ What the Parser reads from a Release name.
 | Absolute number | `AbsoluteNumbers` | `absolute_numbers`, `absolute` | A Part's position across all seasons, as anime names it: the source's own, else counted. |
 | Air date | | `air_date` | The day a daily show's Part aired, `YYYY-MM-DD`. |
 | Season pack | | | A Release of whole seasons (`ParsedRelease::is_season_pack()`); not chosen for one missing episode unless taken by hand. |
+| Batch | | | An anime Release of a range of Absolute numbers, `(01-12)`; not a Season pack. |
 | Season part | | `season_part` | The `2` of `S03 Part 2`: some of a season's Parts, not saying which. |
 | Quality | `Quality` | `quality` | What a Release or media file has: source, resolution, modifier, codec, HDR, audio, and size per Part. No ranking in it. |
 | Quality words | `bowerbird_core::words`, `qualityLabel` (UI) | | The one way a Quality and a size are written for people: `Blu-ray 2160p remux, HEVC, HDR10, TrueHD, 65.8 GB`. |

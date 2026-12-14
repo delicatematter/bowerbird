@@ -4,7 +4,9 @@
 use std::collections::BTreeSet;
 
 use bowerbird_core::id::TitleId;
-use bowerbird_core::{Tag, TagOrigin};
+use bowerbird_core::plugin::TitleFacts;
+use bowerbird_core::tag::classify;
+use bowerbird_core::{Kind, Tag, TagOrigin};
 use rusqlite::Connection;
 use schemars::JsonSchema;
 use serde::Serialize;
@@ -26,6 +28,23 @@ pub(crate) fn replace_classified(title: &mut TitleRecord, tags: BTreeSet<Tag>) {
     for tag in tags {
         title.tags.entry(tag).or_insert(TagOrigin::Classifier);
     }
+}
+
+/// Gives the Title another Kind and the Classifier's Tags for it, so it is not numbered
+/// and searched as the old Kind until a refresh. The metadata's Tags are not stored, so
+/// only those the Kind alone gives are swapped.
+pub(crate) fn set_kind(title: &mut TitleRecord, kind: Kind) {
+    let kind_tags = |kind| classify(kind, None, &TitleFacts::default());
+    let new = kind_tags(kind);
+    for old in kind_tags(title.kind).difference(&new) {
+        if title.tags.get(old) == Some(&TagOrigin::Classifier) {
+            title.tags.remove(old);
+        }
+    }
+    for tag in new {
+        title.tags.entry(tag).or_insert(TagOrigin::Classifier);
+    }
+    title.kind = kind;
 }
 
 /// Every Tag, removed ones too, by Tag.

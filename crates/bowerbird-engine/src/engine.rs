@@ -3520,7 +3520,15 @@ impl Engine {
             .into_iter()
             .filter(|part| part.state != PartState::Skipped)
             .collect();
-        let matches = bowerbird_library::match_files(title, &wanted, &files);
+        let id = title.id.clone();
+        let all_parts = match self.inner.store.call(move |c| want::parts(c, &id)).await {
+            Ok(parts) => parts,
+            Err(error) => {
+                steps.push(NewStepResult::failed(Stage::Place, "store", error.into()));
+                return Placing::NeedsHelp(steps);
+            }
+        };
+        let matches = bowerbird_library::match_files(title, &wanted, &all_parts, &files);
         // One video per path, with every Part it holds, in the Parts' order.
         let mut videos: Vec<(PathBuf, Vec<&Part>)> = Vec::new();
         for part in &wanted {
@@ -4352,14 +4360,16 @@ pub(crate) fn failing_cause(error: &OperationError) -> Option<FailingCause> {
 
 /// A show's Part as its Numbering names it in releases: season and number, air date, or
 /// the Absolute number too. Several `held` Parts are one season (`pacing::search_groups`),
-/// asked for whole. `parts` are all the Title's. Every show is asked for as `show`: the
-/// query's fields, not its Kind, say how it is numbered.
+/// asked for whole; a show tagged `anime` by its name alone, since its batches are named
+/// `(01-12)`, not `S01`. `parts` are all the Title's. Every show is asked for as `show`:
+/// the query's fields, not its Kind, say how it is numbered.
 fn search_query(title: &Title, held: &[Part], parts: &[Part]) -> SearchQuery {
     let part = held.first();
     let single = part.filter(|_| held.len() == 1);
     let air = part.and_then(|part| part.release_dates.air.clone());
     let numbering = title.numbering();
     let daily = numbering == Numbering::AirDate && air.is_some();
+    let anime_batch = numbering == Numbering::Absolute && single.is_none();
     SearchQuery {
         kind: if title.kind.is_show() {
             Kind::Show
@@ -4369,7 +4379,9 @@ fn search_query(title: &Title, held: &[Part], parts: &[Part]) -> SearchQuery {
         name: title.bare_name().into(),
         year: title.year,
         ids: title.ids.clone(),
-        season: part.and_then(|part| part.season).filter(|_| !daily),
+        season: part
+            .and_then(|part| part.season)
+            .filter(|_| !daily && !anime_batch),
         number: single.and_then(|part| part.number).filter(|_| !daily),
         air_date: air.filter(|_| daily),
         absolute: single
@@ -4928,12 +4940,17 @@ mod tests {
         vec![(Some(2), None, None, None)]
     }
 
+    /// #961: one Job for the season, asked by name, so a batch named `(01-12)` answers.
+    fn by_name() -> Vec<Asked> {
+        vec![(None, None, None, None)]
+    }
+
     /// The searches each existing Kind got from its Kind before #927; its Classifier Tag
-    /// gives the same now.
+    /// gives the same now, but for an anime season, asked by name since #961.
     #[test]
     fn existing_titles_search_as_their_kind_did() {
         assert_eq!(asked(&title(Kind::DailyShow, &[])), by_air_date());
-        assert_eq!(asked(&title(Kind::Anime, &[])), as_a_season());
+        assert_eq!(asked(&title(Kind::Anime, &[])), by_name());
         assert_eq!(asked(&title(Kind::Show, &[])), as_a_season());
 
         let anime = title(Kind::Anime, &[]);
@@ -4975,12 +4992,9 @@ mod tests {
         let parts = season(&show);
         let absolute = |show: &Title| search_query(show, &parts[..1], &parts).absolute;
         assert_eq!(absolute(&show), Some(1));
-        assert_eq!(
-            asked(&show),
-            as_a_season(),
-            "several missing still go as a pack"
-        );
+        assert_eq!(asked(&show), by_name(), "several missing are one Job");
         show.tags.retain(|tag| tag.as_str() != "anime");
         assert_eq!(absolute(&show), None);
+        assert_eq!(asked(&show), as_a_season());
     }
 }

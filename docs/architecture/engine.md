@@ -144,6 +144,12 @@
 **Because:** the operator picks seasons and episodes, so a pack that brings back what they left out should lose to singles, and one rule then covers packs and multi-episode files. A season Job that finds no pack takes one single; the episodes it lets go carry no history from it, so each is searched alone at once.
 **Revisit if:** a partly skipped season is often only offered as a pack, multi-episode files never upgrade because only singles are offered, or the media file key (Media path, path, Part) gets in a rescan's way.
 
+### An anime season is searched by name
+**Chose:** a season Job of a show tagged `anime` asks by name alone, with no season; Decide and the Matcher match its Releases and files to Parts by Absolute number.
+**Over:** asking for `S01`, as other shows do; searching each episode by its Absolute number.
+**Because:** anime batches are named `(01-12)`, so an `S01` search misses them; one search per episode costs a season's worth of Indexer quota and still misses the batch.
+**Revisit if:** a long-running show's name search returns so many Releases that the season's Releases fall past the pages read.
+
 ### A full season wins, but never for one missing episode
 **Chose:** a season pack is taken only when it fills more than one missing episode of its season (in the Scope, with no file, not downloading under another Job). It takes every missing episode and, of those with a file, only what it upgrades. Episodes another Job holds stay with it: one downloading is not counted, one still searching is counted but not taken. With one missing the pack is ruled out and that episode's own Release is waited for, unless a person takes it by hand.
 **Over:** refusing a pack that holds another Job's episode; cancelling those Jobs; replacing every file of the season with the pack's.

@@ -50,7 +50,7 @@ A change that moves one of these behaviours updates its row.
 | 3.1 | `feed::Read::page` (`bowerbird-engine/src/feed.rs`), `pacing.rs` comb | `pages_back_to_the_cursor`; `a_poll_pages_back_to_its_cursor_and_a_gap_opens_past_the_bound`; `a_wanted_film_comes_from_the_feed_with_no_search`; `without_a_feed_missing_parts_are_searched_daily`; `with_a_feed_the_comb_searches_slowly_oldest_first` | cursor never reached |
 | 3.2 | | `never_searched_is_due_at_once_and_running_is_not_due`; `the_comb_runs_at_its_rate_and_hurries_after_a_gap` | |
 | 3.3 | | `upgrades_climb_the_levels_to_the_target_and_retire_the_old_file`; the rest: local run (#456) | Partly: no test that the comb takes upgrades in turn |
-| 3.4 | | `a_season_s_missing_episodes_are_one_search` | season grouping off |
+| 3.4 | `search_query`, `episode_matcher::match_files` | `a_season_s_missing_episodes_are_one_search`; `a_season_of_an_anime_is_found_by_name_and_placed_by_absolute_number` | season grouping off; Absolute numbers not matched |
 | 3.5 | | `a_want_goes_from_pending_to_fulfilled` (`Engine::search`, what `want_search` runs); `want_search_for_a_title_searches_a_held_film_its_profile_wants_better_than` | |
 | 4.1 | | `one_reject_rejects_and_every_rule_runs`; `ranks_by_level_and_says_why_each_lost` | |
 | 4.2 | | `a_release_matches_by_name_alias_or_id` | |

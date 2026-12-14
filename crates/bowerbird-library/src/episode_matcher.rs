@@ -3,7 +3,7 @@
 use bowerbird_core::FileNumbering;
 use bowerbird_core::plugin::{DownloadFile, Parser};
 use bowerbird_core::title::comparable;
-use bowerbird_core::{Numbering, ParsedRelease, Part, PartNumber, Title};
+use bowerbird_core::{AbsoluteNumbers, Numbering, ParsedRelease, Part, PartNumber, Title};
 use bowerbird_parser::ShowParser;
 
 use crate::FileMatch;
@@ -106,11 +106,16 @@ fn initials(name: &str) -> String {
     comparable(&initials)
 }
 
-/// Gives each Part the largest video whose name holds its season and number, or its air
-/// date. A lone video for a lone Part is taken whatever its name says: a single-episode
-/// download often names only the show. [`names_another`] refuses one whose name says
-/// another episode.
-pub(crate) fn match_files(parts: &[Part], files: &[DownloadFile]) -> Vec<FileMatch> {
+/// Gives each Part the largest video whose name holds its season and number, its air
+/// date, or, given `absolutes` (a show tagged `anime`), its Absolute number in a name
+/// with no season and number. A lone video for a lone Part is taken whatever its name
+/// says: a single-episode download often names only the show. [`names_another`] refuses
+/// one whose name says another episode.
+pub(crate) fn match_files(
+    absolutes: Option<&AbsoluteNumbers>,
+    parts: &[Part],
+    files: &[DownloadFile],
+) -> Vec<FileMatch> {
     let videos: Vec<&DownloadFile> = files.iter().filter(|f| is_main_video(&f.path)).collect();
     if let ([part], [video]) = (parts, videos.as_slice()) {
         return vec![FileMatch {
@@ -131,7 +136,11 @@ pub(crate) fn match_files(parts: &[Part], files: &[DownloadFile]) -> Vec<FileMat
             let numbered = part.season.is_some_and(|s| parsed.seasons.contains(&s))
                 && part.number.is_some_and(|n| parsed.numbers.contains(&n));
             let aired = parsed.air_date.is_some() && parsed.air_date == part.release_dates.air;
-            numbered || aired
+            let absolute = parsed.numbers.is_empty()
+                && absolutes
+                    .and_then(|numbers| numbers.of(part.season, part.number))
+                    .is_some_and(|n| parsed.absolute_numbers.contains(&n));
+            numbered || aired || absolute
         });
         if let Some((file, _)) = holding.max_by_key(|(file, _)| file.bytes) {
             matches.push(FileMatch {
@@ -198,7 +207,16 @@ mod tests {
     }
 
     fn matched(parts: &[Part], files: &[DownloadFile]) -> Vec<(i64, String)> {
-        let found = crate::match_files(&title(), parts, files);
+        matched_as(&title(), parts, parts, files)
+    }
+
+    fn matched_as(
+        title: &Title,
+        parts: &[Part],
+        all_parts: &[Part],
+        files: &[DownloadFile],
+    ) -> Vec<(i64, String)> {
+        let found = crate::match_files(title, parts, all_parts, files);
         found
             .into_iter()
             .map(|m| {
@@ -228,6 +246,36 @@ mod tests {
             [(2, "/dl/S01/Severance.S01E02.1080p.mkv".to_owned())]
         );
         assert_eq!(matched(&[part(3, 2, 1)], &two), [], "no file holds S02E01");
+    }
+
+    /// #961: an anime batch names its files by Absolute number, counted across seasons.
+    #[test]
+    fn a_batch_named_by_absolute_number_fills_each_part() {
+        let all_parts: Vec<Part> = (1..=3)
+            .map(|n| part(n, 1, n.try_into().unwrap()))
+            .chain((1..=3).map(|n| part(n + 3, 2, n.try_into().unwrap())))
+            .collect();
+        let season_two = &all_parts[3..];
+        let batch = [
+            file("/dl/b/[Group] Frieren - 04 (1080p) [ABCD1234].mkv", 100),
+            file("/dl/b/[Group] Frieren - 05 (1080p) [ABCD1234].mkv", 100),
+            file("/dl/b/[Group] Frieren - 06 (1080p) [ABCD1234].mkv", 100),
+        ];
+        let mut anime = title();
+        anime.tags.extend(Tag::new("anime"));
+        assert_eq!(
+            matched_as(&anime, season_two, &all_parts, &batch),
+            [
+                (4, batch[0].path.display().to_string()),
+                (5, batch[1].path.display().to_string()),
+                (6, batch[2].path.display().to_string()),
+            ]
+        );
+        assert_eq!(
+            matched_as(&title(), season_two, &all_parts, &batch),
+            [],
+            "untagged, a bare number is not an episode"
+        );
     }
 
     #[test]
