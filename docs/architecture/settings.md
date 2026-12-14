@@ -93,6 +93,12 @@ A Rate limit's `quota` takes only a day (`1000/d`). `settings.yaml` (`trackers`,
 **Over:** validating the changed keys against the JSON Schema.
 **Because:** a start that refuses the file is the failure to prevent, and only the start's own code knows every rule.
 
+### A save of one key writes a group without a default whole
+**Chose:** a save of one key inside a group whose type has no default (a Rate limit) writes the whole group. The file's group is kept. Where the file has no group, the defaults fill it.
+**Over:** writing only that key, or giving every such type a default.
+**Because:** the Settings page saves each key on its own, and the type refuses a group with a key missing. Left out, an optional key with a default would read as unset. The cost: the group's other keys stay at the defaults of the day it was saved.
+**Revisit if:** a later default for such a group must reach instances that saved one of its keys.
+
 ### A save applies live; a restart is declared per key
 **Chose:** each section is one watch channel; `Settings::section` hands out `Live<S>`, and a component reads it at use or rebuilds on `changed()`. A save publishes each section it changed, built by the same claim a start runs. A key a section names on `RESTART`, with a reason of at most 60 characters, makes the save `exec` `serve` in place instead and publish nothing, so no reader sees half a save; `restarting` says so until it answers again. A locked key changes only by a hand edit, and a save after one restarts too. Config items apply at once through their receivers.
 **Over:** a restart for every save; an `RwLock` or `arc-swap` per section; exiting and leaving the restart to a supervisor.

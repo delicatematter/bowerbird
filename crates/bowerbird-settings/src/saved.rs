@@ -198,6 +198,9 @@ impl SavedSettings {
         for key in &reset {
             remove_path(&mut file, key);
         }
+        for key in &keys {
+            fill_groups(&all, &base, &mut file, key);
+        }
         // What a start leaves out is written out of the file: a key no Field names, and a
         // Secret field the file holds no Secret's name in.
         let built = next.with_file(file.clone()).map_err(by_key)?;
@@ -403,6 +406,49 @@ fn path_of<'a>(tree: &'a Map<String, Value>, key: &str) -> Option<&'a Value> {
     }
 }
 
+/// A group around `key` whose type has no default needs every required key in the file. The
+/// group is kept as the file holds it; where `base` lacks it, the defaults fill it, optional
+/// keys included. A reset key takes its default.
+fn fill_groups(
+    fields: &[Field],
+    base: &Map<String, Value>,
+    file: &mut Map<String, Value>,
+    key: &str,
+) {
+    for field in fields {
+        let own = format!("{}.", field.key);
+        if !key.starts_with(&own) {
+            continue;
+        }
+        let new = path_of(base, &field.key).is_none();
+        if let (true, Some(Value::Object(group))) = (
+            field.fields.iter().any(|child| child.required),
+            path_of_mut(file, &field.key),
+        ) {
+            for child in &field.fields {
+                let (Some(name), Some(default)) = (child.key.strip_prefix(&own), &child.default)
+                else {
+                    continue;
+                };
+                if (child.required || new || child.key == key) && !default.is_null() {
+                    group.entry(name).or_insert_with(|| default.clone());
+                }
+            }
+        }
+        fill_groups(&field.fields, base, file, key);
+    }
+}
+
+fn path_of_mut<'a>(tree: &'a mut Map<String, Value>, key: &str) -> Option<&'a mut Value> {
+    match key.split_once('.') {
+        None => tree.get_mut(key),
+        Some((head, rest)) => match tree.get_mut(head) {
+            Some(Value::Object(map)) => path_of_mut(map, rest),
+            _ => None,
+        },
+    }
+}
+
 fn set_path(tree: &mut Map<String, Value>, key: &str, value: Value) {
     let Some((head, rest)) = key.split_once('.') else {
         tree.insert(key.to_owned(), value);
@@ -560,6 +606,9 @@ mod tests {
     struct Limit {
         per_minute: u32,
         burst: u32,
+        /// Unset when the file leaves it out, as a Rate limit's `quota` is.
+        #[serde(default)]
+        daily: Option<u32>,
     }
 
     impl Default for Radarr {
@@ -572,6 +621,7 @@ mod tests {
                 limit: Limit {
                     per_minute: 60,
                     burst: 5,
+                    daily: Some(1000),
                 },
             }
         }
@@ -849,6 +899,46 @@ mod tests {
         for gone in ["gone_section", "renamed_key", "old:"] {
             assert!(!written.contains(gone), "{gone} in {written}");
         }
+    }
+
+    /// The Settings page saves each changed key alone (#1375).
+    #[test]
+    fn one_key_of_a_group_without_a_default_starts_from_its_value_in_force() {
+        let (dir, saved) = started("");
+        save(&saved, json!({"radarr.limit.per_minute": 9}), &[]).unwrap();
+        let limit = json!({"per_minute": 9, "burst": 7, "daily": 1000});
+        assert_eq!(saved.view().unwrap().values["radarr"]["limit"], limit);
+        assert_eq!(
+            start(dir.path()).unwrap().view().unwrap().values["radarr"]["limit"],
+            limit
+        );
+
+        write(
+            dir.path(),
+            "radarr:\n  limit:\n    per_minute: 9\n    burst: 5\n",
+        );
+        let saved = start(dir.path()).unwrap();
+        save(&saved, json!({"radarr.limit.per_minute": 8}), &[]).unwrap();
+        let values = start(dir.path()).unwrap().view().unwrap().values;
+        assert_eq!(
+            values["radarr"]["limit"]["daily"],
+            Value::Null,
+            "the file's value in force"
+        );
+
+        save(&saved, json!({}), &["radarr.limit.per_minute"]).unwrap();
+        let values = start(dir.path()).unwrap().view().unwrap().values;
+        assert_eq!(
+            values["radarr"]["limit"]["per_minute"], 60,
+            "a reset takes the default"
+        );
+
+        save(&saved, json!({}), &["radarr.limit.daily"]).unwrap();
+        let values = start(dir.path()).unwrap().view().unwrap().values;
+        assert_eq!(
+            values["radarr"]["limit"]["daily"], 1000,
+            "a reset of an optional key takes its default"
+        );
     }
 
     #[test]

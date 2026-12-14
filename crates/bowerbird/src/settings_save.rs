@@ -1530,6 +1530,50 @@ async fn a_live_key_saved_restarts_nothing() {
     }
 }
 
+/// Each group whose type has no default but has a value in force, as a TMDB Rate limit.
+fn groups_without_a_default<'a>(
+    fields: &'a [bowerbird_settings::Field],
+    values: &Value,
+    out: &mut Vec<&'a bowerbird_settings::Field>,
+) {
+    for field in fields {
+        let pointer = format!("/{}", field.key.replace('.', "/"));
+        let in_force = values.pointer(&pointer).is_some_and(Value::is_object);
+        if in_force && field.fields.iter().any(|child| child.required) {
+            out.push(field);
+        }
+        groups_without_a_default(&field.fields, values, out);
+    }
+}
+
+/// The Settings page saves each changed key alone (#1375).
+#[tokio::test]
+async fn one_key_of_a_group_without_a_default_saves_on_a_fresh_instance() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let view = start(dir.path()).saved.view().expect("view");
+    let values = Value::Object(view.values.clone());
+    let mut groups = Vec::new();
+    groups_without_a_default(&view.fields, &values, &mut groups);
+    assert!(!groups.is_empty(), "the schema has such groups");
+    for group in groups {
+        let pointer = format!("/{}", group.key.replace('.', "/"));
+        let whole = values.pointer(&pointer).expect("in force");
+        for child in group.fields.iter().filter(|child| child.locked.is_none()) {
+            let Some(value) = values.pointer(&format!("/{}", child.key.replace('.', "/"))) else {
+                continue;
+            };
+            let dir = tempfile::tempdir().expect("temp dir");
+            let app = start(dir.path());
+            let key = &child.key;
+            let answer = call(&app, "settings_save", json!({"values": {key: value}})).await;
+            assert_eq!(answer["errors"], json!([]), "{key}: {answer}");
+            let view = call(&app, "settings_get", json!({})).await;
+            let saved = view.pointer(&format!("/values{pointer}"));
+            assert_eq!(saved, Some(whole), "{key}");
+        }
+    }
+}
+
 /// A stand-in qBittorrent: counts logins, records each list's category, and holds a list
 /// open while `held` is set until `release` fires.
 #[derive(Default)]
