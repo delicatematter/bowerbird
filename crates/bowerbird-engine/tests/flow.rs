@@ -35,14 +35,14 @@ fn profiles() -> Profiles {
     common::profiles(serde_json::json!({
         "hd": {
             "levels": [{ "resolution": "any" }],
-            "choose_after_hours": 0,
+            "choose_after": "0s",
         },
         "up": {
             "levels": [
                 { "resolution": "1080p", "target_gb_per_hour": 4 },
                 { "resolution": "720p" },
             ],
-            "choose_after_hours": 0,
+            "choose_after": "0s",
         },
     }))
 }

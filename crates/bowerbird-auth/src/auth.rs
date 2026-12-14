@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use bowerbird_core::id::{SessionId, TokenId, UserId};
-use bowerbird_core::{Caller, ErrorKind, EventBus, OperationError};
+use bowerbird_core::{Caller, ErrorKind, EventBus, OperationError, Span};
 use bowerbird_secrets::Secrets;
 use bowerbird_store::{Store, StoreError};
 use tokio::sync::Semaphore;
@@ -69,7 +69,7 @@ impl std::fmt::Debug for Auth {
 struct Inner {
     store: Store,
     bus: EventBus,
-    token_days: u32,
+    token_lifetime: Span,
     key: SigningKey,
     oidc: Option<Oidc>,
     /// Set exactly when `public_url` is: the metadata names absolute addresses.
@@ -114,8 +114,10 @@ impl Auth {
         secrets: Secrets,
         clock: Clock,
     ) -> Result<Self, AuthError> {
-        if settings.token_days == 0 {
-            return Err(AuthError::Settings("token_days must be at least 1".into()));
+        if settings.token_lifetime.is_zero() {
+            return Err(AuthError::Settings(
+                "token_lifetime must be longer than 0s".into(),
+            ));
         }
         let public_url = settings
             .public_url
@@ -138,7 +140,7 @@ impl Auth {
             inner: Arc::new(Inner {
                 store,
                 bus,
-                token_days: settings.token_days,
+                token_lifetime: settings.token_lifetime,
                 key,
                 oidc,
                 mcp_login,
@@ -371,7 +373,7 @@ impl Auth {
             return Err(AuthError::Settings("MCP login needs public_url".into()));
         }
         let now = self.now();
-        let lifetime = i64::from(self.inner.token_days) * DAY;
+        let lifetime = self.inner.token_lifetime.as_i64();
         let id = TokenId::generate();
         let expires_at = now + lifetime;
         let jwt = self.key().mint(&Claims::Mcp {

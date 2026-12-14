@@ -79,7 +79,7 @@ impl Show {
             indexers: common::indexers(vec![("tracker", indexer.clone())]),
             profiles: common::profiles(json!({"hd": {
                 "levels": [{ "resolution": "1080p" }, { "resolution": "720p" }],
-                "choose_after_hours": 0,
+                "choose_after": "0s",
             }})),
             placer: Arc::new(FilePlacer),
             ..world.plugins()

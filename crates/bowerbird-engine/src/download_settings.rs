@@ -1,6 +1,4 @@
-use std::time::Duration;
-
-use bowerbird_core::{ValidationError, text_enum};
+use bowerbird_core::{Span, ValidationError, text_enum};
 use bowerbird_settings::SettingsSection;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -41,10 +39,10 @@ pub struct DownloadSettings {
     /// download's files go too. If empty, age never removes it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub remove_after_days: Option<f64>,
-    /// Days with no byte before looking for another release.
-    pub replace_not_started_after_days: f64,
-    /// Days stalled before looking for another release.
-    pub replace_stalled_after_days: f64,
+    /// How long with no byte before looking for another release.
+    pub replace_not_started_after: Span,
+    /// How long stalled before looking for another release.
+    pub replace_stalled_after: Span,
 }
 
 impl Default for DownloadSettings {
@@ -53,8 +51,8 @@ impl Default for DownloadSettings {
             after_placing: AfterPlacing::Keep,
             remove_at_ratio: None,
             remove_after_days: None,
-            replace_not_started_after_days: 1.0,
-            replace_stalled_after_days: 7.0,
+            replace_not_started_after: Span::days(1),
+            replace_stalled_after: Span::days(7),
         }
     }
 }
@@ -74,29 +72,34 @@ impl DownloadSettings {
             || self.remove_after_days.is_some()
     }
 
-    /// Valid once `validate` passed; anything else reads as never replacing.
     pub(crate) fn replace_limits(&self) -> Limits {
         Limits {
-            not_started: days(self.replace_not_started_after_days),
-            stalled: days(self.replace_stalled_after_days),
+            not_started: self.replace_not_started_after.to_std(),
+            stalled: self.replace_stalled_after.to_std(),
         }
     }
 
     fn invalid(&self) -> Vec<ValidationError> {
+        let mut errors = Vec::new();
+        for (key, span) in [
+            (
+                "downloads.replace_not_started_after",
+                self.replace_not_started_after,
+            ),
+            (
+                "downloads.replace_stalled_after",
+                self.replace_stalled_after,
+            ),
+        ] {
+            if span.is_zero() {
+                errors.push(ValidationError::new(key, "must be longer than 0s"));
+            }
+        }
         let positive = |value: f64| value.is_finite() && value > 0.0;
         let checks = [
-            (
-                "downloads.replace_not_started_after_days",
-                Some(self.replace_not_started_after_days),
-            ),
-            (
-                "downloads.replace_stalled_after_days",
-                Some(self.replace_stalled_after_days),
-            ),
             ("downloads.remove_at_ratio", self.remove_at_ratio),
             ("downloads.remove_after_days", self.remove_after_days),
         ];
-        let mut errors = Vec::new();
         for (key, value) in checks {
             if value.is_some_and(|value| !positive(value)) {
                 errors.push(ValidationError::new(key, "must be a number above 0"));
@@ -104,8 +107,4 @@ impl DownloadSettings {
         }
         errors
     }
-}
-
-fn days(days: f64) -> Duration {
-    Duration::try_from_secs_f64(days * 86_400.0).unwrap_or(Duration::MAX)
 }

@@ -16,10 +16,8 @@ import type {
   SettingsSaveOutput,
   SkipReason,
   SourceFound,
-  TimeUnit,
-  When,
 } from "../types";
-import { EveryInputs, loadSchedules } from "./Schedules";
+import { EveryInput, everyError, loadSchedules } from "./Schedules";
 
 export const onboardingChanged = (change: LiveMessage) =>
   change.kind === "event" && ["config_applied", "onboarding_skipped"].includes(change.event.name);
@@ -149,16 +147,18 @@ function FirstScan() {
   const loaded = useLoad("schedule_list", loadSchedules, false);
   const [now, setNow] = useState(true);
   const [typed, setTyped] = useState<string | null>(null);
-  const [unit, setUnit] = useState<TimeUnit | null>(null);
+  const [wrong, setWrong] = useState<string>();
   const save = useAction();
   if (loaded.status === "loading") return <Loading />;
   if (loaded.status === "failed") return <ErrorBox error={loaded.error} />;
   const scan = loaded.value.schedules.find((s) => s.name === "library_scan");
   if (!scan) return null;
-  const every = typed ?? String(scan.when.every);
-  const when: When = { every: Number(every), unit: unit ?? scan.when.unit };
+  const when = (typed ?? scan.when).trim();
   const submit = (event: FormEvent) => {
     event.preventDefault();
+    const error = everyError(when);
+    setWrong(error);
+    if (error) return;
     save.run(
       async () => {
         await call("schedule_set", { schedule_id: scan.id, on: true, when });
@@ -179,7 +179,15 @@ function FirstScan() {
       <fieldset>
         <legend>Every</legend>
         <span className="when-editor">
-          <EveryInputs every={every} unit={when.unit} onEvery={setTyped} onUnit={setUnit} />
+          <EveryInput
+            every={typed ?? scan.when}
+            invalid={wrong !== undefined}
+            onEvery={(next) => {
+              setTyped(next);
+              setWrong(undefined);
+            }}
+          />
+          {wrong && <span className="field-error">{wrong}</span>}
         </span>
       </fieldset>
       {save.error && <ErrorBox error={save.error} />}

@@ -1011,9 +1011,9 @@ fn render(item: &Value) -> Result<String, ConfigError> {
     serde_saphyr::to_string(item).map_err(|error| ConfigError::Serialize(error.to_string()))
 }
 
-/// Every `<id>.yaml` in `folder`, by id. A missing folder has no items. Dotfiles are
-/// skipped: they are a save's temporary files.
-fn read_folder(folder: &Path) -> Result<Vec<(ConfigItemId, File)>, ConfigError> {
+/// Every `<id>.yaml` in `folder` with its path, sorted by id. A missing folder has no items.
+/// Dotfiles are skipped: they are a save's temporary files.
+fn item_files(folder: &Path) -> Result<Vec<(String, PathBuf)>, ConfigError> {
     let io_error = |source| ConfigError::Io {
         path: folder.to_owned(),
         source,
@@ -1023,20 +1023,29 @@ fn read_folder(folder: &Path) -> Result<Vec<(ConfigItemId, File)>, ConfigError> 
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
         Err(error) => return Err(io_error(error)),
     };
-    let mut files = Vec::new();
+    let mut items = Vec::new();
     for entry in entries {
         let path = entry.map_err(io_error)?.path();
-        if path.extension().and_then(|e| e.to_str()) != Some(EXTENSION) {
-            continue;
+        let name = path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or_default();
+        if let Some(id) = name.strip_suffix(&format!(".{EXTENSION}"))
+            && !name.starts_with('.')
+        {
+            items.push((id.to_owned(), path));
         }
-        let Some(stem) = path.file_stem().and_then(|s| s.to_str()) else {
-            continue;
-        };
-        if stem.starts_with('.') {
-            continue;
-        }
+    }
+    items.sort();
+    Ok(items)
+}
+
+/// Every item in `folder`, by id.
+fn read_folder(folder: &Path) -> Result<Vec<(ConfigItemId, File)>, ConfigError> {
+    let mut files = Vec::new();
+    for (stem, path) in item_files(folder)? {
         // No operation can name such a file, so it is not an item; the operator renames it.
-        let id = match ConfigItemId::try_new(stem) {
+        let id = match ConfigItemId::try_new(&stem) {
             Ok(id) => id,
             Err(message) => {
                 tracing::warn!(path = %path.display(), "ignoring config file: {message}");
@@ -1047,7 +1056,6 @@ fn read_folder(folder: &Path) -> Result<Vec<(ConfigItemId, File)>, ConfigError> 
             files.push((id, file));
         }
     }
-    files.sort_by(|a, b| a.0.cmp(&b.0));
     Ok(files)
 }
 
@@ -1064,7 +1072,7 @@ pub fn rewrite_before_load<K: ConfigKind>(
     id: &str,
     rewrite: impl FnOnce(&Value) -> Option<Value>,
 ) -> Result<bool, ConfigError> {
-    let path = config_dir.join(K::FOLDER).join(format!("{id}.yaml"));
+    let path = config_dir.join(K::FOLDER).join(format!("{id}.{EXTENSION}"));
     let Some(File {
         content: Ok(item), ..
     }) = read_file(&path)?
@@ -1076,6 +1084,20 @@ pub fn rewrite_before_load<K: ConfigKind>(
     };
     write_atomically(&path, &render(&rewritten)?)?;
     Ok(true)
+}
+
+/// [`rewrite_before_load`] over every item of kind `K`. The ids rewritten.
+pub fn rewrite_each_before_load<K: ConfigKind>(
+    config_dir: &Path,
+    rewrite: impl Fn(&Value) -> Option<Value>,
+) -> Result<Vec<String>, ConfigError> {
+    let mut rewritten = Vec::new();
+    for (id, _) in item_files(&config_dir.join(K::FOLDER))? {
+        if rewrite_before_load::<K>(config_dir, &id, &rewrite)? {
+            rewritten.push(id);
+        }
+    }
+    Ok(rewritten)
 }
 
 /// Moves each item in the folder `from` of `config_dir` into `K::FOLDER`, before Config
@@ -1094,27 +1116,8 @@ pub fn move_before_load<K: ConfigKind>(
         let path = path.to_owned();
         move |source| ConfigError::Io { path, source }
     };
-    let entries = match fs::read_dir(&old_folder) {
-        Ok(entries) => entries,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
-        Err(source) => return Err(io_error(&old_folder)(source)),
-    };
-    let mut items = Vec::new();
-    for entry in entries {
-        let path = entry.map_err(io_error(&old_folder))?.path();
-        let name = path
-            .file_name()
-            .and_then(|n| n.to_str())
-            .unwrap_or_default();
-        if let Some(id) = name.strip_suffix(&format!(".{EXTENSION}"))
-            && !name.starts_with('.')
-        {
-            items.push((id.to_owned(), path));
-        }
-    }
-    items.sort();
     let mut moved = Vec::new();
-    for (id, old) in items {
+    for (id, old) in item_files(&old_folder)? {
         let new = new_folder.join(format!("{id}.{EXTENSION}"));
         let text = fs::read_to_string(&old).map_err(io_error(&old))?;
         let rewritten = match parse(&text).content {
@@ -1134,7 +1137,11 @@ pub fn move_before_load<K: ConfigKind>(
         confined::remove_file(config_dir, &old).map_err(io_error(&old))?;
         moved.push(id);
     }
-    let mut left = fs::read_dir(&old_folder).map_err(io_error(&old_folder))?;
+    let mut left = match fs::read_dir(&old_folder) {
+        Ok(left) => left,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(moved),
+        Err(source) => return Err(io_error(&old_folder)(source)),
+    };
     // Dotfiles left are a crashed save's temporary files; anything else is someone's.
     let kept =
         left.any(|entry| entry.is_ok_and(|e| !e.file_name().to_string_lossy().starts_with('.')));

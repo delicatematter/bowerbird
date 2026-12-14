@@ -43,7 +43,7 @@ fn profiles() -> Profiles {
     common::profiles(json!({"top": {
         "levels": [{ "resolution": "1080p", "min_gb_per_hour": 1, "max_gb_per_hour": 10,
                      "target_gb_per_hour": 5 }],
-        "choose_after_hours": 0,
+        "choose_after": "0s",
     }}))
 }
 

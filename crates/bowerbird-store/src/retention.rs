@@ -2,7 +2,7 @@
 //! never held long, and the rows of ended Sessions and Tokens. Reads the engine's, events' and auth's
 //! tables (`job`, `refusal`, `sink_cursor`, `credential`): the binary always creates them.
 
-use bowerbird_core::{Event, EventBus};
+use bowerbird_core::{Event, EventBus, Span};
 use rusqlite::Connection;
 
 use crate::event_log;
@@ -185,7 +185,7 @@ pub struct Pruned {
     pub jobs: u64,
     /// Jobs kept as a Part's latest that lost their judged-Release steps.
     pub trimmed: u64,
-    /// Sinks, as `kind/id`, holding Events past `retention.events_days`.
+    /// Sinks, as `kind/id`, holding Events past `retention.events`.
     pub held_by: Vec<String>,
 }
 
@@ -198,7 +198,7 @@ impl Retention {
         }
     }
 
-    /// Deletes what `retention.events_days` and `retention.jobs_days` let go, and logs
+    /// Deletes what `retention.events` and `retention.jobs` let go, and logs
     /// `history_pruned` when an Event or a Job went.
     pub async fn prune(&self, now: i64) -> Result<Pruned, StoreError> {
         let pruned = self.prune_batches(now).await?;
@@ -218,11 +218,11 @@ impl Retention {
 
     async fn prune_batches(&self, now: i64) -> Result<Pruned, StoreError> {
         let mut pruned = Pruned::default();
-        let events_before = cutoff(now, self.settings.events_days);
+        let events_before = cutoff(now, self.settings.events);
         self.store
             .call(move |c| forget_credentials(c, now, events_before))
             .await?;
-        if let Some(before) = cutoff(now, self.settings.jobs_days) {
+        if let Some(before) = cutoff(now, self.settings.jobs) {
             pruned.jobs = self.batches(move |c| prune_jobs(c, before, BATCH)).await?;
             pruned.trimmed = self.batches(move |c| trim_jobs(c, before, BATCH)).await?;
         }
@@ -253,8 +253,8 @@ impl Retention {
 }
 
 /// `None` keeps everything.
-fn cutoff(now: i64, keep_days: u32) -> Option<i64> {
-    (keep_days > 0).then(|| now - i64::from(keep_days) * 86_400)
+fn cutoff(now: i64, keep: Span) -> Option<i64> {
+    (!keep.is_zero()).then(|| now.saturating_sub(keep.as_i64()))
 }
 
 #[cfg(test)]

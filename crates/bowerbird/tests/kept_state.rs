@@ -705,11 +705,7 @@ async fn a_newer_build_reads_every_kept_row() {
         .iter()
         .find(|schedule| schedule["name"] == "library_scan")
         .unwrap();
-    assert_eq!(
-        scan["when"],
-        json!({"every": 7, "unit": "hours"}),
-        "Schedule"
-    );
+    assert_eq!(scan["when"], "7h", "a Schedule stored as every and unit");
 
     let config = bowerbird.call("config_list", json!({})).await;
     let mut items = Vec::new();
@@ -745,8 +741,8 @@ async fn a_newer_build_reads_every_kept_row() {
         downloads.get("give_up_after_minutes").is_none(),
         "{settings}"
     );
-    assert_eq!(downloads["replace_not_started_after_days"], json!(1.0));
-    assert_eq!(downloads["replace_stalled_after_days"], json!(7.0));
+    assert_eq!(downloads["replace_not_started_after"], "1d");
+    assert_eq!(downloads["replace_stalled_after"], "7d");
 
     let users = bowerbird.call("user_list", json!({})).await;
     assert_eq!(
@@ -783,6 +779,12 @@ async fn a_newer_build_reads_every_kept_row() {
     }
     assert!(read > 0, "Events");
     assert_eq!(read as u64, total, "every Event decodes");
+    let retimed = json!({"name": "schedule_changed"});
+    let retimed = bowerbird.call("event_list", retimed).await;
+    assert_eq!(
+        retimed["items"][0]["when"], "7h",
+        "an Event stored as every and unit: {retimed}"
+    );
 
     let log = log.lock().unwrap();
     let unread: Vec<&String> = log

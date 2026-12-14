@@ -1310,7 +1310,7 @@ mod tests {
             assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
             let issued = reply.json();
             assert_eq!(issued["token_type"], json!("Bearer"));
-            assert_eq!(issued["expires_in"], json!(90 * 86_400), "token_days");
+            assert_eq!(issued["expires_in"], json!(90 * 86_400), "token_lifetime");
             assert!(issued["refresh_token"].is_null(), "no refresh tokens");
             issued["access_token"].as_str().unwrap().to_owned()
         }
@@ -1464,13 +1464,13 @@ mod tests {
         assert_eq!(
             login.mcp(Some(&token)).await.0,
             StatusCode::OK,
-            "within token_days"
+            "within token_lifetime"
         );
         login.clock.fetch_add(1, Ordering::Relaxed);
         assert_eq!(
             login.mcp(Some(&token)).await.0,
             StatusCode::UNAUTHORIZED,
-            "token_days passed"
+            "token_lifetime passed"
         );
     }
 

@@ -48,7 +48,7 @@ async fn downloading(
         indexers: common::indexers(vec![("fake", FakeFeed::finding(releases))]),
         profiles: common::profiles(serde_json::json!({"up": {
             "levels": [{ "resolution": "1080p" }],
-            "choose_after_hours": 0,
+            "choose_after": "0s",
         }})),
         ..world.plugins()
     };

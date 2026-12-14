@@ -1,7 +1,7 @@
 use bowerbird_core::id::ProfileId;
 use bowerbird_core::words;
 use bowerbird_core::{
-    Level, LevelResolution, Profile, Quality, Resolution, Source, ValidationError,
+    Level, LevelResolution, Profile, Quality, Resolution, Source, Span, ValidationError,
 };
 use schemars::JsonSchema;
 use serde::Serialize;
@@ -15,7 +15,7 @@ pub struct CompiledProfile {
     id: ProfileId,
     levels: Vec<Level>,
     tolerance_percent: f64,
-    choose_after_hours: f64,
+    choose_after: Span,
 }
 
 /// The Level a release or file meets, and how it sits against the Level's target.
@@ -124,7 +124,7 @@ impl CompiledProfile {
             id: id.clone(),
             levels: profile.levels.clone(),
             tolerance_percent: profile.tolerance_percent(),
-            choose_after_hours: profile.choose_after_hours(),
+            choose_after: profile.choose_after(),
         })
     }
 
@@ -159,12 +159,7 @@ impl CompiledProfile {
 
     /// Seconds after a better release's publish time at which to choose.
     pub fn choose_after_seconds(&self) -> i64 {
-        #[allow(
-            clippy::cast_possible_truncation,
-            reason = "validated finite and not negative; saturates"
-        )]
-        let seconds = (self.choose_after_hours * 3600.0).round() as i64;
-        seconds
+        self.choose_after.as_i64()
     }
 
     /// The first Level the release or file meets, or why it meets none.

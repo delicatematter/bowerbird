@@ -2,8 +2,8 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { call } from "../api";
 import { ErrorBox, Loading, useAction, useLoad } from "../common";
 import { type LiveMessage, useNow } from "../live";
-import type { Schedule, ScheduleListOutput, TimeUnit, When } from "../types";
-import { SCHEDULE_WORDS, shortTimeLabel, timeLabel } from "../words";
+import type { Schedule, ScheduleListOutput, Span } from "../types";
+import { SCHEDULE_WORDS, shortTimeLabel, spanError, spanSeconds, timeLabel } from "../words";
 import { Help } from "../help";
 import { Switch } from "../switch";
 
@@ -53,7 +53,7 @@ function Row({ schedule }: { schedule: Schedule }) {
   const last = schedule.runs[0];
   const running = schedule.running_since !== null || run.pending;
   // Nothing is disabled while saving: disabling the focused control drops keyboard focus.
-  const change = (input: { on?: boolean; when?: When }) => {
+  const change = (input: { on?: boolean; when?: Span }) => {
     setSaved(false);
     set.run(() => call("schedule_set", { schedule_id: schedule.id, ...input }), () => setSaved(true));
   };
@@ -101,43 +101,28 @@ function Row({ schedule }: { schedule: Schedule }) {
   );
 }
 
-const UNITS: TimeUnit[] = ["minutes", "hours", "days"];
-
-/** A whole number and a unit, as `When` takes them. */
-export function EveryInputs(props: {
-  every: string;
-  unit: TimeUnit;
-  onEvery: (every: string) => void;
-  onUnit: (unit: TimeUnit) => void;
-  onBlur?: () => void;
-  invalid?: boolean;
-}) {
+/** A Schedule's `when`, like `6h`. */
+export function EveryInput(props: { every: string; onEvery: (every: string) => void; onBlur?: () => void; invalid?: boolean }) {
   return (
-    <>
-      <input
-        type="number"
-        aria-label="Every"
-        aria-invalid={props.invalid || undefined}
-        min="1"
-        step="1"
-        required
-        value={props.every}
-        onChange={(event) => props.onEvery(event.target.value)}
-        onBlur={props.onBlur}
-      />
-      <select
-        aria-label="Unit"
-        value={props.unit}
-        onChange={(event) => props.onUnit(event.target.value as TimeUnit)}
-      >
-        {UNITS.map((u) => (
-          <option key={u} value={u}>
-            {u}
-          </option>
-        ))}
-      </select>
-    </>
+    <input
+      type="text"
+      className="span"
+      aria-label="Every"
+      aria-invalid={props.invalid || undefined}
+      required
+      spellCheck={false}
+      value={props.every}
+      onChange={(event) => props.onEvery(event.target.value)}
+      onBlur={props.onBlur}
+    />
   );
+}
+
+/** Why `typed` cannot be a Schedule's `when`, if it cannot. */
+export function everyError(typed: string): string | undefined {
+  const wrong = spanError(typed);
+  if (wrong) return wrong;
+  return (spanSeconds(typed) ?? 0) < 60 ? "At least 1m" : undefined;
 }
 
 /** A time on this page: "17:33" today, else "13 Dec 16:31"; the full time on hover. */
@@ -150,50 +135,43 @@ function At({ at }: { at: string }) {
   );
 }
 
-function everyError(every: number): string | undefined {
-  if (!Number.isInteger(every)) return "Whole number";
-  if (every < 1) return "At least 1";
-  return undefined;
-}
-
-/** Edited in place: a unit saves at once, a number on Enter or when the field is left. */
-function WhenEditor(props: { when: When; pending: boolean; onSave: (when: When) => void; children?: ReactNode }) {
-  const { every, unit } = props.when;
-  const [typed, setTyped] = useState(String(every));
+/** Edited in place: saves on Enter or when the field is left. */
+function WhenEditor(props: { when: Span; pending: boolean; onSave: (when: Span) => void; children?: ReactNode }) {
+  const { when } = props;
+  const [typed, setTyped] = useState(when);
   const [error, setError] = useState<string>();
   // Enter, then leaving the field, would send the same change twice.
-  const sent = useRef<When | undefined>(undefined);
+  const sent = useRef<Span | undefined>(undefined);
   // A live `schedule_changed` may move `props.when` under the field.
   useEffect(() => {
-    setTyped(String(every));
+    setTyped(when);
     setError(undefined);
-  }, [every, unit]);
-  const save = (when: When) => {
-    const wrong = everyError(when.every);
+  }, [when]);
+  const save = () => {
+    const next = typed.trim();
+    const wrong = everyError(next);
     setError(wrong);
-    if (wrong || (when.every === every && when.unit === unit)) return;
-    if (props.pending && sent.current?.every === when.every && sent.current.unit === when.unit) return;
-    sent.current = when;
-    props.onSave(when);
+    if (wrong || next === when) return;
+    if (props.pending && sent.current === next) return;
+    sent.current = next;
+    props.onSave(next);
   };
   return (
     <form
       className="when-editor"
       onSubmit={(event) => {
         event.preventDefault();
-        save({ every: Number(typed), unit });
+        save();
       }}
     >
-      <EveryInputs
+      <EveryInput
         every={typed}
-        unit={unit}
         invalid={error !== undefined}
         onEvery={(next) => {
           setTyped(next);
           setError(undefined);
         }}
-        onUnit={(next) => save({ every: Number(typed), unit: next })}
-        onBlur={() => save({ every: Number(typed), unit })}
+        onBlur={save}
       />
       {error ? <span className="field-error">{error}</span> : props.children}
     </form>

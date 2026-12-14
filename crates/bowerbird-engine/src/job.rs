@@ -452,7 +452,7 @@ pub(crate) enum CollectMode {
     /// Adds to what was kept; `choose_at` only moves earlier.
     Add,
     /// Re-judged under a new Profile: what was kept and when it chooses are replaced, since
-    /// a later `choose_after_hours` must move the choice later too.
+    /// a later `choose_after` must move the choice later too.
     Replace,
 }
 

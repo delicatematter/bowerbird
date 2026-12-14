@@ -101,13 +101,15 @@ impl Profiles {
 
 #[cfg(test)]
 mod tests {
+    use bowerbird_core::Span;
+
     use super::*;
 
     #[test]
     fn a_config_profile_replaces_the_builtin_one_of_its_id() {
         let id = ProfileId::new("1080p");
         let mut profile = builtin_profiles()[&id].clone();
-        profile.choose_after_hours = Some(6.0);
+        profile.choose_after = Some(Span::hours(6));
         let (_, config) =
             tokio::sync::watch::channel(Arc::new(BTreeMap::from([(id.clone(), profile)])));
         let profiles = Profiles::new(config);
@@ -117,7 +119,7 @@ mod tests {
         assert_eq!(matching.len(), 1);
         let (_, profile, origin) = matching[0];
         assert_eq!(*origin, ProfileOrigin::Config);
-        assert_eq!(profile.choose_after_hours, Some(6.0));
+        assert_eq!(profile.choose_after, Some(Span::hours(6)));
         assert!(listed.len() > 1, "the other built-in Profiles stay");
     }
 }

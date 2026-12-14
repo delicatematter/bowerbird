@@ -72,7 +72,7 @@ async fn a_season_of_an_anime_is_found_by_name_and_placed_by_absolute_number() {
         indexers: common::indexers(vec![("tracker", indexer.clone())]),
         profiles: common::profiles(json!({"hd": {
             "levels": [{ "resolution": "1080p" }],
-            "choose_after_hours": 0,
+            "choose_after": "0s",
         }})),
         ..world.plugins()
     };

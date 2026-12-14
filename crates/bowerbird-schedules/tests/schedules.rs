@@ -7,8 +7,9 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 
+use bowerbird_core::Span;
 use bowerbird_core::id::ScheduleId;
-use bowerbird_core::schedule::{ScheduleName, TimeUnit, When};
+use bowerbird_core::schedule::ScheduleName;
 use bowerbird_core::{ErrorKind, EventBus, date};
 use bowerbird_schedules::{
     BUILT_IN, Outcome, Run, Schedule, ScheduleRef, ScheduleRun, Schedules, work,
@@ -81,7 +82,7 @@ impl Harness {
         self.runs[index].load(Ordering::SeqCst)
     }
 
-    async fn set(&self, id: &ScheduleId, on: Option<bool>, when: Option<When>) -> Schedule {
+    async fn set(&self, id: &ScheduleId, on: Option<bool>, when: Option<Span>) -> Schedule {
         self.schedules
             .set(&ScheduleRef::Id(id.clone()), on, when, "test".into())
             .await
@@ -166,7 +167,7 @@ async fn retiming_moves_the_next_run_and_it_runs_at_its_new_time() {
     let h = harness();
     let scan = h.schedule(ScheduleName::LibraryScan).await;
     h.schedules.run_due_at(date::now_seconds()).await.unwrap();
-    let half_hour = When::new(30, TimeUnit::Minutes);
+    let half_hour = Span::minutes(30);
     let before = date::now_seconds();
     h.set(&scan.id, None, Some(half_hour)).await;
     let after = date::now_seconds();
@@ -185,7 +186,7 @@ async fn retiming_moves_the_next_run_and_it_runs_at_its_new_time() {
         "then from that run's start"
     );
 
-    let two_days = When::new(2, TimeUnit::Days);
+    let two_days = Span::days(2);
     let before = date::now_seconds();
     let retimed = h.set(&scan.id, None, Some(two_days)).await;
     let after = date::now_seconds();
@@ -199,7 +200,7 @@ async fn retiming_moves_the_next_run_and_it_runs_at_its_new_time() {
 async fn setting_what_a_schedule_has_changes_nothing() {
     let h = harness();
     let scan = h.schedule(ScheduleName::LibraryScan).await;
-    let half_hour = When::new(30, TimeUnit::Minutes);
+    let half_hour = Span::minutes(30);
     h.set(&scan.id, Some(true), Some(half_hour)).await;
     let next = h.next_run(ScheduleName::LibraryScan).await;
     let changes = || {
@@ -231,20 +232,19 @@ async fn setting_what_a_schedule_has_changes_nothing() {
         .set(
             &ScheduleRef::Id(scan.id.clone()),
             Some(false),
-            Some(When::new(1, TimeUnit::Days)),
+            Some(Span::days(1)),
             "test".into(),
         )
         .await
         .unwrap();
-    assert_eq!(change.as_deref(), Some("off · every day"));
+    assert_eq!(change.as_deref(), Some("off · every 1d"));
 }
 
 #[tokio::test]
 async fn a_schedule_due_while_down_runs_once_not_once_per_missed_slot() {
     let h = harness();
     let scan = h.schedule(ScheduleName::LibraryScan).await;
-    h.set(&scan.id, None, Some(When::new(1, TimeUnit::Hours)))
-        .await;
+    h.set(&scan.id, None, Some(Span::hours(1))).await;
     let week_later = date::now_seconds() + 7 * 86_400;
     h.schedules.run_due_at(week_later).await.unwrap();
     h.schedules.run_due_at(week_later).await.unwrap();
@@ -382,7 +382,7 @@ async fn a_run_that_did_nothing_updates_its_last_run_and_logs_no_event() {
 async fn a_bad_time_is_refused() {
     let h = harness();
     let scan = h.schedule(ScheduleName::LibraryScan).await;
-    let zero = When::new(0, TimeUnit::Minutes);
+    let zero = Span::ZERO;
     let refused = h
         .schedules
         .set(

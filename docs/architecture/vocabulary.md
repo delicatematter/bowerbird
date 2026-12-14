@@ -34,10 +34,10 @@ Columns: the term as prose uses it, the Rust type, and the `snake_case` form for
 | Specials | `Scope::specials` | `specials` | Whether season 0 joins `"all"` and `future`. |
 | Announced | `Announced` | | When a Part became known: `Before` (the Selection decides) or `Later` (future decides). |
 | Re-scope | `Rescoped`, `PartChange` | `want_rescope`, `want_rescoped`, `unskipped`, `skipped` | Setting a Want's Scope: Parts move between `skipped` and their real state. |
-| Profile | `Profile`, `ProfileId` | `profile`, `profile_id`, `warnings` | Named quality preferences on a Title: Levels best first, `choose_after_hours`, `tolerance_percent`. [choosing.md](choosing.md). |
+| Profile | `Profile`, `ProfileId` | `profile`, `profile_id`, `warnings` | Named quality preferences on a Title: Levels best first, `choose_after`, `tolerance_percent`. [choosing.md](choosing.md). |
 | Level | `Level`, `LevelResolution`, `Fit`, `Level::takes_largest` | `levels[]`, `level`, `largest` | One rung of a Profile: a resolution and a size range in GB per hour of running time, with an optional target. Shown 1-based, counted from 0 in code. |
 | On target | `Fit::on_target` | `on_target` | Within the Profile's `tolerance_percent` of its Level's target; a file on target is never replaced within its Level. |
-| Choose after hours | `CompiledProfile::choose_after_seconds` | `choose_after_hours` | How long after the first better release was published Bowerbird collects before it chooses. |
+| Choose after | `Profile::choose_after`, `CompiledProfile::choose_after_seconds` | `choose_after` | How long after the first better release was published Bowerbird collects before it chooses. |
 | Collecting (shown as Choosing) | `Job::choose_at`, `job::Collected`, `WantDetail::collecting`, `Collecting`, `CollectedRelease` | `collecting`, `choose_at`, `collected_release`, `collected`, `indexers`, `bytes_per_hour` | A Job that found something better than what is held and gathers Releases until `choose_at`. |
 | Running time | `Running`, `PartMetadata::running_minutes`, `Measured` | `running_minutes`, `running` | A Part's length in minutes, or a held file's own as its container gives it; sizes are measured per hour of it. |
 | Tolerance percent | `Profile::tolerance_percent` | `tolerance_percent` | How far from the target still counts as On target. |
@@ -209,7 +209,7 @@ Rust `Stage`, column `stage`. Fixed, in this order.
 | Mode: Active, Shadow | `bowerbird_core::Mode`, `Mode::is_shadow` | | The run mode, which is not `CollectMode`. What Shadow does is invariant 7. |
 | Indexers | `Indexers` | | One Indexer per Tracker in Config, asked at every Search. |
 | Stuck: not started, stalled | `Stuck`, `StuckKind`, `stall::Limits` | `stuck`, `not_started`, `stalled`, `since` | A running Download with no byte yet, or no new one since some. Only time the client says `downloading` counts. Pages show it with how long. |
-| Replace a stuck Download | `DownloadSettings::replace_not_started_after_days`, `replace_stalled_after_days` | `downloads.replace_not_started_after_days`, `downloads.replace_stalled_after_days` | Past its limit, a stuck Download is removed and its Release refused only once another fitting Release is found, which starts at once. |
+| Replace a stuck Download | `DownloadSettings::replace_not_started_after`, `replace_stalled_after` | `downloads.replace_not_started_after`, `downloads.replace_stalled_after` | Past its limit, a stuck Download is removed and its Release refused only once another fitting Release is found, which starts at once. |
 | Alternatives | `JobRecord::alternatives`, `Alternatives`, `JudgedAlternatives` | `alternatives` | Other fitting Releases a fetching Job knows, from its Decide and later Feeds; looked at first when its Download is stuck. |
 | After placing, seeding | `AfterPlacing`, `job::Seeding` (`placed: true`) | `downloads.after_placing`, `remove_at_ratio`, `remove_after_days`, `job.seeding_since` | What happens to a Download once its files are placed: kept to seed, or removed. |
 | Seed rule | `SeedRule`, `ListingSeedRule` | `seed_rule`, `min_ratio`, `min_hours` | A site's hit-and-run rule, which every removal waits for. |
@@ -421,7 +421,7 @@ Bringing over once what a person's Radarr and Sonarr hold. Crate `bowerbird-impo
 | Signing key | `SigningKey` | `session-signing-key` | The HMAC key every Session and Token is signed with, a Secret. |
 | Token | `Token`, `TokenId` | `token`, `token_id`, `token_list`, `token_remove`, `token_added`, `token_revoked` | An agent's sign-in, made by MCP login, as the User who allowed it. |
 | Token value | `TokenValue` | | A presented bearer JWT before it is verified. Never logged. |
-| MCP login | `McpLogin`, `Agent`, `authenticate_agent` | `auth.public_url`, `auth.token_days`, `/authorize`, `/auth/consent`, `/auth/token`, `mcp_url` | How an agent gets a Token: MCP's authorization flow, Bowerbird its own authorization server. |
+| MCP login | `McpLogin`, `Agent`, `authenticate_agent` | `auth.public_url`, `auth.token_lifetime`, `/authorize`, `/auth/consent`, `/auth/token`, `mcp_url` | How an agent gets a Token: MCP's authorization flow, Bowerbird its own authorization server. |
 
 ## Cross-cutting
 
@@ -434,9 +434,10 @@ Bringing over once what a person's Radarr and Sonarr hold. Crate `bowerbird-impo
 | Download replaced | `Event::DownloadReplaced` | `download_replaced`, `replacement` | A stuck Download removed, its Release refused, and the other Release started, in one Event. |
 | Part needs help | `Event::PartNeedsHelp` | `part_needs_help` | Logged before #1055, when too many Refusals in a row stopped a Part. No longer logged. |
 | Event log | | `event_log` | The `event` table: append-only but for Retention. |
-| Retention | `retention`, `Retention`, `Pruned`, `RetentionSettings`, `Event::HistoryPruned` | `retention.events_days`, `retention.jobs_days`, `history_pruned`, `oldest_at` | Deleting old Events and finished Jobs. [store.md](store.md). |
+| Retention | `retention`, `Retention`, `Pruned`, `RetentionSettings`, `Event::HistoryPruned` | `retention.events`, `retention.jobs`, `history_pruned`, `oldest_at` | Deleting old Events and finished Jobs. [store.md](store.md). |
 | Schedule | `Schedule`, `ScheduleId`, `ScheduleName`, `Schedules`, `BuiltIn`, `BUILT_IN`, `ScheduleRef` | `schedule`, `schedule_list`, `schedule_set`, `schedule_run`, `schedule_changed` | One of five fixed timed jobs: `feed_poll`, `missing_search`, `library_scan`, `title_refresh`, `retention`. [schedules.md](schedules.md). |
-| When | `When`, `TimeUnit` | `when`, `every`, `unit` | How often a Schedule runs: every N minutes, hours or days. |
+| When | `Schedule::when`, `schedule::read_when` | `when` | How often a Schedule runs: a Span of at least `1m`. |
+| Span | `Span`, `NotASpan` | `span` | A length of time as people write it, whole-number parts largest first: `1w2d`, `6h`, `90s`. Every setting and Config field that is a length of time is one, and its key names no unit. Not a tracing span. |
 | Schedule run | `ScheduleRun`, `ScheduleRunId`, `Outcome`, `Event::ScheduleRan`, `Nudge::Schedule` | `schedule_run`, `schedule_ran`, `running_since`, `outcome` | One run of a Schedule. |
 | Onboarding | `OnboardingState`, `Event::OnboardingSkipped`, `ONBOARDING_PATH` | `onboarding_get`, `onboarding_skip`, `onboarding_skipped`, `/start` | After Setup: add Media paths, Import, time the first scan. |
 | Logged event | `LoggedEvent` | | An Event with its log `id` and `happened_at`. |

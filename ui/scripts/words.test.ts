@@ -26,6 +26,8 @@ import {
   seasonsLabel,
   shortTimeLabel,
   sizeLabel,
+  spanError,
+  spanSeconds,
   titleState,
   upgradeWord,
   wantLine,
@@ -35,6 +37,18 @@ import {
   WARNING_KIND_LABEL,
   warningWord,
 } from "../src/words.ts";
+
+test("a Span reads as the server reads it, and the rest is refused naming the form", () => {
+  assert.equal(spanSeconds("1w2d"), 9 * 86_400);
+  assert.equal(spanSeconds("2h15s"), 7_215);
+  assert.equal(spanSeconds("1d"), spanSeconds("24h"));
+  assert.equal(spanSeconds("0s"), 0);
+  for (const wrong of ["", "7", "-1d", "1.5h", "1y", "1h1d", "1d1d", "1D", "4294967296s"]) {
+    assert.equal(spanSeconds(wrong), null, wrong);
+    assert.equal(spanError(wrong), "A length of time, like 1w2d, 6h or 90s", wrong);
+  }
+  assert.equal(spanError("90s"), undefined);
+});
 
 test("a closed Warning reads as its end, never as the failure it was", () => {
   for (const [kind, label] of Object.entries(WARNING_KIND_LABEL)) {

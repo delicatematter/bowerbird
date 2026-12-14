@@ -37,7 +37,8 @@ use futures::future::BoxFuture;
 const OLD: &[u8] = b"the 720p copy, on disk before the upgrade";
 const SAMPLE: &[u8] = include_bytes!("fixtures/synthetic/sample-1m30s-1920x1080.mkv");
 const FILM: &[u8] = include_bytes!("fixtures/synthetic/film-1h52m-1920x800.avi");
-const STALL_LIMIT: std::time::Duration = std::time::Duration::from_millis(50);
+/// A setting's shortest Span.
+const STALL_LIMIT: std::time::Duration = std::time::Duration::from_secs(1);
 
 #[derive(Debug, Clone, Copy)]
 enum Failure {
@@ -164,7 +165,7 @@ async fn lib(holder: Holder, failure: Failure) -> Lib {
         indexers,
         profiles: common::profiles(serde_json::json!({"up": {
             "levels": [{ "resolution": "1080p" }, { "resolution": "720p" }],
-            "choose_after_hours": 0,
+            "choose_after": "0s",
         }})),
         processor: Some(Arc::new(bowerbird_process::Unpack)),
         container_reader: Arc::new(bowerbird_process::HeaderReader),
@@ -180,7 +181,7 @@ async fn lib(holder: Holder, failure: Failure) -> Lib {
     };
     // The stall check reads the real clock, so the stall case waits out a short limit.
     let downloads = DownloadSettings {
-        replace_not_started_after_days: STALL_LIMIT.as_secs_f64() / 86_400.0,
+        replace_not_started_after: "1s".parse().unwrap(),
         ..DownloadSettings::default()
     };
     let engine = Engine::new(
@@ -308,7 +309,7 @@ impl Lib {
             Failure::Stall => {
                 self.client
                     .set_status(&id, DownloadState::Downloading, 0.0, Default::default());
-                let deadline = std::time::Instant::now() + 100 * STALL_LIMIT;
+                let deadline = std::time::Instant::now() + 20 * STALL_LIMIT;
                 while self.client.added().len() == 1 {
                     assert!(std::time::Instant::now() < deadline, "never given up on");
                     self.engine.tick().await.unwrap();

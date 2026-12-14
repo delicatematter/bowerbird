@@ -2166,8 +2166,8 @@ tr.arrived {
   gap: 6px;
 }
 
-.when-editor input[type="number"] {
-  width: 5.5rem;
+input.span {
+  width: 7rem;
 }
 
 .when-editor input[aria-invalid] {

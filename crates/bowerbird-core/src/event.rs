@@ -13,7 +13,8 @@ use crate::parsed_release::Quality;
 use crate::part::Part;
 use crate::plugin::ClientDownloadId;
 use crate::refusal_cause::RefusalCause;
-use crate::schedule::{ScheduleName, When};
+use crate::schedule::ScheduleName;
+use crate::span::Span;
 use crate::tag::Tag;
 use crate::title::Title;
 use crate::want::{PartChange, Want};
@@ -359,8 +360,8 @@ pub enum Event {
         id: ConfigItemId,
         reason: String,
     },
-    /// Retention deleted Events and finished Jobs older than `retention.events_days` and
-    /// `retention.jobs_days`.
+    /// Retention deleted Events and finished Jobs older than `retention.events` and
+    /// `retention.jobs`.
     HistoryPruned {
         events: u64,
         jobs: u64,
@@ -385,7 +386,8 @@ pub enum Event {
         schedule: ScheduleName,
         by: String,
         on: bool,
-        when: When,
+        #[serde(deserialize_with = "crate::schedule::read_when")]
+        when: Span,
         /// RFC 3339, UTC; absent while off.
         next_run_at: Option<String>,
     },

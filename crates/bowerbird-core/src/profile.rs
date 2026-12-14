@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 use crate::config::{ConfigKind, ValidationError};
 use crate::id::ProfileId;
 use crate::parsed_release::{Resolution, Source};
+use crate::span::Span;
 use crate::text_enum;
 
 /// What we look for: Levels best first, and how long to collect releases before choosing.
@@ -22,12 +23,12 @@ pub struct Profile {
     /// One that fits none is never taken.
     #[serde(default)]
     pub levels: Vec<Level>,
-    /// Hours to wait for better releases before choosing.
+    /// How long to wait for better releases before choosing.
     ///
-    /// Counted from the first better release. 0 takes the first release that meets a Level. If
-    /// empty, 1 hour.
+    /// Counted from the first better release. 0s takes the first release that meets a Level. If
+    /// empty, 1h.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub choose_after_hours: Option<f64>,
+    pub choose_after: Option<Span>,
     /// How far off target a file may be, in percent.
     ///
     /// Measured from `target_gb_per_hour`. A file on target is never replaced by another of the
@@ -126,18 +127,41 @@ impl Level {
 }
 
 impl Profile {
-    pub const DEFAULT_CHOOSE_AFTER_HOURS: f64 = 1.0;
+    pub const DEFAULT_CHOOSE_AFTER: Span = Span::hours(1);
     pub const DEFAULT_TOLERANCE_PERCENT: f64 = 10.0;
 
-    pub fn choose_after_hours(&self) -> f64 {
-        self.choose_after_hours
-            .unwrap_or(Self::DEFAULT_CHOOSE_AFTER_HOURS)
+    pub fn choose_after(&self) -> Span {
+        self.choose_after.unwrap_or(Self::DEFAULT_CHOOSE_AFTER)
     }
 
     pub fn tolerance_percent(&self) -> f64 {
         self.tolerance_percent
             .unwrap_or(Self::DEFAULT_TOLERANCE_PERCENT)
     }
+}
+
+/// A Profile item as builds before #1212 wrote it, `choose_after_hours: 2.5`, in the shape this
+/// one reads: `choose_after: 2h30m`. `None` for any other item, and for a value that is not
+/// a number of hours 0 or more, which Config then refuses by its key.
+pub fn rewrite_choose_after_hours(item: &serde_json::Value) -> Option<serde_json::Value> {
+    let hours = item.get("choose_after_hours")?.as_f64()?;
+    if !hours.is_finite() || hours < 0.0 {
+        return None;
+    }
+    #[allow(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "finite and 0 or more; `as` saturates"
+    )]
+    let seconds = (hours * 3600.0).round() as u64;
+    let mut item = item.clone();
+    let map = item.as_object_mut()?;
+    map.remove("choose_after_hours");
+    map.insert(
+        "choose_after".to_owned(),
+        Span::from_seconds(seconds).to_string().into(),
+    );
+    Some(item)
 }
 
 impl ConfigKind for Profile {
@@ -161,8 +185,7 @@ impl ConfigKind for Profile {
                 true
             }
         };
-        let mut sane = number("choose_after_hours".into(), self.choose_after_hours);
-        sane &= number("tolerance_percent".into(), self.tolerance_percent);
+        let mut sane = number("tolerance_percent".into(), self.tolerance_percent);
         for (index, level) in self.levels.iter().enumerate() {
             for (name, value) in [
                 ("min_gb_per_hour", level.min_gb_per_hour),
@@ -222,10 +245,26 @@ mod tests {
         assert_eq!(
             fields(
                 json!({ "levels": [{ "resolution": "any", "min_gb_per_hour": -1 }],
-                "choose_after_hours": -2 })
+                "tolerance_percent": -2 })
             ),
-            ["choose_after_hours", "levels.0.min_gb_per_hour"]
+            ["tolerance_percent", "levels.0.min_gb_per_hour"]
         );
+    }
+
+    #[test]
+    fn an_older_profiles_hours_read_as_a_span() {
+        let rewrite = |item| rewrite_choose_after_hours(&item);
+        assert_eq!(
+            rewrite(json!({"levels": [], "choose_after_hours": 2.5})),
+            Some(json!({"levels": [], "choose_after": "2h30m"}))
+        );
+        assert_eq!(
+            rewrite(json!({"choose_after_hours": 0})),
+            Some(json!({"choose_after": "0s"}))
+        );
+        assert_eq!(rewrite(json!({"choose_after": "1h"})), None);
+        assert_eq!(rewrite(json!({"choose_after_hours": -1})), None);
+        assert_eq!(rewrite(json!({"choose_after_hours": "soon"})), None);
     }
 
     #[test]

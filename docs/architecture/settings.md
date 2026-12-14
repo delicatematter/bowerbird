@@ -32,6 +32,24 @@
 **Over:** `deny_unknown_fields` refusing the start; keeping it, listing it on the Settings pages and removing it by a reset (#561), which nobody asked for (#746); a Warning; a migration per rename.
 **Because:** an upgrade that removes or renames a key must not cost a start of an instance whose state is kept. A Warning is about a stored thing; this is a file key.
 
+### A length of time is a Span; no key names its unit
+**Chose:** every setting and Config field that is a length of time is a `Span`, written as whole-number parts largest first (`1w2d`, `5d12h`, `2h15s`, `0s`; a week is 7 days, a day 24 hours), and its key drops the unit (#1212). A Span keeps its parts as written, so `7d` reads back `7d`; two Spans are equal by length. A bare number, a fraction, a negative or an unknown letter is refused, naming the form. Renamed, with no alias:
+
+| Was | Is | Default |
+|---|---|---|
+| `downloads.replace_not_started_after_days` | `downloads.replace_not_started_after` | `1d` |
+| `downloads.replace_stalled_after_days` | `downloads.replace_stalled_after` | `7d` |
+| `auth.token_days` | `auth.token_lifetime` | `90d` |
+| `wants.ask_after_days` | `wants.ask_after` | `180d` |
+| `retention.events_days` | `retention.events` | `365d` |
+| `retention.jobs_days` | `retention.jobs` | `90d` |
+| Profile `choose_after_hours` | Profile `choose_after` | `1h` |
+| Schedule `when: {every, unit}` | Schedule `when` | as before |
+
+An old settings key is dropped as unknown and its setting reads its default. A Profile file with `choose_after_hours` is rewritten at start (`2.5` to `2h30m`); a stored Schedule or `schedule_changed` Event with `{every, unit}` reads as its Span. `downloads.remove_after_days` waits on #1227, which removes it.
+**Over:** a canonical form (`7d` shown as `1w`, `90d` as `12w6d`); the unit in the key; seconds as a bare number.
+**Because:** the project's ruling: one time format everywhere, Go's duration extended with days and weeks. Keeping the parts is what lets both `7d` and `1w2d` read back as written.
+
 ### A Secret field holding no name is left out at start
 **Chose:** a start leaves out a Secret field whose value is not a Secret's name under its section, from the file or the environment, and logs its key alone, as an unknown key; the next save writes it out of the file. A Config item file holding one that is neither set nor its own is left out, named in `config_list` by field. A required one (`auth.oidc.client_secret`) stops the start, naming the key.
 **Over:** stopping the start for every one, as a known key of the wrong type does.

@@ -33,7 +33,7 @@ impl Decided {
             indexers: common::indexers(vec![("fake", FakeFeed::finding(releases))]),
             profiles: common::profiles(json!({"hd": {
                 "levels": [{ "resolution": "1080p" }],
-                "choose_after_hours": 0,
+                "choose_after": "0s",
             }})),
             ..world.plugins()
         };

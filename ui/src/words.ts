@@ -1,6 +1,6 @@
 // What a person reads: film, show, season, episode, never Title or Part.
 import type {
-  When,
+  Span,
   ClientState,
   ConfigAction,
   DatedPart,
@@ -467,9 +467,27 @@ export function timeLabel(rfc3339: string): string {
   return `${dateLabel(rfc3339)}, ${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
-/** "every 15 minutes", "every 1 day". */
-export function whenLabel(when: When): string {
-  return `every ${when.every} ${when.every === 1 ? when.unit.slice(0, -1) : when.unit}`;
+/** "every 15m", "every 1d". */
+export function whenLabel(when: Span): string {
+  return `every ${when}`;
+}
+
+const SPAN = /^(?:(\d+)w)?(?:(\d+)d)?(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?$/;
+const SPAN_UNITS = [604_800, 86_400, 3_600, 60, 1];
+
+/** A Span's seconds, as `Span` reads it: whole-number parts, largest first; null when it does not parse. */
+export function spanSeconds(text: string): number | null {
+  const match = SPAN.exec(text);
+  if (!match || text === "") return null;
+  const parts = SPAN_UNITS.map((_, index) => Number(match[index + 1] ?? 0));
+  // The server holds each part in a u32.
+  if (parts.some((part) => part > 0xffff_ffff)) return null;
+  return parts.reduce((sum, part, index) => sum + part * SPAN_UNITS[index], 0);
+}
+
+/** What a field that takes a Span says to text it refuses: the server's `Span::EXPECTS`. */
+export function spanError(text: string): string | undefined {
+  return spanSeconds(text) === null ? "A length of time, like 1w2d, 6h or 90s" : undefined;
 }
 
 /** "just now", "40 s ago", "5 min ago", "3 h ago"; older reads as `timeLabel`. */

@@ -65,7 +65,7 @@ BEGIN
     SELECT RAISE(ABORT, 'the event log is append-only');
 END;
 
--- Retention deletes old Events (`retention.events_days`, at least a day); nothing else may.
+-- Retention deletes old Events (`retention.events`, at least a day); nothing else may.
 CREATE TRIGGER IF NOT EXISTS event_no_delete BEFORE DELETE ON event
 WHEN old.happened_at > strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-1 day')
 BEGIN

@@ -14,7 +14,7 @@ use bowerbird_core::id::{IndexerId, WantId};
 use bowerbird_core::plugin::{
     ClientDownloadId, ContainerReader, DownloadFigures, DownloadFile, DownloadState, Processor,
 };
-use bowerbird_core::{PartState, Release, SeedRule, date};
+use bowerbird_core::{PartState, Release, SeedRule, Span, date};
 use bowerbird_engine::{DownloadSettings, Engine, EngineSettings, Plugins};
 use bowerbird_store::WantSettings;
 use bowerbird_store::want;
@@ -80,7 +80,7 @@ async fn fetching(world: &World, setup: Setup) -> (Engine, WantId) {
         )]),
         profiles: common::profiles(json!({"up": {
             "levels": [{ "resolution": setup.resolution }],
-            "choose_after_hours": 0,
+            "choose_after": "0s",
         }})),
         container_reader: setup.reader.unwrap_or(default.container_reader.clone()),
         processor: setup.processor,
@@ -329,8 +329,8 @@ async fn stalled(done: u64) {
     let setup = Setup {
         others: vec![release("Heron.2020.1080p.WEB-DL-OTHER", 1, None)],
         downloads: DownloadSettings {
-            replace_not_started_after_days: 0.0,
-            replace_stalled_after_days: 0.0,
+            replace_not_started_after: Span::ZERO,
+            replace_stalled_after: Span::ZERO,
             ..DownloadSettings::default()
         },
         ..Setup::new(1, Some(hours_72()))
@@ -402,7 +402,7 @@ async fn refused_then_twin(world: &World, twin_bytes: u64, choose_after: i64) ->
         ]),
         profiles: common::profiles(json!({"up": {
             "levels": [{ "resolution": "1080p" }],
-            "choose_after_hours": choose_after,
+            "choose_after": format!("{choose_after}h"),
         }})),
         ..world.plugins()
     };

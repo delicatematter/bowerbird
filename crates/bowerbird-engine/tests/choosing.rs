@@ -39,8 +39,8 @@ fn uhd() -> Value {
            "target_gb_per_hour": 20})
 }
 
-fn profile(levels: Value, choose_after_hours: f64) -> Value {
-    json!({"levels": levels, "tolerance_percent": 10, "choose_after_hours": choose_after_hours})
+fn profile(levels: Value, choose_after: &str) -> Value {
+    json!({"levels": levels, "tolerance_percent": 10, "choose_after": choose_after})
 }
 
 /// `Dune.S01E01.2160p.BluRay-{group}` of `gb` GB, published at `at`.
@@ -512,7 +512,7 @@ async fn example(
     taken: Option<&str>,
 ) {
     for way in [Way::Feed, Way::Search] {
-        let h = Harness::new(way, profile(levels.clone(), 1.0)).await;
+        let h = Harness::new(way, profile(levels.clone(), "1h")).await;
         if let Some((resolution, gb)) = held {
             h.hold(resolution, gb).await;
         }
@@ -670,8 +670,8 @@ async fn without_a_target_a_file_in_range_is_kept() {
 #[tokio::test]
 async fn a_target_cleared_while_collecting_an_upgrade_takes_nothing() {
     let profiles = json!({
-        "p": profile(json!([uhd()]), 1.0),
-        "q": profile(json!([uhd_plain()]), 1.0),
+        "p": profile(json!([uhd()]), "1h"),
+        "q": profile(json!([uhd_plain()]), "1h"),
     });
     let h = Harness::with_profiles(Way::Search, profiles).await;
     h.hold("2160p", 26).await;
@@ -707,12 +707,12 @@ async fn a_target_cleared_while_collecting_an_upgrade_takes_nothing() {
     assert_eq!(h.judged().await, (json!(1), json!(false)), "Top");
 }
 
-/// Nothing is chosen before `choose_after_hours`; what arrives meanwhile is weighed too,
+/// Nothing is chosen before `choose_after`; what arrives meanwhile is weighed too,
 /// and the choice is counted from the first better Release.
 #[tokio::test]
-async fn it_collects_until_choose_after_hours_from_the_first_better_release() {
+async fn it_collects_until_choose_after_from_the_first_better_release() {
     for way in [Way::Feed, Way::Search] {
-        let h = Harness::new(way, profile(json!([uhd()]), 1.0)).await;
+        let h = Harness::new(way, profile(json!([uhd()]), "1h")).await;
         let start = now();
         h.at(start, vec![offer("A", "2160p", 30, start)]).await;
         assert_eq!(h.taken(), Vec::<String>::new(), "{way:?}");
@@ -759,7 +759,7 @@ async fn it_collects_until_choose_after_hours_from_the_first_better_release() {
 #[tokio::test]
 async fn choose_after_zero_chooses_at_once() {
     for way in [Way::Feed, Way::Search] {
-        let h = Harness::new(way, profile(json!([uhd()]), 0.0)).await;
+        let h = Harness::new(way, profile(json!([uhd()]), "0s")).await;
         let start = now();
         h.at(start, vec![offer("A", "2160p", 30, start)]).await;
         assert_eq!(h.taken(), ["Dune.S01E01.2160p.BluRay.x265-A"], "{way:?}");
@@ -770,7 +770,7 @@ async fn choose_after_zero_chooses_at_once() {
 /// adding takes it at once.
 #[tokio::test]
 async fn a_want_added_after_the_release_chooses_at_once() {
-    let h = Harness::new(Way::Search, profile(json!([uhd()]), 1.0)).await;
+    let h = Harness::new(Way::Search, profile(json!([uhd()]), "1h")).await;
     let start = now();
     h.at(start, vec![offer("A", "2160p", 30, start - WEEK)])
         .await;
@@ -780,7 +780,7 @@ async fn a_want_added_after_the_release_chooses_at_once() {
 #[tokio::test]
 async fn a_restart_while_collecting_chooses_on_time() {
     for way in [Way::Feed, Way::Search] {
-        let mut h = Harness::new(way, profile(json!([uhd()]), 1.0)).await;
+        let mut h = Harness::new(way, profile(json!([uhd()]), "1h")).await;
         let start = now();
         h.at(start, vec![offer("A", "2160p", 30, start)]).await;
         assert_eq!(h.collected().await, 1, "{way:?}");
@@ -801,7 +801,7 @@ async fn two_levels_of_one_resolution_take_web_then_the_remux() {
          "target_gb_per_hour": 9},
     ]);
     for way in [Way::Feed, Way::Search] {
-        let h = Harness::new(way, profile(levels.clone(), 1.0)).await;
+        let h = Harness::new(way, profile(levels.clone(), "1h")).await;
         let start = now();
         h.at(start, vec![offer("WEB", "2160p", 18, start)]).await;
         h.at(start + HOUR, Vec::new()).await;
@@ -840,16 +840,16 @@ fn lean() -> Value {
     profile(
         json!([{"resolution": "2160p", "min_gb_per_hour": 10, "max_gb_per_hour": 30,
                 "target_gb_per_hour": 15}]),
-        0.5,
+        "30m",
     )
 }
 
 /// While collecting, a new Profile judges what was collected at once with its own Levels
-/// and `choose_after_hours`, and the Want shows it straight away (#370).
+/// and `choose_after`, and the Want shows it straight away (#370).
 #[tokio::test]
 async fn a_profile_change_while_collecting_judges_again_and_moves_the_choice() {
     for way in [Way::Feed, Way::Search] {
-        let profiles = json!({ "p": profile(json!([uhd()]), 1.0), "q": lean() });
+        let profiles = json!({ "p": profile(json!([uhd()]), "1h"), "q": lean() });
         let h = Harness::with_profiles(way, profiles).await;
         let start = now();
         h.at(start, vec![offer("A", "2160p", 30, start)]).await;
@@ -882,7 +882,7 @@ async fn a_profile_change_while_collecting_judges_again_and_moves_the_choice() {
 /// counts it (#827).
 #[tokio::test]
 async fn a_collecting_part_reads_choosing_as_its_want_counts_it() {
-    let h = Harness::new(Way::Search, profile(json!([uhd()]), 1.0)).await;
+    let h = Harness::new(Way::Search, profile(json!([uhd()]), "1h")).await;
     let start = now();
     h.at(start, vec![offer("A", "2160p", 30, start)]).await;
     let want_id = h.want().await.want.id;
@@ -911,7 +911,8 @@ async fn a_collecting_part_reads_choosing_as_its_want_counts_it() {
 /// took it, before the worker sends it to the client (#827).
 #[tokio::test]
 async fn a_profile_change_that_takes_a_release_answers_queued_with_its_job() {
-    let profiles = json!({ "p": profile(json!([uhd()]), 1.0), "q": profile(json!([uhd()]), 0.0) });
+    let profiles =
+        json!({ "p": profile(json!([uhd()]), "1h"), "q": profile(json!([uhd()]), "0s") });
     let h = Harness::with_profiles(Way::Search, profiles).await;
     let start = now();
     h.at(start, vec![offer("A", "2160p", 30, start)]).await;
@@ -948,7 +949,7 @@ async fn a_profile_change_that_takes_a_release_answers_queued_with_its_job() {
 /// the Want's last search stays the real one (#527).
 #[tokio::test]
 async fn judging_what_was_collected_is_not_a_search() {
-    let profiles = json!({ "p": profile(json!([uhd()]), 1.0), "q": lean() });
+    let profiles = json!({ "p": profile(json!([uhd()]), "1h"), "q": lean() });
     let h = Harness::with_profiles(Way::Search, profiles).await;
     let start = now();
     h.at(start, vec![offer("A", "2160p", 30, start)]).await;
@@ -970,7 +971,7 @@ async fn judging_what_was_collected_is_not_a_search() {
 async fn a_profile_change_while_missing_searches_at_once() {
     let hd = json!([{"resolution": "1080p", "min_gb_per_hour": 2.5, "max_gb_per_hour": 10,
                      "target_gb_per_hour": 5}]);
-    let profiles = json!({ "p": profile(json!([uhd()]), 1.0), "q": profile(hd, 1.0) });
+    let profiles = json!({ "p": profile(json!([uhd()]), "1h"), "q": profile(hd, "1h") });
     let h = Harness::with_profiles(Way::Search, profiles).await;
     let start = now();
     h.at(start, vec![offer("A", "1080p", 10, start - WEEK)])
@@ -988,7 +989,7 @@ async fn a_profile_change_while_missing_searches_at_once() {
 /// A Profile picked on the Want's page just after its episode is placed goes to the Title.
 #[tokio::test]
 async fn a_profile_picked_just_after_placing_goes_to_the_title() {
-    let profiles = json!({ "p": profile(json!([uhd()]), 0.0), "q": lean() });
+    let profiles = json!({ "p": profile(json!([uhd()]), "0s"), "q": lean() });
     let h = Harness::with_profiles(Way::Search, profiles).await;
     let start = now();
     h.at(start, vec![offer("A", "2160p", 30, start)]).await;
@@ -1011,7 +1012,7 @@ async fn a_profile_picked_just_after_placing_goes_to_the_title() {
 #[tokio::test]
 async fn the_want_page_ranks_collected_releases_as_the_job_does() {
     for way in [Way::Feed, Way::Search] {
-        let h = Harness::new(way, profile(json!([{"resolution": "any"}]), 1.0)).await;
+        let h = Harness::new(way, profile(json!([{"resolution": "any"}]), "1h")).await;
         let start = now();
         let large = offer("A", "2160p", 40, start);
         let mut seeded = offer("B", "1080p", 10, start);
@@ -1040,7 +1041,7 @@ async fn the_want_page_ranks_by_indexer_priority_as_the_job_does() {
         (Way::Feed, true),
         (Way::Search, true),
     ] {
-        let mut h = Harness::new(way, profile(levels.clone(), 1.0)).await;
+        let mut h = Harness::new(way, profile(levels.clone(), "1h")).await;
         if upgrade {
             h.hold("1080p", 10).await;
         }
@@ -1088,7 +1089,7 @@ async fn the_want_page_ranks_by_indexer_priority_as_the_job_does() {
 #[tokio::test]
 async fn the_want_page_ranks_each_indexers_copy_as_the_job_does() {
     for way in [Way::Feed, Way::Search] {
-        let mut h = Harness::new(way, profile(json!([uhd()]), 1.0)).await;
+        let mut h = Harness::new(way, profile(json!([uhd()]), "1h")).await;
         let indexer = |priority| {
             Arc::new(FakeFeed {
                 has_feed: true,
@@ -1147,7 +1148,7 @@ async fn decide_the_job_and_the_want_page_rank_alike() {
     let order = [&proper.name, &many.name, &few.name];
     let releases = vec![few.clone(), many.clone(), proper.clone()];
     for way in [Way::Feed, Way::Search] {
-        let h = Harness::new(way, profile(json!([{"resolution": "any"}]), 1.0)).await;
+        let h = Harness::new(way, profile(json!([{"resolution": "any"}]), "1h")).await;
         let start = now();
         h.at(start, releases.clone()).await;
         let [collecting] = h.want().await.collecting.try_into().unwrap();
@@ -1160,14 +1161,14 @@ async fn decide_the_job_and_the_want_page_rank_alike() {
             "the Job, {way:?}"
         );
 
-        let h = Harness::new(way, profile(json!([{"resolution": "any"}]), 0.0)).await;
+        let h = Harness::new(way, profile(json!([{"resolution": "any"}]), "0s")).await;
         h.at(now(), releases.clone()).await;
         assert_eq!(
             h.taken(),
             std::slice::from_ref(&proper.name),
             "Decide, {way:?}"
         );
-        let h = Harness::new(way, profile(json!([{"resolution": "any"}]), 0.0)).await;
+        let h = Harness::new(way, profile(json!([{"resolution": "any"}]), "0s")).await;
         h.at(now(), vec![few.clone(), many.clone()]).await;
         assert_eq!(
             h.taken(),
@@ -1182,7 +1183,7 @@ async fn decide_the_job_and_the_want_page_rank_alike() {
 #[tokio::test]
 async fn keeping_the_best_hundred_keeps_the_release_the_job_would_take() {
     for way in [Way::Feed, Way::Search] {
-        let h = Harness::new(way, profile(json!([{"resolution": "any"}]), 1.0)).await;
+        let h = Harness::new(way, profile(json!([{"resolution": "any"}]), "1h")).await;
         let start = now();
         let mut offers: Vec<Release> = (0..100)
             .map(|n| offer(&format!("G{n}"), "1080p", 10, start))
@@ -1210,9 +1211,9 @@ async fn keeping_the_best_hundred_keeps_the_release_the_job_would_take() {
 /// For a held 720p episode: `p` is met by it, `q` prefers 1080p, `r` is met by it too.
 fn held_profiles() -> Value {
     json!({
-        "p": profile(json!([{"resolution": "720p"}]), 1.0),
-        "q": profile(json!([{"resolution": "1080p"}, {"resolution": "720p"}]), 1.0),
-        "r": profile(json!([{"resolution": "720p"}, {"resolution": "sd"}]), 1.0),
+        "p": profile(json!([{"resolution": "720p"}]), "1h"),
+        "q": profile(json!([{"resolution": "1080p"}, {"resolution": "720p"}]), "1h"),
+        "r": profile(json!([{"resolution": "720p"}, {"resolution": "sd"}]), "1h"),
     })
 }
 
@@ -1283,8 +1284,8 @@ async fn title_get_says_whether_the_profile_wants_better_than_the_held_file() {
 #[tokio::test]
 async fn title_get_says_why_a_file_meets_no_level() {
     let profiles = json!({
-        "p": profile(json!([{"resolution": "720p"}]), 1.0),
-        "s": profile(json!([{"resolution": "1080p"}]), 1.0),
+        "p": profile(json!([{"resolution": "720p"}]), "1h"),
+        "s": profile(json!([{"resolution": "1080p"}]), "1h"),
     });
     let h = Harness::with_profiles(Way::Search, profiles).await;
     h.held_720p(4).await;
@@ -1387,7 +1388,7 @@ async fn a_held_titles_collecting_upgrade_is_judged_again_under_a_new_profile() 
     let mut profiles = held_profiles();
     profiles["now"] = profile(
         json!([{"resolution": "1080p"}, {"resolution": "720p"}]),
-        0.0,
+        "0s",
     );
     let h = Harness::with_profiles(Way::Search, profiles).await;
     h.held_720p(4).await;
@@ -1453,7 +1454,7 @@ async fn title_set_without_a_new_profile_says_what_changed() {
 async fn title_set_on_a_wanted_title_is_want_set() {
     let hd = json!([{"resolution": "1080p", "min_gb_per_hour": 2.5, "max_gb_per_hour": 10,
                      "target_gb_per_hour": 5}]);
-    let profiles = json!({ "p": profile(json!([uhd()]), 1.0), "q": profile(hd, 1.0) });
+    let profiles = json!({ "p": profile(json!([uhd()]), "1h"), "q": profile(hd, "1h") });
     let h = Harness::with_profiles(Way::Search, profiles).await;
     let start = now();
     h.at(start, vec![offer("A", "1080p", 10, start - WEEK)])
@@ -1499,7 +1500,7 @@ async fn without_an_indexer_nothing_is_searched_for_better() {
 #[tokio::test]
 async fn want_search_for_a_title_searches_a_held_episode_its_profile_wants_better_than() {
     let levels = json!([{"resolution": "1080p"}, {"resolution": "720p"}]);
-    let h = Harness::new(Way::Search, profile(levels, 1.0)).await;
+    let h = Harness::new(Way::Search, profile(levels, "1h")).await;
     h.held_720p(4).await;
     let plan = json!({ "title_id": h.title_id, "plan": true });
     let part_ids = h.call("want_search", plan.clone()).await.unwrap()["part_ids"].clone();
@@ -1598,7 +1599,7 @@ impl IndexerProtocol for Paused {
 #[tokio::test]
 async fn a_profile_changed_mid_search_is_judged_again_before_anything_is_taken() {
     let hd = json!([{"resolution": "1080p"}]);
-    let profiles = json!({ "p": profile(hd, 0.0), "q": profile(json!([uhd()]), 0.0) });
+    let profiles = json!({ "p": profile(hd, "0s"), "q": profile(json!([uhd()]), "0s") });
     let mut h = Harness::with_profiles(Way::Search, profiles).await;
     let paused = Paused::install(&mut h, false);
     let start = now();
@@ -1620,12 +1621,13 @@ async fn a_profile_changed_mid_search_is_judged_again_before_anything_is_taken()
 
 /// A Profile change that commits while a Feed poll judges under the old one: what the Feed
 /// brought the collecting Job is judged again under the new Profile, so the old
-/// `choose_after_hours` cannot pull the choice earlier (#674).
+/// `choose_after` cannot pull the choice earlier (#674).
 /// `Paused` blocks the poll's worker thread, so the Profile change needs the second one:
 /// with one worker this test hangs.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_profile_changed_mid_feed_poll_judges_what_the_feed_brought_again() {
-    let profiles = json!({ "p": profile(json!([uhd()]), 1.0), "q": profile(json!([uhd()]), 2.0) });
+    let profiles =
+        json!({ "p": profile(json!([uhd()]), "1h"), "q": profile(json!([uhd()]), "2h") });
     let mut h = Harness::with_profiles(Way::Feed, profiles).await;
     let paused = Paused::install(&mut h, true);
     let start = now();
@@ -1655,7 +1657,7 @@ async fn a_profile_changed_mid_feed_poll_judges_what_the_feed_brought_again() {
     assert_eq!(
         h.choose_at().await,
         Some(start + 2 * HOUR),
-        "q's choose_after_hours holds"
+        "q's choose_after holds"
     );
 }
 
@@ -1664,7 +1666,7 @@ async fn a_profile_changed_mid_feed_poll_judges_what_the_feed_brought_again() {
 /// still replaces it, and the upgrade's `release_placed` names the file it replaced (#874).
 #[tokio::test]
 async fn a_file_placed_without_its_sample_holds_the_level_that_took_it() {
-    let mut h = Harness::new(Way::Search, profile(json!([uhd()]), 1.0)).await;
+    let mut h = Harness::new(Way::Search, profile(json!([uhd()]), "1h")).await;
     h.read_containers();
     let start = now();
     h.at(start, vec![offer("A", "2160p", 21, start)]).await;
@@ -1721,7 +1723,7 @@ async fn a_file_placed_without_its_sample_holds_the_level_that_took_it() {
 async fn a_file_is_held_at_the_level_it_measured_not_the_one_claimed() {
     let levels = json!([{"resolution": "2160p", "max_gb_per_hour": 3},
                         {"resolution": "1080p", "max_gb_per_hour": 6}]);
-    let mut h = Harness::new(Way::Feed, profile(levels, 0.0)).await;
+    let mut h = Harness::new(Way::Feed, profile(levels, "0s")).await;
     h.read_containers_as(Reads {
         hours: 4,
         ..Reads::DUNE
@@ -1744,7 +1746,7 @@ async fn a_file_is_held_at_the_level_it_measured_not_the_one_claimed() {
 #[tokio::test(start_paused = true)]
 async fn a_file_below_the_level_its_release_claimed_is_refused_and_never_taken_again() {
     let levels = json!([{"resolution": "2160p"}, {"resolution": "1080p"}]);
-    let mut h = Harness::new(Way::Feed, profile(levels, 0.0)).await;
+    let mut h = Harness::new(Way::Feed, profile(levels, "0s")).await;
     h.read_containers_as(Reads {
         width: 1920,
         height: 800,
@@ -1792,7 +1794,7 @@ async fn a_file_below_the_level_its_release_claimed_is_refused_and_never_taken_a
 /// 15 GB/h held. Placed, the next like Release would replace it in turn. It is refused.
 #[tokio::test(start_paused = true)]
 async fn a_replacement_that_measures_no_better_than_the_file_held_is_refused() {
-    let mut h = Harness::new(Way::Feed, profile(json!([uhd()]), 0.0)).await;
+    let mut h = Harness::new(Way::Feed, profile(json!([uhd()]), "0s")).await;
     h.read_containers();
     let start = now();
     h.at(start, vec![offer("A", "2160p", 30, start)]).await;
@@ -1826,7 +1828,7 @@ async fn a_replacement_that_measures_no_better_than_the_file_held_is_refused() {
 /// runs, no better. It is never taken.
 #[tokio::test(start_paused = true)]
 async fn a_replacement_is_judged_over_the_running_time_of_the_file_held() {
-    let mut h = Harness::new(Way::Feed, profile(json!([uhd()]), 0.0)).await;
+    let mut h = Harness::new(Way::Feed, profile(json!([uhd()]), "0s")).await;
     h.read_containers_as(Reads {
         hours: 3,
         ..Reads::DUNE
@@ -1845,7 +1847,7 @@ async fn a_replacement_is_judged_over_the_running_time_of_the_file_held() {
 /// An unread video is held to its own size: the same 19 GB film is 9.5 GB/h, under `uhd`.
 #[tokio::test]
 async fn an_unread_file_is_held_to_its_own_size() {
-    let h = Harness::new(Way::Search, profile(json!([uhd()]), 1.0)).await;
+    let h = Harness::new(Way::Search, profile(json!([uhd()]), "1h")).await;
     let start = now();
     h.at(start, vec![offer("A", "2160p", 21, start)]).await;
     h.at(start + HOUR, Vec::new()).await;
@@ -1857,7 +1859,7 @@ async fn an_unread_file_is_held_to_its_own_size() {
 /// the Release was, the Profile wants nothing better, so the same size is not fetched again.
 #[tokio::test]
 async fn a_file_placed_on_target_is_not_fetched_again() {
-    let h = Harness::new(Way::Search, profile(json!([uhd()]), 1.0)).await;
+    let h = Harness::new(Way::Search, profile(json!([uhd()]), "1h")).await;
     let start = now();
     h.at(start, vec![offer("A", "2160p", 37, start)]).await;
     h.at(start + HOUR, Vec::new()).await;
@@ -1873,7 +1875,7 @@ async fn a_file_placed_on_target_is_not_fetched_again() {
 /// and an open Want wants better.
 #[tokio::test]
 async fn an_adopted_file_outside_every_level_meets_none() {
-    let h = Harness::new(Way::Search, profile(json!([uhd()]), 1.0)).await;
+    let h = Harness::new(Way::Search, profile(json!([uhd()]), "1h")).await;
     h.hold("2160p", 19).await;
     assert_eq!(h.judged().await, (Value::Null, json!(true)));
 }
@@ -1885,7 +1887,7 @@ async fn an_adopted_file_outside_every_level_meets_none() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_later_feed_pass_reaches_the_job_a_feed_started() {
     for mid_judgement in [false, true] {
-        let mut h = Harness::new(Way::Feed, profile(json!([uhd()]), 0.0)).await;
+        let mut h = Harness::new(Way::Feed, profile(json!([uhd()]), "0s")).await;
         let paused = Paused::install(&mut h, true);
         let start = now();
         // 15 GB/h, off target; the later one is on it.
@@ -1924,7 +1926,7 @@ async fn a_later_feed_pass_reaches_the_job_a_feed_started() {
 async fn an_upgrade_at_a_new_path_and_at_the_same_path_both_read_replaced() {
     let levels = json!([uhd(), {"resolution": "1080p", "min_gb_per_hour": 2.5,
                                 "max_gb_per_hour": 10, "target_gb_per_hour": 5}]);
-    let h = Harness::new(Way::Search, profile(levels, 1.0)).await;
+    let h = Harness::new(Way::Search, profile(levels, "1h")).await;
     let mut at = now();
     for (group, resolution, gb) in [("A", "1080p", 8), ("B", "2160p", 26), ("C", "2160p", 39)] {
         h.at(at, vec![offer(group, resolution, gb, at)]).await;

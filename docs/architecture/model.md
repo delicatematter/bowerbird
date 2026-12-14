@@ -48,7 +48,7 @@
 **Revisit if:** something must act the moment a Want becomes done, outside the callers of `fulfil`.
 
 ### "Still wanted?" is a Warning, not a state
-**Chose:** after `wants.ask_after_days` (default 180) with nothing found for Parts that are out, the worker raises one `still_wanted` Warning per Want; searching continues. `keep` restarts the clock from the answer, `cancel` cancels. A Warning is its own table and Events, answered and then deleted; it names a Title, maybe a Want, and Parts; a `scan_refused` names a Media path instead (library.md).
+**Chose:** after `wants.ask_after` (default `180d`, counted in whole days) with nothing found for Parts that are out, the worker raises one `still_wanted` Warning per Want; searching continues. `keep` restarts the clock from the answer, `cancel` cancels. A Warning is its own table and Events, answered and then deleted; it names a Title, maybe a Want, and Parts; a `scan_refused` names a Media path instead (library.md).
 **Over:** a `stuck` Want state, or a flag on the Want.
 **Because:** a Warning only asks; it has to outlive the thing it is about being looked at and be reusable (#190 raises one for files that disappeared). `needs_help` stays a fact about a Part.
 **Revisit if:** Warnings pile up unanswered and need expiry.

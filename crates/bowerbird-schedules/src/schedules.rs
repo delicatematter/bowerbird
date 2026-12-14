@@ -4,8 +4,9 @@ use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use bowerbird_core::Span;
 use bowerbird_core::id::{ScheduleId, ScheduleRunId};
-use bowerbird_core::schedule::{ScheduleName, TimeUnit, When};
+use bowerbird_core::schedule::{self, ScheduleName};
 use bowerbird_core::{ErrorKind, Event, EventBus, Nudge, OperationError, date};
 use bowerbird_store::{Store, StoreError, event_log, record};
 use rusqlite::{Connection, OptionalExtension, params};
@@ -66,7 +67,7 @@ pub struct Schedule {
     pub name: ScheduleName,
     pub description: String,
     pub on: bool,
-    pub when: When,
+    pub when: Span,
     /// RFC 3339, UTC. Absent while off.
     pub next_run_at: Option<String>,
     /// RFC 3339, UTC: when the run going on now started. Absent when none is.
@@ -139,7 +140,8 @@ struct ScheduleRecord {
     id: ScheduleId,
     name: ScheduleName,
     on: bool,
-    when: When,
+    #[serde(deserialize_with = "schedule::read_when")]
+    when: Span,
     /// Unix seconds.
     #[serde(with = "date::stored_option")]
     next_run_at: Option<i64>,
@@ -275,7 +277,7 @@ impl Schedules {
         let run_id = ScheduleRunId::generate();
         let claim = self.claim(schedule.name, now)?;
         let asked = by.is_some();
-        let next = (!asked && schedule.on).then(|| schedule.when.next_after(now));
+        let next = (!asked && schedule.on).then(|| schedule::next_after(schedule.when, now));
         let run = ScheduleRun {
             id: run_id.clone(),
             schedule_id: schedule.id.clone(),
@@ -447,17 +449,17 @@ impl Schedules {
     }
 
     /// Switches a Schedule on or off, or retimes it. Turned on or retimed, it next runs one
-    /// `when` from now. Answers what changed in words, e.g. `on · every 2 hours`: the `on`
+    /// `when` from now. Answers what changed in words, e.g. `on · every 2h`: the `on`
     /// and `when` it already has change nothing, answer `None` and log nothing.
     pub async fn set(
         &self,
         id: &ScheduleRef,
         on: Option<bool>,
-        when: Option<When>,
+        when: Option<Span>,
         by: String,
     ) -> Result<(Schedule, Option<String>), OperationError> {
         if let Some(when) = when {
-            when.check()
+            schedule::check(when)
                 .map_err(|why| OperationError::new(ErrorKind::InvalidInput, why))?;
         }
         let (mut schedule, (default, _)) = self.record(id).await?;
@@ -471,7 +473,7 @@ impl Schedules {
             change.push(if on { "on" } else { "off" }.into());
         }
         if let Some(when) = when {
-            change.push(every(when));
+            change.push(format!("every {when}"));
         }
         if change.is_empty() {
             change.push("next run set".into());
@@ -487,7 +489,7 @@ impl Schedules {
         if !schedule.on {
             schedule.next_run_at = None;
         } else if turned_on || when.is_some() || schedule.next_run_at.is_none() {
-            schedule.next_run_at = Some(schedule.when.next_after(now));
+            schedule.next_run_at = Some(schedule::next_after(schedule.when, now));
         }
         let event = Event::ScheduleChanged {
             schedule_id: schedule.id.clone(),
@@ -611,20 +613,6 @@ impl Drop for Claim {
         if let Ok(mut running) = self.schedules.inner.running.lock() {
             running.remove(&self.name);
         }
-    }
-}
-
-/// `every 2 hours`, `every day`.
-fn every(when: When) -> String {
-    if when.every == 1 {
-        let unit = match when.unit {
-            TimeUnit::Minutes => "minute",
-            TimeUnit::Hours => "hour",
-            TimeUnit::Days => "day",
-        };
-        format!("every {unit}")
-    } else {
-        format!("every {} {}", when.every, when.unit.as_str())
     }
 }
 

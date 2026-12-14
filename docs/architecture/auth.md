@@ -155,7 +155,7 @@
 ### MCP login: Bowerbird is its own authorization server
 **Chose:** the 2026-07-28 Authorization spec's required parts: protected resource metadata at `/.well-known/oauth-protected-resource/mcp`, a 401 naming it in `WWW-Authenticate`, authorization server metadata, the authorization code grant with S256 PKCE, `iss` on the redirect back, and `resource` checked when sent. The person signs in on the UI's `/authorize` page with a password or OIDC, then allows or denies the agent there. Only a Session can consent, and MCP takes only a Token.
 **Over:** a Token made on a page; refresh tokens; scopes.
-**Because:** the project's call (#521): agents log in like people, every `auth.token_days` (90). When a Token ends the client gets the 401 again and repeats the flow, so there is nothing to refresh. Every caller may call everything, so there is no scope to ask for.
+**Because:** the project's call (#521): agents log in like people, every `auth.token_lifetime` (`90d`). When a Token ends the client gets the 401 again and repeats the flow, so there is nothing to refresh. Every caller may call everything, so there is no scope to ask for.
 **Revisit if:** an agent needs less than everything.
 
 ### Agents named by Client ID Metadata Documents alone

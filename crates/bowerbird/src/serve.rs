@@ -655,7 +655,7 @@ mod tests {
              describes it)",
             "{body}"
         );
-        let (_, body) = send(&router, save(json!({"retention.jobs_days": 4}))).await;
+        let (_, body) = send(&router, save(json!({"retention.jobs": "4d"}))).await;
         assert!(body.contains(r#""isError":false"#), "{body}");
 
         let put = Request::put(format!("{}/title_list", bowerbird_rest::OPERATIONS_PATH))

@@ -127,7 +127,7 @@ async fn offered_with(of: Of, world: World, found: Vec<Release>) -> Offered {
         indexers: common::indexers(vec![("fake", feed.clone())]),
         profiles: common::profiles(serde_json::json!({"up": {
             "levels": [{ "resolution": "1080p" }, { "resolution": "720p" }],
-            "choose_after_hours": 0,
+            "choose_after": "0s",
         }})),
         ..world.plugins()
     };

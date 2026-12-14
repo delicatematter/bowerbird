@@ -36,7 +36,7 @@ async fn one_refused_value_saves_nothing_and_a_good_save_outlasts_a_restart() {
     let answer = call(
         &app,
         "settings_save",
-        json!({"values": {"retention.jobs_days": 5, "wants.ask_after_days": "soon"}, "config": [bad_indexer]}),
+        json!({"values": {"retention.jobs": "5d", "wants.ask_after": "soon"}, "config": [bad_indexer]}),
     )
     .await;
     let refused: Vec<(&str, &str)> = answer["errors"]
@@ -50,29 +50,23 @@ async fn one_refused_value_saves_nothing_and_a_good_save_outlasts_a_restart() {
             )
         })
         .collect();
-    assert!(
-        refused.contains(&("", "wants.ask_after_days")),
-        "{refused:?}"
-    );
+    assert!(refused.contains(&("", "wants.ask_after")), "{refused:?}");
     assert!(
         refused.iter().any(|(kind, _)| *kind == "tracker"),
         "{refused:?}"
     );
     let view = call(&app, "settings_get", json!({})).await;
-    assert_eq!(
-        view["values"]["retention"]["jobs_days"], 90,
-        "nothing saved"
-    );
+    assert_eq!(view["values"]["retention"]["jobs"], "90d", "nothing saved");
 
     let (good_indexer, secrets) = tracker_three();
     let answer = call(
         &app,
         "settings_save",
-        json!({"values": {"retention.jobs_days": 5}, "config": [good_indexer], "secrets": secrets}),
+        json!({"values": {"retention.jobs": "5d"}, "config": [good_indexer], "secrets": secrets}),
     )
     .await;
     assert_eq!(answer["errors"], json!([]), "{answer}");
-    assert_eq!(answer["settings"], json!(["retention.jobs_days"]));
+    assert_eq!(answer["settings"], json!(["retention.jobs"]));
     assert_eq!(answer["restarting"], false, "no serve in this process");
     let events = call(&app, "event_list", json!({})).await;
     let names: Vec<&str> = events["items"]
@@ -86,19 +80,19 @@ async fn one_refused_value_saves_nothing_and_a_good_save_outlasts_a_restart() {
     drop(app);
     let restarted = start(dir.path());
     let view = call(&restarted, "settings_get", json!({})).await;
-    assert_eq!(view["values"]["retention"]["jobs_days"], 5);
+    assert_eq!(view["values"]["retention"]["jobs"], "5d");
     assert_eq!(view["restarting"], false);
 
     let answer = call(
         &restarted,
         "settings_save",
-        json!({"reset": ["retention.jobs_days"]}),
+        json!({"reset": ["retention.jobs"]}),
     )
     .await;
     assert_eq!(answer["errors"], json!([]), "{answer}");
     let view = call(&restarted, "settings_get", json!({})).await;
     assert_eq!(
-        view["values"]["retention"]["jobs_days"], 90,
+        view["values"]["retention"]["jobs"], "90d",
         "back to its default"
     );
 }
@@ -123,8 +117,8 @@ async fn an_old_file_naming_removed_settings_starts() {
     let view = call(&app, "settings_get", json!({})).await;
     let downloads = &view["values"]["downloads"];
     assert_eq!(downloads["remove_after_days"], 3.0, "{view}");
-    assert_eq!(downloads["replace_not_started_after_days"], 1.0, "{view}");
-    assert_eq!(downloads["replace_stalled_after_days"], 7.0, "{view}");
+    assert_eq!(downloads["replace_not_started_after"], "1d", "{view}");
+    assert_eq!(downloads["replace_stalled_after"], "7d", "{view}");
 }
 
 /// Reset on a key settings.yaml set once wrote null over it from a second file and turned
@@ -207,7 +201,7 @@ async fn a_refused_value_says_what_its_field_takes() {
     let answer = call(
         &app,
         "settings_save",
-        json!({"values": {"wants.ask_after_days": -5, "retention.jobs_days": "abc", "engine.place_unchecked": "yes"}, "config": [library]}),
+        json!({"values": {"wants.ask_after": -5, "retention.jobs": "5", "engine.place_unchecked": "yes"}, "config": [library]}),
     )
     .await;
     let refused: Vec<(&str, &str)> = answer["errors"]
@@ -225,8 +219,8 @@ async fn a_refused_value_says_what_its_field_takes() {
         refused,
         [
             ("engine.place_unchecked", "on or off"),
-            ("retention.jobs_days", "a whole number, at least 0"),
-            ("wants.ask_after_days", "a whole number, at least 0"),
+            ("retention.jobs", bowerbird_core::Span::EXPECTS),
+            ("wants.ask_after", bowerbird_core::Span::EXPECTS),
             ("max_gone_percent", "a whole number from 0 to 100"),
             (
                 "media_paths.movies.storage.filesystem",
@@ -319,7 +313,7 @@ async fn a_saved_setting_restarts_serve_and_is_in_force_after() {
     assert!(!*serve.borrow());
 
     let values = json!({
-        "downloads.replace_stalled_after_days": 3.5,
+        "downloads.replace_stalled_after": "3d12h",
     });
     let answer = call(&app, "settings_save", json!({ "values": values })).await;
     assert_eq!(answer["errors"], json!([]), "{answer}");
@@ -332,8 +326,8 @@ async fn a_saved_setting_restarts_serve_and_is_in_force_after() {
     let restarted = start(dir.path());
     let view = call(&restarted, "settings_get", json!({})).await;
     assert_eq!(
-        view["values"]["downloads"]["replace_stalled_after_days"],
-        3.5
+        view["values"]["downloads"]["replace_stalled_after"],
+        "3d12h"
     );
 }
 
@@ -520,11 +514,11 @@ async fn settings_save_is_the_one_write_for_settings_config_and_secrets() {
     writes.sort_unstable();
     assert_eq!(writes, ["secret_remove", "settings_save"]);
 
-    let values = json!({"values": {"wants.ask_after_days": 9}});
+    let values = json!({"values": {"wants.ask_after": "9d"}});
     let answer = call(&app, "settings_save", values).await;
     assert_eq!(answer["errors"], json!([]), "{answer}");
     let view = call(&app, "settings_get", json!({})).await;
-    assert_eq!(view["values"]["wants"]["ask_after_days"], 9);
+    assert_eq!(view["values"]["wants"]["ask_after"], "9d");
 
     let profile =
         |item: Value| json!({"config": [{"kind": "profile", "id": "mine", "item": item}]});
@@ -575,12 +569,12 @@ async fn a_repeated_save_changes_nothing_and_logs_nothing() {
     let dir = tempfile::tempdir().expect("temp dir");
     let app = start(dir.path());
     let save = json!({
-        "values": {"retention.jobs_days": 5},
+        "values": {"retention.jobs": "5d"},
         "config": [{"kind": "profile", "id": "mine", "item": {"levels": [{"resolution": "1080p"}]}}],
         "secrets": {"spare": "x"},
     });
     let first = call(&app, "settings_save", save.clone()).await;
-    assert_eq!(first["settings"], json!(["retention.jobs_days"]), "{first}");
+    assert_eq!(first["settings"], json!(["retention.jobs"]), "{first}");
     assert_eq!(first["secrets"], json!(["spare"]), "{first}");
     assert_eq!(first["config"][0]["action"], "create", "{first}");
     let logged = event_count(&app).await;
@@ -592,7 +586,7 @@ async fn a_repeated_save_changes_nothing_and_logs_nothing() {
     assert_eq!(again["config"], json!([]), "{again}");
     assert_eq!(event_count(&app).await, logged, "no Event");
 
-    let unset = json!({"reset": ["wants.ask_after_days"]});
+    let unset = json!({"reset": ["wants.ask_after"]});
     let reset = call(&app, "settings_save", unset).await;
     assert_eq!(
         reset["settings"],
@@ -1005,4 +999,91 @@ async fn the_old_indexer_kind_is_unknown() {
         message.starts_with("unknown config kind indexer;"),
         "{answer}"
     );
+}
+
+/// #1212: a key names no unit; a length of time is a Span. `downloads.remove_after_days`
+/// waits on #1227, which removes it.
+#[tokio::test]
+async fn no_setting_or_config_key_ends_in_a_unit_of_time() {
+    fn keys(field: &Value, out: &mut Vec<String>) {
+        if let Some(key) = field["key"].as_str() {
+            out.push(key.to_owned());
+        }
+        for child in field["fields"].as_array().into_iter().flatten() {
+            keys(child, out);
+        }
+        if field["item"].is_object() {
+            keys(&field["item"], out);
+        }
+    }
+    let dir = tempfile::tempdir().expect("temp dir");
+    let app = start(dir.path());
+    let settings = call(&app, "settings_get", json!({})).await;
+    let schema = call(&app, "config_schema", json!({})).await;
+    let mut all = Vec::new();
+    for field in settings["fields"].as_array().expect("fields") {
+        keys(field, &mut all);
+    }
+    for (kind, fields) in schema["fields"].as_object().expect("fields") {
+        for field in fields.as_array().expect("a kind's fields") {
+            let mut inner = Vec::new();
+            keys(field, &mut inner);
+            all.extend(inner.into_iter().map(|key| format!("{kind}: {key}")));
+        }
+    }
+    assert!(all.iter().any(|key| key == "wants.ask_after"), "{all:?}");
+    assert!(
+        all.iter().any(|key| key == "profile: choose_after"),
+        "{all:?}"
+    );
+    let units = [
+        "_ms", "_seconds", "_secs", "_minutes", "_hours", "_days", "_weeks",
+    ];
+    let with_unit: Vec<&String> = all
+        .iter()
+        .filter(|key| *key != "downloads.remove_after_days")
+        .filter(|key| units.iter().any(|unit| key.ends_with(unit)))
+        .collect();
+    assert!(with_unit.is_empty(), "{with_unit:?}");
+}
+
+/// #1212 dropped the unit from every time key: a file naming an old one starts, logs it once
+/// as unknown, and runs with the default.
+#[tokio::test]
+async fn an_old_time_key_is_dropped_and_its_setting_reads_its_default() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let state = dir.path().join("state");
+    std::fs::create_dir_all(&state).expect("state folder");
+    let old = "downloads:\n  replace_stalled_after_days: 3\nwants:\n  ask_after_days: 9\n";
+    std::fs::write(state.join(bowerbird_settings::SETTINGS_FILE), old).expect("settings.yaml");
+    let app = start(dir.path());
+    let running = app.saved.running();
+    let unknown: Vec<&str> = running.unknown.keys().map(String::as_str).collect();
+    assert_eq!(
+        unknown,
+        [
+            "downloads.replace_stalled_after_days",
+            "wants.ask_after_days"
+        ]
+    );
+    let view = call(&app, "settings_get", json!({})).await;
+    assert_eq!(view["values"]["downloads"]["replace_stalled_after"], "7d");
+    assert_eq!(view["values"]["wants"]["ask_after"], "180d");
+}
+
+/// A Profile an older build wrote with `choose_after_hours` loads with the same wait.
+#[tokio::test]
+async fn an_old_profiles_hours_load_as_its_choose_after() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    hand_written(
+        dir.path(),
+        "profiles",
+        "old",
+        "levels:\n- resolution: 1080p\nchoose_after_hours: 2.5\n",
+    );
+    let app = start(dir.path());
+    let listed = call(&app, "config_list", json!({"kind": "profile"})).await;
+    let item = &listed["kinds"][0]["items"][0];
+    assert_eq!(item["errors"], json!([]), "{listed}");
+    assert_eq!(item["item"]["choose_after"], "2h30m", "{listed}");
 }

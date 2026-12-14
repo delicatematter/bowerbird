@@ -10,7 +10,7 @@ import { setLeaveGuard } from "./router";
 import { Help } from "./help";
 import { at, withAt } from "./tree";
 import type { Field, SaveFieldError, SecretListOutput, SettingsGetOutput, SettingsSaveOutput } from "./types";
-import { choiceWords, groupWords, sizeLabel } from "./words";
+import { choiceWords, groupWords, sizeLabel, spanSeconds } from "./words";
 
 function canonical(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(canonical);
@@ -41,7 +41,9 @@ function invalid(field: Field, value: unknown): string | undefined {
         ? typeof value === "number" && within(value)
         : field.shape === "choice"
           ? typeof value === "string" && field.choices.includes(value)
-          : true;
+          : field.shape === "span"
+            ? typeof value === "string" && spanSeconds(value) !== null
+            : true;
   return fits ? undefined : field.expects;
 }
 
@@ -320,7 +322,7 @@ function withCode(text: string): ReactNode {
   return text.split("`").map((part, index) => (index % 2 === 1 ? <code key={index}>{part}</code> : part));
 }
 
-const simple = (field: Field) => ["text", "integer", "number", "choice", "switch", "profile", "media_path"].includes(field.shape);
+const simple = (field: Field) => ["text", "integer", "number", "span", "choice", "switch", "profile", "media_path"].includes(field.shape);
 
 /** An empty choice: an unset `filesystem` is the probe's, as the Add Media path form says. */
 const unsetWord = (field: Field) => (field.key === "storage.filesystem" ? "Probe" : "unset");
@@ -427,6 +429,8 @@ export function defaults(field: Field): unknown {
     }
     case "text":
       return field.nullable ? null : "";
+    case "span":
+      return field.nullable ? null : "0s";
     case "integer":
     case "number":
       return field.nullable ? null : (field.minimum ?? 0);
@@ -482,6 +486,22 @@ function Input(props: {
     case "integer":
     case "number":
       return <NumberInput field={field} value={value} disabled={disabled} label={label} describedBy={describedBy} onChange={onChange} />;
+    case "span": {
+      const placeholder = typeof field.default === "string" ? field.default : field.nullable ? "unset" : undefined;
+      return (
+        <input
+          type="text"
+          className="span"
+          aria-label={label}
+          aria-describedby={describedBy}
+          spellCheck={false}
+          value={typeof value === "string" ? value : ""}
+          placeholder={placeholder}
+          disabled={disabled}
+          onChange={(e) => onChange(e.target.value.trim() === "" && field.nullable ? null : e.target.value.trim())}
+        />
+      );
+    }
     case "switch":
       return <Switch on={value === true} label={label} describedBy={describedBy} disabled={disabled} onChange={onChange} />;
     case "choice":
@@ -646,7 +666,7 @@ function SecretInput(props: {
   );
 }
 
-const scalar = (field: Field) => ["text", "integer", "number", "choice", "switch", "secret", "profile", "media_path"].includes(field.shape);
+const scalar = (field: Field) => ["text", "integer", "number", "span", "choice", "switch", "secret", "profile", "media_path"].includes(field.shape);
 
 function ListInput(props: {
   field: Field;

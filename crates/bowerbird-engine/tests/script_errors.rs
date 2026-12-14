@@ -106,7 +106,7 @@ impl Site {
             }),
             profiles: common::profiles(json!({"hd": {
                 "levels": [{ "resolution": "any" }],
-                "choose_after_hours": 0,
+                "choose_after": "0s",
             }})),
             ..world.plugins()
         };

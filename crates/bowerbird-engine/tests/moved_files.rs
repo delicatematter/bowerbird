@@ -110,7 +110,7 @@ impl Lib {
             indexers,
             profiles: common::profiles(json!({"hd": {
                 "levels": [{ "resolution": "1080p" }],
-                "choose_after_hours": 0,
+                "choose_after": "0s",
             }})),
             container_reader: Arc::new(bowerbird_process::HeaderReader),
             placer: Arc::new(FilePlacer),

@@ -21,7 +21,7 @@ fn engine(world: &World, feed: &Arc<FakeFeed>, client: bool) -> Engine {
         indexers: common::indexers(vec![("fake", indexer)]),
         profiles: common::profiles(json!({"hd": {
             "levels": [{"resolution": "1080p"}],
-            "choose_after_hours": 0,
+            "choose_after": "0s",
         }})),
         ..world.plugins()
     };

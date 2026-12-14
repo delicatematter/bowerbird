@@ -88,7 +88,7 @@ fn plugins(world: &World, indexers: Arc<Indexers>) -> Plugins {
         indexers,
         profiles: common::profiles(serde_json::json!({"hd": {
             "levels": [{ "resolution": "any" }],
-            "choose_after_hours": 0,
+            "choose_after": "0s",
         }})),
         ..world.plugins()
     }

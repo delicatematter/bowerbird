@@ -22,9 +22,9 @@
 **Because:** people and agents change them while it runs, as with Warnings; Config is the user's files and settings are read once. A default only seeds the store, so a saved one would change nothing.
 **Revisit if:** operators want Schedules in Git; then a Config kind, with `schedule_set` writing it.
 
-### Every N minutes, hours or days
-**Chose:** a Schedule's `when` is `{every: N, unit: minutes|hours|days}`, N a whole number from 1, and its next run is the last run's start plus that. No time of day, no weekday, no UTC offset.
-**Over:** keeping `daily` and `weekly` beside `every`; a duration string such as `6h`, which no other setting uses (they put the unit in the key, `*_hours`).
+### Every Span
+**Chose:** a Schedule's `when` is a Span of at least `1m` (`15m`, `6h`, `1d`; [settings.md](settings.md#a-length-of-time-is-a-span-no-key-names-its-unit)), and its next run is the last run's start plus that. No time of day, no weekday, no UTC offset.
+**Over:** keeping `daily` and `weekly` beside `every`; `{every: N, unit}`, which older builds stored and which still reads.
 **Because:** the project asked for one way to read every row. The cost: a daily job has no fixed hour. Running, it slips by at most a second a run (a run starts up to a second after due and the next counts from there), about six minutes a year for a daily one; a restart before it is due moves nothing. Down past it, it runs once at start and its hour moves to then. Run now runs one off-schedule without moving it; turning it on or retiming it counts from then.
 **Revisit if:** something needs a fixed hour of the day.
 

@@ -1,5 +1,5 @@
-use bowerbird_core::ValidationError;
 use bowerbird_core::config::entry_field;
+use bowerbird_core::{Span, ValidationError};
 use bowerbird_secrets::SecretName;
 use schemars::JsonSchema;
 use serde::Serialize;
@@ -12,6 +12,8 @@ bowerbird_core::text_enum! {
         Integer = "integer",
         Number = "number",
         Switch = "switch",
+        /// A length of time, like `1w2d`, `6h` or `90s`.
+        Span = "span",
         /// One of `choices`.
         Choice = "choice",
         /// A Secret's name; never its value.
@@ -89,6 +91,7 @@ impl Field {
             Shape::Integer => range("a whole number"),
             Shape::Number => range("a number"),
             Shape::Switch => "on or off".to_owned(),
+            Shape::Span => Span::EXPECTS.to_owned(),
             Shape::Choice if self.choices.is_empty() => "nothing".to_owned(),
             Shape::Choice => format!("one of {}", self.choices.join(", ")),
             Shape::Secret => "a Secret's name".to_owned(),
@@ -127,6 +130,9 @@ impl Field {
             }
             Shape::Number => value.as_f64().is_some_and(within),
             Shape::Switch => value.is_boolean(),
+            Shape::Span => value
+                .as_str()
+                .is_some_and(|text| text.parse::<Span>().is_ok()),
             Shape::Choice => value
                 .as_str()
                 .is_some_and(|text| self.choices.iter().any(|choice| choice == text)),
@@ -471,6 +477,10 @@ impl Walker<'_> {
             field.shape = Shape::MediaPath;
             return field;
         }
+        if name == Some("Span") {
+            field.shape = Shape::Span;
+            return field;
+        }
         let mut types: Vec<&str> = match schema.get("type") {
             Some(Value::String(t)) => vec![t.as_str()],
             Some(Value::Array(t)) => t.iter().filter_map(Value::as_str).collect(),
@@ -585,6 +595,7 @@ mod tests {
                 "key": {"anyOf": [{"$ref": "#/$defs/SecretName"}, {"type": "null"}]},
                 "profile": {"anyOf": [{"$ref": "#/$defs/ProfileId"}, {"type": "null"}]},
                 "media_path": {"$ref": "#/$defs/MediaPathId"},
+                "every": {"$ref": "#/$defs/Span"},
                 "hosts": {"type": "array", "items": {"type": "string"}},
                 "access": {"type": "object", "additionalProperties": {"$ref": "#/$defs/SecretName"}},
                 "limit": {"$ref": "#/$defs/Limit", "default": {"burst": 5}},
@@ -596,6 +607,7 @@ mod tests {
             "SecretName": {"type": "string"},
             "ProfileId": {"type": "string"},
             "MediaPathId": {"type": "string"},
+            "Span": {"type": "string"},
             "Limit": {"type": "object", "properties": {"burst": {"type": "integer"}}}
         });
         let definitions = definitions.as_object().unwrap();
@@ -618,6 +630,7 @@ mod tests {
         assert_eq!(by_key("s.profile").shape, Shape::Profile);
         assert!(by_key("s.profile").nullable, "Option<ProfileId>");
         assert_eq!(by_key("s.media_path").shape, Shape::MediaPath);
+        assert_eq!(by_key("s.every").shape, Shape::Span);
         assert_eq!(by_key("s.hosts").item.as_ref().unwrap().shape, Shape::Text);
         assert_eq!(by_key("s.access").shape, Shape::Map);
         let limit = by_key("s.limit");
@@ -679,5 +692,22 @@ mod tests {
             errors(json!({"name": "a", "hosts": {"h": {"weight": 10}}})),
             [pair("hosts.h.weight", "a whole number, at most 9")]
         );
+    }
+
+    #[test]
+    fn a_span_field_refuses_a_number_in_the_spans_words() {
+        let schema = schemars::schema_for!(bowerbird_core::Profile).to_value();
+        let definitions = schema["$defs"].as_object().cloned().unwrap_or_default();
+        let fields = fields_of(&schema, &definitions, "", None);
+        let errors = |item: Value| -> Vec<(String, String)> {
+            item_errors(&fields, &item)
+                .into_iter()
+                .map(|e| (e.field, e.message))
+                .collect()
+        };
+        let refused = vec![("choose_after".to_owned(), Span::EXPECTS.to_owned())];
+        assert_eq!(errors(json!({"choose_after": 2})), refused);
+        assert_eq!(errors(json!({"choose_after": "2 hours"})), refused);
+        assert_eq!(errors(json!({"choose_after": "2h"})), []);
     }
 }

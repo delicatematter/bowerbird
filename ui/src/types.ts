@@ -1153,7 +1153,7 @@ export type LoggedEvent = {
   on: boolean;
   schedule: ScheduleName;
   schedule_id: ScheduleId;
-  when: When;
+  when: Span;
 } | {
   by: string;
   name: "onboarding_skipped";
@@ -1530,12 +1530,12 @@ export type PlacementRule = {
  */
 export type Profile = {
   /**
-   * Hours to wait for better releases before choosing.
+   * How long to wait for better releases before choosing.
    * 
-   * Counted from the first better release. 0 takes the first release that meets a Level. If
-   * empty, 1 hour.
+   * Counted from the first better release. 0s takes the first release that meets a Level. If
+   * empty, 1h.
    */
-  choose_after_hours?: number | null;
+  choose_after?: Span | null;
   /**
    * A note for people, shown but never acted on.
    * 
@@ -1567,12 +1567,12 @@ export type ProfileId = string;
  */
 export type ProfileInput = {
   /**
-   * Hours to wait for better releases before choosing.
+   * How long to wait for better releases before choosing.
    * 
-   * Counted from the first better release. 0 takes the first release that meets a Level. If
-   * empty, 1 hour.
+   * Counted from the first better release. 0s takes the first release that meets a Level. If
+   * empty, 1h.
    */
-  choose_after_hours?: number | null;
+  choose_after?: Span | null;
   /**
    * A note for people, shown but never acted on.
    * 
@@ -1611,7 +1611,7 @@ export type ProfileOrigin = "builtin" | "config";
 
 export type ProfileSummary = {
   /** With the default filled in. */
-  choose_after_hours: number;
+  choose_after: Span;
   /** In words: what it takes first and when it stops replacing. */
   description: string | null;
   id: ProfileId;
@@ -1916,7 +1916,7 @@ export type Schedule = {
   running_since: string | null;
   /** The last few, newest first; the first may still be running. */
   runs: ScheduleRun[];
-  when: When;
+  when: Span;
 };
 
 /** A Schedule's id, `schedule_` and 17 letters or digits. */
@@ -2166,7 +2166,7 @@ export type SeedRule = {
 export type Selection = AllWord | Chosen;
 
 /** What a Field holds, and so which input edits it. */
-export type Shape = "text" | "integer" | "number" | "switch" | "choice" | "secret" | "profile" | "media_path" | "list" | "map" | "group" | "any";
+export type Shape = "text" | "integer" | "number" | "switch" | "span" | "choice" | "secret" | "profile" | "media_path" | "list" | "map" | "group" | "any";
 
 /** Which Metadata source serves shows. */
 export type ShowSource = "tmdb" | "skyhook";
@@ -2285,6 +2285,8 @@ export type SourceFound = {
   /** Monitored: gets its one Want. */
   wanted: number;
 };
+
+export type Span = string;
 
 export type Stage = "search" | "decide" | "fetch" | "process" | "place";
 
@@ -2439,8 +2441,6 @@ export type TestedResponse = {
   listings?: ListingReport[];
   yields: Yield;
 };
-
-export type TimeUnit = "minutes" | "hours" | "days";
 
 export type Title = {
   /**
@@ -3038,12 +3038,6 @@ export type WarningId = string;
 
 export type WarningKind = "still_wanted" | "file_gone" | "videos_beside" | "scan_refused" | "metadata_unavailable" | "parts_unlisted" | "indexer_failing" | "read_only" | "client_unavailable" | "no_media_path";
 
-/** When a Schedule runs: every this many units, counted from the last run's start. */
-export type When = {
-  every: number;
-  unit: TimeUnit;
-};
-
 /** An item a save wrote. */
 export type Written = {
   action: ConfigAction;
@@ -3415,7 +3409,7 @@ export type ScheduleRunOutput = {
 
 export type ScheduleSetOutput = {
   /**
-   * What changed, e.g. `on · every 2 hours`; null when it already had the `on` and
+   * What changed, e.g. `on · every 2h`; null when it already had the `on` and
    * `when` given: nothing is logged.
    */
   change: string | null;
@@ -3429,7 +3423,7 @@ export type ScheduleSetOutput = {
   running_since: string | null;
   /** The last few, newest first; the first may still be running. */
   runs: ScheduleRun[];
-  when: When;
+  when: Span;
 };
 
 export type ScriptCheckOutput = {
@@ -4380,8 +4374,8 @@ export type ScheduleSetInput = {
   on?: boolean | null;
   /** Its name, e.g. `missing_search`, or its id. */
   schedule_id: ScheduleRef;
-  /** `{"every": 6, "unit": "hours"}`; unit is minutes, hours or days. */
-  when?: When | null;
+  /** How often it runs, at least `1m`: like `15m`, `6h` or `1d`. */
+  when?: Span | null;
 };
 
 export type ScriptCheckInput = {
@@ -4411,7 +4405,7 @@ export type SettingsSaveInput = {
    */
   secrets?: Record<string, string>;
   /**
-   * Dotted key to its new value, e.g. `{"retention.jobs_days": 30}`. A Secret's field
+   * Dotted key to its new value, e.g. `{"retention.jobs": "30d"}`. A Secret's field
    * takes its name; its value goes in `secrets`.
    */
   values?: Record<string, unknown>;

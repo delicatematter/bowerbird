@@ -194,7 +194,7 @@ impl Lib {
             indexers,
             profiles: common::profiles(serde_json::json!({"up": {
                 "levels": [{ "resolution": "1080p" }, { "resolution": "720p" }],
-                "choose_after_hours": 0,
+                "choose_after": "0s",
             }})),
             container_reader: Arc::new(bowerbird_process::HeaderReader),
             placer: Arc::new(FilePlacer),

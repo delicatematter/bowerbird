@@ -90,7 +90,7 @@ fn cases(dir: &Path) -> Vec<(&'static str, &'static str, String)> {
             format!("levels:\n  - resolution: {TYPED}\n"),
         ),
         ("profile", "p", format!("levels: {TYPED}\n")),
-        ("profile", "p", format!("choose_after_hours: {TYPED}\n")),
+        ("profile", "p", format!("choose_after: {TYPED}\n")),
         ("profile", "p", format!("description: [{TYPED}]\n")),
         (
             "profile",

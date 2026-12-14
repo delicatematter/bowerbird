@@ -306,7 +306,7 @@ enum Judging {
     /// `choose_at` has come: chooses from what was collected.
     Choose,
     /// The Profile changed while collecting: judges what was collected under the new one
-    /// and chooses, or collects on with `choose_at` from its `choose_after_hours`.
+    /// and chooses, or collects on with `choose_at` from its `choose_after`.
     NewProfile,
 }
 
@@ -995,7 +995,7 @@ impl Engine {
     /// they are still wanted. Errors are logged; the next tick retries.
     async fn settle_wants(&self) {
         let bus = self.inner.bus.clone();
-        let after_days = self.inner.wants.ask_after_days;
+        let after_days = self.inner.wants.ask_after_days();
         let settled = self
             .inner
             .store

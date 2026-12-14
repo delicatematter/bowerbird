@@ -416,7 +416,7 @@ impl Operation for ProfileList {
     const NAME: &'static str = "profile_list";
     const DESCRIPTION: &'static str = "Every Profile a Want can use, built-in and from Config, \
         with its Levels (best first) as written and what each comes to for a two-hour film, \
-        and its choose_after_hours and tolerance_percent. A Config Profile replaces a built-in \
+        and its choose_after and tolerance_percent. A Config Profile replaces a built-in \
         one of the same id. new_want_profile_id is the one the caller's last want_add named \
         while it exists, else 4k-preferred; new_want_users names, for each Profile, the users \
         whose New Want Profile it is; titles counts the Titles (not removed) that have it.";

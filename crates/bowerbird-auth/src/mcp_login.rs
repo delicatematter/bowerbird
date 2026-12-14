@@ -308,7 +308,7 @@ impl McpLogin {
         })
     }
 
-    /// Fetched at each authorization, not cached: a login happens every `token_days`.
+    /// Fetched at each authorization, not cached: a login happens every `token_lifetime`.
     async fn fetch(&self, url: &Url) -> Result<ClientMetadata, AuthError> {
         let failed = |error: String| refused(format!("reading the client's document: {error}"));
         let mut response = self

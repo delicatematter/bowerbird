@@ -266,7 +266,7 @@ fn show() -> Show {
         indexers: Arc::new(move || indexers.clone()),
         profiles: common::profiles(serde_json::json!({"hd": {
             "levels": [{ "resolution": "any" }],
-            "choose_after_hours": 0,
+            "choose_after": "0s",
         }})),
         download_client: Some(Arc::new(Client(world.client.clone(), crash.clone()))),
         processor: Some(Arc::new(Unpacking(crash.clone()))),

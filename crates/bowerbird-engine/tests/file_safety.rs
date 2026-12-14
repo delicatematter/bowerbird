@@ -87,7 +87,7 @@ fn lib_with(
         indexers,
         profiles: common::profiles(serde_json::json!({"up": {
             "levels": [{ "resolution": "1080p" }, { "resolution": "720p" }],
-            "choose_after_hours": 0,
+            "choose_after": "0s",
         }})),
         placer: placer(world.dir.path()),
         processor: Some(Arc::new(Unpack)),

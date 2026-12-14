@@ -8,7 +8,7 @@ text_enum! {
         NotAdded = "not_added",
         /// The client reported the Download failed. Only stored Refusals say it (#1115).
         Failed = "failed",
-        /// No progress for `downloads.replace_stalled_after_days` after some bytes, and
+        /// No progress for `downloads.replace_stalled_after` after some bytes, and
         /// another Release was found.
         Stalled = "stalled",
         /// The client no longer has the Download.
@@ -29,7 +29,7 @@ text_enum! {
         Unchecked = "unchecked",
         /// The fetched torrent file's info hash is not the one its Indexer listed.
         WrongTorrent = "wrong_torrent",
-        /// No byte in `downloads.replace_not_started_after_days`, and another Release was found.
+        /// No byte in `downloads.replace_not_started_after`, and another Release was found.
         NotStarted = "not_started",
     }
 }

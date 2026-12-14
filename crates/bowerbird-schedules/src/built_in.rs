@@ -1,15 +1,15 @@
 //! The one place a Schedule's default lives. It only seeds the store the first time it sees
 //! the Schedule; `schedule_set` changes it after.
 
-use bowerbird_core::schedule::TimeUnit::{Days, Hours, Minutes};
-use bowerbird_core::schedule::{ScheduleName, When};
+use bowerbird_core::Span;
+use bowerbird_core::schedule::ScheduleName;
 
 #[derive(Debug, Clone, Copy)]
 pub struct BuiltIn {
     pub name: ScheduleName,
     pub description: &'static str,
     pub on: bool,
-    pub when: When,
+    pub when: Span,
 }
 
 pub const BUILT_IN: [BuiltIn; 5] = [
@@ -17,30 +17,30 @@ pub const BUILT_IN: [BuiltIn; 5] = [
         name: ScheduleName::FeedPoll,
         description: "Reads each Indexer's newest releases for what is wanted.",
         on: true,
-        when: When::new(15, Minutes),
+        when: Span::minutes(15),
     },
     BuiltIn {
         name: ScheduleName::MissingSearch,
         description: "Searches for everything missing, if an Indexer has no feed.",
         on: true,
-        when: When::new(1, Days),
+        when: Span::days(1),
     },
     BuiltIn {
         name: ScheduleName::LibraryScan,
         description: "Finds files added or removed outside Bowerbird.",
         on: true,
-        when: When::new(6, Hours),
+        when: Span::hours(6),
     },
     BuiltIn {
         name: ScheduleName::TitleRefresh,
         description: "Looks up wanted shows again for new episodes and dates.",
         on: true,
-        when: When::new(1, Days),
+        when: Span::days(1),
     },
     BuiltIn {
         name: ScheduleName::Retention,
         description: "Deletes old Activity and finished Jobs.",
         on: true,
-        when: When::new(1, Days),
+        when: Span::days(1),
     },
 ];

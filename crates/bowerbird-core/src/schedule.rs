@@ -1,8 +1,9 @@
-//! When a Schedule runs: every N minutes, hours or days (docs/architecture/schedules.md).
+//! When a Schedule runs: every Span, counted from the last run's start
+//! (docs/architecture/schedules.md).
 
-use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer};
 
+use crate::span::Span;
 use crate::text_enum;
 
 text_enum! {
@@ -17,51 +18,46 @@ text_enum! {
     }
 }
 
-text_enum! {
-    pub enum TimeUnit ("unit") {
-        Minutes = "minutes",
-        Hours = "hours",
-        Days = "days",
+/// The shortest `when`: no Schedule's work is worth running more often.
+pub const SHORTEST: Span = Span::minutes(1);
+
+/// Why `when` cannot be a Schedule's, if it cannot.
+pub fn check(when: Span) -> Result<(), String> {
+    if when >= SHORTEST {
+        Ok(())
+    } else {
+        Err(format!("when: at least {SHORTEST}"))
     }
 }
 
-impl TimeUnit {
-    const fn seconds(self) -> i64 {
-        match self {
-            Self::Minutes => 60,
-            Self::Hours => 3600,
-            Self::Days => 86_400,
-        }
-    }
+/// The next run after one that started at `after`, Unix seconds.
+pub fn next_after(when: Span, after: i64) -> i64 {
+    after.saturating_add(when.as_i64())
 }
 
-/// When a Schedule runs: every this many units, counted from the last run's start.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct When {
-    #[schemars(range(min = 1))]
-    pub every: u32,
-    pub unit: TimeUnit,
-}
-
-impl When {
-    pub const fn new(every: u32, unit: TimeUnit) -> Self {
-        Self { every, unit }
+/// A stored `when`: a Span, or `{"every": 6, "unit": "hours"}` as builds before #1212 wrote it.
+pub fn read_when<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Span, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(rename_all = "snake_case")]
+    enum Unit {
+        Minutes,
+        Hours,
+        Days,
     }
-
-    /// The next run after one that started at `after`, Unix seconds.
-    pub fn next_after(self, after: i64) -> i64 {
-        after.saturating_add(i64::from(self.every) * self.unit.seconds())
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Stored {
+        Span(Span),
+        Every { every: u32, unit: Unit },
     }
-
-    /// Why this cannot be used, if it cannot.
-    pub fn check(self) -> Result<(), String> {
-        if self.every >= 1 {
-            Ok(())
-        } else {
-            Err("every: a whole number, at least 1".to_owned())
-        }
-    }
+    Ok(match Stored::deserialize(deserializer)? {
+        Stored::Span(span) => span,
+        Stored::Every { every, unit } => match unit {
+            Unit::Minutes => Span::minutes(every),
+            Unit::Hours => Span::hours(every),
+            Unit::Days => Span::days(every),
+        },
+    })
 }
 
 #[cfg(test)]
@@ -72,33 +68,43 @@ mod tests {
     #[test]
     fn each_unit_lands_on_its_instant() {
         let start = date::seconds("2026-12-12T03:00:00Z").unwrap();
-        let next = |every, unit| date::timestamp(When::new(every, unit).next_after(start));
-        assert_eq!(next(15, TimeUnit::Minutes), "2026-12-12T03:15:00Z");
-        assert_eq!(next(6, TimeUnit::Hours), "2026-12-12T09:00:00Z");
-        assert_eq!(next(1, TimeUnit::Days), "2026-12-13T03:00:00Z");
-        assert_eq!(next(7, TimeUnit::Days), "2026-12-19T03:00:00Z");
+        let next = |when: &str| date::timestamp(next_after(when.parse().unwrap(), start));
+        assert_eq!(next("15m"), "2026-12-12T03:15:00Z");
+        assert_eq!(next("6h"), "2026-12-12T09:00:00Z");
+        assert_eq!(next("1d"), "2026-12-13T03:00:00Z");
+        assert_eq!(next("1w"), "2026-12-19T03:00:00Z");
     }
 
     #[test]
-    fn zero_is_refused() {
-        assert!(When::new(0, TimeUnit::Hours).check().is_err());
-        assert!(When::new(1, TimeUnit::Minutes).check().is_ok());
+    fn less_than_a_minute_is_refused() {
+        assert!(check("59s".parse().unwrap()).is_err());
+        assert!(check(Span::ZERO).is_err());
+        assert!(check(Span::minutes(1)).is_ok());
+    }
+
+    #[derive(Deserialize)]
+    struct Stored {
+        #[serde(deserialize_with = "read_when")]
+        when: Span,
     }
 
     #[test]
-    fn reads_and_writes_a_whole_number_and_a_unit() {
-        let when: When = serde_json::from_str(r#"{"every": 6, "unit": "hours"}"#).unwrap();
-        assert_eq!(when, When::new(6, TimeUnit::Hours));
-        let written = serde_json::to_string(&when).unwrap();
-        assert_eq!(serde_json::from_str::<When>(&written).unwrap(), when);
-        for wrong in [
-            r#"{"every": 6}"#,
-            r#"{"every": 0.5, "unit": "hours"}"#,
-            r#"{"every": -1, "unit": "hours"}"#,
-            r#"{"every": 6, "unit": "weeks"}"#,
-            r#"{"every": 6, "unit": "hours", "at": "03:00"}"#,
-        ] {
-            assert!(serde_json::from_str::<When>(wrong).is_err(), "{wrong}");
-        }
+    fn reads_a_span_or_the_every_and_unit_older_builds_wrote() {
+        let read = |json: &str| serde_json::from_str::<Stored>(json).map(|s| s.when.to_string());
+        assert_eq!(read(r#"{"when": "6h"}"#).unwrap(), "6h");
+        assert_eq!(
+            read(r#"{"when": {"every": 7, "unit": "hours"}}"#).unwrap(),
+            "7h"
+        );
+        assert_eq!(
+            read(r#"{"when": {"every": 15, "unit": "minutes"}}"#).unwrap(),
+            "15m"
+        );
+        assert_eq!(
+            read(r#"{"when": {"every": 1, "unit": "days"}}"#).unwrap(),
+            "1d"
+        );
+        assert!(read(r#"{"when": {"every": 1, "unit": "weeks"}}"#).is_err());
+        assert!(read(r#"{"when": 6}"#).is_err());
     }
 }

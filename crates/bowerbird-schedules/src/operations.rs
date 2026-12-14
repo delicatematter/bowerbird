@@ -1,4 +1,4 @@
-use bowerbird_core::schedule::When;
+use bowerbird_core::Span;
 use bowerbird_core::{CallContext, NoInput, Operation, OperationError, Registry, RegistryError};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -24,7 +24,7 @@ impl Operation for ScheduleList {
     const NAME: &'static str = "schedule_list";
     const DESCRIPTION: &'static str = "Every Schedule: the recurring work Bowerbird does by \
         itself (feed_poll, missing_search, library_scan, title_refresh, retention), \
-        each with whether it is on, how often it runs (every N minutes, hours or days, counted \
+        each with whether it is on, how often it runs (`when`, like `6h`, counted \
         from the last run's start), its next run, whether it runs now, and \
         its last few runs with what each did.";
     const READ_ONLY: bool = true;
@@ -53,16 +53,16 @@ pub struct ScheduleSetInput {
     /// Off, it never runs by itself; schedule_run still runs it.
     #[serde(default)]
     pub on: Option<bool>,
-    /// `{"every": 6, "unit": "hours"}`; unit is minutes, hours or days.
+    /// How often it runs, at least `1m`: like `15m`, `6h` or `1d`.
     #[serde(default)]
-    pub when: Option<When>,
+    pub when: Option<Span>,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct ScheduleSetOutput {
     #[serde(flatten)]
     pub schedule: Schedule,
-    /// What changed, e.g. `on · every 2 hours`; null when it already had the `on` and
+    /// What changed, e.g. `on · every 2h`; null when it already had the `on` and
     /// `when` given: nothing is logged.
     pub change: Option<String>,
 }

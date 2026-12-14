@@ -144,6 +144,13 @@ fn app(
     )? {
         tracing::info!("library.yaml: holds and default_media_path rewritten as placement rules");
     }
+    let profiles = bowerbird_config::rewrite_each_before_load::<bowerbird_core::Profile>(
+        &config_dir,
+        bowerbird_core::profile::rewrite_choose_after_hours,
+    )?;
+    if !profiles.is_empty() {
+        tracing::info!(?profiles, "choose_after_hours rewritten as choose_after");
+    }
     // A crate with a Config kind claims it here and hands the receiver to whatever uses it.
     let mut config =
         bowerbird_config::Config::new(config_dir, store.clone(), bus.clone(), secrets.clone());

@@ -92,7 +92,7 @@ async fn the_library_fills_when_onboarding_timed_the_first_scan() {
     assert_eq!(state["unfinished"], false, "{state}");
 
     let set = json!({"schedule_id": "library_scan", "on": true,
-        "when": {"every": 2, "unit": "hours"}});
+        "when": "2h"});
     call(registry, "schedule_set", set).await;
     let now = date::now_seconds();
     app.schedules.run_due_at(now + 7_200 - 60).await.unwrap();

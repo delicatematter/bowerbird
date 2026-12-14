@@ -129,7 +129,7 @@ async fn an_imported_ended_complete_show_reads_done_after_its_match() {
         profiles: common::profiles(serde_json::json!({
             "top": {
                 "levels": [{ "resolution": "1080p" }, { "resolution": "720p" }],
-                "choose_after_hours": 0,
+                "choose_after": "0s",
             },
         })),
         ..world.plugins()

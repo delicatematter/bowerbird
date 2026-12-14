@@ -25,7 +25,7 @@
 **Revisit if:** seeders should outrank closeness to the target.
 
 ### Something better is collected, then chosen
-**Chose:** a Job whose Decide finds something better than what is held, and whose choosing time is ahead, stays at Decide with `job.choose_at`, the first better Release's publish time plus `choose_after_hours`, and keeps every acceptable Release in `collected_release`. It searches no more; the Feed hands it what else appears for its Parts and moves `choose_at` earlier, never later. At `choose_at` the worker chooses from what was collected, and the rows go. A Job asked for one Release by name, or whose time is past, chooses at once.
+**Chose:** a Job whose Decide finds something better than what is held, and whose choosing time is ahead, stays at Decide with `job.choose_at`, the first better Release's publish time plus `choose_after`, and keeps every acceptable Release in `collected_release`. It searches no more; the Feed hands it what else appears for its Parts and moves `choose_at` earlier, never later. At `choose_at` the worker chooses from what was collected, and the rows go. A Job asked for one Release by name, or whose time is past, chooses at once.
 **Over:** keeping the choosing time in memory; searching again at `choose_at`.
 **Because:** a restart must not lose a pending choice, and a second search costs Indexer calls for what the Feed already brought. At most 100 rows per Part, the best by Decide's rank, and a sweep each tick of rows no collecting Job holds, keep the table small. Pruning and the Want page rank without the Parts rung, which only Decide can count; Decide ranks again at `choose_at` with it.
 **Revisit if:** a Feed that misses releases leaves a collecting Job with less than a search would find.
@@ -211,7 +211,7 @@
 **Revisit if:** a client reports `downloading` for a torrent it is not trying to fetch.
 
 ### No limit on refusals; a stuck Download is replaced only by one found (#1055)
-**Chose:** no cap on refusals. A Download with no byte for `downloads.replace_not_started_after_days` (1), or none new for `replace_stalled_after_days` (7), is removed only once another fitting Release is found, searching no more often than a missing Part. A stuck season pack is replaced only by Releases that cover every Part it still owes.
+**Chose:** no cap on refusals. A Download with no byte for `downloads.replace_not_started_after` (`1d`), or none new for `replace_stalled_after` (`7d`), is removed only once another fitting Release is found, searching no more often than a missing Part. A stuck season pack is replaced only by Releases that cover every Part it still owes.
 **Over:** `engine.max_failures` and `needs_help` after so many; one 60-minute give-up for both kinds of stuck.
 **Because:** the project's call: a slow torrent is still the best source until a better one exists, and giving up left Parts waiting on a person for no cause they could fix. Days, not minutes, so a torrent waiting on its one seeder is not thrown away. A fault on the client's side refuses nothing (see below).
 **Revisit if:** a stuck pack waits long on singles that cover all but one episode.

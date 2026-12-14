@@ -136,7 +136,7 @@ impl Operation for ConfigList {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SettingsSaveInput {
-    /// Dotted key to its new value, e.g. `{"retention.jobs_days": 30}`. A Secret's field
+    /// Dotted key to its new value, e.g. `{"retention.jobs": "30d"}`. A Secret's field
     /// takes its name; its value goes in `secrets`.
     #[serde(default)]
     pub values: BTreeMap<String, Value>,

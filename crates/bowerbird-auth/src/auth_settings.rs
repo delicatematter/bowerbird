@@ -1,4 +1,4 @@
-use bowerbird_core::{ValidationError, url_field};
+use bowerbird_core::{Span, ValidationError, url_field};
 use bowerbird_secrets::SecretName;
 use bowerbird_settings::SettingsSection;
 use schemars::JsonSchema;
@@ -7,8 +7,8 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct AuthSettings {
-    /// Days an agent stays signed in after MCP login.
-    pub token_days: u32,
+    /// How long an agent stays signed in after MCP login.
+    pub token_lifetime: Span,
     /// The address people open Bowerbird at.
     ///
     /// Like `https://bowerbird.example.com`. Without it, agents cannot use MCP login and `oidc`
@@ -24,7 +24,7 @@ pub struct AuthSettings {
 impl Default for AuthSettings {
     fn default() -> Self {
         Self {
-            token_days: 90,
+            token_lifetime: Span::days(90),
             public_url: None,
             oidc: None,
         }
