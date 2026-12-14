@@ -24,6 +24,7 @@ import { ONBOARDING_PATH, loadOnboarding, onboardingChanged } from "./Onboarding
 import { WarningLines } from "./Warnings";
 import { PART_STATE_LABEL, countOf, helpLabel, holdsLabel, pillClass, sizeLabel, titleState } from "../words";
 import { countedFrames } from "../frames";
+import { tagOf } from "../placement-rules";
 
 const PAGE = 60;
 const HOLDS = "title_list:holds";
@@ -74,9 +75,6 @@ function addressOf(filters: Filters): string {
   const search = query.toString();
   return search ? `/?${search}` : "/";
 }
-
-/** As the server spells a Tag: lowercase, words joined by `-`. */
-const tagOf = (typed: string) => typed.trim().toLowerCase().replace(/\s+/g, "-");
 
 /** `all`: the whole Library's count, read beside a filtered list. */
 type Window = { titles: TitleSummary[]; total: number; all?: number };

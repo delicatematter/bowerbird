@@ -129,10 +129,6 @@
   },
   {
     "file": "scripts/tooltips.json",
-    "text": "Which Titles are saved here. A Title goes to the first Media path, top to bottom, with a rule it matches. A rule matches when the Title is that Kind and has all of the rule's Tags. No rules: only Titles already here, or chosen for here when added."
-  },
-  {
-    "file": "scripts/tooltips.json",
     "text": "The filesystem this path is on, which decides how Bowerbird puts files here: sharing blocks, a reflink or a hard link where it can, which take no extra space, else a copy. If empty (Probe), Bowerbird checks the path itself, and assumes ZFS if it cannot tell."
   },
   {

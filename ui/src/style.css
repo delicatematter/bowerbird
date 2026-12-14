@@ -2174,6 +2174,60 @@ tr.arrived {
   grid-template-columns: auto minmax(0, 1fr);
 }
 
+.placement-catch-alls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 20px;
+  margin: 0 0 12px;
+  color: var(--dim);
+}
+
+.media-path-panel .panel-head .move {
+  display: inline-flex;
+  gap: 2px;
+}
+
+.move button.link {
+  width: 30px;
+  height: 30px;
+  justify-content: center;
+  border-radius: 4px;
+}
+
+.move button.link:disabled {
+  visibility: hidden;
+}
+
+.move button.link:hover {
+  background: var(--raised);
+}
+
+.field-value.rules {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+
+.rule-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.rule-form select,
+.rule-form input,
+.rule-form button[type="submit"] {
+  min-height: 30px;
+  font-size: 13px;
+}
+
+.rule-form input {
+  flex: 1 1 10rem;
+  min-width: 0;
+}
+
 button.placement {
   gap: 8px;
   color: var(--ink);
@@ -3005,6 +3059,15 @@ button.help-mark:focus-visible {
 
   .media-path-panel .panel-head h2 {
     flex: 1;
+  }
+
+  .media-path-panel .panel-head .move {
+    gap: 0;
+    margin-left: -8px;
+  }
+
+  .move button.link {
+    width: 26px;
   }
 
   .media-path-panel .panel-head [role="status"],

@@ -45,6 +45,7 @@ Columns: the term as prose uses it, the Rust type, and the `snake_case` form for
 | Never upgrade | `Title::never_upgrade` | `never_upgrade` | A Title with no Profile on purpose. |
 | Media path | `MediaPath`, `MediaPathId` | `media_paths`, `media_path_id` | A place on disk the Library spans; the Library lists them in order. |
 | Placement rule | `PlacementRule` | `placement`, `kind`, `tags` | A Kind and Tags a Title must all have for a Media path to take it. Not a Placement, and not a Rule of the Rule chain. |
+| Catch-all (of a Kind) | `catchAlls` (ui) | | The first Media path with a placement rule naming that Kind and no Tag: where a film or show no narrower rule takes goes. None: such a Title goes only where it already is or where it was picked at want_add. |
 | Media path choice | `MediaPathChooser`, `MediaPathChoice`, `MediaPathReason`, `TitleMediaPaths`, `MediaPathOffer` | `placement_explain`, `matches`, `rule`, `reason`, `media_paths` | Which Media path a Title's files go to: where they already are, else the pick, else the first with a placement rule it matches. `holds` (in `title_list`) is each rule's first Tag, else its Kind (#957). |
 | Media file | `MediaFile`, `MediaFileId`, `Header` | `media_file`, `media_file_id`, `running_seconds`, `width`, `height` | A file in a Media path that stores a Part. Its Header is its stored length and picture size. |
 | Judged size | `MediaFile::judged_bytes` | `judged_bytes` | What a Level measures a media file by: a placed file's share of its Release's size, an adopted file's own bytes. |

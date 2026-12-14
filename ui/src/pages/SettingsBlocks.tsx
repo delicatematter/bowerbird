@@ -5,6 +5,7 @@ import { call } from "../api";
 import { Confirm, useConfirm } from "../confirm";
 import { Ago, Empty, ErrorBox, Loading, useLibraryConfig, useLoad, useMediaPaths } from "../common";
 import { MediaPathForm, ruleWords, type NewMediaPath } from "../media-path-form";
+import { RULE_KINDS, catchAlls, moved, ruleOf, tagSuggestions, type RuleKind } from "../placement-rules";
 import { useLocation } from "../router";
 import { AddBox, FieldEditor, HelpMark, SecretNamesUnder, defaults, useDraft, type Access } from "../fields";
 import { at, withAt } from "../tree";
@@ -21,7 +22,7 @@ import type {
   SaveFieldError,
   SettingsGetOutput,
 } from "../types";
-import { CONFIG_KIND_LABEL, PLACEMENT_METHOD_LABEL, PLACEMENT_METHOD_WORDS, configKindOne, countOf, groupWords } from "../words";
+import { CONFIG_KIND_LABEL, PLACEMENT_METHOD_LABEL, PLACEMENT_METHOD_WORDS, configKindOne, countOf, groupWords, holdsLabel, kindWord } from "../words";
 import { Help } from "../help";
 
 export type SettingsPage = keyof typeof HOMES;
@@ -360,6 +361,8 @@ export function MediaPaths() {
   const draft = useDraft();
   const running = useScanning();
   const shown = useLocation().query.get("media_path");
+  // The panel last moved, so its arrow keeps focus after React reorders the panels.
+  const [moving, setMoving] = useState<Moving>();
   const failed = [loaded, list, schema].find((load) => load.status === "failed");
   const body = () => {
     if (failed?.status === "failed") return <ErrorBox error={failed.error} />;
@@ -392,6 +395,18 @@ export function MediaPaths() {
       const library = { ...mapping(item), media_paths: next };
       draft.setItem(LIBRARY, LIBRARY, library, file ? original : undefined);
     };
+    const order = (media_paths ?? []).map(idOf);
+    const move = (id: string, by: -1 | 1) => {
+      const library = { ...mapping(item), media_paths: moved(media_paths ?? [], order.indexOf(id), by) };
+      draft.setItem(LIBRARY, LIBRARY, library, file ? original : undefined);
+      setMoving((last) => ({ id, by, n: (last?.n ?? 0) + 1 }));
+    };
+    const rulesOf = (entry: unknown) => (Array.isArray(at(entry, "placement")) ? (at(entry, "placement") as PlacementRule[]) : []);
+    const catchAll = catchAlls(
+      media_paths
+        ? media_paths.map((entry) => ({ id: idOf(entry), placement: rulesOf(entry) }))
+        : statuses.map((status) => ({ id: status.media_path_id, placement: status.placement })),
+    );
     const whole = errors.filter((error) => error.field === "media_paths");
     return (
       <>
@@ -400,11 +415,26 @@ export function MediaPaths() {
             {error.message}
           </p>
         ))}
+        {ids.length > 0 && (
+          <p className="placement-catch-alls">
+            {RULE_KINDS.map((kind) => (
+              <span key={kind} data-kind={kind}>
+                {holdsLabel(kind)} →{" "}
+                {catchAll[kind] ? <code>{catchAll[kind]}</code> : <span className="pill pill-trouble">none</span>}
+              </span>
+            ))}
+          </p>
+        )}
         <div className="media-paths">
           {ids.map((id) => (
             <MediaPathPanel
               key={id}
               id={id}
+              up={order.indexOf(id) > 0 ? () => move(id, -1) : undefined}
+              down={order.includes(id) && order.indexOf(id) < order.length - 1 ? () => move(id, 1) : undefined}
+              moved={moving?.id === id ? moving : undefined}
+              onFocused={() => setMoving(undefined)}
+              tags={loaded.value.tags}
               status={statuses.find((status) => status.media_path_id === id)}
               field={media_paths && mediaPathField}
               value={media_paths?.find((entry) => idOf(entry) === id)}
@@ -436,8 +466,19 @@ export function MediaPaths() {
   );
 }
 
+/** A Media path's move; `n` makes each one new, so a second move the same way refocuses too. */
+type Moving = { id: string; by: -1 | 1; n: number };
+
 function MediaPathPanel(props: {
   id: string;
+  /** Moves it one place up or down the order; absent at that end. */
+  up?: () => void;
+  down?: () => void;
+  /** Its last move, to keep focus on that arrow; `onFocused` once it has. */
+  moved?: Moving;
+  onFocused: () => void;
+  /** What a rule's Tags may name. */
+  tags: string[];
   /** Absent for a Media path not saved yet. */
   status?: MediaPathStatus;
   /** A Media path's Field; absent while the Library item cannot be edited here. */
@@ -449,11 +490,23 @@ function MediaPathPanel(props: {
   scanning: boolean;
   shown: boolean;
 }) {
-  const { id, status, field, value, was, errors, onChange, scanning, shown } = props;
+  const { id, status, field, value, was, errors, onChange, scanning, shown, up, down } = props;
   const panel = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (shown) panel.current?.scrollIntoView({ block: "start" });
   }, [shown]);
+  const upButton = useRef<HTMLButtonElement>(null);
+  const downButton = useRef<HTMLButtonElement>(null);
+  const atTop = up === undefined;
+  const atBottom = down === undefined;
+  useEffect(() => {
+    if (props.moved === undefined) return;
+    // At the end it reached, that arrow is disabled: the other one takes focus.
+    const toward = props.moved.by < 0 ? upButton.current : downButton.current;
+    const other = props.moved.by < 0 ? downButton.current : upButton.current;
+    (toward && !toward.disabled ? toward : other)?.focus();
+    props.onFocused();
+  }, [props.moved]);
   const removed = was !== undefined && value === undefined;
   const added = was === undefined && value !== undefined;
   const confirm = useConfirm();
@@ -510,6 +563,16 @@ function MediaPathPanel(props: {
   return (
     <div className={`panel config-item media-path-panel${removed || added ? " changed" : ""}`} ref={panel} data-media-path={id}>
       <div className="panel-head">
+        {field && !removed && !(atTop && atBottom) && (
+          <span className="move">
+            <button ref={upButton} type="button" className="link" aria-label={`Move ${id} up`} disabled={atTop} onClick={up}>
+              ↑
+            </button>
+            <button ref={downButton} type="button" className="link" aria-label={`Move ${id} down`} disabled={atBottom} onClick={down}>
+              ↓
+            </button>
+          </span>
+        )}
         <h2>{id}</h2>
         <span className="muted">
           {status && (
@@ -584,7 +647,16 @@ function MediaPathPanel(props: {
             .map((child) => (
               <FieldEditor key={child.key} field={child} access={access} />
             ))}
-          {placementField && <Rules field={placementField} rules={rules} />}
+          {placementField && (
+            <Rules
+              id={id}
+              field={placementField}
+              rules={rules}
+              tags={props.tags}
+              errors={errors.filter((error) => error.field.startsWith(`media_paths.${id}.placement`)).map((error) => error.message)}
+              onChange={(next) => onChange(withAt(value, "placement", next))}
+            />
+          )}
           {showStorage && filesystem && <FieldEditor field={filesystem} access={access} />}
         </>
       ) : (
@@ -596,7 +668,7 @@ function MediaPathPanel(props: {
                 <code>{status.path}</code>
               </dd>
             </dl>
-            {placementField && <Rules field={placementField} rules={rules} />}
+            {placementField && <Rules id={id} field={placementField} rules={rules} tags={props.tags} />}
           </>
         )
       )}
@@ -604,28 +676,104 @@ function MediaPathPanel(props: {
   );
 }
 
-/** A Media path's placement rules, one chip each, in order. #956 edits them here. */
-function Rules({ field, rules }: { field: Field; rules: PlacementRule[] }) {
+/** A Media path's placement rules, one chip each, in order; with `onChange`, each removable and one more addable. */
+function Rules(props: {
+  id: string;
+  field: Field;
+  rules: PlacementRule[];
+  tags: string[];
+  errors?: string[];
+  onChange?: (rules: PlacementRule[]) => void;
+}) {
+  const { id, field, rules, onChange } = props;
+  const [adding, setAdding] = useState(false);
   return (
     <div className="field" data-key="placement">
       <span className="field-key">
         <code>placement</code>
         <HelpMark field={field} name="placement" />
       </span>
-      <div className="field-value">
-        {rules.length === 0 ? (
-          <span className="muted">None</span>
-        ) : (
+      <div className="field-value rules">
+        {rules.length === 0 && !adding && <span className="muted">—</span>}
+        {rules.length > 0 && (
           <ul className="tags">
             {rules.map((rule, index) => (
-              <li key={index} className="tag">
+              <li key={`${index} ${ruleWords(rule)}`} className="tag">
                 {ruleWords(rule)}
+                {onChange && (
+                  <button
+                    type="button"
+                    className="link"
+                    aria-label={`Remove the rule ${ruleWords(rule)}`}
+                    onClick={() => onChange(rules.filter((_, other) => other !== index))}
+                  >
+                    ×
+                  </button>
+                )}
               </li>
             ))}
           </ul>
         )}
+        {onChange &&
+          (adding ? (
+            <RuleForm
+              id={id}
+              tags={props.tags}
+              onAdd={(rule) => {
+                onChange([...rules, rule]);
+                setAdding(false);
+              }}
+              onCancel={() => setAdding(false)}
+            />
+          ) : (
+            <button type="button" className="link" onClick={() => setAdding(true)}>
+              + Rule
+            </button>
+          ))}
+        {props.errors?.map((error) => (
+          <span key={error} className="field-error">
+            {error}
+          </span>
+        ))}
       </div>
     </div>
+  );
+}
+
+/** A new rule: a Kind, then Tags suggested from those Titles have. Its own form, so Enter adds the rule, not saves the page. */
+function RuleForm(props: { id: string; tags: string[]; onAdd: (rule: PlacementRule) => void; onCancel: () => void }) {
+  const [kind, setKind] = useState<RuleKind>("film");
+  const [typed, setTyped] = useState("");
+  const list = `rule-tags-${props.id}`;
+  return (
+    <form
+      className="rule-form"
+      onSubmit={(event) => {
+        event.preventDefault();
+        props.onAdd(ruleOf(kind, typed));
+      }}
+      onKeyDown={(event) => {
+        if (event.key === "Escape") props.onCancel();
+      }}
+    >
+      <select aria-label="Kind" value={kind} autoFocus onChange={(event) => setKind(event.target.value as RuleKind)}>
+        {RULE_KINDS.map((option) => (
+          <option key={option} value={option}>
+            {kindWord(option)}
+          </option>
+        ))}
+      </select>
+      <input aria-label="Tags" placeholder="Tags" list={list} value={typed} onChange={(event) => setTyped(event.target.value)} />
+      <datalist id={list}>
+        {tagSuggestions(typed, props.tags).map((suggestion) => (
+          <option key={suggestion} value={suggestion} />
+        ))}
+      </datalist>
+      <button type="submit">Add</button>
+      <button type="button" className="link" onClick={props.onCancel}>
+        Cancel
+      </button>
+    </form>
   );
 }
 

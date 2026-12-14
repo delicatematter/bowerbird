@@ -36,7 +36,7 @@
   "library: max_gone_percent": "If one library scan finds more than this percent of a Media path's files missing, it stops and asks you to confirm before removing them from the library. This guards against a disk that is not mounted.",
   "library: media_paths": "The places on disk the Library spans, top first. A new Title goes to the first one with a placement rule it matches.",
   "library: path": "Where this Media path is on disk as Bowerbird sees it, starting with `/`.",
-  "library: placement": "Which Titles are saved here. A Title goes to the first Media path, top to bottom, with a rule it matches. A rule matches when the Title is that Kind and has all of the rule's Tags. No rules: only Titles already here, or chosen for here when added.",
+  "library: placement": "No rules: it takes only Titles already here or picked here.",
   "library: storage": "How files are put in this Media path.",
   "library: storage.filesystem": "The filesystem this path is on, which decides how Bowerbird puts files here: sharing blocks, a reflink or a hard link where it can, which take no extra space, else a copy. If empty (Probe), Bowerbird checks the path itself, and assumes ZFS if it cannot tell.",
   "library: tags": "The Title must have every one of these Tags. None: every film, or every show.",

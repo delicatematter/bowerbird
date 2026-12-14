@@ -50,9 +50,7 @@ pub struct MediaPath {
     /// How files are put in this Media path.
     #[serde(default)]
     pub storage: Storage,
-    /// Which Titles are saved here. A Title goes to the first Media path, top to bottom, with a
-    /// rule it matches. A rule matches when the Title is that Kind and has all of the rule's
-    /// Tags. No rules: only Titles already here, or chosen for here when added.
+    /// No rules: it takes only Titles already here or picked here.
     #[serde(default)]
     pub placement: Vec<PlacementRule>,
 }
