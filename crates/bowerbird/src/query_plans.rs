@@ -58,11 +58,12 @@ const LIBRARY: &[Walk] = &[
     walk_of("title", "SELECT title.id AS page_id FROM title"),
 ];
 
-/// The name filter reads the body, for the page and its count. `match_at` reads the Wants
-/// not matched, in the match pacer's order: `want` holds only open Wants.
+/// The page and its count read `done_at` and the name from the bodies, so they walk every
+/// Want, done ones too: one per Title asked for. `match_at` reads the Wants not matched, in
+/// the match pacer's order.
 const WANTS: &[Walk] = &[
     walk_of(
-        "title",
+        "want",
         "FROM want JOIN title ON title.id = want.title_id WHERE (?1 IS NULL OR",
     ),
     walk_of(

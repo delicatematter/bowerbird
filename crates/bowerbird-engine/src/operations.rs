@@ -417,9 +417,9 @@ pub struct MatchAttemptListOutput {
     pub adopted_waiting: u32,
     /// Of `adopted_waiting`, the ones whose name fits several Titles.
     pub adopted_needs_pick: u32,
-    /// Titles in the Library with metadata and no Want: a scan's matched since, and every
-    /// one a fulfilled Want left. Not a count of adopted Titles matched: once matched, a
-    /// scan's Title and a Want's look alike.
+    /// Titles in the Library with metadata and no Want: a scan's matched since, and one a
+    /// cancelled Want left. Not a count of adopted Titles matched: once matched, a scan's
+    /// Title and a Want's look alike.
     pub library_matched: u32,
 }
 
@@ -1258,7 +1258,7 @@ pub struct JobSummary {
     /// Its newest step result other than the bare `needs help` marker: what an ended Job
     /// ended on, and why.
     pub last_step: Option<StepResult>,
-    /// `want_id` is still a Want: one fulfilled or cancelled since is gone.
+    /// `want_id` is still a Want: one cancelled since is gone.
     pub want_open: bool,
     /// The chosen Release's Indexer.
     pub indexer_id: Option<IndexerId>,

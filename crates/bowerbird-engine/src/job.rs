@@ -68,7 +68,8 @@ text_enum! {
 pub struct Job {
     pub id: JobId,
     pub title_id: TitleId,
-    /// The Want it was started for; none for an upgrade. The Want may be gone since.
+    /// The Want it was started for; none for an upgrade of a Title with no Want. The Want
+    /// may be gone since.
     pub want_id: Option<WantId>,
     /// The Parts it searches for until Decide, then the Parts its Release holds.
     pub part_ids: Vec<PartId>,

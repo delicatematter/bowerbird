@@ -280,7 +280,7 @@ export function useLibraryConfig() {
   );
 }
 
-/** An address with nothing behind it, or a Want gone once fulfilled or cancelled. */
+/** An address with nothing behind it, or a Want gone once cancelled. */
 export function NotFound() {
   return (
     <Empty title="No page here">

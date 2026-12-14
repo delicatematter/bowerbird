@@ -14,7 +14,7 @@ use bowerbird_core::fake::{FakeContainerReader, FakeFeed, FakeMetadataSource, Fa
 use bowerbird_core::id::{IndexerId, PartId, ProfileId, TitleId, WantId};
 use bowerbird_core::plugin::{
     ClientDownloadId, ContainerReader, DownloadFile, IndexerProtocol, MetadataSource, PartMetadata,
-    Processor, ReleaseDates, TitleMetadata,
+    Processor, ReleaseDates, ShowStatus, TitleMetadata,
 };
 use bowerbird_core::{
     ErrorKind, Event, ExternalIds, Kind, OperationError, PartState, Release, Scope, TagOrigin,
@@ -184,7 +184,7 @@ impl Harness {
         want.id
     }
 
-    /// `None` once it is gone, fulfilled or cancelled.
+    /// `None` once cancelled.
     async fn want(&self, id: WantId) -> Option<Want> {
         self.store
             .call(move |c| match want::get(c, &id) {
@@ -280,7 +280,8 @@ async fn a_want_goes_from_pending_to_fulfilled() {
     h.client.complete(&ClientDownloadId::new("fake-1"), movie());
     h.engine.tick().await.unwrap();
     assert_eq!(h.part_state(want_id.clone()).await, PartState::Available);
-    assert_eq!(h.want(want_id).await, None, "fulfilled, so gone");
+    let done = h.want(want_id).await.map(|want| want.state);
+    assert_eq!(done, Some(WantState::Available), "Done, and it stays");
     let placed = h.placer.destinations();
     assert_eq!(placed.len(), 1);
     assert_eq!(
@@ -1227,28 +1228,38 @@ async fn a_show_episode_goes_from_want_to_its_season_folder() {
     assert_eq!(wants, [want.id], "the same Want, and no other");
 }
 
-/// A running show with these episodes, each aired.
-fn harbour_lights(episodes: &[(u32, u32)]) -> Arc<dyn MetadataSource> {
-    let episode = |&(season, number): &(u32, u32)| PartMetadata {
+/// A show's name, year and tmdb id; its tvdb id is the next number.
+type Show = (&'static str, u16, u64);
+const HARBOUR_LIGHTS: Show = ("Harbour Lights", 2023, 900_001);
+const NIGHT_FERRY: Show = ("Night Ferry", 2024, 900_011);
+const AIRED: Option<&str> = Some("2025-03-01");
+
+/// The source's `show` with these episodes, `None` for one with no air date.
+fn show_source(
+    (name, year, tmdb): Show,
+    status: ShowStatus,
+    episodes: &[(u32, u32, Option<&str>)],
+) -> Arc<dyn MetadataSource> {
+    let episode = |&(season, number, air): &(u32, u32, Option<&str>)| PartMetadata {
         absolute: None,
         running_minutes: None,
         season: Some(season),
         number: Some(number),
         name: None,
         release_dates: ReleaseDates {
-            air: Some("2025-03-01".into()),
+            air: air.map(str::to_owned),
             ..ReleaseDates::default()
         },
     };
     Arc::new(FakeMetadataSource {
         titles: vec![TitleMetadata {
             kind: Kind::Show,
-            status: Some(bowerbird_core::plugin::ShowStatus::Continuing),
-            name: "Harbour Lights".into(),
-            year: Some(2023),
+            status: Some(status),
+            name: name.into(),
+            year: Some(year),
             ids: ExternalIds {
-                tmdb_id: Some(900_001),
-                tvdb_id: Some(900_002),
+                tmdb_id: Some(tmdb),
+                tvdb_id: Some(tmdb + 1),
                 ..ExternalIds::default()
             },
             parts: episodes.iter().map(episode).collect(),
@@ -1286,7 +1297,11 @@ async fn a_chosen_season_fetches_its_episode_announced_later() {
             common::placement(&[("shows", h.path("films"))]),
         )
     };
-    let engine = shows(harbour_lights(&[(2, 1), (3, 1)]));
+    let engine = shows(show_source(
+        HARBOUR_LIGHTS,
+        ShowStatus::Continuing,
+        &[(2, 1, AIRED), (3, 1, AIRED)],
+    ));
     let bus = h.bus.clone();
     let want = h
         .store
@@ -1328,7 +1343,11 @@ async fn a_chosen_season_fetches_its_episode_announced_later() {
     let held = h.want(want.id.clone()).await.unwrap();
     assert_eq!(held.state, WantState::MayReturn, "season 3 may still grow");
 
-    let later = shows(harbour_lights(&[(2, 1), (3, 1), (3, 2), (4, 1)]));
+    let later = shows(show_source(
+        HARBOUR_LIGHTS,
+        ShowStatus::Continuing,
+        &[(2, 1, AIRED), (3, 1, AIRED), (3, 2, AIRED), (4, 1, AIRED)],
+    ));
     later
         .refresh_shows_since(bowerbird_core::date::now_seconds())
         .await
@@ -1363,6 +1382,188 @@ async fn a_chosen_season_fetches_its_episode_announced_later() {
         ]
     );
     assert_eq!(h.want(want.id.clone()).await.unwrap().id, want.id);
+}
+
+/// A show Want through Night Ferry's engines, each over the metadata the source gives then.
+struct ShowLife {
+    h: Harness,
+    all: BTreeMap<IndexerId, Arc<dyn IndexerProtocol>>,
+    want: Want,
+}
+
+impl ShowLife {
+    async fn new(found: &[&str], metadata: Arc<dyn MetadataSource>) -> Self {
+        let h = harness(false);
+        let indexer = FakeFeed::finding(found.iter().map(|name| release(name)).collect());
+        let protocol: Arc<dyn IndexerProtocol> = indexer;
+        let all = BTreeMap::from([(IndexerId::new("fake"), protocol)]);
+        let bus = h.bus.clone();
+        let want = h
+            .store
+            .call(move |connection| {
+                let input = NewWant {
+                    kind: Kind::Show,
+                    name: "Night Ferry".into(),
+                    year: Some(2024),
+                    ids: ExternalIds::default(),
+                    scope: Scope {
+                        future: true,
+                        ..Scope::default()
+                    },
+                    profile_id: ProfileId::new("up"),
+                };
+                want::add(connection, &bus, input, "local")
+            })
+            .await
+            .unwrap();
+        let life = Self { h, all, want };
+        life.engine(metadata).pace().await;
+        life
+    }
+
+    fn engine(&self, metadata_source: Arc<dyn MetadataSource>) -> Engine {
+        let all = self.all.clone();
+        self.h.world.engine_in(
+            self.h.settings.clone(),
+            Plugins {
+                metadata_source,
+                indexers: Arc::new(move || all.clone()),
+                ..self.h.plugins.clone()
+            },
+            common::placement(&[("shows", self.h.path("films"))]),
+        )
+    }
+
+    /// Ticks `engine` and completes every Download the client was handed, until none is left.
+    async fn place_all(&self, engine: &Engine) {
+        engine.tick().await.unwrap();
+        for (n, added) in self.h.client.added().iter().enumerate() {
+            let id = ClientDownloadId::new(format!("fake-{}", n + 1));
+            let file = format!("/downloads/{0}/{0}.mkv", added.name);
+            self.h.client.complete(
+                &id,
+                vec![DownloadFile {
+                    path: PathBuf::from(file),
+                    bytes: 1000,
+                }],
+            );
+        }
+        engine.tick().await.unwrap();
+    }
+
+    async fn state(&self) -> WantState {
+        self.h.want(self.want.id.clone()).await.unwrap().state
+    }
+
+    async fn events(&self, name: &'static str) -> i64 {
+        self.h
+            .store
+            .call(move |c| {
+                Ok(c.query_row(
+                    "SELECT count(*) FROM event WHERE name = ?1",
+                    [name],
+                    |row| row.get(0),
+                )?)
+            })
+            .await
+            .unwrap()
+    }
+
+    async fn parts(&self) -> Vec<(u32, u32, PartState)> {
+        let title_id = self.want.title.id.clone();
+        let parts = self.h.store.call(move |c| want::parts(c, &title_id));
+        let parts = parts.await.unwrap();
+        parts
+            .iter()
+            .map(|p| (p.season.unwrap(), p.number.unwrap(), p.state))
+            .collect()
+    }
+
+    async fn refresh(&self, metadata: Arc<dyn MetadataSource>) -> Engine {
+        let engine = self.engine(metadata);
+        engine
+            .refresh_shows_since(bowerbird_core::date::now_seconds())
+            .await
+            .unwrap();
+        engine.pace().await;
+        engine
+    }
+}
+
+/// #1060: a show's Want is Done only once the source says it ended, and stays the same
+/// Want; the show coming back reopens it.
+#[tokio::test(start_paused = true)]
+async fn a_show_is_done_once_it_ends_and_reopens_when_it_returns() {
+    let two = [(1, 1, AIRED), (2, 1, AIRED)];
+    let life = ShowLife::new(
+        &[
+            "Night.Ferry.S01E01.720p.WEB-DL-GROUP",
+            "Night.Ferry.S02E01.720p.WEB-DL-GROUP",
+            "Night.Ferry.S03E01.720p.WEB-DL-GROUP",
+        ],
+        show_source(NIGHT_FERRY, ShowStatus::Continuing, &two),
+    )
+    .await;
+    let engine = life.engine(show_source(NIGHT_FERRY, ShowStatus::Continuing, &two));
+    life.place_all(&engine).await;
+    assert_eq!(
+        life.parts().await,
+        [(1, 1, PartState::Available), (2, 1, PartState::Available)]
+    );
+    assert_eq!(life.state().await, WantState::MayReturn, "running");
+    assert_eq!(life.events("want_fulfilled").await, 0);
+
+    life.refresh(show_source(NIGHT_FERRY, ShowStatus::Ended, &two))
+        .await;
+    assert_eq!(life.state().await, WantState::Available, "ended");
+    assert_eq!(life.events("want_fulfilled").await, 1);
+    life.refresh(show_source(NIGHT_FERRY, ShowStatus::Ended, &two))
+        .await;
+    assert_eq!(life.events("want_fulfilled").await, 1, "logged once");
+
+    let three = [two[0], two[1], (3, 1, AIRED)];
+    let engine = life
+        .refresh(show_source(NIGHT_FERRY, ShowStatus::Continuing, &three))
+        .await;
+    assert_ne!(life.state().await, WantState::Available, "reopened");
+    life.place_all(&engine).await;
+    assert_eq!(life.parts().await[2], (3, 1, PartState::Available));
+    assert_eq!(life.state().await, WantState::MayReturn);
+    assert_eq!(
+        life.h.want(life.want.id.clone()).await.unwrap().id,
+        life.want.id,
+        "the same Want throughout"
+    );
+}
+
+/// #1045: an ended show whose source drops an episode with no file, and lists one with no
+/// date, is Done once every other episode is held; the dropped one is not searched again.
+#[tokio::test(start_paused = true)]
+async fn an_ended_show_is_done_without_a_dropped_or_undated_episode() {
+    let listed = [(2, 4, AIRED), (2, 5, AIRED)];
+    let life = ShowLife::new(
+        &["Night.Ferry.S02E04.720p.WEB-DL-GROUP"],
+        show_source(NIGHT_FERRY, ShowStatus::Continuing, &listed),
+    )
+    .await;
+    let engine = life.engine(show_source(NIGHT_FERRY, ShowStatus::Continuing, &listed));
+    life.place_all(&engine).await;
+    assert_eq!(
+        life.parts().await,
+        [(2, 4, PartState::Available), (2, 5, PartState::Missing)],
+        "nothing found for S02E05"
+    );
+
+    let ended = [(2, 4, AIRED), (2, 6, None)];
+    let engine = life
+        .refresh(show_source(NIGHT_FERRY, ShowStatus::Ended, &ended))
+        .await;
+    assert_eq!(life.state().await, WantState::Available);
+    assert_eq!(life.events("want_fulfilled").await, 1);
+    let searched = life.h.store.call(|c| want::missing(c)).await.unwrap();
+    assert!(searched.is_empty(), "S02E05 is not searched");
+    engine.tick().await.unwrap();
+    assert_eq!(life.state().await, WantState::Available);
 }
 
 /// Issue #1012: the source renames a show whose Want takes new episodes. A refresh takes the

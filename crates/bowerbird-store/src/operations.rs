@@ -449,8 +449,8 @@ pub struct WantList {
 impl Operation for WantList {
     const NAME: &'static str = "want_list";
     const DESCRIPTION: &'static str = "List the open Wants in `state` order (needs a pick, not matched, needs help, downloading, processing, searching, missing or read-only, not out yet), or only those \
-        whose name contains `name`: what is still missing or on its way. A fulfilled or \
-        cancelled Want is gone; its Title stays in the Library. `needs_pick` marks one whose name fits several Titles: pass the \
+        whose name contains `name`: what is still missing or on its way. A done Want is \
+        left out and a cancelled one is gone; its Title stays in the Library. `needs_pick` marks one whose name fits several Titles: pass the \
         chosen tmdb_id to want_match. `read_only` marks one whose Media path (`read_only_media_path`) is \
         read-only: no Job starts for it. \
         `missed` says why the last search of a missing film or episode took nothing, in words \
@@ -664,7 +664,7 @@ pub struct WantRescopeOutput {
     pub unskipped: Vec<PartChange>,
     /// Parts becoming `skipped`, with the state each had.
     pub skipped: Vec<PartChange>,
-    /// Nothing in the new Scope is missing, so the Want is gone.
+    /// Nothing in the new Scope is missing and it cannot grow, so the Want is done.
     pub fulfilled: bool,
     /// False for a plan.
     pub applied: bool,

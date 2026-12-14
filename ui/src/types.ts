@@ -656,7 +656,10 @@ export type Job = {
   state: JobState;
   title_id: TitleId;
   updated_at: string;
-  /** The Want it was started for; none for an upgrade. The Want may be gone since. */
+  /**
+   * The Want it was started for; none for an upgrade of a Title with no Want. The Want
+   * may be gone since.
+   */
   want_id: WantId | null;
 };
 
@@ -722,9 +725,12 @@ export type JobSummary = {
   title: Title;
   title_id: TitleId;
   updated_at: string;
-  /** The Want it was started for; none for an upgrade. The Want may be gone since. */
+  /**
+   * The Want it was started for; none for an upgrade of a Title with no Want. The Want
+   * may be gone since.
+   */
   want_id: WantId | null;
-  /** `want_id` is still a Want: one fulfilled or cancelled since is gone. */
+  /** `want_id` is still a Want: one cancelled since is gone. */
   want_open: boolean;
 };
 
@@ -1115,7 +1121,7 @@ export type LoggedEvent = {
   release_id: ReleaseId;
   release_name: string;
   title: Title;
-  /** The Want the Job is for; none for an upgrade. */
+  /** The Want the Job is for; none for an upgrade of a Title with no Want. */
   want_id: WantId | null;
 } | {
   client_download_id: ClientDownloadId;
@@ -1125,7 +1131,7 @@ export type LoggedEvent = {
   release_id: ReleaseId;
   release_name: string;
   title: Title;
-  /** The Want the Job is for; none for an upgrade. */
+  /** The Want the Job is for; none for an upgrade of a Title with no Want. */
   want_id: WantId | null;
 } | {
   /** The files placed, absolute, as Bowerbird sees them. */
@@ -1141,7 +1147,7 @@ export type LoggedEvent = {
    */
   replaced: ReplacedFile[] | null;
   title: Title;
-  /** The Want the Job is for; none for an upgrade. */
+  /** The Want the Job is for; none for an upgrade of a Title with no Want. */
   want_id: WantId | null;
 } | {
   cause: RefusalCause;
@@ -1152,7 +1158,7 @@ export type LoggedEvent = {
   release_id: ReleaseId;
   release_name: string;
   title: Title;
-  /** The Want the Job is for; none for an upgrade. */
+  /** The Want the Job is for; none for an upgrade of a Title with no Want. */
   want_id: WantId | null;
 } | {
   cause: RefusalCause;
@@ -1164,7 +1170,7 @@ export type LoggedEvent = {
   release_name: string;
   replacement: string;
   title: Title;
-  /** The Want the Job is for; none for an upgrade. */
+  /** The Want the Job is for; none for an upgrade of a Title with no Want. */
   want_id: WantId | null;
 } | {
   job_id: JobId;
@@ -1174,7 +1180,7 @@ export type LoggedEvent = {
   /** The Releases refused in a row, newest first. */
   release_names: string[];
   title: Title;
-  /** The Want the Job is for; none for an upgrade. */
+  /** The Want the Job is for; none for an upgrade of a Title with no Want. */
   want_id: WantId | null;
 } | {
   /** The Caller, as `Caller` displays. */
@@ -2820,7 +2826,7 @@ export type ValidationError = {
 /** One `reject` drops the Release. */
 export type Verdict = "accept" | "reject";
 
-/** Its Profile is its Title's `profile_id`, which stays with the Title once the Want is gone. */
+/** Its Profile is its Title's `profile_id`, which stays with the Title if the Want is cancelled. */
 export type Want = {
   /** RFC 3339, UTC. */
   added_at: string;
@@ -2909,7 +2915,7 @@ export type WantProgress = {
 export type WantSort = "state" | "out";
 
 /** Where a Want stands, in one word: the first of these that holds, in this order. */
-export type WantState = "no_indexer" | "no_place" | "stalled" | "not_started" | "downloading" | "processing" | "searching" | "missing" | "needs_pick" | "not_matched" | "needs_help" | "client_down" | "off_profile" | "queued" | "read_only" | "choosing" | "wants_better" | "unreleased" | "may_return" | "available" | "cancelled";
+export type WantState = "no_indexer" | "no_place" | "stalled" | "not_started" | "downloading" | "processing" | "searching" | "missing" | "needs_pick" | "not_matched" | "needs_help" | "client_down" | "queued" | "read_only" | "choosing" | "unreleased" | "may_return" | "available" | "cancelled";
 
 /**
  * Something a person should look at and decide on. Not a state of a Want: it stays open
@@ -3243,9 +3249,9 @@ export type MatchAttemptListOutput = {
   adopted_waiting: number;
   items: MatchAttempt[];
   /**
-   * Titles in the Library with metadata and no Want: a scan's matched since, and every
-   * one a fulfilled Want left. Not a count of adopted Titles matched: once matched, a
-   * scan's Title and a Want's look alike.
+   * Titles in the Library with metadata and no Want: a scan's matched since, and one a
+   * cancelled Want left. Not a count of adopted Titles matched: once matched, a scan's
+   * Title and a Want's look alike.
    */
   library_matched: number;
   /** The `offset` of the next page; null on the last. */
@@ -3872,7 +3878,7 @@ export type WantRescopeOutput = {
    * for a plan and for the Scope it had: nothing is logged.
    */
   change: string | null;
-  /** Nothing in the new Scope is missing, so the Want is gone. */
+  /** Nothing in the new Scope is missing and it cannot grow, so the Want is done. */
   fulfilled: boolean;
   /** Parts becoming `skipped`, with the state each had. */
   skipped: PartChange[];

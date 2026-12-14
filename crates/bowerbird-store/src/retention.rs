@@ -14,7 +14,7 @@ pub const BATCH: u32 = 500;
 
 /// Deletes up to `limit` Events logged before `before` (Unix seconds); returns how many.
 /// Keeps the newest Event, so the log's last id still answers a Live stream, and every
-/// Event a Sink has not passed, or that names an open Want or Warning or a Refusal's Job.
+/// Event a Sink has not passed, or that names a Want not done, a Warning or a Refusal's Job.
 pub fn prune_events(connection: &Connection, before: i64, limit: u32) -> Result<u64, StoreError> {
     let deleted = connection.execute(
         "DELETE FROM event WHERE seq IN (
@@ -27,7 +27,7 @@ pub fn prune_events(connection: &Connection, before: i64, limit: u32) -> Result<
                                   1e18)
                AND coalesce(json_extract(payload, '$.want.id'),
                             json_extract(payload, '$.want_id'), '')
-                   NOT IN (SELECT id FROM want)
+                   NOT IN (SELECT id FROM want WHERE json_extract(body, '$.done_at') IS NULL)
                AND coalesce(json_extract(payload, '$.warning.id'), '')
                    NOT IN (SELECT id FROM warning)
                AND coalesce(json_extract(payload, '$.job_id'), '')
@@ -44,7 +44,7 @@ const UNNEEDED_JOB: &str = "
     AND json_extract(job.body, '$.seeding_since') IS NULL
     AND coalesce(json_array_length(job.body, '$.seeding_out'), 0) = 0
     AND json_extract(job.body, '$.updated_at') < strftime('%Y-%m-%dT%H:%M:%SZ', ?1, 'unixepoch')
-    AND job.title_id NOT IN (SELECT title_id FROM want)
+    AND job.title_id NOT IN (SELECT title_id FROM want WHERE json_extract(body, '$.done_at') IS NULL)
     AND job.title_id NOT IN (SELECT title_id FROM warning WHERE title_id IS NOT NULL)
     -- A Refusal references its Job.
     AND job.id NOT IN (SELECT job_id FROM refusal)
@@ -286,6 +286,56 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(kept, ["want_open", "at the cutoff", "newest"]);
+    }
+
+    /// #1060: a done Want stays, so only one not done keeps its Title's history.
+    #[tokio::test]
+    async fn a_done_wants_old_events_and_jobs_go_and_an_open_ones_stay() {
+        let dir = tempfile::tempdir().unwrap();
+        let cutoff = date::now_seconds() - 90 * DAY;
+        let old = cutoff - DAY;
+        let (events, jobs) = store(&dir)
+            .call(move |c| {
+                for (want, title_id, body) in [
+                    ("want_open", "title_open", "{}"),
+                    (
+                        "want_done",
+                        "title_done",
+                        r#"{"done_at":"2026-01-01T00:00:00Z"}"#,
+                    ),
+                ] {
+                    title(c, title_id);
+                    c.execute(
+                        "INSERT INTO want (id, title_id, body) VALUES (?1, ?2, ?3)",
+                        [want, title_id, body],
+                    )?;
+                    event_at(c, old, &[("want_id", want)]);
+                    job(
+                        c,
+                        &format!("{want}_a"),
+                        title_id,
+                        &[want],
+                        "failed",
+                        old - DAY,
+                    );
+                    job(c, &format!("{want}_b"), title_id, &[want], "failed", old);
+                }
+                event_at(c, cutoff, &[]);
+                prune_events(c, cutoff, BATCH)?;
+                prune_jobs(c, cutoff, BATCH)?;
+                Ok((
+                    ids(
+                        c,
+                        "SELECT json_extract(payload, '$.want_id') FROM event
+                         WHERE json_extract(payload, '$.want_id') IS NOT NULL",
+                    ),
+                    ids(c, "SELECT id FROM job ORDER BY id"),
+                ))
+            })
+            .await
+            .unwrap();
+        assert_eq!(events, ["want_open"]);
+        assert_eq!(jobs, ["want_done_b", "want_open_a", "want_open_b"]);
     }
 
     #[tokio::test]

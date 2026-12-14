@@ -1972,8 +1972,7 @@ impl Engine {
         Ok(Some((title, changed)))
     }
 
-    /// [`Engine::set_title`] for the Want's Title. A fulfilled Want's page may still be open:
-    /// its Title takes the Profile all the same, and the Want comes back as it ended.
+    /// [`Engine::set_title`] for the Want's Title.
     pub async fn set_profile(
         &self,
         want_id: WantId,
@@ -1981,28 +1980,10 @@ impl Engine {
         by: String,
     ) -> Result<(Want, Changed), OperationError> {
         let id = want_id.clone();
-        let open = self
-            .inner
-            .store
-            .call(move |c| match want::get(c, &id) {
-                Ok(want) => Ok(Some(want)),
-                Err(StoreError::NotFound(_)) => Ok(None),
-                Err(error) => Err(error),
-            })
-            .await?;
+        let want = self.inner.store.call(move |c| want::get(c, &id)).await?;
         let change = TitleChange {
             profile_id: Some(profile_id.clone()),
             ..TitleChange::default()
-        };
-        let Some(want) = open else {
-            let mut want = self
-                .inner
-                .store
-                .call(move |c| want::fulfilled(c, &want_id))
-                .await?;
-            let (title, changed) = self.set_title(want.title.id.clone(), change, by).await?;
-            want.title = title;
-            return Ok((want, changed));
         };
         if want.title.profile_id.as_ref() == Some(&profile_id) {
             return Ok((want, Changed::default()));

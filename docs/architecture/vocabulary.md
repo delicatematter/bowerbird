@@ -78,7 +78,7 @@ Columns: the term as prose uses it, the Rust type, and the `snake_case` form for
 
 ## Want lifecycle
 
-A Want has no state column: it exists while something it asked for is missing or its Scope may still grow (not Closed).
+A Want has no state column. It stays once done, and only a cancel deletes it (#1061). Done is read (`WantState::of`).
 
 | Step | Meaning |
 |---|---|
@@ -89,8 +89,8 @@ A Want has no state column: it exists while something it asked for is missing or
 | Progress | `WantProgress`, `PartActivity`: its Parts in scope by state, counted at read. |
 | State | `WantState`: the one word a Want reads as; see Want states. |
 | New Want Profile | `UserRecord.new_want_profile_id`, `want::NewWantProfiles`: a user's Profile for a new Want, the one their last `want_add` named, else `4k-preferred`. |
-| Fulfilled | Done (`WantProgress::done`, state In library): `fulfil` deletes the Want (#1060), Event `want_fulfilled`. |
-| Cancel | `want_cancel`, Event `want_cancelled`: the Want is deleted (#1060: it stays, Cancelled). |
+| Fulfilled | Done (`WantProgress::done`, state In library): a state, not a deletion. `fulfil` sets `WantRecord.done_at` and logs Event `want_fulfilled` once each time, and `want_changed` `reopened` when it stops being done. |
+| Cancel | `want_cancel`, Event `want_cancelled`: the Want is deleted (#1061: it stays, Cancelled). |
 
 ## Matching
 
@@ -108,7 +108,7 @@ A Want has no state column: it exists while something it asked for is missing or
 
 ## Want states
 
-Rust `WantState` (`WantState::of`, from `WantFacts` and `WantProgress`), field `state` of a Want, `TitleSummary::want_state` and `Known::want_state`. The first that holds, in this order; a show reads as its most urgent Part. A running Job shows its Stage's word (`decide` reads Choosing, `place` Processing). Parts that do not count toward done (`counts_toward_done`) are left out (#1060: no Part is left out yet).
+Rust `WantState` (`WantState::of`, from `WantFacts` and `WantProgress`), field `state` of a Want, `TitleSummary::want_state` and `Known::want_state`. The first that holds, in this order; a show reads as its most urgent Part. A running Job shows its Stage's word (`decide` reads Choosing, `place` Processing). Parts that do not count toward done (`counts_toward_done`) are left out.
 
 | State | snake_case | When |
 |---|---|---|
@@ -118,25 +118,25 @@ Rust `WantState` (`WantState::of`, from `WantFacts` and `WantProgress`), field `
 | Client down | `client_down` | A Part is queued or downloading while the `client_unavailable` Warning is open, Client state `error` included. #1064: not read yet. |
 | No Indexer | `no_indexer` | It has something to search and no Indexer is set. #1064: not read yet. |
 | No place | `no_place` | It has something to search and no Media path takes it. #1064: not read yet. |
-| Off profile | `off_profile` | A held file meets no Level, or its Profile is gone. #1064: not read yet. |
 | Stalled | `stalled` | A Download is Stuck, stalled. #1064: not read yet. |
 | Not started | `not_started` | A Download is Stuck, not started. #1064: not read yet. |
 | Downloading | `downloading` | A Part is downloading. |
 | Queued | `queued` | No Part downloading, and one whose Release is taken but not yet downloading. |
 | Processing | `processing` | A Part is processing. |
-| Read-only | `read_only` | It would read Choosing, Searching, Missing or Wants better, and its Media path is read-only. |
+| Read-only | `read_only` | It would read Choosing, Searching or Missing, and its Media path is read-only. |
 | Choosing | `choosing` | A Job is collecting for a Part. |
 | Searching | `searching` | A Part is searching. |
 | Missing | `missing` | A Part is missing. |
-| Wants better | `wants_better` | Everything out is held and some file is not good enough. #1064: not read yet. |
-| Not out yet | `unreleased` | Everything out is held and good enough, and a Part is not out yet. |
-| May return | `may_return` | Everything is held and good enough, and the Scope is not closed. |
-| In library | `available` | Done: the Scope is closed and every Part is held and good enough. |
+| Not out yet | `unreleased` | Everything out is held, and a Part is not out yet. |
+| May return | `may_return` | Everything is held, and the Scope is not closed. |
+| In library | `available` | Done: the Scope is closed and every Part that counts is held, whatever its files' quality. |
 | Cancelled | `cancelled` | The Scope is empty. |
 
 **Closed** (`Scope::closed`): nothing more can come into a Scope.
 
-**Good enough** (`Judged`): a held file at the Profile's top Level, and on its target where it has one, else in range. Otherwise it wants better, or meets no Level and is off profile. #1064: no file is judged yet, so every held file reads good enough. #1099: a file at any Level is good enough, and a Want chases the top Level only while it is open.
+**Dropped** (`PartRecord::dropped`): a numbered Part the source no longer lists. It counts toward done only with a file, and the comb does not search it.
+
+**Good enough** (`Judged`): a held file at the Profile's top Level, and on its target where it has one, else in range. Otherwise it wants better, or meets no Level. Counted (`wants_better`, `off_profile`), never what keeps a Want open. #1064: no file is judged yet.
 
 ## Part states
 

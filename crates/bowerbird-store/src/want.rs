@@ -20,7 +20,7 @@ use bowerbird_core::{
     AbsoluteNumbers, Announced, Caller, CollectedRelease, Collecting, Event, EventBus, ExternalIds,
     FileNumbering, Kind, LoggedEvent, Missed, Namesakes, NotSearched, Part, PartActivity,
     PartChange, PartState, Resolution, RunningJob, Scope, Selection, Tag, TagOrigin, Title, Want,
-    WantDetail, WantFacts, WantProgress, WantState, WarningKind, date,
+    WantDetail, WantFacts, WantProgress, WantState, WarningKind, counts_toward_done, date,
 };
 use bowerbird_rules::{Fit, IndexerPriorities, Profiles, Rank};
 use rusqlite::types::Type;
@@ -899,14 +899,16 @@ fn level_number(stored: i64) -> u32 {
     u32::try_from(stored + 1).unwrap_or(u32::MAX)
 }
 
-/// Each Part of the Title with what its running Job adds to its state.
+/// Each Part of the Title with what its running Job adds to its state, and whether it
+/// counts toward done.
 pub fn activity(
     connection: &Connection,
     title_id: &TitleId,
 ) -> Result<HashMap<PartId, PartActivity>, StoreError> {
+    let status = read_title(connection, title_id)?.status;
     // A Job's `Job::collecting`, and one in Fetch that has not reached the client.
     let mut statement = connection.prepare(
-        "SELECT part.id, json_extract(part.body, '$.state'),
+        "SELECT part.id, part.body,
              EXISTS (SELECT 1 FROM job_part JOIN job ON job.id = job_part.job_id
                  WHERE job_part.part_id = part.id
                  AND json_extract(job.body, '$.state') = 'running'
@@ -921,19 +923,24 @@ pub fn activity(
          FROM part WHERE title_id = ?1",
     )?;
     let rows = statement.query_map([title_id], |row| {
-        let state: String = row.get(1)?;
-        let state = state.parse().map_err(|e| invalid(1, e))?;
-        let activity = PartActivity::new(
-            state,
-            RunningJob {
-                collecting: row.get(2)?,
-                taken: row.get(3)?,
-                in_queue: row.get(4)?,
-            },
-        );
-        Ok((row.get::<_, PartId>(0)?, activity))
+        let job = RunningJob {
+            collecting: row.get(2)?,
+            taken: row.get(3)?,
+            in_queue: row.get(4)?,
+        };
+        Ok((row.get::<_, PartId>(0)?, row.get::<_, String>(1)?, job))
     })?;
-    Ok(rows.collect::<Result<_, _>>()?)
+    let mut activity = HashMap::new();
+    for row in rows {
+        let (id, body, job) = row?;
+        let record: PartRecord = record::decode("part", id.as_str(), &body)?;
+        let part = PartActivity {
+            counts: counts_toward_done(&record.part, record.dropped, status),
+            ..PartActivity::new(record.part.state, job)
+        };
+        activity.insert(id, part);
+    }
+    Ok(activity)
 }
 
 /// The state of the Want open for each Title, by Title; none for a Title without one.
@@ -1032,8 +1039,9 @@ pub fn refresh_title(
     today: &str,
 ) -> Result<Refreshed, StoreError> {
     let transaction = connection.transaction()?;
-    let (refreshed, logged) =
+    let (refreshed, mut logged) =
         refresh_in(&transaction, title_id, metadata, Announced::Later, today)?;
+    logged.extend(fulfil(&transaction, title_id)?);
     transaction.commit()?;
     publish(bus, logged);
     Ok(refreshed)
@@ -1431,7 +1439,7 @@ pub struct AdoptedProgress {
     pub waiting: u32,
     pub needs_pick: u32,
     /// In the Library with metadata and no Want, however it got there: a scan's Title
-    /// matched since, or a fulfilled Want's. Not how many a scan adopted were matched.
+    /// matched since, or a cancelled Want's. Not how many a scan adopted were matched.
     pub library_matched: u32,
 }
 
@@ -1639,9 +1647,8 @@ impl Unlisted {
     }
 }
 
-/// Matched shows still in the Library with a matched Want. [`fulfil`] deletes a Want only
-/// once its Scope is closed and done, so each has episodes to come or still missing, whose
-/// dates a refresh keeps current. Oldest first: the ones a refresh looks at.
+/// Matched shows still in the Library with a matched Want, done ones too: a refresh keeps
+/// dates current and reopens a done Want when the show returns. Oldest first.
 pub fn refreshed_shows(connection: &Connection) -> Result<Vec<Title>, StoreError> {
     titles_where(
         connection,
@@ -1709,7 +1716,7 @@ pub struct Rescoped {
     pub want: Want,
     pub unskipped: Vec<PartChange>,
     pub skipped: Vec<PartChange>,
-    /// Nothing in the new Scope is missing, so the Want went.
+    /// Nothing in the new Scope is missing and it cannot grow, so the Want is done.
     pub fulfilled: bool,
     /// False when the Want had this Scope and no Part moved: nothing is written or logged.
     pub changed: bool,
@@ -1879,28 +1886,39 @@ fn refuse_held(
     )))
 }
 
-/// When the Title's matched Want is done ([`WantProgress::done`]), deletes it and logs
-/// `want_fulfilled` with the Parts it got. Either way a `still_wanted` Warning none of
-/// whose Parts is still waiting closes. Every caller that can complete a Want or move a
-/// Part off waiting calls this in its own transaction.
+/// Marks the Title's Want done when it reads Done, logging `want_fulfilled` with the Parts
+/// it got, or open again when it no longer does, logging `want_changed` `reopened`. Either
+/// way a `still_wanted` Warning none of whose Parts is still waiting closes. Every caller
+/// that can complete a Want, move a Part off waiting, or add a Part calls this in its own
+/// transaction.
 pub fn fulfil(connection: &Connection, title_id: &TitleId) -> Result<Vec<LoggedEvent>, StoreError> {
     let mut logged = warning::close_settled(connection, title_id)?;
     let Some(id) = held_by(connection, title_id, None)? else {
         return Ok(logged);
     };
     let want = get(connection, &id)?;
-    let parts = parts(connection, title_id)?;
-    let closed = want.scope.closed(want.title.status, &parts);
-    if !want.matched || !want.progress.done(closed) {
+    let done = want.state == WantState::Available;
+    let mut record = read_want(connection, &id)?;
+    if done == record.done_at.is_some() {
         return Ok(logged);
     }
-    let got: Vec<Part> = parts
-        .into_iter()
-        .filter(|part| part.state == PartState::Available)
-        .collect();
-    let event = Event::WantFulfilled { want, parts: got };
+    record.done_at = done.then(|| date::timestamp(date::now_seconds()));
+    write_want(connection, &record)?;
+    let event = if done {
+        let got: Vec<Part> = parts(connection, title_id)?
+            .into_iter()
+            .filter(|part| part.state == PartState::Available)
+            .collect();
+        Event::WantFulfilled { want, parts: got }
+    } else {
+        Event::WantChanged {
+            by: None,
+            want,
+            change: "reopened".into(),
+            choose_at: None,
+        }
+    };
     logged.push(event_log::append(connection, &event)?);
-    logged.extend(let_go(connection, &id, title_id)?);
     Ok(logged)
 }
 
@@ -1911,8 +1929,8 @@ fn count_fulfilled(logged: &[LoggedEvent]) -> usize {
         .count()
 }
 
-/// Every matched Want with nothing missing goes, as [`fulfil`]: what the worker runs for
-/// Parts a Library scan filled.
+/// [`fulfil`] for every matched Want: what the worker runs for Parts a Library scan filled
+/// or lost.
 pub fn fulfil_all(connection: &mut Connection, bus: &EventBus) -> Result<u32, StoreError> {
     let transaction = connection.transaction()?;
     let titles: Vec<TitleId> = {
@@ -1932,10 +1950,10 @@ pub fn fulfil_all(connection: &mut Connection, bus: &EventBus) -> Result<u32, St
     Ok(count)
 }
 
-/// Deletes the Want. A Part with a live file is `available`, whatever the Scope said; any
-/// other Part not available is no longer wanted, so `skipped`, and a running Job for it
-/// stops at its next Step. Its open Warnings close rather than vanish by cascade, so the
-/// UI hears of it.
+/// Deletes a cancelled Want. A Part with a live file is `available`, whatever the Scope
+/// said; any other Part not available is no longer wanted, so `skipped`, and a running Job
+/// for it stops at its next Step. Its open Warnings close rather than vanish by cascade, so
+/// the UI hears of it.
 fn let_go(
     connection: &Connection,
     id: &WantId,
@@ -1989,25 +2007,6 @@ pub(crate) fn cancel_in(
     )?];
     logged.extend(let_go(connection, &want.id, &want.title.id)?);
     Ok(logged)
-}
-
-/// A fulfilled Want as `want_fulfilled` left it, for its page that may still be open;
-/// `not_found` for a Want that never was or was cancelled.
-pub fn fulfilled(connection: &Connection, id: &WantId) -> Result<Want, StoreError> {
-    let payload: String = connection
-        .query_row(
-            "SELECT payload FROM event WHERE name = 'want_fulfilled'
-                 AND json_extract(payload, '$.want.id') = ?1
-             ORDER BY seq DESC LIMIT 1",
-            [id],
-            |row| row.get(0),
-        )
-        .optional()?
-        .ok_or_else(|| StoreError::NotFound(format!("want {id}")))?;
-    let Event::WantFulfilled { want, .. } = crate::old_kinds::event(&payload)? else {
-        return Err(StoreError::NotFound(format!("want {id}")));
-    };
-    Ok(want)
 }
 
 /// What [`set_title_in`] changes; `None` keeps it.
@@ -2135,7 +2134,7 @@ pub fn list(
         WantSort::State => wants_where(
             connection,
             &format!(
-                "{NAME_LIKE} ORDER BY {}, want.id LIMIT ?2 OFFSET ?3",
+                "{LISTED} ORDER BY {}, want.id LIMIT ?2 OFFSET ?3",
                 state_rank()
             ),
             (name.as_deref(), limit, offset),
@@ -2157,9 +2156,7 @@ pub fn list(
         }
     };
     let total = connection.query_row(
-        &format!(
-            "SELECT count(*) FROM want JOIN title ON title.id = want.title_id WHERE {NAME_LIKE}"
-        ),
+        &format!("SELECT count(*) FROM want JOIN title ON title.id = want.title_id WHERE {LISTED}"),
         [name.as_deref()],
         |row| row.get(0),
     )?;
@@ -2167,7 +2164,9 @@ pub fn list(
 }
 
 /// Every Want when `?1` is null, else those whose Title's name is like it.
-const NAME_LIKE: &str = "(?1 IS NULL OR json_extract(title.body, '$.name') LIKE ?1 ESCAPE '\\')";
+/// Its name fits `?1`, and it is not done (#1064: a filter shows done ones).
+const LISTED: &str = "(?1 IS NULL OR json_extract(title.body, '$.name') LIKE ?1 ESCAPE '\\')
+    AND json_extract(want.body, '$.done_at') IS NULL";
 
 /// Coarse groups of the Part states `WantState::of` reads, enough for SQL; #1064 sorts by the
 /// full order. ReadOnly sorts by its Parts: SQL cannot see the Probe.
@@ -2213,7 +2212,7 @@ fn soonest_out(dates: &str) -> Result<Option<(i64, ReleaseDates)>, StoreError> {
 fn by_out(connection: &Connection, name: Option<&str>) -> Result<Vec<WantId>, StoreError> {
     let mut statement = connection.prepare(&format!(
         "SELECT want.id, {}, {UNRELEASED_DATES}
-         FROM want JOIN title ON title.id = want.title_id WHERE {NAME_LIKE}",
+         FROM want JOIN title ON title.id = want.title_id WHERE {LISTED}",
         state_rank()
     ))?;
     let rows = statement.query_map([name], |row| {
@@ -2262,7 +2261,7 @@ pub fn of_title(connection: &Connection, title_id: &TitleId) -> Result<Option<Wa
     }
 }
 
-/// Still open: a fulfilled or cancelled Want is deleted, and a new one gets a new id.
+/// Still a Want: a cancelled one is deleted, and a new one gets a new id.
 pub fn exists(connection: &Connection, id: &WantId) -> Result<bool, StoreError> {
     Ok(connection.query_row(
         "SELECT EXISTS (SELECT 1 FROM want WHERE id = ?1)",
@@ -2979,13 +2978,15 @@ pub struct WantedPart {
     pub part: Part,
 }
 
-/// Every `missing` Part of a Title with a matched Want, oldest Title first.
+/// Every `missing` Part of a Title with a matched Want, oldest Title first; not one the
+/// source dropped.
 pub fn missing(connection: &Connection) -> Result<Vec<WantedPart>, StoreError> {
     wanted(
         connection,
         PartState::Missing,
         "EXISTS (SELECT 1 FROM want WHERE want.title_id = title.id
-             AND json_extract(want.body, '$.matched_at') IS NOT NULL)",
+             AND json_extract(want.body, '$.matched_at') IS NOT NULL)
+         AND NOT coalesce(json_extract(part.body, '$.dropped'), 0)",
     )
 }
 
@@ -3557,6 +3558,9 @@ fn set_part_details(
     for record in &mut changed {
         record.part.absolute = None;
         let at = (record.part.season, record.part.number);
+        record.dropped = at.0.is_some()
+            && at.1.is_some()
+            && !parts.iter().any(|part| (part.season, part.number) == at);
         for part in parts.iter().filter(|part| (part.season, part.number) == at) {
             record.listed = true;
             record.part.name.clone_from(&part.name);
@@ -3759,6 +3763,10 @@ pub(crate) struct PartRecord {
     /// source never had was never listed.
     #[serde(default)]
     pub listed: bool,
+    /// A numbered Part the source no longer lists, as of the last match or refresh: it
+    /// counts toward done only with a file ([`counts_toward_done`]) and is not searched.
+    #[serde(default)]
+    pub dropped: bool,
 }
 
 impl PartRecord {
@@ -3770,6 +3778,7 @@ impl PartRecord {
             download: None,
             unlisted_kept: false,
             listed: false,
+            dropped: false,
         }
     }
 }
@@ -3849,6 +3858,10 @@ pub(crate) struct WantRecord {
     /// When a person last said it is still wanted; the next ask waits from here.
     pub kept_at: Option<String>,
     pub added_at: String,
+    /// When it last became done; `None` while open. `want_fulfilled` is logged once each
+    /// time this is set.
+    #[serde(default)]
+    pub done_at: Option<String>,
 }
 
 impl WantRecord {
@@ -3862,6 +3875,7 @@ impl WantRecord {
             matched_at,
             kept_at: None,
             added_at: date::timestamp(date::now_seconds()),
+            done_at: None,
         }
     }
 
@@ -4238,7 +4252,9 @@ mod tests {
             return Where::Absent;
         };
         let title = title(connection, &id).unwrap();
-        let wanted = of_title(connection, &id).unwrap().is_some();
+        let wanted = of_title(connection, &id)
+            .unwrap()
+            .is_some_and(|want| want.state != WantState::Available);
         let held = !title.removed
             && parts(connection, &id)
                 .unwrap()
@@ -4493,7 +4509,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_want_goes_once_fulfilled_and_the_log_keeps_it() {
+    async fn a_fulfilled_want_stays_done_and_is_logged_once() {
         with_store(|connection| {
             let bus = EventBus::default();
             let want = add(connection, &bus, show(chosen(&[1], &[], false)), "local")?;
@@ -4517,10 +4533,11 @@ mod tests {
             assert_eq!((partly.progress.available, partly.progress.missing), (1, 1));
 
             place(connection, &s1[1].id)?;
-            assert!(matches!(
-                get(connection, &want.id),
-                Err(StoreError::NotFound(_))
-            ));
+            assert_eq!(get(connection, &want.id)?.state, WantState::Available);
+            assert!(read_want(connection, &want.id)?.done_at.is_some());
+            assert!(fulfil(connection, &title_id)?.is_empty(), "logged once");
+            let listed = list(connection, None, WantSort::State, 0, 10)?.1;
+            assert_eq!(listed, 0, "want_list leaves a done Want out");
             let title = title(connection, &title_id)?;
             assert_eq!(
                 title.profile_id,
@@ -4659,6 +4676,50 @@ mod tests {
                 |row| row.get(0),
             )?;
             assert_eq!(follow, "true", "a write keeps the key for #1062");
+            Ok(())
+        })
+        .await;
+    }
+
+    /// #1045: a Part the source drops counts only with a file, and is not searched; listed
+    /// again, it counts and reopens the Want.
+    #[tokio::test]
+    async fn a_dropped_part_lets_its_want_be_done_and_a_relisted_one_reopens_it() {
+        with_store(|connection| {
+            let bus = EventBus::default();
+            let want = add(connection, &bus, show(chosen(&[1], &[], false)), "local")?;
+            let mut metadata = show_metadata();
+            metadata.status = Some(ShowStatus::Ended);
+            let want = match_title(connection, &bus, &want.id, &metadata, None, TODAY, None)?;
+            let title_id = want.title.id.clone();
+            let s1 = parts(connection, &title_id)?;
+            place(connection, &s1[0].id)?;
+
+            let full = metadata.clone();
+            metadata.parts.remove(1);
+            refresh_title(connection, &bus, &title_id, &metadata, TODAY)?;
+            assert!(read_part(connection, &s1[1].id)?.dropped);
+            assert!(missing(connection)?.is_empty(), "not searched");
+            assert_eq!(get(connection, &want.id)?.state, WantState::Available);
+            let fulfilled: i64 = connection.query_row(
+                "SELECT count(*) FROM event WHERE name = 'want_fulfilled'",
+                [],
+                |row| row.get(0),
+            )?;
+            assert_eq!(fulfilled, 1);
+
+            refresh_title(connection, &bus, &title_id, &full, TODAY)?;
+            assert!(!read_part(connection, &s1[1].id)?.dropped);
+            let reopened = get(connection, &want.id)?;
+            assert_eq!(reopened.state, WantState::Missing);
+            assert_eq!(read_want(connection, &want.id)?.done_at, None);
+            let change: String = connection.query_row(
+                "SELECT json_extract(payload, '$.change') FROM event
+                 WHERE name = 'want_changed' ORDER BY seq DESC LIMIT 1",
+                [],
+                |row| row.get(0),
+            )?;
+            assert_eq!(change, "reopened");
             Ok(())
         })
         .await;
@@ -5177,6 +5238,33 @@ mod tests {
         .await;
     }
 
+    /// A dropped Part is not searched, so `still_wanted` neither asks about it nor stays
+    /// open over it.
+    #[tokio::test]
+    async fn a_dropped_part_raises_no_still_wanted_and_settles_an_open_one() {
+        with_store(|connection| {
+            let bus = EventBus::default();
+            let want = add(connection, &bus, show(chosen(&[1], &[], false)), "local")?;
+            let mut metadata = show_metadata();
+            metadata.status = Some(ShowStatus::Ended);
+            let want = match_title(connection, &bus, &want.id, &metadata, None, TODAY, None)?;
+            let title_id = want.title.id.clone();
+            edit_want(connection, &want.id, |want| {
+                want.matched_at = Some("2025-01-01T00:00:00Z".into());
+            })?;
+            place(connection, &parts(connection, &title_id)?[0].id)?;
+            assert_eq!(warning::ask_still_wanted(connection, &bus, TODAY, 180)?, 1);
+
+            metadata.parts.remove(1);
+            refresh_title(connection, &bus, &title_id, &metadata, TODAY)?;
+            assert_eq!(get(connection, &want.id)?.state, WantState::Available);
+            assert!(warning::list(connection)?.is_empty(), "settled");
+            assert_eq!(warning::ask_still_wanted(connection, &bus, TODAY, 180)?, 0);
+            Ok(())
+        })
+        .await;
+    }
+
     /// A `still_wanted` Warning closes once nothing it asks about is still waiting (#221).
     #[tokio::test]
     async fn a_still_wanted_warning_closes_when_it_no_longer_applies() {
@@ -5628,11 +5716,7 @@ mod tests {
                 None,
             )?;
             assert_eq!(matched.title.id, adopted);
-            assert!(matched.progress.done(true), "the film is on disk");
-            assert!(
-                of_title(connection, &adopted)?.is_none(),
-                "so the Want went"
-            );
+            assert_eq!(matched.state, WantState::Available, "the film is on disk");
             assert_eq!(
                 title(connection, &adopted)?.profile_id,
                 Some(ProfileId::new("hd")),
@@ -5787,7 +5871,8 @@ mod tests {
                 "local",
             )?;
             assert!(nothing.fulfilled, "only the filed Part is in scope");
-            assert!(of_title(connection, &title)?.is_none());
+            let done = of_title(connection, &title)?.map(|want| want.state);
+            assert_eq!(done, Some(WantState::Available));
             assert_eq!(
                 states(connection, &title),
                 [
@@ -5796,7 +5881,7 @@ mod tests {
                     (2, 1, Available),
                     (3, 1, Skipped)
                 ],
-                "a Want gone: what has a file is available"
+                "a Want done: what has a file is available"
             );
             Ok(())
         })

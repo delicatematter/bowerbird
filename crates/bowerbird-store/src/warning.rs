@@ -14,7 +14,7 @@ use std::sync::Arc;
 use bowerbird_core::id::{IndexerId, MediaPathId, PartId, ProfileId, TitleId, WantId, WarningId};
 use bowerbird_core::plugin::{ClientState, MetadataSourceName};
 use bowerbird_core::{
-    Dismissal, Event, EventBus, LoggedEvent, PartNumber, PartState, Scope, Selection, Title,
+    Dismissal, Event, EventBus, LoggedEvent, Part, PartNumber, PartState, Scope, Selection, Title,
     Warning, WarningAnswer, WarningKind, date,
 };
 use rusqlite::{Connection, OptionalExtension, params};
@@ -314,19 +314,25 @@ pub fn close_settled(
     let mut logged = Vec::new();
     let subject = Subject::Title(title_id.clone());
     for warning in open_about(connection, &subject, WarningKind::StillWanted)? {
-        if !warning.parts.iter().any(|part| waiting(part.state)) {
+        let mut settled = true;
+        for part in &warning.parts {
+            settled &= !waiting(connection, part)?;
+        }
+        if settled {
             logged.push(close(connection, &warning.id)?);
         }
     }
     Ok(logged)
 }
 
-/// A Part `still_wanted` asks about: wanted, and nothing found for it yet.
-fn waiting(state: PartState) -> bool {
-    matches!(
-        state,
+/// A Part `still_wanted` asks about: wanted, nothing found for it yet, and not dropped,
+/// since a dropped Part is not searched.
+fn waiting(connection: &Connection, part: &Part) -> Result<bool, StoreError> {
+    let wanted = matches!(
+        part.state,
         PartState::Missing | PartState::Searching | PartState::NeedsHelp
-    )
+    );
+    Ok(wanted && !want::read_part(connection, &part.id)?.dropped)
 }
 
 /// Open Warnings of `kind` about `subject`, oldest first.
@@ -858,6 +864,7 @@ pub fn ask_still_wanted(
         let mut statement = transaction.prepare(
             "SELECT id, json_extract(body, '$.matched_at'), json_extract(body, '$.kept_at')
              FROM want WHERE json_extract(body, '$.matched_at') IS NOT NULL
+             AND json_extract(body, '$.done_at') IS NULL
              AND NOT EXISTS (SELECT 1 FROM warning WHERE warning.want_id = want.id
                  AND json_extract(warning.body, '$.kind') = ?1)
              ORDER BY id",
@@ -874,23 +881,23 @@ pub fn ask_still_wanted(
             continue;
         }
         let want = want::get(&transaction, &want_id)?;
-        let waiting: Vec<_> = want::parts(&transaction, &want.title.id)?
-            .into_iter()
-            .filter(|part| {
-                waiting(part.state)
-                    && part
-                        .release_dates
-                        .out_day()
-                        .is_some_and(|out| out <= cutoff)
-            })
-            .collect();
-        if waiting.is_empty() {
+        let mut asked = Vec::new();
+        for part in want::parts(&transaction, &want.title.id)? {
+            let out = part
+                .release_dates
+                .out_day()
+                .is_some_and(|out| out <= cutoff);
+            if out && waiting(&transaction, &part)? {
+                asked.push(part);
+            }
+        }
+        if asked.is_empty() {
             continue;
         }
-        let what = match waiting.as_slice() {
+        let what = match asked.as_slice() {
             [part] if part.season.is_none() => want.title.name.clone(),
             [_] => format!("{}: 1 episode", want.title.name),
-            _ => format!("{}: {} episodes", want.title.name, waiting.len()),
+            _ => format!("{}: {} episodes", want.title.name, asked.len()),
         };
         let message = format!("{what} out {after_days}+ days, nothing found");
         logged.push(raise(
@@ -899,7 +906,7 @@ pub fn ask_still_wanted(
                 kind: WarningKind::StillWanted,
                 subject: Subject::Title(want.title.id),
                 want_id: Some(want_id),
-                part_ids: waiting.into_iter().map(|part| part.id).collect(),
+                part_ids: asked.into_iter().map(|part| part.id).collect(),
                 paths: Vec::new(),
                 reason: None,
                 client: None,

@@ -120,7 +120,6 @@ export const WANT_STATE_LABEL: Record<WantState, string> = {
   no_indexer: "No Indexer",
   read_only: "Read-only",
   no_place: "No place",
-  off_profile: "Off profile",
   stalled: "Stalled",
   not_started: "Not started",
   downloading: "Downloading",
@@ -129,7 +128,6 @@ export const WANT_STATE_LABEL: Record<WantState, string> = {
   choosing: "Choosing",
   searching: "Searching",
   missing: "Missing",
-  wants_better: "Wants better",
   unreleased: "Not out yet",
   may_return: "May return",
   // #1065: reads "Done".
@@ -229,7 +227,6 @@ export function tone(state: PartState | WantState): Tone {
     case "client_down":
     case "no_indexer":
     case "no_place":
-    case "off_profile":
       return "trouble";
     case "skipped":
     case "cancelled":

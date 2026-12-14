@@ -18,7 +18,7 @@ use bowerbird_core::plugin::{
     ClientDownloadId, Container, ContainerReader, DownloadFigures, DownloadFile, DownloadState,
     FeedPage, FetchedLink, IndexerProtocol, PageToken, Picture, ReadFailure, SearchQuery,
 };
-use bowerbird_core::{OperationError, PartState, Release, Want, WantDetail, date};
+use bowerbird_core::{OperationError, PartState, Release, Want, WantDetail, WantState, date};
 use bowerbird_engine::{Engine, EngineSettings, Indexers, Plugins};
 use bowerbird_library::media_file;
 use bowerbird_store::want;
@@ -341,13 +341,14 @@ impl Harness {
             .unwrap()
     }
 
-    /// What the last `title_changed` says the change did.
+    /// What the last `title_changed`, or `want_changed` of a Title with a Want, says the
+    /// change did.
     async fn last_title_change(&self) -> Option<String> {
         self.store
             .call(|c| {
                 Ok(c.query_row(
                     "SELECT json_extract(payload, '$.change') FROM event
-                     WHERE name = 'title_changed' ORDER BY seq DESC LIMIT 1",
+                     WHERE name IN ('title_changed', 'want_changed') ORDER BY seq DESC LIMIT 1",
                     [],
                     |r| r.get(0),
                 )?)
@@ -356,17 +357,31 @@ impl Harness {
             .unwrap()
     }
 
-    /// Dune held as `gb` GB of 720p, its Want fulfilled.
+    /// Dune held as `gb` GB of 720p, its Want done.
     async fn held_720p(&self, gb: u64) {
         self.hold("720p", gb).await;
         self.tick(now()).await;
+        assert_eq!(self.want_state().await, Some(WantState::Available), "done");
+    }
+
+    /// `never_upgrade` is refused while the Title has a Want.
+    async fn cancel_want(&self) {
         let title_id = self.title_id.clone();
-        let open = self
+        let want = self.store.call(move |c| want::of_title(c, &title_id));
+        let id = want.await.unwrap().unwrap().id;
+        self.call("want_cancel", json!({ "want_id": id }))
+            .await
+            .unwrap();
+    }
+
+    async fn want_state(&self) -> Option<WantState> {
+        let title_id = self.title_id.clone();
+        let want = self
             .store
             .call(move |c| want::of_title(c, &title_id))
             .await
             .unwrap();
-        assert!(open.is_none(), "fulfilled");
+        want.map(|want| want.state)
     }
 
     /// What the last `want_changed` says the change did.
@@ -946,8 +961,8 @@ async fn a_profile_change_while_missing_searches_at_once() {
     assert_eq!(h.taken(), ["Dune.2021.1080p.BluRay.x265-A"]);
 }
 
-/// The Want is gone once its film is placed; a Profile picked on its page, still open,
-/// goes to the Title instead of failing.
+/// The Want is done once its film is placed; a Profile picked on its page, still open,
+/// goes to the Title.
 #[tokio::test]
 async fn a_profile_picked_just_after_placing_goes_to_the_title() {
     let profiles = json!({ "p": profile(json!([uhd()]), 0.0), "q": lean() });
@@ -955,13 +970,7 @@ async fn a_profile_picked_just_after_placing_goes_to_the_title() {
     let start = now();
     h.at(start, vec![offer("A", "2160p", 30, start)]).await;
     h.place(start, 30).await;
-    let title_id = h.title_id.clone();
-    let gone = h
-        .store
-        .call(move |c| want::of_title(c, &title_id))
-        .await
-        .unwrap();
-    assert!(gone.is_none(), "fulfilled");
+    assert_eq!(h.want_state().await, Some(WantState::Available));
 
     let want = h.set_profile("q").await;
     assert_eq!(want.title.profile_id, Some(ProfileId::new("q")));
@@ -1238,6 +1247,7 @@ async fn title_get_says_whether_the_profile_wants_better_than_the_held_file() {
     );
     h.set_title_profile("q").await;
     assert_eq!(judged().await, (json!(2), json!(true)), "q: 1080p above it");
+    h.cancel_want().await;
     let never = json!({ "title_id": h.title_id, "never_upgrade": true });
     h.call("title_set", never).await.unwrap();
     assert_eq!(judged().await, (Value::Null, json!(false)), "no Profile");
@@ -1288,9 +1298,9 @@ async fn title_get_serves_a_held_films_running_upgrade() {
     let collecting = get().await;
     let jobs = collecting["jobs"].as_array().unwrap();
     assert_eq!(jobs.len(), 1);
-    assert_eq!(jobs[0]["want_id"], Value::Null, "an upgrade has no Want");
+    assert_eq!(jobs[0]["want_id"], collecting["want"]["id"]);
     assert_eq!(jobs[0]["choose_at"], json!(date::timestamp(start + HOUR)));
-    assert_eq!(collecting["want"], Value::Null);
+    assert_eq!(collecting["want"]["state"], "available", "Done");
     assert_eq!(
         collecting["upgrading"], true,
         "the Library card says Upgrading"
@@ -1386,6 +1396,7 @@ async fn a_new_profile_met_by_the_held_file_searches_nothing() {
 async fn title_set_without_a_new_profile_says_what_changed() {
     let h = Harness::with_profiles(Way::Search, held_profiles()).await;
     h.held_720p(4).await;
+    h.cancel_want().await;
     let set = |input: Value| async {
         let mut input = input;
         input["title_id"] = json!(h.title_id);

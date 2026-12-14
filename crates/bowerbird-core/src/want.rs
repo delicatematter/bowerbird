@@ -12,7 +12,7 @@ use crate::release::InfoHash;
 use crate::text_enum;
 use crate::title::Title;
 
-/// Its Profile is its Title's `profile_id`, which stays with the Title once the Want is gone.
+/// Its Profile is its Title's `profile_id`, which stays with the Title if the Want is cancelled.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct Want {
     pub id: WantId,
@@ -366,12 +366,11 @@ pub struct WantProgress {
 /// What a held file is under its Want's Profile, as `judge_held` decides.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Judged {
-    /// At the top Level, and on its target where it has one, else in range. #1099: any Level
-    /// is good enough; the top Level is chased only while the Want is open.
+    /// At the top Level, and on its target where it has one, else in range.
     #[default]
     GoodEnough,
     WantsBetter,
-    /// Kept and never replaced.
+    /// Meets no Level of the Profile.
     OffProfile,
 }
 
@@ -413,7 +412,6 @@ impl PartActivity {
             },
             // #1064: the held file judged under the Want's Profile.
             judged: Judged::GoodEnough,
-            // #1060: `counts_toward_done` for dropped and undated Parts.
             counts: true,
         }
     }
@@ -452,10 +450,10 @@ impl WantProgress {
         progress
     }
 
-    /// `closed` is [`Scope::closed`]: then every Part that counts is held and good enough.
-    /// #1099: a closed Want whose files only want better is done.
+    /// `closed` is [`Scope::closed`]: then every Part that counts is held, whatever its
+    /// file's quality.
     pub fn done(&self, closed: bool) -> bool {
-        closed && self.available == self.parts && self.wants_better == 0 && self.off_profile == 0
+        closed && self.available == self.parts
     }
 }
 
@@ -473,8 +471,6 @@ pub struct WantFacts {
     pub no_indexer: bool,
     /// No Media path takes its Title.
     pub no_place: bool,
-    /// Its Profile is gone from Config, so no file can be judged.
-    pub profile_gone: bool,
     /// A Download is [`StuckKind::Stalled`](crate::plugin::StuckKind::Stalled).
     pub stalled: bool,
     /// A Download is [`StuckKind::NotStarted`](crate::plugin::StuckKind::NotStarted).
@@ -494,8 +490,6 @@ text_enum! {
         ClientDown = "client_down",
         NoIndexer = "no_indexer",
         NoPlace = "no_place",
-        /// A held file meets no Level, or its Profile is gone.
-        OffProfile = "off_profile",
         Stalled = "stalled",
         NotStarted = "not_started",
         Downloading = "downloading",
@@ -510,11 +504,9 @@ text_enum! {
         Choosing = "choosing",
         Searching = "searching",
         Missing = "missing",
-        /// Everything out is held and some file is not good enough.
-        WantsBetter = "wants_better",
-        /// Everything out is held and good enough, and a Part is not out yet.
+        /// Everything out is held, and a Part is not out yet.
         Unreleased = "unreleased",
-        /// Everything is held and good enough, and the Scope can still grow.
+        /// Everything is held, and the Scope can still grow.
         MayReturn = "may_return",
         /// Done: stored `want_fulfilled` snapshots hold this word.
         Available = "available",
@@ -539,10 +531,6 @@ impl WantState {
             ),
             (to_search && f.no_indexer, Self::NoIndexer),
             (to_search && f.no_place, Self::NoPlace),
-            (
-                p.off_profile > 0 || (f.profile_gone && p.parts > 0),
-                Self::OffProfile,
-            ),
             (f.stalled, Self::Stalled),
             (f.not_started, Self::NotStarted),
             (p.downloading > 0, Self::Downloading),
@@ -551,7 +539,6 @@ impl WantState {
             (p.choosing > 0, Self::Choosing),
             (p.searching > 0, Self::Searching),
             (p.missing > 0, Self::Missing),
-            (p.wants_better > 0, Self::WantsBetter),
             (p.unreleased > 0, Self::Unreleased),
             (!f.closed, Self::MayReturn),
             (!f.cancelled, Self::Available),
@@ -566,7 +553,7 @@ impl WantState {
     /// to search becomes `ReadOnly`, since no search starts there.
     pub fn on_read_only_media_path(self) -> Self {
         match self {
-            Self::Choosing | Self::Searching | Self::Missing | Self::WantsBetter => Self::ReadOnly,
+            Self::Choosing | Self::Searching | Self::Missing => Self::ReadOnly,
             other => other,
         }
     }
@@ -608,6 +595,12 @@ mod tests {
         let progress: WantProgress = serde_json::from_str(stored).unwrap();
         assert_eq!((progress.wants_better, progress.off_profile), (0, 0));
         assert!(progress.done(true));
+        let to_upgrade = WantProgress {
+            wants_better: 1,
+            off_profile: 1,
+            ..progress
+        };
+        assert!(to_upgrade.done(true), "quality plays no part");
     }
 
     fn of(states: &[PartState]) -> WantProgress {
@@ -650,24 +643,25 @@ mod tests {
     #[test]
     fn a_want_reads_as_the_first_state_that_holds() {
         type Step = fn(&mut WantFacts, &mut WantProgress);
-        let steps: [(Step, WantState); 20] = [
+        let steps: [(Step, WantState); 18] = [
             (|_, _| {}, WantState::Cancelled),
             (|f, _| f.cancelled = false, WantState::Available),
-            (|f, _| f.closed = false, WantState::MayReturn),
+            (
+                |f, p| {
+                    f.closed = false;
+                    p.available = 1;
+                    p.wants_better = 1;
+                    p.off_profile = 1;
+                    p.parts += 1;
+                },
+                WantState::MayReturn,
+            ),
             (
                 |_, p| {
                     p.unreleased = 1;
                     p.parts += 1;
                 },
                 WantState::Unreleased,
-            ),
-            (
-                |_, p| {
-                    p.available = 1;
-                    p.wants_better = 1;
-                    p.parts += 1;
-                },
-                WantState::WantsBetter,
             ),
             (|_, p| p.missing = 1, WantState::Missing),
             (|_, p| p.searching = 1, WantState::Searching),
@@ -677,7 +671,6 @@ mod tests {
             (|_, p| p.downloading = 1, WantState::Downloading),
             (|f, _| f.not_started = true, WantState::NotStarted),
             (|f, _| f.stalled = true, WantState::Stalled),
-            (|_, p| p.off_profile = 1, WantState::OffProfile),
             (|f, _| f.no_place = true, WantState::NoPlace),
             (|f, _| f.no_indexer = true, WantState::NoIndexer),
             (|f, _| f.client_down = true, WantState::ClientDown),
@@ -694,7 +687,7 @@ mod tests {
         let mut progress = WantProgress::default();
         for (row, (step, want)) in steps.into_iter().enumerate() {
             step(&mut facts, &mut progress);
-            assert_eq!(WantState::of(&facts, &progress), want, "row {}", 20 - row);
+            assert_eq!(WantState::of(&facts, &progress), want, "row {}", 18 - row);
         }
     }
 
@@ -744,10 +737,7 @@ mod tests {
         for state in WantState::ALL {
             let to_search = matches!(
                 state,
-                WantState::Choosing
-                    | WantState::Searching
-                    | WantState::Missing
-                    | WantState::WantsBetter
+                WantState::Choosing | WantState::Searching | WantState::Missing
             );
             let read = state.on_read_only_media_path();
             assert_eq!(
@@ -821,17 +811,7 @@ mod tests {
             .filter(|l| !l.dropped)
             .map(|l| l.part.clone())
             .collect();
-        let progress = WantProgress::of(listed.iter().map(|l| {
-            let mut part = l.part.clone();
-            if !scope.includes(&part, l.announced) {
-                part.state = Skipped;
-            }
-            PartActivity {
-                judged: l.judged,
-                counts: counts_toward_done(&part, l.dropped, status),
-                ..PartActivity::new(part.state, RunningJob::default())
-            }
-        }));
+        let progress = progress_of(scope, status, listed);
         let closed = scope.closed(status, &known);
         let facts = WantFacts {
             matched: true,
@@ -846,6 +826,20 @@ mod tests {
             "Done is done(closed)"
         );
         state
+    }
+
+    fn progress_of(scope: &Scope, status: Option<ShowStatus>, listed: &[Listed]) -> WantProgress {
+        WantProgress::of(listed.iter().map(|l| {
+            let mut part = l.part.clone();
+            if !scope.includes(&part, l.announced) {
+                part.state = Skipped;
+            }
+            PartActivity {
+                judged: l.judged,
+                counts: counts_toward_done(&part, l.dropped, status),
+                ..PartActivity::new(part.state, RunningJob::default())
+            }
+        }))
     }
 
     fn whole_show(future: bool) -> Scope {
@@ -873,17 +867,11 @@ mod tests {
     }
 
     #[test]
-    fn a_film_held_below_the_top_level_or_off_target_reads_wants_better() {
-        let held = a_film(Available).judged(Judged::WantsBetter);
-        assert_eq!(reads(&FILM, None, &[held]), WantState::WantsBetter);
-    }
-
-    #[test]
-    fn a_film_held_good_enough_is_done_at_once() {
-        assert_eq!(
-            reads(&FILM, None, &[a_film(Available)]),
-            WantState::Available
-        );
+    fn a_film_held_is_done_at_once_whatever_its_quality() {
+        for judged in [Judged::GoodEnough, Judged::WantsBetter, Judged::OffProfile] {
+            let held = a_film(Available).judged(judged);
+            assert_eq!(reads(&FILM, None, &[held]), WantState::Available);
+        }
     }
 
     #[test]
@@ -894,7 +882,7 @@ mod tests {
         let next = [ep(1, 1, Available), ep(1, 2, Unreleased).later()];
         assert_eq!(reads(&show, RUNNING, &next), WantState::Unreleased);
         let better = [ep(1, 1, Available).judged(Judged::WantsBetter)];
-        assert_eq!(reads(&show, RUNNING, &better), WantState::WantsBetter);
+        assert_eq!(reads(&show, RUNNING, &better), WantState::MayReturn);
         let missing = [ep(1, 1, Missing)];
         assert_eq!(reads(&show, RUNNING, &missing), WantState::Missing);
     }
@@ -906,12 +894,12 @@ mod tests {
     }
 
     #[test]
-    fn an_ended_show_taking_new_episodes_is_done_once_all_are_held_and_good_enough() {
+    fn an_ended_show_taking_new_episodes_is_done_once_all_are_held() {
         let show = whole_show(true);
         let held = [ep(1, 1, Available), ep(2, 1, Available).later()];
         assert_eq!(reads(&show, ENDED, &held), WantState::Available);
         let better = [ep(1, 1, Available).judged(Judged::WantsBetter)];
-        assert_eq!(reads(&show, ENDED, &better), WantState::WantsBetter);
+        assert_eq!(reads(&show, ENDED, &better), WantState::Available);
         assert_eq!(
             reads(&show, ENDED, &[ep(1, 1, Missing)]),
             WantState::Missing
@@ -919,7 +907,7 @@ mod tests {
     }
 
     #[test]
-    fn a_show_with_new_episodes_off_is_done_once_every_known_one_is_good_enough() {
+    fn a_show_with_new_episodes_off_is_done_once_every_known_one_is_held() {
         let show = whole_show(false);
         let held = [ep(1, 1, Available), ep(2, 1, Missing).later()];
         assert_eq!(reads(&show, RUNNING, &held), WantState::Available);
@@ -943,7 +931,7 @@ mod tests {
             ep(1, 1, Available).judged(Judged::WantsBetter),
             ep(2, 1, Unreleased),
         ];
-        assert_eq!(reads(&season, RUNNING, &better), WantState::WantsBetter);
+        assert_eq!(reads(&season, RUNNING, &better), WantState::Available);
     }
 
     #[test]
@@ -965,14 +953,17 @@ mod tests {
     }
 
     #[test]
-    fn chosen_single_episodes_are_done_once_held_and_good_enough() {
+    fn chosen_single_episodes_are_done_once_held() {
         let episodes = chosen(&[], &[(1, 2), (1, 3)], false);
         let held = [ep(1, 1, Missing), ep(1, 2, Available), ep(1, 3, Available)];
         assert_eq!(reads(&episodes, RUNNING, &held), WantState::Available);
         let next = [ep(1, 2, Available), ep(1, 3, Unreleased)];
         assert_eq!(reads(&episodes, RUNNING, &next), WantState::Unreleased);
-        let better = [ep(1, 2, Available).judged(Judged::WantsBetter)];
-        assert_eq!(reads(&episodes, RUNNING, &better), WantState::WantsBetter);
+        let better = [
+            ep(1, 2, Available).judged(Judged::WantsBetter),
+            ep(1, 3, Available).judged(Judged::OffProfile),
+        ];
+        assert_eq!(reads(&episodes, RUNNING, &better), WantState::Available);
     }
 
     #[test]
@@ -990,12 +981,12 @@ mod tests {
     }
 
     #[test]
-    fn new_episodes_only_on_an_ended_show_is_done_once_what_it_took_is_good_enough() {
+    fn new_episodes_only_on_an_ended_show_is_done_once_what_it_took_is_held() {
         let future = chosen(&[], &[], true);
         let held = [ep(1, 1, Missing), ep(2, 1, Available).later()];
         assert_eq!(reads(&future, ENDED, &held), WantState::Available);
         let better = [ep(2, 1, Available).later().judged(Judged::WantsBetter)];
-        assert_eq!(reads(&future, ENDED, &better), WantState::WantsBetter);
+        assert_eq!(reads(&future, ENDED, &better), WantState::Available);
     }
 
     #[test]
@@ -1057,25 +1048,9 @@ mod tests {
         let show = whole_show(false);
         let missing = [ep(1, 1, Available), ep(1, 2, Missing).dropped()];
         assert_eq!(reads(&show, RUNNING, &missing), WantState::Available);
-        let held = [
-            ep(1, 1, Available),
-            ep(1, 2, Available).dropped().judged(Judged::WantsBetter),
-        ];
-        assert_eq!(reads(&show, RUNNING, &held), WantState::WantsBetter);
-    }
-
-    #[test]
-    fn a_held_file_that_meets_no_level_reads_off_profile() {
-        let held = [a_film(Available).judged(Judged::OffProfile)];
-        assert_eq!(reads(&FILM, None, &held), WantState::OffProfile);
-        let gone = WantFacts {
-            matched: true,
-            closed: true,
-            profile_gone: true,
-            ..WantFacts::default()
-        };
-        let progress = WantProgress::of([part(Available)]);
-        assert_eq!(WantState::of(&gone, &progress), WantState::OffProfile);
+        let held = [ep(1, 1, Available), ep(1, 2, Available).dropped()];
+        let progress = progress_of(&show, RUNNING, &held);
+        assert_eq!((progress.parts, progress.available), (2, 2), "counted");
     }
 
     use crate::id::PartId;

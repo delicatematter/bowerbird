@@ -33,9 +33,9 @@ A change that moves one of these behaviours updates its row.
 | 1.3 | | `all_takes_known_parts_and_future_decides_later_ones`; `specials_join_a_whole_show_only_when_asked_or_chosen` | |
 | 1.4 | | `asking_again_changes_the_open_want`; `a_want_reuses_the_title_a_scan_adopted` | `refuse_held` let a second Want through |
 | 1.5 | | `cancelling_leaves_the_library_alone` | No pause: no operation offers one |
-| 1.6 | `want::fulfil` (`bowerbird-store/src/want.rs`) | `a_want_goes_once_fulfilled_and_the_log_keeps_it` | fulfilled Want kept |
+| 1.6 | `want::fulfil` (`bowerbird-store/src/want.rs`) | `a_fulfilled_want_stays_done_and_is_logged_once`; `a_show_is_done_once_it_ends_and_reopens_when_it_returns` | refresh not calling `fulfil` |
 | 1.7 | | `a_removed_title_is_hidden_and_not_adopted`; `a_removed_title_stays_removed` | |
-| 1.8 | `want::fulfil`; Held in `want::titles` (#340) | `a_film_is_in_the_library_wanted_or_absent`; `titles_filter_page_and_count` | audited with 1.6: fulfilled Want kept |
+| 1.8 | `want::fulfil`; Held in `want::titles` (#340) | `a_film_is_in_the_library_wanted_or_absent`; `titles_filter_page_and_count` | audited with 1.6 |
 | 1.9 | `SearchBar` (`ui/src/search.tsx`), `title_search` `local` | none: local run (#456) | None |
 | 1.10 | `want::IN_LIBRARY` in `want::titles` (#340) | `titles_filter_page_and_count` | Partly: CI does not run the UI |
 | 1.11 | `title_list` (`crates/bowerbird-engine/src/operations.rs`); `Library` (`ui/src/pages/Library.tsx`) | `a_title_is_under_the_media_path_it_belongs_to` (`crates/bowerbird-engine/tests/library_tabs.rs`); the rest: local run (#456) | None |

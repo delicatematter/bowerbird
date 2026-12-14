@@ -36,10 +36,16 @@
 **Revisit if:** people want two Profiles for one film.
 
 ### New episodes join the one Want
-**Chose:** `future` is stored on the Want. A Want whose Scope may still grow (`Scope::closed`) stays while everything is held, and a refresh adds the new Parts to it. A Title with no Want takes no new Part. A done or cancelled Want is still deleted until #1060; `want_fulfilled` and `want_cancelled` carry it as it was. The Profile stays on the Title. Jobs keep `title_id` and a nullable `want_id` with no foreign key, as history.
+**Chose:** `future` is stored on the Want. A Want whose Scope may still grow (`Scope::closed`) stays while everything is held, and a refresh adds the new Parts to it. A Title with no Want takes no new Part. A done Want stays; a cancelled one is still deleted until #1061, and `want_cancelled` carries it as it was. The Profile stays on the Title. Jobs keep `title_id` and a nullable `want_id` with no foreign key, as history.
 **Over:** `follow` on the Title, with a fresh Want for each batch of new episodes.
 **Because:** the project (#1057): one show has one Want for life, so its Scope keeps what was asked, past seasons included, and its id stays.
 **Revisit if:** people want two Profiles for one show.
+
+### Done is read; `done_at` marks it for SQL
+**Chose:** a Want reads Done from its Scope, Parts and the Title's `status` at read (`WantState::of`). `fulfil` sets `WantRecord.done_at`, logging `want_fulfilled`, and clears it, logging `want_changed` `reopened`. `want_list`, the `bowerbird_wants` gauges and retention filter on `done_at`, so they lag until the next `fulfil`. A Part the source dropped is a flag on the Part (`dropped`), set and cleared by each refresh.
+**Over:** a stored state; marking a dropped Part `skipped`.
+**Because:** a stored state goes stale whenever a Part, the status or the Scope moves; a stale `done_at` only delays an Event and a list. `skipped` means outside the Scope, and the next `apply_scope` would move it back (#1045).
+**Revisit if:** something must act the moment a Want becomes done, outside the callers of `fulfil`.
 
 ### "Still wanted?" is a Warning, not a state
 **Chose:** after `wants.ask_after_days` (default 180) with nothing found for Parts that are out, the worker raises one `still_wanted` Warning per Want; searching continues. `keep` restarts the clock from the answer, `cancel` cancels. A Warning is its own table and Events, answered and then deleted; it names a Title, maybe a Want, and Parts; a `scan_refused` names a Media path instead (library.md).

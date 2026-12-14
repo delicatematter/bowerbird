@@ -19,7 +19,8 @@ pub fn set(connection: &Connection, now: i64) -> Result<(), StoreError> {
              FROM (SELECT json_extract(want.body, '$.matched_at') AS matched,
                      json_extract(title.body, '$.needs_pick') AS needs_pick,
                      json_extract(want.body, '$.added_at') AS added_at
-                 FROM want JOIN title ON title.id = want.title_id)",
+                 FROM want JOIN title ON title.id = want.title_id
+                 WHERE json_extract(want.body, '$.done_at') IS NULL)",
             [],
             |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
         )?;

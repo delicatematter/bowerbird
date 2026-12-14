@@ -64,8 +64,8 @@ pub enum Event {
         /// then ends in `choosing`.
         choose_at: Option<String>,
     },
-    /// The last Part the Want asked for is in the Library and the Want is gone. `parts`
-    /// are what it got, as they are now.
+    /// The Want became done: nothing more can come into its Scope and every Part it counts
+    /// is in the Library. Logged once each time. `parts` are what it got, as they are now.
     WantFulfilled {
         want: Want,
         parts: Vec<Part>,
@@ -211,7 +211,7 @@ pub enum Event {
     ReleaseChosen {
         job_id: JobId,
         title: Title,
-        /// The Want the Job is for; none for an upgrade.
+        /// The Want the Job is for; none for an upgrade of a Title with no Want.
         want_id: Option<WantId>,
         /// Every Part the Release holds that the Job takes.
         parts: Vec<Part>,
@@ -222,7 +222,7 @@ pub enum Event {
     ReleaseGrabbed {
         job_id: JobId,
         title: Title,
-        /// The Want the Job is for; none for an upgrade.
+        /// The Want the Job is for; none for an upgrade of a Title with no Want.
         want_id: Option<WantId>,
         parts: Vec<Part>,
         release_id: ReleaseId,
@@ -234,7 +234,7 @@ pub enum Event {
     ReleasePlaced {
         job_id: JobId,
         title: Title,
-        /// The Want the Job is for; none for an upgrade.
+        /// The Want the Job is for; none for an upgrade of a Title with no Want.
         want_id: Option<WantId>,
         parts: Vec<Part>,
         release_id: ReleaseId,
@@ -250,7 +250,7 @@ pub enum Event {
     ReleaseRefused {
         job_id: JobId,
         title: Title,
-        /// The Want the Job is for; none for an upgrade.
+        /// The Want the Job is for; none for an upgrade of a Title with no Want.
         want_id: Option<WantId>,
         parts: Vec<Part>,
         release_id: ReleaseId,
@@ -263,7 +263,7 @@ pub enum Event {
     DownloadReplaced {
         job_id: JobId,
         title: Title,
-        /// The Want the Job is for; none for an upgrade.
+        /// The Want the Job is for; none for an upgrade of a Title with no Want.
         want_id: Option<WantId>,
         parts: Vec<Part>,
         release_id: ReleaseId,
@@ -277,7 +277,7 @@ pub enum Event {
     PartNeedsHelp {
         job_id: JobId,
         title: Title,
-        /// The Want the Job is for; none for an upgrade.
+        /// The Want the Job is for; none for an upgrade of a Title with no Want.
         want_id: Option<WantId>,
         part: Part,
         reason: String,

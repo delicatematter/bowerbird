@@ -58,7 +58,7 @@ import { MediaPathValue, touchesTitle } from "./TitlePage";
 import { WarningItem } from "./Warnings";
 
 /**
- * A Want: what it is after, how far it got, and what can change. Gone once fulfilled or cancelled.
+ * A Want: what it is after, how far it got, and what can change. Gone once cancelled.
  */
 export function WantPage({ wantId }: { wantId: string }) {
   const [notice, setNotice] = useState<string>();
