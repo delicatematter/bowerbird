@@ -38,6 +38,21 @@ pub fn no_match_at() -> crate::want::MatchAtOf {
     Arc::new(|| Box::pin(async { Ok(std::collections::HashMap::new()) }))
 }
 
+/// Judges no file: for a test with no engine, which measures files.
+pub fn nothing_judged() -> crate::want::JudgedOf {
+    Arc::new(|_, _| Ok(std::collections::HashMap::new()))
+}
+
+/// What a test with no engine serves a Want with: every Title placeable, an Indexer, no
+/// file judged.
+pub fn served() -> crate::want::Served {
+    crate::want::Served {
+        unplaceable_of: crate::want::all_placeable(),
+        has_indexer: true,
+        judged_of: nothing_judged(),
+    }
+}
+
 /// One area's tables, by crate.
 macro_rules! area {
     ($area:literal) => {

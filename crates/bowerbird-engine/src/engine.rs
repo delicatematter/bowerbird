@@ -5030,6 +5030,20 @@ pub(crate) struct HeldJudgement {
     pub kept: Option<String>,
 }
 
+impl HeldJudgement {
+    /// A cam meets no Level but is replaced, so it wants better; off profile is only a kept
+    /// file. No file or no Profile leaves it good enough: nothing to judge.
+    fn judged(&self) -> bowerbird_core::Judged {
+        if self.wants_better {
+            bowerbird_core::Judged::WantsBetter
+        } else if self.kept.is_some() {
+            bowerbird_core::Judged::OffProfile
+        } else {
+            bowerbird_core::Judged::GoodEnough
+        }
+    }
+}
+
 /// [`wants_better`] with the Level the file meets: the one judgement the comb and
 /// `title_get` read. The store's thread only.
 pub(crate) fn judge_held(
@@ -5056,6 +5070,30 @@ pub(crate) fn judge_held(
         level,
         wants_better,
         kept,
+    })
+}
+
+/// Each held file of a Title judged as [`judge_held`] does, for the store's Want reads.
+pub fn judged_of(profiles: Profiles) -> want::JudgedOf {
+    Arc::new(move |connection, title| {
+        let mut judged = HashMap::new();
+        let Some(profile_id) = title.profile_id.as_ref().filter(|_| !title.removed) else {
+            return Ok(judged);
+        };
+        let mut compiled = HashMap::new();
+        for part in want::parts(connection, &title.id)? {
+            if part.state != PartState::Available {
+                continue;
+            }
+            let id = part.id.clone();
+            let wanted = WantedPart {
+                profile_id: profile_id.clone(),
+                part,
+            };
+            let held = judge_held(connection, &profiles, &mut compiled, &wanted)?;
+            judged.insert(id, held.judged());
+        }
+        Ok(judged)
     })
 }
 

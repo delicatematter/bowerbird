@@ -4,8 +4,8 @@ use bowerbird_core::id::{MediaPathId, PartId, ProfileId, WantId, WarningId};
 use bowerbird_core::{
     CallContext, ErrorKind, EventBus, ExternalIds, Kind, KindReceiver, Library, Limit, NoInput,
     NotSearched, Offset, Operation, OperationError, Page, Part, PartActivity, PartChange,
-    PartState, Registry, RegistryError, Scope, Tag, Want, WantDetail, Warning, WarningDetail,
-    WarningKind, date,
+    PartState, Registry, RegistryError, Scope, Tag, Want, WantDetail, WantState, Warning,
+    WarningDetail, WarningKind, date,
 };
 use bowerbird_rules::{ProfileSummary, Profiles};
 use rusqlite::Connection;
@@ -29,6 +29,7 @@ pub fn register(
     unplaceable_of: &want::UnplaceableOf,
     priorities_of: &want::IndexerPrioritiesOf,
     has_indexer: &want::HasIndexer,
+    judged_of: &want::JudgedOf,
     new_want_profiles: want::NewWantProfiles,
     set_profile_of: &want::SetProfileOf,
     match_at_of: &want::MatchAtOf,
@@ -55,6 +56,7 @@ pub fn register(
             unplaceable_of: unplaceable_of.clone(),
             priorities_of: priorities_of.clone(),
             has_indexer: has_indexer.clone(),
+            judged_of: judged_of.clone(),
             match_at_of: match_at_of.clone(),
         })?
         .register(WantGet {
@@ -62,6 +64,7 @@ pub fn register(
             unplaceable_of: unplaceable_of.clone(),
             priorities_of: priorities_of.clone(),
             has_indexer: has_indexer.clone(),
+            judged_of: judged_of.clone(),
             match_at_of: match_at_of.clone(),
         })?
         .register(WantRescope {
@@ -423,6 +426,10 @@ pub struct WantListInput {
     /// Only Wants whose Title's name contains this, case aside.
     #[serde(default)]
     pub name: Option<String>,
+    /// Only Wants in these states. Default: every state but `available` (done) and
+    /// `cancelled`.
+    #[serde(default)]
+    pub states: Option<Vec<WantState>>,
     /// `state` (default) or `out` (soonest `out_date` first).
     #[serde(default)]
     pub sort: want::WantSort,
@@ -443,22 +450,20 @@ pub struct WantList {
     unplaceable_of: want::UnplaceableOf,
     priorities_of: want::IndexerPrioritiesOf,
     has_indexer: want::HasIndexer,
+    judged_of: want::JudgedOf,
     match_at_of: want::MatchAtOf,
 }
 
 impl Operation for WantList {
     const NAME: &'static str = "want_list";
-    const DESCRIPTION: &'static str = "List the open Wants in `state` order (needs a pick, not matched, needs help, downloading, processing, searching, missing or read-only, not out yet), or only those \
-        whose name contains `name`: what is still missing or on its way. A done or \
-        cancelled Want is left out. `needs_pick` marks one whose name fits several Titles: pass the \
-        chosen tmdb_id to want_match. `read_only` marks one whose Media path (`read_only_media_path`) is \
-        read-only: no Job starts for it. \
-        `missed` says why the last search of a missing film or episode took nothing, in words \
-        in its `lead`. `not_searched` says why no Job searches for it: `no_indexer` (none in \
-        Config) or `not_placeable` (its Media path is read-only). \
-        `out_date` is the day its first film or episode not out yet is out; `sort: out` \
-        lists the soonest first. `match_at` is when the worker's match of one not matched is \
-        due.";
+    const DESCRIPTION: &'static str = "List Wants in `state` order, those needing a person \
+        first; `states` keeps only those states, by default all but available (done) and \
+        cancelled. `name` \
+        keeps those whose name contains it; `sort: out` puts the soonest `out_date` first. \
+        `progress.wants_better` and `off_profile` count held files a better Release would \
+        replace. `needs_pick`: pass the chosen tmdb_id to want_match. `missed` says why the \
+        last search of a missing one took nothing; `refusals` counts the Releases refused for \
+        those. `match_at`: when the worker's match is due.";
     const READ_ONLY: bool = true;
     type Input = WantListInput;
     type Output = WantListOutput;
@@ -470,23 +475,26 @@ impl Operation for WantList {
     ) -> Result<WantListOutput, OperationError> {
         let (offset, limit) = (input.offset, input.limit.get());
         let name = input.name.filter(|name| !name.trim().is_empty());
-        let unplaceable_of = self.unplaceable_of.clone();
+        let served = served(&self.unplaceable_of, &self.has_indexer, &self.judged_of);
         let priorities = (self.priorities_of)();
-        let has_indexer = (self.has_indexer)();
         let (mut wants, total) = self
             .store
             .call(move |connection| {
-                let (wants, total) =
-                    want::list(connection, name.as_deref(), input.sort, offset.get(), limit)?;
-                let mut wants: Vec<WantDetail> = wants.into_iter().map(WantDetail::from).collect();
+                let (mut wants, total) = want::list(
+                    connection,
+                    name.as_deref(),
+                    input.states.as_deref(),
+                    input.sort,
+                    &served,
+                    offset.get(),
+                    limit,
+                )?;
                 for want in &mut wants {
                     want::with_searched_at(connection, want)?;
                 }
                 want::with_missed(connection, &mut wants)?;
+                want::with_refusals(connection, &mut wants)?;
                 want::with_collecting(connection, &priorities, &mut wants)?;
-                want::with_read_only_media_path(connection, &unplaceable_of, &mut wants)?;
-                want::with_not_searched(connection, has_indexer, &unplaceable_of, &mut wants)?;
-                want::with_out_date(connection, &mut wants)?;
                 Ok((wants, total))
             })
             .await?;
@@ -494,6 +502,18 @@ impl Operation for WantList {
         Ok(WantListOutput {
             page: Page::new(wants, total, offset),
         })
+    }
+}
+
+fn served(
+    unplaceable_of: &want::UnplaceableOf,
+    has_indexer: &want::HasIndexer,
+    judged_of: &want::JudgedOf,
+) -> want::Served {
+    want::Served {
+        unplaceable_of: unplaceable_of.clone(),
+        has_indexer: has_indexer(),
+        judged_of: judged_of.clone(),
     }
 }
 
@@ -583,6 +603,7 @@ pub struct WantGet {
     unplaceable_of: want::UnplaceableOf,
     priorities_of: want::IndexerPrioritiesOf,
     has_indexer: want::HasIndexer,
+    judged_of: want::JudgedOf,
     match_at_of: want::MatchAtOf,
 }
 
@@ -592,12 +613,10 @@ impl Operation for WantGet {
         progress, with the Parts in its Scope (`skipped: true` adds the rest), each with its \
         release dates, `out_date` and `running_minutes`; the Want's `out_date` is the soonest of its Parts not out yet. `needs_pick`: its name fits several Titles; \
         match_attempt_list has them, want_match with a tmdb_id picks one. \
-        `read_only`: its Media path (`read_only_media_path`) is read-only, so no Job starts for it. \
+        `state`, `progress`, `refused` and `match_at` as want_list serves them. \
         `missed` says why the last search of a missing film or episode took nothing: \
-        how many distinct releases, why each group was ruled out, and the best that missed; \
-        `lead` in a few words, `words` with the closest release and the indexers not searched. \
-        `not_searched`: why no Job searches for it, as want_list says. \
-        `match_at` is when the worker's match of one not matched is due. A Want deleted when \
+        how many distinct releases, why each group was ruled out, and the best that missed. \
+        A Want deleted when \
         fulfilled or cancelled, before Wants stayed, answers as its last want_fulfilled or \
         want_cancelled left it, with no `seasons`.";
     const READ_ONLY: bool = true;
@@ -609,9 +628,8 @@ impl Operation for WantGet {
         _: CallContext,
         input: WantGetInput,
     ) -> Result<WantGetOutput, OperationError> {
-        let unplaceable_of = self.unplaceable_of.clone();
+        let served = served(&self.unplaceable_of, &self.has_indexer, &self.judged_of);
         let priorities = (self.priorities_of)();
-        let has_indexer = (self.has_indexer)();
         let mut output = self
             .store
             .call(move |connection| {
@@ -624,20 +642,11 @@ impl Operation for WantGet {
                     }
                     got => WantDetail::from(got?),
                 };
+                want::with_state(connection, &served, std::slice::from_mut(&mut want))?;
                 want::with_searched_at(connection, &mut want)?;
                 want::with_missed(connection, std::slice::from_mut(&mut want))?;
+                want::with_refusals(connection, std::slice::from_mut(&mut want))?;
                 want::with_collecting(connection, &priorities, std::slice::from_mut(&mut want))?;
-                want::with_read_only_media_path(
-                    connection,
-                    &unplaceable_of,
-                    std::slice::from_mut(&mut want),
-                )?;
-                want::with_not_searched(
-                    connection,
-                    has_indexer,
-                    &unplaceable_of,
-                    std::slice::from_mut(&mut want),
-                )?;
                 want::with_out_date(connection, std::slice::from_mut(&mut want))?;
                 let title_id = &want.want.title.id;
                 let mut parts = want::parts(connection, title_id)?;

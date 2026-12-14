@@ -112,22 +112,22 @@ A Want has no state column and is never deleted. Done and Cancelled are read (`W
 
 ## Want states
 
-Rust `WantState` (`WantState::of`, from `WantFacts` and `WantProgress`), field `state` of a Want, `TitleSummary::want_state` and `Known::want_state`. The first that holds, in this order; a show reads as its most urgent Part. A running Job shows its Stage's word (`decide` reads Choosing, `place` Processing). Parts that do not count toward done (`counts_toward_done`) are left out.
+Rust `WantState` (`WantState::of`, from `WantFacts` and `WantProgress`), field `state` of a Want, `TitleSummary::want_state` and `Known::want_state`. The first that holds, in this order, which is also `want_list`'s order; a show reads as its most urgent Part. `want_list` leaves out Done and Cancelled unless its `states` names them. Only `want_list` and `want_get` read No Indexer and No place ([why](store.md#no-indexer-read-only-no-place-and-file-quality-are-served-never-logged), #1198). A running Job shows its Stage's word (`decide` reads Choosing, `place` Processing). Parts that do not count toward done (`counts_toward_done`) are left out.
 
 | State | snake_case | When |
 |---|---|---|
 | Needs a pick | `needs_pick` | See Needs a pick under Domain. |
 | Not matched | `not_matched` | No Metadata source has confirmed it yet. |
 | Needs help | `needs_help` | A Part is `needs_help`. |
-| Client down | `client_down` | A Part is queued or downloading while the `client_unavailable` Warning is open, Client state `error` included. #1064: not read yet. |
-| No Indexer | `no_indexer` | It has something to search and no Indexer is set. #1064: not read yet. |
-| No place | `no_place` | It has something to search and no Media path takes it. #1064: not read yet. |
-| Stalled | `stalled` | A Download is Stuck, stalled. #1064: not read yet. |
-| Not started | `not_started` | A Download is Stuck, not started. #1064: not read yet. |
+| Client down | `client_down` | A Part is queued or downloading while the `client_unavailable` Warning is open, Client state `error` included. |
+| No Indexer | `no_indexer` | It has something to search and no Indexer is set. |
+| Read-only | `read_only` | It has something to search and its Media path is read-only. |
+| No place | `no_place` | It has something to search and no Media path takes it. |
+| Stalled | `stalled` | A downloading Part's Download is Stuck, stalled. |
+| Not started | `not_started` | A downloading Part's Download is Stuck, not started. |
 | Downloading | `downloading` | A Part is downloading. |
 | Queued | `queued` | No Part downloading, and one whose Release is taken but not yet downloading. |
 | Processing | `processing` | A Part is processing. |
-| Read-only | `read_only` | It would read Choosing, Searching or Missing, and its Media path is read-only. |
 | Choosing | `choosing` | A Job is collecting for a Part. |
 | Searching | `searching` | A Part is searching. |
 | Missing | `missing` | A Part is missing. |
@@ -140,7 +140,9 @@ Rust `WantState` (`WantState::of`, from `WantFacts` and `WantProgress`), field `
 
 **Dropped** (`PartRecord::dropped`): a numbered Part the source no longer lists. It counts toward done only with a file, and no search takes it (the comb, the Feed, a manual search).
 
-**Good enough** (`Judged`): a held file at the Profile's top Level, and on its target where it has one, else in range. Otherwise it wants better, or meets no Level. Counted (`wants_better`, `off_profile`), never what keeps a Want open. #1064: no file is judged yet.
+"Something to search" is a Part choosing, searching or missing, or, while the Want is not done, a held file its Profile wants better.
+
+**Good enough** (`Judged`, `want::JudgedOf`): a held file at the Profile's top Level, and on its target where it has one, else in range. Otherwise it wants better (a cam too), or meets no Level and is kept. Counted (`wants_better`, `off_profile`), never what keeps a Want open.
 
 ## Part states
 
@@ -209,7 +211,7 @@ Rust `Stage`, column `stage`. Fixed, in this order.
 | Seed rule | `SeedRule`, `ListingSeedRule` | `seed_rule`, `min_ratio`, `min_hours` | A site's hit-and-run rule, which every removal waits for. |
 | Seeding out | `SeedingOut`, `seeding::seed_out`, `job::Seeding` (`placed: false`) | `job.seeding_out`, `refusal_list.seeding` | A complete Download refused or cancelled with nothing placed from it, kept in the client only until its seed rule is met. The Job lets go of it (`Engine::let_go`), as it lets go of a Part it gives back. |
 | Step outcome | `StepOutcome` | `outcome` | `ok`, `accepted`, `rejected` or `failed`. |
-| Refusal | `Refusal`, `RefusalId` | `refusal`, `refusal_id`, `refusal_list`, `refusal_clear`, `refusal_cleared`, `keep` | A Release refused for a Part, with the reason; Decide never takes it for that Part again. There is no limit on how many. Not a Rule's reject. |
+| Refusal | `Refusal`, `RefusalId` | `refusal`, `refusal_id`, `refusal_list`, `refusal_clear`, `refusal_cleared`, `keep`, `refusals` (`WantDetail`: one per Release name, of its missing Parts) | A Release refused for a Part, with the reason; Decide never takes it for that Part again. There is no limit on how many. Not a Rule's reject. |
 | Refusal cause | `RefusalCause` | `cause` | Why a Release was refused, in one word: `not_added`, `failed`, `not_started`, `stalled`, `vanished`, `short`, `processor`, `verify`, `no_video`, `wrong_video`, `unchecked`, `wrong_torrent`. |
 
 ## Placement

@@ -167,6 +167,7 @@ impl World {
             &media_path_storage::unplaceable_of(self.library_config.clone()),
             &(Arc::new(Default::default) as want::IndexerPrioritiesOf),
             &(Arc::new(|| true) as want::HasIndexer),
+            &bowerbird_engine::judged_of(profiles.clone()),
             bowerbird_auth::NEW_WANT_PROFILES,
             set_profile_of,
             match_at_of,

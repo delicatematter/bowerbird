@@ -544,6 +544,46 @@ async fn a_download_stalled_part_way_is_replaced_after_seven_days() {
     }
 }
 
+/// A Download with no byte for over an hour: its Want reads `not_started` in want_get, and
+/// `stalled` once it got some bytes and stopped again.
+#[tokio::test]
+async fn a_want_whose_download_has_no_byte_reads_not_started() {
+    for of in BOTH {
+        let offered = offered(of, World::new(), None).await;
+        let registry = (offered.world).registry_with(&offered.plugins.profiles, &offered.engine);
+        let title_id = offered.title_id.clone();
+        let want = (offered.world.store)
+            .call(move |c| want::of_title(c, &title_id))
+            .await
+            .unwrap()
+            .unwrap();
+        let state = async || {
+            let context = CallContext {
+                caller: Caller::User(UserId::generate()),
+            };
+            let input = serde_json::json!({ "want_id": want.id });
+            let got = registry.call(context, "want_get", input).await.unwrap();
+            got["want"]["state"].as_str().unwrap().to_owned()
+        };
+        tokio::time::pause();
+        offered.tick().await;
+        offered.status(DownloadState::Downloading, 0);
+        offered.tick().await;
+        assert_eq!(state().await, "downloading", "{of:?}");
+        tokio::time::advance(HOUR + HOUR / 2).await;
+        offered.tick().await;
+        assert_eq!(state().await, "not_started", "{of:?}");
+
+        offered.status(DownloadState::Downloading, GB);
+        offered.tick().await;
+        assert_eq!(state().await, "downloading", "{of:?}: bytes came");
+        tokio::time::advance(2 * HOUR).await;
+        offered.tick().await;
+        assert_eq!(state().await, "stalled", "{of:?}");
+        tokio::time::resume();
+    }
+}
+
 /// A restart keeps the time a Download has been stuck: it is read back from the store.
 #[tokio::test]
 async fn a_restart_keeps_how_long_a_download_has_been_stuck() {

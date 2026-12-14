@@ -84,6 +84,7 @@ async fn a_pending_want_becomes_a_title_with_one_part() {
         ),
         &(Arc::new(Default::default) as bowerbird_store::want::IndexerPrioritiesOf),
         &(Arc::new(|| true) as bowerbird_store::want::HasIndexer),
+        &bowerbird_store::testing::nothing_judged(),
         bowerbird_auth::NEW_WANT_PROFILES,
         &bowerbird_store::testing::no_profile_change(),
         &bowerbird_store::testing::no_match_at(),

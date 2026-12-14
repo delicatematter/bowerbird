@@ -11,14 +11,14 @@ use bowerbird_core::id::{
     IndexerId, JobId, MediaPathId, PartId, ProfileId, TitleId, UserId, WantId,
 };
 use bowerbird_core::plugin::{
-    DownloadProgress, PartMetadata, ReleaseDates, ShowStatus, ShowType, TitleFacts, TitleMetadata,
-    Unchecked,
+    DownloadProgress, PartMetadata, ReleaseDates, ShowStatus, ShowType, StuckKind, TitleFacts,
+    TitleMetadata, Unchecked,
 };
 use bowerbird_core::tag::classify;
 use bowerbird_core::title::comparable;
 use bowerbird_core::{
     AbsoluteNumbers, Announced, Caller, CollectedRelease, Collecting, Event, EventBus, ExternalIds,
-    FileNumbering, Kind, LoggedEvent, Missed, Namesakes, NotSearched, Part, PartActivity,
+    FileNumbering, Judged, Kind, LoggedEvent, Missed, Namesakes, NotSearched, Part, PartActivity,
     PartChange, PartNumber, PartState, Resolution, RunningJob, Scope, Selection, Tag, TagOrigin,
     Title, Want, WantDetail, WantFacts, WantProgress, WantState, WarningKind, counts_toward_done,
     date,
@@ -178,6 +178,20 @@ pub type IndexerPrioritiesOf = Arc<dyn Fn() -> IndexerPriorities + Send + Sync>;
 
 /// Whether Config has an Indexer now. The engine area gives it, as [`IndexerPrioritiesOf`].
 pub type HasIndexer = Arc<dyn Fn() -> bool + Send + Sync>;
+
+/// Each held file of a Title judged under its Profile, by Part; none without a Profile. The
+/// engine area gives it: a file is measured as Decide measures a Release.
+pub type JudgedOf =
+    Arc<dyn Fn(&Connection, &Title) -> Result<HashMap<PartId, Judged>, StoreError> + Send + Sync>;
+
+/// What `want_list` and `want_get` know of a Want beyond the store: its Media path, the
+/// Indexers and its files judged.
+#[derive(Clone)]
+pub struct Served {
+    pub unplaceable_of: UnplaceableOf,
+    pub has_indexer: bool,
+    pub judged_of: JudgedOf,
+}
 
 /// When each pending Want's match is due, RFC 3339, UTC. The engine area gives it: the
 /// match pacer lives in its memory.
@@ -736,6 +750,22 @@ pub fn with_searched_at(connection: &Connection, want: &mut WantDetail) -> Resul
     Ok(())
 }
 
+/// Fills `refusals`: a Release is refused by name, as Decide matches it, so one per name.
+pub fn with_refusals(connection: &Connection, wants: &mut [WantDetail]) -> Result<(), StoreError> {
+    let mut statement = connection.prepare(
+        "SELECT count(DISTINCT lower(json_extract(refusal.body, '$.release_name')))
+         FROM refusal JOIN part ON part.id = refusal.part_id
+         WHERE part.title_id = ?1 AND json_extract(part.body, '$.state') = ?2",
+    )?;
+    for want in wants {
+        want.refusals = statement
+            .query_row((&want.want.title.id, PartState::Missing.as_str()), |row| {
+                row.get(0)
+            })?;
+    }
+    Ok(())
+}
+
 /// Fills `missed` from the engine's step results: for each missing Part whose latest Job
 /// failed at Decide, that Job's last `choose` detail. Read, not stored again: a folded Job
 /// keeps only its latest search's steps, so this is always the last look.
@@ -960,37 +990,36 @@ pub fn read_only_media_path(
         .map(|media_path| media_path.media_path_id.clone()))
 }
 
-/// Each Want's `state` and `read_only_media_path`, by [`read_only_media_path`].
-pub fn with_read_only_media_path(
+/// Each Want's `progress` and `state` with what `served` knows, and its
+/// `read_only_media_path` (only while it reads `read_only`) and `not_searched`.
+pub fn with_state(
     connection: &Connection,
-    unplaceable_of: &UnplaceableOf,
+    served: &Served,
     wants: &mut [WantDetail],
 ) -> Result<(), StoreError> {
     for detail in wants {
         let want = &mut detail.want;
-        detail.read_only_media_path =
-            read_only_media_path(connection, unplaceable_of, &want.title, want.state)?;
-        if detail.read_only_media_path.is_some() {
-            want.state = want.state.on_read_only_media_path();
-        }
-    }
-    Ok(())
-}
-
-/// Each Want's `not_searched`, by [`NotSearched::of`]; after [`with_read_only_media_path`].
-pub fn with_not_searched(
-    connection: &Connection,
-    has_indexer: bool,
-    unplaceable_of: &UnplaceableOf,
-    wants: &mut [WantDetail],
-) -> Result<(), StoreError> {
-    for detail in wants {
-        // `read_only_media_path` is served only while the state waits on a search; the rule
-        // asks whatever the state, and only when it would decide.
-        let unplaceable = has_indexer
-            && (detail.read_only_media_path.is_some()
-                || unplaceable_of(connection, &detail.want.title)?.is_some());
-        detail.not_searched = NotSearched::of(has_indexer, unplaceable);
+        let judged = (served.judged_of)(connection, &want.title)?;
+        let parts = activity(connection, &want.title.id)?
+            .into_iter()
+            .map(|(id, part)| PartActivity {
+                judged: judged.get(&id).copied().unwrap_or_default(),
+                ..part
+            });
+        want.progress = WantProgress::of(parts);
+        let unplaceable = (served.unplaceable_of)(connection, &want.title)?;
+        let read_only = unplaceable.as_ref().and_then(Unplaceable::read_only);
+        let facts = WantFacts {
+            no_indexer: !served.has_indexer,
+            read_only: read_only.is_some(),
+            no_place: matches!(unplaceable, Some(Unplaceable::NoMediaPath(_))),
+            ..stored_facts(connection, &want.title, &want.scope, want.matched)?
+        };
+        want.state = WantState::of(&facts, &want.progress);
+        detail.read_only_media_path = read_only
+            .filter(|_| want.state == WantState::ReadOnly)
+            .map(|media_path| media_path.media_path_id.clone());
+        detail.not_searched = NotSearched::of(served.has_indexer, unplaceable.is_some());
     }
     Ok(())
 }
@@ -2242,12 +2271,11 @@ pub fn last_logged(connection: &Connection, id: &WantId) -> Result<Want, StoreEr
 }
 
 bowerbird_core::text_enum! {
-    /// The order `want_list` gives Wants in. Unlike `TitleSort` it has no `order_by`: `Out`
-    /// is worked out in Rust ([`ReleaseDates::out_day`]), not SQL.
+    /// The order `want_list` gives Wants in. Unlike `TitleSort` it has no `order_by`: a
+    /// Want's state is worked out in Rust, not SQL.
     #[derive(Default)]
     pub enum WantSort ("want sort") {
-        /// By `state`: those needing a person first, then on their way, searching,
-        /// missing, not out yet.
+        /// By `state`, in the order of its values.
         #[default]
         State = "state",
         /// Soonest `out_date` first; those without one after, by `state`.
@@ -2255,46 +2283,63 @@ bowerbird_core::text_enum! {
     }
 }
 
-/// In `sort` order; `limit` from `offset`, with how many there are in all.
+/// Whether `want_list` shows a Want in `state`: one of `states`, or with none named, any
+/// but Done and Cancelled.
+fn shown(states: Option<&[WantState]>, state: WantState) -> bool {
+    match states {
+        Some(states) => states.contains(&state),
+        None => !matches!(state, WantState::Available | WantState::Cancelled),
+    }
+}
+
+/// The Wants whose name contains `name` and whose state is [`shown`], in `sort` order, each
+/// [`with_state`] and [`with_out_date`]; `limit` from `offset`, with how many there are in
+/// all.
 pub fn list(
     connection: &Connection,
     name: Option<&str>,
+    states: Option<&[WantState]>,
     sort: WantSort,
+    served: &Served,
     offset: u32,
     limit: u32,
-) -> Result<(Vec<Want>, u32), StoreError> {
-    let name = name.map(like_pattern);
-    let wants = match sort {
-        WantSort::State => wants_where(
-            connection,
-            &format!(
-                "{LISTED} ORDER BY {}, want.id LIMIT ?2 OFFSET ?3",
-                state_rank()
-            ),
-            (name.as_deref(), limit, offset),
-        )?,
-        WantSort::Out => {
-            let ids = by_out(connection, name.as_deref())?;
-            let page: Vec<&WantId> = ids
-                .iter()
-                .skip(offset as usize)
-                .take(limit as usize)
-                .collect();
-            let mut wants = wants_where(
-                connection,
-                "want.id IN (SELECT value FROM json_each(?1))",
-                [serde_json::to_string(&page)?],
-            )?;
-            wants.sort_by_key(|want| page.iter().position(|id| **id == want.id));
-            wants
-        }
+) -> Result<(Vec<WantDetail>, u32), StoreError> {
+    let named = "(?1 IS NULL OR json_extract(title.body, '$.name') LIKE ?1 ESCAPE '\\')";
+    // A state is worked out for every Want listed, so the many done ones are read only
+    // when asked for. `fulfil` keeps `done_at` in step with the state, so a Want with it set
+    // reads Done or Cancelled.
+    let condition = if shown(states, WantState::Available) || shown(states, WantState::Cancelled) {
+        named.to_owned()
+    } else {
+        format!("{named} AND {}", open_want!())
     };
-    let total = connection.query_row(
-        &format!("SELECT count(*) FROM want JOIN title ON title.id = want.title_id WHERE {LISTED}"),
-        [name.as_deref()],
-        |row| row.get(0),
-    )?;
-    Ok((wants, total))
+    let wants = wants_where(connection, &condition, [name.map(like_pattern)])?;
+    let mut wants: Vec<WantDetail> = wants.into_iter().map(WantDetail::from).collect();
+    with_state(connection, served, &mut wants)?;
+    wants.retain(|want| shown(states, want.want.state));
+    if sort == WantSort::Out {
+        with_out_date(connection, &mut wants)?;
+    }
+    wants.sort_by(|a, b| {
+        let by_state = |want: &WantDetail| (want.want.state.rank(), want.want.id.clone());
+        let by_out = |want: &WantDetail| (want.out_date.is_none(), want.out_date.clone());
+        match sort {
+            WantSort::State => by_state(a).cmp(&by_state(b)),
+            WantSort::Out => by_out(a)
+                .cmp(&by_out(b))
+                .then_with(|| by_state(a).cmp(&by_state(b))),
+        }
+    });
+    let total = u32::try_from(wants.len()).unwrap_or(u32::MAX);
+    let mut page: Vec<WantDetail> = wants
+        .into_iter()
+        .skip(offset as usize)
+        .take(limit as usize)
+        .collect();
+    if sort == WantSort::State {
+        with_out_date(connection, &mut page)?;
+    }
+    Ok((page, total))
 }
 
 /// A Want neither done nor cancelled (its Scope empty, as [`Scope::is_empty`]), read from
@@ -2316,38 +2361,6 @@ macro_rules! done_want {
     };
 }
 
-/// Its name fits `?1`, or `?1` is null, and it is open (#1064: a filter shows done and
-/// cancelled ones).
-const LISTED: &str = concat!(
-    "(?1 IS NULL OR json_extract(title.body, '$.name') LIKE ?1 ESCAPE '\\') AND ",
-    open_want!()
-);
-
-/// Coarse groups of the Part states `WantState::of` reads, enough for SQL; #1064 sorts by the
-/// full order. ReadOnly sorts by its Parts: SQL cannot see the Probe.
-fn state_rank() -> String {
-    let has = |states: &str| {
-        format!(
-            "EXISTS (SELECT 1 FROM part WHERE part.title_id = want.title_id
-                 AND json_extract(part.body, '$.state') IN ({states}))"
-        )
-    };
-    format!(
-        "CASE
-             WHEN json_extract(title.body, '$.needs_pick') THEN 0
-             WHEN json_extract(want.body, '$.matched_at') IS NULL THEN 1
-             WHEN {} THEN 2
-             WHEN {} THEN 3
-             WHEN {} THEN 4
-             WHEN {} THEN 5
-             ELSE 6 END",
-        has("'needs_help'"),
-        has("'downloading', 'processing'"),
-        has("'searching'"),
-        has("'missing'"),
-    )
-}
-
 /// The `release_dates` of the Want's Parts not out yet, as one JSON array.
 const UNRELEASED_DATES: &str =
     "(SELECT json_group_array(json(json_extract(part.body, '$.release_dates')))
@@ -2361,30 +2374,6 @@ fn soonest_out(dates: &str) -> Result<Option<(i64, ReleaseDates)>, StoreError> {
         .into_iter()
         .filter_map(|dates| Some((dates.out_day()?, dates)))
         .min_by_key(|(day, _)| *day))
-}
-
-/// Every Want whose name is like `name` in [`WantSort::Out`] order.
-fn by_out(connection: &Connection, name: Option<&str>) -> Result<Vec<WantId>, StoreError> {
-    let mut statement = connection.prepare(&format!(
-        "SELECT want.id, {}, {UNRELEASED_DATES}
-         FROM want JOIN title ON title.id = want.title_id WHERE {LISTED}",
-        state_rank()
-    ))?;
-    let rows = statement.query_map([name], |row| {
-        Ok((
-            row.get::<_, WantId>(0)?,
-            row.get::<_, i64>(1)?,
-            row.get::<_, String>(2)?,
-        ))
-    })?;
-    let mut keyed = Vec::new();
-    for row in rows {
-        let (id, rank, dates) = row?;
-        let out = soonest_out(&dates)?.map(|(day, _)| day);
-        keyed.push(((out.is_none(), out, rank), id));
-    }
-    keyed.sort();
-    Ok(keyed.into_iter().map(|(_, id)| id).collect())
 }
 
 /// Each Want's `out_date`: the soonest of its Parts not out yet.
@@ -4099,25 +4088,53 @@ impl WantRecord {
         let progress = WantProgress::of(activity(connection, &title.id)?.into_values());
         let matched = self.matched_at.is_some();
         let scope = self.scope();
-        // #1064: the client Warning, Indexers, Media paths, Profile and stuck Downloads,
-        // and each held file's `Judged` in `activity`.
-        let facts = WantFacts {
-            needs_pick: title.needs_pick,
-            matched,
-            cancelled: scope.is_empty(),
-            closed: scope.closed(title.status, &parts(connection, &title.id)?),
-            ..WantFacts::default()
-        };
+        let title = title.title();
+        let facts = stored_facts(connection, &title, &scope, matched)?;
         Ok(Want {
             id: self.id,
             state: WantState::of(&facts, &progress),
             scope,
-            title: title.title(),
+            title,
             matched,
             progress,
             added_at: self.added_at,
         })
     }
+}
+
+/// What [`WantState::of`] reads from the store alone; [`with_state`] adds the rest.
+fn stored_facts(
+    connection: &Connection,
+    title: &Title,
+    scope: &Scope,
+    matched: bool,
+) -> Result<WantFacts, StoreError> {
+    let client_down = !warning::open_about(
+        connection,
+        &warning::Subject::DownloadClient,
+        WarningKind::ClientUnavailable,
+    )?
+    .is_empty();
+    let mut stuck = connection.prepare(
+        "SELECT DISTINCT json_extract(body, '$.download.stuck.kind') FROM part
+         WHERE title_id = ?1 AND json_extract(body, '$.state') = 'downloading'
+             AND json_extract(body, '$.download.stuck') IS NOT NULL",
+    )?;
+    let stuck = stuck
+        .query_map([&title.id], |row| row.get::<_, String>(0))?
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(WantFacts {
+        needs_pick: title.needs_pick,
+        matched,
+        cancelled: scope.is_empty(),
+        closed: scope.closed(title.status, &parts(connection, &title.id)?),
+        client_down,
+        stalled: stuck.iter().any(|kind| kind == StuckKind::Stalled.as_str()),
+        not_started: stuck
+            .iter()
+            .any(|kind| kind == StuckKind::NotStarted.as_str()),
+        ..WantFacts::default()
+    })
 }
 
 /// The one write of a Want.
@@ -4217,6 +4234,16 @@ mod tests {
     ) -> T {
         let dir = tempfile::tempdir().unwrap();
         testing::store(&dir).call(f).await.unwrap()
+    }
+
+    /// The default `want_list` page from `offset`, a hundred long.
+    fn listed(
+        connection: &Connection,
+        sort: WantSort,
+        offset: u32,
+    ) -> Result<Vec<WantDetail>, StoreError> {
+        let served = testing::served();
+        Ok(list(connection, None, None, sort, &served, offset, 100)?.0)
     }
 
     fn edit_want(
@@ -4743,8 +4770,8 @@ mod tests {
             assert_eq!(get(connection, &want.id)?.state, WantState::Available);
             assert!(read_want(connection, &want.id)?.done_at.is_some());
             assert!(fulfil(connection, &title_id)?.is_empty(), "logged once");
-            let listed = list(connection, None, WantSort::State, 0, 10)?.1;
-            assert_eq!(listed, 0, "want_list leaves a done Want out");
+            let listed = listed(connection, WantSort::State, 0)?;
+            assert!(listed.is_empty(), "want_list leaves a done Want out");
             let title = title(connection, &title_id)?;
             assert_eq!(
                 title.profile_id,
@@ -5136,7 +5163,7 @@ mod tests {
             assert_eq!(again.id, first.id, "one Want per Title");
             assert_eq!(again.title.profile_id, Some(ProfileId::new("4k")));
             assert_eq!(again.progress.missing, 3);
-            assert_eq!(list(connection, None, WantSort::State, 0, 100)?.0.len(), 1);
+            assert_eq!(listed(connection, WantSort::State, 0)?.len(), 1);
             assert!(event_names(connection).contains(&"want_changed".to_owned()));
 
             // Same show, named so only the match can tell.
@@ -5618,8 +5645,8 @@ mod tests {
             };
             match_title(connection, &bus, &sooner.id, &arrival, None, TODAY, None)?;
             let ids = |sort, offset| -> Result<Vec<WantId>, StoreError> {
-                let wants = list(connection, None, sort, offset, 100)?.0;
-                Ok(wants.into_iter().map(|want| want.id).collect())
+                let wants = listed(connection, sort, offset)?;
+                Ok(wants.into_iter().map(|want| want.want.id).collect())
             };
             assert_eq!(
                 ids(WantSort::Out, 0)?,
@@ -5628,12 +5655,7 @@ mod tests {
             );
             assert_eq!(ids(WantSort::Out, 1)?[0], later.id, "paged after sorting");
             assert_eq!(ids(WantSort::State, 0)?[0], unmatched.id);
-            let mut details: Vec<WantDetail> = list(connection, None, WantSort::Out, 0, 100)?
-                .0
-                .into_iter()
-                .map(WantDetail::from)
-                .collect();
-            with_out_date(connection, &mut details)?;
+            let details = listed(connection, WantSort::Out, 0)?;
             let dates: Vec<Option<&str>> = details.iter().map(|d| d.out_date.as_deref()).collect();
             assert_eq!(dates, [Some("2098-06-01"), Some("2099-01-01"), None]);
             Ok(())
@@ -5652,10 +5674,11 @@ mod tests {
         assert_eq!(added.title.kind, Kind::Film);
 
         let store = testing::store(&dir);
-        let (wants, _) = store
-            .call(|connection| list(connection, None, WantSort::State, 0, 100))
+        let wants = store
+            .call(|connection| listed(connection, WantSort::State, 0))
             .await
             .unwrap();
+        let wants: Vec<Want> = wants.into_iter().map(|detail| detail.want).collect();
         assert_eq!(wants, vec![added.clone()]);
         let (name, payload): (String, String) = store
             .call(|connection| {

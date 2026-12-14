@@ -2873,6 +2873,8 @@ export type WantDetail = {
   progress: WantProgress;
   /** The read-only Media path it waits on, while its `state` is `read_only`. */
   read_only_media_path?: MediaPathId | null;
+  /** Releases refused for its missing Parts, each counted once. */
+  refusals: number;
   scope: Scope;
   /** When a Job last searched for any of its Parts; RFC 3339, UTC. */
   searched_at?: string | null;
@@ -2905,18 +2907,24 @@ export type WantProgress = {
   queued: number;
   searching: number;
   unreleased: number;
-  /** Of `available`, those whose file is below the Profile's top Level or off its target. */
+  /**
+   * Of `available`, those whose file the Profile wants better: below its top Level, off
+   * its target, or a cam.
+   */
   wants_better: number;
 };
 
 /**
- * The order `want_list` gives Wants in. Unlike `TitleSort` it has no `order_by`: `Out`
- * is worked out in Rust ([`ReleaseDates::out_day`]), not SQL.
+ * The order `want_list` gives Wants in. Unlike `TitleSort` it has no `order_by`: a
+ * Want's state is worked out in Rust, not SQL.
  */
 export type WantSort = "state" | "out";
 
-/** Where a Want stands, in one word: the first of these that holds, in this order. */
-export type WantState = "no_indexer" | "no_place" | "stalled" | "not_started" | "downloading" | "processing" | "searching" | "missing" | "needs_pick" | "not_matched" | "needs_help" | "client_down" | "queued" | "read_only" | "choosing" | "unreleased" | "may_return" | "available" | "cancelled";
+/**
+ * Where a Want stands, in one word: the first of these that holds, in this order, and
+ * `want_list`'s order. Cancelled is read before every other.
+ */
+export type WantState = "needs_pick" | "not_matched" | "needs_help" | "client_down" | "no_indexer" | "read_only" | "no_place" | "stalled" | "not_started" | "downloading" | "queued" | "processing" | "choosing" | "searching" | "missing" | "unreleased" | "may_return" | "available" | "cancelled";
 
 /**
  * Something a person should look at and decide on. Not a state of a Want: it stays open
@@ -4643,6 +4651,11 @@ export type WantListInput = {
   offset?: number;
   /** `state` (default) or `out` (soonest `out_date` first). */
   sort?: WantSort;
+  /**
+   * Only Wants in these states. Default: every state but `available` (done) and
+   * `cancelled`.
+   */
+  states?: WantState[] | null;
 };
 
 export type WantMatchInput = {

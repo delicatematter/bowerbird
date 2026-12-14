@@ -50,6 +50,8 @@ pub struct WantDetail {
     pub out_date: Option<String>,
     /// Why no Job searches for it: null while one may.
     pub not_searched: Option<NotSearched>,
+    /// Releases refused for its missing Parts, each counted once.
+    pub refusals: u32,
     /// RFC 3339, UTC: when the worker's match of a pending Want is due. Absent once matched
     /// and while it waits for a pick.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -66,6 +68,7 @@ impl From<Want> for WantDetail {
             read_only_media_path: None,
             out_date: None,
             not_searched: None,
+            refusals: 0,
             match_at: None,
         }
     }
@@ -399,7 +402,8 @@ pub struct WantProgress {
     pub processing: u32,
     pub unreleased: u32,
     pub needs_help: u32,
-    /// Of `available`, those whose file is below the Profile's top Level or off its target.
+    /// Of `available`, those whose file the Profile wants better: below its top Level, off
+    /// its target, or a cam.
     #[serde(default)]
     pub wants_better: u32,
     /// Of `available`, those whose file meets no Level of the Profile.
@@ -414,7 +418,7 @@ pub enum Judged {
     #[default]
     GoodEnough,
     WantsBetter,
-    /// Meets no Level of the Profile.
+    /// Meets no Level of the Profile and is kept: nothing searches for better.
     OffProfile,
 }
 
@@ -454,7 +458,7 @@ impl PartActivity {
                 PartState::Downloading => job.in_queue,
                 _ => false,
             },
-            // #1064: the held file judged under the Want's Profile.
+            // Only `want_list` and `want_get` judge the held file.
             judged: Judged::GoodEnough,
             counts: true,
         }
@@ -513,6 +517,8 @@ pub struct WantFacts {
     /// The `client_unavailable` Warning is open.
     pub client_down: bool,
     pub no_indexer: bool,
+    /// Its Title's Media path is read-only.
+    pub read_only: bool,
     /// No Media path takes its Title.
     pub no_place: bool,
     /// A Download is [`StuckKind::Stalled`](crate::plugin::StuckKind::Stalled).
@@ -522,49 +528,47 @@ pub struct WantFacts {
 }
 
 text_enum! {
-    /// Where a Want stands, in one word: the first of these that holds, in this order.
+    /// Where a Want stands, in one word: the first of these that holds, in this order, and
+    /// `want_list`'s order. Cancelled is read before every other.
+    // Plain comments, not docs, on the variants: a doc splits the schema's one ordered
+    // `enum`, and the agents' tool list has a size budget. vocabulary.md says each.
     pub enum WantState ("want state") {
-        /// Its name fits several Titles and nobody has picked one.
         NeedsPick = "needs_pick",
-        /// No metadata source has matched it yet.
         NotMatched = "not_matched",
-        /// A Part failed for a cause a person must fix.
         NeedsHelp = "needs_help",
-        /// A Part is queued or downloading while the download client does not answer.
+        // A Part is queued or downloading while the download client does not answer.
         ClientDown = "client_down",
         NoIndexer = "no_indexer",
+        // No Job starts for it; one started earlier waits before its Download.
+        ReadOnly = "read_only",
         NoPlace = "no_place",
         Stalled = "stalled",
         NotStarted = "not_started",
         Downloading = "downloading",
-        /// No Part downloading, and one or more whose Release is taken and Download not started.
+        // No Part downloading, and one or more whose Release is taken and Download not started.
         Queued = "queued",
         Processing = "processing",
-        /// Its Title's Media path is read-only: no Job starts for it; one started earlier waits
-        /// before its Download. Only an answer that knows the Media paths says so
-        /// ([`WantState::on_read_only_media_path`]).
-        ReadOnly = "read_only",
-        /// A Job collects Releases to choose among at its `choose_at`.
+        // A Job collects Releases to choose among at its `choose_at`.
         Choosing = "choosing",
         Searching = "searching",
         Missing = "missing",
-        /// Everything out is held, and a Part is not out yet.
+        // Everything out is held, and a Part is not out yet.
         Unreleased = "unreleased",
-        /// Everything is held, and the Scope can still grow.
+        // Everything is held, and the Scope can still grow.
         MayReturn = "may_return",
-        /// Done: stored `want_fulfilled` snapshots hold this word.
+        // Done: stored `want_fulfilled` snapshots hold this word.
         Available = "available",
-        /// Its Scope is empty: read before every other.
         Cancelled = "cancelled",
     }
 }
 
 impl WantState {
-    /// No Indexer and No place only while it has something to search: a Want that
-    /// only waits shows its waiting word.
+    /// No Indexer, Read-only and No place only while it has something to search: a Want
+    /// that only waits shows its waiting word. A done Want searches nothing for better.
     pub fn of(facts: &WantFacts, progress: &WantProgress) -> Self {
         let (f, p) = (facts, progress);
-        let to_search = p.choosing + p.searching + p.missing + p.wants_better > 0;
+        let to_upgrade = p.wants_better > 0 && !p.done(f.closed);
+        let to_search = p.choosing + p.searching + p.missing > 0 || to_upgrade;
         let first = [
             // Nothing is in an empty Scope: no other row applies.
             (f.cancelled, Self::Cancelled),
@@ -576,6 +580,7 @@ impl WantState {
                 Self::ClientDown,
             ),
             (to_search && f.no_indexer, Self::NoIndexer),
+            (to_search && f.read_only, Self::ReadOnly),
             (to_search && f.no_place, Self::NoPlace),
             (f.stalled, Self::Stalled),
             (f.not_started, Self::NotStarted),
@@ -594,8 +599,15 @@ impl WantState {
             .unwrap_or(Self::Available)
     }
 
+    /// Its place in the order [`WantState::of`] reads them in, Cancelled last: `want_list`
+    /// sorts by it.
+    pub fn rank(self) -> usize {
+        self as usize
+    }
+
     /// What it reads as once its Title's Media path turns out read-only: a word for something
-    /// to search becomes `ReadOnly`, since no search starts there.
+    /// to search becomes `ReadOnly`, since no search starts there. For the Title answers;
+    /// `want_list` and `want_get` read `WantFacts::read_only` (#1198: they all should).
     pub fn on_read_only_media_path(self) -> Self {
         match self {
             Self::Choosing | Self::Searching | Self::Missing => Self::ReadOnly,
@@ -688,7 +700,7 @@ mod tests {
     #[test]
     fn a_want_reads_as_the_first_state_that_holds() {
         type Step = fn(&mut WantFacts, &mut WantProgress);
-        let steps: [(Step, WantState); 18] = [
+        let steps: [(Step, WantState); 19] = [
             (|_, _| {}, WantState::Cancelled),
             (|f, _| f.cancelled = false, WantState::Available),
             (
@@ -717,6 +729,7 @@ mod tests {
             (|f, _| f.not_started = true, WantState::NotStarted),
             (|f, _| f.stalled = true, WantState::Stalled),
             (|f, _| f.no_place = true, WantState::NoPlace),
+            (|f, _| f.read_only = true, WantState::ReadOnly),
             (|f, _| f.no_indexer = true, WantState::NoIndexer),
             (|f, _| f.client_down = true, WantState::ClientDown),
             (|_, p| p.needs_help = 1, WantState::NeedsHelp),
@@ -732,7 +745,7 @@ mod tests {
         let mut progress = WantProgress::default();
         for (row, (step, want)) in steps.into_iter().enumerate() {
             step(&mut facts, &mut progress);
-            assert_eq!(WantState::of(&facts, &progress), want, "row {}", 18 - row);
+            assert_eq!(WantState::of(&facts, &progress), want, "row {}", 19 - row);
         }
     }
 
@@ -757,6 +770,25 @@ mod tests {
             ..WantProgress::default()
         };
         assert_eq!(WantState::of(&blocked, &better), WantState::NoIndexer);
+        let kept = WantProgress {
+            wants_better: 0,
+            off_profile: 1,
+            ..better
+        };
+        assert_eq!(
+            WantState::of(&blocked, &kept),
+            WantState::MayReturn,
+            "nothing searches for a kept file"
+        );
+        let done = WantFacts {
+            closed: true,
+            ..blocked
+        };
+        assert_eq!(
+            WantState::of(&done, &better),
+            WantState::Available,
+            "a done Want searches nothing for better"
+        );
         let downloading = WantProgress {
             parts: 1,
             downloading: 1,

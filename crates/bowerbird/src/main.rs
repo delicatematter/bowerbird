@@ -223,6 +223,7 @@ fn app(
         &bowerbird_library::media_path_storage::unplaceable_of(library_config.clone()),
         &bowerbird_engine::indexer_priorities_of(Arc::clone(&indexers)),
         &bowerbird_engine::has_indexer(Arc::clone(&indexers)),
+        &bowerbird_engine::judged_of(profiles.clone()),
         bowerbird_auth::NEW_WANT_PROFILES,
         &engine.set_profile_of(),
         &engine.match_at_of(),

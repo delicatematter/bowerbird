@@ -227,6 +227,7 @@ fn registry(
         &bowerbird_library::media_path_storage::unplaceable_of(no_library_config()),
         &(Arc::new(Default::default) as bowerbird_store::want::IndexerPrioritiesOf),
         &(Arc::new(|| true) as bowerbird_store::want::HasIndexer),
+        &bowerbird_store::testing::nothing_judged(),
         bowerbird_auth::NEW_WANT_PROFILES,
         &bowerbird_store::testing::no_profile_change(),
         &bowerbird_store::testing::no_match_at(),

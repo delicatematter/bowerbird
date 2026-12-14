@@ -157,8 +157,14 @@ What goes, daily unless said; a setting of 0 keeps for ever:
 **Because:** a Document has one write function, and the store crate cannot name the auth crate, which depends on it. `UnplaceableOf` and `IndexerPrioritiesOf` cross the same way.
 **Revisit if:** Wants move out of the store crate (#445) into one that can depend on auth.
 
-### Read-only is a Want state served, never logged
-**Chose:** `WantState::of` stays a function of Parts; the answers that can see the Probes (through `UnplaceableOf`, which also finds a Title's read-only Media path) turn Choosing, Searching and Missing into Read-only. Events keep the Parts' word.
-**Over:** filling it in `want::get` and `want_states`, which every Event and the engine also read.
-**Because:** the store cannot see Media paths or Probes, and threading `UnplaceableOf` through every Want read would reach the engine and the Event log for a word only pages need. A Probe changes no Part, so a logged word would go stale when the Media path turns writable.
+### No Indexer, Read-only, No place and file quality are served, never logged
+**Chose:** every Want read fills the facts the store holds (stuck Downloads, the client Warning); only `want_list` and `want_get` add what `want::Served` brings in from Config, the Probes and the engine's file judging, through `want::with_state`. Events keep the stored word.
+**Over:** filling them in `want::get` and `want_states`, which every Event and the engine also read.
+**Because:** the store cannot see Indexers, Media paths, Probes or measured files, and threading them through every Want read would reach the engine and the Event log for words only pages need. None of them changes a Part, so a logged word would go stale when Config or a Probe changes.
 **Revisit if:** an Event consumer needs the word (a reader of the log saying why nothing happens).
+
+### `want_list` works out every listed Want's state before paging
+**Chose:** read every Want the filter can match, work out each state in Rust, then filter, sort and page. Done and Cancelled ones are read only when `states` names them (`done_at` and the Scope say so in SQL).
+**Over:** a coarse state rank in SQL with `LIMIT`, as before #1064.
+**Because:** the state needs facts SQL cannot see (Indexers, Probes, file quality), and a page sorted or filtered on a guess shows the wrong Wants. Done Wants, most of a library, are skipped by default.
+**Revisit if:** a library with thousands of open Wants makes the Wants page slow.
