@@ -785,8 +785,8 @@ fn check_gone(gone: usize, recorded: usize, max_gone: u8) -> Result<(), ScanRefu
     Err(ScanRefusal::new(
         cause,
         format!(
-            "{gone} of {recorded} media files are missing from disk, more than \
-             max_gone ({max_gone}%)"
+            "{gone} of {recorded} media files are missing from disk with no new file for \
+             their Part, more than max_gone ({max_gone}%)"
         ),
         &format!("{CHECK_MOUNTED}, then rerun with confirm_gone: true"),
     ))
@@ -991,33 +991,56 @@ fn commit_scan(
     } else {
         missing_from_disk(media_path, candidates)
     };
-    if !options.confirm_gone
-        && let Err(refusal) = check_gone(gone.len(), live.len(), options.max_gone)
-    {
-        media_file::set_not_found(connection, media_path_id, &gone.into_iter().collect())?;
-        for event in scan_refusal::refused(connection, media_path_id, media_path, &refusal)? {
-            bus.publish(event);
-        }
-        return Err(Stopped::Recorded(refusal));
-    }
     let replaced = media_file::replaced_paths(connection, media_path_id)?;
     walked.leave_out_replaced(&(&replaced & known));
-    let adoption = record_scan(
+    let outcome = record_scan(
         connection,
         bus,
         media_path_id,
         media_path,
         walked,
         &gone,
+        live.len(),
         &options,
         started,
     )?;
-    Ok((adoption, gone))
+    match outcome {
+        Ok(adoption) => Ok((adoption, gone)),
+        Err(refusal) => {
+            media_file::set_not_found(connection, media_path_id, &gone.into_iter().collect())?;
+            for event in scan_refusal::refused(connection, media_path_id, media_path, &refusal)? {
+                bus.publish(event);
+            }
+            Err(Stopped::Recorded(refusal))
+        }
+    }
+}
+
+/// How many `gone` files count toward refusing the Media path. A gone file whose every Part
+/// this scan adopted a new file for is not counted: Sonarr and Radarr upgrade under a new
+/// name. A new file of another Part excuses nothing, so an emptied Media path is still
+/// refused.
+fn counted_gone(
+    gone: &[LibraryPath],
+    lost: &[(PartId, LibraryPath)],
+    adopted: &[Adopted],
+) -> usize {
+    let filled: HashSet<&PartId> = adopted.iter().map(|a| &a.part_id).collect();
+    let mut excused: HashMap<&LibraryPath, bool> = HashMap::new();
+    for (part_id, path) in lost {
+        *excused.entry(path).or_insert(true) &= filled.contains(part_id);
+    }
+    // A path with no Part in `lost` has nothing a new file could stand in for: it counts.
+    gone.iter()
+        .filter(|path| !excused.get(path).copied().unwrap_or(false))
+        .count()
 }
 
 /// Adopts what the walk found, marks `gone` files gone and raises their Warnings, closes
 /// the Warnings of files that are back, replaces the Media path's unmatched list and appends
-/// `library_scanned` if any of that changed something, in one transaction.
+/// `library_scanned` if any of that changed something, in one transaction. Without
+/// `confirm_gone`, more [`counted_gone`] files than `max_gone` of the `recorded` roll it all
+/// back: only after adopting is it known which gone files got a new file.
 #[allow(clippy::too_many_arguments, reason = "one scan's parts, passed once")]
 fn record_scan(
     connection: &mut Connection,
@@ -1026,9 +1049,10 @@ fn record_scan(
     media_path: &Path,
     mut walked: Walked,
     gone: &[LibraryPath],
+    recorded: usize,
     options: &ScanOptions,
     started: Instant,
-) -> Result<Adoption, StoreError> {
+) -> Result<Result<Adoption, ScanRefusal>, StoreError> {
     let transaction = connection.transaction()?;
     // Before `leave_out_settled`, so the pieces split off are listed as extra videos.
     for set in &walked.unjoined {
@@ -1077,6 +1101,13 @@ fn record_scan(
     adoption.unmatched.sort_by(|a, b| a.path.cmp(&b.path));
     // After adopting: a file moved within the Media path keeps its Part available.
     let lost = media_file::mark_gone(&transaction, media_path_id, gone)?;
+    if !options.confirm_gone {
+        let counted = counted_gone(gone, &lost, &adoption.adopted);
+        if let Err(refusal) = check_gone(counted, recorded, options.max_gone) {
+            transaction.rollback()?;
+            return Ok(Err(refusal));
+        }
+    }
     media_file::set_not_found(&transaction, media_path_id, &HashSet::new())?;
     let mut logged = warn_gone(&transaction, lost)?;
     logged.extend(warning::close_back(&transaction, None)?);
@@ -1140,7 +1171,7 @@ fn record_scan(
     for event in logged {
         bus.publish(event);
     }
-    Ok(adoption)
+    Ok(Ok(adoption))
 }
 
 /// Records each resized file still at its walked size as the new file it is, and leaves
@@ -2092,9 +2123,11 @@ mod tests {
         store
             .call(move |connection| {
                 let recorded = media_file::live_paths(connection, &media_path_id)?;
+                let recorded_count = recorded.len();
                 let gone = missing_from_disk(&media_path, recorded);
                 let options = ScanOptions {
                     auto_adopt,
+                    confirm_gone: true,
                     ..ScanOptions::default()
                 };
                 let adoption = record_scan(
@@ -2104,9 +2137,11 @@ mod tests {
                     &media_path,
                     walked,
                     &gone,
+                    recorded_count,
                     &options,
                     Instant::now(),
-                )?;
+                )?
+                .unwrap();
                 let unmatched = adoption.unmatched.clone();
                 Ok((adoption, unmatched))
             })

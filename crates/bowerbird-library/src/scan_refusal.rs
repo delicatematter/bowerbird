@@ -34,7 +34,8 @@ pub enum ScanRefusalCause {
 /// The files behind a `too_many_gone` or `empty` refusal.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct GoneCounts {
-    /// Media files missing from disk.
+    /// Media files missing from disk, less those whose every Part got a new file in the
+    /// same scan.
     pub gone: u32,
     /// Media files recorded in the Media path.
     pub recorded: u32,

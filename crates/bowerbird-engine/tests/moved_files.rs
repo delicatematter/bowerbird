@@ -670,3 +670,75 @@ async fn what_is_not_the_same_file_is_gone_and_a_gone_one_found_comes_back() {
     );
     assert_eq!(lib.live().await, rows);
 }
+
+/// The Brass Kite upgrade of [`an_outside_upgrade_is_not_refused_as_unmounted`].
+const UPGRADE: &str = "Brass Kite (2011)/Brass.Kite.2011.1080p.BluRay.x264-NEW.mkv";
+
+/// #1451: Radarr upgrades a film in place: the old file is deleted, and the new one arrives
+/// under a new name and size in the same folder. The default max_gone applies, in a Media
+/// path of 5 files. The old file is gone, and its Part has the new one: no Warning.
+#[tokio::test(start_paused = true)]
+async fn an_outside_upgrade_is_not_refused_as_unmounted() {
+    let lib = Lib::new(10).await;
+    let old = lib.path("films").join(&lib.at[2].1);
+    std::fs::remove_file(&old).unwrap();
+    lib.write("films", UPGRADE, &video(100.0, 999));
+    let scanned = lib.scan().await;
+    assert!(
+        scanned["films"].refused.is_none(),
+        "{:#?}",
+        scanned["films"]
+    );
+    assert_eq!(scanned["films"].adopted, 1, "{:#?}", scanned["films"]);
+    assert_eq!(scanned["films"].gone, 1, "{:#?}", scanned["films"]);
+    assert_eq!(lib.open_warnings(WarningKind::FileGone).await, []);
+    let live = lib.live().await;
+    assert!(live.contains(&format!("films:{UPGRADE}")), "{live:#?}");
+    assert!(
+        !live.contains(&format!("films:{}", lib.at[2].1)),
+        "{live:#?}"
+    );
+}
+
+/// #1451: only a new file for the same Part excuses a gone one. Each case deletes files and
+/// writes one new file: the scan still refuses, adopting nothing and marking nothing gone.
+#[tokio::test(start_paused = true)]
+async fn a_new_file_for_another_part_does_not_excuse_a_gone_one() {
+    let cases: [(&str, &[usize], &str, u32); 3] = [
+        // A film of another Title.
+        (
+            "unrelated",
+            &[2],
+            "Iron Meadow (2015)/Iron.Meadow.2015.1080p.BluRay.x264-NEW.mkv",
+            1,
+        ),
+        // The next episode of the same show, in the same folder.
+        (
+            "next episode",
+            &[3],
+            "Copper Fields/Season 01/Copper.Fields.S01E02.720p.HDTV.x264-NEW.mkv",
+            1,
+        ),
+        // Most of the Media path lost: the upgrade excuses its own file only.
+        ("emptied", &[0, 1, 2, 3], UPGRADE, 3),
+    ];
+    for (case, deleted, new, gone) in cases {
+        let lib = Lib::new(10).await;
+        for &which in deleted {
+            std::fs::remove_file(lib.path("films").join(&lib.at[which].1)).unwrap();
+        }
+        lib.write("films", new, &video(100.0, 999));
+        let live = lib.live().await;
+        let scanned = lib.scan().await;
+        let refused = scanned["films"].refused.as_ref();
+        let Some(ScanRefusalCause::TooManyGone(counts)) = refused.map(|r| &r.cause) else {
+            panic!("{case}: {:#?}", scanned["films"]);
+        };
+        assert_eq!((counts.gone, counts.recorded), (gone, 5), "{case}");
+        assert_eq!(
+            lib.live().await,
+            live,
+            "{case}: nothing adopted or marked gone"
+        );
+    }
+}

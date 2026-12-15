@@ -551,7 +551,10 @@ export type Frequency = string;
 
 /** The files behind a `too_many_gone` or `empty` refusal. */
 export type GoneCounts = {
-  /** Media files missing from disk. */
+  /**
+   * Media files missing from disk, less those whose every Part got a new file in the
+   * same scan.
+   */
   gone: number;
   /** The Library's `max_gone` when it refused. */
   max_gone: Percent;
