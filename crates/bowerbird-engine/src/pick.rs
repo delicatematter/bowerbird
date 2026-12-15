@@ -453,6 +453,7 @@ fn pick_parts(
     let orders = Orders::new(&subject.inputs.orders, &subject.parts);
     let published_at = judged.release.published_at.as_deref();
     let named = decide::named(&parsed, published_at, &subject.parts, &orders, asked);
+    // #1758: a season pack is read against `job_parts`, not the `asked` season's Parts.
     let parts: Vec<PartId> = decide::held(
         &parsed,
         &named,
