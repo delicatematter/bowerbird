@@ -111,19 +111,29 @@ async fn a_small_run_scrapes_every_new_name_with_a_true_value() {
         .unwrap()["id"]
         .clone();
     // A start runs what is due, so this one may be running already.
-    let mut ran = false;
+    let mut started = None;
+    let mut ended = false;
     let mut every = tokio::time::interval(Duration::from_millis(100));
     for _ in 0..100 {
         every.tick().await;
-        let (status, _) = client
-            .call("schedule_run", json!({"schedule_id": retention}))
-            .await;
-        if status == StatusCode::OK {
-            ran = true;
+        let Some(id) = &started else {
+            let (status, run) = client
+                .call("schedule_run", json!({"schedule_id": retention}))
+                .await;
+            if status == StatusCode::OK {
+                started = Some(run["id"].clone());
+            }
+            continue;
+        };
+        let (_, listed) = client.call("schedule_list", json!({})).await;
+        let runs = listed["schedules"].as_array().unwrap().iter();
+        let mut runs = runs.flat_map(|s| s["runs"].as_array().unwrap());
+        if runs.any(|run| run["id"] == *id && !run["finished_at"].is_null()) {
+            ended = true;
             break;
         }
     }
-    assert!(ran, "retention never ran");
+    assert!(ended, "retention never ended");
 
     let live = http
         .get(format!("{url}/api/v1/live"))

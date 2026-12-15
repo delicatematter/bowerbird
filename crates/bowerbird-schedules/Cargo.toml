@@ -16,13 +16,14 @@ tokio.workspace = true
 tracing.workspace = true
 
 [features]
-# `Schedules::run_due_at`, for tests on the test clock.
+# `Schedules::run_due_at` and `Schedules::ended`, for tests on the test clock.
 testing = []
 
 [dev-dependencies]
 bowerbird-schedules = { path = ".", features = ["testing"] }
 bowerbird-wants = { workspace = true, features = ["testing"] }
 tempfile.workspace = true
+tokio = { workspace = true, features = ["test-util"] }
 
 [lints]
 workspace = true

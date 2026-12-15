@@ -131,7 +131,8 @@ async fn the_page_adds_a_working_tracker() {
     assert_eq!(added["origin"], "added", "{added}");
 
     // 7. The first Feed poll.
-    let run = call(&app, "schedule_run", input("schedule_run", &script, &url)).await;
+    let started = call(&app, "schedule_run", input("schedule_run", &script, &url)).await;
+    let run = crate::ended(&app, &started).await;
     assert_eq!(run["failed"], false, "{run}");
     let feeds = call(&app, "feed_list", json!({})).await;
     let shown = input("feed_list answer", &script, &url);

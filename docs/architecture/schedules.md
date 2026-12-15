@@ -33,6 +33,11 @@
 **Over:** queueing a second run, or replaying every missed slot.
 **Because:** each Schedule's work covers everything due, so a second run or a replay does the same work twice.
 
+### Run now answers as the run starts
+**Chose:** `schedule_run` answers the run as started. Its end is read from `schedule_list` (the last run) or its `schedule_ran` Event.
+**Over:** answering once the run ends.
+**Because:** a library scan of a real library takes minutes, longer than an MCP call waits (#1524). The cost: a caller who wants the result reads it again.
+
 ### Runs are kept apart in memory
 **Chose:** `Schedules` holds the runs going on, by name; a second run of one is refused. At start, before any run, every unfinished run in the store is ended `interrupted: Bowerbird stopped`.
 **Over:** an OS lock file per Schedule, or a lease row with a heartbeat.

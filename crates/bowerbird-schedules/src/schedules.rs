@@ -246,7 +246,7 @@ impl Schedules {
                 continue;
             }
             match self.begin(&record, work, now, None).await {
-                Ok(handle) => started.push(handle),
+                Ok((_, handle)) => started.push(handle),
                 // `schedule_run` started it since `is_running`; looked at again within `LOOK_AGAIN`.
                 Err(error) if error.kind == ErrorKind::Conflict => {
                     tracing::debug!(schedule = %record.name, %error, "due, running already");
@@ -265,14 +265,14 @@ impl Schedules {
     }
 
     /// Records the run, moves the next one on when it ran on time, and runs the work in a
-    /// task of its own, so a panic in it still ends the run.
+    /// task of its own, so a panic in it still ends the run. Answers the run as started.
     async fn begin(
         &self,
         schedule: &ScheduleRecord,
         work: &Work,
         now: i64,
         by: Option<String>,
-    ) -> Result<JoinHandle<ScheduleRun>, OperationError> {
+    ) -> Result<(ScheduleRun, JoinHandle<ScheduleRun>), OperationError> {
         let work = Arc::clone(work);
         let run_id = ScheduleRunId::generate();
         let claim = self.claim(schedule.name, now)?;
@@ -287,6 +287,7 @@ impl Schedules {
             outcome: None,
             by: by.clone(),
         };
+        let started = run.clone();
         let (schedule_id, when) = (schedule.id.clone(), schedule.when);
         let recorded = self
             .inner
@@ -326,7 +327,7 @@ impl Schedules {
         });
         let schedules = self.clone();
         let schedule_id = schedule.id.clone();
-        Ok(tokio::spawn(async move {
+        let handle = tokio::spawn(async move {
             let job = tokio::spawn(work(Run {
                 started_at: now,
                 asked,
@@ -338,7 +339,8 @@ impl Schedules {
             schedules
                 .finish(schedule_id, claim, run_id, now, by, result)
                 .await
-        }))
+        });
+        Ok((started, handle))
     }
 
     async fn finish(
@@ -531,16 +533,42 @@ impl Schedules {
         ))
     }
 
-    /// Runs a Schedule now and answers once it ends, whether on or off; it keeps going if
-    /// the caller hangs up. Refused while it runs: two runs never overlap.
+    /// Starts a run of a Schedule now, whether on or off, and answers it as started: a
+    /// library scan outlasts an MCP call (#1524). Refused while it runs: two runs never
+    /// overlap.
     pub async fn run(&self, id: &ScheduleRef, by: String) -> Result<ScheduleRun, OperationError> {
         let (schedule, (_, work)) = self.record(id).await?;
-        let handle = self
+        let (started, _) = self
             .begin(&schedule, work, date::now_seconds(), Some(by))
             .await?;
-        handle
-            .await
-            .map_err(|error| OperationError::new(ErrorKind::Internal, error.to_string()))
+        Ok(started)
+    }
+
+    /// Waits for the run to end and answers it as stored, for tests. Watches the bus, as an
+    /// open page does: `finish` publishes after it writes. A run pruned past [`KEEP_RUNS`]
+    /// answers NotFound.
+    #[cfg(feature = "testing")]
+    pub async fn ended(&self, run_id: &ScheduleRunId) -> Result<ScheduleRun, StoreError> {
+        use tokio::sync::broadcast::error::RecvError;
+        let mut events = self.inner.bus.subscribe();
+        let mut nudges = self.inner.bus.subscribe_nudges();
+        loop {
+            let id = run_id.clone();
+            match self.inner.store.call(move |c| read_run(c, &id)).await? {
+                Some(run) if run.finished_at.is_some() => return Ok(run),
+                Some(_) => {}
+                None => return Err(StoreError::NotFound(format!("run {run_id}"))),
+            }
+            let closed = tokio::select! {
+                event = events.recv() => matches!(event, Err(RecvError::Closed)),
+                nudge = nudges.recv() => matches!(nudge, Err(RecvError::Closed)),
+            };
+            if closed {
+                return Err(StoreError::Conflict(format!(
+                    "the bus closed before run {run_id} ended"
+                )));
+            }
+        }
     }
 
     async fn schedule(
@@ -690,6 +718,18 @@ fn write_run(c: &Connection, run: &ScheduleRun) -> Result<(), StoreError> {
         ],
     )?;
     Ok(())
+}
+
+#[cfg(feature = "testing")]
+fn read_run(c: &Connection, id: &ScheduleRunId) -> Result<Option<ScheduleRun>, StoreError> {
+    c.query_row(
+        "SELECT body FROM schedule_run WHERE id = ?1",
+        [id.as_str()],
+        |r| r.get::<_, String>(0),
+    )
+    .optional()?
+    .map(|body| record::decode("schedule_run", id.as_str(), &body))
+    .transpose()
 }
 
 /// Every run of the Schedule, newest first: at most [`KEEP_RUNS`] and the one going on.

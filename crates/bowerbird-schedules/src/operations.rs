@@ -101,10 +101,11 @@ pub struct ScheduleRunNow(Schedules);
 
 impl Operation for ScheduleRunNow {
     const NAME: &'static str = "schedule_run";
-    const DESCRIPTION: &'static str = "Run a Schedule now, on or off, and answer with the run \
-        once it ends: what it did, or why it failed. Its next run stays as it was. Refused \
-        while the Schedule runs: two runs never overlap. `schedule_id` takes its name or its \
-        id.";
+    const DESCRIPTION: &'static str = "Start a run of a Schedule now, on or off. Answers at \
+        once with the run started; it goes on after the call. When it ends, schedule_list \
+        shows its outcome as the Schedule's last run, and a run that did something logs a \
+        schedule_ran Event (event_list). Its next run stays as it was. Refused while the \
+        Schedule runs: two runs never overlap. `schedule_id` takes its name or its id.";
     type Input = ScheduleIdInput;
     type Output = ScheduleRun;
 

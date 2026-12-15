@@ -202,7 +202,7 @@ The `feed_poll` Schedule polls every Feed. To poll now:
 {"schedule_id": "feed_poll"}
 ```
 
-Then `feed_list` shows how it went. A first poll reads one page.
+It answers as the poll starts. Once `schedule_list` shows the run ended, `feed_list` shows how it went. A first poll reads one page.
 
 <!-- example: feed_list answer -->
 ```json

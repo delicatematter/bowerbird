@@ -179,13 +179,14 @@ mod tests {
     #[tokio::test]
     async fn run_now_does_the_work_each_schedule_names() {
         let dir = tempfile::tempdir().unwrap();
-        let registry = crate::app_in(dir.path()).registry;
+        let app = crate::app_in(dir.path());
+        let registry = &app.registry;
         let media = dir.path().join("media");
         let film = media.join("The Godfather (1972)");
         std::fs::create_dir_all(&film).unwrap();
         std::fs::write(film.join("The Godfather (1972).mkv"), b"video").unwrap();
 
-        let state = call(&registry, "onboarding_get", json!({})).await;
+        let state = call(registry, "onboarding_get", json!({})).await;
         assert_eq!(state["unfinished"], true, "{state}");
         let library = |media_paths: Value| {
             json!({"config": [{"kind": "library", "id": "library", "item": {
@@ -193,23 +194,24 @@ mod tests {
             }}]})
         };
         let saved = call(
-            &registry,
+            registry,
             "settings_save",
             library(json!([{"id": "media", "path": media}])),
         )
         .await;
         assert_eq!(saved["errors"], json!([]), "{saved}");
-        let state = call(&registry, "onboarding_get", json!({})).await;
+        let state = call(registry, "onboarding_get", json!({})).await;
         assert_eq!(
             (&state["media_paths"], &state["unfinished"]),
             (&json!(1), &json!(false))
         );
 
-        let listed = call(&registry, "schedule_list", json!({})).await;
+        let listed = call(registry, "schedule_list", json!({})).await;
         let mut outcomes = Vec::new();
         for schedule in listed["schedules"].as_array().unwrap() {
             let input = json!({"schedule_id": schedule["name"]});
-            let run = call(&registry, "schedule_run", input).await;
+            let started = call(registry, "schedule_run", input).await;
+            let run = crate::ended(&app, &started).await;
             assert_eq!(run["failed"], false, "{run}");
             let name = schedule["name"].as_str().unwrap().to_owned();
             outcomes.push((name, run["outcome"].as_str().unwrap().to_owned()));
@@ -226,14 +228,14 @@ mod tests {
         assert_eq!(outcome("library_scan"), "1 new");
         assert_eq!(outcome("title_refresh"), "0 shows");
         assert_eq!(outcome("retention"), "0 Events and 0 Jobs pruned");
-        let titles = call(&registry, "title_list", json!({})).await;
+        let titles = call(registry, "title_list", json!({})).await;
         assert_eq!(titles["total"], 1, "the scan took it in: {titles}");
 
         let inside = library(json!([
             {"id": "media", "path": media},
             {"id": "inside", "path": film},
         ]));
-        let refused = call(&registry, "settings_save", inside).await;
+        let refused = call(registry, "settings_save", inside).await;
         assert_eq!(
             refused["errors"][0]["field"], "media_paths.inside.path",
             "{refused}"

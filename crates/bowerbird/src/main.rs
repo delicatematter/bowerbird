@@ -574,6 +574,15 @@ pub(crate) fn try_app_in(dir: &std::path::Path, sources: SourceConstants) -> any
     Ok(app)
 }
 
+/// The run a `schedule_run` answer started, once it ends.
+#[cfg(test)]
+pub(crate) async fn ended(app: &App, started: &serde_json::Value) -> serde_json::Value {
+    let id: bowerbird_core::id::ScheduleRunId =
+        serde_json::from_value(started["id"].clone()).expect("a run's id");
+    let run = app.schedules.ended(&id).await.expect("the run ends");
+    serde_json::to_value(run).expect("a run serializes")
+}
+
 /// Each settings key a start left out, by key alone: a Secret field's may hold a value.
 fn warn_left_out(settings: &bowerbird_settings::Effective) {
     for (key, origin) in &settings.unknown {

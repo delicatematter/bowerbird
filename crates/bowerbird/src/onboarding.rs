@@ -141,7 +141,8 @@ async fn a_skipped_onboarding_asks_no_more_and_its_step_still_adds_a_media_path(
 #[tokio::test]
 async fn a_removed_media_path_keeps_its_titles_and_files_and_is_not_scanned() {
     let dir = tempfile::tempdir().unwrap();
-    let registry = &offline(dir.path()).registry;
+    let app = offline(dir.path());
+    let registry = &app.registry;
     let films = dir.path().join("films");
     touch(&films, "Paper Lanterns (2019)/Paper Lanterns (2019).mkv");
     let shows = dir.path().join("shows");
@@ -154,7 +155,8 @@ async fn a_removed_media_path_keeps_its_titles_and_files_and_is_not_scanned() {
     );
     save_media_paths(registry, &[("films", &films), ("shows", &shows)]).await;
     let scan = json!({"schedule_id": "library_scan"});
-    call(registry, "schedule_run", scan.clone()).await;
+    let started = call(registry, "schedule_run", scan.clone()).await;
+    crate::ended(&app, &started).await;
     assert_eq!(library(registry).await, both);
 
     save_media_paths(registry, &[("films", &films)]).await;
@@ -167,7 +169,8 @@ async fn a_removed_media_path_keeps_its_titles_and_files_and_is_not_scanned() {
     );
     bowerbird_core::confined::remove_file(&shows, &shows.join(episode)).unwrap();
     assert!(!shows.join(episode).exists());
-    let run = call(registry, "schedule_run", scan).await;
+    let started = call(registry, "schedule_run", scan).await;
+    let run = crate::ended(&app, &started).await;
     assert_eq!(run["outcome"], "no change", "{run}");
     assert_eq!(library(registry).await, both);
     let listed = call(registry, "media_path_list", json!({})).await;
