@@ -481,7 +481,7 @@ function Input(props: {
     case "secret":
       return <SecretInput field={field} value={value} disabled={disabled} label={label} describedBy={describedBy} onChange={onChange} />;
     case "list":
-      return <ListInput field={field} value={value} disabled={disabled} label={label} describedBy={describedBy} onChange={onChange} />;
+      return <ListInput field={field} value={value} disabled={disabled} label={label} describedBy={describedBy} errorOf={errorOf} onChange={onChange} />;
     case "map":
       return <MapInput field={field} value={value} disabled={disabled} label={label} describedBy={describedBy} errorOf={errorOf} onChange={onChange} />;
     case "group":
@@ -609,11 +609,14 @@ function ListInput(props: {
   disabled: boolean;
   label: string;
   describedBy?: string;
+  errorOf?: Access["errorOf"];
   onChange: (value: unknown) => void;
 }) {
   const items = Array.isArray(props.value) ? props.value : [];
   const item = props.field.item;
+  const errorAt = (index: number, key?: string) => props.errorOf?.(key ? `${props.label}.${index}.${key}` : `${props.label}.${index}`);
   if (!item || !(scalar(item) || (item.shape === "group" && item.fields.every(scalar)))) {
+    // #1602: refusals at `<list>.<n>` show nowhere here.
     return <AnyInput value={props.value} disabled={props.disabled} label={props.label} describedBy={props.describedBy} onChange={props.onChange} />;
   }
   const set = (index: number, next: unknown) => props.onChange(rowSet(items, index, next));
@@ -646,10 +649,12 @@ function ListInput(props: {
                       label={`${props.label} ${index + 1} ${column.key}`}
                       onChange={(v) => set(index, withAt(row, column.key, v))}
                     />
+                    {errorAt(index, column.key) && <span className="field-error">{errorAt(index, column.key)}</span>}
                   </td>
                 ))}
-                <td>
+                <td className="row-end">
                   <RemoveButton label={`${props.label} ${index + 1}`} disabled={props.disabled} onRemove={() => remove(index)} />
+                  {errorAt(index) && <span className="field-error">{errorAt(index)}</span>}
                 </td>
               </tr>
             ))}
@@ -665,6 +670,7 @@ function ListInput(props: {
         <span key={index} className="list-row">
           <Input field={item} value={entry} disabled={props.disabled} label={`${props.label} ${index + 1}`} onChange={(v) => set(index, v)} />
           <RemoveButton label={`${props.label} ${index + 1}`} disabled={props.disabled} onRemove={() => remove(index)} />
+          {errorAt(index) && <span className="field-error">{errorAt(index)}</span>}
         </span>
       ))}
       {add}

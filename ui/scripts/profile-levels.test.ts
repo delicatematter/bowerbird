@@ -1,0 +1,59 @@
+// node --test scripts/
+// #1474: a refused Level shows the refusal on its row, and a refused value beside its key.
+import assert from "node:assert/strict";
+import { after, test } from "node:test";
+import { createElement, type ComponentType } from "react";
+import type { Field } from "../src/types.ts";
+import { done, load, mount, words, type Page } from "./page.ts";
+
+after(done);
+
+const { ProfilePage } = await load<{ ProfilePage: ComponentType<{ id: string }> }>("pages/Profiles.tsx");
+
+const field = (key: string, shape: Field["shape"], more: Partial<Field> = {}): Field =>
+  ({ key, shape, nullable: false, required: false, default: null, choices: [], fields: [], item: null, locked: null, restarts: null, ...more }) as Field;
+
+const RATE = "a size per hour, like 1.8GB/h";
+const rate = (key: string) => field(key, "rate", { nullable: true, expects: RATE });
+const LEVELS = field("levels", "list", {
+  required: true,
+  item: field("", "group", { fields: [field("resolution", "choice", { required: true, choices: ["2160p", "1080p", "720p", "sd", "any"] }), rate("min"), rate("max"), rate("target")] }),
+});
+const ITEM = { levels: [{ resolution: "1080p", max: "10GB/h" }, { resolution: "720p" }] };
+
+type Refused = { field: string; message: string };
+
+const answers = (refused: Refused[]) => ({
+  profile_list: { profiles: [], new_want_users: {}, titles: {} },
+  config_schema: { fields: { profile: [LEVELS] } },
+  config_list: { kinds: [{ kind: "profile", folder: "profiles", items: [{ id: "made-up", errors: [], item: ITEM }] }] },
+  settings_save: { errors: refused.map((error) => ({ kind: "profile", id: "made-up", ...error })) },
+});
+
+const MadeUp = () => createElement(ProfilePage, { id: "made-up" });
+
+/** The page after typing `text` into the input named `name` and saving, answered with `refused`. */
+async function saved(refused: Refused[], name: string, text: string): Promise<Page> {
+  const page = await mount(MadeUp, "/settings/profiles/made-up", answers(refused));
+  await page.type(page.find<HTMLInputElement>(name, "input"), text);
+  await page.click(page.find("Save", "button"));
+  assert.match(page.text(), /1 not saved/);
+  return page;
+}
+
+/** A Level's row, counted from 1 as its inputs are named. */
+const level = (page: Page, n: number) => words(page.findAll((element) => element.tagName === "TR")[n]);
+
+test("min over max reads on that Level's row and no other", async () => {
+  const page = await saved([{ field: "levels.0", message: "min is over max" }], "levels 1 min", "20GB/h");
+  assert.match(level(page, 1), /min is over max/);
+  assert.doesNotMatch(level(page, 2), /min is over max/);
+});
+
+test("a refused target reads beside that Level's target", async () => {
+  const page = await saved([{ field: "levels.1.target", message: RATE }], "levels 2 target", "lots");
+  const cell = page.find<HTMLInputElement>("levels 2 target", "input").closest("td");
+  assert.ok(cell);
+  assert.equal(words(cell), RATE);
+  assert.doesNotMatch(level(page, 1), /size per hour/);
+});

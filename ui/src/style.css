@@ -2488,16 +2488,21 @@ button.fold:hover {
   min-height: 52px;
   padding-block: 6px;
   border-top: 1px solid var(--rule);
+  position: relative;
 }
 
-.field.changed {
-  box-shadow: inset 2px 0 0 var(--redhi);
-  padding-left: 10px;
+/* The mark sits in the gutter, so marking a row never moves its inputs (#1474). */
+.field.changed::before,
+.field.invalid::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 -10px;
+  width: 2px;
+  background: var(--redhi);
 }
 
-.field.invalid {
-  box-shadow: inset 2px 0 0 var(--red);
-  padding-left: 10px;
+.field.invalid::before {
+  background: var(--red);
 }
 
 .field:has(.map-input, .list-input.has-rows, .table-scroll, textarea, .item-editor) {
@@ -2676,6 +2681,20 @@ button.help-mark:focus-visible {
   width: 7rem;
 }
 
+.list.rows td > .field-error {
+  display: block;
+  margin-top: 4px;
+}
+
+.list.rows td.row-end {
+  white-space: nowrap;
+}
+
+.list.rows td.row-end > .field-error {
+  display: inline;
+  margin-left: 8px;
+}
+
 /* A nested group: its own two-up rows, indented behind a line. */
 .field-group {
   display: grid;
@@ -2705,6 +2724,11 @@ button.help-mark:focus-visible {
   padding-left: 16px;
   border-top: 0;
   box-shadow: inset 1px 0 0 var(--line);
+}
+
+/* Over the group's line, inside its indent. */
+.field-group > .field::before {
+  left: 0;
 }
 
 .field-group > .field-group {
@@ -2759,6 +2783,9 @@ button.help-mark:focus-visible {
 .dialog-scroll {
   display: grid;
   gap: 12px;
+  /* Room for a field's mark in the gutter, which the scroll box would clip. */
+  margin-inline: -12px;
+  padding-inline: 12px;
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;

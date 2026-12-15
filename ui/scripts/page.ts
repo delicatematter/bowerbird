@@ -72,6 +72,8 @@ export type Page = {
   findAll: (keep: (element: HTMLElement) => boolean) => HTMLElement[];
   click: (element: HTMLElement) => Promise<void>;
   choose: (select: HTMLSelectElement, value: string) => Promise<void>;
+  /** Replaces the input's text, as typing does. */
+  type: (input: HTMLInputElement, text: string) => Promise<void>;
   /** Path and query. */
   address: () => string;
 };
@@ -120,6 +122,17 @@ export async function mount(component: ComponentType, address: string, given: An
     async choose(select, value) {
       select.value = value;
       await act(async () => select.dispatchEvent(new Event("change", { bubbles: true })));
+      await settle();
+    },
+    async type(input, text) {
+      // React skips a value it set itself: only the prototype's setter makes the change reach it.
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(input, text);
+      // On happy-dom React takes its old-browser path: it reads a typed value on keyup after focusin, not on input.
+      await act(async () => {
+        input.dispatchEvent(new Event("focusin", { bubbles: true }));
+        input.dispatchEvent(new Event("keyup", { bubbles: true }));
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      });
       await settle();
     },
     address: () => location.pathname + location.search,
