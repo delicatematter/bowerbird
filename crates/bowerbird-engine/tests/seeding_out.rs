@@ -386,6 +386,52 @@ async fn canceled_after_completing_whose_tracker_is_removed_is_left() {
     assert_eq!(world.client.removed(), []);
 }
 
+/// Refused at once for holding only a sample.
+async fn refused_complete(rules: Arc<SeedingRules>) -> (World, Engine, i64) {
+    let world = World::new();
+    let (engine, _) = fetching(&world, Setup::new(1, rules)).await;
+    world.client.complete(&id(), sample());
+    let start = common::now();
+    engine.tick_at(start).await.unwrap();
+    assert_eq!(
+        refusal_cause(&world).await.as_deref(),
+        Some("no_video"),
+        "refused"
+    );
+    (world, engine, start)
+}
+
+/// BEHAVIORS.md 5.8: refused or canceled once complete, a Download follows its Tracker's ratio
+/// as a placed one does. Under any it goes at its ratio; under all, once its seed time has
+/// passed too.
+#[tokio::test]
+async fn refused_or_canceled_after_completing_goes_at_its_ratio_as_its_rule_says() {
+    for canceled in [false, true] {
+        for when in [SeedingWhen::Any, SeedingWhen::All] {
+            let rules = fixed(common::managed(Some(2.0), Some(5), when));
+            let (world, engine, start) = if canceled {
+                canceled_complete(rules).await
+            } else {
+                refused_complete(rules).await
+            };
+            let figures = DownloadFigures {
+                ratio: Some(2.0),
+                ..DownloadFigures::default()
+            };
+            (world.client).set_status(&id(), DownloadState::Completed, 1.0, figures);
+            engine.tick_at(start + DAY).await.unwrap();
+            let case = format!("canceled {canceled}, {when:?}");
+            if when == SeedingWhen::Any {
+                assert_eq!(world.client.removed(), [id()], "{case}: at ratio 2");
+                continue;
+            }
+            assert_eq!(world.client.removed(), [], "{case}: ratio alone");
+            engine.tick_at(start + 5 * DAY).await.unwrap();
+            assert_eq!(world.client.removed(), [id()], "{case}: and day 5");
+        }
+    }
+}
+
 #[tokio::test]
 async fn canceled_before_completing_is_removed_at_once_under_every_rule() {
     for rules in [unmanaged(), hours_72(), at_once()] {

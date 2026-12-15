@@ -168,6 +168,16 @@ impl Harness {
         )
     }
 
+    /// `want_search` for the Title, as its page's Search now asks.
+    async fn ask(&self, title_id: &TitleId) -> Value {
+        let registry = self.world.registry_with(&profiles(), &self.engine);
+        let context = CallContext {
+            caller: Caller::User(bowerbird_core::id::UserId::generate()),
+        };
+        let input = json!({ "title_id": title_id });
+        registry.call(context, "want_search", input).await.unwrap()
+    }
+
     fn taken(&self) -> Vec<String> {
         let added = self.world.client.added().into_iter();
         added.map(|release| release.name).collect()
@@ -203,6 +213,28 @@ async fn a_done_film_takes_a_higher_level_from_a_feed_and_is_never_searched() {
         0,
         "taken from the Feed, and no search after"
     );
+}
+
+/// BEHAVIORS.md 3.3: a done Want's own ask searches at once, and only a higher Level replaces
+/// its file: a copy of the same Level on target is not taken.
+#[tokio::test(start_paused = true)]
+async fn a_done_film_asked_by_hand_takes_only_a_higher_level() {
+    let h = Harness::new();
+    let start = now();
+    let (_, title_id) = h.done_film().await;
+    let on_target = release("Arrow.Lake.2019.1080p.WEB-DL-GROUP", 8);
+    h.indexer.find(vec![on_target.clone()]);
+    h.ask(&title_id).await;
+    h.run(start).await;
+    assert_eq!(h.indexer.searches(), 1, "searched at once");
+    assert!(h.taken().is_empty(), "the same Level, on target");
+
+    let higher = "Arrow.Lake.2019.2160p.WEB-DL-GROUP";
+    h.indexer.find(vec![on_target, release(higher, 20)]);
+    h.ask(&title_id).await;
+    h.run(start + MINUTE).await;
+    assert_eq!(h.indexer.searches(), 2);
+    assert_eq!(h.taken(), [higher]);
 }
 
 /// A canceled Want takes nothing, from a Feed or the comb; its file stays.

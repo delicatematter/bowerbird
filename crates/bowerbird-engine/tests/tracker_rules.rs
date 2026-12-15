@@ -128,7 +128,7 @@ async fn a_pick_with_no_tracker_used_for_the_title_is_refused() {
     let context = bowerbird_core::CallContext {
         caller: bowerbird_core::Caller::User(bowerbird_core::id::UserId::generate()),
     };
-    let input = serde_json::json!({ "want_id": want.id });
+    let input = serde_json::json!({ "title_id": want.title.id });
     let refused = registry.call(context, "release_list", input).await;
     let error = refused.unwrap_err();
     assert!(error.message.contains("Used for"), "{}", error.message);

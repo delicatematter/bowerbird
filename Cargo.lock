@@ -395,6 +395,7 @@ dependencies = [
  "axum",
  "bowerbird-cache",
  "bowerbird-core",
+ "bowerbird-events",
  "bowerbird-http",
  "bowerbird-import",
  "bowerbird-indexers",

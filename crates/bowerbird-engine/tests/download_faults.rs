@@ -545,6 +545,88 @@ async fn a_download_stalled_part_way_is_replaced_after_seven_days() {
     }
 }
 
+/// Stalled part way with nothing else anywhere, a Download keeps going past its seven days.
+/// Once a search finds another, it is replaced.
+#[tokio::test]
+async fn a_download_stalled_part_way_with_nothing_else_stays_until_a_search_finds_one() {
+    for of in BOTH {
+        let only = vec![release(names(of)[0], None)];
+        let mut offered = offered_with(of, World::new(), only).await;
+        let [first, second] = offered.names;
+        tokio::time::pause();
+        offered.tick().await;
+        offered.status(DownloadState::Downloading, GB);
+        offered.tick().await;
+        tokio::time::advance(8 * 24 * HOUR).await;
+        offered.tick_after(25 * 3_600).await;
+        assert_eq!(offered.feed.searches(), 2, "{of:?}: the next day's search");
+        assert_eq!(offered.replaced(), [], "{of:?}");
+        assert_eq!(offered.world.client.removed(), [], "{of:?}");
+        assert_eq!(offered.refusal_list().await, [], "{of:?}");
+
+        offered
+            .feed
+            .find(vec![release(first, None), release(second, None)]);
+        offered.tick_after(50 * 3_600).await;
+        let replaced: Vec<_> = (offered.replaced().into_iter())
+            .map(|(what, by, cause, _)| (what, by, cause))
+            .collect();
+        assert_eq!(
+            replaced,
+            [(first.to_owned(), second.to_owned(), RefusalCause::Stalled)],
+            "{of:?}"
+        );
+        assert_eq!(offered.world.client.removed(), [id(1)], "{of:?}");
+        assert_eq!(offered.added(), [first, second], "{of:?}");
+        tokio::time::resume();
+    }
+}
+
+/// A Release given up on is not taken when a Feed brings it again; a fresh one from the
+/// same Feed is.
+#[tokio::test]
+async fn a_release_given_up_on_is_not_taken_from_a_feed() {
+    for of in BOTH {
+        let mut offered = offered(of, World::new(), None).await;
+        let [first, second] = offered.names;
+        offered.tick().await;
+        offered.world.client.forget(&id(1));
+        offered.tick().await;
+        offered.world.client.forget(&id(2));
+        offered.tick().await;
+        let refused: Vec<_> = offered
+            .refused()
+            .into_iter()
+            .map(|(name, ..)| name)
+            .collect();
+        assert_eq!(refused, [first, second], "{of:?}");
+
+        let feed = FakeFeed::new(true);
+        let plugins = Plugins {
+            indexers: common::indexers(vec![("fake", feed.clone())]),
+            ..offered.plugins.clone()
+        };
+        let engine = offered.world.engine(offered.world.settings(), plugins);
+        let start = common::now();
+        engine.follow(start).await;
+        let poll = async |at: i64, releases: Vec<Release>| {
+            feed.publish(releases);
+            engine.follow(at).await;
+            engine.tick_at(at).await.unwrap();
+            engine.tick_at(at).await.unwrap();
+        };
+        poll(
+            start + 60,
+            vec![release(first, None), release(second, None)],
+        )
+        .await;
+        assert_eq!(offered.added(), [first, second], "{of:?}: neither again");
+        let fresh = first.replace("-GROUP", "-OTHER");
+        poll(start + 120, vec![release(&fresh, None)]).await;
+        assert_eq!(offered.added(), [first, second, &fresh], "{of:?}");
+    }
+}
+
 /// A Download with no byte for over an hour: its Want reads `not_started` in want_get, and
 /// `stalled` once it got some bytes and stopped again.
 #[tokio::test]

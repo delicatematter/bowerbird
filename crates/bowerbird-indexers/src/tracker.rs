@@ -199,4 +199,24 @@ mod tests {
         assert!(!films.used_for(&show, &[Kind::Show]));
         assert!(films.used_for(&film, &[]), "a Feed-only script");
     }
+
+    /// BEHAVIORS.md 5.8: Unmanaged is the default, and a ratio or seed time saved under it is
+    /// not followed.
+    #[test]
+    fn unmanaged_is_the_default_and_ignores_what_was_saved_under_it() {
+        assert_eq!(tracker(json!({})).seeding_rule(), SeedingRule::UNMANAGED);
+        let unmanaged =
+            tracker(json!({"seeding": {"managed": false, "ratio": 2, "seed_time": "3d"}}));
+        assert_eq!(unmanaged.seeding_rule(), SeedingRule::UNMANAGED);
+        let managed = tracker(json!({"seeding": {
+            "managed": true, "ratio": 2, "seed_time": "3d", "when": "all",
+        }}));
+        let rule = SeedingRule {
+            managed: true,
+            ratio: Some(2.0),
+            seed_time: Some(bowerbird_core::Span::days(3)),
+            when: bowerbird_core::SeedingWhen::All,
+        };
+        assert_eq!(managed.seeding_rule(), rule);
+    }
 }

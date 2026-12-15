@@ -5335,11 +5335,14 @@ impl Engine {
                     }
                 }
                 let mut cleared = Vec::new();
+                // Under the Media path as configured, not resolved as `cleared` is: a Sink's
+                // path mappings name the configured path.
+                let mut deleted: Vec<PathBuf> = Vec::new();
                 let mut kept = Vec::new();
                 if delete {
                     let going: Vec<MediaFileId> = live.iter().map(|f| f.id.clone()).collect();
-                    let guard = library_config
-                        .library()
+                    let library = library_config.library();
+                    let guard = (library.clone())
                         .map(|library| {
                             Guard::new(&transaction, library, library_config.own_folders())
                         })
@@ -5360,7 +5363,15 @@ impl Engine {
                             }
                         };
                         match clearance {
-                            Clearance::Delete(file) => cleared.push(file),
+                            Clearance::Delete(going) => {
+                                let media_path = (library.as_ref())
+                                    .and_then(|library| library.media_path(&file.media_path_id));
+                                deleted
+                                    .extend(media_path.map(|media_path| {
+                                        media_path.path.join(file.path.as_str())
+                                    }));
+                                cleared.push(going);
+                            }
                             Clearance::Keep => {}
                             Clearance::Refused(reason) => kept.push(reason),
                         }
@@ -5390,7 +5401,7 @@ impl Engine {
                     by,
                     title: title.clone(),
                     files_deleted: delete,
-                    files: cleared.iter().map(|c| c.path().to_path_buf()).collect(),
+                    files: deleted,
                     kept: kept.clone(),
                 };
                 logged.push(bowerbird_store::event_log::append(&transaction, &event)?);
