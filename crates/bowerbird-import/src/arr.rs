@@ -9,9 +9,11 @@ use std::sync::Arc;
 use bowerbird_core::{
     ErrorKind, ExternalIds, Kind, Numbering, OperationError, PartNumber, url_field,
 };
-use bowerbird_http::{HttpClient, HttpError, MAX_LIST_BYTES, RateLimitKey, read_body};
+use bowerbird_http::{
+    HttpClient, HttpError, MAX_LIST_BYTES, RateLimitKey, read_body, refuses_the_key,
+};
 use futures::{Stream, StreamExt};
-use reqwest::{Method, StatusCode, Url};
+use reqwest::{Method, Url};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
@@ -217,11 +219,7 @@ impl Arr {
         params: &[(&str, String)],
     ) -> Result<T, Reached> {
         let body = self.body(path, params).await.map_err(|error| match error {
-            HttpError::Status { status, .. }
-                if status == StatusCode::UNAUTHORIZED || status == StatusCode::FORBIDDEN =>
-            {
-                Reached::Refused
-            }
+            HttpError::Status { status, .. } if refuses_the_key(status) => Reached::Refused,
             _ => Reached::Down,
         })?;
         serde_json::from_slice(&body).map_err(|_| Reached::WrongApp)
@@ -264,7 +262,7 @@ impl Arr {
         let refused = matches!(
             &error,
             HttpError::Status { status, .. }
-                if *status == StatusCode::UNAUTHORIZED || *status == StatusCode::FORBIDDEN
+                if refuses_the_key(*status)
         );
         let source = self.source.as_str();
         if refused {

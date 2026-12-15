@@ -64,7 +64,7 @@ impl HttpError {
             ) => None,
             HttpError::Request { host, error } => request_hint(host, error),
             HttpError::Status { host, status } => match *status {
-                StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => Some(format!(
+                status if refuses_the_key(status) => Some(format!(
                     "{host} refused: check the key or login in its settings"
                 )),
                 StatusCode::NOT_FOUND => Some("check the path in the url".to_owned()),

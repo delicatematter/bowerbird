@@ -149,9 +149,7 @@ impl MetadataClient {
                     format!("{label} has nothing at {path}"),
                 )
             }
-            HttpError::Status { status, .. }
-                if matches!(*status, StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN) =>
-            {
+            HttpError::Status { status, .. } if crate::refuses_the_key(*status) => {
                 OperationError::new(
                     ErrorKind::Forbidden,
                     format!("{label} refused Bowerbird ({status})"),

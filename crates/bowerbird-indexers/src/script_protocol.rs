@@ -722,6 +722,7 @@ impl ScriptIndexer {
                 let mut error = self.script_failure("login", error, true);
                 // A sign-in reading a 503 page throws untyped too: not failing, and once
                 // the password was sent `session` makes it `refused`.
+                // #1656: a sign-in step's 4xx reads by its status here, as `signed_out` does.
                 if untyped {
                     error.indexer_failing = None;
                 }
@@ -874,6 +875,7 @@ fn signed_out_error(message: &str, signed_in: bool) -> OperationError {
 /// Whether a page refused who is asking: the script's `signed_out`, or a 401 or 403 the
 /// script threw nothing of its own on but `site_said`.
 fn signed_out(status: u16, parsed: &Result<Value, ScriptError>) -> bool {
+    // #1688: a Cloudflare challenge 403 reads as `challenge` before this status rule.
     let by_status = StatusCode::from_u16(status).is_ok_and(refuses_the_key);
     match parsed {
         Err(error) => match thrown(error) {
