@@ -7,8 +7,8 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use bowerbird_core::id::{IndexerId, JobId, PartId, ProfileId, TitleId};
 use bowerbird_core::plugin::Verdict;
 use bowerbird_core::{
-    CallContext, ErrorKind, Event, Kind, Limit, Offset, Operation, OperationError, Page, PartState,
-    Span, date,
+    CallContext, ErrorKind, Event, Kind, Language, Languages, Limit, Offset, Operation,
+    OperationError, Page, PartState, Span, date,
 };
 use bowerbird_import::ImportSource;
 use bowerbird_library::media_file;
@@ -16,6 +16,7 @@ use bowerbird_rules::{Profiles, ReleaseExplain, ReleaseExplainInput, ReleaseInpu
 use bowerbird_settings::Live;
 use bowerbird_store::feed_reject::{self, FeedReject};
 use bowerbird_store::{Store, StoreError, record};
+use bowerbird_wants::want;
 use rusqlite::Connection;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -428,6 +429,9 @@ struct RowTitle {
     name: String,
     year: Option<u16>,
     profile_id: Option<ProfileId>,
+    /// A Release in it is `original`, as Decide reads it.
+    // #1621: only the first; `release_explain` takes one.
+    own_language: Option<Language>,
 }
 
 /// One film or episode before folding: its lines with their Unix times.
@@ -569,6 +573,7 @@ fn compare(
                 name: title.name.clone(),
                 year: title.year,
                 profile_id: title.profile_id.clone(),
+                own_language: Languages::own(&title.tags).first().copied(),
             });
             entry.ours.push((
                 at,
@@ -716,8 +721,7 @@ impl Group {
                         }],
                         on_disk_name: None,
                         on_disk_bytes: None,
-                        // #1584: the Title's own language goes here.
-                        original_language: None,
+                        original_language: title.own_language,
                     })
                 });
                 let cause = CompareMissCause::RuledOut {
@@ -858,7 +862,7 @@ struct Titles {
     shows: HashMap<u64, RowTitle>,
 }
 
-/// The Titles the keys' ids name, one read; a removed Title is left out.
+/// The Titles the keys' ids name; a removed Title is left out.
 fn titles<'a>(
     connection: &Connection,
     keys: impl Iterator<Item = &'a Key>,
@@ -873,10 +877,7 @@ fn titles<'a>(
     }
     let mut titles = Titles::default();
     let mut statement = connection.prepare(
-        "SELECT id, json_extract(body, '$.kind'), json_extract(body, '$.name'),
-             json_extract(body, '$.year'), json_extract(body, '$.ids.tmdb_id'),
-             json_extract(body, '$.ids.tvdb_id'), json_extract(body, '$.profile_id')
-         FROM title
+        "SELECT id FROM title
          WHERE json_extract(body, '$.removed_at') IS NULL
              AND (json_extract(body, '$.ids.tmdb_id') IN (SELECT value FROM json_each(?1))
                  OR json_extract(body, '$.ids.tvdb_id') IN (SELECT value FROM json_each(?2)))",
@@ -885,20 +886,23 @@ fn titles<'a>(
     let shows = serde_json::to_string(&shows)?;
     let mut rows = statement.query((films, shows))?;
     while let Some(row) = rows.next()? {
-        let title = RowTitle {
-            id: row.get(0)?,
-            name: row.get(2)?,
-            year: row.get(3)?,
-            profile_id: row.get::<_, Option<String>>(6)?.map(ProfileId::new),
-        };
-        let kind: String = row.get(1)?;
-        let (map, id) = if kind == Kind::Film.as_str() {
-            (&mut titles.films, row.get::<_, Option<i64>>(4)?)
+        let title = want::title(connection, &row.get(0)?)?;
+        let (map, id) = if title.kind == Kind::Film {
+            (&mut titles.films, title.ids.tmdb_id)
         } else {
-            (&mut titles.shows, row.get::<_, Option<i64>>(5)?)
+            (&mut titles.shows, title.ids.tvdb_id)
         };
-        if let Some(id) = id.and_then(|id| u64::try_from(id).ok()) {
-            map.insert(id, title);
+        if let Some(id) = id {
+            map.insert(
+                id,
+                RowTitle {
+                    own_language: Languages::own(&title.tags).first().copied(),
+                    id: title.id,
+                    name: title.name,
+                    year: title.year,
+                    profile_id: title.profile_id,
+                },
+            );
         }
     }
     Ok(titles)

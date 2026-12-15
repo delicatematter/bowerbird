@@ -16,6 +16,7 @@ bowerbird-rules.workspace = true
 bowerbird-secrets.workspace = true
 bowerbird-settings.workspace = true
 bowerbird-store.workspace = true
+bowerbird-wants.workspace = true
 futures.workspace = true
 rusqlite.workspace = true
 schemars.workspace = true

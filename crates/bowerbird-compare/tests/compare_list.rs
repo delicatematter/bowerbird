@@ -909,6 +909,44 @@ async fn a_feed_reject_todays_rules_take_has_no_reason_and_a_pack_is_one_row() {
     assert_eq!(row["missed"]["reason"], Value::Null, "{list}");
 }
 
+/// #1584: a Release in the film's own language is `original`, as Decide reads it, not a dub.
+#[tokio::test]
+async fn a_feed_reject_in_the_films_own_language_is_not_explained_as_a_dub() {
+    let world = World::new(true);
+    let (korean, _) = world.film("Quiet Harbor", 40).await;
+    let id = korean.id.clone();
+    world
+        .with(move |c| {
+            let tag = bowerbird_core::Tag::new("korean").unwrap();
+            bowerbird_wants::tag::set(c, &id, &tag, bowerbird_core::TagOrigin::Added).unwrap();
+        })
+        .await;
+    let (other, _) = world.film("Brass Avenue", 41).await;
+    for (title, tmdb_id, name) in [
+        (&korean, 40, "Quiet.Harbor.2024.KOREAN.1080p.WEB-DL-GRP"),
+        (&other, 41, "Brass.Avenue.2024.KOREAN.1080p.WEB-DL-GRP"),
+    ] {
+        let link = format!("https://tracker.example/t/{tmdb_id}");
+        world.feed_reject(20.0, title, name, &link).await;
+        world.grab(2.0, film(tmdb_id), name).await;
+    }
+
+    let list = world.list(json!({"outcome": "missed"})).await;
+
+    let reason = |name: &str| {
+        (list["items"].as_array().unwrap().iter())
+            .find(|row| row["name"] == name)
+            .map(|row| row["missed"]["reason"].clone())
+            .unwrap()
+    };
+    assert_eq!(reason("Quiet Harbor"), Value::Null, "{list}");
+    assert_eq!(
+        reason("Brass Avenue"),
+        "turned down: Korean audio, not in languages",
+        "{list}"
+    );
+}
+
 #[tokio::test]
 async fn outcome_and_since_leave_rows_out() {
     let world = World::new(true);

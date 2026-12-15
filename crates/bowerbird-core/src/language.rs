@@ -1,6 +1,7 @@
 use serde::Serialize;
 
 use crate::parsed_release::ParsedRelease;
+use crate::tag::Tag;
 use crate::text_enum;
 use crate::title::Title;
 
@@ -88,15 +89,19 @@ impl Default for Languages {
 
 impl Languages {
     pub fn new(order: &[Language], title: &Title) -> Self {
-        let own = (title.tags.iter())
+        Self {
+            order: order.to_vec(),
+            own: Self::own(&title.tags),
+        }
+    }
+
+    /// An `original` Tag names no language; a regional Tag counts as its base.
+    pub fn own(tags: &[Tag]) -> Vec<Language> {
+        (tags.iter())
             .filter_map(|tag| tag.as_str().parse::<Language>().ok())
             .filter(|language| *language != Language::Original)
             .map(base)
-            .collect();
-        Self {
-            order: order.to_vec(),
-            own,
-        }
+            .collect()
     }
 
     /// The first language the name states. None stated, or the Title's own: `original`.
