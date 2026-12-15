@@ -1816,13 +1816,16 @@ td time {
   overflow-wrap: anywhere;
 }
 
-.data .num,
 .num {
-  font-family: var(--mono);
-  font-size: 13.5px;
   font-variant-numeric: tabular-nums;
   text-align: right;
   white-space: nowrap;
+}
+
+/* Headers keep the text font (#1482). */
+td.num {
+  font-family: var(--mono);
+  font-size: 13.5px;
 }
 
 .data tr.off td {
@@ -3115,6 +3118,7 @@ button.help-mark:focus-visible {
     content: attr(data-label);
     flex: 0 0 5.5rem;
     color: var(--mute);
+    font-family: var(--text);
     font-size: 13px;
   }
 
