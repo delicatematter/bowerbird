@@ -1394,3 +1394,73 @@ async fn a_canceled_complete_download_is_removed_at_once() {
         assert_eq!(causes, [RefusalCause::Canceled], "{of:?}");
     }
 }
+
+/// A stuck Download is replaced while the client does not answer its removal. Once the
+/// client answers again, the stuck Download is still removed: no Job holds it (#1681).
+/// Mutation: `end_seeding` follows the Tracker's rule for an unanswered removal too.
+#[tokio::test]
+async fn a_stuck_download_replaced_while_the_client_is_down_is_removed_later() {
+    let mut offered = replaced_while_down().await;
+    offered.world.client.fail_files(None);
+    answered(&offered).await;
+    assert_eq!(
+        offered.world.client.removed(),
+        [id(1)],
+        "the stuck Download no Job holds is removed"
+    );
+    assert_eq!(offered.replaced(), []);
+    tokio::time::resume();
+}
+
+/// The hold is stored: a restart before the client answers still removes it.
+/// Mutation: `left_in_client` keeps no hold.
+#[tokio::test]
+async fn a_download_let_go_unanswered_is_removed_after_a_restart() {
+    let mut offered = replaced_while_down().await;
+    offered.engine = (offered.world).engine(offered.world.settings(), offered.plugins.clone());
+    offered.world.client.fail_files(None);
+    answered(&offered).await;
+    assert_eq!(offered.world.client.removed(), [id(1)]);
+    tokio::time::resume();
+}
+
+/// A person removed it from the client by hand while it did not answer: Bowerbird asks the
+/// client for no removal.
+#[tokio::test]
+async fn a_download_let_go_unanswered_and_removed_by_hand_asks_no_removal() {
+    let offered = replaced_while_down().await;
+    offered.world.client.forget(&id(1));
+    offered.world.client.fail_files(None);
+    answered(&offered).await;
+    assert_eq!(offered.world.client.removed(), []);
+    tokio::time::resume();
+}
+
+/// A film's stuck Download replaced while the client does not answer its removal; the
+/// clock paused.
+async fn replaced_while_down() -> Offered {
+    let mut offered = offered(Of::Film, World::new(), None).await;
+    tokio::time::pause();
+    offered.tick().await;
+    offered.status(DownloadState::Downloading, 0);
+    offered.tick().await;
+    tokio::time::advance(24 * HOUR).await;
+    // The removal's first call does not get an answer.
+    offered.world.client.fail_files(Some(OperationError::new(
+        ErrorKind::Unavailable,
+        "connection reset",
+    )));
+    offered.tick().await;
+    assert_eq!(offered.replaced().len(), 1, "replaced");
+    assert_eq!(offered.world.client.removed(), [], "not answered");
+    offered
+}
+
+/// Five rounds an hour apart, each with one two days on, the client answering.
+async fn answered(offered: &Offered) {
+    for _ in 0..5 {
+        tokio::time::advance(HOUR).await;
+        offered.tick().await;
+        offered.tick_after(2 * 86_400).await;
+    }
+}

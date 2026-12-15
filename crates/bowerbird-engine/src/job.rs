@@ -213,6 +213,9 @@ pub(crate) struct SeedingOut {
     /// Unix seconds: when its Job let go of it.
     #[serde(with = "date::stored")]
     pub since: i64,
+    /// The client did not answer its removal: removed once it answers, whatever the rule.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub removal_unanswered: bool,
 }
 
 impl JobRecord {
@@ -559,6 +562,7 @@ pub(crate) struct Transition {
 pub(crate) struct NewSeedingOut {
     pub client_download_id: ClientDownloadId,
     pub indexer_id: IndexerId,
+    pub removal_unanswered: bool,
 }
 
 /// What a transition does to the Job's `alternatives`.
@@ -930,6 +934,7 @@ pub(crate) fn apply(
             client_download_id: out.client_download_id.clone(),
             indexer_id: out.indexer_id.clone(),
             since: now,
+            removal_unanswered: out.removal_unanswered,
         });
     }
     match transition.alternatives {
@@ -1342,6 +1347,8 @@ pub(crate) struct Seeding {
     pub hold: Hold,
     /// Kept while its Job's question is open.
     pub needs_help: bool,
+    /// [`SeedingOut::removal_unanswered`]: not seeding, only waiting to be removed.
+    pub removal_unanswered: bool,
 }
 
 /// One of a Job's holds on a Download. A Job may hold the same Download both ways.
@@ -1383,6 +1390,7 @@ pub(crate) fn seeding(connection: &Connection, now: i64) -> Result<Vec<Seeding>,
                 indexer_id: job.release.as_ref().map(|r| r.indexer_id.clone()),
                 hold: Hold::Own,
                 needs_help: false,
+                removal_unanswered: false,
             });
         }
         let needs_help = !job.seeding_out.is_empty() && question_open(connection, &job.id)?;
@@ -1397,6 +1405,7 @@ pub(crate) fn seeding(connection: &Connection, now: i64) -> Result<Vec<Seeding>,
                 indexer_id: Some(out.indexer_id),
                 hold: Hold::SeedingOut(out.since),
                 needs_help,
+                removal_unanswered: out.removal_unanswered,
             });
         }
     }
@@ -1426,6 +1435,7 @@ pub(crate) fn seeding_out(
             read(connection, job_id)?
                 .seeding_out
                 .into_iter()
+                .filter(|out| !out.removal_unanswered)
                 .map(|out| out.client_download_id),
         );
     }
@@ -2596,6 +2606,7 @@ mod tests {
                 client_download_id: ClientDownloadId::new("abc"),
                 indexer_id: IndexerId::new("tracker"),
                 since: date::seconds("2026-01-01T00:00:00Z").unwrap(),
+                removal_unanswered: false,
             }]
         );
         assert!(!left);

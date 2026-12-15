@@ -278,6 +278,9 @@ fn held_by(
         }
     }
     for seeding in job::seeding(connection, date::now_seconds())? {
+        if seeding.removal_unanswered {
+            continue;
+        }
         holders.insert(
             seeding.client_download_id,
             Holder {

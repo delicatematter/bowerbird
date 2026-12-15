@@ -1030,6 +1030,7 @@ impl Engine {
                 indexer_id,
                 hold,
                 needs_help,
+                removal_unanswered,
                 ..
             } = seeding;
             let ratio = match &ratios {
@@ -1044,13 +1045,18 @@ impl Engine {
                 },
                 None => None,
             };
-            if needs_help {
+            if needs_help && !removal_unanswered {
                 continue;
             }
             let rule = indexer_id
                 .as_ref()
                 .map_or(SeedingRule::UNMANAGED, |id| rules(id));
-            let Some(reason) = seeding::removal(&rule, ratio, seeded) else {
+            let removal = if removal_unanswered {
+                Some(REMOVAL_UNANSWERED.to_owned())
+            } else {
+                seeding::removal(&rule, ratio, seeded)
+            };
+            let Some(reason) = removal else {
                 continue;
             };
             tracing::debug!(
@@ -1138,6 +1144,7 @@ impl Engine {
                 seed_out: Some(NewSeedingOut {
                     client_download_id: id.clone(),
                     indexer_id,
+                    removal_unanswered: false,
                 }),
             });
         }
@@ -1169,6 +1176,7 @@ impl Engine {
             seed_out: Some(NewSeedingOut {
                 client_download_id: id.clone(),
                 indexer_id: release.indexer_id.clone(),
+                removal_unanswered: false,
             }),
             ..ended
         }
@@ -3994,7 +4002,7 @@ impl Engine {
             self.inner.stuck.lock().await.remove(id);
         }
         let removed = (self.let_go_refused(job, release, cause, Stage::Fetch).await)
-            .unwrap_or_else(|error| left_in_client(Stage::Fetch, &error));
+            .unwrap_or_else(|error| left_in_client(Stage::Fetch, job, release, &error));
         let mut steps: Vec<NewStepResult> = removed.step.into_iter().collect();
         let mut refuse = NewStepResult::new(
             Stage::Fetch,
@@ -4131,7 +4139,7 @@ impl Engine {
                     tracing::warn!(%error, "download client unavailable; retrying");
                     return None;
                 }
-                Err(error) => left_in_client(stage, &error),
+                Err(error) => left_in_client(stage, job, release, &error),
             };
             steps.extend(let_go.step);
             seed_out = let_go.seed_out;
@@ -7079,8 +7087,12 @@ fn refused(
     Placing::Refuse(refusing(stage, held, (cause, reason), steps))
 }
 
-/// A refused Download the client could not be reached to let go of.
-fn left_in_client(stage: Stage, error: &OperationError) -> LetGo {
+/// Why `end_seeding` removes a Download [`left_in_client`].
+const REMOVAL_UNANSWERED: &str = "let go while the client did not answer";
+
+/// A refused Download the client could not be reached to let go of. Held until the client
+/// answers ([`REMOVAL_UNANSWERED`]).
+fn left_in_client(stage: Stage, job: &Job, release: &Release, error: &OperationError) -> LetGo {
     LetGo {
         step: Some(NewStepResult::new(
             stage,
@@ -7088,7 +7100,11 @@ fn left_in_client(stage: Stage, error: &OperationError) -> LetGo {
             StepOutcome::Failed,
             format!("left in the client: {}", error.message),
         )),
-        seed_out: None,
+        seed_out: job.client_download_id.as_ref().map(|id| NewSeedingOut {
+            client_download_id: id.clone(),
+            indexer_id: release.indexer_id.clone(),
+            removal_unanswered: true,
+        }),
     }
 }
 
