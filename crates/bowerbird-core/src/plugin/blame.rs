@@ -8,7 +8,7 @@ use crate::plugin::container_reader::Unchecked;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Blame {
     /// The bytes are wrong: cut short, damaged, not what the name says. Another Release may
-    /// do better, so this one is refused.
+    /// do better, so this one is refused, or an archive is left unread.
     Release,
     /// Bowerbird cannot read the file at all: not where the client says, a permission, the
     /// disk. Every other Release would fail the same way, so the Part needs help.

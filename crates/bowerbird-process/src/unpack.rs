@@ -129,14 +129,14 @@ fn unpack_level(dir: &Path, archives: &[DownloadFile]) -> Result<Unpacked, Opera
                     later_volumes.push(path);
                     continue;
                 }
-                Err(Extract::Refused(reason)) => Err(format!("{name}: {reason}")),
+                Err(Extract::Unread(reason)) => Err(format!("{name}: {reason}")),
                 Err(Extract::CannotRead(error) | Extract::Io(error)) => {
                     return Err(cannot_read_at(path, &error));
                 }
             },
             Some(Archive::Zip) => match open_zip(path) {
                 Ok(set) => Ok(set),
-                Err(Extract::Refused(reason)) => Err(format!("{name}: {reason}")),
+                Err(Extract::Unread(reason)) => Err(format!("{name}: {reason}")),
                 Err(Extract::CannotRead(error) | Extract::Io(error)) => {
                     return Err(cannot_read_at(path, &error));
                 }
@@ -218,7 +218,7 @@ fn unpack_level(dir: &Path, archives: &[DownloadFile]) -> Result<Unpacked, Opera
                                 .map_err(|error| unavailable("writing", &target, &error))?;
                             None
                         }
-                        Err(Extract::Refused(reason)) => Some((reason, Some(&target))),
+                        Err(Extract::Unread(reason)) => Some((reason, Some(&target))),
                         Err(Extract::CannotRead(error)) => {
                             return Err(cannot_read_at(path, &error));
                         }
@@ -314,8 +314,9 @@ enum Reader {
 }
 
 enum Extract {
-    /// The archive's fault: damaged, or a feature not read.
-    Refused(String),
+    /// The archive's fault: damaged, or a feature not read. The engine judges whether it
+    /// refuses the Release.
+    Unread(String),
     /// Reading the archive failed: [`Blame::Person`].
     CannotRead(io::Error),
     /// Writing the Unpack folder failed.
@@ -326,7 +327,7 @@ impl Extract {
     fn reading(error: io::Error) -> Self {
         match Blame::of_io(&error) {
             Blame::Person => Self::CannotRead(error),
-            Blame::Release => Self::Refused(error.to_string()),
+            Blame::Release => Self::Unread(error.to_string()),
         }
     }
 
@@ -336,14 +337,14 @@ impl Extract {
             rar_reader::Error::Io(error) if Blame::of_io(&error) == Blame::Person => {
                 Self::CannotRead(error)
             }
-            error => Self::Refused(rar_reason(&error)),
+            error => Self::Unread(rar_reason(&error)),
         }
     }
 
     fn zip(error: zip::result::ZipError) -> Self {
         match error {
             zip::result::ZipError::Io(error) => Self::reading(error),
-            error => Self::Refused(error.to_string()),
+            error => Self::Unread(error.to_string()),
         }
     }
 }
@@ -375,7 +376,7 @@ impl Reader {
                     written += read as u64;
                 }
                 if written > declared {
-                    return Err(Extract::Refused(
+                    return Err(Extract::Unread(
                         "damaged: longer than its header says".to_owned(),
                     ));
                 }
@@ -407,7 +408,7 @@ fn open_rar(path: &Path) -> Result<Option<Set>, Extract> {
             continue;
         }
         let path = entry.sanitized_path().map_err(|_| {
-            Extract::Refused(format!(
+            Extract::Unread(format!(
                 "{} would be written outside the Unpack folder",
                 entry.name
             ))
@@ -434,13 +435,13 @@ fn open_zip(path: &Path) -> Result<Set, Extract> {
         let member = archive.by_index_raw(index).map_err(Extract::zip)?;
         let name = member
             .name()
-            .map_err(|error| Extract::Refused(error.to_string()))?
+            .map_err(|error| Extract::Unread(error.to_string()))?
             .into_owned();
         if member.is_dir() || !wanted(&name) {
             continue;
         }
         let path = member.enclosed_name().ok_or_else(|| {
-            Extract::Refused(format!("{name} would be written outside the Unpack folder"))
+            Extract::Unread(format!("{name} would be written outside the Unpack folder"))
         })?;
         members.push(Member {
             index,
