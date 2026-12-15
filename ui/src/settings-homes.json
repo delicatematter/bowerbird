@@ -13,7 +13,7 @@
     "settings": ["metadata", "tmdb", "tvdb"],
     "config": []
   },
-  "schedules": { "settings": ["trackers.comb"], "config": [] },
+  "schedules": { "settings": ["trackers.backlog_search"], "config": [] },
   "account": { "settings": ["auth"], "config": [] },
   "connections": { "settings": ["compare"], "config": ["jellyfin_sink"] },
   "warnings": { "settings": ["wants.ask_after"], "config": [] },

@@ -171,7 +171,7 @@
 ### A Want whose file is gone reads Needs help
 **Chose:** a `skipped` Part in its Want's Scope that an open `file_gone` names counts as Needs help, computed where the Want's state is (`want::activity`), so a done Want reopens until the Warning is answered or the file comes back. While it is open, the Title's held files are not upgraded either (`want::available`).
 **Over:** storing the Part as `needs_help`; the Want staying Done.
-**Because:** Done with nothing held is false (#1223), and BEHAVIORS.md 8.4 says nothing downloads until the person answers. Computed, it adds no stored state and clears itself when the Warning closes. Reopening would otherwise start the comb's upgrade searches for the other episodes of a done show. A dismissed `file_gone` still holds these back: dismissing hides the Warning, it does not answer it. A person's own Search or Profile change (`search_now`) still upgrades, on purpose.
+**Because:** Done with nothing held is false (#1223), and BEHAVIORS.md 8.4 says nothing downloads until the person answers. Computed, it adds no stored state and clears itself when the Warning closes. Reopening would otherwise start the backlog search's upgrade searches for the other episodes of a done show. A dismissed `file_gone` still holds these back: dismissing hides the Warning, it does not answer it. A person's own Search or Profile change (`search_now`) still upgrades, on purpose.
 **Revisit if:** a person wants a show's other episodes upgraded while one file's Warning waits.
 
 ### A scan decides what is gone under the store's lock
@@ -254,7 +254,7 @@
 
 ### What the Library holds gets a Want at each scan
 **Chose:** each scan gives every matched Title with a live file, no Want, no Profile and no `never_upgrade`, from any Media path, its one Want under `library.adopted_profile`, over the Parts it holds; a show's `future` is `library.adopted_follow`. One `want_added` each, by no one, in the scan's transaction. A Want done at once is marked done without `want_fulfilled` (#1063).
-**Over:** a Profile on the Title with no Want, which the comb upgraded with nobody asking (#1057: only a Want looks for better); setting it only when a Title is created; an operation that applies it to earlier ones.
+**Over:** a Profile on the Title with no Want, which the backlog search upgraded with nobody asking (#1057: only a Want looks for better); setting it only when a Title is created; an operation that applies it to earlier ones.
 **Because:** one pass covers new and earlier Titles, and a Title with no Profile and no `never_upgrade` is one nobody chose for: `want_add`, `title_set` and an Import set one or the other, so a person's choice is never replaced. An unmatched or `needs_pick` Title is known only by a name guessed from its folder, so a Release for another film could fit it and replace the person's file: it waits until matched, and the scan after that gives it its Want. A held film's Want is done at once, so it is never searched and takes only a higher Level from a Feed; a show's with `adopted_follow` stays open and is upgraded while more may come. The worker scans at startup, so a changed setting applies within one scan interval, or at once with `library_scan`. A Title the setting gave a Want keeps its Profile when the setting changes.
 **Revisit if:** people want a changed `adopted_profile` to reach Titles an earlier one gave a Profile.
 

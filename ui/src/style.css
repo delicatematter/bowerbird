@@ -3284,7 +3284,13 @@ button.help-mark:focus-visible {
     grid-column: 1 / -1;
   }
 
-  /* Edit and Run now sit beside the name. */
+  /* A Switch and a box have no text baseline to share with their label. */
+  .schedules td[data-label="On"],
+  .schedules td[data-label="Every"] {
+    align-items: center;
+  }
+
+  /* Run now sits beside the name. */
   .schedules .row-actions {
     grid-row: 1;
     grid-column: 2;

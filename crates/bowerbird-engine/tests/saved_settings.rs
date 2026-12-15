@@ -166,7 +166,7 @@ async fn replace_not_started_after_applies_at_the_next_check() {
 }
 
 #[tokio::test]
-async fn comb_applies_to_the_next_comb_search() {
+async fn backlog_search_applies_to_its_next_search() {
     let indexer = FakeFeed::new(true);
     let world = World::new();
     let (engine, saving) = world.saving_engine(plugins(&world, indexer.clone()));
@@ -185,14 +185,14 @@ async fn comb_applies_to_the_next_comb_search() {
     }
     assert_eq!(indexer.searches(), 3, "each once, a minute apart");
 
-    // A day on, every Part is due; at 4 an hour the next comb would wait 15 minutes.
+    // A day on, every Part is due; every 15 minutes the next backlog search would wait.
     let day = start + DAY + MINUTE;
     run(day).await;
     assert_eq!(indexer.searches(), 4);
-    saving.save("trackers.comb", json!("60/h"));
+    saving.save("trackers.backlog_search", json!("1m"));
     run(day + 2 * MINUTE).await;
     assert_eq!(indexer.searches(), 5, "a minute apart");
-    saving.save("trackers.comb", json!("0/h"));
+    saving.save("trackers.backlog_search", json!("0s"));
     run(day + 30 * MINUTE).await;
     assert_eq!(indexer.searches(), 5, "off");
 }

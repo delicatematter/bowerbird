@@ -817,7 +817,7 @@ async fn a_newer_build_reads_every_kept_row() {
 
     let jobs = bowerbird.call("job_list", json!({})).await;
     let jobs = jobs["items"].as_array().unwrap();
-    // The comb may start one more: Glass Harbour's empty files meet no Level, so its open
+    // The backlog search may start one more: Glass Harbour's empty files meet no Level, so its open
     // Want searches for better.
     let listed: Vec<&str> = jobs.iter().filter_map(|job| job["id"].as_str()).collect();
     let mut kept = store.prepare("SELECT id FROM job").unwrap();
@@ -1179,7 +1179,8 @@ async fn starts_with_trackers(dir: &Path) {
 
     let settings = bowerbird.call("settings_get", json!({})).await;
     let values = &settings["values"];
-    assert_eq!(values["trackers"]["comb"], "2/h", "{settings}");
+    // A key no Field names is dropped, not rewritten (#1807).
+    assert!(values["trackers"]["comb_per_hour"].is_null(), "{settings}");
     assert_eq!(
         values["tmdb"]["rate_limit"],
         json!({"calls": "40/m", "burst": 8}),

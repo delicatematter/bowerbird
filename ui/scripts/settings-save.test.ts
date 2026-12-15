@@ -36,8 +36,8 @@ test("a Span is sent as typed, trimmed; typed back to the saved value it is no c
 });
 
 test("a Frequency is sent as typed; emptied, a nullable one is unset", () => {
-  const comb = field("trackers.comb", "frequency", { default: "4/h" });
-  assert.deepEqual(settings(draftSetting({}, comb.key, fromText(comb, "10/m"), "4/h")).values, { "trackers.comb": "10/m" });
+  const calls = field("tmdb.rate_limit.calls", "frequency", { default: "40/m" });
+  assert.deepEqual(settings(draftSetting({}, calls.key, fromText(calls, "10/m"), "40/m")).values, { "tmdb.rate_limit.calls": "10/m" });
   const quota = field("tmdb.rate_limit.quota", "frequency", { nullable: true });
   assert.equal(fromText(quota, " "), null);
 });

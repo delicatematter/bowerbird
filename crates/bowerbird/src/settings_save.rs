@@ -1080,7 +1080,10 @@ async fn no_setting_or_config_key_ends_in_a_unit() {
         "{all:?}"
     );
     assert!(all.iter().any(|key| key == "profile: max"), "{all:?}");
-    assert!(all.iter().any(|key| key == "trackers.comb"), "{all:?}");
+    assert!(
+        all.iter().any(|key| key == "trackers.backlog_search"),
+        "{all:?}"
+    );
     assert!(
         all.iter().any(|key| key == "tracker: rate_limit.quota"),
         "{all:?}"
@@ -1507,7 +1510,7 @@ async fn a_live_key_saved_restarts_nothing() {
         ("engine.languages", json!(["original", "hungarian"])),
         ("downloads.replace_not_started_after", json!("2d")),
         ("downloads.replace_stalled_after", json!("1d")),
-        ("trackers.comb", json!("60/h")),
+        ("trackers.backlog_search", json!("1m")),
         ("wants.ask_after", json!("7d")),
         ("retention.events", json!("30d")),
         ("retention.jobs", json!("30d")),

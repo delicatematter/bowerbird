@@ -1,4 +1,4 @@
-//! Following Feeds, searching and combing, on a clock the tests move.
+//! Following Feeds, searching and the backlog search, on a clock the tests move.
 #![allow(
     clippy::unwrap_used,
     reason = "test helpers, outside #[test] functions"
@@ -13,7 +13,7 @@ use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::id::{IndexerId, TitleId, UserId, WantId};
 use bowerbird_core::plugin::IndexerProtocol;
 use bowerbird_core::{
-    CallContext, Caller, ErrorKind, Event, OperationError, PartState, Release, SeedingWhen,
+    CallContext, Caller, ErrorKind, Event, OperationError, PartState, Release, SeedingWhen, Span,
     WantDetail,
 };
 use bowerbird_engine::{
@@ -56,12 +56,12 @@ fn harness(indexer: Arc<FakeFeed>) -> Harness {
     )
 }
 
-/// The comb off, so only a `missing_search` run searches again.
-fn without_comb(indexer: Arc<FakeFeed>) -> Harness {
+/// The backlog search off, so only a `missing_search` run searches again.
+fn without_backlog_search(indexer: Arc<FakeFeed>) -> Harness {
     harness_with(
         indexer,
         TrackerSettings {
-            comb: "0/h".parse().unwrap(),
+            backlog_search: Span::ZERO,
             ..TrackerSettings::default()
         },
     )
@@ -350,18 +350,22 @@ impl Harness {
     }
 }
 
-/// BEHAVIORS.md 3.1: without a Feed, the daily `missing_search` run searches each missing Part once,
-/// one start a minute by default; between runs nothing does, with the comb off.
+/// BEHAVIORS.md 3.1: without a Feed, the daily `missing_search` run searches each missing Part
+/// once, one start a minute by default; between runs nothing does, with the backlog search off.
 #[tokio::test(start_paused = true)]
 async fn without_a_feed_each_missing_search_run_searches_every_missing_part_once() {
-    let h = without_comb(FakeFeed::new(false));
+    let h = without_backlog_search(FakeFeed::new(false));
     h.wanted("Alien", 1979).await;
     h.wanted("Dune", 2021).await;
     let start = now();
     h.run(start).await;
     assert_eq!(h.indexer.searches(), 2, "each once when wanted");
     h.run(start + 2 * DAY).await;
-    assert_eq!(h.indexer.searches(), 2, "no comb, no run: no search");
+    assert_eq!(
+        h.indexer.searches(),
+        2,
+        "no backlog search, no run: no search"
+    );
 
     let run = start + 2 * DAY + HOUR;
     assert_eq!(
@@ -378,7 +382,7 @@ async fn without_a_feed_each_missing_search_run_searches_every_missing_part_once
 /// An Indexer whose Feed works is followed, not searched: the run does nothing.
 #[tokio::test(start_paused = true)]
 async fn with_a_working_feed_a_missing_search_run_searches_nothing() {
-    let h = without_comb(FakeFeed::new(true));
+    let h = without_backlog_search(FakeFeed::new(true));
     h.wanted("Alien", 1979).await;
     let start = now();
     h.engine.follow(start).await;
@@ -423,7 +427,7 @@ async fn a_failed_search_counts_for_its_tracker_only() {
 /// A Feed whose last poll failed counts as no Feed: the run searches.
 #[tokio::test(start_paused = true)]
 async fn a_feed_whose_last_poll_failed_is_searched_by_the_missing_search_run() {
-    let h = without_comb(FakeFeed::new(true));
+    let h = without_backlog_search(FakeFeed::new(true));
     h.wanted("Alien", 1979).await;
     let start = now();
     h.engine.follow(start).await;
@@ -440,7 +444,7 @@ async fn a_feed_whose_last_poll_failed_is_searched_by_the_missing_search_run() {
 }
 
 #[tokio::test]
-async fn with_a_feed_the_comb_searches_slowly_oldest_first() {
+async fn with_a_feed_the_backlog_search_goes_slowly_oldest_first() {
     let h = harness(FakeFeed::new(true));
     for (name, year) in [("Alien", 1979), ("Dune", 2021), ("Up", 2009)] {
         h.wanted(name, year).await;
@@ -450,15 +454,15 @@ async fn with_a_feed_the_comb_searches_slowly_oldest_first() {
     h.run(start).await;
     assert_eq!(h.indexer.searches(), 3, "each once, when wanted");
 
-    // A day on: every Part is due for the comb, one per 15 minutes.
+    // A day on: every Part is due for the backlog search, one per 15 minutes.
     let day = start + 24 * HOUR + MINUTE;
     for offset in (0..HOUR).step_by(30) {
         h.run(day + offset).await;
     }
     let searched = h.indexer.searches.lock().unwrap().clone();
-    let combed: Vec<&str> = searched[3..].iter().map(|q| q.name.as_str()).collect();
+    let backlogged: Vec<&str> = searched[3..].iter().map(|q| q.name.as_str()).collect();
     assert_eq!(
-        combed,
+        backlogged,
         ["Alien", "Dune", "Up"],
         "oldest searched first, four an hour"
     );
@@ -469,7 +473,7 @@ async fn with_a_feed_the_comb_searches_slowly_oldest_first() {
 }
 
 #[tokio::test]
-async fn a_restart_after_a_long_gap_combs_everything_missing_soon_but_gradually() {
+async fn a_restart_after_a_long_gap_searches_everything_missing_soon_but_gradually() {
     let h = harness(FakeFeed::new(true));
     let names = ["Alien", "Arrival", "Dune", "Heat", "Up"];
     for name in names {
@@ -507,7 +511,7 @@ async fn a_restart_after_a_long_gap_combs_everything_missing_soon_but_gradually(
 }
 
 /// #535: with no Indexer the worker starts no Job and marks no Part searched, so the
-/// first Indexer saved searches every waiting Want at the start spacing, not the comb's.
+/// first Indexer saved searches every waiting Want at the start spacing, not the backlog search's.
 #[tokio::test]
 async fn wants_wait_for_the_first_indexer_then_are_searched_one_a_minute() {
     let h = harness(FakeFeed::new(true));
@@ -551,12 +555,16 @@ async fn wants_wait_for_the_first_indexer_then_are_searched_one_a_minute() {
         run(&engine, saved_at + offset).await;
         searches.push(h.indexer.searches());
     }
-    // The comb takes one never searched beside the first, as it would for new Wants.
-    assert_eq!(searches, [2, 2, 3, 3, 3, 3], "one a minute, and the comb's");
+    // The backlog search takes one never searched beside the first, as it would for new Wants.
+    assert_eq!(
+        searches,
+        [2, 2, 3, 3, 3, 3],
+        "one a minute, and the backlog search's"
+    );
 }
 
 /// A Part nothing finds, one whose every Release is rejected, and both through a week of
-/// the Indexer down, over thirty days of the comb: one Job each that counts its searches,
+/// the Indexer down, over thirty days of the backlog search: one Job each that counts its searches,
 /// and the last search's time moves (#314).
 #[tokio::test]
 async fn a_month_of_finding_nothing_keeps_one_job_per_part() {
@@ -602,7 +610,7 @@ async fn a_month_of_finding_nothing_keeps_one_job_per_part() {
         .await
         .unwrap();
     assert!(steps <= 6, "only the last search's step results: {steps}");
-    // The comb takes Dune, then Alien a spacing (15 minutes) later.
+    // The backlog search takes Dune, then Alien a spacing (15 minutes) later.
     let last = start + 30 * 24 * HOUR + MINUTE + 15 * MINUTE;
     assert_eq!(
         h.searched_at(&alien).await,

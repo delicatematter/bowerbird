@@ -545,7 +545,7 @@ impl Operation for FeedList {
     const DESCRIPTION: &'static str = "List each Tracker's Feed: whether the worker follows \
         it, when it last polled, how many new Releases that poll saw and matched, the Listings \
         it dropped, its `error`, why the Tracker is `failing`, and whether a gap is open \
-        (Releases may have been missed, so the comb is catching up).";
+        (Releases may have been missed, so the backlog search is catching up).";
     const READ_ONLY: bool = true;
     type Input = NoInput;
     type Output = FeedListOutput;
@@ -896,8 +896,8 @@ pub struct TitleListInput {
     /// true: only Titles with a file on disk whose resolution is unknown.
     #[serde(default)]
     pub resolution_unknown: bool,
-    /// true: only Titles with a file on disk their Profile wants better than, what the comb
-    /// searches an upgrade for; `title_get` says which file.
+    /// true: only Titles with a file on disk their Profile wants better than, what the backlog
+    /// search searches an upgrade for; `title_get` says which file.
     #[serde(default)]
     pub wants_better: bool,
     /// `name` (default), `year` (newest first), `added` (latest first file first) or
@@ -947,7 +947,7 @@ impl Operation for TitleList {
         those whose name contains `name`; `held: false` lists the Titles with nothing on disk \
         instead (Wants nothing has arrived for), `held: null` both. `kinds`, `tags`, \
         `media_path_id`, `min_resolution`, `below_resolution`, `resolution_unknown` and \
-        `wants_better` (what the comb would search an upgrade for, or a Feed may move up a Level) narrow it further, all \
+        `wants_better` (what the backlog search would search an upgrade for, or a Feed may move up a Level) narrow it further, all \
         together. Each comes with how \
         many of their Parts are out, how many of those are available, how many are not out \
         yet, the progress of their running Downloads, the `bytes` of their files on disk, the \
@@ -1132,7 +1132,7 @@ impl TitleSeason {
     }
 }
 
-/// A live media file, judged under its Title's Profile as the comb judges it.
+/// A live media file, judged under its Title's Profile as the backlog search judges it.
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct TitleFile {
     #[serde(flatten)]
@@ -1141,7 +1141,7 @@ pub struct TitleFile {
     /// Profile, or when it meets none.
     pub level: Option<u32>,
     /// Its Want's Profile still looks for better than it: an open Want's for any upgrade,
-    /// which the comb searches for; a done one's only for a higher Level, from a Feed.
+    /// which the backlog search looks for; a done one's only for a higher Level, from a Feed.
     pub wants_better: bool,
     /// Why it meets no Level of the Profile, when it meets none.
     pub unmet: Option<String>,

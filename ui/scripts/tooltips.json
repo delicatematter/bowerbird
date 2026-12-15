@@ -69,7 +69,7 @@
   "settings: tmdb.rate_limit.burst": "How many calls may go at once after a quiet spell.",
   "settings: tmdb.rate_limit.calls": "How many calls on average, like 10/m.",
   "settings: tmdb.rate_limit.quota": "The most calls a day, like 1000/d, from midnight UTC.",
-  "settings: trackers.comb": "Background searches for missing or better files, like 4/h.",
+  "settings: trackers.backlog_search": "Time between searches for missing or better files.",
   "settings: tvdb.api_key": "Your TheTVDB API key, from your TheTVDB account.",
   "settings: tvdb.pin": "Your TheTVDB subscriber PIN, if your key needs one.",
   "settings: wants.ask_after": "How long without a find before asking if you still want it.",

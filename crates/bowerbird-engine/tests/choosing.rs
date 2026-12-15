@@ -807,7 +807,7 @@ async fn a_search_by_hand_that_finds_worse_takes_the_feeds_release_at_once() {
     assert_eq!(h.taken(), ["Dune.S01E01.2160p.BluRay.x265-A"]);
 }
 
-/// The schedule never ends a Feed's wait: the comb and the missing search skip a Part a
+/// The schedule never ends a Feed's wait: the backlog search and the missing search skip a Part a
 /// choosing Job holds (#1386).
 #[tokio::test]
 async fn a_scheduled_search_during_a_wait_leaves_it() {
@@ -1292,8 +1292,8 @@ fn held_profiles() -> Value {
     })
 }
 
-/// A held Title's new Profile that wants better searches at once, with no comb, through the
-/// Indexer, where its Rate limit sits (#640, BEHAVIORS.md 2.8).
+/// A held Title's new Profile that wants better searches at once, with no backlog search, through
+/// the Indexer, where its Rate limit sits (#640, BEHAVIORS.md 2.8).
 #[tokio::test]
 async fn a_new_profile_wanting_better_searches_a_held_episode_at_once() {
     let h = Harness::with_profiles(Way::Search, held_profiles()).await;
@@ -1313,9 +1313,9 @@ async fn a_new_profile_wanting_better_searches_a_held_episode_at_once() {
     assert_eq!(h.taken(), ["Dune.S01E01.1080p.BluRay.x265-A"], "at once");
 }
 
-/// `title_get` judges a held file as the comb does (#771), and `title_list`'s `wants_better`
-/// lists the Titles it says so of (#795): at its Profile's top it wants nothing better; under
-/// a Profile with a higher Level it does; without one, never.
+/// `title_get` judges a held file as the backlog search does (#771), and `title_list`'s
+/// `wants_better` lists the Titles it says so of (#795): at its Profile's top it wants nothing
+/// better; under a Profile with a higher Level it does; without one, never.
 #[tokio::test]
 async fn title_get_says_whether_the_profile_wants_better_than_the_held_file() {
     let h = Harness::with_profiles(Way::Search, held_profiles()).await;

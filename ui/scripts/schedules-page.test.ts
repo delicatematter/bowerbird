@@ -1,0 +1,90 @@
+// node --test scripts/
+// #1807: each Schedule edits in place; the page's Save, or Enter, sends what changed.
+import assert from "node:assert/strict";
+import { after, test } from "node:test";
+import { act, createElement, type ComponentType, type ReactNode } from "react";
+import { calls, done, load, mount, settle, type Page } from "./page.ts";
+
+after(done);
+
+const { Schedules } = await load<{ Schedules: ComponentType }>("pages/Schedules.tsx");
+const { DraftProvider } = await load<{ DraftProvider: ComponentType<{ children: ReactNode }> }>("fields.tsx");
+const Page = () => createElement(DraftProvider, null, createElement(Schedules));
+
+const schedule = (name: string, id: string, when: string) => ({
+  id,
+  name,
+  description: `What ${name} does.`,
+  on: true,
+  when,
+  next_run_at: "2026-12-16T10:00:00Z",
+  running_since: null,
+  runs: [],
+});
+
+const answers = {
+  schedule_list: { schedules: [schedule("feed_poll", "schedule_feed", "15m"), schedule("library_scan", "schedule_scan", "6h")] },
+  schedule_set: (args: Record<string, unknown>) => ({ ...schedule("feed_poll", String(args.schedule_id), String(args.when)), on: args.on }),
+};
+
+const sets = () => calls.filter((call) => call.name === "schedule_set").map((call) => call.args);
+const saveButtons = (page: Page) => page.findAll((element) => element.tagName === "BUTTON" && element.textContent === "Save");
+
+async function key(element: HTMLElement, name: string) {
+  await act(async () => element.dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true })));
+}
+
+test("each Schedule shows its raw name, a Switch and its cadence; no Save before a change", async () => {
+  const page = await mount(Page, "/settings/schedules", answers);
+  assert.equal(page.find("feed_poll", "code").tagName, "CODE");
+  assert.equal(page.find("feed_poll on", "button").getAttribute("aria-checked"), "true");
+  const every = page.find<HTMLInputElement>("feed_poll every", "input");
+  assert.equal(every.value, "15m");
+  assert.equal(every.placeholder, "15m");
+  assert.equal(saveButtons(page).length, 0);
+});
+
+test("switching a Schedule off shows Save, which sends it off", async () => {
+  const page = await mount(Page, "/settings/schedules", answers);
+  await page.click(page.find("feed_poll on", "button"));
+  assert.ok(saveButtons(page).length > 0);
+  assert.deepEqual(sets(), []);
+  await page.click(saveButtons(page)[0]!);
+  assert.deepEqual(sets(), [{ schedule_id: "schedule_feed", on: false, when: "15m" }]);
+});
+
+test("a new cadence is saved by Enter; typed back to the old one, Save goes", async () => {
+  const page = await mount(Page, "/settings/schedules", answers);
+  const every = page.find<HTMLInputElement>("library_scan every", "input");
+  await page.type(every, "6h");
+  assert.equal(saveButtons(page).length, 0, "the same value is no change");
+  await page.type(every, "12h");
+  assert.ok(saveButtons(page).length > 0);
+  await key(every, "Enter");
+  await settle();
+  assert.deepEqual(sets(), [{ schedule_id: "schedule_scan", on: true, when: "12h" }]);
+});
+
+test("Escape puts the row back", async () => {
+  const page = await mount(Page, "/settings/schedules", answers);
+  const every = page.find<HTMLInputElement>("feed_poll every", "input");
+  await page.type(every, "30m");
+  await page.click(page.find("feed_poll on", "button"));
+  await key(every, "Escape");
+  assert.equal(page.find<HTMLInputElement>("feed_poll every", "input").value, "15m");
+  assert.equal(page.find("feed_poll on", "button").getAttribute("aria-checked"), "true");
+  assert.equal(saveButtons(page).length, 0);
+});
+
+test("a wrong cadence is refused where it is typed and never sent", async () => {
+  const page = await mount(Page, "/settings/schedules", answers);
+  const every = page.find<HTMLInputElement>("feed_poll every", "input");
+  await page.type(every, "15 minutes");
+  assert.ok(page.find("A length of time, like 1w2d, 6h or 90s"));
+  assert.equal(every.getAttribute("aria-invalid"), "true");
+  await page.type(every, "30s");
+  assert.ok(page.find("Under 1m"));
+  await key(every, "Enter");
+  await page.click(saveButtons(page)[0]!);
+  assert.deepEqual(sets(), []);
+});

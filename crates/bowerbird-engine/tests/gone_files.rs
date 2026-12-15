@@ -217,8 +217,9 @@ impl Harness {
         self.engine.tick_at(now).await.unwrap();
     }
 
-    /// The comb and `missing_search` over a day from `start`, at the comb's spacing.
-    async fn comb_a_day(&self, start: i64) {
+    /// The backlog search and `missing_search` over a day from `start`, at the backlog search's
+    /// spacing.
+    async fn backlog_search_a_day(&self, start: i64) {
         for at in (0..DAY).step_by(15 * 60) {
             self.run(start + at).await;
         }
@@ -288,7 +289,7 @@ impl Harness {
     }
 }
 
-/// A film found on disk with no `adopted_profile` has no Want: a day of the comb and a
+/// A film found on disk with no `adopted_profile` has no Want: a day of the backlog search and a
 /// higher Level in the Feed fetch nothing, with no Profile, with one, and once its file is
 /// deleted.
 #[tokio::test(start_paused = true)]
@@ -299,7 +300,7 @@ async fn a_film_with_no_want_is_never_searched_before_or_after_its_file_goes() {
     let title_id = h.adopted_film().await;
     assert_eq!(h.state(&title_id).await, None);
 
-    h.comb_a_day(start).await;
+    h.backlog_search_a_day(start).await;
     h.feed(start + DAY, vec![release(HIGHER, 20)]).await;
     assert_eq!((h.indexer.searches(), h.taken()), (0, vec![]));
 
@@ -317,7 +318,7 @@ async fn a_film_with_no_want_is_never_searched_before_or_after_its_file_goes() {
         })
         .await
         .unwrap();
-    h.comb_a_day(start + DAY).await;
+    h.backlog_search_a_day(start + DAY).await;
     h.feed(start + 2 * DAY, vec![release(HIGHER, 20)]).await;
     assert_eq!((h.indexer.searches(), h.taken()), (0, vec![]));
 
@@ -327,7 +328,7 @@ async fn a_film_with_no_want_is_never_searched_before_or_after_its_file_goes() {
         1
     );
     assert_eq!(h.world.open_warnings(WarningKind::FileGone).await.len(), 1);
-    h.comb_a_day(start + 2 * DAY).await;
+    h.backlog_search_a_day(start + 2 * DAY).await;
     h.feed(start + 3 * DAY, vec![release(HIGHER, 20)]).await;
     assert_eq!((h.indexer.searches(), h.taken()), (0, vec![]));
     assert_eq!(h.state(&title_id).await, None, "a scan asks for nothing");
@@ -345,7 +346,7 @@ async fn adopted_profile_gives_a_done_want_from_a_scan_that_a_feed_upgrades() {
     h.scan().await;
     assert_eq!(h.state(&title_id).await, Some(WantState::Available));
 
-    h.comb_a_day(start).await;
+    h.backlog_search_a_day(start).await;
     assert_eq!(h.indexer.searches(), 0);
     h.feed(start + DAY, vec![release(HIGHER, 20)]).await;
     assert_eq!(h.taken(), [HIGHER]);
@@ -375,7 +376,7 @@ async fn a_film_set_never_to_upgrade_gets_no_want_from_adopted_profile() {
     h.scan().await;
     assert_eq!(h.state(&title_id).await, None);
 
-    h.comb_a_day(start).await;
+    h.backlog_search_a_day(start).await;
     h.feed(start + DAY, vec![release(HIGHER, 20)]).await;
     assert_eq!((h.indexer.searches(), h.taken()), (0, vec![]));
 }
@@ -403,7 +404,7 @@ async fn a_done_films_deleted_file_is_fetched_only_once_wanted_again() {
     let needs_help = json!("needs_help");
     let served = h.served_states(&want.id, &want.title.id).await;
     assert_eq!(served, [(); 4].map(|()| needs_help.clone()));
-    h.comb_a_day(start).await;
+    h.backlog_search_a_day(start).await;
     h.feed(start + DAY, vec![release(HIGHER, 20)]).await;
     assert_eq!((h.indexer.searches(), h.taken()), (0, vec![]));
     assert_eq!(h.part_state(&want.title.id).await, [PartState::Skipped]);
@@ -420,9 +421,9 @@ async fn a_done_films_deleted_file_is_fetched_only_once_wanted_again() {
     assert_eq!(h.indexer.searches(), 1);
 }
 
-/// An open Want, a running show with both episodes held: the episode whose file a person
-/// deleted is neither combed nor taken from a Feed until `want` answers its `file_gone`, and
-/// the Want reads Needs help meanwhile.
+/// An open Want, a running show with both episodes held: the episode whose file a person deleted is
+/// neither searched by the backlog search nor taken from a Feed until `want` answers its
+/// `file_gone`, and the Want reads Needs help meanwhile.
 #[tokio::test(start_paused = true)]
 async fn an_open_wants_deleted_episode_is_fetched_only_once_wanted_again() {
     let h = Harness::new();
@@ -447,7 +448,7 @@ async fn an_open_wants_deleted_episode_is_fetched_only_once_wanted_again() {
         h.scan().await.media_paths[&MediaPathId::new("films")].gone,
         1
     );
-    h.comb_a_day(start).await;
+    h.backlog_search_a_day(start).await;
     let offered = release("Copper.Street.S01E01.2160p.WEB-DL-GROUP", 5);
     h.feed(start + DAY, vec![offered]).await;
     assert_eq!((h.indexer.searches(), h.taken()), (0, vec![]));
@@ -586,7 +587,7 @@ async fn a_refused_scan_counts_missing_files_not_found_until_a_scan_settles_them
         states
     );
     assert_eq!(h.world.open_warnings(WarningKind::FileGone).await, []);
-    h.comb_a_day(start).await;
+    h.backlog_search_a_day(start).await;
     assert_eq!((h.indexer.searches(), h.taken()), (0, vec![]));
 
     // Back at its path, moved within its season, and still away: found, paired, gone.
@@ -658,7 +659,7 @@ async fn a_done_shows_deleted_episode_reads_needs_help_until_removed() {
     let needs_help = json!("needs_help");
     let served = h.served_states(&want.id, &title_id).await;
     assert_eq!(served, [(); 4].map(|()| needs_help.clone()));
-    h.comb_a_day(start).await;
+    h.backlog_search_a_day(start).await;
     let offered = ["S01E01", "S01E02"]
         .map(|episode| release(&format!("Copper.Street.{episode}.2160p.WEB-DL-GROUP"), 5));
     h.feed(start + DAY, offered.into()).await;
@@ -672,7 +673,7 @@ async fn a_done_shows_deleted_episode_reads_needs_help_until_removed() {
         [PartState::Skipped, PartState::Available]
     );
     // Done again, its 1080p episode is not searched for better.
-    h.comb_a_day(start + 2 * DAY).await;
+    h.backlog_search_a_day(start + 2 * DAY).await;
     assert_eq!(h.indexer.searches(), 0);
 }
 
@@ -704,6 +705,6 @@ async fn a_done_films_file_put_back_reads_done_again() {
     assert_eq!(h.events("want_fulfilled").await, 2);
     h.scan().await;
     assert_eq!(h.events("want_fulfilled").await, 2, "logged once");
-    h.comb_a_day(start).await;
+    h.backlog_search_a_day(start).await;
     assert_eq!(h.indexer.searches(), 0);
 }

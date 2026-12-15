@@ -3653,8 +3653,8 @@ pub struct WantedPart {
     pub part: Part,
 }
 
-/// Which `missing` Parts are searched, by the comb, the Feed and a manual search alike: not
-/// one the source dropped.
+/// Which `missing` Parts are searched, by the backlog search, the Feed and a manual search alike:
+/// not one the source dropped.
 const SEARCHED: &str = "NOT coalesce(json_extract(part.body, '$.dropped'), 0)";
 
 /// Every `missing` Part of a Title with a matched Want, oldest Title first, that is
@@ -3681,8 +3681,8 @@ pub fn missing_of(connection: &Connection, title_id: &TitleId) -> Result<Vec<Par
     Ok(records.into_iter().map(|record| record.part.id).collect())
 }
 
-/// Every `available` Part whose Title's Want is open: what the comb and a Feed may upgrade.
-/// Only a Want looks for better. Not while the Title's `file_gone` is open: the gone file
+/// Every `available` Part whose Title's Want is open: what the backlog search and a Feed may
+/// upgrade. Only a Want looks for better. Not while the Title's `file_gone` is open: the gone file
 /// reopened the Want, and nothing downloads until a person answers (BEHAVIORS.md 8.4).
 pub fn available(connection: &Connection) -> Result<Vec<WantedPart>, StoreError> {
     wanted(
@@ -3702,7 +3702,7 @@ pub fn available(connection: &Connection) -> Result<Vec<WantedPart>, StoreError>
 }
 
 /// Every `available` Part whose Title's Want is done: a Feed Release may still move its file
-/// up a Level, and the comb never searches for it. Only an ask does (`search_now`).
+/// up a Level, and the backlog search never searches for it. Only an ask does (`search_now`).
 pub fn available_done(connection: &Connection) -> Result<Vec<WantedPart>, StoreError> {
     wanted(
         connection,
@@ -5110,7 +5110,8 @@ const UPGRADE: &str = "JOIN job_part ON job_part.part_id = part.id
         AND json_extract(job.body, '$.state') = 'running'";
 
 /// An [`UPGRADE`] that gives a done Want a working word: one past Decide, and not a Shadow choice,
-/// which fetches nothing. Search and Decide may yet find nothing, so the Want reads Done until then.
+/// which fetches nothing. Search and Decide may yet find nothing, so the Want reads Done until
+/// then.
 const WORKING_UPGRADE: &str =
     "AND json_extract(job.body, '$.stage') IN ('fetch', 'process', 'place')
         AND json_extract(job.body, '$.shadowed_at') IS NULL";

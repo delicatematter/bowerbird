@@ -11,9 +11,26 @@ import { setLeaveGuard } from "./router";
 import { Help } from "./help";
 import { marks } from "./field-marks";
 import { at, withAt } from "./tree";
-import { chosen, defaults, draftItem, draftSetting, lastKey, rowAdded, rowRemoved, rowSet, same, saveInput, fromText, type ItemsDraft, type SettingsDraft } from "./draft";
+import {
+  chosen,
+  defaults,
+  draftItem,
+  draftSchedule,
+  draftSetting,
+  lastKey,
+  rowAdded,
+  rowRemoved,
+  rowSet,
+  same,
+  saveInput,
+  fromText,
+  type ItemsDraft,
+  type ScheduleEdit,
+  type SchedulesDraft,
+  type SettingsDraft,
+} from "./draft";
 import type { Field, SaveFieldError, SecretListOutput, SettingsSaveOutput } from "./types";
-import { choiceWords, groupWords, isFrequency, percentValue, rateBytes, spanSeconds } from "./words";
+import { choiceWords, everyError, groupWords, isFrequency, percentValue, rateBytes, spanSeconds } from "./words";
 
 
 /** Why a simple field refuses `value`, before any save: what it takes. */
@@ -45,11 +62,15 @@ function invalid(field: Field, value: unknown): string | undefined {
 type Draft = {
   settings: SettingsDraft;
   items: ItemsDraft;
+  schedules: SchedulesDraft;
+  /** What schedule_set refused, by Schedule id. */
+  scheduleErrors: Record<string, OperationError>;
   /** Secret values by name, sent once and never read back. */
   secrets: Record<string, string>;
   errors: SaveFieldError[];
   setSetting: (key: string, value: unknown, original: unknown) => void;
   setItem: (kind: string, id: string, item: unknown, original: unknown) => void;
+  setSchedule: (id: string, edit: ScheduleEdit, original: ScheduleEdit) => void;
   /** `undefined` drops it. */
   setSecret: (name: string, value: string | undefined) => void;
   /** A Secret a field stopped naming: removed after Save unless something still names it. */
@@ -78,13 +99,16 @@ const LEAVE = "Leave without saving?";
 export function DraftProvider({ children, onSaved }: { children: ReactNode; onSaved?: () => void }) {
   const [settings, setSettings] = useState<Record<string, unknown>>({});
   const [items, setItems] = useState<ItemsDraft>({});
+  const [schedules, setSchedules] = useState<SchedulesDraft>({});
+  const [scheduleErrors, setScheduleErrors] = useState<Record<string, OperationError>>({});
   const [secrets, setSecrets] = useState<Record<string, string>>({});
   const [forgotten, setForgotten] = useState<string[]>([]);
   const [errors, setErrors] = useState<SaveFieldError[]>([]);
   const [saving, setSaving] = useState(false);
   const [failed, setFailed] = useState<OperationError>();
   const [done, setDone] = useState(0);
-  const changes = Object.keys(settings).length + Object.keys(items).length + Object.keys(secrets).length;
+  const settingsChanges = Object.keys(settings).length + Object.keys(items).length + Object.keys(secrets).length;
+  const changes = settingsChanges + Object.keys(schedules).length;
 
   useEffect(() => {
     if (changes === 0) return;
@@ -141,25 +165,61 @@ export function DraftProvider({ children, onSaved }: { children: ReactNode; onSa
       ),
     );
 
+  const setSchedule = (id: string, edit: ScheduleEdit, original: ScheduleEdit) => {
+    setScheduleErrors((old) => Object.fromEntries(Object.entries(old).filter(([key]) => key !== id)));
+    setSchedules((draft) => draftSchedule(draft, id, edit, original));
+  };
+
+  // One schedule_set per edited Schedule; a refused one stays drafted beside its error.
+  const saveSchedules = async (): Promise<boolean> => {
+    const sent = schedules;
+    const answers = await Promise.all(
+      Object.entries(sent).map(([id, edit]) =>
+        call("schedule_set", { schedule_id: id, on: edit.on, when: edit.when.trim() }).then(
+          () => [id, undefined] as const,
+          (error: unknown) => [id, toOperationError(error)] as const,
+        ),
+      ),
+    );
+    const refused: Record<string, OperationError> = {};
+    for (const [id, error] of answers) if (error) refused[id] = error;
+    setScheduleErrors(refused);
+    // A row edited again while its save was out keeps the newer edit.
+    setSchedules((draft) => Object.fromEntries(Object.entries(draft).filter(([id, edit]) => id in refused || edit !== sent[id])));
+    return Object.keys(refused).length === 0;
+  };
+
+  const saveSettings = async (): Promise<boolean> => {
+    if (settingsChanges === 0) return true;
+    const saved = await call<SettingsSaveOutput>("settings_save", saveInput(settings, items, secrets));
+    setErrors(saved.errors);
+    if (saved.errors.length > 0) return false;
+    setSettings({});
+    setItems({});
+    setSecrets({});
+    setForgotten([]);
+    const applied = saved.restarting ? restarted(saved.restart_in ?? 0) : Promise.resolve();
+    if (saved.restarting || forgotten.length > 0) {
+      void applied
+        .then(() => removeUnused(forgotten))
+        .then(announceChange)
+        .catch((error: unknown) => setFailed(toOperationError(error)));
+    }
+    return true;
+  };
+
   const save = () => {
+    // A cadence refused where it was typed is not sent; its row may be off screen.
+    if (Object.values(schedules).some((edit) => everyError(edit.when.trim()))) {
+      document.querySelector<HTMLInputElement>("tr[data-schedule] input[aria-invalid]")?.focus();
+      return;
+    }
     setSaving(true);
     setFailed(undefined);
-    call<SettingsSaveOutput>("settings_save", saveInput(settings, items, secrets))
-      .then((saved) => {
-        setErrors(saved.errors);
-        if (saved.errors.length > 0) return;
-        setSettings({});
-        setItems({});
-        setSecrets({});
-        setForgotten([]);
-        setDone((n) => n + 1);
+    Promise.all([saveSchedules(), saveSettings()])
+      .then(([schedulesSaved, settingsSaved]) => {
+        if (schedulesSaved && settingsSaved) setDone((n) => n + 1);
         announceChange();
-        const applied = saved.restarting ? restarted(saved.restart_in ?? 0) : Promise.resolve();
-        if (!saved.restarting && forgotten.length === 0) return;
-        void applied
-          .then(() => removeUnused(forgotten))
-          .then(announceChange)
-          .catch((error: unknown) => setFailed(toOperationError(error)));
       })
       .catch((error: unknown) => setFailed(toOperationError(error)))
       .finally(() => setSaving(false));
@@ -175,18 +235,35 @@ export function DraftProvider({ children, onSaved }: { children: ReactNode; onSa
       </div>
     );
 
-  // Enter in a Field saves, as in a form; one in a form of its own, or an Add box, is not ours.
+  // Enter in a Field or a Schedule's row saves, as in a form; one in a form of its own, or an Add
+  // box, is not ours.
   const enter = (event: KeyboardEvent) => {
     const input = event.target;
     if (event.key !== "Enter" || event.defaultPrevented || event.nativeEvent.isComposing) return;
-    if (!(input instanceof HTMLInputElement) || input.form || !input.closest(".field") || changes === 0 || saving) return;
+    if (!(input instanceof HTMLInputElement) || input.form || !input.closest(".field, tr[data-schedule]") || changes === 0 || saving) return;
     event.preventDefault();
     save();
   };
 
   return (
     <DraftContext.Provider
-      value={{ settings, items, secrets, errors, setSetting, setItem, setSecret, forgetSecret, changes, saving, failed, save }}
+      value={{
+        settings,
+        items,
+        schedules,
+        scheduleErrors,
+        secrets,
+        errors,
+        setSetting,
+        setItem,
+        setSchedule,
+        setSecret,
+        forgetSecret,
+        changes,
+        saving,
+        failed,
+        save,
+      }}
     >
       {onSaved ? (
         children
@@ -337,7 +414,7 @@ const simple = (field: Field) => ["text", "integer", "number", "span", "rate", "
 /** An empty choice: an unset `filesystem` is the probe's, as the Add Media path form says. */
 const unsetWord = (field: Field) => (field.key === "storage.filesystem" ? "Probe" : "unset");
 
-/** A value as its input shows it: "4/h", "on", "unset". */
+/** A value as its input shows it: "15m", "on", "unset". */
 function shownValue(field: Field, value: unknown): string {
   if (value === null || value === undefined) return unsetWord(field);
   if (field.shape === "switch") return value === true ? "on" : "off";

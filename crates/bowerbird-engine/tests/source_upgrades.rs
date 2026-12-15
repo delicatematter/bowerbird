@@ -171,7 +171,7 @@ impl Harness {
             .unwrap();
     }
 
-    /// The engine at the comb's spacing for `hours` from `start`.
+    /// The engine at the backlog search's spacing for `hours` from `start`.
     async fn run(&self, start: i64, hours: i64) {
         for at in (0..hours * HOUR).step_by(15 * 60) {
             self.engine.pace_at(start + at).await;
@@ -268,14 +268,14 @@ async fn the_same_show_its_source_upgrades_takes_the_pack_for_every_episode() {
     assert_eq!(h.held_by(PACK).await, [1, 2, 3]);
 }
 
-/// Mutation: `want::available` without its never-upgrade filter: the comb starts a Job;
+/// Mutation: `want::available` without its never-upgrade filter: the backlog search starts a Job;
 /// `looks_for_better` without it: `want_search` does.
 #[tokio::test(start_paused = true)]
 async fn a_held_show_its_source_does_not_upgrade_is_never_searched() {
     let h = Harness::new(&[1, 2, 3], &[SINGLE]);
     h.import(Upgrades::Off).await;
     h.run(now(), 24).await;
-    assert_eq!(h.jobs().await, [], "the comb");
+    assert_eq!(h.jobs().await, [], "the backlog search");
     h.want_search().await;
     assert_eq!(h.jobs().await, [], "an ask");
 }

@@ -1,4 +1,4 @@
-//! How often, as people write it: a count per Span, `4/h`, `10/m`, `1000/d`, `1/2h`. A Span
+//! How often, as people write it: a count per Span, `6/m`, `10/m`, `1000/d`, `1/2h`. A Span
 //! of one unit is written by its letter alone.
 
 use std::borrow::Cow;
@@ -20,7 +20,7 @@ pub struct Frequency {
 }
 
 impl Frequency {
-    pub const EXPECTS: &'static str = "a count per length of time, like 4/h, 10/m or 1000/d";
+    pub const EXPECTS: &'static str = "a count per length of time, like 6/m or 1000/d";
 
     pub const fn new(count: u32, per: Span) -> Self {
         Self { count, per }

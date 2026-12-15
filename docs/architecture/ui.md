@@ -83,17 +83,22 @@ This says what a page shows. How to word it: [writing.md](../conventions/writing
 **Because:** #491: a Rust type name tells the operator nothing, and an agent calling `settings_save` gets the words a person sees.
 
 ### A list is rows; Add and Edit open the thing's own form
-A list of things (Media paths, Profiles, Jellyfin servers, Schedules, users) is rows with nothing editable in a row, one `Add <thing>` at its head, and the row's actions at its end. Add and Edit open the same form: `Dialog` (`ui/src/form.tsx`) for a handful of fields, `FormPage` at its own address for a thing with sections (a Profile at `/settings/profiles/<id>`, a Tracker at `/settings/trackers/<id>`); a page that sets single values stays one form.
+A list of things (Media paths, Profiles, Jellyfin servers, users) is rows with nothing editable in a row, one `Add <thing>` at its head, and the row's actions at its end. Add and Edit open the same form: `Dialog` (`ui/src/form.tsx`) for a handful of fields, `FormPage` at its own address for a thing with sections (a Profile at `/settings/profiles/<id>`, a Tracker at `/settings/trackers/<id>`); a page that sets single values stays one form.
 
 **Chose:** each form holds its own Draft and saves alone; Cancel, Escape and a click beside a dialog ask once when something is unsaved. A confirmed Remove on any row, and ↑ and ↓ on a Media path's row, save at once, one after another. The Library item's own fields stay a form on the page; a Media path saved from its dialog goes into the page's unsaved Library item too, so that page Save cannot put the old list back. Above the rows, each Kind's catch-all (`Films → movies`, or a trouble pill `none`); in a row, its first Placement method ("Hard link", or Read-only), every method behind a question mark.
 **Over:** every item drawn as an open form beside the others with one page Save (#491, #842); a dialog per page with its own look; a page per thing, a Media path included.
 **Because:** a product decision. A form apart from its list keeps a page to rows a person scans. A dialog is enough for a few fields, and leaves the list in view; a Profile's Levels and its Check need a page's width and an address to link to. A save per form means a half-edited second item never rides along with the first. #956: arrows work by keyboard and on a phone with no drag code.
 **Revisit if:** a thing outgrows its dialog; then it moves to a `FormPage`, not a taller dialog.
 
+### A Schedule edits in its row
+**Chose:** each Schedule row holds an `on` Switch and an `Every` box (`15m` as placeholder), under the Schedule's raw name in code. An edit joins the Settings page's Draft, so the one top-right Save, or Enter in the box, sends a `schedule_set` per edited row beside the page's `settings_save`; Escape puts the row back. A cadence that is not a Span of at least `1m` is refused in the row, with `spanError`'s words or `Under 1m`, and nothing is sent (#1807).
+**Over:** an Edit dialog per row; a Save per row; a checkbox, which the page rules leave to the Switch (#959).
+**Because:** a product decision. One Draft keeps one Save on a page that also holds `trackers.backlog_search`.
+
 ### A Tracker opens on its own page
-**Chose:** Settings > Trackers is rows (name, state, script, seeding, Feed, and an `on` Switch that saves at once, #1523) and the scripts saved in Config, each with Remove; a row opens the Tracker's page at `/settings/trackers/<id>`, and Add Tracker the same page at `/settings/trackers/new`, whose first field picks a script no Tracker uses yet and gives the Tracker that script's id. The page is one Draft in sections, two columns on a wide window. `ui/src/tracker-sections.json` places each Field, and `every_tracker_field_has_one_section_on_its_page` fails on a Field it leaves out. `trackers.comb` is on Settings > Schedules.
-**Over:** a `FormPage` drawn from the Field list in order, like a Profile's; a dialog; a settings section on the Trackers page for the comb.
-**Because:** a product decision. Named sections keep the sign-in, the script, the Rate limit and seeding apart as more settings arrive. The comb paces every search, not one Tracker, and the list holds no input but the `on` Switch.
+**Chose:** Settings > Trackers is rows (name, state, script, seeding, Feed, and an `on` Switch that saves at once, #1523) and the scripts saved in Config, each with Remove; a row opens the Tracker's page at `/settings/trackers/<id>`, and Add Tracker the same page at `/settings/trackers/new`, whose first field picks a script no Tracker uses yet and gives the Tracker that script's id. The page is one Draft in sections, two columns on a wide window. `ui/src/tracker-sections.json` places each Field, and `every_tracker_field_has_one_section_on_its_page` fails on a Field it leaves out. `trackers.backlog_search` is on Settings > Schedules.
+**Over:** a `FormPage` drawn from the Field list in order, like a Profile's; a dialog; a settings section on the Trackers page for the backlog search.
+**Because:** a product decision. Named sections keep the sign-in, the script, the Rate limit and seeding apart as more settings arrive. The backlog search paces every search, not one Tracker, and the list holds no input but the `on` Switch.
 **Revisit if:** one section grows taller than the rest of the page together; then it gets a page of its own.
 
 ### A seeding condition is turned on with a Switch
@@ -204,7 +209,7 @@ A list of things (Media paths, Profiles, Jellyfin servers, Schedules, users) is 
 ### A held film's upgrade word comes from `title_get`
 **Chose:** beside the Profile, one word from `title_get`'s `wants_better` and `level`: Upgrade or Top; none without a Profile or with nothing looked for.
 **Over:** the page judging the file against the Profile's Levels.
-**Because:** the judgment is the comb's (`CompiledProfile::wants_better`), and a page copy would drift.
+**Because:** the judgment is the backlog search's (`CompiledProfile::wants_better`), and a page copy would drift.
 **Revisit if:** the page needs the judgment of a Profile the Title does not have.
 
 ### A show's page reads its seasons' Parts as they open

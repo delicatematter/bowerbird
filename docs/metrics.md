@@ -31,7 +31,7 @@
 | `bowerbird_indexer_last_read_age_seconds` | `indexer` | When did each Feed last read? |
 | `bowerbird_feed_poll_failing` | `indexer` | Is its last Feed poll failing? |
 | `bowerbird_indexer_failing` | `indexer` | Is it failing (signed out, turning down links, or its script out of step)? |
-| `bowerbird_indexer_gap_open` | `indexer` | Is the comb catching up after a missed stretch of Feed? |
+| `bowerbird_indexer_gap_open` | `indexer` | Is the backlog search catching up after a missed stretch of Feed? |
 | `bowerbird_indexer_requests_total` | `indexer`, `outcome`: `ok`, `client_error`, `rate_limited`, `server_error`, `failed` | How does each Tracker answer the requests that went? `failed`: no answer at all. |
 | `bowerbird_indexer_quota_remaining` | `indexer` | How many calls are left today, for a Tracker with a Daily quota? |
 | `bowerbird_indexer_sign_in_held` | `indexer` | Does a Sign-in hold stop it signing in? |

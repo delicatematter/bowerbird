@@ -474,7 +474,7 @@ impl Searching {
 const HOUR: i64 = 3600;
 
 /// #1232: asked again an hour after a cancel, a season searched before is searched at once,
-/// not when the comb comes back to it a day later.
+/// not when the backlog search comes back to it a day later.
 #[tokio::test(start_paused = true)]
 async fn a_canceled_want_asked_again_is_searched_at_once() {
     let s = Searching::new().await;
@@ -490,7 +490,11 @@ async fn a_canceled_want_asked_again_is_searched_at_once() {
     s.run(start + HOUR + 1).await;
     assert_eq!(s.indexer.searches(), 3, "season 1, at once");
     s.run(start + 2 * HOUR).await;
-    assert_eq!(s.indexer.searches(), 3, "once, then the comb's pace");
+    assert_eq!(
+        s.indexer.searches(),
+        3,
+        "once, then the backlog search's pace"
+    );
 }
 
 /// #1232: the same for a removed Title asked for again.
@@ -510,7 +514,7 @@ async fn a_removed_title_asked_again_is_searched_at_once() {
 }
 
 /// A season added to an open Want is searched at once; the season it had waits for the
-/// comb.
+/// backlog search.
 #[tokio::test(start_paused = true)]
 async fn a_season_added_to_a_want_is_searched_at_once_and_the_rest_waits() {
     let s = Searching::new().await;

@@ -102,7 +102,7 @@ pub struct Feed {
     /// Listings the last poll's contract check dropped, by reason; a script that drops
     /// many is out of step with its site.
     pub dropped: Dropped,
-    /// Whether a poll missed Releases recently, so the comb is catching up.
+    /// Whether a poll missed Releases recently, so the backlog search is catching up.
     pub gap_open: bool,
     /// RFC 3339, UTC.
     pub gap_opened_at: Option<String>,

@@ -151,7 +151,7 @@ impl Harness {
         self.engine.tick_at(now).await.unwrap();
     }
 
-    async fn comb_a_day(&self, start: i64) {
+    async fn backlog_search_a_day(&self, start: i64) {
         for at in (0..DAY).step_by(15 * 60) {
             self.run(start + at).await;
         }
@@ -187,9 +187,10 @@ impl Harness {
     }
 }
 
-/// An open Want's episode in Hungarian is combed at the usual pace, and the original replaces it.
+/// An open Want's episode in Hungarian is searched by the backlog search at the usual pace, and the
+/// original replaces it.
 #[tokio::test(start_paused = true)]
-async fn an_open_wants_file_in_a_later_language_is_combed_for_the_first() {
+async fn an_open_wants_file_in_a_later_language_is_searched_for_the_first() {
     let h = Harness::new(ORIGINAL_AND_HUNGARIAN);
     let start = now();
     h.engine.follow(start).await;
@@ -198,13 +199,13 @@ async fn an_open_wants_file_in_a_later_language_is_combed_for_the_first() {
         .await;
     assert!(h.wants_better(&title_id).await);
 
-    h.comb_a_day(start).await;
+    h.backlog_search_a_day(start).await;
     assert_eq!(h.indexer.searches(), 1);
     assert!(h.taken().is_empty(), "nothing better found");
 
     let original = "Copper.Street.S01E01.2160p.WEB-DL-GROUP";
     h.indexer.find(vec![release(original)]);
-    h.comb_a_day(start + DAY).await;
+    h.backlog_search_a_day(start + DAY).await;
     assert_eq!(h.indexer.searches(), 2, "once a day");
     assert_eq!(h.taken(), [original]);
 }
@@ -219,8 +220,8 @@ async fn a_done_wants_file_in_a_later_language_takes_the_first_from_a_feed() {
     let title_id = h.done_film("Arrow.Lake.2019.2160p.WEB-DL.HUN-GROUP").await;
     assert!(h.wants_better(&title_id).await);
 
-    h.comb_a_day(start).await;
-    assert_eq!(h.indexer.searches(), 0, "no comb for a done Want");
+    h.backlog_search_a_day(start).await;
+    assert_eq!(h.indexer.searches(), 0, "no backlog search for a done Want");
 
     let dub = "Arrow.Lake.2019.2160p.BluRay.HUN-OTHER";
     h.feed(start + DAY, vec![release(dub)]).await;
@@ -244,7 +245,7 @@ async fn by_default_a_file_at_the_top_level_wants_nothing_better() {
         h.engine.follow(start).await;
         let title_id = h.open_show(held).await;
         assert!(!h.wants_better(&title_id).await, "{held}");
-        h.comb_a_day(start).await;
+        h.backlog_search_a_day(start).await;
         assert_eq!(h.indexer.searches(), 0, "{held}");
     }
 }
@@ -318,7 +319,7 @@ async fn a_held_episode_whose_title_names_a_language_is_good_enough() {
         .open_show("Copper.Street.S01E01.The.French.Lesson.2160p.WEB-DL-GROUP")
         .await;
     assert!(!h.wants_better(&title_id).await);
-    h.comb_a_day(start).await;
+    h.backlog_search_a_day(start).await;
     assert_eq!(h.indexer.searches(), 0);
 }
 

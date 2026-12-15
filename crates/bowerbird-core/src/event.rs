@@ -313,8 +313,8 @@ pub enum Event {
         title: Title,
         part: Part,
     },
-    /// A scan of one Media path finished. One per Media path, never one per file: a first scan adopts
-    /// hundreds of films at once.
+    /// A scan of one Media path finished. One per Media path, never one per file: a first scan
+    /// adopts hundreds of films at once.
     LibraryScanned {
         media_path_id: MediaPathId,
         /// Titles that got a newly adopted media file.
@@ -356,7 +356,7 @@ pub enum Event {
         path: String,
     },
     /// An Indexer's Feed moved past what one poll reads: Releases since `since` may have
-    /// been missed, so the comb runs faster for a while.
+    /// been missed, so the backlog search runs faster for a while.
     FeedGap {
         indexer_id: IndexerId,
         /// RFC 3339, UTC: the last poll that read the Feed up to its Cursor.

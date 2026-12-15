@@ -1,9 +1,9 @@
-//! Each page's store queries, and what a scrape and the comb read, find their rows through
-//! an index instead of walking a table that grows with the Library: #631's filter by Media path
-//! walked every live file for each Title and took 72 s at 5,000 Titles (#649). The store
-//! never runs ANALYZE, so SQLite plans from default estimates and the plan on a store
-//! holding one Title is the plan at any size. A sort needs no rule of its own: it is as big
-//! as the loop under it, which is checked.
+//! Each page's store queries, and what a scrape and the backlog search read, find their rows
+//! through an index instead of walking a table that grows with the Library: #631's filter by Media
+//! path walked every live file for each Title and took 72 s at 5,000 Titles (#649). The store never
+//! runs ANALYZE, so SQLite plans from default estimates and the plan on a store holding one Title
+//! is the plan at any size. A sort needs no rule of its own: it is as big as the loop under it,
+//! which is checked.
 
 use std::sync::{Arc, Mutex};
 
@@ -25,9 +25,9 @@ enum Run {
     Operation(&'static str, Value),
     /// A `/metrics` scrape, through serve.rs's own gauges.
     Scrape,
-    /// The comb's and a Feed's reads: `want::missing`, `available` and `available_done`,
+    /// The backlog search's and a Feed's reads: `want::missing`, `available` and `available_done`,
     /// then each wanted Title's.
-    Comb,
+    BacklogSearch,
 }
 
 struct Screen {
@@ -240,8 +240,8 @@ fn screens(title_id: &str, event_id: &str) -> Vec<Screen> {
             walks: SCRAPE,
         },
         Screen {
-            name: "Comb",
-            run: Run::Comb,
+            name: "BacklogSearch",
+            run: Run::BacklogSearch,
             walks: &[],
         },
     ]
@@ -269,7 +269,7 @@ fn record(connection: &mut Connection) -> Arc<Mutex<Vec<String>>> {
     seen
 }
 
-fn comb(connection: &Connection, title_id: &TitleId) -> Result<(), StoreError> {
+fn backlog_search(connection: &Connection, title_id: &TitleId) -> Result<(), StoreError> {
     want::missing(connection)?;
     want::available(connection)?;
     want::available_done(connection)?;
@@ -305,12 +305,12 @@ async fn run(app: &App, run: &Run, title_id: &TitleId) {
             });
             set(Arc::new(metrics::NoopRecorder)).await;
         }
-        Run::Comb => {
+        Run::BacklogSearch => {
             let title_id = title_id.clone();
             app.store
-                .call(move |connection| comb(connection, &title_id))
+                .call(move |connection| backlog_search(connection, &title_id))
                 .await
-                .expect("the comb reads");
+                .expect("the backlog search reads");
         }
     }
 }

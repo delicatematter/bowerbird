@@ -101,7 +101,7 @@ One Want per Title, for the Title's whole life: never deleted, never replaced. I
 | New Want Profile | `UserRecord.new_want_profile_id`, `bowerbird_auth::new_want_profile`: a user's Profile for a new Want, the one their last `want_add` or `new_want_profile_set` named, else `4k-preferred`. The web UI calls it Default. |
 | Fulfilled | Done (`WantProgress::done`, state `available`; `done_want!`, `want::is_done`, `want::available_done`, `want::refreshed_shows`, `Wanted.done`): a state, not a deletion. `fulfill` sets `WantRecord.done_at` and logs Event `want_fulfilled` once each time, and `want_changed` `reopened` when it stops being done. A scan's adopted Want, or one the first start makes, done at once gets `done_at` without `want_fulfilled`: nothing was fetched. |
 | Cancel | `want_cancel`, Event `want_canceled`: the Scope becomes empty (`Scope::nothing`) and the Want reads Canceled. Asking again widens it back. |
-| Open | `open_want!`, `want::is_open`: neither done (`done_at`) nor canceled (Scope empty); what want_list, the bowerbird_wants gauges, retention, still_wanted, the match loop and the comb read. Only an open Want's files are searched for better. |
+| Open | `open_want!`, `want::is_open`: neither done (`done_at`) nor canceled (Scope empty); what want_list, the bowerbird_wants gauges, retention, still_wanted, the match loop and the backlog search read. Only an open Want's files are searched for better. |
 
 ## Matching
 
@@ -149,7 +149,7 @@ Rust `WantState` (`WantState::of`, from `WantFacts` and `WantProgress`), field `
 
 **Asked** (`PartRecord::asked`, `want::asked`): a Part an ask moved to `missing` that no search Job has started for since. The worker searches it at once. Not `Missed::asked`, a count of Trackers.
 
-**Dropped** (`PartRecord::dropped`): a numbered Part the source no longer lists. It counts toward done only with a file, and no search takes it (the comb, the Feed, a manual search).
+**Dropped** (`PartRecord::dropped`): a numbered Part the source no longer lists. It counts toward done only with a file, and no search takes it (the backlog search, the Feed, a manual search).
 
 "Something to search" is a Part choosing, searching or missing, or, while the Want is not done, a held file its Profile wants better.
 
@@ -377,7 +377,7 @@ The data the plugin-point traits take and return. `Release`, `ParsedRelease`, `P
 | Feed | `Feed`, `IndexerProtocol::feed_page` | `feed`, `feed_list`, `feed_poll` | An Indexer's list of its newest Releases, polled by the `feed_poll` Schedule. |
 | Cursor | `Cursor` | `cursor` | The newest Release a Feed's last complete poll processed. |
 | Gap | `Event::FeedGap` | `gap_open`, `feed_gap` | A poll that did not reach its Cursor within 10 pages. |
-| Comb | `Comb`, `pacing::comb_queue`, `pacing::search_groups`, `comb` table | `trackers.comb` | The worker's slow search over everything missing or wanting better. A season search's leftovers are searched alone next. |
+| Backlog search | `BacklogSearch`, `pacing::backlog_queue`, `pacing::search_groups`, `backlog_search::read`; stored in the `comb` table | `trackers.backlog_search` | The worker's steady search over everything missing or wanting better, one search per `trackers.backlog_search` Span (a season's due Parts are one search), the longest unsearched first. Not a Schedule. A season search's leftovers are searched alone next. |
 | Seen | `feed::SEEN_FOR` | `release_seen` | A Release id a Feed showed: not judged again for 14 days. |
 | Feed reject | `FeedReject`, `feed_reject::for_title` | `feed_reject` | A Feed Release Decide turned down for a Title with an open Want, one its Tracker is not used for (Passed over), or one naming an episode its show does not list (Not listed). Not a Refusal. Kept 14 days, at most 200 per Title. `compare_list` reads them. |
 | Daily quota | `RateLimit::quota`, `Quota`, `QuotaToday` | `quota`, `used`, `reserved`, `left`, `resets_at` | Calls a Tracker may take from 00:00 UTC to the next. |
@@ -519,7 +519,7 @@ Compare: in Shadow, Bowerbird's Shadow choices set against what Sonarr and Radar
 | Size | `Size`, `NotASize` | | A number of bytes as people write it, in powers of 1,000: `700MB`, `40GB`, `1.5TB`. A served one's key names no unit (settings.md). A measured one (`Size::measured`, `sizeLabel` in the UI) is rounded to three significant digits: `1.37GB`. |
 | Rate | `Rate`, `NotARate` | `rate` | A Size per hour of running time, `1.8GB/h`: what a Level measures. Not a Rate limit. |
 | Percent | `Percent`, `NotAPercent` | `percent` | A number with `%`, `10%`: every setting and Config field that is a share. |
-| Frequency | `Frequency`, `NotAFrequency` | `frequency` | A count per Span, `4/h`, `10/m`, `1000/d`, `1/2h`: every setting and Config field that is a count per time. Not a Rate. |
+| Frequency | `Frequency`, `NotAFrequency` | `frequency` | A count per Span, `6/m`, `1000/d`, `1/2h`: every setting and Config field that is a count per time. Not a Rate. |
 | Schedule run | `ScheduleRun`, `ScheduleRunId`, `Outcome`, `Event::ScheduleRan`, `Nudge::Schedule` | `schedule_run`, `schedule_ran`, `running_since`, `outcome` | One run of a Schedule. |
 | Onboarding | `OnboardingState`, `Event::OnboardingSkipped`, `ONBOARDING_PATH` | `onboarding_get`, `onboarding_skip`, `onboarding_skipped`, `/start` | After Setup: add Media paths, Import, time the first scan. |
 | Logged event | `LoggedEvent` | | An Event with its log `id` and `happened_at`. |

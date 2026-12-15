@@ -6,7 +6,7 @@
 **Because:** the same reasons as [explicit registration](operations.md#explicit-registration-one-line-per-crate). The cost: the fields exist only after the registry is built. A file that fails to load is repaired from its error alone: `settings_get` answers only once Bowerbird runs.
 
 ### Internal limits are constants, not settings
-**Chose:** a limit no operator would change (timeouts, cache sizes and ages, the metadata sources' addresses and Rate limits other than TMDB's, worker and comb pacing, the log format) is a `#[serde(skip)]` field whose `Default` is the constant, or a struct that is no section at all; a test sets it on the struct.
+**Chose:** a limit no operator would change (timeouts, cache sizes and ages, the metadata sources' addresses and Rate limits other than TMDB's, worker and backlog search pacing, the log format) is a `#[serde(skip)]` field whose `Default` is the constant, or a struct that is no section at all; a test sets it on the struct.
 **Over:** a key, a form field, a tooltip and an environment variable for each.
 **Because:** every key is a name a release must keep and a field a person reads past (#747). The cost: changing one is a build. A section left with no key is not claimed, so it is not on a page.
 **Revisit if:** an project asks to change one; then it becomes a key again.
@@ -98,17 +98,21 @@ Each is exact, not `Size::measured`; a page rounds it. Three stored records are 
 **Because:** renaming a stored key is agreed with the maintainers first ([rust.md](../conventions/rust.md#stored-records)). A second type per record would be two shapes of one thing to keep in step.
 
 ### A count per time is a Frequency, and a quota counts a day
-**Chose:** a count per length of time is a `Frequency`, a whole count, `/` and a Span, the `1` of a one-unit Span left out: `4/h`, `10/m`, `1/2h` (#1281). Renamed, with no alias:
+**Chose:** a count per length of time is a `Frequency`, a whole count, `/` and a Span, the `1` of a one-unit Span left out: `6/m`, `1000/d`, `1/2h` (#1281). Renamed, with no alias:
 
 | Was | Is | Default |
 |---|---|---|
-| `trackers.comb_per_hour` | `trackers.comb` | `4/h` |
 | Rate limit `per_minute` | `calls` | none |
 | Rate limit `per_day` | `quota` | none |
 
-A Rate limit's `quota` takes only a day (`1000/d`). `settings.yaml` (`trackers`, `tmdb.rate_limit`) and each Tracker and Tracker script written with an old key are rewritten at start: a whole `comb_per_hour` becomes `N/h`, a fraction one search per the nearest second (`0.5` to `1/2h`).
+A Rate limit's `quota` takes only a day (`1000/d`). `tmdb.rate_limit` in `settings.yaml`, and each Tracker and Tracker script, written with an old key are rewritten at start.
 **Over:** a quota over any Span; `quota: 1000` with the day implied; keys like `calls_per_minute`.
 **Because:** the stored Rate limit counts a UTC day (`quota_day`), so a quota over another Span would need a new stored window for no tracker that asks for one. Writing the day in the value keeps the one form every count per time has.
+
+### A cadence is a Span, never a count per time
+**Chose:** how often something runs is the Span between runs: a Schedule's `when`, and `trackers.backlog_search` (`15m`, #1807). A Frequency is only a limit on calls (`calls`, `quota`). The key it replaced, which held a count per hour, is dropped at start as an unknown key, and the default holds.
+**Over:** a count per hour; rewriting the old key at start.
+**Because:** a product decision. The old key follows the rule above that an old settings key is dropped as unknown; the `per_minute` and `choose_after_hours` rewrites carry a hand-set number, and the backlog search's pace was only ever its default. The cost: a pace set by hand goes back to `15m` until set again.
 
 ### A Secret field holding no name is left out at start
 **Chose:** a start leaves out a Secret field whose value is not a Secret's name under its section, from the file or the environment, and logs its key alone, as an unknown key; the next save writes it out of the file. A Config item file holding one that is neither set nor its own is left out, named in `config_list` by field. A required one (`auth.oidc.client_secret`) stops the start, naming the key.

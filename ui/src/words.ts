@@ -36,7 +36,6 @@ import type {
   ProfileSummary,
   Quality,
   Revision,
-  ScheduleName,
   ScriptOrigin,
   SeedingRule,
   Title,
@@ -566,7 +565,7 @@ export function rateBytes(text: string): number | null {
   return text.endsWith("/h") ? sizeBytes(text.slice(0, -2)) : null;
 }
 
-/** Whether `Frequency` reads it: a count, `/`, then a unit letter or a Span other than 0: `4/h`, `1/2h`. */
+/** Whether `Frequency` reads it: a count, `/`, then a unit letter or a Span other than 0: `6/m`, `1/2h`. */
 export function isFrequency(text: string): boolean {
   const match = /^(\d+)\/(.+)$/.exec(text);
   if (!match || Number(match[1]) > 0xffff_ffff) return false;
@@ -588,7 +587,7 @@ export function spanError(text: string): string | undefined {
 export function everyError(typed: string): string | undefined {
   const wrong = spanError(typed);
   if (wrong) return wrong;
-  return (spanSeconds(typed) ?? 0) < 60 ? "At least 1m" : undefined;
+  return (spanSeconds(typed) ?? 0) < 60 ? "Under 1m" : undefined;
 }
 
 /** "just now", "40 s ago", "5 min ago", "3 h ago"; older reads as `timeLabel`. */
@@ -710,14 +709,6 @@ export function choiceWords(value: string): string {
 
 /** A settings group's key as a heading: `tmdb.rate_limit` reads "Rate limit". */
 export const groupWords = (key: string) => choiceWords(key.slice(key.lastIndexOf(".") + 1));
-
-export const SCHEDULE_WORDS: Record<ScheduleName, string> = {
-  feed_poll: "Feed poll",
-  missing_search: "Missing search",
-  library_scan: "Library scan",
-  title_refresh: "Title refresh",
-  retention: "Retention",
-};
 
 /** `many`: the vocabulary's name, plural. `one`: one item, as in "the Jellyfin server jellyfin". */
 const CONFIG_KIND_WORDS: Record<string, { many: string; one: string }> = {

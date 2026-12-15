@@ -202,7 +202,7 @@ async fn a_feed_choice_is_recorded_once_and_nothing_is_fetched_or_added() {
         assert_eq!(judged.len(), 2, "one per judged Release: {steps:?}");
         assert!(steps.iter().any(|step| step["step"] == "choose"));
 
-        // Ten more rounds, then a comb pass a day on: nothing new, nothing fetched.
+        // Ten more rounds, then a backlog search pass a day on: nothing new, nothing fetched.
         let jobs = h.count("SELECT count(*) FROM job").await;
         let later = start + 2 * HOUR;
         for round in 0..10 {

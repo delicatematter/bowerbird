@@ -44,7 +44,7 @@ use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::{MappedMutexGuard, Mutex, MutexGuard, Notify, watch};
 use tokio::time::Instant as TokioInstant;
 
-use crate::comb;
+use crate::backlog_search;
 use crate::decide::{self, Held, Holder, Judged, Wanted};
 use crate::download_settings::DownloadSettings;
 use crate::engine_settings::EngineSettings;
@@ -55,7 +55,7 @@ use crate::job::{
 };
 use crate::live_progress::Fetching;
 use crate::match_attempt;
-use crate::pacing::{self, CallBudget, Comb, Pacer, Searched};
+use crate::pacing::{self, BacklogSearch, CallBudget, Pacer, Searched};
 use crate::placing;
 use crate::plugins::Plugins;
 use crate::refusal::{self, NewRefusal, Refused};
@@ -131,7 +131,7 @@ pub(crate) struct Inner {
     wake: Notify,
     search_pacer: Mutex<Pacer>,
     /// None until its first use after a start reads it from the store.
-    comb: Mutex<Option<Comb>>,
+    backlog: Mutex<Option<BacklogSearch>>,
     /// Matches and refreshes both ask the metadata source, so they share its spacing.
     match_pacer: Mutex<Pacer>,
     /// Adopted Titles' matches, paced apart: a whole library waits behind no Want.
@@ -480,7 +480,7 @@ impl Engine {
             inner: Arc::new(Inner {
                 scan,
                 search_pacer: Mutex::new(settings.get().pacer()),
-                comb: Mutex::default(),
+                backlog: Mutex::default(),
                 indexer_settings,
                 match_pacer: Mutex::new(settings.get().pacer()),
                 adopted_budget: Mutex::new(settings.get().adopted_budget()),
@@ -584,12 +584,12 @@ impl Engine {
         });
     }
 
-    /// Probes each Media path at startup, again whenever the Library's Config changes, and a Media path
-    /// that failed as soon as its folder appears, or else every ten minutes (a disk mounted
+    /// Probes each Media path at startup, again whenever the Library's Config changes, and a Media
+    /// path that failed as soon as its folder appears, or else every ten minutes (a disk mounted
     /// later). A missing folder is created first when the Media path has never held a file. A
-    /// failure is logged once until it changes. A path added since `probes.library` is
-    /// scanned once probed, unless the Library was never scanned: then Onboarding's First
-    /// scan step scans it, after Import (import.md). Without `probing`, it only scans.
+    /// failure is logged once until it changes. A path added since `probes.library` is scanned once
+    /// probed, unless the Library was never scanned: then Onboarding's First scan step scans it,
+    /// after Import (import.md). Without `probing`, it only scans.
     async fn probe_media_paths(&self, probes: &mut MediaPathProbes, probing: bool) {
         const RETRY: Duration = Duration::from_secs(600);
         let Some(library) = self.inner.library_config.library() else {
@@ -765,8 +765,8 @@ impl Engine {
         }
     }
 
-    /// Scans every Media path: the `library_scan` Schedule's run. One refusing Media path is logged by
-    /// the scan and does not stop the others. `None` while the Library has no Media path.
+    /// Scans every Media path: the `library_scan` Schedule's run. One refusing Media path is logged
+    /// by the scan and does not stop the others. `None` while the Library has no Media path.
     pub async fn scan_library(&self) -> Result<Option<LibraryScanOutput>, OperationError> {
         if self.inner.library_config.library().is_none() {
             return Ok(None);
@@ -780,7 +780,7 @@ impl Engine {
 
     /// The `missing_search` run started at `since`: every missing Part last searched before
     /// it is due, started as the pacer allows. Run on time, it does nothing while every
-    /// Indexer has a usable Feed: the Feed and the comb find those.
+    /// Indexer has a usable Feed: the Feed and the backlog search find those.
     pub async fn search_missing(
         &self,
         since: i64,
@@ -1246,7 +1246,7 @@ impl Engine {
     }
 
     /// What the worker does unasked: match pending Wants, search Parts that are due and
-    /// comb, as far as the pacers allow. Errors are logged; the next run retries.
+    /// run the backlog search, as far as the pacers allow. Errors are logged; the next run retries.
     pub async fn pace(&self) {
         self.pace_at(bowerbird_core::date::now_seconds()).await;
     }
@@ -1263,13 +1263,13 @@ impl Engine {
             tracing::error!(%error, "refreshing shows");
         }
         // With no Indexer a search fails at once, and pacing reads that failed Job as a
-        // search: every Part's real first search would wait for the comb (#535).
+        // search: every Part's real first search would wait for the backlog search (#535).
         if !(self.inner.plugins.indexers)().is_empty() {
             if let Err(error) = self.search_due(now).await {
                 tracing::error!(%error, "searching due Parts");
             }
-            if let Err(error) = self.comb(now).await {
-                tracing::error!(%error, "combing");
+            if let Err(error) = self.backlog_search(now).await {
+                tracing::error!(%error, "backlog search");
             }
         }
     }
@@ -1732,37 +1732,37 @@ impl Engine {
         Ok(())
     }
 
-    /// One search per comb spacing over what is missing or wanting better, oldest
+    /// One search per backlog search spacing over what is missing or wanting better, oldest
     /// searched first; faster while a gap is open. Each Part a season search left wanting
     /// goes first, alone (BEHAVIORS.md 3.4).
-    async fn comb(&self, now: i64) -> Result<(), StoreError> {
+    async fn backlog_search(&self, now: i64) -> Result<(), StoreError> {
         let settings = self.inner.indexer_settings.get();
         let catch_up = self.catch_up(now).await?;
         // A first `take` always succeeds, so off must stop before it.
-        let Some(spacing) = settings.comb_spacing(catch_up.is_some()) else {
+        let Some(spacing) = settings.backlog_spacing(catch_up.is_some()) else {
             return Ok(());
         };
-        let mut comb = self.comb_state().await?;
-        if !comb.ready(now, spacing) {
+        let mut backlog = self.backlog_state().await?;
+        if !backlog.ready(now, spacing) {
             return Ok(());
         }
-        let before = comb.clone();
-        let min_interval = settings.comb_min_interval();
-        let start = (self.comb_pick(&mut comb, now, spacing, min_interval, catch_up)).await;
-        self.keep_comb(&before, &comb).await?;
-        drop(comb);
+        let before = backlog.clone();
+        let min_interval = settings.backlog_min_interval();
+        let start = (self.backlog_pick(&mut backlog, now, spacing, min_interval, catch_up)).await;
+        self.keep_backlog(&before, &backlog).await?;
+        drop(backlog);
         let Some(start) = start? else {
             return Ok(());
         };
-        tracing::info!(title_id = %start.0, parts = start.1.len(), "combing");
+        tracing::info!(title_id = %start.0, parts = start.1.len(), "backlog search");
         self.start_jobs(vec![start], Vec::new()).await?;
         Ok(())
     }
 
-    /// What the comb searches now, if anything; takes its spacing when something.
-    async fn comb_pick(
+    /// What the backlog search takes now, if anything; takes its spacing when something.
+    async fn backlog_pick(
         &self,
-        comb: &mut Comb,
+        backlog: &mut BacklogSearch,
         now: i64,
         spacing: i64,
         min_interval: i64,
@@ -1791,10 +1791,10 @@ impl Engine {
             })
             .collect();
         let searched = |id: &PartId| Searched::of(history.get(id).map_or(&[][..], Vec::as_slice));
-        let left = comb.next_alone(now, min_interval, |id| {
+        let left = backlog.next_alone(now, min_interval, |id| {
             (wanted.iter().any(|w| w.part.id == *id)).then(|| searched(id))
         });
-        let queue = pacing::comb_queue(
+        let queue = pacing::backlog_queue(
             now,
             wanted.iter().map(|w| (w, searched(&w.part.id))),
             min_interval,
@@ -1819,46 +1819,58 @@ impl Engine {
                 start
             }
         };
-        if !comb.take(now, spacing) {
+        if !backlog.take(now, spacing) {
             return Ok(None);
         }
-        comb.searched_season(now, &start.1);
+        backlog.searched_season(now, &start.1);
         tracing::debug!(
             title_id = %start.0,
             queue = queue.len(),
             alone = left.is_some(),
             catch_up,
             spacing,
-            "comb's pick"
+            "the backlog search's pick"
         );
         Ok(Some(start))
     }
 
-    /// The comb, read from the store at its first use after a start.
-    async fn comb_state(&self) -> Result<MappedMutexGuard<'_, Comb>, StoreError> {
-        let mut comb = self.inner.comb.lock().await;
-        if comb.is_none() {
-            *comb = Some(self.inner.store.call(|c| comb::read(c)).await?);
+    /// The backlog search, read from the store at its first use after a start.
+    async fn backlog_state(&self) -> Result<MappedMutexGuard<'_, BacklogSearch>, StoreError> {
+        let mut backlog = self.inner.backlog.lock().await;
+        if backlog.is_none() {
+            *backlog = Some(self.inner.store.call(|c| backlog_search::read(c)).await?);
         }
-        Ok(MutexGuard::map(comb, |comb| comb.get_or_insert_default()))
+        Ok(MutexGuard::map(backlog, |backlog| {
+            backlog.get_or_insert_default()
+        }))
     }
 
-    /// Stores the comb if it moved from `before`. Called with its lock held, so writes land
-    /// in the order the changes were made.
-    async fn keep_comb(&self, before: &Comb, comb: &Comb) -> Result<(), StoreError> {
-        if comb == before {
+    /// Stores the backlog search if it moved from `before`. Called with its lock held, so writes
+    /// land in the order the changes were made.
+    async fn keep_backlog(
+        &self,
+        before: &BacklogSearch,
+        backlog: &BacklogSearch,
+    ) -> Result<(), StoreError> {
+        if backlog == before {
             return Ok(());
         }
-        let comb = comb.clone();
-        self.inner.store.call(move |c| comb::write(c, &comb)).await
+        let backlog = backlog.clone();
+        self.inner
+            .store
+            .call(move |c| backlog_search::write(c, &backlog))
+            .await
     }
 
-    /// `change` on the comb, stored if it moved it.
-    async fn with_comb<T>(&self, change: impl FnOnce(&mut Comb) -> T) -> Result<T, StoreError> {
-        let mut comb = self.comb_state().await?;
-        let before = comb.clone();
-        let out = change(&mut comb);
-        self.keep_comb(&before, &comb).await?;
+    /// `change` on the backlog search, stored if it moved it.
+    async fn with_backlog<T>(
+        &self,
+        change: impl FnOnce(&mut BacklogSearch) -> T,
+    ) -> Result<T, StoreError> {
+        let mut backlog = self.backlog_state().await?;
+        let before = backlog.clone();
+        let out = change(&mut backlog);
+        self.keep_backlog(&before, &backlog).await?;
         Ok(out)
     }
 
@@ -1882,8 +1894,8 @@ impl Engine {
         }))
     }
 
-    /// While a gap is open, when the comb catches up from: the gap's opening, since a Part
-    /// searched any time before it may have missed what the Feed skipped.
+    /// While a gap is open, when the backlog search catches up from: the gap's opening, since a
+    /// Part searched any time before it may have missed what the Feed skipped.
     async fn catch_up(&self, now: i64) -> Result<Option<i64>, StoreError> {
         let window = self.inner.indexer_settings.get().catch_up();
         let feeds = self.inner.store.call(|c| feed::all(c)).await?;
@@ -2068,17 +2080,17 @@ impl Engine {
         Ok(jobs)
     }
 
-    /// Hands the comb each season search an ask started, so the comb then searches alone
-    /// what it left wanting, as after its own (BEHAVIORS.md 3.4).
+    /// Hands the backlog search each season search an ask started, so the backlog search then
+    /// searches alone what it left wanting, as after its own (BEHAVIORS.md 3.4).
     async fn searched_seasons(&self, started: &[Job]) {
         let now = date::now_seconds();
-        let kept = self.with_comb(|comb| {
+        let kept = self.with_backlog(|backlog| {
             for job in started {
-                comb.searched_season(now, &job.part_ids);
+                backlog.searched_season(now, &job.part_ids);
             }
         });
         if let Err(error) = kept.await {
-            tracing::warn!(%error, "keeping the comb's season searches");
+            tracing::warn!(%error, "keeping the backlog search's season searches");
         }
     }
 
@@ -2116,13 +2128,12 @@ impl Engine {
         ))
     }
 
-    /// `title_set`, and `want_set` through [`Engine::set_profile`]. A new Profile is in effect
-    /// at once (BEHAVIORS.md 2.8): a Job choosing for the Title, or a Feed's Job not yet
-    /// judged, is judged again under it and chooses at once, and what [`search_now`] gives is
-    /// searched like any search, through the Indexers' rate limits, not when the comb reaches
-    /// it. `want_changed` says what it did when the Title has a Want, `title_changed`
-    /// otherwise; a call that changes nothing logs nothing. A running Download is left to
-    /// finish.
+    /// `title_set`, and `want_set` through [`Engine::set_profile`]. A new Profile is in effect at
+    /// once (BEHAVIORS.md 2.8): a Job choosing for the Title, or a Feed's Job not yet judged, is
+    /// judged again under it and chooses at once, and what [`search_now`] gives is searched like
+    /// any search, through the Indexers' rate limits, not when the backlog search reaches it.
+    /// `want_changed` says what it did when the Title has a Want, `title_changed` otherwise; a call
+    /// that changes nothing logs nothing. A running Download is left to finish.
     pub async fn set_title(
         &self,
         title_id: TitleId,
@@ -3547,7 +3558,8 @@ impl Engine {
                         .refuse_placed_as(job, title, held, release, &other)
                         .await;
                 }
-                // The next transition, without `put_off`, ends the wait (`job::apply` writes it on every transition).
+                // The next transition, without `put_off`, ends the wait (`job::apply` writes it on
+                // every transition).
                 Ok(None) => {}
                 Err(error) => {
                     tracing::error!(%error, "reading which Jobs hold a Download; retrying");
@@ -4084,12 +4096,11 @@ impl Engine {
         Some(StuckFor { kind, waited })
     }
 
-    /// Replaces a Download stuck past its time with another Release that fits the Profile
-    /// and is not refused: from the Job's `alternatives` as soon as one is there, else from
-    /// a search once its Parts' daily search is due and the comb gives one, so it costs what
-    /// a missing Part's search costs. Nothing found leaves it as it was (Searching for a
-    /// Job waiting on another Title's Download) and refuses nothing; it looks again a day
-    /// later.
+    /// Replaces a Download stuck past its time with another Release that fits the Profile and is
+    /// not refused: from the Job's `alternatives` as soon as one is there, else from a search once
+    /// its Parts' daily search is due and the backlog search gives one, so it costs what a missing
+    /// Part's search costs. Nothing found leaves it as it was (Searching for a Job waiting on
+    /// another Title's Download) and refuses nothing; it looks again a day later.
     async fn replace(
         &self,
         running: &JobRow,
@@ -4197,8 +4208,8 @@ impl Engine {
         })
     }
 
-    /// Whether the Job's Parts were last searched a comb interval ago or longer and the
-    /// comb gives a search now.
+    /// Whether the Job's Parts were last searched a backlog search interval ago or longer and the
+    /// backlog search gives a search now.
     async fn replace_search_due(&self, job: &Job, now: i64) -> bool {
         let parts = job.part_ids.clone();
         let searched = self
@@ -4208,22 +4219,22 @@ impl Engine {
             .await;
         let settings = self.inner.indexer_settings.get();
         let rested = match searched {
-            Ok(Some(at)) => at.saturating_add(settings.comb_min_interval()) <= now,
+            Ok(Some(at)) => at.saturating_add(settings.backlog_min_interval()) <= now,
             Ok(None) => true,
             Err(error) => {
                 tracing::warn!(job_id = %job.id, %error, "reading when Parts were searched");
                 false
             }
         };
-        let Some(spacing) = settings.comb_spacing(false) else {
+        let Some(spacing) = settings.backlog_spacing(false) else {
             return false;
         };
         if !rested {
             return false;
         }
-        let taken = self.with_comb(|comb| comb.take(now, spacing));
+        let taken = self.with_backlog(|backlog| backlog.take(now, spacing));
         taken.await.unwrap_or_else(|error| {
-            tracing::warn!(job_id = %job.id, %error, "keeping the comb's clock");
+            tracing::warn!(job_id = %job.id, %error, "keeping the backlog search's clock");
             false
         })
     }
@@ -4426,7 +4437,7 @@ impl Engine {
     /// Records the Refusal, removes the Download when nothing was placed from it, and
     /// sends the Job back to Search at once for the Parts still wanted, however many
     /// Releases were refused before. With `placed` the Job ends: what it placed stays, and
-    /// the comb searches the rest.
+    /// the backlog search takes the rest.
     async fn refuse(
         &self,
         job: &Job,
@@ -7185,7 +7196,7 @@ fn numbering_and_parts(
 }
 
 /// Every missing Part, and every available Part of an open Want whose Profile still wants
-/// better: what the comb and the Feed work over. `order` is `engine.languages`.
+/// better: what the backlog search and the Feed work over. `order` is `engine.languages`.
 pub(crate) fn missing_or_wanting_better(
     connection: &rusqlite::Connection,
     profiles: &Profiles,
@@ -7197,7 +7208,7 @@ pub(crate) fn missing_or_wanting_better(
 }
 
 /// Every available Part of an open Want whose Profile still wants better than its file: the
-/// comb's upgrades, and `title_list`'s `wants_better`. Each Profile compiles once.
+/// backlog search's upgrades, and `title_list`'s `wants_better`. Each Profile compiles once.
 pub(crate) fn wanting_better(
     connection: &rusqlite::Connection,
     profiles: &Profiles,
@@ -7256,7 +7267,7 @@ impl HeldJudgment {
 }
 
 /// How the Part's Profile judges its file, in its language on `order`: the one judgment the
-/// comb, the Feed and `title_get` read. A Profile that is gone or broken only stops
+/// backlog search, the Feed and `title_get` read. A Profile that is gone or broken only stops
 /// replacing. The store's thread only.
 pub(crate) fn judge_held(
     connection: &rusqlite::Connection,
@@ -7344,10 +7355,10 @@ pub fn judged_of(profiles: Profiles, languages_of: LanguagesOf) -> want::JudgedO
     })
 }
 
-/// What searching the Title now starts: its missing Parts, and each available Part its Want
-/// still takes better than its file, grouped as the comb groups them (#1645). While the Want
-/// is open, it takes what its Profile wants better; once done, only a higher Level or an
-/// earlier language (#1365). Parts a running Job holds are left out. The store's thread only.
+/// What searching the Title now starts: its missing Parts, and each available Part its Want still
+/// takes better than its file, grouped as the backlog search groups them (#1645). While the Want is
+/// open, it takes what its Profile wants better; once done, only a higher Level or an earlier
+/// language (#1365). Parts a running Job holds are left out. The store's thread only.
 fn search_now(
     connection: &rusqlite::Connection,
     profiles: &Profiles,
@@ -7364,8 +7375,8 @@ fn search_now(
             continue;
         }
         match part.state {
-            // No Want check, unlike the comb's `want::missing`: `let_go` skips a gone Want's
-            // unavailable Parts, so a Missing one always has a Want.
+            // No Want check, unlike the backlog search's `want::missing`: `let_go` skips a gone
+            // Want's unavailable Parts, so a Missing one always has a Want.
             PartState::Missing if searched.contains(&part.id) => {
                 due.push(part.id.clone());
             }
@@ -7879,8 +7890,8 @@ mod tests {
             .collect()
     }
 
-    /// Each Job's query: `search_groups` over the missing Parts, then `search_query`, as
-    /// the comb does.
+    /// Each Job's query: `search_groups` over the missing Parts, then `search_query`, as the
+    /// backlog search does.
     fn searches(title: &Title) -> Vec<SearchQuery> {
         let parts = season(title);
         let due: Vec<PartId> = parts.iter().map(|part| part.id.clone()).collect();

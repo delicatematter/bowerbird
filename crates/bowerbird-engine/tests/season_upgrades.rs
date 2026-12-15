@@ -1,8 +1,7 @@
-//! Held episodes of one season that want better (#1641): the comb asks for the season once,
-//! as it does for missing episodes (BEHAVIORS.md 3.4). It then asks alone, at its own pace,
-//! for each episode that season search left unsettled. A search you ask for
-//! (`want_search`) or a new Profile groups them the same way (#1645). A restart repeats none
-//! of these searches (#1784).
+//! Held episodes of one season that want better (#1641): the backlog search asks for the season
+//! once, as it does for missing episodes (BEHAVIORS.md 3.4). It then asks alone, at its own pace,
+//! for each episode that season search left unsettled. A search you ask for (`want_search`) or a
+//! new Profile groups them the same way (#1645). A restart repeats none of these searches (#1784).
 #![allow(
     clippy::unwrap_used,
     reason = "test helpers, outside #[test] functions"
@@ -189,8 +188,8 @@ impl Harness {
         self.registry.call(context, name, input).await.unwrap()
     }
 
-    /// The comb at its own spacing for `hours`, from `start`.
-    async fn comb(&self, start: i64, hours: i64) {
+    /// The backlog search at its own spacing for `hours`, from `start`.
+    async fn backlog_search(&self, start: i64, hours: i64) {
         for at in (0..hours * HOUR).step_by(15 * 60) {
             self.engine.pace_at(start + at).await;
             self.engine.tick_at(start + at).await.unwrap();
@@ -227,7 +226,7 @@ impl Harness {
 async fn ten_held_episodes_wanting_better_are_one_season_search() {
     let pack = "Quiet.Harbor.S01.2160p.WEB-DL-X";
     let h = Harness::new(pack).await;
-    h.comb(now(), 6).await;
+    h.backlog_search(now(), 6).await;
     assert_eq!(h.tracker.asked(), [(Some(1), None)], "one season search");
     assert_eq!(h.taken(), [pack], "one pick");
     let mut all = h.parts.clone();
@@ -239,7 +238,7 @@ async fn ten_held_episodes_wanting_better_are_one_season_search() {
 async fn episodes_the_season_search_leaves_are_then_searched_alone() {
     let pack = "Quiet.Harbor.S01E01-08.2160p.WEB-DL-X";
     let h = Harness::new(pack).await;
-    h.comb(now(), 6).await;
+    h.backlog_search(now(), 6).await;
     let asked = [(Some(1), None), (Some(1), Some(9)), (Some(1), Some(10))];
     assert_eq!(h.tracker.asked(), asked, "the season, then the two it left");
     assert_eq!(h.taken(), [pack]);
@@ -252,7 +251,7 @@ async fn want_search_asks_for_a_season_of_held_episodes_once() {
     let h = Harness::new(pack).await;
     h.call("want_search", json!({ "title_id": h.title_id }))
         .await;
-    h.comb(now(), 6).await;
+    h.backlog_search(now(), 6).await;
     assert_eq!(h.tracker.asked(), [(Some(1), None)], "one call, not ten");
     assert_eq!(h.taken(), [pack]);
     let mut all = h.parts.clone();
@@ -266,7 +265,7 @@ async fn a_new_profiles_season_search_leaves_the_rest_to_be_searched_alone() {
     let h = Harness::under(pack, "hd").await;
     let input = json!({ "title_id": h.title_id, "profile_id": "uhd" });
     h.call("title_set", input).await;
-    h.comb(now(), 6).await;
+    h.backlog_search(now(), 6).await;
     let asked = [(Some(1), None), (Some(1), Some(9)), (Some(1), Some(10))];
     assert_eq!(h.tracker.asked(), asked, "the season, then the two it left");
     assert_eq!(h.taken(), [pack]);
@@ -274,9 +273,9 @@ async fn a_new_profiles_season_search_leaves_the_rest_to_be_searched_alone() {
 }
 
 /// Restarted ten minutes in, between the season search and the first episode it left, the
-/// comb asks the Tracker what it asks with no restart, at the same times (#1784).
+/// backlog search asks the Tracker what it asks with no restart, at the same times (#1784).
 #[tokio::test(start_paused = true)]
-async fn a_restart_repeats_no_comb_search() {
+async fn a_restart_repeats_no_backlog_search() {
     let pack = "Quiet.Harbor.S01E01-08.2160p.WEB-DL-X";
     let start = now();
     let kept = Harness::new(pack).await;

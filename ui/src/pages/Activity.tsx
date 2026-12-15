@@ -25,7 +25,6 @@ import { WarningPill, WarningSubject } from "./Warnings";
 import {
   BOWERBIRD,
   CONFIG_ACTION_LABEL,
-  SCHEDULE_WORDS,
   WANT_STATE_LABEL,
   WARNING_CLOSED_LABEL,
   configItemWords,
@@ -769,14 +768,14 @@ function describe(event: LoggedEvent, who: Who) {
     case "schedule_ran":
       return (
         <>
-          {who(event.by)} ran <b>{SCHEDULE_WORDS[event.schedule]}</b>: {event.failed ? "failed, " : ""}
+          {who(event.by)} ran <code>{event.schedule}</code>: {event.failed ? "failed, " : ""}
           {event.outcome}
         </>
       );
     case "schedule_changed":
       return (
         <>
-          {who(event.by)} set <b>{SCHEDULE_WORDS[event.schedule]}</b> {event.on ? whenLabel(event.when) : "off"}
+          {who(event.by)} set <code>{event.schedule}</code> {event.on ? whenLabel(event.when) : "off"}
         </>
       );
     case "onboarding_skipped":

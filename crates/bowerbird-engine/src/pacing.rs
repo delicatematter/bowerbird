@@ -54,7 +54,7 @@ impl Searched {
     }
 }
 
-/// When the worker searches a missing Part outside the comb: at once if never searched (a
+/// When the worker searches a missing Part outside the backlog search: at once if never searched (a
 /// new Want, or a Part just out) or `asked` into its Want's Scope since its last search, and
 /// when last searched before the last `missing_search` run started at `since`. Release
 /// dates play no part: nobody knows when a Release appears.
@@ -67,9 +67,9 @@ pub(crate) fn search_due_at(searched: Searched, asked: bool, since: Option<i64>)
     }
 }
 
-/// What the comb searches next: Parts last searched `min_interval` ago or longer, or before
+/// What the backlog search takes next: Parts last searched `min_interval` ago or longer, or before
 /// `gap_opened_at` while catching up after a gap; never searched first, then oldest searched.
-pub(crate) fn comb_queue<T>(
+pub(crate) fn backlog_queue<T>(
     now: i64,
     items: impl IntoIterator<Item = (T, Searched)>,
     min_interval: i64,
@@ -91,11 +91,11 @@ pub(crate) fn comb_queue<T>(
     queue.into_iter().map(|(_, item)| item).collect()
 }
 
-/// The comb's clock: when it last searched. The spacing is read at each check, so a gap's
-/// faster rate and a saved `trackers.comb` both count from that search. Idle time
-/// is not saved up. Stored whole (`comb::write`), so a restart repeats no search (#1784).
+/// The backlog search's clock: when it last searched. The spacing is read at each check, so a gap's
+/// faster rate and a saved `trackers.backlog_search` both count from that search. Idle time
+/// is not saved up. Stored whole (`backlog_search::write`), so a restart repeats no search (#1784).
 #[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub(crate) struct Comb {
+pub(crate) struct BacklogSearch {
     #[serde(with = "date::stored_option")]
     last: Option<i64>,
     /// The Parts each season search asked for, and when.
@@ -109,7 +109,7 @@ struct SeasonLeftover {
     at: i64,
 }
 
-impl Comb {
+impl BacklogSearch {
     /// Remembers that one search at `now` asked for the season of `parts`. A search for
     /// one Part is no season search, so it is not remembered.
     pub fn searched_season(&mut self, now: i64, parts: &[PartId]) {
@@ -125,7 +125,7 @@ impl Comb {
             }));
     }
 
-    /// The first Part a season search left wanting, which the comb searches alone before
+    /// The first Part a season search left wanting, which the backlog search takes alone before
     /// its queue. `searched` is None for a Part that no longer wants anything. Forgets
     /// those, and those asked for `min_interval` ago or more: by then the queue asks for
     /// their season again.
@@ -403,7 +403,7 @@ mod tests {
     }
 
     #[test]
-    fn the_comb_takes_the_oldest_searched_first_and_rests_the_rest() {
+    fn the_backlog_search_takes_the_oldest_searched_first_and_rests_the_rest() {
         let parts = [
             ("yesterday", Searched::At(0)),
             ("never", Searched::Never),
@@ -413,27 +413,27 @@ mod tests {
         ];
         let now = 24 * HOUR;
         assert_eq!(
-            comb_queue(now, parts, 24 * HOUR, None),
+            backlog_queue(now, parts, 24 * HOUR, None),
             ["never", "last week", "yesterday"]
         );
         assert_eq!(
-            comb_queue(now, parts, 24 * HOUR, Some(23 * HOUR + 1)),
+            backlog_queue(now, parts, 24 * HOUR, Some(23 * HOUR + 1)),
             ["never", "last week", "yesterday", "an hour ago"],
             "searched before the gap opened: due again"
         );
     }
 
     #[test]
-    fn the_comb_runs_at_its_rate_and_speeds_up_after_a_gap() {
+    fn the_backlog_search_keeps_its_spacing_and_speeds_up_after_a_gap() {
         // 25 min, not 15: the search at 50 min would owe a wait until 75, so only a clock
         // that counts from the last search starts at HOUR.
         let slow = 25 * 60;
         let fast = 2 * 60;
-        let mut comb = Comb::default();
+        let mut backlog = BacklogSearch::default();
         let mut started = Vec::new();
         for now in (0..2 * HOUR).step_by(30) {
             let spacing = if now < HOUR { slow } else { fast };
-            if comb.take(now, spacing) {
+            if backlog.take(now, spacing) {
                 started.push(now);
             }
         }
@@ -512,24 +512,24 @@ mod tests {
 
     #[test]
     fn what_a_season_search_left_is_searched_alone_once_until_the_queue_comes_round() {
-        let mut comb = Comb::default();
-        comb.searched_season(0, &[part_id(1), part_id(2), part_id(3)]);
+        let mut backlog = BacklogSearch::default();
+        backlog.searched_season(0, &[part_id(1), part_id(2), part_id(3)]);
         let stands = |id: &PartId| match id {
             id if *id == part_id(1) => None,
             id if *id == part_id(2) => Some(Searched::Running),
             _ => Some(Searched::At(0)),
         };
-        assert_eq!(comb.next_alone(HOUR, DAY, stands), Some(part_id(3)));
-        assert_eq!(comb.next_alone(HOUR, DAY, stands), None, "each once");
+        assert_eq!(backlog.next_alone(HOUR, DAY, stands), Some(part_id(3)));
+        assert_eq!(backlog.next_alone(HOUR, DAY, stands), None, "each once");
         let back = |_: &PartId| Some(Searched::At(HOUR));
         assert_eq!(
-            comb.next_alone(HOUR, DAY, back),
+            backlog.next_alone(HOUR, DAY, back),
             Some(part_id(2)),
             "its Job let it go"
         );
-        comb.searched_season(0, &[part_id(4), part_id(5)]);
+        backlog.searched_season(0, &[part_id(4), part_id(5)]);
         assert_eq!(
-            comb.next_alone(DAY, DAY, back),
+            backlog.next_alone(DAY, DAY, back),
             None,
             "by then the queue asks for the season"
         );

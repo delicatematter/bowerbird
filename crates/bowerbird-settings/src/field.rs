@@ -18,7 +18,7 @@ bowerbird_core::text_enum! {
         Rate = "rate",
         /// A number with `%`, like `10%`.
         Percent = "percent",
-        /// A count per length of time, like `4/h` or `1000/d`.
+        /// A count per length of time, like `6/m` or `1000/d`.
         Frequency = "frequency",
         /// One of `choices`.
         Choice = "choice",

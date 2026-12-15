@@ -1,5 +1,6 @@
-// A page's unsaved edits, as values, and the one settings_save that sends them. Each input
-// turns what a person types or picks into the value it drafts.
+// A page's unsaved edits, as values, and the one settings_save (and a schedule_set per edited
+// Schedule) that sends them. Each input turns what a person types or picks into the value it
+// drafts.
 // node --test runs this file, and node needs the extension on a runtime import.
 import { withAt } from "./tree.ts";
 import type { Field, SettingsSaveInput } from "./types";
@@ -117,6 +118,20 @@ export function draftItem(items: ItemsDraft, kind: string, id: string, item: unk
   const name = `${kind}/${id}`;
   if (original !== undefined && same(item, original)) delete next[name];
   else next[name] = { kind, id, item };
+  return next;
+}
+
+/** A Schedule's row as edited: `when` as typed. */
+export type ScheduleEdit = { on: boolean; when: string };
+
+/** Schedule rows by id, each sent by its own schedule_set. */
+export type SchedulesDraft = Record<string, ScheduleEdit>;
+
+/** `schedules` with one row edited; one back at `original` drops out. */
+export function draftSchedule(schedules: SchedulesDraft, id: string, edit: ScheduleEdit, original: ScheduleEdit): SchedulesDraft {
+  const next = { ...schedules };
+  if (edit.on === original.on && edit.when.trim() === original.when) delete next[id];
+  else next[id] = edit;
   return next;
 }
 

@@ -1,5 +1,5 @@
-//! Only a Want looks for better copies (#1063): an open one from Feeds and the comb, a done
-//! one only a higher Level from a Feed, a canceled one and a Title with no Want nothing.
+//! Only a Want looks for better copies (#1063): an open one from Feeds and the backlog search, a
+//! done one only a higher Level from a Feed, a canceled one and a Title with no Want nothing.
 #![allow(
     clippy::unwrap_used,
     reason = "test helpers, outside #[test] functions"
@@ -132,8 +132,8 @@ impl Harness {
         self.engine.tick_at(now).await.unwrap();
     }
 
-    /// The comb over a day from `start`, at its own spacing.
-    async fn comb_a_day(&self, start: i64) {
+    /// The backlog search over a day from `start`, at its own spacing.
+    async fn backlog_search_a_day(&self, start: i64) {
         for at in (0..DAY).step_by(15 * 60) {
             self.run(start + at).await;
         }
@@ -193,8 +193,8 @@ async fn a_done_film_takes_a_higher_level_from_a_feed_and_is_never_searched() {
     h.engine.follow(start).await;
     h.done_film().await;
 
-    h.comb_a_day(start).await;
-    assert_eq!(h.indexer.searches(), 0, "no comb for a done Want");
+    h.backlog_search_a_day(start).await;
+    assert_eq!(h.indexer.searches(), 0, "no backlog search for a done Want");
 
     let on_target = "Arrow.Lake.2019.1080p.WEB-DL-GROUP";
     h.feed(start + DAY, vec![release(on_target, 8)]).await;
@@ -207,7 +207,7 @@ async fn a_done_film_takes_a_higher_level_from_a_feed_and_is_never_searched() {
     h.feed(start + DAY + 15 * MINUTE, vec![release(higher, 20)])
         .await;
     assert_eq!(h.taken(), [higher]);
-    h.comb_a_day(start + 2 * DAY).await;
+    h.backlog_search_a_day(start + 2 * DAY).await;
     assert_eq!(
         h.indexer.searches(),
         0,
@@ -237,7 +237,7 @@ async fn a_done_film_asked_by_hand_takes_only_a_higher_level() {
     assert_eq!(h.taken(), [higher]);
 }
 
-/// A canceled Want takes nothing, from a Feed or the comb; its file stays.
+/// A canceled Want takes nothing, from a Feed or the backlog search; its file stays.
 #[tokio::test(start_paused = true)]
 async fn a_canceled_wants_file_is_never_upgraded() {
     let h = Harness::new();
@@ -252,7 +252,7 @@ async fn a_canceled_wants_file_is_never_upgraded() {
         .unwrap();
     assert_eq!(h.state(&title_id).await, WantState::Canceled);
 
-    h.comb_a_day(start).await;
+    h.backlog_search_a_day(start).await;
     let offered = vec![
         release("Arrow.Lake.2019.1080p.WEB-DL-GROUP", 8),
         release("Arrow.Lake.2019.2160p.WEB-DL-GROUP", 20),
@@ -278,7 +278,7 @@ async fn title_get_says_a_done_film_below_the_top_wants_better_and_a_canceled_on
     assert_eq!(h.judged(&title_id).await, (json!(2), json!(false), false));
 }
 
-/// An open Want chases the target within a Level too: the comb searches its held episode,
+/// An open Want chases the target within a Level too: the backlog search searches its held episode,
 /// and a Feed's copy on target replaces the one off it.
 #[tokio::test(start_paused = true)]
 async fn an_open_wants_file_is_searched_and_taken_on_target() {
@@ -300,7 +300,7 @@ async fn an_open_wants_file_is_searched_and_taken_on_target() {
     h.run(start).await;
     assert_eq!(h.state(&want.title.id).await, WantState::MayReturn);
 
-    h.comb_a_day(start).await;
+    h.backlog_search_a_day(start).await;
     assert_eq!(h.indexer.searches(), 1, "once a day");
 
     let on_target = "Copper.Street.S01E01.1080p.WEB-DL-GROUP";
@@ -308,10 +308,10 @@ async fn an_open_wants_file_is_searched_and_taken_on_target() {
     assert_eq!(h.taken(), [on_target]);
 }
 
-/// BEHAVIORS.md 3.3: the comb, not a Feed, finds an open Want's held episode a higher Level: the
-/// first day's search finds nothing better, the next day's does.
+/// BEHAVIORS.md 3.3: the backlog search, not a Feed, finds an open Want's held episode a higher
+/// Level: the first day's search finds nothing better, the next day's does.
 #[tokio::test(start_paused = true)]
-async fn the_comb_finds_an_open_wants_held_episode_a_higher_level() {
+async fn the_backlog_search_finds_an_open_wants_held_episode_a_higher_level() {
     let h = Harness::new();
     let start = now();
     h.engine.follow(start).await;
@@ -328,20 +328,21 @@ async fn the_comb_finds_an_open_wants_held_episode_a_higher_level() {
     )
     .await;
 
-    h.comb_a_day(start).await;
+    h.backlog_search_a_day(start).await;
     assert_eq!(h.indexer.searches(), 1);
     assert!(h.taken().is_empty(), "nothing better found");
 
     let higher = "Copper.Street.S01E01.2160p.WEB-DL-GROUP";
     h.indexer.find(vec![release(higher, 20)]);
-    h.comb_a_day(start + DAY).await;
+    h.backlog_search_a_day(start + DAY).await;
     assert_eq!(h.indexer.searches(), 2, "once a day");
     assert_eq!(h.taken(), [higher]);
 }
 
-/// A Title with no Want is never combed, though its Profile wants better than its file.
+/// A Title with no Want is never searched by the backlog search, though its Profile wants better
+/// than its file.
 #[tokio::test(start_paused = true)]
-async fn the_comb_never_searches_a_title_with_no_want() {
+async fn the_backlog_search_never_searches_a_title_with_no_want() {
     let h = Harness::new();
     let start = now();
     h.engine.follow(start).await;
@@ -365,14 +366,14 @@ async fn the_comb_never_searches_a_title_with_no_want() {
         .await
         .unwrap();
 
-    h.comb_a_day(start).await;
+    h.backlog_search_a_day(start).await;
     assert_eq!(h.indexer.searches(), 0);
 }
 
-/// The comb's pace does not rise with the Library: ten or a hundred held episodes wanting
+/// The backlog search's pace does not rise with the Library: ten or a hundred held episodes wanting
 /// better, it searches four an hour.
 #[tokio::test(start_paused = true)]
-async fn the_combs_hour_is_four_searches_whatever_the_librarys_size() {
+async fn the_backlog_search_hour_is_four_searches_whatever_the_librarys_size() {
     for episodes in [10, 100] {
         let h = Harness::new();
         let start = now();
@@ -395,7 +396,7 @@ async fn the_combs_hour_is_four_searches_whatever_the_librarys_size() {
     }
 }
 
-/// An open Want's file that meets no Level is searched by the comb and
+/// An open Want's file that meets no Level is searched by the backlog search and
 /// replaced by a Release meeting any Level, never by one meeting none.
 #[tokio::test(start_paused = true)]
 async fn an_open_wants_file_meeting_no_level_is_searched_and_replaced() {
@@ -416,13 +417,13 @@ async fn an_open_wants_file_meeting_no_level_is_searched_and_replaced() {
 
     h.indexer
         .find(vec![release("Copper.Street.S01E01.720p.WEB-DL-GROUP", 6)]);
-    h.comb_a_day(start).await;
+    h.backlog_search_a_day(start).await;
     assert_eq!(h.indexer.searches(), 1);
     assert!(h.taken().is_empty(), "a Release meeting no Level");
 
     let fitting = "Copper.Street.S01E01.1080p.WEB-DL-GROUP";
     h.indexer.find(vec![release(fitting, 6)]);
-    h.comb_a_day(start + DAY).await;
+    h.backlog_search_a_day(start + DAY).await;
     assert_eq!(h.indexer.searches(), 2);
     assert_eq!(h.taken(), [fitting]);
 }
@@ -438,8 +439,8 @@ async fn a_done_wants_file_meeting_no_level_takes_any_level_from_a_feed_only() {
 
     let fitting = "Arrow.Lake.2019.1080p.WEB-DL-GROUP";
     h.indexer.find(vec![release(fitting, 6)]);
-    h.comb_a_day(start).await;
-    assert_eq!(h.indexer.searches(), 0, "no comb for a done Want");
+    h.backlog_search_a_day(start).await;
+    assert_eq!(h.indexer.searches(), 0, "no backlog search for a done Want");
     assert!(h.taken().is_empty());
 
     let no_level = "Arrow.Lake.2019.720p.WEB-DL-GROUP";
@@ -470,17 +471,17 @@ async fn a_canceled_wants_file_meeting_no_level_is_never_replaced() {
 
     let fitting = "Arrow.Lake.2019.1080p.WEB-DL-GROUP";
     h.indexer.find(vec![release(fitting, 6)]);
-    h.comb_a_day(start).await;
+    h.backlog_search_a_day(start).await;
     h.feed(start + DAY, vec![release(fitting, 6)]).await;
     assert!(h.taken().is_empty());
     assert_eq!(h.indexer.searches(), 0);
 }
 
-/// The comb's pace is unchanged by upgrades: 200 held episodes wanting better across ten
+/// The backlog search's pace is unchanged by upgrades: 200 held episodes wanting better across ten
 /// seasons cost at most 96 searches in a day (4 an hour). An episode is searched at most
 /// twice: with its season, then alone when that search found nothing for it (#1641).
 #[tokio::test(start_paused = true)]
-async fn two_hundred_episodes_wanting_better_keep_the_combs_pace() {
+async fn two_hundred_episodes_wanting_better_keep_the_backlog_search_pace() {
     let h = Harness::new();
     let start = now();
     h.engine.follow(start).await;
@@ -499,7 +500,7 @@ async fn two_hundred_episodes_wanting_better_keep_the_combs_pace() {
         h.hold(part.id, &path).await;
     }
 
-    h.comb_a_day(start).await;
+    h.backlog_search_a_day(start).await;
     let searches = h.indexer.searches();
     assert!((1..=96).contains(&searches), "{searches} searches");
     let most: i64 = h

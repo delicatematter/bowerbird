@@ -1786,7 +1786,7 @@ async fn an_empty_refresh_drops_no_episode() {
     assert_eq!(
         life.parts().await[1],
         (2, 5, PartState::Searching),
-        "the comb searches S02E05 again"
+        "the backlog search searches S02E05 again"
     );
 
     life.refresh(show_source(NIGHT_FERRY, ShowStatus::Ended, &listed))

@@ -574,7 +574,7 @@ export type Feed = {
   error: string | null;
   /** Why the Indexer is failing, for any cause. */
   failing: string | null;
-  /** Whether a poll missed Releases recently, so the comb is catching up. */
+  /** Whether a poll missed Releases recently, so the backlog search is catching up. */
   gap_open: boolean;
   /** RFC 3339, UTC. */
   gap_opened_at: string | null;
@@ -2912,7 +2912,7 @@ export type TitleFacts = {
   studios: string[];
 };
 
-/** A live media file, judged under its Title's Profile as the comb judges it. */
+/** A live media file, judged under its Title's Profile as the backlog search judges it. */
 export type TitleFile = {
   /** RFC 3339, UTC: when it was recorded, or last recorded again at its path. */
   added_at: string;
@@ -2949,7 +2949,7 @@ export type TitleFile = {
   unmet: string | null;
   /**
    * Its Want's Profile still looks for better than it: an open Want's for any upgrade,
-   * which the comb searches for; a done one's only for a higher Level, from a Feed.
+   * which the backlog search looks for; a done one's only for a higher Level, from a Feed.
    */
   wants_better: boolean;
   /** The first video track's picture size. */
@@ -5069,8 +5069,8 @@ export type TitleListInput = {
   /** Only Titles with every one of these Tags. */
   tags?: Tag[];
   /**
-   * true: only Titles with a file on disk their Profile wants better than, what the comb
-   * searches an upgrade for; `title_get` says which file.
+   * true: only Titles with a file on disk their Profile wants better than, what the backlog
+   * search searches an upgrade for; `title_get` says which file.
    */
   wants_better?: boolean;
 };
