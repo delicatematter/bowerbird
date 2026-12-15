@@ -236,6 +236,47 @@ async fn a_refused_value_says_what_its_field_takes() {
     );
 }
 
+/// #1473: Add Tracker sends an emptied field as null, or as "" once typed in and erased.
+#[tokio::test]
+async fn an_empty_tracker_field_is_refused_as_required() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let app = start(dir.path());
+    for (item, field, message) in [
+        (json!({"script": "tracker_three", "url": null}), "url", "required"),
+        (json!({"script": "tracker_three", "url": ""}), "url", "required"),
+        (
+            json!({"script": "tracker_three", "url": "tracker.example"}),
+            "url",
+            "must start with http(s)://",
+        ),
+        (
+            json!({"script": null, "url": "https://tracker.example/"}),
+            "script",
+            "required",
+        ),
+        (
+            json!({"script": "tracker_three", "url": "https://tracker.example/", "access": {"username": ""}}),
+            "access.username",
+            "required",
+        ),
+    ] {
+        let tracker = json!({"kind": "tracker", "id": "new", "item": item});
+        let answer = call(&app, "settings_save", json!({"config": [tracker]})).await;
+        let refused: Vec<(&str, &str)> = answer["errors"]
+            .as_array()
+            .expect("errors")
+            .iter()
+            .map(|e| {
+                (
+                    e["field"].as_str().unwrap_or(""),
+                    e["message"].as_str().unwrap_or(""),
+                )
+            })
+            .collect();
+        assert_eq!(refused, [(field, message)], "{item}: {answer}");
+    }
+}
+
 /// An agent reorders Media paths with settings_save, and title_lookup's choice follows: the
 /// first with a rule the Title matches.
 #[tokio::test]

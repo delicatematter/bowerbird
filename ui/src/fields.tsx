@@ -19,7 +19,7 @@ import { choiceWords, groupWords, isFrequency, percentValue, rateBytes, spanSeco
 /** Why a simple field refuses `value`, before any save: what it takes. */
 function invalid(field: Field, value: unknown): string | undefined {
   if (value === undefined) return undefined;
-  if (value === null) return field.nullable ? undefined : field.expects;
+  if (value === null) return field.nullable ? undefined : field.required ? "required" : field.expects;
   const within = (n: number) => (field.minimum == null || n >= field.minimum) && (field.maximum == null || n <= field.maximum);
   const fits =
     field.shape === "integer"
@@ -695,17 +695,22 @@ function MapInput(props: {
     props.onChange(Object.fromEntries(entries.map(([key, value]) => [key === from ? to : key, value])));
   return (
     <div className="map-input" role="group" aria-label={props.label} aria-describedby={props.describedBy}>
-      {entries.map(([key, value], index) => (
-        <div key={index} className="map-row">
-          <input type="text" className="map-key" aria-label={`${props.label} key ${index + 1}`} value={key} disabled={props.disabled} onChange={(e) => rename(key, e.target.value)} />
-          <Input field={item} value={value} disabled={props.disabled} label={`${props.label}.${key}`} errorOf={props.errorOf} onChange={(v) => props.onChange({ ...map, [key]: v })} />
-          <RemoveButton
-            label={`${props.label}.${key}`}
-            disabled={props.disabled}
-            onRemove={() => props.onChange(Object.fromEntries(entries.filter(([k]) => k !== key)))}
-          />
-        </div>
-      ))}
+      {entries.map(([key, value], index) => {
+        // A group entry draws its own fields' refusals.
+        const error = item.shape === "group" ? undefined : props.errorOf?.(`${props.label}.${key}`);
+        return (
+          <div key={index} className="map-row">
+            <input type="text" className="map-key" aria-label={`${props.label} key ${index + 1}`} value={key} disabled={props.disabled} onChange={(e) => rename(key, e.target.value)} />
+            <Input field={item} value={value} disabled={props.disabled} label={`${props.label}.${key}`} errorOf={props.errorOf} onChange={(v) => props.onChange({ ...map, [key]: v })} />
+            <RemoveButton
+              label={`${props.label}.${key}`}
+              disabled={props.disabled}
+              onRemove={() => props.onChange(Object.fromEntries(entries.filter(([k]) => k !== key)))}
+            />
+            {error && <span className="field-error">{error}</span>}
+          </div>
+        );
+      })}
       <AddBox
         what="key"
         label={`${props.label} new key`}

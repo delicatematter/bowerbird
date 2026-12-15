@@ -128,6 +128,11 @@ impl Field {
         if value.is_null() && (self.nullable || self.shape == Shape::Any) {
             return;
         }
+        // A form sends an emptied field as null, and a key left empty as an empty name.
+        if (value.is_null() && self.required) || (self.shape == Shape::Secret && value == "") {
+            out.push(ValidationError::new(key, "required"));
+            return;
+        }
         let within = |n: f64| {
             self.minimum.is_none_or(|min| n >= min) && self.maximum.is_none_or(|max| n <= max)
         };
@@ -704,6 +709,7 @@ mod tests {
         let pair = |field: &str, message: &str| (field.to_owned(), message.to_owned());
         assert_eq!(errors(json!({"name": "a", "port": null})), []);
         assert_eq!(errors(json!({})), [pair("name", "required")]);
+        assert_eq!(errors(json!({"name": null})), [pair("name", "required")]);
         assert_eq!(
             errors(json!({"name": "a", "port": 1.5})),
             [pair("port", "a whole number, at least 1")]

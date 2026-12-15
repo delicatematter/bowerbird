@@ -7,12 +7,18 @@ use url::Url;
 
 use crate::ValidationError;
 
-/// Why `value` cannot be `field`'s URL: unparsable, not http(s), or holding userinfo, a
+/// Why `value` cannot be `field`'s URL: empty, unparsable, not http(s), or holding userinfo, a
 /// query or a fragment. `secret_field` names where a key or password goes instead. The
 /// message never repeats any part of the value.
 pub fn check(field: &str, value: &str, secret_field: Option<&str>) -> Option<ValidationError> {
+    if value.trim().is_empty() {
+        return Some(ValidationError::new(field, "required"));
+    }
     let url = match Url::parse(value) {
         Ok(url) => url,
+        Err(url::ParseError::RelativeUrlWithoutBase) => {
+            return Some(ValidationError::new(field, "must start with http(s)://"));
+        }
         // url's parse errors are fixed words, never the input.
         Err(error) => return Some(ValidationError::new(field, error.to_string())),
     };
@@ -44,5 +50,16 @@ mod tests {
         ] {
             assert_eq!(check("url", value, None), None, "{value}");
         }
+    }
+
+    #[test]
+    fn an_empty_or_bare_host_says_what_is_missing() {
+        let message = |value: &str| check("url", value, None).map(|error| error.message);
+        assert_eq!(message("").as_deref(), Some("required"));
+        assert_eq!(message("  ").as_deref(), Some("required"));
+        assert_eq!(
+            message("tracker.example").as_deref(),
+            Some("must start with http(s)://")
+        );
     }
 }
