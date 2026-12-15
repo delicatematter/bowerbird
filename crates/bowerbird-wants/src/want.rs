@@ -4199,31 +4199,72 @@ fn kept_apart_by(
         PartState::Processing,
     ];
     let own = parts(connection, &record.id)?;
-    for part in parts(connection, &other.id)? {
-        let Some(same) = same_part(record.kind, &own, &part) else {
+    let theirs = parts(connection, &other.id)?;
+    let absolutes = AbsoluteNumbers::from_parts(&[own.as_slice(), &theirs].concat());
+    for part in &theirs {
+        let Some(same) = same_part(record.kind, &own, part, &absolutes) else {
             continue;
         };
         let meets = fetching.contains(&same.state) || has_rows(connection, &same.id)?;
         if meets && has_rows(connection, &part.id)? {
-            let what = match (part.season, part.number) {
-                (Some(season), Some(number)) => format!("S{season:02}E{number:02}"),
-                _ => "the film".to_owned(),
-            };
+            let what = episode_of(record.kind, same, part);
             return Ok(Some(format!("both hold or fetch {what}")));
         }
     }
     Ok(None)
 }
 
-/// `record`'s Part that `part` of another Title is: the same season and number, or a film's
-/// one Part.
-fn same_part<'a>(kind: Kind, own: &'a [Part], part: &Part) -> Option<&'a Part> {
-    let numbered = part.season.is_some() && part.number.is_some();
-    if !numbered && kind.is_show() {
-        return None;
+/// `record`'s Part that `part` of another Title is: a film's one Part, or the same season
+/// and number. Else a seasonless Part paired with a numbered one, like [`merge_parts`]: by
+/// Absolute number or air date, so one episode never ends up on two Parts.
+fn same_part<'a>(
+    kind: Kind,
+    own: &'a [Part],
+    part: &Part,
+    absolutes: &AbsoluteNumbers,
+) -> Option<&'a Part> {
+    let same_number = || {
+        own.iter()
+            .find(|same| (same.season, same.number) == (part.season, part.number))
+    };
+    if !kind.is_show() {
+        return same_number();
     }
-    own.iter()
-        .find(|same| (same.season, same.number) == (part.season, part.number))
+    let numbered = |p: &Part| p.season.is_some() && p.number.is_some();
+    if numbered(part)
+        && let Some(same) = same_number()
+    {
+        return Some(same);
+    }
+    // A seasonless Part's number is its Absolute number.
+    let absolute = |p: &Part| match p.season {
+        Some(_) => absolutes.of(p.season, p.number),
+        None => p.number,
+    };
+    let air = &part.release_dates.air;
+    own.iter().find(|same| {
+        if numbered(same) == numbered(part) {
+            return false;
+        }
+        match (absolute(same), absolute(part)) {
+            (Some(one), Some(other)) => one == other,
+            _ => air.is_some() && same.release_dates.air == *air,
+        }
+    })
+}
+
+/// How a `not_merged` names the episode both Titles hold.
+fn episode_of(kind: Kind, same: &Part, part: &Part) -> String {
+    if !kind.is_show() {
+        return "the film".to_owned();
+    }
+    // `same_part` pairs only when one side is numbered.
+    [part, same]
+        .into_iter()
+        .find_map(|p| p.season.zip(p.number))
+        .map_or_else(String::new, |(season, number)| {
+            format!("S{season:02}E{number:02}")
+        })
 }
 
 /// Any media file row, live, gone or replaced: a moved row must not meet one of its path.
@@ -4244,9 +4285,12 @@ fn merge(
     other: &TitleRecord,
 ) -> Result<Vec<PartId>, StoreError> {
     let own = parts(transaction, &record.id)?;
+    let theirs = parts(transaction, &other.id)?;
+    let absolutes = AbsoluteNumbers::from_parts(&[own.as_slice(), &theirs].concat());
     let mut moved = Vec::new();
-    for part in parts(transaction, &other.id)? {
-        let Some(same) = same_part(record.kind, &own, &part) else {
+    // #1708: two of `theirs` can pair with one own Part; nothing marks it taken.
+    for part in theirs {
+        let Some(same) = same_part(record.kind, &own, &part, &absolutes) else {
             let mut record_part = read_part(transaction, &part.id)?;
             record_part.part.title_id = record.id.clone();
             write_part(transaction, &record_part)?;

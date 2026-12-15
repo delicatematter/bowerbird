@@ -736,3 +736,104 @@ async fn a_moved_episode_whose_file_a_person_let_go_stays_skipped() {
     assert_eq!(holders(&world).await, std::slice::from_ref(&wanted));
     assert_eq!(state_of(&world, &wanted, 1, 4).await, PartState::Skipped);
 }
+
+/// #1659: the scan's Title holds S01E02 by air date only; the Want's by number.
+#[tokio::test(start_paused = true)]
+async fn an_aired_file_for_an_episode_the_held_title_has_keeps_them_apart() {
+    let world = World::new();
+    video(
+        &world,
+        &format!("{FOLDER}/Season 01/Tin Orchard - 2024-01-02.mkv"),
+    );
+    video(&world, OURS);
+
+    let (scanned, wanted) = scan_want_match_adopted(&world, |_, _, _| {}).await;
+
+    assert_eq!(titles(&world).await.len(), 2, "kept apart");
+    let open = world.open_warnings(WarningKind::NotMerged).await;
+    assert_eq!(open.len(), 1);
+    let named: Vec<&TitleId> = open[0].titles.iter().map(|title| &title.id).collect();
+    assert_eq!(
+        (open[0].title.as_ref().map(|title| &title.id), named),
+        (Some(&scanned), vec![&wanted])
+    );
+    assert_eq!(open[0].reason.as_deref(), Some("both hold or fetch S01E02"));
+}
+
+/// #1659: a file named by Absolute number is the same episode too.
+#[tokio::test(start_paused = true)]
+async fn an_absolute_file_for_an_episode_the_held_title_has_keeps_them_apart() {
+    let world = World::new();
+    video(
+        &world,
+        &format!("{FOLDER}/Season 01/[Fansub] Tin Orchard - 02 (1080p).mkv"),
+    );
+    video(&world, OURS);
+
+    scan_want_match_adopted(&world, |_, _, _| {}).await;
+
+    assert_eq!(titles(&world).await.len(), 2, "kept apart");
+    let open = world.open_warnings(WarningKind::NotMerged).await;
+    assert_eq!(open.len(), 1);
+    assert_eq!(open[0].reason.as_deref(), Some("both hold or fetch S01E02"));
+}
+
+/// #1659: the refresh that learns the id finds the same overlap.
+#[tokio::test(start_paused = true)]
+async fn a_refresh_keeps_an_aired_file_apart_from_the_same_numbered_one() {
+    let world = World::new();
+    let aired = format!("{FOLDER}/Season 01/Tin Orchard - 2024-01-02.mkv");
+    video(&world, &aired);
+    video(&world, OURS);
+
+    let (_engine, wanted) = scan_want_refresh(&world).await;
+
+    assert_eq!(titles(&world).await.len(), 2, "kept apart");
+    let (title, _) = holding(&world, aired.trim_start_matches("films/")).await;
+    assert_ne!(title.id, wanted);
+    let open = world.open_warnings(WarningKind::NotMerged).await;
+    assert_eq!(open.len(), 1);
+    assert_eq!(open[0].reason.as_deref(), Some("both hold or fetch S01E02"));
+}
+
+/// #1659: an aired file for an episode the Want's Title has no file for joins it, and lands
+/// on that episode's Part, not on a second Part for the same episode.
+#[tokio::test(start_paused = true)]
+async fn an_aired_file_joins_onto_the_numbered_episode() {
+    let world = World::new();
+    let aired = format!("{FOLDER}/Season 01/Tin Orchard - 2024-01-02.mkv");
+    video(&world, &aired);
+
+    let (_, wanted) = scan_want_match_adopted(&world, |_, _, _| {}).await;
+
+    assert_eq!(titles(&world).await, std::slice::from_ref(&wanted));
+    let id = wanted.clone();
+    let parts = world
+        .store
+        .call(move |c| want::parts(c, &id))
+        .await
+        .unwrap();
+    let numbering: Vec<_> = parts.iter().map(|p| (p.season, p.number)).collect();
+    assert_eq!(
+        numbering,
+        [(Some(1), Some(1)), (Some(1), Some(2)), (Some(1), Some(3))]
+    );
+    assert_eq!(state_of(&world, &wanted, 1, 2).await, PartState::Available);
+}
+
+/// #1659: an aired file for an episode only the scan's Title has still moves with its Part.
+#[tokio::test(start_paused = true)]
+async fn an_aired_file_for_another_episode_still_joins() {
+    let world = World::new();
+    video(
+        &world,
+        &format!("{FOLDER}/Season 01/Tin Orchard - 2024-01-03.mkv"),
+    );
+    video(&world, OURS);
+
+    let (_, wanted) = scan_want_match_adopted(&world, |_, _, _| {}).await;
+
+    assert_eq!(titles(&world).await, std::slice::from_ref(&wanted));
+    assert_eq!(state_of(&world, &wanted, 1, 2).await, PartState::Available);
+    assert_eq!(state_of(&world, &wanted, 1, 3).await, PartState::Available);
+}
